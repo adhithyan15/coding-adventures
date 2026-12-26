@@ -121,9 +121,11 @@ export function readPropertyInput(input: unknown, maxProperties: number): [unkno
       if (typeof length !== "number" || !Number.isSafeInteger(length) || length < 0) throw refuse();
       if (length > maxProperties) throw new LimitPassed(() => new PropertyLimitExceededError());
       for (let i = 0; i < length; i++) {
+        // Own elements only: a hole would read a polluted Array.prototype.
+        if (!Object.hasOwn(input, i)) throw refuse();
         const entry: unknown = input[i];
         if (!Array.isArray(entry)) throw refuse();
-        if (entry.length !== 2) throw refuse();
+        if (entry.length !== 2 || !Object.hasOwn(entry, 0) || !Object.hasOwn(entry, 1)) throw refuse();
         pairs.push([entry[0], entry[1]]);
       }
     } else {

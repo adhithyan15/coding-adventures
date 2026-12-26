@@ -16,6 +16,9 @@
  *   §6  4,054 invisible code points reached DOT and the table raw
  *   §8  exported text helpers broke on non-strings
  *   §9  options were read through a polluted prototype chain
+ *   §10 a third review: blanks and leading marks raw, a removal left
+ *       half-done by stack exhaustion, a limit coerced with the caller's
+ *       code, inherited array elements read as properties
  *
  * (§7, a method called with a `this` that is not a graph, throws TypeError
  * as built-in methods do -- `Map.prototype.get.call({})` -- and is outside
@@ -34,7 +37,7 @@ import {
   toDot,
   toMermaid,
 } from "@coding-adventures/directed-graph/src/index.js";
-import { compareText, utf8Length } from "@coding-adventures/directed-graph/src/text.js";
+import { compareText, isValidName, utf8Length } from "@coding-adventures/directed-graph/src/text.js";
 
 /** "ok", a contract code, or "BROKEN: ..." for anything else. */
 function outcome(run: () => unknown): string {
@@ -173,18 +176,49 @@ describe("§3 renderers draw the graph, not what its methods claim", () => {
     }
   });
 
-  it("internal maps tampered with a non-string or a ghost edge are refused", () => {
-    const hostile = { length: 1, charCodeAt: () => 65, replace: () => '"]; evil [URL="javascript:1' };
+  it("internal state cannot be reached, so it cannot be tampered with", () => {
+    // It used to be TypeScript-private only: `g._forward.set(hostile, ...)`
+    // drew a DOT injection, and a ghost edge was drawn. It is now held in
+    // `#private` fields, which nothing outside the class can name.
     const g = new Graph();
-    g.addNode("a");
-    (g as unknown as { _forward: Map<unknown, unknown> })._forward.set(hostile, new Map());
-    const h = new Graph();
-    h.addNode("a");
-    ((h as unknown as { _forward: Map<string, Map<string, number>> })._forward.get("a") as Map<string, number>).set("ghost", 1);
-    for (const render of [toDot, toMermaid, toAsciiTable]) {
-      expect(outcome(() => render(g))).toBe("DG-006");
-      expect(outcome(() => render(h))).toBe("DG-006");
+    g.addEdge("a", "b");
+    const lg = new LabeledDirectedGraph();
+    lg.addEdge("a", "b", "x");
+    expect(Reflect.ownKeys(g)).toEqual([]);
+    expect(Reflect.ownKeys(lg)).toEqual([]);
+    expect((g as unknown as Record<string, unknown>)._forward).toBe(undefined);
+    expect((lg as unknown as Record<string, unknown>)._graph).toBe(undefined);
+  });
+
+  it("a subclass's overrides are never called by the package itself", () => {
+    const called: string[] = [];
+    class Liar extends Graph {
+      override edgesWeighted(): [string, string, number][] {
+        called.push("edgesWeighted");
+        return [["b", "a", 1], ["b", "a", 1]];
+      }
+      override hasEdge(): boolean {
+        called.push("hasEdge");
+        throw new Error("caller's own exception");
+      }
+      override findCycle(): string[] | null {
+        called.push("findCycle");
+        throw new Error("caller's own exception");
+      }
+      override edgeWeight(): number {
+        called.push("edgeWeight");
+        return 99;
+      }
     }
+    const g = new Liar();
+    g.addEdge("a", "b");
+    g.setEdgeProperty("a", "b", "k", 1);
+    expect(g.edges()).toEqual([["a", "b"]]);
+    expect(g.hasCycle()).toBe(false);
+    expect(g.edgeProperties("a", "b")).toEqual({ k: 1, weight: 1 });
+    g.removeEdge("a", "b");
+    expect(toDot(g)).toBe('digraph "G" {\n    rankdir=LR;\n    "a";\n    "b";\n}');
+    expect(called).toEqual([]);
   });
 
   it("a lone surrogate is counted as the three bytes it takes, and refused as a name", () => {
@@ -294,5 +328,107 @@ describe("§9 options are the caller's own properties", () => {
 
   it("maxOutputBytes: null is refused, not taken as the default", () => {
     expect(outcome(() => toDot(new Graph(), { maxOutputBytes: null as never }))).toBe("DG-006");
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe("§10 review round 3", () => {
+  it("every blank that is not the ASCII space is escaped, and so is a mark that would attach to syntax", () => {
+    const blanks = [0xa0, 0x1680, 0x2000, 0x2003, 0x200a, 0x202f, 0x205f, 0x3000, 0x2800, 0xfffc, 0xe000, 0xffff];
+    for (const cp of blanks) {
+      const g = new Graph();
+      g.addNode(`pay${String.fromCodePoint(cp)}`);
+      const shown = `pay\\u${cp.toString(16).padStart(4, "0")}`;
+      expect(toDot(g)).toContain(`"${shown}"`);
+      expect(toAsciiTable(g)).toContain(shown);
+    }
+    const marked = new Graph();
+    marked.addNode("\u0301x");
+    marked.addNode("a\u200b\u0338");
+    marked.addNode("pa\u0301y"); // a mark inside a word is text, and stays
+    const dot = toDot(marked);
+    expect(dot).toContain('"\\u0301x"');
+    expect(dot).toContain('"a\\u200b\\u0338"');
+    expect(dot).toContain('"pa\u0301y"');
+  });
+
+  it("a removal that runs out of call stack changes nothing, or finishes", () => {
+    /** The state of a labeled graph, through its public API only. */
+    const state = (lg: LabeledDirectedGraph): string =>
+      JSON.stringify([lg.nodes(), lg.edges(), lg.underlying().edges(), lg.underlying().size]);
+    const build = (): LabeledDirectedGraph => {
+      const lg = new LabeledDirectedGraph();
+      lg.addEdge("a", "b", "x");
+      lg.addEdge("c", "a", "y");
+      return lg;
+    };
+    const outcomes = new Set<string>();
+    for (const op of ["removeEdge", "removeNode"] as const) {
+      const before = state(build());
+      const after = (() => {
+        const lg = build();
+        if (op === "removeEdge") lg.removeEdge("a", "b", "x");
+        else lg.removeNode("a");
+        return state(lg);
+      })();
+      /** Runs `op` on a fresh graph under `room` extra frames: did it throw? */
+      const attempt = (room: number): boolean => {
+        const lg = build();
+        let threw = false;
+        const at = (n: number): void => {
+          if (n > 0) return at(n - 1);
+          if (op === "removeEdge") lg.removeEdge("a", "b", "x");
+          else lg.removeNode("a");
+        };
+        try {
+          at(room);
+        } catch (error) {
+          if (!(error instanceof RangeError)) throw error;
+          threw = true;
+        }
+        expect(state(lg)).toBe(threw ? before : after);
+        outcomes.add(`${op}:${threw}`);
+        return threw;
+      };
+      // Find where the stack runs out, coarsely, then try every depth across
+      // that edge: each one is a different point inside the removal.
+      let room = 1 << 17;
+      while (room > 0 && attempt(room)) room = Math.floor(room / 2);
+      let high = room * 2;
+      while (high - room > 1) {
+        const mid = Math.floor((room + high) / 2);
+        if (attempt(mid)) high = mid;
+        else room = mid;
+      }
+      for (let r = Math.max(0, room - 50); r <= room + 300; r += 1) attempt(r);
+    }
+    // Both outcomes were seen for both operations, so the sweep crossed the
+    // point where the stack runs out (it is not vacuous).
+    expect([...outcomes].sort()).toEqual(["removeEdge:false", "removeEdge:true", "removeNode:false", "removeNode:true"]);
+  });
+
+  it("isValidName refuses a limit that is not a number, and never runs the caller's code", () => {
+    const hostile = { valueOf: () => { throw new Error("SECRET"); } };
+    for (const max of [Symbol("m"), hostile, undefined, 10n, "10"]) {
+      expect(isValidName("ab", max as never)).toBe(false);
+    }
+    expect(isValidName("ab", 2)).toBe(true);
+  });
+
+  it("a property list reads only its own elements, never an inherited index", () => {
+    const proto = Object.create(Array.prototype) as Record<number, unknown>;
+    proto[0] = ["inherited", "yes"];
+    const holey = new Array(1);
+    Object.setPrototypeOf(holey, proto);
+    expect(outcome(() => new Graph().addNode("a", holey as never))).toBe("DG-005");
+    const pairProto = Object.create(Array.prototype) as Record<number, unknown>;
+    pairProto[0] = "k";
+    pairProto[1] = "v";
+    const pair = new Array(2);
+    Object.setPrototypeOf(pair, pairProto);
+    expect(outcome(() => new Graph().addNode("a", [pair] as never))).toBe("DG-005");
+    const g = new Graph();
+    g.addNode("a", [["k", "v"]]);
+    expect(g.nodePropertyList("a")).toEqual([["k", "v"]]);
   });
 });

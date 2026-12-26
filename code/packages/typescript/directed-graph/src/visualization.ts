@@ -316,16 +316,48 @@ function escapeWithin(
 // Callers must already have doubled any backslash, so that a real newline
 // (`\n`) cannot be confused with a backslash followed by "n" (`\\n`).
 
+//
+// A third review added what still looked like nothing or like something
+// else: every space separator except the ASCII space (U+00A0, U+1680,
+// U+2000..U+200A, U+202F, U+205F, U+3000 -- category Zs, a closed list since
+// Unicode 4), the Braille blank U+2800, the object replacement character
+// U+FFFC, private-use code points (Co) and unassigned ones (Cn, noncharacters
+// included). A combining mark (M) is escaped when it starts the text or
+// follows an escape, where it would otherwise attach to a quote, a bar or the
+// last letter of `\uXXXX`.
+
 const CONTROL_CHARACTERS =
-  /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}\p{Default_Ignorable_Code_Point}\p{Bidi_Control}]/gu;
+  /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}\p{Co}\p{Cn}\p{Default_Ignorable_Code_Point}\p{Bidi_Control}\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000\u2800\ufffc]/gu;
+
+/** A combining mark of any kind. */
+const MARK = /[\p{M}]/u;
+
+function escapeOne(ch: string): string {
+  if (ch === "\n") return "\\n";
+  if (ch === "\r") return "\\r";
+  const code = ch.codePointAt(0) as number;
+  return code > 0xffff ? `\\u{${code.toString(16)}}` : `\\u${code.toString(16).padStart(4, "0")}`;
+}
 
 function escapeControls(text: string): string {
-  return text.replace(CONTROL_CHARACTERS, (ch) => {
-    if (ch === "\n") return "\\n";
-    if (ch === "\r") return "\\r";
-    const code = ch.codePointAt(0) as number;
-    return code > 0xffff ? `\\u{${code.toString(16)}}` : `\\u${code.toString(16).padStart(4, "0")}`;
-  });
+  // Text with no combining mark needs one pass.
+  if (!MARK.test(text)) return text.replace(CONTROL_CHARACTERS, escapeOne);
+  // Otherwise walk it by code point, so a mark at the start or after an
+  // escape is escaped too. (`replace` with a global expression always starts
+  // at index 0, so reusing CONTROL_CHARACTERS per character is safe.)
+  let out = "";
+  let afterEscape = true;
+  for (const ch of text) {
+    const escaped = ch.replace(CONTROL_CHARACTERS, escapeOne);
+    if (escaped !== ch || (afterEscape && MARK.test(ch))) {
+      out += escaped === ch ? escapeOne(ch) : escaped;
+      afterEscape = true;
+    } else {
+      out += ch;
+      afterEscape = false;
+    }
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------

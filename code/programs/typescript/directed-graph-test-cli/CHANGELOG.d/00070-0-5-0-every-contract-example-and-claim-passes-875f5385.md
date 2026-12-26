@@ -67,3 +67,9 @@
   host-capability classes (only `./x.js` imports, no `eval`, `Function`,
   `require`, `process`, ...) and for CWE-1333 (every regex literal is a
   character class or fixed text).
+- Review round 3 regressions in `tests/red-team.test.ts` (§10 and §3):
+  blanks and leading marks escaped; unreachable internal state; subclass
+  overrides never called; a stack-exhaustion sweep across both removals
+  (every depth across the edge must leave the graph unchanged or finished);
+  `isValidName` with hostile limits; inherited array elements. The three
+  structural ones fail on the previous package.

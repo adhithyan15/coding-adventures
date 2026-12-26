@@ -117,6 +117,11 @@ hostile (`src/input.ts`):
   through the frozen prototype methods, so an override on an instance or a
   subclass is never called, and check every name, label and edge end; a
   graph that fails is refused with `InvalidOptionError`.
+- **Private state.** Internal maps are `#private` fields and internal calls
+  never go through overridable methods, so neither an outside write nor a
+  subclass can change what the package stores, checks or draws.
+- **Removals are all-or-nothing even when the stack runs out.** A `RangeError`
+  from a nearly full call stack leaves the graph as it was.
 - **Out of scope:** calling a method with a `this` that is not a graph
   (`Graph.prototype.nodes.call({})`) throws `TypeError`, as built-in methods
   such as `Map.prototype.get.call({})` do.
@@ -244,10 +249,13 @@ toMermaid(g);
 | `toMermaid` | ids are `n0`, `n1`, ...; names appear only as entity-coded labels; `initial` must name a node; `maxOutputBytes` defaults to 16 MiB |
 | `toAsciiTable` | `\`, `\|`, `,`, a leading `-`, spaces at either end and invisible characters are escaped; `maxOutputBytes` defaults to 16 MiB |
 
-Every control, format, bidirectional or otherwise invisible code point
-(Unicode Cc, Cf, Zl, Zp, Cs, Default_Ignorable_Code_Point, Bidi_Control --
+Every control, format, bidirectional, blank or otherwise invisible code point
+(Unicode Cc, Cf, Zl, Zp, Cs, Co, Cn, Default_Ignorable_Code_Point,
+Bidi_Control, every space separator but U+0020, U+2800 and U+FFFC --
 variation selectors and Hangul fillers included) is shown as `\uXXXX` or
-`\u{XXXXX}` in DOT and the table. Inside a labeled arrow's label, `\` and `,`
+`\u{XXXXX}` in DOT and the table, and so is a combining mark that starts a
+name or follows an escape. Look-alike letters (Latin "a", Cyrillic "а") and
+Unicode normalization ("é" against "e" plus U+0301) are out of scope. Inside a labeled arrow's label, `\` and `,`
 are escaped so one label never reads as two. In the table, a cell starting
 with `-` and spaces at either end of a name are escaped. DOT's graph `name` and attribute values must be well-formed text of at
 most 4096 bytes. A pair's labels are escaped one at a time against the budget,

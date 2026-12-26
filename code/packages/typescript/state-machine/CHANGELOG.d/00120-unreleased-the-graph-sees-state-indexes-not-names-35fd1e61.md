@@ -18,3 +18,5 @@
 - Each copy is bounded: reading stops one item past the state, symbol or
   transition limit, so an endless or enormous iterable is refused with the
   limit's error instead of being read until memory runs out.
+- Transition keys and targets must be strings (`INVALID_NAME`): an object
+  key could answer `split()` differently when validated and when stored.

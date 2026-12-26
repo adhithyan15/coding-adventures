@@ -122,6 +122,23 @@ in `tests/red-team.test.ts`:
   `/ +$/`, which can backtrack quadratically; a source guard now keeps every
   regular expression in the package to a character class or fixed text.
 
+A third review round found, and these are now fixed and tested:
+
+- Blank characters other than the ASCII space (U+00A0, U+2003, U+3000,
+  U+2800, ...), private-use and unassigned code points, U+FFFC, and a
+  combining mark at the start of a name were written raw.
+- Internal state was TypeScript-private only, and internal calls went
+  through overridable methods: `Graph.prototype.edges` called
+  `this.edgesWeighted()`, so a subclass drew edges not in the graph, and a
+  subclass's `hasEdge` made `addEdge` throw the caller's error. State is now
+  in `#private` fields; internal calls are non-virtual.
+- Stack exhaustion during `LabeledDirectedGraph.removeEdge`/`removeNode`
+  (and inside `Graph.removeEdge`) left the graph half-changed for good.
+  Byte counts are taken before the first change, and the labeled graph
+  restores its labels if the inner graph throws.
+- `isValidName(text, max)` coerced a non-number `max` with the caller's code.
+- A property list read inherited array elements (holes).
+
 ### Migration
 
 Callers whose names can hold anything (state-machine, cli-builder) now give

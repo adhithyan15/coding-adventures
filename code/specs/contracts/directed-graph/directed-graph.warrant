@@ -131,8 +131,11 @@
 --
 -- DOT and the ASCII table also write every invisible or text-reordering code point as an escape,
 -- so that a diagram cannot read differently from what it says: every code point of general
--- category Cc, Cf, Zl, Zp or Cs, or with the property Default_Ignorable_Code_Point or
--- Bidi_Control (variation selectors and Hangul fillers included).  A BMP code point is written
+-- category Cc, Cf, Zl, Zp, Cs, Co or Cn, or with the property Default_Ignorable_Code_Point or
+-- Bidi_Control (variation selectors and Hangul fillers included), every space separator (Zs)
+-- except U+0020, U+2800 and U+FFFC; and a combining mark (M) at the start of a name or label
+-- or right after an escape.  Homoglyphs (Latin "a" and Cyrillic "а") and Unicode
+-- normalization are out of scope: "é" and "e\u0301" are different names and look alike.  A BMP code point is written
 -- `\uXXXX` (four lowercase hex digits), one above it `\u{X..}`, and LF and CR as `\n` and `\r`.
 -- Section 3 accepts the ones it does not refuse.  (The classes follow the Unicode version of the
 -- implementation's runtime; a lane records it.)

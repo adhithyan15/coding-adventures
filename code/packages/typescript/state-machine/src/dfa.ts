@@ -255,6 +255,14 @@ export class DFA {
     states = new Set(copyBounded(states, checkStates));
     alphabet = new Set(copyBounded(alphabet, checkSymbols));
     transitions = new Map(copyBounded(transitions, checkTransitionCount));
+    // A key or target that is not a string could answer `split` differently
+    // each time it is asked (a review showed one validated as a -> b and
+    // stored as c -> b), so only strings are taken.
+    for (const [key, target] of transitions) {
+      if (typeof key !== "string" || typeof target !== "string") {
+        throw new StateMachineError(SmError.INVALID_NAME, "A transition key and target must be strings");
+      }
+    }
     accepting = new Set(copyBounded(accepting, checkStates));
     actions = actions === undefined ? undefined : new Map(copyBounded(actions, checkTransitionCount));
 

@@ -18,7 +18,7 @@
  * - `_reverse.get(v)`  = the nodes that point TO `v`, with the same weights
  *
  * Every node has an entry in both maps, even with no edges, so
- * `this._forward.has(node)` is the canonical "does this node exist?" check.
+ * `this.#forward.has(node)` is the canonical "does this node exist?" check.
  *
  * Why two maps? Many algorithms walk edges in *both* directions:
  *
@@ -283,50 +283,50 @@ export interface GraphOptions {
 const GRAPHS = new WeakSet<object>();
 
 export class Graph {
-  private readonly _forward: Map<string, Map<string, number>> = new Map();
-  private readonly _reverse: Map<string, Map<string, number>> = new Map();
-  private readonly _graphProperties: PropertyMap = new Map();
-  private readonly _nodeProperties: Map<string, PropertyMap> = new Map();
+  readonly #forward: Map<string, Map<string, number>> = new Map();
+  readonly #reverse: Map<string, Map<string, number>> = new Map();
+  readonly #graphProperties: PropertyMap = new Map();
+  readonly #nodeProperties: Map<string, PropertyMap> = new Map();
 
   // Edge property lists are found by two lookups, from -> to -> list. Joining
   // the two names into one string key cannot work (CWE-1289): any separator
   // could also occur inside a name. The weight is NOT kept here; it lives in
   // the adjacency maps, and `edgeProperties` adds it on the way out.
-  private readonly _edgeProperties: Map<string, Map<string, PropertyMap>> = new Map();
+  readonly #edgeProperties: Map<string, Map<string, PropertyMap>> = new Map();
 
-  private readonly _allowSelfLoops: boolean;
-  private readonly _limits: GraphLimits;
-  private _edgeCount = 0;
-  private _propertyBytes = 0;
-  private readonly _meter: StepMeter;
+  readonly #allowSelfLoops: boolean;
+  readonly #limits: GraphLimits;
+  #edgeCount = 0;
+  #propertyBytes = 0;
+  readonly #meter: StepMeter;
 
   constructor(options?: GraphOptions) {
     // Options are read once each; options that cannot be read (a Proxy, a
     // getter that throws, a number) are InvalidLimitError, because the
     // limits are what they configure.
     const fields = readFields(options, ["allowSelfLoops", "limits", "meter"], () => new InvalidLimitError());
-    this._limits = resolveLimits(fields?.limits as Partial<GraphLimits> | undefined);
-    this._allowSelfLoops = fields?.allowSelfLoops === true;
-    this._meter = safeMeter(fields?.meter);
+    this.#limits = resolveLimits(fields?.limits as Partial<GraphLimits> | undefined);
+    this.#allowSelfLoops = fields?.allowSelfLoops === true;
+    this.#meter = safeMeter(fields?.meter);
     GRAPHS.add(this);
   }
 
   /** Whether `addEdge(a, a)` is allowed. */
   get allowSelfLoops(): boolean {
-    return this._allowSelfLoops;
+    return this.#allowSelfLoops;
   }
 
   /** The limits this graph was built with. */
   get limits(): GraphLimits {
-    return this._limits;
+    return this.#limits;
   }
 
   // ------------------------------------------------------------------
   // Checks shared by the mutators
   // ------------------------------------------------------------------
 
-  private checkName(name: unknown): asserts name is string {
-    if (!isValidName(name, this._limits.maxNameBytes)) throw new InvalidNameError();
+  #checkName(name: unknown): asserts name is string {
+    if (!isValidName(name, this.#limits.maxNameBytes)) throw new InvalidNameError();
   }
 
   /**
@@ -336,29 +336,29 @@ export class Graph {
    * A key may appear once. `forEdge` also refuses the key "weight", which
    * `addEdge` takes as its own argument.
    */
-  private checkProperties(
+  #checkProperties(
     input: GraphPropertyInput,
     forEdge: boolean,
   ): (readonly [string, GraphPropertyValue])[] {
     // A fresh copy, read once (input.ts): what is checked below is exactly
     // what is stored, however the caller's object behaves.
-    const entries = readPropertyInput(input, this._limits.maxProperties);
+    const entries = readPropertyInput(input, this.#limits.maxProperties);
     const seen = new Set<string>();
     for (const [key, value] of entries) {
-      if (typeof key !== "string" || !isValidName(key, this._limits.maxNameBytes) || seen.has(key)) {
+      if (typeof key !== "string" || !isValidName(key, this.#limits.maxNameBytes) || seen.has(key)) {
         throw new InvalidPropertyError();
       }
       if (forEdge && key === "weight") throw new InvalidPropertyError();
-      this.checkValue(value);
+      this.#checkValue(value);
       seen.add(key);
     }
     return entries as [string, GraphPropertyValue][];
   }
 
-  private checkValue(value: unknown): asserts value is GraphPropertyValue {
+  #checkValue(value: unknown): asserts value is GraphPropertyValue {
     if (value === null || typeof value === "boolean") return;
     if (typeof value === "number" && Number.isFinite(value)) return;
-    if (typeof value === "string" && isWellFormed(value) && utf8Length(value) <= this._limits.maxValueBytes) return;
+    if (typeof value === "string" && isWellFormed(value) && utf8Length(value) <= this.#limits.maxValueBytes) return;
     throw new InvalidPropertyError();
   }
 
@@ -366,7 +366,7 @@ export class Graph {
    * Checks that merging `entries` into `existing` stays within the property
    * limits, and returns the change in `_propertyBytes` it would make.
    */
-  private propertyGrowth(
+  #propertyGrowth(
     existing: PropertyMap | undefined,
     entries: readonly (readonly [string, GraphPropertyValue])[],
   ): number {
@@ -381,12 +381,12 @@ export class Graph {
         growth += valueBytes(value) - valueBytes(old as GraphPropertyValue);
       }
     }
-    if (count > this._limits.maxProperties) throw new PropertyLimitExceededError();
-    if (this._propertyBytes + growth > this._limits.maxPropertyBytes) throw new PropertyLimitExceededError();
+    if (count > this.#limits.maxProperties) throw new PropertyLimitExceededError();
+    if (this.#propertyBytes + growth > this.#limits.maxPropertyBytes) throw new PropertyLimitExceededError();
     return growth;
   }
 
-  private static listBytes(map: PropertyMap | undefined): number {
+  static #listBytes(map: PropertyMap | undefined): number {
     let bytes = 0;
     if (map !== undefined) for (const [k, v] of map) bytes += utf8Length(k) + valueBytes(v);
     return bytes;
@@ -404,71 +404,79 @@ export class Graph {
    * `NodeLimitExceededError`, `PropertyLimitExceededError`.
    */
   addNode(node: string, properties: GraphPropertyInput = {}): void {
-    this.checkName(node);
-    const entries = this.checkProperties(properties, false);
-    const isNew = !this._forward.has(node);
-    if (isNew && this._forward.size + 1 > this._limits.maxNodes) throw new NodeLimitExceededError();
-    const existing = this._nodeProperties.get(node);
-    const growth = this.propertyGrowth(existing, entries);
+    this.#checkName(node);
+    const entries = this.#checkProperties(properties, false);
+    const isNew = !this.#forward.has(node);
+    if (isNew && this.#forward.size + 1 > this.#limits.maxNodes) throw new NodeLimitExceededError();
+    const existing = this.#nodeProperties.get(node);
+    const growth = this.#propertyGrowth(existing, entries);
     // Every check passed: now change the graph.
-    if (isNew) this.insertNode(node);
-    const bag = this._nodeProperties.get(node) as PropertyMap;
+    if (isNew) this.#insertNode(node);
+    const bag = this.#nodeProperties.get(node) as PropertyMap;
     for (const [key, value] of entries) bag.set(key, value);
-    this._propertyBytes += growth;
+    this.#propertyBytes += growth;
   }
 
-  private insertNode(node: string): void {
-    this._forward.set(node, new Map());
-    this._reverse.set(node, new Map());
-    this._nodeProperties.set(node, new Map());
-    this._edgeProperties.set(node, new Map());
+  #insertNode(node: string): void {
+    this.#forward.set(node, new Map());
+    this.#reverse.set(node, new Map());
+    this.#nodeProperties.set(node, new Map());
+    this.#edgeProperties.set(node, new Map());
   }
 
   /** Removes a node and every edge that touches it. `NodeNotFoundError` if
    * the node is not there. */
   removeNode(node: string): void {
-    const out = this._forward.get(node);
+    const out = this.#forward.get(node);
     if (out === undefined) throw new NodeNotFoundError();
-    const into = this._reverse.get(node) as Map<string, number>;
-    let freed = Graph.listBytes(this._nodeProperties.get(node));
+    const into = this.#reverse.get(node) as Map<string, number>;
+    // Everything that runs code of ours -- counting the bytes to free -- is
+    // done before the first change. A RangeError from a nearly full call
+    // stack can then only strike while the graph is still whole; the
+    // changes below are built-in Map operations and plain arithmetic.
+    let freed = Graph.#listBytes(this.#nodeProperties.get(node));
+    let edges = 0;
     for (const successor of out.keys()) {
-      (this._reverse.get(successor) as Map<string, number>).delete(node);
-      freed += Graph.listBytes(this._edgeProperties.get(node)?.get(successor));
-      this._edgeCount -= 1;
+      freed += Graph.#listBytes(this.#edgeProperties.get(node)?.get(successor));
+      edges += 1;
     }
     for (const predecessor of into.keys()) {
       if (predecessor === node) continue; // a self-loop, counted above
-      (this._forward.get(predecessor) as Map<string, number>).delete(node);
-      const bags = this._edgeProperties.get(predecessor) as Map<string, PropertyMap>;
-      freed += Graph.listBytes(bags.get(node));
-      bags.delete(node);
-      this._edgeCount -= 1;
+      freed += Graph.#listBytes(this.#edgeProperties.get(predecessor)?.get(node));
+      edges += 1;
     }
-    this._forward.delete(node);
-    this._reverse.delete(node);
-    this._nodeProperties.delete(node);
-    this._edgeProperties.delete(node);
-    this._propertyBytes -= freed;
+    for (const successor of out.keys()) (this.#reverse.get(successor) as Map<string, number>).delete(node);
+    for (const predecessor of into.keys()) {
+      if (predecessor === node) continue;
+      (this.#forward.get(predecessor) as Map<string, number>).delete(node);
+      (this.#edgeProperties.get(predecessor) as Map<string, PropertyMap>).delete(node);
+    }
+    this.#edgeCount -= edges;
+    this.#forward.delete(node);
+    this.#reverse.delete(node);
+    this.#nodeProperties.delete(node);
+    this.#edgeProperties.delete(node);
+    this.#propertyBytes -= freed;
   }
 
   /** True if the node is in the graph. Any string may be asked about. */
   hasNode(node: string): boolean {
-    return this._forward.has(node);
+    return this.#forward.has(node);
   }
 
   /** All nodes, in canonical order. */
   nodes(): string[] {
-    return sortedText(this._forward.keys());
+    return sortedText(this.#forward.keys());
   }
 
   /** The number of nodes. */
   get size(): number {
-    return this._forward.size;
+    return this.#forward.size;
   }
 
   /** The number of edges. */
   get edgeCount(): number {
-    return this._edgeCount;
+    return this.#edgeCount;
   }
 
   // ------------------------------------------------------------------
@@ -486,62 +494,64 @@ export class Graph {
    * `EdgeLimitExceededError`, `PropertyLimitExceededError`.
    */
   addEdge(fromNode: string, toNode: string, weight = 1.0, properties: GraphPropertyInput = {}): void {
-    this.checkName(fromNode);
-    this.checkName(toNode);
+    this.#checkName(fromNode);
+    this.#checkName(toNode);
     if (typeof weight !== "number" || !Number.isFinite(weight)) throw new InvalidWeightError();
-    const entries = this.checkProperties(properties, true);
-    if (fromNode === toNode && !this._allowSelfLoops) throw new SelfLoopError();
-    let nodesAfter = this._forward.size;
-    if (!this._forward.has(fromNode)) nodesAfter += 1;
-    if (toNode !== fromNode && !this._forward.has(toNode)) nodesAfter += 1;
-    if (nodesAfter > this._limits.maxNodes) throw new NodeLimitExceededError();
-    const isNew = !this.hasEdge(fromNode, toNode);
-    if (isNew && this._edgeCount + 1 > this._limits.maxEdges) throw new EdgeLimitExceededError();
-    const existing = this._edgeProperties.get(fromNode)?.get(toNode);
-    const growth = this.propertyGrowth(existing, entries);
+    const entries = this.#checkProperties(properties, true);
+    if (fromNode === toNode && !this.#allowSelfLoops) throw new SelfLoopError();
+    let nodesAfter = this.#forward.size;
+    if (!this.#forward.has(fromNode)) nodesAfter += 1;
+    if (toNode !== fromNode && !this.#forward.has(toNode)) nodesAfter += 1;
+    if (nodesAfter > this.#limits.maxNodes) throw new NodeLimitExceededError();
+    const isNew = !Graph.prototype.hasEdge.call(this, fromNode, toNode);
+    if (isNew && this.#edgeCount + 1 > this.#limits.maxEdges) throw new EdgeLimitExceededError();
+    const existing = this.#edgeProperties.get(fromNode)?.get(toNode);
+    const growth = this.#propertyGrowth(existing, entries);
     // Every check passed: now change the graph.
-    if (!this._forward.has(fromNode)) this.insertNode(fromNode);
-    if (!this._forward.has(toNode)) this.insertNode(toNode);
-    (this._forward.get(fromNode) as Map<string, number>).set(toNode, weight);
-    (this._reverse.get(toNode) as Map<string, number>).set(fromNode, weight);
-    const bags = this._edgeProperties.get(fromNode) as Map<string, PropertyMap>;
+    if (!this.#forward.has(fromNode)) this.#insertNode(fromNode);
+    if (!this.#forward.has(toNode)) this.#insertNode(toNode);
+    (this.#forward.get(fromNode) as Map<string, number>).set(toNode, weight);
+    (this.#reverse.get(toNode) as Map<string, number>).set(fromNode, weight);
+    const bags = this.#edgeProperties.get(fromNode) as Map<string, PropertyMap>;
     let bag = bags.get(toNode);
     if (bag === undefined) {
       bag = new Map();
       bags.set(toNode, bag);
     }
     for (const [key, value] of entries) bag.set(key, value);
-    if (isNew) this._edgeCount += 1;
-    this._propertyBytes += growth;
+    if (isNew) this.#edgeCount += 1;
+    this.#propertyBytes += growth;
   }
 
   /** Removes one edge; both nodes stay. `EdgeNotFoundError` if the edge is
    * not there, even when a node is missing too. */
   removeEdge(fromNode: string, toNode: string): void {
-    if (!this.hasEdge(fromNode, toNode)) throw new EdgeNotFoundError();
-    (this._forward.get(fromNode) as Map<string, number>).delete(toNode);
-    (this._reverse.get(toNode) as Map<string, number>).delete(fromNode);
-    const bags = this._edgeProperties.get(fromNode) as Map<string, PropertyMap>;
-    this._propertyBytes -= Graph.listBytes(bags.get(toNode));
+    if (!Graph.prototype.hasEdge.call(this, fromNode, toNode)) throw new EdgeNotFoundError();
+    // Count first, change after (see removeNode).
+    const bags = this.#edgeProperties.get(fromNode) as Map<string, PropertyMap>;
+    const freed = Graph.#listBytes(bags.get(toNode));
+    (this.#forward.get(fromNode) as Map<string, number>).delete(toNode);
+    (this.#reverse.get(toNode) as Map<string, number>).delete(fromNode);
     bags.delete(toNode);
-    this._edgeCount -= 1;
+    this.#propertyBytes -= freed;
+    this.#edgeCount -= 1;
   }
 
   /** True if the edge `fromNode -> toNode` is in the graph. */
   hasEdge(fromNode: string, toNode: string): boolean {
-    return this._forward.get(fromNode)?.has(toNode) ?? false;
+    return this.#forward.get(fromNode)?.has(toNode) ?? false;
   }
 
   /** All edges as `[from, to]`, in canonical order of (from, to). */
   edges(): [string, string][] {
-    return this.edgesWeighted().map(([a, b]) => [a, b]);
+    return Graph.prototype.edgesWeighted.call(this).map(([a, b]) => [a, b]);
   }
 
   /** All edges with their weights, in canonical order of (from, to). */
   edgesWeighted(): WeightedEdge[] {
     const result: WeightedEdge[] = [];
-    for (const from of sortedText(this._forward.keys())) {
-      const out = this._forward.get(from) as Map<string, number>;
+    for (const from of sortedText(this.#forward.keys())) {
+      const out = this.#forward.get(from) as Map<string, number>;
       for (const to of sortedText(out.keys())) result.push([from, to, out.get(to) as number]);
     }
     return result;
@@ -549,7 +559,7 @@ export class Graph {
 
   /** The weight of an edge. `EdgeNotFoundError` if it is not there. */
   edgeWeight(fromNode: string, toNode: string): number {
-    const weight = this._forward.get(fromNode)?.get(toNode);
+    const weight = this.#forward.get(fromNode)?.get(toNode);
     if (weight === undefined) throw new EdgeNotFoundError();
     return weight;
   }
@@ -560,41 +570,41 @@ export class Graph {
 
   /** The graph's properties as an object, keys in canonical order. */
   graphProperties(): GraphPropertyBag {
-    return bagOf(this.graphPropertyList());
+    return bagOf(Graph.prototype.graphPropertyList.call(this));
   }
 
   /** The graph's properties as sorted `[key, value]` pairs. */
   graphPropertyList(): [string, GraphPropertyValue][] {
-    return sortedEntries(this._graphProperties);
+    return sortedEntries(this.#graphProperties);
   }
 
   /** Sets one graph property. `InvalidPropertyError`,
    * `PropertyLimitExceededError`. */
   setGraphProperty(key: string, value: GraphPropertyValue): void {
-    const entries = this.checkProperties([[key, value]], false);
-    this._propertyBytes += this.propertyGrowth(this._graphProperties, entries);
-    this._graphProperties.set(key, value);
+    const entries = this.#checkProperties([[key, value]], false);
+    this.#propertyBytes += this.#propertyGrowth(this.#graphProperties, entries);
+    this.#graphProperties.set(key, value);
   }
 
   /** Removes one graph property; a missing key changes nothing. */
   removeGraphProperty(key: string): void {
-    Graph.removeFrom(this._graphProperties, key, this);
+    Graph.#removeFrom(this.#graphProperties, key, this);
   }
 
-  private static removeFrom(map: PropertyMap, key: string, graph: Graph): void {
+  static #removeFrom(map: PropertyMap, key: string, graph: Graph): void {
     if (!map.has(key)) return;
-    graph._propertyBytes -= utf8Length(key) + valueBytes(map.get(key) as GraphPropertyValue);
+    graph.#propertyBytes -= utf8Length(key) + valueBytes(map.get(key) as GraphPropertyValue);
     map.delete(key);
   }
 
   /** A node's properties as an object. `NodeNotFoundError`. */
   nodeProperties(node: string): GraphPropertyBag {
-    return bagOf(this.nodePropertyList(node));
+    return bagOf(Graph.prototype.nodePropertyList.call(this, node));
   }
 
   /** A node's properties as sorted pairs. `NodeNotFoundError`. */
   nodePropertyList(node: string): [string, GraphPropertyValue][] {
-    const map = this._nodeProperties.get(node);
+    const map = this.#nodeProperties.get(node);
     if (map === undefined) throw new NodeNotFoundError();
     return sortedEntries(map);
   }
@@ -602,18 +612,18 @@ export class Graph {
   /** Sets one node property. `NodeNotFoundError`, `InvalidPropertyError`,
    * `PropertyLimitExceededError`. */
   setNodeProperty(node: string, key: string, value: GraphPropertyValue): void {
-    const map = this._nodeProperties.get(node);
+    const map = this.#nodeProperties.get(node);
     if (map === undefined) throw new NodeNotFoundError();
-    const entries = this.checkProperties([[key, value]], false);
-    this._propertyBytes += this.propertyGrowth(map, entries);
+    const entries = this.#checkProperties([[key, value]], false);
+    this.#propertyBytes += this.#propertyGrowth(map, entries);
     map.set(key, value);
   }
 
   /** Removes one node property. `NodeNotFoundError`. */
   removeNodeProperty(node: string, key: string): void {
-    const map = this._nodeProperties.get(node);
+    const map = this.#nodeProperties.get(node);
     if (map === undefined) throw new NodeNotFoundError();
-    Graph.removeFrom(map, key, this);
+    Graph.#removeFrom(map, key, this);
   }
 
   // ------------------------------------------------------------------
@@ -623,14 +633,14 @@ export class Graph {
 
   /** An edge's properties as an object, "weight" included. */
   edgeProperties(fromNode: string, toNode: string): GraphPropertyBag {
-    return bagOf(this.edgePropertyList(fromNode, toNode));
+    return bagOf(Graph.prototype.edgePropertyList.call(this, fromNode, toNode));
   }
 
   /** An edge's properties as sorted pairs, "weight" included.
    * `EdgeNotFoundError`. */
   edgePropertyList(fromNode: string, toNode: string): [string, GraphPropertyValue][] {
-    const weight = this.edgeWeight(fromNode, toNode);
-    const map = new Map(this._edgeProperties.get(fromNode)?.get(toNode));
+    const weight = Graph.prototype.edgeWeight.call(this, fromNode, toNode);
+    const map = new Map(this.#edgeProperties.get(fromNode)?.get(toNode));
     map.set("weight", weight);
     return sortedEntries(map);
   }
@@ -639,33 +649,33 @@ export class Graph {
    * (`InvalidWeightError`). `EdgeNotFoundError`, `InvalidPropertyError`,
    * `PropertyLimitExceededError`. */
   setEdgeProperty(fromNode: string, toNode: string, key: string, value: GraphPropertyValue): void {
-    if (!this.hasEdge(fromNode, toNode)) throw new EdgeNotFoundError();
+    if (!Graph.prototype.hasEdge.call(this, fromNode, toNode)) throw new EdgeNotFoundError();
     if (key === "weight") {
       if (typeof value !== "number" || !Number.isFinite(value)) throw new InvalidWeightError();
-      this.setWeight(fromNode, toNode, value);
+      this.#setWeight(fromNode, toNode, value);
       return;
     }
-    const map = (this._edgeProperties.get(fromNode) as Map<string, PropertyMap>).get(toNode) as PropertyMap;
-    const entries = this.checkProperties([[key, value]], false);
-    this._propertyBytes += this.propertyGrowth(map, entries);
+    const map = (this.#edgeProperties.get(fromNode) as Map<string, PropertyMap>).get(toNode) as PropertyMap;
+    const entries = this.#checkProperties([[key, value]], false);
+    this.#propertyBytes += this.#propertyGrowth(map, entries);
     map.set(key, value);
   }
 
   /** Removes one edge property; removing "weight" resets the weight to 1.
    * `EdgeNotFoundError`. */
   removeEdgeProperty(fromNode: string, toNode: string, key: string): void {
-    if (!this.hasEdge(fromNode, toNode)) throw new EdgeNotFoundError();
+    if (!Graph.prototype.hasEdge.call(this, fromNode, toNode)) throw new EdgeNotFoundError();
     if (key === "weight") {
-      this.setWeight(fromNode, toNode, 1.0);
+      this.#setWeight(fromNode, toNode, 1.0);
       return;
     }
-    const map = (this._edgeProperties.get(fromNode) as Map<string, PropertyMap>).get(toNode) as PropertyMap;
-    Graph.removeFrom(map, key, this);
+    const map = (this.#edgeProperties.get(fromNode) as Map<string, PropertyMap>).get(toNode) as PropertyMap;
+    Graph.#removeFrom(map, key, this);
   }
 
-  private setWeight(fromNode: string, toNode: string, weight: number): void {
-    (this._forward.get(fromNode) as Map<string, number>).set(toNode, weight);
-    (this._reverse.get(toNode) as Map<string, number>).set(fromNode, weight);
+  #setWeight(fromNode: string, toNode: string, weight: number): void {
+    (this.#forward.get(fromNode) as Map<string, number>).set(toNode, weight);
+    (this.#reverse.get(toNode) as Map<string, number>).set(fromNode, weight);
   }
 
   // ------------------------------------------------------------------
@@ -675,7 +685,7 @@ export class Graph {
   /** The nodes with an edge into `node`, in canonical order.
    * `NodeNotFoundError`. */
   predecessors(node: string): string[] {
-    const into = this._reverse.get(node);
+    const into = this.#reverse.get(node);
     if (into === undefined) throw new NodeNotFoundError();
     return sortedText(into.keys());
   }
@@ -683,7 +693,7 @@ export class Graph {
   /** The nodes `node` has an edge to, in canonical order.
    * `NodeNotFoundError`. */
   successors(node: string): string[] {
-    const out = this._forward.get(node);
+    const out = this.#forward.get(node);
     if (out === undefined) throw new NodeNotFoundError();
     return sortedText(out.keys());
   }
@@ -691,13 +701,13 @@ export class Graph {
   /** The successors with their weights, in canonical order.
    * `NodeNotFoundError`. */
   successorsWeighted(node: string): ReadonlyMap<string, number> {
-    const out = this._forward.get(node);
+    const out = this.#forward.get(node);
     if (out === undefined) throw new NodeNotFoundError();
     return new Map(sortedText(out.keys()).map((n) => [n, out.get(n) as number]));
   }
 
   toString(): string {
-    return `Graph(nodes=${this.size}, edges=${this._edgeCount})`;
+    return `Graph(nodes=${this.size}, edges=${this.#edgeCount})`;
   }
 
   // ------------------------------------------------------------------
@@ -714,7 +724,7 @@ export class Graph {
    * adding and removing nodes keeping a five-node closure running forever.
    * Reported afterwards, it can only count.
    */
-  private metered<T>(run: (step: () => void) => T): T {
+  #metered<T>(run: (step: () => void) => T): T {
     let steps = 0;
     const step = (): void => {
       steps += 1;
@@ -722,7 +732,7 @@ export class Graph {
     try {
       return run(step);
     } finally {
-      this._meter(steps);
+      this.#meter(steps);
     }
   }
 
@@ -738,10 +748,10 @@ export class Graph {
    * `CycleError` if the graph has a cycle; `findCycle()` returns it.
    */
   topologicalSort(): string[] {
-    return this.metered((step) => {
+    return this.#metered((step) => {
       const inDegree = new Map<string, number>();
       const ready = new MinHeap();
-      for (const [node, into] of this._reverse) {
+      for (const [node, into] of this.#reverse) {
         inDegree.set(node, into.size);
         if (into.size === 0) ready.push(node);
       }
@@ -750,21 +760,21 @@ export class Graph {
         const node = ready.pop();
         step();
         result.push(node);
-        for (const successor of (this._forward.get(node) as Map<string, number>).keys()) {
+        for (const successor of (this.#forward.get(node) as Map<string, number>).keys()) {
           step();
           const left = (inDegree.get(successor) as number) - 1;
           inDegree.set(successor, left);
           if (left === 0) ready.push(successor);
         }
       }
-      if (result.length !== this._forward.size) throw new CycleError();
+      if (result.length !== this.#forward.size) throw new CycleError();
       return result;
     });
   }
 
   /** True if some path leads from a node back to itself. */
   hasCycle(): boolean {
-    return this.findCycle() !== null;
+    return Graph.prototype.findCycle.call(this) !== null;
   }
 
   /**
@@ -781,7 +791,7 @@ export class Graph {
    *     BLACK  finished: no cycle passes through it
    */
   findCycle(): string[] | null {
-    return this.metered((step) => {
+    return this.#metered((step) => {
       const position = new Map<string, number>();
       const done = new Set<string>();
       const path: string[] = [];
@@ -790,9 +800,9 @@ export class Graph {
         step();
         position.set(node, path.length);
         path.push(node);
-        frames.push({ successors: sortedText((this._forward.get(node) as Map<string, number>).keys()), next: 0 });
+        frames.push({ successors: sortedText((this.#forward.get(node) as Map<string, number>).keys()), next: 0 });
       };
-      for (const start of sortedText(this._forward.keys())) {
+      for (const start of sortedText(this.#forward.keys())) {
         if (done.has(start)) continue;
         enter(start);
         while (frames.length > 0) {
@@ -821,7 +831,7 @@ export class Graph {
 
   /** Every node reachable from `starts` along `adjacency`, starts included,
    * by one breadth-first search with its own queue. */
-  private reach(
+  #reach(
     starts: Iterable<string>,
     adjacency: Map<string, Map<string, number>>,
     step: () => void,
@@ -844,9 +854,9 @@ export class Graph {
   /** Every node reachable from `node` by one or more edges, in canonical
    * order. NEVER `node` itself, even on a cycle. `NodeNotFoundError`. */
   transitiveClosure(node: string): Set<string> {
-    if (!this._forward.has(node)) throw new NodeNotFoundError();
-    const reached = this.metered((step) =>
-      this.reach((this._forward.get(node) as Map<string, number>).keys(), this._forward, step));
+    if (!this.#forward.has(node)) throw new NodeNotFoundError();
+    const reached = this.#metered((step) =>
+      this.#reach((this.#forward.get(node) as Map<string, number>).keys(), this.#forward, step));
     reached.delete(node);
     return new Set(sortedText(reached));
   }
@@ -854,9 +864,9 @@ export class Graph {
   /** Every node with a path to `node`, in canonical order. NEVER `node`
    * itself. `NodeNotFoundError`. */
   transitiveDependents(node: string): Set<string> {
-    if (!this._reverse.has(node)) throw new NodeNotFoundError();
-    const reached = this.metered((step) =>
-      this.reach((this._reverse.get(node) as Map<string, number>).keys(), this._reverse, step));
+    if (!this.#reverse.has(node)) throw new NodeNotFoundError();
+    const reached = this.#metered((step) =>
+      this.#reach((this.#reverse.get(node) as Map<string, number>).keys(), this.#reverse, step));
     reached.delete(node);
     return new Set(sortedText(reached));
   }
@@ -871,10 +881,10 @@ export class Graph {
    *     └───▶ c ──┘
    */
   independentGroups(): string[][] {
-    return this.metered((step) => {
+    return this.#metered((step) => {
       const inDegree = new Map<string, number>();
       let level: string[] = [];
-      for (const [node, into] of this._reverse) {
+      for (const [node, into] of this.#reverse) {
         inDegree.set(node, into.size);
         if (into.size === 0) level.push(node);
       }
@@ -887,7 +897,7 @@ export class Graph {
         const next: string[] = [];
         for (const node of level) {
           step();
-          for (const successor of (this._forward.get(node) as Map<string, number>).keys()) {
+          for (const successor of (this.#forward.get(node) as Map<string, number>).keys()) {
             step();
             const left = (inDegree.get(successor) as number) - 1;
             inDegree.set(successor, left);
@@ -896,7 +906,7 @@ export class Graph {
         }
         level = next;
       }
-      if (placed !== this._forward.size) throw new CycleError();
+      if (placed !== this.#forward.size) throw new CycleError();
       return groups;
     });
   }
@@ -915,12 +925,12 @@ export class Graph {
     // names no node, so it matches nothing.
     const names = readBounded(
       changed,
-      this._limits.maxNodes,
+      this.#limits.maxNodes,
       () => new NodeLimitExceededError(),
       () => new InvalidNameError(),
     );
-    const present = names.filter((node): node is string => typeof node === "string" && this._forward.has(node));
-    return new Set(sortedText(this.metered((step) => this.reach(present, this._reverse, step))));
+    const present = names.filter((node): node is string => typeof node === "string" && this.#forward.has(node));
+    return new Set(sortedText(this.#metered((step) => this.#reach(present, this.#reverse, step))));
   }
 }
 

@@ -74,6 +74,9 @@ const isLow = (unit: number): boolean => unit >= 0xdc00 && unit <= 0xdfff;
  * character and no lone surrogate. */
 export function isValidName(text: unknown, max: number): text is string {
   if (typeof text !== "string" || text.length === 0) return false;
+  // `max` is compared as a number only: a Symbol or an object with a
+  // throwing `valueOf` must not reach `>`.
+  if (typeof max !== "number") return false;
   // Every UTF-16 unit is at least one byte, so a string with more units than
   // `max` is too long before we look at it any further.
   if (text.length > max) return false;

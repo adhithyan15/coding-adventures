@@ -175,3 +175,16 @@ describe("a DFA reads at most one item past each limit", () => {
       .toThrow("transitions");
   });
 });
+
+describe("a DFA takes only string transition keys and targets", () => {
+  it("refuses an object key that could answer split() differently each time", () => {
+    let calls = 0;
+    const shifty = { split: () => (++calls === 1 ? ["a", "x"] : ["c", "x"]) };
+    const transitions = new Map<unknown, unknown>([[shifty, "b"]]);
+    expect(() => new DFA(new Set(["a", "b", "c"]), new Set(["x"]), transitions as never, "a", new Set()))
+      .toThrow("must be strings");
+    expect(calls).toBe(0);
+    const numeric = new Map<unknown, unknown>([[transitionKey("a", "x"), 7]]);
+    expect(() => new DFA(new Set(["a"]), new Set(["x"]), numeric as never, "a", new Set())).toThrow("must be strings");
+  });
+});

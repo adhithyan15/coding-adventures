@@ -14,7 +14,8 @@
       ["hardening-render", "writes names only as entity-coded labels under synthetic ids"],
       ["fuzz", "finds no undocumented exception, inconsistency or raw control character"],
       ["red-team", "an overridden nodes() or edges() is never called"],
-      ["red-team", "internal maps tampered with a non-string or a ghost edge are refused"] ] },
+      ["red-team", "internal state cannot be reached, so it cannot be tampered with"],
+      ["red-team", "a subclass's overrides are never called by the package itself"] ] },
     { "cwe": 78, "name": "OS command injection", "status": "tested", "evidence": [
       ["cwe-matrix", "the package imports only its own modules and touches no host API"] ] },
     { "cwe": 79, "name": "Cross-site scripting", "status": "excluded",
@@ -68,6 +69,7 @@
     { "cwe": 416, "name": "Use after free", "status": "excluded", "reason": "Garbage-collected; no manual memory." },
     { "cwe": 451, "name": "User interface misrepresentation", "status": "tested", "evidence": [
       ["red-team", "every default-ignorable, format, control or bidi code point is escaped"],
+      ["red-team", "every blank that is not the ASCII space is escaped, and so is a mark that would attach to syntax"],
       ["hardening-render", "in DOT and in the ASCII table"] ] },
     { "cwe": 476, "name": "Null pointer dereference", "status": "tested", "evidence": [
       ["fault-injection", "a name of any wrong type is refused, at every operation that takes one"],
@@ -81,6 +83,7 @@
       ["contract-rules", "orders by code point, not by UTF-16 unit"],
       ["sat-order", "the order formula is satisfiable exactly when the graph has no cycle"] ] },
     { "cwe": 755, "name": "Improper handling of exceptional conditions", "status": "tested", "evidence": [
+      ["red-team", "a removal that runs out of call stack changes nothing, or finishes"],
       ["fault-injection", "reports a non-contract throw and a change despite a refusal"],
       ["fault-injection", "a meter that throws does not change what the graph does"] ] },
     { "cwe": 770, "name": "Allocation without limits", "status": "tested", "evidence": [
@@ -102,7 +105,8 @@
       ["hardening", "refuses NUL in a name outright"] ] },
     { "cwe": 1321, "name": "Prototype pollution", "status": "tested", "evidence": [
       ["contract-rules", "holds a '__proto__' key as data, given as pairs"],
-      ["red-team", "an option inherited through the prototype chain is not an option"] ] },
+      ["red-team", "an option inherited through the prototype chain is not an option"],
+      ["red-team", "a property list reads only its own elements, never an inherited index"] ] },
     { "cwe": 1333, "name": "Inefficient regular expression", "status": "tested", "evidence": [
       ["cwe-matrix", "every regular expression in the package is a single character class or fixed text"] ] }
   ]

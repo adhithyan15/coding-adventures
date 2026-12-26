@@ -7,3 +7,4 @@
   constructor, which built its graph from a second pass.
 - Endless states, alphabet, accepting-state and transition iterables are
   refused after one item past each limit (4097 states pulled, not millions).
+- A shifty object key and a numeric target are refused before any `split()`.
