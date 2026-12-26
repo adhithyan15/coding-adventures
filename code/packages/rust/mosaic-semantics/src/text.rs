@@ -20,8 +20,9 @@
 //! |---|---|---|
 //! | `Save` | accepted | |
 //! | (empty) | [`TextError::Empty`] | a nameless element |
-//! | only spaces, zero-width or format characters, combining marks, private use | [`TextError::Invisible`] | looks and reads as nameless |
-//! | tag characters U+E0000 to U+E007F, annotation controls U+FFF9 to U+FFFB | [`TextError::Forbidden`] | carry text that no one sees |
+//! | only spaces or blank characters, combining marks | [`TextError::Invisible`] | looks and reads as nameless |
+//! | a format character (zero-width space, byte-order mark, tag and annotation characters), bar ZWNJ and ZWJ inside a word | [`TextError::Forbidden`] | carries or hides text that no one sees |
+//! | a private-use character | [`TextError::Forbidden`] | means what a font says, and can carry data |
 //! | a noncharacter such as U+FFFF | [`TextError::Forbidden`] | never valid text |
 //! | a newline, NUL, ESC, any control | [`TextError::Forbidden`] | forges lines in logs and terminals (CWE-117, CWE-150) |
 //! | U+2028, U+2029 | [`TextError::Forbidden`] | line breaks (CWE-117) |
@@ -112,7 +113,8 @@ impl std::error::Error for TextError {}
 /// joiners, which [`check_name`] places, and characters that draw nothing and
 /// have no honest use in a name: the unassigned default-ignorables, the
 /// combining grapheme joiner, the two inherent Khmer vowels and the Khitan
-/// filler. `const` so that
+/// filler. Private-use characters are refused too:
+/// an icon is named by its own label, never by a glyph from an icon font. `const` so that
 /// [`authored_name!`](crate::authored_name) can check at compile time with the
 /// very same rule.
 ///
@@ -149,8 +151,11 @@ const fn is_forbidden(c: u32) -> bool {
             | 0x34F
             | 0x17B4..=0x17B5
             | 0x16FE4
+            | 0xE000..=0xF8FF
             | 0xE0000..=0xE00FF
             | 0xE01F0..=0xE0FFF
+            | 0xF0000..=0xFFFFD
+            | 0x100000..=0x10FFFD
     ) || (c & 0xFFFE) == 0xFFFE
 }
 
@@ -212,7 +217,7 @@ const fn is_misplaced(previous: Option<u32>, c: u32, marks: usize) -> bool {
 }
 
 /// Characters that show or say nothing, though they are not forbidden: white
-/// space, the joiners, other default-ignorables, blank glyphs and private use.
+/// space, the joiners, other default-ignorables, and blank glyphs.
 const fn is_invisible(c: u32) -> bool {
     matches!(
         c,
@@ -230,10 +235,8 @@ const fn is_invisible(c: u32) -> bool {
             | 0x3164
             | 0xFE00..=0xFE0F
             | 0xFFA0
-            | 0xE000..=0xF8FF
             | 0x1D159
             | 0xE0100..=0xE01EF
-            | 0xF0000..=0x10FFFF
     )
 }
 

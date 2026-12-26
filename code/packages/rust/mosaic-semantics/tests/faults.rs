@@ -444,14 +444,7 @@ fn a_secret_has_its_own_cap() {
 #[test]
 fn unspeakable_names_are_refused() {
     let slot = NameSlot::declare("title");
-    for alone in [
-        "\u{0301}",
-        "\u{0301}\u{20DD}",
-        "\u{0E31}",
-        "\u{1D159}",
-        "\u{E000}",
-        "\u{F0000}\u{10FFFD}",
-    ] {
+    for alone in ["\u{0301}", "\u{0301}\u{20DD}", "\u{0E31}", "\u{1D159}"] {
         let refused = slot.name(alone, Origin::Remote).err();
         assert_eq!(refused, Some(TextError::Invisible), "{alone:?}");
     }
@@ -807,4 +800,25 @@ fn marks_neither_lead_nor_pile_up() {
         ("\u{0301}a", 0),
         ("\u{20DD}a", 0),
     ]);
+}
+
+/// Private-use characters mean whatever a font says, or nothing at all, and
+/// there are enough of them to spell any bytes.
+#[test]
+fn a_private_use_byte_alphabet_is_refused() {
+    let payload: String = "hidden instructions"
+        .bytes()
+        .filter_map(|b| char::from_u32(0xE000 + u32::from(b)))
+        .collect();
+    assert_refused_at(&[(&format!("Save{payload}"), 4)]);
+    for c in [
+        '\u{E000}',
+        '\u{F8FF}',
+        '\u{F0000}',
+        '\u{FFFFD}',
+        '\u{100000}',
+        '\u{10FFFD}',
+    ] {
+        assert_refused_at(&[(&format!("Save{c}"), 4), (&format!("{c}Save"), 0)]);
+    }
 }

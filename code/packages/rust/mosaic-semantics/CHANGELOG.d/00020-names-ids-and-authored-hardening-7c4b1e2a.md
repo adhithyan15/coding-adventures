@@ -14,3 +14,4 @@
 - Names refuse the unassigned default-ignorables and a few other characters
   that draw nothing, leading marks, more than eight marks in a row, extra or
   detached variation selectors, and runs of blank letters.
+- Names refuse private-use characters.
