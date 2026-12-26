@@ -13,3 +13,8 @@ dsp-dct         = { path = "../dsp-dct" }
 # header costs no large allocation), a PRNG and the fuzz engine. No runtime
 # dependency is added.
 coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
+# The repository's SAT tools, for the proofs about the frame-size arithmetic
+# (src/limits/proofs.rs).
+bit-blaster = { path = "../bit-blaster" }
+cdcl-sat    = { path = "../cdcl-sat" }
+drat-check  = { path = "../drat-check" }

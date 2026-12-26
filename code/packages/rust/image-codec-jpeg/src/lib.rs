@@ -45,6 +45,8 @@
 //   encoder.rs  — encode_jpeg_inner: assembles complete JFIF file
 //   decoder.rs  — decode_jpeg_inner: parses JFIF and reconstructs pixels
 //   limits.rs   — DecodeLimits: the frame-size checks on untrusted input
+//   upsample.rs — chroma upsampling for subsampled files
+//   error.rs    — JpegError
 //
 // ## Quality parameter
 //
@@ -62,14 +64,17 @@ mod color;
 mod decoder;
 mod encoder;
 mod entropy;
+mod error;
 mod limits;
 mod quantize;
+mod upsample;
 
 use pixel_container::{ImageCodec, PixelContainer};
 
 // Re-export the inner functions for users who want direct access.
 pub use decoder::decode_jpeg_inner;
 pub use encoder::encode_jpeg_inner;
+pub use error::JpegError;
 pub use limits::DecodeLimits;
 
 // ---------------------------------------------------------------------------
@@ -83,7 +88,7 @@ pub use limits::DecodeLimits;
 /// - 8×8 block DCT (via `dsp-dct`)
 /// - Standard Annex K quantization tables with quality factor 1–100
 /// - Standard Annex K Huffman tables (DC/AC, luma/chroma)
-/// - 4:4:4 chroma sampling (no downsampling)
+/// - 4:4:4 chroma sampling on encode; 4:4:4, 4:2:2, 4:4:0 and 4:2:0 on decode
 ///
 /// # Examples
 ///
@@ -109,7 +114,16 @@ impl JpegCodec {
     ///
     /// The quality value is clamped to [1, 100] if out of range.
     pub fn new(quality: u8) -> Self {
-        Self { quality: quality.clamp(1, 100) }
+        Self {
+            quality: quality.clamp(1, 100),
+        }
+    }
+
+    /// Encode, or say why the image cannot be a JPEG.
+    ///
+    /// See [`encode_jpeg_inner`] for the conditions.
+    pub fn try_encode(&self, pixels: &PixelContainer) -> Result<Vec<u8>, JpegError> {
+        encode_jpeg_inner(pixels.width, pixels.height, &pixels.data, self.quality)
     }
 }
 
@@ -118,12 +132,15 @@ impl ImageCodec for JpegCodec {
         "image/jpeg"
     }
 
+    /// The trait cannot report an error, so an image
+    /// [`try_encode`](JpegCodec::try_encode) refuses gives no bytes at all,
+    /// which no decoder accepts.
     fn encode(&self, pixels: &PixelContainer) -> Vec<u8> {
-        encode_jpeg_inner(pixels.width, pixels.height, &pixels.data, self.quality)
+        self.try_encode(pixels).unwrap_or_default()
     }
 
     fn decode(&self, bytes: &[u8]) -> Result<PixelContainer, String> {
-        let (w, h, rgba) = decode_jpeg_inner(bytes)?;
+        let (w, h, rgba) = decode_jpeg_inner(bytes).map_err(|e| e.to_string())?;
         Ok(PixelContainer::from_data(w, h, rgba))
     }
 }
@@ -176,7 +193,7 @@ pub fn decode_jpeg(bytes: &[u8]) -> Result<PixelContainer, String> {
 pub fn decode_jpeg_with_limits(
     bytes: &[u8],
     limits: &DecodeLimits,
-) -> Result<PixelContainer, String> {
+) -> Result<PixelContainer, JpegError> {
     let (w, h, rgba) = decoder::decode_within(bytes, limits)?;
     Ok(PixelContainer::from_data(w, h, rgba))
 }
@@ -206,11 +223,11 @@ mod tests {
 
     #[test]
     fn quality_clamps_to_valid_range() {
-        let c = JpegCodec::new(0);   // below minimum
+        let c = JpegCodec::new(0); // below minimum
         assert_eq!(c.quality, 1, "quality 0 should clamp to 1");
         let c = JpegCodec::new(200); // above maximum
         assert_eq!(c.quality, 100, "quality 200 should clamp to 100");
-        let c = JpegCodec::new(75);  // in range
+        let c = JpegCodec::new(75); // in range
         assert_eq!(c.quality, 75);
     }
 
@@ -221,7 +238,8 @@ mod tests {
         let p = PixelContainer::new(8, 8);
         let jpeg = encode_jpeg(&p);
         assert_eq!(
-            &jpeg[0..2], &[0xFF, 0xD8],
+            &jpeg[0..2],
+            &[0xFF, 0xD8],
             "JPEG must start with SOI (FF D8)"
         );
     }
@@ -232,7 +250,8 @@ mod tests {
         let jpeg = encode_jpeg(&p);
         let n = jpeg.len();
         assert_eq!(
-            &jpeg[n - 2..], &[0xFF, 0xD9],
+            &jpeg[n - 2..],
+            &[0xFF, 0xD9],
             "JPEG must end with EOI (FF D9)"
         );
     }
@@ -249,10 +268,7 @@ mod tests {
 
     #[test]
     fn decode_empty_returns_err() {
-        assert!(
-            decode_jpeg(&[]).is_err(),
-            "empty input should return Err"
-        );
+        assert!(decode_jpeg(&[]).is_err(), "empty input should return Err");
     }
 
     #[test]
@@ -273,7 +289,11 @@ mod tests {
         }
         let jpeg = JpegCodec::new(75).encode(&p);
         // Must be long enough to contain SOI + basic segments + EOI.
-        assert!(jpeg.len() > 100, "encoded JPEG suspiciously short: {} bytes", jpeg.len());
+        assert!(
+            jpeg.len() > 100,
+            "encoded JPEG suspiciously short: {} bytes",
+            jpeg.len()
+        );
         assert_eq!(&jpeg[0..2], &[0xFF, 0xD8]);
         let n = jpeg.len();
         assert_eq!(&jpeg[n - 2..], &[0xFF, 0xD9]);
@@ -288,9 +308,18 @@ mod tests {
         let dr = (ri as i16 - ro as i16).unsigned_abs();
         let dg = (gi as i16 - go as i16).unsigned_abs();
         let db = (bi as i16 - bo as i16).unsigned_abs();
-        assert!(dr <= tol as u16, "{label} R: expected {ri}, got {ro} (diff {dr}, tol {tol})");
-        assert!(dg <= tol as u16, "{label} G: expected {gi}, got {go} (diff {dg}, tol {tol})");
-        assert!(db <= tol as u16, "{label} B: expected {bi}, got {bo} (diff {db}, tol {tol})");
+        assert!(
+            dr <= tol as u16,
+            "{label} R: expected {ri}, got {ro} (diff {dr}, tol {tol})"
+        );
+        assert!(
+            dg <= tol as u16,
+            "{label} G: expected {gi}, got {go} (diff {dg}, tol {tol})"
+        );
+        assert!(
+            db <= tol as u16,
+            "{label} B: expected {bi}, got {bo} (diff {db}, tol {tol})"
+        );
     }
 
     #[test]
@@ -328,7 +357,12 @@ mod tests {
         for y in 0..8u32 {
             for x in 0..8u32 {
                 let (r, g, b, _) = decoded.pixel_at(x, y);
-                check_pixel((50, 180, 50), (r, g, b), 5, &format!("solid green ({x},{y})"));
+                check_pixel(
+                    (50, 180, 50),
+                    (r, g, b),
+                    5,
+                    &format!("solid green ({x},{y})"),
+                );
             }
         }
     }
@@ -346,7 +380,12 @@ mod tests {
         for y in 0..8u32 {
             for x in 0..8u32 {
                 let (r, g, b, _) = decoded.pixel_at(x, y);
-                check_pixel((50, 50, 200), (r, g, b), 5, &format!("solid blue ({x},{y})"));
+                check_pixel(
+                    (50, 50, 200),
+                    (r, g, b),
+                    5,
+                    &format!("solid blue ({x},{y})"),
+                );
             }
         }
     }
@@ -382,7 +421,9 @@ mod tests {
         }
         let codec = JpegCodec::new(100);
         let jpeg = codec.encode(&p);
-        let decoded = codec.decode(&jpeg).expect("roundtrip_quality_100: decode failed");
+        let decoded = codec
+            .decode(&jpeg)
+            .expect("roundtrip_quality_100: decode failed");
         for y in 0..8u32 {
             for x in 0..8u32 {
                 let (r, g, b, _) = decoded.pixel_at(x, y);
@@ -532,11 +573,17 @@ mod tests {
     fn quality_1_encodes_without_panic() {
         // Quality 1 produces the coarsest quantization — just ensure no panic.
         let mut p = PixelContainer::new(8, 8);
-        for y in 0..8 { for x in 0..8 { p.set_pixel(x, y, 128, 128, 128, 255); } }
+        for y in 0..8 {
+            for x in 0..8 {
+                p.set_pixel(x, y, 128, 128, 128, 255);
+            }
+        }
         let jpeg = JpegCodec::new(1).encode(&p);
         assert_eq!(&jpeg[0..2], &[0xFF, 0xD8]);
         // Quality 1 output should still decode without error.
-        let decoded = JpegCodec::new(1).decode(&jpeg).expect("quality-1 decode failed");
+        let decoded = JpegCodec::new(1)
+            .decode(&jpeg)
+            .expect("quality-1 decode failed");
         assert_eq!(decoded.width, 8);
     }
 
@@ -559,12 +606,13 @@ mod tests {
                 p.set_pixel(x, y, (x * 30) as u8, (y * 25) as u8, 100, 255);
             }
         }
-        let jpeg_low  = JpegCodec::new(10).encode(&p);
+        let jpeg_low = JpegCodec::new(10).encode(&p);
         let jpeg_high = JpegCodec::new(90).encode(&p);
         assert!(
             jpeg_high.len() >= jpeg_low.len(),
             "quality-90 ({} bytes) should be >= quality-10 ({} bytes)",
-            jpeg_high.len(), jpeg_low.len()
+            jpeg_high.len(),
+            jpeg_low.len()
         );
     }
 
@@ -574,7 +622,11 @@ mod tests {
     fn decoded_alpha_is_always_255() {
         // JPEG has no transparency. Every decoded pixel should have alpha = 255.
         let mut p = PixelContainer::new(8, 8);
-        for y in 0..8 { for x in 0..8 { p.set_pixel(x, y, 100, 100, 100, 128); } }
+        for y in 0..8 {
+            for x in 0..8 {
+                p.set_pixel(x, y, 100, 100, 100, 128);
+            }
+        }
         let jpeg = encode_jpeg(&p);
         let decoded = decode_jpeg(&jpeg).expect("alpha test decode failed");
         for y in 0..8u32 {

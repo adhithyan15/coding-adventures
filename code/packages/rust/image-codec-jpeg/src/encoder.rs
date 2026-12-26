@@ -32,11 +32,12 @@ use dsp_dct::{dct_2d, DctNorm, DctType};
 
 use crate::color::rgb_to_ycbcr;
 use crate::entropy::{
-    build_huffman_codes, encode_ac, encode_dc, BitWriter, CHROMA_AC_BITS,
-    CHROMA_AC_HUFFVAL, CHROMA_DC_BITS, CHROMA_DC_HUFFVAL, LUMA_AC_BITS,
-    LUMA_AC_HUFFVAL, LUMA_DC_BITS, LUMA_DC_HUFFVAL,
+    build_huffman_codes, encode_ac, encode_dc, BitWriter, CHROMA_AC_BITS, CHROMA_AC_HUFFVAL,
+    CHROMA_DC_BITS, CHROMA_DC_HUFFVAL, LUMA_AC_BITS, LUMA_AC_HUFFVAL, LUMA_DC_BITS,
+    LUMA_DC_HUFFVAL,
 };
-use crate::quantize::{scale_qtable, quantize, CHROMA_QTABLE, LUMA_QTABLE, ZIGZAG};
+use crate::error::JpegError;
+use crate::quantize::{quantize, scale_qtable, CHROMA_QTABLE, LUMA_QTABLE, ZIGZAG};
 
 // ---------------------------------------------------------------------------
 // JFIF marker constants
@@ -45,13 +46,13 @@ use crate::quantize::{scale_qtable, quantize, CHROMA_QTABLE, LUMA_QTABLE, ZIGZAG
 // Every JPEG marker is a two-byte sequence: 0xFF followed by the marker byte.
 // We only write the second byte here; the helper functions prefix 0xFF.
 
-const M_SOI:  u8 = 0xD8; // Start of Image
+const M_SOI: u8 = 0xD8; // Start of Image
 const M_APP0: u8 = 0xE0; // JFIF application extension
-const M_DQT:  u8 = 0xDB; // Define Quantization Table
+const M_DQT: u8 = 0xDB; // Define Quantization Table
 const M_SOF0: u8 = 0xC0; // Start of Frame (baseline DCT)
-const M_DHT:  u8 = 0xC4; // Define Huffman Table
-const M_SOS:  u8 = 0xDA; // Start of Scan
-const M_EOI:  u8 = 0xD9; // End of Image
+const M_DHT: u8 = 0xC4; // Define Huffman Table
+const M_SOS: u8 = 0xDA; // Start of Scan
+const M_EOI: u8 = 0xD9; // End of Image
 
 // ---------------------------------------------------------------------------
 // Segment writing helpers
@@ -85,12 +86,15 @@ fn write_segment(out: &mut Vec<u8>, marker: u8, data: &[u8]) {
 fn build_app0() -> Vec<u8> {
     let mut d = Vec::with_capacity(16);
     d.extend_from_slice(b"JFIF\0"); // 5-byte identifier
-    d.push(0x01); d.push(0x01);     // JFIF version 1.1
-    d.push(0x00);                   // aspect ratio units = no units (just a ratio)
-    d.push(0x00); d.push(0x01);     // X pixel density = 1
-    d.push(0x00); d.push(0x01);     // Y pixel density = 1
-    d.push(0x00);                   // thumbnail width = 0 (no thumbnail)
-    d.push(0x00);                   // thumbnail height = 0
+    d.push(0x01);
+    d.push(0x01); // JFIF version 1.1
+    d.push(0x00); // aspect ratio units = no units (just a ratio)
+    d.push(0x00);
+    d.push(0x01); // X pixel density = 1
+    d.push(0x00);
+    d.push(0x01); // Y pixel density = 1
+    d.push(0x00); // thumbnail width = 0 (no thumbnail)
+    d.push(0x00); // thumbnail height = 0
     d
 }
 
@@ -123,7 +127,7 @@ fn build_dqt(qtable: &[u16; 64], table_id: u8) -> Vec<u8> {
 fn build_sof0(width: u32, height: u32) -> Vec<u8> {
     let mut d = Vec::with_capacity(17);
     d.push(0x08); // Sample precision: 8 bits per component
-    // Image height (2 bytes, big-endian):
+                  // Image height (2 bytes, big-endian):
     d.push((height >> 8) as u8);
     d.push((height & 0xFF) as u8);
     // Image width (2 bytes, big-endian):
@@ -171,7 +175,7 @@ fn build_sos_header() -> Vec<u8> {
     d.push(0x03); // Number of components in scan: 3
 
     // Component 1: Y — DC table 0, AC table 0 (luma)
-    d.push(0x01);         // Component ID
+    d.push(0x01); // Component ID
     d.push(0); // DC table 0 | AC table 0
 
     // Component 2: Cb — DC table 1, AC table 1 (chroma)
@@ -191,35 +195,66 @@ fn build_sos_header() -> Vec<u8> {
 }
 
 // ---------------------------------------------------------------------------
+// Input checks
+// ---------------------------------------------------------------------------
+
+/// Check that the caller's image is one JPEG can hold and that the buffer is
+/// exactly that image.
+///
+/// SOF0 stores each dimension in 16 bits, so 65536 would silently become 0.
+/// The buffer length is computed in `u64`, where `65535 * 65535 * 4` fits on
+/// every target.
+fn check_input(width: u32, height: u32, rgba_len: usize) -> Result<(), JpegError> {
+    if width == 0 || height == 0 {
+        return Err(JpegError::EmptyImage { width, height });
+    }
+    if width > u32::from(u16::MAX) || height > u32::from(u16::MAX) {
+        return Err(JpegError::DimensionTooLarge { width, height });
+    }
+    let expected = u64::from(width) * u64::from(height) * 4;
+    if rgba_len as u64 != expected {
+        return Err(JpegError::BufferLength {
+            expected,
+            actual: rgba_len,
+        });
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
 // Block extraction with edge replication
 // ---------------------------------------------------------------------------
 
-/// Extract an 8×8 block from a component plane, replicating edge pixels.
+/// Extract the 8×8 Y, Cb and Cr blocks whose top-left pixel is at
+/// (`block_row`, `block_col`).
 ///
 /// When the image dimensions aren't multiples of 8, the last row/column is
 /// replicated to fill the block. This is the simplest valid padding strategy —
 /// it avoids introducing artificial discontinuities at image boundaries, which
 /// would create ringing artefacts in the DCT domain.
 ///
-/// `plane` is a flat row-major buffer of size `width * height`.
-/// `block_row`, `block_col` are the block's top-left pixel coordinates.
-fn extract_block(
-    plane: &[f32],
+/// `rgba` holds `width * height` pixels, four bytes each, row by row.
+fn extract_blocks(
+    rgba: &[u8],
     width: usize,
     height: usize,
     block_row: usize,
     block_col: usize,
-) -> [f32; 64] {
-    let mut block = [0.0f32; 64];
+) -> [[f32; 64]; 3] {
+    let mut blocks = [[0.0f32; 64]; 3];
     for r in 0..8 {
         for c in 0..8 {
             // Clamp to image bounds (edge replication).
             let pr = (block_row + r).min(height - 1);
             let pc = (block_col + c).min(width - 1);
-            block[r * 8 + c] = plane[pr * width + pc];
+            let idx = (pr * width + pc) * 4;
+            let (y, cb, cr) = rgb_to_ycbcr(rgba[idx], rgba[idx + 1], rgba[idx + 2]);
+            blocks[0][r * 8 + c] = y;
+            blocks[1][r * 8 + c] = cb;
+            blocks[2][r * 8 + c] = cr;
         }
     }
-    block
+    blocks
 }
 
 // ---------------------------------------------------------------------------
@@ -229,46 +264,47 @@ fn extract_block(
 /// Encode an RGBA image to a complete JFIF/JPEG byte stream.
 ///
 /// `quality` is 1–100 (higher = better quality, larger file). Values outside
-/// this range are clamped.
+/// this range are clamped. Alpha is ignored.
+///
+/// # Errors
+///
+/// [`JpegError::EmptyImage`] or [`JpegError::DimensionTooLarge`] unless both
+/// dimensions are 1 to 65535; [`JpegError::BufferLength`] unless `rgba` is
+/// exactly `width * height * 4` bytes.
+///
+/// ```
+/// use image_codec_jpeg::{encode_jpeg_inner, JpegError};
+///
+/// assert!(encode_jpeg_inner(2, 2, &[0; 16], 75).is_ok());
+/// let short = encode_jpeg_inner(8, 8, &[0; 4], 75);
+/// assert_eq!(short, Err(JpegError::BufferLength { expected: 256, actual: 4 }));
+/// ```
 ///
 /// # Steps
 ///
-/// 1. Convert all pixels from RGB to Y, Cb, Cr.
+/// 1. Check the input.
 /// 2. Build scaled quantization tables for luma and chroma.
 /// 3. Build Huffman code tables (standard Annex K).
-/// 4. Process each 8×8 MCU (Minimum Coded Unit): DCT → quantize → Huffman encode.
+/// 4. For each 8×8 region: convert to YCbCr, DCT → quantize → Huffman encode.
 /// 5. Assemble the JFIF container around the entropy-coded data.
-pub fn encode_jpeg_inner(width: u32, height: u32, rgba: &[u8], quality: u8) -> Vec<u8> {
+pub fn encode_jpeg_inner(
+    width: u32,
+    height: u32,
+    rgba: &[u8],
+    quality: u8,
+) -> Result<Vec<u8>, JpegError> {
+    check_input(width, height, rgba.len())?;
     let quality = quality.clamp(1, 100);
     let w = width as usize;
     let h = height as usize;
 
-    // ── Step 1: Convert RGBA → YCbCr planes ────────────────────────────────
-    //
-    // We create three separate flat buffers, one per channel. Having them
-    // separate makes the per-block extraction in Step 4 straightforward.
-    let n_pixels = w * h;
-    let mut y_plane  = vec![0.0f32; n_pixels];
-    let mut cb_plane = vec![0.0f32; n_pixels];
-    let mut cr_plane = vec![0.0f32; n_pixels];
-
-    for row in 0..h {
-        for col in 0..w {
-            let idx = (row * w + col) * 4;
-            let (y, cb, cr) = rgb_to_ycbcr(rgba[idx], rgba[idx + 1], rgba[idx + 2]);
-            y_plane [row * w + col] = y;
-            cb_plane[row * w + col] = cb;
-            cr_plane[row * w + col] = cr;
-        }
-    }
-
     // ── Step 2: Scale quantization tables ──────────────────────────────────
-    let luma_qt   = scale_qtable(&LUMA_QTABLE,   quality);
+    let luma_qt = scale_qtable(&LUMA_QTABLE, quality);
     let chroma_qt = scale_qtable(&CHROMA_QTABLE, quality);
 
     // ── Step 3: Build Huffman code tables ──────────────────────────────────
-    let luma_dc_codes   = build_huffman_codes(&LUMA_DC_BITS,   LUMA_DC_HUFFVAL);
-    let luma_ac_codes   = build_huffman_codes(&LUMA_AC_BITS,   LUMA_AC_HUFFVAL);
+    let luma_dc_codes = build_huffman_codes(&LUMA_DC_BITS, LUMA_DC_HUFFVAL);
+    let luma_ac_codes = build_huffman_codes(&LUMA_AC_BITS, LUMA_AC_HUFFVAL);
     let chroma_dc_codes = build_huffman_codes(&CHROMA_DC_BITS, CHROMA_DC_HUFFVAL);
     let chroma_ac_codes = build_huffman_codes(&CHROMA_AC_BITS, CHROMA_AC_HUFFVAL);
 
@@ -280,42 +316,46 @@ pub fn encode_jpeg_inner(width: u32, height: u32, rgba: &[u8], quality: u8) -> V
 
     // DC differential state: the previous block's DC quantized coefficient
     // for each component. Starts at 0 at the beginning of the scan.
-    let mut prev_dc_y:  i16 = 0;
+    let mut prev_dc_y: i16 = 0;
     let mut prev_dc_cb: i16 = 0;
     let mut prev_dc_cr: i16 = 0;
 
     // Number of 8×8 blocks horizontally and vertically.
-    let blocks_wide  = w.div_ceil(8);
-    let blocks_tall  = h.div_ceil(8);
+    let blocks_wide = w.div_ceil(8);
+    let blocks_tall = h.div_ceil(8);
 
     for block_row in 0..blocks_tall {
         for block_col in 0..blocks_wide {
-            let br = block_row * 8; // top-left pixel row of this block
-            let bc = block_col * 8; // top-left pixel col of this block
+            // The colour conversion happens one region at a time, so no
+            // full-size plane is ever allocated.
+            let [y, cb, cr] = extract_blocks(rgba, w, h, block_row * 8, block_col * 8);
 
             // Encode Y (luma) block.
             encode_block(
-                &extract_block(&y_plane, w, h, br, bc),
+                &y,
                 &luma_qt,
-                &luma_dc_codes, &luma_ac_codes,
+                &luma_dc_codes,
+                &luma_ac_codes,
                 &mut prev_dc_y,
                 &mut scan_writer,
             );
 
             // Encode Cb (chroma) block.
             encode_block(
-                &extract_block(&cb_plane, w, h, br, bc),
+                &cb,
                 &chroma_qt,
-                &chroma_dc_codes, &chroma_ac_codes,
+                &chroma_dc_codes,
+                &chroma_ac_codes,
                 &mut prev_dc_cb,
                 &mut scan_writer,
             );
 
             // Encode Cr (chroma) block.
             encode_block(
-                &extract_block(&cr_plane, w, h, br, bc),
+                &cr,
                 &chroma_qt,
-                &chroma_dc_codes, &chroma_ac_codes,
+                &chroma_dc_codes,
+                &chroma_ac_codes,
                 &mut prev_dc_cr,
                 &mut scan_writer,
             );
@@ -345,16 +385,32 @@ pub fn encode_jpeg_inner(width: u32, height: u32, rgba: &[u8], quality: u8) -> V
     write_segment(&mut out, M_SOF0, &build_sof0(width, height));
 
     // DHT — Luma DC table (class 0, ID 0)
-    write_segment(&mut out, M_DHT, &build_dht(&LUMA_DC_BITS, LUMA_DC_HUFFVAL, 0, 0));
+    write_segment(
+        &mut out,
+        M_DHT,
+        &build_dht(&LUMA_DC_BITS, LUMA_DC_HUFFVAL, 0, 0),
+    );
 
     // DHT — Luma AC table (class 1, ID 0)
-    write_segment(&mut out, M_DHT, &build_dht(&LUMA_AC_BITS, LUMA_AC_HUFFVAL, 1, 0));
+    write_segment(
+        &mut out,
+        M_DHT,
+        &build_dht(&LUMA_AC_BITS, LUMA_AC_HUFFVAL, 1, 0),
+    );
 
     // DHT — Chroma DC table (class 0, ID 1)
-    write_segment(&mut out, M_DHT, &build_dht(&CHROMA_DC_BITS, CHROMA_DC_HUFFVAL, 0, 1));
+    write_segment(
+        &mut out,
+        M_DHT,
+        &build_dht(&CHROMA_DC_BITS, CHROMA_DC_HUFFVAL, 0, 1),
+    );
 
     // DHT — Chroma AC table (class 1, ID 1)
-    write_segment(&mut out, M_DHT, &build_dht(&CHROMA_AC_BITS, CHROMA_AC_HUFFVAL, 1, 1));
+    write_segment(
+        &mut out,
+        M_DHT,
+        &build_dht(&CHROMA_AC_BITS, CHROMA_AC_HUFFVAL, 1, 1),
+    );
 
     // SOS — Start of Scan header
     write_segment(&mut out, M_SOS, &build_sos_header());
@@ -365,7 +421,7 @@ pub fn encode_jpeg_inner(width: u32, height: u32, rgba: &[u8], quality: u8) -> V
     // EOI — End of Image
     write_marker(&mut out, M_EOI);
 
-    out
+    Ok(out)
 }
 
 /// Encode a single 8×8 block for one colour component.
@@ -396,8 +452,8 @@ fn encode_block(
     //
     // We use the orthonormal (Ortho) normalisation, which produces coefficients
     // in a range compatible with standard quantization tables.
-    let dct_coeffs = dct_2d(&shifted, 8, 8, DctType::II, DctNorm::Ortho)
-        .expect("dct_2d on 8×8 block failed");
+    let dct_coeffs =
+        dct_2d(&shifted, 8, 8, DctType::II, DctNorm::Ortho).expect("dct_2d on 8×8 block failed");
 
     // ── Quantize and zigzag reorder ─────────────────────────────────────────
     //

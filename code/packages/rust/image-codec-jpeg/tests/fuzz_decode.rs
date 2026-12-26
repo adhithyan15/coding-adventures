@@ -34,7 +34,10 @@ use support::{dht_one, dqt, jpeg, sof0};
 install_counting_allocator!();
 
 /// Small frames keep each iteration cheap without changing any code path.
-const LIMITS: DecodeLimits = DecodeLimits { max_pixels: 4096 };
+const LIMITS: DecodeLimits = DecodeLimits {
+    max_pixels: 4096,
+    max_input_bytes: 8192,
+};
 
 /// Everything a 4096-pixel frame can cost, with room to spare. The worst
 /// shape, 1x4096, pads to eight times its pixel count in three `f32` planes.
@@ -57,7 +60,11 @@ fn check(input: &[u8], coverage: &mut CoverageBitmap) -> FuzzOutcome {
         Err(_) => return crash("panic".to_string()),
         Ok(Err(error)) => {
             // Digits vary with the input; the sentence identifies the path.
-            let shape: String = error.chars().filter(|c| !c.is_ascii_digit()).collect();
+            let shape: String = error
+                .to_string()
+                .chars()
+                .filter(|c| !c.is_ascii_digit())
+                .collect();
             coverage.record_edge(edge(shape.as_bytes()));
         }
         Ok(Ok(image)) => {
@@ -96,6 +103,22 @@ fn seeds() -> Vec<Vec<u8>> {
         ],
         &[0; 8],
     ));
+    // Independently encoded files of every supported layout, so mutation
+    // reaches subsampling and restart handling.
+    for name in [
+        "w16_420",
+        "w16_422",
+        "w16_440",
+        "w5_420",
+        "w1_420",
+        "oneq",
+        "optimized_420",
+        "restart_420_4mcus",
+        "restart_444_every_mcu",
+    ] {
+        let path = format!("{}/tests/fixtures/{name}.jpg", env!("CARGO_MANIFEST_DIR"));
+        out.push(std::fs::read(path).expect("fixture"));
+    }
     out
 }
 
@@ -111,7 +134,7 @@ fn mutated_files_never_panic_or_overshoot_the_limits() {
     let options = FuzzOptions {
         max_iterations: setting("JPEG_FUZZ_ITERS", 20_000) as usize,
         seed: setting("JPEG_FUZZ_SEED", 23124),
-        max_input_len: 4096,
+        max_input_len: 8192,
         base_energy: 16,
     };
     let report = fuzz::fuzz_target(&seeds(), &options, check);
@@ -138,23 +161,41 @@ fn random_header_fields_never_panic_or_overshoot_the_limits() {
         let size = |b: u8| if b == 0 { 65535 } else { u16::from(b) };
         let (width, height) = (size(byte(32)), size(byte(32)));
         let qt_id = byte(4);
-        let (dc, ac) = (byte(12), byte(11));
+        let luma = [0x11, 0x21, 0x12, 0x22, 0x41][usize::from(byte(4) % 5)];
+        let dc = byte(12);
+        let ac = if byte(2) == 0 { 0 } else { byte(11) };
         let mut counts = [0u8; 16];
         counts[0] = byte(3);
         counts[1] = byte(3);
         let total = usize::from(counts[0]) + usize::from(counts[1]);
         let table = support::dht(byte(2), byte(2), counts, &vec![byte(12); total]);
-        let scan: Vec<u8> = (0..byte(64)).map(|_| byte(2)).collect();
-        let file = jpeg(
-            &[
-                dqt(byte(4) & 0x0F),
-                sof0(width, height, qt_id),
-                dht_one(0, 0, dc),
-                dht_one(1, 0, ac),
-                table,
-            ],
-            &scan,
-        );
+        let interval = byte(3);
+        // Most rounds leave the extra table and the restart interval out.
+        let extras = byte(2) != 0 && byte(2) != 0;
+        let length = usize::from(byte(64)) * (1 + usize::from(byte(4)));
+        let noise: Vec<u8> = (0..length).map(|_| byte(2)).collect();
+        // A scan of zero bits is exactly right when both tables decode the
+        // code `0`, it is just long enough, and the AC symbol is EOB. Half
+        // the rounds aim near that, so that some get all the way through.
+        let (h, v) = (usize::from(luma >> 4), usize::from(luma & 0x0F));
+        let mcus = usize::from(width).div_ceil(8 * h) * usize::from(height).div_ceil(8 * v);
+        let exact = mcus.min(4096) * (h * v + 2) * (usize::from(dc) + 2);
+        let scan = if rng.bounded(2) == 0 {
+            vec![0; exact.div_ceil(8).min(4096)]
+        } else {
+            noise
+        };
+        let mut segments = vec![
+            dqt((rng.bounded(8) == 0) as u8),
+            support::sof0_sampled(width, height, qt_id, luma),
+            dht_one(0, 0, dc),
+            dht_one(1, 0, ac),
+        ];
+        if extras {
+            segments.push(table);
+            segments.push(support::seg(0xDD, &[0, interval]));
+        }
+        let file = jpeg(&segments, &scan);
         let outcome = check(&file, &mut CoverageBitmap::new());
         assert_eq!(outcome, FuzzOutcome::Pass, "seed {seed} round {round}");
         decoded += u64::from(decode_jpeg_with_limits(&file, &LIMITS).is_ok());

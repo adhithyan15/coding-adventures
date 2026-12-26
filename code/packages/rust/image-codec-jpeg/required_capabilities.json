@@ -3,5 +3,5 @@
   "version": 1,
   "package": "rust/image-codec-jpeg",
   "capabilities": [],
-  "justification": "Pure codec: bytes in, pixels or bytes out. No filesystem, network, process, or environment access. The fuzz test reads two JPEG_FUZZ_* variables to size a longer campaign; that is test code, not the library."
+  "justification": "Pure codec: bytes in, pixels or bytes out. No filesystem, network, process, or environment access. Test code, not the library, reads committed fixture files and two JPEG_FUZZ_* variables that size a longer campaign."
 }
