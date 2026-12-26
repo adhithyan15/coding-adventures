@@ -18,17 +18,43 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+/// The characters of `text` that are not part of a quoted string, the quotes
+/// themselves left out. In a `"` string a backslash takes the next character
+/// with it; a `'` string has no escapes.
+fn unquoted(text: &str) -> impl Iterator<Item = (usize, char)> + '_ {
+    let (mut quote, mut escaped) = (None, false);
+    text.char_indices().filter(move |&(_, c)| {
+        match quote {
+            Some(_) if escaped => escaped = false,
+            Some('"') if c == '\\' => escaped = true,
+            Some(q) if c == q => quote = None,
+            Some(_) => {}
+            None if c == '"' || c == '\'' => quote = Some(c),
+            None => return true,
+        }
+        false
+    })
+}
+
+/// How many more brackets `text` opens than it closes.
+fn depth(text: &str) -> i32 {
+    unquoted(text)
+        .map(|(_, c)| match c {
+            '[' | '{' => 1,
+            ']' | '}' => -1,
+            _ => 0,
+        })
+        .sum()
+}
+
 /// Split at `at`, outside quotes and brackets.
 fn split(text: &str, at: char) -> Vec<&str> {
-    let (mut pieces, mut start, mut depth, mut quote) = (Vec::new(), 0, 0i32, None);
-    for (i, c) in text.char_indices() {
-        match (quote, c) {
-            (Some(q), _) if c == q => quote = None,
-            (Some(_), _) => {}
-            (None, '"' | '\'') => quote = Some(c),
-            (None, '[' | '{') => depth += 1,
-            (None, ']' | '}') => depth -= 1,
-            (None, _) if c == at && depth == 0 => {
+    let (mut pieces, mut start, mut open) = (Vec::new(), 0, 0i32);
+    for (i, c) in unquoted(text) {
+        match c {
+            '[' | '{' => open += 1,
+            ']' | '}' => open -= 1,
+            _ if c == at && open == 0 => {
                 pieces.push(text[start..i].trim());
                 start = i + c.len_utf8();
             }
@@ -48,16 +74,23 @@ fn key(text: &str) -> Vec<String> {
 }
 
 /// Every `full.dotted.key = value` of a manifest, section names included.
+///
+/// Panics, rather than leaving lines unread, on what it cannot follow: a
+/// string over several lines, or a bracket that never closes.
 fn entries(manifest: &str) -> Vec<(Vec<String>, String)> {
     let mut out = Vec::new();
     let mut section = Vec::new();
     let mut pending = String::new();
+    assert!(
+        !manifest.contains("\"\"\"") && !manifest.contains("'''"),
+        "a multi-line string is not followed"
+    );
     for line in manifest.lines() {
-        let line = split(line, '#')[0];
-        pending.push_str(line);
+        // A comment runs from the first `#` outside a string.
+        let end = unquoted(line).find(|&(_, c)| c == '#');
+        pending.push_str(end.map_or(line, |(i, _)| &line[..i]));
         // A value that spans lines is joined until its brackets close.
-        let open = |c: char| pending.matches(c).count();
-        if open('[') + open('{') > open(']') + open('}') {
+        if depth(&pending) > 0 {
             continue;
         }
         let whole = std::mem::take(&mut pending);
@@ -71,6 +104,7 @@ fn entries(manifest: &str) -> Vec<(Vec<String>, String)> {
             out.push((full, value.trim().to_string()));
         }
     }
+    assert!(pending.is_empty(), "a bracket never closes: {pending:?}");
     out
 }
 
@@ -217,4 +251,32 @@ fn cwe_1104_control_a_registry_dependency_two_crates_down_is_found() {
                [target.'cfg(unix)'.dev-dependencies]\nnix = \"0.1\"\n";
     let (seen, foreign) = fixture(&[("top", TOP), ("mid", MID), ("low", low)]);
     assert_eq!((seen.len(), foreign), (3, Vec::new()));
+}
+
+/// Brackets in strings and comments hide nothing, and what cannot be read is a
+/// failure, not an empty answer.
+#[test]
+fn cwe_1104_control_brackets_in_strings_and_comments_hide_nothing() {
+    const TOP: &str = "[dependencies]\nlow = { path = \"../low\" }\n";
+    let tail = "\n[dependencies]\nlibc = \"0.2\"\n";
+    for preamble in [
+        "[package]\ndescription = \"x [\"",
+        "[package]\ndescription = 'x {'",
+        "[package]\ndescription = \"a \\\" [\"",
+        "[package]\nname = \"low\" # [",
+        "[features]\nall = [ # ]\n  \"a\", # [\n] # {",
+    ] {
+        let low = format!("{preamble}{tail}");
+        let (_, foreign) = fixture(&[("top", TOP), ("low", &low)]);
+        assert_eq!(foreign, ["/w/low: libc"], "{preamble}");
+    }
+    for unreadable in [
+        "[features]\nall = [\n",
+        "[package]\ndescription = \"\"\"\n[dev-dependencies]\n\"\"\"\n",
+        "[package]\ndescription = '''\n[dev-dependencies]\n'''\n",
+    ] {
+        let low = format!("{unreadable}{tail}");
+        let read = std::panic::catch_unwind(|| fixture(&[("top", TOP), ("low", &low)]));
+        assert!(read.is_err(), "{unreadable}");
+    }
 }

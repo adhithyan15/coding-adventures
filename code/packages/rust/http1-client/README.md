@@ -68,7 +68,8 @@ coding and no length, is refused too. A host is allow-listed before anything is 
 a bracketed IPv6 address. It is checked as `url-parser` hands it over, which
 is not the text the caller typed: `url-parser` lowercases Unicode, so a caller
 URL with U+212A (Kelvin sign) in the host reaches `k` (there is no IDNA or
-UTS-46 processing), and it drops text after a bracketed host (#21899). A
+UTS-46 processing), and it drops text after a bracketed host, a written port
+included: `[::1]x:8080` is `[::1]` on port 80 (#21899). A
 `Location` has no Unicode path: its non-ASCII bytes are percent-encoded first,
 and `%` in a host is refused.
 
@@ -78,6 +79,12 @@ and `%` in a host is refused.
 `required_capabilities.json` declares. `get_with` and `post_form_with` receive
 them as arguments. Refuse a destination by wrapping the `Connector`: it sees
 the host and port of every hop, redirects included.
+
+The allow-list stops escapes and non-hostname characters, not other spellings
+of one destination: `localhost.`, `2130706433` and `127.1` reach the connector
+as written, and the system resolver reads the numeric ones as `127.0.0.1`. A
+`Connector` enforcing an address policy must filter on **resolved addresses**,
+and normalise trailing dots before comparing names.
 
 `get_metered_with` also takes a `WorkMeter`, told how many head bytes each pass
 of the head reader looks at. Tests use it to hold that work linear.

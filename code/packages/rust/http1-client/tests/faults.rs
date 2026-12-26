@@ -520,6 +520,32 @@ fn fault_connection_a_stream_that_has_ended_is_not_read_for_ever() {
     assert_eq!(get(b"HTTP/1.0 200 OK\r\n\r\nabc").unwrap().body, b"abc");
 }
 
+/// A meter that panics at its first report.
+struct Broken;
+
+impl WorkMeter for Broken {
+    fn scanned(&self, _: usize) {
+        panic!("broken meter");
+    }
+}
+
+/// The client catches no panic of a collaborator: it reaches the caller, the
+/// connection is dropped on the way, and the same client and connector work
+/// afterwards.
+#[test]
+fn fault_meter_a_panic_reaches_the_caller_and_leaves_the_client_usable() {
+    let client = HttpClient::new();
+    let net = Net::new(Plan::Clean, &[OK]);
+    let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        client.get_metered_with(&net, &Still, &Broken, SECRET_URL)
+    }));
+    let panic = unwound.expect_err("the panic reaches the caller");
+    assert_eq!(panic.downcast_ref::<&str>(), Some(&"broken meter"));
+    assert_eq!(net.0.borrow().open, 0, "G4");
+    net.0.borrow_mut().connections = 0;
+    assert!(exchange(&client, &net, false).is_ok(), "G5");
+}
+
 /// What a lying connector hands over in place of the stream asked for.
 #[derive(Debug, Clone, Copy)]
 enum Lie {
