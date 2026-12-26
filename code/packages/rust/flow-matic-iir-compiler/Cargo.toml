@@ -10,6 +10,7 @@ parser         = { path = "../parser" }
 interpreter-ir = { path = "../interpreter-ir" }
 
 [dev-dependencies]
+iir-builtin-lowering = { path = "../iir-builtin-lowering" }
 # tests/backend_compat.rs proves the compiled module is accepted by
 # every IIR-to-* backend validator.
 iir-to-wasm           = { path = "../iir-to-wasm" }

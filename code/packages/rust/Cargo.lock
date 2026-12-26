@@ -7101,6 +7101,7 @@ name = "flow-matic-iir-compiler"
 version = "0.3.0"
 dependencies = [
  "coding-adventures-flow-matic-parser",
+ "iir-builtin-lowering",
  "iir-to-beam",
  "iir-to-cil-bytecode",
  "iir-to-jvm-class-file",
