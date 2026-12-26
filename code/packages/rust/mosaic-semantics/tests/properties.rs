@@ -41,6 +41,7 @@ fn edits_preserve_the_invariants() {
         max_depth: 4,
         max_text_bytes: 120,
         max_relations: 3,
+        max_secret_bytes: 16,
     };
     check(0x5e4a_0001, 600, move |program| {
         let mut tree = SemanticTree::new(limits);

@@ -77,6 +77,7 @@ fn every_limit_refuses_and_leaves_the_tree_as_it_was() {
         max_depth: 2,
         max_text_bytes: 8,
         max_relations: 1,
+        max_secret_bytes: 16,
     });
     let root = tree.insert(None, group()).unwrap();
     assert_eq!(tree.insert(None, group()), Err(TreeError::RootExists));
@@ -93,10 +94,7 @@ fn every_limit_refuses_and_leaves_the_tree_as_it_was() {
         budget
     );
     assert_eq!(
-        tree.insert(
-            Some(root),
-            Node::from(group()).with_description(long.clone())
-        ),
+        tree.insert(Some(root), group().with_description(long.clone())),
         budget.map(|()| child)
     );
     assert_eq!(
