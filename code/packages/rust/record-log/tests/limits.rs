@@ -4,8 +4,10 @@
 mod common;
 
 use common::{header, image, record, DATA, FIRST, LIMITS, PART, SNAPSHOT};
+use fault_plan::FaultPlan;
 use record_log::{
-    Geometry, Log, LogError, MediumError, MemoryMedium, Position, RecordReader, SnapshotSource,
+    Entry, FaultyMedium, Geometry, Log, LogError, MediumEffect, MediumError, MediumOp,
+    MemoryMedium, Position, RecordReader, SnapshotSource,
 };
 
 type Error = LogError<MediumError>;
@@ -107,4 +109,52 @@ fn compaction_with_no_number_left_writes_nothing() {
     assert_eq!(log.compact(&mut One(false)), Err(Error::Full));
     drop(log);
     assert_eq!(bytes(&medium), before);
+}
+
+/// A damaged snapshot needs its `SNAP_END` written again. If that write tears
+/// in the only free segment, there is nowhere left for another and salvage
+/// answers `Full` from then on; the segments salvage on a larger medium.
+#[test]
+fn a_torn_snapshot_end_in_the_only_free_segment_needs_a_larger_medium() {
+    let two = Geometry {
+        segments: 2,
+        ..common::GEOMETRY
+    };
+    let limits = record_log::LogLimits {
+        reserve_segments: 0,
+        ..LIMITS
+    };
+    let mut spoiled = record(5, PART, 2, b"q");
+    *spoiled.last_mut().unwrap() ^= 1;
+    let damaged = image(
+        two,
+        &[[
+            header(SNAPSHOT | FIRST, 5, 4, 0),
+            record(5, PART, 1, b"p"),
+            spoiled,
+        ]
+        .concat()],
+    );
+    // Appends: the header, the mark record, then `SNAP_END`.
+    let mut faults = FaultPlan::new();
+    faults.queue_after(MediumOp::Append, 2, MediumEffect::TornAppend { keep: 3 });
+    let mut faulty = FaultyMedium::new(damaged, faults);
+    assert!(Log::open_salvage(&mut faulty, limits, &mut |_, _| {}).is_err());
+    let mut medium = faulty.reboot();
+    for _ in 0..2 {
+        let got = Log::open_salvage(&mut medium, limits, &mut |_, _| {}).map(|_| ());
+        assert_eq!(got, Err(Error::Full));
+    }
+
+    let mut larger = MemoryMedium::new(GEOMETRY);
+    for seg in 0..two.segments {
+        larger.overwrite(seg, 0, medium.segment(seg));
+    }
+    let mut seen = Vec::new();
+    let (_, recovery) = Log::open_salvage(&mut larger, LIMITS, &mut |_, e| {
+        let (Entry::Snapshot(p) | Entry::Record(p)) = e;
+        seen.push(p.to_vec());
+    })
+    .unwrap();
+    assert_eq!((seen, recovery.salvaged), (vec![b"p".to_vec()], true));
 }

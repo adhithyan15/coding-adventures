@@ -45,7 +45,7 @@ first read. Media: `MemoryMedium` and `FaultyMedium` (in this crate),
 
 ```rust
 pub struct LogLimits { pub max_record: u32, pub reserve_segments: u16 }
-pub struct Lsn(pub u64);                      // strictly increasing, never reused
+pub struct Lsn(pub u64);                      // strictly increasing, never reused (see mark records)
 pub struct Position { pub lsn: Lsn, pub segment: u16, pub offset: u32 }
 pub enum Entry<'a> { Snapshot(&'a [u8]), Record(&'a [u8]) }
 pub struct Recovery { pub records: u64, pub tail: Tail, pub discarded_bytes: u32, pub salvaged: bool }
@@ -139,7 +139,7 @@ segment header (32 bytes)
    8  generation u64       16  prev_generation u64 (0 = none)
   24  prev_valid_end u32   28  header_crc u32 over bytes 0..28
 record
-   0  length u32 (payload)  4  kind u8 (1 DATA, 2 SNAP_PART, 3 SNAP_END)
+   0  length u32 (payload)  4  kind u8 (1 DATA, 2 SNAP_PART, 3 SNAP_END, 4 MARK)
    5  zero [3]              8  lsn u64
   16  head_crc u32 over (segment generation u64, bytes 0..16)
   20  payload[length]
@@ -151,7 +151,10 @@ A record never spans segments. A segment's `generation` is its predecessor's
 plus one (`prev_generation` is that predecessor, or 0 for the first), so stale
 bytes left in a segment from an earlier use can never validate. A number can
 come round again only after the segment that had it was erased.
-`SNAP_END` has an empty payload. A header position whose bytes all equal the
+`SNAP_END` and `MARK` have empty payloads. A `MARK` record belongs to no one: it
+may stand anywhere in LSN order, is never replayed and is not a record for the
+purpose of `Tail::Torn` or `salvaged`. A segment must hold its header, a `MARK`
+and one record of `max_record` bytes, else `BadGeometry`. A header position whose bytes all equal the
 erased value marks the end of a segment.
 
 ## Open and recovery
@@ -208,7 +211,9 @@ causes a large allocation.
 
 Residual limits, stated rather than hidden: a bit flip in the very last
 acknowledged record cannot be told from a torn write and is discarded with
-`Tail::Torn`; a payload crafted to look like a record can turn a torn tail into
+`Tail::Torn` (rot in a segment header is never read as a torn record: a header
+with bytes after it is `Corrupt`, or `Unformatted` if no valid header remains, and
+an `Unformatted` medium is not salvaged); a payload crafted to look like a record can turn a torn tail into
 `Corrupt` (fail closed, never applied). CRC-32 detects accidents, not tampering.
 
 **What `Tail::Torn` relies on.** One assumption: **at most the last record is
@@ -266,23 +271,39 @@ that no reopen is both successful and unflagged.
 
 **Ordering rules that keep the mark.**
 
-- Salvage writes a mark only when it has damage to cut. It first syncs the last
-  kept segment, then writes and syncs the flagged header, then the `SNAP_END` of
-  a damaged snapshot if one is needed, and only then erases.
+- Salvage writes a mark only when it has damage to cut. It first syncs every
+  kept segment, then writes and syncs the flagged header, then a `MARK` record
+  after it, then the `SNAP_END` of a damaged snapshot if one is needed, and only
+  then erases. The `MARK` gives a damaged header bytes beyond its own end, so it
+  can never pass for an interrupted segment creation; a damaged `MARK` under an
+  intact header is a torn tail and still reads as salvaged. An `open` that finds
+  a flagged header with nothing after it writes the `MARK` before erasing.
+- `open` likewise syncs every kept segment before it erases anything: a process
+  that died between an append and its sync leaves bytes a later power cut can
+  still take.
+- **Numbers.** The `MARK` salvage writes is numbered above every record readable
+  anywhere on the medium, the dropped ones included. After erasing an interrupted
+  snapshot, `open` writes a `MARK` above its numbers. Only a second crash between
+  that erase and that write, or rot that hides a number, can let one be issued
+  again; no acknowledged record ever had one of the former.
+- A number or generation running out is found before the first write or erase,
+  so `Full` leaves the medium unchanged.
 - A flagged segment with no `DATA` record can be followed only by a flagged
   segment, and if it is entirely empty (no record and no discarded bytes) only
   by a flagged compaction (its `FIRST` segment). Anything else was written
   before the salvage and would clear the mark with old records: it is `Corrupt`
   to `open`, and salvage cuts it.
-- **Retry.** An empty flagged segment at the end of the kept log, left by an
-  interrupted salvage, is reused as the mark. With no erased segment, the
+- **Retry.** A flagged segment with no `DATA` record at the end of the kept log,
+  left by an interrupted salvage, is reused as the mark (its `MARK` is added if
+  missing). One whose `MARK` tore is replaced while a segment is free, and
+  accepted as it is otherwise, unless a snapshot still has to be closed. With no erased segment, the
   remnant of an interrupted segment creation may be erased and reused, since it
   holds nothing of the log; this is done only if it is the sole such remnant or
   there is other damage, so that erasing it cannot by itself make the log
   openable.
 - With no valid prefix, the mark has `prev_generation` 0, `prev_valid_end` 0 and
-  the newest valid generation plus one; a retry reuses an empty, non-snapshot
-  flagged segment of that shape. Between two segments of equal generation,
+  the newest valid generation plus one; a retry reuses a non-snapshot flagged
+  segment of that shape that holds at most its `MARK`. Between two segments of equal generation,
   which only an interrupted salvage leaves, the flagged one is taken first.
 
 **No room for the mark.** Salvage fails closed: `Full`, with the medium
@@ -290,7 +311,9 @@ unchanged. This includes the case where the only erased segment is itself the
 damaged one, and no salvage is then possible on that medium. To recover, copy
 every segment to a medium of the same segment size with more segments (the count
 is not stored on the medium) and salvage there. Choosing `reserve_segments >= 2`
-lowers the risk, since `append` then leaves two segments erased.
+lowers the risk, since `append` then leaves two segments erased. The same holds
+if rewriting a damaged snapshot's `SNAP_END` tears in the only free segment:
+salvage then answers `Full` on that medium for good.
 
 ## Append, poison, compaction
 

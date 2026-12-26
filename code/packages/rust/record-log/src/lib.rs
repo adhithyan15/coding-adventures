@@ -42,7 +42,7 @@
 //! let mut medium = MemoryMedium::new(geometry);
 //!
 //! let (mut log, _) = Log::open(&mut medium, limits, &mut |_, _| {}).unwrap();
-//! log.append(b"took order 7").unwrap(); // durable once this returns
+//! log.append(b"record 7").unwrap(); // durable once this returns
 //! drop(log); // "crash"
 //!
 //! let mut seen = Vec::new();
@@ -52,7 +52,7 @@
 //!     }
 //! })
 //! .unwrap();
-//! assert_eq!(seen, [b"took order 7".to_vec()]);
+//! assert_eq!(seen, [b"record 7".to_vec()]);
 //! # }
 //! ```
 //!

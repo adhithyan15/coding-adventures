@@ -20,7 +20,7 @@ let limits = LogLimits { max_record: 64, reserve_segments: 1 };
 let mut medium = MemoryMedium::new(geometry);
 
 let (mut log, _) = Log::open(&mut medium, limits, &mut |_, _| {}).unwrap();
-log.append(b"took order 7").unwrap(); // durable once this returns
+log.append(b"record 7").unwrap(); // durable once this returns
 drop(log);
 
 let mut seen = Vec::new();
@@ -30,7 +30,7 @@ Log::open(&mut medium, limits, &mut |_, entry| {
     }
 })
 .unwrap();
-assert_eq!(seen, [b"took order 7".to_vec()]);
+assert_eq!(seen, [b"record 7".to_vec()]);
 ```
 
 When `append` answers `Full`, call `compact` with a `SnapshotSource` that yields
@@ -51,10 +51,16 @@ until the caller's next `append` is durable. A user that guards an irreversible
 effect appends its hold first. `tests/salvage_hold.rs` crashes salvage at every
 medium call and checks that no later open succeeds unmarked.
 
+The mark is that header plus a mark record after it, so that one damaged byte
+cannot make the header pass for an interrupted segment creation
+(`tests/rot_and_numbers.rs`). The record also carries the highest sequence number
+dropped, so numbers are not issued twice.
+
 The mark needs one erased segment. Without one the answer is `Full` and nothing
-changes; this can happen if the only free segment is the one that rotted. Copy
-the segments to a medium with more of them (the count is not stored) and salvage
-there.
+changes. This can happen if the only free segment is the one that rotted, or if
+rewriting a damaged snapshot's end tore there. Copy the segments to a medium with
+more of them (the count is not stored) and salvage there; `reserve_segments >= 2`
+makes it less likely.
 
 ## The store seam
 
@@ -74,7 +80,7 @@ come back changed or missing, breaking the contract on purpose).
 | RL-P3 | no replayed record differs from an appended one | CRC not checked |
 | RL-P4 | damage followed by valid records is `Corrupt`, not truncation | every bad record is a torn tail |
 | RL-P5 | LSNs strictly increase across reopen and compaction | counter restarts |
-| RL-P6 | after a crash in `compact`, replay is the old or the new state | erases before `SNAP_END` |
+| RL-P6 | after a crash in `compact` (also a process crash followed by a power cut), replay is the old or the new state | erases before `SNAP_END` |
 | RL-P7 | reopening after reopening changes nothing, and appends still work | appends into a torn segment |
 | RL-P8 | a failed `sync` poisons the log | carries on |
 | RL-P9 | stale bytes from another generation never validate | generation left out of the CRC |
@@ -97,7 +103,8 @@ record is there, none twice, and that a new append is accepted and kept.
 | read error | `Medium(ReadFailed)`; outside compaction the log stays usable | retry, or reopen | `read_error` |
 | crash or torn write during salvage (every call) | the log stays `Corrupt`, or opens with `salvaged` | `open_salvage` again, then `append` | `salvage_hold.rs` |
 | no erased segment for the salvage mark | `Full`, medium unchanged | copy to a larger medium | `salvage_without_room_for_the_mark_changes_nothing`, `rot_in_the_only_free_segment_needs_a_larger_medium` |
-| bit flip at rest (every byte) | unchanged, `Torn` (last record only) or `Corrupt` with nothing changed | `open_salvage` keeps a prefix and reports the loss | `bit_flip` |
+| bit flip at rest (every byte) | unchanged, `Torn` (only the last record written) or `Corrupt`/`Unformatted`; never a salvaged log read as clean | `open_salvage` keeps a prefix and reports the loss; `Unformatted` is never salvaged | `bit_flip`, `rot_and_numbers.rs` |
+| process crash, then power cut (every pair of calls) | every kept segment is synced before any erase | reopen keeps what was acknowledged | `double_fault.rs` |
 | bit flip under an open log | `read` answers `Corrupt` | `open_salvage` | `bit_flip_under_an_open_log` |
 | second crash during recovery | `Medium(Crashed)` from `open` | reopen again | `crash_during_recovery` |
 | repeated torn appends | `Full`, reserve intact | `compact` | `repeated_torn_appends_end_in_full_and_compaction_recovers` |
