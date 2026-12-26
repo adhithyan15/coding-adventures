@@ -17361,7 +17361,7 @@ fn feature_coverage_doc_counts_match_programs_source() {
         (Language::Nib, 85, 676),
         (Language::Brainfuck, 6, 48),
         (Language::DartmouthBasic, 52, 416),
-        (Language::Oct, 12, 96),
+        (Language::Oct, 14, 112),
         // MacroOct: 9 rows at PREP01 slice 1 (`@include`/`@if`/`@else`/`@end`),
         // plus slice 2's five `@define` rows — object-like, function-like with
         // an argument used twice, argument pre-expansion, the self-referential
@@ -30921,7 +30921,7 @@ fn portable_text_stdout_oct_beam_corpus() {
         assert_cell(Beam, program, result);
         executed += 1;
     }
-    assert_eq!(executed, 12);
+    assert_eq!(executed, 14);
     eprintln!("Oct BEAM corpus: {executed} programs executed");
 }
 
