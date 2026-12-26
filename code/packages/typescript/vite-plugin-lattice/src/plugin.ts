@@ -24,15 +24,16 @@
  *   vite build           .lattice -> empty JS module + a real .css asset
  *                        that index.html links.
  *
- * The built form is what a strict Content-Security-Policy needs: with
- * `default-src 'self'` a page may load a stylesheet file from its own origin,
- * but may not create an inline <style>.
+ * The built form satisfies `style-src 'self'`: the page may load a stylesheet
+ * file from its own origin, but may not create an inline <style>.  That covers
+ * the stylesheet only.  A remote `@import` or `url()`, or a `data:` font,
+ * needs its own policy entry.
  *
  * We emit the asset ourselves rather than handing the CSS to Vite's CSS
  * pipeline, so the file holds exactly what the Lattice compiler produced
  * (Vite's pipeline would minify and rewrite it).  The price is that `url()`
  * and `@import` paths are not rewritten: a relative one is resolved against
- * the asset directory, so the plugin warns about it.
+ * the asset directory.  The plugin warns about relative and remote targets.
  */
 
 import { readFileSync } from "fs";
@@ -46,6 +47,15 @@ const TRANSPILER_PATH = resolve(__dirname_plugin, "../../lattice-transpiler/src/
 
 /** Key under which a built `.lattice` module carries its compiled CSS. */
 const CSS_META = "latticeCss";
+
+/** A `url()` or `@import` target on another origin (a strict CSP refuses it). */
+const REMOTE_REFERENCE = /(?:url\(|@import\s)\s*(?:url\(\s*)?["']?(?:https?:)?\/\//i;
+
+/**
+ * Stylesheet names a build accepts.  The name goes into an asset file name and
+ * an href, so anything that would need escaping is refused instead.
+ */
+const SAFE_STEM = /^[A-Za-z0-9._-]+$/;
 
 /** A `url()` or `@import` target that depends on where the stylesheet lives. */
 const RELATIVE_REFERENCE = /(?:url\(|@import\s)\s*["']?(?!url\(|data:|https?:|\/|#|["'\s])/i;
@@ -71,7 +81,11 @@ export interface LatticePluginOptions {
   readFile?: (path: string) => string;
   /** Where HMR compilation failures are reported. */
   log?: { error(...args: unknown[]): void };
+  /** Content hash used in built file names. Default: 16 hex digits of SHA-256. */
+  digest?: (css: string) => string;
 }
+
+type Transpile = (source: string, opts?: { minified?: boolean; indent?: string }) => string;
 
 /** The part of a Vite dev server this plugin actually uses. */
 export interface SsrServer {
@@ -96,8 +110,9 @@ export function latticePlugin(options: LatticePluginOptions = {}): Plugin {
       }) as Promise<SsrServer>);
   const readFile = options.readFile ?? ((path: string) => readFileSync(path, "utf-8"));
   const log = options.log ?? console;
+  const digest =
+    options.digest ?? ((css: string) => createHash("sha256").update(css).digest("hex").slice(0, 16));
 
-  let transpile: ((source: string, opts?: { minified?: boolean; indent?: string }) => string) | null = null;
   let server: SsrServer | null = null;
   let isBuildModeServer = false;
   // Set by configResolved; stays null when the hooks are driven by hand.
@@ -112,8 +127,8 @@ export function latticePlugin(options: LatticePluginOptions = {}): Plugin {
   // Vite transforms modules concurrently, so the promise is what gets cached:
   // two stylesheets arriving together must share one server, or the second
   // one is never closed and the build process does not exit.
-  let loading: Promise<void> | null = null;
-  function ensureTranspiler(): Promise<void> {
+  let loading: Promise<Transpile> | null = null;
+  function ensureTranspiler(): Promise<Transpile> {
     loading ??= loadTranspiler().catch((error: unknown) => {
       loading = null; // let a later transform try again
       throw error;
@@ -121,13 +136,13 @@ export function latticePlugin(options: LatticePluginOptions = {}): Plugin {
     return loading;
   }
 
-  async function loadTranspiler(): Promise<void> {
+  async function loadTranspiler(): Promise<Transpile> {
     if (!server) {
       server = await makeServer();
       isBuildModeServer = true;
     }
     const mod = await server.ssrLoadModule(TRANSPILER_PATH);
-    transpile = mod.transpileLatticeInBrowser as typeof transpile;
+    return mod.transpileLatticeInBrowser as Transpile;
   }
 
   return {
@@ -144,12 +159,19 @@ export function latticePlugin(options: LatticePluginOptions = {}): Plugin {
     async transform(code: string, id: string) {
       if (!id.endsWith(".lattice")) return null;
 
-      try {
-        await ensureTranspiler();
+      if (config?.command === "build" && !SAFE_STEM.test(basename(id, ".lattice"))) {
+        this.error(`${id}: rename this stylesheet; a file name may only use A-Z a-z 0-9 . _ -`);
+      }
 
-        const css = transpile!(code, { minified, indent });
+      try {
+        const transpile = await ensureTranspiler();
+
+        const css = transpile(code, { minified, indent });
 
         if (config?.command === "build") {
+          if (REMOTE_REFERENCE.test(css)) {
+            this.warn(`${id} loads a remote url() or @import; a self-only Content-Security-Policy refuses it`);
+          }
           if (RELATIVE_REFERENCE.test(css)) {
             this.warn(`${id} has a relative url() or @import; it will be resolved against the asset directory`);
           }
@@ -179,8 +201,8 @@ export default css;
 
       const source = readFile(ctx.file);
       try {
-        await ensureTranspiler();
-        transpile!(source, { minified, indent });
+        const transpile = await ensureTranspiler();
+        transpile(source, { minified, indent });
         return ctx.modules;
       } catch {
         log.error(`[lattice] Compilation error in ${ctx.file}`);
@@ -195,6 +217,9 @@ export default css;
       if (config?.command !== "build") return;
 
       const seen = new Set<string>();
+      // What each file name holds.  Keyed without case, because some file
+      // systems would write App-x.css and app-x.css to the same file.
+      const written = new Map<string, string>();
       const visit = (id: string): void => {
         if (seen.has(id)) return;
         seen.add(id);
@@ -203,9 +228,13 @@ export default css;
         info.importedIds.forEach(visit);
         const css: unknown = info.meta?.[CSS_META];
         if (typeof css === "string") {
-          const hash = createHash("sha256").update(css).digest("hex").slice(0, 8);
           const stem = basename(id, ".lattice");
-          const fileName = posix.join(config!.build.assetsDir, `${stem}-${hash}.css`);
+          const fileName = posix.join(config!.build.assetsDir, `${stem}-${digest(css)}.css`);
+          const earlier = written.get(fileName.toLowerCase());
+          if (earlier !== undefined && earlier !== css) {
+            this.error(`${id}: ${fileName} is already used by a stylesheet with different CSS`);
+          }
+          written.set(fileName.toLowerCase(), css);
           if (!stylesheets.includes(fileName)) {
             stylesheets.push(fileName);
             this.emitFile({ type: "asset", fileName, source: css });
@@ -240,12 +269,14 @@ export default css;
     },
 
     async buildEnd() {
+      // A failed build can end while the compiler is still loading.  Wait, or
+      // the server that appears afterwards is never closed.
+      await loading?.catch(() => {});
       if (isBuildModeServer && server) {
         await server.close();
         // A watch build or a second environment starts again from nothing.
         server = null;
         isBuildModeServer = false;
-        transpile = null;
         loading = null;
       }
     }

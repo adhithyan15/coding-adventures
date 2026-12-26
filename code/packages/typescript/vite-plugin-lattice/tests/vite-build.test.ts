@@ -16,7 +16,7 @@ import { join, dirname } from "node:path";
 import { build } from "vite";
 import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { transpileLatticeInBrowser } from "../../lattice-transpiler/src/browser.ts";
-import { latticePlugin } from "../src/index.js";
+import { latticePlugin, type LatticePluginOptions } from "../src/index.js";
 
 /** Two stylesheets, so that order and code splitting are both visible. */
 const BASE = "$ink: #123456;\n.base-rule { color: $ink; }\n";
@@ -30,7 +30,7 @@ const APP: Record<string, string> = {
   "src/late.lattice": LATE,
 };
 
-async function buildApp(base: string, files: Record<string, string> = APP) {
+async function buildApp(base: string, files: Record<string, string> = APP, options: LatticePluginOptions = {}) {
   const root = mkdtempSync(join(tmpdir(), "lattice-build-"));
   try {
     for (const [name, text] of Object.entries(files)) {
@@ -43,7 +43,7 @@ async function buildApp(base: string, files: Record<string, string> = APP) {
       base,
       configFile: false,
       logLevel: "silent",
-      plugins: [latticePlugin()],
+      plugins: [latticePlugin(options)],
       build: { rollupOptions: { onwarn: (warning) => warnings.push(warning.message) } },
     });
     const assets = readdirSync(join(root, "dist", "assets"));
@@ -102,12 +102,50 @@ describe("vite build", () => {
     expect(out.warnings.join("\n")).toContain("relative url()");
   });
 
-  it("does not warn about absolute or data references", async () => {
+  it("warns about remote url() and @import", async () => {
+    for (const css of [
+      '@import url("https://example.test/f.css");\n.a { top: 0px; }\n',
+      '.a { background: url("https://example.test/cat.png"); }\n',
+      '.a { background: url("//example.test/cat.png"); }\n',
+    ]) {
+      const out = await buildApp("/", { ...APP, "src/base.lattice": css });
+      expect(out.warnings.join("\n")).toContain("remote url()");
+      expect(out.warnings.join("\n")).not.toContain("relative url()");
+    }
+  });
+
+  it("does not warn about same-origin or data references", async () => {
     const files = {
       ...APP,
-      "src/base.lattice": '@import url("https://example.test/f.css");\n.base-rule { background: url("/cat.png"); }\n',
+      "src/base.lattice": '.a { background: url("/cat.png"); }\n.b { background: url("data:image/gif;base64,AA=="); }\n',
     };
     const out = await buildApp("/", files);
-    expect(out.warnings.join("\n")).not.toContain("relative url()");
+    expect(out.warnings.join("\n")).not.toContain("url()");
+  });
+
+  // Two stylesheets called x.lattice, with different rules.
+  const TWINS = {
+    "index.html": APP["index.html"]!,
+    "src/main.js": 'import "./one/x.lattice";\nimport "./two/x.lattice";\n',
+    "src/one/x.lattice": ".one { top: 0px; }\n",
+    "src/two/x.lattice": ".two { top: 0px; }\n",
+  };
+
+  it("keeps same-named stylesheets apart by a 16-digit content hash", async () => {
+    const out = await buildApp("/", TWINS);
+    expect(out.css.size).toBe(2);
+    for (const name of out.css.keys()) expect(name).toMatch(/^x-[0-9a-f]{16}\.css$/);
+    expect(links(out.html)).toHaveLength(2);
+  });
+
+  it("fails the build when one file name would hold two different stylesheets", async () => {
+    await expect(buildApp("/", TWINS, { digest: () => "same" })).rejects.toThrow(/different CSS/);
+  });
+
+  it("fails the build on a file name that would need escaping in a URL", async () => {
+    for (const name of ["a b", "a%20b", "a+b"]) {
+      const files = { ...APP, "src/main.js": `import ${JSON.stringify(`./${name}.lattice`)};\n`, [`src/${name}.lattice`]: LATE };
+      await expect(buildApp("/", files)).rejects.toThrow(/rename this stylesheet/);
+    }
   });
 });

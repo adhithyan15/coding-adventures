@@ -6,7 +6,12 @@
   HMR.
 - **Breaking for builds:** the built module has no default export; importing a
   stylesheet's text fails the build.
-- Relative `url()` and `@import` targets are not rewritten; the plugin warns.
+- Relative `url()` and `@import` targets are not rewritten. The plugin warns
+  about relative and remote ones.
+- A build fails on a stylesheet name outside `A-Z a-z 0-9 . _ -`, or if one
+  emitted name (16 hex digits of SHA-256) would hold two different stylesheets.
+- Fixed: a build that ended while the compiler was still loading left its
+  server open.
 - Fixed: two stylesheets transformed at once each started a compiler server and
   one was never closed, so the build process did not exit.
 - `check-dist` also fails on an inline `<style>` in built HTML and on the

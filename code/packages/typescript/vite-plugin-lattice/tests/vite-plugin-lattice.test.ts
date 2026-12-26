@@ -182,6 +182,36 @@ describe("latticePlugin with injected services", () => {
     expect(server.close).toHaveBeenCalledTimes(1);
   });
 
+  it("waits for a slow load before closing, when the build ends early", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const server = fakeServer(() => "a{}");
+    const plugin = latticePlugin({
+      createServer: async () => {
+        await gate;
+        return server;
+      },
+    });
+    const transformed = (plugin.transform as TransformFn).call({ error: fn() }, "x", "a.lattice");
+    const ended = (plugin.buildEnd as () => Promise<void>)();
+    expect(server.close).toHaveBeenCalledTimes(0);
+    release();
+    await Promise.all([transformed, ended]);
+    expect(server.close).toHaveBeenCalledTimes(1);
+  });
+
+  it("still closes the server when loading the transpiler failed", async () => {
+    const server = fakeServer(() => "");
+    server.ssrLoadModule = fn(async () => {
+      throw new Error("no transpiler");
+    });
+    const plugin = latticePlugin({ createServer: async () => server });
+    const transformed = (plugin.transform as TransformFn).call({ error: fn() }, "x", "a.lattice");
+    await (plugin.buildEnd as () => Promise<void>)();
+    await transformed;
+    expect(server.close).toHaveBeenCalledTimes(1);
+  });
+
   it("does not close when no server was ever created", async () => {
     const plugin = latticePlugin({ createServer: async () => fakeServer(() => "") });
     await (plugin.buildEnd as () => Promise<void>)();

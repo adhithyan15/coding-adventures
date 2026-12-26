@@ -189,7 +189,7 @@ register("data:text/javascript," + encodeURIComponent(hook));
 //
 //   src/styles/app.lattice --> vite-plugin-lattice (Node) --> dist/assets/*.css
 //
-// The built page links that file, so it works under a strict CSP.
+// The built page links that file, which satisfies `style-src 'self'`.
 //
 // The plugin and the compiler it loads are source packages in this repository,
 // so whoever runs `vite build` must install them first.  They are listed leaf

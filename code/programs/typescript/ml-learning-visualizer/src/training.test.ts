@@ -185,7 +185,7 @@ import {
   traceMultiHeadAttention,
 } from "./multi-head-attention-lab.js";
 
-const productionCss = builtStylesheet(join(__dirname, "../dist"));
+const productionCss = builtStylesheet(join(__dirname, "../dist"), __dirname);
 
 describe("training helpers", () => {
   it("reduces MSE loss for a small learning rate", () => {
