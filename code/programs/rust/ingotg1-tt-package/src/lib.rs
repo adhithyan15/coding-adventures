@@ -34,17 +34,20 @@
 //! | [`tb`] | the testbench |
 //! | [`files`] | the fixed files |
 //! | [`provenance`] | `PROVENANCE` and the hashes |
+//! | [`safe_fs`] | size-capped reads, writes by temporary file and rename |
 
 #![forbid(unsafe_code)]
 
 pub mod files;
 pub mod model;
 pub mod provenance;
+pub mod safe_fs;
 pub mod scenes;
 pub mod tb;
 pub mod wrapper;
 
 use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use provenance::Stamp;
@@ -167,7 +170,9 @@ fn refuse_symlinks(out: &Path, name: &str) -> Result<(), Failed> {
 }
 
 /// `gen`: write the package under `out` (created if needed).  Returns the
-/// paths written.  Nothing is written through a symlink.
+/// paths written.  Nothing is written through a symlink: one that is there
+/// already is refused, and one planted afterwards is replaced, not followed
+/// ([`safe_fs::write_atomic`]).
 pub fn gen(out: &Path, stamp: &Stamp) -> Result<Vec<String>, Failed> {
     if fs::symlink_metadata(out).is_ok_and(|m| m.file_type().is_symlink()) {
         return Err(Failed(format!("{}: refusing a symlink", out.display())));
@@ -180,7 +185,8 @@ pub fn gen(out: &Path, stamp: &Stamp) -> Result<Vec<String>, Failed> {
             fs::create_dir_all(parent)
                 .map_err(|e| Failed(format!("cannot create {}: {e}", parent.display())))?;
         }
-        fs::write(&path, bytes).map_err(|e| Failed(format!("cannot write {name}: {e}")))?;
+        safe_fs::write_atomic(&path, &bytes)
+            .map_err(|e| Failed(format!("cannot write {name}: {e}")))?;
         names.push(name);
     }
     Ok(names)
@@ -192,17 +198,18 @@ pub fn gen(out: &Path, stamp: &Stamp) -> Result<Vec<String>, Failed> {
 pub fn check(out: &Path) -> Result<Vec<String>, Failed> {
     let mut have = Vec::new();
     walk(out, "", &mut have).map_err(|e| Failed(format!("package directory: {}", e.0)))?;
-    let stamp = fs::read_to_string(out.join("PROVENANCE"))
+    let stamp = safe_fs::read_capped_text(&out.join("PROVENANCE"))
         .map(|t| Stamp::read(&t))
         .unwrap_or_default();
     let want = package(&stamp)?;
     let mut problems = Vec::new();
     let mut lines = Vec::new();
     for (name, bytes) in &want {
-        match fs::read(out.join(name)) {
+        match safe_fs::read_capped(&out.join(name)) {
             Ok(got) if &got == bytes => lines.push(format!("ok {name}")),
             Ok(_) => problems.push(format!("{name}: differs from what gen writes")),
-            Err(_) => problems.push(format!("{name}: missing")),
+            Err(e) if e.kind() == ErrorKind::NotFound => problems.push(format!("{name}: missing")),
+            Err(e) => problems.push(format!("{name}: cannot read: {e}")),
         }
     }
     for h in have {

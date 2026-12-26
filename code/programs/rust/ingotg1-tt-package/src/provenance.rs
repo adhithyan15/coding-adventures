@@ -26,7 +26,7 @@ pub const UNSTAMPED: &str = "OWNER-TODO";
 pub struct Stamp {
     /// A full commit id, or [`UNSTAMPED`].
     pub commit: String,
-    /// `main` or a `claude/...` branch, or [`UNSTAMPED`].
+    /// `main`, or [`UNSTAMPED`].
     pub reference: String,
 }
 
@@ -43,25 +43,16 @@ fn is_commit(s: &str) -> bool {
     s.len() == 40 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-fn is_ref(s: &str) -> bool {
-    s == "main"
-        || s.strip_prefix("claude/").is_some_and(|rest| {
-            !rest.is_empty()
-                && rest
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
-        })
-}
-
 impl Stamp {
-    /// A stamp for a sync.  Refuses anything but a full lower-case commit id and `main` or a
-    /// `claude/` branch (the same forms `checks/regen.sh` accepts).
+    /// A stamp for a sync.  Refuses anything but a full lower-case commit id and `main` (the
+    /// same forms `checks/regen.sh` accepts): the script runs the code of that commit, so it
+    /// must be code already merged.
     pub fn new(commit: &str, reference: &str) -> Result<Stamp, String> {
         if !is_commit(commit) {
             return Err("--source-commit must be 40 lower-case hex digits".to_string());
         }
-        if !is_ref(reference) {
-            return Err("--source-ref must be main or a claude/ branch".to_string());
+        if reference != "main" {
+            return Err("--source-ref must be main".to_string());
         }
         Ok(Stamp {
             commit: commit.to_string(),

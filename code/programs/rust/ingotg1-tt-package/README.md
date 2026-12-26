@@ -26,6 +26,9 @@ cd package/test && make                 # Icarus Verilog, about 1.7 million cloc
 
 At a sync to the Tiny Tapeout repository, stamp where the files came from:
 `cargo run -- gen --out DIR --source-commit <40 hex> --source-ref main`.
+The commit must already be on `main`: `checks/regen.sh` runs the generator of that commit, so it refuses any
+other branch, and after a squash merge the commits of the pull request's branch are not on `main`.
+It fails, and never skips, when the commit cannot be fetched.
 The committed `PROVENANCE` reads `OWNER-TODO`. That repository does not exist yet.
 
 ## The test
@@ -89,6 +92,15 @@ the hardened netlist, timing, or a board.
 | `src/tb.rs` | the testbench generator |
 | `src/files.rs` | `info.yaml`, docs, licence, Makefile, workflows, check scripts |
 | `src/provenance.rs` | `PROVENANCE` and hashes |
+| `src/safe_fs.rs` | size-capped reads; writes by temporary file and rename |
 | `src/lib.rs`, `src/main.rs` | `package`, `gen`, `check`, the command line |
+
+## Handling of files
+
+* `check` reads only regular files of at most 4 MiB and refuses a symlink anywhere in the package.
+* `gen` refuses a symlink it finds, and writes each file to a new temporary file that it renames into place. A
+  parent *directory* swapped for a link during the run is not covered.
+* `checks/regen.sh` refuses a listed file that is a symlink or lies under one.
+* Every action in the generated workflows is pinned to a full commit id (a test enforces it).
 
 Licence: MIT.

@@ -88,7 +88,7 @@ fn nothing_is_written_or_read_through_a_symlink() {
 fn provenance_is_stamped_at_sync_and_checked_both_ways() {
     let d = scratch("prov");
     let commit = "0123456789abcdef0123456789abcdef01234567";
-    let stamp = Stamp::new(commit, "claude/x-1").unwrap();
+    let stamp = Stamp::new(commit, "main").unwrap();
     gen(&d, &stamp).unwrap();
     check(&d).unwrap();
     let p = fs::read_to_string(d.join("PROVENANCE")).unwrap();
@@ -102,7 +102,7 @@ fn provenance_is_stamped_at_sync_and_checked_both_ways() {
     assert_eq!(Stamp::read(""), Stamp::default());
     assert!(Stamp::new("abc", "main").is_err());
     assert!(Stamp::new(&commit.to_uppercase(), "main").is_err());
-    for bad in ["", "dev", "claude/", "claude/a b", "claude/a/b"] {
+    for bad in ["", "dev", "Main", "claude/x-1", "refs/heads/main"] {
         assert!(Stamp::new(commit, bad).is_err(), "{bad}");
     }
 }
@@ -175,4 +175,64 @@ fn the_text_names_the_owner_only_where_agreed_and_claims_nothing_more() {
         assert_eq!(people, want, "{name}");
     }
     assert!(files::makefile().contains("\n\tiverilog"));
+}
+
+/// A tag can be moved; a commit id cannot.  Every action of every generated
+/// workflow is named by its full commit id, with the version as a comment.
+#[test]
+fn every_action_is_pinned_to_a_full_commit_id() {
+    let mut seen = 0;
+    for (name, bytes) in package(&Stamp::default()).unwrap() {
+        if !name.starts_with(".github/") {
+            continue;
+        }
+        for line in String::from_utf8(bytes).unwrap().lines() {
+            let Some((_, action)) = line.split_once("uses: ") else {
+                continue;
+            };
+            let (_, at) = action.split_once('@').unwrap();
+            let (commit, version) = at.split_once(" # v").expect(line);
+            assert_eq!(commit.len(), 40, "{name}: {line}");
+            assert!(commit.bytes().all(|b| b.is_ascii_hexdigit()), "{line}");
+            assert!(!version.is_empty(), "{line}");
+            seen += 1;
+        }
+    }
+    assert!(seen >= 5, "{seen}");
+}
+
+#[test]
+fn check_refuses_an_oversize_file_and_a_directory_under_a_generated_name() {
+    use ingotg1_tt_package::safe_fs::MAX_FILE_BYTES;
+    let out = scratch("oversize");
+    gen(&out, &Stamp::default()).unwrap();
+    for name in ["info.yaml", "PROVENANCE"] {
+        fs::File::create(out.join(name))
+            .unwrap()
+            .set_len(MAX_FILE_BYTES + 1)
+            .unwrap();
+    }
+    fs::remove_file(out.join("LICENSE")).unwrap();
+    fs::create_dir(out.join("LICENSE")).unwrap();
+    let e = check(&out).unwrap_err().0;
+    assert!(e.contains("info.yaml: cannot read: larger than"), "{e}");
+    assert!(e.contains("PROVENANCE: cannot read: larger than"), "{e}");
+    assert!(
+        e.contains("LICENSE: cannot read: not a regular file"),
+        "{e}"
+    );
+    fs::remove_dir_all(&out).unwrap();
+}
+
+#[test]
+fn gen_reports_what_it_cannot_create_or_write() {
+    let out = scratch("cannot_create");
+    fs::create_dir_all(&out).unwrap();
+    fs::write(out.join("test"), "a file where a directory belongs").unwrap();
+    let e = gen(&out, &Stamp::default()).unwrap_err().0;
+    assert!(e.contains("cannot create"), "{e}");
+    let out = scratch("cannot_write");
+    fs::create_dir_all(out.join("info.yaml")).unwrap();
+    let e = gen(&out, &Stamp::default()).unwrap_err().0;
+    assert!(e.contains("cannot write info.yaml"), "{e}");
 }

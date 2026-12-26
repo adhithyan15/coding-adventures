@@ -13,7 +13,7 @@
       "category": "fs",
       "action": "write",
       "target": "*",
-      "justification": "gen writes the package files under the --out directory. The file names are fixed in the source; nothing is written outside --out or through a symlink, and no written file is executed."
+      "justification": "gen writes the package files under the --out directory, each as a new temporary file beside its target that is then renamed over it (a leftover from a failed rename is left for check to report; nothing is deleted). The file names are fixed in the source; nothing is written outside --out or through a symlink, and no written file is executed."
     },
     {
       "category": "fs",
