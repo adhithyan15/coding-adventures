@@ -2,14 +2,19 @@
 //! controls: one deliberately broken dialect (or gate) per check, each of
 //! which the kit must reject, naming that check.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use command_stream::validate::{JobSummary, JobValidator, ValidationError};
-use print_raster::{Raster, RasterLimits, RasterSpec};
+use print_raster::{Raster, RasterError, RasterLimits, RasterSpec, RowSource};
 use printer_dialect::testing::conformance::{check_dialect, Check, Fixture};
+use printer_dialect::testing::drain_encoder;
 use printer_dialect::testing::toy::*;
 use printer_dialect::*;
+use printer_model::testing::ScriptedJob;
 use printer_model::{
-    BoundedText, Completion, DeviceAddress, DeviceIdentity, DeviceJob, JobTicket, PageData,
-    PrinterCapabilities, StatusModel,
+    BoundedText, Completion, DeviceAddress, DeviceIdentity, DeviceJob, JobSourceError, JobTag,
+    JobTicket, PageData, PrinterCapabilities, StatusModel,
 };
 
 fn identity() -> DeviceIdentity {
@@ -139,6 +144,15 @@ const SPLITS_HONESTLY: u8 = 23;
 const EMPTY_QUERY: u8 = 24;
 const OVERLONG_QUERY: u8 = 25;
 const PRINTS_CHANGED_PAGE: u8 = 26;
+const RESTARTS_AFTER_ERROR: u8 = 27;
+const STICKS_ON_OPEN_ONLY: u8 = 28;
+const RESUMES_PAST_DROPPED_ROW: u8 = 29;
+const PADS_SHORT_PAGES: u8 = 30;
+const DROPS_LEFTOVER_ROWS: u8 = 31;
+const ENDS_THE_PAGE_THEN_FAILS: u8 = 32;
+const FINISHES_THE_JOB_THEN_FAILS: u8 = 33;
+const CHANGES_ITS_ERROR: u8 = 34;
+const READS_THE_WHOLE_JOB_FIRST: u8 = 35;
 
 /// The toy dialect with one thing wrong.
 struct Broken<const FLAW: u8>(ToyDialect);
@@ -147,8 +161,109 @@ fn broken<const FLAW: u8>() -> Broken<FLAW> {
     Broken(ToyDialect::default())
 }
 
+/// What [`Watch`] saw go wrong with the source.
+#[derive(Default)]
+struct Seen {
+    open_failed: Cell<bool>,
+    row_dropped: Cell<bool>,
+}
+
+/// The job as a broken encoder sees it.
+struct Watch<'a, const FLAW: u8> {
+    job: &'a mut dyn DeviceJob,
+    specs: &'a [RasterSpec],
+    seen: Rc<Seen>,
+}
+
+impl<const FLAW: u8> DeviceJob for Watch<'_, FLAW> {
+    fn tag(&self) -> &JobTag {
+        self.job.tag()
+    }
+    fn page_count(&self) -> u32 {
+        self.job.page_count()
+    }
+    fn open_page(&mut self, index: u32) -> Result<PageData, JobSourceError> {
+        let page = self.job.open_page(index);
+        match page {
+            Ok(PageData::Rows(rows)) => {
+                if self.specs.get(index as usize) != Some(&rows.spec()) {
+                    self.seen.open_failed.set(true);
+                }
+                Ok(PageData::Rows(Box::new(WatchRows::<FLAW> {
+                    left: rows.spec().height,
+                    rows,
+                    seen: self.seen.clone(),
+                })))
+            }
+            other => {
+                self.seen.open_failed.set(true);
+                other
+            }
+        }
+    }
+}
+
+struct WatchRows<const FLAW: u8> {
+    /// Rows still owed by the declared height.
+    left: u32,
+    rows: Box<dyn RowSource>,
+    seen: Rc<Seen>,
+}
+
+impl<const FLAW: u8> RowSource for WatchRows<FLAW> {
+    fn spec(&self) -> RasterSpec {
+        self.rows.spec()
+    }
+    fn next_row(&mut self, out: &mut [u8]) -> Result<bool, RasterError> {
+        if FLAW == DROPS_LEFTOVER_ROWS && self.left == 0 {
+            return Ok(false);
+        }
+        let got = self.rows.next_row(out);
+        if FLAW == PADS_SHORT_PAGES && got == Ok(false) && self.left > 0 {
+            self.left -= 1;
+            return Ok(true);
+        }
+        self.left = self.left.saturating_sub(1);
+        if FLAW == RESUMES_PAST_DROPPED_ROW && got.is_err() {
+            self.seen.row_dropped.set(true);
+            return self.rows.next_row(out);
+        }
+        got
+    }
+}
+
+/// Opens every page and reads every row before the first byte.
+fn read_all(job: &mut dyn DeviceJob, specs: &[RasterSpec]) -> Result<(), EncodeError> {
+    for (page, spec) in (0..).zip(specs) {
+        let PageData::Rows(mut rows) = job.open_page(page).map_err(EncodeError::Source)? else {
+            return Err(EncodeError::SpecChanged);
+        };
+        let mut row = vec![0; spec.row_bytes().expect("accepted")];
+        let mut given = 0;
+        loop {
+            match rows.next_row(&mut row) {
+                Ok(true) => given += 1,
+                Ok(false) => break,
+                Err(_) => return Err(EncodeError::Source(JobSourceError::Unavailable)),
+            }
+        }
+        if rows.spec() != *spec || given != spec.height {
+            return Err(EncodeError::Source(JobSourceError::Unavailable));
+        }
+    }
+    Ok(())
+}
+
 struct BrokenEncoder<const FLAW: u8> {
     inner: ToyEncoder,
+    /// What it takes to start the job again.
+    specs: Vec<RasterSpec>,
+    ticket: JobTicket,
+    seen: Rc<Seen>,
+    /// An error kept for the next call, after bytes that should not be.
+    owed: Option<EncodeError>,
+    /// Job bytes handed out so far.
+    sent: usize,
     /// A byte held back, to cut a command in two without losing it.
     held: Option<u8>,
     failed: bool,
@@ -184,10 +299,88 @@ impl<const FLAW: u8> JobEncoder for BrokenEncoder<FLAW> {
                 boundary: Boundary::Command,
             });
         }
+        if let Some(error) = self.owed.take() {
+            return Err(error);
+        }
+        if FLAW == CHANGES_ITS_ERROR && self.failed {
+            return Err(EncodeError::Source(JobSourceError::NoSuchPage));
+        }
+        if FLAW == READS_THE_WHOLE_JOB_FIRST && self.sent == 0 && !self.failed {
+            if let Err(error) = read_all(job, &self.specs) {
+                self.failed = true;
+                self.owed = Some(error);
+                return Err(error);
+            }
+        }
+        if FLAW == READS_THE_WHOLE_JOB_FIRST && self.failed && self.sent == 0 {
+            self.owed = None;
+            return Err(EncodeError::Source(JobSourceError::Unavailable));
+        }
         let size = out.len();
-        let mut got = self.inner.next(job, out);
+        let mut watched = Watch::<FLAW> {
+            job: &mut *job,
+            specs: &self.specs,
+            seen: self.seen.clone(),
+        };
+        let mut got = self.inner.next(&mut watched, out);
+        if FLAW == RESUMES_PAST_DROPPED_ROW && self.seen.row_dropped.replace(false) {
+            // Says so once, then carries on with the row missing.
+            return Err(EncodeError::Source(JobSourceError::Unavailable));
+        }
+        if got.is_err()
+            && (FLAW == RESTARTS_AFTER_ERROR
+                || (FLAW == STICKS_ON_OPEN_ONLY && !self.seen.open_failed.get()))
+        {
+            let tag = *job.tag();
+            let header = JobHeader {
+                tag: &tag,
+                page_count: self.specs.len() as u32,
+                page_specs: &self.specs,
+            };
+            self.inner = ToyDialect::default()
+                .begin_job(&header, &media(), &self.ticket)
+                .expect("accepted before");
+        }
+        let fresh = !self.failed;
         self.failed |= got.is_err();
+        if let (Err(error), true) = (got, fresh) {
+            // Closes the page, or the whole job, before owning up.
+            if FLAW == ENDS_THE_PAGE_THEN_FAILS {
+                self.owed = Some(error);
+                out[..5].copy_from_slice(&[0xA5, b'E', 1, 0, 0]);
+                return Ok(Emit::Bytes {
+                    len: 5,
+                    boundary: Boundary::PageEnd { page: 0, copy: 0 },
+                });
+            }
+            if FLAW == FINISHES_THE_JOB_THEN_FAILS {
+                self.owed = Some(error);
+                let tag = *job.tag();
+                let header = JobHeader {
+                    tag: &tag,
+                    page_count: self.specs.len() as u32,
+                    page_specs: &self.specs,
+                };
+                let mut again = ToyDialect::default()
+                    .begin_job(&header, &media(), &self.ticket)
+                    .expect("accepted before");
+                let mut sound = ScriptedJob::new(tag, vec![page(40), page(7)]);
+                let whole =
+                    drain_encoder(&mut again, &mut sound, &[MIN_CHUNK]).expect("a sound job");
+                // All of it at once, when the buffer is the kit's smallest.
+                let rest = &whole[self.sent..];
+                out[..MIN_CHUNK.min(rest.len())]
+                    .copy_from_slice(&rest[..MIN_CHUNK.min(rest.len())]);
+                return Ok(Emit::Bytes {
+                    len: MIN_CHUNK.min(rest.len()),
+                    boundary: Boundary::MidCommand,
+                });
+            }
+        }
         self.done |= got == Ok(Emit::Done);
+        if let Ok(Emit::Bytes { len, .. }) = got {
+            self.sent += len;
+        }
         if FLAW == PRINTS_CHANGED_PAGE && got.is_err() {
             // Copies the rows of whatever the page has become.
             if let Ok(PageData::Rows(mut rows)) = job.open_page(0) {
@@ -340,6 +533,11 @@ impl<const FLAW: u8> StreamDialect for Broken<FLAW> {
         };
         Ok(BrokenEncoder {
             inner,
+            specs: header.page_specs.to_vec(),
+            ticket: ticket.clone(),
+            seen: Rc::default(),
+            owed: None,
+            sent: 0,
             held: None,
             failed: false,
             done: false,
@@ -393,6 +591,16 @@ fn every_broken_dialect_is_rejected_by_its_check() {
         (rejected::<EMPTY_QUERY>(), Check::DiP5),
         (rejected::<OVERLONG_QUERY>(), Check::DiP5),
         (rejected::<PRINTS_CHANGED_PAGE>(), Check::Source),
+        (rejected::<RESTARTS_AFTER_ERROR>(), Check::DiP6),
+        (rejected::<STICKS_ON_OPEN_ONLY>(), Check::DiP6),
+        (rejected::<RESUMES_PAST_DROPPED_ROW>(), Check::DiP6),
+        (rejected::<PADS_SHORT_PAGES>(), Check::DiP7),
+        (rejected::<DROPS_LEFTOVER_ROWS>(), Check::DiP7),
+        (rejected::<ENDS_THE_PAGE_THEN_FAILS>(), Check::Source),
+        (rejected::<FINISHES_THE_JOB_THEN_FAILS>(), Check::Source),
+        (rejected::<CHANGES_ITS_ERROR>(), Check::DiP6),
+        // Not wrong, but then no fault can come after a byte: refused.
+        (rejected::<READS_THE_WHOLE_JOB_FIRST>(), Check::Fixture),
     ];
     for (i, (got, want)) in got.into_iter().enumerate() {
         assert_eq!(got, want, "control {i}");
@@ -438,6 +646,7 @@ fn a_fixture_that_gives_nothing_to_check_is_rejected() {
         check_dialect(&f).unwrap_err().check
     };
     assert_eq!(run(|f| f.pages.truncate(1)), Check::Fixture);
+    assert_eq!(run(|f| f.pages = vec![page(40), page(1)]), Check::Fixture);
     assert_eq!(run(|f| f.replies.clear()), Check::Fixture);
     assert_eq!(
         run(|f| f.replies.retain(|r| r.1 != Verdict::Error)),

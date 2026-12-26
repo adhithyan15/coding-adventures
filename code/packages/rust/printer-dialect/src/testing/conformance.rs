@@ -18,8 +18,14 @@
 //! | Model | a reply from another model is said to be from another model |
 //! | Refusal | jobs the printer cannot do are refused before a byte |
 //! | Gate | the second opinion accepts the encoder and refuses damage |
-//! | Source | a page that changes after acceptance stops the encoder |
-//! | DI-P6 | a failed encoder stays failed, a finished one stays finished |
+//! | Source | a page that will not open, changes shape or loses a row stops the encoder |
+//! | DI-P6 | a failed encoder repeats its error, a finished one stays finished |
+//! | DI-P7 | a page with fewer or more rows than accepted is never ended |
+//!
+//! Source, DI-P6 and DI-P7 are probed on the first page and on the last, the
+//! latter only after job bytes have left the encoder: an encoder that starts
+//! the job again after a failure would print those bytes twice. A fixture
+//! whose pages are too small for that to happen is refused.
 //!
 //! Each dialect's tests also wrap it in deliberately broken versions and
 //! assert which check rejects each (the negative controls).
@@ -55,6 +61,7 @@ pub enum Check {
     Gate,
     Source,
     DiP6,
+    DiP7,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -115,27 +122,73 @@ const fn violation(check: Check, detail: &'static str) -> Violation {
     Violation { check, detail }
 }
 
-/// A job whose pages are not the shape the dialect accepted.
-struct Shifting {
-    inner: ScriptedJob,
-    other: Raster,
+/// What goes wrong with one page of an otherwise sound job.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Fault {
+    /// The page is one row taller than the one accepted.
+    Reshaped,
+    /// The page cannot be opened.
+    OpenFails,
+    /// The middle row cannot be read; a later read would go on after it.
+    RowFails,
+    /// The source ends at the middle row, short of the declared height.
+    EndsEarly,
+    /// The source has one row more than it declared.
+    ExtraRow,
 }
 
-impl DeviceJob for Shifting {
+/// In this order: a whole page first, then faults inside one.
+const FAULTS: [Fault; 5] = [
+    Fault::Reshaped,
+    Fault::OpenFails,
+    Fault::RowFails,
+    Fault::EndsEarly,
+    Fault::ExtraRow,
+];
+
+struct Faulty {
+    inner: ScriptedJob,
+    pages: Vec<Raster>,
+    page: u32,
+    fault: Fault,
+}
+
+impl DeviceJob for Faulty {
     fn tag(&self) -> &JobTag {
         self.inner.tag()
     }
     fn page_count(&self) -> u32 {
         self.inner.page_count()
     }
-    fn open_page(&mut self, _index: u32) -> Result<PageData, JobSourceError> {
-        let rows = (0..self.other.spec().height)
-            .filter_map(|y| self.other.row(y).map(<[u8]>::to_vec))
+    fn open_page(&mut self, index: u32) -> Result<PageData, JobSourceError> {
+        if index != self.page {
+            return self.inner.open_page(index);
+        }
+        if self.fault == Fault::OpenFails {
+            return Err(JobSourceError::Unavailable);
+        }
+        let page = self
+            .pages
+            .get(index as usize)
+            .ok_or(JobSourceError::NoSuchPage)?;
+        let mut spec = page.spec();
+        let mut rows: Vec<Vec<u8>> = (0..spec.height)
+            .filter_map(|y| page.row(y).map(<[u8]>::to_vec))
             .collect();
+        let middle = rows.len() / 2;
+        // The fixture's pages have at least two rows.
+        if matches!(self.fault, Fault::Reshaped | Fault::ExtraRow) {
+            rows.push(rows[middle].clone());
+        }
+        if self.fault == Fault::Reshaped {
+            spec.height += 1;
+        }
         Ok(PageData::Rows(Box::new(Rows {
-            spec: self.other.spec(),
+            spec,
             rows,
             at: 0,
+            fails_at: (self.fault == Fault::RowFails).then_some(middle),
+            ends_at: (self.fault == Fault::EndsEarly).then_some(middle),
         })))
     }
 }
@@ -144,6 +197,9 @@ struct Rows {
     spec: RasterSpec,
     rows: Vec<Vec<u8>>,
     at: usize,
+    /// Fails once, before giving this row.
+    fails_at: Option<usize>,
+    ends_at: Option<usize>,
 }
 
 impl RowSource for Rows {
@@ -151,7 +207,12 @@ impl RowSource for Rows {
         self.spec
     }
     fn next_row(&mut self, out: &mut [u8]) -> Result<bool, print_raster::RasterError> {
-        let Some(row) = self.rows.get(self.at) else {
+        if self.fails_at == Some(self.at) {
+            self.fails_at = None;
+            return Err(print_raster::RasterError::AllocationFailed);
+        }
+        let row = self.rows.get(self.at);
+        let Some(row) = row.filter(|_| self.ends_at != Some(self.at)) else {
             return Ok(false);
         };
         let n = row.len().min(out.len());
@@ -500,37 +561,94 @@ impl<D: StreamDialect, V: ValidatorFactory> Fixture<D, V> {
         Ok(())
     }
 
+    /// Every fault on the first page and on the last.
     fn check_source(&self) -> Checked {
-        let (mut encoder, _) = self
-            .begin(&self.specs(), &JobTicket::default())
-            .map_err(|_| violation(Check::Fixture, "the sample job was refused"))?;
-        let first = self.pages[0].spec();
-        let mut taller = first;
-        taller.height += 1;
-        let mut job = Shifting {
-            inner: self.job(),
-            other: Raster::new(taller, print_raster::RasterLimits::DEFAULT)
-                .map_err(|_| violation(Check::Fixture, "cannot make a page"))?,
-        };
-        let mut out = vec![0; MIN_CHUNK];
-        for _ in 0..100_000 {
-            match encoder.next(&mut job, &mut out) {
-                Err(EncodeError::SpecChanged | EncodeError::Source(_)) => {
-                    // The same encoder with a sound job must not carry on.
-                    return ensure(
-                        encoder.next(&mut self.job(), &mut out).is_err(),
-                        Check::DiP6,
-                        "a failed encoder carried on",
-                    );
-                }
-                Ok(Emit::Bytes { .. }) => {}
-                _ => break,
+        ensure(
+            self.pages.iter().all(|page| page.spec().height >= 2),
+            Check::Fixture,
+            "a page is too short to fail in the middle",
+        )?;
+        let last = self.pages.len() as u32 - 1;
+        for page in [0, last] {
+            for fault in FAULTS {
+                self.check_fault(page, fault, page == last)?;
             }
         }
-        Err(violation(
-            Check::Source,
-            "a changed page was encoded anyway",
-        ))
+        Ok(())
+    }
+
+    /// One encoder, one fault: it must stop without ending the page, and
+    /// then stay stopped with the same error.
+    fn check_fault(&self, page: u32, fault: Fault, mid_job: bool) -> Checked {
+        let check = match fault {
+            Fault::EndsEarly | Fault::ExtraRow => Check::DiP7,
+            Fault::Reshaped | Fault::OpenFails | Fault::RowFails => Check::Source,
+        };
+        let (mut encoder, expect) = self
+            .begin(&self.specs(), &JobTicket::default())
+            .map_err(|_| violation(Check::Fixture, "the sample job was refused"))?;
+        let mut job = Faulty {
+            inner: self.job(),
+            pages: self.pages.clone(),
+            page,
+            fault,
+        };
+        let mut out = vec![0; MIN_CHUNK];
+        let mut sent = Vec::new();
+        let mut first = None;
+        for _ in 0..100_000 {
+            match encoder.next(&mut job, &mut out) {
+                Ok(Emit::Bytes { len, boundary }) => {
+                    ensure(
+                        !matches!(boundary, Boundary::PageEnd { page: p, .. } if p == page),
+                        check,
+                        "a faulty page was ended",
+                    )?;
+                    let bytes = out
+                        .get(..len)
+                        .ok_or(violation(check, "an overlong chunk"))?;
+                    sent.extend_from_slice(bytes);
+                }
+                Err(error @ (EncodeError::SpecChanged | EncodeError::Source(_))) => {
+                    first = Some(error);
+                    break;
+                }
+                Ok(Emit::Done) | Err(EncodeError::BufferTooSmall) => break,
+            }
+        }
+        let first = first.ok_or(violation(check, "a faulty page was encoded anyway"))?;
+        ensure(
+            !mid_job || !sent.is_empty(),
+            Check::Fixture,
+            "no byte was written before the fault; give larger pages",
+        )?;
+        ensure(
+            !self
+                .gate
+                .for_job(&expect)
+                .is_ok_and(|mut v| v.push(&sent).is_ok() && v.finish().is_ok()),
+            check,
+            "the bytes before the failure are a whole job",
+        )?;
+        // Later calls, with the faulty job and with a sound one.
+        let mut sound = self.job();
+        for (call, size) in [MIN_CHUNK, 4096, MIN_CHUNK, 1 << 16]
+            .into_iter()
+            .enumerate()
+        {
+            let mut out = vec![0; size];
+            let again = if call % 2 == 0 {
+                encoder.next(&mut sound, &mut out)
+            } else {
+                encoder.next(&mut job, &mut out)
+            };
+            ensure(
+                again == Err(first),
+                Check::DiP6,
+                "a failed encoder carried on or changed its error",
+            )?;
+        }
+        Ok(())
     }
 }
 
