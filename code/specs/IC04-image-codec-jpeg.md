@@ -586,15 +586,21 @@ if bytes[0..2] != [0xFF, 0xD8]:
 pos = 2
 ```
 
-### Step 2 — APPn and COM Segments
+### Step 2 — Markers, APPn and COM Segments
 
-`APP0`-`APP15` and `COM` segments are skipped by their length. Two of them
-decide the colour space, with the same precedence libjpeg uses:
+Markers are found as libjpeg finds them: fill bytes are legal; any other bytes
+before a marker are skipped and reported as corruption. `APPn`, `COM`, `DNL`
+and `DAC` segments are skipped (a length below 2 is tolerated, as libjpeg
+does); `TEM` and `RSTn` carry nothing and are passed over. A second `SOI`, an
+unknown marker, or `EOI` before `SOS` is an error.
 
-1. an `APP0` starting `"JFIF\0"` means YCbCr;
-2. otherwise an `APP14` starting `"Adobe"` with transform byte 0 means the
-   samples are RGB, which this decoder does not support (error);
-3. otherwise component ids `'R' 'G' 'B'` mean RGB (error);
+Two segments decide the colour space of a three-component file, with the same
+precedence libjpeg uses:
+
+1. an `APP0` starting `"JFIF\0"` (length at least 14) means YCbCr;
+2. otherwise an `APP14` starting `"Adobe"` decides: transform byte 0 means
+   RGB, anything else YCbCr;
+3. otherwise component ids `'R' 'G' 'B'` mean RGB;
 4. otherwise YCbCr.
 
 `APP0` is not required.
@@ -616,28 +622,25 @@ in baseline) as the quantization table in zigzag order.
 A JPEG file may have two DQT segments (luma + chroma) or one segment containing
 both tables (distinguished by length). Store both tables indexed by `table_id`.
 
-### Step 4 — Parse SOF0
+### Step 4 — Parse SOF0 or SOF1
 
 ```
 precision    = byte        // must be 8
 height       = u16 BE      // not 0 (the DNL form is not supported)
 width        = u16 BE      // not 0
-n_components = byte        // must be 3
-per component: id, sampling (H<<4 | V), quantisation table id (0..3)
+n_components = byte        // 1 (grey) or 3
+per component: id, sampling (H<<4 | V), quantisation table id
 ```
 
-The segment length is exactly `6 + 3 * n_components`, component ids are
-distinct, and there is exactly one SOF0. The first component is luma. Its
-sampling factors `H` and `V` are each 1 or 2; both chroma components are 1x1:
+The segment length is exactly `6 + 3 * n_components` and there is exactly one
+frame header. `SOF1` (extended sequential, Huffman) is the same coding as
+`SOF0` and is read the same way. Component ids may repeat, as in libjpeg-turbo.
 
-| luma H x V | name | chroma plane |
-|---|---|---|
-| 1x1 | 4:4:4 | full size |
-| 2x1 | 4:2:2 | half width |
-| 1x2 | 4:4:0 | half height |
-| 2x2 | 4:2:0 | half width and height |
-
-Any other combination is an unsupported-feature error. The frame size is
+Each `H` and `V` is 1 to 4. With several components, every component's factors
+must divide the largest (`Hmax`, `Vmax`), and an MCU holds at most ten blocks.
+A single component is never interleaved, so its factors are treated as 1x1.
+Common layouts are 4:4:4 (1x1), 4:2:2 (2x1), 4:4:0 (1x2), 4:2:0 (2x2) and
+4:1:1 (4x1), stated as the luma factors over 1x1 chroma. The frame size is
 checked against the limits here (see "Decoder Limits and Hostile Input").
 
 ### Step 5 — Parse DHT Segments
@@ -647,60 +650,81 @@ For each `FF C4` marker:
 ```
 class_and_id = byte
 class = class_and_id >> 4   // 0 = DC table, 1 = AC table
-id    = class_and_id & 0xF  // 0 = luma, 1 = chroma
+id    = class_and_id & 0xF  // 0..3; usually 0 = luma, 1 = chroma
 ```
 
 Read 16 bytes of code-length counts, then the code values in order.
 Reconstruct canonical Huffman codes (same algorithm as encoding, Step 6).
-Store four tables: (class=0,id=0), (class=0,id=1), (class=1,id=0), (class=1,id=1).
+Store up to four tables of each class. As in libjpeg, a table is judged only
+when the scan uses it: its code lengths must be a prefix code that leaves the
+all-ones code unused, and a DC symbol must be at most 15.
 
 ### Step 6 — Parse SOS and Decode Entropy Data
 
-The SOS header must describe the one interleaved sequential scan: `Ns = 3`,
-the three component ids in frame order, a DC and an AC table id (0 or 1) for
-each, `Ss = 0`, `Se = 63`, `Ah = Al = 0`. **The tables named here are the ones
-used.** A table id that no DHT defined falls back to the Annex K table for that
-id (0 luma, 1 chroma), as libjpeg-turbo does for Motion-JPEG frames. Scans
-with fewer components (non-interleaved files) are not supported.
+The SOS header must describe one scan of all the frame's components, listed in
+frame order, with a DC and an AC table id for each. **The tables named here are
+the ones used.** Ids 0 and 1 that no DHT defined fall back to the Annex K
+tables, as libjpeg-turbo does for Motion-JPEG frames. `Ss`, `Se`, `Ah`, `Al`
+should be `0, 63, 0, 0`; other values are reported as corruption and ignored.
+Files with several scans are not supported.
 
 The **bit reader** reads MSB first and treats `FF 00` as one data byte `FF`.
 
-An MCU is `H * V` luma blocks (left to right, top to bottom) then one Cb and
-one Cr block. There are `ceil(width / (8H)) * ceil(height / (8V))` MCUs.
+An MCU holds `H * V` blocks of each component (left to right, top to bottom),
+and there are `ceil(width / (8 Hmax)) * ceil(height / (8 Vmax))` MCUs.
 
 ```
 // DC
-category = decode_huffman(dc_table)          // 0..11
-DC       = DC_prev + extend(read(category))  // must fit i16
+category = decode_huffman(dc_table)          // 0..15
+DC       = DC_prev + extend(read(category))  // stored as i16, wrapping
 // AC
 i = 1
 while i < 64:
-    symbol = decode_huffman(ac_table)        // (run, size)
-    if symbol == 0x00: break                 // EOB
-    if symbol == 0xF0: i += 16               // ZRL; i may not exceed 64
-    else if size == 0: error
-    else: i += run; i < 64 or error; ac[i] = extend(read(size)); i += 1
+    (run, size) = decode_huffman(ac_table)
+    if size != 0:  i += run; ac[min(i, 63)] = extend(read(size)); i += 1
+    elif run == 15: i += 16                  // ZRL
+    else: break                              // EOB
 ```
 
 #### Restart intervals
 
 `DRI` (`FF DD`, payload of exactly 2 bytes) sets the number of MCUs per
 restart interval; 0 turns restarts off. After each interval except the last,
-the decoder discards the padding bits of the current byte, requires the marker
-`RSTn` (`FF D0`..`FF D7`, numbered modulo 8 from 0, `FF` fill bytes allowed
-before it) and resets all DC predictors to 0. A missing or misnumbered marker
-is an error.
+the decoder discards the padding bits of the current byte, takes the marker
+`RSTn` (`FF D0`..`FF D7`, numbered modulo 8 from 0) and resets all DC
+predictors to 0. A wrong marker is handled by libjpeg's
+`jpeg_resync_to_restart` rules, with `d` the expected number:
 
-#### End of scan and truncation
+| found | action |
+|---|---|
+| `RSTd` | consume it |
+| `RSTd+1`, `RSTd+2` | leave it: markers were lost |
+| `RSTd-1`, `RSTd-2` | skip to the next marker |
+| another `RSTn` | consume it |
+| a code below `C0` | skip to the next marker |
+| any other marker | leave it: the scan is over |
 
-After the last MCU the padding bits are discarded and the next bytes must be
-`EOI` (again after optional `FF` fill bytes). Data after `EOI` is ignored.
+#### Damaged and truncated data
 
-A scan that ends early, hits an unexpected marker, or has no `EOI` is an
-**error**; no partial image is returned. This differs on purpose from
-libjpeg-turbo, which pads the missing data with zero bits and returns an image
-with a warning (Pillow refuses such files by default). The same applies to
-extraneous bytes before `EOI`, which libjpeg-turbo skips with a warning.
+Browsers show damaged JPEGs as libjpeg-turbo decodes them, and this decoder
+does the same. The rule: **what libjpeg only warns about is decoded and
+reported; what libjpeg refuses is an error.**
+
+- When the data ends (end of file or a marker) the bits that follow are zeros.
+  The MCU being read is finished with them; the rest of the restart interval
+  is left undecoded, which shows as mid grey.
+- Bits matching no Huffman code read as symbol 0.
+- The end of the file stands for `EOI`.
+- After the last MCU the decoder reads on to `EOI`: table and application
+  segments are accepted; a second `SOI`, frame header or scan, an unknown
+  marker or a bad or cut-off table is an error. A cut-off `APPn` or `COM`
+  segment is only truncation. Data after `EOI` is ignored.
+- A file that ends before the scan starts is an error.
+
+`decode_jpeg_detailed` reports `JpegWarnings { truncated, corrupt }`:
+`truncated` when data was missing or there was no `EOI`, `corrupt` when
+something had to be skipped or guessed. Both are false for an intact file. The
+other entry points return the same picture without the flags.
 
 ### Step 7 — Dequantization
 
@@ -741,11 +765,13 @@ Add 128 back to each sample (reversing the level shift from encoding Step 2):
 pixel = clamp(idct_output + 128, 0, 255)
 ```
 
-### Step 10 — Chroma Upsampling and YCbCr → RGB Conversion
+### Step 10 — Upsampling and Colour Conversion
 
-Subsampled chroma planes are brought to full size with libjpeg's default
-"fancy" (triangle) filter, in integer arithmetic. With `dw = ceil(width / H)`
-and `dh = ceil(height / V)` the chroma plane's real size, and edges repeated:
+Subsampled planes are brought to full size with libjpeg's default "fancy"
+(triangle) filter, in integer arithmetic. `H` and `V` below are the image
+pixels per sample of the plane (`Hmax / h`, `Vmax / v`). With
+`dw = ceil(width / H)` and `dh = ceil(height / V)` the plane's real size, and
+edges repeated:
 
 ```
 4:2:2  out[2i]   = (3*in[i] + in[i-1] + 1) >> 2
@@ -758,7 +784,10 @@ and `dh = ceil(height / V)` the chroma plane's real size, and edges repeated:
 ```
 
 As in libjpeg, 4:2:2 and 4:2:0 planes with `dw <= 2` are upsampled by plain
-repetition instead.
+repetition instead. Every other ratio is plain repetition, as in libjpeg.
+
+A grey image copies its one sample to R, G and B; an RGB image is not
+converted.
 
 Then the BT.601 inverse transform, rounded and clamped to [0, 255]:
 
@@ -773,7 +802,9 @@ B = Y + 1.772    · (Cb - 128)
 The IDCT is floating point, so output is not bit-identical to libjpeg's integer
 IDCT. For fixtures produced by `cjpeg` and Pillow, every channel of every pixel
 is within 3 levels of libjpeg-turbo's default decode, and the mean absolute
-difference is below 0.6.
+difference is below 0.6. That includes damaged files. The exception is data
+corrupt enough to produce coefficients far out of range, where libjpeg-turbo's
+own SIMD and plain builds disagree with each other too.
 
 ### Step 11 — Alpha Insertion and PixelContainer Assembly
 
@@ -820,6 +851,12 @@ pub fn encode_jpeg(pixels: &PixelContainer) -> Vec<u8>;  // quality 75
 pub fn decode_jpeg(bytes: &[u8]) -> Result<PixelContainer, String>;
 pub fn decode_jpeg_with_limits(bytes: &[u8], limits: &DecodeLimits)
     -> Result<PixelContainer, JpegError>;
+/// The same, also saying what damage was decoded around.
+pub fn decode_jpeg_detailed(bytes: &[u8], limits: &DecodeLimits)
+    -> Result<DecodedJpeg, JpegError>;
+
+pub struct DecodedJpeg { pub image: PixelContainer, pub warnings: JpegWarnings }
+pub struct JpegWarnings { pub truncated: bool, pub corrupt: bool }
 pub fn encode_jpeg_inner(width: u32, height: u32, rgba: &[u8], quality: u8)
     -> Result<Vec<u8>, JpegError>;
 pub fn decode_jpeg_inner(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), JpegError>;
@@ -855,29 +892,28 @@ never asks for memory out of proportion to the limits.
 2. While SOF0 is parsed: `width != 0`, `height != 0`,
    `width * height <= max_pixels`, and every buffer size computed with checked
    arithmetic and no larger than `isize::MAX` bytes.
-3. Before the sample planes are allocated: the bytes after SOS must be able to
-   hold two bits (one DC code, one AC code) for every block the frame needs.
-   A tiny file claiming a huge frame is refused without allocating it.
-
-With the default cap the largest buffers are the RGBA output (64 MiB) and
-three 8-bit sample planes (just over 48 MiB).
+Tables are judged before the sample planes are allocated. A short file may
+still claim a large frame, as a truncated download does, and costs what an
+intact frame of that size costs: `max_pixels` is the bound. With the default
+cap the largest buffers are the RGBA output (64 MiB) and three 8-bit sample
+planes (just over 48 MiB).
 
 ### Values taken from the file
 
 | Field | Accepted | Otherwise |
 |-------|----------|-----------|
-| SOF0 precision | 8 | unsupported |
-| SOF0 component count | 3 | unsupported |
-| SOF0 sampling factors | the table in Step 4 | unsupported |
-| SOF0 quantisation table id | 0 to 3, defined by a DQT | error (CWE-129) |
-| DQT precision / id | 8-bit / 0 to 3 | unsupported / error |
-| DQT values | not 0 | error |
-| DHT class / id | 0 or 1 / 0 or 1 | error |
-| DHT code-length counts | a prefix code exists (Kraft inequality) | error |
-| DHT symbols | distinct; DC category 0 to 11; AC size 0 to 10 | error |
-| SOS | as in Step 6 | unsupported / error |
-| DC predictor `prev + diff` | fits in `i16` | error (CWE-190) |
-| AC run | stays inside the 64 coefficients | error (CWE-129) |
+| SOF precision | 8 | unsupported |
+| SOF component count | 1 or 3 | unsupported |
+| SOF sampling factors | 1 to 4, whole ratios, at most 10 blocks an MCU | error / unsupported |
+| SOF quantisation table id | a table a DQT defined | error (CWE-129) |
+| DQT id | 0 to 3 (values 8- or 16-bit, not judged) | error |
+| DHT class / id | 0 or 1 / 0 to 3 | error |
+| DHT code-length counts, when used | a prefix code leaving all-ones unused | error |
+| DHT DC symbols, when used | 0 to 15 | error (CWE-1335) |
+| SOS table ids | a defined table, or 0 or 1 | error (CWE-129) |
+| SOS components | the frame's, in order | error |
+| DC predictor | wraps, explicitly | (CWE-190) |
+| AC run | clamped to the last coefficient | (CWE-129) |
 
 ---
 
@@ -894,8 +930,8 @@ is for people and may change.
 | `InputTooLarge` | decoder: the file exceeds `max_input_bytes` |
 | `TooManyPixels` | decoder: the frame exceeds `max_pixels` |
 | `SizeOverflow` | decoder: a buffer size is not representable |
-| `Truncated` | decoder: the data ends early (segment, scan or missing EOI) |
-| `Unsupported` | decoder: a valid JPEG feature outside this crate's scope: progressive, extended, lossless, hierarchical or arithmetic frames, 12-bit samples, 16-bit tables, component counts other than 3, other sampling factors, non-interleaved scans, RGB colour space, DNL |
+| `Truncated` | decoder: the file ends before its picture data, or in a table after it |
+| `Unsupported` | decoder: a valid JPEG feature outside this crate's scope: progressive, lossless, hierarchical or arithmetic frames, 12-bit samples, component counts other than 1 and 3 (CMYK), fractional sampling or more than 10 blocks an MCU, several scans |
 | `Malformed` | decoder: the bytes break the rules of T.81 |
 
 ---
