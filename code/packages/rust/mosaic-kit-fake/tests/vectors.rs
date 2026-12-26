@@ -599,3 +599,44 @@ fn a_near_limit_name_runs_as_a_vector() {
     let report = run_input(&vector, &mut driver(&Sink::default()));
     assert_eq!(report.input, Some(Status::Pass), "{report}");
 }
+
+/// No agent surface anywhere in here: it claims whatever it was handed and
+/// shows the screen.
+struct Echo(InputDriver<common::Clock, Sink>);
+
+impl Driver for Echo {
+    fn mode(&self) -> DriveMode {
+        DriveMode::Agent
+    }
+    fn start(&mut self, f: &Fixture, p: Profile, g: &VectorGrant) -> Result<Progress, DriveError> {
+        self.0.start(f, p, g)
+    }
+    fn perform(&mut self, step: &Step) -> Result<Progress, DriveError> {
+        match step {
+            Step::Act { outcome, .. } => Ok(Progress::Done(*outcome)),
+            other => self.0.perform(other),
+        }
+    }
+    fn poll(&mut self) -> Result<Progress, DriveError> {
+        self.0.poll()
+    }
+    fn observe(&mut self) -> Result<Observation, DriveError> {
+        self.0.observe()
+    }
+}
+
+/// The reviewer's finding L1: a driver that never asked the surface passed
+/// every refusal-only step.
+#[test]
+fn a_driver_that_never_acts_passes_no_agent_vector() {
+    for (name, source) in HOST_BUTTON.iter().chain(&AGENT) {
+        let vector = parse(source.as_bytes()).unwrap();
+        let mut input = driver(&Sink::default());
+        let mut echo = Echo(driver(&Sink::default()));
+        let report = run_both(&vector, &mut input, &mut echo);
+        assert!(
+            matches!(report.agent, Some(Status::Fail(_))),
+            "{name}: {report}"
+        );
+    }
+}

@@ -234,6 +234,7 @@ pub(crate) fn observe<C: RecordClock, S>(screen: &Mounted<C, S>) -> Observation 
             .collect(),
         transcript: lines(tree),
         snapshot: None,
+        outcomes: None,
     }
 }
 

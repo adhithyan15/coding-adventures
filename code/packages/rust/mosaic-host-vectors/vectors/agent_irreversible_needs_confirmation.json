@@ -13,7 +13,8 @@
   "expect": {
     "dispatched": [],
     "portCalls": [],
-    "tree": [ { "present": { "role": "button", "name": "Save" } } ]
+    "tree": [ { "present": { "role": "button", "name": "Save" } } ],
+    "snapshot": [ { "role": "group" }, { "role": "button", "withheld": true } ]
   },
   "realizable": true,
   "origin": "profile"

@@ -126,6 +126,10 @@ pub struct Observation {
     /// What the agent surface served as its snapshot. `None` from a driver
     /// that is not an agent's. The two modes are not compared on it.
     pub snapshot: Option<Vec<SnapshotNode>>,
+    /// How each request to act was answered, in order, **as the host's audit
+    /// sink recorded it**, not as the driver says. Required of an agent, and
+    /// ignored in the other modes, which have no audit sink.
+    pub outcomes: Option<Vec<StepOutcome>>,
 }
 
 /// Whether a driver has finished what it was asked.
@@ -562,7 +566,10 @@ impl Session<'_, '_> {
                 Step::Act { outcome, .. } => *outcome,
                 _ => StepOutcome::Done,
             };
-            self.settle(Some(index), want, |driver| driver.perform(step))?;
+            // The driver is not told how the step is expected to end, so it
+            // cannot answer by repeating it.
+            let given = step.blinded();
+            self.settle(Some(index), want, |driver| driver.perform(&given))?;
         }
         let since = self.clock.now_millis();
         // Screened inside the call, so that no later path (a timeout, say)
@@ -574,7 +581,7 @@ impl Session<'_, '_> {
                 None,
             )));
         };
-        compare(&vector.expect, &observation, mode).map_err(Status::Fail)?;
+        compare(vector, &observation, mode).map_err(Status::Fail)?;
         Ok(observation)
     }
 }
@@ -611,10 +618,30 @@ fn dismantle(seen: Observation) {
 }
 
 /// Check an observation against what the vector expects.
-fn compare(expect: &Expect, seen: &Observation, mode: DriveMode) -> Result<(), Failure> {
+fn compare(vector: &Vector, seen: &Observation, mode: DriveMode) -> Result<(), Failure> {
+    let expect = &vector.expect;
     let actor = Actor::of(mode);
     if let Some(index) = seen.dispatched.iter().position(|d| d.actor != actor) {
         return Err(failure(FailureKind::WrongActor, Some(index)));
+    }
+    // An agent's answers are read from the audit record: one for each `act`
+    // step and no more.
+    if mode == DriveMode::Agent {
+        let asked: Vec<(usize, StepOutcome)> = vector
+            .steps
+            .iter()
+            .enumerate()
+            .filter_map(|(at, step)| match step {
+                Step::Act { outcome, .. } => Some((at, *outcome)),
+                _ => None,
+            })
+            .collect();
+        let got = seen
+            .outcomes
+            .as_ref()
+            .ok_or(failure(FailureKind::Outcome, None))?;
+        sequence(&asked, got, |want, got| want.1 == *got)
+            .map_err(|index| failure(FailureKind::Outcome, asked.get(index).map(|a| a.0)))?;
     }
     sequence(&expect.dispatched, &seen.dispatched, |want, got| {
         want.name == got.name && same(&want.payload, &got.payload)
@@ -734,6 +761,7 @@ fn within_budget(seen: &Observation) -> bool {
         || seen.tree.len() > MAX_NODES
         || seen.transcript.len() > MAX_NODES
         || seen.snapshot.as_ref().is_some_and(|s| s.len() > MAX_NODES)
+        || seen.outcomes.as_ref().is_some_and(|o| o.len() > MAX_NODES)
     {
         return false;
     }

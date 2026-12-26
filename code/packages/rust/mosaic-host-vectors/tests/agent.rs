@@ -204,6 +204,31 @@ fn outcomes_and_snapshots_are_compared() {
     assert!(wrong(Some(leaked)));
     assert!(wrong(Some(Vec::new())));
     assert!(wrong(None));
+    // The answers come from the audit record: missing, extra or different
+    // ones fail even when every step was claimed right.
+    let recorded = |outcomes: Option<Vec<StepOutcome>>| {
+        let clock = FakeClock::default();
+        let mut observation = faithful(&vector, DriveMode::Agent);
+        observation.outcomes = outcomes;
+        let mut driver = FakeDriver::new(DriveMode::Agent, observation.clone(), &clock);
+        driver.claim = Some(StepOutcome::Stale);
+        let mut drivers = Drivers::default();
+        drivers.agent = Some(&mut driver);
+        let limits = RunLimits::default();
+        run(&vector, Profile::WebDesktop, drivers, &clock, limits).agent
+    };
+    assert_eq!(recorded(Some(vec![StepOutcome::Stale])), Some(Status::Pass));
+    for bad in [
+        None,
+        Some(Vec::new()),
+        Some(vec![StepOutcome::Done]),
+        Some(vec![StepOutcome::Stale, StepOutcome::Stale]),
+    ] {
+        assert!(
+            matches!(recorded(bad.clone()), Some(Status::Fail(f)) if f.kind == FailureKind::Outcome),
+            "{bad:?}"
+        );
+    }
     // Input has none to give.
     let input = run_with(&vector, DriveMode::Input, |d| d.observation.snapshot = None);
     assert_eq!(input, Status::Pass);
