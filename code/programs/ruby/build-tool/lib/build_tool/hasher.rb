@@ -346,8 +346,8 @@ module BuildTool
       identity = package.name.split("/", -1)
       fallback = if identity.length == 3 && identity[1] == "programs"
         "code/programs/#{identity[0]}/#{identity[2]}"
-      elsif identity.length == 2
-        "code/packages/#{identity[0]}/#{identity[1]}"
+      elsif identity.length == 2 || (identity.length > 2 && identity[0] == "adj")
+        "code/packages/#{identity.join("/")}"
       end
       raise ArgumentError, "cannot derive repository-relative package path" unless fallback
 

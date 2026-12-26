@@ -39,11 +39,11 @@
 %
 % Provenance: reproduces, byte-for-byte, the SAME NASA sentence
 % `planet-criterion.adj`'s own header already quotes (there, to justify
-% excluding `dwarf_planet` as a row) — no new WebFetch, only a different
-% schema decoding the per-criterion STATUS half of the already-verified
-% quote instead of using it as exclusionary prose. `trust authoritative` —
-% the same tier `planet-criterion.adj` already carries (NASA Science, a
-% primary U.S. government resource).
+% excluding `dwarf_planet` as a row) — copied and not re-checked against the
+% page at authoring; only the schema differs, decoding the per-criterion STATUS
+% half of the already-verified quote instead of using it as exclusionary prose.
+% `trust authoritative` — the same tier `planet-criterion.adj` already carries
+% (NASA Science, a primary U.S. government resource).
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

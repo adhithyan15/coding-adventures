@@ -140,4 +140,130 @@ void main() {
       );
     });
   });
+
+  group('GrammarParser engine paths', () {
+    test('pre-parse and post-parse hooks run in order', () {
+      final parser = GrammarParser(
+        [tok('NUMBER', '1'), eof()],
+        grammar('value = NAME ;'),
+      )
+        ..addPreParse((tokens) => [
+              for (final t in tokens)
+                t.type == 'NUMBER'
+                    ? Token(
+                        type: 'NAME',
+                        value: 'x',
+                        line: t.line,
+                        column: t.column)
+                    : t,
+            ])
+        ..addPostParse((ast) => ast.copyWith(ruleName: 'renamed'));
+      final ast = parser.parse();
+      expect(ast.ruleName, 'renamed');
+      expect(collectTokens(ast).single.value, 'x');
+    });
+
+    test('an empty grammar is an error', () {
+      expect(
+        () => GrammarParser([eof()], ParserGrammar(rules: const [])).parse(),
+        throwsA(isA<GrammarParseError>()
+            .having((e) => e.message, 'message', 'Grammar has no rules')
+            .having((e) => e.toString(), 'toString',
+                'Parse error: Grammar has no rules')),
+      );
+    });
+
+    test('leftover tokens are reported', () {
+      final g = grammar('value = NUMBER ;');
+      expect(
+        () =>
+            GrammarParser([tok('NUMBER', '1'), tok('NUMBER', '2')], g).parse(),
+        throwsA(isA<GrammarParseError>()
+            .having((e) => e.message, 'message', 'Unexpected token: "2"')),
+      );
+      // Trailing newlines are skipped before the leftover check.
+      final ast =
+          GrammarParser([tok('NUMBER', '1'), tok('NEWLINE', '\n'), eof()], g)
+              .parse();
+      expect(ast.ruleName, 'value');
+    });
+
+    test('leftover tokens report the furthest expectation', () {
+      final g = grammar('value = NUMBER [ PLUS NUMBER ] ;');
+      expect(
+        () => GrammarParser(
+                [tok('NUMBER', '1'), tok('PLUS', '+'), tok('NAME', 'x'), eof()],
+                g)
+            .parse(),
+        throwsA(isA<GrammarParseError>()
+            .having((e) => e.message, 'message', 'Expected NUMBER, got "x"')),
+      );
+    });
+
+    test('repetitions, separators and literals', () {
+      final g = grammar('list = { NUMBER }+ ";" { NAME // COMMA }+ "end" ;');
+      final ast = GrammarParser([
+        tok('NUMBER', '1'),
+        tok('NUMBER', '2'),
+        tok('SEMI', ';'),
+        tok('NEWLINE', '\n'),
+        tok('NAME', 'a'),
+        tok('COMMA', ','),
+        tok('NAME', 'b'),
+        tok('NEWLINE', '\n'),
+        tok('KEYWORD', 'end'),
+        eof(),
+      ], g)
+          .parse();
+      expect(collectTokens(ast).map((t) => t.value).join(), '12;a,bend');
+      expect(
+        () => GrammarParser(
+                [tok('NUMBER', '1'), tok('SEMI', ';'), tok('NAME', 'a'), eof()],
+                g)
+            .parse(),
+        throwsA(isA<GrammarParseError>()
+            .having((e) => e.message, 'message', contains('"end"'))),
+      );
+    });
+
+    test('a separator with nothing after it is left unconsumed', () {
+      final g = grammar('items = { NAME // COMMA } [ COMMA ] ;');
+      final ast = GrammarParser([tok('NAME', 'a'), tok('COMMA', ','), eof()], g)
+          .parse();
+      expect(collectTokens(ast).map((t) => t.type), ['NAME', 'COMMA']);
+    });
+
+    test('trace mode reports each rule attempt', () {
+      final lines = StringBuffer();
+      GrammarParser(
+        [tok('NUMBER', '1'), eof()],
+        grammar('value = word | NUMBER ; word = NAME ;'),
+        options: GrammarParserOptions(trace: true, traceWriter: lines.write),
+      ).parse();
+      expect(
+        lines.toString(),
+        '[TRACE] rule \'value\' at token 0 (NUMBER "1") -> '
+        '[TRACE] rule \'word\' at token 0 (NUMBER "1") -> fail\n'
+        'match\n',
+      );
+      // Without a writer, tracing is silent.
+      expect(
+        GrammarParser([tok('NUMBER', '1'), eof()], grammar('v = NUMBER ;'),
+                options: const GrammarParserOptions(trace: true))
+            .parse()
+            .ruleName,
+        'v',
+      );
+    });
+
+    test('newlinesSignificant reflects the grammar', () {
+      expect(
+          GrammarParser([eof()], grammar('v = NUMBER ;')).newlinesSignificant,
+          isFalse);
+      expect(
+          GrammarParser([eof()], grammar('v = NUMBER NEWLINE ;'))
+              .newlinesSignificant,
+          isTrue);
+    });
+  });
 }

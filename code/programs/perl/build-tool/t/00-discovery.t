@@ -422,4 +422,18 @@ BUILD
         'a malformed later target invalidates the whole BUILD');
 };
 
+# ADJ rulebook packages are named by their whole path below packages/adj.
+subtest 'ADJ packages are named by whole path' => sub {
+    my $root = tempdir(CLEANUP => 1);
+    make_pkg($root, "code/packages/adj/$_") for qw(facts/physics formulas/physics facts/python);
+
+    my $discovery = CodingAdventures::BuildTool::Discovery->new(root => $root);
+    $discovery->discover();
+    my @found = sort { $a->{name} cmp $b->{name} } @{ $discovery->packages() };
+
+    is([map { $_->{name} } @found],
+        [qw(adj/facts/physics adj/facts/python adj/formulas/physics)]);
+    is([map { $_->{language} } @found], [qw(adj adj adj)]);
+};
+
 done_testing();

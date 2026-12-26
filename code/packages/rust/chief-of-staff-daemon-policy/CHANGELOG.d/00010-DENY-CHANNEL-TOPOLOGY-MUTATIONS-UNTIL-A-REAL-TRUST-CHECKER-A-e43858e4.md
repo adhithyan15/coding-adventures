@@ -1,0 +1,1 @@
+- Deny channel topology mutations until a real Trust Checker approval adapter exists.

@@ -1,0 +1,1 @@
+- Add a strict versioned binary host-record codec and stable storage keys.

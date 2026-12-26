@@ -1,0 +1,1 @@
+- Add strict D18S version 2 and D18T version 1 canonical codecs.

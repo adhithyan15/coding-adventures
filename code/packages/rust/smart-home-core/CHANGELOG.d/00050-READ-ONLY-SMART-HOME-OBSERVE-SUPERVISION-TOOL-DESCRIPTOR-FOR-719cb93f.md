@@ -1,0 +1,1 @@
+- Read-only `smart_home.observe_supervision` tool descriptor for status loops.

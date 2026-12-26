@@ -1,0 +1,1 @@
+- Require loopback-only binding and validate all timeout and path invariants.

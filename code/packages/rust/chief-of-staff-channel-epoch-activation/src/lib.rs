@@ -74,6 +74,10 @@ pub enum EpochActivationError {
     /// A stored envelope, key, metadata, or body is inconsistent.
     CorruptRecord,
     /// A publish reservation prevents activation or another reservation.
+    ///
+    /// If it is your own reservation, left behind by a failed
+    /// [`EpochActivationStore::commit_reserved`], recover with
+    /// [`EpochActivationStore::abandon_pending_at`] and its header's sequence.
     PendingAppend,
     /// A caller named an epoch that is not active.
     UnactivatedEpoch,
@@ -463,6 +467,10 @@ impl<'a, C: OriginatorKeyCustody> EpochActivationStore<'a, C> {
 
     /// Reserve one publish using only the epoch currently authoritative in
     /// D18S version 2. No encryption occurs before the reservation CAS.
+    ///
+    /// The channel holds at most one pending reservation. Keep the returned
+    /// header: if this publish is given up, release it with
+    /// [`Self::abandon_pending_at`] and `header.fields().sequence()`.
     pub fn reserve_publish_using_active_epoch(
         &self,
         definition: &ChannelDefinition,
@@ -521,6 +529,25 @@ impl<'a, C: OriginatorKeyCustody> EpochActivationStore<'a, C> {
     }
 
     /// Encrypt, idempotently persist, and clear one exact D18T reservation.
+    ///
+    /// # Recovering from a failed commit
+    ///
+    /// An error does not say how far the commit got: the reservation may
+    /// still be pending, and the message may already be stored. Calling this
+    /// again with the same arguments is always safe, and completes the publish
+    /// unless another writer has since reserved. In that case it returns
+    /// [`EpochActivationError::InvalidPlan`], even though the message may
+    /// already be stored. To give the publish up instead, call
+    /// [`Self::abandon_pending_at`] with
+    /// `reservation.header().fields().sequence()`. It leaves any other
+    /// writer's reservation alone. A message already stored stays stored.
+    ///
+    /// Neither that `InvalidPlan` nor `abandon_pending_at` returning `false`
+    /// means "not published". Check the message slot at your sequence before
+    /// publishing again.
+    ///
+    /// Do not recover with [`Self::abandon_pending`]: by the time it runs,
+    /// the pending reservation may be someone else's.
     pub fn commit_reserved(
         &self,
         definition: &ChannelDefinition,
@@ -589,8 +616,47 @@ impl<'a, C: OriginatorKeyCustody> EpochActivationStore<'a, C> {
         Ok(message)
     }
 
-    /// Clear a pending reservation without decrementing its consumed sequence.
+    /// Clear whatever reservation is pending, without decrementing its
+    /// consumed sequence.
+    ///
+    /// Returns the abandoned header, or `None` when nothing was pending.
+    ///
+    /// **Unsafe for recovery.** It cannot tell whose reservation it clears. A
+    /// caller cleaning up after its own failed publish can, by the time this
+    /// runs, clear another writer's newer reservation and make that writer's
+    /// commit fail. Use [`Self::abandon_pending_at`] for recovery, and this
+    /// only when no other writer can exist.
     pub fn abandon_pending(&self) -> Result<Option<MessageHeader>, EpochActivationError> {
+        self.abandon_pending_if(|_| true)
+    }
+
+    /// Clear the pending reservation only if it is at `sequence`.
+    ///
+    /// This is the recovery path for a caller that holds the header it
+    /// reserved. Sequences are never reused, so the sequence names exactly one
+    /// reservation:
+    ///
+    /// | pending reservation   | effect    | returns |
+    /// |-----------------------|-----------|---------|
+    /// | at `sequence`         | cleared   | `true`  |
+    /// | at another sequence   | untouched | `false` |
+    /// | none                  | untouched | `false` |
+    ///
+    /// `next_sequence` is preserved, so the abandoned sequence stays consumed.
+    pub fn abandon_pending_at(&self, sequence: Sequence) -> Result<bool, EpochActivationError> {
+        Ok(self
+            .abandon_pending_if(|header| header.fields().sequence() == sequence)?
+            .is_some())
+    }
+
+    /// The one bounded CAS loop behind both abandon operations.
+    ///
+    /// `matches` is asked again on every attempt: losing the CAS means the
+    /// state changed, possibly to hold a different reservation.
+    fn abandon_pending_if(
+        &self,
+        matches: impl Fn(&MessageHeader) -> bool,
+    ) -> Result<Option<MessageHeader>, EpochActivationError> {
         for _ in 0..MAX_CAS_ATTEMPTS {
             let record = self
                 .state_record()?
@@ -599,6 +665,9 @@ impl<'a, C: OriginatorKeyCustody> EpochActivationStore<'a, C> {
             let Some(header) = state.pending_header().cloned() else {
                 return Ok(None);
             };
+            if !matches(&header) {
+                return Ok(None);
+            }
             let updated = state.with_pending(self.channel_id, state.next_sequence(), None)?;
             let input = public_put(
                 sequence_state_record_key(self.channel_id),

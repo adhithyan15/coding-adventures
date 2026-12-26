@@ -1,0 +1,1 @@
+- Require validated request context for channel create and destroy authorization.

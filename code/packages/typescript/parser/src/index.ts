@@ -77,8 +77,11 @@ export {
   RELEX_WORK_FACTOR,
   RELEX_CHAR_FACTOR,
   RELEX_WORK_BASE,
+  DEFAULT_MAX_RULE_DEPTH,
+  FRAMES_PER_RULE,
+  DEPTH_EXCEEDED_MESSAGE,
 } from "./grammar-parser.js";
 
 // F12: tokens on demand, re-readable in another lexer mode
-export { LexerTokenSource } from "./token-source.js";
+export { LexerTokenSource, LexerInUseError, LexerMovedError } from "./token-source.js";
 export type { TokenSource, ResumableLexer, RelexUndo } from "./token-source.js";

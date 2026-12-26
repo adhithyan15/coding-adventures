@@ -1,0 +1,1 @@
+- Add exact D18P codecs, keys, durable transitions, and endpoint roles.

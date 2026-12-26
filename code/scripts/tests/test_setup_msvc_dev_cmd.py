@@ -3,8 +3,10 @@ from __future__ import annotations
 import sys
 import tempfile
 import unittest
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from subprocess import CompletedProcess
+from typing import Any
 from unittest.mock import patch
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[1]
@@ -250,68 +252,41 @@ class WindowsPathNormalizationTests(unittest.TestCase):
             msvc.deduplicate_path_like(raw),
         )
 
-    def test_orders_msvc_then_vs_clang_then_strawberry_perl_then_opam_cygwin_ahead_of_msys_and_git(self) -> None:
+    def test_promotes_only_msvc_and_vs_clang_even_with_perl_and_cygwin_installed(self) -> None:
         env = {
             "VCToolsInstallDir": r"C:\VS\VC\Tools\MSVC\14.52.37025\\",
             "llvmX64": r"C:\VS\VC\Tools\Llvm\x64\bin",
             "OPAMROOT": r"C:\.opam",
         }
+        # Every directory "exists" with every tool: only the two MSVC-side
+        # directories may still be promoted.
         priority = msvc.collect_priority_dirs(
-            env,
-            "x64",
-            is_msvc_dir=lambda d: d == r"C:\VS\VC\Tools\MSVC\14.52.37025\bin\HostX64\x64",
-            has_clang_cl=lambda d: d == r"C:\VS\VC\Tools\Llvm\x64\bin",
-            is_perl_dir=lambda d: d == r"C:\Strawberry\perl\bin",
-            is_cygwin_dir=lambda d: d == r"C:\.opam\.cygwin\root\bin",
+            env, "x64", is_msvc_dir=lambda _: True, has_clang_cl=lambda _: True
         )
         self.assertEqual(
             [
                 r"C:\VS\VC\Tools\MSVC\14.52.37025\bin\HostX64\x64",
                 r"C:\VS\VC\Tools\Llvm\x64\bin",
-                r"C:\Strawberry\perl\bin",
-                r"C:\.opam\.cygwin\root\bin",
             ],
             priority,
         )
-        raw_path = ";".join(
-            [
-                r"C:\Ruby\msys64\ucrt64\bin",
-                r"C:\Ruby\msys64\usr\bin",
-                r"C:\.opam\.cygwin\root\bin",
-                r"C:\Program Files\Git\usr\bin",
-                r"C:\Strawberry\perl\bin",
-                r"C:\VS\VC\Tools\MSVC\14.52.37025\bin\HostX64\x64",
-                r"C:\Swift\usr\bin",
-                r"C:\Ruby\msys64\ucrt64\bin\\",
-            ]
-        )
-        normalized = msvc.normalize_windows_path(raw_path, priority_dirs=priority)
-        self.assertEqual(
-            ";".join(
-                [
-                    r"C:\VS\VC\Tools\MSVC\14.52.37025\bin\HostX64\x64",
-                    r"C:\VS\VC\Tools\Llvm\x64\bin",
-                    r"C:\Strawberry\perl\bin",
-                    r"C:\.opam\.cygwin\root\bin",
-                    r"C:\Ruby\msys64\ucrt64\bin",
-                    r"C:\Ruby\msys64\usr\bin",
-                    r"C:\Program Files\Git\usr\bin",
-                    r"C:\Swift\usr\bin",
-                ]
-            ),
-            normalized,
-        )
 
-    def test_skips_strawberry_perl_when_not_installed(self) -> None:
+    def test_promotes_nothing_without_msvc_or_vs_clang(self) -> None:
         priority = msvc.collect_priority_dirs(
             {"OPAMROOT": r"C:\.opam"},
             "x64",
             is_msvc_dir=lambda _: False,
             has_clang_cl=lambda _: False,
-            is_perl_dir=lambda _: False,
-            is_cygwin_dir=lambda d: d == r"C:\.opam\.cygwin\root\bin",
         )
-        self.assertEqual([r"C:\.opam\.cygwin\root\bin"], priority)
+        self.assertEqual([], priority)
+
+    def test_excluded_entries_are_dropped_everywhere_and_order_is_kept(self) -> None:
+        normalized = msvc.normalize_windows_path(
+            r"C:\a;C:\drop;C:\b;C:\A\\;C:\c",
+            priority_dirs=[r"C:\c", r"C:\drop"],
+            exclude=lambda entry: entry == r"C:\drop",
+        )
+        self.assertEqual(r"C:\c;C:\a;C:\b", normalized)
 
     def test_formats_posix_path_export_with_shell_quoting(self) -> None:
         exported = msvc.format_posix_path_export(
@@ -324,6 +299,450 @@ class WindowsPathNormalizationTests(unittest.TestCase):
             "export PATH='/c/Program Files/MSVC/bin:/c/Windows'",
             exported,
         )
+
+
+# ── A PATH recorded from a failing full build ────────────────────────────────
+#
+# The Windows build step's PATH from main's cross-OS full build of 2026-12-21
+# (job 156677955272, after MB09's normalization), with the four directories
+# MB09 promoted put back where the runner had them: MSVC, VS LLVM and opam's
+# Cygwin come from GITHUB_PATH, Strawberry's perl\bin from the machine PATH.
+# The tool sets per directory are those the job's own `Get-Command -All`
+# diagnostics and the runner image report.
+
+MSVC_BIN = (
+    r"C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC"
+    r"\14.52.37025\bin\HostX64\x64"
+)
+VS_LLVM_BIN = r"C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\Llvm\x64\bin"
+RUBY_PREFIX = r"C:\hostedtoolcache\windows\Ruby\3.4.12\x64"
+RUBY_USR_BIN = RUBY_PREFIX + r"\msys64\usr\bin"
+RUBY_UCRT64_BIN = RUBY_PREFIX + r"\msys64\ucrt64\bin"
+OPAM_CYGWIN_BIN = r"C:\.opam\.cygwin\root\bin"
+STRAWBERRY_PERL_BIN = r"C:\Strawberry\perl\bin"
+MINGW64_BIN = r"C:\mingw64\bin"
+
+RECORDED_FULL_BUILD_PATH = [
+    r"C:\Program Files\PowerShell\7",
+    r"C:\Android\android-sdk\platform-tools",
+    r"C:\Android\android-sdk\cmdline-tools\22.0\bin",
+    r"C:\Program Files\dotnet",
+    RUBY_USR_BIN,
+    RUBY_UCRT64_BIN,
+    RUBY_PREFIX + r"\bin",
+    OPAM_CYGWIN_BIN,
+    MSVC_BIN,
+    VS_LLVM_BIN,
+    r"C:\hostedtoolcache\windows\opam\2.5.2\x86_64",
+    r"C:/ghcup/bin",
+    r"C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\21.0.13-100000002.0\x64\bin",
+    r"C:\Users\runneradmin\AppData\Local\Programs\Swift\Toolchains\6.4.2+Asserts\usr\bin",
+    r"C:\hostedtoolcache\windows\Ruby\3.3.14\x64\bin",
+    "C:\\Users\\runneradmin\\AppData\\Local\\Programs\\Swift\\Runtimes\\6.4.2\\usr\\bin\\",
+    r"C:\Users\runneradmin/.pub-cache/bin",
+    r"D:\a\_temp\.setup-beam\elixir\bin",
+    r"D:\a\_temp\.setup-beam\otp\bin",
+    r"C:\hostedtoolcache\windows\node\22.23.5\x64",
+    r"D:\a\coding-adventures\coding-adventures\.lua\bin",
+    r"C:\hostedtoolcache\windows\uv\0.13.7\x86_64",
+    r"C:\hostedtoolcache\windows\Python\3.13.17\x64\Scripts",
+    r"C:\hostedtoolcache\windows\Python\3.13.17\x64",
+    r"C:\Users\runneradmin\go\bin",
+    r"C:\hostedtoolcache\windows\go\1.26.1\x64\bin",
+    r"C:\Program Files\Microsoft Visual Studio\18\Enterprise\MSBuild\Current\bin\Roslyn",
+    r"C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\\x64",
+    "C:\\Program Files\\Microsoft Visual Studio\\18\\Enterprise\\Common7\\IDE\\",
+    r"C:\vcpkg",
+    r"C:\hostedtoolcache\windows\stack\3.11.1\x64",
+    r"C:\cabal\bin",
+    r"C:\\ghcup\bin",
+    MINGW64_BIN,
+    r"C:\Program Files\R\R-4.6.2\bin\x64",
+    r"C:\Program Files (x86)\GitHub CLI",
+    r"C:\Program Files\Git\bin",
+    r"C:\hostedtoolcache\windows\go\1.26.12\x64\bin",
+    r"C:\Program Files\OpenSSL\bin",
+    r"C:\ProgramData\Chocolatey\bin",
+    r"C:\Windows\system32",
+    r"C:\Windows",
+    "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\",
+    r"C:\Program Files\CMake\bin",
+    r"C:\Strawberry\c\bin",
+    r"C:\Strawberry\perl\site\bin",
+    STRAWBERRY_PERL_BIN,
+    r"C:\Program Files\LLVM\bin",
+    "C:\\Program Files\\nodejs\\",
+    r"C:\Program Files\Git\cmd",
+    r"C:\Program Files\Git\ucrt64\bin",
+    r"C:\Program Files\Git\usr\bin",
+    r"C:\Users\runneradmin\.cargo\bin",
+    r"C:\Users\runneradmin\AppData\Local\Microsoft\WindowsApps",
+]
+
+MINGW_RUNTIME_DLLS = frozenset(
+    {"libgcc_s_seh-1.dll", "libstdc++-6.dll", "libwinpthread-1.dll"}
+)
+
+# Which files each directory holds (lower-case names). Directories not listed
+# hold none of the tools the contract is about.
+RECORDED_FILES: dict[str, frozenset[str]] = {
+    MSVC_BIN: frozenset({"cl.exe", "link.exe"}),
+    VS_LLVM_BIN: frozenset({"clang.exe", "clang-cl.exe"}),
+    RUBY_USR_BIN: frozenset({"sh.exe", "bash.exe", "perl.exe", "link.exe"}),
+    RUBY_UCRT64_BIN: frozenset({"gcc.exe", "cc.exe", "ld.exe"}) | MINGW_RUNTIME_DLLS,
+    RUBY_PREFIX + r"\bin": frozenset({"ruby.exe"}),
+    r"C:\hostedtoolcache\windows\Ruby\3.3.14\x64\bin": frozenset({"ruby.exe"}),
+    OPAM_CYGWIN_BIN: frozenset(
+        {"sh.exe", "bash.exe", "cygwin1.dll", "x86_64-w64-mingw32-gcc.exe"}
+    ),
+    r"C:\Users\runneradmin\AppData\Local\Programs\Swift\Toolchains\6.4.2+Asserts\usr\bin": frozenset(
+        {"clang.exe"}
+    ),
+    MINGW64_BIN: frozenset({"gcc.exe", "ld.exe"}) | MINGW_RUNTIME_DLLS,
+    r"C:\Program Files\Git\bin": frozenset({"sh.exe", "bash.exe"}),
+    r"C:\Strawberry\c\bin": frozenset({"gcc.exe", "ld.exe"}) | MINGW_RUNTIME_DLLS,
+    STRAWBERRY_PERL_BIN: frozenset({"perl.exe"}) | MINGW_RUNTIME_DLLS,
+    r"C:\Program Files\LLVM\bin": frozenset({"clang.exe", "clang-cl.exe"}),
+    r"C:\Program Files\Git\usr\bin": frozenset({"sh.exe", "bash.exe", "perl.exe"}),
+}
+
+RECORDED_ENVIRONMENT = {
+    "VCToolsInstallDir": (
+        "C:\\Program Files\\Microsoft Visual Studio\\18\\Enterprise\\VC\\Tools\\MSVC\\14.52.37025\\"
+    ),
+    "llvmX64": VS_LLVM_BIN,
+    "OPAMROOT": r"C:\.opam",
+    "Path": ";".join(RECORDED_FULL_BUILD_PATH),
+}
+
+
+def _canonical(directory: str) -> str:
+    return directory.replace("/", "\\").rstrip("\\").casefold()
+
+
+_CANONICAL_FILES = {_canonical(d): files for d, files in RECORDED_FILES.items()}
+
+
+def recorded_files(directory: str) -> frozenset[str]:
+    return _CANONICAL_FILES.get(_canonical(directory), frozenset())
+
+
+def recorded_is_file(path: str) -> bool:
+    directory, _, name = path.replace("/", "\\").rpartition("\\")
+    return name.casefold() in recorded_files(directory)
+
+
+def first_dir_with(entries: list[str], name: str) -> str | None:
+    return next((e for e in entries if name in recorded_files(e)), None)
+
+
+def assert_build_path_contract(path: str) -> None:
+    """The CI-windows-mixed-toolchain-path contract, on a recorded file system.
+
+    Raises ``AssertionError`` naming the first broken rule.
+    """
+
+    entries = [entry for entry in path.split(";") if entry]
+    if entries[:2] != [MSVC_BIN, VS_LLVM_BIN]:
+        raise AssertionError(f"MSVC and VS LLVM must come first, got {entries[:2]}")
+    for tool, expected in (
+        ("cl.exe", MSVC_BIN),
+        ("link.exe", MSVC_BIN),
+        ("clang-cl.exe", VS_LLVM_BIN),
+        ("gcc.exe", MINGW64_BIN),
+        ("perl.exe", STRAWBERRY_PERL_BIN),
+        ("x86_64-w64-mingw32-gcc.exe", OPAM_CYGWIN_BIN),
+    ):
+        found = first_dir_with(entries, tool)
+        if found != expected:
+            raise AssertionError(f"first {tool} is {found}, expected {expected}")
+    gcc_at = entries.index(MINGW64_BIN)
+    shadowing = [e for e in entries[:gcc_at] if recorded_files(e) & MINGW_RUNTIME_DLLS]
+    if shadowing:
+        raise AssertionError(f"MinGW runtime DLLs ahead of {MINGW64_BIN}: {shadowing}")
+    devkit = [e for e in entries if _canonical(e).startswith(_canonical(RUBY_PREFIX + r"\msys64"))]
+    if devkit:
+        raise AssertionError(f"Ruby's MSYS2 devkit is on the build PATH: {devkit}")
+
+
+def recorded_is_ruby_prefix(prefix: str) -> bool:
+    return "ruby.exe" in recorded_files(prefix + r"\bin")
+
+
+class RecordedFullBuildPathTests(unittest.TestCase):
+    def test_normalized_recorded_path_meets_the_contract(self) -> None:
+        normalized, priority, removed = msvc.build_path(
+            RECORDED_ENVIRONMENT,
+            "x64",
+            is_msvc_dir=lambda d: d == MSVC_BIN,
+            has_clang_cl=lambda d: d == VS_LLVM_BIN,
+            is_ruby_prefix=recorded_is_ruby_prefix,
+        )
+        self.assertEqual([MSVC_BIN, VS_LLVM_BIN], priority)
+        self.assertEqual([RUBY_USR_BIN, RUBY_UCRT64_BIN], removed)
+        assert_build_path_contract(normalized)
+        # Everything else keeps its recorded relative order.
+        kept = [e for e in RECORDED_FULL_BUILD_PATH if e not in (MSVC_BIN, VS_LLVM_BIN, *removed)]
+        self.assertEqual([MSVC_BIN, VS_LLVM_BIN, *kept], normalized.split(";"))
+
+    def test_negative_control_mb09_ordering_breaks_the_contract(self) -> None:
+        # MB09's normalization: MSVC > VS LLVM > Strawberry Perl > opam Cygwin
+        # promoted, Ruby's devkit kept. This is the PATH that failed 42 packages.
+        mb09 = msvc.normalize_windows_path(
+            ";".join(RECORDED_FULL_BUILD_PATH),
+            priority_dirs=[MSVC_BIN, VS_LLVM_BIN, STRAWBERRY_PERL_BIN, OPAM_CYGWIN_BIN],
+        )
+        with self.assertRaisesRegex(AssertionError, r"first gcc\.exe is .*ucrt64"):
+            assert_build_path_contract(mb09)
+
+    def test_negative_control_promoting_strawberry_perl_alone_breaks_the_contract(self) -> None:
+        # Even with the devkit gone, Strawberry's perl\bin ahead of the MinGW
+        # gcc puts a second copy of the MinGW runtime DLLs in front of it.
+        promoted = msvc.normalize_windows_path(
+            ";".join(RECORDED_FULL_BUILD_PATH),
+            priority_dirs=[MSVC_BIN, VS_LLVM_BIN, STRAWBERRY_PERL_BIN],
+            exclude=lambda e: msvc.is_ruby_devkit_dir(e, is_ruby_prefix=recorded_is_ruby_prefix),
+        )
+        with self.assertRaisesRegex(AssertionError, r"MinGW runtime DLLs ahead"):
+            assert_build_path_contract(promoted)
+
+    def test_negative_control_keeping_the_devkit_breaks_the_contract(self) -> None:
+        # Today's priority list without the devkit exclusion: Ruby's UCRT64
+        # gcc still wins, which is what re-adding it in "Restore selected Ruby"
+        # did before MB09 made it fail.
+        kept = msvc.normalize_windows_path(
+            ";".join(RECORDED_FULL_BUILD_PATH), priority_dirs=[MSVC_BIN, VS_LLVM_BIN]
+        )
+        with self.assertRaisesRegex(AssertionError, r"first gcc\.exe is .*ucrt64"):
+            assert_build_path_contract(kept)
+
+
+class RubyDevkitDetectionTests(unittest.TestCase):
+    def test_finds_the_owner_of_msys2_subsystem_bins(self) -> None:
+        for entry, owner in (
+            (r"C:\Ruby34-x64\msys64\ucrt64\bin", r"C:\Ruby34-x64"),
+            (r"c:\ruby\MSYS64\USR\BIN\\", r"c:\ruby"),
+            (r"C:/hostedtoolcache/windows/Ruby/3.4.12/x64/msys64/mingw64/bin", r"C:\hostedtoolcache\windows\Ruby\3.4.12\x64"),
+        ):
+            with self.subTest(entry=entry):
+                self.assertEqual(owner, msvc.msys2_tree_owner(entry))
+
+    def test_ignores_paths_that_are_not_msys2_subsystem_bins(self) -> None:
+        for entry in (
+            r"C:\msys64\usr\bin",  # standalone MSYS2: no owner directory
+            r"C:\Ruby\msys64\usr\lib",
+            r"C:\Ruby\msys64\opt\bin",
+            r"C:\Ruby\bin",
+            r"C:\Program Files\Git\usr\bin",
+            r"C:\Program Files\Git\ucrt64\bin",
+            "",
+        ):
+            with self.subTest(entry=entry):
+                self.assertIsNone(msvc.msys2_tree_owner(entry))
+
+    def test_requires_ruby_exe_in_the_owner(self) -> None:
+        ruby = {r"C:\Ruby"}
+        self.assertTrue(
+            msvc.is_ruby_devkit_dir(r"C:\Ruby\msys64\ucrt64\bin", is_ruby_prefix=ruby.__contains__)
+        )
+        # GHCup and other tools also ship <prefix>\msys64 trees.
+        self.assertFalse(
+            msvc.is_ruby_devkit_dir(r"C:\ghcup\msys64\usr\bin", is_ruby_prefix=ruby.__contains__)
+        )
+
+
+# ── C toolchain self-check ───────────────────────────────────────────────────
+
+EXPECTED_GCC = r"C:\mingw64\bin\gcc.exe"
+GOOD_PATH = (
+    f"{MSVC_BIN};{VS_LLVM_BIN};{OPAM_CYGWIN_BIN};{MINGW64_BIN};"
+    r"C:\Strawberry\c\bin"
+)
+
+
+class FakeToolchain:
+    """Answers the self-check's commands like a runner would.
+
+    Each knob breaks one thing, the way it broke (or could break) on CI.
+    """
+
+    def __init__(
+        self,
+        *,
+        compile_rc: int = 0,
+        compile_stderr: str = "",
+        probe_stdout: str = msvc.C_PROBE_OUTPUT + "\r\n",
+        go_cc: str | None = None,
+        race_rc: int = 0,
+        race_stderr: str = "",
+    ) -> None:
+        self.compile_rc = compile_rc
+        self.compile_stderr = compile_stderr
+        self.probe_stdout = probe_stdout
+        self.go_cc = go_cc
+        self.race_rc = race_rc
+        self.race_stderr = race_stderr
+        self.calls: list[tuple[list[str], Path | None, dict[str, str] | None]] = []
+        self.pinned: str | None = None
+        self.race_module: dict[str, str] = {}
+
+    def __call__(
+        self,
+        command: Sequence[str],
+        cwd: Path | None,
+        env: Mapping[str, str] | None,
+    ) -> CompletedProcess[str]:
+        argv = [str(a) for a in command]
+        self.calls.append((argv, cwd, None if env is None else dict(env)))
+        if argv[0].casefold().endswith(("gcc.exe", "gcc")) and argv[1:] == ["-v"]:
+            return CompletedProcess(argv, 0, "", "gcc version 14.2.0 (fake)\n")
+        if argv[0].casefold().endswith("gcc.exe"):
+            return CompletedProcess(argv, self.compile_rc, "", self.compile_stderr)
+        if argv[0].endswith("probe.exe"):
+            return CompletedProcess(argv, 0, self.probe_stdout, "")
+        if argv == ["where.exe", "gcc"]:
+            return CompletedProcess(argv, 0, "C:\\mingw64\\bin\\gcc.exe\r\n", "")
+        if argv[:3] == ["go", "env", "-w"]:
+            self.pinned = argv[3].partition("=")[2]
+            return CompletedProcess(argv, 0, "", "")
+        if argv[:3] == ["go", "env", "CC"]:
+            value = self.go_cc if self.go_cc is not None else (self.pinned or "gcc")
+            return CompletedProcess(argv, 0, value + "\n", "")
+        if argv[:2] == ["go", "test"]:
+            assert cwd is not None
+            self.race_module = {p.name: p.read_text(encoding="utf-8") for p in cwd.iterdir()}
+            return CompletedProcess(argv, self.race_rc, "", self.race_stderr)
+        raise AssertionError(f"unexpected command {argv}")
+
+
+def good_is_file(path: str) -> bool:
+    return path.casefold() in {
+        EXPECTED_GCC.casefold(),
+        r"C:\Strawberry\c\bin\gcc.exe".casefold(),
+    }
+
+
+class CToolchainSelfCheckTests(unittest.TestCase):
+    def verify(
+        self,
+        fake: FakeToolchain,
+        *,
+        path: str = GOOD_PATH,
+        is_file: Callable[[str], bool] = good_is_file,
+        pin: bool = True,
+    ) -> str:
+        with tempfile.TemporaryDirectory() as scratch:
+            return msvc.verify_c_toolchain(
+                path=path,
+                expected_gcc=EXPECTED_GCC,
+                workdir=Path(scratch),
+                run=fake,
+                is_file=is_file,
+                pin_go_cc=pin,
+                base_env={"PATH": path, "CGO_ENABLED": "0"},
+                log=lambda _line: None,
+            )
+
+    def failure(
+        self, fake: FakeToolchain, **kwargs: Any
+    ) -> tuple[msvc.ToolchainCheckError, list[str]]:
+        with self.assertRaises(msvc.ToolchainCheckError) as caught:
+            self.verify(fake, **kwargs)
+        path = kwargs.get("path", GOOD_PATH)
+        lines = msvc.toolchain_diagnostics(
+            caught.exception, path=path, run=fake, is_file=kwargs.get("is_file", good_is_file)
+        )
+        return caught.exception, lines
+
+    def assert_full_diagnostics(self, lines: list[str], path: str = GOOD_PATH) -> None:
+        text = "\n".join(lines)
+        self.assertTrue(lines[0].startswith("::error title=Windows C toolchain self-check::"))
+        self.assertIn("--- where gcc (every gcc.exe on PATH, in order) ---", text)
+        self.assertIn("$ where.exe gcc", text)
+        self.assertIn("--- gcc -v ---", text)
+        self.assertIn("--- go env CC CGO_ENABLED ---", text)
+        entries = [e for e in path.split(";") if e]
+        self.assertIn(f"--- PATH ({len(entries)} entries, in order) ---", text)
+        for index, entry in enumerate(entries):
+            self.assertIn(f"{index:3d} {entry}", lines)
+
+    def test_passes_pins_go_cc_and_runs_race_with_cgo(self) -> None:
+        fake = FakeToolchain()
+        self.assertEqual(EXPECTED_GCC, self.verify(fake))
+        self.assertEqual(EXPECTED_GCC, fake.pinned)
+        compile_argv = fake.calls[0][0]
+        self.assertEqual(EXPECTED_GCC, compile_argv[0])
+        self.assertTrue(compile_argv[-1].endswith("probe.c"))
+        race_argv, race_cwd, race_env = fake.calls[-1]
+        self.assertEqual(["go", "test", "-race", "-count=1", "."], race_argv)
+        assert race_cwd is not None and race_env is not None
+        self.assertEqual("race", race_cwd.name)
+        # CGO_ENABLED=0 in the job environment must not turn the check off.
+        self.assertEqual("1", race_env["CGO_ENABLED"])
+        self.assertEqual(msvc.GO_RACE_MODULE, fake.race_module)
+
+    def test_without_pin_go_cc_must_already_resolve_to_the_verified_gcc(self) -> None:
+        fake = FakeToolchain()  # Go's default CC is the bare name "gcc"
+        self.assertEqual(EXPECTED_GCC, self.verify(fake, pin=False))
+        self.assertIsNone(fake.pinned)
+
+    def test_fails_when_no_gcc_is_on_path(self) -> None:
+        error, lines = self.failure(FakeToolchain(), is_file=lambda _p: False)
+        self.assertEqual("no gcc.exe is on the build PATH", error.check)
+        self.assert_full_diagnostics(lines)
+        self.assertIn("(none)", lines)
+
+    def test_fails_when_another_gcc_comes_first(self) -> None:
+        # The #22497 PATH: Ruby's UCRT64 gcc ahead of the machine MinGW.
+        path = f"{MSVC_BIN};{RUBY_UCRT64_BIN};{MINGW64_BIN}"
+        error, lines = self.failure(
+            FakeToolchain(), path=path, is_file=recorded_is_file
+        )
+        self.assertIn(RUBY_UCRT64_BIN + r"\gcc.exe", error.check)
+        self.assertIn(EXPECTED_GCC, error.check)
+        self.assert_full_diagnostics(lines, path)
+        where = lines.index("--- where gcc (every gcc.exe on PATH, in order) ---")
+        self.assertEqual(
+            [RUBY_UCRT64_BIN + r"\gcc.exe", MINGW64_BIN + r"\gcc.exe"],
+            lines[where + 1 : where + 3],
+        )
+
+    def test_fails_loudly_on_a_compile_that_exits_1_with_empty_stderr(self) -> None:
+        # Exactly the #22497 symptom: gcc exits 1 and says nothing.
+        error, lines = self.failure(FakeToolchain(compile_rc=1))
+        self.assertEqual("gcc could not compile and link a C probe", error.check)
+        self.assert_full_diagnostics(lines)
+        self.assertIn("exit code: 1", lines)
+        self.assertIn("stderr: (empty)", lines)
+        self.assertIn("gcc version 14.2.0 (fake)", "\n".join(lines))
+
+    def test_fails_when_the_probe_prints_the_wrong_thing(self) -> None:
+        error, lines = self.failure(FakeToolchain(probe_stdout="garbage\n"))
+        self.assertEqual("the compiled C probe did not run and print its marker", error.check)
+        self.assert_full_diagnostics(lines)
+
+    def test_fails_when_go_env_cc_does_not_read_back(self) -> None:
+        error, lines = self.failure(FakeToolchain(go_cc=r"C:\Other\gcc.exe"))
+        self.assertIn("go env CC", error.check)
+        self.assert_full_diagnostics(lines)
+
+    def test_fails_when_the_race_build_fails(self) -> None:
+        error, lines = self.failure(
+            FakeToolchain(race_rc=1, race_stderr="# runtime/cgo\ncgo.exe: exit status 2\n")
+        )
+        self.assertEqual("go test -race could not build and run a race-enabled test", error.check)
+        self.assert_full_diagnostics(lines)
+        self.assertIn("  cgo.exe: exit status 2", lines)
+
+    def test_run_captured_reports_a_missing_program_as_a_failure(self) -> None:
+        result = msvc.run_captured(["definitely-not-a-real-program-4b1d"], None, None)
+        self.assertEqual(127, result.returncode)
+        self.assertIn("could not start", result.stderr)
+
+    def test_probe_sources_are_what_the_checks_expect(self) -> None:
+        self.assertIn(f'puts("{msvc.C_PROBE_OUTPUT}");', msvc.C_PROBE_SOURCE)
+        self.assertIn("func TestCount(t *testing.T)", msvc.GO_RACE_MODULE["counter_test.go"])
+        self.assertIn("go 1.21", msvc.GO_RACE_MODULE["go.mod"])
 
 
 class WindowsMixedToolchainWorkflowTests(unittest.TestCase):
@@ -374,6 +793,60 @@ class WindowsMixedToolchainWorkflowTests(unittest.TestCase):
                 'eval "$(python code/scripts/setup_msvc_dev_cmd.py --arch x64 --print-posix-path)"',
                 step,
             )
+
+    def test_restore_selected_ruby_adds_only_ruby_bin(self) -> None:
+        workflow = _workflow()
+        step = _step(workflow, "Restore selected Ruby to Windows PATH")
+        self.assertIn("Join-Path $env:RUBY_PREFIX 'bin'", step)
+        self.assertIn("Add-Content -Path $env:GITHUB_PATH -Value $rubyBin", step)
+        self.assertEqual(1, step.count("Add-Content -Path $env:GITHUB_PATH"))
+        # Comments may name the devkit; no command may mention its compiler
+        # directory, and the one GITHUB_PATH write above is Ruby's bin. (The
+        # coreutils link.exe rename below names msys64\usr\bin as a file.)
+        commands = [line for line in step.splitlines() if not line.strip().startswith("#")]
+        self.assertFalse([line for line in commands if "ucrt64" in line])
+        self.assertFalse(
+            [line for line in commands if "GITHUB_PATH" in line and "msys64" in line]
+        )
+        # setup-ruby's own GITHUB_PATH entry still reaches pwsh steps.
+        self.assertIn("link.exe.msys-coreutils", step)
+
+    def test_c_toolchain_self_check_runs_on_the_build_path_before_every_build(self) -> None:
+        workflow = _workflow()
+        name = "Verify the Windows C toolchain for cgo"
+        step = _step(workflow, name)
+        self.assertIn("if: runner.os == 'Windows'", step)
+        self.assertIn("shell: bash", step)
+        self.assertIn("set -euo pipefail", step)
+        self.assertIn("setup_msvc_dev_cmd.py --arch x64 --print-posix-path", step)
+        self.assertIn(
+            "setup_msvc_dev_cmd.py --arch x64 --verify-c-toolchain "
+            "--expect-gcc 'C:\\mingw64\\bin\\gcc.exe' --pin-go-cc",
+            step,
+        )
+        self.assertNotIn("continue-on-error", step)
+        self.assertNotIn("|| true", step)
+        check = workflow.index(f"- name: {name}\n")
+        self.assertLess(workflow.index("- name: Normalize Windows PATH before build steps\n"), check)
+        self.assertLess(workflow.index("- name: Set up Go\n"), check)
+        for build in (
+            "- name: Build and test affected Swift packages on Windows\n",
+            "- name: Build and test affected packages\n",
+            "- name: Full build on main merge\n",
+        ):
+            self.assertLess(check, workflow.index(build))
+
+
+def _workflow() -> str:
+    repository = Path(__file__).resolve().parents[3]
+    return (repository / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+
+
+def _step(workflow: str, name: str) -> str:
+    marker = f"      - name: {name}\n"
+    if workflow.count(marker) != 1:
+        raise AssertionError(f"expected exactly one {name!r} step")
+    return marker + workflow.split(marker, 1)[1].split("\n      - name:", 1)[0]
 
 
 if __name__ == "__main__":

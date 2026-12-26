@@ -10,7 +10,7 @@ Coverage targets:
 
 from __future__ import annotations
 
-import pytest
+from coding_adventures_test_bootstrap import raises
 
 from fpga.lut import LUT
 
@@ -64,19 +64,19 @@ class TestLUTCreation:
         assert lut.truth_table == tt
 
     def test_rejects_k_1(self) -> None:
-        with pytest.raises(ValueError, match="between 2 and 6"):
+        with raises(ValueError, match="between 2 and 6"):
             LUT(k=1)
 
     def test_rejects_k_7(self) -> None:
-        with pytest.raises(ValueError, match="between 2 and 6"):
+        with raises(ValueError, match="between 2 and 6"):
             LUT(k=7)
 
     def test_rejects_k_0(self) -> None:
-        with pytest.raises(ValueError, match="between 2 and 6"):
+        with raises(ValueError, match="between 2 and 6"):
             LUT(k=0)
 
     def test_rejects_bool_k(self) -> None:
-        with pytest.raises(TypeError, match="must be an int"):
+        with raises(TypeError, match="must be an int"):
             LUT(k=True)  # type: ignore[arg-type]
 
 
@@ -97,19 +97,19 @@ class TestLUTConfigure:
 
     def test_rejects_wrong_length(self) -> None:
         lut = LUT(k=4)
-        with pytest.raises(ValueError, match="does not match"):
+        with raises(ValueError, match="does not match"):
             lut.configure([0] * 8)
 
     def test_rejects_non_list(self) -> None:
         lut = LUT(k=4)
-        with pytest.raises(TypeError, match="must be a list"):
+        with raises(TypeError, match="must be a list"):
             lut.configure((0,) * 16)  # type: ignore[arg-type]
 
     def test_rejects_invalid_bit(self) -> None:
         lut = LUT(k=4)
         tt = [0] * 16
         tt[5] = 2
-        with pytest.raises(ValueError, match="must be 0 or 1"):
+        with raises(ValueError, match="must be 0 or 1"):
             lut.configure(tt)
 
 
@@ -173,17 +173,17 @@ class TestLUTEvaluate:
 
     def test_rejects_wrong_input_length(self) -> None:
         lut = LUT(k=4)
-        with pytest.raises(ValueError, match="does not match"):
+        with raises(ValueError, match="does not match"):
             lut.evaluate([0, 0])
 
     def test_rejects_non_list_inputs(self) -> None:
         lut = LUT(k=4)
-        with pytest.raises(TypeError, match="must be a list"):
+        with raises(TypeError, match="must be a list"):
             lut.evaluate((0, 0, 0, 0))  # type: ignore[arg-type]
 
     def test_rejects_invalid_input_bit(self) -> None:
         lut = LUT(k=4)
-        with pytest.raises(ValueError, match="must be 0 or 1"):
+        with raises(ValueError, match="must be 0 or 1"):
             lut.evaluate([0, 2, 0, 0])
 
 

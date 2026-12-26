@@ -1,0 +1,4 @@
+-- expect: ok
+-- row: VER04y 3.4 == on equal tuples
+warrant t v1 profile hardware
+  model f(a: (Bits<4>, Bool), b: (Bits<4>, Bool)) -> Bool = a == b

@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -53,7 +52,7 @@ func requireRegular(f *os.File) error {
 		return err
 	}
 	if !info.Mode().IsRegular() {
-		return fmt.Errorf("%s: not a regular file", f.Name())
+		return errNotRegular(f.Name())
 	}
 	return nil
 }
@@ -65,7 +64,7 @@ func readLimited(r io.Reader, limit int64) ([]byte, error) {
 		return nil, err
 	}
 	if int64(len(data)) > limit {
-		return nil, fmt.Errorf("input larger than %d bytes", limit)
+		return nil, errInputTooLarge(limit)
 	}
 	return data, nil
 }
@@ -167,17 +166,17 @@ func (j ActionJSON) ToAction() (Action, error) {
 	// Two spellings of one field would make the vector ambiguous (which one
 	// wins?), so supplying both is refused rather than resolved silently.
 	if j.TargetHex != "" && j.Target != "" {
-		return a, errors.New("set target or target_hex, not both")
+		return a, errors.New(msgTargetBoth)
 	}
 	if j.TargetHex != "" {
 		raw, err := hex.DecodeString(j.TargetHex)
 		if err != nil {
-			return a, fmt.Errorf("target_hex: %w", err)
+			return a, wrap(msgTargetHex, err)
 		}
 		a.Target = string(raw)
 	}
 	if a.Recipe, err = hex.DecodeString(j.RecipeHex); err != nil {
-		return a, fmt.Errorf("recipe_hex: %w", err)
+		return a, wrap(msgRecipeHex, err)
 	}
 	if a.Inputs, err = filesFromJSON(j.Inputs); err != nil {
 		return a, err
@@ -188,14 +187,14 @@ func (j ActionJSON) ToAction() (Action, error) {
 	for _, c := range j.Consumed {
 		k, err := hex.DecodeString(c.KeyHex)
 		if err != nil {
-			return a, fmt.Errorf("key_hex: %w", err)
+			return a, wrap(msgKeyHex, err)
 		}
 		a.Consumed = append(a.Consumed, Consumed{Target: c.Target, Phase: c.Phase, Key: k})
 	}
 	for _, t := range j.Tools {
 		id, err := hex.DecodeString(t.IdentityHex)
 		if err != nil {
-			return a, fmt.Errorf("identity_hex: %w", err)
+			return a, wrap(msgIdentityHex, err)
 		}
 		a.Tools = append(a.Tools, Tool{Name: t.Name, Version: t.Version, Kind: t.Kind, Identity: id})
 	}
@@ -210,7 +209,7 @@ func filesFromJSON(in []FileJSON) ([]FileEntry, error) {
 	for _, f := range in {
 		d, err := hex.DecodeString(f.DigestHex)
 		if err != nil {
-			return nil, fmt.Errorf("digest_hex: %w", err)
+			return nil, wrap(msgDigestHex, err)
 		}
 		out = append(out, FileEntry{Path: f.Path, Kind: f.Kind, Exec: f.Exec, Digest: d})
 	}
@@ -224,16 +223,16 @@ func ParseVectors(data []byte) (VectorFile, error) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&vf); err != nil {
-		return vf, fmt.Errorf("parse vectors: %w", err)
+		return vf, wrap(msgParseVectors, err)
 	}
 	// A second JSON value after the document would be ignored by Decode, so a
 	// spliced-in or concatenated file could pass with unchecked content.  The
 	// next Decode must hit a clean end of input.
 	if err := dec.Decode(&struct{}{}); err != io.EOF {
-		return vf, errors.New("parse vectors: trailing data after vector document")
+		return vf, errors.New(msgTrailingData)
 	}
 	if vf.SchemaVersion != SchemaVersion {
-		return vf, fmt.Errorf("vector file schema_version %d, want %d", vf.SchemaVersion, SchemaVersion)
+		return vf, errSchemaVersion(vf.SchemaVersion, SchemaVersion)
 	}
 	return vf, nil
 }
@@ -244,46 +243,46 @@ func ParseVectors(data []byte) (VectorFile, error) {
 func (vf VectorFile) Verify() []string {
 	var fails []string
 	if len(vf.Valid) == 0 || len(vf.Invalid) == 0 {
-		fails = append(fails, "vector file must contain valid and invalid vectors")
+		fails = append(fails, msgNeedValidInvalid)
 	}
 	for _, v := range vf.Valid {
 		a, err := v.Action.ToAction()
 		if err != nil {
-			fails = append(fails, fmt.Sprintf("valid %s: %v", v.Name, err))
+			fails = append(fails, lineErr(msgKindValid, v.Name, err))
 			continue
 		}
 		pre, err := Preimage(a)
 		if err != nil {
-			fails = append(fails, fmt.Sprintf("valid %s: unexpected error: %v", v.Name, err))
+			fails = append(fails, lineUnexpected(msgKindValid, v.Name, err))
 			continue
 		}
 		if got := hex.EncodeToString(pre); got != v.PreimageHex {
-			fails = append(fails, fmt.Sprintf("valid %s: preimage mismatch\n  got  %s\n  want %s", v.Name, got, v.PreimageHex))
+			fails = append(fails, lineMismatch(msgKindValid, v.Name, msgPreimageMismatch, got, v.PreimageHex))
 		}
 		// Preimage just succeeded, so hash its result directly instead of
 		// calling Key and discarding an error that cannot happen.
 		if got := Hex(KeyOfPreimage(pre)); got != v.KeyHex {
-			fails = append(fails, fmt.Sprintf("valid %s: key mismatch: got %s want %s", v.Name, got, v.KeyHex))
+			fails = append(fails, lineKeyMismatch(v.Name, got, v.KeyHex))
 		}
 	}
 	for _, v := range vf.Invalid {
 		// strings.Contains(msg, "") is always true, so an empty expectation
 		// would make the vector pass vacuously for any refusal.  Require one.
 		if v.Error == "" {
-			fails = append(fails, fmt.Sprintf("invalid %s: empty \"error\" field", v.Name))
+			fails = append(fails, line(msgKindInvalid, v.Name, msgEmptyError))
 			continue
 		}
 		a, err := v.Action.ToAction()
 		if err != nil {
-			fails = append(fails, fmt.Sprintf("invalid %s: %v", v.Name, err))
+			fails = append(fails, lineErr(msgKindInvalid, v.Name, err))
 			continue
 		}
 		_, err = Preimage(a)
 		switch {
 		case err == nil:
-			fails = append(fails, fmt.Sprintf("invalid %s: accepted but must be refused", v.Name))
+			fails = append(fails, line(msgKindInvalid, v.Name, msgAccepted))
 		case !strings.Contains(err.Error(), v.Error):
-			fails = append(fails, fmt.Sprintf("invalid %s: error %q does not contain %q", v.Name, err, v.Error))
+			fails = append(fails, lineErrorLacks(msgKindInvalid, v.Name, err, v.Error))
 		}
 	}
 	return append(fails, vf.verifyTraced()...)

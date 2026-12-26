@@ -66,9 +66,18 @@
 //!   /lib /lib64 /usr/lib /usr/lib64         read files, list (no execute)
 //!   /etc/ld.so.cache                        read
 //!   /dev/null                               read, write
-//!   /dev/urandom                            read
+//!   /dev/urandom                            read (ambient entropy)
 //!   each Direct fs read/write grant         read, or write (+ truncate)
 //! ```
+//!
+//! Every agent gets `/dev/urandom` here, and `getrandom` and the clock calls
+//! from the seccomp list, whether or not its manifest declares `rand` or
+//! `time`. The plan says so: those rules are `Ambient`, not enforced (D18S
+//! S-P1a). An agent without the capability is **not** deterministic.
+//!
+//! Threads are ambient too: `clone` with `CLONE_THREAD` is allowed for every
+//! agent, so `thread` rules are `Ambient` and an agent without them is not
+//! single-threaded.
 //!
 //! `/proc`, `/sys`, the rest of `/dev`, the vault and every other path
 //! cannot be opened by the agent (S-I1).

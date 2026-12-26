@@ -1,0 +1,28 @@
+-- expect: W0816
+-- row: VER04y 5.3 coverage: no impl bit feeds two spec bits, for a bare Bits<N> impl state (named `<state>`)
+-- phase: check
+-- message: implementation bit 0 of `<state>` feeds two specification bits
+warrant t v1 profile machine
+  record I(x: Bits<4>)
+  model W = Bits<4>
+  record P(lo: Bits<2>, hi: Bits<2>)
+  model w_init(s: W) -> Bool = s == bits<4>(0)
+  model w_step(s: W, e: I) -> W = s
+  model p_init(s: P) -> Bool = true
+  model p_step(s: P, e: I) -> P = s
+  machine Impl:
+    state W
+    inputs I
+    init w_init
+    step w_step
+  machine Spec:
+    state P
+    inputs I
+    init p_init
+    step p_step
+  model dup_abs(s: W) -> P = P(extract<1,0>(s), extract<1,0>(s))
+  refines twice:
+    impl Impl
+    spec Spec
+    abs dup_abs
+    steps 1

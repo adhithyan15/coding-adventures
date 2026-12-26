@@ -165,6 +165,21 @@ func TestRelexEnforcesTheCaps(t *testing.T) {
 		t.Fatalf("at the rule cap: %d", len(g.Relex))
 	}
 
+	// The pair cap: 64 rules of 64 sources each is exactly MaxRelexPairs,
+	// one more source on a 65th rule is over it (#22360).
+	var pairs strings.Builder
+	for i := 0; i < MaxRelexPairs/MaxRelexFrom; i++ {
+		fmt.Fprintf(&pairs, "  X%d from %s in mode m\n", i, strings.Join(sources[:MaxRelexFrom], " | "))
+	}
+	atPairCap := pairs.String()
+	if g := mustParseGrammar(t, "relex:\n"+atPairCap+relexRules); len(g.Relex) != MaxRelexPairs/MaxRelexFrom {
+		t.Fatalf("at the pair cap: %d rules", len(g.Relex))
+	}
+	_, err = ParseParserGrammar("relex:\n" + atPairCap + "  Z from T0 in mode m\n" + relexRules)
+	if err == nil || err.Error() != fmt.Sprintf("Line %d: Too many relex (target, from) pairs (max 4096)", MaxRelexPairs/MaxRelexFrom+2) {
+		t.Fatalf("too many pairs: %v", err)
+	}
+
 	long := "  X from " + strings.Repeat("Y", MaxRelexLine) + " in mode m"
 	_, err = ParseParserGrammar("relex:\n" + long + "\n" + relexRules)
 	if err == nil || err.Error() != "Line 2: Relex rule longer than 4096 bytes" {

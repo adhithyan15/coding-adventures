@@ -1,0 +1,12 @@
+{
+  "name": "@coding-adventures/pilot-leaf",
+  "version": "0.1.0",
+  "description": "A tiny leaf package the Kiln pilot's tests plant faults in",
+  "type": "module",
+  "main": "src/index.ts",
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.0.0"
+  }
+}

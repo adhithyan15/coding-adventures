@@ -26,6 +26,9 @@ fn run(program: &Path) -> (bool, String) {
     (out.status.success(), String::from_utf8(out.stdout).unwrap())
 }
 
+const EQUATOR: &str = "The equator is the most well known parallel. At 0 degrees latitude, it equally divides the Earth into the Northern and Southern hemispheres.";
+const PRIME_MERIDIAN: &str = "The prime meridian, which runs through Greenwich, England, has a longitude of 0 degrees. It divides the Earth into the eastern and western hemispheres.";
+
 #[test]
 fn geography_reference_lines_recall_binds_marks_with_citation_and_abstains() {
     let dir = scratch("referencelines");
@@ -67,33 +70,20 @@ fn geography_reference_lines_recall_binds_marks_with_citation_and_abstains() {
         ),
         "the two NESDIS spans are not welded back into one: {out}"
     );
-    // (a cont.) The answer carries the NOAA citation as its proof.
-    //
-    // The pin here used to be a HOSTNAME and a TRUST TIER:
-    // `contains("oceanservice.noaa.gov") && contains(trust)`. Both were
-    // satisfied by the welded 392-character NESDIS `cites` that #13934
-    // installment 4m split -- a string that occurs ZERO times on the page it
-    // named -- exactly as happily as by the two real spans that replaced it.
-    // 4l's oceans pin had the same shape and the same hole.
-    //
-    // The needle is the whole citation object as the serialiser actually
-    // emits it, taken from a real run rather than from memory of the format,
-    // and it CLOSES on the corroborations `]`. That bounds four things at
-    // once: the source text, the locator, the trust tier, and the
-    // corroboration SET -- so a fabricated `cites` cannot be appended without
-    // reddening (#14735).
-    //
-    // Its string appears FOUR times in this test's output, at four distinct
-    // JSON paths: `recall/[0]/answers/[0]/citations/[0]` and `.../steps/[0]`,
-    // and the same pair under `recall/[1]` for the reverse query. That was
-    // counted BEFORE trusting the needle, and six mutations of the `.adj`
-    // each drove all four to zero together -- echoes of one field, not the
-    // independently-driftable copies of #14745.
+    // (a cont.) Each answer carries ITS OWN sentence as the whole citation object:
+    // source, locator, tier, and a corroboration set that is empty (#15345).
+    // Closing on `]` means nothing can be appended without reddening (#14735).
+    for (source, page) in [(EQUATOR, "latitude"), (PRIME_MERIDIAN, "longitude")] {
+        assert!(
+            out.contains(&format!(
+                "\"source\":\"{source}\",\"locator\":\"https://oceanservice.noaa.gov/facts/{page}.html\",\"trust\":\"authoritative\",\"corroborations\":[]"
+            )),
+            "carries the {page} page's citation and nothing else: {out}"
+        );
+    }
     assert!(
-        out.contains(
-            "\"source\":\"The equator is the most well known parallel. At 0 degrees latitude, it equally divides the Earth into the Northern and Southern hemispheres.\",\"locator\":\"https://oceanservice.noaa.gov/facts/latitude.html\",\"trust\":\"authoritative\",\"corroborations\":[{\"source\":\"The prime meridian, which runs through Greenwich, England, has a longitude of 0 degrees. It divides the Earth into the eastern and western hemispheres.\",\"locator\":\"https://oceanservice.noaa.gov/facts/longitude.html\"},{\"source\":\"In the Northern Hemisphere, the Summer Solstice occurs when the sun is directly above the Tropic of Cancer, usually June 21. In the Southern Hemisphere, the Summer Solstice occurs when the sun is directly above the Tropic of Capricorn, usually December 21.\",\"locator\":\"https://www.nesdis.noaa.gov/about/k-12-education/optical-phenomena/what-solstice\"},{\"source\":\"Two other significant lines of latitude are the Arctic Circle (around the North Pole) and the Antarctic Circle (around the South Pole).\",\"locator\":\"https://www.nesdis.noaa.gov/about/k-12-education/optical-phenomena/what-solstice\"}]"
-        ),
-        "carries the NOAA citation, its three corroborations, and nothing else: {out}"
+        !out.contains("Arctic Circle") && !out.contains("Summer Solstice"),
+        "no other line's sentence reaches these answers: {out}"
     );
     // (b) The international date line is a real line but is NOT grounded in a row
     // here — honest abstention, never a fabricated `marks` atom.
@@ -167,8 +157,8 @@ fn assert_tropic_row_is_self_grounded(tag: &str, query: &str, binding: &str) {
 
     // NAMED NEGATIVE. The defect was that a tropic recall shipped the equator
     // sentence as its warrant. It must not be THIS row's `source` — bounded by
-    // the key, because the equator sentence legitimately remains the table
-    // envelope and the test above still pins it there.
+    // the key, because the equator sentence legitimately is the equator
+    // row's own source, pinned by the test above.
     assert!(
         !out.contains(
             "\"source\":\"The equator is the most well known parallel. At 0 degrees latitude, it equally divides the Earth into the Northern and Southern hemispheres.\",\"locator\":\"https://oceanservice.noaa.gov/facts/latitude.html\",\"trust\":\"authoritative\""
@@ -247,15 +237,16 @@ fn sharing_groups(pairs: &[(String, String)]) -> Vec<Vec<String>> {
 /// #15193. The sharing structure of this table, asserted against the SHIPPED
 /// FILE rather than described in a comment.
 ///
-/// Two rows, ONE sentence: the page fixes both tropics in a single
-/// clause.
+/// Two pairs of rows, ONE sentence each: the page fixes both tropics in a
+/// single clause, and both polar circles in another.
 #[test]
 fn the_shared_spans_are_exactly_the_declared_ones() {
     let pairs = row_spans("geography/reference-lines.adj");
-    assert_eq!(pairs.len(), 2, "every row carries its own source: {pairs:?}");
+    assert_eq!(pairs.len(), 6, "every row carries its own source: {pairs:?}");
     let groups = sharing_groups(&pairs);
     let expected: Vec<Vec<&str>> = vec![
         vec!["tropic_of_cancer, northernmost_sun_overhead", "tropic_of_capricorn, southernmost_sun_overhead"],
+        vec!["arctic_circle, around_north_pole", "antarctic_circle, around_south_pole"],
     ];
     assert_eq!(
         groups, expected,
@@ -264,7 +255,7 @@ fn the_shared_spans_are_exactly_the_declared_ones() {
     let shared: usize = groups.iter().map(|g| g.len()).sum();
     assert_eq!(
         pairs.len() - shared,
-        0,
-        "and 0 rows have a sentence to themselves: {groups:?}"
+        2,
+        "and 2 rows have a sentence to themselves: {groups:?}"
     );
 }

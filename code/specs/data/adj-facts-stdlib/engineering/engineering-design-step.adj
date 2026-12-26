@@ -65,13 +65,14 @@
 % instructs the teacher to "Distribute one Engineering Design Process
 % Worksheet per student." Each step's exact heading text above is quoted
 % character-for-character from that worksheet, extracted with `pdftotext
-% -layout` from the fetched PDF, so any reader can re-check it. An ADJ
-% `table` carries ONE provenance envelope, so `source`/`locator`/`trust`
-% below hold the strongest single span (step 1's heading, which fixes the
-% first row); every OTHER row's own verbatim heading is quoted above and
-% additionally carried as its own `cites` entry below, so each step remains
-% independently checkable. The source is a primary U.S. government NASA
-% education page (nasa.gov), so `trust authoritative`.
+% -layout` from the fetched PDF, so any reader can re-check it. An ADJ `table`
+% has one envelope `source`; further sentences belong in `cites` clauses, and a
+% row may carry its own `{ … }` block (ADJ-TABLES RS-5e). Here,
+% `source`/`locator`/`trust` below hold the strongest single span (step 1's
+% heading, which fixes the first row); every OTHER row's own verbatim heading
+% is quoted above and additionally carried as its own `cites` entry below, so
+% each step remains independently checkable. The source is a primary U.S.
+% government NASA education page (nasa.gov), so `trust authoritative`.
 %
 % A term related to engineering design but not one of these six step atoms —
 % "prototype" on its own (the worksheet only ever uses it INSIDE the combined

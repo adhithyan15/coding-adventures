@@ -1,0 +1,1 @@
+- Deterministic checkpoint pages for incremental audit replay.

@@ -286,8 +286,8 @@ On Windows, use the compiled `.exe`:
 | `-shard-count` | 0 | Split an emitted plan (`-emit-plan`) into this many prerequisite-closed CI shards |
 | `-shard-weights` | (none) | Measured per-package seconds (`ci-package-durations-v1`); selects locality-aware sharding v2 (see below) |
 | `-shard-index` | -1 | With `-plan-file`, run only that shard |
-| `-adaptive-pr-sharding` | false | With `-emit-plan`, opt into evidence-bounded incremental Linux PR shards |
-| `-pr-shard-worker` | false | Require the persisted PR shard plan and `-shard-index`; no discovery fallback |
+| `-adaptive-pr-sharding` | false | With `-emit-plan`, opt into evidence-bounded incremental Linux and Windows PR shards |
+| `-pr-shard-worker` | false | Require the persisted PR shard plan for this OS (`pr_shards` on Linux, `windows_pr_shards` on Windows; rejected on macOS) and `-shard-index`; no discovery fallback |
 | `-prune-leaf-targets` | false | Delete a leaf package's own Cargo `target/` once it has built (CI disk budget) |
 | `-emit-kiln-graph` | (none) | Write the `kiln-legacy-graph/1` export (KILN03 section 2) to this path and exit: every package, all three OSes, implies `-force` and `-language all`. Go-only; the other ports do not implement it |
 | `-emit-kiln-steps` | (none) | Only with `-emit-kiln-graph`: also write the `kiln-legacy-steps/1` export (per package, the lines `executor.EffectiveStepLines` returns for this OS) from the same discovery pass; KILN04 section 4.8 |
@@ -295,6 +295,36 @@ On Windows, use the compiled `.exe`:
 | `-command-timeout` | `90m` | Kill any single BUILD command that runs longer than this (Go duration such as `45m`; `0` disables; negative is an error). See [Command timeout](#command-timeout) |
 | `-emit-results` | (none) | After the run, write the `kiln-legacy-results/1` record (status and step counts per package) to this path |
 | `-show-success-output` | (none) | Print captured stdout and stderr for one exact package after the report, only when it built successfully |
+
+### Package output on GitHub Actions
+
+Failed-package output, the report's package table and `-show-success-output`
+sections are chosen by packages, so on GitHub Actions each is printed between
+`::stop-commands::<token>` and `::<token>::`, with a fresh random token per
+block. The runner prints what is inside and obeys none of it. The tool's own
+`::error` annotations come after the closing line. If no token can be had that
+is absent from the text, the block is replaced by a plain-text notice.
+
+Everything else the tool prints from a package, the repository, git or Starlark
+is covered too. The runner obeys `::command::` at the start of a line and
+`##[command]` anywhere in one:
+
+- **Single values** (names in the progress bar, one-line errors and warnings)
+  go through `logtext.Inert`, which prints CR and LF as `\r` and `\n`, `::`
+  as `:\:` and `##[` as `##\[`. These escapes are visible so a reader can tell
+  the log differs from the real name.
+- **Multi-line diagnostics** (validator errors, git's standard error) keep
+  their layout inside a `stop-commands` block (`reporter.LogGuard.Block`).
+- **A Starlark runtime error**, which the VM raises as a panic, stops the run
+  with exit code 2 and an escaped message instead of Go's raw panic text.
+
+**Not covered: problem matchers.** `setup-go`, `setup-node`, `setup-dotnet`
+and other setup steps register patterns that scan every line, quoted or not, so
+a package can still raise a file annotation. The tool deliberately does not
+emit `::remove-matcher`: the change would last for the rest of the job and also
+drop the annotations for real compile errors, and the list of owners belongs to
+third-party actions, so it would silently fall behind as they change. A matcher
+cannot mask, mute or set outputs (#22687).
 
 ### Command timeout
 
@@ -319,6 +349,19 @@ is killed. On Windows the tree kill needs `taskkill`; if it is missing from
 PATH the tool falls back to killing only the shell, so descendants may linger
 (the wait for their pipes is still bounded). See
 `code/specs/12-build-system.md`, "Per-Command Timeout".
+
+### .NET coverage not collected
+
+A .NET package can fail coverlet's threshold with every test passing because
+vstest killed the test host before coverlet.msbuild wrote its hits file at
+exit. Every module then reads 0%. When a FAILED package's last coverlet
+module table reads 0% line and 0% method in every row (or coverlet logged
+`Hits file … not found`), the report prints a `COVERAGE NOT COLLECTED: …`
+line under its `--- FAILED:` header. Under GitHub Actions it also writes an
+`::error title=.NET coverage not collected::` annotation. This is a diagnosis
+only: the package still fails. CI raises `VSTEST_TESTHOST_SHUTDOWN_TIMEOUT`
+to make the race rare; see
+`lessons.d/coverlet-msbuild-flushes-hits-at-process-exit-and-vstest-s-shutdown-timeout.md`.
 
 ### Kiln legacy graph export
 
@@ -404,8 +447,17 @@ never needs a refresh to be scheduled sensibly. See
 For pull requests only, detect may opt into the Linux adaptive pilot. It keeps
 small or unmeasured plans on the existing one-runner path and adds at most three
 Linux workers only when the weighted estimate proves at least a 20% longest-shard
-reduction without more than 30% duplicate serial work. The Mac and Windows PR
-legs remain unsharded and continue to cover their own platform selections.
+reduction without more than 30% duplicate serial work.
+
+The same flag plans the Windows PR leg separately, from the Windows platform
+state (`platform_overrides.windows`), with the same thresholds and up to three
+Windows workers. The durations file is measured on Linux, so Windows reads it
+times 1.3, the Windows/Linux ratio of two daily cross-OS full builds; uniform
+scaling never moves a package between shards, it only shifts the 1,800-second
+floor. A selected Windows split is written as `windows_pr_sharding_selected`
+and `windows_pr_shards` and published as `windows_pr_sharded=true`. A pull
+request never gets a macOS leg; macOS is covered by the daily cross-OS full
+build.
 
 For strict Starlark packages with declared sources, diff selection recognizes
 only the exact recursive build fronts `BUILD`, `BUILD_windows`, `BUILD_mac`,
@@ -744,6 +796,8 @@ below.
 
 The Go build-tool hash for `rust/warrant-grammar` also inventories the direct
 files read by its Warrant evidence tests: top-level `code/specs/*.warrant`,
+every `.warrant` under `code/specs/contracts/` (links there are refused, and any
+changed path under that directory selects the package),
 each immediate Rust package's `evidence.bindings`, and direct `.rs` files in
 the `tests/generated` directory of bound packages. It hashes the four exact
 recursive Warrant grammar/profile/vector trees and the BVMS-43/IR table files
@@ -759,21 +813,25 @@ reader paths rather than claiming a recursive hash of every document selected
 by that guard.
 
 A third guard is the crate's **own spec**. Every Rust crate whose BUILD runs
-`gen_evidence -- --check <crate>` checks its committed evidence against
-`code/specs/<crate>.warrant`, a file outside the package. An edit to exactly
-that path (no lookalike, no `.warrant.draft`) selects `rust/<crate>`, in
-addition to whatever else the spec already selected (the grammar guard above,
-the corpus-v2 generator and oracle for the four corpus-v2 adopters, the lane
-registry rows). Before this rule (CV2-F13) a spec-only edit selected at most
-those consumers but not the crate itself, so the check first ran in some later
-unrelated PR. The rows are nine inline `warrantEvidenceRow` entries in the
-repository-input table (arithmetic, ct-compare, gf256, hash-functions,
-logic-gates, lzw, wasm-leb128, x25519, zeroize), next to the four VOS crates,
-which carry the same rule through `vosImplementationRow`.
+`gen_evidence -- --check <crate>` checks its committed evidence against the
+Warrant document on the `spec` line of its `evidence.bindings`, a file outside
+the package. That is either `code/specs/<crate>.warrant` or the contract
+`code/specs/contracts/<crate>/<crate>.warrant`. An edit to exactly that path (no
+lookalike, no `.warrant.draft`) selects `rust/<crate>`, in addition to whatever
+else the spec already selected (the grammar guard above, the corpus-v2 generator
+and oracle for the four corpus-v2 adopters, the lane registry rows). Before this
+rule (CV2-F13) a spec-only edit selected at most those consumers but not the
+crate itself, so the check first ran in some later unrelated PR. The rows are
+inline `warrantEvidenceRow` entries in the repository-input table, next to the
+VOS crates, which carry the same rule through `vosImplementationRow`. The table
+is static, so selection and the Kiln export first bind each row to its `spec`
+line through an injected reader (`warrant_evidence_rows.go`). A `spec` line of
+any other shape stops selection with an error.
 
 `TestWarrantEvidenceRowsCoverEveryEvidenceCrate` keeps the rows complete. It
 reads `code/packages/rust/*/evidence.bindings` and `BUILD*`, and requires a row
-named `rust/<dir>` that matches `code/specs/<dir>.warrant` for every directory
+named `rust/<dir>` that matches the bound document (`code/specs/<dir>.warrant`
+when only a BUILD line names the crate) for every directory
 with a bindings file or a `gen_evidence ... --check` line (argument order does
 not matter); it also fails on a `warrantEvidenceRow` whose crate directory
 exists but is no longer an adopter. Because that test reads those files, a PR
@@ -799,10 +857,14 @@ The rule is deliberately narrow:
 
 - `README.md` is not metadata: a Python dependent's `pip install -e ../<dep>`
   reads the dependency's `readme`.
-- Only additions and in-place edits can be local. The tool reads
-  `git diff --no-renames --name-status`; a deletion, a rename (a deletion
-  plus an addition), a type change or an unknown status propagates, because
-  packaging that lists a file needs it to exist in a dependent's build.
+- Only additions and in-place edits can be local. Change detection reports
+  each path as added, modified or deleted (see "Change detection" below); a
+  deletion, a rename (a deletion plus an addition) or an unknown status
+  propagates, because packaging that lists a file needs it to exist in a
+  dependent's build. A type change (a file that became a symlink or a
+  submodule) arrives as "modified", so the tool checks the checked-out entry
+  itself: a modified path that is not a regular file propagates
+  (`change_kinds.go`).
 - Only exact, case-sensitive names at the package root count, closed by
   type: a script under `evidence/` or a nested `CHANGELOG.d/` shard is
   source. `-validate-build-files` also refuses any BUILD, script, Cargo
@@ -875,6 +937,110 @@ The neutral `metadata_policy: "package_local"` diff-selection variant
 (`package-metadata-selection-*.json`) pins the path rules, including the root
 BUILD fronts, and `internal/graphdiff` replays it.
 
+## Change detection
+
+Without `-force`, the tool asks which paths changed on `HEAD` since the point
+it shares with `-diff-base` (their merge base), and selects the packages those
+paths belong to. It asks through the source-control port
+(`code/packages/go/source-control`, spec KILN19), not by running git itself:
+
+```text
+main (change_source.go)                   the composer: the only code that
+  │  gitadapter.Git{Program, RepoRoot,    names git, finds it, and starts it
+  │                 Runner: gitrunner.Runner}
+  ▼
+internal/gitdiff ──▶ sourcecontrol.ChangesOrEverything ──▶ ChangeProvider
+   paths + A/M/D                                            (the git adapter)
+```
+
+- `internal/gitdiff` imports only the port. A test checks that it imports no
+  adapter, no Runner, no `os/exec` and no `fmt`. Its tests use the port's
+  simulated provider, or the git adapter with a scripted Runner, wherever
+  they test gitdiff's own logic.
+- The git adapter (`code/packages/go/source-control-git`) decides exactly what
+  git runs. Its environment is built from nothing (no system or global
+  config, no lazy fetch, no grafts, no replace refs), and its arguments switch
+  off every program a repository's `.git/config` can name. It refuses a
+  shallow repository, whose cut history can hide committed changes. When the
+  base shares no history with `HEAD` (an orphan base), it compares the two
+  directly.
+- `internal/gitrunner` starts exactly the command the adapter built:
+  absolute program, given directory, exactly that environment, bounded
+  output, null stdin, killed when the deadline passes (5 minutes). When git
+  fails, the first 512 bytes of its standard error go to the build tool's
+  standard error, so a log still says why.
+- `main` resolves `git` once, on `PATH`, to an absolute path with every
+  symlink resolved, and refuses a `git` that lives inside the repository
+  being built. It compares places, not spellings: the resolved paths, and
+  then the identity (`os.SameFile`) of the program's directories against
+  the repository root, so a symlink, a symlinked parent, letter case, a
+  bind mount or a Windows 8.3 name cannot hide a planted git. A path that
+  cannot be resolved refuses.
+
+Every failure (no git, a shallow clone, an unknown base, a timeout, output
+the port refuses) is "no answer": the run falls back to the hash cache, and
+`-emit-plan` to a full plan, exactly as a failed `git diff` always did. Fetch
+full history (`fetch-depth: 0`) to get a diff in CI. An empty diff is an
+answer: nothing to build.
+
+Two follow-up passes still run git through `internal/gitexec`, because the
+port has no neutral question for them yet: the BUILD-front `-G` marker pass
+and the CI-workflow patch. So do the `ls-files` validators. Each only adds
+work, and each fails closed. They run the same git as the adapter, which
+`main` passes in as a `gitexec.Git{Program, Env}` value: the resolved
+absolute program, and the adapter's environment built from nothing
+(`gitadapter.Environment`). Nothing in `gitexec` searches `PATH` or reads
+the build tool's environment, so an inherited `GIT_DIR`, `GIT_INDEX_FILE`,
+`GIT_OBJECT_DIRECTORY` or `GIT_CONFIG_*` cannot redirect them, and the
+operator's global and system git config is not read (#22197). The `-G` pass asks only about `base...HEAD`;
+if git cannot answer that, every changed BUILD front counts as ordinary.
+It never falls back to comparing the two tips, which could miss a marker
+the branch removed.
+
+## Moving off fmt
+
+The build tool's shipped code is moving off `fmt` (KILN18 §3.5.1, issue
+#21842): some hosts, such as WebAssembly, may not offer it, and where
+diagnostics go is the composer's choice. New code returns errors as values (a
+closed `Problem` enum and an `*Error`), hands diagnostics to an injected
+`Recorder`, and keeps every sentence in the package's `messages.go` catalog,
+using the shared shape of
+[`code/packages/go/diagnostics`](../../../packages/go/diagnostics/README.md)
+(KILN20). `internal/gitdiff` already has no `fmt`.
+
+`TestFmtRatchet` (`fmt_ratchet_test.go`) holds the rest. It is the same gate
+Kiln runs, on the same counter (`guard.CountImportRefs` from
+`diagnostics/guard`). Per directory, it counts the references to `fmt`
+(`fmt.Errorf`, `fmt.Sprintf`, ...) in non-test files, `testdata` included,
+and compares them with `fmtBaseline` (`fmt_ratchet_baseline_test.go`). The
+baseline started at 587 references in 11 directories, from 30 of the 53
+non-test files; the table shows the current entries:
+
+| Directory | References |
+|---|---:|
+| `.` (`main` and the root files) | 232 |
+| `internal/validator` | 116 |
+| `internal/hasher` | 105 |
+| `internal/plan` | 34 |
+| `internal/resolver` | 31 |
+| `internal/cigates` | 29 |
+| `internal/reporter` | 11 |
+| `internal/starlark` | 7 |
+| `internal/cmdrender` | 6 |
+| `internal/executor` | 6 |
+| `internal/discovery` | 1 |
+
+The test fails if a count rises above its entry or a directory with no
+entry uses `fmt`. It also fails if a count falls below its entry, so a
+change that removes uses lowers the baseline in the same commit, and a
+directory that reaches zero leaves the map. It refuses dot imports of `fmt`,
+any `//go:linkname`, and any symlink, junction or other entry in the tree
+that is neither a regular file nor a directory. It fails if it sees fewer
+than 45 files or misses a landmark file. It sees direct uses only: a wrapper
+exported by a file that already uses `fmt` is not counted, a function value
+or type alias of an `fmt` name counts once, and `fmt` still reaches the
+binary through the standard library and in-repo dependencies.
+
 ## Architecture
 
 The tool is organized into seven internal packages, each responsible for one phase of the build pipeline:
@@ -887,7 +1053,9 @@ The tool is organized into seven internal packages, each responsible for one pha
 3. **hasher** -- SHA256 hashing for change detection
 4. **cache** -- JSON-based build cache (read/write with atomic saves)
 5. **executor** -- Parallel execution with goroutines + semaphore
-6. **gitdiff** -- Git-based change detection for incremental builds
+6. **gitdiff** -- change detection for incremental builds, through the
+   source-control port (with **gitrunner**, the process Runner the composer
+   gives the git adapter)
    (with **pkgmeta**, which names the package-local files (metadata, BUILD fronts) whose
    changes do not reach dependents)
 7. **reporter** -- Terminal-friendly build report formatting
@@ -1066,8 +1234,8 @@ summary.
 
 The main CI workflow uses the same build planner:
 
-- pull requests build affected packages across Linux, macOS, and Windows when
-  the selected languages require those runners;
+- pull requests build affected packages on Linux, and on Windows when the
+  selected languages or suites require it, never on macOS;
 - pushes to `main` run the same incremental, affected-package plan as pull
   requests, so merges do not each consume a full build's worth of runners;
 - a forced sharded full build runs every 6 hours on Linux, plus once a day
@@ -1097,13 +1265,21 @@ for most package code.
 
 The package has no production caller and no filesystem, carrier/sidecar, CLI, SDK, cache, plan, Warrant, or activation authority. Local validation recorded seven top-level tests and 49 named nodes passing, zero skips, 95.4% package statement coverage, vet success, and Windows/amd64 plus Darwin/arm64 compile-only success. These results do not establish native execution, SDK qualification, or whole-repository coverage.
 
-### Shared snapshot catalog inputs (D21e)
+### Shared snapshot catalog and registry fixture inputs (D21e/D21l)
 
-The `typescript/capability-ts-generator` tests consume exactly
-`code/specs/schemas/capability_operations.schema.json` and
-`code/specs/schemas/capability_operations.v1.json`. A raw Git change to either
-selects that existing consumer in its language lane, adds prerequisites without
-dependents, and keeps the exact files in fallback-cache and Kiln graph/plan
-metadata. Missing consumer discovery refuses. These are build-source inputs,
-not runtime capability grants or source-origin authentication. See
-[D21e](../../../specs/D21e-shared-catalog-build-inputs.md) and #22037.
+The `typescript/capability-ts-generator` tests retain the exact D21e catalog
+inputs, `code/specs/schemas/capability_operations.schema.json` and
+`code/specs/schemas/capability_operations.v1.json`. D21l adds the registry's
+five runtime TypeScript sources, package manifest and lock, compiler config,
+and required-capability declaration: nine exact files beside those two inputs.
+The complete eleven-path union is ordered by UTF-8 path bytes and returned as
+fresh owned lists.
+
+A raw Git change to any exact path selects the existing consumer in its language
+lane, including a deleted input, and adds prerequisites without dependents.
+The same files participate in fallback-cache hashing and Kiln graph/plan metadata;
+missing inputs or missing consumer discovery refuse. Lookalike suffixes, siblings
+and nested paths do not acquire this relation. Build-source metadata grants no
+runtime permission and authenticates no source origin. See
+[D21e](../../../specs/D21e-shared-catalog-build-inputs.md),
+[D21l](../../../specs/D21l-registry-fixture-build-inputs.md) and #22037/#22050.

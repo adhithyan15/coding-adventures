@@ -1,0 +1,1 @@
+- Flattened scheduler-action intent flags in supervisor drain run summaries.

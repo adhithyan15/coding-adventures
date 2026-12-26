@@ -1,0 +1,1 @@
+- neutral `StreamHandlerResult` for bytes plus close intent

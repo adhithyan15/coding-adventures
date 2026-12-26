@@ -555,15 +555,17 @@ func parseStep(pre *Pre, action string, step int, sc StepSidecar, pkgDir string,
 // parse_reasons and must stay stable, so the line is never folded into it.  A
 // line number carries no path text.
 func parseHelperTrace(path, kilnExe, cwd, wantSHA string, rootStatus int, exit125 bool, limits trace.Limits) (*trace.Trace, string, int) {
-	tr, why, line, _ := parseHelperTraceCall(path, kilnExe, cwd, wantSHA, rootStatus, exit125, limits)
+	tr, why, line, _ := parseHelperTraceCall(path, kilnExe, cwd, wantSHA, rootStatus, exit125, limits, nil)
 	return tr, why, line
 }
 
 // parseHelperTraceCall is parseHelperTrace plus the NAME of the call the parser
 // was modelling when it refused (trace.Error.Call, from the closed table), or
 // "".  It is for display only: a CI log that says "cwd-race (line 139)" leaves
-// the reader to guess which call; this says "unshare".
-func parseHelperTraceCall(path, kilnExe, cwd, wantSHA string, rootStatus int, exit125 bool, limits trace.Limits) (*trace.Trace, string, int, string) {
+// the reader to guess which call; this says "unshare".  adjust, when non-nil,
+// adjusts the parse options (ProbeInput.TraceOptions: a test seam, nil in
+// production).
+func parseHelperTraceCall(path, kilnExe, cwd, wantSHA string, rootStatus int, exit125 bool, limits trace.Limits, adjust func(trace.Options) trace.Options) (*trace.Trace, string, int, string) {
 	f, err := openNoFollow(path)
 	if err != nil {
 		return nil, "the trace cannot be opened", 0, ""
@@ -572,7 +574,11 @@ func parseHelperTraceCall(path, kilnExe, cwd, wantSHA string, rootStatus int, ex
 	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() {
 		return nil, "the trace is not a regular file", 0, ""
 	}
-	tr, err := trace.ParseOptions(f, cwd, helperParseOptions(kilnExe, limits))
+	opts := helperParseOptions(kilnExe, limits)
+	if adjust != nil {
+		opts = adjust(opts)
+	}
+	tr, err := trace.ParseOptions(f, cwd, opts)
 	if err != nil {
 		var te *trace.Error
 		// Exit status 125 with no step exec in the trace is the sandbox refusing

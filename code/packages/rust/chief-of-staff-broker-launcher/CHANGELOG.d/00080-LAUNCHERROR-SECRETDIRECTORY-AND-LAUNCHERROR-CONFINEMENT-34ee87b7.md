@@ -1,0 +1,1 @@
+- `LaunchError::SecretDirectory` and `LaunchError::Confinement`.

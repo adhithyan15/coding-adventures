@@ -44,10 +44,11 @@
 % Provenance: reproduces, byte-for-byte, the SAME sentence already quoted
 % inside both `heart-valves.adj`'s and `valve-kind.adj`'s own headers, from
 % the SAME NCI SEER Training Modules "Structure of the Heart" page those
-% tables already cite -- no new WebFetch, only a different schema decoding a
-% different clause of that already-verified quote. `trust authoritative` --
-% the same tier the sibling tables already carry (NCI SEER Training is a
-% primary U.S. government reference).
+% tables already cite -- copied and not re-checked against the page at
+% authoring; only the schema differs, decoding a different clause of that
+% already-verified quote. `trust authoritative` -- the same tier the sibling
+% tables already carry (NCI SEER Training is a primary U.S. government
+% reference).
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts, feedback_no_byte_arithmetic_for_llm.)
 % ============================================================================

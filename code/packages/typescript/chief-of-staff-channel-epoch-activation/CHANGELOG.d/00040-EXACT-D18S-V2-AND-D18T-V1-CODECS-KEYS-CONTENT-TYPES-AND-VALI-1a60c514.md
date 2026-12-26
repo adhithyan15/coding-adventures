@@ -1,0 +1,1 @@
+- Exact D18S v2 and D18T v1 codecs, keys, content types, and validation.

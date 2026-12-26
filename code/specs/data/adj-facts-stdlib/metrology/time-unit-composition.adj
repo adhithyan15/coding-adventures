@@ -62,9 +62,10 @@
 % Provenance: reproduces the SAME NIST Special Publication 811 CELLS, each
 % byte-exact, that `time-units.adj`'s own `source` field already joins —
 % cells, not one span: see the NOT ONE SPAN paragraph above —
-% no new WebFetch, only a different schema decoding the unit-to-unit half
-% of an already-verified quote. `trust authoritative` — the same tier
-% `time-units.adj` already carries (NIST, a U.S. federal .gov source).
+% copied and not re-checked against the page at authoring; only the schema
+% differs, decoding the unit-to-unit half of an already-verified quote. `trust
+% authoritative` — the same tier `time-units.adj` already carries (NIST, a U.S.
+% federal .gov source).
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

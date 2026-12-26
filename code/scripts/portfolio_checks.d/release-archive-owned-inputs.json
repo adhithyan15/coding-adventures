@@ -1,0 +1,14 @@
+{
+  "description": "VER35ex owned archive input fault/cleanup controls over harmless local fixtures; no imported-state patches, native qualification or execution authority.",
+  "commands": [
+    [
+      "-m",
+      "unittest",
+      "discover",
+      "-s",
+      "code/scripts/tests",
+      "-p",
+      "test_release_archive_owned_inputs.py"
+    ]
+  ]
+}

@@ -435,11 +435,15 @@ Kiln's build.
 When a package reaches zero, it SHOULD gain the import allowlist test
 above, which also stops `fmt` from coming back.
 
-**Status.** The ratchet is live for `code/programs/go/kiln`, as
-`fmt_ratchet_test.go` with its baseline in `fmt_ratchet_baseline_test.go`.
-For the build tool it is `not-live`. It is a later slice, waiting until
-open changes to the build tool (PR #22198) have landed. Kiln's packages
-migrate smallest first, and each one lowers the baseline in the same
+**Status.** The ratchet is live for `code/programs/go/kiln` and for
+`code/programs/go/build-tool`, in each as `fmt_ratchet_test.go` with its
+baseline in `fmt_ratchet_baseline_test.go`. Both count with the one
+shared counter, `CountImportRefs` in `code/packages/go/diagnostics/guard`
+(KILN20 §3.5); each program keeps its own baseline, floor, landmarks and
+messages. The build tool's baseline started at 587 references in 11
+directories. Its `testdata` holds no Go file today, so it has no
+`testdata` landmark; the walk still covers `testdata`. Packages migrate
+smallest first, and each one lowers its program's baseline in the same
 change.
 
 ## 4. The hermeticity ladder

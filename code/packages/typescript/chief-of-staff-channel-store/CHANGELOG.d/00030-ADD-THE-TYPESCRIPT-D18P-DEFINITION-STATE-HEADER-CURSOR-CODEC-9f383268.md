@@ -1,0 +1,1 @@
+- Add the TypeScript D18P definition/state/header/cursor codecs.

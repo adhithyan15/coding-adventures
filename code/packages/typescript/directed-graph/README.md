@@ -91,16 +91,59 @@ console.log(g.affectedNodes(new Set(["parse"])));
 |--------|-------------|
 | `topologicalSort()` | Kahn's algorithm; throws `CycleError` |
 | `hasCycle()` | DFS three-color cycle detection |
-| `transitiveClosure(node)` | All nodes reachable downstream (returns `Set`) |
-| `transitiveDependents(node)` | All nodes that depend on node, reverse (returns `Set`) |
+| `transitiveClosure(node)` | All nodes reachable downstream, never `node` itself (returns `Set`) |
+| `transitiveDependents(node)` | All nodes that depend on node, never `node` itself (returns `Set`) |
 | `independentGroups()` | Partition into parallel execution levels |
 | `affectedNodes(changed)` | Changed nodes + all transitive dependents (returns `Set`) |
 
 ### Error Classes
 
-- `CycleError` -- includes `.cycle` property with the cycle path
+- `CycleError` -- includes `.cycle` property with the cycle path: each node once,
+  then the first again (`["A", "B", "C", "A"]`; a self-loop is `["A", "A"]`)
 - `NodeNotFoundError` -- includes `.node` property
 - `EdgeNotFoundError` -- includes `.fromNode` and `.toNode` properties
+- `InvalidOptionError` -- a render option outside its set
+- `OutputLimitExceededError` -- an ASCII table larger than `maxOutputBytes`
+
+No algorithm recurses on the graph, so depth is limited by memory, not by the
+call stack.
+
+## Rendering
+
+`toDot`, `toMermaid` and `toAsciiTable` accept a `Graph` or a
+`LabeledDirectedGraph`. Names and labels are treated as data: none of them can
+add a node, an edge, a link or a table row (CWE-74).
+
+```typescript
+const g = new Graph();
+g.addEdge('say "hi"', "B");
+
+toDot(g);
+// digraph "G" {
+//     rankdir=LR;
+//     "B";
+//     "say \"hi\"";
+//     "say \"hi\"" -> "B";
+// }
+
+toMermaid(g);
+// graph LR
+//     n0["B"]
+//     n1["say #34;hi#34;"]
+//     n1 --> n0
+```
+
+| Function | Escaping and limits |
+|---|---|
+| `toDot` | every identifier is a quoted string; `initial` must name a node, and is refused if a node is named `""`; `nodeAttrs` keys are limited to `shape`, `color`, `fillcolor`, `fontcolor`, `style`, `label`, `penwidth`, `peripheries` |
+| `toMermaid` | ids are `n0`, `n1`, ...; names appear only as entity-coded labels; `initial` must name a node |
+| `toAsciiTable` | `\`, `\|`, `,`, a lone `-` and control characters are escaped; `maxOutputBytes` defaults to 16 MiB |
+
+Control, zero-width and bidirectional characters are shown as `\uXXXX` in DOT
+and the table. A `node:coverage` comment in `src/` fails the test program.
+
+Escaping makes text safe as DOT, Mermaid or a table only. HTML-encode it before
+putting it in a page, and run Mermaid with `securityLevel: "strict"`.
 
 ## Internal Design
 
@@ -111,12 +154,23 @@ The graph uses two weighted adjacency maps (`Map<string, Map<string, number>>`):
 
 This dual-map design makes both forward and reverse traversals O(1) per edge, which is essential for algorithms like `transitiveDependents` that walk edges backwards.
 
-Property bags use JSON-like scalar values (`string | number | boolean | null`). Edge properties are keyed by ordered edge identity, so `A -> B` and `B -> A` can carry different weights and metadata.
+Property bags use JSON-like scalar values (`string | number | boolean | null`) and are stored in Maps, so any key, `__proto__` included, is an ordinary key. Edge properties are found by the ordered pair (from, to), so `A -> B` and `B -> A` can carry different weights and metadata.
+
+## Source files
+
+`tsconfig.json` lists every source file by name under `"files"`. There is no
+`include` glob: a new file is added to the list by hand, and a removed one is
+taken out. `BUILD` runs `code/scripts/check_source_list.py`, which fails on a
+file in `src/` that is not listed and on a listed file that is not there.
+
+This hand-written list is interim. When the package joins Kiln (KILN22 slice 2
+onward), its Kiln change-log declarations take the list over, as Kiln's input
+record, with a tombstone for each removed file.
 
 ## Running Tests
 
-```bash
-npm test
-```
+The tests live in
+[`code/programs/typescript/directed-graph-test-cli`](../../../programs/typescript/directed-graph-test-cli);
+this package's `BUILD` only builds and type-checks. See that program's `README.md`.
 
-Tests require 80%+ line coverage (enforced by `node --test --experimental-test-coverage`).
+Warrant contract: pending (`code/specs/contracts/directed-graph/`).

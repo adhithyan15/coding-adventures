@@ -4,4 +4,6 @@ package storageleveldbdirectorylock
 
 import "os"
 
-func acquirePlatform(*os.Root) (Lease, error) { return Lease{}, ErrUnsupported }
+func acquirePlatformWithReceipt(*os.Root) (Lease, AcquisitionReceipt, error) {
+	return Lease{}, AcquisitionReceipt{}, ErrUnsupported
+}

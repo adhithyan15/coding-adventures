@@ -37,14 +37,17 @@
         "code/specs/SAFEX03-rust-checked-compilation.md",
         "code/specs/SAFEX04-rust-boolean-execution.md",
         "code/specs/SAFEX05-rust-language-evidence.md",
+        "code/specs/SAFEX09-source-bound-helper-receipts.md",
         "code/specs/SAFEX10-independent-source-language-oracle.md",
         "code/specs/SAFEX13-rust-compile-diagnostics.md",
         "code/specs/SAFEX14-rust-unicode-scalar-qualification.md",
         "code/specs/SAFEX15-rust-bounded-vm-model-checks.md",
         "code/specs/SAFEX18-rust-emitted-program-validation.md",
         "code/specs/SAFEX16-rust-qualification-ci-profiles.md",
+        "code/specs/SAFEX12-bounded-conformance-run-receipts.md",
         "code/packages/rust/regex-engine/tests/support/safex_source.rs",
         "code/packages/rust/regex-engine/tests/support/safex_model.rs",
+        "code/packages/rust/regex-engine/tests/support/safex_receipt.rs",
         "code/packages/rust/regex-engine/tests/safex_source_language.rs",
         "code/packages/rust/regex-engine/tests/safex_language_conformance.rs",
         "code/packages/rust/regex-engine/tests/safex_unicode_qualification.rs"
@@ -100,7 +103,7 @@
     },
     "torch-embedding-warrant-model": {
       "scope": "job",
-      "description": "Bounded Torch embedding, normalization, scalar VM, NN59 lifecycle/release and TensorFlow embedding Warrant models.",
+      "description": "Bounded Torch embedding, normalization, scalar VM, NN59 lifecycle/release and TensorFlow and Keras embedding Warrant models.",
       "packages": [
         "typescript/warrant-compiler"
       ],
@@ -158,7 +161,16 @@
         "code/specs/NN55-tensorflow-embedding-autograd.md",
         "code/specs/NN63-tensorflow-warrant-model-ci.md",
         "code/scripts/tests/test_tf_warrant_ci_gate.py",
-        "code/programs/go/build-tool/internal/cigates/tf_warrant_ci_test.go"
+        "code/programs/go/build-tool/internal/cigates/tf_warrant_ci_test.go",
+        "code/packages/python/ml-framework-keras/ml_framework_keras.warrant",
+        "code/packages/python/ml-framework-keras/tools/embedding_model_contract.mjs",
+        "code/packages/python/ml-framework-keras/tools/validate_embedding_model.mjs",
+        "code/packages/python/ml-framework-keras/tests/test_embedding_warrant.mjs",
+        "code/specs/NN56-keras-embedding-autograd.md",
+        "code/specs/NN64-keras-warrant-model-ci.md",
+        "code/scripts/tests/test_keras_warrant_ci_gate.py",
+        "code/programs/go/build-tool/internal/cigates/keras_warrant_ci_test.go",
+        "code/scripts/portfolio_checks.d/keras-warrant-ci.json"
       ]
     },
     "phy00-phy01-fixture-consumers": {
@@ -679,20 +691,6 @@
         "typescript/forme-sandbox-linux"
       ],
       "paths": [
-        "code/specs/FM02-forme-plugin-host.md"
-      ]
-    },
-    "build-macos-os-suites": {
-      "scope": "step",
-      "description": "Suites that run only on macOS plus the Go capability analyzer tests whose temp-path and architecture checks are platform-sensitive.",
-      "packages": [
-        "typescript/forme-sandbox-core",
-        "typescript/forme-sandbox-macos",
-        "go/ca-capability-analyzer"
-      ],
-      "paths": [
-        "code/scripts/adj_stdlib_provenance.py",
-        "code/scripts/tests/test_adj_stdlib_provenance.py",
         "code/specs/FM02-forme-plugin-host.md"
       ]
     },

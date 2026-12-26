@@ -1,0 +1,14 @@
+-- expect: W0817
+-- row: VER04y 3.2 a field of Bytes
+-- phase: check
+-- message: the state type: `Bytes` is not a hardware value (only Bool, Bits<N> and records and tuples of them are)
+warrant t v1 profile machine
+  record Bad5(b: Bytes)
+  record I(x: Bits<4>)
+  model s_init(s: Bad5) -> Bool = true
+  model s_step(s: Bad5, e: I) -> Bad5 = s
+  machine M:
+    state Bad5
+    inputs I
+    init s_init
+    step s_step

@@ -4,6 +4,12 @@ from __future__ import annotations
 
 import math
 
+from coding_adventures_test_bootstrap import (
+    Suite,
+    register_namespace,
+    run_main,
+)
+
 from indian_plucked_drone import (
     MAX_BLOCK_SAMPLES,
     SUBNORMAL_THRESHOLD,
@@ -158,3 +164,14 @@ def test_pbt_taraf_sympathetic_resonance_selective_over_random_tonics() -> None:
         e_off = bank.delay_line_energy(1)
         assert e_sa is not None and e_off is not None
         assert e_sa > e_off * 8.0
+
+
+def register_tests(suite: Suite) -> None:
+    """Register every ``test_*`` function of this module into ``suite``."""
+    register_namespace(suite, "indian-plucked-drone/test_pbt", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

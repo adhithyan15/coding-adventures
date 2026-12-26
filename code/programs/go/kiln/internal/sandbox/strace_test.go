@@ -19,8 +19,11 @@ func TestStraceArgsShape(t *testing.T) {
 		t.Errorf("head %v", args[:len(wantHead)])
 	}
 	tail := args[len(wantHead):]
-	if len(tail) != 4 || !strings.HasPrefix(tail[0], "trace=%file,%process,%network,") ||
-		tail[1] != "-o" || tail[2] != "/tmp/k/trace.txt" || tail[3] != "--" {
+	// Exactly one call is printed without its structure (see StraceArgs): a
+	// wider verbose= set would hide arguments the parser does read.
+	if len(tail) != 6 || !strings.HasPrefix(tail[0], "trace=%file,%process,%network,") ||
+		tail[1] != "-e" || tail[2] != "verbose=!io_uring_setup" ||
+		tail[3] != "-o" || tail[4] != "/tmp/k/trace.txt" || tail[5] != "--" {
 		t.Errorf("tail %v", tail)
 	}
 	// What the caller appends is the command, not more options: the last

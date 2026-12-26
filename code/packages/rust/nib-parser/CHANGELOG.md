@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Test only (#21479): `parses_true_and_false_literals_in_expression_position`
+  pins that `true` and `false` parse as `primary` nodes in a condition, a `let`
+  initialiser, a call argument and under `!!`.
+
 - `parse_nib` no longer panics on a lexical error (a stray character, a bad byte): it returns it as a `GrammarParseError` (NIB00 N15, `nib.E26-syntax`), so every frontend built on it refuses hostile text cleanly (#21481).
 
 - Add the left-associative `shift_expr` precedence level for `<<` and `>>`,

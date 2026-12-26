@@ -54,6 +54,7 @@ use crate::solve::{
     judge, model_satisfies, propagation_refutes, solve_cnf, Evidence, Judged, Verdict,
 };
 use crate::system::TransitionSystem;
+use bit_blaster::aig::{Aig, Edge};
 use cdcl_sat::{write_dimacs, Cnf};
 use coding_adventures_sha256::sha256_hex;
 use hnl_aig::{import, CutAig};
@@ -357,6 +358,67 @@ pub fn obligation_cnf(
     check_shape(claim, &cut, limits)?;
     let miter = Miter::build(claim, &cut, None, limits)?;
     Ok(miter.encode(true).cnf)
+}
+
+/// One obligation of a claim as an AIG, before Tseitin (VER18 6.7, 6.8): the graph, and the
+/// edges the CNF asserts as unit clauses, in the order it asserts them.
+///
+/// `roots` is `Env`, `Inv` (those the claim has) and then `Bad`, for a `comb-equiv` or
+/// `step-equiv` claim; for a transition claim, its constraints and then `Bad`. The CNF of the
+/// obligation is the Tseitin encoding of the cones of `roots`, each asserted true, in that
+/// order. A model of that CNF exists exactly when some input makes **every** root true, so the
+/// obligation holds exactly when the single edge `AND(roots)` is the constant 0 as a function of
+/// the inputs: the question an independent tool (ABC) can be asked about the AIG alone.
+#[derive(Clone)]
+pub struct ObligationAig {
+    /// The row id the obligation's evidence carries (`<claim>/miter`, `<claim>/base`, ...).
+    pub id: String,
+    /// The graph: the netlist's cut plus the specification, the constraints and the XORs.
+    pub aig: Aig,
+    /// The asserted edges, in assertion order.
+    pub roots: Vec<Edge>,
+}
+
+/// The obligations of `claim` on `net` as AIGs, one per row that has a SAT obligation (a
+/// `comb-equiv` or `step-equiv` claim has one, a `reset` claim one, an invariant two per
+/// conjunct). `refine` claims are refused (`HW10`): their obligation is built from several
+/// graphs, as for [`obligation_cnf`].
+pub fn obligation_aigs(
+    claim: &Claim<'_>,
+    net: &FlatNetlist,
+    limits: &Limits,
+) -> Result<Vec<ObligationAig>, Failure> {
+    limits.validate()?;
+    if matches!(claim.kind, Kind::Refine | Kind::ResetSecondForm) {
+        return Err(hw(
+            Code::Hw10,
+            "obligation_aigs has no form for a refine or second-form reset claim: its graph is built by prove",
+        ));
+    }
+    if claim.kind.is_transition() {
+        return Ok(crate::induct::obligation_graphs(claim, net, limits)?
+            .into_iter()
+            .map(|(id, aig, roots)| ObligationAig { id, aig, roots })
+            .collect());
+    }
+    let cut = import(net).map_err(|e| {
+        hw(
+            Code::Hw01,
+            format!("the netlist cannot be imported: {}", echo(&e.to_string())),
+        )
+    })?;
+    check_shape(claim, &cut, limits)?;
+    let miter = Miter::build(claim, &cut, None, limits)?;
+    // The order `Miter::encode(true)` asserts them in.
+    let roots = [miter.env, miter.inv, Some(miter.bad)]
+        .into_iter()
+        .flatten()
+        .collect();
+    Ok(vec![ObligationAig {
+        id: format!("{}/miter", claim.id),
+        aig: miter.aig,
+        roots,
+    }])
 }
 
 /// Run every gate for a `refine` claim over any [`TransitionSystem`] (VER04y 7.2): the

@@ -1079,19 +1079,18 @@ func TestUnicodeGeneratorChangeFiresAllSixUnicodeGates(t *testing.T) {
 	}
 }
 
-// The macOS and Windows build legs run only on pull requests -- main builds
-// from ubuntu shards -- so trimming a leg has no main-merge safety net. Both
-// legs carry suites gated on runner.os alone, with no toolchain flag, and these
-// gates are what keep them from disappearing on the very change that touches
-// the code they cover.
-func TestContainmentChangeKeepsBothOSLegs(t *testing.T) {
+// The Windows build leg runs only on pull requests -- main builds from ubuntu
+// shards -- so trimming it has no main-merge safety net. It carries suites
+// gated on runner.os alone, with no toolchain flag, and this gate is what keeps
+// the leg from disappearing on the very change that touches the code it covers.
+// (macOS has no pull-request leg at all: its suites run in the daily cross-OS
+// build, so no gate may summon one -- see TestNoGateSummonsAMacOSLeg.)
+func TestContainmentChangeKeepsWindowsLeg(t *testing.T) {
 	reg := loadRealRegistry(t)
 	got := mustEvaluate(t, reg, map[string]bool{}, []string{"code/scripts/adj_stdlib_provenance.py"}, false)
 
-	for _, id := range []string{"build-macos-os-suites", "build-windows-os-suites"} {
-		if !got[id] {
-			t.Errorf("gate %q must fire when ADJ containment code changes", id)
-		}
+	if !got["build-windows-os-suites"] {
+		t.Error("gate build-windows-os-suites must fire when ADJ containment code changes")
 	}
 }
 
@@ -1101,9 +1100,6 @@ func TestMSVCBootstrapChangeKeepsWindowsLeg(t *testing.T) {
 
 	if !got["build-windows-os-suites"] {
 		t.Error("build-windows-os-suites must fire when the MSVC bootstrap changes")
-	}
-	if got["build-macos-os-suites"] {
-		t.Error("build-macos-os-suites should not fire on an MSVC-only change")
 	}
 }
 

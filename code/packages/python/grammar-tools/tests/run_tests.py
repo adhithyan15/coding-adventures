@@ -15,6 +15,8 @@ import test_cli  # noqa: E402
 import test_compiler  # noqa: E402
 import test_cross_validator  # noqa: E402
 import test_parser_grammar  # noqa: E402
+import test_relex  # noqa: E402
+import test_round_trip_repo  # noqa: E402
 import test_token_grammar  # noqa: E402
 from _harness import register_module  # noqa: E402
 
@@ -27,6 +29,8 @@ def build_suite() -> Suite:
         test_compiler,
         test_cross_validator,
         test_parser_grammar,
+        test_relex,
+        test_round_trip_repo,
         test_token_grammar,
     ):
         register_module(suite, mod)

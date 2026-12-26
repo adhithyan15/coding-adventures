@@ -1,0 +1,1 @@
+- Retain authenticated manifest bytes for race-free package discovery.

@@ -1,0 +1,1 @@
+- Add the frozen Ruby D18F message model with copied, frozen byte ownership.
