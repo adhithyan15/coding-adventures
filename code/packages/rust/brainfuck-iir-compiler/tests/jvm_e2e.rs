@@ -101,7 +101,7 @@ fn brainfuck_loop_lowers_to_jvm_class() {
 /// Confirm BF's I/O `,` (getchar) emits a method reference to
 /// `env/BFRuntime.getchar`.
 #[test]
-fn brainfuck_input_emits_getchar_methodref() {
+fn brainfuck_input_emits_host_byte_methodrefs() {
     let module = compile_source(",.", "jvm_input")
         .expect("BF input/output program must compile to IIR");
     let errs = validate_for_jvm(&module);
@@ -111,19 +111,19 @@ fn brainfuck_input_emits_getchar_methodref() {
     let class = lower_iir_to_jvm(&module, &IIRJvmConfig::new("InputProgram"))
         .expect("lowering must succeed");
 
-    // The constant pool must reference both `getchar` and `putchar` as
-    // method names (the BF runtime helper methods).  We use the pretty-
+    // The constant pool must reference both host byte
+    // helper methods of the class.  We use the pretty-
     // printed Debug output as a cheap match — the names are short and
     // unambiguous, and the structural assertion (existence of the names
     // in the pool) is what we care about for this regression test.
     let cp_dump = format!("{:?}", class.constant_pool);
     assert!(
-        cp_dump.contains("getchar"),
-        "expected getchar method reference in CP; dump: {cp_dump}",
+        cp_dump.contains("__iir_host_read_byte"),
+        "expected the host read method in CP; dump: {cp_dump}",
     );
     assert!(
-        cp_dump.contains("putchar"),
-        "expected putchar method reference in CP; dump: {cp_dump}",
+        cp_dump.contains("__iir_host_write_byte"),
+        "expected the host write method in CP; dump: {cp_dump}",
     );
 
     let bytes = serialize_jvm_class_file(&class);

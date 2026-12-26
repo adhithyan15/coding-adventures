@@ -20,7 +20,8 @@ use std::sync::{Arc, Mutex};
 use coding_adventures_python_parser::{parse_python_at, resolve_release, FrontendBudgets};
 use interpreter_ir::{IIRFunction, IIRModule, Operand};
 use parser::grammar_parser::{ASTNodeOrToken, GrammarASTNode};
-use vm_core::{errors::VMError, frame::VMFrame, value::Value, VMCore};
+use vm_core::{ByteOutput, HostError};
+use vm_core::{errors::VMError, frame::VMFrame, VMCore};
 
 use crate::float_repr::{self, MAX_STEPS_PER_FLOAT_PRINT};
 use crate::frontend_error::FrontendError;
@@ -63,7 +64,16 @@ const MIN_MAIN_INSTRUCTIONS_PER_FLOAT_PRINT: u64 = 4;
 /// [`MIN_MAIN_INSTRUCTIONS_PER_FLOAT_PRINT`] instructions. A module only
 /// gets this much when its own size says it needs it.
 const MAX_VM_STEPS: u64 = MAX_IIR_INSTRUCTIONS as u64
-    * (1 + MAX_STEPS_PER_FLOAT_PRINT / MIN_MAIN_INSTRUCTIONS_PER_FLOAT_PRINT);
+    * (1 + MAX_STEPS_PER_OUTPUT_FORM + MAX_STEPS_PER_FLOAT_PRINT / MIN_MAIN_INSTRUCTIONS_PER_FLOAT_PRINT);
+
+/// The most steps one output form (`print_i64`, `putchar`) takes once it is a
+/// core prelude call: the digit loop of any `i64` is under 400.
+const MAX_STEPS_PER_OUTPUT_FORM: u64 = 1_024;
+
+/// The output forms `main` holds, counted before lowering.
+fn output_forms(main: &interpreter_ir::IIRFunction) -> u64 {
+    main.instructions.iter().filter(|i| i.op == "call_builtin").count() as u64
+}
 
 /// The VM step budget [`run_module`] gives `module`, derived from the
 /// module itself.
@@ -103,6 +113,7 @@ fn step_budget(module: &IIRModule) -> u64 {
     (main.instructions.len() as u64)
         .saturating_add(1)
         .saturating_add(prints.saturating_mul(MAX_STEPS_PER_FLOAT_PRINT))
+        .saturating_add(output_forms(main).saturating_mul(MAX_STEPS_PER_OUTPUT_FORM))
         .min(MAX_VM_STEPS)
 }
 
@@ -347,21 +358,11 @@ pub fn run_source_at(source: &str, release: Option<&str>) -> Result<RunOutput, R
 pub fn run_module(mut module: IIRModule) -> Result<RunOutput, RunError> {
     let output = Arc::new(Mutex::new(Vec::<u8>::new()));
     let mut vm = VMCore::new();
+    // Budgeted on the module as compiled, then lowered: `print_i64` and
+    // `putchar` become core prelude functions over `host_write_byte`.
     vm.max_instructions = Some(step_budget(&module));
-    let sink = Arc::clone(&output);
-    vm.builtins_mut().register("print_i64", move |args| {
-        let [Value::Int(number)] = args else {
-            return Err(VMError::Custom("print_i64 expects one integer".into()));
-        };
-        append(&sink, format!("{number}\n").as_bytes())
-    });
-    let sink = Arc::clone(&output);
-    vm.builtins_mut().register("putchar", move |args| {
-        let [Value::Int(byte)] = args else {
-            return Err(VMError::Custom("putchar expects one integer".into()));
-        };
-        append(&sink, &[(*byte & 0xFF) as u8])
-    });
+    iir_builtin_lowering::lower_core_io(&mut module).map_err(|e| RunError::Vm(e.to_string()))?;
+    vm.set_byte_output(BoundedOutput(Arc::clone(&output)));
     let outcome = vm.execute(&mut module, "main", &[]);
     let stdout = String::from_utf8_lossy(
         &output
@@ -379,20 +380,26 @@ pub fn run_module(mut module: IIRModule) -> Result<RunOutput, RunError> {
     }
 }
 
-/// Append to the bounded output buffer, all or nothing.
-fn append(sink: &Mutex<Vec<u8>>, bytes: &[u8]) -> Result<Value, VMError> {
-    let mut buffer = sink
-        .lock()
-        .map_err(|_| VMError::Custom("Python output lock poisoned".into()))?;
-    if buffer
-        .len()
-        .checked_add(bytes.len())
-        .is_none_or(|size| size > MAX_OUTPUT_BYTES)
-    {
-        return Err(VMError::Custom("Python output limit exceeded".into()));
+/// The one capability a run is granted: its own ordered, bounded output
+/// buffer. No input, and never the process's streams.
+struct BoundedOutput(Arc<Mutex<Vec<u8>>>);
+
+impl ByteOutput for BoundedOutput {
+    fn write_byte(&mut self, byte: u8) -> Result<(), HostError> {
+        let mut buffer = self
+            .0
+            .lock()
+            .map_err(|_| HostError::WriteFailed("Python output lock poisoned".into()))?;
+        if buffer.len() >= MAX_OUTPUT_BYTES {
+            return Err(HostError::WriteFailed("Python output limit exceeded".into()));
+        }
+        buffer.push(byte);
+        Ok(())
     }
-    buffer.extend_from_slice(bytes);
-    Ok(Value::Null)
+
+    fn flush(&mut self) -> Result<(), HostError> {
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -513,8 +520,8 @@ mod tests {
     /// Steps one module takes on vm-core, its output discarded.
     fn steps(mut module: IIRModule) -> u64 {
         let mut vm = VMCore::new();
-        vm.builtins_mut().register("putchar", |_| Ok(Value::Null));
-        vm.builtins_mut().register("print_i64", |_| Ok(Value::Null));
+        iir_builtin_lowering::lower_core_io(&mut module).unwrap();
+        vm.set_byte_output(BoundedOutput(Arc::default()));
         vm.execute(&mut module, "main", &[]).unwrap();
         vm.metrics_instrs()
     }

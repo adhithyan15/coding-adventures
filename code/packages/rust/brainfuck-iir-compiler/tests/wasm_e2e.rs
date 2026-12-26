@@ -15,11 +15,11 @@
 //! ```
 //!
 //! Before this PR, the chain stopped at the validator step — `load_mem`,
-//! `store_mem`, and `call_builtin "putchar"` / `"getchar"` were
+//! `store_mem`, and the byte I/O were
 //! unconditionally rejected.  After this PR, the validator accepts them
 //! (memory ops + `CALL_BUILTIN_SUPPORTED_NAMES` whitelist) and the
 //! lowering emits real WASM bytecode (`i32.load8_u`, `i32.store8`,
-//! `call <import_idx>` for `env.putchar` / `env.getchar`).
+//! `call <import_idx>` for the host byte imports).
 //!
 //! This is **Stage 1 of 4** for the full BF→{wasm,jvm,clr,beam} story.
 //! See PR description for the JVM / CLR / BEAM follow-ups.
@@ -50,9 +50,9 @@ fn brainfuck_three_increments_lowers_to_wasm_bytes() {
     // The module must import `env.putchar` (from BF's `.` command).
     assert!(
         wasm_module.imports.iter().any(|i|
-            i.module_name == "env" && i.name == "putchar"
+            i.module_name == "env" && i.name == "__host_write_byte"
         ),
-        "expected env.putchar import; imports: {:?}",
+        "expected env.__host_write_byte import; imports: {:?}",
         wasm_module.imports.iter().map(|i| (&i.module_name, &i.name)).collect::<Vec<_>>(),
     );
 
@@ -102,18 +102,18 @@ fn brainfuck_loop_lowers_to_wasm_bytes() {
     // Linear memory present.
     assert!(!wm.memories.is_empty(), "loop program should declare a tape memory");
 
-    // No putchar import (no `.` in this program), but the memory section is enough.
-    assert!(!wm.imports.iter().any(|i| i.name == "putchar"),
-        "no putchar expected for `++[-]`");
+    // No host write import (no `.` in this program), but the memory section is enough.
+    assert!(!wm.imports.iter().any(|i| i.name == "__host_write_byte"),
+        "no host write expected for `++[-]`");
 
     let bytes = wasm_module_encoder::encode_module(&wm).expect("encode");
     assert_eq!(&bytes[0..4], b"\0asm");
 }
 
-/// Confirm BF's I/O `,` (getchar) flows through validation + lowering and
-/// emits an `env.getchar` import.
+/// Confirm BF's I/O `,` flows through validation + lowering and
+/// emits an `env.__host_read_byte` import.
 #[test]
-fn brainfuck_input_emits_getchar_import() {
+fn brainfuck_input_emits_a_host_read_import() {
     let module = compile_source(",.", "wasm_input")
         .expect("BF input/output program must compile to IIR");
     let errs = iir_to_wasm::validate::validate_for_wasm(&module);
@@ -124,11 +124,11 @@ fn brainfuck_input_emits_getchar_import() {
         &module, &iir_to_wasm::lower::IIRWasmConfig::default(),
     ).expect("lowering must succeed");
 
-    assert!(wm.imports.iter().any(|i| i.name == "getchar"),
-        "expected env.getchar import for `,`; imports: {:?}",
+    assert!(wm.imports.iter().any(|i| i.name == "__host_read_byte"),
+        "expected env.__host_read_byte import for `,`; imports: {:?}",
         wm.imports.iter().map(|i| &i.name).collect::<Vec<_>>());
-    assert!(wm.imports.iter().any(|i| i.name == "putchar"),
-        "expected env.putchar import for `.`");
+    assert!(wm.imports.iter().any(|i| i.name == "__host_write_byte"),
+        "expected env.__host_write_byte import for `.`");
 
     let bytes = wasm_module_encoder::encode_module(&wm).expect("encode");
     assert!(bytes.starts_with(b"\0asm"));

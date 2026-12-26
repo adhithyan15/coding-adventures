@@ -852,6 +852,19 @@ fn value_outcome(result: Option<vm_core::value::Value>) -> RunOutcome {
     }
 }
 
+/// The in-process columns compare values, not output: a program's `print` is
+/// granted a sink that drops the bytes.
+struct Discard;
+
+impl vm_core::ByteOutput for Discard {
+    fn write_byte(&mut self, _: u8) -> Result<(), vm_core::HostError> {
+        Ok(())
+    }
+    fn flush(&mut self) -> Result<(), vm_core::HostError> {
+        Ok(())
+    }
+}
+
 fn run_vm(src: &str) -> Run {
     let mut module = match frontend(src) {
         Ok(m) => m,
@@ -860,6 +873,7 @@ fn run_vm(src: &str) -> Run {
     lower_for_generic_engine(&mut module);
     let entry = module.entry_point.clone().unwrap_or_else(|| "main".to_string());
     let mut vm = vm_core::core::VMCore::new();
+    vm.set_byte_output(Discard);
     match vm.execute(&mut module, &entry, &[]) {
         Ok(r) => Run::of(value_outcome(r)),
         Err(e) => Run::of(RunOutcome::Crash { stage: "vm-run", message: first_line(&format!("{e:?}")) }),
@@ -912,6 +926,7 @@ fn run_jit(src: &str) -> Run {
     lower_for_generic_engine(&mut module);
     let entry = module.entry_point.clone().unwrap_or_else(|| "main".to_string());
     let mut vm = vm_core::core::VMCore::new();
+    vm.set_byte_output(Discard);
     let backend = GenericCirJit::new();
     let mut jit = JITCore::new(&mut vm, Box::new(backend));
     let names: Vec<String> = module.functions.iter().map(|f| f.name.clone()).collect();

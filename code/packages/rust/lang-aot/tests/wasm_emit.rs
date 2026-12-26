@@ -22,15 +22,15 @@ fn assert_wellformed(bytes: &[u8], what: &str) {
     assert_eq!(&bytes[..8], &WASM_HEADER, "{what}: missing wasm magic/version header");
 }
 
-struct CapturePrintStr {
+struct CaptureByte {
     bytes: std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
 }
 
-impl wasm_execution::HostFunction for CapturePrintStr {
+impl wasm_execution::HostFunction for CaptureByte {
     fn func_type(&self) -> &wasm_types::FuncType {
         static FT: std::sync::LazyLock<wasm_types::FuncType> =
             std::sync::LazyLock::new(|| wasm_types::FuncType {
-                params: vec![wasm_types::ValueType::I32, wasm_types::ValueType::I32],
+                params: vec![wasm_types::ValueType::I32],
                 results: vec![],
             });
         &FT
@@ -39,38 +39,14 @@ impl wasm_execution::HostFunction for CapturePrintStr {
     fn call(
         &self,
         args: &[wasm_execution::WasmValue],
-        memory: Option<&mut wasm_execution::LinearMemory>,
+        _memory: Option<&mut wasm_execution::LinearMemory>,
     ) -> Result<Vec<wasm_execution::WasmValue>, wasm_execution::TrapError> {
-        let ptr = args
-            .first()
-            .ok_or_else(|| wasm_execution::TrapError::new("__print_str: missing ptr"))?
-            .as_i32()
-            .map_err(|error| wasm_execution::TrapError::new(error.message))?;
-        let len = args
-            .get(1)
-            .ok_or_else(|| wasm_execution::TrapError::new("__print_str: missing len"))?
-            .as_i32()
-            .map_err(|error| wasm_execution::TrapError::new(error.message))?;
-        if ptr < 0 || len < 0 {
-            return Err(wasm_execution::TrapError::new("__print_str: negative ptr/len"));
+        let byte = match args.first() {
+            Some(wasm_execution::WasmValue::I32(v)) => u8::try_from(*v).ok(),
+            _ => None,
         }
-
-        let start = usize::try_from(ptr)
-            .map_err(|_| wasm_execution::TrapError::new("__print_str: ptr overflow"))?;
-        let len = usize::try_from(len)
-            .map_err(|_| wasm_execution::TrapError::new("__print_str: len overflow"))?;
-        let end = start
-            .checked_add(len)
-            .ok_or_else(|| wasm_execution::TrapError::new("__print_str: range overflow"))?;
-        let memory = memory
-            .ok_or_else(|| wasm_execution::TrapError::new("__print_str: no linear memory"))?;
-        let bytes = (start..end)
-            .map(|offset| memory.load_i32_8u(offset).map(|byte| byte as u8))
-            .collect::<Result<Vec<_>, _>>()?;
-        self.bytes
-            .lock()
-            .expect("wasm print capture poisoned")
-            .extend_from_slice(&bytes);
+        .ok_or_else(|| wasm_execution::TrapError::new("__host_write_byte: not a byte"))?;
+        self.bytes.lock().expect("wasm print capture poisoned").push(byte);
         Ok(vec![])
     }
 }
@@ -110,7 +86,8 @@ impl wasm_execution::HostInterface for PrintStrHost {
         name: &str,
     ) -> Option<Box<dyn wasm_execution::HostFunction>> {
         match (module_name, name) {
-            ("env", "__print_str") => Some(Box::new(CapturePrintStr {
+            // LANG83 A3: output is one byte at a time.
+            ("env", "__host_write_byte") => Some(Box::new(CaptureByte {
                 bytes: std::sync::Arc::clone(&self.bytes),
             }) as Box<dyn wasm_execution::HostFunction>),
             // LANG83 PR5a: a runtime string op that can fail (the concat

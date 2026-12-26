@@ -143,11 +143,38 @@ fn check_reserved(module: &IIRModule) -> Result<(), CoreIoError> {
     Ok(())
 }
 
+/// Has this pass already run on `module`? Yes when no rich form is left, at
+/// least one prelude function is present, and every function in the reserved
+/// namespace is exactly the shipped one (LANG108 DE08). A look-alike with a
+/// different body is not "lowered": it falls through to the reserved-name
+/// refusal.
+fn is_lowered(module: &IIRModule) -> bool {
+    let mut preludes = module
+        .functions
+        .iter()
+        .filter(|f| f.name.starts_with(prelude::PRELUDE_PREFIX))
+        .peekable();
+    preludes.peek().is_some()
+        && preludes.all(|f| prelude::function(&f.name).is_some_and(|shipped| same_code(f, &shipped)))
+        && module.functions.iter().flat_map(|f| &f.instructions).all(|i| rich_form(i).is_none())
+}
+
+/// Do two functions have the same signature and the same instructions? (Run
+/// time annotations, such as observed types, are not part of the code.)
+fn same_code(a: &IIRFunction, b: &IIRFunction) -> bool {
+    a.params == b.params
+        && a.return_type == b.return_type
+        && a.instructions.len() == b.instructions.len()
+        && a.instructions.iter().zip(&b.instructions).all(|(x, y)| {
+            x.op == y.op && x.dest == y.dest && x.srcs == y.srcs && x.type_hint == y.type_hint
+        })
+}
+
 /// Rewrite every rich I/O form in `module` into a call of its core prelude
 /// function, and link the reached functions in.
 ///
 /// On error the module is not modified. A module with no rich form is returned
-/// as it was.
+/// as it was, and running the pass twice is the same as running it once.
 ///
 /// ```
 /// use iir_builtin_lowering::lower_core_io;
@@ -165,6 +192,12 @@ fn check_reserved(module: &IIRModule) -> Result<(), CoreIoError> {
 /// assert_eq!(names, ["main", "__prelude_print_i64", "__prelude_write_i64"]);
 /// ```
 pub fn lower_core_io(module: &mut IIRModule) -> Result<(), CoreIoError> {
+    // Running the pass at a second boundary must change nothing, so a module
+    // that is already lowered is returned before the reserved-name check (its
+    // `__prelude_*` names are the pass's own).
+    if is_lowered(module) {
+        return Ok(());
+    }
     check_reserved(module)?;
 
     let peeks = module

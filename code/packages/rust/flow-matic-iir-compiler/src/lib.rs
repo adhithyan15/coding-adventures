@@ -241,7 +241,7 @@ impl Compiler {
                 self.emit("call_builtin", Some(&more), vec![Operand::Var("input_more".into())], "i64");
                 let zero = self.fresh("_z");
                 self.emit("const", Some(&zero), vec![Operand::Int(0)], "i64");
-                self.emit("cmp_eq", Some(EOF_FLAG), vec![Operand::Var(more), Operand::Var(zero)], "i64");
+                self.emit("cmp_eq", Some(EOF_FLAG), vec![Operand::Var(more), Operand::Var(zero.clone())], "i64");
 
                 // Skip the field reads at end-of-input (fields keep their values).
                 let skip = self.fresh("_rd_skip");
@@ -251,8 +251,22 @@ impl Compiler {
                     vec![Operand::Var(EOF_FLAG.into()), Operand::Var(skip.clone())],
                     "void",
                 );
+                // A record that ends early fills the missing fields with 0.
+                // `input_i64` traps at end of input (LANG83 A3), so each
+                // field is read only if `input_more` still sees a byte.
                 for field in &record {
+                    let more = self.fresh("_more");
+                    self.emit("call_builtin", Some(&more), vec![Operand::Var("input_more".into())], "i64");
+                    let none = self.fresh("_none");
+                    self.emit("cmp_eq", Some(&none), vec![Operand::Var(more), Operand::Var(zero.clone())], "i64");
+                    let missing = self.fresh("_rd_missing");
+                    let done = self.fresh("_rd_done");
+                    self.emit("jmp_if_true", None, vec![Operand::Var(none), Operand::Var(missing.clone())], "void");
                     self.emit("call_builtin", Some(field), vec![Operand::Var("input_i64".into())], "i64");
+                    self.emit("jmp", None, vec![Operand::Var(done.clone())], "void");
+                    self.emit("label", None, vec![Operand::Var(missing)], "void");
+                    self.emit("const", Some(field), vec![Operand::Int(0)], "i64");
+                    self.emit("label", None, vec![Operand::Var(done)], "void");
                 }
                 self.emit("label", None, vec![Operand::Var(skip)], "void");
                 Ok(())

@@ -10,6 +10,7 @@ parser = { path = "../parser" }
 lexer = { path = "../lexer" }
 interpreter-ir = { path = "../interpreter-ir" }
 vm-core = { path = "../vm-core" }
+iir-builtin-lowering = { path = "../iir-builtin-lowering" }
 
 [dev-dependencies]
 # The cst_contract test (LANG84 C8) reads each release's compiled token

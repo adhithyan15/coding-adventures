@@ -5111,6 +5111,11 @@ fn lower_call(
             out.push_str(&format!("  {h} = ptrtoint ptr {op} to i64\n"));
             op = h;
         }
+        // The null handle: what a `str` whose producer always traps is bound
+        // to. It is spelled `null` for a `ptr`, and is 0 in an `i64` slot.
+        if *pty == "i64" && op == "null" {
+            op = "0".to_string();
+        }
         arg_parts.push(format!("{pty} {op}"));
     }
     let args_joined = arg_parts.join(", ");

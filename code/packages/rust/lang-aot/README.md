@@ -762,6 +762,21 @@ lang-aot prog.rb --lang ruby@3.3.7 --emit=llvm-ir
 | `ruby@3.3.4` | `ReleaseNotAvailable` (no grammar pair: `grammar_stage none`) |
 | `ruby@0.49`, `ruby@0.50` | `ReleaseNotAvailable` (a grammar pair, but no IIR profile) |
 
+## I/O is lowered before an engine sees it (LANG108)
+
+Frontends write rich I/O forms (`print_i64`, `print_str`, `input_i64`, …).
+`prepare_module` rewrites each into a call of a core prelude function over the
+two host byte ops, `host_read_byte` and `host_write_byte`.
+`compile_source_to_iir[_at]` and every `compile_iir_to_*` entry point run it.
+
+```rust,ignore
+let mut module = lang_aot::frontend_iir_at(language, None, source, "m")?; // raw
+lang_aot::prepare_module(&mut module)?; // what an engine accepts
+```
+
+An embedder that runs the module grants the two byte streams itself
+(`VMCore::set_byte_input` / `set_byte_output`); the VM starts with none.
+
 ## Standard operations and compile-time refusal (LANG83)
 
 A frontend that needs a new operation (floor division, output without a

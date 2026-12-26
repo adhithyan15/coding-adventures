@@ -32,7 +32,7 @@
 //!   • Phase 1: try to compile FullyTyped fns via InterpOnlyBackend → None
 //!     (no native handlers installed)
 //!   • Phase 2: vm-core interprets `main`, firing the registered
-//!     putchar / getchar / load_mem / store_mem / label handlers
+//!     load_mem / store_mem / label handlers (I/O is the host byte ops)
 //!   • Phase 3: promote_hot_functions (no-op — InterpOnlyBackend refuses)
 //!     │
 //!     ▼ collected stdout

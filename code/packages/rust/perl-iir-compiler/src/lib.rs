@@ -68,7 +68,8 @@ use lexer::grammar_lexer::GrammarLexer;
 use parser::grammar_parser::{ASTNodeOrToken, GrammarASTNode, GrammarParser};
 use std::fmt;
 use std::sync::{Arc, Mutex};
-use vm_core::{errors::VMError, value::Value, VMCore};
+use vm_core::{ByteOutput, HostError};
+use vm_core::VMCore;
 
 pub mod profiles;
 mod release;
@@ -474,36 +475,43 @@ pub fn run_source(source: &str) -> Result<String, String> {
 pub fn run_source_at(source: &str, release: Option<&str>) -> Result<String, String> {
     let mut module = compile_source_at(source, release, "perl-script", &FrontendBudgets::default())
         .map_err(|error| error.to_string())?;
-    let output = Arc::new(Mutex::new(String::new()));
-    let captured = Arc::clone(&output);
-    let mut vm = VMCore::new();
-    vm.max_instructions = Some(100_000);
-    // vm-core's default `write_i64` writes to the process stdout. Replace it
-    // with a capturing, bounded one so the caller receives the text instead.
-    vm.builtins_mut().register(PRINT_BUILTIN, move |args| {
-        let [Value::Int(number)] = args else {
-            return Err(VMError::Custom("write_i64 expects one integer".into()));
-        };
-        let rendered = number.to_string();
-        let mut sink = captured
-            .lock()
-            .map_err(|_| VMError::Custom("Perl output lock poisoned".into()))?;
-        if sink
-            .len()
-            .checked_add(rendered.len())
-            .is_none_or(|length| length > MAX_OUTPUT_BYTES)
-        {
-            return Err(VMError::Custom("Perl output limit exceeded".into()));
-        }
-        sink.push_str(&rendered);
-        Ok(Value::Null)
+    // `main` is straight-line; each `print` in it becomes a prelude call whose
+    // digit loop is under 1,024 steps. Then `print` (`write_i64`) is lowered.
+    let budget = module.get_function("main").map_or(1, |main| {
+        let prints = main.instructions.iter().filter(|i| i.op == "call_builtin").count() as u64;
+        (main.instructions.len() as u64).saturating_add(1).saturating_add(prints.saturating_mul(1_024))
     });
+    iir_builtin_lowering::lower_core_io(&mut module).map_err(|error| error.to_string())?;
+    let output = Arc::new(Mutex::new(Vec::<u8>::new()));
+    let mut vm = VMCore::new();
+    vm.max_instructions = Some(budget);
+    vm.set_byte_output(BoundedOutput(Arc::clone(&output)));
     vm.execute(&mut module, "main", &[])
         .map_err(|error| error.to_string())?;
-    output
-        .lock()
-        .map_err(|_| "Perl output lock poisoned".to_string())
-        .map(|sink| sink.clone())
+    let bytes = output.lock().map_err(|_| "Perl output lock poisoned".to_string())?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// The one capability a run is granted: its own ordered, bounded output
+/// buffer. No input, and never the process's streams.
+struct BoundedOutput(Arc<Mutex<Vec<u8>>>);
+
+impl ByteOutput for BoundedOutput {
+    fn write_byte(&mut self, byte: u8) -> Result<(), HostError> {
+        let mut buffer = self
+            .0
+            .lock()
+            .map_err(|_| HostError::WriteFailed("Perl output lock poisoned".into()))?;
+        if buffer.len() >= MAX_OUTPUT_BYTES {
+            return Err(HostError::WriteFailed("Perl output limit exceeded".into()));
+        }
+        buffer.push(byte);
+        Ok(())
+    }
+
+    fn flush(&mut self) -> Result<(), HostError> {
+        Ok(())
+    }
 }
 
 fn check_ast_budget(root: &GrammarASTNode) -> Result<(), String> {

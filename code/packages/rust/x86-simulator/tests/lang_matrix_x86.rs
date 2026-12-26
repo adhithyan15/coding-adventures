@@ -345,12 +345,12 @@ fn basic_array_runs_on_x86_sim() {
 }
 
 /// Oct — bitwise complement (the `not` op → x86 `0xF7 /2`) printed via `out`
-/// (`fn main() { out(1, ~0); }` ⇒ stdout `255`, the u8-masked `-1`).  This is
+/// (`fn main() { out(1, ~0); }` ⇒ the line `255`, the u8-masked `-1`).  This is
 /// the cell that surfaced the missing group-3 `0xF7` opcode in the simulator.
 #[test]
 fn oct_complement_runs_on_x86_sim() {
     let (_code, out) = run_capturing_stdout(Language::Oct, "fn main() { out(1, ~0); }");
-    assert_eq!(out, "255");
+    assert_eq!(out, "255\n");
 }
 
 /// Oct — a **`static` module global** (LANG-FULL O3) on the x86_64 backend.
@@ -367,7 +367,7 @@ fn oct_static_global_runs_on_x86_sim() {
                fn bump() { counter = counter + 1; } \
                fn main() { bump(); bump(); out(1, counter); }";
     let (_code, out) = run_capturing_stdout(Language::Oct, src);
-    assert_eq!(out, "42");
+    assert_eq!(out, "42\n");
 }
 
 /// ALGOL 60 — an **`own` static-lifetime variable** (LANG-FULL AL6) on the
@@ -495,9 +495,9 @@ fn brainfuck_stdin_echo_runs_on_x86_sim() {
 }
 
 /// Brainfuck — **cat until EOF** (`,[.,]` with input `Hi` ⇒ `Hi`).  The `[...]`
-/// loop reads+prints until `getchar` returns EOF, which the Brainfuck IIR clamps
-/// to a 0 cell so the loop halts — so this also checks the simulator's EOF (`-1`)
-/// convention threads correctly through the backend's clamp.
+/// loop reads+prints until end of input, which the Brainfuck IIR asks to see as
+/// a 0 byte (`host_read_byte 0`) so the loop halts — so this also checks that
+/// the end value threads through the backend into the simulator.
 #[test]
 fn brainfuck_cat_runs_on_x86_sim() {
     assert_eq!(run_with_stdin(Language::Brainfuck, ",[.,]", b"Hi"), "Hi");

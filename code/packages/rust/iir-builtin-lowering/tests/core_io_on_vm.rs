@@ -217,3 +217,23 @@ fn reserved_names_and_malformed_forms_are_typed_errors() {
     let mut m = module(vec![builtin("print_i64", Some("d"), vec![var("x")], "any")]);
     assert!(matches!(lower_core_io(&mut m), Err(CoreIoError::UnexpectedDest { .. })));
 }
+
+/// Two boundaries may both run the pass: the second run changes nothing. A
+/// prelude look-alike is still refused.
+#[test]
+fn lowering_twice_is_lowering_once() {
+    let mut once = module(vec![
+        IIRInstr::new("const", Some("x".into()), vec![Operand::Int(1)], "i64"),
+        builtin("print_i64", None, vec![var("x")], "void"),
+        IIRInstr::new("ret_void", None, vec![], "void"),
+    ]);
+    lower_core_io(&mut once).unwrap();
+    let mut twice = once.clone();
+    lower_core_io(&mut twice).unwrap();
+    assert_eq!(once.function_names(), twice.function_names());
+
+    let mut forged = once.clone();
+    let fake = forged.functions.iter_mut().find(|f| f.name == "__prelude_write_i64").unwrap();
+    fake.instructions.truncate(1);
+    assert!(matches!(lower_core_io(&mut forged), Err(CoreIoError::ReservedName { .. })));
+}

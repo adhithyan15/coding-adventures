@@ -12868,30 +12868,27 @@ fn compile_native(
     }
 }
 
-/// Drain one newline-terminated line from a shared in-process stdin buffer and
-/// return its bytes, exactly (the terminating `\n` is consumed, not kept). A
-/// VM string is bytes (LANG83 PR5b), so no byte is decoded or replaced: this
-/// used to return a lossy `String`, which turned an input byte `0xFF` into
-/// U+FFFD's three bytes.
-/// This is the string sibling of the inline `input_i64` line-drain: BASIC
-/// `INPUT A$` reads a *whole line as the string value*, so — unlike `input_i64` —
-/// there is no `parse`/`trim` step. An empty or drained buffer yields `""` (EOF).
-/// Shared by the VM and both JIT tiers' `input_str` closures so all three
-/// registration sites agree byte-for-byte.
-fn drain_stdin_line(
-    buf: &std::sync::Arc<std::sync::Mutex<std::collections::VecDeque<u8>>>,
-) -> Vec<u8> {
-    let mut b = buf.lock().expect("lang-matrix stdin buffer poisoned");
-    let mut line = Vec::new();
-    loop {
-        match b.pop_front() {
-            None | Some(b'\n') => break,
-            Some(byte) => line.push(byte),
-        }
+/// The VM and JIT columns' input capability: the program's stdin bytes.
+struct SliceInput(std::collections::VecDeque<u8>);
+
+impl vm_core::ByteInput for SliceInput {
+    fn read_byte(&mut self) -> Result<Option<u8>, vm_core::HostError> {
+        Ok(self.0.pop_front())
     }
-    line
 }
 
+/// Their output capability: the one ordered buffer the column reads back.
+struct SharedOutput(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl vm_core::ByteOutput for SharedOutput {
+    fn write_byte(&mut self, byte: u8) -> Result<(), vm_core::HostError> {
+        self.0.lock().expect("lang-matrix output buffer poisoned").push(byte);
+        Ok(())
+    }
+    fn flush(&mut self) -> Result<(), vm_core::HostError> {
+        Ok(())
+    }
+}
 /// The stdin bytes a Brainfuck `,` program reads. The matrix is otherwise stdin-free —
 /// every program above supplies none, so `getchar` sees EOF (the prior behaviour) — so
 /// only the explicit stdin programs name their input here, keyed on `(lang, src)`.
@@ -13044,20 +13041,6 @@ fn t7_differential_random_basic_llvm_link_args_include_linux_libm() {
     assert!(llvm_system_link_args("windows").is_empty());
 }
 
-/// A minimal C runtime providing the generic print primitives that `iir-to-llvm`
-/// emits for I/O languages. `__print_i64` backs scalar BASIC `PRINT`, and
-/// `__print_str` backs the E4 string literal-output foothold. It is not
-/// language-specific: any IIR that references either symbol links it. Linked only
-/// when the emitted `.ll` actually references one of the symbols, so the bare
-/// expression-language programs still link a standalone `.ll`. Split from the five
-/// `__twig_input_*`/`__twig_str_*` functions below (Twig GC completion round) — they
-/// have no equivalent in `twig_runtime.c`, so this half is always safe to link
-/// alongside it; the other half duplicates `twig_runtime.c`'s own definitions.
-const PRINT_RUNTIME_C: &str =
-    "#include <stdio.h>\n#include <stdint.h>\n\
-void __print_i64(int64_t x){printf(\"%lld\\n\",(long long)x);}\n\
-void __print_str(const char* p,int64_t len){if(len>0){fwrite(p,1,(size_t)len,stdout);}}\n";
-
 /// The standalone `__twig_input_i64`/`__twig_input_str`/
 /// `__twig_str_eq`/`__twig_str_cmp` substitute for `twig_runtime.c`'s own
 /// definitions of the identical four symbols (LANG83 PR5a dropped its
@@ -13154,7 +13137,9 @@ fn run_llvm(p: &Prog) -> Option<RunResult> {
         // (the standalone substitute below no longer defines it).
         || ll.contains("@__twig_str_concat")
         || ll.contains("@__twig_str_index")
-        || ll.contains("@__twig_input_more");
+        || ll.contains("@__twig_input_more")
+        // The host byte ops live in `twig_runtime.c`.
+        || ll.contains("@__twig_host_");
     if uses_gc_runtime {
         let rt = |name: &str| {
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../twig-aot/runtime").join(name)
@@ -13163,14 +13148,6 @@ fn run_llvm(p: &Prog) -> Option<RunResult> {
             .arg(rt("dynval_runtime.c"))
             .args(common::gc_link_args())
             .arg(rt("twig_runtime.c"));
-    }
-    // Link the generic print runtime iff the program actually prints — always
-    // safe to add alongside `twig_runtime.c` above, since `PRINT_RUNTIME_C`'s
-    // `__print_i64`/`__print_str` have no equivalent there.
-    if ll.contains("@__print_i64") || ll.contains("@__print_str") {
-        let rt_path = dir.path().join("print_rt.c");
-        std::fs::write(&rt_path, PRINT_RUNTIME_C).expect("llvm: write print runtime");
-        cmd.arg("-x").arg("c").arg(&rt_path);
     }
     // Link the *standalone* input/string-op runtime iff the program needs one
     // of those five functions AND `twig_runtime.c` isn't already supplying
@@ -13224,320 +13201,11 @@ fn run_llvm(p: &Prog) -> Option<RunResult> {
     Some(RunResult::Completed { code: out.status.code(), stdout })
 }
 
-/// The generic stdout primitive an I/O language's wasm emits. Dartmouth BASIC's
-/// `PRINT` lowers to `call $__print_i64`, imported as `env.__print_i64 : (i64) -> ()`
-/// — the wasm sibling of the LLVM column's `@__print_i64` C runtime, the JVM's
-/// `BasicRuntime.println(J)V`, and the CLR's `Console.WriteLine(int64)`. It is *not*
-/// language-specific: any IIR that prints an integer routes through this import.
-///
-/// `PrintFunc` is the host implementation of that import. Each call appends the decimal
-/// text of its single `i64` argument **plus `\n`** (the `print_i64` contract) to the
-/// program's ONE shared output byte buffer — the same buffer `putchar` and `__print_str`
-/// append to — so the captured stdout is in program order (LANG83 "ordered output
-/// stream"). Before LANG83 this pushed into a separate integer list that the runner
-/// dropped whenever any byte output existed, so a program mixing `print_i64` with
-/// `putchar`/`print_str` silently lost every integer on this column. One integer's text
-/// per call (≤ 21 bytes) — no DoS vector.
-///
-/// The same struct serves LANG83's `write_i64` (`env.__write_i64`, Perl's `print`):
-/// the identical decimal text with `newline: false`. Two imports, one sink, so a
-/// program mixing them still produces one ordered stream.
-struct PrintFunc {
-    bytes: std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
-    /// `true` for `__print_i64` (value + `\n`), `false` for `__write_i64` (value only).
-    newline: bool,
-}
-
-impl wasm_execution::HostFunction for PrintFunc {
-    fn func_type(&self) -> &wasm_types::FuncType {
-        // `(i64) -> ()`: one i64 in, nothing out. A `LazyLock` static gives the
-        // `&FuncType` the trait must hand back a stable lifetime.
-        static FT: std::sync::LazyLock<wasm_types::FuncType> =
-            std::sync::LazyLock::new(|| wasm_types::FuncType {
-                params: vec![wasm_types::ValueType::I64],
-                results: vec![],
-            });
-        &FT
-    }
-
-    fn call(
-        &self,
-        args: &[wasm_execution::WasmValue],
-        _memory: Option<&mut wasm_execution::LinearMemory>,
-    ) -> Result<Vec<wasm_execution::WasmValue>, wasm_execution::TrapError> {
-        let value = args
-            .first()
-            .ok_or_else(|| wasm_execution::TrapError::new("__print_i64: missing argument"))?
-            .as_i64()
-            .map_err(|e| wasm_execution::TrapError::new(e.message))?;
-        let text = if self.newline { format!("{value}\n") } else { value.to_string() };
-        self.bytes
-            .lock()
-            .expect("lang-matrix output buffer poisoned")
-            .extend_from_slice(text.as_bytes());
-        Ok(vec![])
-    }
-}
-
-/// Brainfuck's `.` lowers to `call $putchar`, imported as `env.putchar : (i32) -> ()`
-/// (the wasm sibling of the LLVM column's libc `@putchar`). `PutcharFunc` is the host
-/// implementation: each call appends the low byte of its i32 argument to a shared byte
-/// buffer, so the test reads back the exact bytes the program wrote — Brainfuck's `.`
-/// of cell value 65 produces the byte `A`, giving stdout `"A"` (NOT the decimal `"65"`
-/// that `__print_i64` would). One byte pushed per call — no DoS vector.
-struct PutcharFunc {
-    bytes: std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
-}
-
-impl wasm_execution::HostFunction for PutcharFunc {
-    fn func_type(&self) -> &wasm_types::FuncType {
-        static FT: std::sync::LazyLock<wasm_types::FuncType> =
-            std::sync::LazyLock::new(|| wasm_types::FuncType {
-                params: vec![wasm_types::ValueType::I32],
-                results: vec![],
-            });
-        &FT
-    }
-
-    fn call(
-        &self,
-        args: &[wasm_execution::WasmValue],
-        _memory: Option<&mut wasm_execution::LinearMemory>,
-    ) -> Result<Vec<wasm_execution::WasmValue>, wasm_execution::TrapError> {
-        let value = args
-            .first()
-            .ok_or_else(|| wasm_execution::TrapError::new("putchar: missing argument"))?
-            .as_i32()
-            .map_err(|e| wasm_execution::TrapError::new(e.message))?;
-        self.bytes
-            .lock()
-            .expect("lang-matrix putchar buffer poisoned")
-            .push((value & 0xFF) as u8);
-        Ok(vec![])
-    }
-}
-
-struct PrintStrFunc {
-    bytes: std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
-}
-
-impl wasm_execution::HostFunction for PrintStrFunc {
-    fn func_type(&self) -> &wasm_types::FuncType {
-        static FT: std::sync::LazyLock<wasm_types::FuncType> =
-            std::sync::LazyLock::new(|| wasm_types::FuncType {
-                params: vec![wasm_types::ValueType::I32, wasm_types::ValueType::I32],
-                results: vec![],
-            });
-        &FT
-    }
-
-    fn call(
-        &self,
-        args: &[wasm_execution::WasmValue],
-        memory: Option<&mut wasm_execution::LinearMemory>,
-    ) -> Result<Vec<wasm_execution::WasmValue>, wasm_execution::TrapError> {
-        let ptr = args
-            .first()
-            .ok_or_else(|| wasm_execution::TrapError::new("__print_str: missing ptr"))?
-            .as_i32()
-            .map_err(|e| wasm_execution::TrapError::new(e.message))?;
-        let len = args
-            .get(1)
-            .ok_or_else(|| wasm_execution::TrapError::new("__print_str: missing len"))?
-            .as_i32()
-            .map_err(|e| wasm_execution::TrapError::new(e.message))?;
-        if ptr < 0 || len < 0 {
-            return Err(wasm_execution::TrapError::new("__print_str: negative ptr/len"));
-        }
-        let memory = memory
-            .ok_or_else(|| wasm_execution::TrapError::new("__print_str: no linear memory"))?;
-        let start = usize::try_from(ptr)
-            .map_err(|_| wasm_execution::TrapError::new("__print_str: ptr overflow"))?;
-        let len = usize::try_from(len)
-            .map_err(|_| wasm_execution::TrapError::new("__print_str: len overflow"))?;
-        let mut chunk = Vec::with_capacity(len);
-        for offset in 0..len {
-            chunk.push(memory.load_i32_8u(start + offset)? as u8);
-        }
-        self.bytes
-            .lock()
-            .expect("lang-matrix print_str buffer poisoned")
-            .extend_from_slice(&chunk);
-        Ok(vec![])
-    }
-}
-
-/// Brainfuck's `,` lowers to `call $getchar`, imported as `env.getchar : () -> i32`
-/// (the wasm sibling of libc `@getchar`). Each call pops the next byte from the program's
-/// stdin buffer (seeded by `run_wasm` from `program_stdin`); when the buffer is drained it
-/// returns `-1` (EOF) — the conventional Brainfuck "leave 255 on EOF" after the cell store
-/// truncates it, matching the libc `getchar` column. A program with no stdin (every cell
-/// but the B1-stdin ones) gets an empty buffer, so the first read is EOF, exactly the
-/// previous behaviour.
-struct GetcharFunc {
-    input: std::sync::Arc<std::sync::Mutex<std::collections::VecDeque<u8>>>,
-}
-
 /// `env.__pow(f64 base, f64 exp) -> f64` — libm `pow` for WASM modules that
 /// emit the `f64_pow` IIR op (BA-pow: BASIC general `^` exponentiation).
 /// Two f64 arguments in; one f64 result out.  Rust `f64::powf` matches libm
 /// IEEE-754 semantics on all tier-1 platforms.
 struct PowFunc;
-
-impl wasm_execution::HostFunction for GetcharFunc {
-    fn func_type(&self) -> &wasm_types::FuncType {
-        static FT: std::sync::LazyLock<wasm_types::FuncType> =
-            std::sync::LazyLock::new(|| wasm_types::FuncType {
-                params: vec![],
-                results: vec![wasm_types::ValueType::I32],
-            });
-        &FT
-    }
-
-    fn call(
-        &self,
-        _args: &[wasm_execution::WasmValue],
-        _memory: Option<&mut wasm_execution::LinearMemory>,
-    ) -> Result<Vec<wasm_execution::WasmValue>, wasm_execution::TrapError> {
-        let byte = self
-            .input
-            .lock()
-            .expect("lang-matrix wasm stdin buffer poisoned")
-            .pop_front();
-        let code = byte.map(i32::from).unwrap_or(-1); // EOF → -1
-        Ok(vec![wasm_execution::WasmValue::I32(code)])
-    }
-}
-
-/// Peeks at the same queue the integer reader consumes; repeated calls are stable.
-struct InputMoreFunc {
-    input: std::sync::Arc<std::sync::Mutex<std::collections::VecDeque<u8>>>,
-}
-
-impl wasm_execution::HostFunction for InputMoreFunc {
-    fn func_type(&self) -> &wasm_types::FuncType {
-        static FT: std::sync::LazyLock<wasm_types::FuncType> =
-            std::sync::LazyLock::new(|| wasm_types::FuncType {
-                params: vec![],
-                results: vec![wasm_types::ValueType::I64],
-            });
-        &FT
-    }
-
-    fn call(
-        &self,
-        _args: &[wasm_execution::WasmValue],
-        _memory: Option<&mut wasm_execution::LinearMemory>,
-    ) -> Result<Vec<wasm_execution::WasmValue>, wasm_execution::TrapError> {
-        let more = !self.input.lock().expect("wasm input lock poisoned").is_empty();
-        Ok(vec![wasm_execution::WasmValue::I64(i64::from(more))])
-    }
-}
-
-/// `env.__input_i64() -> i64` — WASM host import for BASIC `INPUT X`.
-/// Drains the stdin buffer line-by-line: reads bytes up to (and including) the
-/// next `\n`, parses the trimmed ASCII decimal as an i64, and returns the value.
-/// An empty or exhausted buffer returns 0 (matches `__twig_input_i64` EOF behaviour).
-struct InputI64Func {
-    input: std::sync::Arc<std::sync::Mutex<std::collections::VecDeque<u8>>>,
-}
-
-impl wasm_execution::HostFunction for InputI64Func {
-    fn func_type(&self) -> &wasm_types::FuncType {
-        static FT: std::sync::LazyLock<wasm_types::FuncType> =
-            std::sync::LazyLock::new(|| wasm_types::FuncType {
-                params: vec![],
-                results: vec![wasm_types::ValueType::I64],
-            });
-        &FT
-    }
-
-    fn call(
-        &self,
-        _args: &[wasm_execution::WasmValue],
-        _memory: Option<&mut wasm_execution::LinearMemory>,
-    ) -> Result<Vec<wasm_execution::WasmValue>, wasm_execution::TrapError> {
-        let mut buf = self
-            .input
-            .lock()
-            .expect("lang-matrix wasm stdin buffer poisoned");
-        let mut line = Vec::new();
-        loop {
-            match buf.pop_front() {
-                None | Some(b'\n') => break,
-                Some(b) => line.push(b),
-            }
-        }
-        let s = String::from_utf8_lossy(&line);
-        let v: i64 = s.trim().parse().unwrap_or(0);
-        Ok(vec![wasm_execution::WasmValue::I64(v)])
-    }
-}
-
-/// `env.__input_str(i32 block, i32 max) -> ()` — WASM host import for BASIC string
-/// `INPUT A$` (E4-dyn). Drains one line from the stdin buffer (bytes up to the next
-/// `\n`, newline consumed but not stored) and writes the WHOLE runtime-string block
-/// `[i32 len][bytes]` into linear memory at `block`: an `i32` length header
-/// (`store_i32`) then the bytes (`store_i32_8`). The length is capped at `max` (the
-/// codegen reserved a `[i32 len][max bytes]` region); a longer line is truncated —
-/// the V1 permissive contract. The handle the module keeps is `block`; `print_str`
-/// reads the length back with `i32.load` at it. The wasm sibling of the native
-/// `__twig_input_str` C helper.
-struct InputStrFunc {
-    input: std::sync::Arc<std::sync::Mutex<std::collections::VecDeque<u8>>>,
-}
-
-impl wasm_execution::HostFunction for InputStrFunc {
-    fn func_type(&self) -> &wasm_types::FuncType {
-        static FT: std::sync::LazyLock<wasm_types::FuncType> =
-            std::sync::LazyLock::new(|| wasm_types::FuncType {
-                params: vec![wasm_types::ValueType::I32, wasm_types::ValueType::I32],
-                results: vec![],
-            });
-        &FT
-    }
-
-    fn call(
-        &self,
-        args: &[wasm_execution::WasmValue],
-        memory: Option<&mut wasm_execution::LinearMemory>,
-    ) -> Result<Vec<wasm_execution::WasmValue>, wasm_execution::TrapError> {
-        let block = args.first()
-            .ok_or_else(|| wasm_execution::TrapError::new("__input_str: missing block ptr"))?
-            .as_i32()
-            .map_err(|e| wasm_execution::TrapError::new(e.message))?;
-        let max = args.get(1)
-            .ok_or_else(|| wasm_execution::TrapError::new("__input_str: missing max"))?
-            .as_i32()
-            .map_err(|e| wasm_execution::TrapError::new(e.message))?;
-        if block < 0 || max < 0 {
-            return Err(wasm_execution::TrapError::new("__input_str: negative block/max"));
-        }
-        let memory = memory
-            .ok_or_else(|| wasm_execution::TrapError::new("__input_str: no linear memory"))?;
-        let base = usize::try_from(block)
-            .map_err(|_| wasm_execution::TrapError::new("__input_str: block overflow"))?;
-        // Drain one line from the shared stdin buffer.
-        let mut line = Vec::new();
-        {
-            let mut buf = self.input.lock().expect("lang-matrix wasm stdin buffer poisoned");
-            loop {
-                match buf.pop_front() {
-                    None | Some(b'\n') => break,
-                    Some(b) => line.push(b),
-                }
-            }
-        }
-        // Cap at `max` (the codegen reserved [i32 len][max bytes]); truncate a longer line.
-        let len = line.len().min(max as usize);
-        // Length header (i32) then the bytes.
-        memory.store_i32(base, len as i32)?;
-        for (i, &b) in line.iter().take(len).enumerate() {
-            memory.store_i32_8(base + 4 + i, b as i32)?;
-        }
-        Ok(vec![])
-    }
-}
 
 // AL8 transcendentals — stateless `HostFunction` adapters for `env.__sin`,
 // `env.__cos`, `env.__ln`, `env.__exp`.  Each takes one f64 and returns one f64,
@@ -13710,11 +13378,65 @@ impl wasm_execution::HostFunction for TanFunc {
     }
 }
 
-/// The host interface the matrix runs wasm under: it resolves the generic
-/// `env.__print_i64` import to a `PrintFunc` (decimal text + newline),
-/// `env.__print_str` to a memory-reading byte capture, and the Brainfuck I/O
-/// imports `env.putchar`/`env.getchar` to a `PutcharFunc` (byte capture) /
-/// `GetcharFunc` (EOF). Everything else resolves to nothing (the expression languages
+struct HostReadFunc {
+    input: std::sync::Arc<std::sync::Mutex<std::collections::VecDeque<u8>>>,
+}
+
+impl wasm_execution::HostFunction for HostReadFunc {
+    fn func_type(&self) -> &wasm_types::FuncType {
+        static FT: std::sync::LazyLock<wasm_types::FuncType> =
+            std::sync::LazyLock::new(|| wasm_types::FuncType {
+                params: vec![],
+                results: vec![wasm_types::ValueType::I32],
+            });
+        &FT
+    }
+
+    fn call(
+        &self,
+        _args: &[wasm_execution::WasmValue],
+        _memory: Option<&mut wasm_execution::LinearMemory>,
+    ) -> Result<Vec<wasm_execution::WasmValue>, wasm_execution::TrapError> {
+        let byte = self.input.lock().expect("lang-matrix stdin buffer poisoned").pop_front();
+        Ok(vec![wasm_execution::WasmValue::I32(byte.map_or(-1, i32::from))])
+    }
+}
+
+struct HostWriteFunc {
+    bytes: std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
+}
+
+impl wasm_execution::HostFunction for HostWriteFunc {
+    fn func_type(&self) -> &wasm_types::FuncType {
+        static FT: std::sync::LazyLock<wasm_types::FuncType> =
+            std::sync::LazyLock::new(|| wasm_types::FuncType {
+                params: vec![wasm_types::ValueType::I32],
+                results: vec![],
+            });
+        &FT
+    }
+
+    fn call(
+        &self,
+        args: &[wasm_execution::WasmValue],
+        _memory: Option<&mut wasm_execution::LinearMemory>,
+    ) -> Result<Vec<wasm_execution::WasmValue>, wasm_execution::TrapError> {
+        let byte = match args.first() {
+            Some(wasm_execution::WasmValue::I32(v)) => u8::try_from(*v).ok(),
+            _ => None,
+        }
+        .ok_or_else(|| wasm_execution::TrapError::new("__host_write_byte: not a byte"))?;
+        let mut bytes = self.bytes.lock().expect("lang-matrix output buffer poisoned");
+        if bytes.len() >= 1 << 20 {
+            return Err(wasm_execution::TrapError::new("__host_write_byte: output limit"));
+        }
+        bytes.push(byte);
+        Ok(vec![])
+    }
+}
+
+/// The host interface the matrix runs wasm under: the two host byte imports are
+/// its whole I/O, plus the math and trap imports. Everything else resolves to nothing (the expression languages
 /// import no host functions, so the host is never consulted for them and behaviour is
 /// identical to `WasmRuntime::new`).
 struct PrintHost {
@@ -13765,36 +13487,13 @@ impl wasm_execution::HostInterface for PrintHost {
         name: &str,
     ) -> Option<Box<dyn wasm_execution::HostFunction>> {
         match (module_name, name) {
-            ("env", "__print_i64") => Some(Box::new(PrintFunc {
-                bytes: std::sync::Arc::clone(&self.bytes),
-                newline: true,
-            })),
-            // LANG83 PR1b `write_i64` (Perl `print`): decimal, no newline, same sink.
-            ("env", "__write_i64") => Some(Box::new(PrintFunc {
-                bytes: std::sync::Arc::clone(&self.bytes),
-                newline: false,
-            })),
-            ("env", "__print_str") => Some(Box::new(PrintStrFunc {
-                bytes: std::sync::Arc::clone(&self.bytes),
-            })),
-            ("env", "putchar") => Some(Box::new(PutcharFunc {
-                bytes: std::sync::Arc::clone(&self.bytes),
-            })),
-            ("env", "getchar") => Some(Box::new(GetcharFunc {
+            // LANG83 A3: the two host byte imports are the whole of I/O. A byte or
+            // -1 in, one byte out to the ordered sink.
+            ("env", "__host_read_byte") => Some(Box::new(HostReadFunc {
                 input: std::sync::Arc::clone(&self.input),
             })),
-            // BA-INPUT: `env.__input_i64` reads a full line from the stdin buffer
-            // and parses it as an i64; used by BASIC `INPUT X`.
-            ("env", "__input_i64") => Some(Box::new(InputI64Func {
-                input: std::sync::Arc::clone(&self.input),
-            })),
-            ("env", "__input_more") => Some(Box::new(InputMoreFunc {
-                input: std::sync::Arc::clone(&self.input),
-            })),
-            // E4-dyn: `env.__input_str` reads a line and writes a `[i32 len][bytes]`
-            // block into linear memory; used by BASIC string `INPUT A$`.
-            ("env", "__input_str") => Some(Box::new(InputStrFunc {
-                input: std::sync::Arc::clone(&self.input),
+            ("env", "__host_write_byte") => Some(Box::new(HostWriteFunc {
+                bytes: std::sync::Arc::clone(&self.bytes),
             })),
             // AL8 transcendentals: env.__sin/cos/ln/exp are f64→f64 host imports.
             ("env", "__sin")  => Some(Box::new(SinFunc)),
@@ -14973,7 +14672,6 @@ fn vm_exit_code(result: Option<vm_core::value::Value>) -> Option<i32> {
 fn run_vm(p: &Prog) -> Option<RunResult> {
     use std::sync::{Arc, Mutex};
     use vm_core::core::VMCore;
-    use vm_core::value::Value;
 
     // The VM is in-process — there is no toolchain to be absent, so a compile
     // failure here is a real failure, never a skip.
@@ -14993,85 +14691,11 @@ fn run_vm(p: &Prog) -> Option<RunResult> {
     // The closures push a bounded amount per call — no DoS vector.
     let printed_bytes: Arc<Mutex<Vec<u8>>> = Arc::new(Mutex::new(Vec::new()));
 
-    let bytes = Arc::clone(&printed_bytes);
-    vm.builtins_mut().register("print_i64", move |args: &[Value]| {
-        let n = args.first().and_then(|v| v.as_i64()).unwrap_or(0);
-        bytes
-            .lock()
-            .expect("lang-matrix VM output buffer poisoned")
-            .extend_from_slice(format!("{n}\n").as_bytes());
-        Ok(Value::Null)
-    });
-    // LANG83 PR1b `write_i64` (Perl `print`): the same decimal text without the
-    // newline, into the same ordered buffer. vm-core's default would write to the
-    // process stdout, where the harness cannot see it.
-    let bytes = Arc::clone(&printed_bytes);
-    vm.builtins_mut().register("write_i64", move |args: &[Value]| {
-        let n = args.first().and_then(|v| v.as_i64()).unwrap_or(0);
-        bytes
-            .lock()
-            .expect("lang-matrix VM output buffer poisoned")
-            .extend_from_slice(n.to_string().as_bytes());
-        Ok(Value::Null)
-    });
-    let bytes = Arc::clone(&printed_bytes);
-    vm.builtins_mut().register("putchar", move |args: &[Value]| {
-        let b = (args.first().and_then(|v| v.as_i64()).unwrap_or(0) & 0xFF) as u8;
-        bytes.lock().expect("lang-matrix VM putchar buffer poisoned").push(b);
-        Ok(Value::Null)
-    });
-    // No float writer: LANG83 PR7e removed `write_f64_py` / `write_f64_js`.
-    // The Python and JavaScript modules write every float themselves, with
-    // `putchar` (their `__py_write_float` / `__js_write_number` helpers).
-    let bytes = Arc::clone(&printed_bytes);
-    vm.builtins_mut().register("print_str", move |args: &[Value]| {
-        // The bytes, unchanged (LANG83 PR5b): `as_str` would drop a
-        // string that is not UTF-8.
-        let s = args.first().and_then(Value::as_bytes).unwrap_or(b"");
-        bytes
-            .lock()
-            .expect("lang-matrix VM print_str buffer poisoned")
-            .extend_from_slice(s);
-        Ok(Value::Null)
-    });
-    // The program's stdin, drained one byte per `getchar` (Brainfuck `,`); empty for
-    // every other program, so the first read is EOF → 0 (the prior behaviour).
-    let stdin_buf: Arc<Mutex<std::collections::VecDeque<u8>>> =
-        Arc::new(Mutex::new(program_stdin(p).iter().copied().collect()));
-    let input = Arc::clone(&stdin_buf);
-    vm.builtins_mut().register("getchar", move |_args: &[Value]| {
-        // Pop the next stdin byte; EOF → 0 (BF convention) once the buffer is drained.
-        let byte = input.lock().expect("lang-matrix VM stdin buffer poisoned").pop_front();
-        Ok(Value::Int(byte.map(i64::from).unwrap_or(0)))
-    });
-    // BA-INPUT: `input_i64` reads a full line from the stdin buffer and parses it
-    // as an i64. Mirrors `env.__input_i64` in the WASM column and `__twig_input_i64`
-    // in the native/LLVM column. Returns 0 on empty/drained buffer (EOF semantics).
-    let input = Arc::clone(&stdin_buf);
-    vm.builtins_mut().register("input_more", move |_args: &[Value]| {
-        Ok(Value::Int(peek_stdin(&input)))
-    });
-    let input = Arc::clone(&stdin_buf);
-    vm.builtins_mut().register("input_i64", move |_args: &[Value]| {
-        let mut buf = input.lock().expect("lang-matrix VM stdin buffer poisoned");
-        let mut line = Vec::new();
-        loop {
-            match buf.pop_front() {
-                None | Some(b'\n') => break,
-                Some(b) => line.push(b),
-            }
-        }
-        let s = String::from_utf8_lossy(&line);
-        let v: i64 = s.trim().parse().unwrap_or(0);
-        Ok(Value::Int(v))
-    });
-    // BA string INPUT (E4-dyn): `input_str` reads a whole line and returns it as a
-    // runtime `Value::Str` — the string sibling of `input_i64`. The value comes from
-    // stdin, so it is not foldable at compile time; `PRINT A$` prints it via `print_str`.
-    let input = Arc::clone(&stdin_buf);
-    vm.builtins_mut().register("input_str", move |_args: &[Value]| {
-        Ok(Value::str(drain_stdin_line(&input)))
-    });
+    // Every I/O form was lowered onto the core prelude, so the column serves
+    // no I/O builtin: it grants the two host byte streams, the program's stdin
+    // and that one ordered buffer.
+    vm.set_byte_input(SliceInput(program_stdin(p).iter().copied().collect()));
+    vm.set_byte_output(SharedOutput(Arc::clone(&printed_bytes)));
     assert_harness_builtins_name_no_language("Vm", vm.builtins_mut().names());
 
     let result = match vm.execute(&mut module, &entry, &[]) {
@@ -15133,129 +14757,13 @@ fn run_jit(p: &Prog) -> Option<RunResult> {
     // in call order.
     let printed_bytes: Arc<Mutex<Vec<u8>>> = Arc::new(Mutex::new(Vec::new()));
 
-    // --- interpreter-fallback path: builtins on the VM (closures return Result) ---
+    // Both tiers read and write through the VM's granted byte streams (the
+    // compiled host ops use the same capabilities as the interpreted ones), so
+    // no I/O builtin is registered on either.
     let mut vm = VMCore::new();
-    let bytes = Arc::clone(&printed_bytes);
-    vm.builtins_mut().register("print_i64", move |args: &[Value]| {
-        let n = args.first().and_then(|v| v.as_i64()).unwrap_or(0);
-        bytes
-            .lock()
-            .expect("lang-matrix JIT output buffer poisoned")
-            .extend_from_slice(format!("{n}\n").as_bytes());
-        Ok(Value::Null)
-    });
-    let bytes = Arc::clone(&printed_bytes);
-    vm.builtins_mut().register("write_i64", move |args: &[Value]| {
-        let n = args.first().and_then(|v| v.as_i64()).unwrap_or(0);
-        bytes
-            .lock()
-            .expect("lang-matrix JIT output buffer poisoned")
-            .extend_from_slice(n.to_string().as_bytes());
-        Ok(Value::Null)
-    });
-    let bytes = Arc::clone(&printed_bytes);
-    vm.builtins_mut().register("putchar", move |args: &[Value]| {
-        let b = (args.first().and_then(|v| v.as_i64()).unwrap_or(0) & 0xFF) as u8;
-        bytes.lock().expect("lang-matrix JIT putchar buffer poisoned").push(b);
-        Ok(Value::Null)
-    });
-    let bytes = Arc::clone(&printed_bytes);
-    vm.builtins_mut().register("print_str", move |args: &[Value]| {
-        // The bytes, unchanged (LANG83 PR5b): `as_str` would drop a
-        // string that is not UTF-8.
-        let s = args.first().and_then(Value::as_bytes).unwrap_or(b"");
-        bytes
-            .lock()
-            .expect("lang-matrix JIT print_str buffer poisoned")
-            .extend_from_slice(s);
-        Ok(Value::Null)
-    });
-    // The program's stdin, shared by BOTH tiers' `getchar` (a function runs on one tier,
-    // but sharing one buffer keeps the byte stream consistent whichever tier it lands
-    // on); empty for every non-stdin program, so the first read is EOF → 0.
-    let stdin_buf: Arc<Mutex<std::collections::VecDeque<u8>>> =
-        Arc::new(Mutex::new(program_stdin(p).iter().copied().collect()));
-    let input = Arc::clone(&stdin_buf);
-    vm.builtins_mut().register("getchar", move |_args: &[Value]| {
-        let byte = input.lock().expect("lang-matrix JIT stdin buffer poisoned").pop_front();
-        Ok(Value::Int(byte.map(i64::from).unwrap_or(0)))
-    });
-    let input = Arc::clone(&stdin_buf);
-    vm.builtins_mut().register("input_more", move |_args: &[Value]| {
-        Ok(Value::Int(peek_stdin(&input)))
-    });
-    let input = Arc::clone(&stdin_buf);
-    vm.builtins_mut().register("input_i64", move |_args: &[Value]| {
-        let mut buf = input.lock().expect("lang-matrix JIT stdin buffer poisoned");
-        let mut line = Vec::new();
-        loop {
-            match buf.pop_front() {
-                None | Some(b'\n') => break,
-                Some(b) => line.push(b),
-            }
-        }
-        let s = String::from_utf8_lossy(&line);
-        let v: i64 = s.trim().parse().unwrap_or(0);
-        Ok(Value::Int(v))
-    });
-    let input = Arc::clone(&stdin_buf);
-    vm.builtins_mut().register("input_str", move |_args: &[Value]| {
-        Ok(Value::str(drain_stdin_line(&input)))
-    });
-
-    // --- compiled path: the same builtins on the JIT backend (closures return Value) ---
+    vm.set_byte_input(SliceInput(program_stdin(p).iter().copied().collect()));
+    vm.set_byte_output(SharedOutput(Arc::clone(&printed_bytes)));
     let backend = GenericCirJit::new();
-    let bytes = Arc::clone(&printed_bytes);
-    backend.register_builtin("print_i64", move |args: &[Value]| {
-        let n = args.first().and_then(|v| v.as_i64()).unwrap_or(0);
-        bytes
-            .lock()
-            .expect("lang-matrix JIT output buffer poisoned")
-            .extend_from_slice(format!("{n}\n").as_bytes());
-        Value::Null
-    });
-    let bytes = Arc::clone(&printed_bytes);
-    backend.register_builtin("write_i64", move |args: &[Value]| {
-        let n = args.first().and_then(|v| v.as_i64()).unwrap_or(0);
-        bytes
-            .lock()
-            .expect("lang-matrix JIT output buffer poisoned")
-            .extend_from_slice(n.to_string().as_bytes());
-        Value::Null
-    });
-    let bytes = Arc::clone(&printed_bytes);
-    backend.register_builtin("putchar", move |args: &[Value]| {
-        let b = (args.first().and_then(|v| v.as_i64()).unwrap_or(0) & 0xFF) as u8;
-        bytes.lock().expect("lang-matrix JIT putchar buffer poisoned").push(b);
-        Value::Null
-    });
-    let input = Arc::clone(&stdin_buf);
-    backend.register_builtin("getchar", move |_args: &[Value]| {
-        let byte = input.lock().expect("lang-matrix JIT stdin buffer poisoned").pop_front();
-        Value::Int(byte.map(i64::from).unwrap_or(0))
-    });
-    let input = Arc::clone(&stdin_buf);
-    backend.register_builtin("input_more", move |_args: &[Value]| {
-        Value::Int(peek_stdin(&input))
-    });
-    let input = Arc::clone(&stdin_buf);
-    backend.register_builtin("input_i64", move |_args: &[Value]| {
-        let mut buf = input.lock().expect("lang-matrix JIT stdin buffer poisoned");
-        let mut line = Vec::new();
-        loop {
-            match buf.pop_front() {
-                None | Some(b'\n') => break,
-                Some(b) => line.push(b),
-            }
-        }
-        let s = String::from_utf8_lossy(&line);
-        let v: i64 = s.trim().parse().unwrap_or(0);
-        Value::Int(v)
-    });
-    let input = Arc::clone(&stdin_buf);
-    backend.register_builtin("input_str", move |_args: &[Value]| {
-        Value::str(drain_stdin_line(&input))
-    });
     // The generic JIT intentionally starts with an empty, caller-owned builtin
     // registry. Twig's symbol equality is direct dynamic Value equality, matching
     // VMCore's default `equal?` builtin and the code-generation backends' interned-id
@@ -16490,7 +15998,7 @@ fn ruby_rows_agree_with_the_host_ruby_oracle() {
 fn ruby_rows_pass_the_lang83_check_on_all_nine_backends() {
     let mut floor_ops = 0;
     for program in ruby_rows() {
-        let module = lang_aot::compile_source_to_iir_at(Language::Ruby, program.release, program.src, "c7")
+        let module = lang_aot::frontend_iir_at(Language::Ruby, program.release, program.src, "c7")
             .unwrap_or_else(|e| panic!("{:?} {:?}: {e}", program.release, program.case));
         assert_eq!(module.release.as_deref(), program.release, "{:?}", program.case);
         for instr in module.functions.iter().flat_map(|f| &f.instructions) {
@@ -16508,7 +16016,7 @@ fn ruby_rows_pass_the_lang83_check_on_all_nine_backends() {
             }
         }
         for backend in lang_aot::op_check::Backend::ALL {
-            lang_aot::op_check::check_module_for(backend, &module)
+            lang_aot::op_check::check_module_for(backend, &prepared(&module))
                 .unwrap_or_else(|e| panic!("{:?} refused on {}: {e}", program.src, backend.name()));
         }
     }
@@ -17020,7 +16528,7 @@ fn build_filter_inventory_matches_intended_test_set() {
         );
         required.insert((*name).to_owned());
     }
-    assert_eq!(required.len(), 80, "reviewed CI selection intent changed");
+    assert_eq!(required.len(), 78, "reviewed CI selection intent changed");
 
     let build = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/BUILD"))
         .expect("read lang-aot BUILD");
@@ -17064,7 +16572,7 @@ fn build_filter_inventory_matches_intended_test_set() {
         .cloned()
         .chain(std::iter::once(guard.to_owned()))
         .collect();
-    assert_eq!(actual_set.len(), 81, "required tests plus this guard");
+    assert_eq!(actual_set.len(), 79, "required tests plus this guard");
     assert_eq!(
         actual_set,
         expected_set.iter().map(String::as_str).collect(),
@@ -17072,7 +16580,7 @@ fn build_filter_inventory_matches_intended_test_set() {
     );
     assert_eq!(
         groups[0].0.len(),
-        76,
+        74,
         "safe exact group plus inventory guard"
     );
     assert!(!groups[0].1, "ordinary tests should retain captured output");
@@ -17627,9 +17135,9 @@ fn macrooct_rows_lower_to_iir_identical_to_hand_expanded_oct() {
             });
 
         let from_macrooct =
-            lang_aot::compile_source_to_iir(Language::MacroOct, row.src, "identity")
+            lang_aot::frontend_iir_at(Language::MacroOct, None, row.src, "identity")
                 .unwrap_or_else(|e| panic!("MacroOct failed to compile: {e:?}\n{:?}", row.src));
-        let from_oct = lang_aot::compile_source_to_iir(Language::Oct, oct_src, "identity")
+        let from_oct = lang_aot::frontend_iir_at(Language::Oct, None, oct_src, "identity")
             .unwrap_or_else(|e| {
                 panic!("the hand-expanded Oct twin failed to compile: {e:?}\n{oct_src:?}")
             });
@@ -30726,27 +30234,6 @@ int main(void) {
     }
 }
 
-/// Covered by BUILD's portable_text_stdout_ filter. Peeking and consuming use
-/// one shared stream, including a final field without a newline.
-#[test]
-fn portable_text_stdout_wasm_input_more_peek() {
-    use wasm_execution::{HostFunction, WasmValue};
-    let input = std::sync::Arc::new(std::sync::Mutex::new(
-        std::collections::VecDeque::from(b"5\n-3".to_vec())));
-    let peek = InputMoreFunc { input: std::sync::Arc::clone(&input) };
-    let read = InputI64Func { input: std::sync::Arc::clone(&input) };
-    for value in [5, -3] {
-        for _ in 0..2 {
-            assert_eq!(peek.call(&[], None).unwrap(), vec![WasmValue::I64(1)]);
-        }
-        assert_eq!(read.call(&[], None).unwrap(), vec![WasmValue::I64(value)]);
-    }
-    for _ in 0..2 {
-        assert_eq!(peek.call(&[], None).unwrap(), vec![WasmValue::I64(0)]);
-    }
-    assert!(input.lock().unwrap().is_empty());
-}
-
 /// Execute the actual Java host, including mixed reads, stable EOF and hard I/O errors.
 #[test]
 fn portable_text_stdout_jvm_input_more_peek() {
@@ -30823,7 +30310,8 @@ fn portable_text_stdout_clr_numeric_eof() {
         lang: Language::DartmouthBasic,
         ext: "bas",
         src: "10 INPUT EOFVALUE\n20 PRINT EOFVALUE\n30 END\n",
-        expect: Expect::Stdout("0"),
+        // LANG83 A3: end of input is never a silent 0 for a number.
+        expect: Expect::StdoutThenTrap("", "Trap.ConvRange"),
         backends: &[Clr],
         release: None,
         case: None,
@@ -30889,60 +30377,6 @@ fn portable_text_stdout_clr_input_more_peek() {
         let result = run_clr_il(&p, &il, b"hello\n5\n4294967296\n\nbad\n-3", &ilasm);
         assert_cell(Clr, &p, result);
     }
-}
-
-/// Observe the shared input queue without removing bytes. Poisoning remains a
-/// hard harness failure rather than looking like an empty stream.
-fn peek_stdin(input: &std::sync::Arc<std::sync::Mutex<std::collections::VecDeque<u8>>>) -> i64 {
-    i64::from(!input.lock().expect("lang-matrix stdin buffer poisoned").is_empty())
-}
-
-#[test]
-fn portable_text_stdout_generic_input_more_peek() {
-    use std::sync::{Arc, Mutex};
-    use std::collections::VecDeque;
-    use interpreter_ir::{IIRFunction, IIRInstr, IIRModule, Operand};
-    use interpreter_ir::function::FunctionTypeStatus;
-    use vm_core::{core::VMCore, value::Value};
-    use jit_core::{core::JITCore, GenericCirJit};
-
-    let input = Arc::new(Mutex::new(VecDeque::from(b"5\nhello\n-3\n\xFF\xA9".to_vec())));
-    for line in [&b"5"[..], b"hello", b"-3", b"\xFF\xA9"] {
-        assert_eq!(peek_stdin(&input), 1);
-        assert_eq!(peek_stdin(&input), 1);
-        assert_eq!(drain_stdin_line(&input), line);
-    }
-    for _ in 0..2 { assert_eq!(peek_stdin(&input), 0); }
-
-    // Only the compiled callback may execute. A VM fallback is an explicit
-    // failure, and the callback counter proves both invocations happened.
-    let calls = Arc::new(Mutex::new(0));
-    let mut vm = VMCore::new();
-    vm.builtins_mut().register("input_more", |_| panic!("unexpected interpreter fallback"));
-    let backend = GenericCirJit::new();
-    let seen = Arc::clone(&calls);
-    let stream = Arc::clone(&input);
-    backend.register_builtin("input_more", move |_| {
-        *seen.lock().unwrap() += 1;
-        Value::Int(peek_stdin(&stream))
-    });
-    let errors = backend.error_handle();
-    let mut function = IIRFunction::new("main", vec![], "i64", vec![
-        IIRInstr::new("call_builtin", Some("a".into()), vec![Operand::Var("input_more".into())], "i64"),
-        IIRInstr::new("call_builtin", Some("b".into()), vec![Operand::Var("input_more".into())], "i64"),
-        IIRInstr::new("ret", None, vec![Operand::Var("b".into())], "i64"),
-    ]);
-    function.type_status = FunctionTypeStatus::FullyTyped;
-    let mut module = IIRModule::new("peek", "test");
-    module.functions.push(function);
-    module.entry_point = Some("main".into());
-    let mut jit = JITCore::new(&mut vm, Box::new(backend));
-    assert!(jit.compile(&mut vm, &module, "main").unwrap(), "peek must compile");
-    assert!(jit.is_compiled("main"));
-    let result = jit.execute(&mut vm, &mut module, "main", &[]).expect("compiled peek");
-    assert_eq!(result.and_then(|v| v.as_i64()), Some(0));
-    assert_eq!(*calls.lock().unwrap(), 2);
-    assert!(errors.lock().unwrap().is_none());
 }
 
 #[test]
@@ -32172,7 +31606,7 @@ fn perl_rows_agree_with_the_host_perl_oracle() {
 #[test]
 fn perl_rows_pass_the_lang83_check_on_all_nine_backends() {
     for program in perl_rows() {
-        let module = lang_aot::compile_source_to_iir_at(Language::Perl, program.release, program.src, "c7")
+        let module = lang_aot::frontend_iir_at(Language::Perl, program.release, program.src, "c7")
             .unwrap_or_else(|e| panic!("{:?} {:?}: {e}", program.release, program.case));
         assert_eq!(module.release.as_deref(), program.release, "{:?}", program.case);
         let builtins: Vec<_> = module
@@ -32189,7 +31623,7 @@ fn perl_rows_pass_the_lang83_check_on_all_nine_backends() {
             program.src
         );
         for backend in lang_aot::op_check::Backend::ALL {
-            lang_aot::op_check::check_module_for(backend, &module).unwrap_or_else(|e| {
+            lang_aot::op_check::check_module_for(backend, &prepared(&module)).unwrap_or_else(|e| {
                 panic!("{:?} refused on {}: {e}", program.src, backend.name())
             });
         }
@@ -32439,7 +31873,7 @@ fn python_rows_pass_the_lang83_check_on_all_nine_backends() {
     let mut checked_ops = 0;
     let (mut beam_runs, mut beam_refuses) = (0usize, 0usize);
     for program in python_rows() {
-        let module = lang_aot::compile_source_to_iir_at(Language::Python, program.release, program.src, "c7")
+        let module = lang_aot::frontend_iir_at(Language::Python, program.release, program.src, "c7")
             .unwrap_or_else(|e| panic!("{:?} {:?}: {e}", program.release, program.case));
         assert_eq!(module.release.as_deref(), program.release, "{:?}", program.case);
         for function in &module.functions {
@@ -32497,7 +31931,7 @@ fn python_rows_pass_the_lang83_check_on_all_nine_backends() {
             }
         }
         for backend in lang_aot::op_check::Backend::ALL {
-            let checked = lang_aot::op_check::check_module_for(backend, &module);
+            let checked = lang_aot::op_check::check_module_for(backend, &prepared(&module));
             match backend {
                 // BEAM lowers a row exactly when the row lists it: a float row
                 // with `f64_*` arithmetic is refused at compile time (BEAM
@@ -32568,47 +32002,25 @@ fn python_float_prints_lower_on_beam_once_the_arithmetic_is_gone() {
 /// generic JIT has no `call` bytecode, so `main`, `__py_write_float` and the
 /// recursive `__py_write_uint` run on the interpreter tier (as LANG83
 /// "Per-backend lowering" anticipates). The two call-free helpers,
-/// `__py_digit_count` and `__py_write_digits`, are integer code the JIT
-/// compiles. This test pins exactly that split for every `py-float-print`
+/// `__py_digit_count` and the prelude's `__prelude_putchar`, are integer
+/// code the JIT compiles (`__py_write_digits` `call`s `putchar` since it is a
+/// prelude function). This test pins exactly that split for every `py-float-print`
 /// row, then runs `main` with those two compiled: the row's stdout (and
-/// trap) is unchanged, and the compiled tier writes the significant digits.
+/// trap) is unchanged, so every byte the compiled `putchar` wrote is right.
 #[test]
 fn python_float_rows_run_with_their_call_free_float_helpers_compiled_by_the_jit() {
     use jit_core::core::JITCore;
     use jit_core::GenericCirJit;
     use std::sync::{Arc, Mutex};
-    use vm_core::value::Value;
 
     for program in python_rows_of("py-float-print") {
         let mut module = prog_iir(program, "main").unwrap();
         lower_dynamic_for_generic_engine(&mut module);
         let printed: Arc<Mutex<Vec<u8>>> = Arc::default();
-        let compiled_bytes: Arc<Mutex<Vec<u8>>> = Arc::default();
-        // The interpreter tier: `main` (ints through `print_i64`, newlines),
-        // and the non-digit text of `__py_write_float`.
+        // Both tiers write through the one host byte sink the VM was given.
         let mut vm = vm_core::core::VMCore::new();
-        let bytes = Arc::clone(&printed);
-        vm.builtins_mut().register("putchar", move |args: &[Value]| {
-            let b = (args.first().and_then(Value::as_i64).unwrap_or(0) & 0xFF) as u8;
-            bytes.lock().expect("VM output buffer").push(b);
-            Ok(Value::Null)
-        });
-        let bytes = Arc::clone(&printed);
-        vm.builtins_mut().register("print_i64", move |args: &[Value]| {
-            let n = args.first().and_then(Value::as_i64).unwrap_or(0);
-            bytes.lock().expect("VM output buffer").extend_from_slice(format!("{n}\n").as_bytes());
-            Ok(Value::Null)
-        });
-        // The compiled tier writes into the same stream, and also records
-        // what it wrote.
+        vm.set_byte_output(SharedOutput(Arc::clone(&printed)));
         let backend = GenericCirJit::new();
-        let (bytes, mine) = (Arc::clone(&printed), Arc::clone(&compiled_bytes));
-        backend.register_builtin("putchar", move |args: &[Value]| {
-            let b = (args.first().and_then(Value::as_i64).unwrap_or(0) & 0xFF) as u8;
-            bytes.lock().expect("JIT output buffer").push(b);
-            mine.lock().expect("JIT output record").push(b);
-            Value::Null
-        });
         let error_slot = Arc::clone(&backend.error);
         let mut jit = JITCore::new(&mut vm, Box::new(backend));
         let names: Vec<String> = module.functions.iter().map(|f| f.name.clone()).collect();
@@ -32618,9 +32030,15 @@ fn python_float_rows_run_with_their_call_free_float_helpers_compiled_by_the_jit(
                 compiled.push(name);
             }
         }
+        // A row that also prints an int links `__prelude_write_i64`, which
+        // calls nothing and compiles too.
+        let mut expected = vec!["__py_digit_count", "__prelude_putchar"];
+        if names.iter().any(|name| name == "__prelude_write_i64") {
+            expected.push("__prelude_write_i64");
+        }
         assert_eq!(
             compiled,
-            ["__py_digit_count", "__py_write_digits"],
+            expected,
             "{:?}@{:?}: the JIT's share of {names:?}",
             program.case,
             program.release
@@ -32637,16 +32055,6 @@ fn python_float_rows_run_with_their_call_free_float_helpers_compiled_by_the_jit(
             (expect, outcome) => panic!("{:?}@{:?}: {outcome:?}, want {expect:?}", program.case, program.release),
         };
         assert_eq!(stdout.trim_end(), want, "{:?}@{:?}", program.case, program.release);
-        // Every byte the compiled tier wrote is a digit, and it wrote some
-        // exactly when a finite non-zero float was printed (each has a
-        // significant digit; `0.0`, `inf` and `nan` are the helper's own
-        // text, and an int is `print_i64`'s).
-        let from_jit = compiled_bytes.lock().unwrap().clone();
-        assert!(from_jit.iter().all(u8::is_ascii_digit), "{:?}: {from_jit:?}", program.case);
-        let prints_a_finite_nonzero_float = want.lines().any(|line| {
-            line.contains(['.', 'e']) && line.bytes().any(|b| (b'1'..=b'9').contains(&b))
-        });
-        assert_eq!(!from_jit.is_empty(), prints_a_finite_nonzero_float, "{:?}@{:?}", program.case, program.release);
     }
 }
 
@@ -32675,6 +32083,13 @@ fn python_rows_run_their_corpus_case() {
 // ---------------------------------------------------------------------------
 // LANG84 phase 6e — JavaScript `es-number-log` on every backend, per release class
 // ---------------------------------------------------------------------------
+
+/// `module` as an engine receives it: rich I/O lowered onto the core prelude.
+fn prepared(module: &interpreter_ir::IIRModule) -> interpreter_ir::IIRModule {
+    let mut module = module.clone();
+    lang_aot::prepare_module(&mut module).expect("a frontend's module prepares");
+    module
+}
 
 fn javascript_rows() -> Vec<&'static Prog> {
     let rows: Vec<_> = PROGRAMS.iter().filter(|p| p.lang == Language::JavaScript).collect();
@@ -32771,7 +32186,7 @@ fn javascript_rows_pass_the_lang83_check_on_all_nine_backends() {
     const ARITHMETIC: [&str; 5] = ["f64_add", "f64_sub", "f64_mul", "f64_div", "f64_neg"];
     let (mut beam_runs, mut beam_refuses) = (0usize, 0usize);
     for program in javascript_rows() {
-        let module = lang_aot::compile_source_to_iir_at(Language::JavaScript, program.release, program.src, "c7")
+        let module = lang_aot::frontend_iir_at(Language::JavaScript, program.release, program.src, "c7")
             .unwrap_or_else(|e| panic!("{:?} {:?}: {e}", program.release, program.case));
         assert_eq!(module.release.as_deref(), program.release, "{:?}", program.case);
         // CLR cannot execute on every host; its textual IL is emitted on all.
@@ -32802,7 +32217,7 @@ fn javascript_rows_pass_the_lang83_check_on_all_nine_backends() {
             );
         }
         for backend in lang_aot::op_check::Backend::ALL {
-            let checked = lang_aot::op_check::check_module_for(backend, &module);
+            let checked = lang_aot::op_check::check_module_for(backend, &prepared(&module));
             if backend != lang_aot::op_check::Backend::Beam {
                 checked.unwrap_or_else(|e| panic!("{:?} refused on {}: {e}", program.case, backend.name()));
                 continue;
@@ -32874,41 +32289,23 @@ fn javascript_prints_lower_on_beam_once_the_arithmetic_is_gone() {
 /// (LANG83 "Per-backend lowering": "Where the JIT refuses a helper's `call`,
 /// that function falls back to the interpreter"). So do `__js_write_number`
 /// and the recursive `__js_write_uint`. The two call-free helpers,
-/// `__js_digit_count` and `__js_write_digits`, are integer code the JIT
-/// compiles. This test pins exactly that split for every row, then runs
-/// `main` on the interpreter with those two compiled: the interpreter's
-/// `call`s reach the compiled code, which writes every significant digit,
-/// and the row's stdout is unchanged.
+/// `__js_digit_count` and the prelude's `__prelude_putchar`, are integer code
+/// the JIT compiles. This test pins exactly that split for every row, then
+/// runs `main` with those two compiled: every byte goes through the compiled
+/// `putchar`, and the row's stdout is unchanged.
 #[test]
 fn javascript_rows_run_with_their_call_free_number_helpers_compiled_by_the_jit() {
     use jit_core::core::JITCore;
     use jit_core::GenericCirJit;
     use std::sync::{Arc, Mutex};
-    use vm_core::value::Value;
     for program in javascript_rows() {
         let mut module = prog_iir(program, "main").unwrap();
         lower_dynamic_for_generic_engine(&mut module);
         let printed: Arc<Mutex<Vec<u8>>> = Arc::default();
-        let compiled_bytes: Arc<Mutex<Vec<u8>>> = Arc::default();
-        // The interpreter tier: main, the `-0` sign, separators and the
-        // non-digit text of `__js_write_number`.
+        // Both tiers write through the one host byte sink the VM was given.
         let mut vm = vm_core::core::VMCore::new();
-        let bytes = Arc::clone(&printed);
-        vm.builtins_mut().register("putchar", move |args: &[Value]| {
-            let b = (args.first().and_then(Value::as_i64).unwrap_or(0) & 0xFF) as u8;
-            bytes.lock().expect("VM output buffer").push(b);
-            Ok(Value::Null)
-        });
-        // The compiled tier writes into the same stream, and also records
-        // what it wrote.
+        vm.set_byte_output(SharedOutput(Arc::clone(&printed)));
         let backend = GenericCirJit::new();
-        let (bytes, mine) = (Arc::clone(&printed), Arc::clone(&compiled_bytes));
-        backend.register_builtin("putchar", move |args: &[Value]| {
-            let b = (args.first().and_then(Value::as_i64).unwrap_or(0) & 0xFF) as u8;
-            bytes.lock().expect("JIT output buffer").push(b);
-            mine.lock().expect("JIT output record").push(b);
-            Value::Null
-        });
         let error_slot = Arc::clone(&backend.error);
         let mut jit = JITCore::new(&mut vm, Box::new(backend));
         let names: Vec<String> = module.functions.iter().map(|f| f.name.clone()).collect();
@@ -32920,7 +32317,7 @@ fn javascript_rows_run_with_their_call_free_number_helpers_compiled_by_the_jit()
         }
         assert_eq!(
             compiled,
-            ["__js_digit_count", "__js_write_digits"],
+            ["__js_digit_count", "__prelude_putchar"],
             "{:?}@{:?}: the JIT's share of {names:?}",
             program.case,
             program.release
@@ -32931,18 +32328,6 @@ fn javascript_rows_run_with_their_call_free_number_helpers_compiled_by_the_jit()
         let stdout = String::from_utf8(printed.lock().unwrap().clone()).unwrap();
         let Expect::Stdout(want) = program.expect else { panic!("{:?}", program.expect) };
         assert_eq!(stdout.trim(), want, "{:?}@{:?}", program.case, program.release);
-        // Every byte the compiled tier wrote is a digit, and a row prints a
-        // significant digit exactly when some finite non-zero number's
-        // digits went through the compiled `__js_write_digits`.
-        let from_jit = compiled_bytes.lock().unwrap().clone();
-        assert!(from_jit.iter().all(u8::is_ascii_digit), "{:?}: {from_jit:?}", program.case);
-        assert_eq!(
-            !from_jit.is_empty(),
-            want.bytes().any(|b| (b'1'..=b'9').contains(&b)),
-            "{:?}@{:?}",
-            program.case,
-            program.release
-        );
     }
 }
 

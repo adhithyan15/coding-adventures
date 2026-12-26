@@ -15,8 +15,8 @@
 //!    [`VMCore::with_u8_wrap`](vm_core::core::VMCore::with_u8_wrap) handles
 //!    this automatically.
 //!
-//! 2. **stdio builtins** — `.` and `,` compile to `call_builtin "putchar"`
-//!    and `call_builtin "getchar"`.  The wrapper wires those names to
+//! 2. **Byte streams** — `.` and `,` compile to the host byte ops
+//!    `host_write_byte` and `host_read_byte 0`.  The wrapper grants them
 //!    per-run input and output buffers.
 //!
 //! 3. **Tape bounds** — the data pointer must stay within `[0, tape_size)`.
@@ -29,7 +29,7 @@
 //!   `new()` to prevent silent truncation in the bounds-check arithmetic.
 //! - **Input buffer**: uses `VecDeque<u8>` for O(1) `pop_front` to prevent
 //!   O(n²) behaviour when processing large inputs via `,`.
-//! - **Output size cap**: `putchar` refuses to grow the buffer beyond
+//! - **Output size cap**: the output sink refuses to grow the buffer beyond
 //!   [`MAX_OUTPUT_BYTES`] (64 MiB), preventing OOM from `+[.]` loops.
 //! - **Operand bounds**: `load_mem` and `store_mem` handlers check that
 //!   `instr.srcs` has the required number of operands before indexing, so
@@ -64,7 +64,7 @@
 //! to emit real machine code from CIR, swapping it in here is a
 //! one-line change.
 //!
-//! ### Builtins and I/O under the JIT path
+//! ### I/O under the JIT path
 //!
 //! The JIT-handler signature
 //! ([`jit_core::backend::Backend::run`]) is `Fn(&[u8], &[Value]) ->
@@ -81,8 +81,8 @@
 //! the backend doesn't recognise (e.g. an unexpected `mul_u8` or a
 //! branch target offset bigger than `i16::MAX`), `JITCore` skips the
 //! cache-entry registration and the function falls through to
-//! `vm-core`'s standard interpreter — which still has all five
-//! Brainfuck-specific opcode/builtin handlers registered, so
+//! `vm-core`'s standard interpreter — which still has the
+//! Brainfuck-specific opcode handlers registered, so
 //! correctness is preserved.
 //!
 //! ## Fuel cap
@@ -113,6 +113,7 @@ use vm_core::{
     dispatch::OpcodeHandler,
     errors::VMError,
     value::Value,
+    ByteInput, ByteOutput, HostError,
 };
 
 use crate::{
@@ -127,6 +128,39 @@ use crate::{
 /// `+[.]` with no fuel cap).  Programs that need more output should lower
 /// their logic into the IIR layer and manage output streaming themselves.
 const MAX_OUTPUT_BYTES: usize = 64 * 1024 * 1024; // 64 MiB
+
+// ---------------------------------------------------------------------------
+// The granted byte streams
+// ---------------------------------------------------------------------------
+
+/// `,` reads from the bytes the caller passed in.
+struct BufferInput(Arc<Mutex<VecDeque<u8>>>);
+
+impl ByteInput for BufferInput {
+    fn read_byte(&mut self) -> Result<Option<u8>, HostError> {
+        // Recover from a poisoned mutex rather than cascading panics.
+        Ok(self.0.lock().unwrap_or_else(|e| e.into_inner()).pop_front())
+    }
+}
+
+/// `.` appends to the buffer the caller gets back, capped at
+/// [`MAX_OUTPUT_BYTES`]: past the cap, bytes are dropped (a runaway program
+/// should set `max_steps`).
+struct BufferOutput(Arc<Mutex<Vec<u8>>>);
+
+impl ByteOutput for BufferOutput {
+    fn write_byte(&mut self, byte: u8) -> Result<(), HostError> {
+        let mut buf = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if buf.len() < MAX_OUTPUT_BYTES {
+            buf.push(byte);
+        }
+        Ok(())
+    }
+
+    fn flush(&mut self) -> Result<(), HostError> {
+        Ok(())
+    }
+}
 
 // ---------------------------------------------------------------------------
 // BrainfuckVM
@@ -298,7 +332,7 @@ impl BrainfuckVM {
         module: &IIRModule,
         input_bytes: &[u8],
     ) -> Result<Vec<u8>, BrainfuckError> {
-        // Shared output buffer — written by `putchar`, returned at the end.
+        // Shared output buffer — written by `.`, returned at the end.
         // Capacity capped at MAX_OUTPUT_BYTES to prevent OOM.
         let output: Arc<Mutex<Vec<u8>>> = Arc::new(Mutex::new(Vec::new()));
         // Shared input buffer — VecDeque for O(1) pop_front (Vec::remove(0)
@@ -321,40 +355,13 @@ impl BrainfuckVM {
         // ---- Build a fresh VMCore for this run -------------------------
         let mut vm = VMCore::with_u8_wrap();
 
-        // ---- Register builtins ----------------------------------------
-
-        // putchar(value) — append byte to output buffer.
-        // The output buffer is capped at MAX_OUTPUT_BYTES; if the program
-        // overflows it (e.g. `+[.]` with no fuel cap), we return a VMError
-        // that surfaces as a BrainfuckError to the caller.
-        let out_clone = Arc::clone(&output);
-        vm.builtins_mut().register("putchar", move |args: &[Value]| {
-            let byte = match args.first() {
-                Some(Value::Int(n)) => (*n & 0xFF) as u8,
-                Some(Value::Bool(b)) => *b as u8,
-                _ => 0u8,
-            };
-            // Recover from a poisoned mutex rather than cascading panics.
-            let mut buf = out_clone.lock().unwrap_or_else(|e| e.into_inner());
-            if buf.len() >= MAX_OUTPUT_BYTES {
-                // We cannot propagate a VMError from a builtin (the builtin
-                // return type is `Value`, not `Result`). Silently truncate:
-                // the caller will observe output capped at MAX_OUTPUT_BYTES.
-                // For a proper error path, the caller should set max_steps.
-                return Ok(Value::Null);
-            }
-            buf.push(byte);
-            Ok(Value::Null)
-        });
-
-        // getchar() — pop one byte from input; return 0 on EOF.
-        // VecDeque::pop_front() is O(1), unlike Vec::remove(0) which is O(n).
-        let in_clone = Arc::clone(&input);
-        vm.builtins_mut().register("getchar", move |_args: &[Value]| {
-            let mut buf = in_clone.lock().unwrap_or_else(|e| e.into_inner());
-            let byte = buf.pop_front().map(|b| b as i64).unwrap_or(0);
-            Ok(Value::Int(byte))
-        });
+        // ---- Grant the byte streams ------------------------------------
+        //
+        // `.` and `,` are the host byte ops. This wrapper is the application
+        // boundary, so it grants them in-memory buffers: the program reaches
+        // nothing else (no process stdin or stdout).
+        vm.set_byte_input(BufferInput(Arc::clone(&input)));
+        vm.set_byte_output(BufferOutput(Arc::clone(&output)));
 
         // ---- Register custom opcode handlers --------------------------
 
@@ -458,8 +465,8 @@ impl BrainfuckVM {
         );
 
         // ---- Execute --------------------------------------------------
-        // Both execution paths share the same `VMCore` with all five
-        // Brainfuck-specific handlers registered above — that keeps the
+        // Both execution paths share the same `VMCore` with the
+        // Brainfuck-specific handlers and byte streams set above — that keeps the
         // interpreter fallback fully correct.  When `jit=true`:
         //
         //   - `JITCore::execute_with_jit` Phase 1 calls

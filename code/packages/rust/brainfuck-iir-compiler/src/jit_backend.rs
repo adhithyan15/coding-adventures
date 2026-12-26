@@ -43,7 +43,7 @@
 //!    `BrainfuckVM` wrapper registers custom opcode handlers.  This
 //!    backend owns its own `Vec<u8>` tape per call, with the same
 //!    bounds semantics (oob reads → 0, oob writes → error).
-//! 2. **`putchar` / `getchar` builtins.**  The `JITCore`-registered JIT
+//! 2. **Host byte ops.**  The `JITCore`-registered JIT
 //!    handler has signature `Fn(&[Value]) -> Value` — no access to the
 //!    `VMCore`'s builtin registry.  This backend captures the same
 //!    `Arc<Mutex<…>>` I/O buffers that the interpreter path uses, so
@@ -433,7 +433,7 @@ impl BrainfuckCirJit {
 /// Width of an inline `CONST_*` materialization.
 ///
 /// Picked per-context based on the consuming instruction's natural type:
-/// `add_u8`/`sub_u8`/`store_mem` value/`putchar` arg/`jmp_if_*` cond use
+/// `add_u8`/`sub_u8`/`store_mem` value/`host_write_byte` arg/`jmp_if_*` cond use
 /// `U8`; `add_u32`/`sub_u32`/`load_mem`/`store_mem` addr use `U32`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum ConstWidth { U8, U32 }
@@ -653,31 +653,23 @@ fn compile_to_bytecode(ir: &[CIRInstr]) -> Option<Vec<u8>> {
                 out.push(val_idx);
             }
 
-            // ---- builtins (putchar / getchar) -----------------------
-            "call_builtin" => {
-                // srcs[0] is the builtin name (Var); the rest are args.
-                let name = match instr.srcs.first()? {
-                    CIROperand::Var(s) => s.clone(),
-                    _ => return None,
-                };
-                match name.as_str() {
-                    "putchar" => {
-                        // putchar takes one arg.
-                        if instr.srcs.len() < 2 { return None; }
-                        let src_idx = resolve_operand(&instr.srcs[1], &mut reg_map, &mut next_reg, &mut out, ConstWidth::U8)?;
-                        out.push(opcode::PUTCHAR);
-                        out.push(src_idx);
-                    }
-                    "getchar" => {
-                        // getchar returns into dest.
-                        let dest = instr.dest.as_ref()?;
-                        let dest_idx = lookup_or_alloc_var(dest, &mut reg_map, &mut next_reg)?;
-                        out.push(opcode::GETCHAR);
-                        out.push(dest_idx);
-                    }
-                    // Unknown builtin: refuse to compile, fall back to interpreter.
-                    _ => return None,
+            // ---- host byte ops (`.` / `,`) --------------------------
+            "host_write_byte" => {
+                let src_idx = resolve_operand(instr.srcs.first()?, &mut reg_map, &mut next_reg, &mut out, ConstWidth::U8)?;
+                out.push(opcode::PUTCHAR);
+                out.push(src_idx);
+            }
+            "host_read_byte" => {
+                // Only Brainfuck's form, `host_read_byte 0`: the GETCHAR
+                // opcode yields 0 at end of input. Anything else is refused
+                // and stays on the interpreter tier.
+                if !matches!(instr.srcs.as_slice(), [CIROperand::Int(0)]) {
+                    return None;
                 }
+                let dest = instr.dest.as_ref()?;
+                let dest_idx = lookup_or_alloc_var(dest, &mut reg_map, &mut next_reg)?;
+                out.push(opcode::GETCHAR);
+                out.push(dest_idx);
             }
 
             // ---- control flow ---------------------------------------
@@ -865,7 +857,7 @@ mod tests {
         //   add_u8 v v k
         //   store_mem ptr v
         //   load_mem v ptr
-        //   call_builtin putchar v
+        //   host_write_byte v
         //   ret_void
         let cir = vec![
             CIRInstr::new("const_u32", Some("ptr"), vec![CIROperand::Int(0)], "u32"),
@@ -898,8 +890,7 @@ mod tests {
             ], "u8"),
             // .
             CIRInstr::new("load_mem", Some("v"), vec![CIROperand::Var("ptr".into())], "u8"),
-            CIRInstr::new("call_builtin", None::<&str>, vec![
-                CIROperand::Var("putchar".into()),
+            CIRInstr::new("host_write_byte", None::<&str>, vec![
                 CIROperand::Var("v".into()),
             ], "void"),
             CIRInstr::new("ret_void", None::<&str>, vec![], "void"),

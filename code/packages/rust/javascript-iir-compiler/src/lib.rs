@@ -201,7 +201,8 @@ use lexer::token::Token;
 use parser::grammar_parser::{ASTNodeOrToken, GrammarASTNode};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
-use vm_core::{value::Value, VMCore};
+use vm_core::{ByteOutput, HostError};
+use vm_core::{VMCore};
 
 /// Bound source read and parse work for the first native interpreter pilot.
 pub const MAX_SOURCE_BYTES: usize = 64 * 1024;
@@ -1744,18 +1745,15 @@ fn run_compiled(compiled: Compiled) -> Result<String, JavaScriptRunError> {
 /// written before it, exactly as node keeps the lines `console.log` already
 /// wrote before an uncaught exception.
 pub fn run_module(mut module: IIRModule) -> Result<String, JavaScriptRunError> {
+    // `putchar` is lowered onto the core prelude, over `host_write_byte`.
+    iir_builtin_lowering::lower_core_io(&mut module).map_err(|e| JavaScriptRunError {
+        output: String::new(),
+        message: e.to_string(),
+    })?;
     let output = Arc::new(Mutex::new(Vec::<u8>::new()));
     let mut vm = VMCore::new();
     vm.max_instructions = Some(MAX_VM_STEPS);
-    let captured = Arc::clone(&output);
-    vm.builtins_mut().register("putchar", move |args| {
-        let [Value::Int(byte)] = args else {
-            return Err(vm_core::errors::VMError::Custom(
-                "putchar expects one byte".into(),
-            ));
-        };
-        append_output(&captured, &[(*byte & 0xFF) as u8])
-    });
+    vm.set_byte_output(BoundedOutput(Arc::clone(&output)));
     let execution = vm.execute(&mut module, "main", &[]);
     let result = output
         .lock()
@@ -1773,25 +1771,26 @@ pub fn run_module(mut module: IIRModule) -> Result<String, JavaScriptRunError> {
     }
 }
 
-// Append to the runner's output buffer, refusing to grow it past
-// MAX_OUTPUT_BYTES. A source is at most MAX_AST_NODES nodes, and each printed
-// number writes at most ~25 bytes, so a program cannot get near the limit
-// today; it stays as a backstop for whoever raises those budgets.
-fn append_output(sink: &Mutex<Vec<u8>>, bytes: &[u8]) -> Result<Value, vm_core::errors::VMError> {
-    let mut sink = sink
-        .lock()
-        .map_err(|_| vm_core::errors::VMError::Custom("JavaScript console lock poisoned".into()))?;
-    if sink
-        .len()
-        .checked_add(bytes.len())
-        .is_none_or(|length| length > MAX_OUTPUT_BYTES)
-    {
-        return Err(vm_core::errors::VMError::Custom(
-            "JavaScript console output limit exceeded".into(),
-        ));
+/// The one capability a run is granted: its own ordered, bounded output
+/// buffer. No input, and never the process's streams.
+struct BoundedOutput(Arc<Mutex<Vec<u8>>>);
+
+impl ByteOutput for BoundedOutput {
+    fn write_byte(&mut self, byte: u8) -> Result<(), HostError> {
+        let mut buffer = self
+            .0
+            .lock()
+            .map_err(|_| HostError::WriteFailed("JavaScript console output lock poisoned".into()))?;
+        if buffer.len() >= MAX_OUTPUT_BYTES {
+            return Err(HostError::WriteFailed("JavaScript console output limit exceeded".into()));
+        }
+        buffer.push(byte);
+        Ok(())
     }
-    sink.extend_from_slice(bytes);
-    Ok(Value::Null)
+
+    fn flush(&mut self) -> Result<(), HostError> {
+        Ok(())
+    }
 }
 
 #[derive(Default)]
@@ -2861,16 +2860,17 @@ mod tests {
             ));
             run_module(module)
         };
-        // The runner registers `putchar` alone: since PR7c-js the module
-        // writes every number itself, so it never calls `write_f64_js`.
+        // The runner serves no builtin: `putchar` is the core prelude, which
+        // masks to a byte and refuses a value that is not an integer.
         let error = call("putchar", Operand::Float(1.0)).unwrap_err();
-        assert!(error.message.contains("one byte"), "{error}");
+        assert!(error.message.contains("non-integer"), "{error}");
         assert_eq!(call("putchar", Operand::Int(0x141)).unwrap(), "A");
 
-        let sink = Mutex::new(vec![b'x'; MAX_OUTPUT_BYTES - 1]);
-        assert!(append_output(&sink, b"y").is_ok());
-        let error = append_output(&sink, b"z").unwrap_err();
-        assert!(error.to_string().contains("output limit"));
+        let sink = Arc::new(Mutex::new(vec![b'x'; MAX_OUTPUT_BYTES - 1]));
+        let mut output = BoundedOutput(Arc::clone(&sink));
+        assert!(output.write_byte(b'y').is_ok());
+        let error = output.write_byte(b'z').unwrap_err();
+        assert!(error.to_string().contains("output limit"), "{error}");
         assert_eq!(sink.lock().unwrap().len(), MAX_OUTPUT_BYTES);
     }
 

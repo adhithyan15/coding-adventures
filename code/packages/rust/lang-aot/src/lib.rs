@@ -597,6 +597,9 @@ pub enum LangAotError {
     /// uses the old I/O builtins (LANG83 A3). Raised before any lowering pass
     /// runs.
     InvalidHostOps(Vec<interpreter_ir::host_ops::HostOpError>),
+    /// A rich I/O form could not be lowered onto the core prelude
+    /// ([`prepare_module`]).
+    CoreIo(iir_builtin_lowering::CoreIoError),
 }
 
 impl fmt::Display for LangAotError {
@@ -648,6 +651,7 @@ impl fmt::Display for LangAotError {
             LangAotError::Intel8086BackendError(m) => write!(f, "intel8086: {m}"),
             LangAotError::SparcV8BackendError(m) => write!(f, "sparc-v8: {m}"),
             LangAotError::UnsupportedOps(e) => write!(f, "{e}"),
+            LangAotError::CoreIo(e) => write!(f, "core I/O: {e}"),
             LangAotError::InvalidHostOps(errors) => {
                 let all: Vec<String> = errors.iter().map(ToString::to_string).collect();
                 write!(f, "invalid host op: {}", all.join("; "))
@@ -755,6 +759,34 @@ pub fn compile_source_to_iir(
 /// [`LangAotError::ReleaseNotAvailable`], and `Some(_)` for a language with
 /// no release inventory is `UnknownRelease` too.
 pub fn compile_source_to_iir_at(
+    language: Language,
+    release: Option<&str>,
+    source: &str,
+    module_name: &str,
+) -> Result<IIRModule, LangAotError> {
+    let mut module = frontend_iir_at(language, release, source, module_name)?;
+    prepare_module(&mut module)?;
+    Ok(module)
+}
+
+/// Make a module ready for an engine (LANG108 §17.3): every rich I/O form
+/// (`print_i64`, `input_str`, …) becomes a call of a core prelude function
+/// over the host byte ops. No engine implements those names, so every path
+/// into one runs this: the source pipeline above and each `compile_iir_to_*`
+/// entry point. Running it twice is the same as running it once.
+///
+/// An embedder that builds IIR itself and hands it to an engine calls this
+/// (or [`iir_builtin_lowering::lower_core_io`], which it is) first.
+pub fn prepare_module(module: &mut IIRModule) -> Result<(), LangAotError> {
+    iir_builtin_lowering::lower_core_io(module).map_err(LangAotError::CoreIo)
+}
+
+/// The frontend half of [`compile_source_to_iir_at`]: source to the module as
+/// the language's compiler writes it, rich forms and all.
+///
+/// No engine accepts this module as it is: pass it to [`prepare_module`] first.
+/// It is for tools and tests that ask what a *frontend* emitted.
+pub fn frontend_iir_at(
     language: Language,
     release: Option<&str>,
     source: &str,
@@ -1032,6 +1064,7 @@ pub fn compile_file_to_llvm_ir(
     // `compile_iir_to_llvm`, so it must run the registry check itself —
     // every code-generation entry point refuses unsupported ops before
     // any backend sees them.
+    prepare_module(&mut module)?;
     check_module_for(Backend::Llvm, &module)?;
     prepare_host_ops(&mut module, ValueTyping::Static)?;
 
@@ -1184,6 +1217,7 @@ pub fn compile_iir_to_llvm(
     module_name: &str,
     target_triple: &str,
 ) -> Result<String, LangAotError> {
+    prepare_module(&mut module)?;
     check_module_for(Backend::Llvm, &module)?;
     prepare_host_ops(&mut module, ValueTyping::Static)?;
     // The program's own functions may not take a runtime symbol's name
@@ -1340,6 +1374,7 @@ pub fn compile_source_to_wasm(
 /// The IIR-level WASM entry point: an already-built [`IIRModule`] → encoded
 /// wasm bytes. Runs [`check_module_for`] first (LANG83).
 pub fn compile_iir_to_wasm(mut module: IIRModule) -> Result<Vec<u8>, LangAotError> {
+    prepare_module(&mut module)?;
     check_module_for(Backend::Wasm, &module)?;
     prepare_host_ops(&mut module, ValueTyping::Static)?;
     // E6d-8: lower `call_builtin "global_get"/"global_set"` (a forward-referenced
@@ -1637,6 +1672,7 @@ pub fn compile_iir_to_jvm_class(
     mut module: IIRModule,
     class_name: &str,
 ) -> Result<iir_to_jvm_class_file::JvmClassFile, LangAotError> {
+    prepare_module(&mut module)?;
     check_module_for(Backend::Jvm, &module)?;
     prepare_host_ops(&mut module, ValueTyping::Static)?;
     // E6d-8: dynamic global builtins → typed global_load/global_store.
@@ -1787,6 +1823,7 @@ pub fn compile_iir_to_cil_artifact(
     mut module: IIRModule,
     name: &str,
 ) -> Result<iir_to_cil_bytecode::CILProgramArtifact, LangAotError> {
+    prepare_module(&mut module)?;
     check_module_for(Backend::Clr, &module)?;
     op_check::check_module_with(Backend::Clr, iir_to_cil_bytecode::binary_op_support, &module)?;
     prepare_host_ops(&mut module, ValueTyping::Static)?;
@@ -1861,6 +1898,7 @@ pub fn compile_source_to_cil_text(
 /// The IIR-level textual-CIL entry point (real `ilasm` + CoreCLR, the CLR
 /// column). Runs [`check_module_for`] first (LANG83).
 pub fn compile_iir_to_cil_text(mut module: IIRModule, name: &str) -> Result<String, LangAotError> {
+    prepare_module(&mut module)?;
     check_module_for(Backend::Clr, &module)?;
     prepare_host_ops(&mut module, ValueTyping::Static)?;
     // E6d-8: dynamic global builtins → typed global_load/global_store.
@@ -1958,6 +1996,7 @@ pub fn compile_source_to_beam(
 /// The IIR-level BEAM entry point: an already-built [`IIRModule`] → `.beam`
 /// bytes. Runs [`check_module_for`] first (LANG83).
 pub fn compile_iir_to_beam(mut module: IIRModule, module_name: &str) -> Result<Vec<u8>, LangAotError> {
+    prepare_module(&mut module)?;
     check_module_for(Backend::Beam, &module)?;
     prepare_host_ops(&mut module, ValueTyping::Tagged)?;
     // E6d-8: dynamic global builtins → typed global_load/global_store.
@@ -3267,8 +3306,9 @@ pub fn compile_file_to_linux_executable(
 /// first (LANG83).
 #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 pub fn compile_iir_to_host_executable(module: &IIRModule, out: &Path) -> Result<(), LangAotError> {
-    check_module_for(Backend::native_host(), module)?;
     let mut module = module.clone();
+    prepare_module(&mut module)?;
+    check_module_for(Backend::native_host(), &module)?;
     prepare_host_ops(&mut module, ValueTyping::Static)?;
     let module = &module;
     #[cfg(target_os = "linux")]
@@ -4270,8 +4310,13 @@ mod tests {
             "@if 1\nfn main() { out(1, 42); }\n@else\nfn main() { out(1, 7); }\n@end\n",
             "macrooct",
         ).expect("macrooct should compile");
-        assert_eq!(iir.functions.len(), 1,
-                   "only the taken branch's `main` should survive");
+        let own: Vec<&str> = iir
+            .functions
+            .iter()
+            .map(|f| f.name.as_str())
+            .filter(|n| !n.starts_with(interpreter_ir::core_prelude::PRELUDE_PREFIX))
+            .collect();
+        assert_eq!(own, ["main"], "only the taken branch's `main` should survive");
         assert_eq!(iir.functions[0].name, "main");
         // `compile_ast` is Oct's, so the module identifies as Oct -- which is
         // true: after preprocessing, the program being lowered IS Oct. The

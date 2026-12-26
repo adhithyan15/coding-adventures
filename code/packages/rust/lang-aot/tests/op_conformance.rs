@@ -988,6 +988,23 @@ enum Layout {
     JavaScript,
 }
 
+/// Source to the module a language's compiler writes, rich I/O forms and all.
+fn frontend(language: Language, source: &str) -> Result<IIRModule, String> {
+    match language {
+        Language::Python => python_iir_compiler::compile_source_at(
+            source,
+            None,
+            "layout",
+            &python_iir_compiler::FrontendBudgets::default(),
+        )
+        .map_err(|e| e.to_string()),
+        Language::JavaScript => {
+            javascript_iir_compiler::compile_source_at(source, None, "layout").map_err(|e| e.to_string())
+        }
+        other => Err(format!("{other} has no float layout")),
+    }
+}
+
 impl Layout {
     fn entry(self) -> &'static str {
         match self {
@@ -1008,7 +1025,10 @@ impl Layout {
             Layout::JavaScript => (&JS, Language::JavaScript, "console.log(1.5);\n", "__js_"),
         };
         cell.get_or_init(|| {
-            let module = lang_aot::compile_source_to_iir(language, source, "layout")
+            // The frontend's own output, before the core I/O lowering: the
+            // helpers are spliced into another program, which is lowered as
+            // a whole.
+            let module = frontend(language, source)
                 .unwrap_or_else(|e| panic!("{language}: the one-print program must compile: {e}"));
             let helpers: Vec<IIRFunction> =
                 module.functions.into_iter().filter(|f| f.name.starts_with(prefix)).collect();
@@ -2381,38 +2401,6 @@ fn sink_text(sink: &Sink) -> Vec<u8> {
     sink.lock().expect("output sink poisoned").clone()
 }
 
-fn register_vm_output(vm: &mut vm_core::VMCore, sink: &Sink) {
-    use vm_core::value::Value;
-    let s = Arc::clone(sink);
-    vm.builtins_mut().register("print_i64", move |args: &[Value]| {
-        let n = args.first().and_then(Value::as_i64).unwrap_or(0);
-        s.lock().expect("sink").extend_from_slice(format!("{n}\n").as_bytes());
-        Ok(Value::Null)
-    });
-    let s = Arc::clone(sink);
-    vm.builtins_mut().register("putchar", move |args: &[Value]| {
-        let b = (args.first().and_then(Value::as_i64).unwrap_or(0) & 0xFF) as u8;
-        s.lock().expect("sink").push(b);
-        Ok(Value::Null)
-    });
-    let s = Arc::clone(sink);
-    vm.builtins_mut().register("write_i64", move |args: &[Value]| {
-        let n = args.first().and_then(Value::as_i64).unwrap_or(0);
-        s.lock().expect("sink").extend_from_slice(n.to_string().as_bytes());
-        Ok(Value::Null)
-    });
-    // No float writer: LANG83 PR7e removed `write_f64_py` / `write_f64_js`;
-    // a float is printed by its compiler's layout helper, through `putchar`.
-    let s = Arc::clone(sink);
-    vm.builtins_mut().register("print_str", move |args: &[Value]| {
-        // The bytes, unchanged (LANG83 PR5b): `as_str` would drop a string
-        // that is not UTF-8, so a lone `0xA9` printed nothing.
-        let bytes = args.first().and_then(Value::as_bytes).unwrap_or(b"");
-        s.lock().expect("sink").extend_from_slice(bytes);
-        Ok(Value::Null)
-    });
-}
-
 /// LANG83 PR7e: no builtin a runner registers may name a source language,
 /// exactly like the registry's ops and trap kinds. (PR6a's runners had
 /// `write_f64_py` / `write_f64_js` sinks.)
@@ -2478,10 +2466,10 @@ fn run_vm_with_input(module: IIRModule, stdin: &[u8]) -> RunResult {
 
 fn run_vm_here(module: IIRModule, stdin: &[u8]) -> RunResult {
     let mut module = module;
+    lang_aot::prepare_module(&mut module).expect("core I/O lowering");
     let mut vm = vm_core::VMCore::new();
     vm.max_instructions = Some(VM_BUDGET);
     let sink: Sink = Arc::default();
-    register_vm_output(&mut vm, &sink);
     vm.set_byte_input(SliceInput(stdin.iter().copied().collect()));
     vm.set_byte_output(SinkOutput(Arc::clone(&sink)));
     assert_runner_builtins_name_no_language("Vm", vm.builtins_mut().names());
@@ -2507,32 +2495,13 @@ fn run_vm_here(module: IIRModule, stdin: &[u8]) -> RunResult {
 fn run_jit(module: IIRModule, case: &Case) -> RunResult {
     use jit_core::core::JITCore;
     use jit_core::GenericCirJit;
-    use vm_core::value::Value;
     let mut module = module;
+    lang_aot::prepare_module(&mut module).expect("core I/O lowering");
     let sink: Sink = Arc::default();
     let mut vm = vm_core::VMCore::new();
-    register_vm_output(&mut vm, &sink);
     vm.set_byte_input(SliceInput(case.stdin().iter().copied().collect()));
     vm.set_byte_output(SinkOutput(Arc::clone(&sink)));
     let backend = GenericCirJit::new();
-    let s = Arc::clone(&sink);
-    backend.register_builtin("print_i64", move |args: &[Value]| {
-        let n = args.first().and_then(Value::as_i64).unwrap_or(0);
-        s.lock().expect("sink").extend_from_slice(format!("{n}\n").as_bytes());
-        Value::Null
-    });
-    let s = Arc::clone(&sink);
-    backend.register_builtin("putchar", move |args: &[Value]| {
-        let b = (args.first().and_then(Value::as_i64).unwrap_or(0) & 0xFF) as u8;
-        s.lock().expect("sink").push(b);
-        Value::Null
-    });
-    let s = Arc::clone(&sink);
-    backend.register_builtin("write_i64", move |args: &[Value]| {
-        let n = args.first().and_then(Value::as_i64).unwrap_or(0);
-        s.lock().expect("sink").extend_from_slice(n.to_string().as_bytes());
-        Value::Null
-    });
     // `run` cannot return an error, so a JIT-side trap lands in this slot;
     // `JITCore` must drain it into an `Err` (fail closed). A message still
     // sitting here after `execute` returns means the trap failed open.
@@ -3207,18 +3176,14 @@ fn the_binary_cil_paths_refuse_host_ops_with_a_typed_error() {
     lang_aot::compile_iir_to_cil_text(module(), "Main").expect("the textual path lowers it");
 }
 
-/// A module using both a host op and an old I/O builtin is refused everywhere
-/// it could run.
+/// A module using both a host op and an old I/O builtin is refused by an engine
+/// handed it directly. The compiled entry points never hand one over: they
+/// lower the builtin onto the same byte stream first ([`lang_aot::prepare_module`]).
 #[test]
 fn host_ops_mixed_with_old_io_are_refused() {
     let module = || program(vec![int("a", 65), host_write("a"), builtin("putchar", "a")]);
     for &backend in STATIC_COLUMNS.iter().chain([&Backend::Beam, &Backend::native_host()]) {
-        match compile_on(backend, module()) {
-            Err(LangAotError::InvalidHostOps(errors)) => {
-                assert!(errors[0].to_string().contains("MixedWithBuiltinIo"), "{}", errors[0])
-            }
-            other => panic!("{backend}: expected a refusal, got {other:?}"),
-        }
+        compile_on(backend, module()).unwrap_or_else(|e| panic!("{backend}: lowering removes the mix: {e}"));
     }
     let mut vm = vm_core::VMCore::new();
     match vm.execute(&mut module(), "main", &[]) {
@@ -3653,15 +3618,13 @@ fn pr7e_float_writers_are_gone_and_the_layouts_run_everywhere() {
     assert_eq!(table_rows, 2 * FLOAT_TABLE.len());
 }
 
-/// LANG83 PR7e: no builtin either runner registers names a source language
-/// (the runners also check this on every run).
+/// LANG83 PR7e: no builtin a runner's VM serves names a source language (the
+/// runners also check this on every run). The runners register none of their
+/// own: I/O is the core prelude over the granted byte streams.
 #[test]
 fn harness_builtins_name_no_language() {
     let mut vm = vm_core::VMCore::new();
-    register_vm_output(&mut vm, &Sink::default());
-    let names = vm.builtins_mut().names();
-    assert!(names.contains(&"putchar") && !names.contains(&"write_f64_py"), "{names:?}");
-    assert_runner_builtins_name_no_language("Vm", names);
+    assert_runner_builtins_name_no_language("Vm", vm.builtins_mut().names());
 }
 
 /// LANG83 PR6c: the IEEE arithmetic is lowered on the eight IEEE backends and

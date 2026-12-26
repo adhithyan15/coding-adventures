@@ -181,6 +181,26 @@ impl Simulator {
                 };
                 self.state.set(Reg::Rax, r);
             }
+            // LANG83 A3 host byte ops. `__twig_host_write_byte(v)`: one byte
+            // out. A value outside `0..=255` is the registered overflow trap,
+            // which this simulator reports as an abort, never a truncation.
+            "__twig_host_write_byte" => {
+                let v = self.state.get(Reg::Rdi);
+                let byte = u8::try_from(v).map_err(|_| Trap::IllegalInstruction(v))?;
+                self.stdout.push(byte);
+            }
+            // `__twig_host_read_byte(end)`: the next input byte, or `end` once
+            // the buffer is drained.
+            "__twig_host_read_byte" => {
+                let r = match self.input.get(self.input_pos) {
+                    Some(&b) => {
+                        self.input_pos += 1;
+                        u64::from(b)
+                    }
+                    None => self.state.get(Reg::Rdi),
+                };
+                self.state.set(Reg::Rax, r);
+            }
             // `void __twig_print_i64(i64)` — print the decimal value.
             "__twig_print_i64" | "__print_i64" | "print_i64" => {
                 let v = self.state.get(Reg::Rdi) as i64;
