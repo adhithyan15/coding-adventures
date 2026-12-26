@@ -9,6 +9,8 @@ cargo test --release -p coding_adventures_warrant_grammar --test bits_checker
 cargo test --release -p coding_adventures_warrant_grammar --test bits_eval
 # VER04y slice 3: the machine checker corpus, limits and hostile-input tests also run in release.
 cargo test --release -p coding_adventures_warrant_grammar --test machine_checker
+# VER04y slice 4: the hostile traces and budgets of run_machine, in release too.
+cargo test --release -p coding_adventures_warrant_grammar --test machine_eval
 cargo test --release -p coding_adventures_warrant_grammar --lib bits::
 # Depth caps must answer before a 2 MB stack runs out in release too (hostile chains, issue #21525).
 cargo test --release -p coding_adventures_warrant_grammar --test hardware_walk_depth
