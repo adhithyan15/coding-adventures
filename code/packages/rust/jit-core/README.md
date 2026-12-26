@@ -160,6 +160,9 @@ These stay interpreted too:
 | `LanguageOpcode` | an op the VM has a `register_opcode` handler for |
 | `UnsupportedOp` | an op the interpreter has no handler for (or the backend none) |
 
+`JITCore` also removes only dead constants and moves, so a dead instruction
+that would fail still fails.
+
 `GenericCirJit` applies no backward-jump cap by default, as the interpreter
 applies none. `with_step_cap(Some(n))` opts in to one; it is a budget per run,
 and hitting it is an `Err` that the report shows as
