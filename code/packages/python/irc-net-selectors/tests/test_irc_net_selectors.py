@@ -37,9 +37,11 @@ the socket after binding.
 from __future__ import annotations
 
 import socket
+import sys
 import threading
 import time
 from collections.abc import Callable
+from types import FrameType
 from typing import Any
 
 from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
@@ -590,6 +592,95 @@ class TestStopIsNeverLost:
         _echoes(port)
         loop.stop()
         assert _returns(second, loop)
+        listener.close()
+
+
+# ---------------------------------------------------------------------------
+# 6c. stop() from a signal handler that interrupts the loop (CWE-364, CWE-833)
+# ---------------------------------------------------------------------------
+#
+# A Python signal handler runs on the main thread *between two lines* of
+# whatever that thread was doing, including stop() itself or the end of run().
+# If stop() takes a non-reentrant lock that the interrupted code already holds,
+# the thread waits for itself forever.
+#
+# ``sys.settrace`` lets a test stand in for the signal: it calls a function
+# before every line the traced thread executes.  It changes nothing in the
+# library, and it only affects the one thread that installs it.
+
+
+def _finishes_while_interrupted(
+    action: Callable[[], None], interrupt: Callable[[], None]
+) -> bool:
+    """Run ``action``, calling ``interrupt`` before every line it executes.
+
+    Returns False if ``action`` did not finish in time, which here means it
+    deadlocked.  It runs in a daemon thread so a failure cannot hang the suite.
+    """
+    done = threading.Event()
+
+    def _tracer(frame: FrameType, event: str, arg: object) -> object:
+        if event == "line":
+            interrupt()
+        return _tracer
+
+    def _body() -> None:
+        sys.settrace(_tracer)
+        try:
+            action()
+        finally:
+            sys.settrace(None)
+        done.set()
+
+    threading.Thread(target=_body, daemon=True).start()
+    return done.wait(timeout=5.0)
+
+
+class _BrokenListener:
+    """Fault fake: stop() arrives, then setting up the listener fails."""
+
+    def __init__(self, loop: SelectorsEventLoop) -> None:
+        self._loop = loop
+
+    def fileno(self) -> int:
+        self._loop.stop()
+        raise OSError("bad file descriptor")
+
+
+class TestStopFromSignalHandler:
+    def test_stop_interrupting_run_does_not_deadlock(self) -> None:
+        loop = SelectorsEventLoop()
+        listener, _ = _make_listener()
+        handler = EchoHandler(loop)
+
+        assert _finishes_while_interrupted(
+            lambda: loop.run(listener, handler), loop.stop
+        ), "a reentrant stop() deadlocked run()"
+        listener.close()
+
+    def test_stop_interrupting_stop_does_not_deadlock(self) -> None:
+        loop = SelectorsEventLoop()
+
+        assert _finishes_while_interrupted(loop.stop, loop.stop), (
+            "a reentrant stop() deadlocked stop()"
+        )
+
+    def test_failed_setup_does_not_leave_a_stale_stop(self) -> None:
+        """run() raising also uses up the pending request."""
+        loop = SelectorsEventLoop()
+        broken: Any = _BrokenListener(loop)
+        try:
+            loop.run(broken, EchoHandler(loop))
+        except OSError:
+            pass
+        else:
+            raise AssertionError("run() swallowed the setup failure")
+
+        listener, port = _make_listener()
+        srv = _start_loop(loop, listener, EchoHandler(loop))
+        _echoes(port)
+        loop.stop()
+        assert _returns(srv, loop)
         listener.close()
 
 

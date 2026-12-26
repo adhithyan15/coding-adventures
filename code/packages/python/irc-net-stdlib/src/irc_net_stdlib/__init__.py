@@ -511,9 +511,16 @@ class StdlibEventLoop:
     """
 
     def __init__(self) -> None:
-        # Stop request.  Set by stop(), checked by the accept loop, and cleared
+        # Stop request.  Set by stop(), checked by the accept loop, and reset
         # by run() only as it returns (see "A stop is never lost" in run()).
-        self._stop_event: threading.Event = threading.Event()
+        #
+        # Deliberately a plain bool and not a threading.Event.  A signal
+        # handler runs on the main thread between two lines of whatever that
+        # thread was doing.  Event.set() and Event.clear() take a
+        # non-reentrant lock, so a handler calling stop() while the thread was
+        # already inside one of them would wait for itself forever
+        # (CWE-364, CWE-833).  Assigning a bool takes no lock.
+        self._stop_requested: bool = False
 
         # Map from ConnId → Connection for all currently-open connections.
         # Protected by _conns_lock.  Must hold _conns_lock to read or write.
@@ -554,16 +561,17 @@ class StdlibEventLoop:
         # the mirror image (set the request, then look for a listener), so
         # whichever way the two interleave at least one of them sees the other.
         self._listener = listener
-        if self._stop_event.is_set():
-            # Already told to stop: finish as a stop() during the run would
-            # have, with the listener closed.
-            listener.close()
 
         try:
+            if self._stop_requested:
+                # Already told to stop: finish as a stop() during the run
+                # would have, with the listener closed.
+                listener.close()
+
             # Accept loop: each iteration blocks in listener.accept() until a new
             # client connects.  When stop() is called it closes the listener socket,
             # which causes accept() to raise OSError, which we catch to exit.
-            while not self._stop_event.is_set():
+            while not self._stop_requested:
                 try:
                     conn = listener.accept()
                 except OSError:
@@ -587,10 +595,16 @@ class StdlibEventLoop:
                 )
                 t.start()
         finally:
-            # The accept loop is over, so drop the listener reference and
-            # mark this run's stop request as used up.
+            # The accept loop is over.  The order of these three steps means
+            # no stop() is lost, wherever it lands.  A stop seen by the test
+            # gets its listener closed here (stop() may not have reached its
+            # own close yet; closing twice is safe).  One arriving later still
+            # finds ``_listener`` set and closes it itself.  Only then is the
+            # request marked used up and the reference dropped (CWE-367).
+            if self._stop_requested:
+                listener.close()
+            self._stop_requested = False
             self._listener = None
-            self._stop_event.clear()
 
     def stop(self) -> None:
         """Signal the event loop to stop accepting new connections.
@@ -603,9 +617,12 @@ class StdlibEventLoop:
         be currently waiting for a new connection.  Calling this before
         ``run()`` is fine: the request stays pending for the next ``run()``.
         """
-        self._stop_event.set()
-        if self._listener is not None:
-            self._listener.close()
+        self._stop_requested = True
+        # Read the attribute once.  run() may drop it on another thread between
+        # a "is not None" test and a second read (CWE-367).
+        listener = self._listener
+        if listener is not None:
+            listener.close()
 
     def send_to(self, conn_id: ConnId, data: bytes) -> None:
         """Write *data* to connection *conn_id*.

@@ -580,8 +580,9 @@ class SelectorsEventLoop:
     callbacks are invoked from the ``run()`` thread.  No locks are needed for
     the event loop internals.
 
-    The one cross-thread operation is ``stop()``: it sets ``_stop_event``, a
-    ``threading.Event``, which is designed for cross-thread signalling.
+    The one cross-thread operation is ``stop()``: it sets the plain boolean
+    ``_stop_requested``.  Assigning a bool is atomic and takes no lock, which
+    matters because ``stop()`` is also called from signal handlers.
 
     ``send_to()`` is designed to be called from within handler callbacks
     (same thread as ``run()``).  When called from a different thread (e.g.
@@ -603,8 +604,15 @@ class SelectorsEventLoop:
         self._sel: selectors.BaseSelector | None = None
 
         # Stop request.  Set by stop(), checked by run() each iteration, and
-        # cleared by run() only as it returns (see "A stop is never lost").
-        self._stop_event: threading.Event = threading.Event()
+        # reset by run() only as it returns (see "A stop is never lost").
+        #
+        # Deliberately a plain bool and not a threading.Event.  A signal
+        # handler runs on the main thread between two lines of whatever that
+        # thread was doing.  Event.set() and Event.clear() take a
+        # non-reentrant lock, so a handler calling stop() while the thread was
+        # already inside one of them would wait for itself forever
+        # (CWE-364, CWE-833).
+        self._stop_requested: bool = False
 
         # Next connection ID to allocate.  Starts at 1; 0 is reserved as
         # "no connection" in some calling conventions.
@@ -643,29 +651,33 @@ class SelectorsEventLoop:
         """
         # A stop is never lost (CWE-364).
         #
-        # We deliberately do NOT clear ``_stop_event`` here.  A program
+        # We deliberately do NOT reset ``_stop_requested`` here.  A program
         # installs its SIGTERM handler first and calls run() second, so the
         # signal can arrive in between:
         #
         #     install handler ──► SIGTERM: stop() sets the flag ──► run()
         #
-        # Clearing on the way in would erase that request and the server
+        # Resetting on the way in would erase that request and the server
         # would keep serving after being told to shut down.  Instead the
         # ``while`` test below sees the pending flag and skips the loop, and
-        # the ``finally`` block clears it on the way out, once honoured, so
-        # the same loop object can be run again.
+        # the ``finally`` block resets it on the way out, so the same loop
+        # object can be run again.
 
-        # Create a fresh selector for this run.
-        sel = selectors.DefaultSelector()
-        self._sel = sel
-
-        # Register the server socket for readability (new connections).
-        # We use the string sentinel "listener" as the data tag so we can
-        # distinguish it from client socket registrations (which use ConnId).
-        sel.register(listener.fileno(), selectors.EVENT_READ, data="listener")
-
+        # Everything that can fail sits inside ``try``, so a failed setup
+        # still closes the selector and uses up any pending stop request.
+        sel: selectors.BaseSelector | None = None
         try:
-            while not self._stop_event.is_set():
+            # Create a fresh selector for this run.
+            sel = selectors.DefaultSelector()
+            self._sel = sel
+
+            # Register the server socket for readability (new connections).
+            # We use the string sentinel "listener" as the data tag so we can
+            # distinguish it from client socket registrations (which use
+            # ConnId).
+            sel.register(listener.fileno(), selectors.EVENT_READ, data="listener")
+
+            while not self._stop_requested:
                 # sel.select() blocks until at least one registered fd is
                 # ready, or until the timeout expires.  The timeout lets
                 # stop() take effect within 100 ms even if no I/O occurs.
@@ -697,16 +709,18 @@ class SelectorsEventLoop:
         finally:
             # Clean up: unregister listener, close all connections, close sel.
             # This runs whether the loop exited normally (stop() called) or
-            # via an unexpected exception.
+            # via an unexpected exception, including one during setup.
             self._sel = None
-            with contextlib.suppress(Exception):
-                sel.unregister(listener.fileno())
+            if sel is not None:
+                with contextlib.suppress(Exception):
+                    sel.unregister(listener.fileno())
             for conn in list(self._conns.values()):
                 conn.close()
             self._conns.clear()
-            sel.close()
+            if sel is not None:
+                sel.close()
             # This run is over, so its stop request has been used up.
-            self._stop_event.clear()
+            self._stop_requested = False
 
     def stop(self) -> None:
         """Signal the event loop to stop after the current select() returns.
@@ -714,10 +728,10 @@ class SelectorsEventLoop:
         Thread-safe: may be called from any thread, including signal handlers.
         Calling it before ``run()`` is fine: the request stays pending and the
         next ``run()`` returns at once.
-        The loop checks ``_stop_event`` after each ``select()`` call, so
+        The loop checks ``_stop_requested`` after each ``select()`` call, so
         shutdown takes at most ``_SELECTOR_TIMEOUT_SECONDS`` (100 ms).
         """
-        self._stop_event.set()
+        self._stop_requested = True
 
     def send_to(self, conn_id: ConnId, data: bytes) -> None:
         """Enqueue *data* to connection *conn_id*'s write buffer.

@@ -34,9 +34,11 @@ is listening).  Port 0 never fails.
 from __future__ import annotations
 
 import socket
+import sys
 import threading
 import time
 from collections.abc import Callable
+from types import FrameType
 from typing import Any
 
 from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
@@ -593,25 +595,25 @@ class _RecordingListener:
     """Fake listener: counts accept() calls and blocks them until close().
 
     It needs no socket, so what ``run()`` did with it can be checked exactly.
+    Like ``StdlibListener``, its ``close()`` takes no lock: it sets a bool that
+    ``accept()`` polls.  A lock here would let the reentrant-signal tests
+    deadlock inside the fake instead of testing the loop.
     """
 
     def __init__(self) -> None:
         self.accepts = 0
         self.accepting = threading.Event()
-        self._closed = threading.Event()
-
-    @property
-    def closed(self) -> bool:
-        return self._closed.is_set()
+        self.closed = False
 
     def accept(self) -> StdlibConnection:
         self.accepts += 1
         self.accepting.set()
-        self._closed.wait()
+        while not self.closed:
+            time.sleep(0.01)
         raise OSError("listener closed")
 
     def close(self) -> None:
-        self._closed.set()
+        self.closed = True
 
 
 def _returns(thread: threading.Thread, loop: StdlibEventLoop) -> bool:
@@ -665,6 +667,185 @@ class TestStopIsNeverLost:
             assert _recv_all_timeout(sock, 4) == b"ping"
         loop.stop()
         assert _returns(second, loop)
+
+
+# ---------------------------------------------------------------------------
+# 6c. stop() from a signal handler that interrupts the loop (CWE-364, CWE-833)
+# ---------------------------------------------------------------------------
+#
+# A Python signal handler runs on the main thread *between two lines* of
+# whatever that thread was doing, including stop() itself or the end of run().
+# If stop() takes a non-reentrant lock that the interrupted code already holds,
+# the thread waits for itself forever.
+#
+# ``sys.settrace`` lets a test stand in for the signal: it calls a function
+# before every line the traced thread executes.  It changes nothing in the
+# library, and it only affects the one thread that installs it.
+
+
+def _finishes_while_interrupted(
+    action: Callable[[], None], interrupt: Callable[[], None]
+) -> bool:
+    """Run ``action``, calling ``interrupt`` before every line it executes.
+
+    Returns False if ``action`` did not finish in time, which here means it
+    deadlocked.  It runs in a daemon thread so a failure cannot hang the suite.
+    """
+    done = threading.Event()
+
+    def _tracer(frame: FrameType, event: str, arg: object) -> object:
+        if event == "line":
+            interrupt()
+        return _tracer
+
+    def _body() -> None:
+        sys.settrace(_tracer)
+        try:
+            action()
+        finally:
+            sys.settrace(None)
+        done.set()
+
+    threading.Thread(target=_body, daemon=True).start()
+    return done.wait(timeout=5.0)
+
+
+class _FailingListener(_RecordingListener):
+    """Fault fake: accept() fails at once, without anyone asking to stop."""
+
+    def __init__(self, error: Exception) -> None:
+        super().__init__()
+        self._error = error
+
+    def accept(self) -> StdlibConnection:
+        self.accepts += 1
+        self.accepting.set()
+        raise self._error
+
+
+def _call_at_line(
+    method: Callable[..., Any], number: int, action: Callable[[], None]
+) -> list[bool]:
+    """Trace this thread; call ``action`` before line ``number`` of ``method``.
+
+    Lines are counted as they execute, starting at 1.  The returned list stays
+    empty if ``method`` ran fewer lines than that.  The caller must
+    ``sys.settrace(None)`` afterwards.
+    """
+    seen = [0]
+    fired: list[bool] = []
+
+    def _tracer(frame: FrameType, event: str, arg: object) -> object:
+        if frame.f_code is not method.__code__:
+            return None
+        if event == "line":
+            seen[0] += 1
+            if seen[0] == number:
+                fired.append(True)
+                action()
+        return _tracer
+
+    sys.settrace(_tracer)
+    return fired
+
+
+class TestStopFromSignalHandler:
+    def test_stop_interrupting_run_does_not_deadlock(self) -> None:
+        loop = StdlibEventLoop()
+        listener: Any = _RecordingListener()
+        handler = EchoHandler(loop)
+
+        assert _finishes_while_interrupted(
+            lambda: loop.run(listener, handler), loop.stop
+        ), "a reentrant stop() deadlocked run()"
+
+    def test_stop_interrupting_stop_does_not_deadlock(self) -> None:
+        loop = StdlibEventLoop()
+
+        assert _finishes_while_interrupted(loop.stop, loop.stop), (
+            "a reentrant stop() deadlocked stop()"
+        )
+
+    def test_stop_at_any_line_of_an_exiting_run_is_not_lost(self) -> None:
+        """Every stop() either closes this listener or waits for the next run.
+
+        ``run()`` is made to exit on its own (accept fails), and stop() is
+        injected before each of its lines in turn, including the clean-up.
+        """
+        number = 1
+        while True:
+            loop = StdlibEventLoop()
+            listener: Any = _FailingListener(OSError("accept failed"))
+            fired = _call_at_line(StdlibEventLoop.run, number, loop.stop)
+            try:
+                loop.run(listener, EchoHandler(loop))
+            finally:
+                sys.settrace(None)
+            if not fired:
+                break
+
+            if not listener.closed:
+                after: Any = _RecordingListener()
+                srv = _start_loop(loop, after, EchoHandler(loop))
+                assert _returns(srv, loop), f"stop() at line {number} was lost"
+                assert after.accepts == 0, f"stop() at line {number} was lost"
+            number += 1
+        assert number > 1, "the tracer never saw run()"
+
+    def test_stop_survives_run_exiting_underneath_it(self) -> None:
+        """run() finishing on another thread midway through stop() (CWE-367).
+
+        Before each line of stop() in turn, accept() fails and run() is allowed
+        to finish completely.  stop() must not trip over what run() tidied up.
+        """
+        number = 1
+        while True:
+            loop = StdlibEventLoop()
+            listener: Any = _RecordingListener()
+            srv = _start_loop(loop, listener, EchoHandler(loop))
+            assert listener.accepting.wait(timeout=2.0)
+
+            def _finish_run(
+                listener: _RecordingListener = listener, srv: threading.Thread = srv
+            ) -> None:
+                listener.close()  # accept() raises; run() exits
+                srv.join(timeout=2.0)
+
+            fired = _call_at_line(StdlibEventLoop.stop, number, _finish_run)
+            try:
+                loop.stop()
+            finally:
+                sys.settrace(None)
+            if not fired:
+                loop.stop()
+                srv.join(timeout=2.0)
+                break
+            assert listener.closed
+            number += 1
+        assert number > 1, "the tracer never saw stop()"
+
+    def test_failed_accept_does_not_leave_a_stale_stop(self) -> None:
+        """run() raising also uses up the pending request."""
+        loop = StdlibEventLoop()
+
+        class _StopsThenRaises(_RecordingListener):
+            def accept(self) -> StdlibConnection:
+                loop.stop()
+                raise RuntimeError("accept blew up")
+
+        broken: Any = _StopsThenRaises()
+        try:
+            loop.run(broken, EchoHandler(loop))
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("run() swallowed the failure")
+
+        listener: Any = _RecordingListener()
+        srv = _start_loop(loop, listener, EchoHandler(loop))
+        assert listener.accepting.wait(timeout=2.0), "a stale stop remained"
+        loop.stop()
+        assert _returns(srv, loop)
 
 
 # ---------------------------------------------------------------------------

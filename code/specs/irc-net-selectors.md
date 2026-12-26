@@ -225,6 +225,11 @@ its SIGINT/SIGTERM handlers and then calls `run()`, and a signal that lands
 between the two would be silently lost: the server would keep serving after
 being told to shut down (CWE-364, signal handler race condition).
 
+`stop()` must also take no lock: record the request in a plain boolean, not a
+`threading.Event`. A signal handler can interrupt the thread while it holds the
+event's non-reentrant lock and then wait for itself forever (CWE-833). A
+`run()` that fails during setup or raises also uses up the pending request.
+
 The sketch below shows the dispatch structure; its `_running` flag is not a
 substitute for this contract.
 

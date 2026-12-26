@@ -179,7 +179,13 @@ including **before** `run()` has started. The contract:
 
 `run()` must never clear the stop request on the way *in*: a signal that lands
 after the handlers are installed but before `run()` would be silently lost
-(CWE-364, signal handler race condition). The `_running` flag in the sketch
+(CWE-364, signal handler race condition).
+
+`stop()` must also take no lock: record the request in a plain boolean, not a
+`threading.Event`, whose non-reentrant lock can deadlock a signal handler
+against the thread it interrupted (CWE-833). `stop()` reads the listener
+reference once, and an exiting `run()` closes the listener if a stop was
+requested before it forgets either (CWE-367). The `_running` flag in the sketch
 below is not a substitute for this contract.
 
 ## Implementation
