@@ -8,7 +8,7 @@
     "bin",
     "src",
     "forme.cli.json",
-    "CHANGELOG.md",
+    "CHANGELOG.d",
     "README.md",
     "required_capabilities.json"
   ],
