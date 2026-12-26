@@ -255,6 +255,7 @@ The serialised module header records:
 | `registry_version` | the `REGISTRY_VERSION` the module was written against |
 | `features` | the required feature tags |
 | `scalar_types` | the scalar types the module uses, including the widest integer |
+| `host_functions` | the host-function declarations (§17.1 HF02): `IIRModule::host_functions: Vec<HostFunctionDecl>`, each a name and a `HostSignature` (LANG107 §3.2) |
 
 Feature tags, one per `OpSpec` (§11.3):
 
@@ -1345,12 +1346,13 @@ They have one generic op, `host_call` (LANG83 A3), and nothing else.
 | ID | Rule |
 |---|---|
 | HF01 | `dest <- host_call f, a1, …, an` calls the embedder's function `f`. The engine does nothing but forward `f` and the argument values to an injected `HostFunctions` interface (LANG107 §3.2) and store the result. It holds no table of names and gives no name a meaning. |
-| HF02 | **Declared ahead.** The module carries a list of host-function declarations: name, parameter types and result type. A name is `[A-Za-z_][A-Za-z0-9_.]*`. A type is an integer type, `f64`, `bool`, `str` or `dyn`; a result may also be `void`. Only values cross: a `dyn` holds an integer, float, boolean, string or nil. No reference, array, closure, symbol or pair crosses, and there is no callback into the engine. Arity is fixed: a variadic function becomes several calls. The verifier checks every `host_call` against its declaration (LANG107 V29, V30). The list is part of the serialised module (§4.1). |
-| HF03 | **Capability scoped.** Each declaration adds its own entry, `host:<name>`, to the capability manifest (DE12). The driver grants names one by one and injects a `HostFunctions` that binds only the granted ones (CLAUDE.md rules 16 to 19). Before the first effect, the driver and the engine refuse a missing interface or a denied grant (`Denied`), a declared name with no binding (`Unbound`) and a binding whose signature differs (`Unbound`). This holds for every declaration, called or not. Spec 13 has no category for an embedder's functions: that is a recorded gap, closed by a spec amendment before such an entry appears in a `required_capabilities.json`. |
-| HF04 | **Typed errors.** A wrong argument at run time traps as a checked value does: `Trap.Type` for the wrong kind, `Trap.Overflow` for a value outside the parameter's type. A function that fails returns `HostError` (`CallFailed` or `Denied`); a result that does not match the declaration is `BadResult`. Each ends the run with `EngineError::Host`; none is a trap, and a program cannot catch it. |
+| HF02 | **Declared ahead.** The module carries a list of host-function declarations: name, parameter types and result type. A name is `[A-Za-z_][A-Za-z0-9_.]*`. A type is a `HostType` (LANG107 §3.2): an integer type, `f64`, `bool`, `str` or `dyn`, spelled as the existing type hint (LANG107 §2.9); a result may also be `void`. Only values cross: a `dyn` holds an integer, float, boolean, string or nil. No reference, array, closure, symbol or pair crosses, and there is no callback into the engine. Arity is fixed: a variadic function becomes several calls. The verifier checks every `host_call` against its declaration (LANG107 V29, V30). The list is part of the serialised module (§4.1). |
+| HF03 | **Capability scoped.** Each declaration adds its own entry, `host:<name>`, to the capability manifest (DE12). The driver grants names one by one and injects a `HostFunctions` that binds only the granted ones (CLAUDE.md rules 16 to 19). Before the first effect, the driver and the engine refuse a missing interface or a denied grant (`Denied`), a declared name with no binding (`Unbound`) and a binding whose signature differs (`SignatureMismatch`). This holds for every declaration, called or not. Spec 13 has no category for an embedder's functions: that is a recorded gap, closed by a spec amendment before such an entry appears in a `required_capabilities.json`. |
+| HF04 | **Typed errors.** A wrong argument at run time traps as a checked value does: `Trap.Type` for the wrong kind, `Trap.Overflow` for a value outside the parameter's type. A function that fails returns `HostError` (`CallFailed` or `Denied`); a result that does not match the declaration is `BadResult`, and so is a value returned for a `void` signature, or none for a non-`void` one. Each ends the run with `EngineError::Host`; none is a trap, and a program cannot catch it. |
 | HF05 | **Swap-unobservable.** The engine adds no semantics. It calls exactly once for each executed `host_call`, in program order, and no pass removes, repeats, reorders, speculates or constant-folds one. It flushes output before the call, as before a read (DE13). So the same binding, giving the same answers, gives the same result on every engine. The oracle and the conformance harness use a scripted fake. |
-| HF06 | **Who implements it.** `vm-core`, `jit-core` and the oracle do. A compiled column does only if its embedding model has a host callback, through an import or ABI symbol that its ABI document defines; until then it refuses the module, typed, before the first effect (DE05, §4.3). The `HostFunctions` feature tag carries this, and it is a published limit for HL16. |
-| HF07 | **Never for language builtins.** Language-neutral behaviour belongs in the core prelude, and a language's behaviour in its front end or language prelude. `host_call` is only for what the embedding application itself owns. The core prelude holds none. A front end emits it only for the declared interface of an embedding. The verifier refuses a name in the `__prelude_` namespace and a name that is a registry op or builtin. It cannot tell whether another name hides language behaviour, so that part is a review rule. |
+| HF06 | **Who implements it.** `vm-core`, `jit-core` and the oracle do. A compiled column does only if its embedding model has a host callback, through an import or ABI symbol that its ABI document defines; until then it refuses the module, typed, before the first effect (DE05, §4.3). Before an AOT column may lower `host_call`, its ABI document MUST hold the symbol naming, the `str` and `dyn` marshalling, the error channel and a start-up binding check. Until then the column refuses. The `HostFunctions` feature tag carries this, and it is a published limit for HL16. |
+| HF07 | **Never for language builtins.** Language-neutral behaviour belongs in the core prelude, and a language's behaviour in its front end or language prelude. `host_call` is only for what the embedding application itself owns. The core prelude holds none. A front end emits it only for the declared interface of an embedding. The verifier refuses a name in the `__prelude_` namespace and a name that is a registry op or builtin (V29). HF08 says which names may be bound at all. |
+| HF08 | A host function reads or writes state the embedding application owns and IIR cannot reach. One whose result depends only on its arguments is language behaviour and is forbidden. V29 also refuses every name in `REMOVED_BUILTINS`, the frozen list written at the cutover. Each embedder commits a table of its host functions, naming the state each touches; a test in that crate fails on an unlisted binding. |
 
 ### 17.2 Three stages
 
@@ -1373,7 +1375,7 @@ flowchart TB
 
 | ID | Rule |
 |---|---|
-| DE08 | `VerifiedModule<Core>` (LANG107 §2.11 typestate) is the `Portable` rules, except that shipped prelude code may use reserved names, plus: no row of tier `rich`; **no `call_builtin`**; no extension op; and every function named `__prelude_*` is byte for byte the shipped definition in canonical form (§5.4), and every global so named is one the shipped prelude declares. |
+| DE08 | `VerifiedModule<Core>` (LANG107 §2.11 typestate) is the `Portable` rules, except that shipped prelude code may use reserved names, plus: no row of tier `rich`; **no `call_builtin`** (if PR 2 is split, from the last split, §17.5); no extension op; and every function named `__prelude_*` is byte for byte the shipped definition in canonical form (§5.4), and every global so named is one the shipped prelude declares. |
 | DE09 | Every engine and every column lowering takes `&VerifiedModule<Core>`. That includes the oracle: it runs the same prelude as everyone else, so no rich form has a second definition. |
 | DE10 | A `Lowered(column)` module MUST NOT hold a `rich` row. A column lowering cannot bring one back. |
 
@@ -1464,7 +1466,8 @@ is left of the spelling:
 - at `Core` there is none (DE08). The `dyn_*` rows, spelled as builtins until now, are re-spelled as
   ops, which is the mechanical change of decision 5, made at the cutover;
 - inside one column's `Lowered` IIR, a call into that column's private runtime MAY keep the
-  spelling. It is invisible outside the column (§2.2), and no module or embedder can add to the set.
+  spelling, subject to CO06. It is invisible outside the column (§2.2), and no module or embedder
+  can add to the set.
 
 | ID | Rule |
 |---|---|
@@ -1473,23 +1476,37 @@ is left of the spelling:
 | CO03 | The PR that replaces a builtin **deletes** every implementation of it in the same PR, in engines, column runtimes, harness hosts and embedders. The two never coexist. Native code for it may return only as a proven intrinsic (§17.4). |
 | CO04 | **What may break is accepted.** A front end or program that uses a removed builtin and is not converted in the same PR is **recorded as broken** in the ledgers, with an issue. It is refused, typed, before the first effect. It is not protected. |
 | CO05 | Every engine and column implements the core and host rows the core prelude uses, or refuses them with a typed error (DE05). |
+| CO06 | Below `Core`, a `call_builtin` arm MAY match only a closed, listed set of that column's private runtime names. Any other name is a typed refusal before the first effect: no catch-all, no no-op, no placeholder. PR 2 deletes the catch-alls in `ge225-backend` and `cir-to-compiler-ir`. A negative control, `call_builtin "nope"`, MUST be refused on every column and CIR back end. |
 
 The plan has at most four PRs.
 
 | PR | Scope | Deletes | Waits for |
 |---|---|---|---|
-| 1. Host ops | `tier` and `capabilities` on the registry; `host_read_byte`, `host_write_byte`, `host_call` and the port ops as `host` rows; `ByteInput`, `ByteOutput`, `Ports`, `HostFunctions`, `HostError`, the host-function declarations, the capability manifest and the flush rules; the ops lowered on every engine and column (or refused, HF06), and in the oracle. No front end emits the two byte calls or `host_call` yet. V29 and V30 land with #22812, no later than PR 2. | nothing | registry slice 3 |
-| 2. The sledgehammer | the `Core` stage; `str_from_bytes`; the core prelude and the lowering pass; `dyn_*` re-spelled as ops; every front end switched to emit core ops, host calls or `rich` rows for what is language-neutral; the embedders converted to `host_call` (below); tests rewritten | every engine's builtin implementations and builtin tables, the registration APIs, the three Brainfuck opcode overrides (#22864), and the builtin code in harness hosts and column runtimes | PR 1; #22812, #22813 |
-| 3. Language builtins | the `py_*` builtins and every other language's own builtins become code in that language's front end or language prelude (§5.3); programs that PR 2 recorded as broken are restored and their tests converted | what is left of them outside their front ends | PR 2 |
+| 1. Host ops | `tier` and `capabilities` on the registry; `host_read_byte`, `host_write_byte`, `host_call` and the port ops as `host` rows; `ByteInput`, `ByteOutput`, `Ports`, `HostFunctions`, `HostSignature`, `HostType`, `HostError`, `IIRModule::host_functions` (§4.1), the capability manifest (below) and the flush rules; the ops lowered on every engine and column (or refused, HF06), and in the oracle. No front end emits the two byte calls or `host_call` yet. V29 and V30 land with #22812; they MAY land in PR 2. | nothing | registry slice 3 |
+| 2. The sledgehammer | the `Core` stage; `str_from_bytes`; the core prelude and the lowering pass; `dyn_*` re-spelled as ops; every front end switched to emit core ops, host calls or `rich` rows for what is language-neutral; the embedders converted to `host_call` (below); tests rewritten | every engine's builtin implementations and builtin tables, the registration APIs, the three Brainfuck opcode overrides (#22864), and the builtin code in harness hosts and column runtimes; the catch-alls in `ge225-backend` (`src/lib.rs:271`, any name becomes `LDA 0`) and `cir-to-compiler-ir` (`src/lowering.rs:694`, a bare `Syscall`) (CO06) | PR 1; #22812, #22813 |
+| 3. Language builtins | the `py_*` builtins and every other language's own builtins become code in that language's front end or language prelude (§5.3); programs that PR 2 recorded as broken are restored and their tests converted, except those that need a paused feature | what is left of them outside their front ends | PR 2 |
 | 4. Intrinsics (optional) | native fast paths for hot prelude functions, each only with its proof (IN rules) | nothing | PR 2 |
 
-If PR 2 is too big for one review, it MAY be split by builtin family: output (`putchar`,
-`write_i64`, `print_i64`, `print_str`, `i64_to_str`), then input (`getchar`, `input_more`,
-`input_i64`, `input_str`, which share one input position and MUST move together), then strings and
-everything else. Each split still deletes its family's engine code in the PR that adds the
-replacement (CO03). `call_builtin` and the registration APIs go with the last split.
+**PR 1's form of the manifest and the check.** `VerifiedModule<Core>` arrives in PR 2, so in PR 1
+the capability manifest is a function over the module,
+`required_capabilities(module: &IIRModule) -> CapabilitySet`. Engines check each `host_call`
+against its declaration at load (V30's conditions) and refuse with a typed error before the first
+effect. That check stays as defence in depth after PR 2.
 
-The cutover is **done** when PRs 1 to 3 have merged. PR 2 is not finished until the Brainfuck
+If PR 2 is too big for one review, it MAY be split by builtin family: first input and output
+together (`putchar`, `write_i64`, `print_i64`, `print_str`, `i64_to_str`, `getchar`, `input_more`,
+`input_i64`, `input_str`, with the `Core` stage, the prelude, the lowering pass and
+`str_from_bytes`), then strings and everything else. Input and output MUST land in one PR. DE13
+flushes the injected `ByteOutput`s before a `ByteInput` read, and an old builtin uses neither: with
+output moved first, an old input builtin reads without that flush; with input moved first, the flush
+cannot reach what an old output builtin buffered. The four input forms also share one input
+position. Each split still deletes its family's engine code in the PR that adds the replacement
+(CO03). `call_builtin`, the registration APIs and the catch-alls go with the last split, and DE08's
+"no `call_builtin`" and CO06 apply from it.
+
+The cutover is **done** when PRs 1 to 3 have merged. A program that needs a paused feature (LANG107
+§9; for example the G15 `Dyn` kinds) stays recorded as broken, and does not hold PR 3 or the
+pause-lift. PR 2 is not finished until the Brainfuck
 conformance corpus of #23329 and a corpus for #23334 give identical results on every engine, with
 the negative controls red.
 
@@ -1522,5 +1539,5 @@ Each was an open question with a recommended default. **The owner approved all s
 | 2 | CR in an input line | CR is data in `input_str`, and `input_i64` accepts one trailing CR. Some hosts strip it today. Hosts open stdin in binary mode (DE03), so the program sees the bytes as sent. |
 | 3 | Float digits and transcendental math | `f64_digits` and `f64_sin` to `f64_pow` stay `core`. The transcendentals are the named DE02 exception. A later amendment moves them to the core prelude, with host math as intrinsics only if it passes IN04. |
 | 4 | Port ops | Keep `io_in` and `io_out` as host calls for hardware targets. |
-| 5 | `dyn_*` | They stay `core` rows. Re-spelling them as ops is a later, mechanical change. |
+| 5 | `dyn_*` | They stay `core` rows, and become ops at the cutover (PR 2), a mechanical change. |
 | 6 | Intrinsics for language preludes | None. Only the core prelude may be replaced. |

@@ -1059,13 +1059,14 @@ arguments and the result follow the declaration (LANG107 V30). It calls the inje
 
 | `HostError` code | When |
 | --- | --- |
-| `Unbound` | a declared function has no binding, or its signature differs; raised before the first effect |
+| `Unbound` | a declared function has no binding; raised before the first effect |
+| `SignatureMismatch` | a declared function's binding has a different signature; raised before the first effect |
 | `Denied` | the function was not granted |
 | `CallFailed` | the function reports a failure |
-| `BadResult` | the result does not match the declared result type |
+| `BadResult` | the result does not match the declared result type, including a value for `void` or none for a non-`void` result |
 
-A name in the `__prelude_` namespace, or one that is a registry op or builtin, is refused. No
-language builtin is ever a host function.
+A name in the `__prelude_` namespace, one that is a registry op or builtin, or one in
+`REMOVED_BUILTINS` is refused. No language builtin is ever a host function (LANG108 HF08).
 
 **Ports.** `io_in` and `io_out` keep their A2 meaning and are reclassed `host`.
 They are not streams and do no printing.
@@ -1191,7 +1192,7 @@ sequences and post-state, is LANG108 §17 (IN rules).
 | LANG83 | `tier` and `capabilities` on `OpSpec`; rows for `host_read_byte`, `host_write_byte`, `host_call`, `str_from_bytes`, `getchar`, `input_more`, `input_i64` and `input_str`; `dyn_*` rows become `Op`; conformance cases for every row |
 | LANG83 trap table | 'Raised by' gains: `Trap.Bounds`, `str_from_bytes` with `n` outside `0..=len`; `Trap.Null`, `str_from_bytes` of a null buffer; `Trap.ConvRange`, `input_i64`; `Trap.Overflow`, `host_write_byte` outside `0..=255`, `input_i64` outside `i64`, and `input_str` and `str_from_bytes` past the string ceiling; `Trap.Type`, `host_write_byte` of a non-integer and `str_from_bytes` given an operand of the wrong kind |
 | LANG107 | §2.11: a `Core` stage; §3.2: `Host` is replaced by `ByteInput`, `ByteOutput` and `Ports`, `read_input` by `read_byte() -> Result<Option<u8>, HostError>`, and `IirEngine::run` takes `&VerifiedModule<Core>`; `HostError` codes above |
-| LANG107, for `host_call` | rules V29 and V30; `HostFunctions`; the `HostError` codes `Unbound`, `CallFailed` and `BadResult` |
+| LANG107, for `host_call` | rules V29 and V30; `HostFunctions`; `HostSignature` and `HostType`; the `HostError` codes `Unbound`, `SignatureMismatch`, `CallFailed` and `BadResult` |
 | LANG108 | §17 |
 
 ## PR plan

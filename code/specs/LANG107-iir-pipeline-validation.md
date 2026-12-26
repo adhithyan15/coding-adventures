@@ -191,7 +191,7 @@ Each `OpSpec` (`op_registry.rs:258`) gains:
 
 | Field | Values |
 |---|---|
-| `feature` | `Core`, `Dyn`, `Closures`, `Objects`, `Unwind`, `Coroutines`, `BigInt`, `TailCalls`, `Concurrency` |
+| `feature` | `Core`, `Dyn`, `Closures`, `Objects`, `Unwind`, `Coroutines`, `BigInt`, `TailCalls`, `Concurrency`, `HostFunctions` |
 | `since` | the registry version that added the op |
 | `lifecycle` | `experimental`, `stable` or `deprecated` |
 | `lowered_only` | `true` if a `Portable` module MUST NOT hold the op (LANG108 §6.5) |
@@ -449,7 +449,7 @@ T := "u4" | "u8" | "u16" | "u32" | "u64" | "i8" | "i16" | "i32" | "i64"
 | V26 | The `type_hint` of `alloc_array` is `array<T>`. |
 | V27 | The target `T` of `cast` and `type_assert` is `srcs[1]` (`Operand::Str`) when present, else the `type_hint`. When both are present they are equal. `T` is in A2's list for that op. |
 | V28 | A `const` with a narrow hint (`u4 u8 u16 u32 i8 i16 i32`) has a literal inside that type's range. A `const` with a `ref<…>` hint has no integer literal other than `0`, which means `Null`. |
-| V29 | Host-function declarations are well formed: each name matches the grammar of LANG108 HF02, is at most 4,096 bytes, is unique, does not start with `__prelude_` and is not a registry name; each parameter type and the result type is one HF02 allows. At most 65,536 declarations. |
+| V29 | Host-function declarations are well formed: each name matches the grammar of LANG108 HF02, is at most 4,096 bytes, is unique, does not start with `__prelude_`, is not a registry name and is not in `REMOVED_BUILTINS`, the frozen list written at the cutover (LANG108 HF08); each parameter type and the result type is one HF02 allows. At most 65,536 declarations. |
 | V30 | `host_call` `srcs[0]` is a `Var` naming a declared host function. The number of the other operands equals the declared parameter count, a literal operand fits its parameter type, and `dest` is present exactly when the declared result is not `void`, with the result type as its hint. |
 
 **Disagreement.** `CONCRETE_TYPES` (`opcodes.rs:93-98`) omits `u4`, which `vm-core` masks
@@ -671,7 +671,8 @@ pub enum Ending {
 pub enum SemError {
     Unsupported { at: Location },
     Undefined { at: Location, case: UndefinedCase },
-    Host { at: Location, error: HostError },
+    /// `at` is `None` before the first instruction; `name` is the host function, if one is involved.
+    Host { at: Option<Location>, name: Option<Name>, error: HostError },
     Internal(InvariantId),
 }
 
@@ -694,9 +695,18 @@ pub trait Ports {
 pub trait HostFunctions {
     /// The signature the embedder binds for `id`, or `None` if it binds none.
     fn signature(&self, id: &str) -> Option<HostSignature>;
-    fn call(&mut self, id: &str, args: &[Value]) -> Result<Value, HostError>;
+    /// `Ok(None)` exactly when the signature's result is `None`; anything else is `BadResult`.
+    fn call(&mut self, id: &str, args: &[Value]) -> Result<Option<Value>, HostError>;
 }
-pub enum HostError { ReadFailed, WriteFailed, Denied, Unbound, CallFailed, BadResult }   // LANG83 A3
+pub struct HostSignature { pub params: Vec<HostType>, pub result: Option<HostType> }  // None: void
+/// One variant for each existing type hint (§2.9) that may cross: "u8" to "u64", "i8" to "i64",
+/// "f64", "bool", "str" and "dyn".
+pub enum HostType { U8, U16, U32, U64, I8, I16, I32, I64, F64, Bool, Str, Dyn }
+/// `IIRModule::host_functions: Vec<HostFunctionDecl>` (LANG108 §4.1, §17 HF02).
+pub struct HostFunctionDecl { pub name: String, pub signature: HostSignature }
+pub enum HostError {                                     // LANG83 A3
+    ReadFailed, WriteFailed, Denied, Unbound, SignatureMismatch, CallFailed, BadResult,
+}
 ```
 
 `ByteInput`, `ByteOutput` and `Ports` are the narrow interfaces for input, output and ports. There is
@@ -710,7 +720,7 @@ interleave, and how writes are chunked, are unspecified. Only program output goe
 engine never writes a `trap:` line to them; the trap kind is in `Outcome` only (§2.13 E7). The oracle
 has no default host (CLAUDE.md rule 17). `fuel` is one unit per executed instruction.
 
-`ByteInput`, `ByteOutput`, `Ports`, `HostFunctions`, `HostSignature`, `HostError`, `Limits`, `Outcome`, `Ending`, `EngineError` and the
+`ByteInput`, `ByteOutput`, `Ports`, `HostFunctions`, `HostSignature`, `HostType`, `HostFunctionDecl`, `HostError`, `Limits`, `Outcome`, `Ending`, `EngineError` and the
 contract `Value` they use live in
 `interpreter-ir`, so that every engine can use them. The oracle's internal representation of the
 values of §3.3 is private and does not cross the boundary. `run` is the oracle's own API. The harness
@@ -1101,7 +1111,7 @@ The audit and interface proposal are on **#22825**. The slices are:
 
 | Slice | Issue | Content |
 |---|---|---|
-| PI-0 | #22842 | the no-growth ratchet `host_call_policy.py`, before any migration |
+| PI-0 | #22842 | the no-growth ratchet `platform_access_policy.py`, before any migration. #22842 may use the earlier name `host_call_policy.py`, changed because `host_call` is now an op |
 | PI-1 | #22843 | `twig-aot` arm64 in-process exec has no icache flush (P0) |
 | PI-2 | #22845 | `BlockSource` in `gc-core` |
 | PI-3 | #22846 | fallible collector worklists |
@@ -1331,7 +1341,8 @@ features. A new op, type or trap kind is a new feature.
 6. LANG83 A2 (#22861) has merged, and no corpus program has `expect.ending` `oracle-gap`, except
    programs that use `experimental` ops.
 7. The builtin cutover of [LANG108](LANG108-iir-universal-target.md) §17.5 (the CO rules) is done:
-   its PRs 1 to 3 have merged.
+   its PRs 1 to 3 have merged. A program that needs a paused feature (for example a G15 `Dyn` kind)
+   stays recorded as broken, and does not hold PR 3 or this condition.
 
 Reserved (`experimental`) ops and their ledger cells are outside this count.
 
