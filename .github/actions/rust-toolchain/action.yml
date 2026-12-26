@@ -19,17 +19,35 @@
 #        |   2. rustup toolchain install (minimal profile)
 #        |   3. rustup component add / target add
 #        |   4. rustup default  (later `cargo` calls use this toolchain)
-#        |   5. export two cargo defaults the workflows were already getting
+#        |   5. export the cargo defaults the workflows were already getting:
+#        |      CARGO_HOME, CARGO_INCREMENTAL, CARGO_TERM_COLOR
 #        v
 #   `cargo`, `rustc`, ... are the requested version for the rest of the job.
 #
 # What we deliberately do not reproduce
 # =====================================
 #
-# The replaced action also published `cachekey` and `name` outputs (no workflow
-# here reads them), installed rustup when missing (every runner we use has it;
-# we fail loudly instead), and patched cargo settings for toolchains older than
-# the ones we pin.
+# Compared with dtolnay/rust-toolchain at the two commits we had pinned:
+#
+# * Outputs `cachekey` and `name`: no workflow here reads them.
+# * Input `target`, an alias of `targets`: unused here.
+# * Floating or relative toolchains (`stable`, `beta`, `nightly`, `1.100`,
+#   `stable minus 8 releases`, `stable 2 weeks ago`) and the `stable` default
+#   of its `stable` branch: refused, an exact version is required. With them
+#   goes `--allow-downgrade`, which it added for an undated `nightly`.
+# * Installing rustup when it is missing (and adding `$CARGO_HOME/bin` to
+#   `GITHUB_PATH` afterwards): every runner we use has rustup; we fail loudly.
+# * `continue-on-error` on `rustup default`: here a failure to select the
+#   toolchain fails the job instead of leaving another compiler in charge.
+# * Re-exporting a CARGO_HOME that is already set: we write CARGO_HOME only
+#   when it is unset or empty. A value given to the calling step alone, in its
+#   `env:`, therefore does not carry over to later steps.
+# * Cargo settings for old toolchains: CARGO_REGISTRIES_CRATES_IO_PROTOCOL
+#   (1.66 to 1.69) and CARGO_HTTP_MULTIPLEXING=false (1.70 and 1.71). Every
+#   toolchain pinned here is newer. Restore them before pinning an older one.
+#
+# It also passed components and targets to `rustup toolchain install`; we add
+# them with `rustup component add` and `rustup target add`.
 #
 # This is a local action, so the job must check out the repository (including
 # `.github/actions`) before using it. code/scripts/toolchain_pins.py requires an
@@ -70,8 +88,12 @@ runs:
         # No filename expansion: the lists below are split on spaces.
         set -f
 
+        # Messages quote rejected input. The runner reads any line that starts
+        # with `::` as a command, so a message must stay on one line.
         fail() {
-          echo "::error::rust-toolchain: $*" >&2
+          local message="$*"
+          message=${message//[$'\r\n']/ }
+          echo "::error::rust-toolchain: ${message//'%'/'%25'}" >&2
           exit 1
         }
 
@@ -91,6 +113,23 @@ runs:
           [[ "$item" =~ $name ]] || fail "invalid component or target '$item'"
         done
 
+        # Where cargo lives, if the job has not said. Only these two shapes are
+        # ever written; on Windows the native form, because later steps in
+        # other shells cannot read bash's `/c/Users/...`.
+        cargo_home=""
+        if [ -z "${CARGO_HOME:-}" ]; then
+          if [ "${RUNNER_OS:-}" = "Windows" ]; then
+            user_home=${USERPROFILE:-}
+            cargo_home="$user_home\\.cargo"
+          else
+            user_home=${HOME:-}
+            cargo_home="$user_home/.cargo"
+          fi
+          # A line break here would add more variables to GITHUB_ENV.
+          [[ -n "$user_home" && "$cargo_home" != *[$'\r\n']* ]] ||
+            fail "cannot derive CARGO_HOME from the home directory"
+        fi
+
         command -v rustup >/dev/null || fail "rustup is not installed on this runner"
 
         rustup toolchain install "$TOOLCHAIN" --profile minimal --no-self-update
@@ -102,7 +141,11 @@ runs:
         done
         rustup default "$TOOLCHAIN"
 
-        # Two defaults the workflows relied on. A value the workflow or job has
+        if [ -n "$cargo_home" ]; then
+          echo "CARGO_HOME=$cargo_home" >> "$GITHUB_ENV"
+        fi
+
+        # Two more defaults the workflows relied on. A value the workflow or job has
         # already set wins: `${VAR+set}` is empty only when VAR is unset.
         if [ -z "${CARGO_INCREMENTAL+set}" ]; then
           echo "CARGO_INCREMENTAL=0" >> "$GITHUB_ENV"

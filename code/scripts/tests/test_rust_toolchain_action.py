@@ -9,6 +9,7 @@ they were called. Nothing is installed and no network is used.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -21,7 +22,75 @@ ROOT = Path(__file__).resolve().parents[3]
 ACTION = ROOT / ".github/actions/rust-toolchain/action.yml"
 
 
+def provides_local_actions(step: dict, env: dict | None = None) -> bool:
+    """Does this step certainly put `.github/actions` in the workspace root?
+
+    A checkout that may be skipped (`if:`), that fetches another repository,
+    that lands in a subdirectory, or whose sparse patterns leave the directory
+    out, cannot be counted on.
+
+    Sparse patterns may come from the workflow's `env:`. Such an expression is
+    judged by every variable it names (it may also yield '', a full checkout);
+    an expression naming none cannot be judged, so it does not count. In cone
+    mode the lines are directories; otherwise they are gitignore-like, where
+    `/*` takes everything and a `!` line takes something away again.
+    """
+    if not str(step.get("uses", "")).startswith("actions/checkout@"):
+        return False
+    options = step.get("with") or {}
+    if "if" in step or "path" in options or "repository" in options:
+        return False
+    sparse = str(options.get("sparse-checkout", ""))
+    if "${{" in sparse:
+        names = re.findall(r"\benv\.(\w+)", sparse)
+        if not names or any(name not in (env or {}) for name in names):
+            return False
+        sparse = "\n".join(str(env[name]) for name in names)
+    patterns = [p.strip() for p in sparse.splitlines() if p.strip()]
+    if not patterns:
+        return True
+    for pattern in patterns:
+        excluded = pattern.lstrip("!").lstrip("/")
+        if pattern.startswith("!") and excluded.startswith((".github", "*")):
+            return False
+    wanted = {".github", ".github/actions", ".github/actions/rust-toolchain"}
+    everything = options.get("sparse-checkout-cone-mode") is False and "/*" in patterns
+    return everything or any(p.strip("/") in wanted for p in patterns)
+
+
 class CallSiteTests(unittest.TestCase):
+    def test_only_an_unconditional_full_enough_checkout_counts(self) -> None:
+        checkout = {"uses": "actions/checkout@v7"}
+        env = {"LEAN": "/*\n!/code/big/\n", "NARROW": "/code/\n"}
+        for options in (
+            {},
+            {"persist-credentials": False},
+            {"sparse-checkout": "code\n.github/actions\n"},
+            {"sparse-checkout": "/.github/"},
+            {"sparse-checkout": "${{ env.LEAN }}", "sparse-checkout-cone-mode": False},
+            {"sparse-checkout": "${{ x && env.LEAN || '' }}",
+             "sparse-checkout-cone-mode": False},
+        ):
+            with self.subTest(accepted=options):
+                step = {**checkout, "with": options}
+                self.assertTrue(provides_local_actions(step, env))
+        for extra in (
+            {"uses": "owner/checkout@v1"},
+            {"if": "github.event_name == 'push'"},
+            {"with": {"path": "sub"}},
+            {"with": {"repository": "owner/other"}},
+            {"with": {"sparse-checkout": "code\n.github/workflows\n"}},
+            {"with": {"sparse-checkout": "/*\n!/.github/actions/\n",
+                      "sparse-checkout-cone-mode": False}},
+            {"with": {"sparse-checkout": "${{ env.NARROW }}",
+                      "sparse-checkout-cone-mode": False}},
+            {"with": {"sparse-checkout": "${{ env.UNSET }}"}},
+            {"with": {"sparse-checkout": "${{ matrix.paths }}"}},
+        ):
+            step = {**checkout, **extra}
+            with self.subTest(refused=step):
+                self.assertFalse(provides_local_actions(step, env))
+
     def test_every_caller_checks_out_the_repository_first(self) -> None:
         # A local action is read from the job's workspace: without an earlier
         # checkout (into the workspace root) the step cannot even start.
@@ -29,12 +98,12 @@ class CallSiteTests(unittest.TestCase):
         for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
             document = yaml.safe_load(path.read_text(encoding="utf-8"))
             for name, job in document["jobs"].items():
+                env = {**(document.get("env") or {}), **(job.get("env") or {})}
                 checked_out = False
                 for step in job.get("steps") or []:
                     uses = str(step.get("uses", ""))
-                    if uses.startswith("actions/checkout@"):
-                        checked_out |= "path" not in step.get("with", {})
-                    if uses == "./.github/actions/rust-toolchain":
+                    checked_out |= provides_local_actions(step, env)
+                    if uses.rstrip("/") == "./.github/actions/rust-toolchain":
                         seen += 1
                         with self.subTest(workflow=path.name, job=name):
                             self.assertTrue(checked_out)
@@ -69,6 +138,7 @@ class RustToolchainActionTests(unittest.TestCase):
                 "TOOLCHAIN": toolchain,
                 "COMPONENTS": components,
                 "TARGETS": targets,
+                "HOME": str(directory / "home"),
                 **extra,
             }
             result = subprocess.run(
@@ -78,7 +148,7 @@ class RustToolchainActionTests(unittest.TestCase):
             return (
                 result,
                 calls.read_text(encoding="utf-8").splitlines(),
-                github_env.read_text(encoding="utf-8"),
+                github_env.read_text(encoding="utf-8").replace(temporary, "$TMP"),
             )
 
     def test_inputs_reach_the_script_only_through_env(self) -> None:
@@ -106,15 +176,44 @@ class RustToolchainActionTests(unittest.TestCase):
                 "rustc +1.100.0 --version --verbose",
             ],
         )
-        self.assertEqual(env, "CARGO_INCREMENTAL=0\nCARGO_TERM_COLOR=always\n")
+        self.assertEqual(
+            env,
+            "CARGO_HOME=$TMP/home/.cargo\n"
+            "CARGO_INCREMENTAL=0\nCARGO_TERM_COLOR=always\n",
+        )
 
     def test_empty_lists_and_existing_cargo_settings_are_left_alone(self) -> None:
         result, calls, env = self.run_action(
-            "nightly-2026-11-10", CARGO_INCREMENTAL="1", CARGO_TERM_COLOR="never"
+            "nightly-2026-11-10", CARGO_HOME="/opt/cargo",
+            CARGO_INCREMENTAL="1", CARGO_TERM_COLOR="never",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(len(calls), 3)
         self.assertEqual(env, "")
+
+    def test_cargo_home_uses_the_native_form_on_windows(self) -> None:
+        result, _, env = self.run_action(
+            "1.100.0", RUNNER_OS="Windows", USERPROFILE=r"C:\Users\runner",
+            CARGO_HOME="",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("CARGO_HOME=C:\\Users\\runner\\.cargo\n", env)
+
+    def test_an_unusable_home_directory_installs_nothing(self) -> None:
+        for home in ("", "/home/x\nPATH=/evil", "/home/x\r"):
+            with self.subTest(home=home):
+                result, calls, env = self.run_action("1.100.0", HOME=home)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertEqual((calls, env), ([], ""))
+
+    def test_a_rejected_value_cannot_start_a_workflow_command(self) -> None:
+        for hostile in ("x\n::set-output name=a::b", "x\r::add-mask::y"):
+            with self.subTest(toolchain=hostile):
+                result, _, _ = self.run_action(hostile)
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(len(result.stderr.splitlines()), 1, result.stderr)
+                self.assertTrue(result.stderr.startswith("::error::rust-toolchain:"))
+                self.assertEqual(result.stdout, "")
 
     def test_unsafe_or_floating_inputs_install_nothing(self) -> None:
         for toolchain, components, targets in (

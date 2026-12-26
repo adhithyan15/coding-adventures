@@ -125,8 +125,11 @@ KEY_VALUE = re.compile(
     r"^(?P<indent>\s*)(?:-\s+)?(?P<key>[A-Za-z_][\w-]*):\s*"
     r"(?P<quote>['\"]?)(?P<value>[^'\"#]*?)(?P=quote)\s*(?:#.*)?$"
 )
-# A remote action is `name@ref`; a local one (`./...`) has no `@ref`.
-USES = re.compile(r"^\s*(?:-\s+)?uses:\s*(?P<action>[^@\s#]+)(?=@|\s|$)")
+# A remote action is `name@ref`; a local one (`./...`) has no `@ref`. YAML lets
+# either be quoted, so the quote is not part of the name.
+USES = re.compile(
+    r"""^\s*(?:-\s+)?uses:\s*['"]?(?P<action>[^@\s#'"]+)(?=@|['"\s]|$)"""
+)
 LIST_ITEM = re.compile(r"^(?P<indent>\s*)-\s")
 
 
@@ -262,7 +265,8 @@ def scan_workflow(text: str) -> tuple[list[Input], list[Step]]:
             stack.append((len(item.group("indent")), step))
         uses = USES.match(raw)
         if uses and stack:
-            stack[-1][1].action = uses.group("action")
+            # `./dir/` runs the same local action as `./dir`.
+            stack[-1][1].action = uses.group("action").rstrip("/")
         match = KEY_VALUE.match(raw)
         if match and match.group("value"):
             action = stack[-1][1].action if stack else None

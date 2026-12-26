@@ -205,6 +205,35 @@ class WorkflowTests(RepoCase):
         self.assertTrue(any("without `toolchain:`" in m for m in messages))
         self.assertTrue(any("without `version:`" in m for m in messages))
 
+    def test_every_spelling_of_the_local_rust_action_is_checked(self) -> None:
+        for spelling in (
+            '"./.github/actions/rust-toolchain"',
+            "'./.github/actions/rust-toolchain'",
+            "./.github/actions/rust-toolchain/",
+            '"./.github/actions/rust-toolchain/"  # ours',
+        ):
+            for body, wanted in (
+                ("", "without `toolchain:`"),
+                ("\n    with:\n      toolchain: stable", "'stable'"),
+                ('\n    with:\n      toolchain: "1.98.0"', "differs from rust"),
+            ):
+                with self.subTest(uses=spelling, body=body):
+                    step = f"- uses: {spelling}{body}"
+                    self.write(".github/workflows/a.yml",
+                               f"jobs:\n x:\n  steps:\n{textwrap.indent(step, '   ')}\n")
+                    (message,) = self.messages()
+                    self.assertIn(wanted, message)
+
+    def test_third_party_refs_parse_the_same_quoted_or_not(self) -> None:
+        for line, action in (
+            ("- uses: astral-sh/setup-uv@abc", "astral-sh/setup-uv"),
+            ("- uses: 'astral-sh/setup-uv@abc'", "astral-sh/setup-uv"),
+            ('  uses: "owner/repo/sub/path@v1" # note', "owner/repo/sub/path"),
+            ("- uses: actions/checkout@v7", "actions/checkout"),
+        ):
+            with self.subTest(line=line):
+                self.assertEqual(pins.USES.match(line).group("action"), action)
+
     def test_version_key_outside_setup_uv_is_not_a_toolchain(self) -> None:
         self.write(".github/workflows/a.yml", """
             jobs:
