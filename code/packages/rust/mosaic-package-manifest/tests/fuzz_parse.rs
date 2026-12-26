@@ -1,7 +1,8 @@
 //! # `parse` on damaged manifests is total and bounded
 //!
 //! A seeded mutation campaign over real manifest shapes. For every input:
-//! `parse` returns (no panic), its error message is at most 1024 bytes, it
+//! `parse` returns (no panic), its error message and debug form are at most
+//! 1024 bytes with nothing invisible raw, it
 //! finishes within a second, and it allocates under a stated budget. The
 //! input is never printed: it is arbitrary bytes.
 
@@ -17,6 +18,15 @@ const MAX_INPUT: usize = 4096;
 /// Total bytes one parse of at most `MAX_INPUT` may ask the allocator for.
 /// Peak use is no more than the total.
 const ALLOCATION_BUDGET: u64 = 16 * 1024 * 1024;
+
+/// Controls other than a syntax error's newline and tab, and the invisible
+/// characters most able to reorder or split a line.
+fn unsafe_to_print(text: &str) -> bool {
+    text.chars().any(|c| {
+        (c.is_control() && !matches!(c, '\n' | '\t'))
+            || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    })
+}
 
 #[test]
 fn fuzz_parse_is_total_and_bounded() {
@@ -54,7 +64,9 @@ fn fuzz_parse_is_total_and_bounded() {
         let source = String::from_utf8_lossy(input);
         let started = Instant::now();
         let (outcome, allocated) = measure(|| {
-            std::panic::catch_unwind(|| parse(&source).map_err(|error| error.to_string()))
+            std::panic::catch_unwind(|| {
+                parse(&source).map_err(|error| (error.to_string(), format!("{error:?}")))
+            })
         });
         let allocated = allocated.expect("the counting allocator is installed");
         if started.elapsed() > Duration::from_secs(1) {
@@ -69,11 +81,16 @@ fn fuzz_parse_is_total_and_bounded() {
         };
         match outcome {
             Err(_) => crash("panic"),
-            Ok(Err(message)) if message.len() > 1024 => crash("unbounded message"),
+            Ok(Err((message, debug))) if message.len() > 1024 || debug.len() > 1024 => {
+                crash("unbounded message")
+            }
+            Ok(Err((message, debug))) if unsafe_to_print(&message) || unsafe_to_print(&debug) => {
+                crash("raw invisible character")
+            }
             Ok(result) => {
                 // Distinct message openings stand in for coverage edges, so
                 // inputs reaching new refusals are kept and mutated further.
-                let shape = result.err().unwrap_or_default();
+                let shape = result.err().map(|(message, _)| message).unwrap_or_default();
                 let edge = shape.bytes().take(48).fold(0usize, |h, b| {
                     h.wrapping_mul(31).wrapping_add(usize::from(b))
                 });
