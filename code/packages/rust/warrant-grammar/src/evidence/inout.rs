@@ -647,6 +647,7 @@ pub(super) fn fault_helpers(used: &BTreeSet<String>) -> String {
 /// row that cannot be evaluated (`postcondition-unevaluable: <op> row <i>`),
 /// numbering rows from 1.  Rows cannot call operations, so monitoring never
 /// recurses, and they cannot quantify, so it never multiplies the work.
+#[allow(clippy::too_many_arguments)] // As `post_monitor_mixed`: separate borrowed tables.
 pub(super) fn post_monitor<'a>(
     op: &OpDecl<'a>,
     ens: &EnsuresDecl<'a>,
@@ -655,6 +656,7 @@ pub(super) fn post_monitor<'a>(
     errors: &HashSet<String>,
     ctors: &HashMap<String, (String, usize, usize)>,
     widths: &mut BTreeMap<String, BTreeSet<u64>>,
+    metered: bool,
 ) -> Result<String, CodegenError> {
     let n = op.name;
     if !op.static_params.is_empty() {
@@ -678,6 +680,7 @@ pub(super) fn post_monitor<'a>(
         ctors,
         example_call_tracking: None,
         claim_call_tracking: None,
+        metered,
     };
     let mut admit = String::from("true");
     for p in &op.params {
@@ -725,6 +728,7 @@ pub(super) fn post_monitor_mixed<'a>(
     widths: &mut BTreeMap<String, BTreeSet<u64>>,
     witness_row: Option<usize>,
     returns_admission: bool,
+    metered: bool,
 ) -> Result<String, CodegenError> {
     let n = op.name;
     if !op.static_params.is_empty() {
@@ -748,6 +752,7 @@ pub(super) fn post_monitor_mixed<'a>(
         ctors,
         example_call_tracking: None,
         claim_call_tracking: None,
+        metered,
     };
     let mut refinements = Vec::new();
     for p in &op.params {

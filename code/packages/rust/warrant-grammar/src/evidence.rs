@@ -776,12 +776,48 @@ struct Cx<'c> {
     /// Instrument adapter returns only in D202b's eligible ordinary subject
     /// claim evaluator. Public/legacy claim paths keep their existing API.
     claim_call_tracking: Option<String>,
+    /// The document builds sequences: every expression node is charged to a
+    /// `Meter` named `mt`, as the ground evaluator charges it (VER04k 2.7).
+    metered: bool,
 }
 
+/// Translate the expression of one evaluation (an example, a claim body, one
+/// refinement, ...).  In a metered document the evaluation gets its own meter.
 fn emit(e: &Expression<'_>, cx: &mut Cx<'_>) -> Result<String, CodegenError> {
+    let code = emit_node(e, cx)?;
+    Ok(if cx.metered {
+        format!("Meter::run(|mt| {code})")
+    } else {
+        code
+    })
+}
+
+/// Translate one node inside an evaluation: under the meter `mt` it costs one
+/// work unit and one depth level.
+fn emit_node(e: &Expression<'_>, cx: &mut Cx<'_>) -> Result<String, CodegenError> {
+    let code = emit_form(e, cx)?;
+    Ok(if cx.metered {
+        format!("mt.node(|| {code})")
+    } else {
+        code
+    })
+}
+
+fn emit_form(e: &Expression<'_>, cx: &mut Cx<'_>) -> Result<String, CodegenError> {
     let sp = span_of(e);
+    // The charges beyond the node's own are added only under the meter, so an
+    // unmetered document's text is unchanged.
+    let metered = cx.metered;
+    let charged = |method: &str, code: String| {
+        if metered {
+            format!("mt.{method}({code})")
+        } else {
+            code
+        }
+    };
     Ok(match e {
-        Expression::Grouped { inner, .. } => emit(inner, cx)?,
+        // A group is a node of its own (VER04k 2.7, S0 E3).
+        Expression::Grouped { inner, .. } => emit_node(inner, cx)?,
         Expression::Literal { lit, .. } => match lit {
             Literal::Bool(b) => format!("V::Bool({b})"),
             Literal::U64(n) if cx.v1 => format!("V::Fixed(F::U64, {n}i128)"),
@@ -797,20 +833,20 @@ fn emit(e: &Expression<'_>, cx: &mut Cx<'_>) -> Result<String, CodegenError> {
                     "V::Bytes(Vec::new())".into()
                 } else {
                     let items: Vec<String> = bytes.iter().map(|b| format!("0x{b:02x}")).collect();
-                    format!("V::Bytes(vec![{}])", items.join(", "))
+                    charged("build", format!("V::Bytes(vec![{}])", items.join(", ")))
                 }
             }
         },
         Expression::Unary { op, operand, .. } => match op {
-            UnaryOp::Not => format!("V::Bool(!{}.truthy())", emit(operand, cx)?),
-            UnaryOp::Neg if cx.v1 => format!("V::neg(&{})", emit(operand, cx)?),
+            UnaryOp::Not => format!("V::Bool(!{}.truthy())", emit_node(operand, cx)?),
+            UnaryOp::Neg if cx.v1 => format!("V::neg(&{})", emit_node(operand, cx)?),
             UnaryOp::Neg => return Err(unsupported("unary minus", sp)),
         },
         Expression::Binary {
             op, left, right, ..
         } => {
-            let l = emit(left, cx)?;
-            let r = emit(right, cx)?;
+            let l = emit_node(left, cx)?;
+            let r = emit_node(right, cx)?;
             match op {
                 BinaryOp::Eq => format!("V::Bool({l} == {r})"),
                 BinaryOp::NotEq => format!("V::Bool({l} != {r})"),
@@ -833,9 +869,9 @@ fn emit(e: &Expression<'_>, cx: &mut Cx<'_>) -> Result<String, CodegenError> {
             ..
         } => format!(
             "(if {}.truthy() {{ {} }} else {{ {} }})",
-            emit(condition, cx)?,
-            emit(then_branch, cx)?,
-            emit(else_branch, cx)?
+            emit_node(condition, cx)?,
+            emit_node(then_branch, cx)?,
+            emit_node(else_branch, cx)?
         ),
         Expression::Reference {
             name, widths, args, ..
@@ -845,8 +881,15 @@ fn emit(e: &Expression<'_>, cx: &mut Cx<'_>) -> Result<String, CodegenError> {
             // error constructor of the same spelling (VER04j section 4.3).
             if cx.v1 && segs.len() >= 2 && args.is_none() && cx.binders.contains(segs[0]) {
                 let mut out = format!("b_{}", segs[0]);
+                if cx.metered {
+                    out = format!("mt.copy(&{out})");
+                }
                 for f in &segs[1..] {
-                    let _ = write!(out, ".field(\"{f}\")");
+                    if cx.metered {
+                        out = format!("{{ let base = {out}; mt.project(|| base.field(\"{f}\")) }}");
+                    } else {
+                        let _ = write!(out, ".field(\"{f}\")");
+                    }
                 }
                 return Ok(out);
             }
@@ -855,7 +898,7 @@ fn emit(e: &Expression<'_>, cx: &mut Cx<'_>) -> Result<String, CodegenError> {
                 if let Some((ty, idx, arity)) = cx.ctors.get(segs[0]) {
                     let mut parts = Vec::new();
                     for a in args.iter().flat_map(|l| l.iter()) {
-                        parts.push(emit(a, cx)?);
+                        parts.push(emit_node(a, cx)?);
                     }
                     if parts.len() != *arity || !widths.is_empty() {
                         return Err(unsupported(
@@ -863,15 +906,18 @@ fn emit(e: &Expression<'_>, cx: &mut Cx<'_>) -> Result<String, CodegenError> {
                             sp,
                         ));
                     }
-                    return Ok(format!(
-                        "V::Con(\"{ty}\", {idx}, \"{}\", vec![{}])",
-                        segs[0],
-                        parts.join(", ")
+                    return Ok(charged(
+                        "composite",
+                        format!(
+                            "V::Con(\"{ty}\", {idx}, \"{}\", vec![{}])",
+                            segs[0],
+                            parts.join(", ")
+                        ),
                     ));
                 }
             }
             if segs.len() == 2 && cx.errors.contains(segs[0]) && args.is_none() {
-                return Ok(format!("V::Name(\"{}\".into())", segs[1]));
+                return Ok(charged("build", format!("V::Name(\"{}\".into())", segs[1])));
             }
             if segs.len() != 1 {
                 return Err(unsupported(format!("reference {}", segs.join(".")), sp));
@@ -880,7 +926,11 @@ fn emit(e: &Expression<'_>, cx: &mut Cx<'_>) -> Result<String, CodegenError> {
             match args {
                 None => {
                     if cx.binders.contains(n) {
-                        format!("b_{n}.clone()")
+                        if cx.metered {
+                            format!("mt.copy(&b_{n})")
+                        } else {
+                            format!("b_{n}.clone()")
+                        }
                     } else if cx.v1 && n == "None" {
                         "V::Opt(None)".to_string()
                     } else {
@@ -890,25 +940,45 @@ fn emit(e: &Expression<'_>, cx: &mut Cx<'_>) -> Result<String, CodegenError> {
                 Some(list) => {
                     let mut parts = Vec::new();
                     for a in list {
-                        parts.push(emit(a, cx)?);
+                        parts.push(emit_node(a, cx)?);
                     }
-                    let v1_call = if cx.v1 && !cx.models.contains(n) && !cx.ops.contains_key(n) {
-                        emit_v1_call(n, widths, &parts, sp)?
+                    let builtin = !cx.models.contains(n) && !cx.ops.contains_key(n);
+                    let v1_call = if cx.v1 && builtin {
+                        if cx.metered {
+                            emit_metered_v1_call(n, widths, &parts, sp)?
+                        } else {
+                            emit_v1_call(n, widths, &parts, sp)?
+                        }
                     } else {
                         None
                     };
                     match n {
                         _ if v1_call.is_some() => v1_call.unwrap(),
-                        "Ok" if parts.len() == 1 => format!("V::Ok(Box::new({}))", parts[0]),
-                        "Err" if parts.len() == 1 => format!("V::err_of({})", parts[0]),
+                        "Ok" if parts.len() == 1 => {
+                            charged("build", format!("V::Ok(Box::new({}))", parts[0]))
+                        }
+                        "Err" if parts.len() == 1 => {
+                            charged("build", format!("V::err_of({})", parts[0]))
+                        }
                         "len" if parts.len() == 1 => format!("{}.length()", parts[0]),
                         // WX-H: byte-string `concat`, so a claim can build a
                         // well-formed stream for the operation under test.
                         "concat" if cx.v1 && parts.len() == 2 => {
-                            format!("V::concat(&{}, &{})", parts[0], parts[1])
+                            if cx.metered {
+                                format!(
+                                    "{{ let w0 = {}; let w1 = {}; mt.concat(&w0, &w1); V::concat(&w0, &w1) }}",
+                                    parts[0], parts[1]
+                                )
+                            } else {
+                                format!("V::concat(&{}, &{})", parts[0], parts[1])
+                            }
                         }
                         _ if cx.models.contains(n) => {
-                            format!("model_{n}({})", parts.join(", "))
+                            let mut args = parts.clone();
+                            if cx.metered {
+                                args.insert(0, "mt".to_string());
+                            }
+                            format!("model_{n}({})", args.join(", "))
                         }
                         _ if cx.ops.contains_key(n) => {
                             if !cx.allow_ops {
@@ -957,21 +1027,26 @@ fn emit(e: &Expression<'_>, cx: &mut Cx<'_>) -> Result<String, CodegenError> {
         Expression::Tuple { elements, .. } => {
             let mut parts = Vec::new();
             for el in elements {
-                parts.push(emit(el, cx)?);
+                parts.push(emit_node(el, cx)?);
             }
-            format!("V::Tup(vec![{}])", parts.join(", "))
+            charged("composite", format!("V::Tup(vec![{}])", parts.join(", ")))
         }
         Expression::Project { base, key, .. } => {
-            let b = emit(base, cx)?;
-            match key {
-                ProjKey::Index(i) => format!("{b}.proj({i})"),
-                ProjKey::Field(f) => format!("{b}.field(\"{f}\")"),
+            let b = emit_node(base, cx)?;
+            let get = match key {
+                ProjKey::Index(i) => format!("proj({i})"),
+                ProjKey::Field(f) => format!("field(\"{f}\")"),
+            };
+            if cx.metered {
+                format!("{{ let base = {b}; mt.project(|| base.{get}) }}")
+            } else {
+                format!("{b}.{get}")
             }
         }
         // WX-A `match`: a closure tries each arm's pattern in order; the checker
         // has proved one matches (VER04j sections 4.3 and 4.5).
         Expression::Match { target, arms, .. } => {
-            let mut out = format!("(|| -> V {{\nlet s = {};\n", emit(target, cx)?);
+            let mut out = format!("(|| -> V {{\nlet s = {};\n", emit_node(target, cx)?);
             for arm in arms {
                 let mut names = Vec::new();
                 let pat = emit_pattern(&arm.pattern, cx, &mut names, sp)?;
@@ -980,7 +1055,7 @@ fn emit(e: &Expression<'_>, cx: &mut Cx<'_>) -> Result<String, CodegenError> {
                     .filter(|n| cx.binders.insert((*n).clone()))
                     .cloned()
                     .collect();
-                let body = emit(&arm.body, cx)?;
+                let body = emit_node(&arm.body, cx)?;
                 for n in &added {
                     cx.binders.remove(n);
                 }
@@ -991,9 +1066,22 @@ fn emit(e: &Expression<'_>, cx: &mut Cx<'_>) -> Result<String, CodegenError> {
                         let _ = write!(lets, "let b_{n} = it.next().expect(\"binder\"); ");
                     }
                 }
+                // The arm's scope copies the values already bound, then adds
+                // the pattern's.
+                let (matcher, scope) = if cx.metered {
+                    let mut bound: Vec<String> =
+                        cx.binders.iter().map(|b| format!("&b_{b}")).collect();
+                    bound.sort();
+                    (
+                        "mt.pat_match",
+                        format!("mt.copy_env(&[{}]); ", bound.join(", ")),
+                    )
+                } else {
+                    ("pat_match", String::new())
+                };
                 let _ = writeln!(
                     out,
-                    "{{ let mut bs: Vec<V> = Vec::new(); if pat_match(&{pat}, &s, &mut bs) {{ {lets}return {body}; }} }}"
+                    "{{ let mut bs: Vec<V> = Vec::new(); if {matcher}(&{pat}, &s, &mut bs) {{ {scope}{lets}return {body}; }} }}"
                 );
             }
             out.push_str("panic!(\"non-exhaustive match\")\n})()");
@@ -1009,9 +1097,14 @@ fn emit(e: &Expression<'_>, cx: &mut Cx<'_>) -> Result<String, CodegenError> {
             }
             let mut parts = Vec::new();
             for el in elements {
-                parts.push(emit(el, cx)?);
+                parts.push(emit_node(el, cx)?);
             }
-            format!("V::List(vec![{}])", parts.join(", "))
+            let list = format!("V::List(vec![{}])", parts.join(", "));
+            if cx.metered {
+                format!("{{ mt.list_len({}); mt.composite({list}) }}", parts.len())
+            } else {
+                list
+            }
         }
         Expression::Quantified { .. } => {
             return Err(unsupported("quantifier inside a body", sp));
@@ -1165,6 +1258,68 @@ fn emit_v1_call(
         "to_bytes" => format!("V::seq_to_bytes(&{})", p[0]),
         "from_be" => format!("V::from_endian(true, {}, &{})", t()?, p[0]),
         _ => format!("V::from_endian(false, {}, &{})", t()?, p[0]),
+    }))
+}
+
+/// What a metered harness must know about names, which its values do not all
+/// carry: an error value keeps only its case, and a value does not say whether
+/// its constructor is a record.  Both are the ground evaluator's charges.
+fn meter_name_tables(env: &TyEnv<'_>) -> String {
+    let mut cases: BTreeMap<&str, usize> = BTreeMap::new();
+    for (name, list) in &env.errors {
+        for case in list {
+            let len = cases.entry(case).or_insert(0);
+            // Two errors sharing a case name: charge the longer, so the meter
+            // is never below the ground evaluator's.
+            *len = (*len).max(name.len());
+        }
+    }
+    let mut out = String::from(
+        "#[allow(unused_variables)]\nfn err_ty_len(case: &str) -> u64 {\n    match case {\n",
+    );
+    for (case, len) in cases {
+        let _ = writeln!(out, "        \"{case}\" => {len},");
+    }
+    // A host's unknown case: the identifier cap, the most a name can cost.
+    out.push_str("        _ => 128,\n    }\n}\n\n");
+    let records: Vec<String> = env.fields.keys().map(|t| format!("\"{t}\"")).collect();
+    let _ = write!(
+        out,
+        "#[allow(unused_variables)]\nfn is_record(ty: &str) -> bool {{\n    let records: &[&str] = &[{}];\n    records.contains(&ty)\n}}\n\n",
+        records.join(", ")
+    );
+    out
+}
+
+/// `emit_v1_call` under the meter.  The operands are bound first, because the
+/// sequence forms charge from their values before anything is allocated.
+fn emit_metered_v1_call(
+    name: &str,
+    widths: &[Width<'_>],
+    p: &[String],
+    span: (usize, usize),
+) -> Result<Option<String>, CodegenError> {
+    let names: Vec<String> = (0..p.len()).map(|i| format!("w{i}")).collect();
+    let Some(call) = emit_v1_call(name, widths, &names, span)? else {
+        return Ok(None);
+    };
+    let binds: String = names
+        .iter()
+        .zip(p)
+        .map(|(n, code)| format!("let {n} = {code}; "))
+        .collect();
+    let refs: Vec<String> = names.iter().map(|n| format!("&{n}")).collect();
+    let method = if name == "drop" { "drop_" } else { name };
+    Ok(Some(match name {
+        "take" | "drop" | "slice" | "replicate" | "to_bytes" => {
+            format!("{{ {binds}mt.{method}({}); {call} }}", refs.join(", "))
+        }
+        // Passes a value through: a copy, no new data.
+        "unwrap_or" => format!("{{ {binds}mt.copy(&{call}) }}"),
+        "shl" | "shr" | "sar" | "rotl" | "rotr" | "popcount" => {
+            format!("{{ {binds}mt.shift_work(&w0); mt.build({call}) }}")
+        }
+        _ => format!("{{ {binds}mt.build({call}) }}"),
     }))
 }
 
@@ -5338,8 +5493,9 @@ fn generate_evidence_harness_with_tables_checked(
     table_set: &TableSet<'_>,
     checked: Option<&CheckedWarrantModule>,
     state_role_plan: Option<&crate::evidence::state_roles::CheckedStateRolePlan>,
-    // Set only by this function's own second pass (see `seqbuild` below).
-    force_composite: bool,
+    // Set only by this function's own second pass (see `seqbuild` below): the
+    // document builds sequences, so it is composite and metered.
+    builds_sequences: bool,
 ) -> Result<String, CodegenError> {
     refuse_in_lane(file, Lane::RustEvidence)?;
     let _ = state_role_plan;
@@ -5535,7 +5691,7 @@ fn generate_evidence_harness_with_tables_checked(
     let comp = v1
         && (tables_need_comp
             || has_post
-            || force_composite
+            || builds_sequences
             || uses_composites(file, &env)
             || file.declarations.iter().any(|d| {
                 matches!(d, Declaration::Op(o) if matches!(shape_of(o, v1, &env), Ok(Shape::Composite | Shape::Inout)))
@@ -5647,12 +5803,17 @@ fn generate_evidence_harness_with_tables_checked(
                     ctors: &env.ctors,
                     example_call_tracking: None,
                     claim_call_tracking: None,
+                    metered: builds_sequences,
                 };
-                let params: Vec<String> = m
+                let mut params: Vec<String> = m
                     .params
                     .iter()
                     .map(|p| format!("b_{}: V", p.name))
                     .collect();
+                // A model runs under its caller's meter.
+                if builds_sequences {
+                    params.insert(0, "mt: &Meter".to_string());
+                }
                 let attr = if comp {
                     "#[allow(unused_variables, unused_mut)]\n"
                 } else {
@@ -5663,7 +5824,7 @@ fn generate_evidence_harness_with_tables_checked(
                     "{attr}fn model_{}({}) -> V {{\n    {}\n}}\n\n",
                     m.name,
                     params.join(", "),
-                    emit(b, &mut cx)?
+                    emit_node(b, &mut cx)?
                 );
             }
         }
@@ -5705,9 +5866,19 @@ fn generate_evidence_harness_with_tables_checked(
                     role_by_op.get(e.op).is_some_and(|role| {
                         role.role == crate::binding::StateRole::Init && role.init_example.is_some()
                     }),
+                    builds_sequences,
                 )?
             } else {
-                inout::post_monitor(o, e, &models, &ops, &errors, &env.ctors, &mut widths)?
+                inout::post_monitor(
+                    o,
+                    e,
+                    &models,
+                    &ops,
+                    &errors,
+                    &env.ctors,
+                    &mut widths,
+                    builds_sequences,
+                )?
             };
             body.push_str(&generated_post);
             ensures_of.insert(e.op, e);
@@ -5769,6 +5940,7 @@ fn generate_evidence_harness_with_tables_checked(
                 ctors: &env.ctors,
                 example_call_tracking: typed_example_profile.then(|| ex.name.to_string()),
                 claim_call_tracking: None,
+                metered: builds_sequences,
             };
             if mixed_monitors {
                 let unroled_post_error = if role_enabled && has_post {
@@ -6082,6 +6254,7 @@ fn generate_evidence_harness_with_tables_checked(
             ctors: &env.ctors,
             example_call_tracking: None,
             claim_call_tracking: typed_exhaustive.then(|| ident.clone()),
+            metered: builds_sequences,
         };
         let binds: String = binders
             .iter()
@@ -6093,14 +6266,24 @@ fn generate_evidence_harness_with_tables_checked(
         // would be evaluated by the faulted adapter and so change which cases
         // a negative control admits.
         cx.allow_ops = false;
+        // The same predicates under the claim instance's own meter: admission
+        // is charged to the instance (VER04k 2.7, S0 E14).
+        let mut charged_admit = String::from("true");
         for p in binders.iter() {
             if let Some(r) = &p.refinement {
                 features.insert("refine");
                 let _ = write!(admit, " && {}.truthy()", emit(r, &mut cx)?);
+                if builds_sequences {
+                    let _ = write!(charged_admit, " && {}.truthy()", emit_node(r, &mut cx)?);
+                }
             }
         }
         cx.allow_ops = claim_kind == ClaimKind::Subject;
         let holds = match cbody {
+            Some(cbody) if builds_sequences => format!(
+                "Meter::run(|mt| {{ let _ = {charged_admit}; {} }})",
+                emit_node(cbody, &mut cx)?
+            ),
             Some(cbody) => emit(cbody, &mut cx)?,
             // The WX-H property (section 6.3): `size(op(args)) <= bound`.  The
             // bound is evaluated first, for every instance, so a bound that is
@@ -6353,6 +6536,7 @@ fn generate_evidence_harness_with_tables_checked(
             ctors: &env.ctors,
             example_call_tracking: None,
             claim_call_tracking: None,
+            metered: builds_sequences,
         };
         let holds = emit(&v.holds, &mut cx)?;
         let binds: String = v
@@ -6424,6 +6608,7 @@ fn generate_evidence_harness_with_tables_checked(
                 ctors: &env.ctors,
                 example_call_tracking: None,
                 claim_call_tracking: None,
+                metered: builds_sequences,
             };
             let binds: String = decl
                 .params
@@ -6449,6 +6634,9 @@ fn generate_evidence_harness_with_tables_checked(
             }
         }
         body.push_str("        _ => panic!(\"no such field\"),\n    }\n}\n\n");
+    }
+    if builds_sequences {
+        body.push_str(&meter_name_tables(&env));
     }
 
     // Adapters (after expression translation so fixed widths are known).
@@ -6480,6 +6668,7 @@ fn generate_evidence_harness_with_tables_checked(
                 ctors: &env.ctors,
                 example_call_tracking: None,
                 claim_call_tracking: None,
+                metered: builds_sequences,
             };
             let binds: String = op
                 .params
@@ -6499,12 +6688,18 @@ fn generate_evidence_harness_with_tables_checked(
                 "true".to_string()
             } else {
                 format!(
-                    "catch_unwind(AssertUnwindSafe(|| {})).unwrap_or(false)",
+                    "catch_unwind(AssertUnwindSafe(|| {})){}",
                     refinements
                         .iter()
                         .map(|expr| format!("({expr}).truthy()"))
                         .collect::<Vec<_>>()
-                        .join(" && ")
+                        .join(" && "),
+                    // An exhausted meter is never a rejection (S0 E14).
+                    if builds_sequences {
+                        ".unwrap_or_else(|p| if p.is::<ModelBudgetExhausted>() { std::panic::resume_unwind(p) } else { false })"
+                    } else {
+                        ".unwrap_or(false)"
+                    }
                 )
             };
             role_init_admission_fn = format!(
@@ -7460,15 +7655,16 @@ fn generate_evidence_harness_with_tables_checked(
     }
     // WX-D1 sequence builders, gated the same way.  Admission functions live in
     // `adapters`, so both are searched.
-    if [&body, &adapters]
-        .iter()
-        .any(|code| code.contains("V::seq_replicate(") || code.contains("V::seq_to_bytes("))
+    if builds_sequences
+        || [&body, &adapters]
+            .iter()
+            .any(|code| code.contains("V::seq_replicate(") || code.contains("V::seq_to_bytes("))
     {
         // The builders use `V::List`, which only the composite prelude
-        // declares.  Whether one is needed is read off the emitted code, so no
-        // kind of expression site can be missed; a document no type had made
-        // composite is generated once more as a composite one.
-        if !comp {
+        // declares, and every node of their document is metered.  Whether a
+        // document builds is read off the emitted code, so no kind of
+        // expression site can be missed; it is then generated once more.
+        if !builds_sequences {
             return generate_evidence_harness_with_tables_checked(
                 file,
                 manifest,
@@ -7480,6 +7676,8 @@ fn generate_evidence_harness_with_tables_checked(
             );
         }
         features.insert("seqbuild");
+        // The meter sizes `take`, `drop`, `slice` and `concat` with these.
+        features.insert("seqsplit");
     }
     // WX-F lengths hints: the region ships only when some binder uses it.
     if body.contains("Ty::BytesHinted(") {

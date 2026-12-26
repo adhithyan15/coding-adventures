@@ -131,6 +131,13 @@ const SCALAR: &str = "warrant t v1\n  op fill(n: U8) -> U8\n  labels fill:\n    
 const COMPOSITE_MARK: &str = "fn field_pos";
 
 #[test]
+fn an_admission_predicate_is_charged_to_the_claim_instance() {
+    // VER04k 2.7, S0 E14: one meter covers the refinement and the body.
+    let text = generate(SPEC).expect("generation must succeed");
+    assert!(text.contains("Meter::run(|mt| { let _ = true && mt.node("));
+}
+
+#[test]
 fn only_a_document_that_builds_a_sequence_gets_the_builders() {
     let text = generate_with_fault(SCALAR, "narrow-width").expect("generation must succeed");
     assert!(!text.contains(COMPOSITE_MARK), "the control must be scalar");

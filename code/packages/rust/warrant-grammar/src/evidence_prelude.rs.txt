@@ -387,6 +387,9 @@ impl V {
                 out.extend_from_slice(y);
                 V::Bytes(out)
             }
+//@if seqbuild
+            (V::List(x), V::List(y)) => V::List(x.iter().chain(y).cloned().collect()),
+//@endif
             _ => panic!("concat of byte strings expected"),
         }
     }
@@ -441,9 +444,8 @@ impl V {
 //@endif
 //@if seqbuild
     /// The owned-data cost of a value (VER04k section 2.7, "Data size"), as the
-    /// ground evaluator's `dsize`.  One difference, on the safe side: an error
-    /// value keeps only its case here, so its type name is charged at the
-    /// 128-byte identifier cap.
+    /// ground evaluator's `dsize`.  An error value keeps only its case here, so
+    /// the generated `err_ty_len` supplies its type name's length.
     fn seq_dsize(v: &V) -> u128 {
         let items = |xs: &[V]| {
             xs.iter()
@@ -455,15 +457,16 @@ impl V {
             V::Con(ty, _, ctor, fields) => {
                 (ty.len() as u128 + ctor.len() as u128).saturating_add(items(fields))
             }
-            V::Err(case) | V::Name(case) => 128 + case.len() as u128,
+            V::Err(case) | V::Name(case) => u128::from(err_ty_len(case)) + case.len() as u128,
             V::Ok(x) | V::Opt(Some(x)) => 32 + Self::seq_dsize(x),
             V::Bool(_) | V::Int(_) | V::Fixed(..) | V::Opt(None) => 0,
         }
     }
     /// Refuse a sequence of `len` elements owning `data` bytes BEFORE it is
-    /// allocated (VER04k 2.7: at most 65,536 elements and 64 MiB).  This bounds
-    /// each call; the cumulative meter of generated code is WX-D1 slice S2b.
-    /// A refusal is a panic, so the case that asked for it fails.
+    /// allocated (VER04k 2.7: at most 65,536 elements and 64 MiB).  This is a
+    /// second, per-call line of defence: the cumulative charge is `Meter`'s,
+    /// which every generated call site pays first.  A refusal is a panic, so
+    /// the case that asked for it fails.
     fn seq_admit(len: i128, data: u128) -> usize {
         assert!(len <= 65_536, "sequence is longer than 65536 elements");
         assert!(data <= 64 * 1024 * 1024, "sequence exceeds the data budget");
@@ -632,6 +635,340 @@ impl V {
         V::Fixed(t, t.canon(p))
     }
 }
+//@if seqbuild
+/// The budgets of one evaluation (VER04k section 2.7), the ground evaluator's.
+const METER_WORK: u64 = 1_000_000;
+const METER_DEPTH: u32 = 64;
+const METER_ELEMENTS: i128 = 65_536;
+const METER_DATA: u128 = 64 * 1024 * 1024;
+const METER_READ_COPY: u64 = 64 * 1024 * 1024;
+/// The ground evaluator's host charge for one deep-copied value node.
+const METER_COPY_NODE: u64 = 96;
+/// Containers a copied value may nest (the TFV limit).
+const METER_VALUE_DEPTH: u32 = 64;
+
+/// Which budget an evaluation ran out of.  The ground evaluator reports each of
+/// these as W0703.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Exhausted {
+    Work,
+    Depth,
+    SequenceTooLong,
+    Data,
+    ReadCopy,
+    ValueDepth,
+}
+
+/// The typed refusal: the panic payload of an instance that exhausted its meter
+/// (`model-budget-exhausted`).  Never a truncated value and never a rejection.
+#[derive(Debug)]
+pub struct ModelBudgetExhausted(pub Exhausted);
+
+fn meter_refuse(kind: Exhausted) -> ! {
+    // Not `eprintln!`, which panics when stderr is closed.
+    let _ = std::io::Write::write_fmt(
+        &mut std::io::stderr(),
+        format_args!("model-budget-exhausted: {kind:?}\n"),
+    );
+    std::panic::panic_any(ModelBudgetExhausted(kind))
+}
+
+/// One evaluation's meter: an example, one claim instance (its admission
+/// included), one table row.  It is a plain value made where the evaluation
+/// starts and passed by reference to every expression and model it runs.
+///
+/// Each method mirrors one step of the ground evaluator, in its order, so the
+/// two refuse the same expressions for the same reason.
+#[derive(Default)]
+pub struct Meter {
+    work: Cell<u64>,
+    depth: Cell<u32>,
+    data: Cell<u128>,
+    read_copy: Cell<u64>,
+}
+
+impl Meter {
+    pub fn new() -> Meter {
+        Meter::default()
+    }
+    /// One evaluation under a fresh meter.
+    pub fn run<T>(f: impl FnOnce(&Meter) -> T) -> T {
+        f(&Meter::new())
+    }
+    /// Work units and owned-data bytes charged so far, to compare with the
+    /// ground evaluator's `work_used` and `data_used`.
+    #[allow(dead_code)]
+    pub fn used(&self) -> (u64, u128) {
+        (self.work.get(), self.data.get())
+    }
+    pub fn work(&self, units: u64) {
+        let total = self.work.get().saturating_add(units);
+        self.work.set(total);
+        if total > METER_WORK {
+            meter_refuse(Exhausted::Work);
+        }
+    }
+    fn data(&self, bytes: u128) {
+        let total = self.data.get().saturating_add(bytes);
+        self.data.set(total);
+        if total > METER_DATA {
+            meter_refuse(Exhausted::Data);
+        }
+    }
+    /// Every expression node: one work unit and one level of depth.
+    pub fn node(&self, f: impl FnOnce() -> V) -> V {
+        self.work(1);
+        if self.depth.get() >= METER_DEPTH {
+            meter_refuse(Exhausted::Depth);
+        }
+        self.depth.set(self.depth.get() + 1);
+        let v = f();
+        self.depth.set(self.depth.get() - 1);
+        v
+    }
+    /// A node that built `v` owns its data (`dsize`).
+    pub fn build(&self, v: V) -> V {
+        self.data(V::seq_dsize(&v));
+        v
+    }
+    /// The length check a list literal makes before its elements run.
+    pub fn list_len(&self, n: usize) {
+        if n as i128 > METER_ELEMENTS {
+            meter_refuse(Exhausted::SequenceTooLong);
+        }
+    }
+    /// A list, tuple or constructor: its data, its work, and (not for a list)
+    /// the leaf cap.
+    pub fn composite(&self, v: V) -> V {
+        self.data(V::seq_dsize(&v));
+        let (units, capped) = match &v {
+            V::List(xs) => (xs.len(), false),
+            V::Tup(xs) | V::Con(_, _, _, xs) => (1 + xs.len(), true),
+            _ => panic!("composite value expected"),
+        };
+        self.work(units as u64);
+        if capped && Self::leaves(&v) > METER_ELEMENTS as u64 {
+            meter_refuse(Exhausted::Work);
+        }
+        v
+    }
+    fn leaves(v: &V) -> u64 {
+        match v {
+            V::Bytes(b) => (b.len() as u64).max(1),
+            V::List(xs) | V::Tup(xs) | V::Con(_, _, _, xs) => xs
+                .iter()
+                .fold(1, |n: u64, x| n.saturating_add(Self::leaves(x))),
+            V::Ok(x) | V::Opt(Some(x)) => 1 + Self::leaves(x),
+            V::Bool(_) | V::Int(_) | V::Fixed(..) | V::Opt(None) | V::Err(_) | V::Name(_) => 1,
+        }
+    }
+
+    // Reading a value deep-copies it.  The data budget does not count that, so
+    // the ground evaluator bounds it separately, and so does this.
+
+    /// The copy footprint of `v`, stopping as soon as it passes `room`.
+    fn footprint(v: &V, depth: u32, room: u64) -> u64 {
+        let inner = depth
+            + match v {
+                V::Con(ty, ..) if !is_record(ty) => 2,
+                V::Con(..)
+                | V::List(_)
+                | V::Tup(_)
+                | V::Opt(_)
+                | V::Ok(_)
+                | V::Err(_)
+                | V::Name(_) => 1,
+                V::Bool(_) | V::Int(_) | V::Fixed(..) | V::Bytes(_) => 0,
+            };
+        if inner > METER_VALUE_DEPTH {
+            meter_refuse(Exhausted::ValueDepth);
+        }
+        let add = |total: u64, amount: u64| match total.checked_add(amount) {
+            Some(n) if n <= room => n,
+            _ => meter_refuse(Exhausted::ReadCopy),
+        };
+        let mut total = add(0, METER_COPY_NODE);
+        match v {
+            V::Bytes(b) => total = add(total, b.len() as u64),
+            V::Err(case) | V::Name(case) => {
+                total = add(total, err_ty_len(case) + case.len() as u64);
+            }
+            V::Ok(x) | V::Opt(Some(x)) => {
+                total = add(total, Self::footprint(x, inner, room - total));
+            }
+            V::List(xs) | V::Tup(xs) => {
+                for x in xs {
+                    total = add(total, Self::footprint(x, inner, room - total));
+                }
+            }
+            V::Con(ty, _, ctor, xs) => {
+                total = add(total, (ty.len() + ctor.len()) as u64);
+                for x in xs {
+                    total = add(total, Self::footprint(x, inner, room - total));
+                }
+            }
+            V::Bool(_) | V::Int(_) | V::Fixed(..) | V::Opt(None) => {}
+        }
+        total
+    }
+    fn reserve_copy(&self, charge: u64) {
+        match self.read_copy.get().checked_add(charge) {
+            Some(n) if n <= METER_READ_COPY => self.read_copy.set(n),
+            _ => meter_refuse(Exhausted::ReadCopy),
+        }
+    }
+    fn room(&self, pending: u64) -> u64 {
+        METER_READ_COPY
+            .saturating_sub(self.read_copy.get())
+            .saturating_sub(pending)
+    }
+    /// A read of one value: a binder, a projection, `unwrap_or`.
+    pub fn copy(&self, v: &V) -> V {
+        self.reserve_copy(Self::footprint(v, 0, self.room(0)));
+        v.clone()
+    }
+    /// The bindings a `match` arm copies into its scope.
+    pub fn copy_env(&self, values: &[&V]) {
+        let mut total = 0u64;
+        for v in values {
+            total += Self::footprint(v, 0, self.room(total));
+        }
+        self.reserve_copy(total);
+    }
+    /// The copy of a sequence built from `items`.
+    fn copy_items<'v>(&self, items: impl Iterator<Item = &'v V>) {
+        let mut total = METER_COPY_NODE;
+        for x in items {
+            total += Self::footprint(x, 1, self.room(total));
+        }
+        self.reserve_copy(total);
+    }
+    /// `base.f` / `base.0`.
+    pub fn project(&self, get: impl FnOnce() -> V) -> V {
+        self.work(2);
+        let v = get();
+        self.copy(&v)
+    }
+
+    /// `replicate(x, n)`: cap, data, work, copies, all before allocating.
+    pub fn replicate(&self, x: &V, n: &V) {
+        let l = n.int();
+        if l > METER_ELEMENTS {
+            meter_refuse(Exhausted::SequenceTooLong);
+        }
+        let l = l.max(0) as u64;
+        self.data(u128::from(l).saturating_mul(V::seq_dsize(x).saturating_add(32)));
+        self.work(l);
+        if l != 0 {
+            let one = Self::footprint(x, 0, self.room(0));
+            self.reserve_copy(one.saturating_mul(l));
+        }
+    }
+    /// `to_bytes(xs)`: one byte of data and one unit of work per element.
+    pub fn to_bytes(&self, xs: &V) {
+        let V::List(items) = xs else {
+            panic!("to_bytes: List<U8> operand expected");
+        };
+        if items.len() as i128 > METER_ELEMENTS {
+            meter_refuse(Exhausted::SequenceTooLong);
+        }
+        self.data(items.len() as u128);
+        self.work(items.len() as u64);
+    }
+    /// The `l` elements from `start` that `take`, `drop` and `slice` copy.
+    fn split(&self, xs: &V, start: usize, l: usize) {
+        if l as i128 > METER_ELEMENTS {
+            meter_refuse(Exhausted::SequenceTooLong);
+        }
+        match xs {
+            V::Bytes(_) => {
+                self.data(l as u128);
+                self.work(l as u64);
+                self.reserve_copy(METER_COPY_NODE + l as u64);
+            }
+            V::List(v) => {
+                let part = &v[start..start + l];
+                self.data(part.iter().fold(0u128, |n, x| {
+                    n.saturating_add(32 + V::seq_dsize(x))
+                }));
+                self.work(l as u64);
+                self.copy_items(part.iter());
+            }
+            _ => panic!("sequence operand expected"),
+        }
+    }
+    pub fn take(&self, xs: &V, n: &V) {
+        let len = V::seq_len(xs);
+        self.split(xs, 0, V::seq_clamp(n.int(), len));
+    }
+    pub fn drop_(&self, xs: &V, n: &V) {
+        let len = V::seq_len(xs);
+        let start = V::seq_clamp(n.int(), len);
+        self.split(xs, start, len - start);
+    }
+    pub fn slice(&self, xs: &V, s: &V, n: &V) {
+        let len = V::seq_len(xs);
+        let start = V::seq_clamp(s.int(), len);
+        self.split(xs, start, V::seq_clamp(n.int(), len - start));
+    }
+    /// `concat(a, b)`: cap, data, work and copies of both operands.
+    pub fn concat(&self, a: &V, b: &V) {
+        let total = V::seq_len(a).saturating_add(V::seq_len(b));
+        if total as i128 > METER_ELEMENTS {
+            meter_refuse(Exhausted::Work);
+        }
+        match (a, b) {
+            (V::Bytes(_), V::Bytes(_)) => {
+                self.data(total as u128);
+                self.work(total as u64);
+                self.reserve_copy(METER_COPY_NODE + total as u64);
+            }
+            (V::List(x), V::List(y)) => {
+                self.data(V::seq_dsize(a).saturating_add(V::seq_dsize(b)));
+                self.work(total as u64);
+                self.copy_items(x.iter().chain(y));
+            }
+            _ => panic!("concat expects 2 Bytes or 2 Lists"),
+        }
+    }
+    /// Shifts, rotates and popcount cost one unit per byte of width.
+    pub fn shift_work(&self, a: &V) {
+        if let V::Fixed(f, _) = a {
+            self.work(u64::from(f.bits() / 8).saturating_sub(1));
+        }
+    }
+    /// `pat_match` under the meter: one unit per pattern tried, and a copy for
+    /// each value a binder or an `Err` pattern takes.
+    pub fn pat_match(&self, p: &Pat, v: &V, out: &mut Vec<V>) -> bool {
+        self.work(1);
+        match (p, v) {
+            (Pat::Wild, _) => true,
+            (Pat::Bind, v) => {
+                out.push(self.copy(v));
+                true
+            }
+            (Pat::Bool(b), V::Bool(x)) => b == x,
+            (Pat::Tup(ps), V::Tup(vs)) => {
+                ps.len() == vs.len() && ps.iter().zip(vs).all(|(p, v)| self.pat_match(p, v, out))
+            }
+            (Pat::Con(i, ps), V::Con(_, j, _, vs)) => {
+                i == j
+                    && ps.len() == vs.len()
+                    && ps.iter().zip(vs).all(|(p, v)| self.pat_match(p, v, out))
+            }
+            (Pat::None, V::Opt(None)) => true,
+            (Pat::Some(p), V::Opt(Some(b))) => self.pat_match(p, b, out),
+            (Pat::Ok(p), V::Ok(b)) => self.pat_match(p, b, out),
+            (Pat::Err(p), V::Err(n)) => {
+                let e = self.copy(&V::Name(n.clone()));
+                self.pat_match(p, &e, out)
+            }
+            (Pat::Case(c), V::Name(n)) => c == n,
+            _ => false,
+        }
+    }
+}
+//@endif
 
 //@endif
 //@if post
