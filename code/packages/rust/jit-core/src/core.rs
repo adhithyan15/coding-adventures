@@ -359,7 +359,9 @@ fn returns_declared_kind(f: &IIRFunction, cir: &[CIRInstr]) -> bool {
         });
     let carriers_match = cir.iter().all(|i| {
         let carrier = match i.op.as_str() {
-            "ret_void" => return true,
+            // `ret x` hinted `void` lowers to a `ret_void` that drops `x`,
+            // which the interpreter returns.
+            "ret_void" => return i.srcs.is_empty(),
             "ret_bool" => Kind::Bool,
             "ret_f32" | "ret_f64" => Kind::Float,
             op if op.starts_with("ret_") => Kind::Int,
@@ -557,6 +559,18 @@ fn language_opcode<'a>(vm: &VMCore, f: &'a IIRFunction) -> Option<&'a str> {
     f.instructions.iter().map(|i| i.op.as_str()).find(|op| vm.has_opcode_handler(op))
 }
 
+/// The first instruction of `f`, reachable or not, without the operands the
+/// interpreter needs, or with more than it reads.
+fn count_refusal(f: &IIRFunction) -> Option<RefusalReason> {
+    f.instructions.iter().find_map(|i| {
+        operand_count_mismatch(i).map(|(expected, got)| RefusalReason::OperandCountMismatch {
+            op: i.op.clone(),
+            expected,
+            got,
+        })
+    })
+}
+
 /// Why `f`, as written, cannot be compiled to agree with the interpreter,
 /// for the reasons that are about single instructions and their operands.
 fn instruction_refusal(
@@ -572,9 +586,6 @@ fn instruction_refusal(
         let op = || i.op.clone();
         if !is_standard_op(&i.op) {
             return Some(RefusalReason::UnsupportedOp { op: op() });
-        }
-        if let Some((expected, got)) = operand_count_mismatch(i) {
-            return Some(RefusalReason::OperandCountMismatch { op: op(), expected, got });
         }
         // CIR has one spelling for a register and a name, so an operand of the
         // wrong kind can mean something else compiled (see `operand_kinds`).
@@ -1167,11 +1178,18 @@ impl JITCore {
             return false;
         }
 
+        // Before the backend: the specialiser makes up a `const`'s missing
+        // operand, and a backend would name a short instruction its own way.
+        if let Some(reason) = count_refusal(fn_) {
+            self.refuse(fn_, reason, t0);
+            return false;
+        }
+
         // Specialise: IIRFunction → Vec<CIRInstr>.
         let raw_cir = specialise(fn_, self.min_observations);
 
-        // Optimise: constant folding + DCE.
-        let opt_cir = self.optimizer.run(raw_cir);
+        // Optimise: constant folding + DCE, keeping whatever can fail.
+        let opt_cir = self.optimizer.run_keeping_faults(raw_cir);
 
         // Compile: Vec<CIRInstr> → backend binary.
         //
