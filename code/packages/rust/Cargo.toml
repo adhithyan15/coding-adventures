@@ -227,6 +227,7 @@ members = [
     "hkdf",
     "hmac",
     "pbkdf2",
+    "provision-codec",
     "scrypt",
     "gpu-core",
     "gradient-descent",

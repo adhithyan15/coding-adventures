@@ -5138,6 +5138,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "coding_adventures_provision_codec"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "coding_adventures_zeroize",
+]
+
+[[package]]
 name = "coding_adventures_rank_statistics"
 version = "0.1.0"
 

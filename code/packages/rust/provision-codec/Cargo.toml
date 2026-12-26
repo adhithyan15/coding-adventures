@@ -1,0 +1,12 @@
+[package]
+name = "coding_adventures_provision_codec"
+version = "0.1.0"
+edition = "2021"
+description = "PRV00 device provisioning on the wire: fragments, canonical TLV records, handshake and sealed envelopes, error names"
+license = "MIT"
+
+[dependencies]
+coding_adventures_zeroize = { path = "../zeroize" }
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
