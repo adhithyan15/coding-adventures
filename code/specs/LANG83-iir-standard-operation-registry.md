@@ -909,7 +909,7 @@ The owner decided on 2026-12-26 that back ends are dumb: they run a small,
 precise IIR core, fast, and they carry no language feature and no builtin. Rich
 behaviour is lowered above them by one shared, language-blind layer. The rules
 of that shape are [LANG108](LANG108-iir-universal-target.md) §17 (DE, CL, IN and
-MG rules). This amendment says what it means for the registry. No code has
+CO rules). This amendment says what it means for the registry. No code has
 landed for it.
 
 The reason is evidence. Almost every cross-engine divergence found so far is in
@@ -924,38 +924,38 @@ helper functions, and PR7 kept that rejection ("What stays rejected is direction
 (1) proper"). Both are reversed for **language-neutral** builtins only: they
 become functions of one shared **core prelude**. PR7's rule for a language's own
 behaviour is unchanged: it is code that language's compiler or prelude writes.
+"Op versus Builtin" is superseded too: back ends have no builtin table.
+
+**No compatibility.** The owner also decided: "Take a sledgehammer to it and remove
+the existing built ins and move them to the compiler and other places," and "None of
+this code is released. So, I am fine with taking the risk. It might break. But that
+is okay." Every builtin is removed from every engine in one cutover, with no
+transitional tier (LANG108 §17.5).
 
 ### Three classes of registry row
 
 `OpSpec` gains `tier`, and `capabilities`: the **set** of host capabilities a row needs, empty for
-most (read input, write stdout, write stderr, port read, port write; LANG108 DE12). It is a set
-because a `legacy` row may both read and write.
+all but `host` rows (read input, write stdout, write stderr, port read, port write; LANG108 DE12).
 
 | Tier | Meaning | May reach a back end | Lowered by |
 | --- | --- | --- | --- |
 | `core` | one bit-exact meaning, traps included (but see the LANG108 DE02 exceptions) | yes | every back end, or a typed refusal |
 | `host` | a call that leaves the program | yes | every back end that has the facility, or a typed refusal |
 | `rich` | a form front ends may emit, with a core prelude definition in force | no | the shared lowering layer |
-| `legacy` | transitional: a name engines still implement themselves | yes, until retired | each engine's existing code, or a typed refusal |
 
-| Tier | Rows when A3 lands |
+| Tier | Rows after the cutover |
 | --- | --- |
-| `core` | every `Op` row except `print_str`, `i64_to_str` and the port ops, including the A1 and A2 rows, `str_from_bytes` (below) and `trap`; the `dyn_*` rows; the control-flow and call ops of LANG107 §2.4 |
+| `core` | every `Op` row except `print_str`, `i64_to_str` and the port ops, including the A1 and A2 rows, `str_from_bytes` (below) and `trap`; the `dyn_*` rows, re-spelled as ops; the control-flow and call ops of LANG107 §2.4 |
 | `host` | `host_read_byte`, `host_write_byte` (new, below); `io_in`, `io_out` (A2) |
-| `rich` | none; a row arrives here when it is retired from `legacy`, or is new and lands with its lowering |
-| `legacy` | `putchar`, `write_i64`, `print_i64`, `print_str`, `i64_to_str`; `getchar`, `input_more`, `input_i64`, `input_str` (registered by this amendment); and one row for every other builtin name an engine serves today (`py_*` and the like), as the LANG108 MG05 baseline records |
+| `rich` | `putchar`, `write_i64`, `print_i64`, `print_str`, `i64_to_str`, `getchar`, `input_more`, `input_i64`, `input_str` |
 
-**`legacy` is an allow-list, not a class for new work.** It is what keeps a program that prints or
-reads running once engines take `Core` modules (LANG108 §17.5). Each row records its arity, operand
-kinds and capability set from the code that serves it today. The names equal the union in the MG05
-ratchet baseline, over engines and in-repository embedders, and only shrink (LANG108 MG05 and MG07). A row leaves it for every engine at once. A `legacy` row is outside HL16 and the
-oracle lockstep: an engine may refuse it with a typed error, and the oracle answers `Unsupported`. Those gaps are counted
-against the LANG107 §9 pause lift (LANG108 MG08).
+A language's own builtins (`py_*` and the like) have **no row**: each becomes code in that
+language's front end or language prelude (LANG108 §17.5).
 
 Lowered-only `core` rows (LANG108 §6.5) keep that restriction. The `dyn_*` rows
-stay `core` although they are spelled as builtins: they are neutral value and
-heap primitives, and their runtime is a shared crate, not part of any one engine
-(LANG108 DE06).
+stay `core`: they are neutral value and heap primitives, implemented in a shared
+runtime crate and never inside one engine (LANG108 DE06). Until now they are
+spelled as builtins; at the cutover each becomes an `Op` row, a mechanical change.
 
 ### Host calls are ops
 
@@ -963,12 +963,13 @@ The two byte calls are **ops** (`instr.op`), not registered builtins with a
 "host" class, for three reasons.
 
 1. The contract is then checkable by mnemonic. `call_builtin` is an open string
-   namespace, which is where the drift came from. After lowering, a module needs
-   it only for `core` rows and, until they are retired, `legacy` rows.
+   namespace, which is where the drift came from. A `Core` module holds none
+   (LANG108 DE08).
 2. A registered op cannot be shadowed. An extension op may not take a registry
-   name (LANG107 §2.4), but a VM's builtin table accepts an embedder's
+   name (LANG107 §2.4), while today's builtin tables accept an embedder's
    registration under any name, which is how a language-specific host behaviour
-   gets in unnoticed.
+   gets in unnoticed. The cutover removes those tables and their registration
+   APIs.
 3. Analyses see the effect without decoding a call (the "Op versus Builtin"
    table).
 
@@ -1038,7 +1039,7 @@ is added by amendment when a front end needs it.
 (Spec 13 `stdin:read:*` and `stdout:write:*`, which covers stderr too; CLAUDE.md rules 16 to 19). A host
 passes each as its own narrow interface, `ByteInput`, `ByteOutput` or `Ports`
 (LANG107 §3.2), never as one bundle. The verifier derives a module's capability
-manifest from the host ops and `legacy` rows it holds, and the driver refuses a
+manifest from the host ops it holds, and the driver refuses a
 missing or denied capability before the first effect (LANG108 DE12). A runtime
 `Denied` stays as defence in depth. No engine or runtime acquires a stream by
 default. Clock and file calls are later amendments, each behind its own
@@ -1049,11 +1050,12 @@ They are not streams and do no printing.
 
 ### Rich rows become core prelude functions
 
-A front end keeps emitting these names. Once a name is retired from `legacy` to
-`rich`, the shared lowering layer rewrites it into a `call` of a core prelude
-function, written once in portable IIR from `core` and `host` rows only. That
-definition is the meaning of the name. The four input forms retire together,
-because they share one input position (LANG108 MG06).
+A front end emits these names, each with the spelling it has today (`call_builtin`,
+or `instr.op` for `print_str` and `i64_to_str`). The shared lowering layer rewrites
+each into a `call` of a core prelude function, written once in portable IIR from
+`core` and `host` rows only. That definition is the meaning of the name, and no
+engine has code for it. The four input forms move together, because they share one
+input position.
 
 | Rich form | Core prelude function | Meaning |
 | --- | --- | --- |
@@ -1098,7 +1100,7 @@ or `-`, one or more digits `0` to `9`, optional spaces or tabs, an optional CR.
   them apart calls `input_more` first; it is the guard.
 - The result is never a silent `0`. A language that wants `0`, or a re-prompt,
   reads a string and parses it in its own code. Today's engines give `0` or a
-  prefix, so the retirement records a behaviour change (LANG108 MG02).
+  prefix, so this is a behaviour change.
 - A leading run of zeros or blanks of any length is accepted, and the parse uses
   bounded memory.
 
@@ -1157,14 +1159,14 @@ purpose (LANG108 IN05). The proof test writes the record and fails if the commit
 one differs. A registry test MUST reject an entry that names no core prelude
 function, or whose `definition` or `proof.definition` is not the shipped digest.
 A rich row never appears in `OP_SUPPORT`, and `check_op_support_table` ranges over
-`core`, `host` and `legacy` rows. The equivalence rule itself, over call
+`core` and `host` rows. The equivalence rule itself, over call
 sequences and post-state, is LANG108 §17 (IN rules).
 
 ### Changes this requires elsewhere
 
 | Document | Change |
 | --- | --- |
-| LANG83 | `tier` and `capabilities` on `OpSpec`; rows for `host_read_byte`, `host_write_byte`, `str_from_bytes`, `getchar`, `input_more`, `input_i64`, `input_str` and the other `legacy` names; conformance cases for every row |
+| LANG83 | `tier` and `capabilities` on `OpSpec`; rows for `host_read_byte`, `host_write_byte`, `str_from_bytes`, `getchar`, `input_more`, `input_i64` and `input_str`; `dyn_*` rows become `Op`; conformance cases for every row |
 | LANG83 trap table | 'Raised by' gains: `Trap.Bounds`, `str_from_bytes` with `n` outside `0..=len`; `Trap.Null`, `str_from_bytes` of a null buffer; `Trap.ConvRange`, `input_i64`; `Trap.Overflow`, `host_write_byte` outside `0..=255`, `input_i64` outside `i64`, and `input_str` and `str_from_bytes` past the string ceiling; `Trap.Type`, `host_write_byte` of a non-integer and `str_from_bytes` given an operand of the wrong kind |
 | LANG107 | §2.11: a `Core` stage; §3.2: `Host` is replaced by `ByteInput`, `ByteOutput` and `Ports`, `read_input` by `read_byte() -> Result<Option<u8>, HostError>`, and `IirEngine::run` takes `&VerifiedModule<Core>`; `HostError` codes above |
 | LANG108 | §17 |
