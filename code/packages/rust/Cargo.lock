@@ -13082,14 +13082,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "safex-module-dir"
-version = "0.1.0"
-dependencies = [
- "rustix",
- "safex-lang",
-]
-
-[[package]]
 name = "safex-regex"
 version = "0.1.0"
 dependencies = [

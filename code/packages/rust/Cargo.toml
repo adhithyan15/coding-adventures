@@ -800,7 +800,6 @@ members = [
     "regex-engine",
     "safex-vm",
     "safex-lang",
-    "safex-module-dir",
     "safex-regex",
     "safex-std",
     "safex-bench",

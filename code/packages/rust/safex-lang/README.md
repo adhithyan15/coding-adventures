@@ -19,7 +19,9 @@ safex-lang          this crate: source -> checked pattern, explain
 
 Nothing below depends on this crate (`tests/layering.rs`). It does no host
 I/O and needs no capabilities: modules come from a loader the caller injects.
-`safex-module-dir` sits above it and reads one directory.
+SafeX itself touches no file system. A host passes module bytes through
+`MemoryLoader` (from embedded sources, for example) or its own
+`ModuleLoader`; reading them from files is the host's job.
 
 ## Use
 

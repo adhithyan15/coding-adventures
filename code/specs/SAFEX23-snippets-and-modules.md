@@ -3,8 +3,8 @@
 ## 0. Status and scope
 
 **Status: partly implemented.** This was written before implementation.
-`rust/safex-lang` now implements §2–§7, §9 and §10, and
-`rust/safex-module-dir` the directory loader of §7.3. §8 is not implemented.
+`rust/safex-lang` now implements §2–§7, §9 and §10. SafeX ships no file-system
+module loader (§7.3). §8 is not implemented.
 §12 gives the evidence for each claim, and §12.2 the choices made where this
 text was silent. It extends:
 - [SAFEX20](SAFEX20-readable-pattern-language.md), the readable SafeX
@@ -341,7 +341,15 @@ ModuleLoader.load(module_id, max_bytes)
   more. It never reads a whole file first and checks it afterwards. The core
   does not rely on the loader for this. It rejects any returned buffer longer
   than `max_bytes` (`SFX-MOD-006`), whatever the loader reported.
-- **The reference directory loader** is bound to one root and must:
+- **SafeX touches no file system.** It compiles from strings. The host
+  supplies module bytes, for example through `MemoryLoader` or from sources
+  embedded in the application. A file-system loader is the host's
+  responsibility. SafeX ships none for now. A reference directory loader will
+  return on the forthcoming host file-system interface spec, which is still to
+  be written.
+- **Requirements for a future directory loader.** None of this is shipped
+  behaviour. A directory loader that claims to meet this spec must be bound to
+  one root and must:
   - resolve every ID **relative to a root handle opened once**. Acceptable
     mechanisms are `openat2` with `RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS`,
     a component-by-component walk with `O_NOFOLLOW`, or an equivalent
@@ -349,61 +357,50 @@ ModuleLoader.load(module_id, max_bytes)
     prefix, and then open it, because that sequence can be raced;
   - refuse **every** symlink, junction and reparse point, not only those that
     point outside the root;
-  - open without blocking. It then checks, **through the opened handle**,
-    that the target is a regular file, and refuses FIFOs, sockets and
-    devices;
+  - open without blocking. It must then check, **through the opened handle**,
+    that the target is a regular file, and refuse FIFOs, sockets and devices;
   - refuse, by default, a file with more than one name (a **hard link**,
     `st_nlink > 1`), since another of its names may be outside the root. The
     handle's count alone can be raced by a writer in the directory, so the
-    name is asked too, after the handle. What is checked is that the name has
-    the same device and inode as the open handle, and that `st_nlink == 1`,
-    at load time. A module replaced while it is being opened is then refused,
-    because the name no longer means the open file. A host may opt out, and
-    then neither refusal is made;
-  - not take the two answers above at face value, because a rename over a name
-    is visible half done: the replaced file's link count goes down **before**
-    the name means the new file, and in between an outside file has "one name"
-    while the module's name still means it. The loader must therefore, after
-    asking the handle and before asking the name, **wait for a change of that
-    directory in progress** (one read of the directory, which on Linux 6.18
-    with ext4 was observed to take the lock a rename holds; what is read is
-    discarded and nothing is listed),
-    and then, after waiting once more, ask the **handle again** and refuse if
-    it has more than one name or its change time has moved, since it may have
-    been linked in a second time between the looks;
-  - **What it does not cover.** These checks describe the file at the moment
+    name must be asked too, after the handle: it must have the same device and
+    inode as the open handle, and `st_nlink == 1`. A module replaced while it
+    is being opened is then refused. A host may opt out, and then neither
+    refusal is made;
+  - not take those two answers at face value, because a rename over a name is
+    visible half done: the replaced file's link count goes down **before** the
+    name means the new file, and in between an outside file has "one name"
+    while the module's name still means it. After asking the handle and before
+    asking the name, the loader must **wait for a change of that directory in
+    progress** (one read of the directory, whose contents are discarded and
+    nothing listed), then, after waiting once more, ask the **handle again**
+    and refuse if it has more than one name or its change time has moved. The
+    read needs directory-list authority (`getdents64` under a system-call
+    filter), which the manifest must declare;
+  - state what these checks do not cover. They describe the file at the moment
     of the load, not its history, so at least these remain:
     - a writer racing the load with hard links is stopped only as far as the
       system allows an onlooker to see. The wait depends on the kernel holding
       the directory's lock across the whole rename. That was observed on Linux
-      6.18 with ext4 and is a kernel implementation detail, not an interface;
-      upstream has worked on relaxing it. The loader's hard-link race test is
-      the canary to rerun after a change of kernel or file system; xfs, btrfs,
-      tmpfs and overlayfs are untested. The second look at the
+      6.18 with ext4 and is an implementation detail, not an interface; xfs,
+      btrfs, tmpfs and overlayfs are untested. A hard-link race test must be
+      rerun after a change of kernel or file system. The second look at the
       handle depends on every link, unlink and rename stamping a new change
-      time, which coarse time stamps (Linux before 6.13, some file systems)
-      do not give within one tick, and the count and the time are not updated
-      as one. Network and user-space file systems give neither assurance. The
-      refusals are defense in depth and not a guarantee against such a writer
-      (see the deployment assumptions);
+      time, which coarse time stamps (Linux before 6.13, some file systems) do
+      not give within one tick, and the count and the time are not updated as
+      one. Network and user-space file systems give neither assurance. The
+      refusals are defense in depth, not a guarantee
+      ([the lesson](../../lessons.d/a-rename-is-visible-half-done-the-replaced-file-s-link-count.md));
     - a file system mounted under the root, bind mounts included, is followed
       into;
     - an outside file whose original name is later removed or replaced becomes
-      loadable through a link made earlier. An atomic save (a new file renamed
-      over the old one), a deletion or log rotation that removes the **last**
-      name outside the root leaves the link as the old file's only name, and
-      it then loads with the old contents. While any outside name remains, it
-      is still refused. No race is needed, and the loader cannot detect it
-      (CWE-62, CWE-200);
-  - map an ID to `<root>/<id>.safex` and nothing else.
-- **Deployment assumptions.** The root must not be writable by an untrusted
-  party, because `RESOLVE_BENEATH` does not block hard links and the
-  hard-link refusals above cannot be proved against a concurrent writer.
-  Reading a module's directory for the wait uses a permission the walk
-  already needs (each directory is opened for reading), so it widens no
-  operating-system file permission; only the declared list capability is new
-  (a system-call filter must allow `getdents64`). An ID that
-  would exceed the platform's path limit fails closed (`SFX-MOD-006`).
+      loadable through a link made earlier. No race is needed, and a loader
+      cannot detect it (CWE-62, CWE-200);
+  - map an ID to `<root>/<id>.safex` and nothing else;
+  - fail closed (`SFX-MOD-006`) on an ID that would exceed the platform's path
+    limit;
+  - declare the file-system authority it uses in its own capability manifest;
+  - be deployed with a root that no untrusted party can write, because the
+    refusals above cannot be proved against a concurrent writer.
 - **The reference in-memory loader** serves tests and bindings that embed
   their modules.
 - **No fetching.** There is no network loader, and no core feature fetches
@@ -555,10 +552,11 @@ Linking is bounded by these budgets and is not charged to `max_compile_steps`
    path in the diagnostic.
 6. **Module IDs and loaders.** The tests cover:
    - every forbidden ID form, including Windows device names;
-   - an oversized module, which must read at most `max_bytes + 1` bytes;
-   - a FIFO, a device and a socket under the root;
-   - a symlink inside the root and a junction;
-   - a symlink-swap race against the directory loader;
+   - an oversized module, which the core must refuse;
+   - deferred until a directory loader exists: that it reads at most
+     `max_bytes + 1` bytes of an oversized file, a FIFO, a device and a socket
+     under the root, a symlink inside the root, a junction, hard links, and
+     symlink-swap and hard-link races;
    - loader failure with no fallback;
    - a lock mismatch, an unlisted module, and a core or standard-library
      version mismatch, each detected before any byte is parsed or echoed;
@@ -587,17 +585,18 @@ Every claim here is held to the VER ladder exactly as SAFEX21 §12 describes.
 | Expansion is rejected before allocation (CWE-400, CWE-770) | Metering tests; fuzzing of snippet graphs; `heap` bound proof | `modelled`: `tests/modules_memory.rs`, fuzz target `parse_modules`; no bound proof |
 | Every snippet and import cycle is rejected, and the check terminates | Unit and property tests; proof | `modelled`: `tests/modules_hostile.rs`; no proof |
 | Hidden equality captures are checked | Oracle with a mutation control; proof | `not-live`: the VM runs no equality step yet. The §4.3 example is refused by `SFX-PRIM-006` |
-| Module IDs never become unsafe paths, and the loader stays beneath its root (CWE-22, CWE-59, CWE-367) | Capability audit (E0); attack tests (§11.6); locked-box observation | `modelled`: attack tests, run on macOS only; no capability audit and no locked box |
-| The loader never over-reads or blocks (CWE-400) | Attack tests; fuzzing | `modelled` for over-reading; a hung file system is not covered (there is no timeout) |
+| Module IDs never become unsafe paths (CWE-22) | Unit tests (§11.6); fuzzing | `modelled`: the ID grammar in `safex-lang` |
+| A directory loader stays beneath its root (CWE-22, CWE-59, CWE-367) | Capability audit (E0); attack tests (§11.6); locked-box observation | deferred: SafeX ships no directory loader |
+| The loader never over-reads or blocks (CWE-400) | Attack tests; fuzzing | `modelled` for the core refusing a longer buffer; what a host loader reads, or whether it returns, is the host's (there is no timeout) |
 | The lock is checked before parsing | Unit tests; fuzzing | `modelled` |
 | Mixed provenance is rejected unless declared, and provenance comes from the entry point | Unit and property tests | `not-live` |
 | A hostile module can only consume budgets, be rejected, or describe the wrong text | Cumulative-budget tests across modules; fuzzing of hostile module sets | `not-live` |
 
 | CWE | How it is met | Tests | Left open |
 |---|---|---|---|
-| 22 path traversal | A module ID is a validated name with no `.`; the loader walks it segment by segment from a handle | `module_names_are_names`, `bad_names_never_reach_a_loader`, `names_cannot_climb_out` | A custom loader is the host's to get right |
-| 59 link following | Every open below the root is no-follow | `every_symbolic_link_is_refused`, `a_hard_link_is_refused`, `swapping_in_a_hard_link_cannot_leak` | Mounts (bind mounts too) under the root; a link made earlier to an outside file whose original name is later removed or replaced; a host that allows hard links; the root path itself is followed |
-| 367 check/use race | The type and size are asked of the opened handle; each ID is loaded once and the hashed buffer is the parsed one | `swapping_names_for_links_cannot_leak`, `a_module_is_read_once_and_what_is_hashed_is_what_is_parsed` | Content can change between two compilations; a lock detects it |
+| 22 path traversal | A module ID is a validated name with no `.` | `module_names_are_names`, `bad_names_never_reach_a_loader` | How a loader maps a name to storage is the host's to get right |
+| 59 link following | SafeX opens no file (§7.3) | Deferred with the directory loader | A host's file-system loader is the host's to get right; §7.3 lists what one must do to claim this spec |
+| 367 check/use race | Each ID is loaded once and the hashed buffer is the parsed one | `a_module_is_read_once_and_what_is_hashed_is_what_is_parsed` | Content can change between two compilations; a lock detects it |
 | 400, 770 resource use | Module, depth, byte, token, size and argument budgets; sizes computed before building; each ID loaded once | `tests/modules_memory.rs`, `tests/modules_hostile.rs` | No time limit on a loader |
 | 674 recursion | Import and snippet cycles are found with explicit stacks; substitution is bounded while it runs | `import_cycles_of_every_length`, `the_documented_stack_is_enough_for_the_deepest_linking` | The stack figures are measured, not proved |
 | 1007 confusable names | Module IDs and names are lowercase ASCII; duplicate and colliding names are errors | `similar_module_names_are_different_modules`, `module_names_are_names` | `a-b` and `a_b` are different, legal modules; a lock and `explain` show which was read |
@@ -625,8 +624,8 @@ Where this document is silent, the implementation refuses:
    version; the standard-library version is `"0"` until there is one.
 8. **The core's `required_capabilities.json` stays empty.** The manifest has no
    category for an injected interface; the `ModuleLoader` trait is the
-   declaration. The repository generates no file-system interface for Rust, so
-   the directory loader is a narrow hand-written bridge with its own manifest.
+   declaration. SafeX ships no file-system loader until the forthcoming host
+   file-system interface spec exists (§7.3).
 9. **One finding per module step.** A diagnostic that repeats across instances
    of one snippet is reported once, with one of the paths.
 10. **Patterns in an imported module are resolved but not compiled.**
