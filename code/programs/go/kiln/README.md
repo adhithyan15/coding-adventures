@@ -315,7 +315,8 @@ to the plugin or to the test library therefore does not judge itself.
 
 ```json
 {"schema":"kiln-owner/1","package":"typescript/lz77","state":"shadow",
- "required_actions":["install","install:test-bootstrap","dep:test-bootstrap","build","unit"],
+ "required_actions":["install","install:test-bootstrap","dep:test-bootstrap","build",
+  "install:pbt","dep:pbt","install:fuzz","dep:fuzz","property","fuzz","bounds","unit"],
  "removed_actions":[]}
 ```
 
