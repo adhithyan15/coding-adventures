@@ -267,7 +267,7 @@ fn setup_of_the_wrong_size() {
 fn device_text_cannot_reorder_or_break_a_line() {
     let marks = ('\u{2028}'..='\u{202E}')
         .chain('\u{2066}'..='\u{2069}')
-        .chain(['\u{200E}', '\u{200F}']);
+        .chain(['\u{061C}', '\u{200E}', '\u{200F}']);
     for mark in marks {
         let text = format!("MDL:a{mark}b;");
         let id = parse_device_id_text(text.as_bytes(), false).unwrap();

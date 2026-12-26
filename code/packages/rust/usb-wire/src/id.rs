@@ -102,7 +102,7 @@ fn clean(text: &str) -> String {
 /// Controls, line and paragraph separators, and bidirectional controls.
 fn unprintable(c: char) -> bool {
     c.is_control()
-        || matches!(c, '\u{200E}' | '\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+        || matches!(c, '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
 }
 
 /// Parses a `GET_DEVICE_ID` response.
