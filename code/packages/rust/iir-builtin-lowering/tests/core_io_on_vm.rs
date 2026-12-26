@@ -54,7 +54,7 @@ fn run(body: Vec<IIRInstr>, input: &[u8]) -> (Vec<u8>, Result<(), String>) {
     let out = Arc::new(Mutex::new(Vec::new()));
     let mut vm = VMCore::new();
     vm.max_instructions = Some(2_000_000);
-    vm.set_byte_input(Input(input.to_vec().into_iter()));
+    vm.set_byte_input(Input(Vec::from(input).into_iter()));
     vm.set_byte_output(Output(Arc::clone(&out)));
     let result = vm
         .execute(&mut m, "main", &[])

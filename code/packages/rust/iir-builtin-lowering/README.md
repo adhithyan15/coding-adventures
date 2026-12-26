@@ -269,3 +269,14 @@ This crate implements §1.1 of LANG31.  Phase 2 (`"cons"`, `"car"`, `"cdr"`,
 ```bash
 cargo test -p iir-builtin-lowering
 ```
+
+## Core I/O lowering
+
+```rust
+iir_builtin_lowering::lower_core_io(&mut module)?;
+```
+
+Rewrites `putchar`, `write_i64`, `print_i64`, `print_str`, `getchar`,
+`input_more`, `input_i64` and `input_str` into calls of the core prelude
+(`interpreter_ir::core_prelude`). Engines that lower the host byte ops can then
+run them with no builtin of their own.

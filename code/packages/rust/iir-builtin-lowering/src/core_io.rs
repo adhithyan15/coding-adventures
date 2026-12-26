@@ -253,7 +253,7 @@ fn lower_function(
             out.push(instr.clone());
         }
         if let Some(location) = func.source_map.get(index) {
-            source_map.extend(std::iter::repeat(location.clone()).take(out.len() - start));
+            source_map.extend(std::iter::repeat_n(*location, out.len() - start));
         }
     }
 

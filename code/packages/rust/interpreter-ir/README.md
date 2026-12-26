@@ -265,3 +265,10 @@ cargo test -p interpreter-ir
 ```
 
 119 unit tests + 52 doctests, all green.
+
+## The core prelude
+
+`core_prelude` holds the language-neutral I/O functions (LANG83 A3) written in
+IIR over the two host byte ops. They are the meaning of `print_i64`, `putchar`,
+`input_i64` and the other rich forms. `iir_builtin_lowering::lower_core_io`
+links them into a module. Names beginning `__prelude_` are reserved.
