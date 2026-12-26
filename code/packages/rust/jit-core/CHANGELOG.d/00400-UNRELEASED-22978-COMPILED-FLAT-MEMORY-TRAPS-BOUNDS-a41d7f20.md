@@ -1,9 +1,9 @@
-## Unreleased — compiled `load_mem` / `store_mem` match the interpreter's bounds (#22978)
+## Unreleased — `load_mem` / `store_mem` are no longer compiled (#22978)
 
 ### Fixed
 
-- `GenericCirJit` traps `Trap.Bounds` for a flat-memory read or write outside
-  the memory. A read used to return `0` and a write raised a `Custom` error.
-- `load_mem` / `store_mem` compile only when `with_linear_memory` is given
-  vm-core's `FLAT_MEMORY_BYTES`. Any other size is refused, so the function
-  stays interpreted rather than trapping on different addresses.
+- `GenericCirJit` never compiles `load_mem` / `store_mem`, whatever
+  `with_linear_memory` is given: a function that uses them stays interpreted.
+  Its tape was private to one call and kept only the low 8 bits, so
+  `store_mem 0, 300; load_mem 0` read 44 compiled and 300 interpreted, and a
+  store was invisible to the next function.
