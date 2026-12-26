@@ -1,5 +1,3 @@
-# Changelog
-
 ## [Unreleased]
 
 ### Changed
@@ -12,6 +10,3 @@
   `dart format --output=none --set-exit-if-changed test`,
   `dart analyze --fatal-infos`, and `dart run test/wasm_types_test.dart`.
 
-## 0.1.0
-
-- Initial Dart port of the core WASM type structures.

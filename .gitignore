@@ -222,6 +222,8 @@ build_output.txt
 /code/packages/rust/wasm-wast-parser/CHANGELOG.md
 /code/packages/rust/wasm-module-encoder/CHANGELOG.md
 /code/packages/rust/iir-to-wasm/CHANGELOG.md
+/code/packages/rust/wasm-module-parser/CHANGELOG.md
+/code/packages/dart/wasm-types/CHANGELOG.md
 /code/programs/mosaic/engram-app/CHANGELOG.md
 /code/programs/mosaic/journal-app/CHANGELOG.md
 /code/programs/mosaic/venture-browser/CHANGELOG.md

@@ -147,6 +147,8 @@ const MIN_SHARDABLE_ENTRIES = 10;
  * Spec: code/specs/site-changelog-sharding.md ("Below the usual floor").
  */
 const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
+  // Two version sections; sharded before its #23661 entry.
+  "code/packages/dart/wasm-types/CHANGELOG.md": 1,
   // Keep all seven, five, and four existing version sections, respectively.
   "code/packages/typescript/grammar-tools/CHANGELOG.md": 6,
   "code/packages/typescript/lexer/CHANGELOG.md": 4,
