@@ -319,8 +319,17 @@ installer                                               device
 ```
 
 - A received share must be a 65-byte uncompressed point on the curve and not the
-  identity. `V` or `Z` equal to the identity aborts. A `shareV` equal to the
-  `shareP` sent, and a `shareP` equal to `M` or `N`, are refused.
+  identity. A `shareV` equal to the `shareP` sent, and a `shareP` equal to `M`
+  or `N`, are refused.
+- Checks on a received share that do not use `w0` (length, encoding, on the
+  curve, not the identity, not `M` or `N`) come before the charge; failing one
+  is `Malformed`, uncharged. Everything that uses `w0` or `L` comes after the
+  charge is committed. If `Z` or `V` is then the identity, the charge is kept,
+  no `ShareV` is sent, and the answer is `Refuse(AuthFailed)`, as for a wrong
+  `ConfirmP`. So a share built from a guess costs one attempt whether or not the
+  guess is right.
+- Installer side: if `Z` or `V` is the identity for a received `shareV`, the
+  installer stops and counts it as a failed confirmation (section 7).
 - Scalars are uniform in `[1, p-1]`, fresh per handshake, from `Entropy`.
 - Confirmation tags are compared in constant time.
 - The device processes nothing but `Hello`, `ShareP` and `ConfirmP` before
@@ -409,6 +418,9 @@ whole delay again. So however large `failed` is, an armed device that nobody
 else is using accepts a correct code within delay plus window (PRV-P35). A
 factory reset clears the count.
 
+The remaining delay discloses roughly how many attempts have failed; this is
+accepted (decision 20).
+
 The installer also limits itself: after 3 failed confirmations with one device it
 stops until the person acts, so a fake device gets at most one guess per attempt
 and not many of them. A failure on a **different** device (two can show the same
@@ -441,7 +453,8 @@ join in progress.
 | Negotiating | `ShareP` while the delay runs | Armed for that link | `Refuse(RateLimited)`; nothing charged |
 | Negotiating | the first valid `ShareP`, delay over, attempt charged | Confirming | that link takes the session; sends `ShareV`; the other link is answered `Busy` |
 | Negotiating (other link) | the session is taken | Armed for that link | state zeroized |
-| Negotiating | invalid share, any other message, or 30 s | Armed for that link | that link's handshake state zeroized |
+| Negotiating | valid `ShareP`, charged, `Z` or `V` identity | Armed | `Refuse(AuthFailed)`; charge kept; keys zeroized |
+| Negotiating | share failing a check that does not use `w0`, any other message, or 30 s | Armed for that link | a failing share gets `Refuse(Malformed)`, nothing charged; that link's handshake state zeroized |
 | Confirming | `ConfirmP` verifies | Open | refunds, sends `Info` |
 | Confirming | wrong tag, other message, 30 s | Armed | `Refuse(AuthFailed)` or nothing; keys zeroized |
 | Confirming, Open | another link's `Hello` or `ShareP` | unchanged | `Refuse(Busy)` to that link |
@@ -522,6 +535,10 @@ it was never committed, or a later commit replaced it. The outcome is
 `Failed(NotCurrent)`. The one exception is `Unknown` with error
 `StorageCorrupt`: the device cannot say which record it holds, and the outcome
 stays `InDoubt(txn)`. The machine never re-applies or re-commits on its own.
+
+A `Status` of `Trying` or `AwaitingCommit` in answer to `Commit` settles
+nothing: the installer polls `GetStatus` until `Committed`, `RolledBack` or
+`Unknown`; `Error(NotReady)` to `Commit` is resolved the same way.
 
 A response that opens but does not decode (section 20), or whose type does not
 answer the request, settles nothing. Before `Apply` the outcome is
@@ -659,8 +676,14 @@ counter-region or replay-ceiling profiles:
 **Factory and physical reset** use RAD02 6.4.6. A physical reset always acts on
 both stores, and for each: reset (write the empty record) if it opens
 `Current`; format if no slot reads valid (`Unformatted` or `Corrupt`); forced
-reset if it stays `Unknown`. A store with a valid slot is never formatted. A
-cut during any of these is handled by repeating the physical reset.
+reset if it stays `Unknown`. A store with a valid slot is never formatted.
+
+A physical reset is done, and reported done, only when a write of each store
+has returned `Committed { sealed: true }`; until then the device repeats, as
+RAD02 6.4.6 says. After a forced reset, an open that answers `Current` with
+`sealed: true` is not that proof. The device has no place outside these stores
+to keep the request, so if power is cut before the report, the person makes the
+physical reset again, whatever the stores then open as.
 
 So a new device is made usable in one of two ways, both supported: a factory
 format step, or a physical reset at first use. Neither a blank store nor an
@@ -777,7 +800,7 @@ Each row is tested twice with fakes: **handling** while the fault is on, and
 | PF-K1 | wrong code | `AuthFailed`; attempt stays charged | right code works; count returns to 0 |
 | PF-K2 | 3 aborts after receiving `ShareV` | window closes; each was charged | a button press arms; the delay of section 7 runs; the right code then works within the window |
 | PF-K3 | power cut just before, during and after the attempt write | `ShareV` never leaves unless the charge is durable | restart; delay applies; then works |
-| PF-K4 | off-curve, identity, wrong-length or `M`/`N` share | abort, nothing derived | fresh handshake works |
+| PF-K4 | off-curve, identity, wrong-length or `M`/`N` share | `Malformed`, uncharged, nothing derived | fresh handshake works |
 | PF-K5 | reflected share or confirmation | abort | fresh handshake works |
 | PF-K6 | downgrade: strip or change a version, suite, salt, iteration count; relay across transports | confirmation fails, or refused by the floor or highest-common check | direct handshake works |
 | PF-K7 | hostile iteration count (0, 2^32-1) | refused before computing | a real device works |
@@ -791,6 +814,7 @@ Each row is tested twice with fakes: **handling** while the fault is on, and
 | PF-K15 | `HelloReply` with a code class other than the code's | installer refuses before deriving anything | the matching device works |
 | PF-K16 | a continuous `Hello` flood on many links | a third `Hello` replaces the longest-waiting link, whose state is zeroized; at most two are held | the flood stops; the owner's handshake completes |
 | PF-K17 | a radio attacker spends every radio attempt, window after window | radio is delayed or closed; the serial budget is untouched | the owner arms and the right code is accepted over serial |
+| PF-K18 | share equal to `w0*M`, for the right and for a wrong `w0` | charged in both, the same outcome class: a charged failed attempt. The right `w0` gets `Refuse(AuthFailed)` and no `ShareV`; a wrong one gets `ShareV` and fails at `ConfirmP`; each share tests one guess for one attempt | a later right code works and clears the count |
 
 ### 14.4 Machines
 
@@ -871,7 +895,7 @@ Each is a test with a `cfg(test)` mutant in the crate that must make it fail.
 | PRV-P9 | equal keys only with the same secret, hellos and transport | transport left out of `Context` |
 | PRV-P10 | the chosen version and suite is the highest common one and at or above the floor | installer skips the check |
 | PRV-P11 | iterations outside bounds are refused before PBKDF2 | no upper bound |
-| PRV-P12 | `ShareV` is sent only after the attempt is durably charged | charges on failed `ConfirmP` |
+| PRV-P12 | `ShareV` is sent only after the attempt is durably charged | charges on failed `ConfirmP`; identity check on `Z` before the charge |
 | PRV-P13 | guesses answered per budget per window and per persisted delay never exceed the limit, across reboots and power cuts | counter in memory |
 | PRV-P14 | the device sends no sealed data before `confirmP` verifies | `Info` sent with `ShareV` |
 | PRV-P15 | each (key, nonce) seals one plaintext | installer requests start at counter 0 while `Info` also uses it on the device key, or a response is resealed |
@@ -1003,6 +1027,7 @@ decides otherwise.
 | 17 | order of version and suite lists | strictly ascending, so no repeats | a sender cannot express a preference; the highest common value wins anyway |
 | 18 | reason when nothing failed in a join | `Cancelled` after `Abort`; `Timeout(Commit)` when the fail-safe expires, a stage added for it | two more values, rather than reusing a join error that did not happen |
 | 19 | retry-after range | 1 to 3600 seconds, only with `RateLimited` | a remaining delay under one second is sent as 1 |
+| 20 | what `retry-after` discloses | the exact seconds left | a coarse bucket would say less about the failed count, but the person waits longer than needed or retries early |
 
 ## 20. Wire registry
 
@@ -1040,10 +1065,15 @@ to 0xFF.
   values, **strictly ascending** (no repeats). The value 0 is reserved.
 - **Code class**: 1 static, 2 per arming.
 - **Transport** (`TransportId`, 3.1): 1 serial, 2 BLE GATT, 3 SoftAP HTTP.
-- **`Refuse`**: field 1 is any error of 20.3 that may be sent. Field 2 is
-  present **if and only if** the code is `RateLimited`, and is 1 to 3600. A
-  `Refuse` that breaks this is `Malformed`; like any `Refuse` it changes nothing
-  an installer offers or accepts.
+- **`Refuse`**: field 1 is one of an allow-list: `UnsupportedVersion`,
+  `UnsupportedSuite`, `Malformed`, `TooLarge`, `NotArmed`, `Busy`,
+  `RateLimited`, `AuthFailed`, `StorageFailed`, `StorageCorrupt`,
+  `EntropyFailed`, `ClockFault`, `Internal`; any other code in a `Refuse` is
+  `Malformed`. Field 2 is present **if and only if** the code is `RateLimited`,
+  and is 1 to 3600. A `Refuse` that breaks this is `Malformed`; like any
+  `Refuse` it changes nothing an installer offers or accepts.
+- **`Error`** carries every code of 20.3 that may be sent except `AuthFailed`,
+  `NotArmed` and `RateLimited`.
 
 ### 20.3 Errors (u16)
 
