@@ -155,8 +155,14 @@ enum Sim {
     Refused(&'static str),
     /// The machine's loader rejected the emitted bytes.
     LoadRejected(String),
-    /// An error, or a frontend panic.
-    Died(String),
+    /// The Nib frontend panicked: the compiler's own crash.
+    Panicked(String),
+    /// `erlang:error/1`: the program's typed trap. `erl` exits abnormally.
+    Raised(String),
+    /// A platform fault that no check in the program raised (LANG110 SM19).
+    /// A finding in its own right, so it agrees with nothing: not even a row
+    /// where `erl` also died, which may have died of something else.
+    Faulted(String),
     /// Not modelled, or a limit: no verdict, never agrees with anything.
     NoVerdict(String),
 }
@@ -169,7 +175,7 @@ fn sim_beam(src: &str) -> Sim {
     let module = match nib_conformance::runners::frontend(src) {
         Ok(m) => m,
         Err(FrontendFailure::Refused(_)) => return Sim::Refused("stage frontend"),
-        Err(FrontendFailure::Panicked(why)) => return Sim::Died(why),
+        Err(FrontendFailure::Panicked(why)) => return Sim::Panicked(why),
     };
     let Ok(bytes) = lang_aot::compile_iir_to_beam(module, "nibconf") else {
         return Sim::Refused("stage beam-emit");
@@ -187,12 +193,14 @@ fn sim_beam(src: &str) -> Sim {
         Limits { steps: 50_000_000, memory: 512 << 20, frames: 100_000 },
     );
     match report.outcome {
-        Outcome::Returned(Value::Int(v)) => i64::try_from(v).map_or_else(|_| Sim::Died(format!("{v}")), Sim::Value),
+        // Past `i64`, the real column's runner cannot parse the result either,
+        // and records no value.
+        Outcome::Returned(Value::Int(v)) => i64::try_from(v).map_or(Sim::Void, Sim::Value),
         Outcome::Returned(Value::Atom(a)) if a == "true" => Sim::Value(1),
         Outcome::Returned(Value::Atom(a)) if a == "false" => Sim::Value(0),
         Outcome::Returned(_) => Sim::Void,
-        Outcome::Raised(why) => Sim::Died(why),
-        Outcome::Fault(f) => Sim::Died(format!("{f:?} in {}", report.function)),
+        Outcome::Raised(why) => Sim::Raised(why),
+        Outcome::Fault(f) => Sim::Faulted(format!("{f:?} in {}", report.function)),
         other => Sim::NoVerdict(format!("{other:?}")),
     }
 }
@@ -214,7 +222,7 @@ fn sim_row(want: i64, main_void: bool, original: Sim, observers: impl IntoIterat
             Sim::Value(k) => {
                 wrong.get_or_insert(format!("observer returned {k}"));
             }
-            hard @ (Sim::LoadRejected(_) | Sim::NoVerdict(_)) => return hard,
+            hard @ (Sim::LoadRejected(_) | Sim::NoVerdict(_) | Sim::Faulted(_)) => return hard,
             failed if wrong.is_none() => return failed,
             _ => {}
         }
@@ -229,8 +237,10 @@ fn agrees(sim: &Sim, class: &str, detail: &str) -> bool {
         Sim::Pass => class == "pass",
         Sim::WrongResult(_) => class == "wrong-result",
         Sim::Refused(stage) => class == "compile-error" && detail.starts_with(stage),
-        Sim::Died(_) => class == "crash",
-        Sim::Value(_) | Sim::Void | Sim::LoadRejected(_) | Sim::NoVerdict(_) => false,
+        // The ledger names a crash by the stage that died.
+        Sim::Panicked(_) => class == "crash" && detail.starts_with("stage frontend"),
+        Sim::Raised(_) => class == "crash" && detail.starts_with("stage beam-run"),
+        Sim::Value(_) | Sim::Void | Sim::LoadRejected(_) | Sim::NoVerdict(_) | Sim::Faulted(_) => false,
     }
 }
 
@@ -305,7 +315,23 @@ fn sim_beam_agreement_is_by_class() {
     only(Sim::Pass, "pass");
     only(Sim::WrongResult(why()), "wrong-result");
     only(Sim::Refused("stage frontend"), "compile-error");
-    only(Sim::Died(why()), "crash");
+    // The two crash kinds agree only with a crash at their own stage.
+    let crashed = |sim: Sim, stage: &str| {
+        for at in ["stage frontend", "stage beam-run"] {
+            assert_eq!(agrees(&sim, "crash", at), at == stage, "{sim:?} vs crash at {at}");
+        }
+        for c in ["pass", "wrong-result", "compile-error"] {
+            assert!(!agrees(&sim, c, stage), "{sim:?} vs {c}");
+        }
+    };
+    crashed(Sim::Panicked(why()), "stage frontend");
+    crashed(Sim::Raised(why()), "stage beam-run");
+    // A fault agrees with no row, and no observer folds it away.
+    let fault = Sim::Faulted(why());
+    for at in ["stage frontend", "stage beam-run"] {
+        assert!(!agrees(&fault, "crash", at));
+    }
+    assert_eq!(sim_row(1, false, Sim::Value(2), [fault.clone()]), fault);
     assert!(!agrees(&Sim::Refused("stage beam-emit"), "compile-error", "stage beam-load"));
     for never in [Sim::LoadRejected(why()), Sim::NoVerdict(why())] {
         only(never.clone(), "");

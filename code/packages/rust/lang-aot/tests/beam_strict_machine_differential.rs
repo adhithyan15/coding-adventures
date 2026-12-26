@@ -271,12 +271,42 @@ fn edge_module() -> Vec<u8> {
         ("a\r\n\n", "trailing", "\n"),
         ("\r\n", "trailing", "\n"),
         ("aaaa", "trailing", "a"),
+        // CR LF is one grapheme cluster; trimming a line feed must still agree.
+        ("\n\r\n", "leading", "\n"),
+        ("\r\na\r\n", "trailing", "\n"),
+        ("\r\n", "leading", "\n"),
     ] {
         e.trim(s, direction, ch);
     }
-    for (s, start, len) in [("abc", 1, 9), ("abc", 4, 1), ("abc", 9, 1), ("abc", 2, 0), ("", 1, 1)] {
+    for (s, separator) in [("a\r\nb", "\n"), ("\r\n", "\n"), ("a.b.c", "."), ("abc", "e"), ("", "e")] {
+        // Print each part of the split between bars.
+        e.text(s, 0, 0);
+        e.text(separator, 1, 1);
+        e.m.ext("string", "split", 2);
+        e.m.op(GET_LIST, &[x(0), x(1), x(2)]);
+        e.m.op(ALLOCATE, &[u(1), u(3)]);
+        e.m.op(MOVE, &[x(2), y(0)]);
+        e.m.op(MOVE, &[x(1), x(0)]);
+        e.show();
+        e.m.op(IS_NONEMPTY_LIST, &[f(label), y(0)]);
+        e.m.op(GET_LIST, &[y(0), x(0), x(1)]);
+        e.show();
+        e.m.op(LABEL, &[u(label)]);
+        e.m.op(DEALLOCATE, &[u(1)]);
+        label += 1;
+    }
+    for (s, start, len) in [("abc", 1, 9), ("abc", 4, 1), ("abc", 9, 1), ("abc", 2, 0), ("", 1, 1), ("", 2, -1), ("a", 3, -1), ("abc", 5, -1)] {
         e.text(s, 0, 0);
         e.m.op(MOVE, &[i(start), x(1)]);
+        e.m.op(MOVE, &[i(len), x(2)]);
+        e.m.ext("lists", "sublist", 3);
+        e.show();
+    }
+    for len in [0i128, 1, 2] {
+        e.m.op(TEST_HEAP, &[u(4), u(0)]);
+        e.m.op(PUT_LIST, &[i(b'b'.into()), i(3), x(0)]);
+        e.m.op(PUT_LIST, &[i(b'a'.into()), x(0), x(0)]);
+        e.m.op(MOVE, &[i(1), x(1)]);
         e.m.op(MOVE, &[i(len), x(2)]);
         e.m.ext("lists", "sublist", 3);
         e.show();
@@ -334,7 +364,7 @@ fn machine_and_erl_agree_on_the_edge_module() {
 #[allow(clippy::type_complexity)] // a table of (ending, body)
 fn machine_and_erl_agree_on_failures() {
     let real = erl_ok("machine_and_erl_agree_on_failures");
-    let cases: [(&str, fn(&mut Beam)); 6] = [
+    let cases: [(&str, fn(&mut Beam)); 9] = [
         ("!badarith", |m| m.bif("div", 0, &[i(1), i(0)], x(0))),
         ("!badarg", |m| m.bif("length", 0, &[i(1)], x(0))),
         ("!function_clause", |m| {
@@ -345,6 +375,31 @@ fn machine_and_erl_agree_on_failures() {
         ("!function_clause", |m| {
             m.op(MOVE, &[nil(), x(0)]);
             m.op(MOVE, &[i(0), x(1)]);
+            m.op(MOVE, &[i(1), x(2)]);
+            m.ext("lists", "sublist", 3);
+        }),
+        // An improper tail that `sublist` has to look at.
+        ("!function_clause", |m| {
+            m.op(TEST_HEAP, &[u(2), u(0)]);
+            m.op(PUT_LIST, &[i(1), i(2), x(0)]);
+            m.op(MOVE, &[i(1), x(1)]);
+            m.op(MOVE, &[i(2), x(2)]);
+            m.ext("lists", "sublist", 3);
+        }),
+        // From position 1, or from a list still with cells, a negative length.
+        ("!function_clause", |m| {
+            m.op(MOVE, &[nil(), x(0)]);
+            m.op(MOVE, &[i(1), x(1)]);
+            m.op(MOVE, &[i(-1), x(2)]);
+            m.ext("lists", "sublist", 3);
+        }),
+        ("!function_clause", |m| {
+            m.op(MOVE, &[nil(), x(0)]);
+            m.op(MOVE, &[i(2), x(1)]);
+            m.op(MOVE, &[i(1), x(2)]);
+            m.ext("lists", "sublist", 3);
+            m.op(MOVE, &[i(5), x(0)]);
+            m.op(MOVE, &[i(1), x(1)]);
             m.op(MOVE, &[i(1), x(2)]);
             m.ext("lists", "sublist", 3);
         }),
@@ -469,20 +524,26 @@ fn a_long_cons_loop_runs_on_both() {
 #[test]
 fn machine_and_erl_load_the_same_trailing_labels() {
     let real = erl_ok("machine_and_erl_load_the_same_trailing_labels");
-    for count in 0..6u32 {
+    for (count, at_end) in (0..6u32).flat_map(|n| [(n, false), (n, true)]) {
         let mut m = Beam::new();
         m.function("main", 0);
         m.op(MOVE, &[i(1), x(0)]);
         m.op(RETURN, &[]);
-        for label in 0..count {
-            m.op(LABEL, &[u(5 + label)]);
+        let trailing = |m: &mut Beam| (0..count).for_each(|label| m.op(LABEL, &[u(5 + label)]));
+        // Either before the next function, or last, before `int_code_end`.
+        if !at_end {
+            trailing(&mut m);
         }
         m.function("g", 0);
         m.op(MOVE, &[i(2), x(0)]);
         m.op(RETURN, &[]);
+        if at_end {
+            trailing(&mut m);
+        }
         let bytes = m.bytes();
         let want = count % 2 == 0;
-        assert_eq!(load(&bytes).is_ok(), want, "machine, {count} labels");
+        let place = if at_end { "before int_code_end" } else { "before a function" };
+        assert_eq!(load(&bytes).is_ok(), want, "machine, {count} labels {place}");
         if real {
             let dir = tempfile::tempdir().expect("temp dir");
             std::fs::write(dir.path().join("t.beam"), &bytes).expect("write beam");
@@ -492,7 +553,7 @@ fn machine_and_erl_load_the_same_trailing_labels() {
                 .output()
                 .expect("erl");
             let loaded = String::from_utf8_lossy(&out.stdout).starts_with("{module,t}");
-            assert_eq!(loaded, want, "erl, {count} labels: {}", String::from_utf8_lossy(&out.stdout));
+            assert_eq!(loaded, want, "erl, {count} labels {place}: {}", String::from_utf8_lossy(&out.stdout));
         }
     }
 }
