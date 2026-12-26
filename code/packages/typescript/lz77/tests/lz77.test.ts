@@ -8,6 +8,7 @@
 
 import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
+  Lz77Error,
   compress,
   decode,
   decompress,
@@ -238,8 +239,13 @@ describe("Serialisation", () => {
     }
   });
 
-  it("empty data deserialises to empty array", () => {
-    expect(deserialiseTokens(new Uint8Array())).toEqual([]);
+  it("empty data has no header and is refused", () => {
+    expect(() => deserialiseTokens(new Uint8Array())).toThrow(Lz77Error);
+    expect(() => deserialiseTokens(new Uint8Array())).toThrow(
+      "lz77: the stream is too short to hold a header",
+    );
+    // The empty stream is four zero bytes: a count of nothing.
+    expect(deserialiseTokens(bytes(0, 0, 0, 0))).toEqual([]);
   });
 
   it("compress/decompress all spec vectors", () => {

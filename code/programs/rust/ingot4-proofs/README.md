@@ -697,7 +697,7 @@ until then, and every address is answered. No firmware enforces this yet.
 ### The max-slew warnings
 
 They do not come from `hnl-verilog-votes`: its `sky130_postmap` vote is a Yosys technology-mapping equivalence check with no timing
-or slew analysis, and none of its records mentions slew. They come from a Tiny Tapeout GDS CI run of the wrapper `tt_um_ingot4`
+or slew analysis, and none of its records mentions slew. They come from a Tiny Tapeout GDS CI run of the wrapper `tt_um_ingot4` (since renamed `tt_um_adhithyan15_ingot4`)
 (sky130A, OpenLane 2 / OpenROAD, 2026-12-21; the log is not committed). In it: global-placement `repair_design` found 15 slew and 21 fanout
 violations and fixed them by inserting 55 buffers in 24 nets; `repair_timing` inserted 99 hold buffers for 103 hold-violating endpoints; the
 final checkers report **no setup violation, no hold violation and no max-capacitance violation**, but `Checker.MaxSlewViolations` warns of
@@ -827,6 +827,11 @@ cell correspondence, port bindings and top ports) and binds every `netlist hnlf-
 files of `receipts/` (`claim` and `mutation` lines, the boundary receipt's rows included) to a checked identity. The rung is tested; the assumption stays open. The Yosys vote on the same
 flattener is `hnl-flat-votes`.
 
+* **Every cited identity is bound or refused (#22657).** On a `claim` line an identity may only be the
+  value of `netlist` or `module-sha`, on a `mutation` line only of `netlist`, and it may not appear on any
+  other line. An unknown or misspelled key is refused, and so is a line that writes more identities than
+  were read. A claim line may omit `module-sha` only in the boundary receipt, which the command knows by
+  its place in the fixed list of six receipts, not by the header the file writes about itself.
 * **13 netlists are checked.** Only 2 of them have any hierarchy (the CPU tops, one level deep); the
   eleven blocks are written flat, so for them the check confirms the converter's numbering and naming
   but gives the flattener nothing to rename or bind. The report line of each netlist prints the number

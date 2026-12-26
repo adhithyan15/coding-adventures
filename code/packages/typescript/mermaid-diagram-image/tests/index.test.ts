@@ -487,8 +487,13 @@ describe("createDiagramProvider source bound", () => {
   });
 });
 
+// Loaded at module top level on purpose. Node 22's `node:test` reports a
+// `describe` callback that throws as `not ok` yet counts `fail 0` and exits 0,
+// so a missing or broken fixture read inside one silently drops its tests. A
+// throw during import fails the whole file instead.
+const fixtures = new Map(["flowchart", "state", "sequence"].map((name) => [source(name), envelope(name)]));
+
 describe("createDiagramProvider", () => {
-  const fixtures = new Map(["flowchart", "state", "sequence"].map((name) => [source(name), envelope(name)]));
   const irSource: MermaidIrSource = { envelopeFor: (text) => fixtures.get(text) ?? null };
   const options = { irSource, assetBase: "/site/diagrams" };
 

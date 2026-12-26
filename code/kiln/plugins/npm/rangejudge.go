@@ -223,6 +223,33 @@ func mayQuote(text []uint16) bool {
 	return slices.ContainsFunc(text, func(u uint16) bool { return strings.ContainsRune("\"'`/", rune(u)) })
 }
 
+// quoteScan answers, for one line, "may there be a string or a pattern before
+// unit at?"  Asking by rescanning line[:at] after every run of text costs the
+// square of the line's length (a 200 KiB line without a quote, such as the
+// inside of a template literal, took half a minute).  The answer only ever
+// goes from no to yes as at grows, so each unit is looked at once:
+//
+//	line     a b c " x " d
+//	scanned  ----->|                 found = false
+//	then     ------------>|          found = true, and stays true
+//
+// One value serves the whole line, so the many stretches a map can cut a line
+// into share the work too.  at must not go backwards, which measure's ordered
+// columns ensure; an earlier at would be answered for the furthest one seen,
+// which errs towards counting text.
+type quoteScan struct {
+	line    []uint16
+	scanned int
+	found   bool
+}
+
+func (q *quoteScan) before(at int) bool {
+	if !q.found && at > q.scanned {
+		q.found, q.scanned = mayQuote(q.line[q.scanned:at]), at
+	}
+	return q.found
+}
+
 // allRan reports whether every unit of [from, to) that is not white space ran.
 func allRan(line []uint16, ran []bool, start, from, to int) bool {
 	for i := from; i < to; i++ {
@@ -278,8 +305,9 @@ func measure(s compiledSource, entries []v8Script, built, read kp.Reader) (measu
 	unmapped := 0                  // unexecuted runs the map does not account for
 	var rest []string              // every code line, for "empty"
 	inComment := false             // inside a block comment a segment opened
-	// loose accounts for text no segment covers.
-	loose := func(n, from, to int) {
+	// loose accounts for text no segment covers.  quotes is the line's, and is
+	// shared by every call for that line.
+	loose := func(n, from, to int, quotes *quoteScan) {
 		line := lines[n]
 		if inComment {
 			end := closeOfComment(line, from, to)
@@ -305,7 +333,7 @@ func measure(s compiledSource, entries []v8Script, built, read kp.Reader) (measu
 			// A comment after code is dropped only where the text before it
 			// cannot hold a string or a pattern that merely looks like one.
 			// Otherwise it counts, which can only add uncovered text.
-			if !mayQuote(line[:at]) {
+			if !quotes.before(at) {
 				at, _ = code(line, at, to)
 			}
 		}
@@ -319,6 +347,7 @@ func measure(s compiledSource, entries []v8Script, built, read kp.Reader) (measu
 			rest = append(rest, strings.TrimSpace(string(utf16.Decode(line[at:]))))
 		}
 		done := 0
+		quotes := &quoteScan{line: line}
 		for i, seg := range segments {
 			end := len(line)
 			if i+1 < len(segments) {
@@ -328,12 +357,12 @@ func measure(s compiledSource, entries []v8Script, built, read kp.Reader) (measu
 				return m, errors.New(s.sourceMap + " has a column outside its line, or out of order")
 			}
 			if i == 0 {
-				loose(n, 0, seg.col)
+				loose(n, 0, seg.col, quotes)
 			}
 			done = seg.col
 			inComment = false
 			if !seg.mapped {
-				loose(n, seg.col, end)
+				loose(n, seg.col, end, quotes)
 				continue
 			}
 			if seg.line >= len(sourceLines) || seg.srcCol > len(sourceLines[seg.line]) {
@@ -352,7 +381,7 @@ func measure(s compiledSource, entries []v8Script, built, read kp.Reader) (measu
 			covered[p] = was && allRan(line, ran, starts[n], at, end)
 		}
 		if len(segments) == 0 {
-			loose(n, 0, len(line))
+			loose(n, 0, len(line), quotes)
 		}
 	}
 	for _, p := range order {

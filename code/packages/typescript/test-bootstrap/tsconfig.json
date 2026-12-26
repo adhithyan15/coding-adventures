@@ -18,17 +18,18 @@
     "src/matchers.ts",
     "src/mock.ts",
     "src/never-pass.ts",
-    "src/node.d.ts",
     "src/pbt.ts",
     "src/prng.ts",
+    "src/runner.host.ts",
     "src/runner.ts",
+    "src/sabotage.host.ts",
     "src/sabotage.ts",
     "src/sat.ts",
+    "src/strict_equal.ts",
     "src/tap-out.ts",
     "src/tfv.ts",
     "src/types.ts",
     "src/verdict.ts",
     "src/warrant.ts"
-  ],
-  "include": []
+  ]
 }

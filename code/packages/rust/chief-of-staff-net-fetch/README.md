@@ -50,7 +50,10 @@ this crate ships none, so it holds no ambient time authority.
 
 A long-lived composition that should not carry the resolver and transport
 type parameters can hold an `Arc<dyn Fetcher>` instead. Every `NetFetch` is a
-`Fetcher`, and `fetch` is `execute`.
+`Fetcher`, and `fetch` is `execute_within`.
+
+A caller with a deadline of its own passes the time it has left to
+`execute_within`. The fetch gets the shorter of that and 45 s.
 
 ## Rules worth knowing
 

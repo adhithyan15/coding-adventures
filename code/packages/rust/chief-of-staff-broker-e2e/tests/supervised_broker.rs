@@ -19,12 +19,13 @@ use std::fs;
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use chief_of_staff_broker_launcher::{
-    BrokerKeyFiles, BrokerProgram, KeyFileDeclaration, RelayConfig, VerifiedExecutable,
+    spawn, start_relay_launching, BrokerKeyFiles, BrokerProgram, HostGone, KeyFileDeclaration,
+    PinnedBindingResolver, ReadGate, RelayConfig, ResponseSink, VerifiedExecutable,
 };
 use chief_of_staff_broker_protocol::KeyKind;
 use chief_of_staff_channel_crypto::{
@@ -35,7 +36,9 @@ use chief_of_staff_channel_endpoints::{
     MessageMetadataError, MessageMetadataSource, OriginatorIdentity, ReceiverIdentity,
 };
 use chief_of_staff_channel_store::{AppendRequest, ChannelStore};
-use chief_of_staff_host_control_protocol::{ChannelBinding, ChannelBindingAccess, LaunchBindings};
+use chief_of_staff_host_control_protocol::{
+    ChannelBinding, ChannelBindingAccess, DataPlaneResponse, LaunchBindings,
+};
 use chief_of_staff_host_runtime::{
     sign_agent_package, AgentPackageRuntime, DenoLaunchPlan, PackageKeyType, PackageKeyring,
     TrustedPackageKey,
@@ -44,7 +47,7 @@ use chief_of_staff_pipeline_bindings::{HostPipelineBinding, PipelineId};
 use chief_of_staff_process_supervisor::{
     ChannelBrokers, HostLaunchBindingProvider, HostProgram, LaunchBindingProviderError,
     MonotonicClock, ProcessHostSupervisor, ProcessSupervisorConfig, ProcessSupervisorError,
-    SessionIdSource,
+    SessionIdSource, ThreadPacer,
 };
 use chief_of_staff_secure_host_channel::SessionId;
 use chief_of_staff_service_reconciler::{HostSupervisor, SupervisorObservation, SupervisorPhase};
@@ -353,6 +356,11 @@ impl World {
         bootstrap_timeout: Duration,
         ready_timeout: Duration,
     ) -> ProcessHostSupervisor {
+        let program = broker_program(&self.scratch, broker);
+        self.supervisor_running(program, seed, bootstrap_timeout, ready_timeout)
+    }
+
+    fn keys(&self, seed: &[u8; 32]) -> BrokerKeyFiles {
         let declare = |kind, path| KeyFileDeclaration {
             pipeline_id: pipeline(),
             agent_id: self.agent.clone(),
@@ -360,23 +368,38 @@ impl World {
             kind,
             path,
         };
-        let keys = BrokerKeyFiles::new(vec![
+        BrokerKeyFiles::new(vec![
             declare(
                 KeyKind::OriginatorSigningSeed,
                 self.scratch.key("seed", seed),
             ),
             declare(KeyKind::ChannelMasterKey, self.scratch.key("cmk", &CMK)),
         ])
-        .unwrap();
-        let program = Arc::new(broker_program(&self.scratch, broker));
-        let metadata = Arc::new(Metadata(Mutex::new(
+        .unwrap()
+    }
+
+    fn metadata(&self) -> Arc<Metadata> {
+        Arc::new(Metadata(Mutex::new(
             (1..=10)
                 .map(|n| MessageMetadata {
                     message_id: MessageId::from_uuid_v7(uuid_v7(100 + n)).unwrap(),
                     timestamp_ns: u64::from(n),
                 })
                 .collect(),
-        )));
+        )))
+    }
+
+    /// A supervisor whose brokers are launched from `program`.
+    fn supervisor_running(
+        &self,
+        program: BrokerProgram,
+        seed: &[u8; 32],
+        bootstrap_timeout: Duration,
+        ready_timeout: Duration,
+    ) -> ProcessHostSupervisor {
+        let keys = self.keys(seed);
+        let program = Arc::new(program);
+        let metadata = self.metadata();
         let config = ProcessSupervisorConfig::new(
             HostProgram::new(HOST, std::iter::empty::<&str>()).unwrap(),
             bootstrap_timeout,
@@ -390,6 +413,7 @@ impl World {
             bindings,
             Arc::new(coding_adventures_x3dh::generate_identity_keypair()),
             Arc::new(Clock::default()),
+            Arc::new(ThreadPacer),
             Box::new(Sessions(0)),
         )
         .with_channel_brokers(ChannelBrokers::new(
@@ -504,9 +528,7 @@ fn a_host_s_publish_goes_through_its_own_broker() {
         .package(&[("PUBLISH", result.to_str().unwrap())]);
     let mut supervisor = world.supervisor(&SEED);
     supervisor.start(&registration).unwrap();
-    let broker = supervisor
-        .broker_process_id(registration.host_name())
-        .expect("a broker for the host");
+    let broker = await_broker_id(&supervisor, &registration);
     assert!(alive(broker));
 
     drive_until(&mut supervisor, &registration, || result.is_file());
@@ -560,11 +582,23 @@ fn a_host_that_exits_takes_its_broker_with_it() {
     let registration = world.scratch.package(&[("EXIT_AT_ONCE", "1")]);
     let mut supervisor = world.supervisor(&SEED);
     supervisor.start(&registration).unwrap();
-    let broker = supervisor
-        .broker_process_id(registration.host_name())
-        .unwrap();
+    let broker = await_broker_id(&supervisor, &registration);
     await_phase(&mut supervisor, &registration, exited);
     assert!(!alive(broker), "the broker outlived its host");
+}
+
+/// The broker's process id, once its relay has verified and started it
+/// (issue 22659). No refresh, so a launch that goes on to fail is not ended
+/// here.
+fn await_broker_id(supervisor: &ProcessHostSupervisor, registration: &HostRegistration) -> u32 {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        if let Some(broker) = supervisor.broker_process_id(registration.host_name()) {
+            return broker;
+        }
+        assert!(Instant::now() < deadline, "no broker was started");
+        thread::sleep(Duration::from_millis(5));
+    }
 }
 
 /// The host's and the broker's process ids, just after `start`.
@@ -572,9 +606,7 @@ fn processes(
     supervisor: &mut ProcessHostSupervisor,
     registration: &HostRegistration,
 ) -> (u32, u32) {
-    let broker = supervisor
-        .broker_process_id(registration.host_name())
-        .expect("a broker for the host");
+    let broker = await_broker_id(supervisor, registration);
     let SupervisorObservation::Instance(instance) = supervisor.inspect(registration).unwrap()
     else {
         panic!("the host is gone");
@@ -713,9 +745,7 @@ fn a_broker_that_exits_before_ready_is_a_launch_failure() {
     supervisor.start(&registration).unwrap();
     // It may have exited already, so the ids are read without a refresh
     // having to succeed first.
-    let broker = supervisor
-        .broker_process_id(registration.host_name())
-        .unwrap();
+    let broker = await_broker_id(&supervisor, &registration);
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         if let Err(error) = supervisor.inspect(&registration) {
@@ -785,4 +815,329 @@ fn a_host_with_no_binding_resolution_is_refused() {
         supervisor.start(&registration),
         Err(ProcessSupervisorError::LaunchBindings)
     );
+}
+
+// ---- the broker's disk work, off the lock (issue 22659) --------------------
+
+/// A disk that stalls: once armed, every read of the broker binary waits
+/// until released. It gives up on its own, so that a supervisor that does
+/// wait for the hash fails its assertions instead of hanging the test.
+#[derive(Debug, Default)]
+struct StalledReads {
+    state: Mutex<Stall>,
+    changed: Condvar,
+}
+
+#[derive(Debug, Default)]
+struct Stall {
+    armed: bool,
+    waiting: bool,
+}
+
+impl StalledReads {
+    fn arm(&self) {
+        self.state.lock().unwrap().armed = true;
+    }
+
+    fn release(&self) {
+        self.state.lock().unwrap().armed = false;
+        self.changed.notify_all();
+    }
+
+    /// Wait until a read is being held.
+    fn await_read(&self) {
+        let state = self.state.lock().unwrap();
+        let (_state, timeout) = self
+            .changed
+            .wait_timeout_while(state, Duration::from_secs(30), |state| !state.waiting)
+            .unwrap();
+        assert!(!timeout.timed_out(), "the broker was never read");
+    }
+}
+
+impl ReadGate for StalledReads {
+    fn before_read(&self, _offset: u64) -> std::io::Result<()> {
+        let mut state = self.state.lock().unwrap();
+        if state.armed {
+            state.waiting = true;
+            self.changed.notify_all();
+            let (mut state, timeout) = self
+                .changed
+                .wait_timeout_while(state, Duration::from_secs(20), |state| state.armed)
+                .unwrap();
+            // Given up once, not once per read.
+            if timeout.timed_out() {
+                state.armed = false;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The broker, verified through `reads`, as [`broker_program`] builds it.
+fn gated_program(scratch: &Scratch, reads: Arc<StalledReads>) -> BrokerProgram {
+    #[cfg(windows)]
+    let path = {
+        let copy = scratch.0.join("gated-broker.exe");
+        fs::copy(BROKER, &copy).unwrap();
+        copy
+    };
+    #[cfg(not(windows))]
+    let path = {
+        let _ = scratch;
+        PathBuf::from(BROKER)
+    };
+    let digest = coding_adventures_sha256::sha256(&fs::read(&path).unwrap());
+    let broker = VerifiedExecutable::open_gated(&path, digest, reads).unwrap();
+    #[cfg(target_os = "macos")]
+    return BrokerProgram::new(broker, pinned(SHIM)).unwrap();
+    #[cfg(not(target_os = "macos"))]
+    BrokerProgram::new(broker)
+}
+
+/// The daemon calls the supervisor under its control-plane lock, so hashing
+/// the broker binary, however slow the disk, must not happen under it.
+#[test]
+fn a_slow_broker_hash_does_not_hold_the_supervisors_lock() {
+    let world = World::new();
+    let result = world.scratch.result();
+    let registration = world
+        .scratch
+        .package(&[("PUBLISH", result.to_str().unwrap())]);
+    let reads = Arc::new(StalledReads::default());
+    let timeout = Duration::from_secs(60);
+    let supervisor = Arc::new(Mutex::new(world.supervisor_running(
+        gated_program(&world.scratch, Arc::clone(&reads)),
+        &SEED,
+        timeout,
+        timeout,
+    )));
+    reads.arm();
+    let began = Instant::now();
+    let starter = {
+        let supervisor = Arc::clone(&supervisor);
+        let registration = registration.clone();
+        thread::spawn(move || supervisor.lock().unwrap().start(&registration))
+    };
+    reads.await_read();
+    // The hash is stalled now. The daemon's other calls must still get in.
+    {
+        let mut supervisor = supervisor.lock().unwrap();
+        let observed = supervisor.inspect(&registration).unwrap();
+        assert!(
+            began.elapsed() < Duration::from_secs(10),
+            "the lock was held while the broker was hashed"
+        );
+        assert!(matches!(
+            observed,
+            SupervisorObservation::Instance(instance)
+                if instance.phase() == SupervisorPhase::Starting
+        ));
+        // Nothing has been run from a binary not yet verified.
+        assert_eq!(supervisor.broker_process_id(registration.host_name()), None);
+    }
+    starter.join().unwrap().unwrap();
+
+    reads.release();
+    let mut supervisor = supervisor.lock().unwrap();
+    drive_until(&mut supervisor, &registration, || result.is_file());
+    let answered = fs::read_to_string(&result).unwrap();
+    assert!(answered.starts_with("Published"), "{answered}");
+}
+
+/// A host ended while its broker is still being verified: `stop` does not
+/// wait for the disk, the agent gets no second broker meanwhile, and the
+/// cancelled launch leaves nothing behind.
+#[test]
+fn stopping_during_the_broker_hash_does_not_wait_for_it() {
+    let world = World::new();
+    let registration = world.scratch.package(&[]);
+    let reads = Arc::new(StalledReads::default());
+    let timeout = Duration::from_secs(60);
+    let mut supervisor = world.supervisor_running(
+        gated_program(&world.scratch, Arc::clone(&reads)),
+        &SEED,
+        timeout,
+        timeout,
+    );
+    reads.arm();
+    supervisor.start(&registration).unwrap();
+    reads.await_read();
+    let asked = Instant::now();
+    supervisor.stop(registration.host_name()).unwrap();
+    assert!(
+        asked.elapsed() < Duration::from_secs(1),
+        "stop waited for the hash"
+    );
+    assert!(!supervisor.launch_failed(registration.host_name()));
+    assert_eq!(
+        supervisor.start(&registration),
+        Err(ProcessSupervisorError::BrokerBusy)
+    );
+
+    reads.release();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        match supervisor.start(&registration) {
+            Ok(()) => break,
+            Err(error) => assert_eq!(error, ProcessSupervisorError::BrokerBusy),
+        }
+        assert!(Instant::now() < deadline, "the old launch never finished");
+        thread::sleep(Duration::from_millis(10));
+    }
+    await_phase(&mut supervisor, &registration, running);
+}
+
+struct Unheard;
+
+impl ResponseSink for Unheard {
+    fn deliver(&mut self, _response: DataPlaneResponse) -> Result<(), HostGone> {
+        Err(HostGone)
+    }
+}
+
+/// A broker that arrives after its slot was ended is killed, not kept.
+#[test]
+fn a_broker_that_starts_after_its_slot_was_ended_is_killed() {
+    let world = World::new();
+    let program = broker_program(&world.scratch, SILENT_BROKER);
+    let keys = world.keys(&SEED);
+    let binding = world
+        .bindings
+        .pipeline_binding(&world.scratch.package(&[]))
+        .unwrap();
+    let (started, spawned) = std::sync::mpsc::channel();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let launched = binding.clone();
+    let resolve = binding.clone();
+    let (slot, relay) = start_relay_launching(
+        Box::new(move || {
+            let mut pending = spawn(&program, &launched, &keys)?;
+            started.send(pending.child().id()).unwrap();
+            let _ = released.recv_timeout(Duration::from_secs(20));
+            Ok(pending)
+        }),
+        Arc::clone(&world.backend),
+        world.metadata(),
+        Box::new(PinnedBindingResolver::new(
+            move || Some(resolve.clone()),
+            &binding,
+        )),
+        Box::new(Unheard),
+        RelayConfig::default(),
+        Duration::from_secs(60),
+        Instant::now() + Duration::from_secs(60),
+    )
+    .unwrap();
+    let broker = spawned.recv_timeout(Duration::from_secs(30)).unwrap();
+    assert!(alive(broker));
+    assert!(!slot.end(), "nothing was in the slot yet");
+    release.send(()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !relay.is_finished() {
+        assert!(Instant::now() < deadline, "the relay never ended");
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(slot.id(), None);
+    assert!(!alive(broker), "the late broker was left behind");
+}
+
+/// Refresh until a launch is reported failed, checking that no broker process
+/// was ever held for it.
+#[cfg(unix)]
+fn assert_no_broker_starts(
+    supervisor: &mut ProcessHostSupervisor,
+    registration: &HostRegistration,
+) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        assert_eq!(supervisor.broker_process_id(registration.host_name()), None);
+        match supervisor.inspect(registration) {
+            Err(error) => {
+                assert_eq!(error, ProcessSupervisorError::BrokerLaunch);
+                break;
+            }
+            Ok(_) => assert!(Instant::now() < deadline, "the launch never failed"),
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert!(supervisor.launch_failed(registration.host_name()));
+}
+
+/// A copy of `source` at `name` in the scratch directory. Made by `cp`, so
+/// that no descriptor open for writing is ever in this process, where another
+/// test's fork could carry it into the exec (`ETXTBSY`).
+#[cfg(unix)]
+fn copied(scratch: &Scratch, source: &str, name: &str) -> PathBuf {
+    let copy = scratch.0.join(name);
+    let status = std::process::Command::new("cp")
+        .arg(source)
+        .arg(&copy)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    copy
+}
+
+/// Linux executes the descriptor that was hashed, so a different file put at
+/// the path afterwards is not what runs.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_binary_swapped_in_after_verification_is_not_what_runs() {
+    let world = World::new();
+    let result = world.scratch.result();
+    let registration = world
+        .scratch
+        .package(&[("PUBLISH", result.to_str().unwrap())]);
+    let path = copied(&world.scratch, BROKER, "swapped-broker");
+    let program = BrokerProgram::new(pinned(path.to_str().unwrap()));
+    // A broker that exits at once, under the verified one's name.
+    let other = copied(&world.scratch, EXITING_BROKER, "other-broker");
+    fs::rename(&other, &path).unwrap();
+    let timeout = Duration::from_secs(10);
+    let mut supervisor = world.supervisor_running(program, &SEED, timeout, timeout);
+    supervisor.start(&registration).unwrap();
+    drive_until(&mut supervisor, &registration, || result.is_file());
+    let answered = fs::read_to_string(&result).unwrap();
+    assert!(answered.starts_with("Published"), "{answered}");
+}
+
+/// The same file rewritten in place keeps the descriptor but not the bytes,
+/// so the hash before each launch must refuse it.
+#[cfg(unix)]
+#[test]
+fn a_binary_modified_in_place_after_verification_is_refused() {
+    let world = World::new();
+    let result = world.scratch.result();
+    let registration = world
+        .scratch
+        .package(&[("PUBLISH", result.to_str().unwrap())]);
+    let path = copied(&world.scratch, BROKER, "modified-broker");
+    #[cfg(target_os = "linux")]
+    let program = BrokerProgram::new(pinned(path.to_str().unwrap()));
+    #[cfg(target_os = "macos")]
+    let program = BrokerProgram::new(pinned(path.to_str().unwrap()), pinned(SHIM)).unwrap();
+    let mut bytes = fs::read(&path).unwrap();
+    let last = bytes.len() - 1;
+    bytes[last] ^= 1;
+    fs::write(&path, bytes).unwrap();
+    let timeout = Duration::from_secs(10);
+    let mut supervisor = world.supervisor_running(program, &SEED, timeout, timeout);
+    supervisor.start(&registration).unwrap();
+    assert_no_broker_starts(&mut supervisor, &registration);
+    assert!(!result.exists(), "the host ran without a verified broker");
+}
+
+/// The secret-directory check now runs on the relay thread; it still keeps
+/// any broker from starting.
+#[cfg(unix)]
+#[test]
+fn a_key_directory_open_to_others_starts_no_broker() {
+    let world = World::new();
+    let registration = world.scratch.package(&[]);
+    let mut supervisor = world.supervisor(&SEED);
+    fs::set_permissions(&world.scratch.0, fs::Permissions::from_mode(0o755)).unwrap();
+    supervisor.start(&registration).unwrap();
+    assert_no_broker_starts(&mut supervisor, &registration);
+    fs::set_permissions(&world.scratch.0, fs::Permissions::from_mode(0o700)).unwrap();
 }

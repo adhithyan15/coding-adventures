@@ -131,7 +131,25 @@ naming it.
 ## Configurations and manifests
 
 One strict reader (`strict.go`) reads them all: keys are exact, a repeated key
-or a known key in another case is refused. A `tsconfig` may hold only the keys
+or a known key in another case is refused.
+
+A manifest may have only these fields (`manifestKeys`): the descriptive ones,
+`scripts`, `bin`, `files`, `exports`, `imports`, and `dependencies`,
+`devDependencies`, `optionalDependencies`, `peerDependencies` and `overrides`.
+Any other, `acceptDependencies`, `workspaces`, `bundleDependencies` and
+`peerDependenciesMeta` among them, is refused. Every dependency name and
+override key is a lower-case ASCII package name, since the package manager
+folds case. `dependencies` and `devDependencies` may not take one name from two
+places, and no other field may give a `file:` dependency a different spec.
+
+Every other spec, in all four fields and in `overrides`, is a version or a range
+of versions (`versionRange`). URLs, git addresses, `npm:` aliases,
+`workspace:`, `link:`, local paths and archives, dist-tags and the empty spec
+are refused: `npm ci` follows such a spec instead of the lockfile when the
+version it finds matches. The lockfile's own entries are held to the same rule,
+since it follows their specs too.
+
+A `tsconfig` may hold only the keys
 `$schema`, `extends`, `files`, `include`, `exclude`, `references` and
 `compilerOptions` (the three lists empty), and is `strict` itself or by what it
 extends. The compiler options taken:
@@ -158,7 +176,16 @@ package may have no `.npmrc` or `npm-shrinkwrap.json`. The lockfile is version
 3, every package in it has one `sha512-` integrity and the registry's own
 address for its name and version
 (`https://registry.npmjs.org/<name>/-/<base>-<version>.tgz`; aliases are
-refused), and a link goes only to a declared sibling.
+refused).
+
+The lockfile is what the install does, so it is checked for the outcome, not
+only the manifest. Each `file:` dependency of the manifest beside it is
+`node_modules/<name>`, exactly `{"resolved": "<its directory>", "link": true}`.
+Any other entry installed under that name, at any depth and in any letter case,
+is refused, and so is any other link. A sibling's lockfile is held to its own
+`file:` dependencies and may not give the built package's names to anything
+else. A sibling's own entry (`../<dir>`) may hold no address, other name or
+link, and no installed name part ends in `.` or `~`.
 
 ## Never-pass
 
@@ -176,9 +203,13 @@ rule runs it yet: the test library's preload is not on the main branch.
 - V8 has no counter for some skipped code, so it reads as covered: the rest of
   a block after anything that throws, the unneeded right side of `??=`, `||=`
   and `&&=`, an unused default of a parameter or destructuring, arguments after
-  one that throws, and the update of a loop that always leaves from its body.
+  one that throws, the update of a loop that always leaves from its body or
+  never runs it, and the condition of a `do`-`while` that the body always
+  leaves.
   The amount is **not bounded** by the 95% threshold. The tracer slice is the
-  place to close it; the `gaps` fixture pins it.
+  place to close it; the `gaps` fixture pins it. The fixtures change only when
+  `testdata/range/generate.sh` is run; a test fails if they were not made by
+  the pinned Node, so run it whenever the pin moves.
 - Under 5% of a file may stay unexecuted, and added covered code raises the
   share. A long literal is one position.
 - The checks on sources are textual. A directive or loader name assembled at

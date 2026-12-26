@@ -12,11 +12,18 @@ import ts from "typescript";
 import { expect } from "../dist/matchers.js";
 
 // What `src/` may import: its own files, plus these two node modules, each only
-// where it is needed (`node.d.ts` declares their types).  Anything else, `fs` or
-// `node:child_process` under any spelling, is refused without being listed.
+// in its own `*.host.ts` file.  Anything else, `fs` or `node:child_process`
+// under any spelling, is refused without being listed.
 const ALLOWED: ReadonlyMap<string, readonly string[]> = new Map([
-  ["node:test", ["runner.ts", "node.d.ts"]],
-  ["node:async_hooks", ["sabotage.ts", "node.d.ts"]],
+  ["node:test", ["runner.host.ts"]],
+  ["node:async_hooks", ["sabotage.host.ts"]],
+]);
+
+// The core must not reach a host module through a host file either.  Only the
+// two composition points may import one.
+const WIRING: ReadonlyMap<string, readonly string[]> = new Map([
+  ["./runner.host.js", ["index.ts"]],
+  ["./sabotage.host.js", ["never-pass.ts"]],
 ]);
 
 // Host globals need no import, so they are banned as words.  Comments are
@@ -60,7 +67,10 @@ function violations(sources: ReadonlyMap<string, string>): string[] {
     const file = parse(name, text);
     for (const specifier of specifiers(file)) {
       const relative = specifier.startsWith("./") || specifier.startsWith("../");
-      if (!relative && !ALLOWED.get(specifier)?.includes(name)) found.push(`${name}: import ${specifier}`);
+      const allowed = relative
+        ? !specifier.includes(".host.") || WIRING.get(specifier)?.includes(name) === true
+        : ALLOWED.get(specifier)?.includes(name) === true;
+      if (!allowed) found.push(`${name}: import ${specifier}`);
     }
     const stripped = ts.createPrinter({ removeComments: true }).printFile(file);
     for (const [label, pattern] of BANNED) {
@@ -105,6 +115,10 @@ describe("src/ is free of ambient host services", () => {
       ["import-type.ts", 'type S = import("node:http").Server;', "import node:http"],
       ["package.ts", 'import x from "left-pad";', "import left-pad"],
       ["misplaced.ts", 'import { it } from "node:test";', "import node:test"],
+      ["runner.ts", 'import nodeTest from "node:test";', "import node:test"],
+      ["sabotage.ts", 'import { createHook } from "node:async_hooks";', "import node:async_hooks"],
+      ["matchers.ts", 'import { it } from "./runner.host.js";', "import ./runner.host.js"],
+      ["harness.ts", 'export * from "./sabotage.host.js";', "import ./sabotage.host.js"],
       ["hooks.ts", 'import { createHook } from "node:async_hooks";', "import node:async_hooks"],
       ["fetch.ts", 'void fetch("http://x");', "fetch"],
       ["clock.ts", "const t = Date.now();", "Date.now"],
@@ -124,8 +138,10 @@ describe("src/ is free of ambient host services", () => {
 
   it("relative imports and the two allowed modules in their own files pass", () => {
     const fine = new Map([
-      ["runner.ts", 'import nodeTest from "node:test";\nimport { x } from "./x.js";\nisMockFunction(x);'],
-      ["sabotage.ts", 'import { createHook } from "node:async_hooks";'],
+      ["runner.host.ts", 'import nodeTest from "node:test";\nimport { x } from "./x.js";\nisMockFunction(x);'],
+      ["sabotage.host.ts", 'import { createHook } from "node:async_hooks";'],
+      ["index.ts", 'export * from "./runner.host.js";'],
+      ["never-pass.ts", 'import { asyncHost } from "./sabotage.host.js";'],
     ]);
     expect(violations(fine)).toEqual([]);
   });

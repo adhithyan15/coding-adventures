@@ -11,6 +11,7 @@ use core::fmt::{self, Display, Formatter};
 use parser::grammar_parser::{ASTNodeOrToken, GrammarASTNode};
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::{IpAddr, SocketAddr};
+use std::num::NonZeroUsize;
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
@@ -980,9 +981,26 @@ pub struct DataPlaneConfig {
     channel_keys: Vec<ChannelKeyConfig>,
     ollama_models: Vec<OllamaModelConfig>,
     smart_home_tool_grants: Vec<SmartHomeToolGrantConfig>,
+    tool_workers: Option<NonZeroUsize>,
 }
 
+/// Model-tool workers when `[data_plane] tool_workers` is absent.
+///
+/// A host has one request outstanding at a time, so this many hosts can be in
+/// a tool call at once, less any worker still held by a call that overran its
+/// deadline.
+pub const DEFAULT_TOOL_WORKERS: usize = 16;
+
+/// The most model-tool workers that may be configured. Each is a thread.
+pub const MAX_TOOL_WORKERS: usize = 256;
+
 impl DataPlaneConfig {
+    /// The size of the bounded pool that model-tool calls run on.
+    pub fn tool_workers(&self) -> NonZeroUsize {
+        self.tool_workers
+            .unwrap_or_else(|| NonZeroUsize::new(DEFAULT_TOOL_WORKERS).unwrap_or(NonZeroUsize::MIN))
+    }
+
     /// Return exact file-backed directional channel-key declarations.
     pub fn channel_keys(&self) -> &[ChannelKeyConfig] {
         &self.channel_keys
@@ -1629,6 +1647,10 @@ pub fn parse_config(source: &str) -> Result<ChiefConfig, ConfigError> {
                 .map(parse_smart_home_tool_grants)
                 .transpose()?
                 .unwrap_or_default(),
+            tool_workers: document
+                .take_optional(DATA_PLANE, "tool_workers")
+                .map(parse_tool_workers)
+                .transpose()?,
         }
     } else {
         DataPlaneConfig::default()
@@ -2149,6 +2171,14 @@ fn bounded_pairing_secret_length(value: RawValue) -> Result<usize, ConfigError> 
         return Err(ConfigError::InvalidValue);
     }
     usize::try_from(value).map_err(|_| ConfigError::InvalidValue)
+}
+
+fn parse_tool_workers(value: RawValue) -> Result<NonZeroUsize, ConfigError> {
+    usize::try_from(positive_integer(value)?)
+        .ok()
+        .filter(|workers| *workers <= MAX_TOOL_WORKERS)
+        .and_then(NonZeroUsize::new)
+        .ok_or(ConfigError::InvalidValue)
 }
 
 fn expect_string(value: RawValue) -> Result<String, ConfigError> {
@@ -3134,6 +3164,30 @@ smart_home_tool_grants = [
             )),
             Err(ConfigError::Unknown)
         );
+    }
+
+    /// D18S P2.6d-4: the model-tool pool is bounded, with a default.
+    #[test]
+    fn the_tool_worker_pool_is_bounded_and_has_a_default() {
+        let source = |line: &str| {
+            format!("{VALID}\n[data_plane]\nchannel_keys = []\nollama_models = []\n{line}\n")
+        };
+        let size = |line: &str| {
+            parse_config(&source(line)).map(|config| config.data_plane().tool_workers().get())
+        };
+        assert_eq!(size(""), Ok(DEFAULT_TOOL_WORKERS));
+        assert_eq!(
+            parse_config(VALID)
+                .unwrap()
+                .data_plane()
+                .tool_workers()
+                .get(),
+            DEFAULT_TOOL_WORKERS
+        );
+        assert_eq!(size("tool_workers = 1"), Ok(1));
+        assert_eq!(size("tool_workers = 256"), Ok(MAX_TOOL_WORKERS));
+        assert_eq!(size("tool_workers = 0"), Err(ConfigError::InvalidValue));
+        assert_eq!(size("tool_workers = 257"), Err(ConfigError::InvalidValue));
     }
 
     #[test]

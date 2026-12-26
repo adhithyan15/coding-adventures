@@ -7,6 +7,8 @@
  */
 import { describe, it } from "node:test";
 import * as assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import * as vm from "node:vm";
 
 import {
   SplitMix64,
@@ -23,6 +25,10 @@ import {
   type PbtOptions,
   type Verdict,
 } from "../dist/index.js";
+import { INTRINSICS, createOptionReader } from "../dist/pbt.js";
+
+// Captured when this file loads, to compare the production record against.
+const originalHasOwn = Object.hasOwn;
 
 /** The message of a verdict that must be a failure with the given id. */
 function failure(verdict: Verdict, id: string): string {
@@ -33,17 +39,46 @@ function failure(verdict: Verdict, id: string): string {
 }
 
 describe("a property that never ran is not a pass", () => {
-  for (const numTests of [0, -1, 0.5, Number.NaN]) {
-    it(`numTests=${numTests} fails as exhausted without evaluating`, () => {
+  const rejected: [string, unknown, string][] = [
+    ["0", 0, "got 0"],
+    ["-1", -1, "got -1"],
+    ["0.5", 0.5, "got 0.5"],
+    ["1.5", 1.5, "got 1.5"],
+    ["NaN", Number.NaN, "got NaN"],
+    ["Infinity", Number.POSITIVE_INFINITY, "got Infinity"],
+    ["2^53", 2 ** 53, "got 9007199254740992"],
+    ["the string 5", "5", "got of type string"],
+    ["true", true, "got of type boolean"],
+    ["null", null, "got of type object"],
+    ["a bigint", 5n, "got of type bigint"],
+    ["a symbol", Symbol("five"), "got of type symbol"],
+  ];
+  for (const [name, numTests, got] of rejected) {
+    it(`numTests=${name} fails as exhausted without generating or evaluating`, () => {
       let calls = 0;
-      const verdict = checkProperty(1n, { numTests }, () => 1, () => {
-        calls++;
-        return true;
-      });
-      assert.match(failure(verdict, FID_EXHAUSTED), /no cases were evaluated/);
+      const verdict = checkProperty(
+        1n,
+        { numTests } as PbtOptions,
+        () => ++calls,
+        () => {
+          calls++;
+          return true;
+        },
+      );
+      assert.equal(
+        failure(verdict, FID_EXHAUSTED),
+        `no cases were evaluated: numTests must be a safe integer of at least 1, ${got}`,
+      );
       assert.equal(calls, 0);
     });
   }
+
+  it("numTests=1 evaluates exactly once", () => {
+    let calls = 0;
+    const verdict = checkProperty(1n, { numTests: 1 }, () => ++calls, () => true);
+    assert.equal(verdict.status, "pass");
+    assert.equal(calls, 1);
+  });
 
   it("assertProperty throws for numTests=0", () => {
     assert.throws(
@@ -136,31 +171,166 @@ describe("CI mode says nothing that was thrown", () => {
   });
 });
 
-describe("CI mode defaults from the CI environment variable", () => {
-  /** Run one failing check while `globalThis.process` is replaced. */
-  function messageWith(host: unknown): string {
-    const original = Object.getOwnPropertyDescriptor(globalThis, "process")!;
-    Object.defineProperty(globalThis, "process", { value: host, configurable: true, writable: true });
-    try {
-      return failure(checkProperty(1n, {}, () => 100, () => false), FID_COUNTEREXAMPLE);
-    } finally {
-      Object.defineProperty(globalThis, "process", original);
-    }
+describe("CI mode is injected and fails closed (VER05a §6.1)", () => {
+  /** The failure message of a falsified property under `options`. */
+  const message = (options: PbtOptions): string =>
+    failure(checkProperty(1n, options, () => 100, () => false), FID_COUNTEREXAMPLE);
+
+  /**
+   * Evaluate the built engine in a context this test creates, where `process`
+   * is a getter that counts its reads.  The engine has no imports, so its
+   * source runs as a script once the `export` keywords are removed.
+   */
+  function sandboxed() {
+    let reads = 0;
+    const sandbox = Object.defineProperty({}, "process", {
+      get() {
+        reads++;
+        return { env: { CI: "" } };
+      },
+    });
+    const context = vm.createContext(sandbox);
+    const built = readFileSync(new URL("../dist/pbt.js", import.meta.url), "utf-8");
+    assert.doesNotMatch(built, /^import\b/m);
+    const engine = vm.runInContext(
+      `${built.replace(/^export (?=const |class |function )/gm, "")}\n;({ checkProperty })`,
+      context,
+    ) as { checkProperty: typeof checkProperty };
+    return { engine, context, reads: () => reads };
   }
 
-  it("redacts when CI is set", () => {
-    const message = messageWith({ env: { CI: "true" } });
-    assert.match(message, /repro-fnv: [0-9a-f]{16}/);
-    assert.doesNotMatch(message, /100/);
+  const REDACTED = "property falsified after 1 iterations (shrunk in 0 steps)";
+
+  it("shows the witness only when isCi is false", () => {
+    assert.match(message({ isCi: false }), /minimal=100/);
   });
 
-  it("shows the witness when CI is unset", () => {
-    assert.match(messageWith({ env: {} }), /minimal=100/);
+  for (const isCi of [true, undefined, null, 0, "false"]) {
+    it(`redacts when isCi is ${JSON.stringify(isCi) ?? "absent"}`, () => {
+      const text = message({ isCi } as PbtOptions);
+      assert.equal(text, REDACTED);
+    });
+  }
+
+  it("ignores an inherited isCi", () => {
+    // Prototype chains this test builds: one level, and two.
+    const near = Object.create({ isCi: false }) as PbtOptions;
+    const far = Object.create(Object.create({ isCi: false })) as PbtOptions;
+    for (const options of [{}, near, far]) {
+      assert.equal(message(options), REDACTED);
+    }
   });
 
-  it("shows the witness on a host with no process object", () => {
-    assert.match(messageWith(undefined), /minimal=100/);
+  it("never reads the host environment", () => {
+    const { engine, context, reads } = sandboxed();
+    const run = (options: PbtOptions): string =>
+      (engine.checkProperty(1n, options, () => 100, () => false) as { message: string }).message;
+    const text = run({});
+    assert.match(run({ isCi: false }), /minimal=100/);
+    assert.equal(reads(), 0);
+    assert.equal(text, REDACTED);
+    // Negative control: the counter does see a read.
+    vm.runInContext("process; globalThis.process", context);
+    assert.equal(reads(), 2);
   });
+});
+
+describe("a hostile thrown value still yields a verdict (VER05a §6.3)", () => {
+  const hostile: [string, () => unknown][] = [
+    [
+      "a Proxy whose getPrototypeOf trap throws",
+      () =>
+        new Proxy(
+          {},
+          {
+            getPrototypeOf() {
+              throw new Error("trap-secret");
+            },
+          },
+        ),
+    ],
+    ["an object with no prototype", () => Object.create(null)],
+    [
+      "an Error whose message getter throws",
+      () =>
+        Object.defineProperty(new Error(), "message", {
+          get() {
+            throw new Error("getter-secret");
+          },
+        }),
+    ],
+  ];
+
+  for (const [name, make] of hostile) {
+    for (const isCi of [true, false]) {
+      const suffix = isCi ? "" : ": [unprintable thrown value]";
+
+      it(`from a generator: ${name}, isCi=${isCi}`, () => {
+        const verdict = checkProperty(1n, { isCi }, () => {
+          throw make();
+        }, () => true);
+        assert.equal(failure(verdict, FID_EXHAUSTED), `generator error at iteration 1${suffix}`);
+      });
+
+      it(`from a property: ${name}, isCi=${isCi}`, () => {
+        const verdict = checkProperty(1n, { isCi }, () => 1, () => {
+          throw make();
+        });
+        assert.equal(failure(verdict, FID_PANIC), `property evaluation panicked at iteration 1${suffix}`);
+      });
+    }
+  }
+});
+
+describe("the shrink step count is checked before it is printed", () => {
+  const secret = "secret-steps-7777";
+  for (const steps of [secret, 1.5, Number.NaN, Number.POSITIVE_INFINITY, undefined]) {
+    for (const isCi of [true, false]) {
+      it(`prints 0 for ${String(steps)}, isCi=${isCi}`, () => {
+        const verdict = checkProperty(
+          1n,
+          { numTests: 1, isCi },
+          () => 100,
+          () => false,
+          () => [10, steps as number],
+        );
+        const text = failure(verdict, FID_COUNTEREXAMPLE);
+        assert.match(text, isCi ? /shrunk in 0 steps/ : /after 0 shrink steps/);
+        assert.ok(!text.includes(secret));
+      });
+    }
+  }
+});
+
+describe("the shrink step count is clamped to the limit (VER05a §6.4)", () => {
+  const cases: [number | undefined, number, number][] = [
+    // maxShrinkSteps, reported by the shrinker, printed
+    [undefined, 4242, 1000],
+    [undefined, -7, 0],
+    [undefined, 1000, 1000],
+    [5, 4242, 5],
+    [5, 3, 3],
+    [0, 3, 0],
+    [2000, 1500, 1500],
+    [Number.NaN, 4242, 1000],
+    [-1, 4242, 1000],
+    [Number.POSITIVE_INFINITY, 4242, 1000],
+  ];
+  for (const [maxShrinkSteps, reported, printed] of cases) {
+    for (const isCi of [true, false]) {
+      it(`limit ${maxShrinkSteps}, reported ${reported}, isCi=${isCi}`, () => {
+        const verdict = checkProperty(
+          1n,
+          { numTests: 1, isCi, maxShrinkSteps },
+          () => 100,
+          () => false,
+          () => [10, reported],
+        );
+        const words = isCi ? `shrunk in ${printed} steps` : `after ${printed} shrink steps`;
+        assert.ok(failure(verdict, FID_COUNTEREXAMPLE).includes(words));
+      });
+    }
+  }
 });
 
 describe("reporting a value that cannot be serialised", () => {
@@ -221,5 +391,141 @@ describe("shrinker branches", () => {
 
   it("simulateReplay refuses a property nothing falsifies", () => {
     assert.throws(() => simulateReplay(1n, () => true), /not falsified within 1000 draws/);
+  });
+});
+
+describe("every option is an own property (VER05a §6.5)", () => {
+  /** Options that inherit `inherited` and own only what `own` lists. */
+  const inheriting = (inherited: PbtOptions, own: PbtOptions = {}): PbtOptions =>
+    Object.assign(Object.create(inherited) as PbtOptions, own);
+
+  const calls = (options: PbtOptions): number => {
+    let count = 0;
+    checkProperty(1n, options, () => ++count, () => true);
+    return count;
+  };
+
+  it("ignores an inherited numTests", () => {
+    assert.equal(calls(inheriting({ numTests: 3 })), 100);
+    assert.equal(calls(inheriting(inheriting({ numTests: 7 }))), 100);
+    assert.equal(calls(inheriting({ numTests: 3 }, { numTests: 5 })), 5);
+  });
+
+  it("does not let an inherited maxShrinkSteps widen the step count or reach the shrinker", () => {
+    let given: number | undefined;
+    const options = inheriting({ maxShrinkSteps: 1_000_000 }, { numTests: 1 });
+    const verdict = checkProperty(1n, options, () => 100, () => false, (_value, _prop, maxSteps) => {
+      given = maxSteps;
+      return [10, 999_999];
+    });
+    assert.equal(given, 1000);
+    assert.match(failure(verdict, FID_COUNTEREXAMPLE), /shrunk in 1000 steps/);
+  });
+
+  it("ignores an inherited seed in assertProperty", () => {
+    const seen: bigint[] = [];
+    assertProperty(Gen.u64(), (x) => {
+      seen.push(x);
+    }, inheriting({ seed: 7n }));
+    assert.equal(seen[0], new SplitMix64(42n).nextU64());
+  });
+
+  it("uses an own seed in assertProperty", () => {
+    const seen: bigint[] = [];
+    assertProperty(Gen.u64(), (x) => {
+      seen.push(x);
+    }, { seed: 7n, numTests: 1 });
+    assert.deepEqual(seen, [new SplitMix64(7n).nextU64()]);
+  });
+});
+
+describe("the own-property check is the one captured at load (VER05a §6.5)", () => {
+  it("asks only the record it is given", () => {
+    const asked: PropertyKey[] = [];
+    const trusting = createOptionReader({
+      hasOwn: (_target, name) => {
+        asked.push(name);
+        return true;
+      },
+    });
+    assert.equal(trusting(Object.create({ numTests: 3 }) as PbtOptions, "numTests"), 3);
+    const refusing = createOptionReader({ hasOwn: () => false });
+    assert.equal(refusing({ numTests: 3 }, "numTests"), undefined);
+    assert.deepEqual(asked, ["numTests"]);
+  });
+
+  it("defaults to Object.hasOwn as it was at load, in a frozen record", () => {
+    assert.equal(Object.isFrozen(INTRINSICS), true);
+    assert.deepEqual(Object.keys(INTRINSICS), ["hasOwn"]);
+    assert.equal(INTRINSICS.hasOwn, originalHasOwn);
+    assert.equal(createOptionReader()(Object.create({ numTests: 3 }) as PbtOptions, "numTests"), undefined);
+  });
+});
+
+describe("a throwing maxShrinkSteps getter (VER05a §6.4)", () => {
+  for (const isCi of [true, false]) {
+    it(`still returns a verdict and shrinks with 1000, isCi=${isCi}`, () => {
+      const options: PbtOptions = {
+        numTests: 1,
+        isCi,
+        get maxShrinkSteps(): number {
+          throw new Error("getter-secret");
+        },
+      };
+      let given: number | undefined;
+      const verdict = checkProperty(1n, options, () => 100, () => false, (_value, _prop, maxSteps) => {
+        given = maxSteps;
+        return [10, 4242];
+      });
+      assert.equal(given, 1000);
+      const text = failure(verdict, FID_COUNTEREXAMPLE);
+      assert.ok(text.includes(isCi ? "shrunk in 1000 steps" : "minimal=10 after 1000 shrink steps"));
+      assert.ok(!text.includes("getter-secret"));
+    });
+  }
+});
+
+describe("every option is read before the property runs (VER05a §6.5)", () => {
+  it("does not let the property widen maxShrinkSteps", () => {
+    const options: PbtOptions = { numTests: 1 };
+    let given: number | undefined;
+    const property = (): boolean => {
+      options.maxShrinkSteps = 1_000_000_000;
+      return false;
+    };
+    checkProperty(1n, options, () => 100, property, (_value, _prop, maxSteps) => {
+      given = maxSteps;
+      return [10, 1];
+    });
+    assert.equal(given, 1000);
+  });
+
+  it("reads each option exactly once, also when the property passes", () => {
+    const reads: string[] = [];
+    const options = {
+      get numTests() {
+        reads.push("numTests");
+        return 3;
+      },
+      get isCi() {
+        reads.push("isCi");
+        return true;
+      },
+      get maxShrinkSteps() {
+        reads.push("maxShrinkSteps");
+        return 5;
+      },
+    };
+    checkProperty(1n, options, () => 100, () => true);
+    assert.deepEqual(reads, ["numTests", "isCi", "maxShrinkSteps"]);
+  });
+});
+
+describe("the CI report never serialises the input (VER05a §6.6)", () => {
+  it("does not call toJSON", () => {
+    let serialised = 0;
+    const value = { toJSON: () => ++serialised };
+    checkProperty(1n, { numTests: 1, isCi: true }, () => value, () => false);
+    assert.equal(serialised, 0);
   });
 });

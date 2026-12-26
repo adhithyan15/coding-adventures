@@ -388,3 +388,37 @@ fn a_forged_commit_graph_cannot_hide_a_changed_package() {
         pairs(&[("python/b", "changed")])
     );
 }
+
+#[test]
+fn a_caller_git_variables_cannot_redirect_the_plan() {
+    // A second repository whose branch changed python/a, while the one being
+    // built changed python/b. The caller's GIT_DIR, GIT_WORK_TREE and
+    // GIT_INDEX_FILE all point at the second.
+    let repo = Repo::new("redirected");
+    repo.write("code/packages/python/b/BUILD", "echo b\necho b2\n");
+    repo.commit("b");
+    let other = Repo::new("redirect_target");
+    other.write("code/packages/python/a/BUILD", "echo a\necho a2\n");
+    other.commit("a");
+    let git_dir = other.dir.join(".git");
+    let index = git_dir.join("index");
+    let env = [
+        ("GIT_DIR", git_dir.to_str().unwrap()),
+        ("GIT_WORK_TREE", other.dir.to_str().unwrap()),
+        ("GIT_INDEX_FILE", index.to_str().unwrap()),
+    ];
+    // Negative control: a plain git run in `repo` now answers for `other`.
+    let redirected = Command::new("git")
+        .current_dir(&repo.dir)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .envs(env)
+        .args(["diff", "--name-only", "base", "HEAD", "--"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&redirected.stdout).trim(),
+        "code/packages/python/a/BUILD"
+    );
+    assert_eq!(repo.plan_with_env(&env), pairs(&[("python/b", "changed")]));
+}

@@ -1,6 +1,7 @@
 import { types as utilTypes } from "node:util";
 import { isLogicalIdShape } from "@coding-adventures/forme-identity";
 import { parseFragment } from "parse5";
+import { boundedTreeAdapter, HtmlNodeBudgetExceededError, MAX_BODY_NODES } from "./bounded-tree-adapter.js";
 import {
   canonicalInteractivityDocument,
   validateInteractivityDocument,
@@ -278,18 +279,29 @@ export function collectElementIdCounts(
   const counts = new Map<string, number>();
   // Plain parse5 tree construction. Since 8.1.1 parse5 indexes its stack of
   // open elements, so the per-token "is a <p> open?" search takes constant
-  // time and deeply nested documents parse in linear time.
-  const fragment = parseFragment(html);
+  // time and deeply nested documents parse in linear time. The number of nodes
+  // is another matter: a short input can ask for millions, and cloned elements
+  // carry their attributes with them, so the tree adapter stops the parse at the
+  // node and attribute budgets (see bounded-tree-adapter.ts).
+  const fragment = parseFragment(html, { treeAdapter: boundedTreeAdapter(MAX_BODY_NODES) });
   type HtmlNode = { readonly nodeName: string; readonly attrs?: readonly { readonly name: string; readonly value: string }[]; readonly childNodes?: readonly unknown[] };
   const stack: HtmlNode[] = [fragment as typeof fragment & HtmlNode];
   let visited = 0;
+  // Every clone parse5 makes of one start tag shares that tag's attribute list,
+  // so search each list once, not once per node. The attribute budget already
+  // bounds the product; this keeps the walk from repeating that work.
+  const idByAttrs = new WeakMap<object, string | undefined>();
+  const idOf = (attrs: NonNullable<HtmlNode["attrs"]>): string | undefined => {
+    if (!idByAttrs.has(attrs)) idByAttrs.set(attrs, attrs.find(attribute => attribute.name === "id")?.value);
+    return idByAttrs.get(attrs);
+  };
   while (stack.length !== 0) {
     const node = stack.pop()!;
-    if (++visited > 1_000_000) {
-      throw new Error("forme-render-static: interactive rendered body exceeds the 1000000-node traversal budget");
-    }
+    // Defence in depth: the adapter above should have stopped the parse first.
+    // This walk also counts the fragment root, so it is one node stricter.
+    if (++visited > MAX_BODY_NODES) throw new HtmlNodeBudgetExceededError();
     if (node.nodeName === "#template") continue;
-    const id = node.attrs?.find(attribute => attribute.name === "id")?.value;
+    const id = node.attrs === undefined ? undefined : idOf(node.attrs);
     if (id !== undefined && (wanted === undefined || wanted.has(id))) {
       counts.set(id, (counts.get(id) ?? 0) + 1);
     }

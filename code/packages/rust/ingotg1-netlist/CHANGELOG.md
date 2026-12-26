@@ -29,6 +29,25 @@
   flipped, `go` ignored, reserved byte promoted to `MSET`) and a 39-mutant single-cell sweep
   with no survivor; a clocked comparison with the ISA model (64 x 400 cycles with resets);
   hostile-input tests. Library line coverage 99% under `cargo tarpaulin`.
+- Slice **G1-06**, the whole chip: `build_top(lanes, w)` (module `tt_um_ingot_g1`, the Tiny
+  Tapeout ports of spec section 5), `ig1_lead` (the glue on the generic `vga-timing` brick:
+  slot strobes, the 16-clock lead of `g`, `X` per lane, `Y`, `F`, `grp`, `frm`, the `hold`
+  synchroniser; `lead`, `lead_module`, `LeadCfg`) and `TopGpu` (the simulation harness: up to 64
+  external ROM images, one per simulator lane; `release`, `tick`, `pins`, `colour`, `syncs`,
+  `seek`). 1,849 cells and 229 flip-flops at (4, 8); 1,079 and 139 at (2, 8).
+- Tests: S1..S6, T1, T2 against the closed form and the ISA model on the netlist; the
+  glue at every reachable `(h, v)` and a single-cell fault sweep; pins, reset, hold, twin and
+  4-bit instance.
+- Dependencies added: `hnl-bricks-io` (the brick), and `hardware-vm` and `gate-netlist-format`
+  move from dev-dependencies to dependencies (`TopGpu` is part of the library).
+- G1-06 review round: raw-image tests for the `start` wire into `ig1_front` (live code after
+  `END`; `END` in slot 15), the `y >> 2` and three `LANE` shaders (so `y[7:6]` and every
+  `lane_id` bit can show), a natural full-frame run from reset (`full_frame_*`, `#[ignore]`d in
+  debug and run in release by BUILD and BUILD_windows) with its smoke twin, the shader-switch
+  contract test, `TopGpu::set_rom` and range checks in `TopGpu::seek`. `ig1_lead` drops three
+  dead carry-out cells (1,846 cells at (4, 8)). Spec: the shader-switch contract (section 5), the
+  start-up exception (4.6, with how proofs exclude it), the measured glue size, open questions
+  O11 and O12.
 - `ingotg1-isa` is now a runtime dependency (the decoder is generated from its table).
 
 - Slice **G1-04**, the lane datapath: `ig1_lane_alu` (width-parametric, one shared adder with

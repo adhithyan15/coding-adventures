@@ -14,13 +14,13 @@ tests never ran. `main` then failed `the_proposal_is_unsigned_and_never_discharg
 (`left: 13, right: 12`) on the next PR that did build the crate (W2 slice 8, #21644).
 
 **Fix.** The test now expects 13 ids and checks the new id's bucket and floor.
-Registering `code/assumptions/` as a `ca-assurance-report` repository input in
-the build tool is #22678; until it lands, diff-based CI still will
-not catch this.
+#22678 has since registered `code/assumptions/`, and every other file the
+crate reads outside its package, as `ca-assurance-report` repository inputs in
+the build tool, so diff-based CI now schedules it.
 
 **Do differently.** This is a specific case of
 `a-drift-test-that-compares-against-files-outside-its-package-never-runs`.
-Before pushing any change under `code/assumptions/`, run
-`cargo test -p coding_adventures_ca_assurance_report` (or that crate's BUILD)
-yourself. `git grep -l <file name>` over `code/packages` and `code/programs`
+When a test there starts opening a new
+repository file, add it to `caAssuranceExternalFileInputs` or
+`caAssuranceExternalTreeInputs`. `git grep -l <file name>` over `code/packages` and `code/programs`
 finds every test that reads the file.

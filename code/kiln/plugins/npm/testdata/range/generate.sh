@@ -8,6 +8,10 @@
 # same flags the pack uses.  From the raw coverage only the planted script's
 # entries are kept, and its URL is rewritten to file:///work/.  Nothing in the
 # build or in a test runs this.
+#
+# Each case also records the version of node that made it (node-version), which
+# a test compares with the pack's pin.  Run this again whenever the pin moves,
+# with that node first on PATH.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 modules=$(cd "$1" && pwd)/node_modules
@@ -34,6 +38,7 @@ CONFIG
       --test-reporter=lcov --test-reporter-destination=lcov.info \
       --test dist-unit/tests/plant.test.js
     cp dist-unit/src/lz77.js dist-unit/src/lz77.js.map lcov.info "$here/$name/"
+    node --version > "$here/$name/node-version"
     node -e '
       const fs = require("fs"), result = [];
       for (const f of fs.readdirSync("raw")) {
