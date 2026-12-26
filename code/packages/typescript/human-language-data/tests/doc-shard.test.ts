@@ -159,6 +159,8 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   "code/packages/rust/intel4004-encoder/CHANGELOG.md": 2,
   "code/packages/rust/mips-r2000-backend/CHANGELOG.md": 0,
   "code/packages/rust/mips-r2000-encoder/CHANGELOG.md": 0,
+  // Six sections; sharded before the #23054 change.
+  "code/packages/rust/riscv-backend/CHANGELOG.md": 5,
   "code/sites/landing-page/CHANGELOG.md": 5,
   "code/sites/blog/CHANGELOG.md": 5,
   "code/packages/go/storage-lsm-run-store/CHANGELOG.md": 4,

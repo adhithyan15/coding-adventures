@@ -627,6 +627,12 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     headingLevel: 2,
     newestFirst: true,
   },
+  // The RV32I flat-image halt fix (#23054).
+  {
+    path: "code/packages/rust/riscv-backend/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
   {
     path: "code/packages/rust/mips-r2000-encoder/CHANGELOG.md",
     headingLevel: 2,
