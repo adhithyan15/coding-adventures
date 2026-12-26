@@ -833,8 +833,11 @@ impl Machine<'_, '_> {
                     writeln!(self.stderr, "dynamic value is not a pair").map_err(|e| Stop::Io(e.to_string()))?;
                     return Err(Stop::Abort);
                 }
-                let at = (pair & !7) + if shim == Shim::PairRest { 8 } else { 0 };
-                word(self.word_at(at)?)
+                // The word is program data: `-1` clears to the last cell of
+                // the address space, and the second field is past it. C wraps
+                // to address 0, which `word_at` reports as `NullAccess`.
+                let field = if shim == Shim::PairRest { 8 } else { 0 };
+                word(self.word_at((pair & !7).wrapping_add(field))?)
             }
             // `sqrt` is correctly rounded by IEEE 754; the roundings are exact.
             Shim::Sqrt => Ok(Some(V::F(ieee(double(0)?.sqrt(), double(0)?, 0.0)))),
