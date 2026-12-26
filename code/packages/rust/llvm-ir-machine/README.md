@@ -50,6 +50,10 @@ this machine never collects is `Unmodelled("no-gc")`.
   weaker than LLVM's provenance rules.
 - Uninitialised loads are treated as poison: reported where the value is
   observed, not at the load.
+- A NaN that arithmetic makes is x86-64's (sign bit set), and LangRef leaves
+  those bits open: `clang` folding literal operands makes the other one. A
+  program that observes a new NaN's sign or payload can pass here and differ
+  there.
 - Passing here shows the IR is well formed and, on the inputs run, computes
   its answer without undefined behaviour this model detects. It says nothing
   about LLVM's code generation: `real/clang` covers that.
