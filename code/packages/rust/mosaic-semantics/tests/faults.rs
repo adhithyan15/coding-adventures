@@ -527,7 +527,12 @@ fn a_rename_takes_its_references_with_it() {
         tree.relate(a, relation, label).unwrap();
         tree.relate(label, relation, b).unwrap();
     }
-    let renamed = tree.rename(label, authored_name!("Newer")).unwrap();
+    let done = tree.rename(label, authored_name!("Newer")).unwrap();
+    let renamed = done.id;
+    // `field` is labelled by it and `a` is described by it.
+    let moved = |old| done.dependents.iter().find(|d| d.0 == old).unwrap().1;
+    assert_eq!(done.dependents.len(), 2);
+    let (field, a) = (moved(field), moved(a));
     assert_eq!(tree.get(label).err(), Some(TreeError::Stale));
     assert_eq!(tree.resolve_name(field).unwrap().unwrap().as_str(), "Newer");
     for relation in [Relation::DescribedBy, Relation::Controls, Relation::OwnedBy] {
@@ -581,4 +586,37 @@ fn a_rename_that_would_break_the_label_rule_changes_nothing() {
         Err(TreeError::TextBudget { limit: 4 })
     );
     assert!(small.get(only).is_ok());
+}
+
+/// Renaming a label changes what its dependents read, so their old ids must
+/// stop working too: an agent holding "Cancel" must not press "Delete".
+#[test]
+fn a_rename_stales_everything_that_reads_differently() {
+    let (mut tree, [root, ..]) = root_and_two();
+    let text = |s| Node::named(Role::Text, s);
+    let label = tree
+        .insert(Some(root), text(authored_name!("Cancel")))
+        .unwrap();
+    let labelled = tree
+        .insert(Some(root), Node::button(Name::labelled_by(label)))
+        .unwrap();
+    let described = tree.insert(Some(root), button()).unwrap();
+    tree.relate(described, Relation::DescribedBy, label)
+        .unwrap();
+    // Described by the element whose name comes from the label.
+    let second_hand = tree.insert(Some(root), button()).unwrap();
+    tree.relate(second_hand, Relation::DescribedBy, labelled)
+        .unwrap();
+    let bystander = tree.insert(Some(root), button()).unwrap();
+    tree.relate(bystander, Relation::Controls, labelled)
+        .unwrap();
+
+    tree.rename(label, authored_name!("Delete everything"))
+        .unwrap();
+
+    for old in [label, labelled, described, second_hand] {
+        assert_eq!(tree.get(old).err(), Some(TreeError::Stale), "{old:?}");
+    }
+    assert!(tree.get(bystander).is_ok(), "it reads the same as before");
+    assert!(tree.dangling().is_empty(), "every reference moved along");
 }

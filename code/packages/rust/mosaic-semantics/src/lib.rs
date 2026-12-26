@@ -122,5 +122,5 @@ pub use roster::{NameSource, Primitive, SemanticsTable, StateKind};
 pub use text::{
     Name, NameSlot, Origin, Provenance, StaticName, Text, TextError, NAME_MAX_BYTES, TEXT_MAX_BYTES,
 };
-pub use tree::{Limits, NodeId, Reference, Relation, SemanticTree, TreeError};
+pub use tree::{Limits, NodeId, Reference, Relation, Renamed, SemanticTree, TreeError};
 pub use view::{AgentNode, TextClasses, ViewText, ViewValue};

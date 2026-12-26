@@ -34,6 +34,7 @@
 //! `described-by`, `controls` and `owner` may form loops (two elements may
 //! control each other); nothing follows them more than one hop.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use crate::node::{Node, States, Value};
@@ -92,6 +93,15 @@ impl Default for Limits {
             max_relations: 64,
         }
     }
+}
+
+/// What [`SemanticTree::rename`] did to the ids.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Renamed {
+    /// The renamed element's new id.
+    pub id: NodeId,
+    /// `(old, new)` for every other element that now reads differently.
+    pub dependents: Vec<(NodeId, NodeId)>,
 }
 
 /// A relationship between two nodes, beyond parent and child.
@@ -252,6 +262,13 @@ impl SemanticTree {
     /// Bytes of text currently held, sensitive values excepted.
     pub fn text_bytes(&self) -> usize {
         self.text_bytes
+    }
+
+    /// Every live entry with its slot number.
+    fn entries(&self) -> impl Iterator<Item = (u32, &Entry)> {
+        (0..)
+            .zip(&self.slots)
+            .filter_map(|(slot, s)| s.entry.as_ref().map(|entry| (slot, entry)))
     }
 
     fn id_of(&self, slot: u32) -> NodeId {
@@ -511,52 +528,91 @@ impl SemanticTree {
         Ok(NodeId { generation, ..id })
     }
 
-    /// Give the same element another name. Its generation rises, so an agent
-    /// holding the old id is refused rather than acting on what now reads
-    /// differently; every `labelled-by` and relation in the tree that pointed
-    /// at it is moved to the new id in the same step.
-    pub fn rename(&mut self, id: NodeId, name: Name) -> Result<NodeId, TreeError> {
+    /// Give the same element another name.
+    ///
+    /// An id stands for what an element reads as, so every element that now
+    /// reads differently gets a new generation:
+    ///
+    /// | Element | Because |
+    /// |---|---|
+    /// | `id` | its name changed |
+    /// | each element `labelled-by` it | their name is its name |
+    /// | each element `described-by` any of those | their description is that name |
+    ///
+    /// Every `labelled-by` and relation in the tree that pointed at one of
+    /// them moves to the new id in the same step, and [`Renamed`] lists the
+    /// old and new ids for the host. Nothing changes if any of them has no
+    /// generation left. A label is one hop, so this never cascades further.
+    pub fn rename(&mut self, id: NodeId, name: Name) -> Result<Renamed, TreeError> {
         let node = self.get(id)?;
         let mut renamed = node.clone();
         renamed.set_name(name);
         self.check_name(&renamed, Some(id))?;
+        let total = self.budget(node.text_bytes(), renamed.text_bytes())?;
+
+        let labelled: BTreeSet<NodeId> = self
+            .entries()
+            .filter(|(_, entry)| entry.node.name().and_then(Name::label) == Some(id))
+            .map(|(slot, _)| self.id_of(slot))
+            .collect();
         // A label must keep a text name, or chains of labels could form.
-        let takes_a_label = renamed.name().and_then(Name::label).is_some();
-        let labels_something = self
-            .slots
-            .iter()
-            .filter_map(|s| s.entry.as_ref())
-            .any(|other| other.node.name().and_then(Name::label) == Some(id));
-        if takes_a_label && labels_something {
+        if renamed.name().and_then(Name::label).is_some() && !labelled.is_empty() {
             return Err(TreeError::LabelTargetUnnamed);
         }
-        let total = self.budget(node.text_bytes(), renamed.text_bytes())?;
-        let generation = self.slots[id.slot as usize]
-            .generation
-            .checked_add(1)
-            .ok_or(TreeError::GenerationsExhausted)?;
+        let mut changed = labelled;
+        changed.insert(id);
+        let described: Vec<NodeId> = self
+            .entries()
+            .filter(|(_, entry)| entry.described_by.iter().any(|t| changed.contains(t)))
+            .map(|(slot, _)| self.id_of(slot))
+            .collect();
+        changed.extend(described);
 
-        let new = NodeId { generation, ..id };
+        // Everything that can fail is checked before anything is written.
+        let moved = changed
+            .iter()
+            .map(|&old| {
+                let generation = old
+                    .generation
+                    .checked_add(1)
+                    .ok_or(TreeError::GenerationsExhausted)?;
+                Ok((old, NodeId { generation, ..old }))
+            })
+            .collect::<Result<BTreeMap<NodeId, NodeId>, TreeError>>()?;
+
+        if let Some(entry) = self.slots[id.slot as usize].entry.as_mut() {
+            entry.node = renamed;
+        }
         let repoint = |target: &mut NodeId| {
-            if *target == id {
+            if let Some(&new) = moved.get(target) {
                 *target = new;
             }
         };
         for entry in self.slots.iter_mut().filter_map(|s| s.entry.as_mut()) {
-            if entry.node.name().and_then(Name::label) == Some(id) {
+            if let Some(&new) = entry
+                .node
+                .name()
+                .and_then(Name::label)
+                .and_then(|label| moved.get(&label))
+            {
                 entry.node.set_name(Name::labelled_by(new));
             }
             entry.described_by.iter_mut().for_each(repoint);
             entry.controls.iter_mut().for_each(repoint);
             entry.owner.iter_mut().for_each(repoint);
         }
-        let slot = &mut self.slots[id.slot as usize];
-        if let Some(entry) = slot.entry.as_mut() {
-            entry.node = renamed;
+        for new in moved.values() {
+            self.slots[new.slot as usize].generation = new.generation;
         }
-        slot.generation = generation;
         self.text_bytes = total;
-        Ok(new)
+        let new_id = NodeId {
+            generation: id.generation + 1,
+            ..id
+        };
+        Ok(Renamed {
+            id: new_id,
+            dependents: moved.into_iter().filter(|&(old, _)| old != id).collect(),
+        })
     }
 
     /// Remove `id` and everything under it.
@@ -700,6 +756,27 @@ mod tests {
         assert_eq!(last.parts(), (1, 0, u32::MAX));
         assert!(tree.get(last).is_ok());
         assert_eq!(tree.get(id).err(), Some(TreeError::Stale));
+    }
+
+    /// One dependent with no generation left refuses the whole rename.
+    #[test]
+    fn a_rename_with_an_exhausted_dependent_changes_nothing() {
+        let mut tree = SemanticTree::new(1, Limits::default());
+        let label = tree.insert(None, button()).unwrap();
+        let dependent = tree
+            .insert(Some(label), Node::button(Name::labelled_by(label)))
+            .unwrap();
+        tree.slots[1].generation = u32::MAX;
+        let dependent = NodeId::from_parts(1, dependent.slot, u32::MAX);
+        let bytes = tree.text_bytes();
+        assert_eq!(
+            tree.rename(label, authored_name!("Delete")),
+            Err(TreeError::GenerationsExhausted)
+        );
+        assert_eq!(tree.text_bytes(), bytes);
+        for id in [label, dependent] {
+            assert_eq!(tree.resolve_name(id).unwrap().unwrap().as_str(), "Save");
+        }
     }
 
     #[test]
