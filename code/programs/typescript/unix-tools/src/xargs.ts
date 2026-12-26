@@ -42,6 +42,10 @@
  *     $ echo '"hello world" foo bar' | xargs echo
  *     hello world foo bar
  *
+ * A quote must be closed on the line it opens on. `it's here` is an error,
+ * "unmatched single quote", and nothing is run: reading on would drop the
+ * apostrophe and take the following lines into the same name.
+ *
  * The -0 flag changes the delimiter to NUL (\\0), which is useful
  * for filenames that contain spaces:
  *
@@ -56,6 +60,18 @@
  *     c d
  *
  * This runs echo twice: once with "a b" and once with "c d".
+ *
+ * === Exit Status ===
+ *
+ * The status is GNU xargs's, so a script can tell what went wrong:
+ *
+ *     0     every command succeeded
+ *     123   a command exited with a status from 1 to 254; the rest still run
+ *     124   a command exited with status 255; no more are run
+ *     125   a command was killed by a signal; no more are run
+ *     126   a command could not be run; no more are tried
+ *     127   a command was not found; no more are tried
+ *     1     anything else, such as an unmatched quote
  *
  * === Replacement ===
  *
@@ -160,6 +176,7 @@ export interface XargsOptions {
  * @param input      The raw input text.
  * @param opts       xargs options (delimiter mode).
  * @returns          Array of parsed items.
+ * @throws           If a quote is not closed on its line.
  *
  * @example
  * ```ts
@@ -205,6 +222,11 @@ export function parseItems(input: string, opts: XargsOptions): string[] {
       continue;
     }
 
+    // An escaped newline was taken above, so this one ends the line.
+    if (ch === "\n" && (inSingleQuote || inDoubleQuote)) {
+      break;
+    }
+
     if (ch === "\\") {
       escaped = true;
       continue;
@@ -234,6 +256,11 @@ export function parseItems(input: string, opts: XargsOptions): string[] {
     }
 
     current += ch;
+  }
+
+  // Nothing is run for input that cannot be read as it was meant.
+  if (inSingleQuote || inDoubleQuote) {
+    throw new Error(`unmatched ${inSingleQuote ? "single" : "double"} quote`);
   }
 
   // Don't forget the last item if input doesn't end with whitespace.
@@ -336,12 +363,13 @@ export function buildCommands(
  *
  * @param command   The program's name followed by its arguments.
  * @param opts      Whether to announce the command, and where output goes.
- * @returns         Captured stdout (empty when inherited) and the exit code.
+ * @returns         Captured stdout (empty when inherited), the exit code xargs
+ *                  should report for this command, and whether to stop there.
  */
 export function executeCommand(
   command: readonly string[],
   opts: Pick<XargsOptions, "verbose" | "inheritOutput" | "warn">
-): { stdout: string; exitCode: number } {
+): { stdout: string; exitCode: number; stop: boolean } {
   const warn = opts.warn ?? ((message: string) => process.stderr.write(message));
   if (opts.verbose) {
     warn(command.join(" ") + "\n");
@@ -357,36 +385,45 @@ export function executeCommand(
         : ["ignore", "pipe", "pipe"],
     });
     // Inherited output was never ours, and execFileSync returns null for it.
-    return { stdout: output ?? "", exitCode: 0 };
+    return { stdout: output ?? "", exitCode: 0, stop: false };
   } catch (err: unknown) {
-    const { code, status, stdout } = err as {
+    const { code, status, signal, stdout } = err as {
       code?: string;
       status?: number | null;
+      signal?: string | null;
       stdout?: string;
     };
+    const failed = (exitCode: number, why?: string) => {
+      if (why) warn(`xargs: ${program}: ${why}\n`);
+      // Only an ordinary failure lets the remaining commands run.
+      return { stdout: stdout || "", exitCode, stop: exitCode !== 123 };
+    };
+
     if (code === "ENOENT") {
       // `echo` is the default command, and on Windows it exists only inside
       // the shell, so stand in for it when there is no program of that name.
       if (program === "echo") {
-        return { stdout: args.join(" ") + "\n", exitCode: 0 };
+        return { stdout: args.join(" ") + "\n", exitCode: 0, stop: false };
       }
-      warn(`xargs: ${program}: No such file or directory\n`);
-      return { stdout: "", exitCode: 127 };
+      return failed(127, "No such file or directory");
     }
     if (code === "E2BIG" || code === "ENAMETOOLONG") {
-      warn(`xargs: ${program}: argument list too long; use -n to pass fewer items\n`);
-      return { stdout: "", exitCode: 126 };
+      return failed(126, "argument list too long; use -n to pass fewer items");
     }
+    // Checked before the signal: node kills a command whose output overflows.
     if (code === "ENOBUFS") {
-      warn(`xargs: ${program}: too much output to capture\n`);
-      return { stdout: "", exitCode: 126 };
+      return failed(126, "too much output to capture");
     }
     // A status means the command ran and failed, and has said why itself.
     if (typeof status === "number") {
-      return { stdout: stdout || "", exitCode: status || 1 };
+      return status === 255
+        ? failed(124, "exited with status 255; aborting")
+        : failed(123);
     }
-    warn(`xargs: ${program}: ${code ?? "could not be run"}\n`);
-    return { stdout: stdout || "", exitCode: 126 };
+    if (signal) {
+      return failed(125, `terminated by signal ${signal}`);
+    }
+    return failed(126, code ?? "could not be run");
   }
 }
 
@@ -418,7 +455,14 @@ export function runXargs(
 ): { output: string; exitCode: number } {
   // --- Step 1: Parse items from input ----------------------------------
 
-  const items = parseItems(input, opts);
+  let items: string[];
+  try {
+    items = parseItems(input, opts);
+  } catch (err: unknown) {
+    const warn = opts.warn ?? ((message: string) => process.stderr.write(message));
+    warn(`xargs: ${(err as Error).message}\n`);
+    return { output: "", exitCode: 1 };
+  }
 
   // --- Step 2: Check for empty input -----------------------------------
 
@@ -433,42 +477,29 @@ export function runXargs(
     }
   }
 
-  // --- Step 3: Handle replacement mode ---------------------------------
+  // --- Step 3: Work out every command to run ---------------------------
 
-  if (opts.replaceStr !== null) {
-    const commands = buildCommands(baseCommand, items, opts.replaceStr);
-    let output = "";
-    let exitCode = 0;
+  // Replacement mode makes one command per item; otherwise one per batch, and
+  // the bare command once when there is nothing to add to it.
+  const commands =
+    opts.replaceStr !== null
+      ? buildCommands(baseCommand, items, opts.replaceStr)
+      : items.length === 0
+        ? [baseCommand]
+        : buildBatches(items, opts.maxArgs).flatMap((batch) =>
+            buildCommands(baseCommand, batch, null)
+          );
 
-    for (const cmd of commands) {
-      const result = executeCommand(cmd, opts);
-      output += result.stdout;
-      if (result.exitCode !== 0) exitCode = result.exitCode;
-    }
-
-    return { output, exitCode };
-  }
-
-  // --- Step 4: Build batches and execute -------------------------------
-
-  const batches = buildBatches(items, opts.maxArgs);
-
-  if (batches.length === 0) {
-    // No items, but we should still run the command once.
-    const result = executeCommand(baseCommand, opts);
-    return { output: result.stdout, exitCode: result.exitCode };
-  }
+  // --- Step 4: Execute them --------------------------------------------
 
   let output = "";
   let exitCode = 0;
 
-  for (const batch of batches) {
-    const commands = buildCommands(baseCommand, batch, null);
-    for (const cmd of commands) {
-      const result = executeCommand(cmd, opts);
-      output += result.stdout;
-      if (result.exitCode !== 0) exitCode = result.exitCode;
-    }
+  for (const command of commands) {
+    const result = executeCommand(command, opts);
+    output += result.stdout;
+    if (result.exitCode !== 0) exitCode = result.exitCode;
+    if (result.stop) break;
   }
 
   return { output, exitCode };
@@ -514,6 +545,8 @@ function main(): void {
     ["eof", "-E (--eof)"],
     ["max_lines", "-L (--max-lines)"],
     ["max_procs", "-P (--max-procs)"],
+    ["max_chars", "-s (--max-chars)"],
+    ["exit", "-x (--exit)"],
   ]) {
     if (given.has(id)) {
       process.stderr.write(`xargs: ${name} is not supported\n`);

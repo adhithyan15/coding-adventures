@@ -264,6 +264,8 @@ describe("xargs refuses what it does not do", { timeout: 60_000 }, () => {
     [["-L", "1"], "-L (--max-lines)"],
     [["-P", "4"], "-P (--max-procs)"],
     [["--max-procs=1"], "-P (--max-procs)"],
+    [["-s", "100"], "-s (--max-chars)"],
+    [["-x"], "-x (--exit)"],
   ] as Array<[string[], string]>) {
     it(`${option.join(" ")} runs nothing`, () => {
       file("items", "a\n");
@@ -278,6 +280,77 @@ describe("xargs refuses what it does not do", { timeout: 60_000 }, () => {
       expect(exists("RAN")).toBe(false);
     });
   }
+});
+
+describe("xargs stops at an unmatched quote", { timeout: 60_000 }, () => {
+  // Read on regardless and `it's here` loses its quote and swallows the lines
+  // after it, so the command is handed names nobody wrote.
+  for (const [input, kind] of [
+    ["it's here\n", "single"],
+    // A later quote does not pair up across lines.
+    ["first\nit's here\nbob's\n", "single"],
+    ['say "hi\n', "double"],
+    ["it's here", "single"],
+  ]) {
+    for (const options of [[], ["-I", "{}"], ["-n", "1"]]) {
+      it(`${JSON.stringify(input)} ${options.join(" ")} runs nothing`, () => {
+        file("items", input);
+        file("mark.cjs", "require('node:fs').writeFileSync('RAN', '');");
+
+        const result = run("xargs", [
+          "-a", "items", ...options, process.execPath, "mark.cjs",
+        ]);
+
+        expect(result.code).toBe(1);
+        expect(result.err).toBe(`xargs: unmatched ${kind} quote\n`);
+        expect(exists("RAN")).toBe(false);
+      });
+    }
+  }
+});
+
+describe("xargs exit status is GNU's", { timeout: 60_000 }, () => {
+  /** Run one command per item; each item says how that command ends. */
+  function endings(items: string[]) {
+    file(
+      "end.cjs",
+      `const how = process.argv[2];
+       require("node:fs").appendFileSync("ran", how + " ");
+       if (how === "kill") process.kill(process.pid, "SIGKILL");
+       else process.exitCode = Number(how);`,
+    );
+    file("items", items.join("\n"));
+    return run("xargs", ["-a", "items", "-n", "1", process.execPath, "end.cjs"]);
+  }
+
+  it("is 123 when any command fails, after running them all", () => {
+    for (const status of ["1", "3", "125", "126", "200"]) {
+      fs.rmSync(path.join(tmp, "ran"), { force: true });
+
+      expect(endings(["0", status, "0"]).code).toBe(123);
+      expect(read("ran")).toBe(`0 ${status} 0 `);
+    }
+  });
+
+  it("is 124, and stops, when a command exits 255", () => {
+    const result = endings(["255", "0"]);
+
+    expect(result.code).toBe(124);
+    expect(result.err).toContain("exited with status 255");
+    expect(read("ran")).toBe("255 ");
+  });
+
+  // Windows has no signals: a killed process there just has an exit status.
+  it.skipIf(process.platform === "win32")(
+    "is 125, and stops, when a signal kills a command",
+    () => {
+      const result = endings(["kill", "0"]);
+
+      expect(result.code).toBe(125);
+      expect(result.err).toContain("terminated by signal SIGKILL");
+      expect(read("ran")).toBe("kill ");
+    },
+  );
 });
 
 describe("xargs does not lose output", { timeout: 60_000 }, () => {
@@ -299,7 +372,7 @@ describe("xargs does not lose output", { timeout: 60_000 }, () => {
 
     const result = run("xargs", ["-a", "items", process.execPath, "warn.cjs"]);
 
-    expect(result.code).toBe(3);
+    expect(result.code).toBe(123);
     expect(result.err).toBe("careful");
   });
 

@@ -29,11 +29,16 @@
   `disabled pending safety fixes (see #23066)` and exits 2 before touching
   anything. `--help` and `--version` work.
 - `xargs -I` takes whole lines, so `my file` is one name, not two.
-- `xargs` refuses `-p`, `-E`, `-L` and `-P`, and `grep` refuses `-e` and `-f`.
+- `xargs` refuses `-p`, `-E`, `-L`, `-P`, `-s` and `-x`, and `grep` refuses `-e` and `-f`.
   They were accepted and ignored.
 - `xargs` commands write straight to its standard output and error, so long
   output is no longer cut off or lost. An argument list the system will not
   take is reported.
+- `xargs` stops with "unmatched single quote" (or double) and runs nothing,
+  instead of dropping the quote and joining the following lines to the item.
+- `xargs` exits as GNU xargs does: 123 if a command fails, 124 on status 255,
+  125 on a signal, 126 or 127 if it cannot be run or is not found. All but 123
+  stop it at once.
 - `tests/operands.test.ts` runs each affected tool as a program, and `BUILD`
   runs it.
 - `@types/node` is a dev dependency, so `tsc --noEmit` can check the sources.

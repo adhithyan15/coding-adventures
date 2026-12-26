@@ -39,8 +39,8 @@ Each tool has a corresponding `.json` spec file (e.g., `pwd.json`) that declarat
 ### Switched off: chmod, chown, cp, mv, split
 
 These refuse to run (exit 2) until their handling of files is safe; only
-`--help` and `--version` work. See #23066. `xargs` refuses `-p`, `-E`, `-L` and
-`-P`, and `grep` refuses `-e` and `-f`, rather than ignore them.
+`--help` and `--version` work. See #23066. `xargs` refuses `-p`, `-E`, `-L`,
+`-P`, `-s` and `-x`, and `grep` refuses `-e` and `-f`, rather than ignore them.
 
 `env` and `xargs` start programs directly, without a shell, so on Windows they
 cannot run shell built-ins or `.cmd` files (`xargs` still handles `echo`).
