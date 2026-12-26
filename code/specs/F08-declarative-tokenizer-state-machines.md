@@ -690,6 +690,29 @@ Tracing is off by default. It is required for tests and debugging because
 declarative machines are otherwise hard to inspect when a single transition is
 wrong.
 
+A runtime that records a trace must let the caller cap it, because its size is
+set by the input. In Rust, `Tokenizer::with_trace(max_entries)` turns tracing
+on; further transitions are only counted (`trace_dropped`).
+
+## Runtime Cost
+
+Tokenizer input is untrusted, so a runtime must be linear in it (issue #23619):
+
+- Transition lookup costs a constant amount per character. Compile the ordered
+  transition list into a per-state table once; the first match in definition
+  order still wins.
+- A step allocates nothing by itself. Heap use comes from tokens and
+  diagnostics, and is bounded by a constant per input byte for a given machine.
+- A transition that loops on its own state and only copies input may consume a
+  run of characters at once. The result, including source positions, must be
+  the same as taking them one at a time, and runs are not used while tracing.
+- The per-input step budget still stops non-consuming loops.
+- A runtime lets the caller inject a work meter (`WorkMeter` in Rust), so tests
+  can show linearity by counting instead of timing.
+
+Behaviour, including errors raised only when a bad action is executed, is the
+same as interpreting the transition list directly.
+
 ## HTML Phase 1 Profile
 
 The first HTML definition should target the current HTML 1.0 package shape:
