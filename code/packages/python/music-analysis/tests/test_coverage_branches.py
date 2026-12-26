@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from unittest.mock import patch
 
 from _harness import raises
 from musical_instruments import get_instrument, render_instrument_note
@@ -75,13 +74,10 @@ def test_coverage_harmonic_pitch_fail_noise() -> None:
     with raises(InvalidInputError, match="signal is silent"):
         extract_harmonic_profile(silence, sr)
 
-    # Signal where pitch detection fails triggers fundamental pitch error
-    with (
-        patch("music_analysis.harmonic.yin_pitch", lambda *a, **kw: 0.0),
-        patch("music_analysis.harmonic.hps_pitch", lambda *a, **kw: 0.0),
-        raises(InvalidInputError, match="failed to detect fundamental pitch"),
-    ):
-        extract_harmonic_profile([0.5] * 1000, sr)
+    # A loud constant (DC) signal has no period: both real pitch detectors
+    # answer 0.0, so this reaches the "no fundamental" error without help.
+    with raises(InvalidInputError, match="failed to detect fundamental pitch"):
+        extract_harmonic_profile([0.5] * 2000, sr)
 
 
 def test_coverage_transcription_branches() -> None:
@@ -95,14 +91,11 @@ def test_coverage_transcription_branches() -> None:
     score = transcribe_pcm_to_portable_score(silence, sample_rate_hz=sr, bpm=120.0)
     assert len(score.events) == 0
 
-    # Test signal with unpitched segment where pitch detector returns 0.0
-    with (
-        patch("music_analysis.transcription.yin_pitch", lambda *a, **kw: 0.0),
-        patch("music_analysis.transcription.hps_pitch", lambda *a, **kw: 0.0),
-    ):
-        score_unpitched = transcribe_pcm_to_portable_score(
-            [0.5] * 2000, sample_rate_hz=sr, bpm=120.0
-        )
+    # A loud but unpitched (constant) segment: both detectors answer 0.0 and
+    # no note is written.
+    score_unpitched = transcribe_pcm_to_portable_score(
+        [0.5] * 2000, sample_rate_hz=sr, bpm=120.0
+    )
     assert len(score_unpitched.events) == 0
 
 
