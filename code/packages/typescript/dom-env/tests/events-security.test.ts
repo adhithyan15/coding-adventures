@@ -309,11 +309,11 @@ describe("CWE-918: default actions go nowhere", () => {
     const made = createDomEnvironment({ window });
     const body = made.document.body!;
     const link = body.appendChild(made.document.createElement("a"));
-    link.setAttribute("href", "javascript:globalThis.ran=true");
+    link.setAttribute("href", "javascript:ran=true");
     const form = body.appendChild(made.document.createElement("form"));
     form.setAttribute("action", "http://169.254.169.254/latest/meta-data/");
     const button = form.appendChild(made.document.createElement("button"));
-    button.setAttribute("formaction", "javascript:globalThis.ran=true");
+    button.setAttribute("formaction", "javascript:ran=true");
     for (const target of [link, button]) {
       expect(target.dispatchEvent(new made.MouseEvent("click", { bubbles: true, cancelable: true }))).toBe(true);
     }
