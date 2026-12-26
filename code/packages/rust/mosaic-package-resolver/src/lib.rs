@@ -428,6 +428,14 @@ pub enum ResolveError {
     },
     /// Filesystem I/O error (canonicalize, read_dir, etc).
     Io(String),
+    /// Reading `package`'s manifest would take the manifests read so far
+    /// past `max` bytes in total (#22496). The user's manifest counts.
+    ReadLimitExceeded {
+        /// The package whose manifest was refused (`<user>` for the user's).
+        package: String,
+        /// The limit: [`ResolveBudget::max_read_bytes`] for [`build`].
+        max: usize,
+    },
 }
 
 impl std::fmt::Display for ResolveError {
@@ -459,6 +467,12 @@ impl std::fmt::Display for ResolveError {
                 )
             }
             Self::Io(e) => write!(f, "io error: {}", Shown(e)),
+            Self::ReadLimitExceeded { package, max } => write!(
+                f,
+                "reading the manifest of `{}` would pass the {max}-byte limit on \
+                 manifests read",
+                Shown(&bounded_detail(package.clone()))
+            ),
         }
     }
 }
@@ -549,23 +563,43 @@ static KERNEL_RESOLUTION: Resolution = Resolution::Kernel;
 /// monorepo; in a future cargo-style setup it might be a per-user
 /// cache plus a project-local `vendor/` directory.
 pub fn build(package_root: &Path, search_paths: &[PathBuf]) -> Result<Resolver, ResolveError> {
+    build_with_read_limit(
+        package_root,
+        search_paths,
+        ResolveBudget::default().max_read_bytes,
+    )
+}
+
+/// [`build`], with `max_read_bytes` as the limit on the manifest bytes it
+/// reads in total (#22496).
+///
+/// Every manifest is read the way the resolve path reads them: only if it
+/// resolves inside its own package, only if it is a regular file of at
+/// most [`MAX_MANIFEST_BYTES`], and charged against one total, so a user
+/// manifest naming thousands of dependencies cannot make it read
+/// gigabytes. Before #22496 `build` did none of this, and a parse error
+/// quoted the first line of whatever file a link led to.
+pub fn build_with_read_limit(
+    package_root: &Path,
+    search_paths: &[PathBuf],
+    max_read_bytes: usize,
+) -> Result<Resolver, ResolveError> {
+    let mut reads = ManifestReads {
+        read: 0,
+        max: max_read_bytes,
+    };
     // ----------------------------------------------------------------
     // Step 1: read the user's manifest (if any).
     // ----------------------------------------------------------------
+    // `symlink_metadata`, not `exists`: a manifest that is a link to
+    // nothing is refused, not taken for no manifest at all.
     let manifest_path = package_root.join("mosaic-package.toml");
-    let user_manifest = if manifest_path.exists() {
-        match mosaic_package_manifest::parse_path(&manifest_path) {
-            Ok(m) => Some(m),
-            Err(e) => {
-                // The user's own manifest being malformed isn't quite a
-                // "bad dependency" — but mapping it to the same variant
-                // keeps the error model small and the message clear.
-                return Err(ResolveError::BadDependencyManifest {
-                    package: "<user>".to_string(),
-                    error: e.to_string(),
-                });
-            }
-        }
+    let user_manifest = if std::fs::symlink_metadata(&manifest_path).is_ok() {
+        // The user's own manifest being malformed isn't quite a "bad
+        // dependency", but mapping it to the same variant keeps the error
+        // model small and the message clear.
+        let root = canonical_package_root(package_root)?;
+        Some(reads.read("<user>", &manifest_path, &root)?)
     } else {
         None
     };
@@ -588,18 +622,11 @@ pub fn build(package_root: &Path, search_paths: &[PathBuf]) -> Result<Resolver, 
             let dep_root = locate_dependency(dep_name, search_paths)?;
             // Canonicalize so `package_path` is absolute regardless of
             // how the caller passed the search paths.
-            let dep_root = std::fs::canonicalize(&dep_root)
-                .map_err(|e| ResolveError::Io(format!("canonicalize {dep_root:?}: {e}")))?;
+            let dep_root = canonical_package_root(&dep_root)?;
 
             // ----- read the dep's manifest -----
             let dep_manifest_path = dep_root.join("mosaic-package.toml");
-            let dep_manifest =
-                mosaic_package_manifest::parse_path(&dep_manifest_path).map_err(|e| {
-                    ResolveError::BadDependencyManifest {
-                        package: dep_name.clone(),
-                        error: e.to_string(),
-                    }
-                })?;
+            let dep_manifest = reads.read(dep_name, &dep_manifest_path, &dep_root)?;
 
             // ----- check the version it declares (§7.4) -----
             check_requirement(
@@ -612,10 +639,7 @@ pub fn build(package_root: &Path, search_paths: &[PathBuf]) -> Result<Resolver, 
             )
             .map_err(|failure| match failure {
                 RequirementFailure::Mismatch(mismatch) => ResolveError::VersionMismatch(mismatch),
-                RequirementFailure::Invalid(error) => ResolveError::BadDependencyManifest {
-                    package: dep_name.clone(),
-                    error,
-                },
+                RequirementFailure::Invalid(error) => bad_manifest(dep_name, error),
             })?;
 
             // ----- register each export -----
@@ -648,6 +672,62 @@ pub fn build(package_root: &Path, search_paths: &[PathBuf]) -> Result<Resolver, 
     Ok(Resolver { table, kernel })
 }
 
+/// The manifests [`build_with_read_limit`] has read, against its limit.
+struct ManifestReads {
+    read: usize,
+    max: usize,
+}
+
+impl ManifestReads {
+    /// `package`'s manifest at `path`, read from inside `root` (canonical),
+    /// charged, then parsed.
+    fn read(
+        &mut self,
+        package: &str,
+        path: &Path,
+        root: &Path,
+    ) -> Result<MosaicPackage, ResolveError> {
+        let text = read_contained(path, MAX_MANIFEST_BYTES, root).map_err(|unread| {
+            bad_manifest(
+                package,
+                match unread {
+                    Unread::Refused(detail) => detail,
+                    Unread::Escaped => escaped_manifest(path),
+                    Unread::Io(e) => format!("{}: {e}", path.display()),
+                },
+            )
+        })?;
+        // Charged after the read, which `MAX_MANIFEST_BYTES` bounds; nothing
+        // past the limit is parsed.
+        self.read = self.read.saturating_add(text.len());
+        if self.read > self.max {
+            return Err(ResolveError::ReadLimitExceeded {
+                package: package.to_string(),
+                max: self.max,
+            });
+        }
+        mosaic_package_manifest::parse(&text).map_err(|e| bad_manifest(package, e.to_string()))
+    }
+}
+
+/// [`ResolveError::BadDependencyManifest`], its text bounded when it is
+/// stored, not only when it is printed (#22496): it is public, and a
+/// caller that logs `error` itself never sees [`Display`]'s bound.
+///
+/// [`Display`]: std::fmt::Display
+fn bad_manifest(package: &str, error: String) -> ResolveError {
+    ResolveError::BadDependencyManifest {
+        package: package.to_string(),
+        error: bounded_detail(error),
+    }
+}
+
+/// `package_root`, canonical, for checking what is read from it.
+fn canonical_package_root(package_root: &Path) -> Result<PathBuf, ResolveError> {
+    std::fs::canonicalize(package_root)
+        .map_err(|e| ResolveError::Io(format!("canonicalize {package_root:?}: {e}")))
+}
+
 /// Find a dependency by name in the given search paths.
 ///
 /// Returns the first directory found.  We try the `mosaic-pkg-<name>`
@@ -670,7 +750,15 @@ fn locate_dependency(dep_name: &str, search_paths: &[PathBuf]) -> Result<PathBuf
             // (A bare directory with no manifest is not a package; finding
             // such a directory and then immediately failing on the manifest
             // read would produce a confusing error.)
-            if candidate_path.join("mosaic-package.toml").is_file() {
+            //
+            // "Exist" as a name, by `symlink_metadata`, not as a file it
+            // leads to (`is_file` follows links). A manifest that is a link
+            // out of the package, or to nothing, or not a file at all, is
+            // the package's, and the read refuses it with one message. With
+            // `is_file`, a link to nothing read as "no such package", and a
+            // link out as a refusal, which told the package's author whether
+            // its target exists on this machine (#22496 review, CWE-203).
+            if std::fs::symlink_metadata(candidate_path.join("mosaic-package.toml")).is_ok() {
                 return Ok(candidate_path);
             }
         }
@@ -736,11 +824,14 @@ pub enum LayoutResolveError {
         path: PathBuf,
         detail: String,
     },
+    /// A `.mil` or `.mll` resolves outside its package, or to nothing.
+    /// Where it resolves is not kept (#22496 review): the package's author
+    /// chose it, and naming it, or saying whether it exists, would tell
+    /// that author about the machine resolving the package.
     SymlinkEscape {
         package: String,
         component: String,
         attempted: PathBuf,
-        canonical: PathBuf,
     },
     /// A `pkg::P::C` call site left a required slot of `C` unbound
     /// (UI34 §7, UI13 §1: a slot with no default is required).
@@ -1499,12 +1590,10 @@ impl std::fmt::Display for LayoutResolveError {
                 package,
                 component,
                 attempted,
-                canonical,
             } => write!(
                 f,
-                "package `{package}` component `{component}` source {} resolves outside the package root at {}",
-                ShownPath(attempted),
-                ShownPath(canonical)
+                "package `{package}` component `{component}` source {} resolves outside its package, or to nothing",
+                ShownPath(attempted)
             ),
             Self::SlotBindingMissing {
                 consumer,
@@ -2199,12 +2288,9 @@ impl LayoutPackageResolver {
     }
 
     /// The `.mil` and `.mll` paths of exported component `pkg::comp`,
-    /// checked to lie inside the package (no symlink escape).
-    fn component_paths(
-        &self,
-        pkg: &str,
-        comp: &str,
-    ) -> Result<(PathBuf, PathBuf), LayoutResolveError> {
+    /// checked to lie inside the package (no symlink escape), and the
+    /// package's canonical root, which each is read against again.
+    fn component_paths(&self, pkg: &str, comp: &str) -> Result<ComponentPaths, LayoutResolveError> {
         let pkg_root = self.locate_package(pkg)?;
         let manifest = self.read_manifest(pkg, &pkg_root)?;
         // Inlining from `pkg` means compiling against whatever `pkg` itself
@@ -2233,7 +2319,11 @@ impl LayoutPackageResolver {
         let mll_path = src_dir.join(format!("{comp}.mll"));
         verify_inside_package(pkg, comp, &mil_path, &canon_root)?;
         verify_inside_package(pkg, comp, &mll_path, &canon_root)?;
-        Ok((mil_path, mll_path))
+        Ok(ComponentPaths {
+            mil: mil_path,
+            mll: mll_path,
+            root: canon_root,
+        })
     }
 
     /// The slots `pkg::comp` declares, from its `.mil` alone, or `None` when
@@ -2258,8 +2348,8 @@ impl LayoutPackageResolver {
     }
 
     fn compile_model(&self, pkg: &str, comp: &str) -> Result<Arc<Model>, LayoutResolveError> {
-        let (mil_path, _) = self.component_paths(pkg, comp)?;
-        let mil_src = read_component_source(pkg, comp, &mil_path)?;
+        let paths = self.component_paths(pkg, comp)?;
+        let mil_src = read_component_source(pkg, comp, &paths.mil, &paths.root)?;
         self.charge_read(mil_src.len(), &[(pkg.to_string(), comp.to_string())])?;
         let compiled = mosmodel_compiler::compile(&mil_src).map_err(|errs| {
             LayoutResolveError::NestedCompileError {
@@ -2392,8 +2482,8 @@ impl LayoutPackageResolver {
         comp: &str,
     ) -> Result<ResolvedComponent, LayoutResolveError> {
         let model = self.model(pkg, comp)?;
-        let (_, mll_path) = self.component_paths(pkg, comp)?;
-        let mll_src = read_component_source(pkg, comp, &mll_path)?;
+        let paths = self.component_paths(pkg, comp)?;
+        let mll_src = read_component_source(pkg, comp, &paths.mll, &paths.root)?;
         self.charge_read(mll_src.len(), &[(pkg.to_string(), comp.to_string())])?;
         let slots = &model.interface.slots;
         let mut layout_out = moslayout_compiler::compile(&mll_src, Some(&model.descriptor_json))
@@ -2853,10 +2943,12 @@ impl LayoutPackageResolver {
             for entry in entries.flatten() {
                 let candidate = entry.path();
                 let manifest_path = candidate.join("mosaic-package.toml");
-                if !manifest_path.exists() {
+                // `symlink_metadata`, not `exists`: a manifest that is a
+                // link to nothing is read, and refused, rather than skipped.
+                if std::fs::symlink_metadata(&manifest_path).is_err() {
                     continue;
                 }
-                match self.manifest_at(&manifest_path) {
+                match self.manifest_at(&manifest_path, &candidate) {
                     Ok(manifest) => {
                         index
                             .by_name
@@ -2884,7 +2976,7 @@ impl LayoutPackageResolver {
         pkg_root: &Path,
     ) -> Result<Arc<MosaicPackage>, LayoutResolveError> {
         let manifest_path = pkg_root.join("mosaic-package.toml");
-        self.manifest_at(&manifest_path)
+        self.manifest_at(&manifest_path, pkg_root)
             .map_err(|failure| match failure {
                 ManifestFailure::Budget(exceeded) => exceeded.into(),
                 ManifestFailure::Io(detail) | ManifestFailure::Refused(detail) => {
@@ -2903,15 +2995,24 @@ impl LayoutPackageResolver {
             })
     }
 
-    /// The manifest at `manifest_path`, read and parsed at most once per
-    /// resolver. Before this cache every mount re-read its package's
-    /// manifest (for the package's exports): a manifest with a 1 MB
-    /// description made one resolution take over 120 s (#22272 review).
-    fn manifest_at(&self, manifest_path: &Path) -> Result<Arc<MosaicPackage>, ManifestFailure> {
+    /// The manifest at `manifest_path`, the one in `pkg_root`, read and
+    /// parsed at most once per resolver. Before this cache every mount
+    /// re-read its package's manifest (for the package's exports): a
+    /// manifest with a 1 MB description made one resolution take over
+    /// 120 s (#22272 review). It is read only if it resolves inside
+    /// `pkg_root` (#22496).
+    fn manifest_at(
+        &self,
+        manifest_path: &Path,
+        pkg_root: &Path,
+    ) -> Result<Arc<MosaicPackage>, ManifestFailure> {
         if let Some(known) = self.manifests.lock().unwrap().get(manifest_path) {
             return known.clone();
         }
-        let parsed = match read_bounded(manifest_path, MAX_MANIFEST_BYTES) {
+        let read = std::fs::canonicalize(pkg_root)
+            .map_err(Unread::Io)
+            .and_then(|root| read_contained(manifest_path, MAX_MANIFEST_BYTES, &root));
+        let parsed = match read {
             Ok(src) => match self.charge_read(src.len(), &[]) {
                 Err(exceeded) => Err(ManifestFailure::Budget(exceeded)),
                 Ok(()) => mosaic_package_manifest::parse(&src)
@@ -2919,6 +3020,9 @@ impl LayoutPackageResolver {
                     .map_err(|e| ManifestFailure::Parse(bounded_detail(format!("{e:?}")))),
             },
             Err(Unread::Refused(detail)) => Err(ManifestFailure::Refused(bounded_detail(detail))),
+            Err(Unread::Escaped) => Err(ManifestFailure::Refused(bounded_detail(
+                escaped_manifest(manifest_path),
+            ))),
             Err(Unread::Io(e)) => Err(ManifestFailure::Io(e.to_string())),
         };
         self.manifests
@@ -2949,44 +3053,310 @@ pub const MAX_MANIFEST_BYTES: u64 = 256 * 1024;
 /// in the repository is 40 KB (measured 2026-12-21).
 pub const MAX_SOURCE_BYTES: u64 = 1024 * 1024;
 
-/// Why [`read_bounded`] read nothing.
+/// Why [`read_bounded`] or [`read_contained`] read nothing.
 enum Unread {
-    /// Not a regular file, or more than the limit: the detail says which.
+    /// Not a regular file, more than the limit, or changed while it was
+    /// opened: the detail says which.
     Refused(String),
+    /// It resolves outside the package it belongs to, or to nothing. The
+    /// two are one case on purpose: where it resolves, and whether that
+    /// exists, are the package author's questions about this machine.
+    Escaped,
     Io(std::io::Error),
 }
 
-/// The UTF-8 text of `path`, if it is a regular file of at most `max`
-/// bytes. At most `max + 1` bytes are ever read, so a huge or endless file
-/// (a device, `/dev/zero` behind a link) costs no more than a legal one;
-/// a FIFO is refused before it is opened, since opening one blocks.
-fn read_bounded(path: &Path, max: u64) -> Result<String, Unread> {
-    use std::io::Read;
-    let metadata = std::fs::metadata(path).map_err(Unread::Io)?;
+/// The text of `path`, read only if the file it resolves to lies inside
+/// `root`, the package's directory, already canonical (#22496).
+///
+/// A package is a directory someone else wrote, and any file in it can be
+/// a symbolic link to anywhere on the machine. Following one out of the
+/// package would read, and a parse error would then quote, a file the
+/// package's author chose: `~/.ssh/id_ed25519`, a token in `/etc`.
+///
+/// ```text
+///   root/                          (canonical)
+///   ├── mosaic-package.toml ─────▶ root/real.toml          read
+///   └── src/
+///       ├── C.mil ───────────────▶ /home/me/secret.txt     Escaped, unread
+///       └── C.mll ───────────────▶ (nothing)               Escaped, unread
+/// ```
+///
+/// The file is then read through its canonical path, which has no links
+/// left in it, by [`read_bounded`], which refuses to follow a link there.
+fn read_contained(path: &Path, max: u64, root: &Path) -> Result<String, Unread> {
+    let canonical = resolve_inside(path, root)?;
+    read_bounded(&canonical, max)
+}
+
+/// `path` with every link resolved, if that lies inside `root`.
+///
+/// A path that is simply absent is an [`Unread::Io`] `NotFound`, so a
+/// caller can report it as missing. A path that goes through a link which
+/// leads out of `root`, or to nothing, or that cannot be resolved at all,
+/// is [`Unread::Escaped`], whichever it is: telling them apart would let
+/// a package probe which paths exist outside it (CWE-203).
+///
+/// One probe is left (#22496 review, LOW): `canonicalize` resolves `..`
+/// on the real filesystem, so a link to `/probe/dir/../../<this package's
+/// root>/real.toml` resolves inside, and is read, only if `/probe/dir`
+/// exists. That tells a package whether a directory exists, not what any
+/// file holds. Closing it needs resolution that walks the path one name
+/// at a time from the root and never looks outside it, which is the same
+/// work as the injected filesystem interface (#22496 follow-up).
+fn resolve_inside(path: &Path, root: &Path) -> Result<PathBuf, Unread> {
+    match std::fs::canonicalize(path) {
+        Ok(canonical) if canonical.starts_with(root) => Ok(canonical),
+        Ok(_) => Err(Unread::Escaped),
+        Err(e) => {
+            // The nearest part of the path that exists says why. A plain
+            // directory: the file is absent, or the error is the
+            // package's own (a directory it cannot read). A link: the
+            // path goes through it, and it leads out of the package or to
+            // nothing, unless it resolves inside, where the file is absent.
+            for ancestor in path.ancestors() {
+                let Ok(metadata) = std::fs::symlink_metadata(ancestor) else {
+                    continue;
+                };
+                if !metadata.file_type().is_symlink() {
+                    break;
+                }
+                return match std::fs::canonicalize(ancestor) {
+                    Ok(target) if target.starts_with(root) => Err(Unread::Io(e)),
+                    _ => Err(Unread::Escaped),
+                };
+            }
+            Err(Unread::Io(e))
+        }
+    }
+}
+
+/// `metadata`, of `path`, is a regular file of at most `max` bytes.
+fn check_regular(path: &Path, metadata: &std::fs::Metadata, max: u64) -> Result<(), Unread> {
     if !metadata.is_file() {
         return Err(Unread::Refused(format!(
             "{} is not a regular file",
             path.display()
         )));
     }
-    let too_large = || {
-        Unread::Refused(format!(
+    if metadata.len() > max {
+        return Err(Unread::Refused(format!(
             "{} is larger than the {max}-byte limit for this kind of file",
             path.display()
-        ))
-    };
-    if metadata.len() > max {
-        return Err(too_large());
+        )));
+    }
+    Ok(())
+}
+
+/// Whether two metadata records describe the same file. On Unix that is
+/// the same device and inode. Elsewhere std offers no stable identity, so
+/// this answers yes and only the type and size of the opened file are
+/// checked (a recorded gap: #22496).
+#[cfg(unix)]
+fn same_file(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    a.dev() == b.dev() && a.ino() == b.ino()
+}
+
+#[cfg(not(unix))]
+fn same_file(_: &std::fs::Metadata, _: &std::fs::Metadata) -> bool {
+    true
+}
+
+/// The `open(2)` flag values this crate passes, for one platform.
+///
+/// std does not name these flags, and this repository takes no dependency
+/// for three integers, so they are written out here. A wrong number does
+/// not fail: it silently sets some *other* flag. So a value appears only
+/// for a platform whose own header was read for it, and every other target
+/// gets no flags at all ([`OPEN_FLAGS`] is `None` there).
+///
+/// | platform                 | `O_NOFOLLOW` | `O_NONBLOCK` | `O_NOCTTY` | header                                    |
+/// |--------------------------|--------------|--------------|------------|-------------------------------------------|
+/// | Linux x86_64, x86, riscv64 | `0o400000` | `0o4000`     | `0o400`    | Linux `include/uapi/asm-generic/fcntl.h`  |
+/// | Linux aarch64            | `0o100000`   | `0o4000`     | `0o400`    | `arch/arm64/include/uapi/asm/fcntl.h`, then asm-generic |
+/// | Linux arm                | `0o100000`   | `0o4000`     | `0o400`    | `arch/arm/include/uapi/asm/fcntl.h`, then asm-generic |
+/// | macOS x86_64, aarch64    | `0x100`      | `0x4`        | `0x20000`  | XNU `bsd/sys/fcntl.h`                     |
+///
+/// x86 and riscv64 have no `fcntl.h` of their own that changes these, so
+/// the generic header is theirs. Note that arm and aarch64 differ in
+/// `O_NOFOLLOW`: on them the generic value `0o400000` is `O_LARGEFILE`.
+///
+/// There is no `O_CLOEXEC` here because std sets it on every file it opens
+/// on Unix (`library/std/src/sys/fs/unix.rs`, `File::open_c`:
+/// `O_CLOEXEC | access mode | creation mode | custom flags`); a unit test
+/// checks that on Linux.
+#[derive(Clone, Copy)]
+struct OpenFlags {
+    nofollow: i32,
+    nonblock: i32,
+    noctty: i32,
+}
+
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "x86", target_arch = "riscv64")
+))]
+const OPEN_FLAGS: Option<OpenFlags> = Some(OpenFlags {
+    nofollow: 0o400000,
+    nonblock: 0o4000,
+    noctty: 0o400,
+});
+
+#[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
+const OPEN_FLAGS: Option<OpenFlags> = Some(OpenFlags {
+    nofollow: 0o100000,
+    nonblock: 0o4000,
+    noctty: 0o400,
+});
+
+#[cfg(all(
+    target_os = "macos",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+const OPEN_FLAGS: Option<OpenFlags> = Some(OpenFlags {
+    nofollow: 0x100,
+    nonblock: 0x4,
+    noctty: 0x2_0000,
+});
+
+/// Every other target, Unix or not: no flag values are known here.
+#[cfg(not(any(
+    all(
+        target_os = "linux",
+        any(
+            target_arch = "x86_64",
+            target_arch = "x86",
+            target_arch = "riscv64",
+            target_arch = "aarch64",
+            target_arch = "arm"
+        )
+    ),
+    all(
+        target_os = "macos",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    )
+)))]
+const OPEN_FLAGS: Option<OpenFlags> = None;
+
+/// Open `path` for reading without following a link at its last
+/// component and without blocking (#22496 review).
+///
+/// On the platforms in [`OpenFlags`]:
+///
+/// | flag         | stops                                                    |
+/// |--------------|----------------------------------------------------------|
+/// | `O_NOFOLLOW` | the file swapped for a link after it was checked: the    |
+/// |              | open fails (`ELOOP`) instead of reading the link's target |
+/// | `O_NONBLOCK` | the file swapped for a FIFO: the open returns at once,   |
+/// |              | and the handle's check refuses it, instead of waiting    |
+/// |              | for ever for a writer. A regular file ignores the flag.  |
+/// | `O_NOCTTY`   | a terminal swapped in becoming the process's terminal    |
+///
+/// Elsewhere the file is opened plainly, read-only. What that loses:
+///
+/// - **a FIFO swapped in between the check and the open blocks the open
+///   for ever** (a denial of service: the handle is checked only after the
+///   open returns);
+/// - a terminal swapped in may become the controlling terminal;
+/// - a link swapped in is followed by the open. On Unix the handle's
+///   device and inode check ([`read_opened`]) still refuses it before a
+///   byte is read; off Unix std has no file identity, so only the type and
+///   size of what was opened are checked.
+///
+/// Anything that is not a regular file is still refused after the open.
+fn open_unfollowed(path: &Path) -> std::io::Result<std::fs::File> {
+    open_with(path, OPEN_FLAGS)
+}
+
+/// Open `path` read-only with `flags`, or plainly when the platform has
+/// none. Taking them as an argument lets the plain open be tested on a
+/// platform that has flags.
+fn open_with(path: &Path, flags: Option<OpenFlags>) -> std::io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    if let Some(flags) = flags {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(flags.nofollow | flags.nonblock | flags.noctty);
+    }
+    // Only Unix takes open flags through std.
+    #[cfg(not(unix))]
+    let _ = flags.map(|f| (f.nofollow, f.nonblock, f.noctty));
+    options.open(path)
+}
+
+/// The UTF-8 text of `path`, if it is a regular file of at most `max`
+/// bytes and not a link. At most `max + 1` bytes are ever read, so a huge
+/// or endless file costs no more than a legal one.
+///
+/// The file is checked twice: by path (`lstat`, so a link is seen as a
+/// link) before it is opened, and as the open handle after. The second
+/// check is the one that counts (CWE-367): on Unix the handle must be the
+/// very file the first check saw, and the open itself refuses a link and
+/// does not wait on a FIFO ([`open_unfollowed`]). So a file swapped, at
+/// any moment, for a link, a FIFO, a device, a bigger file or another file
+/// is refused. What is left is a *directory* above it swapped for a link
+/// (documented in the README).
+fn read_bounded(path: &Path, max: u64) -> Result<String, Unread> {
+    let before = std::fs::symlink_metadata(path).map_err(Unread::Io)?;
+    check_regular(path, &before, max)?;
+    let file = open_unfollowed(path).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            Unread::Io(e)
+        } else {
+            // `ELOOP` from `O_NOFOLLOW`, or a file that turned into
+            // something that cannot be opened: it changed after its check.
+            Unread::Refused(format!(
+                "{} changed while it was being opened",
+                path.display()
+            ))
+        }
+    })?;
+    read_opened(path, &before, file, max)
+}
+
+/// The text of `file`, opened from `path` after `before` was taken of it,
+/// if it is still a regular file of at most `max` bytes and, on Unix, the
+/// same file. Split from [`read_bounded`] so a test can hand it a file
+/// that changed: a real race cannot be made to happen on demand.
+fn read_opened(
+    path: &Path,
+    before: &std::fs::Metadata,
+    file: std::fs::File,
+    max: u64,
+) -> Result<String, Unread> {
+    use std::io::Read;
+    let opened = file.metadata().map_err(Unread::Io)?;
+    check_regular(path, &opened, max)?;
+    if !same_file(before, &opened) {
+        return Err(Unread::Refused(format!(
+            "{} changed while it was being opened",
+            path.display()
+        )));
     }
     let mut bytes = Vec::new();
-    std::fs::File::open(path)
-        .and_then(|file| file.take(max + 1).read_to_end(&mut bytes))
+    file.take(max + 1)
+        .read_to_end(&mut bytes)
         .map_err(Unread::Io)?;
     if bytes.len() as u64 > max {
-        return Err(too_large());
+        return Err(Unread::Refused(format!(
+            "{} is larger than the {max}-byte limit for this kind of file",
+            path.display()
+        )));
     }
     String::from_utf8(bytes)
         .map_err(|e| Unread::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, e)))
+}
+
+/// What a manifest that resolves outside its package, or to nothing, is
+/// reported as. The place it points to is not named, and the two cases
+/// read the same, so a package cannot use the error to learn what exists
+/// on the machine resolving it (#22496 review).
+fn escaped_manifest(path: &Path) -> String {
+    format!(
+        "{} resolves outside its package, or to nothing",
+        path.display()
+    )
 }
 
 /// `error` with its mount chain replaced by `chain`, when it is a budget
@@ -3120,27 +3490,57 @@ fn splice_default_children_inner(
     false
 }
 
-/// A component's `.mil` or `.mll`, at most [`MAX_SOURCE_BYTES`] of it.
-fn read_component_source(pkg: &str, comp: &str, path: &Path) -> Result<String, LayoutResolveError> {
-    read_bounded(path, MAX_SOURCE_BYTES).map_err(|unread| {
-        let detail = match unread {
-            Unread::Io(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                return LayoutResolveError::ComponentSourceMissing {
-                    package: pkg.to_string(),
-                    component: comp.to_string(),
-                    file: path.to_path_buf(),
-                };
-            }
-            Unread::Io(e) => e.to_string(),
-            Unread::Refused(detail) => bounded_detail(detail),
-        };
-        LayoutResolveError::IoError {
-            package: pkg.to_string(),
-            component: comp.to_string(),
-            path: path.to_path_buf(),
-            detail,
+/// Where a component's sources are, and the package they must stay in.
+struct ComponentPaths {
+    mil: PathBuf,
+    mll: PathBuf,
+    /// The package's directory, canonical.
+    root: PathBuf,
+}
+
+/// A component's `.mil` or `.mll`, at most [`MAX_SOURCE_BYTES`] of it, read
+/// only from inside `root`, its package (#22496). [`component_paths`]
+/// checked both files before either was read; this checks again at the
+/// read, since a file can be replaced between the two.
+///
+/// [`component_paths`]: LayoutPackageResolver::component_paths
+fn read_component_source(
+    pkg: &str,
+    comp: &str,
+    path: &Path,
+    root: &Path,
+) -> Result<String, LayoutResolveError> {
+    read_contained(path, MAX_SOURCE_BYTES, root)
+        .map_err(|unread| source_refusal(pkg, comp, path, unread))
+}
+
+/// The error for a component source that was not read: missing, outside
+/// its package, or refused.
+fn source_refusal(pkg: &str, comp: &str, path: &Path, unread: Unread) -> LayoutResolveError {
+    let detail = match unread {
+        Unread::Io(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return LayoutResolveError::ComponentSourceMissing {
+                package: pkg.to_string(),
+                component: comp.to_string(),
+                file: path.to_path_buf(),
+            };
         }
-    })
+        Unread::Escaped => {
+            return LayoutResolveError::SymlinkEscape {
+                package: pkg.to_string(),
+                component: comp.to_string(),
+                attempted: path.to_path_buf(),
+            };
+        }
+        Unread::Io(e) => e.to_string(),
+        Unread::Refused(detail) => bounded_detail(detail),
+    };
+    LayoutResolveError::IoError {
+        package: pkg.to_string(),
+        component: comp.to_string(),
+        path: path.to_path_buf(),
+        detail,
+    }
 }
 
 fn build_binding_map(call_props: &[LayoutProp]) -> HashMap<String, LayoutPropValue> {
@@ -5234,33 +5634,19 @@ fn qualify_local_refs(node: &mut LayoutNode, pkg: &str, pkg_exports: &HashSet<St
     }
 }
 
+/// Refuse `attempted` if it resolves outside `canon_root` or to nothing.
+/// A file that is simply absent passes: reading it reports it missing.
 fn verify_inside_package(
     pkg: &str,
     comp: &str,
     attempted: &Path,
     canon_root: &Path,
 ) -> Result<(), LayoutResolveError> {
-    let canon = match std::fs::canonicalize(attempted) {
-        Ok(path) => path,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(e) => {
-            return Err(LayoutResolveError::IoError {
-                package: pkg.to_string(),
-                component: comp.to_string(),
-                path: attempted.to_path_buf(),
-                detail: format!("canonicalize failed: {e}"),
-            });
-        }
-    };
-    if !canon.starts_with(canon_root) {
-        return Err(LayoutResolveError::SymlinkEscape {
-            package: pkg.to_string(),
-            component: comp.to_string(),
-            attempted: attempted.to_path_buf(),
-            canonical: canon,
-        });
+    match resolve_inside(attempted, canon_root) {
+        Ok(_) => Ok(()),
+        Err(Unread::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(unread) => Err(source_refusal(pkg, comp, attempted, unread)),
     }
-    Ok(())
 }
 
 /// Return the first still-qualified package reference tag in `root`, if any.
@@ -5283,6 +5669,288 @@ pub fn first_qualified_tag(root: &LayoutNode) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The check of the opened file is what stops a file swapped after the
+    /// path was checked (#22496). Each case hands `read_opened` a file that
+    /// differs from what `before` described.
+    #[test]
+    fn an_opened_file_that_changed_since_its_check_is_refused() {
+        let tmp = TempDir::new().unwrap();
+        let small = tmp.path().join("small");
+        let other = tmp.path().join("other");
+        let big = tmp.path().join("big");
+        fs::write(&small, "x").unwrap();
+        fs::write(&other, "y").unwrap();
+        fs::write(&big, "z".repeat(100)).unwrap();
+        let before = fs::metadata(&small).unwrap();
+        let refused = |file: &Path, max: u64| match read_opened(
+            &small,
+            &before,
+            fs::File::open(file).unwrap(),
+            max,
+        ) {
+            Err(Unread::Refused(detail)) => detail,
+            Ok(text) => panic!("read {text:?}"),
+            Err(_) => panic!("expected a refusal"),
+        };
+        // Swapped for a bigger file: refused by size, whatever the platform.
+        assert!(refused(&big, 10).contains("larger than the 10-byte limit"));
+        // Swapped for another file of a legal size: refused on Unix.
+        if cfg!(unix) {
+            assert!(refused(&other, 10).contains("changed while it was being opened"));
+        }
+        // Control: the file that was checked is read.
+        let read = read_opened(&small, &before, fs::File::open(&small).unwrap(), 10);
+        assert_eq!(read.ok().as_deref(), Some("x"));
+    }
+
+    /// The three checks the #22496 review added, each without a race.
+    /// `read_bounded` is handed a link where a file was checked to be
+    /// (finding 1), and the open is handed a link and a FIFO directly
+    /// (findings 1 and 3). Before the fix the first read the link's target,
+    /// the second followed it, and the third blocked for ever.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_or_a_fifo_where_a_file_was_checked_is_refused() {
+        use std::os::unix::fs::symlink;
+        let tmp = TempDir::new().unwrap();
+        let target = tmp.path().join("target");
+        let link = tmp.path().join("link");
+        let fifo = tmp.path().join("fifo");
+        fs::write(&target, "outside").unwrap();
+        symlink(&target, &link).unwrap();
+        let made = std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap();
+        assert!(made.success());
+
+        // 1. A link is seen as a link, not as what it points to.
+        match read_bounded(&link, 100) {
+            Err(Unread::Refused(detail)) => assert!(detail.contains("not a regular file")),
+            Ok(text) => panic!("followed the link and read {text:?}"),
+            Err(_) => panic!("expected a refusal"),
+        }
+        // 1. The open itself does not follow a link.
+        assert!(open_unfollowed(&link).is_err(), "the open followed a link");
+        // 1. A file checked by `lstat`, then a link opened in its place:
+        //    a different file, refused.
+        let before = fs::symlink_metadata(&link).unwrap();
+        let opened = fs::File::open(&target).unwrap();
+        assert!(matches!(
+            read_opened(&link, &before, opened, 100),
+            Err(Unread::Refused(_))
+        ));
+        // 3. Opening a FIFO returns at once, and the handle is refused.
+        let (done, outcome) = std::sync::mpsc::channel();
+        let opening = fifo.clone();
+        std::thread::spawn(move || {
+            let _ = done.send(open_unfollowed(&opening).map(|file| file.metadata()));
+        });
+        let metadata = outcome
+            .recv_timeout(std::time::Duration::from_secs(20))
+            .expect("opening a FIFO blocked")
+            .expect("a FIFO opens without blocking")
+            .unwrap();
+        assert!(matches!(
+            check_regular(&fifo, &metadata, 100),
+            Err(Unread::Refused(_))
+        ));
+        // Control: a regular file opens and reads.
+        assert_eq!(read_bounded(&target, 100).ok().as_deref(), Some("outside"));
+    }
+
+    /// The flag numbers in [`OpenFlags`] are typed by hand, and a wrong
+    /// one sets another flag without any error. So each is proved by what
+    /// the kernel does with it, on the platform running the test. Set
+    /// `nofollow` to 0 and the link is followed; set `nonblock` to 0 and
+    /// the FIFO open never returns. (`noctty` has no observable effect
+    /// without a new session and a terminal, which need more than std: it
+    /// rests on the header alone.)
+    #[cfg(all(
+        any(target_os = "linux", target_os = "macos"),
+        any(
+            target_arch = "x86_64",
+            target_arch = "x86",
+            target_arch = "riscv64",
+            target_arch = "aarch64",
+            target_arch = "arm"
+        )
+    ))]
+    #[test]
+    fn the_open_flags_do_on_this_kernel_what_they_are_named_for() {
+        use std::io::Read;
+        use std::os::unix::fs::symlink;
+        // `ELOOP`: Linux `asm-generic/errno.h`, XNU `bsd/sys/errno.h`.
+        const ELOOP: i32 = if cfg!(target_os = "macos") { 62 } else { 40 };
+
+        let tmp = TempDir::new().unwrap();
+        let target = tmp.path().join("target");
+        let link = tmp.path().join("link");
+        let fifo = tmp.path().join("fifo");
+        fs::write(&target, "text").unwrap();
+        symlink(&target, &link).unwrap();
+        assert!(std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap()
+            .success());
+
+        let refused = open_unfollowed(&link).expect_err("the open followed a link");
+        assert_eq!(refused.raw_os_error(), Some(ELOOP), "{refused}");
+
+        // A FIFO with no writer. On a thread, so that a blocking open is a
+        // failure and not a hang.
+        let (done, outcome) = std::sync::mpsc::channel();
+        let opening = fifo.clone();
+        std::thread::spawn(move || {
+            let _ = done.send(open_unfollowed(&opening).map(drop));
+        });
+        outcome
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("opening a FIFO with no writer blocked")
+            .expect("a FIFO opens without blocking");
+
+        let mut text = String::new();
+        open_unfollowed(&target)
+            .unwrap()
+            .read_to_string(&mut text)
+            .unwrap();
+        assert_eq!(text, "text");
+    }
+
+    /// `O_CLOEXEC` is left to std; this is the check that std does set it,
+    /// with our flags and without. The kernel prints a handle's flags, in
+    /// octal, in `/proc/self/fdinfo`; `O_CLOEXEC` is `0o2000000` in
+    /// `asm-generic/fcntl.h`, which every architecture here uses.
+    #[cfg(all(
+        target_os = "linux",
+        any(
+            target_arch = "x86_64",
+            target_arch = "x86",
+            target_arch = "riscv64",
+            target_arch = "aarch64",
+            target_arch = "arm"
+        )
+    ))]
+    #[test]
+    fn std_opens_close_on_exec() {
+        let tmp = TempDir::new().unwrap();
+        // Canonical, to compare with what `/proc` says a handle is open on.
+        let path = fs::canonicalize(tmp.path()).unwrap().join("file");
+        fs::write(&path, "x").unwrap();
+        for flags in [OPEN_FLAGS, None] {
+            let _file = open_with(&path, flags).unwrap();
+            // This handle's number: the one entry of `/proc/self/fd` that
+            // links to the file, which no other test knows of.
+            let number = fs::read_dir("/proc/self/fd")
+                .unwrap()
+                .filter_map(Result::ok)
+                .find(|entry| fs::read_link(entry.path()).is_ok_and(|to| to == path))
+                .expect("the open handle is listed")
+                .file_name();
+            let info = fs::read_to_string(Path::new("/proc/self/fdinfo").join(number)).unwrap();
+            let octal = info
+                .lines()
+                .find_map(|line| line.strip_prefix("flags:"))
+                .expect("fdinfo has a flags line");
+            let bits = u32::from_str_radix(octal.trim(), 8).unwrap();
+            assert_ne!(bits & 0o2000000, 0, "no O_CLOEXEC in {bits:o}");
+        }
+    }
+
+    /// The open used where no flag values are known: a plain read-only
+    /// open. It reads a file, reports a missing one, and, as documented on
+    /// [`open_unfollowed`], follows a link. The handle check is then what
+    /// refuses the link.
+    #[test]
+    fn the_open_without_flags_reads_and_leaves_refusal_to_the_handle_check() {
+        let tmp = TempDir::new().unwrap();
+        let target = tmp.path().join("target");
+        fs::write(&target, "text").unwrap();
+        let before = fs::symlink_metadata(&target).unwrap();
+        let file = open_with(&target, None).unwrap();
+        let read = read_opened(&target, &before, file, 100);
+        assert_eq!(read.ok().as_deref(), Some("text"));
+        assert_eq!(
+            open_with(&tmp.path().join("absent"), None)
+                .unwrap_err()
+                .kind(),
+            std::io::ErrorKind::NotFound
+        );
+        #[cfg(unix)]
+        {
+            let link = tmp.path().join("link");
+            std::os::unix::fs::symlink(&target, &link).unwrap();
+            let checked = fs::symlink_metadata(&link).unwrap();
+            let file = open_with(&link, None).expect("a plain open follows the link");
+            assert!(matches!(
+                read_opened(&link, &checked, file, 100),
+                Err(Unread::Refused(_))
+            ));
+        }
+    }
+
+    /// Where a link leads decides `Escaped` or missing, and the answer for
+    /// a link out does not depend on whether its target exists.
+    #[cfg(unix)]
+    #[test]
+    fn resolve_inside_tells_only_inside_from_not() {
+        use std::os::unix::fs::symlink;
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path().join("pkg");
+        fs::create_dir_all(root.join("src")).unwrap();
+        fs::create_dir_all(root.join("real-src")).unwrap();
+        fs::write(tmp.path().join("there"), "x").unwrap();
+        let root = fs::canonicalize(&root).unwrap();
+        let escaped = |path: &Path| matches!(resolve_inside(path, &root), Err(Unread::Escaped));
+        let missing = |path: &Path| {
+            matches!(resolve_inside(path, &root),
+                Err(Unread::Io(e)) if e.kind() == std::io::ErrorKind::NotFound)
+        };
+        symlink(tmp.path().join("there"), root.join("src/out")).unwrap();
+        symlink(tmp.path().join("not-there"), root.join("src/nothing")).unwrap();
+        symlink(root.join("src/absent"), root.join("src/inside-nothing")).unwrap();
+        symlink(tmp.path(), root.join("out-dir")).unwrap();
+        symlink(root.join("real-src"), root.join("in-dir")).unwrap();
+        assert!(escaped(&root.join("src/out")));
+        assert!(escaped(&root.join("src/nothing")));
+        // A link to nothing is refused wherever it points.
+        assert!(escaped(&root.join("src/inside-nothing")));
+        // Through a directory link out: escaped whether the file exists.
+        assert!(escaped(&root.join("out-dir/there")));
+        assert!(escaped(&root.join("out-dir/not-there")));
+        // Through a directory link that stays inside: only missing.
+        assert!(missing(&root.join("in-dir/absent")));
+        // No link at all: missing.
+        assert!(missing(&root.join("src/absent")));
+        // Control: a plain file inside resolves.
+        fs::write(root.join("src/C.mll"), "x").unwrap();
+        assert!(resolve_inside(&root.join("src/C.mll"), &root).is_ok());
+    }
+
+    /// The source read checks containment itself (#22496), not only
+    /// `component_paths` before it: a file can be swapped for a link
+    /// between the two. Called directly, so the earlier check is not there.
+    #[cfg(unix)]
+    #[test]
+    fn a_source_read_refuses_a_link_out_of_its_package_by_itself() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path().join("pkg");
+        fs::create_dir_all(root.join("src")).unwrap();
+        fs::write(tmp.path().join("outside.mll"), "layout C { Box }").unwrap();
+        std::os::unix::fs::symlink(tmp.path().join("outside.mll"), root.join("src/C.mll")).unwrap();
+        let root = fs::canonicalize(&root).unwrap();
+        let path = root.join("src/C.mll");
+        assert!(matches!(
+            read_component_source("p", "C", &path, &root),
+            Err(LayoutResolveError::SymlinkEscape { .. })
+        ));
+        // Control: an in-package file is read.
+        fs::remove_file(&path).unwrap();
+        fs::write(&path, "layout C { Box }").unwrap();
+        assert!(read_component_source("p", "C", &path, &root).is_ok());
+    }
 
     /// `printed_len` counts exactly what `Display` writes, for the edges
     /// of `f64`: the longest (the smallest subnormal, negated: 327), the

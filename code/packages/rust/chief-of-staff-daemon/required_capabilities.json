@@ -78,8 +78,8 @@
     {
       "category": "time",
       "action": "sleep",
-      "target": "bounded reconciliation, shutdown, and process-control waits",
-      "justification": "Composes existing bounded scheduler, signal delivery, credential publication, and child shutdown waits."
+      "target": "bounded reconciliation, shutdown, process-control, and tool-call waits",
+      "justification": "Composes existing bounded scheduler, signal delivery, credential publication, and child shutdown waits, and bounds each model-tool call by its deadline while it runs on a fixed pool of threads."
     }
   ],
   "justification": "Composition root for the local D18 Chief daemon; all privileged behavior remains inside repository-owned bounded adapters."

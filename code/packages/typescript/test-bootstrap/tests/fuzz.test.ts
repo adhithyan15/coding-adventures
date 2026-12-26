@@ -85,14 +85,12 @@ function getList(record: Record, fieldName: string): Value[] {
   return f.items;
 }
 
-describe("Fuzz Engine Conformance Suite (VER06 / fuzz-v1)", () => {
-  const corpusPath = path.resolve(
-    __dirname,
-    "../../../../specs/fixtures/fuzz-v1/cases.tfv",
-  );
-  const corpusContent = fs.readFileSync(corpusPath, "utf-8");
-  const records = parseFile(corpusContent);
+// Read at module load, not inside `describe`: a throwing `describe` body does
+// not count as a failed test in node:test, so a missing fixture could pass.
+const corpusPath = path.resolve(__dirname, "../../../../specs/fixtures/fuzz-v1/cases.tfv");
+const records = parseFile(fs.readFileSync(corpusPath, "utf-8"));
 
+describe("Fuzz Engine Conformance Suite (VER06 / fuzz-v1)", () => {
   it("should load all canonical cases from fuzz-v1/cases.tfv", () => {
     expect(records.length).toBe(25);
   });
