@@ -15,7 +15,7 @@
 -- document does not model.  The crate does not decode chunked bodies; it
 -- refuses them.
 warrant http1_client v1
-  error HttpError = INCOMPLETE_HEAD | HEAD_TOO_LARGE | STATUS_LINE | CONTENT_LENGTH | PROTOCOL_SWITCH | TOO_MANY_INTERIM | BODY_TOO_LARGE | UNSUPPORTED_FRAMING | TRANSPORT | INVALID_CONFIG | URL_TOO_LONG
+  error HttpError = INCOMPLETE_HEAD | HEAD_TOO_LARGE | STATUS_LINE | CONTENT_LENGTH | PROTOCOL_SWITCH | TOO_MANY_INTERIM | BODY_TOO_LARGE | UNSUPPORTED_FRAMING | TRANSPORT | INVALID_CONFIG | URL_TOO_LONG | INVALID_REQUEST_TARGET
 
   record Response(status: U32, body: Bytes)
 
@@ -26,6 +26,10 @@ warrant http1_client v1
   op get(response: Bytes) -> Result<Response, HttpError>
   op check_config(max_redirects: U64, max_head_bytes: U64, max_body_bytes: U64, max_interim: U64, agent_bytes: U64, total_ms: U64, connect_ms: U64, read_ms: U64, write_ms: U64, buffer_size: U64) -> Result<Bool, HttpError>
   op check_url_length(bytes: U64) -> Result<Bool, HttpError>
+  -- The fragment of a URL, given or redirected to.  It is never sent, but it
+  -- returns in final_url.  check_url_length applies to a given URL, to a
+  -- Location and to the URL the Location resolves to.
+  op check_fragment(fragment: Bytes) -> Result<Bool, HttpError>
 
   assume platform:
     none
@@ -45,6 +49,8 @@ warrant http1_client v1
     read_ms public
     write_ms public
     buffer_size public
+  labels check_fragment:
+    fragment public
   labels check_url_length:
     bytes public
 
@@ -91,6 +97,10 @@ warrant http1_client v1
   input check_config.buffer_size:
     hostile
     rejects buffer_size == 0u64 or buffer_size > 1048576u64 with HttpError.INVALID_CONFIG
+    ensures no_panic, terminates
+
+  input check_fragment.fragment:
+    hostile
     ensures no_panic, terminates
 
   input check_url_length.bytes:
@@ -143,12 +153,20 @@ warrant http1_client v1
     check_config(5u64, 65536u64, 67108864u64, 8u64, 11u64, 300000u64, 30000u64, 30000u64, 30000u64, 8192u64) == Ok(true)
   example missing_read_timeout_refused:
     check_config(5u64, 65536u64, 67108864u64, 8u64, 11u64, 300000u64, 30000u64, 0u64, 30000u64, 8192u64) == Err(HttpError.INVALID_CONFIG)
+  example fragment_of_text:
+    check_fragment(b"612062") == Ok(true)
+  example fragment_with_nul:
+    check_fragment(b"610062") == Err(HttpError.INVALID_REQUEST_TARGET)
   example url_at_the_limit:
     check_url_length(65536u64) == Ok(true)
   example url_past_the_limit:
     check_url_length(65537u64) == Err(HttpError.URL_TOO_LONG)
 
   -- ---- universal claims -----------------------------------------------------
+  claim a_control_byte_in_a_fragment_is_refused:
+    forall c: U8 | c < 32u8 or c == 127u8. check_fragment(be_bytes(c)) == Err(HttpError.INVALID_REQUEST_TARGET)
+  claim printable_fragments_are_accepted:
+    forall c: U8 | c >= 32u8 and c < 127u8. check_fragment(be_bytes(c)) == Ok(true)
   claim anything_without_a_head_is_refused:
     forall data: Bytes | len(data) < 13. get(data) != Ok(Response(200u32, data))
   claim a_first_byte_other_than_h_is_refused:

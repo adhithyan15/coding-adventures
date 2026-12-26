@@ -439,6 +439,65 @@ fn url_length_limit_is_exact_for_callers_and_redirects() {
     ));
 }
 
+/// The limit is on the URL a redirect resolves to, not only on the
+/// `Location` text: a short relative reference against a long base can pass it.
+#[test]
+fn url_length_limit_applies_to_the_resolved_url() {
+    let base = format!("http://example.test/{}/", "a".repeat(40_000));
+    let mut roomy = client();
+    roomy.max_head_bytes = MAX_HEAD_LIMIT;
+    for (length, fits) in [
+        (MAX_URL_BYTES - 1, true),
+        (MAX_URL_BYTES, true),
+        (MAX_URL_BYTES + 1, false),
+    ] {
+        let location = "b".repeat(length - base.len());
+        let redirect = format!("HTTP/1.0 302 Found\r\nLocation: {location}\r\n\r\n");
+        let fake = Fake::serving(&[redirect.as_bytes(), OK]);
+        match roomy.get_with(&fake, &fake, &base) {
+            Ok(response) => {
+                assert!(fits);
+                assert_eq!(response.final_url.len(), length);
+            }
+            Err(error) => {
+                assert!(!fits);
+                assert!(matches!(error, HttpClientError::UrlTooLong { limit: MAX_URL_BYTES }));
+                assert_eq!(fake.0.borrow().requests.len(), 1);
+            }
+        }
+    }
+}
+
+/// A fragment is never sent, but it is handed back in `final_url`. C0 controls
+/// and DEL are refused there, from a redirect or from the caller, before the
+/// request is made. CWE-20, CWE-117.
+#[test]
+fn a_fragment_with_control_characters_is_refused() {
+    for control in (0u8..0x20).chain([0x7f]).map(char::from) {
+        // CR and LF are the head's own line breaks.
+        if control != '\r' && control != '\n' {
+            let redirect =
+                format!("HTTP/1.0 302 Found\r\nLocation: /next#a{control}b\r\n\r\n");
+            let fake = Fake::serving(&[redirect.as_bytes(), OK]);
+            let got = client().get_with(&fake, &fake, "http://example.test/");
+            assert!(
+                matches!(got, Err(HttpClientError::InvalidRequestTarget)),
+                "{control:?}: {got:?}"
+            );
+            assert_eq!(fake.0.borrow().requests.len(), 1);
+        }
+        let fake = Fake::serving(&[OK]);
+        let url = format!("http://example.test/#a{control}b");
+        let got = client().get_with(&fake, &fake, &url);
+        assert!(matches!(got, Err(HttpClientError::InvalidRequestTarget)), "{control:?}");
+        assert!(fake.0.borrow().requests.is_empty());
+    }
+    let fake = Fake::serving(&[OK]);
+    let url = "http://example.test/#a b%00~\u{e9}";
+    let response = client().get_with(&fake, &fake, url).unwrap();
+    assert_eq!(response.final_url, url);
+}
+
 // ── Deadline (#23098) ────────────────────────────────────────────────────────
 
 /// One byte every 29 s stays inside a 30 s read timeout; the overall deadline

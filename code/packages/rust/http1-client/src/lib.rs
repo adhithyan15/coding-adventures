@@ -168,9 +168,17 @@ pub struct HttpClient {
     pub user_agent: String,
     /// Most `1xx` interim responses accepted before one final response.
     pub max_interim_responses: usize,
-    /// Deadline for one call, redirects included. A single connect, read or
-    /// write already under way can overrun it by at most that operation's
-    /// own timeout in `connect_options`.
+    /// Deadline for one call, redirects included. It is checked between
+    /// operations, and each socket timeout is cut to the time left before
+    /// connecting, but it is not a hard bound. An operation under way can
+    /// overrun it:
+    ///
+    /// * connect: name resolution has no timeout, and `tcp-client` gives
+    ///   every resolved address the full connect timeout in turn;
+    /// * write and flush: the write timeout restarts after each partial
+    ///   write, so a peer that keeps accepting a few bytes can stretch one
+    ///   write to about one write timeout per byte of the request;
+    /// * read: by at most one read timeout.
     pub total_timeout: Duration,
 }
 
@@ -312,6 +320,8 @@ impl HttpClient {
 
             check_url_length(location)?;
             current = current.resolve(location).map_err(HttpClientError::Url)?;
+            // A short relative reference against a long base can pass it.
+            check_url_length(&current.to_url_string())?;
             redirects_followed += 1;
             // Historical 301/302 behavior converts a submitted POST into GET.
             method = "GET";
@@ -558,6 +568,16 @@ fn validate_url(url: &Url) -> Result<(), HttpClientError> {
     }
     if url.userinfo.is_some() {
         return Err(HttpClientError::UnsupportedCredentials);
+    }
+    // The fragment is never sent but comes back in `final_url`. The WHATWG URL
+    // parser would strip tab and newline and percent-encode the other C0
+    // controls and DEL; we do not rewrite URLs, so we refuse them.
+    if url
+        .fragment
+        .as_deref()
+        .is_some_and(|fragment| fragment.bytes().any(|byte| byte.is_ascii_control()))
+    {
+        return Err(HttpClientError::InvalidRequestTarget);
     }
     Ok(())
 }

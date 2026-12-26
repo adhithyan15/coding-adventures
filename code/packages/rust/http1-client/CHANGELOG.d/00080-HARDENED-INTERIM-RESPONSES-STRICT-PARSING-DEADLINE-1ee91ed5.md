@@ -20,6 +20,10 @@
   over-long URLs and over-long transport reads.
 - `required_capabilities.json` declared no capability although the default
   entry points use DNS, TCP and the clock. BUILD now runs the analyzer.
+- A redirect could resolve to a URL longer than the limit, and a fragment
+  with C0 controls or DEL was returned in `final_url`. Both are refused.
+- The documentation of `total_timeout` now states how far connect and write
+  can overrun it.
 
 ### Added
 

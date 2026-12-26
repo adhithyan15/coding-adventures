@@ -297,11 +297,28 @@ pub enum HttpClientError {
 | `user_agent` | `Venture/0.1` | at most 1024 bytes |
 | `total_timeout`, connect, read and write timeouts | 300 s, 30 s | over 0, at most 1 h; read and write timeouts may not be absent |
 | socket `buffer_size` | 8 KiB | 1 byte to 1 MiB |
-| URL, given or redirected to | | at most 64 KiB |
+| URL given, `Location`, and the resolved URL | | at most 64 KiB each |
 
 The deadline is checked before every connect, write, flush and read, and each
-socket timeout is cut to the time left at connect. One operation under way can
-overrun by at most its own timeout. Name resolution has no timeout (#23098).
+socket timeout is cut to the time left at connect. It is not a hard bound,
+because an operation under way can overrun it:
+
+* **Connect.** Name resolution has no timeout (#23098), and `tcp-client` gives
+  each resolved address the full connect timeout in turn: up to one timeout
+  per address.
+* **Write and flush.** The write timeout restarts after every partial write,
+  so a peer that keeps accepting a few bytes can stretch one write to about
+  one write timeout per byte of the request.
+* **Read.** At most one read timeout.
+
+The URL limit applies to the URL given, to each `Location`, and to the URL
+each `Location` resolves to.
+
+A URL whose fragment holds a C0 control or DEL is refused with
+`InvalidRequestTarget`, whether the caller gave it or a redirect did. The
+fragment is never sent, but it returns in `final_url`. The WHATWG URL parser
+would strip tab and newline and percent-encode the rest; this client does not
+rewrite URLs, so it refuses them.
 
 ## Capabilities
 
