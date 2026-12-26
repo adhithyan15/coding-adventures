@@ -7,6 +7,8 @@
 /.github/release-signers.sig @adhithyan15
 /.github/workflows/publish.yml @adhithyan15
 /code/scripts/release_gate.py @adhithyan15
+# Local composite actions run inside release and publish jobs.
+/.github/actions/ @adhithyan15
 # CI-S16 R7: the one file allowed to define test-realm globals, and its gate.
 /code/packages/typescript/test-bootstrap/src/dom-preload.host.ts @adhithyan15
 /code/packages/typescript/test-bootstrap/bin/cli.mjs @adhithyan15
