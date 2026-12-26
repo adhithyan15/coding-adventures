@@ -14,7 +14,7 @@ use interpreter_ir::{IIRFunction, IIRInstr, IIRModule, Operand};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use jit_core::backend::{Backend, FunctionContext};
+use jit_core::backend::{Backend, FunctionContext, NullBackend};
 use jit_core::core::JITCore;
 use jit_core::specialise::specialise;
 use jit_core::{ExecutionTier, GenericCirJit, RefusalReason, TierLimit};
@@ -896,4 +896,423 @@ fn invalidating_clears_why_the_entry_was_passed_over() {
     assert!(jit.report().function("main").unwrap().entry_fallback.is_some());
     jit.invalidate(&mut vm, "main");
     assert_eq!(jit.report().function("main").unwrap().entry_fallback, None);
+}
+
+// ---------------------------------------------------------------------------
+// Operand counts
+// ---------------------------------------------------------------------------
+
+/// `main() -> i64` from `body`, marked `FullyTyped`.
+fn typed_main(body: Vec<IIRInstr>) -> IIRFunction {
+    let mut f = IIRFunction::new("main", vec![], "i64", body);
+    f.type_status = FunctionTypeStatus::FullyTyped;
+    f
+}
+
+fn int(d: &str, n: i64) -> IIRInstr {
+    ins("const", Some(d), vec![Operand::Int(n)], "i64")
+}
+
+fn ret_of(value: Operand) -> IIRInstr {
+    ins("ret", None, vec![value], "i64")
+}
+
+/// Run `f` both ways: the same ending, which is `expected`, on the
+/// interpreter tier for the typed `reason`.
+fn assert_refused(f: IIRFunction, args: &[Value], expected: &str, reason: RefusalReason) {
+    let (interpreted, compiled, report) = both(VMCore::new, f, args);
+    assert_eq!(interpreted, expected, "{reason:?}");
+    assert_eq!(compiled, interpreted, "{reason:?}");
+    assert_eq!(report.function("main").unwrap().refusal, Some(reason));
+    assert_eq!(report.tier(), ExecutionTier::Interpreted);
+}
+
+/// Does `JITCore` accept `f` when the backend accepts anything?
+fn jit_accepts(f: IIRFunction) -> (bool, Option<RefusalReason>) {
+    let module = module_of(vec![f]);
+    let mut vm = VMCore::new();
+    let mut jit = JITCore::new(&mut vm, Box::new(NullBackend));
+    let ok = jit.compile(&mut vm, &module, "main").unwrap();
+    (ok, jit.report().function("main").unwrap().refusal.clone())
+}
+
+fn count(op: &str, expected: usize, got: usize) -> RefusalReason {
+    RefusalReason::OperandCountMismatch { op: op.into(), expected, got }
+}
+
+#[test]
+fn a_const_with_no_operand_is_not_compiled_as_zero() {
+    let f = typed_main(vec![ins("const", Some("x"), vec![], "i64"), ret_of(Operand::Int(0))]);
+    assert_refused(f, &[], "Err(Custom(\"missing operand at index 0\"))", count("const", 1, 0));
+}
+
+/// Dead-code elimination would drop each of these before any backend saw it.
+#[test]
+fn a_dead_instruction_with_too_few_operands_is_not_dropped() {
+    for (op, srcs, needs) in [
+        ("add", vec![v("x")], 2),
+        ("cmp_lt", vec![v("x")], 2),
+        ("mov", vec![], 1),
+        ("neg", vec![], 1),
+        ("not", vec![], 1),
+    ] {
+        let got = srcs.len();
+        let f = typed_main(vec![
+            int("x", 1),
+            ins(op, Some("t"), srcs, "i64"),
+            ret_of(Operand::Int(0)),
+        ]);
+        let expected = format!("Err(Custom(\"missing operand at index {got}\"))");
+        assert_refused(f, &[], &expected, count(op, needs, got));
+    }
+}
+
+/// vm-core ignores a third operand; a backend that read it would not agree.
+#[test]
+fn an_operand_nothing_reads_is_refused() {
+    let f = typed_main(vec![
+        int("x", 1),
+        ins("add", Some("t"), vec![v("x"), v("x"), v("x")], "i64"),
+        ret_of(v("t")),
+    ]);
+    assert_refused(f, &[], "Ok(Some(Int(2)))", count("add", 2, 3));
+}
+
+/// `ret` with no operand returns `Null`, and compiles.
+#[test]
+fn a_ret_with_no_operand_still_compiles_and_agrees() {
+    let mut f = IIRFunction::new("main", vec![], "void", vec![ins("ret", None, vec![], "void")]);
+    f.type_status = FunctionTypeStatus::FullyTyped;
+    let (interpreted, compiled, report) = both(VMCore::new, f, &[]);
+    assert_eq!(interpreted, "Ok(Some(Null))");
+    assert_eq!(compiled, interpreted);
+    assert_eq!(report.tier(), ExecutionTier::Compiled);
+}
+
+/// Both ways agree, and `JITCore` itself accepts each optional form.
+fn assert_optional_operand(op: &str, srcs: Vec<Operand>, ty: &str, expected: &str) {
+    let f = typed_main(vec![
+        int("x", 5),
+        ins(op, Some("t"), srcs, ty),
+        ret_of(v("x")),
+    ]);
+    let (interpreted, compiled, report) = both(VMCore::new, f.clone(), &[]);
+    assert_eq!(interpreted, expected, "{op}");
+    assert_eq!(compiled, interpreted, "{op}");
+    let refusal = report.function("main").unwrap().refusal.clone();
+    assert!(
+        matches!(refusal, None | Some(RefusalReason::UnsupportedOp { .. })),
+        "{op}: {refusal:?}"
+    );
+    assert_eq!(jit_accepts(f), (true, None), "{op}");
+}
+
+#[test]
+fn alloc_takes_no_operand() {
+    assert_optional_operand("alloc", vec![], "ref<pair>", "Ok(Some(Int(5)))");
+}
+
+#[test]
+fn gc_alloc_takes_no_operand() {
+    assert_optional_operand("gc_alloc", vec![], "ref<pair>", "Ok(Some(Int(5)))");
+}
+
+#[test]
+fn cast_takes_no_type_operand() {
+    assert_optional_operand("cast", vec![v("x")], "i64", "Ok(Some(Int(5)))");
+}
+
+#[test]
+fn type_assert_takes_no_type_operand() {
+    // The type is then the hint; `x` is an `Int`, which spells itself "u8".
+    assert_optional_operand("type_assert", vec![v("x")], "u8", "Ok(Some(Int(5)))");
+}
+
+// ---------------------------------------------------------------------------
+// Reads of a variable that may not have been written
+// ---------------------------------------------------------------------------
+
+fn undefined(name: &str) -> RefusalReason {
+    RefusalReason::MayReadUndefined { name: name.into() }
+}
+
+#[test]
+fn a_read_of_a_name_nothing_assigns_is_not_compiled() {
+    // Live, and dead (where dead-code elimination would delete the read).
+    for result in [v("t"), Operand::Int(0)] {
+        let f = typed_main(vec![
+            ins("add", Some("t"), vec![v("nope"), Operand::Int(1)], "i64"),
+            ret_of(result),
+        ]);
+        assert_refused(f, &[], "Err(UndefinedVariable(\"nope\"))", undefined("nope"));
+    }
+    // A `dest` on an op that assigns nothing defines nothing.
+    let f = typed_main(vec![
+        ins("jmp", Some("x"), vec![v("L")], "void"),
+        ins("label", None, vec![v("L")], "void"),
+        ret_of(v("x")),
+    ]);
+    assert_refused(f, &[], "Err(UndefinedVariable(\"x\"))", undefined("x"));
+}
+
+#[test]
+fn a_read_that_some_path_reaches_first_is_not_compiled() {
+    // Defined on one arm only.
+    let one_arm = branching(vec![
+        ins("jmp_if_false", None, vec![v("c"), v("L")], "void"),
+        int("x", 1),
+        ins("label", None, vec![v("L")], "void"),
+        ret_of(v("x")),
+    ]);
+    for (c, expected) in [
+        (true, "Ok(Some(Int(1)))"),
+        (false, "Err(UndefinedVariable(\"x\"))"),
+    ] {
+        assert_refused(one_arm.clone(), &[Value::Bool(c)], expected, undefined("x"));
+    }
+    // Before its only definition, and read by the instruction that defines it.
+    for first in [
+        ins("mov", Some("y"), vec![v("x")], "i64"),
+        ins("add", Some("x"), vec![v("x"), Operand::Int(1)], "i64"),
+    ] {
+        let f = typed_main(vec![first, int("x", 1), ret_of(Operand::Int(0))]);
+        assert_refused(f, &[], "Err(UndefinedVariable(\"x\"))", undefined("x"));
+    }
+}
+
+#[test]
+fn a_variable_defined_on_every_path_still_compiles() {
+    let f = branching(vec![
+        ins("jmp_if_false", None, vec![v("c"), v("else")], "void"),
+        int("x", 1),
+        ins("jmp", None, vec![v("join")], "void"),
+        ins("label", None, vec![v("else")], "void"),
+        int("x", 2),
+        ins("label", None, vec![v("join")], "void"),
+        ret_of(v("x")),
+    ]);
+    for c in [true, false] {
+        let (interpreted, compiled, report) = both(VMCore::new, f.clone(), &[Value::Bool(c)]);
+        assert_eq!(interpreted, compiled);
+        assert_eq!(report.tier(), ExecutionTier::Compiled, "{report:?}");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// `call_builtin` the specialiser rewrites
+// ---------------------------------------------------------------------------
+
+/// `main(a, b) = a <name> b`, the builtin hinted `ty`.
+fn builtin_call(name: &str, arity: usize, ty: &str, param: &str, returns: &str) -> IIRFunction {
+    let params: Vec<(String, String)> =
+        ["a", "b"][..arity].iter().map(|p| ((*p).into(), param.into())).collect();
+    let mut srcs = vec![v(name)];
+    srcs.extend(params.iter().map(|(p, _)| v(p)));
+    let mut f = IIRFunction::new(
+        "main",
+        params,
+        returns,
+        vec![
+            ins("call_builtin", Some("r"), srcs, ty),
+            ins("ret", None, vec![v("r")], returns),
+        ],
+    );
+    f.type_status = FunctionTypeStatus::FullyTyped;
+    f
+}
+
+fn rewritten(name: &str) -> RefusalReason {
+    RefusalReason::BuiltinLoweringMismatch { name: name.into() }
+}
+
+#[test]
+fn a_builtin_the_specialiser_would_rewrite_is_not_compiled() {
+    let ints = [Value::Int(200), Value::Int(100)];
+    // The builtin does not mask; `add_u8` would give 44.
+    let add = builtin_call("+", 2, "u8", "u8", "u8");
+    assert_refused(add, &ints, "Ok(Some(Int(300)))", rewritten("+"));
+    // `/` is no builtin; `div_i64` would divide.
+    let div = builtin_call("/", 2, "i64", "i64", "i64");
+    let unknown = "Err(UnknownOpcode(\"builtin \\\"/\\\"\"))";
+    assert_refused(div, &ints, unknown, rewritten("/"));
+}
+
+#[test]
+fn a_rewritten_builtin_keeps_the_builtins_type_error() {
+    let bools = [Value::Bool(true), Value::Bool(false)];
+    for name in ["+", "<"] {
+        let f = builtin_call(name, 2, "bool", "bool", "bool");
+        let want = ending(VMCore::new().execute(&mut module_of(vec![f.clone()]), "main", &bools));
+        assert!(want.starts_with("Err(TypeError"), "{want}");
+        assert_refused(f, &bools, &want, rewritten(name));
+    }
+}
+
+#[test]
+fn every_rewritten_builtin_name_is_refused() {
+    for name in ["+", "-", "*", "/", "=", "==", "!=", "<", "<=", ">", ">="] {
+        let f = builtin_call(name, 2, "i64", "i64", "i64");
+        assert_eq!(jit_accepts(f), (false, Some(rewritten(name))));
+    }
+    let f = builtin_call("_move", 1, "i64", "i64", "i64");
+    assert_eq!(jit_accepts(f.clone()), (false, Some(rewritten("_move"))));
+    // `_move` is no builtin of the VM's. (`GenericCirJit` has no `mov_<ty>`,
+    // so it refuses the lowered form for its own reason first.)
+    let (interpreted, compiled, report) = both(VMCore::new, f, &[Value::Int(1)]);
+    assert_eq!(interpreted, "Err(UnknownOpcode(\"builtin \\\"_move\\\"\"))");
+    assert_eq!(compiled, interpreted);
+    assert_eq!(report.tier(), ExecutionTier::Interpreted);
+}
+
+/// A call the specialiser leaves a call still compiles.
+#[test]
+fn a_builtin_left_as_a_call_still_compiles() {
+    let mut f = IIRFunction::new(
+        "main",
+        vec![],
+        "void",
+        vec![
+            ins("call_builtin", None, vec![v("noop")], "void"),
+            ins("ret_void", None, vec![], "void"),
+        ],
+    );
+    f.type_status = FunctionTypeStatus::FullyTyped;
+    let mut module = module_of(vec![f]);
+    let backend = GenericCirJit::new();
+    backend.register_builtin("noop", |_| Value::Null);
+    let mut vm = VMCore::new();
+    let mut jit = JITCore::new(&mut vm, Box::new(backend));
+    let result = jit.execute_with_jit(&mut vm, &mut module, "main", &[]);
+    assert_eq!(ending(result), "Ok(Some(Null))");
+    assert_eq!(jit.report().tier(), ExecutionTier::Compiled);
+}
+
+// ---------------------------------------------------------------------------
+// Opcodes a language registered on the VM
+// ---------------------------------------------------------------------------
+
+/// Replace `add` with a handler that always assigns 99.
+fn override_add(vm: &mut VMCore) {
+    vm.register_opcode(
+        "add",
+        Box::new(|ctx, _, instr| {
+            if let Some(dest) = &instr.dest {
+                ctx.frames.last_mut().unwrap().assign(dest, Value::Int(99))?;
+            }
+            Ok(None)
+        }),
+    );
+}
+
+fn overriding_vm() -> VMCore {
+    let mut vm = VMCore::new();
+    override_add(&mut vm);
+    vm
+}
+
+fn one_plus_one() -> IIRFunction {
+    typed_main(vec![
+        int("x", 1),
+        ins("add", Some("r"), vec![v("x"), v("x")], "i64"),
+        ret_of(v("r")),
+    ])
+}
+
+fn language_add() -> RefusalReason {
+    RefusalReason::LanguageOpcode { op: "add".into() }
+}
+
+#[test]
+fn a_function_using_an_overridden_op_is_not_compiled() {
+    let (interpreted, compiled, report) = both(overriding_vm, one_plus_one(), &[]);
+    assert_eq!(interpreted, "Ok(Some(Int(99)))");
+    assert_eq!(compiled, interpreted);
+    assert_eq!(report.function("main").unwrap().refusal, Some(language_add()));
+    assert_eq!(report.tier(), ExecutionTier::Interpreted);
+}
+
+/// Code compiled before the handler was registered is withdrawn, for the
+/// entry and for a callee's JIT handler alike.
+#[test]
+fn a_handler_registered_after_compiling_withdraws_the_code() {
+    let mut callee = one_plus_one();
+    callee.name = "work".into();
+    let caller = typed_main(vec![ins("call", Some("r"), vec![v("work")], "i64"), ret_of(v("r"))]);
+    for (mut module, adds) in [
+        (module_of(vec![one_plus_one()]), "main"),
+        (module_of(vec![callee, caller]), "work"),
+    ] {
+        let (mut vm, mut jit) = engine();
+        let before = jit.execute_with_jit(&mut vm, &mut module, "main", &[]).unwrap();
+        assert_eq!(before, Some(Value::Int(2)));
+        assert!(jit.is_compiled(adds));
+        override_add(&mut vm);
+        for result in [
+            jit.execute_with_jit(&mut vm, &mut module, "main", &[]),
+            jit.execute(&mut vm, &mut module, "main", &[]),
+        ] {
+            assert_eq!(result.unwrap(), Some(Value::Int(99)), "{adds}");
+        }
+        assert!(!jit.is_compiled(adds));
+        assert_eq!(jit.report().function(adds).unwrap().refusal, Some(language_add()));
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Ops the compiled tier does not have, and ops nobody has
+// ---------------------------------------------------------------------------
+
+fn assert_interpreted_as_unsupported(f: IIRFunction, expected: &str) {
+    let (interpreted, compiled, report) = both(VMCore::new, f, &[]);
+    assert_eq!(interpreted, expected);
+    assert_eq!(compiled, interpreted);
+    let refusal = report.function("main").unwrap().refusal.clone();
+    assert!(matches!(refusal, Some(RefusalReason::UnsupportedOp { .. })), "{refusal:?}");
+}
+
+#[test]
+fn cast_and_type_assert_agree_on_the_interpreter() {
+    let cast = typed_main(vec![
+        int("x", 300),
+        ins("cast", Some("y"), vec![v("x"), v("u8")], "u8"),
+        ret_of(v("y")),
+    ]);
+    assert_interpreted_as_unsupported(cast, "Ok(Some(Int(44)))");
+    let failing = typed_main(vec![
+        int("x", 1),
+        ins("type_assert", None, vec![v("x"), v("str")], "void"),
+        ret_of(v("x")),
+    ]);
+    let want = ending(VMCore::new().execute(&mut module_of(vec![failing.clone()]), "main", &[]));
+    assert!(want.starts_with("Err(TypeError"), "{want}");
+    assert_interpreted_as_unsupported(failing, &want);
+}
+
+#[test]
+fn globals_agree_on_the_interpreter() {
+    let f = typed_main(vec![
+        ins("global_store", None, vec![text("g"), Operand::Int(7)], "void"),
+        ins("global_load", Some("x"), vec![text("g")], "i64"),
+        ret_of(v("x")),
+    ]);
+    assert_interpreted_as_unsupported(f, "Ok(Some(Int(7)))");
+}
+
+/// An op the VM has no handler for fails when reached. The dead one would be
+/// dropped as pure, and a backend that knew the mnemonic would run it.
+#[test]
+fn an_unknown_op_is_not_compiled() {
+    for op in ["no_such_op", "add_i64"] {
+        for result in [v("t"), v("x")] {
+            let f = typed_main(vec![
+                int("x", 1),
+                ins(op, Some("t"), vec![v("x"), v("x")], "i64"),
+                ret_of(result),
+            ]);
+            let expected = format!("Err(UnknownOpcode(\"{op}\"))");
+            assert_interpreted_as_unsupported(f.clone(), &expected);
+            let reason = RefusalReason::UnsupportedOp { op: op.into() };
+            assert_eq!(jit_accepts(f), (false, Some(reason)));
+        }
+    }
 }
