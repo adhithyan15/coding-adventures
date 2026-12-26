@@ -642,8 +642,9 @@ torn slot from matching a later one; the position lock makes that unnecessary.
   order can remove the top first, and a cut then leaves an older record to be
   scrubbed and returned. Instead:
   1. Scan. If no slot reads valid: format.
-  2. The source is the top `H`. Complete a BUSY pair on it if one reads clear;
-     if none does, go on without.
+  2. The source is the top `H`. Complete a BUSY pair on it if one reads clear.
+     If none does, go on without: the reset is then **pairless**, and `H`
+     carries no mark of this attempt.
   3. The target is a slot E1 allows; if there is none, the **valid slot with
      the lowest generation** other than `H`. This is the one place a slot that
      reads valid is erased before a commit.
@@ -655,9 +656,38 @@ torn slot from matching a later one; the position lock makes that unnecessary.
   never returns a record older than those, because the slot erased in step 3
   has the lowest generation and everything left outranks it. A cut can also
   leave `Corrupt` or `Unformatted` (the erased slot may have been the only
-  complete one): then format. Once it returns `Committed { sealed: true }`
-  the store holds the empty record and nothing else. It is not offered to the
-  counter region or the replay-ceiling store (6.4.11).
+  complete one): then format.
+
+  **Until it completes, `sealed: true` at an open proves nothing about what is
+  at rest.** In a pairless reset a cut in step 3 or 4 leaves a part-erased
+  slot, or the reset's own unfinished record, behind a source that has no mark
+  of the attempt. The source's torn BUSY units may then read clear (F4) and
+  the damaged slot blank (F5), and the open answers `Current` with `recovered:
+  false, sealed: true`. No mark prevents this: the source can take none (F2)
+  and no reading of a torn unit is stable. What still holds: the slot behind
+  that answer is garbage that cannot read as a record (F7), the reset's own
+  empty record, or what is left of the lowest-generation record; and an open
+  that reads it as anything but blank scrubs.
+
+  So **the owner of a forced reset holds the request until a write returns
+  `Committed { sealed: true }`**, and until then repeats whatever the store
+  answers: reset on `Current` (whatever `sealed` and `recovered` say), format
+  on `Unformatted` or `Corrupt`, forced reset on `Unknown`. E2 of that write
+  erases every other slot however it reads, so its seal is true: the store
+  then holds the empty record and nothing else. An owner that lost the request
+  in the cut has a store that was not wiped and may show the old record; that
+  is the state before the request, and the request is made again.
+
+  **Caller requirement.** Before it calls forced reset, the owner records the
+  request where a power cut cannot lose it (not in this store) and clears the
+  record only after a write returns `Committed { sealed: true }`. The store
+  keeps no trace of the request that survives every cut, and cannot tell an
+  unfinished wipe from a healthy store. An owner with no such place must not
+  report the wipe done before that answer, and must tell whoever asked that
+  after a power cut the request has to be made again.
+
+  It is not offered to the counter region or the replay-ceiling store
+  (6.4.11).
 - **Format is not cut-safe on a store with a valid slot.** A healthy store is
   reset; a blocked one is force-reset; neither is formatted.
 
@@ -672,8 +702,27 @@ torn slot from matching a later one; the position lock makes that unnecessary.
 | intended for | configuration: a superseded passphrase must not stay or return | counters and attempt counts: losing the record is worse than seeing one a step old |
 
 The fallback is always the **source** of the top record, never "the second
-highest generation": a half-written higher record is not a fallback. After a
-scrub it holds the same payload as the top.
+highest generation": a half-written higher record is not a fallback. It is
+kept as it is. No rule reads it as a second copy, verifies it or repairs it
+while a higher valid slot exists; the scan reads it on the same terms as any
+slot (6.4.2), and it becomes the source only when it is the highest valid
+slot.
+
+- After a caller's sealed write, with no media fault, the source was a
+  record returned from a clean state or from the handle's own commit: the
+  fallback is a complete copy of the record replaced.
+- After a scrub the fallback holds the same payload as the top, but it is
+  the slot the recovery started from, damage included: its COMMIT may be
+  torn, or it may be part erased and only reading valid (F4, F5). It may
+  read invalid at any later open. That open is not clean and scrubs from
+  the top, which leaves a complete fallback. If the top is lost while the
+  fallback reads invalid, the answer is `Corrupt` or `Unknown`, never an
+  older record.
+- So "one write old" is promised from the caller's first sealed write after
+  an open, not from a `recovered: true` open alone. A caller that depends
+  on the fallback writes once after `recovered: true`. Both profiles that
+  keep one already do (6.4.11): the attempt count commits `count + 1`, the
+  counter region commits its raises.
 
 The spare slot is what keeps recovery from blocking. With one spare, blocking
 needs two slots left by cuts that both read valid without being complete;
@@ -766,6 +815,10 @@ repeats for cuts during recovery, to any depth. What carries it is five facts.
    into a record at a later one, because a store with such a slot never reads
    clean, and recovery erases every other slot however it reads before it
    seals.
+   The one exception is an unfinished forced reset (6.4.6): a pairless one runs
+   an attempt from a source it could not mark, so from its start until its
+   `Committed { sealed: true }` a clean reading is not evidence about the other
+   slots.
 4. **Open returns only from a clean state or from a commit of its own run.**
    So once any open or write has returned payload `P`, every later open
    returns `P` until the next write. The outcome of an interrupted write is
@@ -776,12 +829,15 @@ repeats for cuts during recovery, to any depth. What carries it is five facts.
    this excludes the **failed sync or read-back** case. If the erase cannot be
    completed the outcome is `Unknown`, which claims nothing.
 
-**Superseded configuration** (`keep_fallback` false). After `Committed
-{ sealed: true }` or a `Current` report with `sealed: true`, the old record's
-slot was erased and verified blank in this run: it is not at rest and cannot
-become current, whatever later happens to the new slot. Between A4 and the end
-of A5 the old record still exists; a cut there leaves it at rest until the
-next open, which erases it. In that window the write has not returned.
+**Superseded configuration** (`keep_fallback` false). After `Committed {
+sealed: true }`, the old record's slot was erased and verified blank in this
+run; after a `Current` report with `sealed: true`, in the run that
+programmed SEAL. Either way it is not at rest and cannot become current,
+whatever later happens to the new slot. (An unfinished forced reset is the
+exception, 6.4.6: there only the write's own `Committed { sealed: true }`
+counts.) Between A4 and the end of A5 the old record still exists; a cut
+there leaves it at rest until the next open, which erases it. In that window
+the write has not returned.
 
 **A torn format** is covered in 6.4.6: the reader sees `Unformatted`,
 `Corrupt`, or a record, and repeats the step.
@@ -821,9 +877,14 @@ These break F1 to F7, so the store detects and reports; it cannot exclude.
 - A write reported `Failed` never becomes current (its target was erased and
   verified).
 - With `keep_fallback` false, no record older than the last one returned
-  becomes current. With it true, at most the record one write older does, and
-  the open that returns it reports `recovered: true`, at that open and at
-  every later one until the caller writes.
+  **with `sealed: true`**, by an open or by a write, becomes current. An
+  answer with `sealed: false` sets no such floor: a slot its E2 could not
+  erase may hold an older record, and if the new slot is then lost that
+  record is current again. A caller acts on a new record as final only
+  after a sealed answer (6.4.11 does). With `keep_fallback` true, at most
+  the record one write older than the last sealed answer becomes current,
+  and the open that returns it reports `recovered: true`, at that open and
+  at every later one until the caller writes.
 - **Not promised:** that the answer never changes. If the new top is lost
   while an old top is only part erased, that old record can read clean (F5
   lets its marks read either way), be returned, and later give way to a slot
@@ -1038,16 +1099,16 @@ store's properties; section 13 does not repeat them.
 | RS-P2 | after any number of cuts, a formatted store never opens `Corrupt` or `Unformatted` | a valid-reading slot is used as target when no other is free |
 | RS-P3 | outside E2 no slot that read valid or unreadable is erased | older slots erased before the new COMMIT is verified |
 | RS-P4 | after a cut at any step, the next successful open returns the old or the new record, and every later open returns the same one | open returns the top of an unrepaired state |
-| RS-P5 | a clean open implies every other slot is reliably blank (bar the fallback) | BUSY not programmed before the target is touched; a BUSY that merely reads busy is trusted without an ack; SEAL programmed before E2 finishes |
+| RS-P5 | a clean open implies every other slot is reliably blank (bar the fallback, and an unfinished forced reset, RS-P41) | BUSY not programmed before the target is touched; a BUSY that merely reads busy is trusted without an ack; SEAL programmed before E2 finishes |
 | RS-P6 | a slot that read blank or invalid at one open never supplies the current record at a later one without a commit between | E2 skips slots that read blank |
 | RS-P7 | no two valid slots share a generation; a record whose generation does not match its slot is invalid | position check removed |
 | RS-P8 | a slot with a torn body is never valid | COMMIT programmed in the same call as the body |
 | RS-P9 | `Committed` is returned only after two read-backs from the medium matched body and COMMIT | verify skipped, or served from a cache |
 | RS-P10 | after a failed commit the result is `Failed` only if the target was erased, verified blank and the source re-read; otherwise `Unknown` | failure reported as rolled back without the erase or the read |
 | RS-P11 | a failed commit erases the target and no other slot | failure path erases the source or the fallback |
-| RS-P12 | with `keep_fallback` false, after a sealed commit or sealed open, no byte of an earlier record is at rest | the second-newest slot is kept |
+| RS-P12 | with `keep_fallback` false, after a sealed commit or sealed open, no byte of an earlier record is at rest (an unfinished forced reset excepted, RS-P41) | the second-newest slot is kept |
 | RS-P13 | with `keep_fallback` false, an earlier record never becomes current after a sealed commit, even if the new slot is then corrupted | recovery falls back to a lower generation left on flash |
-| RS-P14 | with `keep_fallback` true, the kept slot is the source of the top, and losing the top yields a record at most one write old, reported `recovered: true` | fallback chosen as second-highest generation; `recovered` not set |
+| RS-P14 | with `keep_fallback` true, the kept slot is the source of the top. After a caller's sealed write with no media fault it is a complete copy of the record replaced, and losing the top yields it, reported `recovered: true`. After a scrub it may be the damaged source: it is not promised to read valid, and if it does not the answer is `Corrupt` or `Unknown` | fallback chosen as second-highest generation, or the older fallback kept instead of the source; `recovered` not set |
 | RS-P15 | blank is never empty; `Unformatted`, `Corrupt` and `Unknown` are never read as a record | all-blank read as empty |
 | RS-P16 | a failed read never makes a slot blank, an E1 target, or the store `Corrupt` | `ReadFailed` mapped to invalid |
 | RS-P17 | blocked recovery erases and programs nothing and returns `Unknown` | blocked recovery erases the lowest generation |
@@ -1067,7 +1128,9 @@ store's properties; section 13 does not repeat them.
 | RS-P31 | `sealed: true` is reported only if every E2 erase verified blank | SEAL programmed after a failed erase |
 | RS-P32 | after `Unknown` or `sealed: false` the handle refuses writes; after a commit it uses the new scan | the opening scan reused for a second write |
 | RS-P33 | a cut after a BUSY pair is complete uses up no further pair, for any number of such cuts | ack unit not written, so every attempt takes a new pair |
-| RS-P34 | a forced reset never yields a record older than the top it started from, and ends with the empty record alone at rest | the blocked store is formatted in slot order |
+| RS-P34 | a forced reset never yields a record older than the top it started from; once a write of it returns `Committed { sealed: true }` the empty record is alone at rest | the blocked store is formatted in slot order |
+| RS-P41 | between the start of a forced reset and that sealed write, an open's `sealed: true` is not taken as proof of what is at rest: the owner repeats (reset, format or forced reset by answer), and no slot behind such an answer can read as a record older than the top other than the remains of the one erased in step 3 | the owner stops at the first `Current` with `sealed: true` |
+| RS-P42 | the floor "never an older record" is set only by an answer with `sealed: true`; after `sealed: false` the record returned before it may return | an unsealed answer taken as the floor |
 | RS-P35 | a slot whose CRC does not match, or whose COMMIT is not exactly set, is never valid; a SEAL that is not exactly set is not sealed (F7) | CRC not checked; a mark accepted when merely not clear |
 | RS-P36 | an error, `Timeout` or `Disconnected` from any flash call stops the procedure at that step | the error ignored and the next step issued |
 | RS-P37 | a SEAL or BUSY unit that reads differently on the two reads never makes a slot invalid, unreadable or an E1 target | the two reads compared over the whole slot |
@@ -1126,6 +1189,8 @@ faults; section 12 does not repeat them.
 | RS-F30 | re-provisioning tool cut at every erase, format and provisioning step; field firmware started after each cut | no counter and no delivery from an empty, blank or corrupt region; an old record not yet erased is opened under rule 2, nothing reissued | the tool repeated from the erase completes; numbering starts from the provisioned ceiling |
 | RS-F31 | replay table: retirement write cut at every step, or failed; a raise for one sender cut at every step | every other entry unchanged or raised, never lowered or dropped; the retired sender is either still held to its ceiling or refused | reopen; retirement repeated |
 | RS-F32 | replay table: the record lost | `Corrupt`: no secured delivery from any sender | re-provisioning, only after attested replacement of every key, key-transport link keys included, removed before the erase; a new extended address is not enough |
+| RS-F33 | forced reset with every BUSY pair of the source torn; cut during the erase of step 3; the torn units then read clear and the part-erased slot blank | `Current(old record, recovered: false, sealed: true)` over a slot that is not reliably blank; never an older record | the owner repeats: reset, `Committed { sealed: true }`, empty record alone at rest |
+| RS-F34 | `keep_fallback` true: recovery from a top with a torn COMMIT or from a part-erased record; the kept source later reads invalid, alone or together with the loss of the top | not clean, scrub from the top; with the top lost, `Corrupt` or `Unknown`; never an older record | the scrub leaves a complete fallback; after `Corrupt`, format |
 
 #### 6.4.15 What this does not claim
 
@@ -1160,6 +1225,11 @@ faults; section 12 does not repeat them.
   - the replay table, two senders, three slots, raises and one retirement:
     3 cuts with no fault, 2 cuts with 1 fault over 5 opens, and 2 cuts with 2
     faults over 4 opens.
+  - the gap runs, added with RS-P41 and RS-P42: forced reset without a pair,
+    a write or a scrub whose E2 erase fails, and the kept fallback: three
+    slots without a fallback and four with one; 4 cuts, 6 opens, 2 writes
+    with one BUSY pair and 3 cuts, 5 opens with two, no fault; 3 cuts with 1
+    fault and 2 cuts with 2, over 5 opens with one pair.
 
   It found no violation of RS-P2, P4, P5, P6, P10, P18, P23, P30, P33, P34,
   P37, P38 or P40 within those bounds, and each of these mutants was caught:
@@ -1170,34 +1240,47 @@ faults; section 12 does not repeat them.
   formatted in slot order; the empty record written before a format's
   erases; the raise skipped on a clean report (the earlier text of 6.4.11);
   raise and reserve merged into one write; a step of `2R`; a raise per load;
-  an empty record started at zero; delivery after `sealed: false`; SEAL after
-  a failed erase; a raise that drops the other senders' entries; a ceiling
-  dropped before its retirement commits; an absent sender treated as new. It
-  also showed that under a media fault combined with cuts the answer can
-  change between opens (6.4.10), which is why that is not promised; for the
-  replay table the same combination can make an interrupted retirement take
-  effect late, which the "no entry, refused" rule makes safe.
+  an empty record started at zero; delivery after `sealed: false`; SEAL
+  after a failed erase; a raise that drops the other senders' entries; a
+  ceiling dropped before its retirement commits; an absent sender treated as
+  new; an owner that takes a sealed open for a finished wipe
+  (`wipe_trusts_sealed`); an unsealed answer taken as the floor
+  (`unsealed_is_floor`); the older fallback kept instead of the source
+  (`keep_old_fallback`). It also showed that under a media fault combined
+  with cuts the answer can change between opens (6.4.10), which is why that
+  is not promised; for the replay table the same combination can make an
+  interrupted retirement take effect late, which the "no entry, refused"
+  rule makes safe.
+- **What the gap runs check.** Forced reset without a pair: the model
+  reaches sealed answers over a part-erased slot (counted), checks that no
+  such slot can read as an older record, and runs the owner's repeat to the
+  sealed empty record. An unsealed answer, from a write or from an open's
+  scrub, leaves the floor at the last sealed answer. After a caller's write
+  with no media fault the fallback is the complete record replaced; after a
+  scrub, and after writes under media faults, a weaker fallback is counted,
+  not forbidden.
 - **Not covered by that model:** more cuts, opens, writes or slots than
   stated; more than 2 BUSY pairs; a mark that differs between the two reads
-  of one scan as a separate event (the model has one reading of each mark per
-  open, which may differ from the next open; the whole-slot mutant stands for
-  the two-read case); unreadable slots (`ReadFailed`); bit flips and stuck
-  bits as such (a lost record is modelled as a slot that can no longer read
-  valid); a weak write as distinct from a lost record; an erase that fails on
-  a target or during recovery at open; `sync` failures; `Timeout` and
-  `Disconnected`; media faults while a run is in progress, other than one
-  failed program or one failed erase per write; media faults in the format,
-  restart-loop and re-provisioning runs; the known-blank set across many
-  writes of one run; generation exhaustion; the byte layout, CRC and mark
-  decoding (F7 is assumed, not exercised); the attempts adapter (only its
-  pattern, a raise on `recovered`, was run); more than one reserve-ahead
-  write, or more than two senders; creating a replay entry; the operator's
-  attestation, which the model takes as given once the provisioning write
-  commits; more than one counter or table store at once; a forced reset's
-  guarantee beyond "never an older record". RS-P31, P32 and P39 are covered
-  only by one mutant each (for P39 the absent-sender one; admission is not
-  modelled). RS-P1, P3, P7 to P9, P11 to P17, P19 to P22,
-  P24 to P29, P35 and P36 have no model evidence at all.
+  of one scan as a separate event (the model has one reading of each mark
+  per open, which may differ from the next open; the whole-slot mutant
+  stands for the two-read case); unreadable slots (`ReadFailed`); bit flips
+  and stuck bits as such (a lost record is modelled as a slot that can no
+  longer read valid); a weak write as distinct from a lost record; an erase
+  that fails on a target or during recovery at open; `sync` failures;
+  `Timeout` and `Disconnected`; media faults while a run is in progress,
+  other than one failed program or one failed erase per write; media faults
+  in the format, restart-loop and re-provisioning runs; the known-blank set
+  across many writes of one run; generation exhaustion; the byte layout, CRC
+  and mark decoding (F7 is assumed, not exercised); the attempts adapter
+  (only its pattern, a raise on `recovered`, was run); more than one
+  reserve-ahead write, or more than two senders; creating a replay entry;
+  the operator's attestation, which the model takes as given once the
+  provisioning write commits; more than one counter or table store at once;
+  how an owner keeps a forced-reset request across a cut (a caller
+  requirement, 6.4.6). RS-P31, P32 and P39 are covered only by one mutant
+  each (for P39 the absent-sender one; admission is not modelled). RS-P1,
+  P3, P7 to P9, P11 to P17, P19 to P22, P24 to P29, P35 and P36 have no
+  model evidence at all.
 - The integrity check does not resist tampering, and the store does not
   detect an older image of the region being restored.
 - Liveness is not unconditional: blocked recovery (6.4.9) and a block that
@@ -1352,7 +1435,7 @@ library are bounded and parsed like radio bytes.
 
 Each row is tested for **handling** while the fault lasts and **recovery** after
 it clears. A scripted fault that never fires fails the test. The record store's
-faults are RS-F1 to RS-F32 (6.4.14).
+faults are RS-F1 to RS-F34 (6.4.14).
 
 | Id | Inject | Expected handling | Expected recovery |
 |---|---|---|---|
@@ -1426,7 +1509,7 @@ Each is a test with a `cfg(test)` mutant that must make it fail.
 | CP-P28 | a forged poll releases nothing where security is required and never changes the pending table; `Acknowledged` alone is not delivery | held data released on an unverified poll; an acknowledgement taken as delivery |
 
 CP-P4, P13 and P14 are candidates for exhaustive or proved checks; the
-rest are property tests. The record store's properties are RS-P1 to RS-P40
+rest are property tests. The record store's properties are RS-P1 to RS-P42
 (6.4.13). Fuzz the H4 framer, the slot decoder and each port
 driven by byte-decoded operation sequences.
 
