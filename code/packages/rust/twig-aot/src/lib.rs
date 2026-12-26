@@ -4816,6 +4816,75 @@ mod dynval_runtime_golden;
 mod tests {
     use super::*;
 
+    // ── Object-byte pins (#23031) ────────────────────────────────────────
+    //
+    // #23031 changed only how a backend *refusal* travels to the caller. No
+    // program that compiled before may compile to different bytes. The
+    // digests below were recorded from the source as it was BEFORE that
+    // change, for a few programs, on all three object targets.
+    //
+    // The test is `#[ignore]`d on purpose: any later, legitimate change to
+    // the frontend, a lowering pass or a backend moves these bytes, and a
+    // pin that runs by default would break unrelated work. Run it to show
+    // that a change meant to be byte-neutral is one:
+    //
+    //   cargo test -p twig-aot --lib object_bytes -- --ignored --nocapture
+
+    /// FNV-1a, 64 bits: enough to notice any changed byte, and no dependency.
+    fn fnv1a(bytes: &[u8]) -> u64 {
+        bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
+            (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
+        })
+    }
+
+    const PINNED_PROGRAMS: [(&str, &str); 5] = [
+        ("arithmetic", "(+ 40 2)"),
+        ("recursion", "(define (fib n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2))))) (fib 10)"),
+        ("globals", "(define x 40) (define (f y) (+ x y)) (f 2)"),
+        ("heap", "(define (f p) (car p)) (f (cons 42 nil))"),
+        ("strings", "(define s \"hello\") (string-length s)"),
+    ];
+
+    #[test]
+    #[ignore = "byte pins for byte-neutral changes; see the comment above"]
+    fn object_bytes_match_the_pins() {
+        type Compile = fn(&str, &str) -> Result<Vec<u8>, AotError>;
+        let targets: [(&str, Compile); 3] = [
+            ("linux-x86_64", compile_linux_x86_64_object),
+            ("windows-x86_64", compile_windows_x86_64_object),
+            ("macos-arm64", compile_macos_arm64_object),
+        ];
+        let mut got = Vec::new();
+        for (name, source) in PINNED_PROGRAMS {
+            for (target, compile) in targets {
+                let object = compile(source, "pin").unwrap_or_else(|e| panic!("{name}/{target}: {e}"));
+                got.push((name, target, object.len(), fnv1a(&object)));
+            }
+        }
+        for row in &got {
+            println!("        (\"{}\", \"{}\", {}, {:#018x}),", row.0, row.1, row.2, row.3);
+        }
+        assert_eq!(got, PINNED_OBJECTS);
+    }
+
+    const PINNED_OBJECTS: [(&str, &str, usize, u64); 15] = [
+        ("arithmetic", "linux-x86_64", 816, 0xb3c2_b943_3148_331d),
+        ("arithmetic", "windows-x86_64", 367, 0x9951_79e9_006e_f982),
+        ("arithmetic", "macos-arm64", 565, 0xa8ae_e9c4_ae1f_9fb3),
+        ("recursion", "linux-x86_64", 1704, 0x2d92_e34d_2276_04b1),
+        ("recursion", "windows-x86_64", 1239, 0xd2a4_0cec_071f_458e),
+        ("recursion", "macos-arm64", 1180, 0x475f_b1db_a8e7_0c96),
+        ("globals", "linux-x86_64", 2256, 0x4fdf_29b8_09a2_3f7d),
+        ("globals", "windows-x86_64", 1722, 0xf92b_0d62_2d97_44ff),
+        ("globals", "macos-arm64", 1396, 0xc234_a94a_2b77_8ff5),
+        ("heap", "linux-x86_64", 1960, 0x224b_1fca_10f6_c6e0),
+        ("heap", "windows-x86_64", 1493, 0xa6c7_ec7b_53ae_be12),
+        ("heap", "macos-arm64", 1291, 0xf27f_215f_3236_435e),
+        ("strings", "linux-x86_64", 776, 0xbe03_bdf9_3829_31e2),
+        ("strings", "windows-x86_64", 327, 0x7bc4_b50a_a70c_9ffe),
+        ("strings", "macos-arm64", 541, 0x2a6e_ccad_25f1_eb97),
+    ];
+
     /// #18474 review: an object is emitted only from a regular file within
     /// the source budget. A sparse file one byte over the budget, and a
     /// directory, are refused as `AotError::Io` before they are read; a
