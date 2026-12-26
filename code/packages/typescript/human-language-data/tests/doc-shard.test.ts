@@ -181,9 +181,9 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   // dom-core (BR04, #22450): two entries when sharded; it must keep clearing
   // its entry count minus one, so a lost shard still fails.
   "code/packages/rust/dom-core/CHANGELOG.md": 1,
-  // mosaic-lexer (UI92 T0): one entry when sharded. It must keep clearing
+  // mosaic-lexer (UI92 T0): two entries. It must keep clearing
   // its entry count minus one, so a lost shard still fails.
-  "code/packages/rust/mosaic-lexer/CHANGELOG.md": 0,
+  "code/packages/rust/mosaic-lexer/CHANGELOG.md": 1,
   "code/packages/rust/chief-of-staff-channel-store/CHANGELOG.md": 7,
   "code/packages/rust/chief-of-staff-daemon-authority-provisioning/CHANGELOG.md": 3,
   "code/packages/rust/chief-of-staff-daemon-credential/CHANGELOG.md": 4,
