@@ -43,7 +43,7 @@ when `handle` returns.** Each property is tested against a deliberate defect.
 | EM-P14 | an event leaves only after the sink returns (at least once, in order); `accepted` is written before delivery |
 | EM-P15 | a wake-up is cleared only in the write that hands its timer to a step; a torn timer step owes it again |
 | EM-P16 | exactly the effects cancelled by a committed step (or between calls) are `Cancelled`: never performed, never asked for again by the driver |
-| EM-P17 | after a torn step no previously queued effect is performed until the machine has reacted: a torn timer step is given a timer again, and a torn command is reported `CommandLost`, both before `first` and any effect |
+| EM-P17 | after a torn step no previously queued effect is performed until the machine has reacted: a torn timer step is given a timer again, and a torn command is reported `CommandLost`, both before `first` and any effect; `TableMachine` moves only when every effect function of the row has returned |
 
 **Resending.** Look at `first` after a return or a caught panic:
 
@@ -66,7 +66,11 @@ machine gets to cancel again before anything queued is performed: a torn report
 or result is reported again, a torn timer is given again, and a torn command
 (which is not replayed) is reported `Lapsed::CommandLost`. A machine that
 cannot tell what the lost command wanted should cancel what it has queued or
-ask a person. `cancel` returns `false` for an effect that is no longer queued,
+ask a person. That works only if the machine meets the redelivered input in
+the state it was in before: in a hand-written machine, **change your own state
+only after queuing and cancelling**. `TableMachine` does this for the table
+state, which moves after the row's effect functions return; data they changed
+is not undone. `cancel` returns `false` for an effect that is no longer queued,
 and after an unwound `handle` until `out.recover()` (which `run_blocking` also
 does on entry) has sorted it out; call that to cancel by hand before running
 again.

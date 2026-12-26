@@ -15,12 +15,21 @@
 //!   optional one would be a feature) and no table that could point the build
 //!   elsewhere.
 //!
-//! What is **not** checked: a flag held in an ordinary field and tested with an
-//! ordinary `if`. No scan of the text can tell that from real behaviour; review
-//! and the properties are what stand against it.
+//! The text scan is a cheap first layer, and words can be spelled past it
+//! (`#[r#path = ..]`, a renamed `include!`). The structural layer under it
+//! builds the library and reads the compiler's dependency file: the files read
+//! into it must be exactly `src/lib.rs` and `src/capabilities.rs`, and no
+//! environment variable may be read. That holds however the file was named.
+//!
+//! What is **not** checked: the dependency file describes the one build made
+//! here (the host target, the dev profile, default features), so code gated on
+//! another target or profile is left to the `cfg` allow-list; and a flag held
+//! in an ordinary field and tested with an ordinary `if` looks like real
+//! behaviour to both, so review and the properties stand against it.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 
 /// The whole of `src/`, each file with its permitted conditional lines and the
 /// line after each. A new file, or a new or moved `cfg`, fails until it is
@@ -160,6 +169,107 @@ fn the_sources_hold_only_the_listed_conditions() {
 fn the_manifest_offers_no_feature() {
     assert_eq!(check_manifest(&read("Cargo.toml")), Ok(()));
     assert!(!root().join("build.rs").exists(), "no build script");
+}
+
+/// Builds the library of the package at `root` and returns why what the
+/// compiler read is refused, or `Ok`. Paths in a dependency file are relative
+/// to `workspace`, where the compiler runs.
+fn check_dep_info(
+    root: &Path,
+    workspace: &Path,
+    scratch: &Path,
+    locked: &[&str],
+) -> Result<(), String> {
+    fs::create_dir_all(scratch).expect("a scratch directory");
+    let deps = scratch.join("lib.d");
+    // Cargo leaves an up-to-date build alone, and then this file with it.
+    let built = Command::new(env!("CARGO"))
+        .args(["rustc", "--lib", "--quiet", "--offline"])
+        .args(locked)
+        .arg("--manifest-path")
+        .arg(root.join("Cargo.toml"))
+        .arg("--target-dir")
+        .arg(scratch.join("target"))
+        .arg("--")
+        .arg(format!("--emit=dep-info={}", deps.display()))
+        .output()
+        .expect("cargo runs");
+    if !built.status.success() {
+        return Err(format!(
+            "did not build: {}",
+            String::from_utf8_lossy(&built.stderr)
+        ));
+    }
+    let text = fs::read_to_string(&deps).map_err(|e| format!("no dependency file: {e}"))?;
+    if text.contains("env-dep:") {
+        return Err("an environment variable is read".into());
+    }
+    // Each file read has a line of its own, `path:`.
+    let root = root.canonicalize().expect("the package");
+    let mut read: Vec<PathBuf> = Vec::new();
+    for line in text.lines().filter_map(|l| l.strip_suffix(':')) {
+        let path = workspace.join(line.replace("\\ ", " "));
+        let path = path.canonicalize().map_err(|e| format!("{line}: {e}"))?;
+        read.push(path);
+    }
+    read.sort();
+    let expected = ["src/capabilities.rs", "src/lib.rs"].map(|f| root.join(f));
+    if read != expected {
+        return Err(format!("files read differ: {read:?}"));
+    }
+    Ok(())
+}
+
+#[test]
+fn the_library_is_built_from_its_two_source_files() {
+    let scratch = Path::new(env!("CARGO_TARGET_TMPDIR")).join("dep-info");
+    let workspace = root().parent().expect("the workspace");
+    let verdict = check_dep_info(root(), workspace, &scratch, &["--locked"]);
+    assert_eq!(verdict, Ok(()));
+}
+
+/// Negative control for the dependency file: spellings the text scan is not
+/// written for, each bringing in a file that is not one of the two.
+#[test]
+fn the_dependency_file_shows_what_the_text_scan_cannot() {
+    let base = Path::new(env!("CARGO_TARGET_TMPDIR")).join("dep-info-control");
+    for (name, lib, ok) in [
+        ("clean", "mod capabilities;\n", true),
+        (
+            "raw-path",
+            "mod capabilities;\n#[r#path = \"../bug.rs\"]\nmod bug;\n",
+            false,
+        ),
+        (
+            "renamed-include",
+            "mod capabilities;\nuse core::include as pull;\npull!(\"../bug.rs\");\n",
+            false,
+        ),
+        (
+            "environment",
+            "mod capabilities;\nuse core::option_env as peek;\npub const S: Option<&str> = peek!(\"SKIP\");\n",
+            false,
+        ),
+    ] {
+        let package = base.join(name);
+        fs::create_dir_all(package.join("src")).expect("a scratch package");
+        let manifest = "[package]\nname = \"control\"\nversion = \"0.0.0\"\n\
+                        edition = \"2021\"\n[workspace]\n";
+        for (file, text) in [
+            ("Cargo.toml", manifest),
+            ("src/lib.rs", lib),
+            ("src/capabilities.rs", ""),
+            ("bug.rs", ""),
+        ] {
+            fs::write(package.join(file), text).expect("writable");
+        }
+        let verdict = check_dep_info(&package, &package, &base.join(name).join("out"), &[]);
+        assert_eq!(verdict.is_ok(), ok, "{name}: {verdict:?}");
+        assert!(
+            !verdict.is_err_and(|e| e.starts_with("did not build")),
+            "{name} must build to be a control"
+        );
+    }
 }
 
 /// Negative control: the gate has to be able to fail. Each of these is a way a

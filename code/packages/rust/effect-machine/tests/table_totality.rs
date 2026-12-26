@@ -135,7 +135,7 @@ fn em_p6_every_state_and_event_is_handled_or_refused() {
 }
 
 #[test]
-fn an_effect_function_that_dies_does_not_run_again() {
+fn an_effect_function_that_dies_leaves_the_table_where_it_was() {
     let claim = Input {
         event: Event::Claim,
         attempts_left: true,
@@ -146,17 +146,19 @@ fn an_effect_function_that_dies_does_not_run_again() {
         ..Data::default()
     };
     let mut machine = TableMachine::<Spec, _>::new(data);
+    machine.set_trace_limit(8);
     let mut out = Outbox::new();
-    let died = catch_unwind(AssertUnwindSafe(|| {
-        machine.handle(claim, Ticks(0), &mut out)
-    }));
-    assert!(died.is_err());
-    // The step was taken before its effects ran, so the same input is now
-    // refused instead of running them a second time.
-    assert_eq!(machine.state(), State::Leased);
-    machine.handle(claim, Ticks(1), &mut out);
-    assert_eq!(machine.data().rejected, 1);
-    assert!(out.take_effects().is_empty());
+    // The same input takes the same row every time it is given: nothing moved,
+    // nothing is traced and nothing is refused.
+    for _ in 0..2 {
+        let died = catch_unwind(AssertUnwindSafe(|| {
+            machine.handle(claim, Ticks(0), &mut out)
+        }));
+        assert!(died.is_err());
+        assert_eq!(machine.state(), State::Ready);
+    }
+    assert_eq!(machine.run().trace().count(), 0);
+    assert_eq!(machine.data().rejected, 0);
 }
 
 /// A table that never passed the checker: one pair is blocked (its only guard

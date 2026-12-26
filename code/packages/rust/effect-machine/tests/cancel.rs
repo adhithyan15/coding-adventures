@@ -385,3 +385,51 @@ fn recover_inside_a_step_does_nothing() {
     assert_eq!(end, End::Idle);
     assert_eq!((out.accepted(), out.torn_steps()), (1, 0));
 }
+
+/// A torn timer is heard again before a command that arrives afterwards: were
+/// the command first, it could queue or send ahead of the machine's reaction.
+#[test]
+fn a_torn_timer_is_heard_before_a_new_command() {
+    #[derive(Default)]
+    struct Order {
+        die: bool,
+        heard: Vec<&'static str>,
+    }
+    impl Machine for Order {
+        type Input = &'static str;
+        type Effect = Chunk;
+        type Event = ();
+        fn lapsed(_: Lapsed<&'static str>) -> &'static str {
+            "lapse"
+        }
+        fn handle(&mut self, input: &'static str, now: Ticks, out: &mut Outbox<Chunk, ()>) {
+            if input == "start" {
+                out.wake_at(now);
+                return;
+            }
+            assert!(!std::mem::take(&mut self.die), "injected");
+            self.heard.push(input);
+        }
+    }
+    impl Driver<Order> for () {
+        fn now(&mut self) -> Ticks {
+            Ticks(1)
+        }
+        fn perform(&mut self, _: EffectId, _: Chunk) -> &'static str {
+            "done"
+        }
+        fn wait_until(&mut self, _: Ticks) -> &'static str {
+            "timer"
+        }
+        fn event(&mut self, _: &()) {}
+    }
+    let (mut machine, mut out) = (Order::default(), Outbox::new());
+    run_blocking(&mut machine, &mut (), &mut out, &mut Some("start"), 1);
+    machine.die = true;
+    let end = catch_unwind(AssertUnwindSafe(|| {
+        run_blocking(&mut machine, &mut (), &mut out, &mut None, 20)
+    }));
+    assert!(end.is_err());
+    run_blocking(&mut machine, &mut (), &mut out, &mut Some("command"), 20);
+    assert_eq!(machine.heard, ["timer", "command"]);
+}

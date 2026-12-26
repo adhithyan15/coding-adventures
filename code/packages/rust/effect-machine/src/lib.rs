@@ -218,6 +218,10 @@ pub trait Machine {
     /// result it was handling comes again as [`Lapsed::InDoubt`]; a timer is
     /// given again, and a command is reported [`Lapsed::CommandLost`]. Nothing
     /// queued before is performed until the machine has had that input.
+    ///
+    /// Nothing in `self` is rolled back, so change your own state only **after**
+    /// queuing and cancelling: then a torn step is met in the state it started
+    /// from.
     fn handle(
         &mut self,
         input: Self::Input,
@@ -638,8 +642,8 @@ enum Turn<Input> {
 ///
 /// | waiting                  | input                             |
 /// |--------------------------|-----------------------------------|
-/// | a lapse not yet handled  | [`Lapsed`]                        |
-/// | else the timer of a torn step | the timer                    |
+/// | the timer of a torn step | the timer                         |
+/// | else a lapse not yet handled | [`Lapsed`]                    |
 /// | else `first`             | `first`                           |
 /// | else a wake-up now due \* | the timer                         |
 /// | else a queued effect past its deadline | [`Lapsed::NotStarted`] |
@@ -667,7 +671,7 @@ enum Turn<Input> {
 /// | `handle` | what it queued is [`Lapsed::Abandoned`], never performed; what it cancelled stays queued |
 /// | ... handling a result | and that effect is [`Lapsed::InDoubt`] |
 /// | ... handling a report | and the report is given again |
-/// | ... handling a timer | and the timer is given again, before `first` and any effect |
+/// | ... handling a timer | and the timer is given again, before any report, `first` or effect |
 /// | ... handling `first` | and `first` is gone, not accepted; the machine hears [`Lapsed::CommandLost`] |
 /// | the event sink | the event is offered again (at least once) |
 ///
@@ -693,14 +697,14 @@ pub fn run_blocking<M: Machine, D: Driver<M> + ?Sized>(
         deliver(driver, out);
         out.accepted += core::mem::take(&mut uncounted);
         let (source, now, turn) = loop {
-            if !out.owed.is_empty() {
-                break (Source::Owed, driver.now(), Turn::Report);
-            }
             if let Some(at) = out.retimer {
                 out.timer_jumped = !out.effects.is_empty();
                 let before = driver.now();
                 let timer = wait(driver, out, before);
                 break (Source::Timer(at), driver.now(), Turn::Ready(timer));
+            }
+            if !out.owed.is_empty() {
+                break (Source::Owed, driver.now(), Turn::Report);
             }
             if first.is_some() {
                 break (Source::First, driver.now(), Turn::First);
@@ -889,7 +893,15 @@ pub trait TableData<T: TableSpec>: Sized {
 ///                              │ new state
 ///                              ▼
 ///                          effect() of each name, writing into the Outbox
+///                              │ all returned
+///                              ▼
+///                          the state moves
 /// ```
+///
+/// **A torn step leaves the table in its old state**, so the input given again
+/// (see [`Machine::handle`]) takes the same row and can cancel again. Changes
+/// an effect function made to the data are *not* undone: change the data only
+/// after queuing and cancelling.
 ///
 /// There is no hand-written `match` on states. Because `State`, `Guard` and
 /// `Effect` are enums, one exhaustive `match` in `guard` and in `effect` gives
@@ -1068,14 +1080,25 @@ impl<T: TableSpec, D: TableData<T>> Machine for TableMachine<T, D> {
     fn handle(&mut self, input: D::Input, now: Ticks, out: &mut Outbox<D::Effect, D::Event>) {
         self.data.arrived(&input, now);
         let data = &self.data;
-        let step = self
-            .run
-            .step(D::event(&input), |name| D::guard(name)(data, &input));
+        let event = D::event(&input);
+        // The row is chosen on a copy of the state, so that the machine does
+        // not move until every effect function has returned.
+        let mut answers = Vec::new();
+        let step = TableRun::<T>::resume(self.run.state()).step(event, |name| {
+            let answer = D::guard(name)(data, &input);
+            answers.push(answer);
+            answer
+        });
         match step {
             Ok(step) => {
                 for &name in step.effects {
                     D::effect(name)(&mut self.data, &input, out);
                 }
+                // The same row again, from the same answers: guards are not
+                // asked twice, since the effects may have changed the data.
+                let mut answers = answers.into_iter();
+                let taken = self.run.step(event, |_| answers.next() == Some(true));
+                debug_assert_eq!(taken.ok(), Some(step));
             }
             Err(error) => self.data.rejected(error, &input, out),
         }
