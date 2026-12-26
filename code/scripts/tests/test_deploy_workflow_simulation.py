@@ -52,16 +52,16 @@ from coding_adventures_sat_solver import Solver
 SPLIT = ("code39", "crypto", "ml-learning", "nib-web", "arithmetic", "eniac",
          "logic-gates", "transistors", "electronics-visualizers")
 GENERATOR = "code/programs/typescript/web-app-scaffold-generator/src/index.ts"
-SHARED_GROUP = "gh-pages-deployment"
+SHARED_GROUP = "gh-pages-deployment"  # the old group; the exempt keep it
+PUBLISH_GROUP = "gh-pages-publish"
+# Publishing workflows that are not split yet and load cleanly.
+EXEMPT = ("arm1-web", "busicom", "commonmark", "lattice-docs")
 
-BLOCKS = "one shared group: one app's deploy delays every other app's"
-SILENT = "a queued run can stay pending until GitHub's 35-day limit"
-REORDER = "`queue: max` does not guarantee order: an older commit can publish last"
+SILENT = "a run behind a stuck run of its own app can stay pending for 35 days"
 
-# The job-split change closed I3 (re-run), I6 and I7 everywhere.  What is left
-# comes from the one shared concurrency group.
-SHARED_GAPS = {"I3_reorder": REORDER, "I8": BLOCKS, "I9": SILENT}
-GAPS = {name: SHARED_GAPS for name in (*SPLIT, "template")}
+# Per-app groups closed I8 and the out-of-order I3.  One app can still be stuck
+# behind itself.
+GAPS = {name: {"I9": SILENT} for name in (*SPLIT, "template")}
 
 # check -> (invariant, fault that exposes it)
 CHECKS = {
@@ -215,6 +215,17 @@ class ScenarioBase:
         self.assertEqual(trace.runs["done"].conclusion, "failure")
         self.assertEqual([p.attempt for p in trace.publications], [1])
 
+    def test_another_apps_starved_build_does_not_hold_this_one(self) -> None:
+        other = next(n for n in SPLIT if n != self.workflow_name)
+        simulator = runner(starved={"stuck/build"})
+        simulator.submit(RunRequest("stuck", WORKFLOWS[other]))
+        simulator.submit(RunRequest("mine", self.workflow, at=1))
+        trace = simulator.run(until=60)
+        self.assertEqual(trace.runs["mine"].conclusion, "success")
+        found = violations(trace)
+        self.assertEqual(found["I8"], [])
+        self.assertFalse([m for m in found["I9"] if m.startswith("mine")])
+
     def test_a_starved_runner_leaves_the_run_pending(self) -> None:
         for name in ("runner-never-assigned", "publish-runner-never-assigned"):
             with self.subTest(fault=name):
@@ -321,51 +332,125 @@ def runner(groups=None, rules=(), starved=()) -> Simulator:
     )
 
 
-class SharedGroupTests(unittest.TestCase):
-    """What the one `gh-pages-deployment` group does across real workflows."""
+class ConcurrencyTests(unittest.TestCase):
+    """What the per-app groups and the publish queue do across real files."""
 
-    def play(self, groups, rules=()):
-        return runner(groups, rules)
-
-    def test_the_split_workflows_share_one_group(self) -> None:
+    def test_each_workflow_queues_as_its_own_file_name(self) -> None:
         for name in SPLIT:
-            setting = WORKFLOWS[name].concurrency
-            self.assertEqual((setting.group, setting.queue_max,
-                              setting.cancel_in_progress),
-                             (SHARED_GROUP, True, False), name)
+            with self.subTest(workflow=name):
+                workflow = WORKFLOWS[name]
+                self.assertEqual(
+                    workflow.concurrency,
+                    Concurrency(f"deploy-{name}", False, False))
+                self.assertEqual(
+                    {job.id: job.concurrency for job in workflow.jobs
+                     if job.concurrency},
+                    {"publish": Concurrency(PUBLISH_GROUP, False, True)})
 
-    def test_one_hung_app_delays_another_until_its_timeout(self) -> None:
-        simulator = self.play(
-            ConcurrencyController(),
-            [Rule(StepResult(status="hang"), label="build", run_id="stuck")])
+    def test_a_hung_build_delays_only_its_own_app(self) -> None:
+        simulator = runner(
+            rules=[Rule(StepResult(status="hang"), label="build", run_id="stuck")])
         simulator.submit(RunRequest("stuck", WORKFLOWS["code39"]))
-        simulator.submit(RunRequest("victim", WORKFLOWS["crypto"], at=1))
+        simulator.submit(RunRequest("other", WORKFLOWS["crypto"], at=1))
         trace = simulator.run()
-        self.assertGreaterEqual(trace.publications[0].time, 30)
-        self.assertLess(trace.publications[0].time, 45)
-        self.assertEqual(trace.runs["victim"].conclusion, "success")
-        self.assertTrue(violations(trace)["I8"])
+        self.assertEqual([p.run_id for p in trace.publications], ["other"])
+        self.assertLess(trace.publications[0].time, 30)
+        self.assertEqual(violations(trace)["I8"], [])
 
-    def test_one_starved_run_blocks_every_site(self) -> None:
-        """Observed: 33 hours and still queued, with the queue filling up."""
-        groups = ConcurrencyController()
-        simulator = runner(groups, starved={"head/build"})
+    def test_one_starved_build_no_longer_blocks_every_site(self) -> None:
+        simulator = runner(starved={"head/build"})
         simulator.submit(RunRequest("head", WORKFLOWS["code39"]))
-        others = [name for name in WORKFLOWS if name != "code39"]
+        others = [name for name in SPLIT if name != "code39"]
         for number, name in enumerate(others):
-            simulator.submit(RunRequest(name, WORKFLOWS[name], at=number + 1))
+            simulator.submit(RunRequest(name, WORKFLOWS[name], at=number * 0.1))
+        trace = simulator.run(until=33 * 60)
+        self.assertEqual(sorted(p.run_id for p in trace.publications),
+                         sorted(others))
+
+    def test_a_starved_publish_still_blocks_every_publish(self) -> None:
+        """The remaining weak point.  Assumes a waiting job holds its group."""
+        simulator = runner(starved={"head/publish"})
+        simulator.submit(RunRequest("head", WORKFLOWS["code39"]))
+        simulator.submit(RunRequest("other", WORKFLOWS["crypto"], at=20))
         trace = simulator.run(until=33 * 60)
         self.assertEqual(trace.publications, [])
-        self.assertEqual(len(groups.pending[SHARED_GROUP]), len(others))
+        self.assertTrue(any("holds its concurrency group" in n
+                            for n in trace.unresolved))
 
-    def test_the_observed_zero_job_failure(self) -> None:
-        """Runs stay pending behind a holder; a later one fails with no jobs."""
+    def test_a_newer_run_of_any_ref_replaces_a_pending_deploy(self) -> None:
+        """Without `queue`, a branch dispatch displaces a waiting `main` push.
+
+        The branch run publishes nothing, so the pushed commit stays unpublished
+        until another run.  It shows as cancelled, never green.
+        """
+        workflow = WORKFLOWS["code39"]
+        simulator = runner()
+        simulator.submit(RunRequest("running", workflow, sha="c1", seq=1))
+        simulator.submit(RunRequest("waiting", workflow, sha="c2", seq=2, at=0.1))
+        simulator.submit(RunRequest(
+            "branch", workflow, event="workflow_dispatch",
+            ref="refs/heads/feature", sha="f", seq=3, at=0.2))
+        trace = simulator.run()
+        self.assertEqual(trace.runs["waiting"].conclusion, "cancelled")
+        self.assertEqual(trace.runs["branch"].conclusion, "success")
+        self.assertEqual([p.run_id for p in trace.publications], ["running"])
+
+    def test_an_exempt_workflow_can_race_the_publish_queue(self) -> None:
+        """Until it migrates, it is in another group, so either may lose."""
+        split = WORKFLOWS["code39"]
+        slow = 6.0  # minutes; the publish job has 10, guard and download included
+
+        def push_time(workflow, rules=()) -> float:
+            simulator = runner(rules=rules)
+            simulator.submit(RunRequest("alone", workflow))
+            return simulator.run().publications[0].time
+
+        for name in EXEMPT:
+            exempt = load_workflow(
+                (ROOT / f".github/workflows/deploy-{name}.yml").read_text("utf-8"))
+            for victim, other in (("split", "exempt"), ("exempt", "split")):
+                with self.subTest(exempt=name, loser=victim):
+                    flows = {"split": split, "exempt": exempt}
+                    rule = Rule(StepResult(minutes=slow), label="publish",
+                                run_id=victim)
+                    lone = Rule(StepResult(minutes=slow), label="publish",
+                                run_id="alone")
+                    end = push_time(flows[victim], [lone])
+                    # The other one pushes in the middle of the victim's push.
+                    start = 100 + end - slow / 2 - push_time(flows[other])
+                    simulator = runner(rules=[rule])
+                    simulator.submit(RunRequest(victim, flows[victim], at=100))
+                    simulator.submit(RunRequest(other, flows[other], at=start))
+                    trace = simulator.run()
+                    self.assertEqual(trace.runs[victim].conclusion, "failure")
+                    self.assertEqual(trace.runs[other].conclusion, "success")
+                    self.assertTrue(any(
+                        "non-fast-forward" in e.detail
+                        for e in trace.of_kind("fault")))
+
+    def test_an_old_queued_run_publishes_stale_after_the_move(self) -> None:
+        """Why the change waits for the old queue to drain (the gate script)."""
+        simulator = runner()
+        simulator.submit(RunRequest(
+            "blocker", shaped("crypto", "A"), sha="z", seq=0))
+        simulator.submit(RunRequest(
+            "old", shaped("code39", "A"), sha="c1", seq=1, at=1))
+        simulator.submit(RunRequest(
+            "new", WORKFLOWS["code39"], sha="c2", seq=2, at=2))
+        trace = simulator.run()
+        self.assertEqual([p.run_id for p in trace.publications],
+                         ["blocker", "new", "old"])
+        self.assertIn("old published c1 over a newer commit",
+                      violations(trace)["I3"])
+
+    def test_the_observed_queue_under_the_old_shared_group(self) -> None:
+        """What happened on `main`, replayed with the group as it was."""
         groups = ConcurrencyController(refuse=frozenset({"transistors"}))
         groups.running[SHARED_GROUP] = "a-run-that-never-ends"
-        simulator = self.play(groups)
+        simulator = runner(groups)
         for number, run_id in enumerate(("eniac-1", "eniac-2", "eniac-3")):
-            simulator.submit(RunRequest(run_id, WORKFLOWS["code39"], at=number))
-        simulator.submit(RunRequest("transistors", WORKFLOWS["crypto"], at=9))
+            simulator.submit(RunRequest(run_id, shaped("code39", "A"), at=number))
+        simulator.submit(RunRequest("transistors", shaped("crypto", "A"), at=9))
         trace = simulator.run()
         self.assertEqual(trace.runs["transistors"].conclusion, "failure")
         self.assertEqual(trace.runs["transistors"].jobs, {})
@@ -374,24 +459,6 @@ class SharedGroupTests(unittest.TestCase):
         self.assertEqual(len(found["I9"]), 3)
         self.assertEqual(trace.publications, [])
 
-    def test_per_app_groups_trade_blocking_for_push_races(self) -> None:
-        text = texts()
-        apps = {
-            name: load_workflow(text[name].replace(SHARED_GROUP, f"pages-{name}"))
-            for name in ("code39", "crypto")
-        }
-        # Both publish at the same moment; the remote moves under one of them.
-        simulator = self.play(ConcurrencyController())
-        simulator.submit(RunRequest("first", apps["code39"]))
-        simulator.submit(RunRequest("second", apps["crypto"]))
-        trace = simulator.run()
-        self.assertEqual(violations(trace)["I8"], [])
-        self.assertEqual(
-            sorted(run.conclusion for run in trace.runs.values()),
-            ["failure", "success"])
-        self.assertTrue(any("non-fast-forward" in e.detail
-                            for e in trace.of_kind("fault")))
-
 
 # ── three designs for the concurrency group ─────────────────────────────
 
@@ -399,21 +466,22 @@ DESIGN_APPS = ("code39", "crypto", "nib-web")
 
 
 def shaped(name: str, design: str):
-    """A: as written.  B: per-app group plus a publish group.  C: per-app only.
+    """"B-queued" is the files as written; the others undo part of it.
 
-    "B-queued" is B with `queue: max` on the publish group.
+    A: the old shared group.  B: the publish group without `queue`.  C: no
+    publish group.
     """
     workflow = WORKFLOWS[name]
-    if design == "A":
+    if design == "B-queued":
         return workflow
-    workflow = replace(
-        workflow, concurrency=Concurrency(f"deploy-{name}", False, False))
-    if design == "C":
-        return workflow
-    publish = Concurrency("gh-pages-publish", False, design == "B-queued")
-    return replace(workflow, jobs=tuple(
+    publish = Concurrency(PUBLISH_GROUP, False, False) if design == "B" else None
+    workflow = replace(workflow, jobs=tuple(
         replace(job, concurrency=publish) if job.id == "publish" else job
         for job in workflow.jobs))
+    if design == "A":
+        shared = Concurrency(SHARED_GROUP, False, True)
+        return replace(workflow, concurrency=shared)
+    return workflow
 
 
 def compare(design, submits, starved=(), newest_first=False):
@@ -499,7 +567,10 @@ class TemplateReaderTests(unittest.TestCase):
         workflow = WORKFLOWS["template"]
         self.assertEqual([job.id for job in workflow.jobs],
                          ["refuse-rerun", "build", "publish"])
-        self.assertEqual(workflow.concurrency.group, SHARED_GROUP)
+        self.assertEqual(workflow.concurrency,
+                         Concurrency("deploy-sample", False, False))
+        self.assertEqual(workflow.job("publish").concurrency,
+                         Concurrency(PUBLISH_GROUP, False, True))
 
 
 if __name__ == "__main__":

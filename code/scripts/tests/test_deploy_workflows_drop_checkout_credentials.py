@@ -27,8 +27,9 @@ Some go further and keep the write token out of the building job altogether:
 and it runs on pushes to ``main`` or a dispatch, publishing from ``main`` only.
 A re-run repeats an old commit and could overwrite a newer site, so the guard in
 ``publish`` and a third job, ``refuse-rerun``, fail any attempt but the first.
-Both jobs have time limits and the workflow
-queues behind the other ``gh-pages`` writers.
+Both jobs have time limits.  Each workflow
+queues only behind itself, as ``deploy-<app>`` (from its file name), and only
+``publish`` joins the ``gh-pages-publish`` queue shared with the other apps.
 
 Every workflow that publishes through peaceiris or ``actions/deploy-pages``,
 whatever its file name, is held to that shape, except those still listed by
@@ -162,8 +163,22 @@ REFUSE_RERUN = {
         }
     ],
 }
-# Every writer of gh-pages takes turns.
-CONCURRENCY = {"group": "gh-pages-deployment", "cancel-in-progress": False, "queue": "max"}
+# The job that writes gh-pages takes turns with every other app's, and none of
+# the waiting ones is replaced.
+PUBLISH_CONCURRENCY = {
+    "group": "gh-pages-publish",
+    "cancel-in-progress": False,
+    "queue": "max",
+}
+
+
+def workflow_concurrency(path: str) -> dict:
+    """The one workflow-level block allowed in the file at ``path``.
+
+    The group is the file's own name, so no two apps can share one, and there is
+    no ``queue``: a newer pending run of the same app replaces the older.
+    """
+    return {"group": Path(path).stem, "cancel-in-progress": False}
 
 EXPRESSION = re.compile(r"\$\{\{(.*?)\}\}", re.DOTALL)
 SECRET = re.compile(r"\bsecrets\b(?:\s*\.\s*([A-Za-z0-9_-]+))?", re.IGNORECASE)
@@ -350,7 +365,9 @@ def trigger_problems(triggers: object) -> list[str]:
 
 def publish_problems(publish: dict) -> list[str]:
     """Why ``publish`` is not: refuse a re-run, download, hand to peaceiris."""
-    problems = key_problems("`publish`", publish, JOB_KEYS | {"if"})
+    problems = key_problems("`publish`", publish, JOB_KEYS | {"if", "concurrency"})
+    if publish.get("concurrency") != PUBLISH_CONCURRENCY:
+        problems.append(f"`publish` must set `concurrency` to {PUBLISH_CONCURRENCY}")
     if publish.get("if") != PUBLISH_IF:
         problems.append(f"`publish` must have exactly `if: {PUBLISH_IF}`")
     if publish.get("needs") not in ("build", ["build"]):
@@ -423,7 +440,7 @@ def other_job_problems(name: str, job: dict) -> list[str]:
     return problems
 
 
-def split_problems(text: str) -> list[str]:
+def split_problems(text: str, workflow_path: str) -> list[str]:
     """Why ``text`` does not keep the write token away from the build."""
     odd = NOT_PLAIN.search(text)
     if odd:
@@ -450,8 +467,9 @@ def split_problems(text: str) -> list[str]:
             problems += other_job_problems(name, job)
     problems += key_problems("the workflow", document, WORKFLOW_KEYS)
     problems += trigger_problems(document.get(True))
-    if document.get("concurrency") != CONCURRENCY:
-        problems.append(f"`concurrency` must be exactly {CONCURRENCY}")
+    expected = workflow_concurrency(workflow_path)
+    if document.get("concurrency") != expected:
+        problems.append(f"`concurrency` must be exactly {expected}")
     for name, job in jobs.items():
         minutes = TIMEOUTS.get(name, OTHER_JOB_TIMEOUT)
         if job.get("timeout-minutes") != minutes:
@@ -570,7 +588,7 @@ def exemption_problems(
 ) -> list[str]:
     problems = []
     for name, text in workflows.items():
-        found = split_problems(text)
+        found = split_problems(text, name)
         if name not in exempt:
             problems += [f"{name}: {problem}" for problem in found]
         elif not found:
@@ -665,7 +683,7 @@ class DeployWorkflowsDropCheckoutCredentialsTests(unittest.TestCase):
         for name in SPLIT:
             with self.subTest(workflow=name):
                 path = f".github/workflows/deploy-{name}.yml"
-                self.assertEqual(split_problems(workflows[path]), [])
+                self.assertEqual(split_problems(workflows[path], path), [])
 
     def test_exemption_list_rules_can_fail(self) -> None:
         good = publishing_workflows()[CODE39]
@@ -673,7 +691,7 @@ class DeployWorkflowsDropCheckoutCredentialsTests(unittest.TestCase):
         self.assertEqual(exemption_problems(["a.yml"], ["a.yml"], {"a.yml": bad}), [])
         cases = {
             "unlisted": ([], None, {"a.yml": bad}),
-            "stale: now split": (["a.yml"], None, {"a.yml": good}),
+            "stale: now split": ([CODE39], None, {CODE39: good}),
             "stale: gone": (["a.yml"], None, {}),
             "grown": (["a.yml"], [], {"a.yml": bad}),
         }
@@ -689,9 +707,9 @@ class DeployWorkflowsDropCheckoutCredentialsTests(unittest.TestCase):
     # for the stated reason.
     def assert_reported(self, reason: str, old: str, new: str) -> None:
         good = publishing_workflows()[CODE39]
-        self.assertEqual(split_problems(good), [])
+        self.assertEqual(split_problems(good, CODE39), [])
         self.assertIn(old, good)
-        problems = split_problems(good.replace(old, new, 1))
+        problems = split_problems(good.replace(old, new, 1), CODE39)
         self.assertTrue(any(reason in p for p in problems), f"{new!r}: {problems}")
 
     def test_reports_a_writable_default(self) -> None:
@@ -733,10 +751,11 @@ class DeployWorkflowsDropCheckoutCredentialsTests(unittest.TestCase):
             " publish_dir: site, destination_dir: code39, keep_files: true}}]\n"
         )
         self.assertEqual(
-            split_problems(flow),
+            split_problems(flow, CODE39),
             [
                 # Flow style has no line that reads `keep_files: true`.
                 "`keep_files: true` must be written literally, once",
+                f"`publish` must set `concurrency` to {PUBLISH_CONCURRENCY}",
                 "`publish` must be written in block style",
             ],
         )
@@ -806,31 +825,61 @@ class DeployWorkflowsDropCheckoutCredentialsTests(unittest.TestCase):
         path = ".github/workflows/deploy-ml-learning.yml"
         good = publishing_workflows()[path]
         limit = "    timeout-minutes: 10\n"
-        problems = split_problems(good.replace(limit, "", 1))
+        problems = split_problems(good.replace(limit, "", 1), path)
         self.assertIn(
             "`validate-language-consumers` must set `timeout-minutes: 10`", problems
         )
 
     def test_reports_a_missing_or_different_concurrency(self) -> None:
-        block = (
-            "concurrency:\n  group: gh-pages-deployment\n"
-            "  cancel-in-progress: false\n  queue: max\n"
-        )
+        block = "concurrency:\n  group: deploy-code39\n  cancel-in-progress: false\n"
         for label, new in (
             ("missing", ""),
-            ("own group", block.replace("gh-pages-deployment", "mine")),
+            ("the old shared group", block.replace("deploy-code39", "gh-pages-deployment")),
+            ("another app's group", block.replace("deploy-code39", "deploy-crypto")),
+            ("the publish group", block.replace("deploy-code39", "gh-pages-publish")),
+            ("per ref", block.replace("deploy-code39", "deploy-code39-${{ github.ref }}")),
             ("cancels", block.replace("false", "true")),
-            ("no queue", block.replace("  queue: max\n", "")),
+            ("queued", block + "  queue: max\n"),
         ):
             with self.subTest(case=label):
                 self.assert_reported("`concurrency` must be exactly", block, new)
+
+    def test_the_group_name_follows_the_file_name(self) -> None:
+        good = publishing_workflows()[CODE39]
+        renamed = ".github/workflows/deploy-other.yml"
+        self.assertIn(
+            "`concurrency` must be exactly",
+            " ".join(split_problems(good, renamed)),
+        )
+
+    def test_reports_a_missing_or_different_publish_queue(self) -> None:
+        block = (
+            "    concurrency:\n      group: gh-pages-publish\n"
+            "      cancel-in-progress: false\n      queue: max\n"
+        )
+        for label, new in (
+            ("missing", ""),
+            ("own group", block.replace("gh-pages-publish", "mine")),
+            ("old group", block.replace("gh-pages-publish", "gh-pages-deployment")),
+            ("cancels", block.replace("false", "true")),
+            ("replaces", block.replace("      queue: max\n", "")),
+        ):
+            with self.subTest(case=label):
+                self.assert_reported("`publish` must set `concurrency`", block, new)
+
+    def test_reports_concurrency_on_any_other_job(self) -> None:
+        self.assert_reported(
+            "may not set `concurrency`",
+            "  build:\n",
+            "  build:\n    concurrency: gh-pages-publish\n",
+        )
 
     def test_reports_a_missing_or_altered_rerun_refusal(self) -> None:
         good = publishing_workflows()[CODE39]
         head, _, tail = good.partition("  refuse-rerun:\n")
         job, _, rest = tail.partition("\n  build:\n")
         without = head + "  build:\n" + rest
-        self.assertIn("`refuse-rerun` must be present", " ".join(split_problems(without)))
+        self.assertIn("`refuse-rerun` must be present", " ".join(split_problems(without, CODE39)))
         self.assertIn("exit 1", job)
         for label, old, new in (
             ("another if", "if: github.run_attempt != 1", "if: github.run_attempt > 2"),
@@ -868,7 +917,7 @@ class DeployWorkflowsDropCheckoutCredentialsTests(unittest.TestCase):
             ("after peaceiris", without.rstrip("\n") + "\n\n" + guard),
         ):
             with self.subTest(case=label):
-                problems = split_problems(f"{head}\n  publish:\n{steps}")
+                problems = split_problems(f"{head}\n  publish:\n{steps}", CODE39)
                 self.assertTrue(any(reason in p for p in problems), problems)
         line = guard.splitlines()[1].strip()
         for label, old, new in (
@@ -930,7 +979,8 @@ class DeployWorkflowsDropCheckoutCredentialsTests(unittest.TestCase):
                 self.assertIn(old, job)
                 problems = split_problems(
                     f"{head}\n  validate-language-consumers:\n"
-                    f"{job.replace(old, new, 1)}\n  build:\n{rest}"
+                    f"{job.replace(old, new, 1)}\n  build:\n{rest}",
+                    ".github/workflows/deploy-ml-learning.yml",
                 )
                 self.assertTrue(any(reason in p for p in problems), problems)
 
@@ -1072,7 +1122,7 @@ class DeployWorkflowsDropCheckoutCredentialsTests(unittest.TestCase):
         ):
             with self.subTest(text=text):
                 self.assertEqual(covered({"a.yml": text}), {"a.yml": text})
-                self.assertIn("local action", " ".join(split_problems(text)))
+                self.assertIn("local action", " ".join(split_problems(text, CODE39)))
 
     def test_a_call_to_a_sibling_workflow_is_not_covered(self) -> None:
         # The called file is scanned itself; ci.yml makes such calls.

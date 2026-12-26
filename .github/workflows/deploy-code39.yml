@@ -28,10 +28,10 @@ on:
 permissions:
   contents: read
 
+# One run of this app at a time; a newer pending run replaces an older one.
 concurrency:
-  group: gh-pages-deployment
+  group: deploy-code39
   cancel-in-progress: false
-  queue: max
 
 jobs:
   # A re-run never publishes (see `publish`), so it fails here rather than
@@ -111,6 +111,11 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+    # Every app's publish takes its turn at gh-pages; none is replaced.
+    concurrency:
+      group: gh-pages-publish
+      cancel-in-progress: false
+      queue: max
     steps:
       # Covers "Re-run failed jobs", which re-runs this job alone: a re-run would
       # publish an old commit. To recover, start a new run from main.

@@ -232,9 +232,34 @@ I5 held everywhere: a lost or cancelled publish was never green. The B and
 B-queued publish-starvation rows rest on an assumption the docs do not settle
 (a job waiting for a runner holds its group).
 
-Recommendation: B-queued. A starved build then stops one app only, no publish
-is lost to another app, and nothing needs re-dispatching. Its weak point is a
-publish job that never gets a runner. The choice is the repository owner's.
+**Decision (the repository owner's): B-queued.** `queue` is documented for
+job-level groups: `jobs.<job_id>.concurrency` is defined by
+`section-using-concurrency-jobs.md`, which includes
+`actions-group-concurrency.md`, where `queue` applies to "jobs or workflow
+runs". No job-level example there uses it.
+
+The nine split workflows and the generator template use it. The workflow group
+is `deploy-<app>`, from the file name, and the checker requires it exactly.
+
+### Rollout: drain the old queue first
+
+A run already waiting in `gh-pages-deployment` builds its own commit. If a
+newer run published through the new groups first, the old one would later put a
+stale site over it. So the change lands only when
+`python3 code/scripts/deploy_queue_drained.py <owner>/<repo>` exits 0. It reads
+the API through `gh`; anything it cannot read counts as not drained.
+
+### Other writers of gh-pages
+
+Unsplit and other deploys (`deploy-root`, `deploy-blog`, `deploy-products`,
+`retire-language-ladder`, the exempt workflows) do not join
+`gh-pages-publish`. Until they do, one of them and a split publish can push at
+the same moment, and the later push fails. Some exempt workflows already use
+other groups or none.
+
+A newer run of an app replaces its pending run even when the newer one is a
+branch dispatch or a re-run, which publishes nothing. The pushed commit then
+waits for another run. It shows as cancelled, never green.
 
 ## Known gaps in the workflows
 
@@ -242,6 +267,7 @@ The scenario suite records each gap it finds as an expected failure, naming the
 gap. Fixing a workflow makes the test pass, which fails the run until the
 marker is removed.
 
-After the job split, I1, I4, I5 and I7 are proved and I3 (re-runs), I6 and I7
-hold on every split workflow. What remains comes from the shared group: I3 when
-queued runs start out of order, I8 and I9.
+With per-app groups, I1, I4, I5 and I7 are proved, and I2, I3 and I6 and I8
+for another app's build hold in simulation. What remains: I9 behind a stuck run
+of the same app; publishes taking turns (I8, briefly); and a publish job that
+never gets a runner, which blocks every publish.
