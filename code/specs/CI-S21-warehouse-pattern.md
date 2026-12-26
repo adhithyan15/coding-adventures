@@ -4,7 +4,9 @@
 
 The process below is in force for every agent and person working in this
 repository. The queue gauge it uses is `code/scripts/ci_queue_gate.py`, tested
-by `code/scripts/tests/test_ci_queue_gate.py`. The ledger, the push order and
+by `code/scripts/tests/test_ci_queue_gate.py`. The assumption that a branch
+push costs no CI is enforced by `code/scripts/ci_push_triggers.py`, tested by
+`code/scripts/tests/test_ci_push_triggers.py`. The ledger, the PR order and
 the disk limits are **conventions**: no check enforces them. The "Known gaps"
 section says what that leaves open.
 
@@ -15,16 +17,17 @@ cannot be bought for now. CI contention is therefore the normal condition, not
 an incident. Work that waits for CI stops. Work pushed into a full queue makes
 the queue longer for everyone, including for the branches it depends on.
 
-So finished work is **warehoused**: committed locally, complete enough to
-become a pull request at any moment, and pushed when CI has room. New work is
-built on top of it in the meantime. The only local limit is disk space.
+So finished work is **warehoused**: committed, complete enough to become a
+pull request at any moment, pushed to `origin` as a plain branch, and turned
+into a pull request only when CI has room. New work is built on top of it
+locally in the meantime. The only local limit is disk space.
 
 The rule that outranks the rest: **CI never blocks local progress.**
 
 ## Definitions
 
-A **warehoused branch** is a local branch holding a complete, PR-ready commit
-set. All of these are true of it:
+A **warehoused branch** is a branch holding a complete, PR-ready commit set,
+pushed to `origin` with no pull request yet. All of these are true of it:
 
 1. The code, its tests, its spec, its `CHANGELOG.d` shard and its README are
    committed. Anything a PR would need is in the commits.
@@ -34,32 +37,63 @@ set. All of these are true of it:
 4. The review verdict is recorded against an **exact commit SHA**. A verdict on
    "the branch" is not a verdict: the branch can move after the review.
 
-A branch missing any of these is **WIP**. WIP is committed too (see below), but
-it is not in the push queue.
+It is pushed as soon as it is committed and reviewed.
 
-The **gate** is the answer to "may I push now?". It is **open** or **closed**.
+A branch missing any of these is **WIP**. WIP is committed, and may be pushed
+too, but it is not in the PR queue.
+
+The **gate** is the answer to "may I start CI now?". It is **open** or
+**closed**.
 
 **Backpressure** is CI refusing to start new jobs: runs sit in the queue while
 almost nothing is in progress.
 
-## Durability: the commits are the record
+## Durability: the pushed branch is the record
 
-The branch and its commits are the record. The working copy is not.
+The branch on `origin` is the record. The working copy is not, and a local
+commit alone is one lost disk or reclaimed cloud container away from gone.
 
 * Commit early. A WIP commit is cheap; a lost working tree is not.
 * Never leave PR-ready work only in a working tree or a stash. Do not use a
   bare `git stash`: the stash is shared by all worktrees of a repository.
-* A worktree of a warehoused branch may be removed once `git status --porcelain`
-  is empty. Keep the branch. `git worktree add <path> <branch>` recreates the
-  working copy later.
-* Never delete a warehoused branch before its PR has merged.
+* Push every branch to `origin` without opening a PR: each warehoused branch as
+  soon as it is committed and reviewed, and WIP whenever losing it would hurt.
+  This does not wait for the gate.
+* **Push one branch per `git push`.** The repository's ruleset refuses a push
+  that updates more than 2 branches or tags (error `GH013`).
+* A worktree may be removed once `git status --porcelain` is empty and its
+  head is on `origin`. `git worktree add <path> <branch>` recreates it.
+* Never delete a warehoused branch, locally or on `origin`, before its PR has
+  merged.
 
-This is a deliberate, narrow exception to the CLAUDE.md worktree clean-up rule,
-which expects every commit to be on a remote branch before a worktree is
-removed. That rule is about finishing a PR and deleting the branch. Here the
-branch stays, so removing its clean worktree loses nothing committed. Untracked
-files that are ignored by git are lost with the worktree, so nothing a PR needs
-may live only in an ignored file.
+Anything pushed is visible to everyone who can read the repository. Never push
+a secret, and keep an unreviewed security fix local until its review passes.
+
+## What a push costs
+
+| Push | Starts CI? | Waits for the gate? |
+| --- | --- | --- |
+| a branch with no open PR | no | no |
+| a branch with an open PR | yes (`pull_request` runs again) | yes |
+| opening a PR | yes | yes |
+
+The first row holds only while no workflow runs on a branch push.
+[`ci_push_triggers.py`](../scripts/ci_push_triggers.py) checks that in the
+repository-wide contracts job. It reads every file in `.github/workflows/` and
+fails on:
+
+* a `push` trigger that matches any branch other than `main` (no `branches`
+  filter, another branch or pattern, or `branches-ignore`); a `push` filtered
+  only by tags is allowed;
+* a `create` trigger, which fires when a branch is first pushed;
+* a workflow it cannot read or parse, or finding no workflows at all.
+
+Changing this invariant means changing this spec first.
+
+The security review CLAUDE.md requires before a push applies in full before a
+branch is warehoused, before a PR is opened and before any push to an open PR.
+A WIP backup push of a branch with no PR may precede it: nothing is built,
+merged or released from such a branch.
 
 ## Stacking
 
@@ -81,20 +115,21 @@ One row per branch:
 | Column | Meaning |
 | --- | --- |
 | branch | local branch name |
-| head | SHA of the branch head |
+| head | SHA of the local branch head |
+| pushed | SHA last pushed to `origin`, or `-` |
 | reviewed | SHA the security review passed on, or `-` |
 | parent | stack parent branch, or `origin/main` |
-| state | `WIP`, `READY`, `PUSHED` or `MERGED` |
-| class | push class: `security`, `unblocker` or `normal` |
+| state | `WIP`, `READY`, `PR` (open) or `MERGED` |
+| class | PR class: `security`, `unblocker` or `normal` |
 | notes | PR number, when it became ready, what it waits for |
 
 For example (the values are invented):
 
 ```text
-| branch           | head    | reviewed | parent        | state | class     | notes               |
-|------------------|---------|----------|---------------|-------|-----------|---------------------|
-| claude/parser-a  | 1a2b3c4 | 1a2b3c4  | origin/main   | READY | normal    | ready 09:10Z        |
-| claude/parser-b  | 5d6e7f8 | -        | claude/parser-a | WIP | normal    | needs review        |
+| branch          | head    | pushed  | reviewed | parent          | state | class  | notes        |
+|-----------------|---------|---------|----------|-----------------|-------|--------|--------------|
+| claude/parser-a | 1a2b3c4 | 1a2b3c4 | 1a2b3c4  | origin/main     | READY | normal | ready 09:10Z |
+| claude/parser-b | 5d6e7f8 | -       | -        | claude/parser-a | WIP   | normal | needs review |
 ```
 
 `READY` means warehoused, as defined above. A new commit on a `READY` branch
@@ -108,7 +143,7 @@ An agent may also record the verdict on the commit itself with
 
 ## The CI gate
 
-Run the gauge before pushing:
+Run the gauge before opening a PR or pushing to a branch that has one:
 
 ```bash
 python3 code/scripts/ci_queue_gate.py          # one line
@@ -130,22 +165,28 @@ could not find out. **Not knowing means closed.**
   stateless, so compare two readings yourself.
 * Under backpressure, **wait about an hour** before checking again, and keep
   working locally meanwhile.
-* **At most 3 pushes per gate check.** Each push adds runs, so check again
-  before pushing more. A re-push to an open PR counts.
+* **At most 3 CI-starting pushes per gate check** (PRs opened, plus re-pushes
+  to open PRs). Each adds runs, so check again before doing more. Backup pushes
+  of branches with no PR do not count.
 
-## Push order
+The owner set the limit of 50 and the one-hour wait. The backpressure numbers
+(`--idle-in-progress 1`, `--long-queue 20`, `--stall-minutes 30`) were chosen
+by the coordinating agents, not by the owner or by measurement, and can be
+tuned.
 
-First in, first out, **by stack**:
+## PR order
 
-1. Push the base that others branched from first. Among independent stacks, the
-   oldest goes first.
+At the gate, first in, first out means **opening PRs**, **by stack**:
+
+1. Open the PR for the base that others branched from first. Among independent
+   stacks, the oldest goes first.
 2. Security fixes may jump the queue. Next come unblockers: changes that other
    warehoused work, or `main`, is waiting on.
-3. A child is pushed only after its parent's PR exists, and normally after that
-   PR has merged. A child PR opened against `main` before then shows, and runs
-   CI on, the parent's changes too.
+3. A child's PR is opened only after its parent's PR exists, and normally after
+   that PR has merged. A child PR opened against `main` before then shows, and
+   runs CI on, the parent's changes too.
 
-## At push time
+## When the gate opens
 
 For each branch, in order:
 
@@ -157,16 +198,16 @@ For each branch, in order:
 3. If the branch's own code changed since the reviewed commit (a fix, or a
    conflict resolution), run the security review again on that delta and record
    the new SHA. A clean merge of `main` alone changes none of your code.
-4. Verify that the head being pushed contains the reviewed commit:
+4. Verify that the head being proposed contains the reviewed commit:
    `git merge-base --is-ancestor <reviewed-sha> HEAD`.
-5. Push, open a **ready** (not draft) PR, turn on auto-merge, and watch CI
-   (`/babysit-pr`). Mark the ledger row `PUSHED`, and `MERGED` when the
-   expected head has merged.
+5. Push that one branch, open a **ready** (not draft) PR, turn on auto-merge,
+   and watch CI (`/babysit-pr`). Mark the ledger row `PR`, and `MERGED` when
+   the expected head has merged.
 
 CLAUDE.md says "push early and often" and to open a PR as soon as a branch has
-meaningful work. While the gate is closed, this spec decides *when* that
-happens: commit early and often, push when the gate opens. A closed gate is
-never a reason to skip the review or the BUILD.
+meaningful work. Push the branch early and often. While the gate is closed,
+this spec decides *when* the PR is opened. A closed gate is never a reason to
+skip the review or the BUILD.
 
 ## A queued run checks out a stale merge ref
 
@@ -208,11 +249,12 @@ Check `df -h` before starting work.
   a slow-to-start runner can look like it.
 * **Merge conflicts grow with warehouse age.** Merge `origin/main` into
   warehoused branches from time to time, while the conflicts are small, and
-  review again if a resolution changed your code. Do this locally; do not push
-  only to refresh.
+  review again if a resolution changed your code. Do not push to an open PR
+  only to refresh it.
 * **Ledgers are not shared between agents.** Two agents can warehouse work that
   conflicts or duplicates, and each sees only its own queue. The "3 pushes per
   check" limit is per agent, so several agents together can exceed it.
-* **Local is not the same as backed up.** A commit survives a removed worktree,
-  not a lost disk or a reclaimed cloud container. Until a branch is pushed,
-  this pattern has one copy of it. Keep the queue moving when the gate is open.
+* **The push-trigger check reads this repository's workflow files only.** A
+  webhook or third-party CI app could still react to a branch push.
+* **A workflow added on a branch runs from that branch.** A push of a branch
+  that itself adds a `push` trigger starts it, before the check ever runs.
