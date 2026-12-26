@@ -424,7 +424,9 @@ fn jmp_if_true_with_cond_in_acc_skips_ld_prefix() {
 
 #[test]
 fn every_call_builtin_is_a_typed_refusal() {
-    for (name, dest) in [("nope", None), ("putchar", None), ("input_i64", Some("x"))] {
+    for (name, dest) in
+        [("nope", None), ("print_i64", None), ("putchar", None), ("input_i64", Some("x"))]
+    {
         let cir = vec![
             ci("call_builtin", dest, vec![CIROperand::Var(name.into())], "i64"),
             ci("ret_void", None, vec![], "void"),
