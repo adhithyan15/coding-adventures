@@ -66,10 +66,17 @@ assert_eq!(ledger.delivered(&message), Ok(Delivered::Ended(EntryState::Done)));
 ## Using it correctly
 
 - Call `delivered` for every delivery and obey it.
-- Give `Begin` the message's `published` time. `TooOld` means the message may
-  have been done and forgotten: a person decides.
-- `Held` means records may have been lost. Check the output, then
-  `clear_torn_hold` or `clear_salvage_hold`. Never from a retry loop.
+- Give `Begin` the message's `published` time: when it was first published, the
+  same on every delivery. `TooOld` means the message may have been done and
+  forgotten: a person decides.
+- A key is forgotten only when a redelivery would be refused `TooOld`: the
+  refusal compares publication times with a mark that only forgetting raises,
+  so no clock (behind, ahead, jumping, absent) revives a message.
+- `Held` means records may have been lost, or the mark was reset. Check the
+  output, then `clear_torn_hold`, `clear_salvage_hold` or
+  `clear_mark_reset_hold`. Never from a retry loop.
+- If a clock that stayed far ahead has left every new message `TooOld`, a person
+  (never code) may call `reset_forgotten_mark`, which holds everything first.
 - Get a token from `begin` **before** touching the outside world.
 - A log error means **unknown**: drop the ledger, reopen and read what is true.
 - An ended message is remembered for `retention_secs`, which must exceed
@@ -96,11 +103,12 @@ assert_eq!(ledger.delivered(&message), Ok(Delivered::Ended(EntryState::Done)));
 | DQ-Q12 | an event key applies once | key in a second record |
 | DQ-Q17 | from any reachable state a decision ends the entry | a re-armed entry takes none |
 | DQ-Q18 | a backend that never starts reaches `Dead` | `NotStarted` never counts |
-| DQ-Q19 | nothing the queue can still deliver is forgotten | short retention accepted |
+| DQ-Q19 | what the queue can still deliver is remembered | short retention accepted |
 | DQ-Q20 | a hold lasts until a person clears it | hold kept only in memory |
 | DQ-Q21 | losing the last record never runs an attempt again | no commit record |
-| DQ-Q22 | a stepped-back clock never revives a message | age on the raw clock |
+| DQ-Q22 | a stepped-back clock never revives a message | forgetting leaves no mark |
 | DQ-Q23 | nothing is forgotten by count | evicts by count |
+| DQ-Q24 | no clock sequence gives a message two tokens | completion before publication; no mark |
 
 ## Faults
 
@@ -112,7 +120,9 @@ assert_eq!(ledger.delivered(&message), Ok(Delivered::Ended(EntryState::Done)));
 | rot in the last record | the commit record is what is lost | the attempt stays in doubt | `commit_records.rs` |
 | rot anywhere, including in a snapshot | refused, or held | salvage, then the hold | `fault_matrix.rs`, `salvaged_snapshot.rs` |
 | process crash, then power cut; rot after recovery | as above | never performed twice | `never_twice.rs` |
-| clock stepped back, missing or far ahead | the time floor; `TooOld` | fresh messages go on | `retention.rs` |
+| clock behind, ahead, jumping or missing | publication times against the forgotten mark; `TooOld` | messages published after the mark go on | `clocks.rs`, `retention.rs`, `review_fuzz.rs` |
+| clock far ahead long enough to raise the mark | new messages `TooOld` | a person resets the mark, under a hold | `clocks.rs` |
+| salvage, twice over, then a kept token | `Stale` | the new token works | `tokens.rs` |
 
 With `effect-machine` (PRN32): `NotStarted` is `Ended::NotStarted`, `Cancelled`
 is `Failed { retry: false }`, `Abandoned` and `InDoubt` are `Unknown`.
@@ -120,7 +130,8 @@ is `Failed { retry: false }`, `Abandoned` and `InDoubt` are `Unknown`.
 Sampled with a seeded reference model and faults; `tests/fault_matrix.rs`
 injects every medium effect at every call of a script using every operation;
 `tests/store_faults.rs` does the same at the log's seam; `tests/exhaustive.rs`
-is the whole transition table. Not a formal proof.
+is the whole transition table; `tests/no_test_hooks.rs` checks that no build a
+consumer can ask for has the defect switches. Not a formal proof.
 
 ## Weaknesses
 

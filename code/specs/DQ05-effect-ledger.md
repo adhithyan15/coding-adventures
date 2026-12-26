@@ -7,7 +7,7 @@ PRN32 section 2 I-1 says why.
 
 ## Purpose and guarantee
 
-Some effects cannot be undone: paper comes out, money moves. Delivery
+Some effects cannot be undone: paper comes out, a valve opens. Delivery
 (DQ02) is at least once, so the consumer needs a durable memory of what it has
 already started.
 
@@ -18,8 +18,7 @@ and where nobody knows what happened it says `InDoubt` and waits for a
 decision. It does **not** promise exactly once, and it cannot stop a consumer
 that acts without a token. It trusts two claims made by the consumer: that
 `NotStarted` and `Failed` mean nothing happened. A message redelivered after
-`Retention` has forgotten it is new, so the ledger refuses to let that happen to
-a message the queue can still deliver (below).
+the ledger has forgotten is refused `TooOld` (below), never begun again.
 
 It knows nothing of order or delivery, and nothing of what the effect is.
 `no_std + alloc`, `#![forbid(unsafe_code)]`, `required_capabilities.json`
@@ -60,17 +59,50 @@ time after publication at which the queue may still deliver a message: its
 redelivery and expiry window, including dead-letter replay of the same key) and
 `max_keys`. The composer supplies the first two from the queue's configuration.
 
+**The rule: a key is forgotten only when a redelivery of that message would be
+refused `TooOld`, judged by the same reference.** That reference is the
+publication time the message carries, never a reading of a local clock, which
+may be behind, ahead, stepped or absent.
+
+* `Begin` carries `published` (wall seconds): when the message was **first**
+  published, the same on every delivery. A later attempt never lowers it.
+* A message key **completes** at the later of the wall clock at its end and its
+  publication. A clock that was behind cannot make it look older than the
+  message is.
+* The **forgotten mark** is the latest completion of any forgotten message key.
+  It is raised by the `ExpireKey` record that forgets the key (which carries the
+  completion) and kept in the snapshot's `Meta`, which comes first. Only
+  forgetting raises it; no clock reading does.
+* For a message the ledger does **not** hold, `begin` answers `TooOld` when
+  `published` is at or before the mark. This is the safety rule and reads no
+  clock: a forgotten message was published at or before its completion, so at
+  or before the mark.
+
+The age limit is a second, weaker check, judged by the wall clock as it is at
+the call: `begin` also answers `TooOld` when the age is `max_message_age_secs`
+or more, or `published` is ahead of the clock by more than
+`retention_secs - max_message_age_secs` (so that a publisher running far ahead
+cannot later raise the mark past everybody else). A message without
+`published` is `TooOld` once there is a wall clock or a mark. A clock that is
+behind or absent therefore lets through a message that is old but **was never
+held or forgotten** here; nothing this ledger did is repeated.
+
 * **Checked at construction:** `open` and `open_on` answer `BadConfig`, and
-  write nothing, unless `retention_secs > max_message_age_secs`.
-* **Checked at use:** `Begin` carries `published` (wall seconds). For a message
-  the ledger does **not** hold, `begin` answers `TooOld` when its age is
-  `max_message_age_secs` or more, when `published` is missing while the ledger
-  has a time, or when `published` is ahead of the ledger's time by more than
-  `retention_secs - max_message_age_secs`. That last bound is what makes a
-  publisher's fast clock harmless: a message accepted within it is still too old
-  by the time it is forgotten.
-* A message the ledger holds (a re-armed entry) is not age-checked: nothing
-  about it has been forgotten, and a person's `Retry` must be able to run.
+  write nothing, unless `retention_secs > max_message_age_secs`, so that a
+  redelivery inside the queue's window is answered with how the message ended.
+* A message the ledger holds (a re-armed entry) is not checked: nothing about it
+  has been forgotten, and a person's `Retry` must be able to run.
+
+**A mark left far ahead.** A single wrong reading cannot wedge the ledger: it
+never raises the mark by itself. A clock that stays far ahead long enough both
+to stamp a completion and to forget it (or a far-ahead publisher on such a
+clock) leaves the mark above every real publication, and new messages answer
+`TooOld`. Only a person lowers it: `reset_forgotten_mark()` takes a
+`MarkReset` hold and then appends `MarkReset`, in that order, so a crash never
+leaves the mark lowered and unheld. After it the ledger cannot tell a forgotten
+message from a new one, which is why nothing begins until the person has
+checked what may be redelivered and calls `clear_mark_reset_hold()`. No code
+path calls it.
 
 ## The commit record, and torn or salvaged logs
 
@@ -90,6 +122,7 @@ this document said a torn open needs none; that was wrong):
 |---|---|---|
 | `Tail::Torn` | `Torn` | `clear_torn_hold()` |
 | `Recovery::salvaged` (whatever the tail) | `Salvaged` | `clear_salvage_hold()` |
+| (a person's `reset_forgotten_mark()`) | `MarkReset` | `clear_mark_reset_hold()` |
 
 The ledger's first append is the `Hold` record. It turns every `Began` and
 `Rearmed` entry into `InDoubt`; `Awaiting` entries stay, visibly unsettled.
@@ -99,9 +132,13 @@ taken. A person, having checked the output, clears each cause; nothing clears
 one automatically, a salvage is never downgraded to torn, and holds survive
 reopen and compaction. If the hold cannot be appended, `open` fails.
 
-The `Hold` record also raises the epoch by 2^32, so that a token handed out
-before the loss can never match an attempt made after it, even if the records
-that carried the run number were lost.
+**Run numbers.** A run is numbered by the log sequence number of its `Open`
+record. `record-log` never issues the number of an acknowledged append again,
+also after a salvage that drops the record (DQ00, "Numbers"), and no token is
+given out before `Open` is acknowledged, so a token from before can never match
+an attempt of a later run. The limit is DQ00's: rot that leaves every record
+and header of that run unreadable also hides its number. A store given to
+`open_on` must keep the same promise.
 
 A salvage may keep only the front of a damaged snapshot (DQ00). Snapshots
 therefore write the two key tables before entries and history: no entry or
@@ -117,8 +154,9 @@ open_on(RecordSource, LedgerConfig, Box<dyn TimeSource>)
 delivered(&Key) -> Delivered            // Begin { attempt } | InDoubt | Awaiting | Ended(state) | Held
 begin(Begin) -> Begun                   // Token | Blocked { by } | NotBeginnable(state) | Conflict
                                         // | TooOld | Held
-held() -> Option<HoldCause>             // the worst cause still held
+held() -> Option<HoldReason>            // the most severe hold
 clear_torn_hold(); clear_salvage_hold() // a person's decisions; durable
+reset_forgotten_mark(); clear_mark_reset_hold() // a person's, never code's
 renew(&Token); checkpoint(&Token, bytes)
 ended(&Token, Ended) -> EntryState      // Confirmed | Sent | Failed { retry, reason } | NotStarted | Unknown
 resolve(&Key, Resolve, Option<&EventKey>) -> Resolved   // Applied | AlreadyApplied | Conflict
@@ -135,8 +173,7 @@ compact(); get(&Key); entries(); awaiting(); in_doubt(&Scope)
 * `begin` is durable, commit record included, **before** the effect. It is refused if an `InDoubt` entry
   with `Block` holds the scope, if the message is not beginnable, or if the
   fingerprint differs.
-* A `Token` names message, attempt and the ledger's run (`epoch`, which rises at
-  every open). `renew`, `checkpoint` and `ended` accept only the token of the
+* A `Token` names message, attempt and the ledger's run (`epoch`, the run number). `renew`, `checkpoint` and `ended` accept only the token of the
   `Began` attempt of this run; anything else is `Stale` and changes nothing.
 * `resolve` with an `EventKey` applies that event once; a repeat answers
   `AlreadyApplied`, the key for another message or digest `Conflict`.
@@ -152,19 +189,14 @@ All but `Log` change nothing.
 `within_secs` runs on the monotonic clock of this run, and is never early (one
 extra tick, DIO01); `confirm_within` and key
 retention use wall seconds. A wall clock jump never begins or ends an attempt:
-it only changes when a confirmation is reported overdue and when an ended
-message is forgotten.
+it only changes when a confirmation is reported overdue, when an ended message
+is forgotten, and which publications the age limit refuses. None of that can
+let a forgotten message begin ("Retention and redelivery"). With no wall clock
+nothing ages.
 
-**The time floor.** Every record that carries a time (`Open`, `Began`,
-`Ended`, `Resolved`, `ExpireKey`, snapshot `Meta`) raises a floor that never
-goes down. Every age check, expiry and recorded time uses `max(wall, floor)`,
-so a clock stepped back, or absent after a reboot, cannot slip an old message
-past `TooOld`. `ExpireKey` carries the time used to expire, so the forgetting
-is never durable without the time that justified it. With no wall clock and no
-floor nothing ages.
-
-**Forgetting is by age only.** An ended message's key and an event key are
-forgotten only when `retention_secs` old (the key tables set `min_age` and
+**Forgetting is by age only.** An ended message's key is
+forgotten only when the wall clock is `retention_secs` past its completion, an
+event key past its decision (the key tables set `min_age` and
 evict nothing by count), and an event key is kept while the message it decided
 is still live, so that a repeated event cannot decide twice. When a table is
 full a new message is answered `Full` (a new event key, `KeyTableFull`).
@@ -175,8 +207,9 @@ full a new message is answered `Full` (a new event key, `KeyTableFull`).
 unknown version or type fails `open`. One record per transition: `Open`(1),
 `Began`(2), `Checkpoint`(3), `Ended`(4), `Resolved`(5), `Lapsed`(6),
 `ExpireKey`(7), `BeganCommit`(13), `ResolvedCommit`(14); in snapshots `Entry`(8),
-`Meta`(9), `Key`(10), `History`(11); and `Hold`(12: cause, set or cleared,
-epoch), written when taken or cleared and kept in a snapshot while set. A
+`Meta`(9), `Key`(10), `History`(11); `Hold`(12: cause, set or cleared),
+written when taken or cleared and kept in a snapshot while set; and
+`MarkReset`(15). A
 final `NotStarted` is written as a `Failed` that does not requeue. Replay applies
 a record only where it is legal, else `BadRecord`.
 
@@ -212,11 +245,12 @@ fail.
 | DQ-Q12 | an event key applies once | key in a second record |
 | DQ-Q17 | from any reachable state a decision ends the entry | a re-armed entry takes none |
 | DQ-Q18 | a backend that never starts reaches `Dead` | `NotStarted` never counts |
-| DQ-Q19 | no message the queue can still deliver has been forgotten | `retention_secs <= max_message_age_secs` accepted |
+| DQ-Q19 | a message the queue can still deliver is still remembered | `retention_secs <= max_message_age_secs` accepted |
 | DQ-Q20 | after a torn or salvaged open nothing begins until a person clears the hold | hold kept only in memory |
 | DQ-Q21 | damage to or loss of the last record never lets an acknowledged begin or decision run again | token returned before `BeganCommit` |
-| DQ-Q22 | a stepped-back clock never makes a too-old message beginnable, also after forget, then clock step back, then replay | age uses the raw wall clock; `ExpireKey` carries no time |
+| DQ-Q22 | a stepped-back clock never makes a forgotten message beginnable, also after forget, then clock step back, then replay | forgetting does not raise the mark |
 | DQ-Q23 | no ended entry is forgotten before `retention_secs` | evicts by count |
+| DQ-Q24 | under any sequence of clock readings (behind, ahead, jumping, absent) no message gets two tokens | a completion may precede its publication; forgetting does not raise the mark |
 
 Faults are injected at every medium call and at the log's store seam; the
 decoder, media and operation scripts are fuzzed; every state is crossed with
