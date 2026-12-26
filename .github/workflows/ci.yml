@@ -1475,6 +1475,7 @@ jobs:
           python3 -m unittest discover -s code/scripts/tests -p 'test_portfolio_checks.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_cargo_lockfiles.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_kiln_selected_success_output_ci.py'
+          python3 -m unittest discover -s code/scripts/tests -p 'test_kiln_pilot_ci.py'
           # Every BUILD must install with `npm ci`, and every lock it relies
           # on must exist, match its package.json and name only registry
           # URLs with integrity hashes.
@@ -1865,6 +1866,25 @@ jobs:
           python3 code/scripts/generate_phy00_phy01_dart_fixtures.py --check
           (cd code/packages/dart/trig && dart pub get && dart run test/conformance_fixture_test.dart)
           (cd code/packages/dart/wave && dart pub get && dart test test/conformance_fixture_test.dart)
+
+  # KILN22 slice 2: typescript/lz77 built by Kiln beside its BUILD file, by a
+  # judge built from the base commit. No `if:`, so it always runs; "CI gate"
+  # accepts only `success`. macOS joins on the daily cross-OS run only (no
+  # change waits on a hosted macOS runner; test_macos_daily_only_ci.py).
+  # `kiln pilot validate` holds this job's text fixed (KILN22 section 9.1):
+  # change the accepted form in internal/pilotgate/workflow.go first.
+  kiln-pilot:
+    name: Kiln pilot (${{ matrix.os }})
+    needs: detect
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.detect.outputs.cross_os_full == 'true' && '["ubuntu-latest", "macos-latest", "windows-2025"]' || '["ubuntu-latest", "windows-2025"]') }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/kiln-pilot.yml
+    with:
+      os: ${{ matrix.os }}
 
   # ── Job 3: D18F six-language message conformance ───────────────
   # Kiln's sandbox (KILN04 stage 3b) needs unprivileged user, mount, PID and
@@ -7871,7 +7891,7 @@ jobs:
   # accepts skipped required checks.
   ci-gate:
     name: ${{ github.event_name == 'pull_request' && 'CI gate' || 'CI push gate' }}
-    needs: [detect, contracts, consumer-validation, ocaml-capability-gate, phy00-phy01-fixture-consumers, kiln-sandbox, d18f-message-conformance, d18p-channel-conformance, d18q-channel-key-grant-conformance, d18t-durable-epoch-activation-conformance, ruby-grammar-regen-check, mosaic-grammar-regen-check, rust-grammar-regen-check, swift-grammar-regen-check, unicode17-elixir-conformance, unicode17-lua-conformance, unicode17-perl-conformance, unicode17-haskell-conformance, unicode17-swift-conformance, unicode17-dart-conformance, mosaic-flutter-platform-library, forme-release-platform, forme-release-verdict, build, mosaic-linux-runtime, neural-framework-conformance, go-build-tool-native-resolver, torch-embedding-warrant-model, safex-rust-qualification]
+    needs: [detect, contracts, consumer-validation, ocaml-capability-gate, phy00-phy01-fixture-consumers, kiln-sandbox, kiln-pilot, d18f-message-conformance, d18p-channel-conformance, d18q-channel-key-grant-conformance, d18t-durable-epoch-activation-conformance, ruby-grammar-regen-check, mosaic-grammar-regen-check, rust-grammar-regen-check, swift-grammar-regen-check, unicode17-elixir-conformance, unicode17-lua-conformance, unicode17-perl-conformance, unicode17-haskell-conformance, unicode17-swift-conformance, unicode17-dart-conformance, mosaic-flutter-platform-library, forme-release-platform, forme-release-verdict, build, mosaic-linux-runtime, neural-framework-conformance, go-build-tool-native-resolver, torch-embedding-warrant-model, safex-rust-qualification]
     if: always()
     runs-on: ubuntu-latest
     permissions:
@@ -7899,6 +7919,7 @@ jobs:
           OCAML_CAPABILITY_RESULT: ${{ needs['ocaml-capability-gate'].result }}
           PHY_RESULT: ${{ needs['phy00-phy01-fixture-consumers'].result }}
           KILN_SANDBOX_RESULT: ${{ needs['kiln-sandbox'].result }}
+          KILN_PILOT_RESULT: ${{ needs['kiln-pilot'].result }}
           D18F_RESULT: ${{ needs['d18f-message-conformance'].result }}
           D18P_RESULT: ${{ needs['d18p-channel-conformance'].result }}
           D18Q_RESULT: ${{ needs['d18q-channel-key-grant-conformance'].result }}
@@ -7957,7 +7978,14 @@ jobs:
           fi
 
           echo "detect=$DETECT_RESULT contracts=$CONTRACTS_RESULT consumer_validation=$CONSUMER_VALIDATION_RESULT ocaml_capability=$OCAML_CAPABILITY_RESULT phy=$PHY_RESULT kiln_sandbox=$KILN_SANDBOX_RESULT d18f=$D18F_RESULT d18p=$D18P_RESULT d18q=$D18Q_RESULT d18t=$D18T_RESULT ruby_grammar_regen=$RUBY_GRAMMAR_REGEN_RESULT mosaic_grammar_regen=$MOSAIC_GRAMMAR_REGEN_RESULT rust_grammar_regen=$RUST_GRAMMAR_REGEN_RESULT swift_grammar_regen=$SWIFT_GRAMMAR_REGEN_RESULT unicode17_elixir=$UNICODE17_ELIXIR_RESULT unicode17_lua=$UNICODE17_LUA_RESULT unicode17_perl=$UNICODE17_PERL_RESULT unicode17_haskell=$UNICODE17_HASKELL_RESULT unicode17_swift=$UNICODE17_SWIFT_RESULT unicode17_dart=$UNICODE17_DART_RESULT mosaic_flutter_platform_library=$MOSAIC_FLUTTER_PLATFORM_LIBRARY_RESULT forme_release_platform=$FORME_RELEASE_PLATFORM_RESULT forme_release_verdict=$FORME_RELEASE_VERDICT_RESULT build=$BUILD_RESULT mosaic_linux_runtime=$MOSAIC_LINUX_RUNTIME_RESULT go_build_tool_native_resolver=$GO_BUILD_TOOL_NATIVE_RESOLVER_RESULT torch_embedding_warrant_model=$TORCH_EMBEDDING_WARRANT_MODEL_RESULT (required: $TORCH_EMBEDDING_WARRANT_MODEL_REQUIRED) safex_rust_qualification=$SAFEX_PROFILE_RESULT (required: $SAFEX_PROFILE_REQUIRED)"
+          echo "kiln_pilot=$KILN_PILOT_RESULT"
           fail=0
+          # The Kiln pilot always runs (KILN22 section 8.2 rule 6), so only
+          # `success` passes: a skipped or missing pilot is not a green check.
+          case "$KILN_PILOT_RESULT" in
+            success) ;;
+            *) echo "::error::the Kiln pilot did not pass (result: $KILN_PILOT_RESULT)"; fail=1 ;;
+          esac
           # A selected conformance job may not silently skip: missing training
           # evidence must not become a green required check.
           case "$NEURAL_FRAMEWORK_REQUIRED:$NEURAL_FRAMEWORK_RESULT" in
