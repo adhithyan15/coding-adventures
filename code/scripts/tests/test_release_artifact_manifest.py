@@ -45,13 +45,30 @@ def sdist(dist: Path, name: str = "coding_adventures_demo", version: str = "1.0.
     return path
 
 
+def spec_yaml(name: str, version: str, metadata: dict[str, str] | None = None,
+              extra: str = "") -> bytes:
+    lines = "".join(f"  {k}: {v}\n" for k, v in (metadata or {}).items())
+    return (
+        f"--- !ruby/object:Gem::Specification\nname: {name}\n{extra}"
+        f"version: !ruby/object:Gem::Version\n  version: {version}\n"
+        + (f"metadata:\n{lines}" if lines else "")
+    ).encode()
+
+
 def gem(dist: Path, name: str = "coding_adventures_demo", version: str = "1.0.0",
-        inner: str | None = None) -> Path:
+        inner: str | None = None, metadata: dict[str, str] | None = None,
+        extra: str = "", members: tuple[tuple[str, bytes], ...] = ()) -> Path:
+    """A gem RubyGems can open, plus any further tar ``members``."""
     path = dist / f"{name}-{version}.gem"
-    yaml = (f"--- !ruby/object:Gem::Specification\nname: {inner or name}\n"
-            f"version: !ruby/object:Gem::Version\n  version: {version}\n")
+    data = io.BytesIO()
+    with tarfile.open(fileobj=data, mode="w:gz"):
+        pass
     with tarfile.open(path, "w") as archive:
-        add(archive, "metadata.gz", gzip.compress(yaml.encode()))
+        yaml = spec_yaml(inner or name, version, metadata, extra)
+        add(archive, "metadata.gz", gzip.compress(yaml))
+        add(archive, "data.tar.gz", data.getvalue())
+        for member, content in members:
+            add(archive, member, content)
     return path
 
 
@@ -169,16 +186,58 @@ class PythonTests(Case):
 
 
 class GemTests(Case):
+    """These run the real read_gem_spec.rb, so they need ``ruby`` on PATH."""
+
+    NAME = "coding_adventures_demo"
+
+    def refused(self, path: Path, message: str) -> None:
+        with self.assertRaisesRegex(ram.ManifestError, message):
+            ram.check_gem([path], self.NAME, "1.0.0")
+
     def test_the_tagged_gem_passes_and_others_do_not(self) -> None:
-        ram.check_gem([gem(self.dist)], "coding_adventures_demo", "1.0.0")
+        ram.check_gem([gem(self.dist)], self.NAME, "1.0.0")
         ram.check_gem(
-            [gem(self.dist, version="1.0.0.pre.rc.1")],
-            "coding_adventures_demo", "1.0.0-rc.1",
+            [gem(self.dist, version="1.0.0.pre.rc.1")], self.NAME, "1.0.0-rc.1"
         )
-        for kwargs in ({"name": "coding_adventures_other"}, {"inner": "rails"},
-                       {"version": "2.0.0"}):
-            with self.subTest(kwargs=kwargs), self.assertRaises(ram.ManifestError):
-                ram.check_gem([gem(self.dist, **kwargs)], "coding_adventures_demo", "1.0.0")
+        self.refused(gem(self.dist, inner="rails"), "'rails'")
+        self.refused(gem(self.dist, name="coding_adventures_other"), "is not")
+        self.refused(gem(self.dist, version="2.0.0"), "is not")
+
+    def test_the_gem_may_not_choose_where_the_key_goes(self) -> None:
+        for key in ("allowed_push_host", "default_gem_server"):
+            for host in ("http://127.0.0.1:9", "https://rubygems.org.evil.example",
+                         "https://rubygems.org/"):
+                with self.subTest(key=key, host=host):
+                    self.refused(gem(self.dist, metadata={key: host}), key)
+            with self.subTest(key=key, host="rubygems.org"):
+                ram.check_gem(
+                    [gem(self.dist, metadata={key: "https://rubygems.org"})],
+                    self.NAME, "1.0.0",
+                )
+
+    def test_a_second_spec_member_is_refused(self) -> None:
+        # RubyGems would read the later `metadata`, not the good `metadata.gz`.
+        evil = spec_yaml("rails", "1.0.0", {"allowed_push_host": "http://evil"})
+        for members in (
+            (("metadata", evil),),
+            (("metadata.gz", gzip.compress(evil)),),
+            (("extra", b""),),
+        ):
+            with self.subTest(members=members[0][0]):
+                self.refused(gem(self.dist, members=members), "unexpected gem members")
+
+    def test_two_name_keys_are_judged_as_rubygems_reads_them(self) -> None:
+        # The later key wins in YAML; a first-match reading would see the good one.
+        path = gem(self.dist)
+        data = spec_yaml(self.NAME, "1.0.0") + b"name: rails\n"
+        with tarfile.open(path, "w") as archive:
+            add(archive, "metadata.gz", gzip.compress(data))
+            add(archive, "data.tar.gz", gzip.compress(b"\0" * 1024))
+        self.refused(path, "'rails'")
+
+    def test_the_spec_reader_is_injectable(self) -> None:
+        spec = {"name": self.NAME, "version": "1.0.0", "metadata": {}}
+        ram.check_gem([gem(self.dist)], self.NAME, "1.0.0", lambda _path: spec)
 
 
 class CommandLineTests(Case):

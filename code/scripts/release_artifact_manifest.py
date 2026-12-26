@@ -31,7 +31,8 @@ A compromised build job writes the artifact *and* its manifest. Malicious
 keeps such code away from the publishing credential; it does not make the
 built files trustworthy.
 
-Standard library only; nothing in an archive is executed or extracted to disk.
+Standard library only, except that a gem's spec is read by the runner's own
+RubyGems (``read_gem_spec.rb``). Nothing in an archive is executed or extracted.
 """
 
 from __future__ import annotations
@@ -39,14 +40,15 @@ from __future__ import annotations
 import argparse
 import email.message
 import email.parser
-import gzip
 import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
 import tarfile
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
 
 #: PEP 440, as written in the specification's appendix.
@@ -210,29 +212,60 @@ def check_python(
                 )
 
 
-def check_gem(paths: list[Path], package: str, version: str) -> None:
-    """Exactly one gem, of the tagged name and version."""
+#: What `gem build` puts in a gem. RubyGems also reads a plain `metadata`
+#: member, and the later of the two wins, so nothing else is accepted.
+GEM_MEMBERS = ("metadata.gz", "data.tar.gz", "checksums.yaml.gz")
+#: Gem metadata that tells `gem push` where to send the API key.
+GEM_HOST_KEYS = ("allowed_push_host", "default_gem_server")
+GEM_HOST = "https://rubygems.org"
+SPEC_READER = Path(__file__).resolve().parent / "read_gem_spec.rb"
+
+#: ``read_spec(path) -> {"name": ..., "version": ..., "metadata": {...}}``.
+ReadSpec = Callable[[Path], dict]
+
+
+def rubygems_spec(path: Path) -> dict:
+    """The spec as the runner's own RubyGems reads it (see read_gem_spec.rb)."""
+    env = {k: v for k, v in os.environ.items() if k not in ("RUBYOPT", "RUBYLIB")}
+    done = subprocess.run(
+        ["ruby", str(SPEC_READER), str(path.resolve())],
+        env=env, capture_output=True, check=False, timeout=120,
+    )
+    if done.returncode != 0:
+        raise ManifestError(f"{path.name}: RubyGems cannot read it")
+    return json.loads(done.stdout)
+
+
+def check_gem(
+    paths: list[Path], package: str, version: str, read_spec: ReadSpec = rubygems_spec
+) -> None:
+    """Exactly one gem, of the tagged name and version, bound for rubygems.org."""
     if len(paths) != 1:
         raise ManifestError("expected exactly one .gem")
     path = paths[0]
     want = version.replace("-", ".pre.")  # Gem::Version's own rewrite
     prefix = f"{package}-{want}"
-    if not (path.name == f"{prefix}.gem" or re.fullmatch(re.escape(prefix) + r"-[A-Za-z0-9_-]+\.gem", path.name)):
+    platform = re.escape(prefix) + r"-[A-Za-z0-9_-]+\.gem"
+    if path.name != f"{prefix}.gem" and not re.fullmatch(platform, path.name):
         raise ManifestError(f"{path.name} is not {prefix}.gem")
     with tarfile.open(path, "r:") as archive:
-        found = [m for m in archive.getmembers() if m.name == "metadata.gz"]
-        if len(found) != 1 or not found[0].isfile() or found[0].size > METADATA_LIMIT:
-            raise ManifestError(f"{path.name}: expected exactly one metadata.gz")
-        with gzip.GzipFile(fileobj=archive.extractfile(found[0])) as stream:
-            text = stream.read(METADATA_LIMIT).decode("utf-8")
-    # A narrow reading of the YAML RubyGems writes, not a YAML parser. It
-    # catches a build of the wrong gem, not a file crafted to read two ways.
-    names = re.findall(r"^name: (.*)$", text, re.MULTILINE)
-    versions = re.findall(
-        r"^version: !ruby/object:Gem::Version\n  version: (.*)$", text, re.MULTILINE
-    )
-    if names != [package] or [v.strip("'\"") for v in versions] != [want]:
-        raise ManifestError(f"{path.name}: metadata names {names} {versions}")
+        members = archive.getmembers()
+    names = [member.name for member in members]
+    if (
+        len(names) != len(set(names))
+        or not set(names) <= set(GEM_MEMBERS)
+        or not {"metadata.gz", "data.tar.gz"} <= set(names)
+        or not all(member.isfile() for member in members)
+    ):
+        raise ManifestError(f"{path.name}: unexpected gem members {names}")
+    spec = read_spec(path)
+    if spec["name"] != package or spec["version"] != want:
+        raise ManifestError(
+            f"{path.name} is {spec['name']!r} {spec['version']!r}, not {package} {want}"
+        )
+    for key in GEM_HOST_KEYS:
+        if spec["metadata"].get(key, GEM_HOST) != GEM_HOST:
+            raise ManifestError(f"{path.name}: {key} must be {GEM_HOST} or absent")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -272,7 +305,10 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 check_gem(paths, args.package, args.version)
             print(f"verified {len(paths)} file(s): {', '.join(p.name for p in paths)}")
-    except (ManifestError, OSError, ValueError, tarfile.TarError, zipfile.BadZipFile, EOFError) as error:
+    except (
+        ManifestError, OSError, ValueError, subprocess.TimeoutExpired,
+        tarfile.TarError, zipfile.BadZipFile, EOFError,
+    ) as error:
         print(f"release artifact refused: {error}", file=sys.stderr)
         return 1
     return 0
