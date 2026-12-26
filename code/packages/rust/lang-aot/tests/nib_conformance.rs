@@ -47,6 +47,9 @@
 //!
 //! See `tests/nib_conformance/README.md`.
 
+#[path = "common/sm03a.rs"]
+mod sm03a;
+
 mod nib_conformance {
     pub mod corpus;
     pub mod defects;

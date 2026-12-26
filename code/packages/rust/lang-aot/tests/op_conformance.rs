@@ -75,6 +75,8 @@ use lang_aot::{check_module_for, Backend, LangAotError, Language};
 
 mod common;
 
+use common::sm03a::{report_not_run, triple_is_compatible, PINNED_TRIPLE};
+
 // ===========================================================================
 // Expected outcomes and observed results
 // ===========================================================================
@@ -2117,7 +2119,7 @@ const COMPILE_BACKENDS: &[Backend] =
 /// discarded (execution, where available, is a separate runner).
 fn compile_on(backend: Backend, module: IIRModule) -> Result<(), LangAotError> {
     match backend {
-        Backend::Llvm => lang_aot::compile_iir_to_llvm(module, "opconf", "x86_64-unknown-linux-gnu").map(drop),
+        Backend::Llvm => lang_aot::compile_iir_to_llvm(module, "opconf", PINNED_TRIPLE).map(drop),
         Backend::Wasm => lang_aot::compile_iir_to_wasm(module).map(drop),
         Backend::Jvm => lang_aot::compile_iir_to_jvm_class(module, "OpConf").map(drop),
         Backend::Clr => lang_aot::compile_iir_to_cil_text(module, "OpConf").map(drop),
@@ -2475,8 +2477,16 @@ fn run_wasm(module: IIRModule, case: &Case) -> RunResult {
     }
 }
 
+/// `clang` is present and this host can run the pinned triple (SM03a).
 fn clang_ok() -> bool {
-    Command::new("clang").arg("--version").output().map(|o| o.status.success()).unwrap_or(false)
+    common::sm03a::compatible_clang()
+}
+
+/// The text both LLVM columns are given (SM03, SM03a): the module for the one
+/// pinned triple, never the host's.
+fn llvm_text(module: IIRModule, case: &Case) -> String {
+    lang_aot::compile_iir_to_llvm(module, "opconf", PINNED_TRIPLE)
+        .unwrap_or_else(|e| panic!("Llvm: case `{}` failed to compile: {e}", case.name))
 }
 
 /// The LLVM column's print helpers (the harness C runtime LANG83 PR1b retires by
@@ -2488,14 +2498,10 @@ void __print_str(const char* p,int64_t len){if(len>0){fwrite(p,1,(size_t)len,std
 
 fn run_llvm(module: IIRModule, case: &Case) -> Option<RunResult> {
     if !clang_ok() {
+        report_not_run(common::sm03a::CLANG, &format!("op_conformance: {}", case.name));
         return None;
     }
-    let triple = String::from_utf8(Command::new("clang").arg("-dumpmachine").output().ok()?.stdout)
-        .ok()?
-        .trim()
-        .to_string();
-    let ll = lang_aot::compile_iir_to_llvm(module, "opconf", &triple)
-        .unwrap_or_else(|e| panic!("Llvm: case `{}` failed to compile: {e}", case.name));
+    let ll = llvm_text(module, case);
     let dir = tempfile::tempdir().expect("llvm: temp dir");
     let ll_path = dir.path().join("prog.ll");
     std::fs::write(&ll_path, &ll).expect("llvm: write .ll");
@@ -2545,9 +2551,8 @@ const SIM_LLVM_PASSES: usize = 129;
 /// `Err` is an `unmodelled` cell. A load rejection, undefined behaviour or a
 /// limit is a failure.
 fn run_llvm_sim(module: IIRModule, case: &Case) -> Result<RunResult, String> {
-    use llvm_ir_machine::{load, Host, Limits, LoadError, Outcome, PINNED_TRIPLE};
-    let ll = lang_aot::compile_iir_to_llvm(module, "opconf", PINNED_TRIPLE)
-        .unwrap_or_else(|e| panic!("sim/llvm: case `{}` failed to compile: {e}", case.name));
+    use llvm_ir_machine::{load, Host, Limits, LoadError, Outcome};
+    let ll = llvm_text(module, case);
     let loaded = match load(&ll) {
         Ok(loaded) => loaded,
         // The reason without its line number, which the exact list pins.
@@ -2573,6 +2578,37 @@ fn run_llvm_sim(module: IIRModule, case: &Case) -> Result<RunResult, String> {
         }
         Outcome::Unmodelled(what) => Err(what),
         other => panic!("sim/llvm: case `{}` failed: {other:?} in {} line {}", case.name, report.function, report.line),
+    }
+}
+
+/// SM03a: what `clang` and the machine are given names the pinned triple,
+/// whatever this host is. It needs no toolchain.
+#[test]
+fn the_llvm_columns_compile_for_the_pinned_triple() {
+    let corpus = cases();
+    let case = corpus.iter().find(|c| c.lowered_on(Backend::Llvm)).expect("an LLVM case");
+    let ll = llvm_text(case.module(), case);
+    assert!(ll.contains("target triple = \"x86_64-unknown-linux-gnu\"\n"), "{ll}");
+}
+
+/// The vendor is ignored; architecture, system and environment are not.
+#[test]
+fn a_compatible_host_differs_only_in_the_vendor() {
+    for yes in ["x86_64-pc-linux-gnu\n", "x86_64-unknown-linux-gnu", "x86_64-redhat-linux-gnu", "x86_64-linux-gnu"] {
+        assert!(triple_is_compatible(yes), "{yes}");
+    }
+    for no in [
+        "aarch64-unknown-linux-gnu",
+        "x86_64-unknown-linux-musl",
+        "x86_64-unknown-linux-gnux32",
+        "x86_64-apple-darwin23.0.0",
+        "x86_64-w64-windows-gnu",
+        "x86_64-pc-windows-msvc",
+        "i686-pc-linux-gnu",
+        "linux-gnu",
+        "",
+    ] {
+        assert!(!triple_is_compatible(no), "{no}");
     }
 }
 
@@ -2608,8 +2644,7 @@ const LLVM_FORMS_NOT_IN_CORPUS: &[&str] = &["frem", "icmp ule", "fcmp oeq", "fcm
 fn the_sim_llvm_forms_are_the_back_ends() {
     let mut emitted = std::collections::BTreeSet::new();
     for case in cases().iter().filter(|c| c.lowered_on(Backend::Llvm)) {
-        let ll = lang_aot::compile_iir_to_llvm(case.module(), "opconf", llvm_ir_machine::PINNED_TRIPLE)
-            .unwrap_or_else(|e| panic!("sim/llvm: case `{}` failed to compile: {e}", case.name));
+        let ll = llvm_text(case.module(), case);
         if let Ok(loaded) = llvm_ir_machine::load(&ll) {
             emitted.extend(loaded.forms());
         }
@@ -3427,7 +3462,7 @@ fn pr7f_dynamic_values_run_on_the_tagged_word_backends() {
 fn llvm_float_helpers_cannot_be_interposed_by_the_native_runtime() {
     let corpus = cases();
     let case = corpus.iter().find(|c| c.name.ends_with("(PR7b review)")).expect("the regression case");
-    let ll = lang_aot::compile_iir_to_llvm(case.module(), "opconf", "x86_64-unknown-linux-gnu").expect("compiles");
+    let ll = llvm_text(case.module(), case);
     assert!(ll.contains("@__twig_"), "the module must make run_llvm link the native runtime");
     for name in ["__iir_f64_digits", "__iir_f64_shortest_digits", "__iir_f64_shortest_exp10"] {
         let def = ll.lines().find(|l| l.starts_with("define") && l.contains(&format!("@{name}("))).unwrap_or_else(|| panic!("{name} defined"));
