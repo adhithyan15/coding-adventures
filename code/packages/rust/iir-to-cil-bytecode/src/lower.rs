@@ -72,46 +72,18 @@ const CONSOLE_WRITELINE_I64_TOKEN: u32 = 0x0A00_0002;
 
 // ─── Brainfuck host-class metadata tokens ─────────────────────────────────────
 //
-// These sentinel tokens reference symbols on the simulated `env.BFRuntime`
-// host class.  In a real CLR PE file these would be resolved metadata tokens
-// (`FieldRef` table 0x04 for the tape, `MemberRef` table 0x0A for methods);
-// for simulation, backends that parse the token bytes emit the appropriate
-// `ldsfld` / `call` sequences.
-//
-// The numbering is contiguous starting from row 1 in their respective tables
-// to keep the simulated metadata small and deterministic.  Console.WriteLine
-// already occupies MemberRef row 2 — putchar / getchar take rows 3 and 4.
+// This sentinel token references the tape on the simulated `env.BFRuntime`
+// host class.  In a real CLR PE file it would be a resolved metadata token
+// (`FieldRef` table 0x04); for simulation, backends that parse the token bytes
+// emit the appropriate `ldsfld` sequences.
 //
 // Host contract: the CLR runtime / launcher (or PE packager) must provide
-// `env.BFRuntime` with:
+// `env.BFRuntime` with `public static byte[] __tape`.
 //
-//   * `public static byte[] __tape`                  ← the BF tape buffer
-//   * `public static void putchar(int32)`            ← write one byte to stdout
-//   * `public static int32 getchar()`                ← read one byte; -1/0 on EOF
-//
-// Same shape as the WASM (`env.putchar` / `env.getchar` + linear memory) and
-// JVM (`env/BFRuntime.__tape`, `putchar(I)V`, `getchar()I`) backends — same
-// model, different ABI surface.
+// There are no I/O host methods: the rich I/O forms are lowered onto the
+// host byte ops before this backend runs (LANG108), and the binary path
+// refuses those (`op_support::binary_op_support`).
 const BF_TAPE_TOKEN: u32     = 0x0400_0001; // FieldRef row 1
-const BF_PUTCHAR_TOKEN: u32  = 0x0A00_0003; // MemberRef row 3 (after WriteLine @ row 2)
-const BF_GETCHAR_TOKEN: u32  = 0x0A00_0004; // MemberRef row 4
-
-// ─── BASIC host-class metadata token (G4) ─────────────────────────────────────
-//
-// Sentinel for `env.BasicRuntime::PrintI64(int64)` — the CLR counterpart to
-// wasm's `env.__print_i64` import (iir-to-wasm v0.8.0) and JVM's
-// `env/BasicRuntime.println(J)V` invokestatic target (iir-to-jvm-class-file
-// v0.7.0).  Reserved at MemberRef row 5 (next after BF_GETCHAR_TOKEN @ row 4).
-//
-// Host contract: a CLR runtime / launcher must provide `env.BasicRuntime`
-// with:
-//
-//   * `public static void PrintI64(int64)`  ← print one i64 followed by a newline
-//
-// We pick a separate class from `env.BFRuntime` because BASIC's I/O model
-// (line/value, mostly numeric) differs from Brainfuck's (byte-stream); a CLR
-// runtime can stub or provide either one independently.
-const BASIC_PRINT_I64_TOKEN: u32 = 0x0A00_0005; // MemberRef row 5
 
 use crate::validate::validate_iir_for_clr;
 
@@ -1812,19 +1784,13 @@ pub fn lower_iir_to_cil(
                     builder.emit_opcode(CILOpcode::StElemI1);
                 }
 
-                // ── call_builtin (Brainfuck putchar / getchar) ──────────────
+                // ── call_builtin (the lisp predicates) ──────────────────────
                 //
                 // The validator (validate.rs) enforces that `srcs[0]` is in
                 // [`CALL_BUILTIN_SUPPORTED_NAMES`], so the inner match here
-                // only handles whitelisted names.  Falling off the match
-                // indicates a validator/lowerer drift and returns
-                // `UnsupportedOp` as a safety net.
-                //
-                // | Builtin   | Operand layout                        | CIL emitted                                                  |
-                // |-----------|----------------------------------------|---------------------------------------------------------------|
-                // | `putchar`   | srcs = [Var("putchar"), Var(val)]; no dest    | `ldloc val; call <BF_PUTCHAR_TOKEN>`                          |
-                // | `getchar`   | srcs = [Var("getchar")]; dest = byte slot     | `call <BF_GETCHAR_TOKEN>; stloc dest`                         |
-                // | `print_i64` | srcs = [Var("print_i64"), Var(val:i64)]; no dest | `ldloc val; call <BASIC_PRINT_I64_TOKEN>`                     |
+                // only handles whitelisted names.  No I/O builtin is served
+                // (LANG108).  Falling off the match returns `UnsupportedOp`
+                // as a safety net.
                 "call_builtin" => {
                     let builtin_name = match instr.srcs.first() {
                         Some(Operand::Var(s)) => s.clone(),
@@ -1834,51 +1800,6 @@ pub fn lower_iir_to_cil(
                         }),
                     };
                     match builtin_name.as_str() {
-                        "putchar" => {
-                            let val_name = match instr.srcs.get(1) {
-                                Some(Operand::Var(v)) => v.clone(),
-                                _ => return Err(IIRClrError::InvalidOperand {
-                                    function: fn_name.clone(),
-                                    detail: "call_builtin \"putchar\" requires srcs[1] = Operand::Var(val)".to_string(),
-                                }),
-                            };
-                            let val_info = reg_info!(val_name).clone();
-                            emit_load(&mut builder, &val_info, fn_name)?;
-                            builder.emit_call(BF_PUTCHAR_TOKEN);
-                        }
-                        "getchar" => {
-                            let dest_name = instr.dest.as_deref().ok_or_else(|| {
-                                IIRClrError::InvalidOperand {
-                                    function: fn_name.clone(),
-                                    detail: "call_builtin \"getchar\" requires a dest register".to_string(),
-                                }
-                            })?;
-                            let dest_info = reg_info!(dest_name).clone();
-                            builder.emit_call(BF_GETCHAR_TOKEN);
-                            emit_store(&mut builder, &dest_info, fn_name)?;
-                        }
-                        "print_i64" => {
-                            // G4: BASIC PRINT → env.BasicRuntime::PrintI64(int64).
-                            // Layout: srcs = [Var("print_i64"), Var(val: i64)],
-                            // dest = None.  Emits `ldloc val; call <token>` — the
-                            // load opcode chosen by emit_load already matches the
-                            // val's register width (long → ldloc / ldarg etc.).
-                            //
-                            // Mirrors iir-to-wasm v0.8.0 (env.__print_i64 import)
-                            // and iir-to-jvm-class-file v0.7.0
-                            // (invokestatic env/BasicRuntime.println(J)V).
-                            let val_name = match instr.srcs.get(1) {
-                                Some(Operand::Var(v)) => v.clone(),
-                                _ => return Err(IIRClrError::InvalidOperand {
-                                    function: fn_name.clone(),
-                                    detail: "call_builtin \"print_i64\" requires srcs[1] = Operand::Var(val:i64)".to_string(),
-                                }),
-                            };
-                            let val_info = reg_info!(val_name).clone();
-                            emit_load(&mut builder, &val_info, fn_name)?;
-                            builder.emit_call(BASIC_PRINT_I64_TOKEN);
-                        }
-
                         // ── McCarthy W7 predicates (F3–F5) ────────────────────
                         //
                         // The CLR twins of the JVM `instanceof`/`ixor`/`if_icmpeq`

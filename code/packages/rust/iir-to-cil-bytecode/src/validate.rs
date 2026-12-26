@@ -93,10 +93,12 @@ use interpreter_ir::{IIRModule, Operand};
 
 const UNSUPPORTED_OPS: &[&str] = &[
     // `call_builtin` is *conditionally* unsupported — handled below.
-    // See [`CALL_BUILTIN_SUPPORTED_NAMES`] for the whitelist.  Whitelisting
-    // specific builtins (today: `putchar`, `getchar`) lets Brainfuck flow
-    // through this backend while still rejecting unknown / unsafe names.
+    // See [`CALL_BUILTIN_SUPPORTED_NAMES`] for the whitelist.  Every other
+    // name, the I/O builtins included, is rejected.
     "io_in",
+    // The rich text op: lowered onto the host byte ops before this backend
+    // runs (LANG108).
+    "print_str",
     // "io_out"       — LANG32: now supported (Console.WriteLine).
     // "global_store" — returns UnsupportedOp from lower.rs, not rejected by validator.
     // "global_load"  — returns UnsupportedOp from lower.rs, not rejected by validator.
@@ -111,37 +113,14 @@ const UNSUPPORTED_OPS: &[&str] = &[
     "safepoint",
 ];
 
-/// Builtin names that the CLR backend can lower via `call` to a
-/// host-provided helper class.
+/// The `call_builtin` names this backend lowers: the McCarthy W7 lisp
+/// predicates `pair?`, `not` and `equal?`.
 ///
-/// Each entry maps to a `(class, name, signature)` triple resolved at
-/// lowering time via reserved metadata tokens (MemberRef table rows on
-/// the simulated `env.BFRuntime` class):
-///
-/// | Builtin       | CIL call                                              |
-/// |---------------|-------------------------------------------------------|
-/// | `"putchar"`   | `call void env.BFRuntime::putchar(int32)`             |
-/// | `"getchar"`   | `call int32 env.BFRuntime::getchar()`                 |
-/// | `"print_i64"` | `call void env.BasicRuntime::PrintI64(int64)`         |
-///
-/// Adding a new builtin requires:
-///   1. Listing the name here so the validator accepts it.
-///   2. Reserving a new metadata-token constant in `lower.rs`.
-///   3. Adding a matching `case` to lower.rs's `call_builtin` arm
-///      that emits the right `call <token>` sequence.
-///
-/// G4 note: `print_i64` is the CLR counterpart to wasm's `env.__print_i64`
-/// (iir-to-wasm v0.8.0) and JVM's `env/BasicRuntime.println(J)V`
-/// (iir-to-jvm-class-file v0.7.0).  Together the three lower BASIC's
-/// `PRINT` statement to real backend bytecode without the backend itself
-/// owning a stdout.  We pick a dedicated `env.BasicRuntime` host class
-/// (distinct from `env.BFRuntime`) because BASIC's I/O model is
-/// line/value oriented while Brainfuck's is byte-stream oriented; a CLR
-/// runtime can stub or provide either independently.
-pub(crate) const CALL_BUILTIN_SUPPORTED_NAMES: &[&str] =
-    // `write_i64` (LANG83 PR1b): `Console.Write(int64)` on the textual path.
-    // (LANG83 PR6a's `write_f64_py` / `write_f64_js` were removed in PR7e.)
-    &["putchar", "getchar", "print_i64", "write_i64", "pair?", "not", "equal?"];
+/// No I/O builtin is on the list.  The rich I/O forms are lowered onto
+/// `host_read_byte` / `host_write_byte` by
+/// `iir_builtin_lowering::lower_core_io` before this backend runs (LANG108), so
+/// one that reaches it is refused.
+pub(crate) const CALL_BUILTIN_SUPPORTED_NAMES: &[&str] = &["pair?", "not", "equal?"];
 
 // ---------------------------------------------------------------------------
 // Heap ops that need special validation (type-restricted)
@@ -609,25 +588,14 @@ pub fn validate_iir_for_clr(module: &IIRModule) -> Vec<String> {
                     _ => None,
                 };
                 match name {
-                    // Textual CoreCLR input uses Console, but encoded artifacts
-                    // have no simulator host reader. Whitelisting a name alone
-                    // would not establish a callable MemberRef or shared stream.
-                    Some(n @ ("input_i64" | "input_str" | "input_more")) => {
-                        errors.push(format!(
-                            "UnsupportedOp: function {:?}, builtin {:?}: encoded CIL \
-                             input requires a simulator host reader, which is not implemented; \
-                             use emit_il with real CoreCLR for portable input",
-                            func.name, n
-                        ));
-                    }
                     Some(n) if CALL_BUILTIN_SUPPORTED_NAMES.contains(&n) => {
                         // Accepted — lower.rs emits the corresponding
-                        // `call <token>` to env.BFRuntime::<name>.
+                        // predicate's CIL.
                     }
                     _ => {
                         errors.push(format!(
                             "UnsupportedOp: function {:?}, op \"call_builtin\" with \
-                             builtin name {:?} is not in the CLR backend's host-class \
+                             builtin name {:?} is not in the CLR backend's \
                              whitelist (supported: {:?}); add the builtin to \
                              CALL_BUILTIN_SUPPORTED_NAMES and the lowering rule in \
                              lower.rs to extend coverage",
@@ -737,21 +705,15 @@ mod tests {
         assert!(errs.iter().any(|e| e.contains("UnsupportedType")));
     }
 
-    #[test]
-    fn str_const_literal_accepted() {
+#[test]
+    fn unlowered_print_str_rejected() {
         let errs = validate_iir_for_clr(&single_fn_module(vec![
-            IIRInstr::new(
-                "str_const",
-                Some("s".into()),
-                vec![Operand::Str("HELLO".into())],
-                "str",
-            ),
+            IIRInstr::new("str_const", Some("s".into()), vec![Operand::Str("A".into())], "str"),
             IIRInstr::new("print_str", None, vec![Operand::Var("s".into())], "void"),
             IIRInstr::new("ret_void", None, vec![], "void"),
         ]));
-        assert!(errs.is_empty(), "str_const + print_str should pass: {:?}", errs);
+        assert!(errs.iter().any(|e| e.contains("print_str")), "{errs:?}");
     }
-
     #[test]
     fn str_len_literal_accepted() {
         let errs = validate_iir_for_clr(&single_fn_module(vec![
@@ -1059,37 +1021,19 @@ mod tests {
         );
     }
 
-    // ─── BF lowering: call_builtin whitelist (putchar / getchar) ─────────────
+    // ─── BF lowering: call_builtin whitelist (no I/O names) ─────────────
 
-    #[test]
-    fn call_builtin_putchar_accepted() {
-        let errs = validate_iir_for_clr(&single_fn_module(vec![
-            IIRInstr::new("call_builtin", None::<String>,
-                vec![Operand::Var("putchar".into()), Operand::Var("v".into())],
-                "void"),
-            IIRInstr::new("ret_void", None, vec![], "void"),
-        ]));
-        assert!(
-            errs.iter().all(|e| !e.contains("UnsupportedOp")),
-            "call_builtin \"putchar\" should be accepted; got: {:?}",
-            errs
-        );
+#[test]
+    fn call_builtin_io_names_rejected() {
+        for name in ["putchar", "getchar", "print_i64", "input_str"] {
+            let errs = validate_iir_for_clr(&single_fn_module(vec![
+                IIRInstr::new("call_builtin", None,
+                    vec![Operand::Var(name.into()), Operand::Var("v".into())], "void"),
+                IIRInstr::new("ret_void", None, vec![], "void"),
+            ]));
+            assert!(errs.iter().any(|e| e.contains("UnsupportedOp")), "{name}: {errs:?}");
+        }
     }
-
-    #[test]
-    fn call_builtin_getchar_accepted() {
-        let errs = validate_iir_for_clr(&single_fn_module(vec![
-            IIRInstr::new("call_builtin", Some("v".into()),
-                vec![Operand::Var("getchar".into())], "u8"),
-            IIRInstr::new("ret_void", None, vec![], "void"),
-        ]));
-        assert!(
-            errs.iter().all(|e| !e.contains("UnsupportedOp")),
-            "call_builtin \"getchar\" should be accepted; got: {:?}",
-            errs
-        );
-    }
-
     #[test]
     fn call_builtin_unknown_name_rejected() {
         let errs = validate_iir_for_clr(&single_fn_module(vec![

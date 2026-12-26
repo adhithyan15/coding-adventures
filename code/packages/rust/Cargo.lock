@@ -8618,6 +8618,7 @@ name = "iir-to-cil-bytecode"
 version = "0.50.0"
 dependencies = [
  "codegen-core",
+ "iir-builtin-lowering",
  "interpreter-ir",
  "ir-to-cil-bytecode",
 ]

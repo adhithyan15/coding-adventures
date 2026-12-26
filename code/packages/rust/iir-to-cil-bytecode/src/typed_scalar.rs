@@ -7,10 +7,6 @@ use ir_to_cil_bytecode::CILBranchKind;
 use ir_to_cil_bytecode::{CILMethodArtifact, CILProgramArtifact, SequentialCILTokenProvider};
 use std::collections::{HashMap, HashSet};
 
-const BASIC_INPUT_I64_TOKEN: u32 = 0x0A00_0006;
-const BASIC_INPUT_MORE_TOKEN: u32 = 0x0A00_0007;
-const BASIC_INPUT_STR_TOKEN: u32 = 0x0A00_0008;
-
 fn invalid(function: &str, detail: &str) -> IIRClrError {
     IIRClrError::InvalidOperand {
         function: function.into(),
@@ -351,28 +347,18 @@ pub fn lower_typed_scalars_to_cil(
                         b.emit_ceq();
                     }
                 }
+                // No builtin is served: the input forms are lowered onto
+                // `host_read_byte` before any back end runs (LANG108), and this
+                // encoded path has no byte streams.
                 "call_builtin" => {
-                    let Some(Operand::Var(name)) = ins.srcs.first() else {
-                        return Err(invalid(&f.name, "missing input builtin name"));
+                    let name = match ins.srcs.first() {
+                        Some(Operand::Var(name)) => name.as_str(),
+                        _ => "<unnamed>",
                     };
-                    let token = match name.as_str() {
-                        "input_i64" if ty == ScalarType::I64 => BASIC_INPUT_I64_TOKEN,
-                        "input_more" if ty == ScalarType::I64 => BASIC_INPUT_MORE_TOKEN,
-                        "input_str" if ty == ScalarType::Str => BASIC_INPUT_STR_TOKEN,
-                        "input_i64" | "input_more" => {
-                            return Err(invalid(&f.name, "integer input result must be i64"))
-                        }
-                        "input_str" => {
-                            return Err(invalid(&f.name, "string input result must be str"))
-                        }
-                        _ => {
-                            return Err(IIRClrError::UnsupportedOp {
-                                function: f.name.clone(),
-                                op: format!("call_builtin {name:?}"),
-                            })
-                        }
-                    };
-                    b.emit_call(token);
+                    return Err(IIRClrError::UnsupportedOp {
+                        function: f.name.clone(),
+                        op: format!("call_builtin {name:?}"),
+                    });
                 }
                 "call" => {
                     let Some(Operand::Var(name)) = ins.srcs.first() else {
