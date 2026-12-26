@@ -108,7 +108,8 @@ enum EmitMode {
     LlvmIr,
     /// Flat `.bin` of little-endian 32-bit RV32I words via `iir-to-riscv`.
     /// Cross-platform (no host gating).  Downstream consumers: the
-    /// in-tree `riscv-simulator`, `qemu-riscv32`, or a flash loader.
+    /// in-tree `riscv-simulator`, `qemu-riscv32`, or a flash loader.  The
+    /// image halts only in `riscv-simulator`.
     Riscv32Bin,
     /// Flat `.bin` of 8-bit Intel 8008 opcode bytes via
     /// `iir-to-intel8008`.  Cross-platform.  Downstream consumers:
@@ -362,6 +363,8 @@ Options:
                                               → flat .bin of little-endian RV32I words
                                                 via iir-to-riscv; cross-platform; load
                                                 into riscv-simulator or qemu-riscv32
+                                                (the image halts only in
+                                                riscv-simulator)
                              intel8008 | i8008 | 8008
                                               → flat .bin of 8-bit Intel 8008 opcodes
                                                 via iir-to-intel8008; cross-platform;
