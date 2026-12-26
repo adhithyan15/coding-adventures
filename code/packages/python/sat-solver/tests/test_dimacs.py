@@ -23,6 +23,11 @@ def test_write_is_canonical() -> None:
     assert parse_dimacs(write_dimacs(formula)) == formula
 
 
+def test_tabs_and_runs_of_blanks_separate_words() -> None:
+    text = "p\t cnf  2\t1 \n\t1   \t-2  0"
+    assert parse_dimacs(text) == CnfFormula(2, ((0, 3),))
+
+
 @pytest.mark.parametrize(
     "text",
     [

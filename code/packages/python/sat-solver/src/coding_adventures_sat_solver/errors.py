@@ -29,5 +29,14 @@ class ResourceLimitError(SatError):
     """Accepting this request would exceed a configured state ceiling."""
 
 
+class SolverPoisoned(SatError):
+    """An earlier call was cut off part way, so this solver cannot be trusted.
+
+    An interrupt, ``MemoryError`` or bug that escapes half way through an
+    update can leave the watch lists inconsistent, and an inconsistent solver
+    can answer ``Unsat`` for a satisfiable formula.  Discard it.
+    """
+
+
 class DimacsError(SatError, ValueError):
     """DIMACS text is malformed or exceeds a transport limit."""
