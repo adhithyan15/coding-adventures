@@ -5,6 +5,7 @@ CDCL solver, VER11's DRAT kernel and VER10's first bit-vector slice are on main;
 the D21 taxonomy extension and pilot quirks log have also landed. Child specs
 (VER01–VER26, listed in §11) are written one at a time before their code. See
 [the delivery backlog](VER-BACKLOG.md) for merged evidence and remaining work.
+Revised 2026-12-25: the DOM unit tier of §6.5 is BR04's `DomPort`.
 
 **Layer:** Repository-wide policy and tooling.
 
@@ -363,7 +364,7 @@ test's control.
                          ├─ simulated network (loopback graph, latency, partitions)
                          ├─ seeded randomness
                          ├─ simulated workers/threads (deterministic scheduler)
-                         ├─ simulated DOM (our own dom-core)
+                         ├─ simulated DOM (BR04 DomPort fakes)
                          └─ fault plan (what goes wrong, and when)
 ```
 
@@ -382,8 +383,9 @@ fails the gate if any simulated-host code is reachable from it, and the
 weakness registry carries this as its own class (§8.2).
 
 [D21a](D21a-typescript-capability-lane.md) is the concrete TypeScript plan for this
-section: generated ports, the `capability-sim` package, TS fault plans, a TS interim
-simulated DOM ahead of `dom-core` over WebAssembly, and the incremental slices.
+section: generated ports, the `capability-sim` package, TS fault plans and the
+incremental slices. Its simulated DOM is [BR04](BR04-repo-owned-dom.md)'s
+`DomPort` fakes (§6.5).
 
 ### 6.2 Fault plans
 
@@ -456,15 +458,20 @@ connection-reset failures. The same VER08 reachability check enforces this.
 TF07 currently plans DOM testing by driving a real browser. This program
 splits that:
 
-- **Unit tier:** UI logic talks to the DOM through the `ui` capability. The
-  simulated host backs it with the repo's own `dom-core` (Rust, C and C++
-  implementations already exist), exposed to TypeScript through WebAssembly.
-  No browser and no jsdom: fast, deterministic, with fault plans.
+- **Unit tier:** UI logic declares the `ui` capability and, in TypeScript,
+  takes [BR04](BR04-repo-owned-dom.md)'s `DomPort` as a parameter. Tests pass
+  its recording and hostile fakes (`typescript/dom-port`). Later, the repo's
+  own Rust `dom-core`, compiled to WebAssembly, is a second `DomPort`, checked
+  differentially against the fake (BR04 C6, #22473). No browser and no jsdom:
+  fast, deterministic, with fault plans.
 - **UI tier (E6):** a real browser, for what only a real browser can show:
   layout, real events, real timing.
 
 The 33 packages that depend on jsdom, happy-dom or Testing Library move to
-the unit tier where they can and to the UI tier where they must.
+the unit tier where they can and to the UI tier where they must. The UI tier
+is not a replacement for jsdom in unit tests. (Revised 2026-12-25, owner
+decision "BR04 DomPort": this section used to name `dom-core` over
+WebAssembly as the first backing of the unit tier.)
 
 ## 7. The rungs in more detail
 

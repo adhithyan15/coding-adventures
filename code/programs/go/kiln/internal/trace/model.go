@@ -287,8 +287,9 @@ type Options struct {
 	// execs successfully, the first exec must be of HelperExe (else
 	// helper-exe) and a later one is helper-activity.  It may make exactly one
 	// non-thread spawn (a second is helper-spawn); after that only ignored-class
-	// calls are allowed (else helper-activity).  Before the spawn its calls are
-	// setup and are discarded.
+	// calls and the Go runtime's own thread creation (a clone, never a clone3:
+	// D51, isRuntimeThread) are allowed (else helper-activity).  Before the spawn its calls are setup and
+	// are discarded.
 	//
 	// Init group: the setup window lasts until the init child's first successful
 	// exec of a path other than HelperExe; THAT exec is the step.  Inside the
@@ -951,12 +952,14 @@ func (m *model) apply(rec *record) *Error {
 	}
 	// D33: a phantom execve line was accepted in pass 1 against this exec; it
 	// is sound only if its thread was torn down by this very exec, so it must
-	// be in the same thread group.  Otherwise refuse at the ghost's line.
+	// be in the same thread group.  Otherwise refuse as the trace was refused
+	// without the rule (ghost.miss): at the ghost's line, or for a D33a ghost
+	// result at its resume.
 	if len(rec.ghosts) > 0 {
 		owner := m.threadGroupOf(rec.pid)
 		for _, g := range rec.ghosts {
 			if m.threadGroupOf(g.pid) != owner {
-				return incomplete(g.line, reasonUnresumed)
+				return g.miss()
 			}
 		}
 	}
@@ -1036,7 +1039,8 @@ func (m *model) apply(rec *record) *Error {
 			if inWindow {
 				if c.name == "clone3" && c.ret.ok() {
 					// A clone3 of the init's window is tolerated like clone
-					// (the Go runtime makes its threads with it), and tracked
+					// (the Go runtime itself uses clone, but forkExec and C
+					// libraries may use clone3), and tracked
 					// like clone: threads only, never a second process.
 					child := c.ret.pid()
 					if !hasFlag(m.spawns[child].flags, "CLONE_THREAD") {
@@ -1130,8 +1134,14 @@ func (m *model) applyHelperRoot(p *proc, rec *record) *Error {
 	c := rec.call
 	if m.rootSpawn {
 		// After the init child exists the root may only wait (ignored calls,
-		// which pass 1 has already dropped).
-		return incomplete(rec.line, reasonHelperActivity)
+		// which pass 1 has already dropped), with one exception: its runtime
+		// may start another thread (D51).  The thread is tracked like any
+		// other root-group task, so whatever IT calls is judged right here.
+		if !isRuntimeThread(c) {
+			return incomplete(rec.line, reasonHelperActivity)
+		}
+		_, e := m.get(c.ret.pid(), rec.line-1)
+		return e
 	}
 	switch {
 	case isSpawn(c.name) && c.ret.ok():
@@ -1157,6 +1167,61 @@ func (m *model) applyHelperRoot(p *proc, rec *record) *Error {
 		m.trace.RootExecArgv = evs[0].Argv
 	}
 	return nil
+}
+
+// isRuntimeThread reports whether a completed call is a thread creation that
+// the helper root may make after it has spawned the init child (KILN04 D51).
+//
+// The helper is a Go program.  Its scheduler starts an OS thread whenever it
+// has work and no idle thread, and nothing can forbid that: warming threads
+// before the spawn only makes it rarer.  On a loaded machine it happens.
+//
+// The exception is exactly as wide as that needs:
+//
+//	call                          verdict
+//	clone, runtime flags          allowed: a task in the same process, and every
+//	                              later call of it is judged by the root rule
+//	clone3                        refused: the runtime never uses it
+//	fork, vfork, any other name   refused: a second process, or not a creation
+//	flags: see runtimeThreadFlags
+//	failed, or result unknown     refused: nothing healthy fails to make a thread
+func isRuntimeThread(c *rawCall) bool {
+	if c.name != "clone" || !c.ret.ok() {
+		return false
+	}
+	flags, _, reason := analyzeClone(c.args)
+	return runtimeThreadFlags(flags, reason)
+}
+
+// runtimeThreadTokens is the closed set of flags the Go runtime makes a thread
+// with on linux/amd64: cloneFlags in runtime/os_linux.go (all newosproc passes),
+// and CLONE_SETTLS, which runtime.clone (sys_linux_amd64.s) adds when the
+// thread has an m.  The root group is our own Go helper, so nothing else has a
+// reason to be there: UNTRACED (strace -f could not follow it), NEW* (setup,
+// not a thread), PTRACE, PARENT, VFORK, PIDFD, INTO_CGROUP and the rest are
+// refused by not being listed.
+var runtimeThreadTokens = map[string]bool{
+	"CLONE_VM": true, "CLONE_FS": true, "CLONE_FILES": true, "CLONE_SIGHAND": true,
+	"CLONE_SYSVSEM": true, "CLONE_THREAD": true, "CLONE_SETTLS": true,
+}
+
+// runtimeThreadFlags judges what analyzeClone made of a clone's flags:
+//
+//   - its own refusal stands (buildSpawns lets the root group off it, because
+//     before the spawn the root may unshare namespaces);
+//   - VM, SIGHAND and THREAD must all be there: together they say "another
+//     thread of this very process";
+//   - and every token must be one the runtime uses.
+func runtimeThreadFlags(flags, reason string) bool {
+	if reason != "" || !hasFlag(flags, "CLONE_VM") || !hasFlag(flags, "CLONE_SIGHAND") || !hasFlag(flags, "CLONE_THREAD") {
+		return false
+	}
+	for _, tok := range strings.Split(flags, "|") {
+		if !runtimeThreadTokens[strings.TrimSpace(tok)] {
+			return false
+		}
+	}
+	return true
 }
 
 // finish checks completeness: every pid that exists (seen, or returned by a

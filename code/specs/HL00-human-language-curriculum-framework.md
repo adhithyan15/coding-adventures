@@ -558,8 +558,11 @@ untouched; missing or mismatched integrity data fails closed. Create or verify
 the release before advancing Pages, so a release permission failure cannot
 publish a catalog that claims a release which was never made. Repository code
 may perform this preflight only with read permission; the narrow write-token
-job runs publishing actions, not code from the checkout. These safeguards do
-not replace the full-book build or its required pull-request gate.
+job runs no code from the checkout: it creates the release with the
+preinstalled `gh` CLI, written inline in the workflow, and pushes Pages with a
+pinned action. The release step only creates; it never overwrites an existing
+release. These safeguards do not replace the full-book build or its required
+pull-request gate.
 
 ## Roadmap Shape
 
