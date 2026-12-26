@@ -173,7 +173,7 @@ pub(crate) fn validate_layout_rules(raw: Vec<RawLayoutRule>) -> Result<Vec<Layou
         if !is_variant_name(&entry.variant) {
             return Err(format!(
                 "`{}` is not a layout variant name (lowercase letters, digits and `-`, like the `<Component>.<variant>.mll` infix)",
-                entry.variant
+                crate::quoted(&entry.variant)
             ));
         }
         if !seen.insert(entry.variant.clone()) {
@@ -183,13 +183,15 @@ pub(crate) fn validate_layout_rules(raw: Vec<RawLayoutRule>) -> Result<Vec<Layou
         for (key, value) in entry.axes {
             let axis = EnvironmentAxis::from_key(&key).ok_or_else(|| {
                 format!(
-                    "`{key}` is not an environment axis (one of {})",
+                    "`{}` is not an environment axis (one of {})",
+                    crate::quoted(&key),
                     EnvironmentAxis::ALL.map(EnvironmentAxis::key).join(", ")
                 )
             })?;
             if !axis.values().contains(&value.as_str()) {
                 return Err(format!(
-                    "`{key} = \"{value}\"` can never match (one of {})",
+                    "`{key} = \"{}\"` can never match (one of {})",
+                    crate::quoted(&value),
                     axis.values().join(", ")
                 ));
             }
