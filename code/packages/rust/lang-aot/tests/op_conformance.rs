@@ -2390,8 +2390,6 @@ impl wasm_execution::HostInterface for ConformanceHost {
                     Ok(vec![])
                 }),
             })),
-            // LANG83 PR1b: record the kind id and return; the module's own
-            // `unreachable` must then stop the program.
             // #23007: a budget ending, not a trap; no kind id is recorded and
             // the module's `unreachable` stops the program.
             "__heap_limit_exceeded" => Some(Box::new(HostFn {
@@ -2401,6 +2399,8 @@ impl wasm_execution::HostInterface for ConformanceHost {
                     Ok(vec![])
                 }),
             })),
+            // LANG83 PR1b: record the kind id and return; the module's own
+            // `unreachable` must then stop the program.
             "__trap" => Some(Box::new(HostFn {
                 ty: FuncType { params: vec![I32], results: vec![] },
                 f: Box::new(move |a, _| {
