@@ -77,7 +77,6 @@
 #![warn(missing_docs)]
 #![warn(rust_2018_idioms)]
 
-use std::collections::HashMap;
 use std::fmt;
 use std::path::Path;
 
@@ -90,6 +89,9 @@ pub use jit_lisp::{run_macsyma_on_jit, run_mccarthy_on_jit};
 /// LANG83: the nine backend columns and the compile-time standard-operation
 /// check every code-generation entry point runs first.
 pub mod op_check;
+pub mod flat_image;
+
+pub use flat_image::{lower_iir_to_flat_image, FlatImage, FlatTarget};
 pub use op_check::{check_module_for, Backend, OpRefusal, UnsupportedOps};
 
 /// Source language a `lang-aot` invocation is compiling.
@@ -2086,30 +2088,9 @@ pub fn compile_file_to_intel8008_bin(
     let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("lang");
     let module = compile_request_to_iir(language, &source, stem)?;
 
-    // Phase 6 of the historical-arch backend migration: route
-    // through aot_core::infer + aot_core::specialise +
-    // intel8008_backend::compile per function, same pattern as
-    // Phases 3-5.
-    let _ = stem;
-    let mut bytes = Vec::new();
-    let empty_params: Vec<(String, String)> = Vec::new();
-    for f in &module.functions {
-        let inferred = aot_core::infer::infer_types(f);
-        let cir = aot_core::specialise::aot_specialise(f, Some(&inferred));
-        let ctx = jit_core::backend::FunctionContext {
-            name: f.name.as_str(),
-            params: &empty_params,
-            return_type: f.return_type.as_str(),
-        };
-        let fn_bytes = intel8008_backend::compile(&ctx, &cir)
-            .map_err(|e| LangAotError::Intel8008BackendError(format!("{e}")))?;
-        bytes.extend_from_slice(&fn_bytes);
-    }
-    if bytes.is_empty() {
-        bytes.push(intel8008_encoder::HLT);
-    }
+    let image = lower_iir_to_flat_image(&module, FlatTarget::Intel8008)?;
 
-    std::fs::write(out, &bytes)?;
+    std::fs::write(out, &image.bytes)?;
     Ok(())
 }
 
@@ -2120,7 +2101,8 @@ pub fn compile_file_to_intel8008_bin(
 /// ARMv7-A instruction words encoded as little-endian bytes.
 /// Downstream consumers:
 ///
-/// * [`arm-simulator`](../arm-simulator) — load + execute in-process.
+/// * [`arm7tdmi-simulator`](../arm7tdmi-simulator) — load + execute
+///   in-process.  (`arm-simulator` has no `BX`, so it cannot run this.)
 /// * `qemu-arm` — `qemu-arm -kernel out.bin`.
 /// * `objcopy` + a phone-class Linux linker for an ELF executable on
 ///   a Cortex-A7/A8/A9-era SoC.
@@ -2133,7 +2115,7 @@ pub fn compile_file_to_intel8008_bin(
 /// Each emitted A32 word is written as **little-endian** bytes.
 /// ARMv7 is configurable-endian but defaults to little-endian on
 /// every modern Linux / Android distribution, on QEMU, and on the
-/// in-tree `arm-simulator`.  `Vec<u32>::iter().flat_map(u32::to_le_bytes)`
+/// in-tree `arm7tdmi-simulator`.  `Vec<u32>::iter().flat_map(u32::to_le_bytes)`
 /// is the canonical Rust expression of that encoding.
 ///
 /// # Why no host gating?
@@ -2142,7 +2124,7 @@ pub fn compile_file_to_intel8008_bin(
 /// Most LANG VM developers don't have one as their dev host, so we
 /// never produce a "native" binary the host can execute — the
 /// downstream consumer is always a simulator (in-tree
-/// `arm-simulator`, `qemu-arm`), a phone-class Linux board, or a
+/// `arm7tdmi-simulator`, `qemu-arm`), a phone-class Linux board, or a
 /// flash loader.  All host OSes can write a flat byte file, so the
 /// pipeline is universally available.
 ///
@@ -2170,27 +2152,9 @@ pub fn compile_file_to_armv7_bin(
     let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("lang");
     let module = compile_request_to_iir(language, &source, stem)?;
 
-    // Phase 5 of the historical-arch backend migration: route
-    // through `aot_core` + `armv7-backend` (which itself returns
-    // little-endian-flattened bytes), same pattern as Phases 3+4
-    // for GE-225 and Intel 4004.
-    let _ = stem;
-    let mut bytes = Vec::new();
-    let empty_params: Vec<(String, String)> = Vec::new();
-    for f in &module.functions {
-        let inferred = aot_core::infer::infer_types(f);
-        let cir = aot_core::specialise::aot_specialise(f, Some(&inferred));
-        let ctx = jit_core::backend::FunctionContext {
-            name: f.name.as_str(),
-            params: &empty_params,
-            return_type: f.return_type.as_str(),
-        };
-        let fn_bytes = armv7_backend::compile(&ctx, &cir)
-            .map_err(|e| LangAotError::Armv7BackendError(format!("{e}")))?;
-        bytes.extend_from_slice(&fn_bytes);
-    }
+    let image = lower_iir_to_flat_image(&module, FlatTarget::Armv7)?;
 
-    std::fs::write(out, &bytes)?;
+    std::fs::write(out, &image.bytes)?;
     Ok(())
 }
 
@@ -2247,30 +2211,9 @@ pub fn compile_file_to_arm1_bin(
     let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("lang");
     let module = compile_request_to_iir(language, &source, stem)?;
 
-    // Second lane of the 9-architecture expansion: route through
-    // `aot_core` + `arm1-backend` (which itself returns
-    // little-endian-flattened bytes), same per-function-loop pattern
-    // as `compile_file_to_armv7_bin`/`compile_file_to_mips_r2000_bin`.
-    let _ = stem;
-    let mut bytes = Vec::new();
-    let empty_params: Vec<(String, String)> = Vec::new();
-    for f in &module.functions {
-        let inferred = aot_core::infer::infer_types(f);
-        let cir = aot_core::specialise::aot_specialise(f, Some(&inferred));
-        let ctx = jit_core::backend::FunctionContext {
-            name: f.name.as_str(),
-            params: &empty_params,
-            return_type: f.return_type.as_str(),
-        };
-        let fn_bytes = arm1_backend::compile(&ctx, &cir)
-            .map_err(|e| LangAotError::Arm1BackendError(format!("{e}")))?;
-        bytes.extend_from_slice(&fn_bytes);
-    }
-    if bytes.is_empty() {
-        bytes.extend_from_slice(&arm1_encoder::HALT_WORD.to_le_bytes());
-    }
+    let image = lower_iir_to_flat_image(&module, FlatTarget::Arm1)?;
 
-    std::fs::write(out, &bytes)?;
+    std::fs::write(out, &image.bytes)?;
     Ok(())
 }
 
@@ -2318,28 +2261,9 @@ pub fn compile_file_to_mos6502_bin(
     let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("lang");
     let module = compile_request_to_iir(language, &source, stem)?;
 
-    // Fifth lane of the 9-architecture expansion: route through
-    // `aot_core` + `mos6502-backend`, same per-function-loop pattern as
-    // `compile_file_to_arm1_bin`/`compile_file_to_mips_r2000_bin`.
-    let mut bytes = Vec::new();
-    let empty_params: Vec<(String, String)> = Vec::new();
-    for f in &module.functions {
-        let inferred = aot_core::infer::infer_types(f);
-        let cir = aot_core::specialise::aot_specialise(f, Some(&inferred));
-        let ctx = jit_core::backend::FunctionContext {
-            name: f.name.as_str(),
-            params: &empty_params,
-            return_type: f.return_type.as_str(),
-        };
-        let fn_bytes = mos6502_backend::compile(&ctx, &cir)
-            .map_err(|e| LangAotError::Mos6502BackendError(format!("{e}")))?;
-        bytes.extend_from_slice(&fn_bytes);
-    }
-    if bytes.is_empty() {
-        bytes.push(mos6502_encoder::HALT_BYTE);
-    }
+    let image = lower_iir_to_flat_image(&module, FlatTarget::Mos6502)?;
 
-    std::fs::write(out, &bytes)?;
+    std::fs::write(out, &image.bytes)?;
     Ok(())
 }
 
@@ -2387,28 +2311,9 @@ pub fn compile_file_to_m68k_bin(
     let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("lang");
     let module = compile_request_to_iir(language, &source, stem)?;
 
-    // Eighth lane of the 9-architecture expansion: route through
-    // `aot_core` + `m68k-backend`, same per-function-loop pattern as
-    // `compile_file_to_arm1_bin`/`compile_file_to_mos6502_bin`.
-    let mut bytes = Vec::new();
-    let empty_params: Vec<(String, String)> = Vec::new();
-    for f in &module.functions {
-        let inferred = aot_core::infer::infer_types(f);
-        let cir = aot_core::specialise::aot_specialise(f, Some(&inferred));
-        let ctx = jit_core::backend::FunctionContext {
-            name: f.name.as_str(),
-            params: &empty_params,
-            return_type: f.return_type.as_str(),
-        };
-        let fn_bytes = m68k_backend::compile(&ctx, &cir)
-            .map_err(|e| LangAotError::M68kBackendError(format!("{e}")))?;
-        bytes.extend_from_slice(&fn_bytes);
-    }
-    if bytes.is_empty() {
-        bytes.extend_from_slice(&m68k_encoder::HALT_BYTES);
-    }
+    let image = lower_iir_to_flat_image(&module, FlatTarget::M68000)?;
 
-    std::fs::write(out, &bytes)?;
+    std::fs::write(out, &image.bytes)?;
     Ok(())
 }
 
@@ -2467,29 +2372,9 @@ pub fn compile_file_to_mips_r2000_bin(
     let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("lang");
     let module = compile_request_to_iir(language, &source, stem)?;
 
-    // First lane of the 9-architecture expansion: route through
-    // `aot_core` + `mips-r2000-backend` (which itself returns
-    // big-endian-flattened bytes), same per-function-loop pattern as
-    // `compile_file_to_armv7_bin`/`compile_file_to_intel8008_bin`.
-    let mut bytes = Vec::new();
-    let empty_params: Vec<(String, String)> = Vec::new();
-    for f in &module.functions {
-        let inferred = aot_core::infer::infer_types(f);
-        let cir = aot_core::specialise::aot_specialise(f, Some(&inferred));
-        let ctx = jit_core::backend::FunctionContext {
-            name: f.name.as_str(),
-            params: &empty_params,
-            return_type: f.return_type.as_str(),
-        };
-        let fn_bytes = mips_r2000_backend::compile(&ctx, &cir)
-            .map_err(|e| LangAotError::MipsR2000BackendError(format!("{e}")))?;
-        bytes.extend_from_slice(&fn_bytes);
-    }
-    if bytes.is_empty() {
-        bytes.extend_from_slice(&mips_r2000_encoder::RET_WORD.to_be_bytes());
-    }
+    let image = lower_iir_to_flat_image(&module, FlatTarget::MipsR2000)?;
 
-    std::fs::write(out, &bytes)?;
+    std::fs::write(out, &image.bytes)?;
     Ok(())
 }
 
@@ -2544,28 +2429,9 @@ pub fn compile_file_to_z80_bin(
     let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("lang");
     let module = compile_request_to_iir(language, &source, stem)?;
 
-    // Seventh lane of the 9-architecture expansion: route through
-    // `aot_core` + `z80-backend`, same per-function-loop pattern as
-    // `compile_file_to_arm1_bin`/`compile_file_to_intel8008_bin`.
-    let mut bytes = Vec::new();
-    let empty_params: Vec<(String, String)> = Vec::new();
-    for f in &module.functions {
-        let inferred = aot_core::infer::infer_types(f);
-        let cir = aot_core::specialise::aot_specialise(f, Some(&inferred));
-        let ctx = jit_core::backend::FunctionContext {
-            name: f.name.as_str(),
-            params: &empty_params,
-            return_type: f.return_type.as_str(),
-        };
-        let fn_bytes = z80_backend::compile(&ctx, &cir)
-            .map_err(|e| LangAotError::Z80BackendError(format!("{e}")))?;
-        bytes.extend_from_slice(&fn_bytes);
-    }
-    if bytes.is_empty() {
-        bytes.push(z80_encoder::HALT);
-    }
+    let image = lower_iir_to_flat_image(&module, FlatTarget::Z80)?;
 
-    std::fs::write(out, &bytes)?;
+    std::fs::write(out, &image.bytes)?;
     Ok(())
 }
 
@@ -2620,28 +2486,9 @@ pub fn compile_file_to_intel8051_bin(
     let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("lang");
     let module = compile_request_to_iir(language, &source, stem)?;
 
-    // Fourth lane of the 9-architecture expansion: route through
-    // `aot_core` + `intel8051-backend`, same per-function-loop pattern
-    // as `compile_file_to_arm1_bin`/`compile_file_to_intel8008_bin`.
-    let mut bytes = Vec::new();
-    let empty_params: Vec<(String, String)> = Vec::new();
-    for f in &module.functions {
-        let inferred = aot_core::infer::infer_types(f);
-        let cir = aot_core::specialise::aot_specialise(f, Some(&inferred));
-        let ctx = jit_core::backend::FunctionContext {
-            name: f.name.as_str(),
-            params: &empty_params,
-            return_type: f.return_type.as_str(),
-        };
-        let fn_bytes = intel8051_backend::compile(&ctx, &cir)
-            .map_err(|e| LangAotError::Intel8051BackendError(format!("{e}")))?;
-        bytes.extend_from_slice(&fn_bytes);
-    }
-    if bytes.is_empty() {
-        bytes.push(intel8051_encoder::encode_halt());
-    }
+    let image = lower_iir_to_flat_image(&module, FlatTarget::Intel8051)?;
 
-    std::fs::write(out, &bytes)?;
+    std::fs::write(out, &image.bytes)?;
     Ok(())
 }
 
@@ -2694,28 +2541,9 @@ pub fn compile_file_to_intel8086_bin(
     let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("lang");
     let module = compile_request_to_iir(language, &source, stem)?;
 
-    // Ninth and final lane of the 9-architecture expansion: route
-    // through `aot_core` + `intel8086-backend`, same per-function-loop
-    // pattern as `compile_file_to_mos6502_bin`/`compile_file_to_arm1_bin`.
-    let mut bytes = Vec::new();
-    let empty_params: Vec<(String, String)> = Vec::new();
-    for f in &module.functions {
-        let inferred = aot_core::infer::infer_types(f);
-        let cir = aot_core::specialise::aot_specialise(f, Some(&inferred));
-        let ctx = jit_core::backend::FunctionContext {
-            name: f.name.as_str(),
-            params: &empty_params,
-            return_type: f.return_type.as_str(),
-        };
-        let fn_bytes = intel8086_backend::compile(&ctx, &cir)
-            .map_err(|e| LangAotError::Intel8086BackendError(format!("{e}")))?;
-        bytes.extend_from_slice(&fn_bytes);
-    }
-    if bytes.is_empty() {
-        bytes.push(intel8086_encoder::HALT_BYTE);
-    }
+    let image = lower_iir_to_flat_image(&module, FlatTarget::Intel8086)?;
 
-    std::fs::write(out, &bytes)?;
+    std::fs::write(out, &image.bytes)?;
     Ok(())
 }
 
@@ -2775,29 +2603,9 @@ pub fn compile_file_to_sparc_v8_bin(
     let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("lang");
     let module = compile_request_to_iir(language, &source, stem)?;
 
-    // Sixth lane of the 9-architecture expansion: route through
-    // `aot_core` + `sparc-v8-backend` (which itself returns
-    // big-endian-flattened bytes), same per-function-loop pattern as
-    // `compile_file_to_arm1_bin`/`compile_file_to_mips_r2000_bin`.
-    let mut bytes = Vec::new();
-    let empty_params: Vec<(String, String)> = Vec::new();
-    for f in &module.functions {
-        let inferred = aot_core::infer::infer_types(f);
-        let cir = aot_core::specialise::aot_specialise(f, Some(&inferred));
-        let ctx = jit_core::backend::FunctionContext {
-            name: f.name.as_str(),
-            params: &empty_params,
-            return_type: f.return_type.as_str(),
-        };
-        let fn_bytes = sparc_v8_backend::compile(&ctx, &cir)
-            .map_err(|e| LangAotError::SparcV8BackendError(format!("{e}")))?;
-        bytes.extend_from_slice(&fn_bytes);
-    }
-    if bytes.is_empty() {
-        bytes.extend_from_slice(&sparc_v8_encoder::HALT_WORD.to_be_bytes());
-    }
+    let image = lower_iir_to_flat_image(&module, FlatTarget::SparcV8)?;
 
-    std::fs::write(out, &bytes)?;
+    std::fs::write(out, &image.bytes)?;
     Ok(())
 }
 
@@ -2855,61 +2663,9 @@ pub fn compile_file_to_intel4004_bin(
     let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("lang");
     let module = compile_request_to_iir(language, &source, stem)?;
 
-    // Phase 4 of the historical-arch backend migration: route
-    // through `aot_core` + `intel4004-backend` instead of the
-    // legacy `iir_to_intel4004::lower_iir_to_intel4004`.  Same
-    // pipeline as `compile_file_to_ge225_bin` (Phase 3).
-    let _ = stem;
-    let compiled_functions: Vec<_> = module
-        .functions
-        .iter()
-        .map(|function| {
-            let inferred = aot_core::infer::infer_types(function);
-            let cir = aot_core::specialise::aot_specialise(function, Some(&inferred));
-            (function, cir)
-        })
-        .collect();
+    let image = lower_iir_to_flat_image(&module, FlatTarget::Intel4004)?;
 
-    // The 4004 has no linker-managed data section: module globals live in
-    // RAM characters. Build one first-seen map for the whole module so every
-    // function uses the same bank/register/character address for a name.
-    let mut global_slots = HashMap::new();
-    for (_, cir) in &compiled_functions {
-        for instr in cir {
-            if instr.op == "global_load"
-                || instr.op == "global_store"
-                || instr.op.starts_with("global_load_")
-                || instr.op.starts_with("global_store_")
-            {
-                if let Some(name) = instr
-                    .srcs
-                    .first()
-                    .and_then(jit_core::cir::CIROperand::as_var)
-                {
-                    let next = global_slots.len();
-                    global_slots.entry(name.to_string()).or_insert(next);
-                }
-            }
-        }
-    }
-
-    let mut bytes = Vec::new();
-    let empty_params: Vec<(String, String)> = Vec::new();
-    for (f, cir) in compiled_functions {
-        let ctx = jit_core::backend::FunctionContext {
-            name: f.name.as_str(),
-            params: &empty_params,
-            return_type: f.return_type.as_str(),
-        };
-        let fn_bytes = intel4004_backend::compile_with_global_slots(&ctx, &cir, &global_slots)
-            .map_err(|e| LangAotError::Intel4004BackendError(format!("{e}")))?;
-        bytes.extend_from_slice(&fn_bytes);
-    }
-    if bytes.is_empty() {
-        bytes.extend_from_slice(&intel4004_encoder::HALT_LOOP);
-    }
-
-    std::fs::write(out, &bytes)?;
+    std::fs::write(out, &image.bytes)?;
     Ok(())
 }
 
@@ -2976,50 +2732,9 @@ pub fn compile_file_to_ge225_bin(
     let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("lang");
     let module = compile_request_to_iir(language, &source, stem)?;
 
-    // Phase 3 of the historical-arch backend migration: route
-    // through `aot_core` + `ge225-backend` instead of the legacy
-    // `iir_to_ge225::lower_iir_to_ge225`.
-    //
-    // Pipeline per function:
-    //   1. `aot_core::infer::infer_types` — produce a name→type map.
-    //   2. `aot_core::specialise::aot_specialise` — lift IIR to
-    //      monomorphised CIR (`add_i64`, `cmp_lt_u32`, …).
-    //   3. `ge225_backend::compile` — lower CIR to GE-225 bytes.
-    //
-    // Per-function byte streams are concatenated in declaration
-    // order, mirroring `iir-to-ge225` v0.9.0's per-function layout
-    // (every function's last instruction is a HLT or RTS, so
-    // concatenation produces a well-formed program).  This matches
-    // what the e2e smoke tests pin byte-for-byte.
-    //
-    // Cross-function `call` is currently not resolved here —
-    // `ge225-backend` v0.1.0 returns `UnsupportedOp` for it and a
-    // future increment will add module-level relocations.  All
-    // existing tests (Twig literals, BASIC LET/PRINT/END,
-    // Brainfuck empty programs) only exercise intra-function
-    // control flow, so this is fine for v0.1.0.
-    let mut bytes = Vec::new();
-    let empty_params: Vec<(String, String)> = Vec::new();
-    for f in &module.functions {
-        let inferred = aot_core::infer::infer_types(f);
-        let cir = aot_core::specialise::aot_specialise(f, Some(&inferred));
-        let ctx = jit_core::backend::FunctionContext {
-            name: f.name.as_str(),
-            params: &empty_params,
-            return_type: f.return_type.as_str(),
-        };
-        let fn_bytes = ge225_backend::compile(&ctx, &cir)
-            .map_err(|e| LangAotError::Ge225BackendError(format!("{e}")))?;
-        bytes.extend_from_slice(&fn_bytes);
-    }
+    let image = lower_iir_to_flat_image(&module, FlatTarget::Ge225)?;
 
-    // Empty-module guard — mirror `ge225_backend::compile` which
-    // emits a HLT for empty CIR.
-    if bytes.is_empty() {
-        bytes.extend_from_slice(&ge225_encoder::HALT_WORD);
-    }
-
-    std::fs::write(out, &bytes)?;
+    std::fs::write(out, &image.bytes)?;
     Ok(())
 }
 
@@ -3080,34 +2795,9 @@ pub fn compile_file_to_ibm704_bin(
     let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("lang");
     let module = compile_request_to_iir(language, &source, stem)?;
 
-    // L4: route through aot_core::infer + aot_core::specialise +
-    // ibm704_backend::compile_at per function, same pattern as the
-    // historical-arch migration's Phases 3-7.  ibm704-backend emits
-    // 5-byte-per-word output directly; compile_at relocates each function's
-    // absolute literal addresses and enforces the complete 32K-word bound.
-    let mut bytes = Vec::new();
-    let empty_params: Vec<(String, String)> = Vec::new();
-    for f in &module.functions {
-        let inferred = aot_core::infer::infer_types(f);
-        let cir = aot_core::specialise::aot_specialise(f, Some(&inferred));
-        let ctx = jit_core::backend::FunctionContext {
-            name: f.name.as_str(),
-            params: &empty_params,
-            return_type: f.return_type.as_str(),
-        };
-        let load_address = bytes.len() / ibm704_encoder::BYTES_PER_WORD;
-        let fn_bytes = ibm704_backend::compile_at(&ctx, &cir, load_address)
-            .map_err(|e| LangAotError::Ibm704BackendError(format!("{e}")))?;
-        bytes.extend_from_slice(&fn_bytes);
-    }
+    let image = lower_iir_to_flat_image(&module, FlatTarget::Ibm704)?;
 
-    // Empty-module guard — mirror `ibm704_backend::compile` which
-    // emits HTR 0 for empty CIR.
-    if bytes.is_empty() {
-        bytes.extend_from_slice(&ibm704_encoder::HTR_HALT_BYTES);
-    }
-
-    std::fs::write(out, &bytes)?;
+    std::fs::write(out, &image.bytes)?;
     Ok(())
 }
 
@@ -3168,28 +2858,9 @@ pub fn compile_file_to_intel8080_bin(
     let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("lang");
     let module = compile_request_to_iir(language, &source, stem)?;
 
-    // Third lane of the 9-architecture expansion: route through
-    // aot_core::infer + aot_core::specialise + intel8080_backend::compile
-    // per function, same pattern as the intel8008/mips-r2000 lanes.
-    let mut bytes = Vec::new();
-    let empty_params: Vec<(String, String)> = Vec::new();
-    for f in &module.functions {
-        let inferred = aot_core::infer::infer_types(f);
-        let cir = aot_core::specialise::aot_specialise(f, Some(&inferred));
-        let ctx = jit_core::backend::FunctionContext {
-            name: f.name.as_str(),
-            params: &empty_params,
-            return_type: f.return_type.as_str(),
-        };
-        let fn_bytes = intel8080_backend::compile(&ctx, &cir)
-            .map_err(|e| LangAotError::Intel8080BackendError(format!("{e}")))?;
-        bytes.extend_from_slice(&fn_bytes);
-    }
-    if bytes.is_empty() {
-        bytes.push(intel8080_encoder::HLT);
-    }
+    let image = lower_iir_to_flat_image(&module, FlatTarget::Intel8080)?;
 
-    std::fs::write(out, &bytes)?;
+    std::fs::write(out, &image.bytes)?;
     Ok(())
 }
 

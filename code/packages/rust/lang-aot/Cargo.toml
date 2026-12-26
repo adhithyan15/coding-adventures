@@ -99,6 +99,19 @@ tempfile = "3"
 # through `nib_iir_compiler::compile_typed`, and pin the refusal beside them.
 nib-type-checker = { path = "../nib-type-checker" }
 intel4004-simulator = { path = "../intel4004-simulator" }
+# `tests/entry_point_on_simulator.rs` runs every flat `.bin` target on its
+# simulator to prove execution starts in `main` (#23023).
+coding-adventures-intel8008-simulator = { path = "../intel8008-simulator" }
+arm7tdmi-simulator = { path = "../arm7tdmi-simulator" }
+arm1-simulator = { path = "../arm1-simulator" }
+mos6502-simulator = { path = "../mos6502-simulator" }
+m68k-simulator = { path = "../m68k-simulator" }
+mips-r2000-simulator = { path = "../mips-r2000-simulator" }
+z80-simulator = { path = "../z80-simulator" }
+intel8051-simulator = { path = "../intel8051-simulator" }
+intel8086-simulator = { path = "../intel8086-simulator" }
+sparc-v8-simulator = { path = "../sparc-v8-simulator" }
+ibm704-simulator = { path = "../ibm704-simulator" }
 # Executes the intel8080-backend e2e smoke test's emitted bytes to check
 # the actual accumulator value, not just a hand-derived byte array.
 intel8080-simulator = { path = "../intel8080-simulator" }

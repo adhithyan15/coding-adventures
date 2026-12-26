@@ -683,6 +683,13 @@ If `--lang` is omitted the language is inferred from the file
 extension; unknown extensions get a "could not infer language" error
 listing the recognised ones.
 
+## Flat `.bin` targets
+
+`--emit=intel8008`, `armv7` and the other bare-machine targets write a flat
+image that the CPU starts at byte 0, so the entry function (`main`) is laid out
+first. `lower_iir_to_flat_image` returns the image with its entry offset, and
+`tests/entry_point_on_simulator.rs` runs each target on its simulator.
+
 ## Example
 
 ```bash

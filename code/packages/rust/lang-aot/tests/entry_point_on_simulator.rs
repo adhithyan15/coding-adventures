@@ -1,0 +1,311 @@
+//! # A flat image starts executing in `main` (#23023)
+//!
+//! A flat `.bin` has no symbol table and no loader: the CPU starts at byte 0.
+//! Twig places `main` LAST, so concatenating functions in declaration order
+//! made the image start inside the first helper:
+//!
+//! ```text
+//!   (define (f) 7) 42
+//!
+//!   before:  0: f    -> returns 7   <- the CPU starts here
+//!            n: main -> returns 42     never reached
+//!   after:   0: main -> returns 42  <- the CPU starts here
+//!            n: f    -> returns 7
+//! ```
+//!
+//! Each test compiles through the production `compile_file_to_*_bin` entry
+//! point, runs the bytes on the repository's simulator for that machine, and
+//! expects `main`'s value.  The helper returns a DIFFERENT value, so running
+//! it instead cannot pass.
+
+use std::path::Path;
+
+use interpreter_ir::{IIRFunction, IIRInstr, IIRModule, Operand};
+use lang_aot::*;
+
+type CompileFn = fn(&Path, &Path, Language) -> Result<(), LangAotError>;
+
+/// One helper returning 7, then `main` returning 42.
+const TWO_FUNCTIONS: &str = "(define (f) 7) 42";
+
+/// The same shape within a 4-bit machine's constants.
+const NIBBLE_FUNCTIONS: &str = "(define (f) 7) 9";
+
+fn image(source: &str, compile: CompileFn) -> Vec<u8> {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let src = dir.path().join("p.twig");
+    let out = dir.path().join("p.bin");
+    std::fs::write(&src, source).expect("write source");
+    compile(&src, &out, Language::Twig).expect("lowering");
+    std::fs::read(&out).expect("read image")
+}
+
+const ALL_FLAT_TARGETS: [FlatTarget; 14] = [
+    FlatTarget::Intel4004,
+    FlatTarget::Intel8008,
+    FlatTarget::Intel8080,
+    FlatTarget::Intel8051,
+    FlatTarget::Intel8086,
+    FlatTarget::Z80,
+    FlatTarget::Mos6502,
+    FlatTarget::M68000,
+    FlatTarget::MipsR2000,
+    FlatTarget::SparcV8,
+    FlatTarget::Arm1,
+    FlatTarget::Armv7,
+    FlatTarget::Ge225,
+    FlatTarget::Ibm704,
+];
+
+/// The image begins with exactly the code `main` alone would produce.
+fn assert_main_is_first(compile: CompileFn) {
+    let main_alone = image("42", compile);
+    let both = image(TWO_FUNCTIONS, compile);
+    assert!(both.len() > main_alone.len(), "the helper is still emitted");
+    assert_eq!(&both[..main_alone.len()], &main_alone[..], "main at byte 0");
+}
+
+#[test]
+fn intel8008_starts_in_main() {
+    let bytes = image(TWO_FUNCTIONS, compile_file_to_intel8008_bin);
+    let mut sim = coding_adventures_intel8008_simulator::Simulator::new();
+    sim.run(&bytes, 64).expect("runs");
+    assert!(sim.halted());
+    assert_eq!(sim.a(), 42);
+}
+
+#[test]
+fn armv7_starts_in_main() {
+    use arm7tdmi_simulator::{Arm7TdmiSimulator, InstructionSet};
+    let bytes = image(TWO_FUNCTIONS, compile_file_to_armv7_bin);
+    // `main` ends in `BX LR`: append `SWI 0` (the simulator's halt) and point
+    // LR at it.
+    let mut program = bytes.clone();
+    program.extend_from_slice(&0xEF00_0000u32.to_le_bytes());
+    let mut sim = Arm7TdmiSimulator::new();
+    sim.load(&program, 0, InstructionSet::Arm).expect("loads");
+    sim.write_register(14, bytes.len() as u32).unwrap();
+    for _ in 0..64 {
+        sim.step().expect("runs");
+        if sim.state().halted {
+            break;
+        }
+    }
+    assert!(sim.state().halted);
+    assert_eq!(sim.read_register(0).unwrap(), 42);
+}
+
+#[test]
+fn arm1_starts_in_main() {
+    let bytes = image(TWO_FUNCTIONS, compile_file_to_arm1_bin);
+    let mut cpu = arm1_simulator::ARM1::new(4096);
+    cpu.load_program(&bytes, 0);
+    cpu.run(64);
+    assert!(cpu.halted());
+    assert_eq!(cpu.read_register(0), 42);
+}
+
+#[test]
+fn mos6502_starts_in_main() {
+    let bytes = image(TWO_FUNCTIONS, compile_file_to_mos6502_bin);
+    let mut sim = mos6502_simulator::Mos6502Simulator::new(65536);
+    sim.load_program(&bytes).unwrap();
+    assert!(sim.run_loaded_with_limit(64).unwrap().halted);
+    assert_eq!(sim.a, 42);
+}
+
+#[test]
+fn m68000_starts_in_main() {
+    let bytes = image(TWO_FUNCTIONS, compile_file_to_m68k_bin);
+    let mut sim = m68k_simulator::M68kSimulator::new(65536);
+    sim.run(&bytes);
+    assert!(sim.halted);
+    assert_eq!(sim.d[0], 42);
+}
+
+#[test]
+fn mips_r2000_starts_in_main() {
+    let bytes = image(TWO_FUNCTIONS, compile_file_to_mips_r2000_bin);
+    let mut sim = mips_r2000_simulator::MipsR2000Simulator::new(65536);
+    sim.load_program(&bytes);
+    // `ADDIU $v0` then `JR $ra`, which is a return rather than a halt.
+    assert_eq!(sim.run_loaded_with_limit(2).steps, 2);
+    assert_eq!(sim.regs.read(2), 42);
+}
+
+#[test]
+fn z80_starts_in_main() {
+    let bytes = image(TWO_FUNCTIONS, compile_file_to_z80_bin);
+    let mut sim = z80_simulator::Z80Simulator::new(65536);
+    sim.load_program(&bytes).unwrap();
+    assert!(sim.run_loaded_with_limit(64).unwrap().halted);
+    assert_eq!(sim.regs.a, 42);
+}
+
+#[test]
+fn intel8051_starts_in_main() {
+    let bytes = image(TWO_FUNCTIONS, compile_file_to_intel8051_bin);
+    let mut sim = intel8051_simulator::Intel8051Simulator::new();
+    sim.load_program(&bytes, 0);
+    assert!(sim.run_loaded_with_limit(64).halted);
+    assert_eq!(sim.acc(), 42);
+}
+
+#[test]
+fn intel8086_starts_in_main() {
+    let bytes = image(TWO_FUNCTIONS, compile_file_to_intel8086_bin);
+    let mut sim = intel8086_simulator::Intel8086Simulator::new(65536);
+    sim.load_program(&bytes);
+    assert!(sim.run_loaded_with_limit(64).halted);
+    assert_eq!(sim.ax & 0xFF, 42);
+}
+
+#[test]
+fn intel8080_starts_in_main() {
+    let bytes = image(TWO_FUNCTIONS, compile_file_to_intel8080_bin);
+    let mut sim = intel8080_simulator::Intel8080Simulator::new(65536);
+    sim.load_program(&bytes).unwrap();
+    assert!(sim.run_loaded_with_limit(64).unwrap().halted);
+    assert_eq!(sim.regs.a, 42);
+}
+
+#[test]
+fn sparc_v8_starts_in_main() {
+    let bytes = image(TWO_FUNCTIONS, compile_file_to_sparc_v8_bin);
+    let mut sim = sparc_v8_simulator::SparcV8Simulator::new(65536);
+    sim.load_program(&bytes);
+    assert!(sim.run_loaded_with_limit(64).halted);
+    assert_eq!(sim.regs.read(8), 42);
+}
+
+/// The 4004 is a 4-bit machine, so its constants stop at 15.
+#[test]
+fn intel4004_starts_in_main() {
+    let bytes = image(NIBBLE_FUNCTIONS, compile_file_to_intel4004_bin);
+    let mut sim = intel4004_simulator::Intel4004Simulator::new(4096);
+    sim.load_program(&bytes).expect("fits ROM");
+    // The return is `JUN 0x000` (0x40 0x00); stop when it is reached.
+    for _ in 0..64 {
+        if bytes[sim.pc..].starts_with(&[0x40, 0x00]) {
+            assert_eq!(sim.snapshot().accumulator, 9);
+            return;
+        }
+        sim.step().expect("runs");
+    }
+    panic!("never reached the return");
+}
+
+#[test]
+fn ibm704_starts_in_main() {
+    let bytes = image(TWO_FUNCTIONS, compile_file_to_ibm704_bin);
+    let state = ibm704_simulator::IBM704Simulator::new()
+        .execute(&bytes, 64)
+        .expect("runs and halts")
+        .final_state;
+    assert!(state.halted);
+    assert_eq!(state.accumulator_magnitude, 42);
+}
+
+/// RISC-V already linked the entry function first; this keeps it so.
+#[test]
+fn rv32i_starts_in_main() {
+    let bytes = image(TWO_FUNCTIONS, compile_file_to_riscv32_bin);
+    let result = riscv_backend::run_binary(&bytes, &[]).expect("runs");
+    assert_eq!(result.return_value, 42);
+}
+
+/// `ge225-simulator` cannot run `ge225-encoder` output (a recorded gap in
+/// `iir-sim-targets.json`), so only the layout is checked.
+#[test]
+fn ge225_places_main_first() {
+    assert_main_is_first(compile_file_to_ge225_bin);
+}
+
+/// Every flat target reports the entry at offset 0, whatever the declaration
+/// order, and still emits the helper after it.
+#[test]
+fn every_flat_target_reports_the_entry_at_offset_zero() {
+    let module = compile_source_to_iir(Language::Twig, NIBBLE_FUNCTIONS, "p").expect("frontend");
+    let declared: Vec<&str> = module.functions.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(
+        declared,
+        ["f", "main"],
+        "the premise: `main` is declared last"
+    );
+    for target in ALL_FLAT_TARGETS {
+        let image = lower_iir_to_flat_image(&module, target).expect("lowering");
+        assert_eq!(image.entry_offset, 0, "{target:?}");
+        assert_eq!(
+            image.function_offsets[0],
+            ("main".to_string(), 0),
+            "{target:?}"
+        );
+        assert_eq!(image.function_offsets[1].0, "f", "{target:?}");
+        assert!(image.function_offsets[1].1 > 0, "{target:?}");
+    }
+}
+
+/// Without an entry function, any order would start somewhere arbitrary.
+#[test]
+fn several_functions_and_no_entry_is_refused() {
+    let mut module = compile_source_to_iir(Language::Twig, TWO_FUNCTIONS, "p").expect("frontend");
+    module.entry_point = Some("absent".into());
+    for target in ALL_FLAT_TARGETS {
+        let error = lower_iir_to_flat_image(&module, target).expect_err("refused");
+        assert!(
+            error.to_string().contains("\"absent\""),
+            "{target:?}: {error}"
+        );
+    }
+}
+
+/// The Z80's `JP nn` is absolute and counts from the start of the function, so
+/// `main`'s branches are only right when `main` is at byte 0.  Twig's `if`
+/// does not lower here yet, so the module is written as IIR, in Twig's order:
+/// helper first, `main` last.
+#[test]
+fn z80_and_intel8086_branches_in_main_land_after_a_helper() {
+    let ins = |op: &str, dest: Option<&str>, srcs: Vec<Operand>, ty: &str| {
+        IIRInstr::new(op, dest.map(str::to_string), srcs, ty)
+    };
+    let var = |name: &str| Operand::Var(name.into());
+    let ret_const = |value: i64| {
+        [
+            ins("const", Some("v"), vec![Operand::Int(value)], "u8"),
+            ins("ret", None, vec![var("v")], "u8"),
+        ]
+    };
+    let mut body = vec![
+        ins("const", Some("c"), vec![Operand::Bool(true)], "bool"),
+        ins("jmp_if_true", None, vec![var("c"), var("yes")], "void"),
+    ];
+    body.extend(ret_const(9));
+    body.push(ins("label", None, vec![var("yes")], "void"));
+    body.extend(ret_const(42));
+
+    let mut module = IIRModule::new("branch", "test");
+    let helper = ret_const(7).to_vec();
+    module
+        .functions
+        .push(IIRFunction::new("f", vec![], "u8", helper));
+    module
+        .functions
+        .push(IIRFunction::new("main", vec![], "u8", body));
+    module.entry_point = Some("main".into());
+
+    let bytes = lower_iir_to_flat_image(&module, FlatTarget::Z80)
+        .unwrap()
+        .bytes;
+    let mut sim = z80_simulator::Z80Simulator::new(65536);
+    sim.load_program(&bytes).unwrap();
+    assert!(sim.run_loaded_with_limit(200).unwrap().halted);
+    assert_eq!(sim.regs.a, 42);
+
+    let bytes = lower_iir_to_flat_image(&module, FlatTarget::Intel8086)
+        .unwrap()
+        .bytes;
+    let mut sim = intel8086_simulator::Intel8086Simulator::new(65536);
+    sim.load_program(&bytes);
+    assert!(sim.run_loaded_with_limit(200).halted);
+    assert_eq!(sim.ax & 0xFF, 42);
+}

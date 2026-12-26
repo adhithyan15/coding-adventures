@@ -2072,12 +2072,14 @@ fn end_to_end_ibm704_relocates_later_function_literals() {
     assert_eq!(
         ibm704_encoder::unpack_words(&bytes).unwrap(),
         vec![
+            // `main` is laid out first (#23023) ...
             ibm704_encoder::encode_cla(2),
             0,
-            1,
+            2,
+            // ... and `foo`, at word 3, addresses its own literal at word 5.
             ibm704_encoder::encode_cla(5),
             0,
-            2,
+            1,
         ]
     );
 }
