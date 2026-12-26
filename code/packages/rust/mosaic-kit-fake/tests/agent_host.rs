@@ -6,7 +6,9 @@ mod common;
 use common::*;
 use mosaic_agent::*;
 use mosaic_host_vectors::run::{DriveError, Driver, Progress};
-use mosaic_host_vectors::schema::{Action, Profile, Role, Step, StepOutcome, Target, VectorGrant};
+use mosaic_host_vectors::schema::{
+    Action, Fixture, Profile, Role, Step, StepOutcome, Target, VectorGrant,
+};
 use mosaic_kit_fake::{
     AgentDriver, ClockFault, InputDriver, Mounted, Press, RecordKind, RecordedBy, MAX_RECORDS,
 };
@@ -109,6 +111,10 @@ fn a_held_reference_lasts_one_vector() {
         mosaic_host_vectors::parse::parse(mosaic_host_vectors::corpus::HOST_BUTTON[0].1.as_bytes())
             .unwrap();
     let grant = VectorGrant::default();
+    let other = Fixture::Component {
+        component: "HostButton".into(),
+        props: mosaic_host_vectors::json::parse(r#"{"label":"Send","onClick":"onSend"}"#).unwrap(),
+    };
     let mut input = InputDriver::new(Clock::default(), Sink::default());
     let mut agent = AgentDriver::new(
         Clock::default(),
@@ -150,6 +156,13 @@ fn a_held_reference_lasts_one_vector() {
         assert_eq!(
             driver.perform(&act("Save", Action::Focus)),
             Ok(Progress::Done(StepOutcome::Done))
+        );
+        // "Save" was found just now. On the next screen there is no such
+        // name, and the old reference does not stand in for it.
+        driver.start(&other, Profile::Macos, &grant).unwrap();
+        assert_eq!(
+            driver.perform(&act("Save", Action::Invoke)),
+            Err(DriveError::Refused)
         );
     }
 }
