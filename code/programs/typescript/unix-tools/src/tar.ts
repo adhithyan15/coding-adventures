@@ -19,7 +19,7 @@
  *    - File size (12 bytes, octal ASCII)
  *    - Modification time (12 bytes, octal ASCII, Unix timestamp)
  *    - Checksum (8 bytes, octal ASCII)
- *    - Type flag (1 byte: '0'=file, '5'=directory)
+ *    - Type flag (1 byte: '0'=file, '2'=symbolic link, '5'=directory)
  *    - Link name (100 bytes)
  *    - ... plus other fields up to 512 bytes total
  *
@@ -47,7 +47,7 @@
  *     124     12    File size (octal)
  *     136     12    Modification time (octal, Unix epoch)
  *     148     8     Header checksum
- *     156     1     Type flag ('0'=file, '5'=directory)
+ *     156     1     Type flag ('0'=file, '2'=link, '5'=directory)
  *     157     100   Link name
  *     257     6     Magic ("ustar")
  *     263     2     Version ("00")
@@ -73,6 +73,7 @@ import { Parser } from "./unix-parser.js";
 import {
   assertNoSymlink,
   assertAllowedType,
+  assertFitsHeader,
   assertSafeName,
   resolveInside,
   type PathInspector,
@@ -98,6 +99,9 @@ const USTAR_MAGIC = "ustar";
 
 /** Type flag for regular files. */
 const TYPE_FILE = "0";
+
+/** Type flag for symbolic links. */
+const TYPE_SYMLINK = "2";
 
 /** Type flag for directories. */
 const TYPE_DIRECTORY = "5";
@@ -339,6 +343,20 @@ export function parseHeaderBlock(buf: Buffer): TarHeader | null {
   };
 }
 
+/**
+ * Read a file that `lstat` said was a regular file. `O_NOFOLLOW` covers the
+ * moment in between, when it could have been swapped for a link.
+ */
+function readWithoutFollowing(filePath: string): Buffer {
+  const { O_RDONLY, O_NOFOLLOW } = fs.constants;
+  const fd = fs.openSync(filePath, O_RDONLY | (O_NOFOLLOW ?? 0));
+  try {
+    return fs.readFileSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Business Logic: Create a tar archive.
 // ---------------------------------------------------------------------------
@@ -350,6 +368,12 @@ export function parseHeaderBlock(buf: Buffer): TarHeader | null {
  * header blocks and data blocks for each one. Directories are
  * recursively included.
  *
+ * A symbolic link is archived *as a link*: its header records where it points,
+ * and nothing at the other end is opened, whether it was named on the command
+ * line or found inside a directory. Following it would copy files the user
+ * never named into the archive (CWE-59), and a link back up the tree would
+ * recurse for ever. This is GNU tar's default.
+ *
  * The archive format:
  *     [header1][data1...][header2][data2...][zero][zero]
  *
@@ -357,6 +381,7 @@ export function parseHeaderBlock(buf: Buffer): TarHeader | null {
  * @param baseDir   Base directory to resolve relative paths from.
  * @param verbose   Whether to return file names for verbose output.
  * @returns         An object with the archive buffer and list of archived names.
+ * @throws          If a name or link target does not fit a header unchanged.
  *
  * @example
  * ```ts
@@ -374,11 +399,29 @@ export function createArchive(
 
   function addFile(filePath: string, archiveName: string): void {
     const fullPath = path.resolve(baseDir, filePath);
-    const stat = fs.statSync(fullPath);
+    // lstat, not stat: ask about this entry, not about what it points to.
+    const stat = fs.lstatSync(fullPath);
 
-    if (stat.isDirectory()) {
+    if (stat.isSymbolicLink()) {
+      const linkname = fs.readlinkSync(fullPath);
+      assertFitsHeader(archiveName, "a file name");
+      assertFitsHeader(linkname, "a link target");
+
+      blocks.push(createHeaderBlock({
+        name: archiveName,
+        mode: stat.mode & 0o7777,
+        uid: stat.uid,
+        gid: stat.gid,
+        size: 0,
+        mtime: Math.floor(stat.mtimeMs / 1000),
+        typeflag: TYPE_SYMLINK,
+        linkname,
+      }));
+      entries.push(archiveName);
+    } else if (stat.isDirectory()) {
       // Add directory entry.
       const dirName = archiveName.endsWith("/") ? archiveName : archiveName + "/";
+      assertFitsHeader(dirName, "a file name");
       const header: TarHeader = {
         name: dirName,
         mode: stat.mode & 0o7777,
@@ -400,7 +443,8 @@ export function createArchive(
       }
     } else if (stat.isFile()) {
       // Add file entry.
-      const content = fs.readFileSync(fullPath);
+      assertFitsHeader(archiveName, "a file name");
+      const content = readWithoutFollowing(fullPath);
 
       const header: TarHeader = {
         name: archiveName,
@@ -543,16 +587,20 @@ function removeExisting(filePath: string): void {
  * file; a FIFO makes `open` wait for a reader. So the old name is removed
  * first, and `O_EXCL` insists that this call creates the new file.
  * `O_NOFOLLOW` additionally refuses a symbolic link (Windows has no such
- * flag, hence the `?? 0`). Permissions are set through the open descriptor,
- * because `chmod` on a path would follow a link.
+ * flag, hence the `?? 0`).
+ *
+ * The file is *born* with the archive's permission bits, less the umask, so a
+ * private key is never readable by others, not even briefly. With
+ * `exactMode`, the umask is then undone through the open descriptor (`chmod`
+ * on a path would follow a link).
  */
-function writeNewFile(filePath: string, data: Buffer, mode: number | null): void {
+function writeNewFile(filePath: string, data: Buffer, mode: number, exactMode: boolean): void {
   removeExisting(filePath);
   const { O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW } = fs.constants;
-  const fd = fs.openSync(filePath, O_WRONLY | O_CREAT | O_EXCL | (O_NOFOLLOW ?? 0));
+  const fd = fs.openSync(filePath, O_WRONLY | O_CREAT | O_EXCL | (O_NOFOLLOW ?? 0), mode);
   try {
     fs.writeFileSync(fd, data);
-    if (mode !== null) {
+    if (exactMode) {
       try {
         fs.fchmodSync(fd, mode);
       } catch {
@@ -700,7 +748,8 @@ export function extractArchive(
       writeNewFile(
         fullPath,
         data || Buffer.alloc(0),
-        opts.preservePermissions ? mode & PERMISSION_MASK : null
+        mode & PERMISSION_MASK,
+        opts.preservePermissions
       );
     }
 
@@ -709,6 +758,26 @@ export function extractArchive(
 
   return extracted;
 }
+
+// ---------------------------------------------------------------------------
+// Options that tar.json accepts but this program does not implement.
+// ---------------------------------------------------------------------------
+
+/**
+ * Flag id to spelling. Ignoring one of these would do something other than
+ * what was asked: `--exclude` would archive the very file it named, `-z`
+ * would write an uncompressed archive, `-h` would not follow links.
+ */
+const UNIMPLEMENTED_FLAGS: ReadonlyArray<[string, string]> = [
+  ["append", "-r/--append"],
+  ["update", "-u/--update"],
+  ["gzip", "-z/--gzip"],
+  ["bzip2", "-j/--bzip2"],
+  ["xz", "-J/--xz"],
+  ["dereference", "-h/--dereference"],
+  ["exclude", "--exclude"],
+  ["wildcards", "--wildcards"],
+];
 
 // ---------------------------------------------------------------------------
 // Main: parse args via CLI Builder, then run tar.
@@ -743,6 +812,15 @@ function main(): void {
 
   const flags = result.flags || {};
   const args = result.arguments || {};
+
+  for (const [id, spelling] of UNIMPLEMENTED_FLAGS) {
+    const value = flags[id];
+    // A repeatable flag that was not given is an empty list.
+    if (Array.isArray(value) ? value.length > 0 : value) {
+      process.stderr.write(`tar: ${spelling} is not supported\n`);
+      process.exit(2);
+    }
+  }
 
   // Determine operation.
   let operation: "create" | "extract" | "list";

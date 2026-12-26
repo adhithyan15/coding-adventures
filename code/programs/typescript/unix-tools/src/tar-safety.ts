@@ -72,6 +72,27 @@ function refuse(reason: string, name: string): Error {
   return new Error(`refusing ${reason}: ${JSON.stringify(name)}`);
 }
 
+/** A ustar header gives a name, and a link target, 100 bytes each. */
+const NAME_FIELD_BYTES = 100;
+
+/**
+ * Check that a name can be written into a header exactly as it is.
+ *
+ * A header field is a fixed 100 bytes, and this tool reads and writes it as
+ * ASCII. Cutting a long name short, or dropping the high bits of "é", would
+ * archive the file under a *different* name -- possibly one another file
+ * already has. So both are errors. (NUL ends the field early.)
+ *
+ * @param value  An entry name or a link target.
+ * @param what   What it is, for the message.
+ */
+export function assertFitsHeader(value: string, what: string): void {
+  if (/[^\x01-\x7f]/.test(value)) throw refuse(`a non-ASCII or NUL character in ${what}`, value);
+  if (value.length > NAME_FIELD_BYTES) {
+    throw refuse(`${what} longer than ${NAME_FIELD_BYTES} bytes`, value);
+  }
+}
+
 /**
  * Check an entry name as text, before it is ever turned into a path.
  *

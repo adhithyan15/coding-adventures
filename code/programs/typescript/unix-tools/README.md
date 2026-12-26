@@ -28,6 +28,18 @@ npx tsx src/tar.ts -tf archive.tar             # list
 npx tsx src/tar.ts -xf archive.tar -C outdir   # extract
 ```
 
+`-c` stores a symbolic link as a link (GNU tar's default) and never follows
+it. The result is a valid tar archive, but `unix-tools` will not extract one
+that contains links; GNU or BSD tar will (see #23044). `-c` also fails, rather
+than truncate or alter anything, on a name or link target that is longer than
+100 bytes or is not ASCII. Long names and UTF-8 are tracked in #23044.
+
+These options are accepted by the parser but not implemented, and are refused
+with exit status 2: `-r`, `-u`, `-z`, `-j`, `-J`, `-h`/`--dereference`,
+`--exclude`, `--wildcards`. Use `--help`, not `-h`, for help.
+
+New files get the archive's `0777` permission bits, less your umask.
+
 An archive is untrusted input, so `-x` checks it before writing anything, and
 rejects the whole archive (exit status 2, nothing written) if:
 

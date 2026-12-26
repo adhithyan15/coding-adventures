@@ -87,6 +87,13 @@
       "value_name": "DIR"
     },
     {
+      "id": "dereference",
+      "short": "h",
+      "long": "dereference",
+      "description": "Follow symbolic links (not supported)",
+      "type": "boolean"
+    },
+    {
       "id": "exclude",
       "long": "exclude",
       "description": "Exclude files matching PATTERN",

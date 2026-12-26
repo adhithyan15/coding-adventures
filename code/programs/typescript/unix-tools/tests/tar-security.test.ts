@@ -25,7 +25,12 @@ import { execFileSync } from "node:child_process";
 import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import { createHeaderBlock, extractArchive } from "../src/tar.js";
+import {
+  createArchive,
+  createHeaderBlock,
+  extractArchive,
+  listArchive,
+} from "../src/tar.js";
 import { assertNoSymlink, resolveInside, type PathInspector } from "../src/tar-safety.js";
 
 interface Entry {
@@ -277,9 +282,18 @@ describe.skipIf(!posix)("CWE-59: what is already on disk is replaced, not writte
   });
 
   it("replaces a planted FIFO instead of blocking on it", () => {
-    execFileSync("mkfifo", [path.join(out, "f")]);
-    extract(archive({ name: "f", body: "new" }));
-    expect(fs.lstatSync(path.join(out, "f")).isFile()).toBe(true);
+    const fifo = path.join(out, "f");
+    execFileSync("mkfifo", [fifo], { timeout: 10_000 });
+    // Opening a FIFO for writing blocks until there is a reader, and a blocked
+    // synchronous call cannot be timed out. Being that reader ourselves means
+    // an extractor that does open it returns, and the assertion below fails.
+    const reader = fs.openSync(fifo, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+    try {
+      extract(archive({ name: "f", body: "new" }));
+      expect(fs.lstatSync(fifo).isFile()).toBe(true);
+    } finally {
+      fs.closeSync(reader);
+    }
   });
 
   it("still keeps an existing file with keep-old-files", () => {
@@ -291,6 +305,11 @@ describe.skipIf(!posix)("CWE-59: what is already on disk is replaced, not writte
 
 describe.skipIf(!posix)("CWE-732: preserved permissions are limited", () => {
   const bits = (p: string) => fs.statSync(p).mode & 0o7777;
+
+  it("creates a private file as private, even without -p", () => {
+    extract(archive({ name: "key", body: "k", mode: 0o600 }));
+    expect(bits(path.join(out, "key"))).toBe(0o600);
+  });
 
   it("applies no setuid, setgid or sticky bit", () => {
     extract(
@@ -311,7 +330,7 @@ describe.skipIf(!posix)("CWE-732: preserved permissions are limited", () => {
   });
 });
 
-describe("only regular files and directories are extracted", () => {
+describe("CWE-20: only regular files and directories are extracted", () => {
   const refused: Array<[string, string]> = [
     ["a character device", "3"],
     ["a block device", "4"],
@@ -347,7 +366,7 @@ describe("only regular files and directories are extracted", () => {
   });
 });
 
-describe("a filesystem conflict is not all-or-nothing", () => {
+describe("CWE-460: a filesystem conflict is not all-or-nothing", () => {
   it("keeps the entries written before the one that fails", () => {
     const data = archive(
       { name: "first", body: "1" },
@@ -359,7 +378,7 @@ describe("a filesystem conflict is not all-or-nothing", () => {
   });
 });
 
-describe("the tar command passes its file operands on", () => {
+describe("CWE-20: the tar command acts on exactly what it was given", () => {
   const packageDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
   /** Run the real program. VITEST is blanked so that its `main()` runs. */
@@ -367,7 +386,7 @@ describe("the tar command passes its file operands on", () => {
     return execFileSync(
       process.execPath,
       [path.join(packageDir, "node_modules/tsx/dist/cli.mjs"), path.join(packageDir, "src/tar.ts"), ...args],
-      { env: { ...process.env, VITEST: "" }, encoding: "utf-8" },
+      { env: { ...process.env, VITEST: "" }, encoding: "utf-8", stdio: "pipe", timeout: 20_000 },
     );
   }
 
@@ -381,5 +400,117 @@ describe("the tar command passes its file operands on", () => {
 
     tar("-xf", file, "-C", out, "ok");
     expect(fs.readdirSync(out)).toEqual(["ok"]);
-  }, 30_000);
+  }, 60_000);
+
+  const unimplemented = [
+    ["--exclude=ok"],
+    ["-z"],
+    ["-j"],
+    ["-J"],
+    ["-h"],
+    ["--dereference"],
+    ["--wildcards"],
+  ];
+
+  for (const [flag] of unimplemented) {
+    it(`refuses ${flag} instead of ignoring it`, () => {
+      fs.writeFileSync(path.join(outside, "ok"), "ok");
+      const file = path.join(sandbox, "a.tar");
+      expect(() => tar(flag, "-cf", file, "-C", outside, "ok")).toThrow(/is not supported/);
+      expect(fs.existsSync(file)).toBe(false);
+    }, 30_000);
+  }
+
+  for (const flag of ["-r", "-u"]) {
+    it(`refuses the unimplemented operation ${flag}`, () => {
+      expect(() => tar(flag, "-f", path.join(sandbox, "a.tar"), "x")).toThrow(/is not supported/);
+    }, 30_000);
+  }
+});
+
+describe.skipIf(!posix)("CWE-59: create stores symbolic links and never follows them", () => {
+  // `outside` plays the part of everything the user did not ask to archive.
+  let tree: string;
+
+  beforeEach(() => {
+    tree = path.join(sandbox, "tree");
+    fs.mkdirSync(tree);
+    fs.writeFileSync(path.join(outside, "secret"), "TOPSECRET");
+  });
+
+  const summary = (data: Buffer) =>
+    listArchive(data).map((e) => [e.name, e.typeflag, e.linkname, e.size]);
+
+  it("keeps a linked file's contents out of the archive", () => {
+    fs.symlinkSync("../outside/secret", path.join(tree, "innocent"));
+    const { buffer } = createArchive(["tree"], sandbox);
+    expect(buffer.includes("TOPSECRET")).toBe(false);
+    expect(summary(buffer)).toEqual([
+      ["tree/", "5", "", 0],
+      ["tree/innocent", "2", "../outside/secret", 0],
+    ]);
+  });
+
+  it("does not descend into a linked directory", () => {
+    fs.symlinkSync(outside, path.join(tree, "dir"));
+    const { buffer } = createArchive(["tree"], sandbox);
+    expect(buffer.includes("TOPSECRET")).toBe(false);
+    expect(listArchive(buffer).map((e) => e.name)).toEqual(["tree/", "tree/dir"]);
+  });
+
+  it("terminates on a directory cycle", () => {
+    fs.symlinkSync(".", path.join(tree, "loop"));
+    const { buffer } = createArchive(["tree"], sandbox);
+    expect(listArchive(buffer).map((e) => e.name)).toEqual(["tree/", "tree/loop"]);
+  });
+
+  it("stores a symlink operand as a link", () => {
+    fs.symlinkSync("outside", path.join(sandbox, "operand"));
+    const { buffer } = createArchive(["operand"], sandbox);
+    expect(buffer.includes("TOPSECRET")).toBe(false);
+    expect(summary(buffer)).toEqual([["operand", "2", "outside", 0]]);
+  });
+
+  it("stores a dangling link", () => {
+    fs.symlinkSync("nowhere", path.join(tree, "d"));
+    expect(summary(createArchive(["tree/d"], sandbox).buffer))
+      .toEqual([["tree/d", "2", "nowhere", 0]]);
+  });
+
+  it("refuses a link target that does not fit, or is not ASCII", () => {
+    fs.symlinkSync("t".repeat(101), path.join(tree, "long"));
+    fs.symlinkSync("caf\u00e9", path.join(tree, "accent"));
+    expect(() => createArchive(["tree/long"], sandbox)).toThrow(/100 bytes/);
+    expect(() => createArchive(["tree/accent"], sandbox)).toThrow(/non-ASCII/);
+  });
+
+  it("produces archives that this extractor declines", () => {
+    fs.symlinkSync("x", path.join(tree, "l"));
+    expect(() => extract(createArchive(["tree"], sandbox).buffer)).toThrow(/link entry/);
+  });
+});
+
+describe("CWE-20: create never truncates or rewrites a name", () => {
+  it("accepts exactly 100 bytes", () => {
+    const name = "n".repeat(100);
+    fs.writeFileSync(path.join(outside, name), "");
+    expect(listArchive(createArchive([name], outside).buffer)[0].name).toBe(name);
+  });
+
+  it("refuses a file name over 100 bytes", () => {
+    const name = "n".repeat(101);
+    fs.writeFileSync(path.join(outside, name), "");
+    expect(() => createArchive([name], outside)).toThrow(/100 bytes/);
+  });
+
+  it("refuses a directory whose trailing slash does not fit", () => {
+    const name = "n".repeat(100);
+    fs.mkdirSync(path.join(outside, name));
+    expect(() => createArchive([name], outside)).toThrow(/100 bytes/);
+  });
+
+  it("refuses a non-ASCII name", () => {
+    fs.writeFileSync(path.join(outside, "caf\u00e9"), "");
+    expect(() => createArchive(["."], outside)).toThrow(/non-ASCII/);
+  });
 });
