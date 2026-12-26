@@ -145,3 +145,68 @@ fn append_read_and_compact_faults() {
     drop(store);
     assert!(contents(&mut medium).is_empty());
 }
+
+/// Damage aimed at a record other than the first reaches only that record, and
+/// an empty record has no byte to damage. Either way a clean reopen shows what
+/// was written.
+#[test]
+fn damage_reaches_only_its_target() {
+    let mut medium = MemoryMedium::new(GEOMETRY);
+    let mut plan = Plan::new();
+    plan.queue(StoreOp::Read, StoreEffect::Damage { record: 0, byte: 3 });
+    plan.queue(StoreOp::Compact, StoreEffect::Damage { record: 1, byte: 0 });
+    let (mut store, _) = FaultyRecordStore::new(source(&mut medium), &mut plan)
+        .replay(&mut |_, _| {})
+        .unwrap();
+    let empty = store.append(b"").unwrap();
+    let mut out = vec![9];
+    store.read(empty, &mut out).unwrap();
+    assert!(out.is_empty());
+    let kept = [
+        store.append(b"aa").unwrap(),
+        store.append(b"bb").unwrap(),
+        store.append(b"cc").unwrap(),
+    ];
+    store.compact(&mut Keep(kept.to_vec())).unwrap();
+    drop(store);
+    assert_eq!(
+        contents(&mut medium),
+        [b"aa".to_vec(), vec![b'b' ^ 0x41, b'b'], b"cc".to_vec()]
+    );
+}
+
+/// With nothing left in the plan the fake is transparent; a snapshot entry can
+/// be damaged on replay like any other; the medium can be had back.
+#[test]
+fn an_unplanned_compact_passes_and_snapshot_entries_can_be_damaged() {
+    let mut medium = filled();
+    let mut positions = Vec::new();
+    let mut plan = Plan::new();
+    let (mut store, _) = FaultyRecordStore::new(source(&mut medium), &mut plan)
+        .replay(&mut |at, _| positions.push(at))
+        .unwrap();
+    store.compact(&mut Keep(positions)).unwrap();
+    drop(store);
+
+    let mut plan = Plan::new();
+    plan.queue(StoreOp::Replay, StoreEffect::Damage { record: 1, byte: 0 });
+    let mut seen = Vec::new();
+    FaultyRecordStore::new(source(&mut medium), &mut plan)
+        .replay(&mut |_, entry| {
+            assert!(matches!(entry, Entry::Snapshot(_)));
+            let Entry::Snapshot(bytes) = entry else {
+                return;
+            };
+            seen.push(bytes.to_vec());
+        })
+        .unwrap();
+    assert_eq!(seen, [b"one".to_vec(), vec![b't' ^ 0x41, b'w', b'o']]);
+    // Recovery: a clean source still has what was written.
+    assert_eq!(contents(&mut medium), [b"one".to_vec(), b"two".to_vec()]);
+
+    let (log, _) = record_log::Log::open(medium, LIMITS, &mut |_, _| {}).unwrap();
+    assert_eq!(
+        contents(&mut log.into_medium()),
+        [b"one".to_vec(), b"two".to_vec()]
+    );
+}

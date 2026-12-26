@@ -4,9 +4,10 @@
 mod common;
 
 use common::*;
+use fault_plan::FaultPlan;
 use record_log::{
-    Entry, Geometry, Log, LogError, LogLimits, LogMedium, Lsn, MediumError, MemoryMedium, Position,
-    RecordReader, SnapshotSource, Tail,
+    Entry, FaultyMedium, Geometry, Log, LogError, LogLimits, LogMedium, Lsn, MediumEffect,
+    MediumError, MediumOp, MemoryMedium, Position, RecordReader, SnapshotSource, Tail,
 };
 
 type Error = LogError<MediumError>;
@@ -483,4 +484,42 @@ fn salvage_needs_a_free_segment_to_fence_off_damage() {
     medium.flip_bit(0, 52, 0);
     let got = Log::open_salvage(&mut medium, limits, &mut |_, _| {}).map(|_| ());
     assert_eq!(got, Err(LogError::Full));
+}
+
+/// A torn segment takes no more records, so it offers no free space.
+#[test]
+fn a_torn_segment_offers_no_space() {
+    let mut medium = MemoryMedium::new(GEOMETRY);
+    let (mut log, _) = Log::open(&mut medium, LIMITS, &mut |_, _| {}).unwrap();
+    log.append(b"a").unwrap();
+    let whole = log.free_bytes();
+    drop(log);
+    medium.overwrite(0, 57, &[0]);
+    let (log, recovery) = Log::open(&mut medium, LIMITS, &mut |_, _| {}).unwrap();
+    assert_eq!(recovery.tail, Tail::Torn);
+    let spare = u64::from(GEOMETRY.segment_bytes - 32);
+    assert_eq!(
+        log.free_bytes(),
+        whole - (u64::from(GEOMETRY.segment_bytes) - 57)
+    );
+    assert_eq!(log.free_bytes() % spare, 0);
+}
+
+/// The fake medium keeps each segment's unsynced bytes apart, and stays dead.
+#[test]
+fn the_faulty_medium_tracks_segments_apart_and_stays_dead() {
+    let mut faults = FaultPlan::new();
+    faults.queue(MediumOp::Read, MediumEffect::CrashBefore);
+    let mut medium = FaultyMedium::new(MemoryMedium::new(GEOMETRY), faults);
+    medium.append(0, 0, b"lost").unwrap();
+    medium.append(1, 0, b"kept").unwrap();
+    medium.sync(1).unwrap();
+    let mut buf = [0; 4];
+    assert_eq!(medium.read(0, 0, &mut buf), Err(MediumError::Crashed));
+    assert_eq!(medium.read(0, 0, &mut buf), Err(MediumError::Crashed));
+    assert_eq!(medium.sync(0), Err(MediumError::Crashed));
+    assert_eq!(medium.erase(1), Err(MediumError::Crashed));
+    let after = medium.reboot_keeping(&mut |_| false);
+    assert_eq!(&after.segment(0)[..4], &[0xFF; 4]);
+    assert_eq!(&after.segment(1)[..4], b"kept");
 }

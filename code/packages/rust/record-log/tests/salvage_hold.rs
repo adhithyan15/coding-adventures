@@ -496,3 +496,42 @@ fn salvage_marks_only_what_it_cut() {
     append(&mut medium, b"a");
     assert_eq!(salvage(&mut medium), Ok((vec![b"a".to_vec()], false)));
 }
+
+/// With no valid prefix, only an empty marker is taken for one left by an
+/// earlier attempt. Flagged segments that hold records, or that are a
+/// snapshot, are old data and are dropped with the rest.
+#[test]
+fn old_flagged_segments_are_not_taken_for_the_mark() {
+    let lost = [header(0, 3, 2, 0), record(3, DATA, 1, b"a")].concat();
+    for (name, old) in [
+        ("another generation chain", header(SALVAGED, 6, 5, 32)),
+        ("a snapshot", header(SALVAGED | SNAPSHOT, 7, 0, 0)),
+        (
+            "a record",
+            [header(SALVAGED, 8, 0, 0), record(8, DATA, 2, b"z")].concat(),
+        ),
+    ] {
+        let mut medium = image(GEOMETRY, &[lost.clone(), old]);
+        assert_eq!(salvage(&mut medium), Ok((vec![], true)), "{name}");
+        let headers = (0..GEOMETRY.segments)
+            .filter(|&s| medium.segment(s).starts_with(b"RLG1"))
+            .count();
+        assert_eq!(headers, 1, "{name}: only the new marker is left");
+        append(&mut medium, b"hold");
+        assert_eq!(look(&medium), Ok((vec![b"hold".to_vec()], false)), "{name}");
+    }
+}
+
+/// Once the caller has appended, later rollover into unflagged segments is an
+/// ordinary log again.
+#[test]
+fn rollover_after_the_hold_is_unflagged_and_clean() {
+    let mut medium = salvaged_log();
+    let (mut log, _) = Log::open(&mut medium, LIMITS, &mut |_, _| {}).unwrap();
+    for r in *b"xyz" {
+        log.append(&[r; 40]).unwrap();
+    }
+    drop(log);
+    let (entries, salvaged) = look(&medium).unwrap();
+    assert_eq!((entries.len(), salvaged), (4, false));
+}

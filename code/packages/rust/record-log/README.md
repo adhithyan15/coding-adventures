@@ -118,9 +118,15 @@ Nothing here is proved; recovery is `not-yet-provable` and rests on testing.
   heap budgets per case.
 - `tests/hostile.rs`: hand-encoded images (an independent encoder of the
   format), impossible geometries, exhausted counters.
-- Coverage of `src/` without the property tests (rustc LLVM instrumentation, the
-  method in `hnl-builder/README.md`): lines 97.3% (1040/1069, the misses
-  include `crc.rs`'s own test module), branches 93.5% (230/246).
+- `tests/salvage_hold.rs`, `tests/torn_warning.rs`: the salvage mark and the
+  torn-tail warning, under a fault at every medium call.
+- Coverage of `src/` (`cargo llvm-cov --branch`, all tests): lines 97.9%,
+  branches 94.8% (290/306) as `llvm-cov` counts them, short of the 95% bar.
+  Counting each source branch once across instantiations it is 300/306; the six
+  not taken are defensive or reachable only by a test mutant. No CRC miter or
+  Warrant proof (DQ00 E5) exists: a labelled exemption.
+- Owner-only file modes (DQ00) belong to a file adapter, `record-log-fs`, which
+  does not exist yet. This crate has no file I/O and enforces no modes.
 
 ## Weakness matrix
 
