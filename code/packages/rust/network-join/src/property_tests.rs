@@ -461,6 +461,33 @@ fn nj11_scans_leave_the_back_off_alone() {
     );
 }
 
+/// NJ-P12: a refused request does not drop a waiting restore.
+#[test]
+fn nj12_a_refusal_keeps_the_restore() {
+    holds_and_kills(
+        |&c| {
+            let (mut join, clock) = healthy();
+            join.station().access(0).expect("present").up = false;
+            join.restore(Some(&wanted())).expect("accepted");
+            run(&mut join, &clock, 100 + c % 1_000);
+            match c % 2 {
+                0 => join.address().release_fails = true,
+                _ => join.station().leave_fails = true,
+            }
+            let refused = match c / 2 % 3 {
+                0 => join.begin(&wanted(), Checks::NONE),
+                1 => join.restore(None),
+                _ => join.leave(),
+            };
+            join.address().release_fails = false;
+            join.station().leave_fails = false;
+            join.station().access(0).expect("present").up = true;
+            refused.is_err() && run(&mut join, &clock, 20_000).contains(&JoinEvent::Restored)
+        },
+        on(|f| f.abandons_before_refusing = true),
+    );
+}
+
 /// One random operation or fault.
 fn operate(join: &mut Join, clock: &SimClock, r: &mut SplitMix64) -> Option<bool> {
     let pick = r.next_u64();

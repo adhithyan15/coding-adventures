@@ -7,4 +7,5 @@
 - Deadlines are judged before events, a candidate's whole join is bounded, and
   only a port expected to speak may block.
 - `recheck` and `Rechecked` test a joined network again before a commit.
+- A refused request leaves a waiting restore and a running join as they were.
 - A scan no longer restarts a waiting restore's back-off.

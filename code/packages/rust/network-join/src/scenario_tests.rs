@@ -757,6 +757,9 @@ fn a_leave_that_fails() {
             _ => join.leave(),
         };
         assert_eq!(refused, Err(JoinError::RadioFault));
+        // The address was given up, so the joined network is lost.
+        assert!(matches!(join.next_event(Wait::NoWait),
+            Ok(Some(JoinEvent::Lost(f))) if f.error == ErrorCode::RadioFault));
         assert_eq!(join.next_event(Wait::NoWait), Err(JoinError::RadioFault));
         assert_eq!(join.restore(Some(&wanted())), Err(JoinError::RadioFault));
         assert_eq!(join.station().joins, 1);
@@ -1115,4 +1118,72 @@ fn weak_signal_and_late_words_of_the_radio() {
         warnings: Warnings::WEAK_SIGNAL,
     };
     assert_eq!(results(&said), [expected]);
+}
+
+fn each_request(join: &mut Join) -> [Result<(), JoinError>; 3] {
+    [
+        join.begin(&wanted(), Checks::NONE),
+        join.restore(Some(&wanted())),
+        join.leave(),
+    ]
+}
+
+/// A refused request leaves a waiting restore waiting, and a join running.
+#[test]
+fn a_refused_request_changes_nothing() {
+    for release in [true, false] {
+        let set = |join: &mut Join, on| match release {
+            true => join.address().release_fails = on,
+            false => join.station().leave_fails = on,
+        };
+        let error = match release {
+            true => JoinError::Internal,
+            false => JoinError::RadioFault,
+        };
+        // A committed restore, waiting: it still retries and succeeds.
+        let (mut join, clock) = healthy();
+        join.station().access(0).unwrap().up = false;
+        join.restore(Some(&wanted())).unwrap();
+        run(&mut join, &clock, 100);
+        set(&mut join, true);
+        assert_eq!(each_request(&mut join), [Err(error); 3]);
+        assert_eq!(run(&mut join, &clock, 100), []);
+        set(&mut join, false);
+        join.station().access(0).unwrap().up = true;
+        assert_eq!(run(&mut join, &clock, 6_000), [JoinEvent::Restored]);
+        // A candidate before it has an address: it goes on and joins.
+        let (mut join, clock) = healthy();
+        join.station().delay = Duration::from_secs(1);
+        join.begin(&wanted(), Checks::NONE).unwrap();
+        set(&mut join, true);
+        assert_eq!(join.restore(None), Err(error));
+        assert_eq!(join.leave(), Err(error));
+        let said = run(&mut join, &clock, 3_000);
+        assert!(matches!(results(&said)[..], [JoinEvent::Joined { .. }]));
+    }
+}
+
+/// With an address already given up, or a radio that has ended, a refusal
+/// cannot leave things as they were: it says what became of them.
+#[test]
+fn a_refusal_that_cannot_keep_things_says_so() {
+    let (mut join, clock) = healthy();
+    join.address().delay = Duration::from_secs(1);
+    join.begin(&wanted(), Checks::NONE).unwrap();
+    run(&mut join, &clock, 100);
+    join.station().leave_fails = true;
+    assert_eq!(join.leave(), Err(JoinError::RadioFault));
+    let said = run(&mut join, &clock, 100);
+    assert_eq!(failed_with(results(&said)[0]).0, ErrorCode::RadioFault);
+    // A radio that ended while a restore waited: the restore is kept.
+    let (mut join, clock) = healthy();
+    join.station().access(0).unwrap().up = false;
+    join.restore(Some(&wanted())).unwrap();
+    run(&mut join, &clock, 100);
+    join.station().reset = true;
+    assert_eq!(join.restore(None), Err(JoinError::RadioFault));
+    let mut fresh = FakeStation::new(clock.clone());
+    fresh.add(Access::new(b"lab", Security::Wpa2Personal, PASS));
+    join.replace_station(fresh);
+    assert_eq!(run(&mut join, &clock, 6_000), [JoinEvent::Restored]);
 }

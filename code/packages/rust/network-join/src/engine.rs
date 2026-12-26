@@ -197,17 +197,46 @@ impl<S: StationPort, A: AddressPort, C: MonoClock> Joiner<S, A, C> {
         }
     }
 
-    /// Drop everything for a new request. It goes no further unless the old
-    /// link and address are really gone.
+    /// Make way for a new request, or refuse it and change nothing.
+    ///
+    /// The old address and link must really be gone first. The address goes
+    /// first, so that a stack that keeps it costs nothing. If the radio then
+    /// will not leave, what was in progress goes on, unless it cannot: the
+    /// radio has ended, or the address it needs has just been given up. Then
+    /// it ends as a radio fault, and a committed restore is kept and retried.
     fn clear(&mut self) -> Result<(), JoinError> {
-        self.abandon();
-        if self.dead && !flawed!(ignores_failed_leave) {
-            return Err(JoinError::RadioFault);
+        if flawed!(abandons_before_refusing) {
+            self.abandon();
         }
-        self.released()
+        match self.address.release() {
+            Ok(()) => self.unreleased = false,
+            Err(_) if flawed!(ignores_release_failure) => {}
+            Err(_) => return Err(JoinError::Internal),
+        }
+        if let Err(error) = self.station.leave() {
+            if !flawed!(ignores_failed_leave) {
+                self.refused_leave(error);
+                return Err(JoinError::RadioFault);
+            }
+        }
+        self.abandon();
+        Ok(())
     }
 
-    /// End whatever is in progress, telling the caller how it ended.
+    fn refused_leave(&mut self, error: PortError) {
+        let had_address = match self.phase {
+            Phase::Up(_) => true,
+            Phase::Joining(attempt) => attempt.stage >= Stage::Address,
+            Phase::Idle | Phase::Scanning { .. } | Phase::Waiting { .. } => false,
+        };
+        self.dead = error == PortError::Disconnected;
+        if self.dead || had_address {
+            self.end(ErrorCode::RadioFault, Confidence::Reported);
+        }
+    }
+
+    /// Report what an accepted request replaces, and forget it. The link and
+    /// address are already gone.
     fn abandon(&mut self) {
         match self.phase {
             Phase::Scanning { .. } => self.push(JoinEvent::ScanDone(ScanState::Failed)),
@@ -219,7 +248,7 @@ impl<S: StationPort, A: AddressPort, C: MonoClock> Joiner<S, A, C> {
         }
         self.phase = Phase::Idle;
         self.credentials = None;
-        self.disconnect();
+        self.pending = None;
     }
 
     fn attempt(&mut self, kind: Kind, checks: Checks, minimum: Security) {

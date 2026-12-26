@@ -43,7 +43,8 @@ assert_eq!(failure.error, ErrorCode::Network(NetworkError::NetworkNotFound));
 | Recheck | before a commit (PRV-P41): the address and each required check are tested again while the link holds. A failure or silence is `Err` and takes the link down |
 | Time | a deadline is judged before any answer is read; a candidate's whole join is bounded by 75 s, so a jump forward only expires things |
 | Blocking | only a port expected to speak may block; while both may, the stack blocks at most 100 ms and the radio not at all. Idle, nothing blocks: the caller paces |
-| Letting go | if the radio will not leave, or the stack will not release its address, the request is refused (`RadioFault`, `Internal`) and nothing new is joined |
+| Letting go | if the radio will not leave, or the stack will not release its address, the request is refused (`RadioFault`, `Internal`), nothing new is joined, and what was waiting or in progress goes on |
+| When it cannot go on | if the radio has ended, or the address was released before the radio refused to leave, a candidate fails or the joined network is lost as `RadioFault`; a committed restore is kept |
 | Security floor | unknown, weaker than asked, or WPA3 without protected management frames: left before any address step |
 | Limits | scan 15 s; stages 15, 10, 20, 5, 10, 10 s; restore 30 s |
 | Retries | a `Busy` port call: 3 tries, 100 ms apart. A candidate is never joined twice |
@@ -52,7 +53,10 @@ assert_eq!(failure.error, ErrorCode::Network(NetworkError::NetworkNotFound));
 | Radio reset | `RadioFault`; every call fails until `replace_station`. A candidate fails; a committed restore is retried on the new radio |
 | Bounds | 64 scan entries, 8 unread events, 64 events read from a port per call |
 
-The caller must keep calling `next_event`: nothing happens otherwise. A clock
+The caller must keep calling `next_event`: nothing happens otherwise. It must
+also pace those calls while the joiner is idle or waiting to restore: no port is
+expected to speak then, so `next_event` returns at once whatever `wait` says,
+and a bare loop would spin. A clock
 that stops stops every limit; detecting that belongs to the caller (PRV-P42).
 
 ## Numbers
