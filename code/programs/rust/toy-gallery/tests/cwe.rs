@@ -394,13 +394,20 @@ fn runner_for(djpeg: &str) -> SystemRunner {
 /// Runs a script just written. Another test's child can hold it open for a
 /// moment after we close it ("text file busy"), so a failed start is retried.
 fn run_script(runner: &SystemRunner) -> Result<ProcessOutput, RunError> {
+    run_retrying(runner, &request())
+}
+
+fn run_retrying(
+    runner: &SystemRunner,
+    request: &ProcessRequest<'_>,
+) -> Result<ProcessOutput, RunError> {
     for _ in 0..100 {
-        match runner.run(&request()) {
+        match runner.run(request) {
             Err(RunError::Spawn) => std::thread::sleep(std::time::Duration::from_millis(10)),
             other => return other,
         }
     }
-    runner.run(&request())
+    runner.run(request)
 }
 
 fn request() -> ProcessRequest<'static> {
@@ -445,22 +452,60 @@ fn cwe_426_a_tool_named_by_a_relative_path_is_not_run() {
     assert!(!marker.exists());
 }
 
-// Unix only: the decoder here has to print its environment, and the program
-// that does so is a `/bin/sh` script.
+/// A "decoder" that prints its environment: the program to run, the arguments
+/// to give it, and the variables that program creates for itself.
+struct Printer {
+    program: String,
+    args: &'static [&'static str],
+    own: &'static [&'static str],
+}
+
+/// A shell script running `env`. The shell sets the three names itself.
 #[cfg(unix)]
+fn environment_printer(dir: &std::path::Path) -> Printer {
+    Printer {
+        program: script(dir, "env", "exec /usr/bin/env"),
+        args: Tool::Djpeg.args(),
+        own: &["PWD", "SHLVL", "_"],
+    }
+}
+
+/// `cmd.exe /C set`, found through our own `SystemRoot` and named absolutely.
+/// Given an empty environment, `cmd` sets the three names itself.
+#[cfg(not(unix))]
+fn environment_printer(_: &std::path::Path) -> Printer {
+    let root = std::env::var_os("SystemRoot").unwrap();
+    let cmd = std::path::Path::new(&root).join("System32").join("cmd.exe");
+    Printer {
+        program: cmd.to_string_lossy().into_owned(),
+        args: &["/C", "set"],
+        own: &["COMSPEC", "PATHEXT", "PROMPT"],
+    }
+}
+
 #[test]
 fn cwe_426_a_tool_inherits_none_of_our_environment() {
     // A planted LD_PRELOAD, PATH or configuration variable must not reach a
-    // decoder. This test has a PATH, at least, that the child must not see.
-    assert!(std::env::var_os("PATH").is_some());
-    let dir = scratch("cwe426env");
-    let tool = script(&dir, "env", "exec /usr/bin/env");
-    let output = run_script(&runner_for(&tool)).unwrap();
+    // decoder. These two, at least, are set here (Cargo sets the second for
+    // every test run) and the child must not see them.
+    for sentinel in ["PATH", "CARGO_MANIFEST_DIR"] {
+        assert!(std::env::var_os(sentinel).is_some(), "{sentinel}");
+    }
+    let printer = environment_printer(&scratch("cwe426env"));
+    let asked = ProcessRequest {
+        args: printer.args,
+        ..request()
+    };
+    let output = run_retrying(&runner_for(&printer.program), &asked).unwrap();
+    // It ran to the end, so an empty list below means an empty environment.
+    assert_eq!(output.status, Some(0));
     let text = String::from_utf8(output.stdout).unwrap();
-    // The shell that runs the script sets these three itself.
     let inherited: Vec<&str> = text
         .lines()
-        .filter(|l| !["PWD=", "SHLVL=", "_="].iter().any(|s| l.starts_with(s)))
+        .filter(|line| {
+            let name = line.split('=').next().unwrap_or_default();
+            !printer.own.iter().any(|own| name.eq_ignore_ascii_case(own))
+        })
         .collect();
     assert!(inherited.is_empty(), "{inherited:?}");
 }
