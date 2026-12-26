@@ -28,6 +28,7 @@ hnl-flat = { path = "../../../packages/rust/hnl-flat", features = ["hnl"] }
 hnl-builder = { path = "../../../packages/rust/hnl-builder" }
 hnl-bricks-comb = { path = "../../../packages/rust/hnl-bricks-comb" }
 hnl-bricks-io = { path = "../../../packages/rust/hnl-bricks-io" }
+hnl-bricks-mem = { path = "../../../packages/rust/hnl-bricks-mem" }
 
 # Test-only: the chips the chip-side tests build (instance form and inline form) and their netlist
 # type, and the historical 4004 simulator whose WRR/RDR/WMP runs replay against the port bricks.

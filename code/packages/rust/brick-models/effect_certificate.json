@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/brick-models",
-  "source_digest": "9cd355cc8425b33087a35d08d410d3eb4b9210a95525c4bb46ff738225dd51e1",
+  "source_digest": "ea097d70ef1f553dc2315c4d0e42d4acfb68d47d11c28eae6dcd6cfd1d73fa54",
   "manifest_digest": "43e339bbdcae537ab5a5b9bc9505788238371b7589f695de10b2c05e2c7882af",
   "declared_effects": [],
   "entry_points": [],

@@ -23,13 +23,15 @@
 //!
 //! Ports, in order.  Input: `addr[a]`.  Output: `data[d]`.  No state.
 
-use super::rom_model::RomModel;
+/// The image as a function: what this model is a model of.  Re-exported so that the brick's
+/// builder file needs to import from this module only.
+pub use super::rom_model::RomModel;
 use hw_proof::{BvDomain, NativeIo, NativeOut, Spec, SpecIo, SpecOut};
 
 /// This model file and every other model file it imports, as `(name, text)`.
 pub const FILES: &[(&str, &str)] = &[
     ("rom_image.rs", include_str!("rom_image.rs")),
-    ("rom_model.rs", include_str!("rom_model.rs")),
+    super::rom_model::FILES[0],
 ];
 
 /// How one wrong model differs from the right one.

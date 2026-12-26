@@ -1,5 +1,5 @@
 # brick-kit K3 (ING05 7, #21571): conform, conform --chip and the generated bricks index, over every
-# brick under src/bricks/: ripple-adder, vga-timing (B14), port-latch, input-sync and gpio (B4).
+# brick under src/bricks/: ripple-adder, vga-timing (B14), port-latch, input-sync and gpio (B4), read-reg and rom-image (B2).
 cargo fmt -- --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked -q
