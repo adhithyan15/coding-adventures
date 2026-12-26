@@ -154,6 +154,21 @@ stray `` ` `` or `$`, `#{`) is returned as an error:
 - `try_tokenize_css(source) -> Result<Vec<Token>, LexerError>`
 - `try_create_css_parser(source) -> Result<GrammarParser, LexerError>`
 
+### Resource limits (Rust)
+
+| limit | value | rejected when |
+|---|---|---|
+| `MAX_CSS_SOURCE_BYTES` | 2,097,152 (2 MiB) | the source is longer, counted before the byte order mark is removed |
+| `MAX_CSS_TOKENS` | 262,144 | the source lexes to more tokens, not counting EOF |
+| `MAX_RULE_DEPTH` | 170 | grammar recursion goes deeper (parse error) |
+
+A source at a limit is accepted; one past it is rejected with a `LexerError`
+whose message is `SOURCE_TOO_LARGE_MESSAGE` or `TOO_MANY_TOKENS_MESSAGE`, at
+line 1, column 1. Nothing is truncated. The byte limit is checked before any
+work and bounds the lexer's memory. The token limit bounds the parser, which
+needs roughly 1.6 KB per token at its peak, and with it the number of rules (a
+rule takes at least three tokens).
+
 There is no panicking wrapper. A consumer drops the stylesheet or `style`
 attribute that failed and keeps rendering the page. Recovery that drops only
 the bad construct (CSS Syntax Level 3 error tokens) is not yet implemented; the
@@ -174,8 +189,8 @@ stylesheet
 │       │   └── complex_selector: compound_selector { combinator compound_selector }
 │       │       └── compound_selector: type_selector? subclass_selector* pseudo_element*
 │       └── block: LBRACE block_contents RBRACE
-│           └── block_item: declaration | qualified_rule | at_rule
-│               └── declaration: property COLON value_list [priority] SEMICOLON
+│           └── block_item: SEMICOLON | declaration | qualified_rule | at_rule
+│               └── declaration: property COLON value_list [priority] (SEMICOLON | &RBRACE)
 │                   └── value: DIMENSION | PERCENTAGE | NUMBER | STRING | IDENT | HASH | function_call | ...
 ```
 
@@ -183,7 +198,26 @@ stylesheet
 
 1. **Descendant combinator**: CSS uses whitespace as a combinator, but whitespace
    is skipped by the lexer. Adjacent `compound_selector` nodes in the parse tree
-   imply descendant relationship.
+   imply descendant relationship. The grammar alone cannot see the gap, so it
+   reads `.a .b` as one compound, the same as `.a.b`. The Rust parser therefore
+   splits every `compound_selector` wherever a simple or subclass selector has
+   trivia (whitespace or a comment) in front of its first token, using the
+   lexer's `TOKEN_PRECEDED_BY_SPACE` flag (spec F11). The split runs as a
+   post-parse step, so the grammar stays usable by ports whose parser engines
+   have no adjacency predicates. Those ports still merge the two.
+   Selectors inside functional pseudo-class arguments (`:not(...)`) are kept
+   as flat tokens and are not split.
+
+**Final semicolon and empty declarations.** The last declaration in a block
+may omit its `;` (`p{color:red}`), and stray `;` inside a block are empty
+declarations (`p{;;color:red;;}`). A `;` is still required between two
+declarations: `a{b:c d:e}` is a parse error. The omission is spelled
+`&RBRACE`, a positive lookahead, so `}` still belongs to `block`.
+
+**What is still a parse error.** A parse error rejects the whole stylesheet:
+there is no per-rule recovery yet. Among others these are errors: an unclosed
+block, an unmatched `}`, a `;` at the top level, an empty value (`a{color:}`),
+and parentheses inside a value function (`calc((1px))`).
 
 2. **`!important`**: Parsed as `BANG "important"` — the `BANG` token followed by
    a literal match on the IDENT value `"important"`.
