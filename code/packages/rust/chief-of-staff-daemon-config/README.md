@@ -5,7 +5,8 @@ D18 Chief specification. It consumes the repository TOML parser's fallible AST,
 rejects duplicate and unknown data, and produces typed settings only after every
 security invariant has been checked.
 
-The closed schema includes an explicit loopback TCP port, durable orchestrator
+The closed schema includes an explicit loopback TCP port (`0` asks the
+operating system for a free one at bind time), durable orchestrator
 state root, operator-credential file, package root, and shell-free host runtime
 executable. Secure bootstrap and graceful-stop deadlines are non-zero and capped
 at five minutes, so the production composition layer does not infer process
@@ -32,7 +33,7 @@ instead of claiming a policy that production will not enforce.
 
 An optional closed `[smart_home]` table enables a second, Home
 Assistant-compatible loopback listener owned by the Chief process. It requires a
-non-zero port, a bounded non-empty instance name, and an exact endpoint distinct
+port (`0` for any free one), a bounded non-empty instance name, and an exact endpoint distinct
 from `[orchestrator]`; non-loopback addresses, control characters, duplicate
 fields, and unknown fields fail validation. Its optional bounded
 `hue_mdns_interface` enables Chief-owned supervised Hue discovery on one exact

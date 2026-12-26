@@ -1,11 +1,12 @@
 #![cfg(unix)]
 
 use std::fs;
-use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStderr, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -31,35 +32,84 @@ impl Drop for TestDir {
     }
 }
 
-fn wait_for_http_config(child: &mut Child, port: u16) -> String {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        if let Ok(mut stream) = TcpStream::connect(("127.0.0.1", port)) {
-            stream
-                .set_read_timeout(Some(Duration::from_secs(2)))
-                .unwrap();
-            stream
-                .write_all(
-                    b"GET /api/config HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
-                )
-                .unwrap();
-            let mut response = String::new();
-            stream.read_to_string(&mut response).unwrap();
-            return response;
+/// The daemon's standard error, read on its own thread so the daemon never
+/// blocks on a full pipe and the test can wait for a line with a deadline.
+///
+/// Neither test picks a port. Reserving one (bind to 0, read the number, drop
+/// the listener) leaves a window in which another process can take it before
+/// the daemon binds. Instead the config says `port = 0` and the daemon reports
+/// what it bound.
+struct Stderr {
+    lines: Receiver<String>,
+    seen: String,
+}
+
+impl Stderr {
+    fn new(pipe: ChildStderr) -> Self {
+        let (sender, lines) = mpsc::channel();
+        thread::spawn(move || {
+            for line in BufReader::new(pipe).lines().map_while(Result::ok) {
+                if sender.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        Self {
+            lines,
+            seen: String::new(),
         }
-        if let Some(status) = child.try_wait().unwrap() {
-            let mut stderr = String::new();
-            child
-                .stderr
-                .as_mut()
-                .unwrap()
-                .read_to_string(&mut stderr)
-                .unwrap();
-            panic!("daemon exited before binding ({status}): {stderr}");
-        }
-        assert!(Instant::now() < deadline, "daemon did not bind in time");
-        thread::sleep(Duration::from_millis(20));
     }
+
+    /// Wait for the `<listener> listening on <address>` startup line.
+    fn listening_address(&mut self, child: &mut Child, listener: &str) -> SocketAddr {
+        let prefix = format!("{listener} listening on ");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let found = self
+                .seen
+                .lines()
+                .find_map(|line| line.strip_prefix(&prefix));
+            if let Some(address) = found {
+                return address.parse().unwrap();
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            match self.lines.recv_timeout(remaining) {
+                Ok(line) => {
+                    self.seen.push_str(&line);
+                    self.seen.push('\n');
+                }
+                Err(RecvTimeoutError::Disconnected) => {
+                    let status = wait_for_exit(child);
+                    panic!("daemon exited before binding ({status}): {}", self.seen);
+                }
+                Err(RecvTimeoutError::Timeout) => {
+                    panic!("daemon did not bind in time: {}", self.seen)
+                }
+            }
+        }
+    }
+
+    /// Everything the daemon wrote. Call only after it has exited.
+    fn finish(mut self) -> String {
+        for line in self.lines.iter() {
+            self.seen.push_str(&line);
+            self.seen.push('\n');
+        }
+        self.seen
+    }
+}
+
+fn http_config(address: SocketAddr) -> String {
+    let mut stream = TcpStream::connect(address).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    stream
+        .write_all(b"GET /api/config HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        .unwrap();
+    let mut response = String::new();
+    stream.read_to_string(&mut response).unwrap();
+    response
 }
 
 fn wait_for_exit(child: &mut Child) -> std::process::ExitStatus {
@@ -150,13 +200,7 @@ fn the_running_daemon_cannot_dump_core(pid: u32) {
 #[test]
 fn daemon_provisions_without_network_probe_binds_and_stops_on_sigterm() {
     let directory = TestDir::new();
-    let chief_reservation = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-    let smart_home_reservation = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-    let port = chief_reservation.local_addr().unwrap().port();
-    let smart_home_port = smart_home_reservation.local_addr().unwrap().port();
-    drop(chief_reservation);
-    drop(smart_home_reservation);
-    let config = write_config(&directory.0, port, smart_home_port);
+    let config = write_config(&directory.0, 0, 0);
     let mut child = Command::new(env!("CARGO_BIN_EXE_chief-of-staff-daemon"))
         .arg(config)
         .env("HOME", &directory.0)
@@ -165,11 +209,16 @@ fn daemon_provisions_without_network_probe_binds_and_stops_on_sigterm() {
         .spawn()
         .unwrap();
 
-    let response = wait_for_http_config(&mut child, smart_home_port);
+    let mut stderr = Stderr::new(child.stderr.take().unwrap());
+    let chief = stderr.listening_address(&mut child, "chief daemon");
+    let smart_home = stderr.listening_address(&mut child, "chief smart-home HTTP");
+    assert_ne!(chief.port(), 0, "the report must name the bound port");
+    assert_ne!(smart_home.port(), 0, "the report must name the bound port");
+    let response = http_config(smart_home);
     assert!(response.starts_with("HTTP/1.1 200"), "{response}");
     assert!(response.contains("Chief Smart Home"), "{response}");
     assert!(
-        TcpListener::bind(("127.0.0.1", port)).is_err(),
+        TcpListener::bind(chief).is_err(),
         "Chief listener was not bound"
     );
     #[cfg(target_os = "linux")]
@@ -178,13 +227,7 @@ fn daemon_provisions_without_network_probe_binds_and_stops_on_sigterm() {
     // installed by that subprocess's process-shutdown listener.
     assert_eq!(unsafe { libc::kill(child.id() as i32, libc::SIGTERM) }, 0);
     let status = wait_for_exit(&mut child);
-    let mut stderr = String::new();
-    child
-        .stderr
-        .as_mut()
-        .unwrap()
-        .read_to_string(&mut stderr)
-        .unwrap();
+    let stderr = stderr.finish();
     assert!(status.success(), "daemon failed ({status}): {stderr}");
     assert!(directory.0.join("run/operator.credential").is_file());
     assert!(directory.0.join("state").is_dir());
@@ -193,12 +236,10 @@ fn daemon_provisions_without_network_probe_binds_and_stops_on_sigterm() {
 #[test]
 fn smart_home_bind_failure_releases_the_chief_listener() {
     let directory = TestDir::new();
-    let chief_reservation = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    // Held for the whole test, so the daemon's bind of it must fail.
     let occupied_smart_home = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-    let chief_port = chief_reservation.local_addr().unwrap().port();
     let smart_home_port = occupied_smart_home.local_addr().unwrap().port();
-    drop(chief_reservation);
-    let config = write_config(&directory.0, chief_port, smart_home_port);
+    let config = write_config(&directory.0, 0, smart_home_port);
     let mut child = Command::new(env!("CARGO_BIN_EXE_chief-of-staff-daemon"))
         .arg(config)
         .env("HOME", &directory.0)
@@ -207,18 +248,14 @@ fn smart_home_bind_failure_releases_the_chief_listener() {
         .spawn()
         .unwrap();
 
+    let mut stderr = Stderr::new(child.stderr.take().unwrap());
+    let chief = stderr.listening_address(&mut child, "chief daemon");
     let status = wait_for_exit(&mut child);
-    let mut stderr = String::new();
-    child
-        .stderr
-        .as_mut()
-        .unwrap()
-        .read_to_string(&mut stderr)
-        .unwrap();
+    let stderr = stderr.finish();
     assert!(!status.success(), "daemon unexpectedly succeeded: {stderr}");
     assert!(
         stderr.contains("smart-home HTTP listener failed"),
         "{stderr}"
     );
-    TcpListener::bind(("127.0.0.1", chief_port)).unwrap();
+    TcpListener::bind(chief).unwrap();
 }

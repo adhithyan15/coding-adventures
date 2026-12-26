@@ -1603,8 +1603,12 @@ pub fn parse_config(source: &str) -> Result<ChiefConfig, ConfigError> {
     } else {
         None
     };
+    // Two listeners cannot share one endpoint. Port 0 names no endpoint yet:
+    // each bind gets its own free port, so two zeros are not a collision.
     if smart_home.as_ref().is_some_and(|listener| {
-        listener.bind == orchestrator_bind && listener.port == orchestrator_port
+        listener.bind == orchestrator_bind
+            && listener.port == orchestrator_port
+            && orchestrator_port != 0
     }) {
         return Err(ConfigError::InvalidValue);
     }
@@ -2031,10 +2035,11 @@ fn parse_port(value: RawValue) -> Result<u16, ConfigError> {
     let RawValue::Integer(value) = value else {
         return Err(ConfigError::InvalidType);
     };
-    u16::try_from(value)
-        .ok()
-        .filter(|port| *port != 0)
-        .ok_or(ConfigError::InvalidValue)
+    // Zero is valid and means "let the operating system pick a free port at
+    // bind time". The daemon prints the address it actually bound (D18), so
+    // whoever started it can learn the port without reserving one first and
+    // releasing it, which another process could take in between.
+    u16::try_from(value).map_err(|_| ConfigError::InvalidValue)
 }
 
 fn parse_restart_policy(value: RawValue) -> Result<HostRestartPolicy, ConfigError> {
@@ -2423,6 +2428,21 @@ tier_1_auto_approve_timeout = 5
 biometric_timeout = 30
 hardware_key_timeout = 60
 "#;
+
+    /// Port 0 asks the operating system for a free port at bind time. Both
+    /// listeners may ask for one; a shared fixed endpoint is still refused.
+    #[test]
+    fn port_zero_requests_an_ephemeral_port_on_either_listener() {
+        let smart_home =
+            "\n[smart_home]\nbind = \"127.0.0.1\"\nport = 0\ninstance_name = \"Codex Home\"\n";
+        let ephemeral = VALID.replace("port = 7463", "port = 0") + smart_home;
+        let config = parse_config(&ephemeral).unwrap();
+        assert_eq!(config.orchestrator().port(), 0);
+        assert_eq!(config.smart_home().unwrap().port(), 0);
+
+        let shared = format!("{VALID}{}", smart_home.replace("port = 0", "port = 7463"));
+        assert_eq!(parse_config(&shared), Err(ConfigError::InvalidValue));
+    }
 
     #[test]
     fn parses_the_complete_spec_schema_into_typed_values() {
@@ -3249,7 +3269,7 @@ ollama_models = [
             Err(ConfigError::InvalidValue)
         );
         assert_eq!(
-            parse_config(&VALID.replace("port = 7463", "port = 0")),
+            parse_config(&VALID.replace("port = 7463", "port = -1")),
             Err(ConfigError::InvalidValue)
         );
         assert_eq!(

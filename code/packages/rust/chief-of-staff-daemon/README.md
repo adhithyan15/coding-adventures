@@ -19,6 +19,12 @@ The process resolves `~/.chief-of-staff/config.toml` from `HOME` on Unix or
 chief-of-staff-daemon /absolute/path/to/config.toml
 ```
 
+Once each listener is bound, the daemon writes its actual address to standard
+error: `chief daemon listening on <ip>:<port>`, and with `[smart_home]`,
+`chief smart-home HTTP listening on <ip>:<port>`. With `port = 0` the operating
+system picks the port and these lines are how a supervisor learns it (the
+`chief` CLI reads the port from the config, so it cannot reach such a daemon).
+
 On Unix the config file and each trusted key, with every directory above them,
 must be owned by you or root and not writable by group or other, and reached
 without symlinks. With a umask of 002, run `chmod go-w` on `~/.chief-of-staff`

@@ -2281,7 +2281,7 @@ TOML is used because the repo already has a TOML lexer and parser (spec F03).
 ```toml
 [orchestrator]
 bind = "127.0.0.1"           # loopback only — never exposed
-port = 7463                    # explicit local WebSocket port
+port = 7463                    # local WebSocket port; 0 = any free port
 packages_dir = "~/.chief-of-staff/agents/"
 state_dir = "~/.chief-of-staff/state/"
 credential_path = "~/.chief-of-staff/run/operator.credential"
@@ -2377,8 +2377,8 @@ has no effect on model-tool calls.
 
 The optional closed `[smart_home]` table composes the Home Assistant-compatible
 HTTP adapter into the Chief daemon instead of requiring a second local-controller
-process. It accepts only a loopback address, non-zero port, bounded non-empty
-instance name, and an exact endpoint distinct from `[orchestrator]`. When enabled,
+process. It accepts only a loopback address, a port, bounded non-empty
+instance name, and an endpoint distinct from `[orchestrator]`. When enabled,
 the daemon restores one durable D23 controller, shares it with the D18D model-tool
 bridge and HTTP adapter, and provisions the adapter's stable local principal
 through the same serialized durable transaction boundary. Both listeners bind
@@ -2462,6 +2462,31 @@ stale. Channel topology mutation remains fail-closed until the Trust Checker exi
 Unix `SIGINT`/`SIGTERM` and Windows console termination events cooperatively stop the
 listener; teardown releases the control plane and reaps every child owned by that
 daemon instance.
+
+**Listener ports and the startup report.** Either listener's `port` may be `0`,
+which means the operating system picks a free port when the daemon binds. Two
+listeners that both say `0` are not a collision: each bind gets its own port.
+A fixed endpoint shared by both is still refused. The loopback rule is unchanged.
+
+As soon as each listener is bound, the daemon writes one line to standard error
+naming the address it actually bound:
+
+```text
+chief daemon listening on <ip>:<port>
+chief smart-home HTTP listening on <ip>:<port>
+```
+
+The second line appears only when `[smart_home]` is configured. An IPv6 address
+is bracketed (`[::1]:50123`). The wording is a contract that a supervisor may
+parse, and it carries no secret. A line means the socket is bound, not that
+startup has finished: a later step can still fail and end the process. A caller
+that needs a listener with a chosen-by-the-system port should ask for `0` and
+read this line, never reserve a port and release it, because another process can
+take the port in between.
+
+Port `0` is for a supervisor that reads the report. The `chief` CLI takes the
+endpoint from the config file and does not read the report, so it cannot reach a
+daemon configured with `port = 0`.
 
 **Host restart policies:**
 

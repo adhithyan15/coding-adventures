@@ -3253,3 +3253,15 @@ fn only_a_config_that_other_users_cannot_change_is_loaded() {
         );
     }
 }
+
+#[test]
+fn the_listening_line_reports_the_bound_address_in_its_documented_form() {
+    assert_eq!(
+        listening_line(CHIEF_LISTENER_NAME, "127.0.0.1:50123".parse().unwrap()),
+        "chief daemon listening on 127.0.0.1:50123"
+    );
+    assert_eq!(
+        listening_line(SMART_HOME_LISTENER_NAME, "[::1]:8123".parse().unwrap()),
+        "chief smart-home HTTP listening on [::1]:8123"
+    );
+}

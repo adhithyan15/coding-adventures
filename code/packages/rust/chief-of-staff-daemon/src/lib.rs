@@ -3564,6 +3564,19 @@ impl MessageMetadataSource for SystemMessageMetadataSource {
     }
 }
 
+/// The startup line that reports one bound listener on standard error.
+///
+/// `address` is what the operating system actually bound, not what the config
+/// asked for. The two differ when the config says `port = 0`, and then this
+/// line is how the operator or supervisor learns the port. The wording is a
+/// documented contract (D18): `<name> listening on <ip>:<port>`.
+fn listening_line(listener: &str, address: SocketAddr) -> String {
+    format!("{listener} listening on {address}")
+}
+
+const CHIEF_LISTENER_NAME: &str = "chief daemon";
+const SMART_HOME_LISTENER_NAME: &str = "chief smart-home HTTP";
+
 fn serve<P, C, A>(
     platform: P,
     address: BindAddress,
@@ -3587,6 +3600,12 @@ where
         Arc::new(LineReconcileObserver::new(std::io::stderr())),
     )
     .map_err(ChiefDaemonError::Runtime)?;
+    // Reported as soon as each socket is bound, so a startup that fails at a
+    // later step still says which endpoints it had taken.
+    eprintln!(
+        "{}",
+        listening_line(CHIEF_LISTENER_NAME, runtime.local_addr())
+    );
     let (
         mut smart_home_server,
         automation,
@@ -3618,6 +3637,10 @@ where
                 app,
             )
             .map_err(ChiefDaemonError::SmartHomeHttp)?;
+            eprintln!(
+                "{}",
+                listening_line(SMART_HOME_LISTENER_NAME, server.local_addr())
+            );
             (
                 Some(server),
                 Some(automation),
@@ -3780,9 +3803,7 @@ where
         }
     };
     let smart_home_thread = smart_home_server.take().map(|mut server| {
-        let address = server.local_addr();
         let daemon_stop = daemon_stop.clone();
-        eprintln!("chief smart-home HTTP listening on {address}");
         thread::spawn(move || {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| server.serve()));
             daemon_stop.stop();
@@ -3791,7 +3812,6 @@ where
                 .map_err(ChiefDaemonError::SmartHomeHttp)
         })
     });
-    eprintln!("chief daemon listening on {}", runtime.local_addr());
     let runtime_result = runtime.serve();
     if let Some(stop) = smart_home_stop {
         stop.stop();
