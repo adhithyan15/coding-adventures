@@ -20,6 +20,10 @@ does two things B06 did not:
 B06b is about the Vitest exit, the ratchet, the inventory and the wave
 order. It does not design the capability lane or any DOM interface.
 
+**Revised 2026-12-25 (owner decision "BR04 DomPort").** The DOM interface is
+[BR04](BR04-repo-owned-dom.md)'s `DomPort`. The DOM sections and wave 4 below
+now depend on BR04, not on a `ui` slice of D21a.
+
 The second point is the reason this is not just a mechanical job. About half
 of the remaining packages cannot be moved by swapping a runner, because their
 tests rely on `vi.mock`, on `jsdom`, or on real host access that the new
@@ -221,7 +225,8 @@ A package migrated in this program, and any new package, follows rules 16 to
   program's `main` or entry file).
 - **That lane does not exist for TypeScript yet.** Go and Rust have partial
   lanes (`capability-cage` with its `Backend` interface; Rust is HTTP-only
-  today). The TypeScript lane is specified separately in
+  today). The DOM does not wait for that lane: `typescript/dom-port` exists
+  (BR04 B1). The TypeScript lane is specified separately in
   `code/specs/D21a-typescript-capability-lane.md` (in progress on branch
   `claude/d21a-ts-capability-lane`). B06b does not design it. B06b only
   depends on it, and sequences the host and DOM waves after its first slices.
@@ -275,12 +280,13 @@ What the rule does and does not prove: see "What the gate does not prove".
 ## DOM requirements for the `ui` capability
 
 The owner directive: tests must not need a real DOM, and neither `jsdom` nor
-`happy-dom` is needed. VER00 section 6.5 designs the answer: a simulated DOM
-built on the repo's own `dom-core`, exposed to TypeScript through WebAssembly,
-reached through the `ui` capability. This section does not design an
-interface. It records **what the 43 DOM-touching packages actually use**, as
-the requirements that capability, its generator and its simulator must cover
-before those packages can leave `jsdom`.
+`happy-dom` is needed. The answer is [BR04](BR04-repo-owned-dom.md): code takes
+a `DomPort`, tests pass its recording or hostile fake
+(`typescript/dom-port`), and the repo's own `dom-core` over WebAssembly is a
+later second implementation (BR04 C6, #22473). The capability declared is `ui`.
+This section does not design an interface. It records **what the 43
+DOM-touching packages actually use**, to be checked against `DomPort` before
+those packages can leave `jsdom`.
 
 A grep over the `src/` of the 43 packages (tests, `dist` and generated output
 excluded; 18 libraries, 25 programs) counts occurrences, with the number of
@@ -303,7 +309,7 @@ To reproduce, list the 43 packages (non-test `src/` matching
 `rg -l 'document\.|window\.|HTMLElement|addEventListener'`) and count each
 API with `rg -c`.
 
-Requirements the lane's `ui` design should address, derived from the table:
+Requirements derived from the table:
 
 - element creation, text, attributes, `dataset`, class and style
   manipulation, child insertion and removal, and selector lookup (a small
@@ -322,17 +328,30 @@ Requirements the lane's `ui` design should address, derived from the table:
 - `innerHTML` (one use) is deliberately not a requirement: it is an injection
   hazard, and the caller can build nodes instead;
 - custom elements appear in a single package (`mosaic-flux-webcomponent`), so
-  they are a candidate for a thin registration shim at the application
-  boundary verified by a browser end-to-end check (existing `@playwright/test`
-  allowlist entry), not a simulator feature.
+  BR04's `components` sub-port covers them; its browser adapter writes the one
+  `HTMLElement` subclass at the application boundary (BR04 §5.1).
+
+BR04 measured its port from the Mosaic web emitters only (BR04 §14), so it does
+not yet cover everything above. Gaps as of 2026-12-25, recorded and not
+designed here:
+
+| Needed by these packages | In `dom-port` today |
+|---|---|
+| 2D canvas, offscreen canvas | no canvas port |
+| `requestAnimationFrame`, `matchMedia`, `devicePixelRatio`, `ResizeObserver`, window size | none (`events` has a host target for listeners only) |
+| `createElementNS` (SVG) | no namespaces |
+| `insertBefore` | not in `tree`; `append` and `replaceChildren` only |
+| `classList`, per-property `style` | whole `class` attribute and `setStyleText` only |
 
 ### React
 
 21 of the 43 DOM-touching packages import React, 17 call `createRoot`, and the
 19 manifests that declare `@testing-library/react` are the ones whose tests
-drive components through `jsdom`. React talks to the DOM itself, so a
-capability port does not help it directly. The honest options, in the order
-this spec applies them:
+drive components through `jsdom`. React talks to the DOM itself, so neither a
+capability port nor `DomPort` helps it directly. The owner is considering
+retiring React altogether; an inventory of who uses it, and for what, is in
+progress (2026-12-25). Nothing is decided, so Decision 1 stays open. The honest
+options, in the order this spec applies them:
 
 1. **Extract the logic.** Most visualizers are a reducer or a view-model
    wrapped in thin components. State transitions, formatting and layout math
@@ -382,11 +401,20 @@ migration `be5e369bdb7bd` (Wave 36).
    processes, then network. A package blocked on the lane may take an
    interim bridge (above) to finish its runner migration earlier, with the gap
    recorded.
-4. **DOM waves. After the lane's `ui` slice.** The 18 libraries, then the 25
-   programs, consume the simulated DOM through the `ui` capability, with the
-   real browser backend wired at each app's entry file. The `window-canvas` and
-   `paint-vm-canvas` pair is the pilot. React packages follow the three
-   options above; option 1 and 2 work can start earlier.
+4. **DOM waves. BR04's bricks, not a D21a slice.** The `DomPort` contract and
+   fakes (BR04 B1, done) and, for code that renders markup, the fragment parser
+   (B2, #22462) come first. Then BR04's migration waves: E5 Mosaic hosts and
+   libraries (#22483), E6 Forme and UI packages (#22484), E7 visualizer
+   programs (#22485), E8 remaining apps and direct `JSDOM` imports (#22486).
+   E6 to E8 wait for E5. Migrated code takes a `DomPort`, and the real browser
+   adapter (B6, #22466) is wired at each app's entry file. Packages that touch
+   the DOM without declaring `jsdom` are not in those waves and still need the
+   same change. `@coding-adventures/window-canvas` is already off the legacy
+   inventory. `@coding-adventures/paint-vm-canvas` (in E6) declares `jsdom`,
+   and `DomPort` has no canvas port, so how its code takes a canvas is an
+   unfilled gap; the earlier "pilot pair" plan is withdrawn. React packages
+   follow the three options above (E6 to E8 list several, and a `DomPort`
+   alone does not move them); option 1 and 2 work can start earlier.
 5. **Retiring the tooling.** When the legacy directory holds only deliberate
    React exceptions or nothing, remove `vitest`, `@vitest/coverage-v8`,
    `jsdom`, `happy-dom`, `@testing-library/*`, `jest`, `ts-jest` and
@@ -396,7 +424,8 @@ migration `be5e369bdb7bd` (Wave 36).
    (`.github/dependabot.yml`). B06 Phase 1 is done when the directory is empty
    or contains only the Phase 4 React remainder.
 
-Waves 1 and 2 do not depend on the lane. Waves 3 and 4 depend on it.
+Waves 1 and 2 do not depend on the lane. Wave 3 depends on it. Wave 4 depends
+on BR04.
 
 ## Negative controls and what the gate does NOT prove
 
@@ -424,7 +453,8 @@ What the ratchet does **not** prove:
 - A green gate says nothing about test quality. Wave PRs still must show the
   test count after is at least the count before, that no assertion was
   deleted, skipped or weakened, and that coverage did not drop.
-- The simulated DOM is a model. It will diverge from a browser in cases we
+- The simulated DOM (`dom-port`'s recording fake) is a model. It will diverge
+  from a browser in cases we
   did not model (layout, focus order, IME, `contenteditable`, CSS cascade).
   The generated suites pin what the model guarantees; behavior beyond it
   is not covered, and the real browser backend is verified only by the end-to-end
