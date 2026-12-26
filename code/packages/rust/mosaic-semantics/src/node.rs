@@ -53,6 +53,22 @@ pub struct States {
     pub focused: bool,
 }
 
+impl States {
+    /// The states that can be shown for a secret. Each one dropped here can
+    /// follow from the value: a check mark is the value, `invalid` says
+    /// whether a guess was right, and `selected` and `expanded` can track
+    /// what was typed (a suggestion list opening on a match).
+    pub(crate) fn redacted(self) -> States {
+        States {
+            checked: None,
+            selected: None,
+            expanded: None,
+            invalid: false,
+            ..self
+        }
+    }
+}
+
 /// Why a number was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NumberError {
@@ -498,7 +514,7 @@ impl fmt::Debug for Node {
             .field("description", &self.description)
             .field("sensitive", &self.sensitive);
         if self.sensitive {
-            states.checked = None;
+            states = states.redacted();
         } else {
             out.field("value", &self.value);
         }
