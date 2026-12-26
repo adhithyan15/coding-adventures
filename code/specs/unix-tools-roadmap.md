@@ -4616,7 +4616,7 @@ It applies to the TypeScript package first; the other languages do not claim it.
 | Path traversal (CWE-22) | A name the tool *derives* (a directory entry, a source's last segment, a `split` suffix) is one path component: no `/`, not `..`. Operands are never normalised as text (`link/../x` must mean what the kernel says it means). |
 | Link following (CWE-59) | No traversal follows a symbolic link. A file is never written *through* a symbolic link. |
 | TOCTOU (CWE-367) | A directory is opened once and held; entries are reached relative to the held handle. The object is opened (or pinned) first, then inspected, then changed through the same handle. A destination is truncated only after the opened file is known not to be the source. |
-| Argument injection (CWE-88) | No tool here starts a program. The first `--` ends option parsing wherever it appears, including after `chmod`'s mode or `chown`'s owner: it is never taken for a file name. A mode, owner or count is matched whole against its grammar; partial numbers (`12abc`) are errors. |
+| Argument injection (CWE-88) | No tool here starts a program. The first `--` ends option parsing wherever it appears, including after `chmod`'s mode or `chown`'s owner: it is never taken for a file name. In `chmod` and `chown`, whose options must come first, a file operand that begins with `-` (including `-` alone) before the first `--` is an error (exit 1): it may be an option typed late, or a file planted to pass for one. Write `./-name`, or put `--` before it. `cp`, `mv` and `split` read options anywhere, as GNU does, so there a late option is an option; a name from a glob is protected by `--` or `./`. A mode, owner or count is matched whole against its grammar; partial numbers (`12abc`) are errors. |
 | File names | A name or path that is not valid UTF-8, or contains U+FFFD, is refused: decoding would make it name some other file. Link targets are copied byte for byte. |
 | Messages | Control characters in printed names are escaped, and no message shows a `/proc` path. |
 | Permissions and ownership | New files are private until complete, then get the source's permission bits less the umask. Set-id bits are never copied unless the ownership was preserved too. |
@@ -4640,7 +4640,9 @@ A file created by this run is not overwritten by a later operand.
 `-n` and `-u` are decided again on the opened file, so one that appears after
 the first look is kept. Modes are set through the handles used to fill the
 copy, never by looking the name up again, and a new directory keeps a set-group-ID
-bit inherited from its parent. `-t`, `-T`,
+bit inherited from its parent. A directory `-R` has just made is used only if,
+once held, it belongs to the effective user, grants nothing to group or others
+and is empty; its final mode is applied through that handle. `-t`, `-T`,
 `-u`, `-n`, `-d` work. Refused: `-a`, `-i`, `-l`, `-s`, `--preserve`,
 `--no-preserve`, `-R` with `-L`. Devices, FIFOs and sockets are refused.
 
@@ -4670,10 +4672,12 @@ input file (by device and inode, including standard input redirected from it)
 is an error, found on the opened file before it is truncated; pieces already
 written stay, as with GNU. An output that is a symbolic link or not a regular
 file is refused. Existing files are opened with `O_CREAT`, so the kernel's
-`protected_regular` rule still applies. Counts and the suffix length are
+`protected_regular` rule still applies. A new piece is private (0600) until it is complete.
+Counts and the suffix length are
 positive integers, and the suffix length is at most 32. `--additional-suffix`
 contains no `/`. A named input must be a regular file, and so must the input
-of `-n`, whose size has to be known.
+of `-n`, whose size has to be known: a file that says it is empty but has data
+(as under `/proc`) is refused.
 
 ### Refused, in one place
 
@@ -4688,6 +4692,15 @@ which fail that operand with status 1.
 | `chmod` | `--reference` |
 | `chown` | `--reference`, `-R --dereference`, `OWNER:` |
 | `split` | a named FIFO or device as input; `-n` on a pipe; `-a` above 32; a link or non-regular file as output |
+
+### Filesystems with a fixed owner or mode
+
+vfat, exfat, NTFS mounts and root-squashed NFS can give a new directory an
+owner or mode other than the one asked for. The checks on a fresh directory
+then fail: a cross-device `mv` of anything aborts with the source intact, and
+so does `cp -R` when it has to create a directory there. `mv` removes its
+staging directory if it is empty and still the one it holds; otherwise an empty
+`.mv-staging-N` may be left.
 
 ### Out of scope
 
