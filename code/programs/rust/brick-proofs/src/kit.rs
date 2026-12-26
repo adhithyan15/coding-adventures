@@ -234,6 +234,79 @@ pub fn module_digests(b: &dyn BrickProof) -> Result<Vec<(String, String)>, Strin
     Ok(out)
 }
 
+/// # The structural lint of a reset synchroniser (ING05 4.2, as built B9)
+///
+/// The netlist `net` must be exactly this shape, with `stages` flip-flops:
+///
+/// ```text
+///   1 ──► [D DFF_R Q] ──► [D DFF_R Q] ──► ... ──► [D DFF_R Q] ──► NOT ──► rst_out
+///            reset=rst_in    reset=rst_in             reset=rst_in
+/// ```
+///
+/// * **assert reaches every flop**: each is reset by `rst_in` itself, on the clock `clk`;
+/// * **only the release is registered**: the one combinational cell is the inverter of the last
+///   `Q`, which is the only output; `rst_in` is read by reset pins only; the first `D` is the
+///   constant 1 and each later `D` is the `Q` before it.  So no `Q` but the last is seen outside,
+///   and nothing can release `rst_out` except a 1 walking down the whole chain.
+///
+/// Like the pin lint it checks shape, not values, and says nothing about metastability.
+pub fn check_reset_synchroniser(net: &FlatNetlist, stages: usize) -> Result<(), String> {
+    let mut next = 2u32; // ids 0 and 1 are the constants; input bits follow in port order
+    let (mut clk, mut rst) = (None, None);
+    for p in &net.inputs {
+        if p.width == 1 && p.name == "clk" {
+            clk = Some(next);
+        }
+        if p.width == 1 && p.name == "rst_in" {
+            rst = Some(next);
+        }
+        next = next.saturating_add(p.width);
+    }
+    let clk = clk.ok_or("no input port `clk`")?;
+    let rst = rst.ok_or("no input port `rst_in`")?;
+    if stages < 2 || net.flops.len() != stages {
+        return Err(format!(
+            "expected {stages} stages (at least 2), found {} flops",
+            net.flops.len()
+        ));
+    }
+    // The D each flop must have: 1, then the Q before it.  `previous` ends as the last Q.
+    let mut previous = 1u32;
+    for (k, f) in net.flops.iter().enumerate() {
+        if f.r != Some(rst) || f.s.is_some() {
+            return Err(format!("the assert does not reach flop {k} as a reset"));
+        }
+        if f.clk != clk {
+            return Err(format!("the clock of flop {k} is not `clk`"));
+        }
+        if f.d != previous {
+            return Err(format!("the D of flop {k} is not the stage before it"));
+        }
+        previous = u32::try_from(net.first_flop_id() + k as u64).map_err(|_| "id out of range")?;
+    }
+    match &net.cells[..] {
+        [c] if c.kind == hnl_flat::CellKind::Not && c.ins == [previous] => {}
+        _ => {
+            return Err(
+                "the only cell is the inverter of the last stage: the release is only registered"
+                    .to_string(),
+            )
+        }
+    }
+    // Cell ids follow the flop ids, so the inverter's output is the first cell id.
+    let inverted = u32::try_from(net.first_cell_id()).map_err(|_| "id out of range")?;
+    match &net.outputs[..] {
+        [o] if o.name == "rst_out" && o.bits.len() == 1 => {
+            if o.bits[0] == inverted {
+                Ok(())
+            } else {
+                Err("`rst_out` is not the inverted last stage".to_string())
+            }
+        }
+        _ => Err("there is exactly one output, the bit `rst_out`".to_string()),
+    }
+}
+
 /// # The structural lint of an asynchronous pin (ING05 4.1 and 9.8)
 ///
 /// Simulation and SAT compare *values*; neither can see that a pin reached logic **without going

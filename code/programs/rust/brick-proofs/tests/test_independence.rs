@@ -3,7 +3,7 @@
 
 mod common;
 use brick_models::models::{
-    gpio, input_sync, port_latch, read_reg, ripple_adder, rom_image, vga_timing,
+    gpio, input_sync, port_latch, read_reg, reset_sync, ripple_adder, rom_image, vga_timing,
 };
 
 /// Every model file of every registered brick.
@@ -13,6 +13,7 @@ fn model_files() -> Vec<(&'static str, &'static str)> {
         .chain(input_sync::FILES.iter())
         .chain(port_latch::FILES.iter())
         .chain(read_reg::FILES.iter())
+        .chain(reset_sync::FILES.iter())
         .chain(ripple_adder::FILES.iter())
         // rom_image lists rom_model.rs, which it imports
         .chain(rom_image::FILES.iter())

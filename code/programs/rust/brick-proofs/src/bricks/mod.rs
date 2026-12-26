@@ -9,6 +9,7 @@ pub mod gpio;
 pub mod input_sync;
 pub mod port_latch;
 pub mod read_reg;
+pub mod reset_sync;
 pub mod ripple_adder;
 pub mod rom_image;
 pub mod vga_timing;
@@ -21,6 +22,7 @@ pub fn all() -> Vec<Box<dyn BrickProof>> {
         Box::new(input_sync::Brick),
         Box::new(port_latch::Brick),
         Box::new(read_reg::Brick),
+        Box::new(reset_sync::Brick),
         Box::new(ripple_adder::Brick),
         Box::new(rom_image::Brick),
         Box::new(vga_timing::Brick),

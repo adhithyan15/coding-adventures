@@ -142,6 +142,7 @@ fn scratch() -> (Scratch, Ctx) {
         "input_sync",
         "port_latch",
         "read_reg",
+        "reset_sync",
         "ripple_adder",
         "rom_image",
         // not a brick: the model of the rom-cut, which rom_image imports
@@ -159,6 +160,7 @@ fn scratch() -> (Scratch, Ctx) {
         "input_sync",
         "port_latch",
         "read_reg",
+        "reset_sync",
         "ripple_adder",
         "rom_image",
         "vga_timing",
@@ -175,6 +177,7 @@ fn scratch() -> (Scratch, Ctx) {
         "input_sync",
         "port_latch",
         "read_reg",
+        "reset_sync",
         "ripple_adder",
         "rom_image",
         "vga_timing",
@@ -203,6 +206,7 @@ fn scratch() -> (Scratch, Ctx) {
         "input-sync",
         "port-latch",
         "read-reg",
+        "reset-sync",
         "ripple-adder",
         "rom-image",
         "vga-timing",
@@ -224,7 +228,7 @@ fn gen_then_check_then_every_way_check_fails() {
     assert_eq!(run_with(&Cmd::Check, &b, &ctx).0, 2);
     let (code, out, err) = run_with(&Cmd::Gen, &b, &ctx);
     assert_eq!((code, err.len()), (0, 0), "{err:?}");
-    assert_eq!(out.len(), 8, "seven receipts and the versions table");
+    assert_eq!(out.len(), 9, "eight receipts and the versions table");
     let (code, out, _) = run_with(&Cmd::Check, &b, &ctx);
     assert_eq!(code, 0);
     assert!(out.iter().all(|l| l.ends_with("is current")));
@@ -234,6 +238,7 @@ fn gen_then_check_then_every_way_check_fails() {
         "receipts/input-sync.txt",
         "receipts/port-latch.txt",
         "receipts/read-reg.txt",
+        "receipts/reset-sync.txt",
         "receipts/ripple-adder.txt",
         "receipts/rom-image.txt",
         "receipts/vga-timing.txt",
@@ -409,7 +414,7 @@ fn index_through_the_command_line() {
     assert!(err[0].contains("index-stale"));
     let (code, out, _) = run_with(&Cmd::Index, &b, &ctx);
     assert_eq!(code, 0);
-    assert!(out[0].contains("(8 entries)"));
+    assert!(out[0].contains("(9 entries)"));
     assert_eq!(run_with(&Cmd::IndexCheck, &b, &ctx).0, 0);
     // a stray file refuses the rewrite
     std::fs::write(ctx.program_dir.join("src/bricks/NOTES.txt"), "").unwrap();
@@ -428,7 +433,7 @@ fn index_through_the_command_line() {
 #[test]
 fn current_rows_are_the_registered_modules() {
     let rows = current_rows(&bricks::all()).unwrap();
-    assert_eq!(rows.len(), 16);
+    assert_eq!(rows.len(), 18);
     assert_eq!(rows.iter().filter(|r| r.name == "ripple-adder").count(), 2);
     assert_eq!(rows.iter().filter(|r| r.name == "vga-timing").count(), 4);
     // two bricks that share module names are refused

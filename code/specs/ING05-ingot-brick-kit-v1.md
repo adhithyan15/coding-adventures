@@ -1259,9 +1259,11 @@ needed from Ingot-80 on, **not** by the first MCUs.
   One bit; a chip wanting several reset domains uses several instances.
 * **Params.** `stages`, 2 to 8 (one flop would pass the release straight to logic after a single
   sample, so it is refused).  Registered sets: real `stages=3`, twin `stages=2`.
-* **Netlist.** `stages` `DFF_S` in a chain, set pin `rst_in`, first `D` the constant 0, `rst_out`
-  the last `Q`.  No combinational cell: `rst_out` comes straight from a flop.
-* **What the synchronous check covers.** In VER18's cut model `q_eff = S | Q`, so the `miter` row
+* **Netlist.** `stages` `DFF_R` in a chain, reset pin `rst_in`, first `D` the constant 1,
+  `rst_out` the inverted last `Q`.  One `NOT` cell.  `DFF_S` flops without the inverter were not
+  used: `conform` binds every kit reset row to an all-zero initial state (every kit flop is a
+  `DFF_R`), and the gate was not loosened for one inverter.
+* **What the synchronous check covers.** In VER18's cut model `q_eff = !R & Q`, so the `miter` row
   says that `rst_out` is high in the very clock `rst_in` is high, from every state, and that the
   release walks down the chain one rising edge at a time.  It works in whole clocks.
 * **The asynchronous assert between edges** (a pulse with no clock edge) is `tested` in the cycle
@@ -1273,11 +1275,14 @@ needed from Ingot-80 on, **not** by the first MCUs.
   `reset-sync` is left to the owner's review of the proposed ids);
   `gate.reset.async-controls-state-independent`; `gate.reset.single-clock` (the `reset` row).
   Metastability is assumed, never claimed.
-* **Structural check.** `brick-proofs` `kit::check_reset_synchroniser` runs inside `prove`: no
-  combinational cell; exactly `stages` flops, each `DFF_S` on `clk` with set `rst_in` (assert
-  reaches every flop); `rst_in` read by the set pins only; first `D` is 0, each later `D` is the
-  previous `Q`, each `Q` but the last read by nothing else, `rst_out` the last `Q` (only the
-  release is registered).
+* **Structural check.** `brick-proofs` `kit::check_reset_synchroniser` runs inside `prove`:
+  exactly `stages` flops, each `DFF_R` on `clk` with reset `rst_in` (assert reaches every flop);
+  `rst_in` read by the reset pins only; first `D` is 1, each later `D` is the previous `Q`, each
+  `Q` but the last read by nothing else; the only cell is the `NOT` of the last `Q`, which is
+  `rst_out` (only the release is registered).
+* **Why the structural check carries weight.** A netlist whose assert misses a *middle* flop is
+  equal to the right one in whole clocks, so the `miter` row cannot reject it (a reset pulse
+  shorter than a clock would expose it in silicon).  Only the structural check does.
 * **Composition limit (found in this slice).** `rst_out` is a flop output.  VER18 section 3.5
   requires asynchronous controls to depend on primary inputs only, so a netlist in which `rst_out`
   drives another flop's reset or set pin is refused (`HW01`; the cycle simulator refuses it too).
