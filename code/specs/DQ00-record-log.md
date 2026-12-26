@@ -233,6 +233,12 @@ a newest segment with no record, whose predecessor holds bytes beyond
 `prev_valid_end`, is still torn. Such a user's **first** append after a torn
 open is one single record that holds everything it needs to hold.
 
+While the discard is unanswered (discarded bytes remain in the log and no record
+follows them, looking back from the newest segment over segments that hold no
+record), `Tail::Torn` outranks `Tail::AbandonedSnapshot`. A compaction writes
+records and so also ends the warning: a guarding user appends its hold before
+anything else, a `compact` included.
+
 `open_salvage` cuts the log at the first damage, erases what follows, and if
 damaged bytes remain in the last kept segment fences them off with a new
 segment header (needing one free segment, else `Full`). A damaged snapshot with
@@ -257,6 +263,34 @@ first append, however the log was opened: [DQ05](DQ05-effect-ledger.md),
 opens through salvage without that hold. A test crashes salvage at every medium
 call, including the damaged-snapshot case with its new `SNAP_END`, and checks
 that no reopen is both successful and unflagged.
+
+**Ordering rules that keep the mark.**
+
+- Salvage writes a mark only when it has damage to cut. It first syncs the last
+  kept segment, then writes and syncs the flagged header, then the `SNAP_END` of
+  a damaged snapshot if one is needed, and only then erases.
+- A flagged segment with no `DATA` record can be followed only by a flagged
+  segment, and if it is entirely empty (no record and no discarded bytes) only
+  by a flagged compaction (its `FIRST` segment). Anything else was written
+  before the salvage and would clear the mark with old records: it is `Corrupt`
+  to `open`, and salvage cuts it.
+- **Retry.** An empty flagged segment at the end of the kept log, left by an
+  interrupted salvage, is reused as the mark. With no erased segment, the
+  remnant of an interrupted segment creation may be erased and reused, since it
+  holds nothing of the log; this is done only if it is the sole such remnant or
+  there is other damage, so that erasing it cannot by itself make the log
+  openable.
+- With no valid prefix, the mark has `prev_generation` 0, `prev_valid_end` 0 and
+  the newest valid generation plus one; a retry reuses an empty, non-snapshot
+  flagged segment of that shape. Between two segments of equal generation,
+  which only an interrupted salvage leaves, the flagged one is taken first.
+
+**No room for the mark.** Salvage fails closed: `Full`, with the medium
+unchanged. This includes the case where the only erased segment is itself the
+damaged one, and no salvage is then possible on that medium. To recover, copy
+every segment to a medium of the same segment size with more segments (the count
+is not stored on the medium) and salvage there. Choosing `reserve_segments >= 2`
+lowers the risk, since `append` then leaves two segments erased.
 
 ## Append, poison, compaction
 
