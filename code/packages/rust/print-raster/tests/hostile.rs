@@ -202,3 +202,23 @@ fn a_source_that_never_ends_is_bounded_by_its_height() {
     assert_eq!(collect(&mut source, L).unwrap().as_bytes(), [0xF0; 3]);
     assert_eq!(source.0, 3);
 }
+
+/// The fake keeps the `RowSource` contract itself: once done, done for ever.
+/// A dirty row of no bytes has no padding bit to set.
+#[test]
+fn the_scripted_source_stays_done() {
+    let mut plan = FaultPlan::new();
+    plan.queue(RowOp::Row, RowEffect::EndEarly);
+    let spec = RasterSpec::mono(8, 2, 300);
+    let mut ended = ScriptedRows::new(spec, vec![vec![0]; 2], plan);
+    for _ in 0..3 {
+        assert_eq!(ended.next_row(&mut [0]), Ok(false));
+    }
+
+    let mut plan = FaultPlan::new();
+    plan.queue(RowOp::Row, RowEffect::Dirty);
+    let empty = RasterSpec::mono(0, 1, 300);
+    let mut thin = ScriptedRows::new(empty, vec![vec![]], plan);
+    assert_eq!(thin.next_row(&mut []), Ok(true));
+    assert_eq!(thin.next_row(&mut []), Ok(false));
+}
