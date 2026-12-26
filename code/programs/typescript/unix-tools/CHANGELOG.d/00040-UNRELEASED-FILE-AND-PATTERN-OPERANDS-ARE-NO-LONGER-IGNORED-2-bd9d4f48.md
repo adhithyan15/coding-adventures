@@ -36,6 +36,9 @@
   take is reported.
 - `xargs` stops with "unmatched single quote" (or double) and runs nothing,
   instead of dropping the quote and joining the following lines to the item.
+- `xargs` reads items as GNU does: a backslash inside quotes is literal, and
+  only space, tab and newline separate items, so a name holding a no-break
+  space stays whole.
 - `xargs` exits as GNU xargs does: 123 if a command fails, 124 on status 255,
   125 on a signal, 126 or 127 if it cannot be run or is not found. All but 123
   stop it at once.

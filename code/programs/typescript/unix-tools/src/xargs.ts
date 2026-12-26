@@ -36,8 +36,11 @@
  *
  * === Input Parsing ===
  *
- * By default, xargs splits input on whitespace (spaces, tabs, newlines).
- * Items can be quoted with single or double quotes:
+ * By default, xargs splits input on spaces, tabs and newlines, and nothing
+ * else.
+ * Items can be quoted with single or double quotes, inside which every
+ * character, a backslash included, stands for itself. Outside quotes a
+ * backslash takes the next character literally.
  *
  *     $ echo '"hello world" foo bar' | xargs echo
  *     hello world foo bar
@@ -152,12 +155,12 @@ export interface XargsOptions {
  *
  * The parsing behavior depends on the delimiter mode:
  *
- * **Default mode** (whitespace splitting with quote handling):
+ * **Default mode** (splitting on space, tab and newline, with quotes):
  *
  *     "hello world 'foo bar' baz"
  *     => ["hello", "world", "foo bar", "baz"]
  *
- * Supports single quotes, double quotes, and backslash escaping.
+ * Supports single quotes, double quotes, and backslash escaping outside them.
  *
  * **NUL mode** (-0):
  *
@@ -222,12 +225,13 @@ export function parseItems(input: string, opts: XargsOptions): string[] {
       continue;
     }
 
-    // An escaped newline was taken above, so this one ends the line.
+    // A quote ends with its line.
     if (ch === "\n" && (inSingleQuote || inDoubleQuote)) {
       break;
     }
 
-    if (ch === "\\") {
+    // Outside quotes only: inside them a backslash is an ordinary character.
+    if (ch === "\\" && !inSingleQuote && !inDoubleQuote) {
       escaped = true;
       continue;
     }
@@ -247,7 +251,12 @@ export function parseItems(input: string, opts: XargsOptions): string[] {
       continue;
     }
 
-    if (unquoted && (byLine ? ch === "\n" : /\s/.test(ch))) {
+    // Not /\s/, which also matches characters a file name may well contain,
+    // such as the no-break space.
+    const separates = byLine
+      ? ch === "\n"
+      : ch === " " || ch === "\t" || ch === "\n";
+    if (unquoted && separates) {
       if (current.length > 0) {
         items.push(current);
         current = "";
@@ -407,7 +416,10 @@ export function executeCommand(
       }
       return failed(127, "No such file or directory");
     }
-    if (code === "E2BIG" || code === "ENAMETOOLONG") {
+    // Past about a hundred thousand arguments node itself gives up, with a
+    // stack overflow and no code, before the system is ever asked.
+    const tooMany = code === undefined && err instanceof RangeError;
+    if (code === "E2BIG" || code === "ENAMETOOLONG" || tooMany) {
       return failed(126, "argument list too long; use -n to pass fewer items");
     }
     // Checked before the signal: node kills a command whose output overflows.

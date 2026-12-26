@@ -309,6 +309,53 @@ describe("xargs stops at an unmatched quote", { timeout: 60_000 }, () => {
   }
 });
 
+describe("xargs splits items as GNU does", { timeout: 60_000 }, () => {
+  // Reading an item differently from GNU hands a command such as rm a name
+  // that was not written.
+
+  /** The arguments a command is given for this input. */
+  function itemsFrom(input: string) {
+    file("args.cjs", "process.stdout.write(JSON.stringify(process.argv.slice(2)));");
+    file("items", input);
+    return run("xargs", ["-a", "items", process.execPath, "args.cjs"]);
+  }
+
+  for (const [input, items] of [
+    // Inside quotes a backslash is an ordinary character.
+    ["'a\\b'\n", ["a\\b"]],
+    ['"a\\b"\n', ["a\\b"]],
+    ['"a\\"\n', ["a\\"]],
+    // Outside them it still takes the next character literally.
+    ["a\\ b c\\'d\n", ["a b", "c'd"]],
+    // Only space, tab and newline separate items.
+    ["a\u00a0b\n", ["a\u00a0b"]],
+    ["a\vb\fc\rd\n", ["a\vb\fc\rd"]],
+    ["a b\tc\nd\n", ["a", "b", "c", "d"]],
+  ] as Array<[string, string[]]>) {
+    it(`reads ${JSON.stringify(input)}`, () => {
+      const result = itemsFrom(input);
+
+      expect(result.code).toBe(0);
+      expect(JSON.parse(result.out)).toEqual(items);
+    });
+  }
+
+  it("does not let a backslash carry a quote over to the next line", () => {
+    const result = itemsFrom("'a\\\nb'\n");
+
+    expect(result.code).toBe(1);
+    expect(result.err).toBe("xargs: unmatched single quote\n");
+    expect(result.out).toBe("");
+  });
+
+  it("says the list is too long when there are very many items", () => {
+    const result = itemsFrom("a\n".repeat(500_000));
+
+    expect(result.code).toBe(126);
+    expect(result.err).toContain("argument list too long");
+  });
+});
+
 describe("xargs exit status is GNU's", { timeout: 60_000 }, () => {
   /** Run one command per item; each item says how that command ends. */
   function endings(items: string[]) {
