@@ -7,13 +7,16 @@
 //! emit, a `For` binding, `true` or `false`, the name is edited and the
 //! layout recompiled: the compile must fail.
 //!
-//! Two kinds of edit leave a layout that means something else rather than
-//! naming nothing, and are counted apart, never silently:
+//! Three kinds of edit leave a layout that names nothing unbound, and are
+//! counted apart, never silently:
 //!
 //! - **another name**: the edit spells a different declared name (`header` to
 //!   `headers`). Only a type check could object;
 //! - **a number**: a one-character binding replaced by a digit (`bodies[i]`
-//!   to `bodies[1]`).
+//!   to `bodies[1]`);
+//! - **the same binding**: a `For` declaration that changes only the case of
+//!   its first letter (`index: i` to `index: I`). Emitters declare `i` either
+//!   way, so the output is the same.
 //!
 //! The walk runs at two sizes: a slice on every test run, and every
 //! single-character edit under `--ignored`.
@@ -42,10 +45,21 @@ const PILOTS: [(&str, &str, &str); 3] = [
 
 const ALPHABET: &str = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_#.";
 
-/// Where one name is written: byte offset and the name.
+/// Where one name is written: byte offset, the name, and whether this is a
+/// `For`'s `as:` / `index:` declaring it.
 struct Place {
     at: usize,
     name: String,
+    declares: bool,
+}
+
+/// The name an emitter declares for a binder written `name`.
+fn bound(name: &str) -> String {
+    let mut chars = camel(name).chars().collect::<Vec<_>>();
+    if let Some(first) = chars.first_mut() {
+        *first = first.to_ascii_lowercase();
+    }
+    chars.into_iter().collect()
 }
 
 /// The names the component declares: slots, emits and `For` bindings.
@@ -101,9 +115,11 @@ fn places(mll: &str, names: &BTreeSet<String>) -> Vec<Place> {
         if mll[at + token.value.len()..].trim_start().starts_with(':') {
             continue;
         }
+        let before = mll[..at].trim_end();
         out.push(Place {
             at,
             name: token.value,
+            declares: before.ends_with("as:") || before.ends_with("index:"),
         });
     }
     out
@@ -174,6 +190,7 @@ struct Tally {
     refused: usize,
     other_name: usize,
     number: usize,
+    same_binding: usize,
     survivors: Vec<String>,
 }
 
@@ -189,27 +206,29 @@ fn walk(edits: fn(&str) -> BTreeSet<String>, at_least: usize) {
 
         // Each work item is the text replaced and its replacement. Where a
         // name is indexed, the index is also respelt as a string.
-        let mut work: Vec<(usize, usize, String)> = Vec::new();
-        for Place { at, name } in &places {
+        let mut work: Vec<(usize, usize, String, bool)> = Vec::new();
+        for Place { at, name, declares } in &places {
             for edited in edits(name) {
-                work.push((*at, name.len(), edited));
+                work.push((*at, name.len(), edited, *declares));
             }
             let rest = &mll[at + name.len()..];
             if rest.starts_with('[') {
                 let end = rest.find(']').expect("closed index") + 1;
                 let whole = &mll[*at..at + name.len() + end];
-                work.push((*at, whole.len(), format!("{whole}[\"x\"]")));
-                work.push((*at, whole.len(), format!("{name}[\"x\"]")));
+                work.push((*at, whole.len(), format!("{whole}[\"x\"]"), false));
+                work.push((*at, whole.len(), format!("{name}[\"x\"]"), false));
             }
         }
 
         let mut tally = Tally::default();
-        for (at, len, edited) in work {
+        for (at, len, edited, declares) in work {
             let mut changed = mll.to_string();
             changed.replace_range(at..at + len, &edited);
             tally.tried += 1;
             if compile(&changed, Some(&descriptor)).is_err() {
                 tally.refused += 1;
+            } else if declares && bound(&edited) == bound(&mll[at..at + len]) {
+                tally.same_binding += 1;
             } else if names.contains(&edited) {
                 tally.other_name += 1;
             } else if edited.bytes().all(|b| b.is_ascii_digit()) {
@@ -221,12 +240,14 @@ fn walk(edits: fn(&str) -> BTreeSet<String>, at_least: usize) {
             }
         }
         println!(
-            "{component}: {} places, {} edits, {} refused, {} another name, {} a number, {} survivors",
+            "{component}: {} places, {} edits, {} refused, {} another name, {} a number, \
+             {} the same binding, {} survivors",
             places.len(),
             tally.tried,
             tally.refused,
             tally.other_name,
             tally.number,
+            tally.same_binding,
             tally.survivors.len()
         );
         assert!(

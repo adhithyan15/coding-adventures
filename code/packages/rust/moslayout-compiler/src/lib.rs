@@ -862,7 +862,7 @@ pub fn validate(
     // unknown, and any name might be one, so the check is skipped rather than
     // guessed.
     if has_interface {
-        check_names(def, &known_slots, &known_emits, &mut errors);
+        check_names(def, &known_slots, &mut errors);
     }
 
     if errors.is_empty() {
@@ -1347,21 +1347,26 @@ fn validate_for_node(
 //
 //   written               must be
 //   ────────────────────  ───────────────────────────────────────────────
-//   name                  `true` / `false`, a `For` binding in scope, or
-//                         a slot
-//   slot: name            a slot
-//   emit: name            an emit
+//   name                  `true` / `false`, or the BOUND spelling of a
+//                         slot or of a `For` binding in scope
+//   slot: / emit: name    nothing — a whole prop value, not an operand
 //   .name                 nothing — no slot shape has members
 //   "text" inside [ … ]   nothing — a member read spelt as an index
 //
 // `true` and `false` are the only built-ins. The grammar has no calls, and no
 // emitter defines a global that an expression may read.
 //
-// A slot is matched by exactly its declared spelling or its camelCase form.
-// (The bare-value rule above also camelCases the *written* word, which would
-// let `selected-Index` through here.) A loop binding is matched as written,
-// and a kebab-case one also camelCased, because the inliner writes a bound
-// `note-type` into a callee expression as `noteType`.
+// The bound spelling is the camelCase-first-lower form. Every emitter declares
+// its variable that way and copies expression text as written:
+//
+//   declared          bound as          `( written )` in React
+//   ────────────────  ────────────────  ────────────────────────────────
+//   selected-index    selectedIndex     selected-index  → a subtraction
+//   as: note-type     noteType          note-type       → a subtraction
+//   slot Label        label             Label           → reads nothing
+//
+// So only the right-hand column of the middle pair is admitted, and `index: I`
+// binds `i`, not `I`.
 
 /// At most this many `UnboundName` errors are reported for one layout; the
 /// rest are counted in one summary error. A layout can hold an unbound name
@@ -1398,17 +1403,16 @@ fn both_spellings(names: &HashSet<String>) -> HashSet<String> {
 
 /// Report every name in `def` that resolves to nothing: a bare NAME in a
 /// name-reference position, or any identifier inside an expression.
-fn check_names(
-    def: &LayoutDef,
-    known_slots: &HashSet<String>,
-    known_emits: &HashSet<String>,
-    errors: &mut Vec<CompileError>,
-) {
+fn check_names(def: &LayoutDef, known_slots: &HashSet<String>, errors: &mut Vec<CompileError>) {
     let mut walk = NameCheck {
         component: &def.component_name,
-        // Both spellings of every slot and emit, built once.
+        // Built once: both spellings for bare values, the bound one for
+        // expressions.
         slot_names: both_spellings(known_slots),
-        emit_names: both_spellings(known_emits),
+        bound_slots: known_slots
+            .iter()
+            .map(|slot| to_camel_case_first_lower(slot))
+            .collect(),
         path: Vec::new(),
         reported: 0,
         omitted: 0,
@@ -1436,7 +1440,8 @@ fn check_names(
 struct Scope {
     /// Binder names as written: what a bare value may read.
     written: HashSet<String>,
-    /// Binder names as written and camelCased: what an expression may read.
+    /// Binder names as emitters bind them (camelCase-first-lower): what an
+    /// expression may read.
     in_expressions: HashSet<String>,
 }
 
@@ -1463,14 +1468,9 @@ impl Scope {
             if self.written.insert(name.clone()) {
                 added.written.push(name.clone());
             }
-            // Only a kebab-case name has a second spelling. Camel-casing
-            // `I` as well would give `i`, and a misspelt binder would then
-            // still bind the uses of the right one.
-            let camel = name.contains('-').then(|| to_camel_case_first_lower(name));
-            for spelling in std::iter::once(name.clone()).chain(camel) {
-                if self.in_expressions.insert(spelling.clone()) {
-                    added.in_expressions.push(spelling);
-                }
+            let bound = to_camel_case_first_lower(name);
+            if self.in_expressions.insert(bound.clone()) {
+                added.in_expressions.push(bound);
             }
         }
         added
@@ -1490,8 +1490,8 @@ struct NameCheck<'a> {
     component: &'a str,
     /// Every slot, kebab-case and camelCase.
     slot_names: HashSet<String>,
-    /// Every emit, kebab-case and camelCase.
-    emit_names: HashSet<String>,
+    /// Every slot as emitters bind it, camelCase-first-lower.
+    bound_slots: HashSet<String>,
     /// `Tag[part]` / `Tag#n` segments from the root to the node visited,
     /// the call-site path format of the resolver's `SlotBindingMissing`.
     path: Vec<String>,
@@ -1582,28 +1582,17 @@ impl NameCheck<'_> {
                     }
                 }
                 ExprToken::Name(word) => match (at(i), at(i + 1)) {
-                    // `slot: x`, `emit: x`: a declared name of that kind.
+                    // `slot: x`, `emit: x`: prop-value forms, not operands.
                     (Some(ExprToken::Punct(':')), Some(ExprToken::Name(name))) => {
                         i += 2;
-                        self.reference(tag, prop, text, (word, name));
+                        self.keyword_operand(tag, prop, text, (word, name));
                     }
                     _ => {
                         if !matches!(word, "true" | "false")
                             && !scope.in_expressions.contains(word)
-                            && !self.slot_names.contains(word)
+                            && !self.bound_slots.contains(word)
                         {
-                            self.report(ErrorKind::UnboundName, |check| {
-                                let shown = echo(word);
-                                let candidates =
-                                    check.slot_names.iter().chain(&scope.in_expressions);
-                                format!(
-                                    "{} is not bound — no enclosing `For` binds it and \
-                                     {}.mil declares no slot `{shown}`{}",
-                                    check.site(tag, prop, text, &format!("name `{shown}`")),
-                                    echo(check.component),
-                                    did_you_mean(word, candidates),
-                                )
-                            });
+                            self.unresolved(tag, prop, text, word, scope);
                         }
                     }
                 },
@@ -1612,36 +1601,54 @@ impl NameCheck<'_> {
         }
     }
 
-    /// The operand `keyword: name` inside an expression.
-    fn reference(&mut self, tag: &str, prop: &str, text: &str, (keyword, name): (&str, &str)) {
-        let (kind, declared, noun) = match keyword {
-            "slot" => (ErrorKind::UnknownSlot, &self.slot_names, "slot"),
-            "emit" => (ErrorKind::UnknownEmit, &self.emit_names, "emit"),
-            // `layout:` and `pkg:` are keywords, not bindings.
-            _ => {
-                return self.report(ErrorKind::UnboundName, |check| {
-                    format!(
-                        "{} is not bound — only `slot:` and `emit:` take a name",
-                        check.site(tag, prop, text, &format!("name `{}`", echo(keyword)))
-                    )
-                });
+    /// `word`, read by an expression, is no bound name. Either it is one
+    /// spelt differently, and the message says how to write it, or nothing
+    /// declares it.
+    fn unresolved(&mut self, tag: &str, prop: &str, text: &str, word: &str, scope: &Scope) {
+        self.report(ErrorKind::UnboundName, |check| {
+            let shown = echo(word);
+            let site = check.site(tag, prop, text, &format!("name `{shown}`"));
+            let bound = to_camel_case_first_lower(word);
+            if scope.in_expressions.contains(&bound) || check.bound_slots.contains(&bound) {
+                return format!(
+                    "{site} is not the name that is bound — write `{}`: emitters bind the \
+                     camelCase form and copy an expression as written",
+                    echo(&bound)
+                );
             }
-        };
-        if declared.contains(name) {
-            return;
-        }
-        self.report(kind, |check| {
-            let declared = if keyword == "slot" {
-                &check.slot_names
-            } else {
-                &check.emit_names
-            };
-            let shown = echo(name);
             format!(
-                "{} is not declared — {}.mil declares no {noun} `{shown}`{}",
-                check.site(tag, prop, text, &format!("`{keyword}: {shown}`")),
+                "{site} is not bound — no enclosing `For` binds it and {}.mil declares no \
+                 slot `{shown}`{}",
                 echo(check.component),
-                did_you_mean(name, declared),
+                did_you_mean(word, check.bound_slots.iter().chain(&scope.in_expressions)),
+            )
+        });
+    }
+
+    /// The operand `keyword: name` inside an expression. `slot:` and `emit:`
+    /// are whole prop values; inside an expression (parentheses included)
+    /// an emitter copies them into its output.
+    fn keyword_operand(
+        &mut self,
+        tag: &str,
+        prop: &str,
+        text: &str,
+        (keyword, name): (&str, &str),
+    ) {
+        self.report(ErrorKind::InvalidPrimitiveUsage, |check| {
+            let bound = to_camel_case_first_lower(name);
+            let hint = match keyword {
+                "slot" if check.bound_slots.contains(&bound) => {
+                    format!("; write `{}`", echo(&bound))
+                }
+                "slot" => did_you_mean(name, &check.bound_slots),
+                _ => String::new(),
+            };
+            let written = format!("`{}: {}`", echo(keyword), echo(name));
+            format!(
+                "{} cannot be part of an expression — `slot:` and `emit:` are whole prop \
+                 values{hint}",
+                check.site(tag, prop, text, &written)
             )
         });
     }
@@ -1690,12 +1697,15 @@ impl NameCheck<'_> {
 /// `text` with unprintable characters escaped, control and bidirectional
 /// formatting ones alike: an expression holds string literals, which may
 /// carry any character but a newline, and a diagnostic must stay one line
-/// that cannot drive or reorder a terminal (CWE-117). Quotes and
-/// backslashes are left as written.
+/// that cannot drive or reorder a terminal (CWE-117). A backtick is escaped
+/// too, so that a string cannot close the quoted span the message puts it
+/// in. Quotes and backslashes are left as written.
 fn printable(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
-        if matches!(c, '"' | '\'' | '\\') {
+        if c == '`' {
+            out.extend(c.escape_unicode());
+        } else if matches!(c, '"' | '\'' | '\\') {
             out.push(c);
         } else {
             out.extend(c.escape_debug());
@@ -5128,7 +5138,7 @@ mod bare_name_tests {
                 },
             };
             let mut errors = Vec::new();
-            check_names(&def, &HashSet::new(), &HashSet::new(), &mut errors);
+            check_names(&def, &HashSet::new(), &mut errors);
             assert!(errors.is_empty(), "{tag} {prop}: {errors:?}");
         }
         check(

@@ -83,11 +83,11 @@ println!("{}", out.part_map_json);
   `KEYWORD_LITERAL_PROPS`), `For`/`If`/`Else` props and component call sites
   are exempt. Without an interface the check is skipped.
 - With an interface, every identifier inside an expression
-  (`( bodies[i] )`) must resolve too: `true`, `false`, a slot, or an
-  enclosing `For` binding. `slot:` / `emit:` operands must be declared, and
-  `.name` or a string literal inside `[ … ]` is refused (no slot has
-  members). The error suggests the nearest name: ``name `bobies` … did you
-  mean `bodies`?`` (UI29 §3.4).
+  (`( bodies[i] )`) must be `true`, `false`, or a slot or enclosing `For`
+  binding **as emitters bind it**, camelCase-first-lower: `selectedIndex`,
+  not `selected-index` (which would be copied out as a subtraction). `slot:` /
+  `emit:` operands, `.name` and a string literal inside `[ … ]` are refused.
+  The error says what to write, or suggests the nearest name (UI29 §3.4).
 - A `For` takes `each:`, `as:` and `index:` at most once each. A repeat is
   `ErrorKind::InvalidPrimitiveUsage`, reported once per prop with its count
   (UI29 §3.1, #22424).

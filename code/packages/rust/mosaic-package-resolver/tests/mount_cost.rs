@@ -268,8 +268,8 @@ fn first_text(node: &LayoutNode) -> Vec<LayoutPropValue> {
 }
 
 /// A default reaches every place the layout reads it: as a prop's
-/// `slot:` value, inside an expression by its kebab name, by its camelCase
-/// spelling, and as a bare name. Defaults the layout never names are not
+/// `slot:` value, inside an expression by its camelCase spelling (the only
+/// one an expression may use, #23011), and as a bare name. Defaults the layout never names are not
 /// needed. The output is pinned to what binding every default produced.
 #[test]
 fn every_default_the_layout_reads_is_still_bound() {
@@ -282,21 +282,20 @@ fn every_default_the_layout_reads_is_still_bound() {
          slot unused : text = \"never\" ; slot flag : bool = true ; \
          slot sub-title : text = \"Later\" ; }",
         "layout V { Column { Text ( content: slot: the-title ) \
-         Text ( content: ( slot: count > 1 ) ) Text ( content: ( theTitle == \"x\" ) ) \
-         Text ( content: ( flag && slot: flag ) ) Text ( content: ( subTitle == \"y\" ) ) } }",
+         Text ( content: ( count > 1 ) ) Text ( content: ( theTitle == \"x\" ) ) \
+         Text ( content: ( flag && flag ) ) Text ( content: ( subTitle == \"y\" ) ) } }",
     )];
     let out = resolve(components, consumer("V")).expect("resolves");
     // Exactly what binding every default gave before #22374: the defaults
     // the layout reads are substituted, by either spelling, and folded.
-    // `sub-title` is read only by its camelCase spelling. (`slot :` left
-    // before a substituted value is #22367.)
+    // `sub-title` is read only by its camelCase spelling.
     assert_eq!(
         first_text(&out.root),
         vec![
             LayoutPropValue::String("Inbox".into()),
-            LayoutPropValue::Expr("( slot : 3 > 1 )".into()),
+            LayoutPropValue::Keyword("true".into()),
             LayoutPropValue::Keyword("false".into()),
-            LayoutPropValue::Expr("( slot : true )".into()),
+            LayoutPropValue::Keyword("true".into()),
             LayoutPropValue::Keyword("false".into()),
         ]
     );

@@ -3826,11 +3826,15 @@ fn bind_loop(node: &LayoutNode, scope: &mut HashSet<String>) -> Vec<String> {
     for prop in &node.props {
         if let ("as" | "index", LayoutPropValue::Keyword(name)) = (prop.name.as_str(), &prop.value)
         {
-            // A name an enclosing loop already binds stays bound after this
-            // loop: only what this loop added is taken out again.
-            if !scope.contains(name) {
-                scope.insert(name.clone());
-                added.push(name.clone());
+            // Both as written and as emitters bind it: an expression reads
+            // `noteType` for `as: note-type` (#23011). A name an enclosing
+            // loop already binds stays bound after this loop: only what this
+            // loop added is taken out again.
+            for spelling in [name.clone(), to_camel_case_first_lower(name)] {
+                if !scope.contains(&spelling) {
+                    scope.insert(spelling.clone());
+                    added.push(spelling);
+                }
             }
         }
     }
@@ -4103,14 +4107,16 @@ impl Hygiene<'_> {
     /// name for its uses, as renaming the binders one by one did: the
     /// second rename found every use already renamed.
     fn visit(&mut self, node: &mut LayoutNode, scope: &mut HashSet<String>) {
-        let mut renames: HashMap<String, String> = HashMap::new();
+        let mut renames = Renames::new();
         for i in capturing_binders(node, scope, &mut self.brought) {
             let LayoutPropValue::Keyword(binder) = &node.props[i].value else {
                 continue;
             };
             let binder = binder.clone();
             let fresh = self.fresh(&binder);
-            renames.entry(binder).or_insert_with(|| fresh.clone());
+            renames
+                .entry(to_camel_case_first_lower(&binder))
+                .or_insert_with(|| (fresh.clone(), to_camel_case_first_lower(&fresh)));
             node.props[i].value = LayoutPropValue::Keyword(fresh);
         }
         if !renames.is_empty() {
@@ -4158,6 +4164,11 @@ impl Hygiene<'_> {
     }
 }
 
+/// The loop variables to rename, by the name emitters bind (camelCase), each
+/// with its new name as a prop value writes it (`note-type-in1`) and as an
+/// expression must (`noteTypeIn1`, copied into the output as written).
+type Renames = HashMap<String, (String, String)>;
+
 /// Rename each loop variable `from` in `renames` to its `to` throughout
 /// `node`'s subtree, which lies in the body of the `For` binding them.
 ///
@@ -4171,29 +4182,32 @@ impl Hygiene<'_> {
 /// copy of `renames` per loop, so a deep body costs O(its nodes).
 fn rename_loop_variables(
     node: &mut LayoutNode,
-    renames: &HashMap<String, String>,
+    renames: &Renames,
     shadowed: &mut HashSet<String>,
     nested: &NestedInterfaces,
 ) {
-    let live = |word: &str, shadowed: &HashSet<String>| {
-        renames.get(word).filter(|_| !shadowed.contains(word))
+    let live = |bound: &str, shadowed: &HashSet<String>| {
+        renames.get(bound).filter(|_| !shadowed.contains(bound))
     };
     let target = nested.target(node);
     let mut rebound = Vec::new();
     for prop in &mut node.props {
         match &prop.value {
             LayoutPropValue::Keyword(word) => {
-                let Some(to) = live(word, shadowed) else {
+                let bound = to_camel_case_first_lower(word);
+                let Some((to, _)) = live(&bound, shadowed) else {
                     continue;
                 };
                 if node.tag == "For" && (prop.name == "as" || prop.name == "index") {
-                    rebound.push(word.clone());
+                    rebound.push(bound);
                 } else if !is_bare_literal(&node.tag, target.as_ref(), &prop.name, word, nested) {
                     prop.value = LayoutPropValue::Keyword(to.clone());
                 }
             }
             LayoutPropValue::Expr(text) => {
-                let renamed = rename_expression_names(text, &|name| live(name, shadowed));
+                let renamed = rename_expression_names(text, &|name| {
+                    live(name, shadowed).map(|(_, in_expressions)| in_expressions)
+                });
                 if renamed != *text {
                     prop.value = LayoutPropValue::Expr(renamed);
                 }
@@ -7859,7 +7873,7 @@ version = "1"
             );
             assert_eq!(
                 prop_value(&layout.root, "card-match", "selected"),
-                Some(LayoutPropValue::Expr("( row-in1 == row )".to_string()))
+                Some(LayoutPropValue::Expr("( rowIn1 == row )".to_string()))
             );
         }
     }

@@ -114,10 +114,10 @@ fn binders(layout: &LayoutDef) -> Vec<String> {
 
 /// What renaming binders one at a time produced for the repeated binder.
 const PINNED_REPEATED: [&str; 2] = ["row-in1", "row-in2"];
-const PINNED_REPEATED_USE: &str = r#"Expr("( row-in1 == \"a\" )")"#;
+const PINNED_REPEATED_USE: &str = r#"Expr("( rowIn1 == \"a\" )")"#;
 /// ... and for the nested rebinding: the inner `i` keeps its name.
 const PINNED_NESTED: [&str; 3] = ["row-in1", "i-in1", "i"];
-const PINNED_NESTED_USE: &str = r#"Expr("( row-in1 == i )")"#;
+const PINNED_NESTED_USE: &str = r#"Expr("( rowIn1 == i )")"#;
 
 /// Resolve `loops` with `title` capturing (`captured`) and with a string
 /// that captures nothing, and require the first to cost at most 2× plus
@@ -346,11 +346,11 @@ fn a_nested_rebinding_shadows_only_its_own_name() {
 "#;
     let out = resolve(loops, "( row == i )").expect("resolves");
     assert!(
-        format!("{:?}", out.root).contains(r#"Expr("( row-in1 )")"#),
+        format!("{:?}", out.root).contains(r#"Expr("( rowIn1 )")"#),
         "the nested loop's `each:` reads the renamed `row`"
     );
     assert!(
-        format!("{:?}", out.root).contains(r#"Expr("( i-in1 == row-in1 )")"#),
+        format!("{:?}", out.root).contains(r#"Expr("( iIn1 == rowIn1 )")"#),
         "a sibling after the nested loop sees both names renamed again"
     );
     assert_eq!(

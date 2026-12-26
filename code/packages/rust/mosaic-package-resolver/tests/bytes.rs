@@ -187,7 +187,7 @@ fn consumer(call: &str) -> String {
 /// it `reads` times; the last shows it.
 fn multiplying_chain(links: usize, reads: usize) -> Vec<(String, String, String)> {
     let mil = |i: usize| format!("component C{i} {{ slot x : text ; }}");
-    let read = vec!["slot: x"; reads].join(" || ");
+    let read = vec!["x"; reads].join(" || ");
     (0..links)
         .map(|i| {
             let mll = if i + 1 < links {
@@ -233,7 +233,7 @@ fn a_bound_expression_is_charged_exactly_at_the_boundary() {
         vec![component(
             "Echo",
             "component Echo { slot x : text ; }",
-            "layout Echo { Text ( content: ( slot: x || slot: x || slot: x ) ) }",
+            "layout Echo { Text ( content: ( x || x || x ) ) }",
         )]
     };
     let call = consumer("Echo ( x: slot: abcdefghij )");
@@ -339,7 +339,7 @@ fn echo() -> Vec<(String, String, String)> {
     vec![component(
         "Echo",
         "component Echo { slot x : text ; }",
-        "layout Echo { Text ( content: ( slot: x || slot: x || slot: x ) ) }",
+        "layout Echo { Text ( content: ( x || x || x ) ) }",
     )]
 }
 
@@ -611,16 +611,16 @@ fn a_large_value_fanned_out_to_many_readers_is_refused() {
 // Expression nesting
 // =====================================================================
 
-/// `links` components, each passing `x` on as `( <prefix> slot: x )`:
+/// `links` components, each passing `x` on as `( <prefix> x )`:
 /// substitution pastes `x` in brackets, so each link nests it one bracket
 /// and one level per prefix `!` deeper.
 fn nesting_chain(links: usize, prefix: &str) -> Vec<(String, String, String)> {
     (0..links)
         .map(|i| {
             let mll = if i + 1 < links {
-                format!("layout C{i} {{ C{} ( x: ( {prefix} slot: x ) ) }}", i + 1)
+                format!("layout C{i} {{ C{} ( x: ( {prefix} x ) ) }}", i + 1)
             } else {
-                format!("layout C{i} {{ Text ( content: ( {prefix} slot: x ) ) }}")
+                format!("layout C{i} {{ Text ( content: ( {prefix} x ) ) }}")
             };
             (
                 format!("C{i}"),
@@ -666,7 +666,7 @@ fn expression_nesting_built_by_substitution_is_held_to_the_depth_limit() {
 /// nesting: the parser bounds that. Only nesting substitution adds counts.
 #[test]
 fn authored_expression_nesting_is_not_refused() {
-    let deep = format!("{}slot: x{}", "( ".repeat(6), " )".repeat(6));
+    let deep = format!("{}x{}", "( ".repeat(6), " )".repeat(6));
     let components = vec![component(
         "Deep",
         "component Deep { slot x : bool ; }",

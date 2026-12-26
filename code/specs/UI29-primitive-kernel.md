@@ -553,6 +553,9 @@ type system.
   `headers` slot), and a one-character name replaced by a digit
   (`bodies[i]` → `bodies[1]`), which is a number. Those are type and
   meaning errors, not unresolved names.
+  Changing only the case of a binder's first letter in its declaration
+  (`index: i` → `index: I`) is not a typo at all: the emitted code is the
+  same.
 
 ### 3.5 Grammar fits the existing parser
 

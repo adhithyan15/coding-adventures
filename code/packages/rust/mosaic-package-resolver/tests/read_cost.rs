@@ -458,11 +458,11 @@ fn a_loop_s_own_binder_shadows_a_binding_in_its_body() {
     assert_eq!(binders_of(card, "title", "title"), ["title", "title"]);
 }
 
-/// A `slot:` name inside an expression is a read: `( slot: title == "a" )`
+/// A slot name inside an expression is a read: `( title == "a" )`
 /// brings the consumer's `r1` into the loop binding `r1`, which is renamed.
 #[test]
 fn a_slot_name_in_an_expression_is_a_read() {
     let card = "layout Card { Column { For ( each: slot: rows , as: r1 ) { \
-                Text ( content: ( slot: title == \"a\" ) ) } } }";
+                Text ( content: ( title == \"a\" ) ) } } }";
     assert_eq!(binders_of(card, "r1", "r1"), ["r1", "r1-in1"]);
 }

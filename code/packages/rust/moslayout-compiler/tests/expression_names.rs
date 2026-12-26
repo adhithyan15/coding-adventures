@@ -62,10 +62,6 @@ fn declared_names_literals_and_loop_bindings_resolve() {
         "row[0]",
         "rows[i][1]",
         "i == selectedIndex",
-        "i == selected-index",
-        "slot: selected-index == 1.5",
-        "slot: selectedIndex != 0",
-        "emit: onPick",
         "true",
         "!open && false || open",
         "((i)) < (selectedIndex)",
@@ -95,11 +91,6 @@ fn every_misspelt_name_is_refused_wherever_it_stands() {
     // (expression, the name reported, the suggestion)
     for (expr, name, suggestion) in [
         ("bodies[j]", "j", Some("i")),
-        (
-            "bodies[selected-Index]",
-            "selected-Index",
-            Some("selected-index"),
-        ),
         ("i == selectedIndx", "selectedIndx", Some("selectedIndex")),
         ("rows[rows[i][titel]][0]", "titel", Some("title")),
         ("((!(opne)))", "opne", Some("open")),
@@ -108,8 +99,6 @@ fn every_misspelt_name_is_refused_wherever_it_stands() {
         ("True", "True", None),
         ("null", "null", None),
         ("undefined", "undefined", None),
-        ("layout: title", "layout", None),
-        ("pkg: title", "pkg", None),
     ] {
         let body = text(expr);
         let error = one_error(in_loop(&body), expr);
@@ -129,25 +118,51 @@ fn every_misspelt_name_is_refused_wherever_it_stands() {
 }
 
 #[test]
-fn slot_and_emit_operands_must_be_declared() {
-    for (expr, kind, needle) in [
-        (
-            "slot: titel == 1",
-            ErrorKind::UnknownSlot,
-            "did you mean `title`?",
-        ),
-        ("slot: row", ErrorKind::UnknownSlot, "`row`"),
-        (
-            "emit: onPik",
-            ErrorKind::UnknownEmit,
-            "did you mean `onPick`?",
-        ),
+fn only_the_bound_spelling_of_a_name_is_admitted() {
+    // Emitters bind `selectedIndex` and copy the text: `selected-index`
+    // there is a subtraction, and `Title` reads nothing.
+    for (expr, written, bound) in [
+        ("i == selected-index", "selected-index", "selectedIndex"),
+        ("bodies[selected-index]", "selected-index", "selectedIndex"),
+        ("bodies[selected-Index]", "selected-Index", "selectedIndex"),
+        ("Title == \"a\"", "Title", "title"),
+        ("I == 1", "I", "i"),
     ] {
         let body = text(expr);
         let error = one_error(in_loop(&body), expr);
-        assert_eq!(error.kind, kind, "{expr}: {error}");
+        assert_eq!(error.kind, ErrorKind::UnboundName, "{expr}");
+        assert!(
+            error.message.contains(&format!("name `{written}`"))
+                && error.message.contains(&format!("write `{bound}`")),
+            "{expr}: {error}"
+        );
+    }
+}
+
+#[test]
+fn a_binding_keyword_is_not_an_operand() {
+    // Each of these would be copied into the output as `slot : …`.
+    for (expr, needle) in [
+        ("slot: title == 1", "`slot: title`"),
+        ("slot: title", "`slot: title`"),
+        ("open && slot: selected-index", "write `selectedIndex`"),
+        ("slot: titel", "did you mean `title`?"),
+        ("emit: onPick", "`emit: onPick`"),
+        ("layout: title", "`layout: title`"),
+        ("pkg: title", "`pkg: title`"),
+    ] {
+        let body = text(expr);
+        let error = one_error(in_loop(&body), expr);
+        assert_eq!(
+            error.kind,
+            ErrorKind::InvalidPrimitiveUsage,
+            "{expr}: {error}"
+        );
         assert!(error.message.contains(needle), "{expr}: {error}");
     }
+    // As a whole prop value both stay legal.
+    top("Text ( content: slot: title )").expect("slot: as a value");
+    top("HostButton ( onClick: emit: onPick )").expect("emit: as a value");
 }
 
 #[test]
@@ -159,7 +174,7 @@ fn a_member_is_never_resolvable() {
         ("title.typo", "typo"),
         ("(rows[i])[0].x", "x"),
         ("rows[bodies.x]", "x"),
-        ("slot: title.y", "y"),
+        ("title.y", "y"),
         ("true.z", "z"),
     ] {
         let body = text(expr);
@@ -238,19 +253,36 @@ fn a_binding_may_shadow_a_slot() {
 }
 
 #[test]
-fn a_kebab_binding_is_also_known_by_its_camel_case_spelling() {
-    // The package inliner writes a bound name in camelCase.
+fn a_kebab_binding_is_known_to_expressions_only_as_emitters_bind_it() {
     top(
         "For ( each: slot: bodies , as: note-type ) { Text ( content: ( noteType ) ) \
-         Text ( content: ( note-type ) ) }",
+         Text ( content: note-type ) }",
     )
-    .expect("either spelling");
+    .expect("camelCase in the expression, either as a bare value");
+    let body = "For ( each: slot: bodies , as: note-type ) { Text ( content: ( note-type ) ) }";
+    assert!(one_error(top(body), body)
+        .message
+        .contains("write `noteType`"));
 }
 
 #[test]
-fn a_binder_that_differs_only_in_case_binds_nothing_else() {
-    let body = "For ( each: slot: rows , as: row , index: I ) { Text ( content: ( row[i] ) ) }";
-    assert!(one_error(top(body), body).message.contains("name `i`"));
+fn a_capitalised_binder_is_bound_in_its_lower_case_form() {
+    // `index: I` declares `i` in the output, so `i` reads it and `I` is free.
+    top("For ( each: slot: rows , as: row , index: I ) { Text ( content: ( row[i] ) ) }")
+        .expect("the emitted parameter is `i`");
+    let body = "For ( each: slot: rows , as: row , index: I ) { Text ( content: ( row[I] ) ) }";
+    assert!(one_error(top(body), body).message.contains("write `i`"));
+    // `as: Title` binds `title`, shadowing the slot, as the emitted code does.
+    top("For ( each: slot: rows , as: Title ) { Text ( content: ( title[0] ) ) }")
+        .expect("title is the loop variable");
+}
+
+#[test]
+fn a_backtick_in_a_string_cannot_close_the_quoted_expression() {
+    let body = text("nope == \"` forged `\"");
+    let error = one_error(in_loop(&body), &body);
+    assert!(!error.message.contains("` forged `"), "{error}");
+    assert!(error.message.contains("\\u{60} forged"), "{error}");
 }
 
 #[test]
