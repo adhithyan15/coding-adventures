@@ -218,3 +218,70 @@ fn fault_a_panic_during_unwinding_aborts_the_process() {
     let stderr = String::from_utf8_lossy(&status.stderr);
     assert!(!stderr.contains("should have aborted"), "{stderr}");
 }
+
+/// Runs `target` once on each seed and returns the panic records' first frames.
+fn frames_of(seeds: &[Vec<u8>], mut target: impl FnMut(u8)) -> Vec<String> {
+    let report = fuzz_target(seeds, &options(0), |input, coverage| {
+        target(input[0]);
+        coverage.record_edge(usize::from(input[0]));
+        FuzzOutcome::Pass
+    });
+    report.crashes.iter().map(|c| c.frames[0].clone()).collect()
+}
+
+/// Review finding L1: an unclosed bracket or quote must not swallow the rest
+/// of the message, which is what told the two defects apart.
+#[test]
+fn an_unbalanced_bracket_or_quote_keeps_two_defects_apart() {
+    for opener in ["[", "{", "\""] {
+        let frames = frames_of(&[vec![1], vec![2]], |byte| {
+            let which = if byte == 1 { "alpha" } else { "beta" };
+            panic!("unexpected {opener} in {which}");
+        });
+        assert_eq!(frames.len(), 2, "{opener}: {frames:?}");
+    }
+}
+
+/// The engine's own 4 KiB cut also leaves brackets open. That message still
+/// varies with the input only inside them, so it stays one signature and the
+/// witness is still minimized.
+#[test]
+fn a_message_cut_by_the_engine_is_still_one_defect() {
+    let report = fuzz_target(&[vec![200; 2000]], &options(0), |input, _| {
+        assert!(input.is_empty(), "input {input:?}");
+        FuzzOutcome::Pass
+    });
+    assert_eq!(report.crashes.len(), 1);
+    assert_eq!(report.crashes[0].minimal_input.len(), 1);
+}
+
+/// Review finding L1: a payload that is not a string is not the same defect as
+/// a string that happens to spell the placeholder.
+#[test]
+fn a_non_string_payload_has_its_own_signature() {
+    let frames = frames_of(&[vec![1], vec![2]], |byte| {
+        if byte == 1 {
+            panic!("<non-string panic payload>");
+        }
+        std::panic::panic_any(5u8);
+    });
+    assert_eq!(frames.len(), 2, "{frames:?}");
+    assert!(frames.contains(&"msg-nonstring".to_string()), "{frames:?}");
+}
+
+/// Review finding L2: a private campaign's signature is printed, so it must
+/// not be a hash of a message that may quote the input.
+#[test]
+fn a_private_panic_signature_does_not_depend_on_the_message() {
+    let report = |message: &'static str| {
+        let limits = FuzzLimits::default().private();
+        let report = fuzz_target_with(&[vec![1]], &options(0), &limits, |_, _, _| {
+            panic!("{message}")
+        })
+        .expect("limits");
+        assert_eq!(report.crashes[0].frames, ["msg-private"]);
+        assert_eq!(report.crashes[0].panic_message(), Some(message));
+        report.crashes[0].signature.clone()
+    };
+    assert_eq!(report("bad input SECRET"), report("something else"));
+}

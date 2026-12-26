@@ -622,7 +622,7 @@ where
         match guarded {
             Guarded::Completed(true) => Evaluation::Holds,
             Guarded::Completed(false) => Evaluation::Falsified,
-            Guarded::Panicked(_) => Evaluation::Panicked,
+            Guarded::Panicked { .. } => Evaluation::Panicked,
             Guarded::Tripped(_) => Evaluation::TimedOut,
         }
     };

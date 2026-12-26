@@ -945,11 +945,28 @@ pub struct CorpusSeed {
     pub generation: usize,
 }
 
+/// The one frame of a captured panic, from which its signature is made
+/// (VER06 §10.1). A signature is printed, so in a private campaign it is a
+/// constant: an unkeyed hash of a message that quotes the input would let a
+/// guessed input be confirmed from the report.
+fn panic_frame(message: &str, text: bool, private: bool) -> String {
+    if private {
+        "msg-private".to_string()
+    } else if !text {
+        "msg-nonstring".to_string()
+    } else {
+        let normalized = normalize_panic_message(message);
+        format!("msg-{:08x}", fnv1a64(normalized.as_bytes()) as u32)
+    }
+}
+
 /// Run a coverage-guided fuzz campaign over `initial_corpus` seeds (VER06 §7).
 ///
 /// A panic in `target` is captured and reported as a `Crash` (VER06 §10.1), so
-/// **read the report**: the test run no longer stops by itself. For step or
-/// time budgets use [`fuzz_target_with`].
+/// **read the report**: the test run no longer stops by itself. Because the
+/// target is called again after a panic, it must be restartable: a `Mutex` it
+/// leaves poisoned makes every later call fail. For step or time budgets use
+/// [`fuzz_target_with`].
 pub fn fuzz_target<F>(initial_corpus: &[Vec<u8>], opts: &FuzzOptions, mut target: F) -> FuzzReport
 where
     F: FnMut(&[u8], &mut CoverageBitmap) -> FuzzOutcome,
@@ -1016,9 +1033,8 @@ where
             Guarded::Completed(outcome) => (outcome, None),
             Guarded::Tripped(Trip::Alloc) => (FuzzOutcome::Oom, None),
             Guarded::Tripped(Trip::Steps | Trip::Time) => (FuzzOutcome::Timeout, None),
-            Guarded::Panicked(message) => {
-                let normalized = normalize_panic_message(&message);
-                let frame = format!("msg-{:08x}", fnv1a64(normalized.as_bytes()) as u32);
+            Guarded::Panicked { message, text } => {
+                let frame = panic_frame(&message, text, limits.private_inputs);
                 let outcome = FuzzOutcome::Crash {
                     kind: PANIC_KIND.to_string(),
                     frames: vec![frame],

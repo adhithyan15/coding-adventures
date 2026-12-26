@@ -183,8 +183,9 @@ nothing.
   quote the input. `private()` minimises nothing and stops at the first panic.
 - **Panic signatures come from the message** with numbers and bracketed or
   quoted parts removed, not from the source location. Two sites with the same
-  message share a record. At most 16 distinct panic records are kept; the rest
-  are counted in `dropped_panics`.
+  message share a record, so one signature may cover several defects. A
+  private campaign's signature is a constant. At most 16 distinct panic records
+  are kept; the rest are counted in `dropped_panics`.
 
 ## Property budgets
 

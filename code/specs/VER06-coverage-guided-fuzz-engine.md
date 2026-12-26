@@ -302,6 +302,14 @@ Every target execution (triage, mutation and minimization) runs under
   `[…]` and `{…}` are dropped). Raw message text never enters a frame. The
   panic location is not used: it is visible only to the process panic hook.
   Two panic sites with the same normalized message therefore share a record.
+  **One signature may cover several defects**: run the campaign again after
+  fixing one. A message that ends with a bracket or quote still open, and was
+  not cut by the engine, has only its digit runs replaced, so that nothing
+  after the opener is dropped; a message cut at 4 KiB is closed instead, so it
+  matches its uncut form. A payload that is not a string has the frame
+  `msg-nonstring`. In a private campaign the frame is the constant
+  `msg-private`: the signature is printed, and an unkeyed hash of a message
+  that quotes the input would confirm a guess at that input.
 - **Message.** Stored on the record, truncated to 4 KiB, and redacted from
   `Debug` output; reading it is an explicit call. A payload that is neither
   `&str` nor `String` is recorded as `<non-string panic payload>`. A payload
@@ -321,6 +329,10 @@ Every target execution (triage, mutation and minimization) runs under
   panic, so hostile candidates are not echoed by the hook once per shrink
   probe. Records are also marked private,
   and `Debug` output of a private record redacts its input.
+- **Restartable targets.** The target is called again after a panic, so it
+  must be able to run again: state a panic leaves broken (a poisoned `Mutex`,
+  say) makes later calls fail for their own reason, which can leave the first
+  finding unminimized and add findings that are not separate defects.
 - **Limits of capture.** `panic = "abort"` builds, a panic raised while already
   unwinding (including from a panic hook), stack overflow, allocation failure
   and `process::abort` end the process. None of these can be turned into a
@@ -339,6 +351,9 @@ The budget is **cooperative**: Rust cannot stop a thread. The target receives a
 - A tripped budget unwinds out of the target without running the panic hook. If
   the target swallows that unwind, the trip is still remembered: the outcome is
   `Timeout` whatever the target returns.
+- A `tick()` made while the thread is already unwinding (from a destructor)
+  only records the trip, so a destructor that loops on `tick()` there is not
+  stopped.
 - **A loop that never ticks and never returns is not detected.** A supervisor
   timeout (the build tool's per-command limit) remains the backstop.
 

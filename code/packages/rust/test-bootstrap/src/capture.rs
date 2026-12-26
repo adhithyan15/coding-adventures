@@ -56,9 +56,24 @@ pub(crate) fn drop_contained<T>(value: T) {
 ///   index out of bounds: the len is # but the index is #
 ///   bad input [1, 2, 3] in "abc"   ->   bad input [] in ""
 /// ```
+///
+/// A message can also end with a bracket or quote still open, and why it does
+/// decides what happens:
+///
+/// ```text
+///   cut by the engine at 4 KiB   input [200, 200, 20…   ->  input []
+///   unbalanced as written        unexpected [ in alpha  ->  unexpected [ in alpha
+/// ```
+///
+/// A cut message is closed, so that it matches the same message uncut and the
+/// input can still be minimized. An unbalanced one keeps all its text (only
+/// digit runs are replaced): dropping the tail would give different defects
+/// one signature.
 pub(crate) fn normalize_panic_message(message: &str) -> String {
     let mut out = String::with_capacity(message.len());
     let mut depth = 0usize;
+    // The closer of the outermost open bracket, the only one ever written.
+    let mut outer = ']';
     let mut quoted = false;
     let mut escaped = false;
     let mut in_digits = false;
@@ -87,6 +102,7 @@ pub(crate) fn normalize_panic_message(message: &str) -> String {
             '[' | '{' => {
                 if depth == 0 {
                     out.push(c);
+                    outer = if c == '[' { ']' } else { '}' };
                 }
                 depth += 1;
             }
@@ -103,6 +119,35 @@ pub(crate) fn normalize_panic_message(message: &str) -> String {
                 }
             }
             _ => out.push(c),
+        }
+        in_digits = digit;
+    }
+    if quoted || depth > 0 {
+        // `panic_message` cuts on a character boundary, so a cut message is at
+        // most three bytes short of the limit.
+        if message.len() + 3 < MAX_PANIC_MESSAGE {
+            return replace_digit_runs(message);
+        }
+        if depth > 0 {
+            out.push(outer);
+        } else {
+            out.push('"');
+        }
+    }
+    out
+}
+
+/// The text with each run of digits replaced by one `#`, and nothing else
+/// changed.
+fn replace_digit_runs(message: &str) -> String {
+    let mut out = String::with_capacity(message.len());
+    let mut in_digits = false;
+    for c in message.chars() {
+        let digit = c.is_ascii_digit();
+        if !digit {
+            out.push(c);
+        } else if !in_digits {
+            out.push('#');
         }
         in_digits = digit;
     }
@@ -149,9 +194,19 @@ mod tests {
             ("Foo { x: 1 } y", "Foo {} y"),
             ("list [\"]\"] tail", "list [] tail"),
             ("stray ] and } stay", "stray ] and } stay"),
+            // Unbalanced as written: only the digit runs go.
+            ("at [12 then alpha", "at [# then alpha"),
+            ("say \"beta 34", "say \"beta #"),
+            ("{ [ x", "{ [ x"),
         ];
         for (input, expected) in cases {
             assert_eq!(normalize_panic_message(input), expected, "{input}");
+        }
+        // Cut by the engine: closed, as the uncut message would be.
+        let fill = "a".repeat(MAX_PANIC_MESSAGE);
+        for (head, expected) in [("x [", "x []"), ("x {[", "x {}"), ("x \"", "x \"\"")] {
+            let cut = panic_message(Box::new(format!("{head}{fill}")));
+            assert_eq!(normalize_panic_message(&cut), expected, "{head}");
         }
     }
 }

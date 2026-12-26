@@ -182,7 +182,12 @@ struct BudgetUnwind;
 #[derive(Debug)]
 pub(crate) enum Guarded<R> {
     Completed(R),
-    Panicked(String),
+    Panicked {
+        message: String,
+        /// Whether the payload was a string. When it was not, `message` is a
+        /// placeholder that a string payload could also spell.
+        text: bool,
+    },
     Tripped(Trip),
 }
 
@@ -217,7 +222,11 @@ pub(crate) fn run_guarded<'a, R>(
                 drop_contained(payload);
                 Guarded::Tripped(trip)
             } else {
-                Guarded::Panicked(panic_message(payload))
+                let text = payload.is::<&str>() || payload.is::<String>();
+                Guarded::Panicked {
+                    message: panic_message(payload),
+                    text,
+                }
             }
         }
     }
