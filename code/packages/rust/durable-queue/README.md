@@ -86,5 +86,5 @@ effect, backend or domain. Sampled, not a formal proof.
 
 Branch coverage (`cargo llvm-cov --branch`): 95.1% (310/326) counting each
 source branch once across instantiations, 89.0% as `llvm-cov` totals them.
-The unreached source branches are defensive lookups that a checked record
+Most unreached source branches are defensive lookups that a checked record
 makes infallible. No E5 proof.
