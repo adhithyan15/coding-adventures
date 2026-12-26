@@ -18,9 +18,8 @@
  * CWE-835).
  *
  * Depth alone is not enough: a listener that dispatches twice at each of 64
- * levels asks for 2^64 dispatches (CWE-400). So one **task**, meaning an
- * outermost dispatch with everything nested in it and its default actions, may
- * make only `maxDispatchesPerTask`.
+ * levels asks for 2^64 dispatches (CWE-400). So one **task** (see
+ * `realm.ts`) may make only `maxDispatchesPerTask`, and do only so much work.
  *
  * ```text
  *   click (task begins, 1)
@@ -29,7 +28,7 @@
  *   (task ends; the next outermost dispatch counts from 1 again)
  * ```
  */
-import { DomBudgetError, DomError } from "./errors.js";
+import { DomError } from "./errors.js";
 import { stateOf } from "./events.js";
 import { Node, parentOf } from "./node.js";
 import { faceOf, invoke, realmIfTarget } from "./target.js";
@@ -37,18 +36,6 @@ import type { activationFinder } from "./activation.js";
 import type { Event, EventState } from "./events.js";
 import type { Realm } from "./realm.js";
 import type { EventTarget } from "./target.js";
-
-/**
- * Refuse, before anything changes, a dispatch that would nest too deep or be
- * one too many for the task under way.
- */
-export function roomToDispatch(realm: Realm): void {
-  const { maxDispatchDepth, maxDispatchesPerTask } = realm.budget;
-  if (realm.depth >= maxDispatchDepth) throw new DomBudgetError("maxDispatchDepth", maxDispatchDepth);
-  if (realm.running > 0 && realm.dispatched >= maxDispatchesPerTask) {
-    throw new DomBudgetError("maxDispatchesPerTask", maxDispatchesPerTask);
-  }
-}
 
 /**
  * Target first, then its ancestors, then the window if the walk ended at the
@@ -80,20 +67,19 @@ export function dispatch(
   activationFor: ReturnType<typeof activationFinder>,
   target: EventTarget,
   event: unknown,
+  reserved = false,
 ): boolean {
   realm.refuseWhileMetering();
   const state = accept(realm, event);
-  roomToDispatch(realm);
-  const path = pathOf(windowTarget, target, state.type);
-  realm.work(path.length);
-  const activation = state.mouse && state.type === "click" ? activationFor(realm, path, state.bubbles) : null;
+  // The task is held across the default action too, to count what it does.
+  return realm.task(() => {
+    if (!reserved) realm.take(1);
+    const path = pathOf(windowTarget, target, state.type);
+    realm.work(path.length, reserved);
+    const activation = state.mouse && state.type === "click" ? activationFor(realm, path, state.bubbles) : null;
 
-  if (realm.running === 0) realm.dispatched = 0;
-  realm.dispatched++;
-  // Held across the default action too, so that what it dispatches is counted.
-  realm.running++;
-  try {
     state.realm = realm;
+    state.reserved = reserved;
     if (state.timeStamp === 0) state.timeStamp = ++realm.sequence;
     state.dispatching = true;
     state.target = faceOf(target);
@@ -120,14 +106,12 @@ export function dispatch(
       state.path = [];
       state.stop = false;
       state.immediate = false;
-      // Undone when cancelled, and when the meter stopped the dispatch.
+      // Undone when cancelled, and when the meter or a budget stopped the dispatch.
       if (!delivered || state.canceled) activation?.cancelled();
     }
     if (!state.canceled) activation?.activate();
     return !state.canceled;
-  } finally {
-    realm.running--;
-  }
+  });
 }
 
-for (const exported of [roomToDispatch, pathOf, accept, dispatch]) Object.freeze(exported);
+for (const exported of [pathOf, accept, dispatch]) Object.freeze(exported);

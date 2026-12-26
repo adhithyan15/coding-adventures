@@ -773,11 +773,27 @@ Building events changed or settled this spec as follows.
   node's listeners move with it, and a move that would overfill a tree is
   refused. A dropped tree takes its count with it, so a long test run does not
   drift towards the limit. The window is in no tree and counts its own.
-- `maxDispatchesPerTask` counts every dispatch under one outermost
-  `dispatchEvent`, nested ones and default actions included. Depth alone does
-  not bound work: a listener that dispatches twice at each of 64 levels asks
-  for 2^64 dispatches (CWE-400). A `focus()`, `blur()` or `reset()` called
-  outside any dispatch starts a task with each event it fires.
+- A **task** is one outermost `dispatchEvent`, `focus()`, `blur()` or
+  `form.reset()`, with everything inside it, nested dispatches and default
+  actions included. `maxDispatchesPerTask` counts its dispatches: depth alone
+  does not bound work, because a listener that dispatches twice at each of 64
+  levels asks for 2^64 (CWE-400).
+- `maxWorkPerTask`, 10,000,000, counts its steps of work, the ones the meter
+  hears: paths, listeners, and the walks for a label's control, a radio group,
+  a form and a disabled fieldset (CWE-400, CWE-407). A fieldset's first
+  `legend` is remembered until its children change. Work outside a task is one
+  operation and is not counted.
+- A focus change takes room for all of its events before it moves anything, so
+  a budget refuses it whole. Work a change already under way still has to do is
+  counted but not refused. Only the injected meter can stop one part way.
+- An aborted listener keeps its place until its type is added to or
+  dispatched, or until its target or tree would otherwise be full, when the
+  aborted ones are swept first. Nothing can be changed while a signal's
+  `aborted` is read.
+- `reportError` is called with no `this`. If it throws, every listener and
+  default action is still delivered, and its first error is thrown when the
+  outermost task has finished. A dispatch that fails on its own account throws
+  its own error instead.
 
 **Not recognised.** An event that was never dispatched, and the injected
 `window` of another environment, cannot be told apart from one's own.

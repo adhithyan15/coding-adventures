@@ -251,25 +251,37 @@ describe("listener registration", () => {
     }
   });
 
-  it("drops a listener once, even if reading its signal removes it (CWE-367)", () => {
-    const made = env({ maxListeners: 2 });
+  it("reads a new signal once, and lets nothing change while it is read (CWE-367)", () => {
+    const made = env();
     const body = made.document.body!;
-    const other = (): void => {};
-    const listen = (): void => {};
-    let armed = false;
+    const kept = (): void => {};
+    body.addEventListener("go", kept);
+    let reads = 0;
+    let meddle: (() => void) | null = null;
     const signal = {
       get aborted(): boolean {
-        if (armed) body.removeEventListener("go", listen);
-        return armed;
+        reads++;
+        meddle?.();
+        return false;
       },
     };
-    body.addEventListener("go", listen, { signal });
-    body.addEventListener("go", other);
-    armed = true;
-    body.dispatchEvent(new made.Event("go"));
-    // `other` is still registered: exactly one place was given back.
-    body.addEventListener("go", () => {});
-    expect(() => body.addEventListener("go", () => {})).toThrow("maxListeners");
+    body.addEventListener("go", () => {}, { signal });
+    expect(reads).toBe(1);
+    // A second listener on the same signal reads it once more, not twice.
+    body.addEventListener("go", () => {}, { signal });
+    expect(reads).toBe(2);
+    for (const change of [
+      () => body.removeEventListener("go", kept),
+      () => body.addEventListener("go", () => {}),
+      () => body.dispatchEvent(new made.Event("go")),
+      () => made.document.body!.appendChild(made.document.createElement("i")),
+    ]) {
+      meddle = change;
+      expect(() => body.addEventListener("other", () => {}, { signal })).toThrow("dom-env refuses a change");
+      // The same while a dispatch reads it.
+      expect(() => body.dispatchEvent(new made.Event("go"))).toThrow("dom-env refuses a change");
+    }
+    expect(body.childNodes.length).toBe(0);
   });
 
   it("ignores preventDefault in a passive listener and on a fixed event", () => {
@@ -409,6 +421,9 @@ describe("event classes (BR05 §5.3)", () => {
       false, true, true, false, true,
     ]);
 
+    let reads = 0;
+    const once = Object.defineProperty({}, "data", { enumerable: true, get: () => (++reads === 1 ? "d" : null) });
+    expect([new made.InputEvent("input", once).data, reads]).toEqual(["d", 1]);
     const input = new made.InputEvent("input", { data: "a", inputType: "insertText", isComposing: true });
     expect([input.data, input.inputType, input.isComposing]).toEqual(["a", "insertText", true]);
     expect([new made.InputEvent("input").data, new made.InputEvent("input", { data: null }).data]).toEqual([null, null]);
@@ -481,6 +496,48 @@ describe("counted work (the injected meter)", () => {
     made.meter.fuel = Infinity;
     expect([event.eventPhase, event.currentTarget, event.composedPath()]).toEqual([0, null, []]);
     expect(body.dispatchEvent(event)).toBe(true);
+  });
+
+  it("calls reportError with no `this` (LOW-3)", () => {
+    const seen: unknown[] = [];
+    const made = createDomEnvironment({
+      window: {},
+      reportError: function (this: unknown, error: unknown): void {
+        seen.push(this, (error as Error).message);
+      },
+    });
+    made.document.addEventListener("go", () => {
+      throw new Error("boom");
+    });
+    made.document.dispatchEvent(new made.Event("go"));
+    expect(seen).toEqual([undefined, "boom"]);
+  });
+
+  it("delivers everything when reportError throws, then throws its first error", () => {
+    let reports = 0;
+    const made = createDomEnvironment({
+      window: {},
+      reportError: () => {
+        throw new Error(`report ${++reports}`);
+      },
+    });
+    const { document } = made;
+    const box = document.body!.appendChild(document.createElement("input")) as InstanceType<typeof made.HTMLInputElement>;
+    box.setAttribute("type", "checkbox");
+    const seen: string[] = [];
+    const broken = (): void => {
+      throw new Error("listener");
+    };
+    for (const type of ["click", "input", "change", "focus"]) {
+      box.addEventListener(type, broken);
+      box.addEventListener(type, () => seen.push(type));
+    }
+    expect(() => box.dispatchEvent(new made.MouseEvent("click"))).toThrow("report 1");
+    expect([seen.join(), box.checked, reports]).toEqual(["click,input,change", true, 3]);
+    // Focus finishes too, and the next task starts clean.
+    expect(() => box.focus()).toThrow("report 4");
+    expect([seen.at(-1), document.activeElement === box]).toEqual(["focus", true]);
+    expect(document.dispatchEvent(new made.Event("quiet"))).toBe(true);
   });
 
   it("must be given a function to report to", () => {

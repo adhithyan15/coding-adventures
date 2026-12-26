@@ -51,7 +51,7 @@
  * (CWE-674).
  */
 import { DomBudgetError, DomError, DomRefusedError } from "./errors.js";
-import { CONSTRUCT, EventTarget, realmOf } from "./target.js";
+import { CONSTRUCT, EventTarget, realmOf, sweep } from "./target.js";
 import type { Tally } from "./target.js";
 import type { DomEnvBudget } from "./budget.js";
 import type { Realm } from "./realm.js";
@@ -91,6 +91,8 @@ export let parentOf: (node: Node) => Node | null;
 export let rootOf: (node: Node) => Node;
 /** Count a listener into or out of a node and everything above it. */
 let tallyListeners: Tally;
+/** A child of `node` that `find` picks, kept until `node`'s children change. */
+export let remembered: (node: Node, find: (node: Node) => Node | null) => Node | null;
 
 export class Node extends EventTarget {
   readonly #type: NodeType;
@@ -111,6 +113,8 @@ export class Node extends EventTarget {
   #bytes = 0;
   /** Listeners registered in the subtree rooted here. */
   #listening = 0;
+  /** What {@link remembered} last found among the children. */
+  #remembered: Node | null | undefined;
   /** The child last read by index, and that index. */
   #cursor: Node | null = null;
   #cursorIndex = 0;
@@ -137,10 +141,16 @@ export class Node extends EventTarget {
     tallyListeners = (target, delta) => {
       const node = target as Node;
       const { maxListeners } = node.#budget;
-      if (delta > 0 && Node.#rootOf(node).#listening >= maxListeners) {
-        throw new DomBudgetError("maxListeners", maxListeners);
+      if (delta > 0) {
+        const root = Node.#rootOf(node);
+        if (root.#listening >= maxListeners) Node.#sweepTree(root);
+        if (root.#listening >= maxListeners) throw new DomBudgetError("maxListeners", maxListeners);
       }
       for (let at: Node | null = node; at !== null; at = at.#parent) at.#listening += delta;
+    };
+    remembered = (node, find) => {
+      if (node.#remembered === undefined) node.#remembered = find(node);
+      return node.#remembered;
     };
     charge = (node, delta) => {
       node.#realm.refuseWhileMetering();
@@ -268,6 +278,23 @@ export class Node extends EventTarget {
     return at;
   }
 
+  /**
+   * Give back the places of a tree's aborted listeners. Only a tree that would
+   * otherwise be refused is walked, and subtrees with none are skipped.
+   */
+  static #sweepTree(root: Node): void {
+    let visited = 0;
+    const pending: Node[] = [root];
+    for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+      visited++;
+      sweep(node);
+      for (let child = node.#first; child !== null; child = child.#next) {
+        if (child.#listening > 0) pending.push(child);
+      }
+    }
+    root.#realm.work(visited);
+  }
+
   /** The top of this node's tree: itself, if it has no parent. */
   getRootNode(): Node {
     return Node.#rootOf(this);
@@ -356,7 +383,11 @@ export class Node extends EventTarget {
       if (root.#bytes + child.#bytes > maxTreeBytes) throw new DomBudgetError("maxTreeBytes", maxTreeBytes);
       const { maxListeners } = this.#budget;
       if (root.#listening + child.#listening > maxListeners) {
-        throw new DomBudgetError("maxListeners", maxListeners);
+        Node.#sweepTree(root);
+        Node.#sweepTree(Node.#rootOf(child));
+        if (root.#listening + child.#listening > maxListeners) {
+          throw new DomBudgetError("maxListeners", maxListeners);
+        }
       }
     }
 
@@ -467,6 +498,7 @@ export class Node extends EventTarget {
 
   #changed(children: number, nodes: number, bytes: number, listeners: number): void {
     this.#count += children;
+    this.#remembered = undefined;
     this.#walked = 0;
     this.#snapshot = null;
     for (let node: Node | null = this; node !== null; node = node.#parent) {
@@ -583,6 +615,7 @@ Object.freeze(budgetOf);
 Object.freeze(parentOf);
 Object.freeze(rootOf);
 Object.freeze(tallyListeners);
+Object.freeze(remembered);
 for (const exported of [NodeList, Node, Text]) {
   Object.freeze(exported.prototype);
   Object.freeze(exported);

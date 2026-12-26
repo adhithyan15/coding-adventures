@@ -69,7 +69,8 @@ box.dispatchEvent(new MouseEvent("click", { bubbles: true })); // toggles
 resetDocument(document); // between tests in one file
 ```
 
-`reportError` is told what a listener threw. Leave it out and the error is
+`reportError` is told what a listener threw; if it throws itself, delivery
+finishes first and then its first error is thrown. Leave it out and the error is
 rethrown as an unhandled rejection, which fails a `node:test` file. A string
 is never a listener or a handler, an `on…` attribute is never compiled, and no
 default action navigates or fetches.
@@ -100,8 +101,9 @@ change leaves the tree as it was. `DomRefusedError` is for `script`.
 `DomError` carries a browser's `DOMException` name (`HierarchyRequestError`,
 and so on) without being one. The defaults are in
 [`src/budget.ts`](src/budget.ts). Dispatches are bounded in depth
-(`maxDispatchDepth`) and in number under one outermost dispatch
-(`maxDispatchesPerTask`). `maxListeners`, like `maxNodes`, counts one tree.
+(`maxDispatchDepth`). One task (an outermost `dispatchEvent`, `focus`,
+`blur` or `reset`, and all it causes) is bounded in dispatches
+(`maxDispatchesPerTask`) and in work (`maxWorkPerTask`). `maxListeners`, like `maxNodes`, counts one tree.
 
 ## Where it differs from a browser
 

@@ -79,8 +79,8 @@ export function createDomEnvironment(options: DomEnvironmentOptions): DomEnviron
   const activationFor = activationFinder(forms);
   let windowTarget: EventTarget;
   const behaviour: Behaviour = Object.freeze({
-    dispatch: (realm: Realm, target: EventTarget, event: unknown) =>
-      dispatch(realm, windowTarget, activationFor, target, event),
+    dispatch: (realm: Realm, target: EventTarget, event: unknown, reserved?: boolean) =>
+      dispatch(realm, windowTarget, activationFor, target, event, reserved),
     focus,
     blur,
     tabIndex: tabIndexOf,

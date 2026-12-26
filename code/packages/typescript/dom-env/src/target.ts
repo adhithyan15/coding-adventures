@@ -21,9 +21,13 @@
  *
  * A target holds at most `maxListenersPerTarget`, and one tree at most
  * `maxListeners` (CWE-770), counted as `maxNodes` is: a node's listeners move
- * with it, so a tree that is dropped takes its count with it. A removed,
- * `once` or aborted listener gives its place back. The window is in no tree
- * and counts its own.
+ * with it, so a tree that is dropped takes its count with it. A removed or
+ * `once` listener gives its place back at once. An aborted one gives it back
+ * when its type is next added to or dispatched, or when its target or tree
+ * would otherwise be full. The window is in no tree and counts its own.
+ *
+ * A signal is the caller's object. Nothing can be changed while its `aborted`
+ * is being read.
  */
 import { DomBudgetError } from "./errors.js";
 import { cancel } from "./events.js";
@@ -71,8 +75,9 @@ interface Listener {
  * passive support is an own `passive` getter, and it is read even when the
  * callback is `null`.
  */
-function readOptions(options: unknown): Pick<Listener, "capture" | "once" | "passive" | "signal"> {
-  const read = { capture: false, once: false, passive: false, signal: null as AbortState | null };
+function readOptions(options: unknown): Pick<Listener, "capture" | "once" | "passive"> & { signal: AbortState | undefined } {
+  // `undefined` is "no signal"; anything else is checked by `addEventListener`.
+  const read = { capture: false, once: false, passive: false, signal: undefined as AbortState | undefined };
   if (typeof options !== "object" || options === null) {
     read.capture = Boolean(options);
     return read;
@@ -82,13 +87,7 @@ function readOptions(options: unknown): Pick<Listener, "capture" | "once" | "pas
   read.capture = Boolean(own("capture"));
   read.once = Boolean(own("once"));
   read.passive = Boolean(own("passive"));
-  const signal = own("signal");
-  if (signal !== undefined) {
-    if (typeof signal !== "object" || signal === null || typeof (signal as AbortState).aborted !== "boolean") {
-      throw new TypeError("addEventListener: signal must be an AbortSignal");
-    }
-    read.signal = signal as AbortState;
-  }
+  read.signal = own("signal") as AbortState | undefined;
   return read;
 }
 
@@ -97,6 +96,21 @@ function readOptions(options: unknown): Pick<Listener, "capture" | "once" | "pas
  * anything changes, if the tree has no room.
  */
 export type Tally = (target: EventTarget, delta: 1 | -1) => void;
+
+/** Read a new signal's `aborted`, once, and check that it is one. */
+function abortedNow(realm: Realm, signal: unknown): boolean {
+  if (typeof signal === "object" && signal !== null) {
+    const aborted: unknown = realm.guard(() => (signal as AbortState).aborted);
+    if (typeof aborted === "boolean") return aborted;
+  }
+  throw new TypeError("addEventListener: signal must be an AbortSignal");
+}
+
+/** Has a registered listener's signal aborted it? */
+function isAborted(realm: Realm, listener: Listener): boolean {
+  const { signal } = listener;
+  return signal !== null && realm.guard(() => Boolean(signal.aborted));
+}
 
 /** The environment a target belongs to, or `null` for anything else. */
 export let realmIfTarget: (value: unknown) => Realm | null;
@@ -107,6 +121,8 @@ export let faceOf: (target: EventTarget) => object;
 export let invoke: (target: EventTarget, event: Event, state: EventState, capture: boolean) => void;
 export let handlerOf: (target: EventTarget, type: string) => object | null;
 export let setHandler: (target: EventTarget, type: string, value: unknown) => void;
+/** Drop every aborted listener of one target. */
+export let sweep: (target: EventTarget) => void;
 
 export class EventTarget {
   readonly #realm: Realm;
@@ -127,11 +143,14 @@ export class EventTarget {
       if (list === undefined || state.stop) return;
       const realm = target.#realm;
       // The copy is what makes a listener added now wait for the next event.
-      realm.work(list.length);
+      realm.work(list.length, state.reserved);
       for (const listener of list.filter((entry) => entry.capture === capture)) {
-        if (listener.signal?.aborted) target.#drop(state.type, listener);
         if (listener.removed) continue;
-        realm.work(1);
+        if (isAborted(realm, listener)) {
+          target.#drop(state.type, listener);
+          continue;
+        }
+        realm.work(1, state.reserved);
         if (listener.once) target.#drop(state.type, listener);
         state.currentTarget = target.#face;
         state.passive = listener.passive;
@@ -145,11 +164,19 @@ export class EventTarget {
           }
         } catch (error) {
           // One broken listener does not stop the others, and is not lost.
-          realm.report(error);
+          realm.deliver(error);
         } finally {
           state.passive = false;
         }
         if (state.immediate) break;
+      }
+    };
+
+    sweep = (target) => {
+      for (const [type, list] of target.#listeners ?? []) {
+        for (const listener of [...list]) {
+          if (isAborted(target.#realm, listener)) target.#drop(type, listener);
+        }
       }
     };
 
@@ -202,12 +229,15 @@ export class EventTarget {
     }
     withinBytes(name, realm.budget, "maxNameBytes");
     realm.refuseWhileMetering();
-    if (settings.signal?.aborted) return;
+    const { signal: given } = settings;
+    if (given !== undefined && abortedNow(realm, given)) return;
+    const signal = given ?? null;
     for (const entry of [...(this.#listeners?.get(name) ?? [])]) {
-      if (entry.signal?.aborted) this.#drop(name, entry);
+      // The new signal has just been read, and is not read again.
+      if (entry.signal !== signal && isAborted(realm, entry)) this.#drop(name, entry);
       else if (!entry.handler && entry.callback === callback && entry.capture === settings.capture) return;
     }
-    this.#store(name, { callback, handler: false, ...settings, removed: false });
+    this.#store(name, { callback, handler: false, ...settings, signal, removed: false });
   }
 
   removeEventListener(type: string, callback: EventListenerValue, options?: boolean | ListenerOptions): void {
@@ -228,11 +258,15 @@ export class EventTarget {
   #store(type: string, listener: Listener): void {
     const realm = this.#realm;
     const { maxListenersPerTarget, maxListeners } = realm.budget;
+    if (this.#count >= maxListenersPerTarget) sweep(this);
     if (this.#count >= maxListenersPerTarget) {
       throw new DomBudgetError("maxListenersPerTarget", maxListenersPerTarget);
     }
     if (this.#tally !== null) this.#tally(this, 1);
-    else if (this.#count >= maxListeners) throw new DomBudgetError("maxListeners", maxListeners);
+    else {
+      if (this.#count >= maxListeners) sweep(this);
+      if (this.#count >= maxListeners) throw new DomBudgetError("maxListeners", maxListeners);
+    }
     this.#listeners ??= new Map();
     const list = this.#listeners.get(type);
     if (list === undefined) this.#listeners.set(type, [listener]);
@@ -240,12 +274,8 @@ export class EventTarget {
     this.#count++;
   }
 
-  /**
-   * Once only. Reading a signal's `aborted` runs the caller's code, which may
-   * have removed this listener already (CWE-367).
-   */
+  /** `listener` is in the list for `type`: every caller has just found it there. */
   #drop(type: string, listener: Listener): void {
-    if (listener.removed) return;
     const list = this.#listeners!.get(type)!;
     list.splice(list.indexOf(listener), 1);
     if (list.length === 0) this.#listeners!.delete(type);
@@ -255,6 +285,6 @@ export class EventTarget {
   }
 }
 
-Object.freeze(readOptions);
+for (const helper of [readOptions, abortedNow, isAborted]) Object.freeze(helper);
 Object.freeze(EventTarget.prototype);
 Object.freeze(EventTarget);

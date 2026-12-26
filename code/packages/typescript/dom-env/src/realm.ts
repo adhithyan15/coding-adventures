@@ -14,15 +14,26 @@
  *
  * The behaviour is **injected**. The node classes only ask the realm to
  * dispatch or focus, so they import nothing that imports them back.
+ *
+ * ## Tasks
+ *
+ * A **task** is one outermost `dispatchEvent`, `focus()`, `blur()` or
+ * `form.reset()`, with everything that happens inside it: nested dispatches
+ * and default actions. A task may make only `maxDispatchesPerTask` dispatches
+ * and do `maxWorkPerTask` steps of work (the steps the meter hears), so that
+ * listeners cannot multiply a linear walk into a quadratic one, or worse
+ * (CWE-400, CWE-407). Work outside any task is one operation, which the tree's
+ * own limits bound, and is not counted.
  */
-import { DomRefusedError } from "./errors.js";
+import { DomBudgetError, DomRefusedError } from "./errors.js";
 import type { DomEnvBudget } from "./budget.js";
 import type { Step } from "./meter.js";
 import type { Element } from "./element.js";
 import type { EventTarget } from "./target.js";
 
 export interface Behaviour {
-  dispatch(realm: Realm, target: EventTarget, event: unknown): boolean;
+  /** `reserved` marks an event whose room in the task was taken beforehand. */
+  dispatch(realm: Realm, target: EventTarget, event: unknown, reserved?: boolean): boolean;
   focus(realm: Realm, element: Element): void;
   blur(realm: Realm, element: Element): void;
   tabIndex(element: Element): number;
@@ -38,14 +49,17 @@ export class Realm {
   /** What `document.defaultView` is; the far end of every connected path. */
   readonly window: object;
   readonly #step: Step;
-  /** True while the injected meter runs. */
+  /** True while the injected meter, or a signal's `aborted`, runs. */
   #metering = false;
   /** Dispatches on the stack now. */
   depth = 0;
-  /** Dispatches not yet finished, their default actions included. */
-  running = 0;
-  /** Dispatches made since the outermost one of these began. */
-  dispatched = 0;
+  /** Entries into {@link task} not yet finished. */
+  #running = 0;
+  /** Dispatches and steps of work of the task under way. */
+  #dispatched = 0;
+  #worked = 0;
+  /** What `report` itself threw first in this task. */
+  #failure: { error: unknown } | null = null;
   /** Events dispatched so far; stands in for `timeStamp` without a clock. */
   sequence = 0;
   focused: Element | null = null;
@@ -60,24 +74,88 @@ export class Realm {
     this.behaviour = behaviour;
   }
 
-  /** Report work to the meter. Reads made by the meter are not reported back. */
-  work(amount: number): void {
+  /**
+   * Run `run` as part of the task under way, or as a new one. If `report`
+   * threw during it, the first such error is thrown once the outermost entry
+   * has finished, so that no listener is skipped on its account.
+   */
+  task<T>(run: () => T): T {
+    if (this.#running === 0) {
+      this.#dispatched = this.#worked = 0;
+      this.#failure = null;
+    }
+    this.#running++;
+    let result: T;
+    try {
+      result = run();
+    } finally {
+      this.#running--;
+    }
+    if (this.#running === 0 && this.#failure !== null) {
+      const { error } = this.#failure;
+      this.#failure = null;
+      throw error;
+    }
+    return result;
+  }
+
+  /**
+   * Take room for `events` dispatches, made one after another at the next
+   * level down. Refuses before anything changes, so that a change which fires
+   * several events happens whole or not at all.
+   */
+  take(events: number): void {
+    const { maxDispatchDepth, maxDispatchesPerTask, maxWorkPerTask } = this.budget;
+    if (this.depth >= maxDispatchDepth) throw new DomBudgetError("maxDispatchDepth", maxDispatchDepth);
+    if (this.#dispatched + events > maxDispatchesPerTask) {
+      throw new DomBudgetError("maxDispatchesPerTask", maxDispatchesPerTask);
+    }
+    if (this.#worked > maxWorkPerTask) throw new DomBudgetError("maxWorkPerTask", maxWorkPerTask);
+    this.#dispatched += events;
+  }
+
+  /**
+   * Report work to the meter, and count it against the task. Reads made by the
+   * meter are not reported back. Work that `mustFinish`, the rest of a change
+   * already under way, is counted but not refused; whatever comes next is.
+   */
+  work(amount: number, mustFinish = false): void {
     if (this.#metering) return;
+    this.guard(() => this.#step(amount));
+    if (this.#running === 0) return;
+    this.#worked += amount;
+    const { maxWorkPerTask } = this.budget;
+    if (!mustFinish && this.#worked > maxWorkPerTask) throw new DomBudgetError("maxWorkPerTask", maxWorkPerTask);
+  }
+
+  /** Give a listener's error to `report`, with no `this`. */
+  deliver(error: unknown): void {
+    const { report } = this;
+    try {
+      report(error);
+    } catch (thrown) {
+      this.#failure ??= { error: thrown };
+    }
+  }
+
+  /** Run code of the caller's from which nothing may be changed. */
+  guard<T>(run: () => T): T {
+    const before = this.#metering;
     this.#metering = true;
     try {
-      this.#step(amount);
+      return run();
     } finally {
-      this.#metering = false;
+      this.#metering = before;
     }
   }
 
   /**
-   * The meter is the caller's code, run in the middle of an operation whose
-   * checks have been made. A change from inside it could undo them, so every
-   * change is refused while it runs (CWE-367, CWE-835).
+   * The meter and a signal's `aborted` are the caller's code, run in the middle
+   * of an operation whose checks have been made. A change from inside one could
+   * undo them, so every change is refused while it runs (CWE-367, CWE-835).
    */
   refuseWhileMetering(): void {
-    if (this.#metering) throw new DomRefusedError("a change made from inside the meter");
+    if (this.#metering) throw new DomRefusedError("a change made from inside the meter or a signal");
   }
 }
 

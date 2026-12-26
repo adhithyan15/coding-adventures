@@ -49,6 +49,8 @@ export interface EventState {
   canceled: boolean;
   passive: boolean;
   dispatching: boolean;
+  /** Set for each dispatch: its room in the task was taken beforehand. */
+  reserved: boolean;
   path: readonly object[];
   /** Fixed by the first dispatch. */
   realm: Realm | null;
@@ -128,6 +130,7 @@ export class Event {
       canceled: false,
       passive: false,
       dispatching: false,
+      reserved: false,
       path: [],
       realm: null,
       timeStamp: 0,
@@ -476,7 +479,8 @@ export class InputEvent extends UIEvent {
   constructor(type: string, init?: InputEventInit) {
     super(...(arguments as unknown as [string, InputEventInit?]));
     const read = dictionary(init);
-    this.#data = own(read, "data") === null || own(read, "data") === undefined ? null : text(read, "data");
+    const data = own(read, "data");
+    this.#data = data === null || data === undefined ? null : `${data}`;
     this.#inputType = text(read, "inputType");
     this.#composing = flag(read, "isComposing");
   }

@@ -191,6 +191,238 @@ describe("CWE-400: a listener that dispatches twice", () => {
   });
 });
 
+/**
+ * One listener that clicks a label 1,000 times. The label names a control that
+ * is not there, so each click searches the whole tree.
+ */
+function search(budget: { maxWorkPerTask?: number }): { clicks: number; work: number; errors: string[] } {
+  const errors: unknown[] = [];
+  let work = 0;
+  const made = createDomEnvironment({
+    window: {},
+    budget,
+    meter: { step: (amount) => (work += amount) },
+    reportError: (error) => errors.push(error),
+  });
+  const { document } = made;
+  const body = document.body!;
+  for (let i = 0; i < 20_000; i++) body.appendChild(document.createElement("div"));
+  const label = body.appendChild(document.createElement("label"));
+  label.setAttribute("for", "missing");
+  let clicks = 0;
+  document.addEventListener("go", () => {
+    for (let i = 0; i < 1000; i++) {
+      // Carrying on after a refusal buys no more walks.
+      try {
+        label.dispatchEvent(new made.MouseEvent("click"));
+        clicks++;
+      } catch (error) {
+        errors.push(error);
+      }
+    }
+  });
+  const before = work;
+  document.dispatchEvent(new made.Event("go"));
+  return { clicks, work: work - before, errors: [...new Set(names(errors))] };
+}
+
+describe("CWE-400 and CWE-407: walking a large tree again and again", () => {
+  it("is stopped at maxWorkPerTask, and stops costing", () => {
+    const max = DEFAULT_DOM_ENV_BUDGET.maxWorkPerTask;
+    const run = search({});
+    expect(run.clicks).toBeLessThan(500);
+    // One walk past the cap at most; the refused clicks do no work.
+    expect(run.work).toBeLessThan(max + 25_000);
+    expect(run.errors).toEqual(["maxWorkPerTask"]);
+  });
+
+  it("negative control: with the cap raised, every click searches the tree", () => {
+    const run = search({ maxWorkPerTask: 100_000_000 });
+    expect([run.clicks, run.errors]).toEqual([1000, []]);
+    expect(run.work).toBeGreaterThan(20_000_000);
+  });
+
+  it("starts again with each task, and counts nothing outside one", () => {
+    const made = reporting({ maxWorkPerTask: 10 });
+    const body = made.document.body!;
+    let node = body;
+    for (let i = 0; i < 4; i++) node = node.appendChild(made.document.createElement("div"));
+    for (let i = 0; i < 20; i++) expect(node.dispatchEvent(new made.Event("go"))).toBe(true);
+    for (let i = 0; i < 40; i++) body.appendChild(made.document.createElement("i"));
+    expect(body.childNodes[30]).toBeDefined();
+    expect(() => body.dispatchEvent(new made.MouseEvent("click"))).not.toThrow();
+    body.setAttribute("class", "a long enough list of class names");
+    body.addEventListener("go", () => body.classList.length);
+    body.dispatchEvent(new made.Event("go"));
+    expect(names(made.errors)).toEqual(["maxWorkPerTask"]);
+  });
+
+  it("charges the walks for a form, a radio group and a fieldset", () => {
+    let work = 0;
+    const made = createDomEnvironment({ window: {}, meter: { step: (amount) => (work += amount) } });
+    const { document } = made;
+    const form = document.body!.appendChild(document.createElement("form"));
+    const set = form.appendChild(document.createElement("fieldset"));
+    set.setAttribute("disabled", "");
+    for (let i = 0; i < 1000; i++) set.appendChild(document.createElement("i"));
+    const legend = set.appendChild(document.createElement("legend"));
+    const button = legend.appendChild(document.createElement("button"));
+    const click = (): number => {
+      const before = work;
+      button.dispatchEvent(new made.MouseEvent("click"));
+      return work - before;
+    };
+    let submits = 0;
+    form.addEventListener("submit", () => submits++, true);
+    const first = click();
+    expect(first).toBeGreaterThan(1000);
+    // The first legend is remembered until the children change.
+    expect(click()).toBeLessThan(100);
+    set.appendChild(document.createElement("i"));
+    expect(click()).toBeGreaterThan(1000);
+    expect(submits).toBe(3);
+    // Another legend in front takes over, and the button is disabled.
+    set.insertBefore(document.createElement("legend"), set.firstChild);
+    click();
+    expect(submits).toBe(3);
+    const radio = form.appendChild(document.createElement("input")) as HTMLInputElement;
+    radio.setAttribute("type", "radio");
+    radio.setAttribute("name", "n");
+    const before = work;
+    radio.checked = true;
+    expect(work - before).toBeGreaterThan(1000);
+  });
+});
+
+describe("LOW-4: a focus change happens whole or not at all", () => {
+  function move(maxDispatchesPerTask: number, inListener: boolean): { active: string; heard: string; errors: string[] } {
+    const made = reporting({ maxDispatchesPerTask });
+    const { document } = made;
+    const body = document.body!;
+    const [a, b] = ["a", "b"].map((id) => {
+      const button = body.appendChild(document.createElement("button"));
+      button.id = id;
+      return button;
+    });
+    a.focus();
+    const heard: string[] = [];
+    for (const type of ["blur", "focusout", "focus", "focusin"]) {
+      document.addEventListener(type, () => heard.push(type), true);
+    }
+    const errors: unknown[] = [];
+    try {
+      if (inListener) {
+        body.addEventListener("go", () => b.focus());
+        body.dispatchEvent(new made.Event("go"));
+      } else b.focus();
+    } catch (error) {
+      errors.push(error);
+    }
+    return {
+      active: (document.activeElement as typeof a).id,
+      heard: heard.join(),
+      errors: names([...errors, ...made.errors]),
+    };
+  }
+
+  it("is refused before any event when there is not room for all of them", () => {
+    expect(move(2, false)).toEqual({ active: "a", heard: "", errors: ["maxDispatchesPerTask"] });
+    expect(move(4, true)).toEqual({ active: "a", heard: "", errors: ["maxDispatchesPerTask"] });
+  });
+
+  it("negative control: with room for all, it completes", () => {
+    const done = { active: "b", heard: "blur,focusout,focus,focusin", errors: [] };
+    expect(move(4, false)).toEqual(done);
+    expect(move(5, true)).toEqual(done);
+  });
+
+  it("keeps its room when its own listeners use up the rest, or the work", () => {
+    for (const budget of [{ maxDispatchesPerTask: 4 }, { maxWorkPerTask: 3 }]) {
+      const made = reporting(budget);
+      const { document } = made;
+      const a = document.body!.appendChild(document.createElement("button"));
+      const b = document.body!.appendChild(document.createElement("button"));
+      a.focus();
+      let ins = 0;
+      a.onblur = () => document.dispatchEvent(new made.Event("greedy"));
+      b.addEventListener("focusin", () => ins++);
+      b.focus();
+      expect([document.activeElement === b, ins, made.errors.length]).toEqual([true, 1, 1]);
+      b.blur();
+      expect(document.activeElement).toBe(document.body);
+    }
+  });
+});
+
+describe("CWE-770: aborted listeners give their places back (LOW-2)", () => {
+  const TYPES = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"];
+
+  /** Fill ten types from one signal, abort it or not, then add ten more. */
+  function refill(abort: boolean, budget: object, targets: "one" | "many" | "window"): string {
+    const made = env(budget);
+    const { document } = made;
+    const signal = { aborted: false };
+    const place = (i: number): { addEventListener: typeof made.addEventListener } => {
+      if (targets === "window") return made;
+      if (targets === "one") return document.body!;
+      return document.body!.childNodes[i] as InstanceType<typeof made.HTMLElement>;
+    };
+    for (let i = 0; i < 10; i++) document.body!.appendChild(document.createElement("div"));
+    TYPES.forEach((type, i) => place(i).addEventListener(type, () => {}, { signal }));
+    signal.aborted = abort;
+    try {
+      TYPES.forEach((type, i) => place(9 - i).addEventListener(`new-${type}`, () => {}));
+    } catch (error) {
+      return (error as DomBudgetError).limit;
+    }
+    return "all taken";
+  }
+
+  it("on one target, one tree and the window", () => {
+    expect(refill(true, { maxListenersPerTarget: 10 }, "one")).toBe("all taken");
+    expect(refill(true, { maxListeners: 10 }, "many")).toBe("all taken");
+    expect(refill(true, { maxListeners: 10 }, "window")).toBe("all taken");
+  });
+
+  it("negative control: live listeners keep theirs", () => {
+    expect(refill(false, { maxListenersPerTarget: 10 }, "one")).toBe("maxListenersPerTarget");
+    expect(refill(false, { maxListeners: 10 }, "many")).toBe("maxListeners");
+    expect(refill(false, { maxListeners: 10 }, "window")).toBe("maxListeners");
+  });
+
+  it("before refusing a move", () => {
+    const made = env({ maxListeners: 2 });
+    const { document } = made;
+    const signal = { aborted: false };
+    const moved = document.createElement("div");
+    moved.addEventListener("a", () => {}, { signal });
+    document.body!.addEventListener("a", () => {}, { signal });
+    document.body!.addEventListener("b", () => {});
+    expect(() => document.body!.appendChild(moved)).toThrow("maxListeners");
+    signal.aborted = true;
+    expect(() => document.body!.appendChild(moved)).not.toThrow();
+  });
+});
+
+describe("CWE-843: the checkedness setter", () => {
+  it("refuses a forged input before it touches any radio", () => {
+    const made = env();
+    const radios = [0, 1].map(() => {
+      const radio = made.document.body!.appendChild(made.document.createElement("input")) as HTMLInputElement;
+      radio.setAttribute("type", "radio");
+      radio.setAttribute("name", "n");
+      return radio;
+    });
+    radios[0].checked = true;
+    const forged = made.document.body!.appendChild(made.document.createElement("div"));
+    forged.setAttribute("type", "radio");
+    forged.setAttribute("name", "n");
+    const set = Object.getOwnPropertyDescriptor(made.HTMLInputElement.prototype, "checked")!.set!;
+    expect(() => set.call(forged, true)).toThrow(TypeError);
+    expect(radios[0].checked).toBe(true);
+  });
+});
+
 describe("CWE-770 and CWE-400: listener floods", () => {
   /** How many of `count` distinct listeners a target takes. */
   function accepted(budget: { maxListenersPerTarget?: number; maxListeners?: number }, count: number): [number, string] {

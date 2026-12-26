@@ -201,6 +201,7 @@ export class HTMLInputElement extends HTMLElement {
   }
 
   set checked(value: boolean) {
+    checkedState(this); // the brand: nothing is touched for a forged input
     const realm = realmOf(this);
     realm.behaviour.setChecked(realm, this, Boolean(value));
   }

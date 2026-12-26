@@ -13,9 +13,12 @@
  * `blur` and `focus` do not bubble; `focusout` and `focusin` do. Any of the
  * four listeners may move focus again, so after each event the change checks
  * that nothing has overtaken it.
+ *
+ * Room for all of the change's events is taken before anything moves, so a
+ * budget refuses the whole change and never leaves half of it. (The injected
+ * meter may still throw part way.)
  */
 import { isDisabled, typeOf } from "./activation.js";
-import { roomToDispatch } from "./dispatch.js";
 import { attributeOf, localNameOf } from "./element.js";
 import type { Element } from "./element.js";
 import { FocusEvent } from "./events.js";
@@ -62,8 +65,8 @@ export function tabIndexOf(element: Element): number {
   return parseInteger(attributeOf(element, "tabindex") ?? "") ?? (focusableByNature(element) ? 0 : -1);
 }
 
-function isFocusable(element: Element): boolean {
-  if (rootOf(element).nodeType !== 9 || isDisabled(element)) return false;
+function isFocusable(element: Element, mustFinish = false): boolean {
+  if (rootOf(element).nodeType !== 9 || isDisabled(element, mustFinish)) return false;
   if (parseInteger(attributeOf(element, "tabindex") ?? "") !== null) return true;
   const editable = attributeOf(element, "contenteditable");
   return focusableByNature(element) || (editable !== null && editable !== "false");
@@ -71,7 +74,7 @@ function isFocusable(element: Element): boolean {
 
 function fire(realm: Realm, target: Element, type: string, bubbles: boolean, relatedTarget: Element | null): void {
   const event = new FocusEvent(type, { bubbles, composed: true, relatedTarget, view: realm.window });
-  realm.behaviour.dispatch(realm, target, event);
+  realm.behaviour.dispatch(realm, target, event, true);
 }
 
 /**
@@ -89,24 +92,28 @@ function release(realm: Realm, old: Element, next: Element | null): boolean {
 
 export function focus(realm: Realm, element: Element): void {
   realm.refuseWhileMetering();
-  if (realm.focused === element || !isFocusable(element)) return;
-  // The events would be refused when nested too deep, so refuse first.
-  roomToDispatch(realm);
-  const old = realm.focused;
-  if (old !== null && !release(realm, old, element)) return;
-  // A blur listener may have removed or disabled the new element.
-  if (!isFocusable(element)) return;
-  realm.focused = element;
-  const turn = ++realm.focusChanges;
-  fire(realm, element, "focus", false, old);
-  if (turn === realm.focusChanges) fire(realm, element, "focusin", true, old);
+  realm.task(() => {
+    if (realm.focused === element || !isFocusable(element)) return;
+    const old = realm.focused;
+    // blur and focusout, then focus and focusin.
+    realm.take(old === null ? 2 : 4);
+    if (old !== null && !release(realm, old, element)) return;
+    // A blur listener may have removed or disabled the new element.
+    if (!isFocusable(element, true)) return;
+    realm.focused = element;
+    const turn = ++realm.focusChanges;
+    fire(realm, element, "focus", false, old);
+    if (turn === realm.focusChanges) fire(realm, element, "focusin", true, old);
+  });
 }
 
 export function blur(realm: Realm, element: Element): void {
   realm.refuseWhileMetering();
-  if (realm.focused !== element) return;
-  roomToDispatch(realm);
-  release(realm, element, null);
+  realm.task(() => {
+    if (realm.focused !== element) return;
+    realm.take(2);
+    release(realm, element, null);
+  });
 }
 
 for (const exported of [parseInteger, focusableByNature, tabIndexOf, isFocusable, fire, release, focus, blur]) {
