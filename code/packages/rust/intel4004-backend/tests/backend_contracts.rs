@@ -39,20 +39,17 @@ fn store_then_load() -> Vec<CIRInstr> {
 }
 
 fn run_return(bytes: &[u8]) -> Intel4004State {
-    let return_address = bytes.len() - 2;
     let mut simulator = Intel4004Simulator::new(4096);
     simulator
         .load_program(bytes)
         .expect("backend output fits ROM");
     for _ in 0..128 {
-        if simulator.pc == return_address {
-            simulator.step().expect("return JUN is valid");
-            assert_eq!(simulator.pc, 0);
+        if simulator.halted {
             return simulator.snapshot();
         }
         simulator.step().expect("compiled instruction is valid");
     }
-    panic!("compiled code did not reach its return loop");
+    panic!("compiled code did not halt");
 }
 
 #[test]
@@ -64,7 +61,7 @@ fn public_constructor_and_backend_function_entrypoint_are_available() {
     ];
     assert_eq!(
         Intel4004Backend.compile_function(&ctx(), &code),
-        Some(vec![0xd6, 0x40, 0x00])
+        Some(vec![0xd6, 0x01])
     );
 }
 
