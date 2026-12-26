@@ -72,7 +72,8 @@ jobs:
           path: code/programs/typescript/busicom-calculator/dist
           include-hidden-files: true
           if-no-files-found: error
-          retention-days: 3
+          # "Re-run failed jobs" works this long; after that re-run all jobs.
+          retention-days: 7
 
   # The only job that can write to the repository. It runs no npm and no build
   # code: it takes the built files and pushes them to gh-pages.

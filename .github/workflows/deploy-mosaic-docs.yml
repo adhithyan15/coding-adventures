@@ -142,7 +142,8 @@ jobs:
           name: mosaic-docs-site
           path: public-mosaic
           if-no-files-found: error
-          retention-days: 1
+          # "Re-run failed jobs" works this long; after that re-run all jobs.
+          retention-days: 7
 
   # Deploy only from a push to main (or a manual dispatch), with the only
   # write permission in this workflow. Pull requests stop after validate.

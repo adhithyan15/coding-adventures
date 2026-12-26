@@ -137,7 +137,8 @@ jobs:
           name: unix-history-site
           path: code/programs/typescript/unix-history-simulator/dist
           if-no-files-found: error
-          retention-days: 3
+          # "Re-run failed jobs" works this long; after that re-run all jobs.
+          retention-days: 7
 
   deploy:
     if: github.event_name != 'pull_request'
