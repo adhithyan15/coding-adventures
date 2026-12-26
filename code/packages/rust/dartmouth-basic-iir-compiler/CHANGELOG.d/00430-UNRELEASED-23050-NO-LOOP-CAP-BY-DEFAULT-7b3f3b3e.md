@@ -14,3 +14,5 @@ long loop could end with an error compiled and complete interpreted.
 
 No caller in the repository relied on the default cap: `BasicCirJit` is only
 constructed by this crate's tests.
+- `begin_run` also empties the error slot, so a message pre-filled by the
+  embedder or left by a direct `Backend::run` does not fail the next run.

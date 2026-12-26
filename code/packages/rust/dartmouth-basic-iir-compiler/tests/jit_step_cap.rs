@@ -238,3 +238,45 @@ fn a_compiled_division_by_zero_is_an_error() {
     let result = jit.execute_with_jit(&mut vm, &mut module, "main", &[]);
     assert!(matches!(result, Err(VMError::DivisionByZero)), "{result:?}");
 }
+
+/// A message already in the shared slot, pre-filled by the embedder or left
+/// by a direct `run`, is not this run's failure.
+#[test]
+fn a_stale_error_message_does_not_fail_the_next_run() {
+    let error = Arc::new(Mutex::new(Some("left over".to_string())));
+    let jit_backend = BasicCirJit::new(
+        Arc::new(Mutex::new(Vec::new())),
+        Arc::new(Mutex::new(VecDeque::new())),
+        Arc::new(Mutex::new(0)),
+        Arc::clone(&error),
+        None,
+        None,
+    );
+    let mut module = module_of(vec![sum_loop("main", 100)]);
+    let mut vm = VMCore::new();
+    let mut jit = JITCore::new(&mut vm, Box::new(jit_backend));
+
+    for run in 0..2 {
+        let result = jit.execute_with_jit(&mut vm, &mut module, "main", &[]);
+        assert_eq!(result.unwrap(), Some(Value::Int(4_950)), "run {run}");
+        *error.lock().unwrap() = Some("left over".to_string());
+    }
+    assert_eq!(jit.report().tier(), ExecutionTier::Compiled);
+}
+
+/// The negative control: without `begin_run` the leftover is still there to
+/// be taken, and `begin_run` is what removes it.
+#[test]
+fn begin_run_is_what_clears_a_stale_error() {
+    // A direct run that fails, whose message nobody drains.
+    let jit = backend(Some(1));
+    let cir = jit_core::specialise::specialise(&sum_loop("main", 100), 5);
+    let binary = jit.compile(&cir).expect("an i64 loop compiles");
+
+    jit.run(&binary, &[]);
+    assert!(jit.take_error().is_some(), "the slot holds the failure");
+
+    jit.run(&binary, &[]);
+    jit.begin_run();
+    assert!(jit.take_error().is_none());
+}

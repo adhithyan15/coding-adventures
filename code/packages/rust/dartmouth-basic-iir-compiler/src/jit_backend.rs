@@ -74,7 +74,8 @@
 //!                        names it TierLimit::BackwardJumps { cap: n }
 //! ```
 //!
-//! The count restarts with each program run ([`Backend::begin_run`]).
+//! The count restarts, and the error slot is emptied, with each program run
+//! ([`Backend::begin_run`]).
 //! Untrusted programs are better bounded on the VM (`max_instructions`):
 //! `JITCore` then keeps them off this tier altogether.
 //!
@@ -253,6 +254,10 @@ impl Backend for BasicCirJit {
     }
 
     fn begin_run(&self) {
+        // The slot is shared with the embedder and written by direct `run`
+        // calls too.  A message left there belongs to no part of this run,
+        // and `take_error` would otherwise fail it with that message.
+        *self.error.lock().unwrap_or_else(|e| e.into_inner()) = None;
         *self.steps.lock().unwrap_or_else(|e| e.into_inner()) = 0;
         *self.limit_hit.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
