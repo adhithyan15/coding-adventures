@@ -46,8 +46,10 @@
 //! moved, since a file linked in again in the meantime has been stamped. What
 //! is read (one buffer of entries) is discarded; the loader lists nothing.
 //! This uses a permission the loader already needed: every directory on the
-//! way was already opened for reading. No authority of the operating system
-//! is widened; only the declared `fs`/`list` capability is new.
+//! way was already opened for reading. No file permission of the operating
+//! system is widened; only the declared `fs`/`list` capability is new. A
+//! system-call filter (seccomp) must allow `getdents64`, which the loader did
+//! not call before.
 //!
 //! All of this is a statement about the moment of the load, not about the
 //! file's history, and it is friction against a writer rather than a proof

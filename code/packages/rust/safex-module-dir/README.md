@@ -51,8 +51,9 @@ entries) is discarded; nothing is listed.
 
 Reading the directory uses a permission the loader already needed: every
 directory on the way to a module was already opened for reading. No authority
-of the operating system is widened. Only the declared `fs`/`list` capability
-is new.
+of the operating system's file permissions is widened. Only the declared
+`fs`/`list` capability is new. A system-call filter (seccomp) must allow
+`getdents64`, which the loader did not call before.
 
 A module replaced or re-stamped while it is being opened is refused, but only
 without `allowing_hard_links`: that option drops all of these looks.

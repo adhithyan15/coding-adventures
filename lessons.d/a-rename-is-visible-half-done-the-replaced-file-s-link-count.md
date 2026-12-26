@@ -23,8 +23,8 @@ across the whole rename, and reading the directory (`getdents`) takes it too.
 That is observed behaviour, not an interface. The loader now takes five looks:
 `fstat` of the handle, a discarded read of the directory, `stat` of the name,
 a second discarded read, and `fstat` of the handle again, comparing the change
-time to catch a file linked in again between the looks. Measured: none in 2.4 million loads (40 runs of 30,000 for each of two writers); without the first directory read both race tests fail 20 runs of
-20. Without the second read, or with the first look judged twice, the race
+time to catch a file linked in again between the looks. Measured: none in 2.4 million loads (40 runs of 30,000 for each of two writers); without the first directory read both race tests fail 18 to 20
+runs of 20. Without the second read, or with the first look judged twice, the race
 tests still pass every run: those steps are argued, and only a deterministic
 test of the order of the looks holds them.
 

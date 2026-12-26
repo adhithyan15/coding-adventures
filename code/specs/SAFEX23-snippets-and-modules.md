@@ -401,7 +401,8 @@ ModuleLoader.load(module_id, max_bytes)
   hard-link refusals above cannot be proved against a concurrent writer.
   Reading a module's directory for the wait uses a permission the walk
   already needs (each directory is opened for reading), so it widens no
-  operating-system authority; only the declared list capability is new. An ID that
+  operating-system file permission; only the declared list capability is new
+  (a system-call filter must allow `getdents64`). An ID that
   would exceed the platform's path limit fails closed (`SFX-MOD-006`).
 - **The reference in-memory loader** serves tests and bindings that embed
   their modules.

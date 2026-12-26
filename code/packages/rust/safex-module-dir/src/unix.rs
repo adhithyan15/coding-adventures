@@ -20,7 +20,7 @@ pub(crate) struct Root(OwnedFd);
 /// see **in which order** the walk asks and **which answers** it then judges,
 /// and hand it an answer no real race gives on demand. The race tests cannot
 /// show that: a loader that skips a look passes them most of the time.
-pub(crate) trait Looks {
+trait Looks {
     /// What the open handle is now.
     fn handle(&self, file: &OwnedFd) -> Result<Stat, LoadError>;
     /// Wait until no change of a name in `directory` is half done.
@@ -30,7 +30,7 @@ pub(crate) trait Looks {
 }
 
 /// The system's own answers.
-pub(crate) struct Host;
+struct Host;
 
 impl Looks for Host {
     fn handle(&self, file: &OwnedFd) -> Result<Stat, LoadError> {
@@ -162,8 +162,10 @@ impl Root {
 fn settle(directory: &OwnedFd) -> Result<(), LoadError> {
     use rustix::fs::RawDir;
     use std::mem::MaybeUninit;
-    // Room for any one entry: a name is at most 255 bytes.
-    let mut room = [MaybeUninit::<u8>::uninit(); 512];
+    // Room for one entry of any file system known: the longest names are
+    // about 1000 bytes (255 on ext4). The bound is the file system's; an
+    // entry that does not fit is an error, and so a refusal, not a pass.
+    let mut room = [MaybeUninit::<u8>::uninit(); 4096];
     match RawDir::new(directory, &mut room).next() {
         Some(Err(error)) => Err(refused(error)),
         _ => Ok(()),
@@ -496,7 +498,16 @@ mod tests {
         std::fs::create_dir(&path).expect("a fresh directory");
         let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
         let directory = open(&path, flags, Mode::empty()).expect("opens");
-        assert_eq!(settle(&directory), Ok(()));
+        // Again and again on one handle, as the root's is used: read to its
+        // end it still answers.
+        for name in ["a", "b", "c"] {
+            std::fs::write(path.join(name), "").expect("written");
+        }
+        for _ in 0..5 {
+            assert_eq!(settle(&directory), Ok(()));
+        }
+        std::fs::remove_dir_all(&path).expect("removed");
+        std::fs::create_dir(&path).expect("a fresh directory");
         std::fs::remove_dir(&path).expect("removed");
         let plain: OwnedFd = file("plain", 1).into();
         assert!(matches!(settle(&plain), Err(LoadError::Refused(_))));

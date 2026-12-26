@@ -312,7 +312,8 @@ struct Swapped {
 
 /// How many loads each hard-link race is given at least. At 4000 a loader
 /// without its first wait passed about one run in five; at this count it
-/// failed every one of 20.
+/// failed 18 to 20 runs of 20, by machine. One green run proves little: run
+/// it many times.
 const HARD_LINK_RACE_AT_LEAST: u32 = 30_000;
 
 /// One round of a writer below the root: the directory and the outside file.
@@ -398,7 +399,7 @@ fn never_the_outside_file(writer: Writer) {
 ///
 /// **What this test can and cannot show** (measured by breaking the loader on
 /// purpose, 20 runs each; the figures are in the changelog). It is the canary
-/// for the *first* `settle`: without it this test failed every run. It does
+/// for the *first* `settle`: without it this test failed 18 to 20 runs of 20. It does
 /// not notice a loader without the second `settle`, or one that judges its
 /// first look twice: those windows are argued from how ext4 orders a rename,
 /// were never hit, and are held by the deterministic tests in `unix.rs`

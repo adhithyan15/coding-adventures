@@ -21,11 +21,14 @@
   |--------|-------------|------------|---------------------|
   | as shipped | 0 of 40 runs fail, 0 outside reads | 0 of 40, 0 | pass |
   | first directory read removed | 20 of 20 fail, 734 | 20 of 20, 400 | 3 fail |
+  | (the same, a reviewer's separate run) | 18 of 20 fail | 18 of 20 fail | |
   | second directory read removed | 0 of 20 fail | 0 of 20 | 3 fail |
   | first look judged twice (stale last look) | 0 of 20 fail | 0 of 20 | 1 fails |
   | both directory reads removed | 20 of 20 fail, 586 | 20 of 20, 363 | 3 fail |
 
-  So the race tests are the canary for the first read only. The second read
+  So the race tests are the canary for the first read only, and a likely
+  one, not a certain one: about nine runs in ten or more, by machine. Run
+  them many times. The second read
   and the freshness of the last look are **argued, not measured**: no race run
   ever hit those windows. They are held by `a_load_takes_its_looks_in_order`,
   `a_load_judges_the_answer_of_each_look` and `a_look_that_fails_ends_the_load`,
@@ -34,7 +37,8 @@
 - **No wider authority.** Reading the directory uses a permission the loader
   already needed, since every directory on the way was already opened for
   reading. Only the declared capability is new: `required_capabilities.json`
-  adds `fs`/`list` for the two bounded, discarded directory reads.
+  adds `fs`/`list` for the two bounded, discarded directory reads. A
+  system-call filter (seccomp) must now allow `getdents64`.
 - **What is not claimed.** The lock relation is observed behaviour of Linux
   6.18 with ext4, a kernel detail and not an interface; upstream has worked on
   relaxing it. Rerun `swapping_in_a_hard_link_cannot_leak` alone, in release
