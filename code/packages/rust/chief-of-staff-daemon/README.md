@@ -270,6 +270,22 @@ The daemon checks them at startup too (`BrokerSecretDirectory`), so give
 the KEK and the key files directories of their own rather than `$HOME`. A
 directory that does not exist yet is skipped until it does.
 
+## One daemon per state directory
+
+Before it writes anything or launches anything, the daemon takes an exclusive
+OS lock (`flock` on Unix, `LockFileEx` on Windows) on
+`<state_dir>/daemon.lock`, and holds it until it exits. A second daemon on the
+same directory does not wait. It exits with
+`chief daemon: another daemon already holds the state directory <path>`.
+
+The kernel releases the lock when the process ends, including on a crash, so
+there is nothing to clean up. Leave the file in place: it is never deleted, and
+removing it while a daemon runs would let a second one start.
+
+The lock covers the state directory only. Daemons with different state
+directories must not share `[vault] storage_path`, and other programs that
+write a state directory (such as `smart-home-local-controller`) do not take it.
+
 ## Validation
 
 ```sh

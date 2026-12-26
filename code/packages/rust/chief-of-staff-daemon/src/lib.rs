@@ -4,6 +4,7 @@
 #![deny(missing_docs)]
 
 mod agent_tools;
+mod instance_lock;
 mod reconcile_log;
 
 pub use reconcile_log::LineReconcileObserver;
@@ -82,6 +83,7 @@ use hue_core::{
     hue_discovery_worker_run_from_mdns_scan_report, HueError, HUE_INTEGRATION_ID,
     HUE_MDNS_SERVICE_TYPE,
 };
+use instance_lock::{acquire_instance_lock, InstanceLockError};
 use process_shutdown::{ShutdownError, ShutdownListener};
 use smart_home_automation_runtime::AutomationTriggerInput;
 use smart_home_axis_pairing_service::{
@@ -353,6 +355,12 @@ pub enum ChiefDaemonError {
     Authentication(LocalAuthError),
     /// Interactive approval-provider composition failed.
     Policy(ProductionPolicyError),
+    /// Another daemon holds this state directory's lock (#23004). Carries the
+    /// directory, which is configuration and not secret, so that the operator
+    /// can see which one.
+    StateDirectoryInUse(PathBuf),
+    /// The state directory's lock file could not be created, opened or locked.
+    StateDirectoryLock(std::io::Error),
     /// Durable registry storage initialization failed.
     Storage(StorageError),
     /// Host process supervision configuration was invalid.
@@ -541,6 +549,14 @@ impl Display for ChiefDaemonError {
             Self::Credential(_) => "chief daemon: operator credential failed",
             Self::Authentication(_) => "chief daemon: local authentication policy failed",
             Self::Policy(_) => "chief daemon: approval policy composition failed",
+            Self::StateDirectoryInUse(state_dir) => {
+                return write!(
+                    formatter,
+                    "chief daemon: another daemon already holds the state directory {}",
+                    state_dir.display()
+                );
+            }
+            Self::StateDirectoryLock(_) => "chief daemon: state directory lock failed",
             Self::Storage(_) => "chief daemon: durable storage failed",
             Self::Process(_) => "chief daemon: process supervision failed",
             Self::Reconciliation(_) => "chief daemon: reconciliation configuration failed",
@@ -586,6 +602,7 @@ impl std::error::Error for ChiefDaemonError {
             Self::ChiefVault(error) => Some(error),
             Self::ChiefVaultLoad(error) => Some(error),
             Self::ChiefVaultAnchor(error) => Some(error),
+            Self::StateDirectoryLock(error) => Some(error),
             _ => None,
         }
     }
@@ -984,6 +1001,12 @@ pub fn run(config: ChiefConfig, home: &Path) -> Result<(), ChiefDaemonError> {
         .executable()
         .resolve(home)
         .map_err(ChiefDaemonError::Config)?;
+    // One daemon per state directory (#23004). Taken before anything below can
+    // write or launch, and declared first so that it is released last.
+    let _instance_lock = acquire_instance_lock(&state_dir).map_err(|error| match error {
+        InstanceLockError::Held => ChiefDaemonError::StateDirectoryInUse(state_dir.clone()),
+        InstanceLockError::Unavailable(error) => ChiefDaemonError::StateDirectoryLock(error),
+    })?;
 
     let keyring =
         Arc::new(load_package_keyring(config.keyring(), home).map_err(ChiefDaemonError::Keyring)?);

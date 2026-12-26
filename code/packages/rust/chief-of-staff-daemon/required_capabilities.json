@@ -23,6 +23,12 @@
     },
     {
       "category": "fs",
+      "action": "create",
+      "target": "<state_dir>/daemon.lock",
+      "justification": "Creates the state directory if absent and one owner-only lock file in it, and holds an exclusive non-blocking OS lock on that file so that only one daemon serves the directory. The file is never read, written or deleted."
+    },
+    {
+      "category": "fs",
       "action": "write",
       "target": "configured credential and state paths, and the <kek_path>.freshness vault anchor files",
       "justification": "Persists the local credential and durable orchestrator intent through their existing bounded adapters."

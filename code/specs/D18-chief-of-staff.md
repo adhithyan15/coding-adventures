@@ -2277,6 +2277,17 @@ host identity. Neither command accepts requester context, credentials, or
 endpoints through argv; the daemon derives requester and request identity and
 routes both mutations through Trust Checker.
 
+**One daemon per state directory.** `storage-fs` conditional writes are atomic
+within one process only, and so is the one-broker-per-agent claim. The daemon
+therefore takes an exclusive, non-blocking OS lock on `<state_dir>/daemon.lock`
+(owner-only on Unix) after it has resolved the configuration and before its
+first write or launch. If another process holds the lock, or the lock cannot be
+taken at all, it refuses to start. It holds the lock until it exits and never
+deletes the file, since unlinking a lock file races with a second opener. The
+kernel releases the lock at exit, including after a crash. The supervisors
+above restart a failed daemon; this lock does not depend on them, and also
+covers a daemon started by hand.
+
 **Configuration file** (`~/.chief-of-staff/config.toml`):
 
 TOML is used because the repo already has a TOML lexer and parser (spec F03).

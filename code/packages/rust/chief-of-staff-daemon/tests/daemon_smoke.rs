@@ -190,6 +190,95 @@ fn daemon_provisions_without_network_probe_binds_and_stops_on_sigterm() {
     assert!(directory.0.join("state").is_dir());
 }
 
+/// Kills and reaps a daemon even when an assertion fails first.
+struct Daemon(Child);
+
+impl Daemon {
+    fn spawn(home: &Path, config: &Path) -> Self {
+        Self(
+            Command::new(env!("CARGO_BIN_EXE_chief-of-staff-daemon"))
+                .arg(config)
+                .env("HOME", home)
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        )
+    }
+
+    fn stderr(&mut self) -> String {
+        let mut stderr = String::new();
+        self.0
+            .stderr
+            .as_mut()
+            .unwrap()
+            .read_to_string(&mut stderr)
+            .unwrap();
+        stderr
+    }
+}
+
+impl Drop for Daemon {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// #23004: one daemon per state directory. The second daemon here has its own
+/// ports, so nothing but the state directory's lock can stop it. The first is
+/// then killed outright, as in a crash, and its successor starts.
+#[test]
+fn a_second_daemon_on_one_state_directory_is_refused_until_the_first_is_gone() {
+    let directory = TestDir::new();
+    let reservations: Vec<TcpListener> = (0..4)
+        .map(|_| TcpListener::bind(("127.0.0.1", 0)).unwrap())
+        .collect();
+    let ports: Vec<u16> = reservations
+        .iter()
+        .map(|listener| listener.local_addr().unwrap().port())
+        .collect();
+    drop(reservations);
+    let first_config = write_config(&directory.0, ports[0], ports[1]);
+    let second_config = directory.0.join("second.toml");
+    let text = fs::read_to_string(&first_config)
+        .unwrap()
+        .replace(
+            &format!("port = {}\n", ports[0]),
+            &format!("port = {}\n", ports[2]),
+        )
+        .replace(
+            &format!("port = {}\n", ports[1]),
+            &format!("port = {}\n", ports[3]),
+        );
+    fs::write(&second_config, text).unwrap();
+
+    let mut first = Daemon::spawn(&directory.0, &first_config);
+    wait_for_http_config(&mut first.0, ports[1]);
+
+    let mut second = Daemon::spawn(&directory.0, &second_config);
+    let status = wait_for_exit(&mut second.0);
+    let stderr = second.stderr();
+    assert!(!status.success(), "second daemon succeeded: {stderr}");
+    assert!(
+        stderr.contains("another daemon already holds the state directory"),
+        "{stderr}"
+    );
+    let state = directory.0.join("state");
+    assert!(stderr.contains(state.to_str().unwrap()), "{stderr}");
+    assert!(
+        first.0.try_wait().unwrap().is_none(),
+        "the first daemon stopped"
+    );
+
+    first.0.kill().unwrap();
+    first.0.wait().unwrap();
+    assert!(state.join("daemon.lock").is_file(), "the lock file stays");
+    let mut successor = Daemon::spawn(&directory.0, &second_config);
+    let response = wait_for_http_config(&mut successor.0, ports[3]);
+    assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+}
+
 #[test]
 fn smart_home_bind_failure_releases_the_chief_listener() {
     let directory = TestDir::new();
