@@ -1,0 +1,20 @@
+[package]
+name = "print-raster"
+version = "0.1.0"
+edition = "2021"
+description = "The pixel type between content and printer languages: a page, or one row at a time"
+license = "MIT"
+
+[features]
+default = []
+# `ScriptedRows`, the faulty row producer.
+testing = ["dep:fault-plan"]
+
+[dependencies]
+fault-plan = { path = "../fault-plan", optional = true }
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
+# The crate's own tests always need the fake, so `cargo test -p print-raster` can never
+# silently compile them out.
+print-raster = { path = ".", features = ["testing"] }
