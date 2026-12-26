@@ -26,32 +26,40 @@
 //! - `end_types` -- what a branch to a **`block`/`if`'s END** needs (also
 //!   what a normal fall-through, or the function's own `end`, needs).
 //!
-//! ## Dead code and the `Unknown` type
+//! ## Dead code and the bottom type
 //!
-//! After `br`/`br_if` unconditionally taken/`return`/`unreachable`, the
-//! *rest of that block* is unreachable -- but it's still bytes that must be
-//! walked. WASM permits *any* stack shape in dead code, so once a frame is
-//! marked unreachable, every pop from it returns [`StackType::Unknown`]
-//! (compatible with anything) instead of type-checking or underflowing,
-//! regardless of what's really on the stack. This is a deliberately
-//! stronger rule than the literal `len(stack) <= frame.stack_height`
-//! wording in `W02-wasm-validator.md`'s own pseudocode (which would still
-//! strictly type-check any real values sitting above the frame's floor at
-//! the moment reachability was lost) -- that reading rejects the spec's
-//! *own* worked example (`f32.const 3.14` then `i64.add` inside dead code),
-//! since the popped `f32.const` really is on the stack and really doesn't
-//! match `i64.add`'s expected `I64`. The rule implemented here (`Unknown`
-//! unconditionally while a frame is unreachable) is what real engines
-//! implement and is the reading that makes that example type-check. See
-//! `pop_val` below.
+//! After `br`/`br_table`/`return`/`throw`/`unreachable` the rest of the block
+//! is unreachable, but its bytes must still type-check. The specification's
+//! validation algorithm (Core Specification 3.0, Appendix, "Validation
+//! Algorithm") makes the stack *polymorphic* there: the frame's values are
+//! discarded, and popping past the frame's floor yields the bottom type,
+//! [`StackType::Bot`], which matches everything.
+//!
+//! Only the floor is polymorphic. A value pushed by a later instruction in the
+//! same dead region is a real value and is checked like any other:
+//!
+//! ```text
+//! unreachable  i32.add                       valid   (both operands are Bot)
+//! unreachable  f32.const 1  i32.eqz          invalid (an f32 is really there)
+//! ```
+//!
+//! `Bot` has one source: popping below the floor of an unreachable frame. No
+//! instruction pushes it as a way of saying "I did not work out the type".
+//!
+//! ## Reference subtyping
+//!
+//! [`is_assignable`] is the specification's value-type matching. The heap-type
+//! lattice lives in `wasm_types::RefType`; this module supplies the two facts
+//! that need a module: what kind a type index is, and whether one concrete
+//! type is a declared (or canonically equivalent) subtype of another.
 
 use std::rc::Rc;
 
 use wasm_leb128::{decode_signed, decode_signed_bounded, decode_unsigned, decode_unsigned_bounded};
 use wasm_opcodes::get_opcode;
 use wasm_types::{
-    AbstractHeapType, ArrayType, CanonicalGroup, FieldType, FuncType, FunctionBody, GlobalType, HeapType, StorageType, StructType, TypeKind, ValueType,
-    WasmModule, nominal_subtype_chain, REF_NULL_PREFIX, REF_PREFIX,
+    AbstractHeapType, ArrayType, CanonicalGroup, CompositeKind, FieldType, FuncType, FunctionBody, GlobalType, HeapType, RefType,
+    StorageType, StructType, TypeKind, ValueType, WasmModule, nominal_subtype_chain,
 };
 
 use crate::ValidationError;
@@ -60,13 +68,13 @@ use crate::ValidationError;
 // Abstract value stack
 // ──────────────────────────────────────────────────────────────────────────────
 
-/// One entry on the abstract value stack: either a concrete type, or
-/// [`Unknown`](StackType::Unknown) -- the polymorphic placeholder used
-/// inside dead code (see the module doc comment).
+/// One entry on the abstract value stack: a value type, or the bottom type
+/// that unreachable code's polymorphic stack yields (see the module doc
+/// comment).
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum StackType {
     Known(ValueType),
-    Unknown,
+    Bot,
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -103,6 +111,59 @@ struct ControlFrame {
     /// whether a second `else` is an error, and whether the "no else
     /// implies start_types == end_types" rule applies at `end`.
     saw_else: bool,
+    /// How many locals had been initialized when this frame was opened.
+    /// Initializations made inside the frame are forgotten when it closes
+    /// (see [`Locals`]).
+    init_height: usize,
+}
+
+/// The function's locals and which of them may be read.
+///
+/// A non-null reference has no default value, so such a local must be written
+/// before it is read, and a write inside a block does not count after the
+/// block ends (Core Specification 3.0, Validation, "Instruction Sequences").
+struct Locals {
+    types: Vec<ValueType>,
+    initialized: Vec<bool>,
+    /// The locals initialized since the function began, oldest first.
+    log: Vec<usize>,
+}
+
+impl Locals {
+    fn new(params: &[ValueType], declared: &[ValueType]) -> Self {
+        let mut types = params.to_vec();
+        types.extend_from_slice(declared);
+        let initialized = types
+            .iter()
+            .enumerate()
+            .map(|(i, &t)| i < params.len() || is_defaultable(t))
+            .collect();
+        Locals { types, initialized, log: Vec::new() }
+    }
+
+    fn type_of(&self, idx: u32) -> Option<ValueType> {
+        self.types.get(idx as usize).copied()
+    }
+
+    fn initialize(&mut self, idx: u32) {
+        if let Some(done) = self.initialized.get_mut(idx as usize) {
+            if !*done {
+                *done = true;
+                self.log.push(idx as usize);
+            }
+        }
+    }
+
+    fn reset_to(&mut self, height: usize) {
+        for idx in self.log.drain(height.min(self.log.len())..) {
+            self.initialized[idx] = false;
+        }
+    }
+}
+
+/// Every type but a non-null reference has a default value.
+fn is_defaultable(t: ValueType) -> bool {
+    t.ref_type().map_or(true, |r| r.nullable)
 }
 
 /// What a branch (`br`/`br_if`/`br_table`) targeting `frame` needs on the
@@ -130,63 +191,28 @@ fn resolve_label_target(control_stack_len: usize, depth: u32) -> Option<usize> {
 // Stack primitives
 // ──────────────────────────────────────────────────────────────────────────────
 
-/// Pop one value from `stack`, honoring `frame`'s dead-code polymorphism.
+/// Pop one value from `stack`.
 ///
-/// While `frame.unreachable`, every pop returns `Unknown` -- if a real
-/// value happens to be above `frame.stack_height` it's discarded (keeping
-/// the stack from growing unboundedly across a long dead region), but its
-/// type is never compared against anything. Once reachable again, popping
-/// at or below `frame.stack_height` is a genuine `StackUnderflow`.
+/// At the frame's floor an unreachable frame yields [`StackType::Bot`] and a
+/// reachable one underflows. Above the floor the real value is returned,
+/// reachable or not.
 fn pop_val(stack: &mut Vec<StackType>, frame: &ControlFrame) -> Result<StackType, ValidationError> {
-    if frame.unreachable {
-        if stack.len() > frame.stack_height {
-            stack.pop();
+    if stack.len() > frame.stack_height {
+        if let Some(value) = stack.pop() {
+            return Ok(value);
         }
-        return Ok(StackType::Unknown);
     }
-    if stack.len() <= frame.stack_height {
-        return Err(ValidationError::Other("StackUnderflow: not enough operands".to_string()));
+    if frame.unreachable {
+        return Ok(StackType::Bot);
     }
-    Ok(stack.pop().unwrap())
+    Err(ValidationError::Other("StackUnderflow: not enough operands".to_string()))
 }
 
-/// WASM reference-type subtyping (W11 addendum): is a value of type
-/// `actual` a legal stand-in wherever `expected` is declared?
-///
-/// Exact equality is always a subtype of itself; beyond that, this crate
-/// only implements the ONE direction its function-references slice needs:
-/// a nullable reference to a SPECIFIC concrete function type
-/// (`ValueType::ConcreteFuncRef`, `(ref null $t)`) is a subtype of the
-/// general `funcref` (every concrete function type's nullable ref is a
-/// "some kind of funcref"), but never the reverse -- a plain `funcref`
-/// carries no static guarantee about WHICH function type it names, so it
-/// cannot stand in for a specific one. This is exactly the real corpus's
-/// own `return_call.wast`/`return_call_indirect.wast` "Result subtyping"
-/// tests: one direction `assert_return`s successfully, the mirror-image
-/// direction `assert_invalid`s with a type mismatch.
-///
-/// W32 first slice (`code/specs/W32-wasm-non-null-concrete-reference-types.md`)
-/// adds the four **bottom reference types** -- `NullFuncref`,
-/// `NullExternref`, `NullExnref`, `NullRef` -- each a strict subtype of
-/// every nullable type in its own hierarchy (func/extern/exn/any). That
-/// lattice is owned by `wasm_types::ValueType::is_bottom_subtype_of` (kept
-/// there, not duplicated here, so `wasm-types` stays the single source of
-/// truth for the type system's own shape); this function just asks it.
-///
-/// Non-null concrete refs (`(ref $t)`, no `null` keyword) and full
-/// structural subtyping for `call_indirect`/`ref.cast` against concrete
-/// function/struct types are explicitly NOT part of this slice -- see the
-/// spec's "Explicitly out of scope" / "genuinely open-ended" notes.
-/// Whether `vt` is a WASM `numtype` or `vectype` -- the ONLY categories
-/// the untyped `select` (`0x1B`) instruction accepts, per the real
-/// reference-types proposal spec text (a reference-typed operand pair
-/// requires the explicit `(result t)`-annotated `select`, `0x1C`, which
-/// this crate does not implement -- see that opcode's own doc comment).
-/// `false` for every reference type (`Anyref`/`I31ref`/`StructRef`/
-/// `ConcreteFuncRef`/their W32-second-slice non-null counterparts/
-/// `Funcref`/`Externref`/`Exnref`/every W32-first-slice bottom type).
+/// Whether `vt` is a `numtype` or `vectype`: the only operands the untyped
+/// `select` (`0x1B`) accepts. A reference-typed pair needs `select t`
+/// (`0x1C`).
 fn is_numeric_or_vector(vt: ValueType) -> bool {
-    matches!(vt, ValueType::I32 | ValueType::I64 | ValueType::F32 | ValueType::F64 | ValueType::V128)
+    vt.ref_type().is_none()
 }
 
 /// A `&WasmModule` bundled with its own canonicalized type-group forms
@@ -241,159 +267,34 @@ impl<'a> TypeContext<'a> {
     }
 }
 
-/// `actual` flows where `expected` is required. `module` supplies the W33
-/// first-slice nominal `sub`-chain (`code/specs/
-/// W33-wasm-gc-recursive-type-subtyping.md`) AND, since W34's third slice
-/// (`code/specs/W34-wasm-gc-canonical-type-equivalence.md`), real canonical
-/// type-group equivalence, needed for every `ConcreteFuncRef`/
-/// `NonNullConcreteFuncRef`/`StructRef`/`NonNullStructRef`/`ArrayRef`/
-/// `NonNullArrayRef` arm below -- every OTHER arm here predates W33 and
-/// never looks at `module` at all, so a `WasmModule` that never populated
-/// `type_subtyping` (see that field's own doc comment) behaves exactly as
-/// before.
+/// Value-type matching: may a value of type `actual` be used where
+/// `expected` is required?
 ///
-/// **W34 third slice**: the `StructRef`/`NonNullStructRef`/`ArrayRef`/
-/// `NonNullArrayRef` arms are NEW -- this function had ZERO arms for any
-/// of the four struct/array reference variants before this slice (a real,
-/// previously-open gap the W34 spec's own research flagged: those variants
-/// are already index-parametrized exactly like `ConcreteFuncRef`, and
-/// `TypeSubtyping`/`nominal_subtype_chain` were already kind-agnostic --
-/// only this function's own arm list was incomplete). Added here using the
-/// exact same `nominal_or_canonical_subtype` termination the func arms now
-/// also use, generalized rather than duplicated.
+/// Number and vector types match only themselves. References follow the
+/// lattice in [`RefType::is_subtype_of`], for which the module says what kind
+/// each type index is (from the type section, not from the variant it was
+/// written with) and which concrete types are subtypes of which.
 fn is_assignable(actual: ValueType, expected: ValueType, module: TypeContext) -> bool {
-    actual == expected
-        || matches!((actual, expected), (ValueType::ConcreteFuncRef(_), ValueType::Funcref))
-        || actual.is_bottom_subtype_of(&expected)
-        // W32 second slice: `NonNullStructRef(i) <: StructRef(i) <: Anyref`,
-        // `NonNullConcreteFuncRef(i) <: ConcreteFuncRef(i) <: Funcref` --
-        // see `ValueType::is_non_null_subtype_of`'s own doc comment for why
-        // both hops of each chain are direct rules, not composed ones.
-        || actual.is_non_null_subtype_of(&expected)
-        // W33 first slice / W34 third slice: a reference to a DECLARED
-        // NOMINAL SUBTYPE, or a CANONICALLY EQUIVALENT type, flows wherever
-        // a reference to the expected type is required -- `(ref $t2)`/`(ref
-        // null $t2)` is assignable to a `(ref $t1)`/`(ref null $t1)` slot
-        // whenever `$t2 <: $t1` per the module's own `sub` chain OR `$t2`/
-        // `$t1` are canonically the same type despite having no declared
-        // relationship at all (`type-subtyping.wast`'s "Subsumption"
-        // section combined with `type-rec.wast`'s "Static/Dynamic matching"
-        // sections -- see `code/specs/
-        // W34-wasm-gc-canonical-type-equivalence.md`'s own worked example).
-        || matches!((actual, expected), (ValueType::ConcreteFuncRef(i), ValueType::ConcreteFuncRef(j)) if module.nominal_or_canonical_subtype(i, j))
-        || matches!((actual, expected), (ValueType::NonNullConcreteFuncRef(i), ValueType::NonNullConcreteFuncRef(j)) if module.nominal_or_canonical_subtype(i, j))
-        || matches!((actual, expected), (ValueType::NonNullConcreteFuncRef(i), ValueType::ConcreteFuncRef(j)) if module.nominal_or_canonical_subtype(i, j))
-        // W34 third slice: the struct/array analogues of the three func
-        // arms above -- see this function's own doc comment for why these
-        // didn't exist at all before this slice.
-        || matches!((actual, expected), (ValueType::StructRef(i), ValueType::StructRef(j)) if module.nominal_or_canonical_subtype(i, j))
-        || matches!((actual, expected), (ValueType::NonNullStructRef(i), ValueType::NonNullStructRef(j)) if module.nominal_or_canonical_subtype(i, j))
-        || matches!((actual, expected), (ValueType::NonNullStructRef(i), ValueType::StructRef(j)) if module.nominal_or_canonical_subtype(i, j))
-        || matches!((actual, expected), (ValueType::ArrayRef(i), ValueType::ArrayRef(j)) if module.nominal_or_canonical_subtype(i, j))
-        || matches!((actual, expected), (ValueType::NonNullArrayRef(i), ValueType::NonNullArrayRef(j)) if module.nominal_or_canonical_subtype(i, j))
-        || matches!((actual, expected), (ValueType::NonNullArrayRef(i), ValueType::ArrayRef(j)) if module.nominal_or_canonical_subtype(i, j))
-        // W37 (`code/specs/W37-wasm-gc-reftype-tables.md`): the two new
-        // abstract hierarchy tops' own subtyping edges. The real GC
-        // proposal's own hierarchy is `struct <: eq <: any` (and
-        // symmetrically `array <: eq <: any`, `i31 <: eq <: any` --
-        // `I31ref`'s own missing `<: Anyref`/`<: Eqref` edges are a
-        // separate, PRE-EXISTING gap this spec's own research flagged but
-        // did not fix, since no table declaration in this spec's corpus
-        // cluster needs it -- see `code/specs/
-        // W37-wasm-gc-reftype-tables.md`'s design section 1). Each hop is
-        // listed directly, matching every other chain in this function's
-        // own "no transitive closure" convention (`NonNullStructRef(_) <:
-        // StructRef(_) <: Anyref` above is the same shape one hierarchy
-        // over): a concrete struct reference (nullable OR non-null) is
-        // assignable to the new abstract STRUCT top (not just the
-        // pre-existing `Anyref` arm), and `structref <: eqref <: anyref`.
-        //
-        // Corpus-verified need: `ref_cast.wast`'s own `(table 20 (ref null
-        // struct))` + `(table.set ... (struct.new_default $t))` requires
-        // exactly the `NonNullStructRef(_), StructRefAny` arm below for
-        // that module to type-check at all. The remaining arms complete
-        // the hierarchy per the real spec's own subtyping rules but are
-        // not yet exercised by any vendored corpus fixture -- included for
-        // correctness (a `structref`/`eqref`-typed table, global, or
-        // struct field must type-check per the real rules regardless of
-        // which specific fixture happens to probe it first), not because
-        // today's corpus demands each one individually.
-        || matches!((actual, expected), (ValueType::StructRef(_), ValueType::StructRefAny))
-        || matches!((actual, expected), (ValueType::NonNullStructRef(_), ValueType::StructRefAny))
-        || matches!((actual, expected), (ValueType::StructRef(_), ValueType::Eqref))
-        || matches!((actual, expected), (ValueType::NonNullStructRef(_), ValueType::Eqref))
-        // W39 slice 4 Correction 3 addendum: a genuine, PRE-EXISTING gap
-        // found live by this slice's own corpus re-verification (not
-        // assumed) -- `(StructRef(_), Anyref)` was never listed directly
-        // here, even though `NonNullStructRef(_) <: Anyref` (via
-        // `is_non_null_subtype_of`, below) and `StructRef(_) <: Eqref <:
-        // Anyref` (the two arms directly above, plus the `(Eqref,
-        // Anyref)` arm just below) both already existed -- this
-        // function's own documented "no transitive closure" contract
-        // means a value SATISFYING both of those two-hop chains
-        // separately still doesn't satisfy the direct one-hop check this
-        // arm performs, so the missing direct edge was a real, reachable
-        // rejection wherever a NULLABLE concrete struct/array reference
-        // (as opposed to its non-null or abstract-top counterparts, both
-        // already covered) flowed into an `anyref`-typed slot. Surfaced
-        // by `br_on_cast_fail.wast`'s own "Abstract Types" module, whose
-        // `init` function's `(table.set (i32.const 2) (struct.new $st
-        // (i32.const 6)))`-style entries later read back through
-        // `table.get` as `StructRef`/`ArrayRef` and flow into an
-        // `anyref`-declared param/result -- unreachable before THIS
-        // slice's own `(ref null any)` parser widening (Correction 3) let
-        // that module's functions parse at all. The array-hierarchy twin
-        // just below (`ArrayRef(_), Anyref`) completes the identical gap
-        // one hierarchy over, added preemptively for the same "complete
-        // the hierarchy per the real rules, not just today's one proven
-        // case" precedent this function's own W37/W38 doc comments above
-        // already establish.
-        || matches!((actual, expected), (ValueType::StructRef(_), ValueType::Anyref))
-        || matches!((actual, expected), (ValueType::Eqref, ValueType::Anyref))
-        || matches!((actual, expected), (ValueType::StructRefAny, ValueType::Eqref))
-        || matches!((actual, expected), (ValueType::StructRefAny, ValueType::Anyref))
-        // W38 slice 0 (`code/specs/W38-wasm-gc-array-bulk-ops.md`,
-        // Correction 3): `ArrayRefAny`'s own subtyping edges, the array-
-        // hierarchy mirror of `StructRefAny`'s arms directly above -- a
-        // concrete array reference (nullable OR non-null, OR the pre-
-        // existing non-null abstract top `NonNullArrayAny`) is assignable
-        // to the new nullable abstract ARRAY top, and `arrayref <: eqref
-        // <: anyref`, matching the real spec's `array <: eq <: any`
-        // hierarchy exactly (see this function's own W37 doc comment for
-        // why `struct <: eq <: any` gets the identical direct-chain
-        // treatment one hierarchy over).
-        || matches!((actual, expected), (ValueType::ArrayRef(_), ValueType::ArrayRefAny))
-        || matches!((actual, expected), (ValueType::NonNullArrayRef(_), ValueType::ArrayRefAny))
-        || matches!((actual, expected), (ValueType::NonNullArrayAny, ValueType::ArrayRefAny))
-        || matches!((actual, expected), (ValueType::ArrayRef(_), ValueType::Eqref))
-        || matches!((actual, expected), (ValueType::NonNullArrayRef(_), ValueType::Eqref))
-        || matches!((actual, expected), (ValueType::ArrayRefAny, ValueType::Eqref))
-        || matches!((actual, expected), (ValueType::ArrayRefAny, ValueType::Anyref))
-        // W39 slice 4 Correction 3 addendum: the array-hierarchy twin of
-        // `StructRef(_) <: Anyref` above -- see that arm's own doc
-        // comment for the full account of this pre-existing gap.
-        || matches!((actual, expected), (ValueType::ArrayRef(_), ValueType::Anyref))
-        // W39 slice 2 (`code/specs/W39-wasm-gc-ref-eq-cast-br-on-cast.md`):
-        // `I31ref`'s own missing `<: Eqref`/`<: Anyref` edges -- explicitly
-        // flagged as a known, pre-existing gap by this function's own W37
-        // doc comment above ("no table declaration in this spec's corpus
-        // cluster needs it"), left unfixed there since nothing in W37's own
-        // scope exercised it. `i31.wast`'s own `$anyref_global_of_i31ref`
-        // module (`(global $c anyref (ref.i31 (i32.const 1234)))`) does
-        // exercise it directly, and only became REACHABLE once this slice's
-        // own `wasm-wast-parser` fix let `(ref.cast i31ref ...)` parse at
-        // all (that module's two globals are read back via exactly that
-        // instruction) -- so this edge is now a real, corpus-verified
-        // requirement, completing the `i31 <: eq <: any` hop this
-        // function's own comment already documents as the real spec rule.
-        || matches!((actual, expected), (ValueType::I31ref, ValueType::Eqref))
-        || matches!((actual, expected), (ValueType::I31ref, ValueType::Anyref))
+    if actual == expected {
+        return true;
+    }
+    match (actual.ref_type(), expected.ref_type()) {
+        (Some(a), Some(b)) => ref_matches(a, b, module),
+        _ => false,
+    }
+}
+
+fn ref_matches(actual: RefType, expected: RefType, module: TypeContext) -> bool {
+    actual.is_subtype_of(
+        expected,
+        |index| module.composite_kind(index),
+        |sub, sup| module.nominal_or_canonical_subtype(sub, sup),
+    )
 }
 
 /// Require an already-popped [`StackType`] to be assignable to `expected`
-/// (an `Unknown` actual or expected always matches -- see [`pop_val`]; a
-/// `Known` actual must satisfy [`is_assignable`], not bare equality, so a
-/// concrete function-type ref can flow wherever `funcref` is expected).
+/// (`Bot` matches anything -- see [`pop_val`]; a `Known` actual must satisfy
+/// [`is_assignable`]).
 /// Factored out of [`pop_expect`] so a caller that already HAS a
 /// `StackType` in hand (`br_table`'s multi-target check below: the SAME
 /// small, already-popped operand values must be checked against several
@@ -401,7 +302,7 @@ fn is_assignable(actual: ValueType, expected: ValueType, module: TypeContext) ->
 /// re-popping from -- or cloning -- the real stack for every target.
 fn check_stacktype_assignable(actual: StackType, expected: ValueType, module: TypeContext<'_>) -> Result<(), ValidationError> {
     match actual {
-        StackType::Unknown => Ok(()),
+        StackType::Bot => Ok(()),
         StackType::Known(actual) if is_assignable(actual, expected, module) => Ok(()),
         StackType::Known(actual) => Err(ValidationError::Other(format!(
             "TypeMismatch: expected {expected:?}, found {actual:?}"
@@ -413,6 +314,61 @@ fn check_stacktype_assignable(actual: StackType, expected: ValueType, module: Ty
 fn pop_expect(stack: &mut Vec<StackType>, frame: &ControlFrame, expected: ValueType, module: TypeContext<'_>) -> Result<(), ValidationError> {
     let actual = pop_val(stack, frame)?;
     check_stacktype_assignable(actual, expected, module)
+}
+
+/// Pop a reference of any type: `None` for `Bot`, an error for a number.
+fn pop_ref(stack: &mut Vec<StackType>, frame: &ControlFrame) -> Result<Option<RefType>, ValidationError> {
+    match pop_val(stack, frame)? {
+        StackType::Bot => Ok(None),
+        StackType::Known(t) => t
+            .ref_type()
+            .map(Some)
+            .ok_or_else(|| ValidationError::Other(format!("TypeMismatch: expected a reference, found {t:?}"))),
+    }
+}
+
+/// The value type of a reference type.
+fn value_of(r: RefType, module: TypeContext<'_>) -> ValueType {
+    r.heap.to_value_type(r.nullable, |i, nullable| module.concrete_ref_value_type(i, nullable))
+}
+
+/// The nullable top of the hierarchy `heap` belongs to: what `ref.test` and
+/// `ref.cast` accept as their operand.
+fn top_of(heap: HeapType, module: TypeContext<'_>) -> Result<ValueType, ValidationError> {
+    let abstract_type = match heap {
+        HeapType::Abstract(a) => a,
+        HeapType::Concrete(index) => module.composite_kind(index).map(CompositeKind::abstract_supertype).ok_or_else(|| {
+            ValidationError::TypeIndexOutOfBounds(format!("unknown type index {index}"))
+        })?,
+    };
+    Ok(abstract_type.top().nullable_value_type())
+}
+
+/// Reject a type index that names no type.
+fn check_heap_type(module: TypeContext<'_>, heap: HeapType, what: &str) -> Result<(), ValidationError> {
+    match heap {
+        HeapType::Concrete(index) if index as usize >= module.type_count() => {
+            Err(ValidationError::TypeIndexOutOfBounds(format!(
+                "{what} references type index {index}, but only {} types exist",
+                module.type_count()
+            )))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// The function type at `index`, which must name a function type.
+fn func_type_at<'a>(module: TypeContext<'a>, index: u32, what: &str) -> Result<&'a FuncType, ValidationError> {
+    match module.module.composite_kind(index) {
+        Some(CompositeKind::Func) => module.module.types.get(index as usize),
+        _ => None,
+    }
+    .ok_or_else(|| {
+        ValidationError::TypeIndexOutOfBounds(format!(
+            "{what} references type index {index}, which is not one of the {} types' function types",
+            module.module.type_count()
+        ))
+    })
 }
 
 /// Pop and verify a whole type list, in reverse (the last-listed type is
@@ -519,6 +475,7 @@ fn push_ctrl(
     kind: FrameKind,
     start_types: Vec<ValueType>,
     end_types: Vec<ValueType>,
+    init_height: usize,
     module: TypeContext<'_>,
 ) -> Result<(), ValidationError> {
     let outer = control_stack.last().cloned();
@@ -537,6 +494,7 @@ fn push_ctrl(
                 stack_height: 0,
                 unreachable: false,
                 saw_else: false,
+                init_height: 0,
             },
             &start_types,
             module,
@@ -550,6 +508,7 @@ fn push_ctrl(
         stack_height,
         unreachable: false,
         saw_else: false,
+        init_height,
     });
     push_vals(stack, &start_types);
     Ok(())
@@ -582,206 +541,48 @@ fn pop_ctrl(stack: &mut Vec<StackType>, control_stack: &mut Vec<ControlFrame>, m
 // ──────────────────────────────────────────────────────────────────────────────
 
 /// Decode a `block`/`loop`/`if` header's blocktype immediate at `code[offset]`,
-/// returning `(params, results, bytes_consumed)`. Mirrors `wasm-execution`'s
-/// `block_arity` (single byte for empty/one-result, else a real type-section
-/// index -- see that function's own doc comment for the `ctx.types`-not-
-/// `ctx.func_types` history this crate has no analogous bug to repeat, since
-/// it's never given anything BUT the real type section).
+/// returning `(params, results, bytes_consumed)`.
+///
+/// ```text
+/// Bblocktype ::= 0x40            => [] -> []
+///              | t: valtype      => [] -> [t]
+///              | i: s33 (i >= 0) => the function type at i
+/// ```
+///
+/// Every first byte of a value type, and `0x40`, is a one-byte negative `s33`
+/// (bit 6 set, bit 7 clear), so the three cases cannot collide: a type index
+/// is never negative.
 fn decode_blocktype(module: TypeContext<'_>, code: &[u8], offset: usize) -> Result<(Vec<ValueType>, Vec<ValueType>, usize), ValidationError> {
     let byte = *code
         .get(offset)
         .ok_or_else(|| ValidationError::Other("truncated blocktype immediate".to_string()))?;
-    match byte {
-        0x40 => Ok((vec![], vec![], 1)),
-        0x7F => Ok((vec![], vec![ValueType::I32], 1)),
-        0x7E => Ok((vec![], vec![ValueType::I64], 1)),
-        0x7D => Ok((vec![], vec![ValueType::F32], 1)),
-        0x7C => Ok((vec![], vec![ValueType::F64], 1)),
-        // v128 (SIMD) and funcref/externref (WASM17) single-value
-        // blocktypes -- a real, previously-undetected gap: both fell
-        // through to the type-index branch below instead, where their
-        // raw byte read as signed LEB128 (`0x7B`→-5, `0x70`→-16, `0x6F`
-        // →-17) produced a bogus negative "type index" that always
-        // failed with `TypeIndexOutOfBounds`. Confirmed via the real,
-        // pinned-commit `simd_const.wast` corpus (`(block (result v128)
-        // ...)`) -- see `wasm-execution`'s matching fix in
-        // `decode_function_body`'s "blocktype" operand decoder.
-        0x7B => Ok((vec![], vec![ValueType::V128], 1)),
-        0x70 => Ok((vec![], vec![ValueType::Funcref], 1)),
-        0x6F => Ok((vec![], vec![ValueType::Externref], 1)),
-        // `exnref` (`0x69`, W24): the same real gap the three cases above
-        // already fixed once for v128/funcref/externref, now hit by a
-        // single-value `(block (result exnref) ...)` blocktype -- the real
-        // corpus's own shape (`throw_ref.wast`'s `(block $h (result
-        // exnref) ...)`). Security review (W24): this crate originally
-        // special-cased `0xE9` here (this repo's ORIGINAL, incorrect
-        // `ValueType::Exnref` byte -- the value's two's-complement-mod-256
-        // representation, not its SLEB128 encoding). That was a real,
-        // attacker-reachable bug: `0xE9`'s LEB128 continuation bit is SET
-        // (`>= 0x80`), so it's indistinguishable from the leading byte of a
-        // genuine multi-byte type-index encoding -- any module declaring
-        // 234+ types could trigger a silent blocktype misparse. Fixed at
-        // the source (`wasm-types::ValueType::Exnref::byte_tag`/`encode`,
-        // now `0x69` -- the correct SLEB128 single-byte encoding of
-        // `-0x17`, continuation bit clear, so it can only ever be a
-        // complete standalone value, never a type-index prefix). See
-        // `code/specs/W24-wasm-exceptions-exnref-catch-ref.md`.
-        0x69 => Ok((vec![], vec![ValueType::Exnref], 1)),
-        // The four W32-first-slice bottom reference types (`code/specs/
-        // W32-wasm-non-null-concrete-reference-types.md`): same explicit-
-        // arm treatment as `exnref` (`0x69`) directly above, for the same
-        // reason -- each byte is a plausible real type-section index, and
-        // each one's LEB128 continuation bit is independently verified
-        // clear (see `ValueType::NullFuncref`'s own doc comment), so it's
-        // safe to special-case rather than falling into the type-index
-        // branch below.
-        0x73 => Ok((vec![], vec![ValueType::NullFuncref], 1)),
-        0x72 => Ok((vec![], vec![ValueType::NullExternref], 1)),
-        0x74 => Ok((vec![], vec![ValueType::NullExnref], 1)),
-        0x71 => Ok((vec![], vec![ValueType::NullRef], 1)),
-        // W39 slice 4: the `eq`/`i31`/`struct`/`array`/`any` abstract
-        // hierarchy tops (`0x6A`-`0x6E`) as single-value blocktype
-        // results -- the SAME real gap the cases above already fixed once
-        // each for v128/funcref/externref/exnref/the four bottom types:
-        // every one of these bytes has its LEB128 continuation bit clear,
-        // so a module declaring enough types could plausibly hit one as a
-        // REAL type-section index too, but until this arm existed they
-        // instead fell into the generic signed-LEB128 fallback below,
-        // which happily "succeeded" by decoding a bogus NEGATIVE index
-        // (`0x6B` StructRefAny's own payload bits sign-extend to `-21`,
-        // e.g.) and then correctly rejecting it as `TypeIndexOutOfBounds`
-        // -- a real, previously-latent bug, not merely a missed
-        // optimization: any module using `(block (result structref) ...)`
-        // (or `anyref`/`eqref`/`i31ref`/`arrayref`) as a genuine
-        // single-value blocktype was UNCONDITIONALLY rejected, even
-        // though every one of these bytes already has a real, single-byte
-        // `ValueType::byte_tag()` encoding (`wasm-types`) that never
-        // needed a type-section lookup at all. Found live by this slice's
-        // own corpus re-verification: `br_on_cast.wast`'s "Concrete
-        // Types" module (`(block (result structref) (br_on_cast ...))`,
-        // nested inside ANOTHER `(block (result structref) ...)`) newly
-        // reaches this exact code path once `br_on_cast` itself parses --
-        // this bug was always there, just never reachable before because
-        // the whole file failed to parse first. `wasm-execution`'s own
-        // `block_arity` (the runtime-side mirror of this function) has
-        // the IDENTICAL gap -- see that function's own matching fix.
-        0x6E => Ok((vec![], vec![ValueType::Anyref], 1)),
-        0x6D => Ok((vec![], vec![ValueType::Eqref], 1)),
-        0x6C => Ok((vec![], vec![ValueType::I31ref], 1)),
-        0x6B => Ok((vec![], vec![ValueType::StructRefAny], 1)),
-        0x6A => Ok((vec![], vec![ValueType::ArrayRefAny], 1)),
-        // `(ref null $t)` / `(ref $t)` as a single-value blocktype result
-        // (W32 second slice: real corpus regression found, not a
-        // hypothetical -- `ref.wast`'s own `block-result-invalid`/
-        // `loop-result-invalid` cases, `(block (result (ref 1)) ...)`,
-        // started silently structurally validating instead of being
-        // rejected once this slice's `(ref $t)` TEXT parsing made this
-        // shape reachable). Same real gap `exnref`'s `0x69` fix and the
-        // four bottom types above already closed for THEIR bytes: `0x63`/
-        // `0x64` are ALSO plausible real type-section indices when
-        // (mis)decoded as a bare signed LEB128 byte by the generic
-        // fallback below, and BOTH carry a trailing LEB128 type index
-        // that fallback does not know to skip -- on a module with 100+
-        // declared types this would silently desynchronize the rest of
-        // the instruction stream instead of erroring.
-        //
-        // Resolves to `ConcreteFuncRef`/`NonNullConcreteFuncRef`
-        // specifically, never `StructRef`/`NonNullStructRef` -- same
-        // reasoning `ref.null`'s own `0xD0` handler documents: this
-        // crate's `wasm-wast-parser` has no struct-type TEXT-format
-        // declarations at all, so no real `.wast` source can put a
-        // struct-type index here. The index IS bounds-checked (unlike
-        // `ref.null`'s permissive out-of-range-falls-back-to-Unknown
-        // convention) because a blocktype has no `Unknown` fallback to
-        // fall back TO -- it must resolve to a real, concrete result
-        // type list or the block cannot be type-checked at all, so an
-        // out-of-range index here is unconditionally a real error
-        // (exactly the "unknown type" `ref.wast` itself expects).
-        REF_NULL_PREFIX | REF_PREFIX => {
-            let (value_type, size) = decode_ref_valtype(module, code, offset, "blocktype")?;
-            Ok((vec![], vec![value_type], size))
-        }
-        _ => {
-            // A type index in a blocktype is an `s33` (Core Spec 3.0,
-            // Binary Instructions, `Bblocktype`).
-            let (idx, size) = decode_signed_bounded(code, offset, 33)
-                .map_err(|e| ValidationError::Other(format!("bad blocktype immediate: {e}")))?;
-            let ty = module
-                .types
-                .get(idx as usize)
-                .ok_or_else(|| ValidationError::TypeIndexOutOfBounds(format!("blocktype references type index {idx}, but only {} types exist", module.types.len())))?;
-            Ok((ty.params.clone(), ty.results.clone(), size))
-        }
+    if byte == 0x40 {
+        return Ok((vec![], vec![], 1));
     }
+    if byte & 0xC0 == 0x40 {
+        let (value_type, size) = decode_valtype(module, code, offset, "blocktype")?;
+        return Ok((vec![], vec![value_type], size));
+    }
+    let (value, size) = decode_signed_bounded(code, offset, 33)
+        .map_err(|e| ValidationError::Other(format!("bad blocktype immediate: {e}")))?;
+    // A negative number spread over several bytes is neither a value type
+    // nor an index. `try_from`, not `as`: on a 32-bit host `as usize` would
+    // wrap a large negative `s33` to a small, valid index.
+    let index = u32::try_from(value)
+        .map_err(|_| ValidationError::Other(format!("invalid blocktype: {value} is not a value type or a type index")))?;
+    let ty = func_type_at(module, index, "blocktype")?;
+    Ok((ty.params.clone(), ty.results.clone(), size))
 }
 
-/// Decode one plain `valtype` immediate byte -- e.g. one element of typed
-/// `select`'s (`0x1C`) `vec(valtype)` immediate. Shares `decode_blocktype`'s
-/// byte-tag table above for every single-byte numtype/vectype/reftype, and
-/// its bounds-checked `0x63`/`0x64` concrete-reference handling, but is NOT
-/// the same decode: a standalone `valtype` has no "lone byte OR a real
-/// type-section index" ambiguity the way a *blocktype* does (that shorthand
-/// only exists for blocktypes -- see `decode_blocktype`'s own doc comment),
-/// so any byte this table doesn't recognize is unconditionally a malformed
-/// immediate here, never "maybe a type index" the way `decode_blocktype`'s
-/// catch-all arm treats it.
-fn decode_valtype(module: TypeContext<'_>, code: &[u8], offset: usize) -> Result<(ValueType, usize), ValidationError> {
-    let byte = *code.get(offset).ok_or_else(|| ValidationError::Other("truncated valtype immediate".to_string()))?;
-    match byte {
-        0x7F => Ok((ValueType::I32, 1)),
-        0x7E => Ok((ValueType::I64, 1)),
-        0x7D => Ok((ValueType::F32, 1)),
-        0x7C => Ok((ValueType::F64, 1)),
-        0x7B => Ok((ValueType::V128, 1)),
-        0x70 => Ok((ValueType::Funcref, 1)),
-        0x6F => Ok((ValueType::Externref, 1)),
-        0x6E => Ok((ValueType::Anyref, 1)),
-        0x6C => Ok((ValueType::I31ref, 1)),
-        0x69 => Ok((ValueType::Exnref, 1)),
-        0x73 => Ok((ValueType::NullFuncref, 1)),
-        0x72 => Ok((ValueType::NullExternref, 1)),
-        0x74 => Ok((ValueType::NullExnref, 1)),
-        0x71 => Ok((ValueType::NullRef, 1)),
-        0x6D => Ok((ValueType::Eqref, 1)),
-        0x6B => Ok((ValueType::StructRefAny, 1)),
-        0x6A => Ok((ValueType::ArrayRefAny, 1)),
-        REF_NULL_PREFIX | REF_PREFIX => decode_ref_valtype(module, code, offset, "select result type"),
-        other => Err(ValidationError::Other(format!("invalid valtype byte 0x{other:02X}"))),
+/// Decode one value type at `code[offset]` with the shared decoder, rejecting
+/// a type index that names nothing.
+fn decode_valtype(module: TypeContext<'_>, code: &[u8], offset: usize, what: &str) -> Result<(ValueType, usize), ValidationError> {
+    let (value_type, size) = ValueType::decode(code, offset, |i, nullable| module.concrete_ref_value_type(i, nullable))
+        .map_err(|e| ValidationError::Other(format!("{what}: {e}")))?;
+    if let Some(r) = value_type.ref_type() {
+        check_heap_type(module, r.heap, what)?;
     }
-}
-
-/// Decode `0x63 ht` / `0x64 ht` starting at `code[offset]` (the prefix),
-/// returning the value type and the total number of bytes.
-///
-/// A concrete index resolves to a *function* reference: the text front end has
-/// no way to put a struct type index in these positions. It must be in range,
-/// because neither position has an "unknown type" fallback.
-fn decode_ref_valtype(
-    module: TypeContext<'_>,
-    code: &[u8],
-    offset: usize,
-    what: &str,
-) -> Result<(ValueType, usize), ValidationError> {
-    let nullable = code.get(offset) == Some(&REF_NULL_PREFIX);
-    let (heap, size) = decode_heap_type(code, offset + 1)?;
-    if let HeapType::Concrete(idx) = heap {
-        if idx as usize >= module.types.len() {
-            return Err(ValidationError::TypeIndexOutOfBounds(format!(
-                "{what} references type index {idx}, but only {} types exist",
-                module.types.len()
-            )));
-        }
-    }
-    let value_type = heap
-        .to_value_type(nullable, |idx, nullable| {
-            if nullable {
-                ValueType::ConcreteFuncRef(idx)
-            } else {
-                ValueType::NonNullConcreteFuncRef(idx)
-            }
-        })
-        .ok_or_else(|| ValidationError::Other(format!("unsupported non-null reference type in {what}: (ref {heap:?})")))?;
-    Ok((value_type, 1 + size))
+    Ok((value_type, size))
 }
 
 /// Decode an `s33` heap type immediate.
@@ -789,23 +590,11 @@ fn decode_heap_type(code: &[u8], offset: usize) -> Result<(HeapType, usize), Val
     HeapType::decode(code, offset).map_err(|e| ValidationError::Other(e.to_string()))
 }
 
-/// The static type `ref.null ht` pushes.
-///
-/// A concrete index at or past `types.len()` is not rejected, only left
-/// `Unknown`. The abstract tiers `eq`, `i31`, `struct`, `array` and `exn` are
-/// `Unknown` too: `is_assignable` does not model all of their subtype edges.
-fn ref_null_type(heap: HeapType, type_count: usize) -> StackType {
-    use AbstractHeapType as A;
-    match heap {
-        HeapType::Concrete(idx) if (idx as usize) < type_count => {
-            StackType::Known(ValueType::ConcreteFuncRef(idx))
-        }
-        HeapType::Concrete(_) => StackType::Unknown,
-        HeapType::Abstract(a @ (A::Func | A::Extern | A::Any | A::None | A::NoFunc | A::NoExtern | A::NoExn)) => {
-            StackType::Known(a.nullable_value_type())
-        }
-        HeapType::Abstract(A::Eq | A::I31 | A::Struct | A::Array | A::Exn) => StackType::Unknown,
-    }
+/// The type `ref.null ht` pushes: `(ref null ht)`. A concrete index gives a
+/// function, struct or array reference according to the type section.
+fn ref_null_type(heap: HeapType, module: TypeContext<'_>) -> Result<ValueType, ValidationError> {
+    check_heap_type(module, heap, "ref.null")?;
+    Ok(value_of(RefType { nullable: true, heap }, module))
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -830,22 +619,34 @@ fn max_align_for(access_bytes: u32) -> u32 {
 /// one, even though no single iteration allocates memory.
 const MAX_ARRAY_NEW_FIXED_COUNT: u32 = 1_000_000;
 
-/// The declared field count of the WasmGC struct type at type-section index
-/// `type_idx` -- how many values `struct.new` pops. Resolved via
-/// `WasmModule::struct_type_at` (W33 fourth slice: `type_kinds`-aware first,
-/// falling back to the legacy `types.len() + k` offset convention -- see
-/// that method's own doc comment) rather than re-deriving the offset
-/// directly here, since a TEXT-format module can now interleave struct
-/// declarations among func ones in a way the legacy formula alone cannot
-/// represent.
-fn struct_field_count(module: TypeContext<'_>, type_idx: u32) -> Result<usize, ValidationError> {
-    let st = module
+/// The struct type at type-section index `type_idx`.
+///
+/// Reaches through `module.module` (see [`array_element_field`]).
+fn struct_at(module: TypeContext<'_>, type_idx: u32) -> Result<&StructType, ValidationError> {
+    module
+        .module
         .struct_type_at(type_idx)
-        .ok_or_else(|| ValidationError::TypeIndexOutOfBounds(format!("struct.new references struct type index {type_idx}, but no such struct type exists")))?;
-    Ok(st.fields.len())
+        .ok_or_else(|| ValidationError::TypeIndexOutOfBounds(format!("references struct type index {type_idx}, but no such struct type exists")))
 }
 
-/// The array-type analogue of [`struct_field_count`]: the element
+/// `struct.new_default` needs a default for every field.
+fn require_defaultable_fields(st: &StructType, type_idx: u32) -> Result<(), ValidationError> {
+    if st.fields.iter().all(|f| is_defaultable(f.storage.widened_type())) {
+        return Ok(());
+    }
+    Err(ValidationError::Other(format!("struct.new_default: struct type {type_idx} has a field with no default value")))
+}
+
+/// The sign-extending getters exist for packed storage, the plain one for the
+/// rest.
+fn require_packedness(storage: StorageType, extends: bool, what: &str) -> Result<(), ValidationError> {
+    if matches!(storage, StorageType::I8 | StorageType::I16) == extends {
+        return Ok(());
+    }
+    Err(ValidationError::Other(format!("{what}: type mismatch between the getter's signedness and the field's storage type {storage:?}")))
+}
+
+/// The array-type analogue of [`struct_at`]: the element
 /// [`StorageType`]/mutability of the WasmGC array type at flat type-section
 /// index `type_idx` (W33 fourth slice) -- resolved the same
 /// `type_kinds`-aware-first way via [`WasmModule::array_type_at`].
@@ -873,7 +674,7 @@ fn array_element_field(module: TypeContext<'_>, type_idx: u32) -> Result<&FieldT
 /// One field of the WasmGC struct type at flat type-section index
 /// `type_idx` (W33 fourth slice) -- `struct.set`'s own bounds AND
 /// mutability check both need the real [`FieldType`], not just the field
-/// count [`struct_field_count`] returns. See [`array_element_field`]'s own
+/// type [`struct_at`] returns. See [`array_element_field`]'s own
 /// doc comment for why this reaches through `module.module` explicitly.
 fn struct_field(module: TypeContext<'_>, type_idx: u32, field_idx: u32) -> Result<&FieldType, ValidationError> {
     let st = module
@@ -1523,16 +1324,8 @@ fn array_is_structural_subtype(child: &ArrayType, parent: &ArrayType, module: Ty
 /// (global.get 0))` `assert_invalid "constant expression required"`
 /// case) -- a mutable global's value isn't a compile-time constant.
 ///
-/// Returns `StackType::Unknown` for the one heap-type/struct-index shape
-/// the rest of this crate's function-body checker ALSO doesn't fully
-/// model yet (`ref.null`'s `0x63`-tagged concrete index at or past
-/// `module.types.len()` -- the identical permissive fallback that
-/// handler's own doc comment explains, reused here verbatim), so this
-/// never introduces a false reject for a shape the rest of the crate
-/// already treats as "not fully typed" -- only for shapes it can
-/// concretely resolve to a real, wrong type.
-fn const_expr_type(expr: &[u8], ctx: &ModuleContext, global_limit: Option<u32>) -> Result<StackType, ValidationError> {
-    let mut stack: Vec<StackType> = Vec::new();
+fn const_expr_type(expr: &[u8], ctx: &ModuleContext, global_limit: Option<u32>) -> Result<ValueType, ValidationError> {
+    let mut stack: Vec<ValueType> = Vec::new();
     let mut offset = 0usize;
 
     while offset < expr.len() {
@@ -1545,14 +1338,14 @@ fn const_expr_type(expr: &[u8], ctx: &ModuleContext, global_limit: Option<u32>) 
                 let (_, consumed) =
                     decode_signed(expr, offset).map_err(|e| ValidationError::Other(format!("i32.const: {e}")))?;
                 offset += consumed;
-                stack.push(StackType::Known(ValueType::I32));
+                stack.push(ValueType::I32);
             }
             // i64.const
             0x42 => {
                 let (_, consumed) =
                     decode_signed(expr, offset).map_err(|e| ValidationError::Other(format!("i64.const: {e}")))?;
                 offset += consumed;
-                stack.push(StackType::Known(ValueType::I64));
+                stack.push(ValueType::I64);
             }
             // f32.const -- 4 raw (non-LEB128) bytes.
             0x43 => {
@@ -1560,7 +1353,7 @@ fn const_expr_type(expr: &[u8], ctx: &ModuleContext, global_limit: Option<u32>) 
                     return Err(ValidationError::Other("f32.const: not enough bytes in constant expression".to_string()));
                 }
                 offset += 4;
-                stack.push(StackType::Known(ValueType::F32));
+                stack.push(ValueType::F32);
             }
             // f64.const -- 8 raw bytes.
             0x44 => {
@@ -1568,7 +1361,7 @@ fn const_expr_type(expr: &[u8], ctx: &ModuleContext, global_limit: Option<u32>) 
                     return Err(ValidationError::Other("f64.const: not enough bytes in constant expression".to_string()));
                 }
                 offset += 8;
-                stack.push(StackType::Known(ValueType::F64));
+                stack.push(ValueType::F64);
             }
             // global.get -- see this function's own doc comment for the
             // `global_limit`/immutability rules.
@@ -1589,7 +1382,7 @@ fn const_expr_type(expr: &[u8], ctx: &ModuleContext, global_limit: Option<u32>) 
                         "constant expression required: global.get references global index {idx}, which is mutable"
                     )));
                 }
-                stack.push(StackType::Known(gt.value_type));
+                stack.push(gt.value_type);
             }
             // Extended-const proposal: i32.add/i32.sub/i32.mul -- pop two
             // i32 operands, push one i32 result.
@@ -1598,7 +1391,7 @@ fn const_expr_type(expr: &[u8], ctx: &ModuleContext, global_limit: Option<u32>) 
                 let a = pop_const(&mut stack)?;
                 check_const_operand(a, ValueType::I32, ctx.module)?;
                 check_const_operand(b, ValueType::I32, ctx.module)?;
-                stack.push(StackType::Known(ValueType::I32));
+                stack.push(ValueType::I32);
             }
             // Extended-const proposal: i64.add/i64.sub/i64.mul -- same
             // pop-two-push-one shape as the i32 trio just above.
@@ -1607,7 +1400,7 @@ fn const_expr_type(expr: &[u8], ctx: &ModuleContext, global_limit: Option<u32>) 
                 let a = pop_const(&mut stack)?;
                 check_const_operand(a, ValueType::I64, ctx.module)?;
                 check_const_operand(b, ValueType::I64, ctx.module)?;
-                stack.push(StackType::Known(ValueType::I64));
+                stack.push(ValueType::I64);
             }
             // v128.const (SIMD, 0xFD-prefixed): sub-opcode is a LEB128 u32,
             // must be 0x0C (the only SIMD sub-opcode legal in a constant
@@ -1625,7 +1418,7 @@ fn const_expr_type(expr: &[u8], ctx: &ModuleContext, global_limit: Option<u32>) 
                     return Err(ValidationError::Other("v128.const: not enough bytes in constant expression".to_string()));
                 }
                 offset += 16;
-                stack.push(StackType::Known(ValueType::V128));
+                stack.push(ValueType::V128);
             }
             // WasmGC prefix (0xFB): `ref.i31` (sub-opcode 0x1C) is the one
             // GC instruction the real spec allows in a constant expression
@@ -1654,7 +1447,7 @@ fn const_expr_type(expr: &[u8], ctx: &ModuleContext, global_limit: Option<u32>) 
                     0x1C => {
                         let v = pop_const(&mut stack)?;
                         check_const_operand(v, ValueType::I32, ctx.module)?;
-                        stack.push(StackType::Known(ValueType::I31ref));
+                        stack.push(AbstractHeapType::I31.non_null_value_type());
                     }
                     0x00 | 0x01 => {
                         // struct.new / struct.new_default <type_idx>.
@@ -1666,6 +1459,9 @@ fn const_expr_type(expr: &[u8], ctx: &ModuleContext, global_limit: Option<u32>) 
                             .module
                             .struct_type_at(type_idx)
                             .ok_or_else(|| ValidationError::TypeIndexOutOfBounds(format!("struct.new references struct type index {type_idx}, but no such struct type exists")))?;
+                        if sub == 0x01 {
+                            require_defaultable_fields(st, type_idx)?;
+                        }
                         if sub == 0x00 {
                             // struct.new: pop one const operand per declared
                             // field, in REVERSE (last field on top).
@@ -1674,7 +1470,7 @@ fn const_expr_type(expr: &[u8], ctx: &ModuleContext, global_limit: Option<u32>) 
                                 check_const_operand(v, field.storage.widened_type(), ctx.module)?;
                             }
                         }
-                        stack.push(StackType::Known(ValueType::NonNullStructRef(type_idx)));
+                        stack.push(ValueType::NonNullStructRef(type_idx));
                     }
                     0x06 | 0x07 => {
                         // array.new / array.new_default <type_idx>: pop
@@ -1689,8 +1485,10 @@ fn const_expr_type(expr: &[u8], ctx: &ModuleContext, global_limit: Option<u32>) 
                         if sub == 0x06 {
                             let v = pop_const(&mut stack)?;
                             check_const_operand(v, elem_ty, ctx.module)?;
+                        } else if !is_defaultable(elem_ty) {
+                            return Err(ValidationError::Other(format!("array.new_default: array type {type_idx} has no default value")));
                         }
-                        stack.push(StackType::Known(ValueType::NonNullArrayRef(type_idx)));
+                        stack.push(ValueType::NonNullArrayRef(type_idx));
                     }
                     0x08 => {
                         // array.new_fixed <type_idx> <count>: pop `count`
@@ -1714,7 +1512,7 @@ fn const_expr_type(expr: &[u8], ctx: &ModuleContext, global_limit: Option<u32>) 
                             let v = pop_const(&mut stack)?;
                             check_const_operand(v, elem_ty, ctx.module)?;
                         }
-                        stack.push(StackType::Known(ValueType::NonNullArrayRef(type_idx)));
+                        stack.push(ValueType::NonNullArrayRef(type_idx));
                     }
                     _ => {
                         return Err(ValidationError::Other(format!(
@@ -1723,15 +1521,12 @@ fn const_expr_type(expr: &[u8], ctx: &ModuleContext, global_limit: Option<u32>) 
                     }
                 }
             }
-            // `ref.null <heap_type>` -- same heap-type byte -> `ValueType`
-            // mapping the function-body checker's own `0xD0` handler uses
-            // (see that handler's doc comment for the derivation of every
-            // byte value below, including why an out-of-range `0x63`
-            // concrete index falls back to `Unknown` rather than erroring).
+            // `ref.null <heap_type>`: typed by `ref_null_type`, the same
+            // function the function-body checker's `0xD0` arm uses.
             0xD0 => {
                 let (heap, size) = decode_heap_type(expr, offset)?;
                 offset += size;
-                stack.push(ref_null_type(heap, ctx.module.types.len()));
+                stack.push(ref_null_type(heap, ctx.module)?);
             }
             // `ref.func <funcidx>` -- a real, spec-legal constant
             // instruction (function-references proposal). Real result
@@ -1753,7 +1548,7 @@ fn const_expr_type(expr: &[u8], ctx: &ModuleContext, global_limit: Option<u32>) 
                 offset += consumed;
                 let idx = idx as usize;
                 match ctx.func_type_indices.get(idx) {
-                    Some(&type_idx) => stack.push(StackType::Known(ValueType::NonNullConcreteFuncRef(type_idx))),
+                    Some(&type_idx) => stack.push(ValueType::NonNullConcreteFuncRef(type_idx)),
                     None => {
                         return Err(ValidationError::FuncIndexOutOfBounds(format!(
                             "ref.func: constant expression references function index {idx}, but only {} functions exist",
@@ -1795,38 +1590,29 @@ fn const_expr_type(expr: &[u8], ctx: &ModuleContext, global_limit: Option<u32>) 
 /// `(global f32 (f32.neg (f32.const 0)))`'s illegal-opcode case never
 /// reaches this, but a hand-crafted or fuzzed `init_expr` -- untrusted
 /// module bytecode -- reasonably could).
-fn pop_const(stack: &mut Vec<StackType>) -> Result<StackType, ValidationError> {
+fn pop_const(stack: &mut Vec<ValueType>) -> Result<ValueType, ValidationError> {
     stack
         .pop()
         .ok_or_else(|| ValidationError::Other("constant expression: stack underflow".to_string()))
 }
 
-/// Require a constant-expression operand to be assignable to `expected`
-/// (an `Unknown` actual always matches, mirroring `pop_expect`'s identical
-/// dead-code-polymorphism rule for ordinary instructions).
-fn check_const_operand(actual: StackType, expected: ValueType, module: TypeContext<'_>) -> Result<(), ValidationError> {
-    match actual {
-        StackType::Unknown => Ok(()),
-        StackType::Known(t) if is_assignable(t, expected, module) => Ok(()),
-        StackType::Known(t) => Err(ValidationError::Other(format!(
-            "type mismatch: constant expression expected {expected:?}, found {t:?}"
-        ))),
+/// Require a constant-expression operand to be assignable to `expected`.
+fn check_const_operand(actual: ValueType, expected: ValueType, module: TypeContext<'_>) -> Result<(), ValidationError> {
+    if is_assignable(actual, expected, module) {
+        return Ok(());
     }
+    Err(ValidationError::Other(format!(
+        "type mismatch: constant expression expected {expected:?}, found {actual:?}"
+    )))
 }
 
-/// Check a fully-evaluated constant expression's static result (`actual`)
-/// against what its context requires (`expected`), reusing the exact same
-/// `is_assignable` lattice -- including the W32/W33 non-null/bottom/
-/// nominal-subtype rules -- every other check in this crate already uses,
-/// per this section's own design goal: a const-expr type-checker that
-/// respects real subtyping (`(global (ref $t) (ref.func $f))` needs the
-/// real subtype check, not bare equality), not a narrower one-off rule.
-fn check_const_expr_result(actual: StackType, expected: ValueType, module: TypeContext<'_>, what: &str) -> Result<(), ValidationError> {
-    match actual {
-        StackType::Unknown => Ok(()),
-        StackType::Known(t) if is_assignable(t, expected, module) => Ok(()),
-        StackType::Known(t) => Err(ValidationError::Other(format!("{what}: type mismatch, expected {expected:?}, found {t:?}"))),
+/// Check a constant expression's result against what its context requires,
+/// with the same matching rule as everywhere else.
+fn check_const_expr_result(actual: ValueType, expected: ValueType, module: TypeContext<'_>, what: &str) -> Result<(), ValidationError> {
+    if is_assignable(actual, expected, module) {
+        return Ok(());
     }
+    Err(ValidationError::Other(format!("{what}: type mismatch, expected {expected:?}, found {actual:?}")))
 }
 
 /// Type-check every module-level constant expression -- global
@@ -1940,8 +1726,7 @@ pub(crate) fn type_check_module(module: &WasmModule) -> Result<Vec<Option<(Rc<Ca
 }
 
 fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncType, body: &FunctionBody) -> Result<(), ValidationError> {
-    let mut locals = func_type.params.clone();
-    locals.extend(body.locals.iter().copied());
+    let mut locals = Locals::new(&func_type.params, &body.locals);
 
     let mut stack: Vec<StackType> = Vec::new();
     // The function body is itself an implicit outer frame; its "kind" is
@@ -1955,6 +1740,7 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
         stack_height: 0,
         unreachable: false,
         saw_else: false,
+        init_height: 0,
     }];
 
     let code = &body.code;
@@ -2249,6 +2035,11 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                         if table_idx >= ctx.table_count {
                             err!("table.init references table index {table_idx}, but only {} tables exist", ctx.table_count);
                         }
+                        let segment = ctx.module.elements[elem_idx as usize].declared_type;
+                        let table = ctx.table_element_types[table_idx as usize];
+                        if !is_assignable(segment, table, ctx.module) {
+                            err!("table.init: element segment type {segment:?} does not match table element type {table:?}");
+                        }
                         let dest_type = if ctx.table_is64.get(table_idx as usize).copied().unwrap_or(false) { ValueType::I64 } else { ValueType::I32 };
                         pop_expect(&mut stack, frame!(), ValueType::I32, ctx.module)?; // length (segment-side, always i32)
                         pop_expect(&mut stack, frame!(), ValueType::I32, ctx.module)?; // source (segment-side, always i32)
@@ -2307,6 +2098,11 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                         let dst_type = if dst_is64 { ValueType::I64 } else { ValueType::I32 };
                         let src_type = if src_is64 { ValueType::I64 } else { ValueType::I32 };
                         let len_type = if dst_is64 && src_is64 { ValueType::I64 } else { ValueType::I32 };
+                        let src_elem = ctx.table_element_types[src_table_idx as usize];
+                        let dst_elem = ctx.table_element_types[dst_table_idx as usize];
+                        if !is_assignable(src_elem, dst_elem, ctx.module) {
+                            err!("table.copy: source element type {src_elem:?} does not match destination element type {dst_elem:?}");
+                        }
                         pop_expect(&mut stack, frame!(), len_type, ctx.module)?; // length
                         pop_expect(&mut stack, frame!(), src_type, ctx.module)?; // source
                         pop_expect(&mut stack, frame!(), dst_type, ctx.module)?; // destination
@@ -2315,535 +2111,333 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                 }
             }
 
-            // ── `0xFB`-prefixed WasmGC opcodes -- out of W02 Phase 2's MVP-only
-            // scope, but this repo already has real modules that use this
-            // crate's own small, closed set of them (struct/i31/ref.test), so
-            // they're decoded enough to stay byte-in-sync AND keep the
-            // abstract stack's HEIGHT accurate (an MVP instruction later in
-            // the same function must still see the right slot), using
-            // `Unknown` for whatever a GC op pushes since real reference-type
-            // subtyping isn't implemented here. Mirrors wasm-execution's own
-            // `decode_function_body` sub-opcode table for byte layout. ──────
+            // ── `0xFB`-prefixed WasmGC opcodes ──────────────────────────────
+            //
+            // Every instruction pops and pushes the types the specification
+            // gives it. The sub-opcode numbers are the specification's, and the
+            // byte layout mirrors wasm-execution's `decode_function_body`.
             0xFB => {
                 let sub = *code.get(offset).ok_or_else(|| ValidationError::Other(format!("function #{func_idx}: truncated 0xFB opcode")))?;
                 offset += 1;
                 match sub {
-                    0x00 => {
-                        // struct.new <type_idx>: pops one value per declared
-                        // field, pushes one structref.
-                        let (type_idx, size) = decode_unsigned(code, offset).map_err(|e| ValidationError::Other(format!("bad struct.new type index: {e}")))?;
+                    0x00 | 0x01 => {
+                        // struct.new t : [field*] -> [(ref t)]
+                        // struct.new_default t : [] -> [(ref t)]
+                        let (type_idx, size) = decode_idx(code, offset)?;
                         offset += size;
-                        for _ in 0..struct_field_count(ctx.module, type_idx as u32)? {
-                            pop_val(&mut stack, frame!())?;
+                        let st = struct_at(ctx.module, type_idx)?;
+                        if sub == 0x00 {
+                            for field in st.fields.iter().rev() {
+                                pop_expect(&mut stack, frame!(), field.storage.widened_type(), ctx.module)?;
+                            }
+                        } else {
+                            require_defaultable_fields(st, type_idx)?;
                         }
-                        stack.push(StackType::Unknown);
-                    }
-                    0x01 => {
-                        // struct.new_default <type_idx> (W33 fourth slice):
-                        // pops NOTHING (every field gets its type's zero
-                        // value), pushes one structref -- the only
-                        // difference from struct.new's stack effect.
-                        let (type_idx, size) = decode_unsigned(code, offset).map_err(|e| ValidationError::Other(format!("bad struct.new_default type index: {e}")))?;
-                        offset += size;
-                        // Still a real bounds check on `type_idx` (matching
-                        // struct.new's own behavior) even though the field
-                        // count itself isn't used for a pop loop here.
-                        struct_field_count(ctx.module, type_idx as u32)?;
-                        stack.push(StackType::Unknown);
+                        push_val(&mut stack, ValueType::NonNullStructRef(type_idx));
                     }
                     0x02..=0x04 => {
                         // struct.get (0x02) / struct.get_s (0x03) /
-                        // struct.get_u (0x04) <type_idx> <field_idx> (W33
-                        // fourth slice adds the two packed-field variants,
-                        // sharing struct.get's stack-effect shape: pop
-                        // structref, push the field's -- possibly sign/
-                        // zero-extended -- value). These are the GC
-                        // proposal's own numbers; struct.set is 0x05.
+                        // struct.get_u (0x04) t i : [(ref null t)] -> [field]
+                        // These are the GC proposal's own numbers;
+                        // struct.set is 0x05.
                         //
                         // The spec's rule `struct.get_sx? x y`: the sign
-                        // suffix is present IFF field y is packed. So
-                        // get_s/get_u on an `anyref` field is invalid, and
-                        // so is a plain get on an `i8` field. V8 enforces
-                        // this, and it is exactly how a mis-numbered
+                        // suffix is present IFF field y is packed. V8
+                        // enforces this, and it is exactly how a mis-numbered
                         // struct.set (read as get_u) got caught.
-                        let name = match sub {
-                            0x02 => "struct.get",
-                            0x03 => "struct.get_s",
-                            _ => "struct.get_u",
-                        };
-                        let (type_idx, sz1) = decode_unsigned(code, offset).map_err(|e| ValidationError::Other(format!("bad {name} type index: {e}")))?;
-                        let (field_idx, sz2) = decode_unsigned(code, offset + sz1).map_err(|e| ValidationError::Other(format!("bad {name} field index: {e}")))?;
+                        let (type_idx, sz1) = decode_idx(code, offset)?;
+                        let (field_idx, sz2) = decode_idx(code, offset + sz1)?;
                         offset += sz1 + sz2;
-                        let field = struct_field(ctx.module, type_idx as u32, field_idx as u32)?; // real bounds check
-                        let wants_packed = sub != 0x02;
-                        if field.storage.is_packed() != wants_packed {
-                            return Err(ValidationError::Other(format!(
-                                "{name}: field {field_idx} of type {type_idx} is {}packed; {name} requires a {}packed field",
-                                if field.storage.is_packed() { "" } else { "not " },
-                                if wants_packed { "" } else { "non-" },
-                            )));
-                        }
-                        pop_val(&mut stack, frame!())?;
-                        stack.push(StackType::Unknown);
+                        let storage = struct_field(ctx.module, type_idx, field_idx)?.storage;
+                        require_packedness(storage, sub != 0x02, "struct.get")?;
+                        pop_expect(&mut stack, frame!(), ValueType::StructRef(type_idx), ctx.module)?;
+                        push_val(&mut stack, storage.widened_type());
                     }
                     0x05 => {
-                        // struct.set <type_idx> <field_idx>: pops the new
-                        // value and the structref. W33 fourth slice: also a
-                        // real mutability check -- `struct.wast`'s own
-                        // "struct.set-immutable" `assert_invalid` case
-                        // requires this to be a validation error, not
-                        // silently accepted (the field itself is still
-                        // real, storage-backed data at runtime; immutability
-                        // is purely a static, validator-enforced property,
-                        // same division of responsibility as every other
-                        // WASM "invalid" rule this crate checks statically).
-                        let (type_idx, sz1) = decode_unsigned(code, offset).map_err(|e| ValidationError::Other(format!("bad struct.set type index: {e}")))?;
-                        let (field_idx, sz2) = decode_unsigned(code, offset + sz1).map_err(|e| ValidationError::Other(format!("bad struct.set field index: {e}")))?;
+                        // struct.set t i : [(ref null t) field] -> [], mutable
+                        let (type_idx, sz1) = decode_idx(code, offset)?;
+                        let (field_idx, sz2) = decode_idx(code, offset + sz1)?;
                         offset += sz1 + sz2;
-                        if !struct_field(ctx.module, type_idx as u32, field_idx as u32)?.mutable {
+                        let field = *struct_field(ctx.module, type_idx, field_idx)?;
+                        if !field.mutable {
                             return Err(ValidationError::Other(format!("struct.set: immutable field {field_idx} of type {type_idx}")));
                         }
-                        pop_val(&mut stack, frame!())?;
-                        pop_val(&mut stack, frame!())?;
+                        pop_expect(&mut stack, frame!(), field.storage.widened_type(), ctx.module)?;
+                        pop_expect(&mut stack, frame!(), ValueType::StructRef(type_idx), ctx.module)?;
                     }
                     0x06 | 0x07 => {
-                        // array.new / array.new_default <type_idx> (W33
-                        // fourth slice): array.new pops [elem_value, i32
-                        // length]; array.new_default pops only [i32
-                        // length] (the element gets its type's zero value).
-                        // Both push one arrayref.
-                        let (type_idx, size) = decode_unsigned(code, offset).map_err(|e| ValidationError::Other(format!("bad array.new type index: {e}")))?;
+                        // array.new t : [elem i32] -> [(ref t)]
+                        // array.new_default t : [i32] -> [(ref t)]
+                        let (type_idx, size) = decode_idx(code, offset)?;
                         offset += size;
-                        array_element_field(ctx.module, type_idx as u32)?; // real bounds check
+                        let elem = array_element_field(ctx.module, type_idx)?.storage.widened_type();
                         pop_expect(&mut stack, frame!(), ValueType::I32, ctx.module)?; // length
                         if sub == 0x06 {
-                            pop_val(&mut stack, frame!())?; // elem value
+                            pop_expect(&mut stack, frame!(), elem, ctx.module)?;
+                        } else if !is_defaultable(elem) {
+                            err!("array.new_default: array type {type_idx} has no default value");
                         }
-                        stack.push(StackType::Unknown);
+                        push_val(&mut stack, ValueType::NonNullArrayRef(type_idx));
                     }
                     0x08 => {
-                        // array.new_fixed <type_idx> <count> (W33 fourth
-                        // slice): pops exactly `count` element values
-                        // (declared as a literal immediate, not derived
-                        // from the operand stack), pushes one arrayref.
-                        // `count` is bounded by `MAX_ARRAY_NEW_FIXED_COUNT`
-                        // before the pop loop runs -- a malformed module
-                        // could otherwise claim a `u32::MAX` count and
-                        // force this validator into a multi-billion-
-                        // iteration loop (a real algorithmic DoS even
-                        // though each iteration is O(1) and allocates
-                        // nothing -- the same class of guard `wasm-module-
-                        // parser`'s `MAX_PREALLOC` exists for, just for
-                        // iteration count here instead of allocation size).
-                        let (type_idx, sz1) = decode_unsigned(code, offset).map_err(|e| ValidationError::Other(format!("bad array.new_fixed type index: {e}")))?;
-                        let (count, sz2) = decode_unsigned(code, offset + sz1).map_err(|e| ValidationError::Other(format!("bad array.new_fixed count: {e}")))?;
+                        // array.new_fixed t n : [elem^n] -> [(ref t)]
+                        //
+                        // `n` is bounded before the loop: in unreachable code
+                        // each pop succeeds, so a `u32::MAX` count would spin
+                        // for billions of iterations.
+                        let (type_idx, sz1) = decode_idx(code, offset)?;
+                        let (count, sz2) = decode_idx(code, offset + sz1)?;
                         offset += sz1 + sz2;
-                        array_element_field(ctx.module, type_idx as u32)?; // real bounds check
-                        if count > MAX_ARRAY_NEW_FIXED_COUNT as u64 {
-                            return Err(ValidationError::Other(format!(
-                                "array.new_fixed count {count} exceeds the maximum of {MAX_ARRAY_NEW_FIXED_COUNT}"
-                            )));
+                        let elem = array_element_field(ctx.module, type_idx)?.storage.widened_type();
+                        if count > MAX_ARRAY_NEW_FIXED_COUNT {
+                            err!("array.new_fixed count {count} exceeds the maximum of {MAX_ARRAY_NEW_FIXED_COUNT}");
                         }
                         for _ in 0..count {
-                            pop_val(&mut stack, frame!())?;
+                            pop_expect(&mut stack, frame!(), elem, ctx.module)?;
                         }
-                        stack.push(StackType::Unknown);
+                        push_val(&mut stack, ValueType::NonNullArrayRef(type_idx));
                     }
                     0x09 => {
-                        // array.new_data <type_idx> <data_idx> (W38 slice
-                        // 3: `code/specs/W38-wasm-gc-array-bulk-ops.md`):
-                        // pops [i32 s, i32 n], pushes one arrayref. Real
-                        // spec validation rule: identical element-type and
-                        // data-segment preconditions as `array.init_data`
-                        // (`0x12` below, this spec's other data-segment-
-                        // sourced instruction), minus a mutability
-                        // requirement (a freshly allocated array is always
-                        // writable at construction). "The value type must
-                        // be numeric or vector" -- data segments hold raw
-                        // bytes only, never references -- and the data
-                        // segment index itself must be in range (a real
-                        // validation error, not deferred to a runtime
-                        // trap, matching every other indexed immediate
-                        // this type-checker validates, e.g. `memory.init`'s
-                        // own identical `0xFC 0x08` check above).
-                        let (type_idx, sz1) = decode_unsigned(code, offset).map_err(|e| ValidationError::Other(format!("bad array.new_data type index: {e}")))?;
-                        let (data_idx, sz2) = decode_unsigned(code, offset + sz1).map_err(|e| ValidationError::Other(format!("bad array.new_data data index: {e}")))?;
+                        // array.new_data t d : [i32 i32] -> [(ref t)]
+                        // Data segments hold bytes, so no reference elements.
+                        let (type_idx, sz1) = decode_idx(code, offset)?;
+                        let (data_idx, sz2) = decode_idx(code, offset + sz1)?;
                         offset += sz1 + sz2;
-                        let field = *array_element_field(ctx.module, type_idx as u32)?; // real bounds check
+                        let field = *array_element_field(ctx.module, type_idx)?;
                         if !is_numeric_or_vector(field.storage.widened_type()) {
-                            return Err(ValidationError::Other(format!("array.new_data: array type is not numeric or vector (type {type_idx})")));
+                            err!("array.new_data: array type is not numeric or vector (type {type_idx})");
                         }
                         if data_idx as usize >= ctx.module.data.len() {
-                            return Err(ValidationError::Other(format!("array.new_data: data segment index {data_idx} out of bounds")));
+                            err!("array.new_data: data segment index {data_idx} out of bounds");
                         }
                         pop_expect(&mut stack, frame!(), ValueType::I32, ctx.module)?; // n
                         pop_expect(&mut stack, frame!(), ValueType::I32, ctx.module)?; // s
-                        stack.push(StackType::Unknown);
+                        push_val(&mut stack, ValueType::NonNullArrayRef(type_idx));
                     }
                     0x0A => {
-                        // array.new_elem <type_idx> <elem_idx> (W38 slice
-                        // 5: `code/specs/W38-wasm-gc-array-bulk-ops.md`):
-                        // pops [i32 s, i32 n], pushes one arrayref. Real
-                        // spec validation rule: identical element-type and
-                        // elem-segment preconditions as `array.init_elem`
-                        // (`0x13` below, this spec's other elem-segment-
-                        // sourced instruction), minus a mutability
-                        // requirement (a freshly allocated array is always
-                        // writable at construction). "The storagetype must
-                        // be [a] reference type rt" -- the array-hierarchy
-                        // mirror of `array.new_data`'s (`0x09` above)
-                        // "numeric or vector" rule, exactly inverted -- and
-                        // the elem segment's own declared reference type
-                        // `rt'` must MATCH (be assignable to) `rt`, per the
-                        // real spec's own `match-reftype` relation --
-                        // `is_assignable` (W32/W33/W34 infrastructure) is
-                        // exactly this relation for two `ValueType`s, zero
-                        // new subtyping logic needed (the same reuse
-                        // `array.copy`'s own `storage_type_matches` check
-                        // already established for this spec's OTHER new
-                        // instruction, `code/specs/
-                        // W38-wasm-gc-array-bulk-ops.md`'s Design §6).
-                        // `array_init_elem.wast`'s own `array.init_elem-
-                        // invalid-2` case (an `assert_invalid` this repo's
-                        // `assert_invalid` grading can ONLY pass via a real
-                        // static check like this one, per `wasm-
-                        // conformance::grade_assert_invalid`'s own doc
-                        // comment) is the corpus-grounded reason this check
-                        // is real, not deferred.
-                        let (type_idx, sz1) = decode_unsigned(code, offset).map_err(|e| ValidationError::Other(format!("bad array.new_elem type index: {e}")))?;
-                        let (elem_idx, sz2) = decode_unsigned(code, offset + sz1).map_err(|e| ValidationError::Other(format!("bad array.new_elem elem index: {e}")))?;
+                        // array.new_elem t e : [i32 i32] -> [(ref t)]
+                        // The segment's reference type must match the element.
+                        let (type_idx, sz1) = decode_idx(code, offset)?;
+                        let (elem_idx, sz2) = decode_idx(code, offset + sz1)?;
                         offset += sz1 + sz2;
-                        let field = *array_element_field(ctx.module, type_idx as u32)?; // real bounds check
-                        let elem_vt = field.storage.widened_type();
-                        if is_numeric_or_vector(elem_vt) {
-                            return Err(ValidationError::Other(format!("array.new_elem: array type is not a reference type (type {type_idx})")));
+                        let elem = array_element_field(ctx.module, type_idx)?.storage.widened_type();
+                        if is_numeric_or_vector(elem) {
+                            err!("array.new_elem: array type is not a reference type (type {type_idx})");
                         }
-                        if elem_idx as usize >= ctx.module.elements.len() {
-                            return Err(ValidationError::Other(format!("array.new_elem: elem segment index {elem_idx} out of bounds")));
-                        }
-                        let declared = ctx.module.elements[elem_idx as usize].declared_type;
-                        if !is_assignable(declared, elem_vt, ctx.module) {
-                            return Err(ValidationError::Other(format!(
-                                "array.new_elem: elem segment {elem_idx} reference type {declared:?} does not match array type {type_idx} element type {elem_vt:?}"
-                            )));
+                        let declared = match ctx.module.elements.get(elem_idx as usize) {
+                            Some(segment) => segment.declared_type,
+                            None => err!("array.new_elem: elem segment index {elem_idx} out of bounds"),
+                        };
+                        if !is_assignable(declared, elem, ctx.module) {
+                            err!("array.new_elem: elem segment {elem_idx} reference type {declared:?} does not match array type {type_idx} element type {elem:?}");
                         }
                         pop_expect(&mut stack, frame!(), ValueType::I32, ctx.module)?; // n
                         pop_expect(&mut stack, frame!(), ValueType::I32, ctx.module)?; // s
-                        stack.push(StackType::Unknown);
+                        push_val(&mut stack, ValueType::NonNullArrayRef(type_idx));
                     }
                     0x0B..=0x0D => {
-                        // array.get / array.get_s / array.get_u <type_idx>
-                        // (W33 fourth slice): pops [arrayref, i32 index],
-                        // pushes the element's -- possibly sign/zero-
-                        // extended -- value.
-                        let (type_idx, size) = decode_unsigned(code, offset).map_err(|e| ValidationError::Other(format!("bad array.get type index: {e}")))?;
+                        // array.get[_s|_u] t : [(ref null t) i32] -> [elem]
+                        let (type_idx, size) = decode_idx(code, offset)?;
                         offset += size;
-                        array_element_field(ctx.module, type_idx as u32)?; // real bounds check
+                        let storage = array_element_field(ctx.module, type_idx)?.storage;
+                        require_packedness(storage, sub != 0x0B, "array.get")?;
                         pop_expect(&mut stack, frame!(), ValueType::I32, ctx.module)?; // index
-                        pop_val(&mut stack, frame!())?; // arrayref
-                        stack.push(StackType::Unknown);
+                        pop_expect(&mut stack, frame!(), ValueType::ArrayRef(type_idx), ctx.module)?;
+                        push_val(&mut stack, storage.widened_type());
                     }
                     0x0E => {
-                        // array.set <type_idx>: pops [arrayref, i32 index,
-                        // value], pushes nothing. W33 fourth slice: also a
-                        // real mutability check -- `array.wast`'s own
-                        // "array.set-immutable" `assert_invalid` case, the
-                        // array-hierarchy mirror of struct.set's own check
-                        // just above.
-                        let (type_idx, size) = decode_unsigned(code, offset).map_err(|e| ValidationError::Other(format!("bad array.set type index: {e}")))?;
+                        // array.set t : [(ref null t) i32 elem] -> [], mutable
+                        let (type_idx, size) = decode_idx(code, offset)?;
                         offset += size;
-                        if !array_element_field(ctx.module, type_idx as u32)?.mutable {
-                            return Err(ValidationError::Other(format!("array.set: immutable array element (type {type_idx})")));
+                        let field = *array_element_field(ctx.module, type_idx)?;
+                        if !field.mutable {
+                            err!("array.set: immutable array element (type {type_idx})");
                         }
-                        pop_val(&mut stack, frame!())?; // value
+                        pop_expect(&mut stack, frame!(), field.storage.widened_type(), ctx.module)?;
                         pop_expect(&mut stack, frame!(), ValueType::I32, ctx.module)?; // index
-                        pop_val(&mut stack, frame!())?; // arrayref
+                        pop_expect(&mut stack, frame!(), ValueType::ArrayRef(type_idx), ctx.module)?;
                     }
                     0x0F => {
-                        // array.len (W33 fourth slice): NO type immediate
-                        // (see `encode_array_len`'s own doc comment in
-                        // wasm-wast-parser) -- pops one arrayref, pushes I32.
-                        pop_val(&mut stack, frame!())?;
+                        // array.len : [(ref null array)] -> [i32]
+                        pop_expect(&mut stack, frame!(), ValueType::ArrayRefAny, ctx.module)?;
                         push_val(&mut stack, ValueType::I32);
                     }
                     0x10 => {
-                        // array.fill <type_idx> (W38 slice 2: `code/specs/
-                        // W38-wasm-gc-array-bulk-ops.md`): pops [arrayref,
-                        // i32 offset, value, i32 count], pushes nothing.
-                        // Real spec validation rule: "The prefix `mut`
-                        // must be `var`" -- a real mutability check, the
-                        // array-hierarchy mirror of `array.set`'s (0x0E)
-                        // own check just above, applied to the SAME
-                        // `array.wast`-family "immutable" `assert_invalid`
-                        // shape `array_fill.wast` vendors for this
-                        // instruction specifically.
-                        let (type_idx, size) = decode_unsigned(code, offset).map_err(|e| ValidationError::Other(format!("bad array.fill type index: {e}")))?;
+                        // array.fill t : [(ref null t) i32 elem i32] -> []
+                        let (type_idx, size) = decode_idx(code, offset)?;
                         offset += size;
-                        if !array_element_field(ctx.module, type_idx as u32)?.mutable {
-                            return Err(ValidationError::Other(format!("array.fill: immutable array element (type {type_idx})")));
+                        let field = *array_element_field(ctx.module, type_idx)?;
+                        if !field.mutable {
+                            err!("array.fill: immutable array element (type {type_idx})");
                         }
                         pop_expect(&mut stack, frame!(), ValueType::I32, ctx.module)?; // count
-                        pop_val(&mut stack, frame!())?; // value (any type -- packed storage widens)
+                        pop_expect(&mut stack, frame!(), field.storage.widened_type(), ctx.module)?; // value
                         pop_expect(&mut stack, frame!(), ValueType::I32, ctx.module)?; // offset
-                        pop_val(&mut stack, frame!())?; // arrayref
+                        pop_expect(&mut stack, frame!(), ValueType::ArrayRef(type_idx), ctx.module)?;
                     }
                     0x11 => {
-                        // array.copy <dest_type_idx> <src_type_idx> (W38
-                        // slice 2): pops [dest_ref, i32 d, src_ref, i32 s,
-                        // i32 n], pushes nothing. TWO real spec validation
-                        // rules: "The first array's `mut` must be `var`"
-                        // (destination mutability, same shape as 0x10/
-                        // 0x0E above) and "The second array's
-                        // `storagetype` must match the first's" -- this
-                        // second rule is `storage_type_matches` (W38
-                        // slice 3 bug fix -- see that function's own doc
-                        // comment for why the ORIGINAL W38-slice-2 code
-                        // called `field_is_structural_subtype` instead,
-                        // which ALSO compares mutability and so wrongly
-                        // rejected the single most common real `array.
-                        // copy` shape: copying an IMMUTABLE array into a
-                        // MUTABLE one of the same storage type). `array_
-                        // copy.wast`'s own vendored `assert_invalid` cases
-                        // probe both rules directly ("immutable array",
-                        // "array types do not match"), and its own real,
-                        // VALID module (the one this bug used to reject)
-                        // is exactly this src-immutable/dest-mutable
-                        // shape.
-                        let (dest_idx, sz1) = decode_unsigned(code, offset).map_err(|e| ValidationError::Other(format!("bad array.copy dest type index: {e}")))?;
-                        let (src_idx, sz2) = decode_unsigned(code, offset + sz1).map_err(|e| ValidationError::Other(format!("bad array.copy src type index: {e}")))?;
+                        // array.copy d s : [(ref null d) i32 (ref null s) i32 i32] -> []
+                        // The destination is mutable and the source's storage
+                        // type matches its storage type.
+                        let (dest_idx, sz1) = decode_idx(code, offset)?;
+                        let (src_idx, sz2) = decode_idx(code, offset + sz1)?;
                         offset += sz1 + sz2;
-                        let dest_field = *array_element_field(ctx.module, dest_idx as u32)?;
-                        let src_field = *array_element_field(ctx.module, src_idx as u32)?;
+                        let dest_field = *array_element_field(ctx.module, dest_idx)?;
+                        let src_field = *array_element_field(ctx.module, src_idx)?;
                         if !dest_field.mutable {
-                            return Err(ValidationError::Other(format!("array.copy: immutable destination array (type {dest_idx})")));
+                            err!("array.copy: immutable destination array (type {dest_idx})");
                         }
                         if !storage_type_matches(src_field.storage, dest_field.storage, ctx.module) {
-                            return Err(ValidationError::Other(format!(
-                                "array.copy: source type {src_idx} not assignable to destination type {dest_idx}"
-                            )));
+                            err!("array.copy: source type {src_idx} not assignable to destination type {dest_idx}");
                         }
                         pop_expect(&mut stack, frame!(), ValueType::I32, ctx.module)?; // n
                         pop_expect(&mut stack, frame!(), ValueType::I32, ctx.module)?; // s
-                        pop_val(&mut stack, frame!())?; // src ref
+                        pop_expect(&mut stack, frame!(), ValueType::ArrayRef(src_idx), ctx.module)?;
                         pop_expect(&mut stack, frame!(), ValueType::I32, ctx.module)?; // d
-                        pop_val(&mut stack, frame!())?; // dest ref
+                        pop_expect(&mut stack, frame!(), ValueType::ArrayRef(dest_idx), ctx.module)?;
                     }
                     0x12 => {
-                        // array.init_data <type_idx> <data_idx> (W38 slice
-                        // 3): pops [arrayref, i32 d, i32 s, i32 n], pushes
-                        // nothing. Real spec validation rule: "Array type
-                        // must expand with `var` mutability" (same
-                        // destination-mutability check as `array.fill`/
-                        // `array.copy` above) plus "The value type must be
-                        // numeric or vector" and "The data segment
-                        // `C.datas[y]` must exist" -- see `array.new_data`
-                        // (`0x09` above) for the identical element-type/
-                        // data-segment checks, minus the mutability
-                        // requirement that instruction doesn't need.
-                        // `array_init_data.wast`'s own vendored `assert_
-                        // invalid` cases probe both rules directly
-                        // ("immutable array", "array type is not numeric
-                        // or vector").
-                        let (type_idx, sz1) = decode_unsigned(code, offset).map_err(|e| ValidationError::Other(format!("bad array.init_data type index: {e}")))?;
-                        let (data_idx, sz2) = decode_unsigned(code, offset + sz1).map_err(|e| ValidationError::Other(format!("bad array.init_data data index: {e}")))?;
+                        // array.init_data t d : [(ref null t) i32 i32 i32] -> []
+                        let (type_idx, sz1) = decode_idx(code, offset)?;
+                        let (data_idx, sz2) = decode_idx(code, offset + sz1)?;
                         offset += sz1 + sz2;
-                        let field = *array_element_field(ctx.module, type_idx as u32)?; // real bounds check
+                        let field = *array_element_field(ctx.module, type_idx)?;
                         if !field.mutable {
-                            return Err(ValidationError::Other(format!("array.init_data: immutable array (type {type_idx})")));
+                            err!("array.init_data: immutable array (type {type_idx})");
                         }
                         if !is_numeric_or_vector(field.storage.widened_type()) {
-                            return Err(ValidationError::Other(format!("array.init_data: array type is not numeric or vector (type {type_idx})")));
+                            err!("array.init_data: array type is not numeric or vector (type {type_idx})");
                         }
                         if data_idx as usize >= ctx.module.data.len() {
-                            return Err(ValidationError::Other(format!("array.init_data: data segment index {data_idx} out of bounds")));
+                            err!("array.init_data: data segment index {data_idx} out of bounds");
                         }
                         pop_expect(&mut stack, frame!(), ValueType::I32, ctx.module)?; // n
                         pop_expect(&mut stack, frame!(), ValueType::I32, ctx.module)?; // s
                         pop_expect(&mut stack, frame!(), ValueType::I32, ctx.module)?; // d
-                        pop_val(&mut stack, frame!())?; // arrayref
+                        pop_expect(&mut stack, frame!(), ValueType::ArrayRef(type_idx), ctx.module)?;
                     }
                     0x13 => {
-                        // array.init_elem <type_idx> <elem_idx> (W38 slice
-                        // 5): pops [arrayref, i32 d, i32 s, i32 n], pushes
-                        // nothing. Real spec validation rule: "Array type
-                        // must expand with `var` mutability" (same
-                        // destination-mutability check as `array.fill`/
-                        // `array.copy`/`array.init_data` above) plus "The
-                        // storagetype must be [a] reference type rt" and
-                        // the elem segment's own declared reference type
-                        // `rt'` must MATCH `rt` -- see `array.new_elem`
-                        // (`0x0A` above) for the identical element-type/
-                        // elem-segment checks, plus the mutability
-                        // requirement that instruction doesn't need.
-                        // `array_init_elem.wast`'s own vendored `assert_
-                        // invalid` cases probe all three rules directly
-                        // ("immutable array", "type mismatch" x2 -- one for
-                        // a non-reference storage type, one for a genuine
-                        // segment/array reftype mismatch).
-                        let (type_idx, sz1) = decode_unsigned(code, offset).map_err(|e| ValidationError::Other(format!("bad array.init_elem type index: {e}")))?;
-                        let (elem_idx, sz2) = decode_unsigned(code, offset + sz1).map_err(|e| ValidationError::Other(format!("bad array.init_elem elem index: {e}")))?;
+                        // array.init_elem t e : [(ref null t) i32 i32 i32] -> []
+                        let (type_idx, sz1) = decode_idx(code, offset)?;
+                        let (elem_idx, sz2) = decode_idx(code, offset + sz1)?;
                         offset += sz1 + sz2;
-                        let field = *array_element_field(ctx.module, type_idx as u32)?; // real bounds check
+                        let field = *array_element_field(ctx.module, type_idx)?;
                         if !field.mutable {
-                            return Err(ValidationError::Other(format!("array.init_elem: immutable array (type {type_idx})")));
+                            err!("array.init_elem: immutable array (type {type_idx})");
                         }
-                        let elem_vt = field.storage.widened_type();
-                        if is_numeric_or_vector(elem_vt) {
-                            return Err(ValidationError::Other(format!("array.init_elem: array type is not a reference type (type {type_idx})")));
+                        let elem = field.storage.widened_type();
+                        if is_numeric_or_vector(elem) {
+                            err!("array.init_elem: array type is not a reference type (type {type_idx})");
                         }
-                        if elem_idx as usize >= ctx.module.elements.len() {
-                            return Err(ValidationError::Other(format!("array.init_elem: elem segment index {elem_idx} out of bounds")));
-                        }
-                        let declared = ctx.module.elements[elem_idx as usize].declared_type;
-                        if !is_assignable(declared, elem_vt, ctx.module) {
-                            return Err(ValidationError::Other(format!(
-                                "array.init_elem: elem segment {elem_idx} reference type {declared:?} does not match array type {type_idx} element type {elem_vt:?}"
-                            )));
+                        let declared = match ctx.module.elements.get(elem_idx as usize) {
+                            Some(segment) => segment.declared_type,
+                            None => err!("array.init_elem: elem segment index {elem_idx} out of bounds"),
+                        };
+                        if !is_assignable(declared, elem, ctx.module) {
+                            err!("array.init_elem: elem segment {elem_idx} reference type {declared:?} does not match array type {type_idx} element type {elem:?}");
                         }
                         pop_expect(&mut stack, frame!(), ValueType::I32, ctx.module)?; // n
                         pop_expect(&mut stack, frame!(), ValueType::I32, ctx.module)?; // s
                         pop_expect(&mut stack, frame!(), ValueType::I32, ctx.module)?; // d
-                        pop_val(&mut stack, frame!())?; // arrayref
+                        pop_expect(&mut stack, frame!(), ValueType::ArrayRef(type_idx), ctx.module)?;
                     }
-                    0x14 | 0x15 => {
-                        // ref.test / ref.test null <heap_type>: pops a ref,
-                        // pushes an I32 boolean.
-                        let (_, size) = decode_heap_type(code, offset)?; // ref.test ht
+                    0x14..=0x17 => {
+                        // ref.test (ref null? ht) : [top] -> [i32]
+                        // ref.cast (ref null? ht) : [top] -> [(ref null? ht)]
+                        // where `top` is the nullable top of ht's hierarchy.
+                        let (heap, size) = decode_heap_type(code, offset)?;
                         offset += size;
-                        pop_val(&mut stack, frame!())?;
-                        push_val(&mut stack, ValueType::I32);
-                    }
-                    0x16 | 0x17 => {
-                        // ref.cast / ref.cast null <heap_type> (W33 second
-                        // slice, item 4): pops a ref, pushes a ref back --
-                        // real dynamic-type checking happens at runtime
-                        // (`wasm-execution`'s handler traps "cast failure"
-                        // on a genuine mismatch), so this static pass only
-                        // needs to keep the abstract stack's byte layout
-                        // and height accurate, same as every other GC op
-                        // here. MUST consume the heap-type immediate's LEB
-                        // bytes (previously fell into the `_ => {}` no-
-                        // immediate default below, which would silently
-                        // desync `offset` from every REAL instruction
-                        // after it in the same function body -- confirmed
-                        // via this slice's own `type-subtyping.wast`
-                        // diagnostic trace, not assumed).
-                        let (_, size) = decode_heap_type(code, offset)?; // ref.cast ht
-                        offset += size;
-                        pop_val(&mut stack, frame!())?;
-                        stack.push(StackType::Unknown);
+                        check_heap_type(ctx.module, heap, "ref.test/ref.cast")?;
+                        let top = top_of(heap, ctx.module)?;
+                        pop_expect(&mut stack, frame!(), top, ctx.module)?;
+                        if sub <= 0x15 {
+                            push_val(&mut stack, ValueType::I32);
+                        } else {
+                            let target = RefType { nullable: sub == 0x17, heap };
+                            push_val(&mut stack, value_of(target, ctx.module));
+                        }
                     }
                     0x18 | 0x19 => {
-                        // br_on_cast / br_on_cast_fail <flags:u8> <labelidx>
-                        // <ht1> <ht2> (W39 slice 4: `code/specs/
-                        // W39-wasm-gc-ref-eq-cast-br-on-cast.md`) -- modeled
-                        // directly on `br_if`'s own arm (`0x0D` below):
-                        // decode every immediate (consuming the RIGHT number
-                        // of bytes is the hard requirement here -- an
-                        // under/over-read would desync `offset` for every
-                        // later instruction in this function body, the same
-                        // class of bug this crate's own `array.init_elem`
-                        // arm doc comment already calls out by name), bounds-
-                        // check the branch target via the SAME
-                        // `resolve_label_target` helper `br`/`br_if` already
-                        // use, then pop ONE generic value (`pop_val`, the
-                        // tested operand of static type `rt1`) and push
-                        // `StackType::Unknown` back for whichever path
-                        // continues in-line.
+                        // br_on_cast / br_on_cast_fail flags label ht1 ht2
                         //
-                        // This deliberately does NOT compute the real
-                        // `rt1\rt2` difference type the spec's own formal
-                        // typing rule calls for -- per `code/specs/
-                        // W39-wasm-gc-ref-eq-cast-br-on-cast.md`'s own
-                        // "Real spec text" section: this validator's
-                        // existing `StackType::Unknown` convention already
-                        // satisfies any downstream `pop_val`/`pop_expect`
-                        // check (`ref.cast`'s own `0x16`/`0x17` arm just
-                        // above already pushes `Unknown` unconditionally,
-                        // not a real narrowed `rt`), so matching that same
-                        // established looseness here is a deliberate scope
-                        // choice, not an oversight -- see the spec's own
-                        // "Explicitly out of scope" item 3.
+                        //   rt1 = (ref null? ht1)   what comes in    (flags bit 0)
+                        //   rt2 = (ref null? ht2)   what is tested   (flags bit 1)
+                        //   rt1 \ rt2               what is left: ht1, nullable
+                        //                           only if null could not
+                        //                           have passed the cast
                         //
-                        // `ht1`/`ht2`'s decoded VALUES aren't consulted here
-                        // at all (only their byte LENGTHS, to stay in sync) --
-                        // a full static `rt2 <: rt1` check would need real
-                        // `ValueType` resolution for both, which this
-                        // permissive pass deliberately skips, same as
-                        // `ref.cast`'s own heap-type immediate just above.
-                        offset += 1; // flags: a single raw byte, not LEB128
+                        // `br_on_cast` sends rt2 to the label and keeps the
+                        // difference; `br_on_cast_fail` the other way round.
+                        let flags = *code.get(offset).ok_or_else(|| ValidationError::Other(format!("function #{func_idx}: truncated br_on_cast")))?;
+                        offset += 1;
+                        if flags > 0b11 {
+                            err!("br_on_cast: unknown cast flags 0x{flags:02X}");
+                        }
                         let (depth, sz1) = decode_idx(code, offset)?;
-                        let (_, sz2) = decode_heap_type(code, offset + sz1)?;
-                        let (_, sz3) = decode_heap_type(code, offset + sz1 + sz2)?;
+                        let (ht1, sz2) = decode_heap_type(code, offset + sz1)?;
+                        let (ht2, sz3) = decode_heap_type(code, offset + sz1 + sz2)?;
                         offset += sz1 + sz2 + sz3;
-                        resolve_label_target(control_stack.len(), depth)
+                        check_heap_type(ctx.module, ht1, "br_on_cast")?;
+                        check_heap_type(ctx.module, ht2, "br_on_cast")?;
+                        let rt1 = RefType { nullable: flags & 0b01 != 0, heap: ht1 };
+                        let rt2 = RefType { nullable: flags & 0b10 != 0, heap: ht2 };
+                        if !ref_matches(rt2, rt1, ctx.module) {
+                            err!("br_on_cast: type mismatch, the target type is not a subtype of the source type");
+                        }
+                        let difference = RefType { nullable: rt1.nullable && !rt2.nullable, heap: ht1 };
+                        let (sent, kept) = if sub == 0x18 { (rt2, difference) } else { (difference, rt2) };
+                        let target = resolve_label_target(control_stack.len(), depth)
                             .ok_or_else(|| ValidationError::Other(format!("function #{func_idx}: br_on_cast/br_on_cast_fail target {depth} out of range")))?;
-                        pop_val(&mut stack, frame!())?;
-                        stack.push(StackType::Unknown);
-                    }
-                    0x1C => {
-                        // ref.i31 (W20; this crate previously called it
-                        // i31.new): pops I32, pushes i31ref.
-                        pop_expect(&mut stack, frame!(), ValueType::I32, ctx.module)?;
-                        stack.push(StackType::Unknown);
-                    }
-                    0x1D => {
-                        // i31.get_s: pops i31ref, pushes I32.
-                        pop_val(&mut stack, frame!())?;
-                        push_val(&mut stack, ValueType::I32);
-                    }
-                    0x1E => {
-                        // i31.get_u (W20, new): pops i31ref, pushes I32 —
-                        // identical type-rule shape to i31.get_s (0x1D);
-                        // the unsigned-vs-signed distinction is purely a
-                        // runtime concern.
-                        pop_val(&mut stack, frame!())?;
-                        push_val(&mut stack, ValueType::I32);
+                        let mut types = label_types(&control_stack[target]).to_vec();
+                        let sent_type = value_of(sent, ctx.module);
+                        match types.pop() {
+                            Some(last) if is_assignable(sent_type, last, ctx.module) => {}
+                            _ => err!("br_on_cast: type mismatch, the label cannot take {sent_type:?}"),
+                        }
+                        pop_expect(&mut stack, frame!(), value_of(rt1, ctx.module), ctx.module)?;
+                        pop_expect_many(&mut stack, frame!(), &types, ctx.module)?;
+                        push_vals(&mut stack, &types);
+                        push_val(&mut stack, value_of(kept, ctx.module));
                     }
                     0x1A | 0x1B => {
-                        // any.convert_extern (0x1A) / extern.convert_any
-                        // (0x1B) (W39 slice 3): the externref <-> anyref
-                        // bridge. Real spec typing: `[(ref null1? extern)]
-                        // -> [(ref null2? any)]` (and the mirror image)
-                        // for any `null1?` that equals `null2?` -- an
-                        // identity-preserving, nullability-preserving
-                        // reinterpretation. This validator doesn't track
-                        // precise externref-vs-anyref static types
-                        // per-operand anywhere else in this GC family
-                        // either (`ref.cast`'s own `0x17` arm above already
-                        // pushes `Unknown` rather than a real narrowed
-                        // type), so, matching that established looseness
-                        // rather than introducing new rigor only here:
-                        // pop one generic value, push `Unknown` back. No
-                        // immediate bytes to consume -- MUST still fall
-                        // through to a real match arm (not the `_ => {}`
-                        // catch-all below) so the abstract stack's height
-                        // stays accurate; that catch-all is only correct
-                        // for a sub-opcode with NO stack effect at all.
-                        pop_val(&mut stack, frame!())?;
-                        stack.push(StackType::Unknown);
+                        // any.convert_extern : [(ref null? extern)] -> [(ref null? any)]
+                        // extern.convert_any : the mirror image. Nullability
+                        // is preserved. From `Bot` the non-null result is the
+                        // most specific choice.
+                        let (from, to) = if sub == 0x1A {
+                            (ValueType::Externref, AbstractHeapType::Any)
+                        } else {
+                            (ValueType::Anyref, AbstractHeapType::Extern)
+                        };
+                        let operand = pop_val(&mut stack, frame!())?;
+                        check_stacktype_assignable(operand, from, ctx.module)?;
+                        let nullable = matches!(operand, StackType::Known(t) if is_defaultable(t));
+                        push_val(&mut stack, value_of(RefType { nullable, heap: HeapType::Abstract(to) }, ctx.module));
                     }
-                    _ => {} // unknown sub-opcode: no immediates, no stack effect
+                    0x1C => {
+                        // ref.i31 : [i32] -> [(ref i31)]
+                        pop_expect(&mut stack, frame!(), ValueType::I32, ctx.module)?;
+                        push_val(&mut stack, AbstractHeapType::I31.non_null_value_type());
+                    }
+                    0x1D | 0x1E => {
+                        // i31.get_s / i31.get_u : [(ref null i31)] -> [i32]
+                        pop_expect(&mut stack, frame!(), ValueType::I31ref, ctx.module)?;
+                        push_val(&mut stack, ValueType::I32);
+                    }
+                    other => err!("unsupported 0xFB sub-opcode {other:#x}"),
                 }
             }
             0xD0 => {
-                // ref.null ht: pushes a null reference. The immediate is an
+                // ref.null ht : [] -> [(ref null ht)]. The immediate is an
                 // `s33` heap type (Core Spec 3.0, Binary Instructions,
-                // `0xD0 ht:Bheaptype`): `any` is the byte 0x6E, `none` 0x71,
-                // and a type index is a non-negative number with no prefix.
-                // See `ref_null_type` for what each one pushes.
+                // `0xD0 ht:Bheaptype`).
                 let (heap, size) = decode_heap_type(code, offset)?;
                 offset += size;
-                match ref_null_type(heap, ctx.module.types.len()) {
-                    StackType::Known(value_type) => push_val(&mut stack, value_type),
-                    StackType::Unknown => stack.push(StackType::Unknown),
-                }
+                push_val(&mut stack, ref_null_type(heap, ctx.module)?);
             }
             0xD1 => {
-                // ref.is_null: accepts any reference and produces an i32.
-                // Reference subtyping remains outside this validator phase,
-                // so ref-producing instructions use Unknown on the stack.
-                pop_val(&mut stack, frame!())?;
+                // ref.is_null : [ref] -> [i32], for any reference type.
+                pop_ref(&mut stack, frame!())?;
                 push_val(&mut stack, ValueType::I32);
             }
             0xD2 => {
@@ -2878,94 +2472,32 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                 }
             }
             0xD3 => {
-                // ref.eq (W39 slice 1, base opcode space -- NOT `0xFB`-
-                // prefixed, unlike most other GC instructions; see
-                // `code/specs/W39-wasm-gc-ref-eq-cast-br-on-cast.md`'s own
-                // "Real spec text" section, which cross-checked this byte
-                // against two independent fetches of `MVP.md` after a
-                // first fetch attempt of a different page returned wrong
-                // `0xFB` sub-opcode numbers). Real spec typing rule:
-                // `[(ref null eq) (ref null eq)] -> [i32]` -- both operands
-                // must be a type assignable to `eqref` (covers `i31ref`,
-                // `structref`, `arrayref`, and their concrete subtypes,
-                // plus null). This validator doesn't track precise
-                // reference subtypes for every GC instruction (`ref.cast`'s
-                // own `0x17` arm above already pushes `Unknown` rather than
-                // the real narrowed type), so -- matching that established
-                // looseness rather than introducing new rigor only here --
-                // this arm pops two generic values (`pop_val`, no
-                // expected-type check) and pushes `I32`, exactly like
-                // `ref.is_null`'s own `0xD1` arm two values instead of one.
-                // No immediate bytes to consume.
-                //
-                // W39 slice 4 Correction 3 addendum: TWO narrow exceptions
-                // to that established looseness, added when `parse_value_
-                // type` grew real `(ref any)`/`(ref null any)` support
-                // (needed for `br_on_cast.wast`'s own `(param (ref any))`/
-                // `(param (ref null any))` function signatures -- see
-                // `ValueType::NonNullAnyref`'s own doc comment in `wasm-
-                // types`). Before that widening, EITHER spelling as a
-                // param type simply failed to PARSE, which is what kept
-                // `ref_eq.wast`'s own two `assert_invalid` cases (`(param
-                // $r (ref any))` / `(param $r (ref null any))`, both
-                // `(ref.eq (local.get $r) (local.get $r))`, both expecting
-                // "type mismatch") correctly rejected. Once either spelling
-                // parses, that same module would otherwise reach HERE and
-                // be wrongly accepted (this arm's own `pop_val` doesn't
-                // check anything) -- so these two operand shapes get a
-                // real, targeted check: `any` sits strictly ABOVE `eq` in
-                // the hierarchy (never below or beside it), so neither a
-                // `NonNullAnyref`- nor a plain `Anyref`-typed operand can
-                // ever be a real `eqref`, and both must be rejected here,
-                // the same "type mismatch" outcome the real spec's own
-                // typing rule ($[(ref null eq) (ref null eq)] -> [i32]$)
-                // would reach via full per-operand type checking -- this is
-                // NOT a general reintroduction of that checking (every
-                // other `ValueType`, including `Eqref`/`StructRefAny`/
-                // `ArrayRefAny`/`I31ref`, all genuinely assignable to
-                // `eqref`, still flows through unchecked, matching this
-                // arm's pre-existing looseness), just the two cases this
-                // slice's own parser widening made newly reachable. Direct
-                // corpus check (not assumed): no vendored `.wast` file
-                // anywhere in the 257-file corpus calls `ref.eq` on a
-                // genuinely `anyref`-typed operand expecting success (the
-                // three OTHER real `ref.eq` call sites outside `ref_eq.
-                // wast` itself -- `table_init.wast`/`table_init64.wast`/
-                // `array_new_elem.wast`/`array_init_elem.wast` -- all
-                // compare `arrayref`-typed table/array entries, a
-                // DIFFERENT `ValueType` this check does not touch), so
-                // this tightening carries no regression risk against
-                // anything this arm's own looseness was relied on for.
-                let a = pop_val(&mut stack, frame!())?;
-                let b = pop_val(&mut stack, frame!())?;
-                let is_any = |v: StackType| matches!(v, StackType::Known(ValueType::NonNullAnyref) | StackType::Known(ValueType::Anyref));
-                if is_any(a) || is_any(b) {
-                    err!("type mismatch: ref.eq operand statically typed `(ref [null] any)` is not assignable to `eqref`");
-                }
+                // ref.eq : [(ref null eq) (ref null eq)] -> [i32]
+                pop_expect(&mut stack, frame!(), ValueType::Eqref, ctx.module)?;
+                pop_expect(&mut stack, frame!(), ValueType::Eqref, ctx.module)?;
                 push_val(&mut stack, ValueType::I32);
             }
 
-            // ── Control ──────────────────────────────────────────────────────
             0x00 => mark_unreachable(&mut stack, frame_mut!()), // unreachable
             0x01 => {}                                          // nop
             0x02 => {
                 // block
                 let (params, results, size) = decode_blocktype(ctx.module, code, offset)?;
                 offset += size;
-                push_ctrl(&mut stack, &mut control_stack, FrameKind::Block, params, results, ctx.module)?;
+                push_ctrl(&mut stack, &mut control_stack, FrameKind::Block, params, results, locals.log.len(), ctx.module)?;
             }
             0x03 => {
                 // loop
                 let (params, results, size) = decode_blocktype(ctx.module, code, offset)?;
                 offset += size;
-                push_ctrl(&mut stack, &mut control_stack, FrameKind::Loop, params, results, ctx.module)?;
+                push_ctrl(&mut stack, &mut control_stack, FrameKind::Loop, params, results, locals.log.len(), ctx.module)?;
             }
             0x04 => {
                 // if
                 let (params, results, size) = decode_blocktype(ctx.module, code, offset)?;
                 offset += size;
                 pop_expect(&mut stack, frame!(), ValueType::I32, ctx.module)?; // condition
-                push_ctrl(&mut stack, &mut control_stack, FrameKind::If, params, results, ctx.module)?;
+                push_ctrl(&mut stack, &mut control_stack, FrameKind::If, params, results, locals.log.len(), ctx.module)?;
             }
             0x05 => {
                 // else
@@ -2981,6 +2513,8 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                 // stack is back down to `closed.stack_height`, so this only
                 // needs to re-push the same start_types on top of that.
                 let stack_height = closed.stack_height;
+                let init_height = closed.init_height;
+                locals.reset_to(init_height);
                 let start_types = closed.start_types;
                 push_vals(&mut stack, &start_types);
                 control_stack.push(ControlFrame {
@@ -2990,6 +2524,7 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                     stack_height,
                     unreachable: false,
                     saw_else: true,
+                    init_height,
                 });
             }
             0x08 => {
@@ -3079,12 +2614,14 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                             let target = resolve_label_target(control_stack.len(), label_idx).ok_or_else(|| {
                                 ValidationError::Other(format!("function #{func_idx}: try_table catch clause label target {label_idx} out of range"))
                             })?;
+                            // `catch_ref` passes the exception as `(ref exn)`
+                            // after the tag's params.
+                            let mut sent = tag_params;
                             if clause_kind == 0x01 {
-                                let mut expected = tag_params;
-                                expected.push(ValueType::Exnref);
-                                if label_types(&control_stack[target]) != expected.as_slice() {
-                                    err!("try_table catch_ref clause: target label type does not match tag params + exnref");
-                                }
+                                sent.push(AbstractHeapType::Exn.non_null_value_type());
+                            }
+                            if !results_assignable(&sent, label_types(&control_stack[target]), ctx.module) {
+                                err!("try_table catch clause: target label type does not match the values the clause sends");
                             }
                         }
                         0x02 | 0x03 => {
@@ -3094,14 +2631,19 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                             let target = resolve_label_target(control_stack.len(), label_idx).ok_or_else(|| {
                                 ValidationError::Other(format!("function #{func_idx}: try_table catch_all clause label target {label_idx} out of range"))
                             })?;
-                            if clause_kind == 0x03 && label_types(&control_stack[target]) != [ValueType::Exnref] {
-                                err!("try_table catch_all_ref clause: target label type does not match [exnref]");
+                            let sent: &[ValueType] = if clause_kind == 0x03 {
+                                &[ValueType::NonNullAbstractRef(AbstractHeapType::Exn)]
+                            } else {
+                                &[]
+                            };
+                            if !results_assignable(sent, label_types(&control_stack[target]), ctx.module) {
+                                err!("try_table catch_all clause: target label type does not match the values the clause sends");
                             }
                         }
                         other => err!("try_table: unknown catch clause kind {other}"),
                     }
                 }
-                push_ctrl(&mut stack, &mut control_stack, FrameKind::Block, params, results, ctx.module)?;
+                push_ctrl(&mut stack, &mut control_stack, FrameKind::Block, params, results, locals.log.len(), ctx.module)?;
             }
             0x0B => {
                 // end
@@ -3123,8 +2665,11 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                     );
                 }
                 let closed = pop_ctrl(&mut stack, &mut control_stack, ctx.module)?;
-                if closed.kind == FrameKind::If && !closed.saw_else && closed.start_types != closed.end_types {
-                    err!("`if` without a matching `else` must have identical param and result types");
+                locals.reset_to(closed.init_height);
+                // A missing `else` passes the params straight through, so
+                // they must match the results.
+                if closed.kind == FrameKind::If && !closed.saw_else && !results_assignable(&closed.start_types, &closed.end_types, ctx.module) {
+                    err!("`if` without a matching `else` must have param types that match its result types");
                 }
                 push_vals(&mut stack, &closed.end_types);
             }
@@ -3283,14 +2828,10 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                 // consult `ctx.table_element_types` for the identical
                 // reason; this instruction never did.
                 let elem_type = ctx.table_element_types[table_idx as usize];
-                if !matches!(elem_type, ValueType::Funcref | ValueType::ConcreteFuncRef(_) | ValueType::NonNullConcreteFuncRef(_)) {
+                if !is_assignable(elem_type, ValueType::Funcref, ctx.module) {
                     err!("call_indirect requires a funcref-family table, but table {table_idx} has element type {elem_type:?}");
                 }
-                let callee_type = ctx
-                    .module
-                    .types
-                    .get(type_idx as usize)
-                    .ok_or_else(|| ValidationError::TypeIndexOutOfBounds(format!("function #{func_idx}: call_indirect references type index {type_idx}, but only {} types exist", ctx.module.types.len())))?;
+                let callee_type = func_type_at(ctx.module, type_idx, "call_indirect")?;
                 // W26 (table64): the table-index operand is i64 for an
                 // `is64` table, i32 otherwise.
                 let idx_type = if ctx.table_is64.get(table_idx as usize).copied().unwrap_or(false) { ValueType::I64 } else { ValueType::I32 };
@@ -3341,14 +2882,10 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                 // requirement as `call_indirect` (0x11) above -- see that
                 // arm's own doc comment for the full writeup.
                 let elem_type = ctx.table_element_types[table_idx as usize];
-                if !matches!(elem_type, ValueType::Funcref | ValueType::ConcreteFuncRef(_) | ValueType::NonNullConcreteFuncRef(_)) {
+                if !is_assignable(elem_type, ValueType::Funcref, ctx.module) {
                     err!("return_call_indirect requires a funcref-family table, but table {table_idx} has element type {elem_type:?}");
                 }
-                let callee_type = ctx
-                    .module
-                    .types
-                    .get(type_idx as usize)
-                    .ok_or_else(|| ValidationError::TypeIndexOutOfBounds(format!("function #{func_idx}: return_call_indirect references type index {type_idx}, but only {} types exist", ctx.module.types.len())))?;
+                let callee_type = func_type_at(ctx.module, type_idx, "return_call_indirect")?;
                 let function_results = &control_stack
                     .first()
                     .ok_or_else(|| ValidationError::Other(format!("function #{func_idx}: return_call_indirect with no open block")))?
@@ -3377,12 +2914,8 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                 // operand already uses.
                 let (type_idx, size) = decode_idx(code, offset)?;
                 offset += size;
-                let callee_type = ctx
-                    .module
-                    .types
-                    .get(type_idx as usize)
-                    .ok_or_else(|| ValidationError::TypeIndexOutOfBounds(format!("function #{func_idx}: call_ref references type index {type_idx}, but only {} types exist", ctx.module.types.len())))?;
-                pop_expect(&mut stack, frame!(), ValueType::ConcreteFuncRef(type_idx), ctx.module)?; // the ref operand
+                let callee_type = func_type_at(ctx.module, type_idx, "call_ref")?;
+                pop_expect(&mut stack, frame!(), ValueType::ConcreteFuncRef(type_idx), ctx.module)?; // (ref null $t)
                 pop_expect_many(&mut stack, frame!(), &callee_type.params, ctx.module)?;
                 push_vals(&mut stack, &callee_type.results);
             }
@@ -3394,11 +2927,7 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                 // `return_call_indirect` already use.
                 let (type_idx, size) = decode_idx(code, offset)?;
                 offset += size;
-                let callee_type = ctx
-                    .module
-                    .types
-                    .get(type_idx as usize)
-                    .ok_or_else(|| ValidationError::TypeIndexOutOfBounds(format!("function #{func_idx}: return_call_ref references type index {type_idx}, but only {} types exist", ctx.module.types.len())))?;
+                let callee_type = func_type_at(ctx.module, type_idx, "return_call_ref")?;
                 let function_results = &control_stack
                     .first()
                     .ok_or_else(|| ValidationError::Other(format!("function #{func_idx}: return_call_ref with no open block")))?
@@ -3406,7 +2935,7 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                 if !results_assignable(&callee_type.results, function_results, ctx.module) {
                     err!("return_call_ref to type #{type_idx} returning {:?}, but the current function returns {function_results:?}", callee_type.results);
                 }
-                pop_expect(&mut stack, frame!(), ValueType::ConcreteFuncRef(type_idx), ctx.module)?; // the ref operand
+                pop_expect(&mut stack, frame!(), ValueType::ConcreteFuncRef(type_idx), ctx.module)?; // (ref null $t)
                 pop_expect_many(&mut stack, frame!(), &callee_type.params, ctx.module)?;
                 mark_unreachable(&mut stack, frame_mut!());
             }
@@ -3442,8 +2971,13 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                 let t2 = pop_val(&mut stack, frame!())?;
                 let t1 = pop_val(&mut stack, frame!())?;
                 let result = match (t1, t2) {
-                    (StackType::Unknown, StackType::Unknown) => StackType::Unknown,
-                    (StackType::Unknown, k @ StackType::Known(_)) | (k @ StackType::Known(_), StackType::Unknown) => k,
+                    (StackType::Bot, StackType::Bot) => StackType::Bot,
+                    (StackType::Bot, StackType::Known(t)) | (StackType::Known(t), StackType::Bot) => {
+                        if !is_numeric_or_vector(t) {
+                            err!("untyped select operand {t:?} is a reference type -- the explicit '(result t)' form is required for reference-typed select operands");
+                        }
+                        StackType::Known(t)
+                    }
                     (StackType::Known(a), StackType::Known(b)) if a == b => {
                         if !is_numeric_or_vector(a) {
                             err!("untyped select operand {a:?} is a reference type -- the explicit '(result t)' form is required for reference-typed select operands");
@@ -3486,7 +3020,7 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                 // regardless of what `count` claims.
                 let mut result_types: Vec<ValueType> = Vec::with_capacity(count.min(4096) as usize);
                 for _ in 0..count {
-                    let (ty, sz) = decode_valtype(ctx.module, code, offset + size)?;
+                    let (ty, sz) = decode_valtype(ctx.module, code, offset + size, "select result type")?;
                     result_types.push(ty);
                     size += sz;
                 }
@@ -3506,22 +3040,27 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                 // local.get
                 let (idx, size) = decode_idx(code, offset)?;
                 offset += size;
-                let ty = *locals.get(idx as usize).ok_or_else(|| ValidationError::Other(format!("function #{func_idx}: local.get index {idx} out of bounds ({} locals)", locals.len())))?;
+                let ty = locals.type_of(idx).ok_or_else(|| ValidationError::Other(format!("function #{func_idx}: local.get index {idx} out of bounds ({} locals)", locals.types.len())))?;
+                if !locals.initialized[idx as usize] {
+                    err!("local.get: uninitialized non-defaultable local {idx}");
+                }
                 push_val(&mut stack, ty);
             }
             0x21 => {
                 // local.set
                 let (idx, size) = decode_idx(code, offset)?;
                 offset += size;
-                let ty = *locals.get(idx as usize).ok_or_else(|| ValidationError::Other(format!("function #{func_idx}: local.set index {idx} out of bounds ({} locals)", locals.len())))?;
+                let ty = locals.type_of(idx).ok_or_else(|| ValidationError::Other(format!("function #{func_idx}: local.set index {idx} out of bounds ({} locals)", locals.types.len())))?;
                 pop_expect(&mut stack, frame!(), ty, ctx.module)?;
+                locals.initialize(idx);
             }
             0x22 => {
                 // local.tee
                 let (idx, size) = decode_idx(code, offset)?;
                 offset += size;
-                let ty = *locals.get(idx as usize).ok_or_else(|| ValidationError::Other(format!("function #{func_idx}: local.tee index {idx} out of bounds ({} locals)", locals.len())))?;
+                let ty = locals.type_of(idx).ok_or_else(|| ValidationError::Other(format!("function #{func_idx}: local.tee index {idx} out of bounds ({} locals)", locals.types.len())))?;
                 pop_expect(&mut stack, frame!(), ty, ctx.module)?;
+                locals.initialize(idx);
                 push_val(&mut stack, ty);
             }
             0x23 => {

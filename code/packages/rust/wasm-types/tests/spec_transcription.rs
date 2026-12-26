@@ -171,6 +171,7 @@ fn reference(value_type: ValueType) -> Option<(bool, Heap)> {
         V::NonNullConcreteFuncRef(i) => (false, Heap::FuncTypeIndex(i)),
         V::NonNullArrayAny => (false, Heap::Array),
         V::NonNullAnyref => (false, Heap::Any),
+        V::NonNullAbstractRef(a) => (false, reference(a.nullable_value_type())?.1),
         V::I32 | V::I64 | V::F32 | V::F64 | V::V128 => return Option::None,
     })
 }
@@ -178,63 +179,40 @@ fn reference(value_type: ValueType) -> Option<(bool, Heap)> {
 fn all_types() -> Vec<ValueType> {
     use ValueType::*;
     let mut types: Vec<ValueType> = single_byte_types().into_iter().map(|(t, _)| t).collect();
-    for i in [0, 1] {
+    // Index `i` names a struct, array or function type by `i % 3`.
+    for i in [0, 3] {
         types.extend([
             StructRef(i),
-            ArrayRef(i),
-            ConcreteFuncRef(i),
+            ArrayRef(i + 1),
+            ConcreteFuncRef(i + 2),
             NonNullStructRef(i),
-            NonNullArrayRef(i),
-            NonNullConcreteFuncRef(i),
+            NonNullArrayRef(i + 1),
+            NonNullConcreteFuncRef(i + 2),
         ]);
     }
     types.extend([NonNullArrayAny, NonNullAnyref]);
+    types.extend(
+        wasm_types::AbstractHeapType::ALL
+            .into_iter()
+            .map(|a| a.non_null_value_type()),
+    );
     types
 }
 
-/// The two subtype predicates are deliberately partial (the validator adds the
-/// rest), so the property checked over every pair is soundness: whatever they
-/// accept, §3.3 accepts.
+/// The lattice must be exactly §3.3 over every pair: it accepts nothing the
+/// specification rejects, and rejects nothing it accepts.
 #[test]
-fn subtype_predicates_never_accept_what_the_specification_rejects() {
+fn the_subtype_lattice_matches_the_specification_over_every_pair() {
+    use wasm_types::CompositeKind;
+    let kind = |i: u32| Some([CompositeKind::Struct, CompositeKind::Array, CompositeKind::Func][i as usize % 3]);
     for sub in all_types() {
         for sup in all_types() {
-            if sub.is_bottom_subtype_of(&sup) || sub.is_non_null_subtype_of(&sup) {
-                let (sub_null, sub_heap) = reference(sub).expect("a reference type");
-                let (sup_null, sup_heap) = reference(sup).expect("a reference type");
-                assert!(
-                    (!sub_null || sup_null) && heap_matches(sub_heap, sup_heap),
-                    "{sub:?} must not be a subtype of {sup:?}"
-                );
-            }
+            let (Some(a), Some(b)) = (sub.ref_type(), sup.ref_type()) else { continue };
+            let (sub_null, sub_heap) = reference(sub).expect("a reference type");
+            let (sup_null, sup_heap) = reference(sup).expect("a reference type");
+            let want = (!sub_null || sup_null) && heap_matches(sub_heap, sup_heap);
+            assert_eq!(a.is_subtype_of(b, kind, |_, _| false), want, "{sub:?} <: {sup:?}");
         }
-    }
-}
-
-/// The edges a bottom type or a non-null type must have (§3.3).
-#[test]
-fn subtype_predicates_accept_the_basic_edges() {
-    use ValueType::*;
-    for (sub, sup) in [
-        (NullFuncref, Funcref),
-        (NullExternref, Externref),
-        (NullExnref, Exnref),
-        (NullRef, Anyref),
-        (NullRef, Eqref),
-        (NullRef, I31ref),
-        (NullRef, StructRefAny),
-        (NullRef, ArrayRefAny),
-    ] {
-        assert!(sub.is_bottom_subtype_of(&sup), "{sub:?} <: {sup:?}");
-    }
-    for (sub, sup) in [
-        (NonNullStructRef(1), StructRef(1)),
-        (NonNullArrayRef(1), ArrayRef(1)),
-        (NonNullStructRef(1), Anyref),
-        (NonNullConcreteFuncRef(1), Funcref),
-        (NonNullAnyref, Anyref),
-    ] {
-        assert!(sub.is_non_null_subtype_of(&sup), "{sub:?} <: {sup:?}");
     }
 }
 

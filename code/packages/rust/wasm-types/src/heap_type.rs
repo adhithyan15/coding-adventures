@@ -166,14 +166,15 @@ impl AbstractHeapType {
         }
     }
 
-    /// The [`ValueType`] for `(ref <self>)`. This repository models only two
-    /// non-null abstract reference types, so the rest are `Option::None` and a
-    /// reader must reject them instead of guessing.
-    pub const fn non_null_value_type(self) -> Option<ValueType> {
+    /// The [`ValueType`] for `(ref <self>)`, the non-null form.
+    ///
+    /// `any` and `array` have dedicated variants that predate the rest; every
+    /// other tier is carried by [`ValueType::NonNullAbstractRef`].
+    pub const fn non_null_value_type(self) -> ValueType {
         match self {
-            Self::Any => Some(ValueType::NonNullAnyref),
-            Self::Array => Some(ValueType::NonNullArrayAny),
-            _ => Option::None,
+            Self::Any => ValueType::NonNullAnyref,
+            Self::Array => ValueType::NonNullArrayAny,
+            other => ValueType::NonNullAbstractRef(other),
         }
     }
 }
@@ -263,16 +264,16 @@ impl HeapType {
     ///
     /// A concrete index alone does not say whether it names a function,
     /// struct or array type, so the caller supplies that through `concrete`
-    /// (arguments: index, nullable). Returns `Option::None` for a non-null
-    /// abstract type this repository has no `ValueType` for.
+    /// (arguments: index, nullable), usually
+    /// [`crate::WasmModule::concrete_ref_value_type`].
     pub fn to_value_type(
         self,
         nullable: bool,
         concrete: impl FnOnce(u32, bool) -> ValueType,
-    ) -> Option<ValueType> {
+    ) -> ValueType {
         match self {
-            Self::Concrete(index) => Some(concrete(index, nullable)),
-            Self::Abstract(a) if nullable => Some(a.nullable_value_type()),
+            Self::Concrete(index) => concrete(index, nullable),
+            Self::Abstract(a) if nullable => a.nullable_value_type(),
             Self::Abstract(a) => a.non_null_value_type(),
         }
     }

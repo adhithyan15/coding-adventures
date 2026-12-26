@@ -323,6 +323,7 @@ impl WasmValue {
             // runtime-value level too -- same "non-null is purely static"
             // reasoning as `NonNullArrayAny`/`NonNullStructRef` above.
             | ValueType::NonNullAnyref
+            | ValueType::NonNullAbstractRef(_)
             | ValueType::Funcref
             | ValueType::Externref
             | ValueType::Exnref

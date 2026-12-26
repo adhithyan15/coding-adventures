@@ -30,7 +30,7 @@
 
 use std::collections::HashSet;
 use std::rc::Rc;
-use wasm_types::{CanonicalGroup, ExternalKind, ImportTypeInfo, ValueType, WasmModule};
+use wasm_types::{CanonicalGroup, ExternalKind, HeapType, ImportTypeInfo, ValueType, WasmModule};
 
 mod type_check;
 
@@ -559,125 +559,51 @@ pub fn validate(module: &WasmModule) -> Result<ValidatedModule, ValidationError>
         }
     }
 
-    // ── Check 4c: ConcreteFuncRef type indices inside declared signatures ─
+    // ── Check 4c: every declared type index names a type ─────────────────
     //
-    // W11 addendum, security-review round: `wasm-wast-parser` accepts a
-    // BARE NUMERIC `(ref null N)`/`ref.null N` -- unlike a `$name`
-    // reference (always assigned an in-range index at declaration time),
-    // a numeric literal has no such guarantee, and `resolve_idx` itself
-    // never bounds-checks a plain number against anything. Check 4 above
-    // already bounds-checks a FUNCTION's own type index this same way;
-    // this closes the analogous gap for a `ValueType::ConcreteFuncRef`
-    // index embedded ANYWHERE a declared signature can carry one: a
-    // function's own params/results (`module.types`), a global's value
-    // type (both declared and imported), and a function body's locals.
-    // Deliberately does NOT scan `module.struct_types`' own field types --
-    // this crate's `wasm-wast-parser` has no struct-type text-format
-    // declarations at all (see `ValueType::ConcreteFuncRef`'s own doc
-    // comment), so no TEXT-format module can put one there; scanning it
-    // anyway would require the same struct-vs-func index disambiguation
-    // `wasm-validator::type_check`'s `0xD0` handler already documents as
-    // out of scope for this addendum.
-    // Returns the out-of-range index, if `vt` is a `ConcreteFuncRef` (or,
-    // W32 second slice, its non-null counterpart `NonNullConcreteFuncRef`
-    // -- same func-type index space, same `0..types_len` bound, see that
-    // variant's own doc comment) whose index is `>= types_len` -- `None`
-    // for every other `ValueType` (including an in-range one).
-    //
-    // W32 second slice: real corpus regression found (not a pre-existing
-    // gap this slice merely exposed by coincidence) -- `wasm-wast-parser`
-    // happily produces a `NonNullConcreteFuncRef` with an out-of-range
-    // index (`resolve_idx` on a bare numeric atom just parses the digits,
-    // it does not bounds-check them, exactly like `ConcreteFuncRef`'s own
-    // doc comment on this function's test already explains for the
-    // nullable case), and this repo's real corpus (`ref.wast`'s own
-    // `(module (type $type-func-param-invalid (func (param (ref
-    // 1)))))"unknown type"` etc.) genuinely exercises the NON-null form
-    // of exactly the check this function already performed for the
-    // nullable one -- without this arm, five `ref.wast` `assert_invalid`
-    // cases that used to pass only because non-null `(ref $t)` was
-    // entirely unparseable (a lucky parse-failure `Pass`, not a real
-    // check) would silently validate instead once this slice's `(ref $t)`
-    // parsing landed.
-    fn out_of_range_concrete_func_ref(vt: &ValueType, types_len: usize) -> Option<u32> {
-        match vt {
-            ValueType::ConcreteFuncRef(idx) | ValueType::NonNullConcreteFuncRef(idx) if *idx as usize >= types_len => Some(*idx),
-            _ => None,
-        }
-    }
-    for ty in &module.types {
-        for vt in ty.params.iter().chain(ty.results.iter()) {
-            if let Some(idx) = out_of_range_concrete_func_ref(vt, module.types.len()) {
-                return Err(ValidationError::TypeIndexOutOfBounds(format!(
-                    "a function signature's ref.null references type index {idx}, but only {} types exist",
-                    module.types.len()
-                )));
+    // A concrete reference type can appear anywhere a value type can, and
+    // neither front end bounds-checks the number it reads. Each must be below
+    // the module's type count.
+    let type_count = module.type_count();
+    let check = |value_type: ValueType, place: &str| -> Result<(), ValidationError> {
+        match value_type.ref_type().map(|r| r.heap) {
+            Some(HeapType::Concrete(idx)) if idx as usize >= type_count => {
+                Err(ValidationError::TypeIndexOutOfBounds(format!(
+                    "{place} references type index {idx}, but only {type_count} types exist"
+                )))
             }
+            _ => Ok(()),
+        }
+    };
+    for ty in &module.types {
+        for &value_type in ty.params.iter().chain(ty.results.iter()) {
+            check(value_type, "a function signature")?;
         }
     }
-    for (i, g) in module.globals.iter().enumerate() {
-        if let Some(idx) = out_of_range_concrete_func_ref(&g.global_type.value_type, module.types.len()) {
-            return Err(ValidationError::TypeIndexOutOfBounds(format!(
-                "global #{i}'s ref.null references type index {idx}, but only {} types exist",
-                module.types.len()
-            )));
-        }
+    for field in module.struct_types.iter().flat_map(|st| st.fields.iter()) {
+        check(field.storage.widened_type(), "a struct field")?;
+    }
+    for array in &module.array_types {
+        check(array.element.storage.widened_type(), "an array element")?;
+    }
+    for g in &module.globals {
+        check(g.global_type.value_type, "a global")?;
     }
     for imp in &module.imports {
         if let ImportTypeInfo::Global(gt) = &imp.type_info {
-            if let Some(idx) = out_of_range_concrete_func_ref(&gt.value_type, module.types.len()) {
-                return Err(ValidationError::TypeIndexOutOfBounds(format!(
-                    "imported global {}.{}'s ref.null references type index {idx}, but only {} types exist",
-                    imp.module_name,
-                    imp.name,
-                    module.types.len()
-                )));
-            }
+            check(gt.value_type, "an imported global")?;
         }
     }
-    for (i, body) in module.code.iter().enumerate() {
-        for vt in &body.locals {
-            if let Some(idx) = out_of_range_concrete_func_ref(vt, module.types.len()) {
-                return Err(ValidationError::TypeIndexOutOfBounds(format!(
-                    "function #{i}'s local ref.null references type index {idx}, but only {} types exist",
-                    module.types.len()
-                )));
-            }
+    for body in &module.code {
+        for &value_type in &body.locals {
+            check(value_type, "a local")?;
         }
     }
-    // W38 slice 4 (`code/specs/W38-wasm-gc-array-bulk-ops.md`, Correction
-    // 2): an element segment's own `declared_type` (its reftype tag,
-    // `wasm_types::Element::declared_type`'s own doc comment) is a NEW
-    // surface this same out-of-range-`ConcreteFuncRef` gap applies to,
-    // now that `wasm-wast-parser::build_elem`'s Layer 1 fix generalizes
-    // reftype-tag recognition to ANY successfully-parsed `ValueType` via
-    // `parse_value_type` -- including a bare NUMERIC `(ref N)`/`(ref null
-    // N)` tag, which `resolve_idx` never bounds-checks (same root cause
-    // this whole Check 4c section already exists for). Real corpus
-    // regression, caught by re-probing the FULL 257-file corpus after
-    // this spec's own Layer 1 fix landed (`ref.wast`'s own `(module (elem
-    // $elem-invalid (ref 1)))`, `assert_invalid "unknown type"`): this
-    // module used to fail to even PARSE (`(ref 1)` was entirely
-    // unrecognized as a reftype tag before Layer 1, so it was
-    // misinterpreted as an offset-expression instruction and rejected
-    // outright) -- a lucky parse-failure `Pass`, not a real check, per
-    // this same pattern's own precedent (see this function's `W32 second
-    // slice` doc comment on the identical `(ref $t)`-in-signature-
-    // position regression that motivated this whole Check 4c section).
-    // Without this arm, that module would newly PARSE (Layer 1 accepts
-    // ANY value type, including an out-of-range numeric one, exactly like
-    // every other `parse_value_type` call site already does) and
-    // structurally VALIDATE (nothing else checks `declared_type`'s own
-    // bounds unless `array.init_elem`/`array.new_elem` actually consumes
-    // this segment, which this particular module never does), silently
-    // downgrading a real `Pass` to `NotYetSupported`.
-    for (i, elem) in module.elements.iter().enumerate() {
-        if let Some(idx) = out_of_range_concrete_func_ref(&elem.declared_type, module.types.len()) {
-            return Err(ValidationError::TypeIndexOutOfBounds(format!(
-                "element segment #{i}'s own declared reftype references type index {idx}, but only {} types exist",
-                module.types.len()
-            )));
-        }
+    for elem in &module.elements {
+        check(elem.declared_type, "an element segment's reference type")?;
+    }
+    for &value_type in module.table_concrete_element_types.iter().flatten() {
+        check(value_type, "a table's element type")?;
     }
 
     // ── Check 5: Code/function count match ──────────────────────────────
@@ -1237,8 +1163,9 @@ mod tests {
     #[test]
     fn accepts_nullref_flowing_into_a_structref_result() {
         let module = WasmModule {
-            types: vec![FuncType { params: vec![], results: vec![ValueType::StructRef(0)] }],
+            types: vec![FuncType { params: vec![], results: vec![ValueType::StructRef(1)] }],
             functions: vec![0],
+            struct_types: vec![StructType { fields: vec![] }],
             // ref.null none (0xD0 0x71) -- pushes NullRef; end.
             code: vec![FunctionBody { locals: vec![], code: vec![0xD0, 0x71, 0x0B] }],
             ..Default::default()
@@ -1259,10 +1186,11 @@ mod tests {
     #[test]
     fn accepts_non_null_structref_flowing_into_a_structref_result_same_index() {
         let module = WasmModule {
-            types: vec![FuncType { params: vec![], results: vec![ValueType::StructRef(0)] }],
+            types: vec![FuncType { params: vec![ValueType::NonNullStructRef(1)], results: vec![ValueType::StructRef(1)] }],
             functions: vec![0],
-            // local.get 0; end -- local 0 is a NonNullStructRef(0).
-            code: vec![FunctionBody { locals: vec![ValueType::NonNullStructRef(0)], code: vec![0x20, 0x00, 0x0B] }],
+            struct_types: vec![StructType { fields: vec![] }],
+            // local.get 0; end -- parameter 0 is a NonNullStructRef(1).
+            code: vec![FunctionBody { locals: vec![], code: vec![0x20, 0x00, 0x0B] }],
             ..Default::default()
         };
         assert!(validate(&module).is_ok(), "{:?}", validate(&module).unwrap_err());
@@ -1271,9 +1199,10 @@ mod tests {
     #[test]
     fn accepts_non_null_structref_flowing_into_an_anyref_result() {
         let module = WasmModule {
-            types: vec![FuncType { params: vec![], results: vec![ValueType::Anyref] }],
+            types: vec![FuncType { params: vec![ValueType::NonNullStructRef(1)], results: vec![ValueType::Anyref] }],
             functions: vec![0],
-            code: vec![FunctionBody { locals: vec![ValueType::NonNullStructRef(0)], code: vec![0x20, 0x00, 0x0B] }],
+            struct_types: vec![StructType { fields: vec![] }],
+            code: vec![FunctionBody { locals: vec![], code: vec![0x20, 0x00, 0x0B] }],
             ..Default::default()
         };
         assert!(validate(&module).is_ok(), "{:?}", validate(&module).unwrap_err());
@@ -1286,9 +1215,10 @@ mod tests {
         // for the non-null slot (the exact asymmetry this slice's own
         // "Verification plan" calls out).
         let module = WasmModule {
-            types: vec![FuncType { params: vec![], results: vec![ValueType::NonNullStructRef(0)] }],
+            types: vec![FuncType { params: vec![], results: vec![ValueType::NonNullStructRef(1)] }],
             functions: vec![0],
-            code: vec![FunctionBody { locals: vec![ValueType::StructRef(0)], code: vec![0x20, 0x00, 0x0B] }],
+            struct_types: vec![StructType { fields: vec![] }],
+            code: vec![FunctionBody { locals: vec![ValueType::StructRef(1)], code: vec![0x20, 0x00, 0x0B] }],
             ..Default::default()
         };
         let err = validate(&module).unwrap_err();
