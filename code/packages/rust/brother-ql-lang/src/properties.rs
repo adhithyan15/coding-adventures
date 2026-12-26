@@ -366,3 +366,27 @@ fn ql_p2_any_split_tells_the_same_story_even_when_it_fails() {
         whole == at_once && story(flaws, &bytes, rng, 40) == at_once
     });
 }
+
+/// Each of the model's counts is refused by `encode` itself, with its own rule.
+/// The budget of 0 shows the refusal comes before the size is even weighed, and
+/// so before anything is built; the unlimited one, that nothing else refuses.
+#[test]
+fn encode_refuses_each_count_over_the_model_before_building() {
+    let good = any_job(&mut SplitMix64::new(1), &SMALL);
+    type Edit = fn(&mut Job);
+    let edits: [(Edit, RuleId); 4] = [
+        (|j| j.invalidate = SMALL.max_invalidate + 1, V1),
+        (|j| j.pages = vec![j.pages[0].clone(); 4], V8),
+        (|j| j.pages[0].lines = vec![vec![0; 4]; 6], V4),
+        (|j| j.pages[0].lines[0] = vec![0; 5], V3),
+    ];
+    assert!(good.encode(&SMALL, u64::MAX, Flaws::default()).is_ok());
+    for (edit, rule) in edits {
+        let mut bad = good.clone();
+        edit(&mut bad);
+        for budget in [0, u64::MAX] {
+            let refused = bad.encode(&SMALL, budget, Flaws::default());
+            assert_eq!(refused.map_err(|e| e.rule), Err(rule), "budget {budget}");
+        }
+    }
+}

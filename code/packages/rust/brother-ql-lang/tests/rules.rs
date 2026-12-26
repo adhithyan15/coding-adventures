@@ -384,3 +384,23 @@ fn the_models_job_bounds_are_enforced() {
     tree.pages[0].lines = vec![vec![0; 90]; 11_812];
     assert_eq!(tree.write(&model).unwrap_err().rule, V4);
 }
+
+/// QL-V3: a line is exactly the model's length. All-blank lines, so that no
+/// ink rule can be what refuses them.
+#[test]
+fn a_blank_line_of_the_wrong_length_is_refused() {
+    for length in [89u8, 90, 91] {
+        let mut bytes = job(1, 150)[..AT_LINES].to_vec();
+        for _ in 0..150 {
+            bytes.extend([0x67, 0x00, length]);
+            bytes.extend(vec![0; usize::from(length)]);
+        }
+        bytes.push(0x1A);
+        let verdict = validate(HARDWARE, &bytes, usize::MAX);
+        if length == 90 {
+            assert!(verdict.is_ok());
+        } else {
+            assert_eq!(verdict.unwrap_err().rule, V3, "{length}");
+        }
+    }
+}
