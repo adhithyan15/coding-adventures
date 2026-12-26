@@ -17,7 +17,7 @@ class TestCssInputValidation < Minitest::Test
     assert_equal 256 * 1024, L::MAX_TOKENS
   end
 
-  def test_something_that_is_not_a_string_is_a_type_error
+  def test_cwe_20_something_that_is_not_a_string_is_a_type_error
     [nil, 5, :a, ["a"]].each do |input|
       error = assert_raises(TypeError) { L.tokenize(input) }
       assert_includes error.message, "String"
@@ -46,7 +46,7 @@ class TestCssInputValidation < Minitest::Test
     assert_equal ["\uFEFFa", ""], values("\uFEFF\uFEFFa")
   end
 
-  def test_the_byte_limit_is_exact
+  def test_cwe_400_the_byte_limit_is_exact
     [L::MAX_SOURCE_BYTES - 1, L::MAX_SOURCE_BYTES].each do |length|
       assert_equal [""], values(" " * length)
     end
@@ -61,7 +61,7 @@ class TestCssInputValidation < Minitest::Test
     assert_raises(LexerError) { L.tokenize("é", max_bytes: 1) }
   end
 
-  def test_the_token_limit_is_exact
+  def test_cwe_400_the_token_limit_is_exact
     [99, 100].each do |count|
       assert_equal count + 1, L.tokenize(";" * count, max_tokens: 100).length
     end
