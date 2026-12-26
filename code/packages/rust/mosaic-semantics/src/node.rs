@@ -9,6 +9,7 @@
 //! | name | [`crate::SemanticTree::rename`]: same element, new generation, references follow |
 //! | role, description, actions, sensitive | no: replace the node, which changes its generation, so an old reference is refused |
 
+use crate::__private::NumberLiteral;
 use std::fmt;
 
 use crate::role::{ActionKind, ContainerRole, RiskClass, Role};
@@ -130,11 +131,14 @@ pub struct Number {
 #[macro_export]
 macro_rules! authored_number {
     ($value:literal, $min:literal, $max:literal, $step:literal) => {{
-        const NUMBER: $crate::Number = match $crate::Number::__authored($value, $min, $max, $step) {
-            Ok(number) => number,
-            Err(_) => panic!("not a valid number"),
-        };
-        NUMBER
+        struct L;
+        impl $crate::__private::NumberLiteral for L {
+            const VALUE: f64 = $value;
+            const MIN: f64 = $min;
+            const MAX: f64 = $max;
+            const STEP: f64 = $step;
+        }
+        $crate::Number::__from::<L>()
     }};
 }
 
@@ -154,15 +158,17 @@ impl Number {
         Number::checked(value, min, max, step, provenance)
     }
 
-    /// For [`authored_number!`](crate::authored_number) only.
+    /// For [`authored_number!`](crate::authored_number). Impossible numbers
+    /// are a build error.
     #[doc(hidden)]
-    pub const fn __authored(
-        value: f64,
-        min: f64,
-        max: f64,
-        step: f64,
-    ) -> Result<Number, NumberError> {
-        Number::checked(value, min, max, step, Provenance::Authored)
+    pub const fn __from<L: NumberLiteral>() -> Number {
+        const {
+            let authored = Provenance::Authored;
+            match Number::checked(L::VALUE, L::MIN, L::MAX, L::STEP, authored) {
+                Ok(number) => number,
+                Err(_) => panic!("not a valid number"),
+            }
+        }
     }
 
     const fn checked(

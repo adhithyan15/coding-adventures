@@ -48,9 +48,9 @@ literals.
 | Removing, replacing or renaming a node makes old ids stale. `rename` also stales everything that then reads differently, moves references along and returns the new ids | `SemanticTree` |
 | Every roster entry carries a semantics table, or the build fails | `Primitive::semantics` |
 
-The macros stop honest code from passing a cached or downloaded string off as
-authored. They are not a boundary against code that calls the hidden functions
-behind them.
+`authored` means a constant of the program. The hidden functions behind the
+macros take no run-time argument, only a type whose associated constant is the
+value, so no string or number read while running can be passed to them.
 
 Strings from a bundled translation catalog are not literals. Brick 7 needs a
 route of their own for them (for example a `Bundled` provenance); they must not
@@ -65,7 +65,7 @@ Each negative control was run: the check was removed and the named test failed.
 | 74, 117, 150, 451 injection and spoofing through names | controls, bidi overrides, isolates and marks | `faults::hostile_names_are_refused_without_being_echoed` | allow controls; allow isolates and marks |
 | 451, 20 names nobody can hear | invisible, combining-only, private use | `faults::unspeakable_names_are_refused` | count marks as visible; allow noncharacters |
 | 862, 1021 operating the nameless | containers, decorative images | `faults::a_nameless_element_cannot_be_made_actionable` | drop the check on insert, replace or `set_value` |
-| 345, 290 forged provenance | run-time text or numbers claiming `authored` | compile-fail tests on the macros and `Number` | accept any expression in a macro |
+| 345, 290 forged provenance | run-time text or numbers claiming `authored` | guaranteed by the type system: compile-fail doc tests in `lib.rs`, `text.rs`, `node.rs` | accept any expression in a macro |
 | 770, 400 huge input | names, text, secrets | `hostile_names...`; `alloc_budget::refusals_cost_nothing`; `faults::a_secret_has_its_own_cap` | remove each size cap; copy before checking |
 | 770, 400 unbounded tree | nodes, depth, text, relations | `faults::every_limit_refuses_and_leaves_the_tree_as_it_was` | remove each limit; let dead relations count |
 | 674 recursion | deep tree | `faults::a_very_deep_tree_costs_no_stack` | recursive `preorder` overflows the stack |
