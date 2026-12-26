@@ -164,6 +164,12 @@ counts and uninitialised registers can load and fail only at a collection. This 
 had register and GC-root bugs (the `BEAM-*-gc-*` specs). The register and liveness checks are the
 main reason to have a BEAM machine.
 
+**BEAM loader rules taken from a named release (Q5).** Where the machine copies loader behaviour
+that is not written down anywhere, it records the OTP release and holds the rule to real `erl` with
+a differential test. The first such rule, measured on OTP 27: a function that ends in an odd
+number of labels is refused at load, and an even number is accepted. The machine refuses the
+same set, so it neither hides nor invents that load failure.
+
 ### 2.3 Interpreter
 
 | ID | Rule |
@@ -565,7 +571,7 @@ is `pass` or carries an issue.
 | 1 | M1 Wasm, strict | SM05 and SM05a (§10.1); step budget and memory ceiling; typed outcomes; declared imports; ledger columns, `unmodelled`, `evidence` and `not-run` (SM41); shape checks | `sim/wasm` runs every accepted case with the contract of §2; no harness path skips it |
 | 2 | M2 CLR | textual IL loader and type checker in a new crate, `clr-il-machine` (D2); typed stack values; `int64`, `float64`, strings, arrays, static fields, `throw`; CLR shims | `sim/clr` executes every accepted case from the same `.il` that `ilasm` gets; `op_conformance` executes CLR; `real/dotnet` agrees or has issues |
 | 3 | M3 JVM | own class-file reader; inferring verifier; `invokestatic`/`virtual`/`special`; `long`, `double`; arrays and objects; class loading of every emitted class; shims; one source file per Java helper | `sim/jvm` executes every accepted case on the shipped class bytes; float-digit shims may remain listed gaps |
-| 4 | M4 BEAM | new crate `beam-strict-machine`: chunk loader, register and liveness checker, interpreter with big integers, closures, `ets` shims | `sim/beam` executes every accepted case; a module with a bad live count is rejected by a test |
+| 4 | M4 BEAM | new crate `beam-strict-machine`: chunk loader, register and liveness checker, interpreter with 128-bit integers (any wider result is `Unmodelled`, never wrapped; big integers are a later step), closures, `ets` shims | `sim/beam` executes every accepted case; a module with a bad live count is rejected by a test |
 | 5 | M5 LLVM | new crate `llvm-ir-machine` (§4); harness change of SM03a (pinned triple, no host-triple substitution, compatibility check) | `sim/llvm` executes every accepted case on a host with no LLVM installed; no-GC cases are listed |
 | 6 | M6 native and the rest | LANG109 slices S2, S3, S5, S6; SM34 comparisons | NJ22 table complete; each listed back end has an oracle comparison or a listed gap |
 
