@@ -34,6 +34,10 @@ warrant wxd_build v1
   model spins(s: Int) -> Int = spin(to_bytes(replicate(65u8, 65536)), s)
   -- The leaf cap of a tuple.
   model leafy(n: Int) -> (List<U8>, U8) = (replicate(1u8, n), 0u8)
+  -- `fixed<N>` copies its operand when the length matches, and not otherwise.
+  model fixes(x: Bytes, y: Bytes, n: Int, s: Int) -> Int = len(replicate(fixed<4096>(x), n)) + len(take(y, s))
+  model fixed_at(n: Int, s: Int) -> Int = fixes(to_bytes(replicate(65u8, 4096)), to_bytes(replicate(66u8, 8192)), n, s)
+  model fixed_of(a: Int, b: Int) -> Int = len(replicate(fixed<4>(to_bytes(replicate(65u8, a))), b)) + len(unwrap_or(fixed<4>(to_bytes(replicate(66u8, a))), b"00000000"))
   -- Depth 64 (accepted) and 65 (refused), through calls and groups.
   model hop1() -> List<U8> = ((((((((((hop2()))))))))))
   model hop2() -> List<U8> = ((((((((((hop3()))))))))))

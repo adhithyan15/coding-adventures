@@ -63,6 +63,8 @@ mod harness {
                 "reads" => model_reads(mt, n()),
                 "hoard" => model_hoard(mt, n(), n(), n()),
                 "spins" => model_spins(mt, n()),
+                "fixed_at" => model_fixed_at(mt, n(), n()),
+                "fixed_of" => model_fixed_of(mt, n(), n()),
                 "leafy" => model_leafy(mt, n()),
                 "hop1" => model_hop1(mt),
                 "over1" => model_over1(mt),
@@ -257,6 +259,16 @@ fn every_budget_agrees_at_the_boundary_and_one_over() {
         CodegenErrorKind::EvaluationError("read-copy budget exceeded".into())
     );
 
+    // The copy `fixed<N>` makes of a matching operand, at the same bound.  The
+    // boundary sits closer than one operand, so a harness that did not charge
+    // that copy would accept one over.
+    let (n, _, _) = boundary("fixed_at", |n| vec![n, 0], 0, 65_536);
+    let (_, _, why) = boundary("fixed_at", |s| vec![n, s], 0, 8_192);
+    assert_eq!(
+        why,
+        CodegenErrorKind::EvaluationError("read-copy budget exceeded".into())
+    );
+
     // Leaves of one tuple.
     let (n, _, why) = boundary("leafy", |x| vec![x], 0, 65_536);
     assert_eq!((n, why), (65_533, CodegenErrorKind::WorkBudgetExceeded));
@@ -272,7 +284,8 @@ fn depth_64_is_accepted_and_65_refused_through_calls_and_groups() {
 }
 
 /// The shapes and the number of integer arguments of each.
-const SHAPES: [(&str, usize); 12] = [
+const SHAPES: [(&str, usize); 13] = [
+    ("fixed_of", 2),
     ("r2", 2),
     ("r3", 3),
     ("bs", 2),
@@ -312,7 +325,7 @@ fn random_nestings_agree() {
         Ok((name, args))
     };
     let options = PbtOptions {
-        num_tests: 600,
+        num_tests: 800,
         ..PbtOptions::default()
     };
     let verdict = check_property(

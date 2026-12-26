@@ -382,6 +382,24 @@ impl V {
         let start = Self::seq_clamp(s.int(), len);
         Self::subseq(xs, start, Self::seq_clamp(n.int(), len - start))
     }
+    /// The borrowed forms of `unwrap_or`, `.0` and `.f`: the meter admits a
+    /// copy before it is made.
+    pub fn unwrap_or_ref<'v>(o: &'v V, d: &'v V) -> &'v V {
+        match o {
+            V::Opt(Some(v)) => v,
+            V::Opt(None) => d,
+            _ => panic!("Option operand expected"),
+        }
+    }
+    pub fn proj_ref(&self, i: usize) -> &V {
+        &self.tup()[i]
+    }
+    pub fn field_ref(&self, f: &str) -> &V {
+        match self {
+            V::Con(ty, _, _, vs) => &vs[field_pos(ty, f)],
+            _ => panic!("record expected"),
+        }
+    }
     /// The owned-data cost of a value (VER04k section 2.7, "Data size"), as the
     /// ground evaluator's `dsize`.  An error value keeps only its case here, so
     /// the generated `err_ty_len` supplies its type name's length.
@@ -433,6 +451,16 @@ impl V {
                 })
                 .collect(),
         )
+    }
+    /// `fixed<N>(b)` (VOS-D025): `Some(b)` when `b` has exactly `n` bytes, else `None`.
+    /// The result is an `Option` of the same byte string; its width lives in the
+    /// document's type, as for every other `Bytes<N>` value of the harness.
+    pub fn fixed_n(n: usize, b: &V) -> V {
+        match b {
+            V::Bytes(x) if x.len() == n => V::Opt(Some(Box::new(b.clone()))),
+            V::Bytes(_) => V::Opt(None),
+            _ => panic!("fixed of a byte string expected"),
+        }
     }
     pub fn unwrap_or(o: &V, d: &V) -> V {
         match o {
@@ -759,11 +787,16 @@ impl Meter {
         }
         self.reserve_copy(total);
     }
-    /// `base.f` / `base.0`.
-    pub fn project(&self, get: impl FnOnce() -> V) -> V {
+    /// `base.f` / `base.0`: the field is borrowed until its copy is admitted.
+    pub fn project<'v>(&self, get: impl FnOnce() -> &'v V) -> V {
         self.work(2);
-        let v = get();
-        self.copy(&v)
+        self.copy(get())
+    }
+    /// `fixed<n>(b)` copies `b` when its length is `n`, and only then.
+    pub fn fixed(&self, b: &V, n: usize) {
+        if matches!(b, V::Bytes(x) if x.len() == n) {
+            self.reserve_copy(Self::footprint(b, 0, self.room(0)));
+        }
     }
 
     /// `replicate(x, n)`: cap, data, work, copies, all before allocating.
@@ -2635,7 +2668,7 @@ fn model_bs(mt: &Meter, b_a: V, b_b: V) -> V {
 
 #[allow(unused_variables, unused_mut)]
 fn model_step(mt: &Meter, b_op: V, b_k: V, b_xs: V) -> V {
-    mt.node(|| (if mt.node(|| V::Bool(mt.node(|| mt.copy(&b_op)) == mt.node(|| V::Int(0i128)))).truthy() { mt.node(|| { let w0 = mt.node(|| mt.copy(&b_xs)); let w1 = mt.node(|| mt.copy(&b_k)); mt.take(&w0, &w1); V::seq_take(&w0, &w1) }) } else { mt.node(|| (if mt.node(|| V::Bool(mt.node(|| mt.copy(&b_op)) == mt.node(|| V::Int(1i128)))).truthy() { mt.node(|| { let w0 = mt.node(|| mt.copy(&b_xs)); let w1 = mt.node(|| mt.copy(&b_k)); mt.drop_(&w0, &w1); V::seq_drop(&w0, &w1) }) } else { mt.node(|| (if mt.node(|| V::Bool(mt.node(|| mt.copy(&b_op)) == mt.node(|| V::Int(2i128)))).truthy() { mt.node(|| { let w0 = mt.node(|| mt.copy(&b_xs)); let w1 = mt.node(|| mt.copy(&b_k)); let w2 = mt.node(|| mt.copy(&b_k)); mt.slice(&w0, &w1, &w2); V::seq_slice(&w0, &w1, &w2) }) } else { mt.node(|| (if mt.node(|| V::Bool(mt.node(|| mt.copy(&b_op)) == mt.node(|| V::Int(3i128)))).truthy() { mt.node(|| { let w0 = mt.node(|| mt.copy(&b_xs)); let w1 = mt.node(|| mt.copy(&b_xs)); mt.concat(&w0, &w1); V::concat(&w0, &w1) }) } else { mt.node(|| (if mt.node(|| V::Bool(mt.node(|| mt.copy(&b_op)) == mt.node(|| V::Int(4i128)))).truthy() { mt.node(|| { let w0 = mt.node(|| mt.copy(&b_xs)); let w1 = mt.node(|| { let w0 = mt.node(|| V::Fixed(F::U8, 7i128)); let w1 = mt.node(|| mt.copy(&b_k)); mt.replicate(&w0, &w1); V::seq_replicate(&w0, &w1) }); mt.concat(&w0, &w1); V::concat(&w0, &w1) }) } else { mt.node(|| (if mt.node(|| V::Bool(mt.node(|| mt.copy(&b_op)) == mt.node(|| V::Int(5i128)))).truthy() { mt.node(|| { let w0 = mt.node(|| V::Fixed(F::U8, 65i128)); let w1 = mt.node(|| mt.copy(&b_k)); mt.replicate(&w0, &w1); V::seq_replicate(&w0, &w1) }) } else { mt.node(|| (if mt.node(|| V::Bool(mt.node(|| V::Bool(mt.node(|| mt.copy(&b_op)) == mt.node(|| V::Int(6i128)))).truthy() && mt.node(|| V::Bool(mt.node(|| mt.node(|| { let w0 = mt.node(|| mt.copy(&b_xs)); mt.to_bytes(&w0); V::seq_to_bytes(&w0) }).length()) == mt.node(|| mt.copy(&b_k)))).truthy())).truthy() { mt.node(|| { mt.list_len(2); mt.composite(V::List(vec![mt.node(|| V::Fixed(F::U8, 1i128)), mt.node(|| V::Fixed(F::U8, 2i128))])) }) } else { mt.node(|| (if mt.node(|| V::Bool(mt.node(|| mt.copy(&b_op)) == mt.node(|| V::Int(7i128)))).truthy() { mt.node(|| { let w0 = mt.node(|| { let w0 = mt.node(|| mt.copy(&b_xs)); mt.build(V::Opt(Some(Box::new(w0)))) }); let w1 = mt.node(|| { mt.list_len(0); mt.composite(V::List(vec![])) }); mt.copy(&V::unwrap_or(&w0, &w1)) }) } else { mt.node(|| mt.node(|| (|| -> V {
+    mt.node(|| (if mt.node(|| V::Bool(mt.node(|| mt.copy(&b_op)) == mt.node(|| V::Int(0i128)))).truthy() { mt.node(|| { let w0 = mt.node(|| mt.copy(&b_xs)); let w1 = mt.node(|| mt.copy(&b_k)); mt.take(&w0, &w1); V::seq_take(&w0, &w1) }) } else { mt.node(|| (if mt.node(|| V::Bool(mt.node(|| mt.copy(&b_op)) == mt.node(|| V::Int(1i128)))).truthy() { mt.node(|| { let w0 = mt.node(|| mt.copy(&b_xs)); let w1 = mt.node(|| mt.copy(&b_k)); mt.drop_(&w0, &w1); V::seq_drop(&w0, &w1) }) } else { mt.node(|| (if mt.node(|| V::Bool(mt.node(|| mt.copy(&b_op)) == mt.node(|| V::Int(2i128)))).truthy() { mt.node(|| { let w0 = mt.node(|| mt.copy(&b_xs)); let w1 = mt.node(|| mt.copy(&b_k)); let w2 = mt.node(|| mt.copy(&b_k)); mt.slice(&w0, &w1, &w2); V::seq_slice(&w0, &w1, &w2) }) } else { mt.node(|| (if mt.node(|| V::Bool(mt.node(|| mt.copy(&b_op)) == mt.node(|| V::Int(3i128)))).truthy() { mt.node(|| { let w0 = mt.node(|| mt.copy(&b_xs)); let w1 = mt.node(|| mt.copy(&b_xs)); mt.concat(&w0, &w1); V::concat(&w0, &w1) }) } else { mt.node(|| (if mt.node(|| V::Bool(mt.node(|| mt.copy(&b_op)) == mt.node(|| V::Int(4i128)))).truthy() { mt.node(|| { let w0 = mt.node(|| mt.copy(&b_xs)); let w1 = mt.node(|| { let w0 = mt.node(|| V::Fixed(F::U8, 7i128)); let w1 = mt.node(|| mt.copy(&b_k)); mt.replicate(&w0, &w1); V::seq_replicate(&w0, &w1) }); mt.concat(&w0, &w1); V::concat(&w0, &w1) }) } else { mt.node(|| (if mt.node(|| V::Bool(mt.node(|| mt.copy(&b_op)) == mt.node(|| V::Int(5i128)))).truthy() { mt.node(|| { let w0 = mt.node(|| V::Fixed(F::U8, 65i128)); let w1 = mt.node(|| mt.copy(&b_k)); mt.replicate(&w0, &w1); V::seq_replicate(&w0, &w1) }) } else { mt.node(|| (if mt.node(|| V::Bool(mt.node(|| V::Bool(mt.node(|| mt.copy(&b_op)) == mt.node(|| V::Int(6i128)))).truthy() && mt.node(|| V::Bool(mt.node(|| mt.node(|| { let w0 = mt.node(|| mt.copy(&b_xs)); mt.to_bytes(&w0); V::seq_to_bytes(&w0) }).length()) == mt.node(|| mt.copy(&b_k)))).truthy())).truthy() { mt.node(|| { mt.list_len(2); mt.composite(V::List(vec![mt.node(|| V::Fixed(F::U8, 1i128)), mt.node(|| V::Fixed(F::U8, 2i128))])) }) } else { mt.node(|| (if mt.node(|| V::Bool(mt.node(|| mt.copy(&b_op)) == mt.node(|| V::Int(7i128)))).truthy() { mt.node(|| { let w0 = mt.node(|| { let w0 = mt.node(|| mt.copy(&b_xs)); mt.build(V::Opt(Some(Box::new(w0)))) }); let w1 = mt.node(|| { mt.list_len(0); mt.composite(V::List(vec![])) }); mt.copy(V::unwrap_or_ref(&w0, &w1)) }) } else { mt.node(|| mt.node(|| (|| -> V {
 let s = mt.node(|| { let w0 = mt.node(|| mt.copy(&b_xs)); mt.build(V::Opt(Some(Box::new(w0)))) });
 { let mut bs: Vec<V> = Vec::new(); if mt.pat_match(&Pat::Some(&Pat::Bind), &s, &mut bs) { mt.copy_env(&[&b_k, &b_op, &b_xs]); let mut it = bs.into_iter(); let b_y = it.next().expect("binder"); return mt.node(|| mt.copy(&b_y)); } }
 { let mut bs: Vec<V> = Vec::new(); if mt.pat_match(&Pat::None, &s, &mut bs) { mt.copy_env(&[&b_k, &b_op, &b_xs]); return mt.node(|| mt.copy(&b_xs)); } }
@@ -2695,12 +2728,12 @@ panic!("non-exhaustive match")
 
 #[allow(unused_variables, unused_mut)]
 fn model_tag_of(mt: &Meter, b_p: V) -> V {
-    mt.node(|| { let w0 = mt.node(|| { let base = mt.copy(&b_p); mt.project(|| base.field("data")) }); let w1 = mt.node(|| { let base = mt.copy(&b_p); mt.project(|| base.field("data")) }); mt.concat(&w0, &w1); V::concat(&w0, &w1) })
+    mt.node(|| { let w0 = mt.node(|| { let base = mt.copy(&b_p); mt.project(|| base.field_ref("data")) }); let w1 = mt.node(|| { let base = mt.copy(&b_p); mt.project(|| base.field_ref("data")) }); mt.concat(&w0, &w1); V::concat(&w0, &w1) })
 }
 
 #[allow(unused_variables, unused_mut)]
 fn model_fields(mt: &Meter, b_a: V) -> V {
-    mt.node(|| V::arith(&mt.node(|| mt.node(|| model_tag_of(mt, mt.node(|| mt.composite(V::Con("Pair", 0, "Pair", vec![mt.node(|| V::Fixed(F::U8, 1i128)), mt.node(|| { let w0 = mt.node(|| { let w0 = mt.node(|| V::Fixed(F::U8, 3i128)); let w1 = mt.node(|| mt.copy(&b_a)); mt.replicate(&w0, &w1); V::seq_replicate(&w0, &w1) }); mt.to_bytes(&w0); V::seq_to_bytes(&w0) })]))))).length()), &mt.node(|| mt.node(|| { let base = mt.node(|| mt.composite(V::Tup(vec![mt.node(|| { let w0 = mt.node(|| V::Fixed(F::U8, 1i128)); let w1 = mt.node(|| mt.copy(&b_a)); mt.replicate(&w0, &w1); V::seq_replicate(&w0, &w1) }), mt.node(|| V::Int(0i128))]))); mt.project(|| base.proj(0)) }).length()), '+'))
+    mt.node(|| V::arith(&mt.node(|| mt.node(|| model_tag_of(mt, mt.node(|| mt.composite(V::Con("Pair", 0, "Pair", vec![mt.node(|| V::Fixed(F::U8, 1i128)), mt.node(|| { let w0 = mt.node(|| { let w0 = mt.node(|| V::Fixed(F::U8, 3i128)); let w1 = mt.node(|| mt.copy(&b_a)); mt.replicate(&w0, &w1); V::seq_replicate(&w0, &w1) }); mt.to_bytes(&w0); V::seq_to_bytes(&w0) })]))))).length()), &mt.node(|| mt.node(|| { let base = mt.node(|| mt.composite(V::Tup(vec![mt.node(|| { let w0 = mt.node(|| V::Fixed(F::U8, 1i128)); let w1 = mt.node(|| mt.copy(&b_a)); mt.replicate(&w0, &w1); V::seq_replicate(&w0, &w1) }), mt.node(|| V::Int(0i128))]))); mt.project(|| base.proj_ref(0)) }).length()), '+'))
 }
 
 #[allow(unused_variables, unused_mut)]
@@ -2731,6 +2764,21 @@ fn model_spins(mt: &Meter, b_s: V) -> V {
 #[allow(unused_variables, unused_mut)]
 fn model_leafy(mt: &Meter, b_n: V) -> V {
     mt.node(|| mt.composite(V::Tup(vec![mt.node(|| { let w0 = mt.node(|| V::Fixed(F::U8, 1i128)); let w1 = mt.node(|| mt.copy(&b_n)); mt.replicate(&w0, &w1); V::seq_replicate(&w0, &w1) }), mt.node(|| V::Fixed(F::U8, 0i128))])))
+}
+
+#[allow(unused_variables, unused_mut)]
+fn model_fixes(mt: &Meter, b_x: V, b_y: V, b_n: V, b_s: V) -> V {
+    mt.node(|| V::arith(&mt.node(|| mt.node(|| { let w0 = mt.node(|| { let w0 = mt.node(|| mt.copy(&b_x)); mt.fixed(&w0, 4096usize); mt.build(V::fixed_n(4096usize, &w0)) }); let w1 = mt.node(|| mt.copy(&b_n)); mt.replicate(&w0, &w1); V::seq_replicate(&w0, &w1) }).length()), &mt.node(|| mt.node(|| { let w0 = mt.node(|| mt.copy(&b_y)); let w1 = mt.node(|| mt.copy(&b_s)); mt.take(&w0, &w1); V::seq_take(&w0, &w1) }).length()), '+'))
+}
+
+#[allow(unused_variables, unused_mut)]
+fn model_fixed_at(mt: &Meter, b_n: V, b_s: V) -> V {
+    mt.node(|| model_fixes(mt, mt.node(|| { let w0 = mt.node(|| { let w0 = mt.node(|| V::Fixed(F::U8, 65i128)); let w1 = mt.node(|| V::Int(4096i128)); mt.replicate(&w0, &w1); V::seq_replicate(&w0, &w1) }); mt.to_bytes(&w0); V::seq_to_bytes(&w0) }), mt.node(|| { let w0 = mt.node(|| { let w0 = mt.node(|| V::Fixed(F::U8, 66i128)); let w1 = mt.node(|| V::Int(8192i128)); mt.replicate(&w0, &w1); V::seq_replicate(&w0, &w1) }); mt.to_bytes(&w0); V::seq_to_bytes(&w0) }), mt.node(|| mt.copy(&b_n)), mt.node(|| mt.copy(&b_s))))
+}
+
+#[allow(unused_variables, unused_mut)]
+fn model_fixed_of(mt: &Meter, b_a: V, b_b: V) -> V {
+    mt.node(|| V::arith(&mt.node(|| mt.node(|| { let w0 = mt.node(|| { let w0 = mt.node(|| { let w0 = mt.node(|| { let w0 = mt.node(|| V::Fixed(F::U8, 65i128)); let w1 = mt.node(|| mt.copy(&b_a)); mt.replicate(&w0, &w1); V::seq_replicate(&w0, &w1) }); mt.to_bytes(&w0); V::seq_to_bytes(&w0) }); mt.fixed(&w0, 4usize); mt.build(V::fixed_n(4usize, &w0)) }); let w1 = mt.node(|| mt.copy(&b_b)); mt.replicate(&w0, &w1); V::seq_replicate(&w0, &w1) }).length()), &mt.node(|| mt.node(|| { let w0 = mt.node(|| { let w0 = mt.node(|| { let w0 = mt.node(|| { let w0 = mt.node(|| V::Fixed(F::U8, 66i128)); let w1 = mt.node(|| mt.copy(&b_a)); mt.replicate(&w0, &w1); V::seq_replicate(&w0, &w1) }); mt.to_bytes(&w0); V::seq_to_bytes(&w0) }); mt.fixed(&w0, 4usize); mt.build(V::fixed_n(4usize, &w0)) }); let w1 = mt.node(|| mt.build(V::Bytes(vec![0x00, 0x00, 0x00, 0x00]))); mt.copy(V::unwrap_or_ref(&w0, &w1)) }).length()), '+'))
 }
 
 #[allow(unused_variables, unused_mut)]

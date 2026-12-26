@@ -886,7 +886,9 @@ fn emit_form(e: &Expression<'_>, cx: &mut Cx<'_>) -> Result<String, CodegenError
                 }
                 for f in &segs[1..] {
                     if cx.metered {
-                        out = format!("{{ let base = {out}; mt.project(|| base.field(\"{f}\")) }}");
+                        out = format!(
+                            "{{ let base = {out}; mt.project(|| base.field_ref(\"{f}\")) }}"
+                        );
                     } else {
                         let _ = write!(out, ".field(\"{f}\")");
                     }
@@ -1033,14 +1035,14 @@ fn emit_form(e: &Expression<'_>, cx: &mut Cx<'_>) -> Result<String, CodegenError
         }
         Expression::Project { base, key, .. } => {
             let b = emit_node(base, cx)?;
-            let get = match key {
-                ProjKey::Index(i) => format!("proj({i})"),
-                ProjKey::Field(f) => format!("field(\"{f}\")"),
+            let (get, arg) = match key {
+                ProjKey::Index(i) => ("proj", i.to_string()),
+                ProjKey::Field(f) => ("field", format!("\"{f}\"")),
             };
             if cx.metered {
-                format!("{{ let base = {b}; mt.project(|| base.{get}) }}")
+                format!("{{ let base = {b}; mt.project(|| base.{get}_ref({arg})) }}")
             } else {
-                format!("{b}.{get}")
+                format!("{b}.{get}({arg})")
             }
         }
         // WX-A `match`: a closure tries each arm's pattern in order; the checker
@@ -1314,8 +1316,16 @@ fn emit_metered_v1_call(
         "take" | "drop" | "slice" | "replicate" | "to_bytes" => {
             format!("{{ {binds}mt.{method}({}); {call} }}", refs.join(", "))
         }
-        // Passes a value through: a copy, no new data.
-        "unwrap_or" => format!("{{ {binds}mt.copy(&{call}) }}"),
+        // Passes a value through: a copy, no new data.  The branch is chosen
+        // by reference, so nothing is cloned before the copy is admitted.
+        "unwrap_or" => format!("{{ {binds}mt.copy(V::unwrap_or_ref(&w0, &w1)) }}"),
+        // A `Some` answer copies its operand, then owns the data.
+        "fixed" => match widths {
+            [Width::Literal(n)] => {
+                format!("{{ {binds}mt.fixed(&w0, {n}usize); mt.build({call}) }}")
+            }
+            _ => return Err(unsupported("`fixed` needs one literal width", span)),
+        },
         "shl" | "shr" | "sar" | "rotl" | "rotr" | "popcount" => {
             format!("{{ {binds}mt.shift_work(&w0); mt.build({call}) }}")
         }

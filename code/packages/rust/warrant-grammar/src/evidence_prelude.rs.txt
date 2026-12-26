@@ -443,6 +443,26 @@ impl V {
     }
 //@endif
 //@if seqbuild
+    /// The borrowed forms of `unwrap_or`, `.0` and `.f`: the meter admits a
+    /// copy before it is made.
+    pub fn unwrap_or_ref<'v>(o: &'v V, d: &'v V) -> &'v V {
+        match o {
+            V::Opt(Some(v)) => v,
+            V::Opt(None) => d,
+            _ => panic!("Option operand expected"),
+        }
+    }
+    pub fn proj_ref(&self, i: usize) -> &V {
+        &self.tup()[i]
+    }
+    pub fn field_ref(&self, f: &str) -> &V {
+        match self {
+            V::Con(ty, _, _, vs) => &vs[field_pos(ty, f)],
+            _ => panic!("record expected"),
+        }
+    }
+//@endif
+//@if seqbuild
     /// The owned-data cost of a value (VER04k section 2.7, "Data size"), as the
     /// ground evaluator's `dsize`.  An error value keeps only its case here, so
     /// the generated `err_ty_len` supplies its type name's length.
@@ -843,11 +863,16 @@ impl Meter {
         }
         self.reserve_copy(total);
     }
-    /// `base.f` / `base.0`.
-    pub fn project(&self, get: impl FnOnce() -> V) -> V {
+    /// `base.f` / `base.0`: the field is borrowed until its copy is admitted.
+    pub fn project<'v>(&self, get: impl FnOnce() -> &'v V) -> V {
         self.work(2);
-        let v = get();
-        self.copy(&v)
+        self.copy(get())
+    }
+    /// `fixed<n>(b)` copies `b` when its length is `n`, and only then.
+    pub fn fixed(&self, b: &V, n: usize) {
+        if matches!(b, V::Bytes(x) if x.len() == n) {
+            self.reserve_copy(Self::footprint(b, 0, self.room(0)));
+        }
     }
 
     /// `replicate(x, n)`: cap, data, work, copies, all before allocating.
