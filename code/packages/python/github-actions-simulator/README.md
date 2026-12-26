@@ -36,6 +36,17 @@ simulator.submit(RunRequest("r", workflow))
 trace = simulator.run()
 ```
 
+## Proofs
+
+```python
+from coding_adventures_github_actions_simulator.sat import prove
+prove(workflow, "I1", solver)   # proved | counterexample | unresolved
+```
+
+`solver` is anything with `solve(cnf) -> Sat(model) | Unsat()`. A proof covers
+every combination of step failures and cancellations in one run; time,
+concurrency and remote faults are covered by simulation only.
+
 An answer of `unresolved` means the workflow uses something the model does not
 cover. It is never a pass.
 
