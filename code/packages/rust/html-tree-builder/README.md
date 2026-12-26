@@ -90,3 +90,10 @@ HTML_TREE_BUILDER_BLESS=1 cargo test -p coding-adventures-html-tree-builder --te
 # Show expected and actual trees for particular cases:
 HTML_TREE_BUILDER_SHOW=tests1.dat:30,webkit02.dat:47 cargo test -p coding-adventures-html-tree-builder --test corpus show_selected -- --nocapture
 ```
+
+## Limits
+
+`TreeBuilderOptions::limits` bounds one parse (BR03 §7): 64 MiB of decoded
+UTF-8 input, refused with `ParseError::InputTooLarge` before parsing, and 4,096
+stored diagnostics of each kind, the rest counted. Output depth is capped at
+512.

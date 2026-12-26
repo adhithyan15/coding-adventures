@@ -174,8 +174,9 @@ Depth rules:
 - An element at the limit keeps its own text and comments, so the contents of a
   `<script>` or `<style>` never become visible text. Only its element children
   move up.
-- A caller may lower the depth limit but not raise it: recursive walks over the
-  result, here and downstream, rely on it.
+- `html-parser` lets a caller lower the depth limit but not raise it, and
+  `html-tree-builder` fixes it: recursive walks over the result, here and
+  downstream, rely on it.
 - The parser's own walks must fit a 1 MiB stack in a debug build at this depth.
   Walks over a caller's tree must not recurse, or must bound the tree first.
 - `html-parser` also bounds the stack of open elements to the same number,

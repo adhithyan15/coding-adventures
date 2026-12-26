@@ -154,6 +154,9 @@ pub struct TreeBuilder {
     position: SourcePosition,
     stopped: bool,
     pub(crate) diagnostics: Vec<TreeDiagnostic>,
+    /// The most diagnostics to store; later ones are only counted.
+    max_diagnostics: usize,
+    diagnostics_dropped: usize,
 }
 
 impl TreeBuilder {
@@ -181,6 +184,8 @@ impl TreeBuilder {
             position: SourcePosition::default(),
             stopped: false,
             diagnostics: Vec::new(),
+            max_diagnostics: crate::DEFAULT_MAX_DIAGNOSTICS,
+            diagnostics_dropped: 0,
         }
     }
 
@@ -439,6 +444,17 @@ impl TreeBuilder {
         }
     }
 
+    /// Store at most `max` diagnostics and count the rest, so that a page of
+    /// parse errors cannot grow the list without bound (CWE-400).
+    pub fn set_max_diagnostics(&mut self, max: usize) {
+        self.max_diagnostics = max;
+    }
+
+    /// How many diagnostics were raised past the ceiling and not stored.
+    pub fn diagnostics_dropped(&self) -> usize {
+        self.diagnostics_dropped
+    }
+
     pub fn finish(self) -> (Arena, Vec<TreeDiagnostic>) {
         (self.arena, self.diagnostics)
     }
@@ -448,6 +464,10 @@ impl TreeBuilder {
     // ----------------------------------------------------------------------
 
     fn error(&mut self, code: &'static str) {
+        if self.diagnostics.len() >= self.max_diagnostics {
+            self.diagnostics_dropped = self.diagnostics_dropped.saturating_add(1);
+            return;
+        }
         self.diagnostics.push(TreeDiagnostic {
             code,
             position: self.position,
