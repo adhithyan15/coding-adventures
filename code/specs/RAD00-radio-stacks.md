@@ -293,6 +293,31 @@ as dependencies.
 already offers for AES-128. Key unwrap needs the inverse cipher in fixed-work
 form, which does not exist yet and is part of C5.
 
+### 6.5 `aes-mmo` (C4): contract
+
+One crate, `no_std`, no allocation, no capabilities, on the fixed-work AES-128
+block. It holds the Matyas-Meyer-Oseas hash on AES-128 as Zigbee specifies it,
+HMAC (FIPS 198-1) over that hash, and the link key that an install code gives.
+
+- **Hash.** The state starts as 16 zero bytes. For each 16-byte block `M`,
+  `state = AES-128(key = state, M) XOR M`.
+- **Padding.** A `1` bit, then zero bits, then the message length in bits. For a
+  message shorter than 2^16 bits the length is 16 bits and ends the last block.
+  For a longer one, up to but not including 2^32 bits, the length is 32 bits and
+  is followed by 16 zero bits. A message of 2^32 bits (2^29 bytes) or more is a
+  typed error.
+- **Keyed hash.** HMAC with a block of 16 bytes. A key longer than a block is
+  hashed first. Checking a received value compares in constant time.
+- **Install code.** 6, 8, 12 or 16 bytes followed by their CRC-16/X-25, low byte
+  first. Any other total length, or a CRC that does not match, is a typed error,
+  and no key is derived. The link key is the hash of the whole input, CRC
+  included.
+- Hash state, derived keys and install codes are wiped on drop, and `Debug`
+  shows none of them.
+
+Which keyed-hash inputs give the key-transport, key-load and verify-key values
+is the Zigbee security layer's business, not this crate's.
+
 ## 7. Security invariants and fail-closed rules
 
 Where a chip performs a step, the rules for that step are the vendor's. The
