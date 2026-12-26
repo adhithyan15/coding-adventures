@@ -5,7 +5,8 @@
 //! in-repo machine, and the bytes written must be equal.  This checks the
 //! machine's *reading* of the specification, which its own unit tests cannot.
 //!
-//! Skips when `dotnet` or `ilasm` is absent, like the other `clr_real_*` tests.
+//! Without `dotnet` or `ilasm` the comparison does not run, and says so on
+//! standard error as `not-run (tool missing: …)`.
 
 #[path = "clr_support/mod.rs"]
 mod clr_support;
@@ -13,6 +14,8 @@ mod clr_support;
 use clr_il_machine::{load, Host, Limits, Outcome};
 use std::fmt::Write as _;
 use std::process::Command;
+
+const THIS_TEST: &str = "machine_and_dotnet_write_the_same_bytes";
 
 const PRINT_I4: &str = "call void [System.Console]System.Console::WriteLine(int32)";
 const PRINT_I8: &str = "call void [System.Console]System.Console::WriteLine(int64)";
@@ -106,6 +109,56 @@ fn program() -> String {
              {PRINT_I4}\n    ldloc l\n    {PRINT_I8}\n"
         );
     }
+    // float32 arithmetic is single precision, and stays so through a local.
+    let r4 = |x: f32| {
+        let bytes: Vec<String> = x.to_le_bytes().iter().map(|b| format!("{b:02X}")).collect();
+        format!("    ldc.r4 ({})\n", bytes.join(" "))
+    };
+    for op in ["add", "sub", "mul", "div", "rem"] {
+        for (a, b) in [(0.1_f32, 0.2_f32), (16_777_216.0, 1.0), (1.0, 3.0), (f32::MAX, 0.5)] {
+            let (a, b) = (r4(a), r4(b));
+            let _ = write!(body, "{a}{b}    {op}\n    {BITS}\n    {PRINT_I8}\n");
+            let _ = write!(body, "{a}    stloc f\n    ldloc f\n{b}    {op}\n    {BITS}\n    {PRINT_I8}\n");
+        }
+    }
+    // A string[] is an object[] (array covariance).
+    let _ = write!(
+        body,
+        "    ldc.i4 1\n    newarr object[]\n    ldc.i4.0\n    ldc.i4 1\n    \
+         newarr [System.Runtime]System.String\n    stelem.ref\n"
+    );
+    // `CompareOrdinal` over every prefix length, both ways round: the value,
+    // not only the sign.
+    let alphabet: String = ('a'..='z').chain('A'..='Z').chain('0'..='9').collect();
+    for n in 0..=40 {
+        for extra in [1, 2, 3, 9] {
+            let (short, long) = (&alphabet[..n], &alphabet[..n + extra]);
+            for (a, b) in [(short, long), (long, short)] {
+                let _ = write!(
+                    body,
+                    "    ldstr \"{a}\"\n    ldstr \"{b}\"\n    call int32 [System.Runtime]System.String::CompareOrdinal(string, string)\n    {PRINT_I4}\n"
+                );
+            }
+        }
+        // And a differing char at position `n`.
+        let _ = write!(
+            body,
+            "    ldstr \"{0}!zz\"\n    ldstr \"{0}~\"\n    call int32 [System.Runtime]System.String::CompareOrdinal(string, string)\n    {PRINT_I4}\n",
+            &alphabet[..n]
+        );
+    }
+    for (a, b) in [
+        ("ldstr \"a\"", "ldstr \"d\""),
+        ("ldstr \"abcd\"", "ldstr \"a\""),
+        ("ldstr \"a\"", "ldstr \"abc\""),
+        ("ldnull", "ldstr \"abc\""),
+        ("ldstr \"abc\"", "ldnull"),
+    ] {
+        let _ = write!(
+            body,
+            "    {a}\n    {b}\n    call int32 [System.Runtime]System.String::CompareOrdinal(string, string)\n    {PRINT_I4}\n"
+        );
+    }
     // Strings.
     for (args, call) in [
         ("    ldc.i4 1\n    ldc.i4 3\n", "instance string [System.Runtime]System.String::Substring(int32, int32)"),
@@ -133,7 +186,7 @@ fn program() -> String {
          .assembly Diff {{ }}\n.module Diff.dll\n\
          .class public auto ansi abstract sealed beforefieldinit DiffProgram extends [System.Runtime]System.Object {{\n\
          .method public static void Run() cil managed {{\n    .entrypoint\n    .maxstack 8\n    \
-         .locals init (float64 d, int64 l, string s)\n{body}  }}\n}}\n"
+         .locals init (float64 d, int64 l, string s, float32 f)\n{body}  }}\n}}\n"
     )
 }
 
@@ -149,11 +202,12 @@ fn machine_and_dotnet_write_the_same_bytes() {
     );
     assert_eq!(report.outcome, Outcome::Threw("Trap.Bounds".to_string()), "{report:?}");
 
-    let (Some(ilasm), Ok(true)) = (
-        clr_support::find_ilasm(),
-        Command::new("dotnet").arg("--version").output().map(|o| o.status.success()),
-    ) else {
-        eprintln!("SKIP: dotnet/ilasm absent");
+    if !clr_support::dotnet_ok() {
+        clr_support::report_not_run("dotnet", THIS_TEST);
+        return;
+    }
+    let Some(ilasm) = clr_support::find_ilasm() else {
+        clr_support::report_not_run("ilasm", THIS_TEST);
         return;
     };
     let dir = tempfile::tempdir().expect("temp dir");
@@ -181,4 +235,25 @@ fn machine_and_dotnet_write_the_same_bytes() {
         assert_eq!(a, b, "line {i} differs (machine left, dotnet right)");
     }
     assert_eq!(stdout, real.stdout);
+}
+
+/// Run only by the test below, as a child process.
+#[test]
+#[ignore = "a child process of a_skip_is_visible_under_test_capture"]
+fn reports_a_tool_that_does_not_exist() {
+    clr_support::report_not_run("no-such-tool", "reports_a_tool_that_does_not_exist");
+}
+
+/// LANG110 SM41a: with libtest capturing output (no `--nocapture`), a passing
+/// test's `not-run` line still reaches standard error.
+#[test]
+fn a_skip_is_visible_under_test_capture() {
+    let child = Command::new(std::env::current_exe().expect("test binary"))
+        .args(["--exact", "reports_a_tool_that_does_not_exist", "--ignored"])
+        .output()
+        .expect("child");
+    assert!(child.status.success(), "{child:?}");
+    let stderr = String::from_utf8_lossy(&child.stderr);
+    let line = "not-run (tool missing: no-such-tool): reports_a_tool_that_does_not_exist\n";
+    assert!(stderr.contains(line), "{stderr:?}");
 }

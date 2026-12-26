@@ -18,10 +18,22 @@
 #![allow(dead_code)] // each test binary uses a subset of these helpers
 
 use lang_aot::{compile_source_to_cil_text, Language};
+use std::io::Write as _;
 use std::path::PathBuf;
 use std::process::Command;
 
-fn dotnet_ok() -> bool {
+/// Say that a test did not run because a tool is absent (LANG110 SM41a).
+///
+/// libtest has no run-time skip, so the test returns successfully. The line
+/// goes straight to standard error: `eprintln!` is captured, and so hidden, on
+/// a passing test.
+pub fn report_not_run(tool: &str, test: &str) {
+    let line = format!("not-run (tool missing: {tool}): {test}\n");
+    // A closed standard error must not turn a skip into a failure.
+    let _ = std::io::stderr().write_all(line.as_bytes());
+}
+
+pub fn dotnet_ok() -> bool {
     Command::new("dotnet").arg("--version").output().map(|o| o.status.success()).unwrap_or(false)
 }
 

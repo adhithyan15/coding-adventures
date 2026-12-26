@@ -139,12 +139,25 @@ fn evaluate(entries: &[Entry], prepared: &BTreeMap<String, Prepared>, committed:
 // sim/clr: the shipping IL on the in-repo machine (LANG110)
 // ---------------------------------------------------------------------------
 
-/// What `sim/clr` saw for one program.
+/// What `sim/clr` saw for one program, or for one row (the program and its
+/// static observers).
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Sim {
     /// The entry returned this value (read from the launcher's result channel).
     Value(i64),
-    /// Refused, faulted or hit a limit: a failing cell.
-    Failed(String),
+    /// The row's result and statics equal the oracle's.
+    Pass,
+    /// It ran, and the result or a static differs.
+    WrongResult(String),
+    /// The frontend or the IL emitter refused: the stage as the ledger spells it.
+    Refused(&'static str),
+    /// The machine's loader rejected the emitted text.
+    LoadRejected(String),
+    /// A trap, a platform fault, or a frontend panic.
+    Died(String),
+    /// The machine could not give a verdict: an internal fault, a limit or a
+    /// missing result.  This never agrees with anything.
+    NoVerdict(String),
     /// Not modelled yet (LANG110 §7.2): neither a pass nor a failure.
     Unmodelled(String),
 }
@@ -152,39 +165,120 @@ enum Sim {
 /// The same source and the same `lang-aot` entry point the `clr` column gives
 /// `ilasm`, run on `clr-il-machine` instead.
 fn sim_clr(src: &str) -> Sim {
-    use clr_il_machine::{load, Host, Limits, LoadError, Outcome};
+    use clr_il_machine::{load, Fault, Host, Limits, LoadError, Outcome};
+    use nib_conformance::runners::FrontendFailure;
     let module = match nib_conformance::runners::frontend(src) {
         Ok(m) => m,
-        Err(_) => return Sim::Failed("frontend".to_string()),
+        Err(FrontendFailure::Refused(_)) => return Sim::Refused("stage frontend"),
+        Err(FrontendFailure::Panicked(why)) => return Sim::Died(why),
     };
     let il = match lang_aot::compile_iir_to_cil_text(module, "Main") {
         Ok(il) => il,
-        Err(e) => return Sim::Failed(format!("emit: {e}")),
+        Err(_) => return Sim::Refused("stage clr-emit"),
     };
     let program = match load(&il) {
         Ok(p) => p,
         Err(e @ LoadError::Unmodelled { .. }) => return Sim::Unmodelled(e.to_string()),
-        Err(e) => return Sim::Failed(format!("load: {e}")),
+        Err(LoadError::Rejected { code, .. }) => return Sim::LoadRejected(format!("{code:?}")),
     };
     let (mut input, mut stdout, mut stderr): (&[u8], Vec<u8>, Vec<u8>) = (b"", Vec::new(), Vec::new());
     let report = program.run(
         Host { stdin: &mut input, stdout: &mut stdout, stderr: &mut stderr },
         Limits { steps: 50_000_000, memory: 256 << 20, frames: 100_000 },
     );
+    let line = report.line;
     match report.outcome {
         Outcome::Completed => String::from_utf8_lossy(&stderr)
             .strip_prefix("<<EXIT>>")
             .and_then(|t| t.strip_suffix("<</EXIT>>"))
             .and_then(|v| v.parse().ok())
-            .map_or_else(|| Sim::Failed("no result".to_string()), Sim::Value),
+            .map_or_else(|| Sim::NoVerdict("no result".to_string()), Sim::Value),
         Outcome::Unmodelled(what) => Sim::Unmodelled(what.to_string()),
-        other => Sim::Failed(format!("{other:?} at line {}", report.line)),
+        Outcome::Fault(Fault::Internal) => Sim::NoVerdict(format!("internal fault at line {line}")),
+        Outcome::Limit(kind) => Sim::NoVerdict(format!("limit {kind:?} at line {line}")),
+        other => Sim::Died(format!("{other:?} at line {line}")),
     }
 }
 
-/// `sim/clr` reaches the verdict the committed ledger records for real
-/// `dotnet`, on every run row: the original program's result, then each
-/// static observer.  It needs no toolchain.  It is not yet a ledger column.
+/// Fold a row's runs the way `ledger::eval_run` folds the real column's: the
+/// original program first, then each observer (which returns 0 when it agrees
+/// with the oracle).  A wrong original stays `wrong-result` when an observer
+/// then dies.  A rejection or a missing verdict is never folded away.
+fn sim_row(want: i64, original: Sim, observers: impl IntoIterator<Item = Sim>) -> Sim {
+    let mut wrong = match original {
+        Sim::Value(v) if v == want => None,
+        Sim::Value(v) => Some(format!("want {want}, got {v}")),
+        failed => return failed,
+    };
+    for observer in observers {
+        match observer {
+            Sim::Value(0) => {}
+            Sim::Value(k) => {
+                wrong.get_or_insert(format!("observer returned {k}"));
+            }
+            hard @ (Sim::LoadRejected(_) | Sim::NoVerdict(_) | Sim::Unmodelled(_)) => return hard,
+            failed if wrong.is_none() => return failed,
+            _ => {}
+        }
+    }
+    wrong.map_or(Sim::Pass, Sim::WrongResult)
+}
+
+/// Does the machine's verdict agree with what real `dotnet` recorded?  By
+/// class, never by "both failed".
+fn agrees(sim: &Sim, class: &str, detail: &str) -> bool {
+    match sim {
+        Sim::Pass => class == "pass",
+        Sim::WrongResult(_) => class == "wrong-result",
+        Sim::Refused(stage) => class == "compile-error" && detail.starts_with(stage),
+        Sim::Died(_) => class == "crash",
+        Sim::Value(_) | Sim::LoadRejected(_) | Sim::NoVerdict(_) | Sim::Unmodelled(_) => false,
+    }
+}
+
+/// The rows whose emitted IL the machine's loader rejects, with the check that
+/// fired.  A rejection is not counted as agreement: an over-strict loader would
+/// look the same.  So each one is listed here, must be a row real CoreCLR
+/// refused to load too (`InvalidProgramException`), and the list must match
+/// exactly in both directions.
+const SIM_CLR_LOAD_REJECTED: &[(&str, &str)] = &[
+    ("audit-bool-static-assign", "StackUnderflow"),
+    ("audit-else-if-chain-all-return", "FallsOffEnd"),
+    ("audit-fn-void-call-stmt", "StackUnderflow"),
+    ("audit-ifelse-both-return-main", "FallsOffEnd"),
+    ("audit-loop-calls-in-body", "StackUnderflow"),
+    ("audit-loop-wrapping-counter-spec-ex4", "StackUnderflow"),
+    ("audit-spec-ex4-wrapping-counter-VERBATIM", "StackUnderflow"),
+    ("audit-spec-ex5-saturating-VERBATIM", "StackUnderflow"),
+    ("audit-spec-ex5-saturating-result", "StackUnderflow"),
+    ("audit-static-callee-modifies-caller-local-same-name", "StackUnderflow"),
+    ("audit-static-mutation-across-calls", "StackUnderflow"),
+    ("audit-void-call-in-loop-no-static", "StackUnderflow"),
+    ("audit-void-call-no-static", "StackUnderflow"),
+    ("audit-void-call-sidefx-static", "StackUnderflow"),
+    ("audit-void-call-with-param", "StackUnderflow"),
+    ("issue21475-ifelse-both-return", "FallsOffEnd"),
+    ("issue21475-ifelse-both-return-low", "FallsOffEnd"),
+    ("issue21475-ifelse-nested-return", "FallsOffEnd"),
+    ("issue21476-void-call-static", "StackUnderflow"),
+    ("issue21476-void-call-stmt", "StackUnderflow"),
+    ("issue21478-bool-static-set", "StackUnderflow"),
+    ("spec-accepted-programs-table-11", "FallsOffEnd"),
+    ("spec-example-3-counting-loop-01", "StackUnderflow"),
+    ("spec-example-4-wrapping-counter-01", "StackUnderflow"),
+    ("spec-example-5-saturating-accumulator-01", "StackUnderflow"),
+    ("spec-example-ex3-counting-loop", "StackUnderflow"),
+    ("spec-example-ex4-wrapping-counter", "StackUnderflow"),
+    ("spec-example-ex5-saturating-accumulator", "StackUnderflow"),
+    ("spec-n10-functions-01", "StackUnderflow"),
+    ("spec-n10-functions-04", "FallsOffEnd"),
+    ("spec-n7-globals-visible-everywhere-and-calls-before-declaration-01", "StackUnderflow"),
+    ("spec-n9-statics-and-consts-03", "StackUnderflow"),
+];
+
+/// `sim/clr` reaches the verdict class the committed ledger records for real
+/// `dotnet`, on every run row.  It needs no toolchain.  It is not yet a ledger
+/// column.
 #[test]
 fn sim_clr_reaches_the_recorded_clr_verdict_on_every_run_row() {
     let dir = corpus::data_dir();
@@ -193,38 +287,62 @@ fn sim_clr_reaches_the_recorded_clr_verdict_on_every_run_row() {
     let committed: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(dir.join(RESULTS)).expect("ledger")).expect("ledger json");
     let (mut agree, mut passes) = (0usize, 0usize);
-    let (mut disagree, mut unmodelled) = (Vec::new(), Vec::new());
-    'rows: for e in entries.iter().filter(|e| e.kind == Kind::Run) {
+    let (mut disagree, mut rejected) = (Vec::new(), Vec::new());
+    for e in entries.iter().filter(|e| e.kind == Kind::Run) {
         let p = &prepared[&e.id];
         let want = if p.main_void { 0 } else { i64::from(p.r) };
-        let programs = std::iter::once((&e.src, want)).chain(p.observers.iter().map(|o| (o, 0)));
-        let mut failure = None;
-        for (src, want) in programs {
-            match sim_clr(src) {
-                Sim::Value(v) if v == want => {}
-                Sim::Value(v) => failure = failure.or(Some(format!("want {want}, got {v}"))),
-                Sim::Failed(why) => failure = failure.or(Some(why)),
-                Sim::Unmodelled(why) => {
-                    unmodelled.push(format!("{}: {why}", e.id));
-                    continue 'rows;
-                }
+        let sim = sim_row(want, sim_clr(&e.src), p.observers.iter().map(|o| sim_clr(o)));
+        let cell = &committed["programs"][e.id.as_str()]["cells"]["clr"];
+        let class = cell["class"].as_str().unwrap_or("absent");
+        let detail = cell["detail"].as_str().unwrap_or("");
+        match &sim {
+            Sim::LoadRejected(code) if class == "compile-error" && detail.starts_with("stage clr-load") => {
+                rejected.push((e.id.clone(), code.clone()));
             }
-        }
-        let real = committed["programs"][e.id.as_str()]["cells"]["clr"]["class"].as_str().unwrap_or("absent");
-        passes += usize::from(failure.is_none());
-        if failure.is_none() == (real == "pass") {
-            agree += 1;
-        } else {
-            disagree.push(format!("{}: ledger {real}, sim {failure:?}", e.id));
+            s if agrees(s, class, detail) => {
+                agree += 1;
+                passes += usize::from(*s == Sim::Pass);
+            }
+            s => disagree.push(format!("{}: ledger {class} ({detail}), sim {s:?}", e.id)),
         }
     }
     eprintln!(
-        "sim/clr: {agree} rows agree with the ledger ({passes} pass), {} disagree, {} unmodelled",
-        disagree.len(),
-        unmodelled.len()
+        "sim/clr: {agree} rows agree with the ledger by class ({passes} pass), {} load-rejected \
+         (listed, not counted), {} disagree",
+        rejected.len(),
+        disagree.len()
     );
-    assert!(disagree.is_empty() && unmodelled.is_empty(), "{disagree:#?}\n{unmodelled:#?}");
+    assert!(disagree.is_empty(), "{disagree:#?}");
+    rejected.sort();
+    let rejected: Vec<(&str, &str)> = rejected.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+    assert_eq!(rejected, SIM_CLR_LOAD_REJECTED);
     assert!(passes > 0);
+}
+
+/// Negative controls for the comparison itself.
+#[test]
+fn sim_clr_agreement_is_by_class() {
+    let why = String::new;
+    let classes = ["pass", "wrong-result", "compile-error", "crash"];
+    let only = |sim: Sim, class: &str| {
+        for c in classes {
+            assert_eq!(agrees(&sim, c, "stage frontend"), c == class, "{sim:?} vs {c}");
+        }
+    };
+    only(Sim::Pass, "pass");
+    only(Sim::WrongResult(why()), "wrong-result");
+    only(Sim::Refused("stage frontend"), "compile-error");
+    only(Sim::Died(why()), "crash");
+    assert!(!agrees(&Sim::Refused("stage clr-emit"), "compile-error", "stage clr-load"));
+    for never in [Sim::LoadRejected(why()), Sim::NoVerdict(why()), Sim::Unmodelled(why())] {
+        only(never.clone(), "");
+        // Not hidden behind an earlier wrong answer either.
+        assert_eq!(sim_row(1, Sim::Value(2), [never.clone()]), never);
+    }
+    assert_eq!(sim_row(1, Sim::Value(1), [Sim::Value(0)]), Sim::Pass);
+    assert_eq!(sim_row(1, Sim::Value(1), [Sim::Died(why())]), Sim::Died(why()));
+    assert!(matches!(sim_row(1, Sim::Value(2), [Sim::Died(why())]), Sim::WrongResult(_)));
+    assert!(matches!(sim_row(1, Sim::Value(1), [Sim::Value(3)]), Sim::WrongResult(_)));
 }
 
 /// The edge programs mirrored on disk, as `(relative path, text)`.
