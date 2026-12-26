@@ -125,3 +125,9 @@ export function words(text: string): string[] {
 for (const exported of [utf8LengthUpTo, withinBytes, attributeName, elementName, asciiLower, asciiUpper, isAsciiSpace, words]) {
   Object.freeze(exported);
 }
+
+/** WebIDL: an argument that is left out, unlike `undefined`, is a `TypeError`. */
+export function requireArgument(given: number, operation: string): void {
+  if (given === 0) throw new TypeError(`dom-env ${operation}: an argument is required`);
+}
+Object.freeze(requireArgument);

@@ -17,7 +17,7 @@ import { HTML_NAMESPACE, SVG_NAMESPACE, SVGElement, HTMLElement } from "./elemen
 import { htmlClassFor } from "./registry.js";
 import type { Element } from "./element.js";
 import { DomError, DomRefusedError } from "./errors.js";
-import { asciiLower, elementName } from "./names.js";
+import { asciiLower, elementName, requireArgument } from "./names.js";
 import { budgetOf, CONSTRUCT, following, Node, Text } from "./node.js";
 import type { NodeList } from "./node.js";
 
@@ -103,12 +103,14 @@ export class Document extends Node {
 
   querySelector(selectors: string): Element | null {
     this.#section; // the brand: only a document may ask
+    requireArgument(arguments.length, "querySelector");
     const realm = realmOf(this);
     return realm.behaviour.querySelector(realm, this, selectors);
   }
 
   querySelectorAll(selectors: string): NodeList {
     this.#section;
+    requireArgument(arguments.length, "querySelectorAll");
     const realm = realmOf(this);
     return realm.behaviour.querySelectorAll(realm, this, selectors);
   }

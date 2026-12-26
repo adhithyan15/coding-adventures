@@ -197,13 +197,18 @@ export class Node extends EventTarget {
       }
     };
     removeAllChildren = (node) => {
-      if (node.#options > 0) node.#realm.ready(); // not once half way
+      const root = Node.#rootOf(node);
+      // Not once half way, nor once the task is spent.
+      if (node.#options > 0 || node.#formsMatter(node, root)) node.#realm.ready();
       node.#realm.finishing(() => {
+        const withForms: Node[] = [];
         while (node.#first !== null) {
           const child = node.#first;
           node.#detach(child);
-          node.#noteForms(child, Node.#rootOf(node));
+          if (child.#forms > 0) withForms.push(child);
         }
+        // Once for them all: settling after each would cost their square.
+        node.#noteForms(withForms, root);
       });
     };
   }
@@ -382,10 +387,12 @@ export class Node extends EventTarget {
   removeChild<T extends Node>(child: T): T {
     const node = Node.#check(child, "removeChild");
     if (node.#parent !== this) throw new DomError("NotFoundError", "removeChild");
-    if (node.#options > 0) this.#realm.ready(); // the select settles after
+    const root = Node.#rootOf(this);
+    // The select settles after, and so may the radios that name a form.
+    if (node.#options > 0 || this.#formsMatter(node, root)) this.#realm.ready();
     this.#realm.finishing(() => {
       this.#detach(node);
-      this.#noteForms(node, Node.#rootOf(this));
+      this.#noteForms([node], root);
     });
     return child;
   }
@@ -440,8 +447,13 @@ export class Node extends EventTarget {
     }
 
     this.#roomForOptions(child);
-    // A form control arriving may settle others: not once the task is spent.
-    if (child.#inputs + child.#options > 0) this.#realm.ready();
+    // A form control or form arriving may settle others: not once the task is
+    // spent. A form also leaves the tree it came from.
+    const settles =
+      child.#inputs + child.#options > 0 ||
+      this.#formsMatter(child, root) ||
+      this.#formsMatter(child, Node.#rootOf(child));
+    if (settles) this.#realm.ready();
 
     // Inserting a node before itself means "leave it where it is".
     const next = before === child ? child.#next : before;
@@ -451,8 +463,8 @@ export class Node extends EventTarget {
       if (child.#parent !== null) child.#parent.#detach(child);
       this.#attach(child, next);
       if (child.#inputs + child.#options > 0) this.#realm.behaviour.inserted(this.#realm, child);
-      this.#noteForms(child, root);
-      if (from !== null && from !== root) this.#noteForms(child, from);
+      this.#noteForms([child], root);
+      if (from !== null && from !== root) this.#noteForms([child], from);
     });
   }
 
@@ -545,9 +557,15 @@ export class Node extends EventTarget {
     }
   }
 
-  /** Radios that name a form by id may gain or lose it with `moved`. */
-  #noteForms(moved: Node, root: Node): void {
-    if (moved.#forms > 0) this.#realm.behaviour.formsMoved(this.#realm, moved, root);
+  /** Would moving `subtree` into or out of `root` re-settle any radio? */
+  #formsMatter(subtree: Node, root: Node): boolean {
+    return subtree.#forms > 0 && this.#realm.radios.anyPointing(root);
+  }
+
+  /** Radios that name a form by id may gain or lose it with those `moved`. */
+  #noteForms(moved: readonly Node[], root: Node): void {
+    const forms = moved.filter((node) => node.#forms > 0);
+    if (forms.length > 0) this.#realm.behaviour.formsMoved(this.#realm, forms, root);
   }
 
   #detach(child: Node): void {

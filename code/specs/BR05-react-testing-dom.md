@@ -916,3 +916,17 @@ per compound for each level, so the work is elements times compounds at most.
 
 **Not measured.** Nothing is cached: each call parses its selector again. No
 speed comparison has been run.
+
+**Settled after review.**
+
+- Moving or removing a form that radios may name is refused once the task has
+  spent `maxWorkPerTask`, as other changes that settle controls are.
+- Clearing a node settles those radios once, not once for each form removed.
+- Changing **any** element's `id` re-checks the radios that name the old or new
+  id. This replaces the slice 4 gap for non-form elements.
+- **Known gap.** *Inserting or removing* a non-form element that holds a form's
+  `id` still re-checks nothing, so two radios of one group can both stay
+  checked until one of them changes. Finding such elements would mean searching
+  every moved subtree.
+- A selector method called with no argument throws `TypeError`, as WebIDL has
+  it; `undefined` passed explicitly is the text `undefined`.

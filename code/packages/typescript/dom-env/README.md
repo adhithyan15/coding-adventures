@@ -126,7 +126,9 @@ element.closest("label");
 
 There is no regular expression, recursion or backtracking: one query costs at
 most elements times compounds. Its length, its counts and its steps are
-limited.
+limited. Steps reach the meter and the task's work 1,024 at a time, so a query
+stopped by `maxSelectorSteps` may leave up to 1,023 of them unreported. A
+method called with no selector throws `TypeError`.
 
 ## Errors and limits
 
@@ -158,7 +160,7 @@ differences known by design.
 | Event init dictionaries and listener options are read as own properties only | CWE-1321 |
 | `timeStamp` numbers the dispatch; it is not a time | no clock |
 | No constraint validation, text selection, `selectedIndex` or `form.elements` | not in BR05 §4 |
-| `labels` is not live; a non-form element taking or giving up a form's `id` does not re-check radio groups | BR05 amendments, slice 4 |
+| `labels` is not live; inserting or removing a non-form element that holds a form's `id` does not re-check radio groups | BR05 amendments, slice 4 |
 | `new EventTarget()` is refused | a target belongs to an environment |
 | `maxNodes`, `maxTreeBytes` and `maxListeners` are per tree, not per document lifetime | live nodes cannot be counted |
 

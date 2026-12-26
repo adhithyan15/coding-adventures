@@ -15,7 +15,7 @@
 import { AttributeStore, createTokenList } from "./attributes.js";
 import type { Attr, DOMTokenList, NamedNodeMap } from "./attributes.js";
 import type { EventHandler } from "./handlers.js";
-import { asciiUpper } from "./names.js";
+import { asciiUpper, requireArgument } from "./names.js";
 import { budgetOf, charge, CONSTRUCT, Node, work } from "./node.js";
 import type { NodeList } from "./node.js";
 import type { Realm } from "./realm.js";
@@ -101,24 +101,28 @@ export class Element extends Node {
 
   matches(selectors: string): boolean {
     this.#localName;
+    requireArgument(arguments.length, "matches");
     const realm = realmOf(this);
     return realm.behaviour.matches(realm, this, selectors);
   }
 
   closest(selectors: string): Element | null {
     this.#localName;
+    requireArgument(arguments.length, "closest");
     const realm = realmOf(this);
     return realm.behaviour.closest(realm, this, selectors);
   }
 
   querySelector(selectors: string): Element | null {
     this.#localName;
+    requireArgument(arguments.length, "querySelector");
     const realm = realmOf(this);
     return realm.behaviour.querySelector(realm, this, selectors);
   }
 
   querySelectorAll(selectors: string): NodeList {
     this.#localName;
+    requireArgument(arguments.length, "querySelectorAll");
     const realm = realmOf(this);
     return realm.behaviour.querySelectorAll(realm, this, selectors);
   }

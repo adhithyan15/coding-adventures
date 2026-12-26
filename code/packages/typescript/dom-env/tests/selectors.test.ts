@@ -327,6 +327,21 @@ describe("CWE-1321 and CWE-843", () => {
     expect(Object.getPrototypeOf({})).toBe(Object.prototype);
   });
 
+  it("takes a missing selector for a TypeError, as WebIDL does", () => {
+    const window = env();
+    const element = connect(window, make(window, "undefined"));
+    for (const method of ["matches", "closest", "querySelector", "querySelectorAll"]) {
+      expect(() => (element as any)[method]()).toThrow(TypeError);
+      expect(() => (element as any)[method]()).toThrow("an argument is required");
+    }
+    for (const method of ["querySelector", "querySelectorAll"]) {
+      expect(() => (window.document as any)[method]()).toThrow("an argument is required");
+    }
+    // Passing `undefined` is not leaving it out: it is the text "undefined".
+    expect(element.matches(undefined)).toBe(true);
+    expect(window.document.querySelector(undefined as never)).toBe(element);
+  });
+
   it("refuses borrowed methods", () => {
     const window = env();
     const element = make(window, "div");

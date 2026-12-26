@@ -370,7 +370,10 @@ const WATCHED: ReadonlySet<string> = new Set(["checked", "type", "name", "form",
 /** Before an attribute changes: refuse it here if what follows could not. */
 export function attributeChanging(realm: Realm, element: Element, name: string, data: string | null): void {
   if (!WATCHED.has(name)) return;
-  if (isInput(element) || isOption(element) || isSelect(element) || isHTML(element, "form")) realm.ready();
+  const namesForms = name === "id" && realm.radios.anyPointing(rootOf(element));
+  if (isInput(element) || isOption(element) || isSelect(element) || isHTML(element, "form") || namesForms) {
+    realm.ready();
+  }
   if (name === "type" && isInput(element)) roomToRetype(element, data);
 }
 
@@ -378,13 +381,14 @@ export function attributeChanged(realm: Realm, element: Element, name: string, o
   if (!WATCHED.has(name)) return;
   realm.finishing(() => {
     if (name !== "id") followChange(realm, element, name);
-    else if (isHTML(element, "form")) settlePointing(realm, rootOf(element), [old, attributeOf(element, "id")]);
+    // Any element can take a form's id, or give it up.
+    else settlePointing(realm, rootOf(element), [old, attributeOf(element, "id")]);
   });
 }
 
 /**
  * Settle the checked radios of `root` whose `form` attribute is one of `ids`:
- * the form they name may just have changed, come or gone.
+ * what they name may just have changed, come or gone.
  */
 function settlePointing(realm: Realm, root: Node, ids: readonly (string | null)[]): void {
   const affected = new Set<Element>();
@@ -396,16 +400,18 @@ function settlePointing(realm: Realm, root: Node, ids: readonly (string | null)[
 }
 
 /**
- * The forms under `node` have just arrived in, or left, the tree at `root`.
- * The subtree is only searched if some checked radio there names a form.
+ * The forms in the `moved` subtrees have just arrived in, or left, the tree at
+ * `root`. They are only searched if some checked radio there names a form.
  */
-export function formsMoved(realm: Realm, node: Node, root: Node): void {
+export function formsMoved(realm: Realm, moved: readonly Node[], root: Node): void {
   if (!realm.radios.anyPointing(root)) return;
   const ids: (string | null)[] = [];
   let visited = 0;
-  for (let at: Node | null = node; at !== null; at = following(at, node)) {
-    visited++;
-    if (isHTML(at, "form")) ids.push(attributeOf(at as Element, "id"));
+  for (const node of moved) {
+    for (let at: Node | null = node; at !== null; at = following(at, node)) {
+      visited++;
+      if (isHTML(at, "form")) ids.push(attributeOf(at as Element, "id"));
+    }
   }
   realm.work(visited, true);
   settlePointing(realm, root, ids);

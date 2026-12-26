@@ -54,7 +54,7 @@ export interface Behaviour {
   attributeChanged(realm: Realm, element: Element, name: string, old: string | null): void;
   inserted(realm: Realm, node: Node): void;
   detached(realm: Realm, node: Node): void;
-  formsMoved(realm: Realm, node: Node, root: Node): void;
+  formsMoved(realm: Realm, moved: readonly Node[], root: Node): void;
   matches(realm: Realm, element: Element, selectors: string): boolean;
   closest(realm: Realm, element: Element, selectors: string): Element | null;
   querySelector(realm: Realm, root: Node, selectors: string): Element | null;

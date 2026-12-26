@@ -648,3 +648,199 @@ describe("INFO-2: the tree is surveyed only when a form has to be looked up", ()
     expect(floating.checked).toBe(false);
   });
 });
+
+/** An environment whose meter adds up the work reported to it. */
+function metered(budget: Partial<DomEnvBudget> = {}): Made & { work(): number } {
+  let work = 0;
+  const meter = { step: (amount: number): void => void (work += amount) };
+  return { ...createDomEnvironment({ window: {}, meter, budget }), work: () => work };
+}
+
+/** Run `task` as a listener, and give back what it threw. */
+function inTask(window: Made, task: () => void): unknown {
+  const button = connect(window, make(window, "div"));
+  let thrown: unknown = null;
+  button.addEventListener("click", () => {
+    try {
+      task();
+    } catch (error) {
+      thrown = error;
+    }
+  });
+  button.click();
+  return thrown;
+}
+
+describe("slice 5 review LOW-1: moving forms is stopped by maxWorkPerTask (CWE-400, CWE-407)", () => {
+  /** 500 nodes, a form, and a radio that names `wanted`. */
+  function page(wanted: string | null): { window: Made; form: any; box: any } {
+    const window = env({ maxWorkPerTask: 5000 });
+    for (let i = 0; i < 500; i++) connect(window, make(window, "i"));
+    const box = connect(window, make(window, "div"));
+    const form = box.appendChild(make(window, "form", { id: "x" }));
+    const attributes: Record<string, string> = { type: "radio", name: "r", checked: "" };
+    if (wanted !== null) attributes.form = wanted;
+    // A second group of the same name, so that the owner has to be looked up.
+    connect(window, make(window, "form", { id: "y" }));
+    connect(window, make(window, "input", { type: "radio", name: "r", form: "y", checked: "" }));
+    connect(window, make(window, "input", attributes));
+    return { window, form, box };
+  }
+
+  const ways: [string, (box: any, form: any) => void][] = [
+    ["removeChild then appendChild", (box, form) => box.appendChild(box.removeChild(form))],
+    ["textContent then appendChild", (box, form) => ((box.textContent = ""), box.appendChild(form))],
+    ["a move", (box, form) => box.parentNode.appendChild(form) && box.appendChild(form)],
+  ];
+
+  it("refuses the loop before a change, leaving the form where it was", () => {
+    for (const [way, move] of ways) {
+      const { window, form, box } = page("x");
+      let done = 0;
+      const thrown = inTask(window, () => {
+        for (; done < 1500; done++) move(box, form);
+      });
+      expect([way, (thrown as DomBudgetError).limit]).toEqual([way, "maxWorkPerTask"]);
+      expect([way, done < 20]).toEqual([way, true]);
+      expect([way, form.isConnected]).toEqual([way, true]);
+    }
+  });
+
+  it("does not refuse it when no radio names a form (negative control)", () => {
+    for (const [way, move] of ways) {
+      const { window, form, box } = page(null);
+      let done = 0;
+      const thrown = inTask(window, () => {
+        for (; done < 200; done++) move(box, form);
+      });
+      expect([way, thrown, done]).toEqual([way, null, 200]);
+    }
+  });
+
+  it("lets a spent task still move a form nothing names (negative control)", () => {
+    for (const [wanted, limit] of [
+      ["x", "maxWorkPerTask"],
+      [null, undefined],
+    ] as const) {
+      for (const [way, move] of ways) {
+        const window = env({ maxWorkPerTask: 100 });
+        const box = connect(window, make(window, "div"));
+        const form = box.appendChild(make(window, "form", { id: "x" }));
+        if (wanted !== null) {
+          connect(window, make(window, "input", { type: "radio", name: "r", form: wanted, checked: "" }));
+        }
+        for (let i = 0; i < 200; i++) connect(window, make(window, "i"));
+        const thrown = inTask(window, () => {
+          expect(() => window.document.querySelector("video")).toThrow("maxWorkPerTask");
+          move(box, form);
+        });
+        expect([way, (thrown as DomBudgetError | null)?.limit]).toEqual([way, limit]);
+      }
+    }
+  });
+
+  it("refuses a form joining or leaving the document from a spent task", () => {
+    const window = env({ maxWorkPerTask: 100 });
+    connect(window, make(window, "input", { type: "radio", name: "r", form: "x", checked: "" }));
+    for (let i = 0; i < 200; i++) connect(window, make(window, "i"));
+    // Deep in its own tree, so that joining is no deeper and measures nothing.
+    const loose = make(window, "form", { id: "x" });
+    let home = make(window, "div", {}, loose);
+    for (let i = 0; i < 6; i++) home = make(window, "div", {}, home);
+    const parent = loose.parentNode;
+    const placed = connect(window, make(window, "form", { id: "x" }));
+    const elsewhere = make(window, "div");
+    const body = window.document.body!; // the getter itself is metered
+    const thrown = inTask(window, () => {
+      expect(() => window.document.querySelector("video")).toThrow("maxWorkPerTask");
+      expect(() => body.appendChild(loose)).toThrow("maxWorkPerTask");
+      expect(() => elsewhere.appendChild(placed)).toThrow("maxWorkPerTask");
+    });
+    expect([thrown, loose.parentNode === parent, placed.parentNode === body]).toEqual([null, true, true]);
+  });
+
+  /** The work of clearing a box of `count` forms that a radio names. */
+  function clearing(count: number): number {
+    const window = metered();
+    const box = connect(window, make(window, "div"));
+    for (let i = 0; i < count; i++) box.appendChild(make(window, "form", { id: "x" }));
+    // Another group of the name, so that each settling surveys the tree.
+    connect(window, make(window, "form", { id: "y" }));
+    connect(window, make(window, "input", { type: "radio", name: "r", form: "y", checked: "" }));
+    const radio = connect(window, make(window, "input", { type: "radio", name: "r", form: "x", checked: "" }));
+    const before = window.work();
+    box.textContent = "";
+    expect([box.firstChild, radio.checked, radio.form]).toEqual([null, true, null]);
+    return window.work() - before;
+  }
+
+  it("settles once when textContent removes many forms", () => {
+    const small = clearing(100);
+    expect(small > 0).toBe(true);
+    expect(clearing(400) < small * 6).toBe(true);
+  });
+
+  it("still settles what the cleared forms held apart (negative control)", () => {
+    const window = env();
+    const box = connect(window, make(window, "div"));
+    box.appendChild(make(window, "form", { id: "a" }));
+    box.appendChild(make(window, "form", { id: "b" }));
+    const radios = ["a", "b"].map((form) =>
+      connect(window, make(window, "input", { type: "radio", name: "r", form, checked: "" })),
+    );
+    expect(radios.map((radio) => radio.checked)).toEqual([true, true]);
+    box.textContent = ""; // both now have no form, so they are one group
+    expect(radios.map((radio) => radio.checked)).toEqual([false, true]);
+  });
+});
+
+describe("slice 5 review INFO-1: any element can take a form's id", () => {
+  function page(): { window: Made; early: any; radios: any[] } {
+    const window = env();
+    const early = connect(window, make(window, "div"));
+    connect(window, make(window, "form", { id: "a" }));
+    const radios = ["a", "b"].map((form) =>
+      connect(window, make(window, "input", { type: "radio", name: "r", form, checked: "" })),
+    );
+    return { window, early, radios };
+  }
+
+  it("re-checks the group when an earlier element takes the id", () => {
+    const { early, radios } = page();
+    expect(radios.map((radio) => radio.checked)).toEqual([true, true]);
+    early.id = "a"; // the first radio now has no form, as the second has none
+    expect(radios.map((radio) => radio.checked)).toEqual([true, false]);
+  });
+
+  it("and when it gives the id up", () => {
+    const { window, early, radios } = page();
+    early.id = "b";
+    const late = connect(window, make(window, "form", { id: "b" })); // hidden behind `early`
+    const inner = late.appendChild(make(window, "input", { type: "radio", name: "r", checked: "" }));
+    expect([radios[1].form, radios[1].checked, inner.checked]).toEqual([null, true, true]);
+    early.removeAttribute("id");
+    expect([radios[1].form, radios[1].checked, inner.checked]).toEqual([late, true, false]);
+  });
+
+  it("refuses the id change once the task is spent, only if a radio names a form", () => {
+    for (const [wanted, limit] of [
+      ["a", "maxWorkPerTask"],
+      [null, undefined],
+    ] as const) {
+      const window = env({ maxWorkPerTask: 100 });
+      const other = connect(window, make(window, "div"));
+      if (wanted !== null) connect(window, make(window, "input", { type: "radio", name: "r", form: wanted, checked: "" }));
+      for (let i = 0; i < 200; i++) connect(window, make(window, "i"));
+      const thrown = inTask(window, () => {
+        try {
+          window.document.getElementById("none"); // unmetered
+          window.document.querySelector("video"); // spends the task
+        } catch {
+          // spent
+        }
+        other.id = "z";
+      });
+      expect((thrown as DomBudgetError | null)?.limit).toBe(limit);
+    }
+  });
+});
