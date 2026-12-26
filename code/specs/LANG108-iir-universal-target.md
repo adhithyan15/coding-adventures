@@ -3,7 +3,7 @@
 **Status:** Draft, 2026-12-25. Spec only. No code has landed for it.
 **Tracks:** #22831 (direction), parent #22579 (validation), #22854 (Tetrad and tiny targets),
 #22858 (front-end isolation), #22859 (swappable engines), #22864 (reverse leaks), #22866
-(optimizer stage), #22890 (performance evidence, §16).
+(optimizer stage), #22890 (performance evidence, §16), #22957 (the main-only reconciliation job).
 **Depends on:** [LANG01](LANG01-interpreter-ir.md),
 [LANG83](LANG83-iir-standard-operation-registry.md),
 [LANG85](LANG85-uniform-dynamic-value-representation.md),
@@ -35,6 +35,35 @@ The instruction set may grow to meet these goals. It grows by the rules in §11.
 
 LANG107 says how to check that IIR does what it claims. This spec says what IIR is meant to become.
 It is written so that validation does not freeze today's limits in place.
+
+## Where checks run
+
+This is the owner's standing CI rule. It governs every check in this spec:
+
+> do not add or remove existing global checks and then move them to run locally. We can catch
+> problems or drifts later or add reconciliation step that runs only on main runs.
+
+| ID | Rule |
+|---|---|
+| CK01 | This spec adds no global check: nothing new runs on every PR, and nothing is scheduled. |
+| CK02 | A heavy or repo-wide check runs locally through a documented script, `code/scripts/iir-*.sh`. |
+| CK03 | Drift is caught by one reconciliation job that runs only on pushes to `main` and on `workflow_dispatch`. It runs the same scripts, reports, and never blocks a PR. #22957 is its home. |
+| CK04 | A check's negative controls run in the same script, so they run in the same job. |
+| CK05 | Per-package `BUILD` tests of a changed package are unaffected. A repo-wide check is not placed in one. |
+| CK06 | Existing heavy, repo-wide every-PR checks move to the same pattern (local script plus the main-only job). The owner confirmed this on 2026-12-25 for `lang_matrix` (#22957). |
+
+The scripts named below are planned. None exists yet.
+
+| Script | Checks |
+|---|---|
+| `code/scripts/iir-ratchets.sh` | FI15 to FI19, the construction counts of §13.1, HL14 |
+| `code/scripts/iir-perturbation.sh` | HL06 to HL09 over the conformance corpus |
+| `code/scripts/iir-swap-drill.sh` | HL10, HL11, HL16 |
+| `code/scripts/iir-translation-validation.sh` | OP09 to OP11 |
+| `code/scripts/iir-perf.sh` | §16 |
+
+A "ratchet" here is a committed baseline that only shrinks. Because it blocks no PR, a count can
+rise on `main`. The job then reports it, and the fix is ordinary follow-up work.
 
 ## 1. Goals and non-goals
 
@@ -487,8 +516,8 @@ ported; the rule is not loosened (LANG107 §2.12).
 | FI15 | A dependency-allowlist check reads the `Cargo.toml` of every front-end crate (`*-iir-compiler`, `twig-ir-compiler`, and their preludes), and counts dev-dependencies from the first ratchet as a separate shrink-only number (FI03, #22858). |
 | FI16 | A lexical detector scans front-end and prelude sources for column names, representation names and `IIRInstr::new`. |
 | FI17 | A test walks each front end's resolved normal and dev-dependency graphs, separately, and fails if either contains a runtime, back-end, GC or engine crate. A direct-dependency check alone would miss a transitive one. |
-| FI18 | FI15 to FI17 are shrink-only ratchets with a committed baseline, like `monkey_patch_policy.py`. A fix lowers its entry in the same change. No count may rise. |
-| FI19 | Each check has a negative control: a planted forbidden dependency, a planted column name and a planted constructor call each fail it. |
+| FI18 | FI15 to FI17 are shrink-only ratchets with a committed baseline, in the style of `monkey_patch_policy.py`. A fix lowers its entry in the same change. No count may rise. They run through `code/scripts/iir-ratchets.sh` and the main-only job (CK02, CK03), not in per-PR CI. |
+| FI19 | Each check has a negative control: a planted forbidden dependency, a planted column name and a planted constructor call each fail it. The controls run in the same script and job (CK04). |
 
 #22858 holds the inventory and the seed counts. Drivers that construct IIR are counted as their own
 category.
@@ -543,9 +572,9 @@ dead code and redundant moves.
 |---|---|
 | OP08 | For every module `m`, the observable contract of the optimized module equals that of `m`: the same outcome, trap kind and code, output bytes and return values. Only the resources used may differ. |
 | OP16 | A pass MUST NOT remove or introduce non-termination. |
-| OP09 | **Translation validation.** The oracle runs before and after each pass and pipeline, on the whole conformance corpus and on generated programs (#22816). |
+| OP09 | **Translation validation.** The oracle runs before and after each pass and pipeline, on the whole conformance corpus and on generated programs (#22816). It runs through `code/scripts/iir-translation-validation.sh` and the main-only job (CK02, CK03). |
 | OP10 | **Perturbation.** Pipeline on, off, each pass alone and random order are perturbation dimensions of the harness (§8.3). |
-| OP11 | **Negative control.** A deliberately miscompiling pass, such as a constant folder that ignores the overflow trap, MUST turn the ledger red. |
+| OP11 | **Negative control.** A deliberately miscompiling pass, such as a constant folder that ignores the overflow trap, MUST turn the ledger red. It runs in the same script and job as OP09 (CK04). |
 
 A pass that removes instructions can change when fuel runs out. That point is already unspecified
 (§8.1).
@@ -669,7 +698,7 @@ output.
 
 | ID | Rule |
 |---|---|
-| HL06 | The conformance harness runs each program under a recorded perturbation seed. |
+| HL06 | The conformance harness runs each program under a recorded perturbation seed. The full perturbation run is `code/scripts/iir-perturbation.sh`, locally and in the main-only job (CK02, CK03). |
 | HL07 | The seed varies the unspecified things that are cheap to vary (table below). |
 | HL08 | Any observable difference is a spec gap or an engine or pass bug. Fix the spec or the code. It enters the ledger as `perturbation-divergent`. |
 | HL09 | Perturbation is injected through options with production defaults. No global flag and no environment variable (LANG107 §7.5). |
@@ -692,7 +721,7 @@ The seed is in the ledger, so regenerating gives the same bytes (LANG107 §4.5).
 
 | ID | Rule |
 |---|---|
-| HL10 | CI runs the whole conformance ledger and every driver test suite with the engine swapped: at least `vm-core` with `iir-semantics`, and `vm-core` with `jit-core`. |
+| HL10 | The swap drill runs the whole conformance ledger and every driver test suite with the engine swapped: at least `vm-core` with `iir-semantics`, and `vm-core` with `jit-core`. It is `code/scripts/iir-swap-drill.sh`, run locally and by the main-only job; it is not a per-PR check (CK01 to CK03). |
 | HL11 | A test that passes on only one engine depends on unspecified behaviour. It is a finding. |
 | HL16 | An engine in the swap set MUST accept every module using only `stable` features. Refusal is allowed only for `experimental` features and published limits. Differences in refusal sets are the only permitted visible difference, and the drill reports them. |
 
@@ -706,7 +735,7 @@ is not a permitted refusal: it is open work against HL16, which #22861 closes.
 |---|---|
 | HL12 | Engine and runtime crates export only contract types: opaque handles, sealed traits and `#[non_exhaustive]` enums. |
 | HL13 | No internal type (`Frame`, `Value`, `FlatHeap`, `LispyValue`) crosses the engine interface. |
-| HL14 | A public-API ratchet keeps a committed list of exported items per crate. The list may shrink. Growth needs a written justification. It has a negative control. |
+| HL14 | A public-API ratchet keeps a committed list of exported items per crate. The list may shrink. Growth needs a written justification. It runs, with its negative control, through `code/scripts/iir-ratchets.sh` and the main-only job (CK02 to CK04). |
 
 Today the surfaces are wide. `vm-core` exports its `frame`, `dispatch`, `value` and `profiler`
 modules (`vm-core/src/lib.rs:42-60`). `twig-vm` re-exports `LispyValue` and `LangBinding`
@@ -1015,7 +1044,8 @@ Ledger rules:
 
 ### 13.1 The front-end ratchet
 
-The ratchets of §6.6 record today's debt and only shrink.
+The ratchets of §6.6 record today's debt and only shrink. They run locally and in the main-only job,
+and block no PR (CK01 to CK03).
 
 1. Add the dependency and lexical checks with today's baseline.
 2. Ship `iir-builder`, and count `IIRInstr::new` and formatted register names per crate.
@@ -1090,7 +1120,7 @@ swappability and optimizer rules; their order follows their blockers, not their 
 | 4 | Wrap and promote ops | registry, all columns, oracle | blocked: #22814 |
 | 4a | P0 overflow trap #22826, with the fold and dead-code fix #22868 in the same PR | `vm-core` checked `add`/`sub`/`mul`/`neg`, `jit-core` fold and DCE; regression tests against `op_conformance` expectations; does not wait for the oracle | blocked: #22867 (LANG107 merge) |
 | 5 | `iir-builder` crate | generated methods, opaque registers, `Type` enum | blocked: #22812 |
-| 6 | Front-end construction ratchet | `IIRInstr::new` and register-name counts | blocked: slice 5 |
+| 6 | Front-end construction ratchet | `IIRInstr::new` and register-name counts; in `iir-ratchets.sh` and the main-only job (#22957) | blocked: slice 5 |
 | 7 | Port Brainfuck and McCarthy Lisp | canonical form unchanged (§5.4) | blocked: slice 5; `interpreter-ir::canon`; #22815 |
 | 8 | Module manifest; typed refusals; type and limit tables | serialised header | blocked: #22812 |
 | 9 | Tetrad IIR front end | replaces `tetrad.move`; a new front end during the pause, under the owner exemption on #22854 | blocked: slices 4, 5 |
@@ -1109,21 +1139,21 @@ swappability and optimizer rules; their order follows their blockers, not their 
 | 21 | Coroutines | G3 | blocked: slice 15 |
 | 22 | Scheme on Twig's lane | rung 3 | blocked: slices 16, 21 |
 | 23 | Late-bound modules and `eval` service | G12, G13 | blocked: pause lift |
-| 24 | Front-end isolation gates (#22858) | FI15 to FI19 with today's baseline; reverse leaks under #22864 | unblocked |
+| 24 | Front-end isolation checks (#22858) | FI15 to FI19 with today's baseline, in `iir-ratchets.sh` and the main-only job (#22957); reverse leaks under #22864 | unblocked |
 | 25a | `IirEngine` contract types (#22859 HL-1) | the trait and its types in `interpreter-ir`; blocks #22814, #22815 | blocked: #22812, #22813 |
 | 25b | Drivers moved onto `IirEngine` (#22859 HL-1) | `run_*` leaves front ends | blocked: slice 25a; #22813 |
-| 26 | Perturbation mode in the harness (#22859 HL-3) | HL06 to HL09 | blocked: slice 25b; #22815 |
-| 27 | Swap drill in CI (#22859 HL-4) | HL10, HL11, HL16 | blocked: slice 25b; #22814; #22815 |
-| 28 | Public-API ratchet (#22859 HL-5) | HL12 to HL14 with today's baseline | unblocked |
+| 26 | Perturbation mode in the harness (#22859 HL-3) | HL06 to HL09; `iir-perturbation.sh` and the main-only job (#22957) | blocked: slice 25b; #22815 |
+| 27 | Swap drill (#22859 HL-4) | HL10, HL11, HL16; `iir-swap-drill.sh` and the main-only job (#22957) | blocked: slice 25b; #22814; #22815 |
+| 28 | Public-API ratchet (#22859 HL-5) | HL12 to HL14 with today's baseline, in `iir-ratchets.sh` and the main-only job (#22957) | unblocked |
 | 29 | `IirPass` interface and pass manager (#22866 OP-1) | OP01 to OP06, OP14 to OP17; lands with #22815 (LANG107 §11) | blocked: #22812, #22813 |
 | 30 | `jit-core` optimizer under the interface (#22866 OP-2) | §7.5; the fold and dead-code fix (OP12, OP13) is bug #22868 and lands earlier, in slice 4a with #22826 | blocked: slice 29 |
-| 31 | Translation-validation tests (#22866 OP-3) | OP09, OP10 | blocked: slice 29; #22814; #22815 |
-| 32 | Miscompiling-pass negative control (#22866 OP-4) | OP11 | blocked: slice 31 |
+| 31 | Translation-validation tests (#22866 OP-3) | OP09, OP10; `iir-translation-validation.sh` and the main-only job (#22957) | blocked: slice 29; #22814; #22815 |
+| 32 | Miscompiling-pass negative control (#22866 OP-4) | OP11, in the same script and job as slice 31 | blocked: slice 31 |
 | PE-0 | JIT capability inventory (#22890) | what `jit-core` compiles, its back ends, ops and fallbacks; which corpus programs get native code (#21482); what diagnostics report today against PE08 | unblocked |
 | PE-1 | Performance evidence rules (#22890) | §16; lands with slice 1 | unblocked |
 | PE-2 | `iir-engine-microbenchmark` crate (#22890) | a composition root: §16.2 to §16.5 over today's entry points, then `IirEngine` | unblocked; the `IirEngine` migration is blocked: slice 25a; the optimizer pair: slice 29; the Tetrad workload: slice 9 |
-| PE-3 | CI evidence and showcase page (#22890) | §16.6 | blocked: PE-2 |
-| PE-4 | Regression watch, advisory (#22890) | §16.7 | blocked: PE-3 |
+| PE-3 | Evidence collection and showcase page (#22890) | §16.6; `iir-perf.sh` and the main-only job (#22957) | blocked: PE-2 |
+| PE-4 | Regression watch, advisory (#22890) | §16.7; in the main-only job (#22957) | blocked: PE-3 |
 
 The pause (LANG107 §9) also covers slices that add a feature, even where the table names only an
 issue. Slice 4 is exempt because an owner decision requires it, and slice 9 by the owner exemption on
@@ -1147,7 +1177,7 @@ The measurement method already exists. This section cites it and adds only what 
 - the `microbenchmark`, `twig-guest-microbenchmark` and `sir-bench` crates under
   `code/packages/rust/`.
 
-The rule IDs PE01 to PE28 here are not the slice labels PE-0 to PE-4 of #22890.
+The rule IDs PE01 to PE30 here are not the slice labels PE-0 to PE-4 of #22890.
 
 ### 16.1 Outside the contract
 
@@ -1189,6 +1219,15 @@ A JIT that silently falls back measures the interpreter twice (#21482). So a spe
 | PE12 | If any JIT sample of a pair is not proven, the pair's verdict is `not-jitted`. It is never published as a speedup, whatever the ratio says. |
 | PE13 | An engine that returns no diagnostics (HL05b permits this) gives `not-jitted`. Missing evidence is never proof. |
 
+**Per tier.** The native JIT tier (LANG109) gives an engine three tiers: interpreter (T0), bytecode
+(T1) and native (T2). Then "compiled" is not enough, and proof is read for each tier. The pairs of
+LANG109 §12 (T1 against T0, T2 against T1, T2 against T0) are each a PE05 or PE06 pair.
+
+| ID | Rule |
+|---|---|
+| PE29 | A steady-state sample is proven for T1 when every entered function has `bytecode_entries > 0` and no interpreted and no native entry. It is proven for T2 when every entered function has `native_entries > 0` and no interpreted and no bytecode entry. The other conditions of PE10 still apply. A cold sample MAY have lower-tier entries from before compilation (PE11). |
+| PE30 | An unproven T1 side gives the pair the verdict `not-bytecode`; an unproven T2 side gives `not-native`. The verdict is reported with the refusal reasons and is never published as a speedup. Both count as `not-jitted` wherever this section names it (PE12, PE22, PE26). |
+
 The minimum fields are these. They are engine-private diagnostics, versioned on their own (§8.2),
 and no program can read them.
 
@@ -1202,6 +1241,19 @@ and no program can read them.
 | `deopts` | function | fallbacks from compiled code to the interpreter |
 | `invalidated` | function | the compiled code was discarded |
 | `compile_time_ns` | function | time spent compiling it |
+
+A tiered engine (LANG109 §12) also reports these. A run whose native tier was off is `not-native`,
+with `run_refusal` as the reason.
+
+| Field | Per | Meaning |
+|---|---|---|
+| `tier` | function | the highest tier that holds the function |
+| `bytecode_entries` | function | calls that ran as bytecode |
+| `native_entries` | function | calls that ran as native code |
+| `compile_time_ns` | function and tier | time spent compiling; for T2, generation, seal and install |
+| `code_bytes` | function | size of the native code |
+| `refusal` | function | why a higher tier refused the function |
+| `run_refusal` | run | why the native tier was off for the run |
 
 `jit-core` already has `is_compiled`, `take_deopt_events` and `cache_stats` (`exec_count`,
 `deopt_count`, `compilation_time_ns`) (`jit-core/src/core.rs:310-345`). That list has no
@@ -1218,7 +1270,8 @@ what is missing.
 | PE16 | Until the oracle (#22814) covers a workload, the expected values committed with the corpus program are used, and the report says so. |
 
 Negative controls prove PE12 and PE15: an engine that never compiles gives `not-jitted`, and an
-engine that answers wrongly gives `void`.
+engine that answers wrongly gives `void`. They are tests of the benchmark crate, and
+`code/scripts/iir-perf.sh` runs them too (CK04).
 
 ### 16.5 Break-even and workloads
 
@@ -1244,14 +1297,15 @@ The initial set is that of #22890 PE-2:
 
 | ID | Rule |
 |---|---|
-| PE21 | Each pair keeps its raw VER07b report, unchanged and replayable, and a VER07x guest envelope. CI stores both as artifacts. As in VER07x, overhead probes are recorded and never subtracted. |
+| PE21 | Each pair keeps its raw VER07b report, unchanged and replayable, and a VER07x guest envelope. The main-only job stores both as artifacts. As in VER07x, overhead probes are recorded and never subtracted. |
 | PE22 | JIT evidence, the oracle check and break-even points go in a versioned record bound to the report's digest. Neither the core report nor the strict envelope gains unknown fields. Where this record says `not-jitted` or `void`, it overrides the report's verdict in every summary. |
-| PE23 | A summary (table and chart) is generated from those artifacts, never edited by hand. For each workload and pair it shows the ratio interval, verdict, break-even point and whether the JIT ran. Slower and unproven results are shown with the rest. |
+| PE23 | A summary (table and chart) is generated from the main-only job's artifacts, never edited by hand. For each workload and pair it shows the ratio interval, verdict, break-even point and whether the JIT ran. Slower and unproven results are shown with the rest. |
 | PE24 | The summary is published as a page that meets [PF02](PF02-every-page-responsive-acceptance.md), and the README links it. |
 | PE25 | Every result is advisory and applies to one workload in one environment. It names the machine, OS, architecture, revision, build profile and compiler. |
 
-PE-3 runs nightly or on demand on Linux x86_64 and macOS arm64 runners. A failed job keeps its
-complete log, not a filtered tail, following the contract of
+Collection runs locally through `code/scripts/iir-perf.sh`, and in the main-only reconciliation job
+(#22957) on Linux x86_64 and macOS arm64 runners. Nothing runs it per PR or nightly. A failed job
+keeps its complete log, not a filtered tail, following the contract of
 [VER07z](VER07z-microbenchmark-ci-evidence.md) (which is written for one repeated test step).
 
 ### 16.7 Regression watch
@@ -1259,5 +1313,5 @@ complete log, not a filtered tail, following the contract of
 | ID | Rule |
 |---|---|
 | PE26 | A workload's verdict class drops when it leaves `faster` (for example to `equivalent`, `inconclusive` or `not-jitted`), or becomes `slower`. Only runs of the same pair on the same runner class are compared. |
-| PE27 | A drop that a fresh confirmation run repeats files a P2 issue with both reports. |
-| PE28 | The watch never blocks a PR (PE04). |
+| PE27 | The main-only job compares its run with an earlier one. A drop that a fresh confirmation run repeats files a P2 issue with both reports. |
+| PE28 | The watch never blocks a PR (PE04, CK03). |
