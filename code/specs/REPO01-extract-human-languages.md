@@ -382,15 +382,17 @@ each package's tests and `CHANGELOG.d`:
   - `paint-vm-svg`:
     - 3,000 typed scenes render well-formed or are refused deliberately,
       with output bounded by input size;
-    - over 6,000 scenes, every `filter` and `clip-path` is one `url(#id)` to
-      an id the SVG defines;
+    - over 6,000 scenes, every `filter` and `clip-path` is one `url(#id)`
+      that resolves to the right kind of definition, defined once;
     - 3,000 corrupted scenes never yield malformed output;
     - 3,000 caller strings round-trip exactly.
   - `paint-vm`:
     - routing in painter's order over 2,000 scenes;
     - an exact nesting limit;
     - an exact work limit, including 60 levels of shared children (2^60
-      leaves) refused after 2^20 dispatches;
+      leaves) refused after 2^20 dispatches, and size charged as well as
+      count (shared 1000-command paths are refused);
+    - `deepEqual` and `patch()` bounded, equal values included;
     - `patch()` deletions and insertions over 2,000 pairs.
   - `pixel-container`:
     - 5,000 round trips;
@@ -401,10 +403,12 @@ each package's tests and `CHANGELOG.d`:
 - *Found and fixed*:
   - Unbounded nesting and self-containing scenes overflowed the stack. The VM
     now refuses them with `NestingTooDeepError`.
-  - Total work was unbounded for scenes that share children. Renders and
-    `deepEqual` now have budgets, enforced by `SceneTooLargeError`.
-  - Layer and clip ids could break out of `url(...)`, or collide with
-    generated ids. They must now be plain names.
+  - Total work was unbounded for scenes that share children. Renders,
+    `deepEqual` and `patch()` now have budgets that count size as well as
+    instructions, enforced by `SceneTooLargeError`.
+  - Layer, clip and gradient ids could break out of `url(...)`, or collide
+    with each other or with generated ids. They must now be plain names,
+    unique within one SVG.
   - Characters XML cannot carry made the SVG malformed. They are now refused
     by field and code point.
   - Forbidden glyph references are no longer written.
@@ -420,8 +424,8 @@ each package's tests and `CHANGELOG.d`:
 
   | package | tests | lines | branches |
   |---|---|---|---|
-  | `paint-vm-svg` | 118 | 100% | 99.05% (was 90.76%) |
-  | `paint-vm` | 59 | 100% | 99.03% |
+  | `paint-vm-svg` | 125 | 100% | 99.15% (was 90.76%) |
+  | `paint-vm` | 64 | 100% | 99.15% |
   | `pixel-container` | 32 | 100% | 100% |
   | `paint-instructions` | 69 | 100% | 100% |
 - *Dependents*: every library that depends on `pixel-container` still
@@ -429,8 +433,9 @@ each package's tests and `CHANGELOG.d`:
   `path-raster`, and `diagram-to-paint`. The canvas and ASCII backends pass
   against the changed VM. The three programs that depend on `pixel-container`
   were not run.
-- *Security review*: passed. Its three LOW findings are fixed above, each
-  with a negative control.
+- *Security review*: rounds 1 and 2 passed. Their seven LOW findings are
+  fixed above, each with a negative control. The canvas backend does not
+  yet charge its instructions' sizes; it bounds instruction count only.
 - *Still open*:
   - the macOS and Windows runs;
   - capability declarations (`pixel-container` has no
