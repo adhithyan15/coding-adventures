@@ -614,11 +614,24 @@ The `inventory` command lists test-only names separately.
 
 ### Known limits
 
-The gate reads manifests and quoted import specifiers. It does not detect a
-computed import (`require("a" + "b")`), a release script that copies files out
-of `node_modules`, a Python application bundled together with its installed dev
-group, or a third-party crate's own transitive dependencies (which it never
-listed). Reviewers own those.
+The gate reads manifests, `package.json` scripts and quoted import specifiers.
+It does not detect:
+
+- npm: a computed import (`require("a" + "b")`), a dev dependency named only
+  by a JSON config, a `BUILD` file or a workflow step that runs or copies it
+  into an artifact, or shipping code importing another package's test
+  directory;
+- Cargo: a build script or `cargo --config` flag that reaches a marker crate
+  outside the dependency graph, or features a dev-dependency switches on in a
+  third-party crate that also ships;
+- Python: an application deployed with its dev group installed, or
+  dependencies declared only in tool-specific tables the gate never read;
+- anywhere: a third-party crate's own transitive dependencies, which the
+  inventory never listed.
+
+A test-only name already on the allowlist keeps its entry, so moving it into a
+shipping table still passes without review until the entry is removed. Removing
+those entries is a follow-up.
 
 ## Sequencing
 
