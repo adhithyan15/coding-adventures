@@ -405,6 +405,14 @@ no other writer can exist.
 The Rust implementation provides `abandon_pending_at`. The TypeScript, Python,
 Go, Ruby, and Elixir ports do not yet; that work is tracked in issue #22754.
 
+The Rust, TypeScript, and Python epoch-activation stores also have a
+`commit_reserved` step that publishes with the reservation. The Go, Ruby, and
+Elixir stores have only reserve and abandon, with no commit step. In those ports
+the sequence-scoped abandon (`AbandonPendingAt` in Go) is the only recovery
+operation. A `false` result still does not mean "not published", so the
+publisher MUST check the slot at its sequence before publishing the payload
+again.
+
 ---
 
 ## Crash and concurrency outcomes
