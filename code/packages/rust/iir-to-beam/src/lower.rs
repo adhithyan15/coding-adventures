@@ -4369,6 +4369,14 @@ pub fn lower_iir_to_beam(
                 // Return without a value.  BEAM `return` always returns x0,
                 // but the caller is expected to ignore it for void functions.
                 "ret_void" => {
+                    // `return` hands x0 to the caller, which moves it into a
+                    // register and counts it as a GC root. Left unwritten it
+                    // holds whatever term was there last, possibly one that a
+                    // collection has since moved (`beam_validator`:
+                    // `uninitialized_reg`). Nil is an immediate, always safe.
+                    instrs.push(BEAMInstruction::new(OP_MOVE, vec![
+                        BEAMOperand::a(0), BEAMOperand::x(0),
+                    ]));
                     // Tear down the stack frame before returning.
                     if n_yregs > 0 {
                         instrs.push(BEAMInstruction::new(OP_DEALLOCATE, vec![
