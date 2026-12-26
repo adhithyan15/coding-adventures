@@ -118,7 +118,7 @@ enum EmitMode {
     Intel8008Bin,
     /// Flat `.bin` of little-endian 32-bit ARMv7-A (A32) instruction
     /// words via `iir-to-armv7`.  Cross-platform.  Downstream
-    /// consumers: the in-tree `arm-simulator`, `qemu-arm`,
+    /// consumers: the in-tree `arm7tdmi-simulator`, `qemu-arm`,
     /// `objcopy` + a phone-class Linux linker, or a Cortex-A7/A8/A9-
     /// era SoC flash loader.  Phone-class target — billions of
     /// deployed silicon units.
@@ -371,7 +371,7 @@ Options:
                                               → flat .bin of little-endian 32-bit
                                                 ARMv7-A instruction words via
                                                 iir-to-armv7; cross-platform; load
-                                                into arm-simulator, qemu-arm, or
+                                                into arm7tdmi-simulator, qemu-arm, or
                                                 objcopy + a phone-class Linux linker
                                                 (Cortex-A7/A8/A9-era SoCs)
                              intel4004 | i4004 | 4004
@@ -520,7 +520,7 @@ fn dispatch(
     // 32-bit A32 word to little-endian bytes (ARM's default endian
     // on every modern Linux/Android/qemu setup).  No linker, no
     // host gating (an ARM Cortex-A class CPU isn't a common dev
-    // host; downstream is always arm-simulator, qemu-arm, or a
+    // host; downstream is always arm7tdmi-simulator, qemu-arm, or a
     // phone-class Linux board).
     if emit == EmitMode::Armv7Bin {
         return lang_aot::compile_file_to_armv7_bin(input, output, language())
