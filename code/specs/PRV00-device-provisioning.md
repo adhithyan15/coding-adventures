@@ -479,8 +479,23 @@ Reachability`. It is implemented over `WifiStation` / `WifiFullMacPort`
 (RAD00) and an IP stack, or over an operating system's network service. An
 adapter passes SSID and passphrase as values, never through a shell or a command
 line. It joins at the requested security or higher, never lower, and reports the
-level actually negotiated (RAD-F5, RAD-P8). A candidate is never written to the
-operating system's persistent configuration before commit.
+level actually negotiated (RAD-F5, RAD-P8).
+
+**The network and the result.** The radio port (RAD02) names a network by its
+SSID **and the `hidden` flag** (`NetworkId`), so a hidden network is joined as
+one. It ends every accepted join in exactly one of `Joined` or
+`JoinFailed { reason, confidence }`. The reasons are those of section 12 that a
+join can give: `NetworkNotFound`, `WrongCredentials`,
+`SecurityModeUnsupported`, `ApRejected`, `ApCapacity` and `WeakSignal`.
+A join whose security result is **Unknown** or below the minimum, or a WPA3 join
+without protected management frames, is `JoinFailed`
+(`SecurityModeUnsupported`), and **the link is never up**: no frame and no
+address configuration passes over it.
+
+**Only the credential store persists credentials** (PRV-P21). Neither the
+operating system's network service nor a vendor radio driver may keep a
+candidate or a committed credential; an adapter configures that off, and where it
+cannot, it is not used.
 
 A captive portal or a filtered network is not a failure unless `Reachability`
 was required: it is the warning `NoInternet` or `CaptivePortalSuspected`.
@@ -661,7 +676,7 @@ Each row is tested twice with fakes: **handling** while the fault is on, and
 | PF-N1 | loss, interference, collisions, partition on the BLE or Wi-Fi channel | retransmit or typed timeout | heal: completes |
 | PF-N2 | network absent; passphrase wrong | `NetworkNotFound`; `WrongCredentials` | old network restored; correct input joins |
 | PF-N3 | forged deauthentication; access point moves channel or reboots | `LinkLost` or stage error; rollback | retry works |
-| PF-N4 | access point offers weaker security than asked | `SecurityModeUnsupported` | a matching one joins |
+| PF-N4 | access point offers weaker security than asked; the result is unknown; WPA3 without protected management frames | `JoinFailed` (`SecurityModeUnsupported`); link never up | a matching one joins |
 | PF-N5 | radio or firmware reset at each stage | `RadioFault`; epoch ends; rollback | radio reinitialised; old network restored |
 | PF-N6 | device's own access point and join share one radio, channel forced to change | client may drop (PF-T10) | report collected later |
 | PF-N7 | old network gone when rolling back | `RestoreFailed`; credentials kept | retried; returns when the network does |
@@ -722,14 +737,14 @@ Each is a test with a `cfg(test)` mutant in the crate that must make it fail.
 | PRV-P18 | at most one session; others are refused without disturbing it | second `Hello` replaces the first |
 | PRV-P19 | nothing heard on a transport opens a window | `Hello` arms a provisioned device |
 | PRV-P20 | at most one commit per txn; `Apply` is idempotent | rejoins on duplicate `Apply` |
-| PRV-P21 | no candidate is persisted before `Commit` | store written at `Apply` |
+| PRV-P21 | no candidate is persisted before `Commit`, and no operating system or vendor driver persists any credential | store written at `Apply`; the system profile is saved |
 | PRV-P22 | without a `Commit` in time, the old configuration is restored | timer reset by any request |
 | PRV-P23 | every operation ends with exactly one outcome | outcome repeated on a late reply |
 | PRV-P24 | an unanswered `Commit` is `InDoubt` and nothing is retried across sessions | re-applies automatically |
 | PRV-P25 | after a power cut at any store step the configuration is old or new | overwrites the current slot |
 | PRV-P26 | factory reset never resurrects older credentials | erases the newest slot first |
 | PRV-P27 | blank or corrupt storage is never read as empty | bad checksum treated as blank; blank read as empty |
-| PRV-P28 | the join is never weaker than the requested security | falls back to WPA2 |
+| PRV-P28 | the join is never weaker than the requested security, and a failed security result never brings the link up | falls back to WPA2; `Unknown` accepted; WPA3 without protected management frames accepted |
 | PRV-P29 | every wait ends by its deadline and count | unbounded retry |
 | PRV-P30 | a forward clock jump never extends a window or the fail-safe | jump treated as time not passed, restarting the timer |
 | PRV-P31 | no secret, SSID or passphrase appears in any error, `Debug` text, trace or unauthenticated byte | derived `Debug` |
