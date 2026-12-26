@@ -930,3 +930,53 @@ speed comparison has been run.
   every moved subtree.
 - A selector method called with no argument throws `TypeError`, as WebIDL has
   it; `undefined` passed explicitly is the text `undefined`.
+
+## Amendments from slice 6
+
+Building style, the parser and the serializer changed or settled this spec as
+follows.
+
+**Style (§6.5).**
+
+- The `style` attribute is the only store. `element.style` reads it and
+  rewrites it in `name: value;` form. A declaration that is malformed, or names
+  no known property, is skipped.
+- Named accessors exist for a fixed list of CSS properties and for `--custom`
+  names through `setProperty`. Another name is an ordinary expando, as in a
+  browser. Only `setProperty` and `getPropertyValue` are built: no
+  `removeProperty`, `cssText`, `length` or priority getter.
+- Values are kept **as written**. There is no conversion (`#000` stays `#000`,
+  `0` stays `0`), no value checking and no shorthand expansion (`margin` does
+  not set `marginTop`). A value that could end its declaration (`;`, `!`,
+  braces, an unclosed quote or bracket) is ignored.
+- `getComputedStyle` is read-only and live. `visibility` **inherits** from the
+  nearest ancestor that sets it, because Testing Library asks only the element
+  itself. A pseudo-element answers `""` to everything.
+
+**Parser (§6.4).**
+
+- BR04's brick B2 parser was not found in `dom-port`, so the parser is
+  `dom-env`'s own.
+- `&nbsp;` is a sixth named entity, since the serializer writes it.
+- Also refused, beyond §6.4's list: `applet`, `body`, `frame`, `frameset`,
+  `head`, `html`, `math`, `noembed`, `noframes`, `noscript`, `plaintext`,
+  `xmp`. A refusal is `DomRefusedError`; malformed input is `DomSyntaxError`.
+- Valueless attributes and `<br/>` are accepted. `textarea` and `title` content
+  is text. Nesting is taken as written: no `tbody` is added and no `<p>` is
+  closed early.
+- A void element, or `style`, `iframe`, `textarea`, `title` and the other
+  refused elements, takes no `innerHTML` except `""`.
+- New limits: `maxMarkupBytes` 1 MiB; `maxStyleDeclarations` 1,024;
+  `maxMarkupFormReferences` 1,000 elements with a `form` attribute per string,
+  because radios naming a form are compared pair by pair (CWE-407).
+
+**Serializer.** `<` and `>` are escaped in attribute values, as the HTML
+standard now does, and text inside `style` elements is escaped too, which a
+browser does not do. Comment data that would end its comment early is escaped.
+`outerHTML` has no setter.
+
+**Tree.** `Comment` extends a new `CharacterData` class with `Text`. There is
+no `createComment`: only the parser makes one.
+
+**Radios.** Arriving together, they are settled together. Outside a document a
+`form` attribute names nothing, so moving forms there settles nothing.
