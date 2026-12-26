@@ -34,10 +34,15 @@ zigbee-security / thread-security
     |
     v
 ieee802154-security
-    |
-    v
-ieee802154-core
+    |               |
+    v               v
+ieee802154-core   aes-ccm
 ```
+
+The CCM* mode itself is not implemented here: it is the `aes-ccm` crate, which
+runs on the fixed-work AES block and checks the MIC in constant time. This
+crate chooses the nonce and says which bytes are the header and which the
+payload.
 
 This package is still pure computation. It does not know about radios, files,
 Vault, or OS services.

@@ -23,8 +23,7 @@ pub use counters::{
 pub use replay::IncomingReplayGuard;
 pub use seal::{seal_frame, seal_zigbee, OutgoingHeader, SealError};
 
-use coding_adventures_aes::aes128_encrypt_block_fixed;
-use coding_adventures_ct_compare::ct_eq;
+use coding_adventures_aes_ccm::{AesCcm, SecurityLevel as CcmLevel};
 use coding_adventures_zeroize::{Zeroize, Zeroizing};
 use ieee802154_core::{
     Address, AuxiliarySecurityHeader, FrameCounter, FrameType, FrameVersion, KeyIdentifier,
@@ -36,9 +35,6 @@ use std::fmt;
 use hazmat::{build_ccm_star_nonce, CcmStarNonce, CcmStarOutput, NonceLayout};
 
 pub const AES_128_KEY_LEN: usize = 16;
-const AES_BLOCK_LEN: usize = 16;
-const CCM_L: usize = 2;
-const CCM_L_PRIME: u8 = (CCM_L as u8) - 1;
 
 /// What a received frame's security header says. It describes input; it is not
 /// a licence to send, and it cannot be cloned:
@@ -230,6 +226,10 @@ impl SecuredFrameParts {
 
 /// CCM* without any policy. Callers are [`seal_frame`], [`seal_zigbee`] and
 /// [`hazmat`]; each is responsible for the nonce being fresh.
+///
+/// The mode itself is the `aes-ccm` brick. It decides which bytes are CCM*'s
+/// message and which are associated data: at a level that does not encrypt,
+/// header and payload are **both** associated data and the message is empty.
 fn ccm_seal(
     key: &Aes128Key,
     nonce: CcmStarNonce,
@@ -238,24 +238,35 @@ fn ccm_seal(
     security_level: SecurityLevel,
 ) -> Result<CcmStarOutput, SecurityError> {
     let mic_len = security_level.mic_len();
-    validate_mic_len(mic_len)?;
-
     validate_message_len(plaintext.len())?;
+    validate_mic_input(authenticated_data.len(), plaintext.len(), security_level)?;
 
-    let mic = if mic_len == 0 {
-        Vec::new()
-    } else {
-        let (a, m) = ccm_inputs(authenticated_data, plaintext, security_level);
-        encrypted_mic(key, nonce, &a, m, security_level, mic_len)?.to_vec()
-    };
+    // Wiped if anything below fails; it leaves only once it is protected.
+    let mut payload = Zeroizing::new(plaintext.to_vec());
+    let mut mic = vec![0; mic_len];
+    // Level `None` protects nothing and has no counterpart in the brick.
+    if let Some(level) = ccm_level(security_level) {
+        AesCcm::new(key.expose_for_crypto())
+            .seal_level(
+                level,
+                nonce.as_bytes(),
+                authenticated_data,
+                &mut payload,
+                &mut mic,
+            )
+            .map_err(ccm_error)?;
+        // Unit tests only: put back the defect of #23719, so that the test
+        // which must notice it can be seen to notice it.
+        #[cfg(test)]
+        if !level.encrypts() && tests::PAYLOAD_IS_MESSAGE.with(std::cell::Cell::get) {
+            tests::payload_as_message(key, nonce, authenticated_data, &payload, level, &mut mic)?;
+        }
+    }
 
-    let payload = if security_level.encrypts() {
-        ctr_crypt(key, nonce, plaintext)?
-    } else {
-        plaintext.to_vec()
-    };
-
-    Ok(CcmStarOutput { payload, mic })
+    Ok(CcmStarOutput {
+        payload: std::mem::take(&mut *payload),
+        mic,
+    })
 }
 
 fn ccm_open(
@@ -267,32 +278,62 @@ fn ccm_open(
     security_level: SecurityLevel,
 ) -> Result<Vec<u8>, SecurityError> {
     let mic_len = security_level.mic_len();
-    validate_mic_len(mic_len)?;
     if mic.len() != mic_len {
         return Err(SecurityError::InvalidMicLength {
             expected: mic_len,
             actual: mic.len(),
         });
     }
-
     validate_message_len(encrypted_payload.len())?;
+    validate_mic_input(
+        authenticated_data.len(),
+        encrypted_payload.len(),
+        security_level,
+    )?;
 
-    // Wiped if authentication fails below; handed to the caller only after.
-    let mut plaintext = Zeroizing::new(if security_level.encrypts() {
-        ctr_crypt(key, nonce, encrypted_payload)?
-    } else {
-        encrypted_payload.to_vec()
-    });
-
-    if mic_len != 0 {
-        let (a, m) = ccm_inputs(authenticated_data, &plaintext, security_level);
-        let expected = encrypted_mic(key, nonce, &a, m, security_level, mic_len)?;
-        if !ct_eq(&expected, mic) {
-            return Err(SecurityError::AuthenticationFailed);
-        }
+    // The brick decrypts in place only after the MIC matched.
+    let mut payload = Zeroizing::new(encrypted_payload.to_vec());
+    if let Some(level) = ccm_level(security_level) {
+        let ccm = AesCcm::new(key.expose_for_crypto());
+        let outcome = if mic_len == 0 {
+            ccm.decrypt_unauthenticated(nonce.as_bytes(), &mut payload)
+        } else {
+            ccm.open_level(
+                level,
+                nonce.as_bytes(),
+                authenticated_data,
+                &mut payload,
+                mic,
+            )
+        };
+        outcome.map_err(ccm_error)?;
     }
 
-    Ok(std::mem::take(&mut *plaintext))
+    Ok(std::mem::take(&mut *payload))
+}
+
+/// The brick's name for a level; `None` for level 0.
+fn ccm_level(security_level: SecurityLevel) -> Option<CcmLevel> {
+    CcmLevel::from_bits(security_level_bits(security_level))
+}
+
+/// Lengths and the MIC buffer are checked before the brick is called, so the
+/// one failure left is a MIC that does not match. Anything else would be a
+/// defect here, and is refused the same way.
+fn ccm_error<E>(_: E) -> SecurityError {
+    SecurityError::AuthenticationFailed
+}
+
+/// The two-byte limit on authenticated data applies where a MIC is computed.
+fn validate_mic_input(
+    header_len: usize,
+    message_len: usize,
+    security_level: SecurityLevel,
+) -> Result<(), SecurityError> {
+    if security_level.mic_len() == 0 {
+        return Ok(());
+    }
+    validate_lengths(header_len, message_len, security_level)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -572,22 +613,6 @@ fn security_level_bits(security_level: SecurityLevel) -> u8 {
     }
 }
 
-/// CCM*'s two inputs. When a level does not encrypt, the standard moves the
-/// message into the authenticated data `a` and leaves the message `m` empty,
-/// which changes the length encoded in the first CBC-MAC block.
-fn ccm_inputs<'m>(
-    authenticated_data: &[u8],
-    message: &'m [u8],
-    security_level: SecurityLevel,
-) -> (Zeroizing<Vec<u8>>, &'m [u8]) {
-    let (a, m): (Vec<u8>, &'m [u8]) = if security_level.encrypts() {
-        (authenticated_data.to_vec(), message)
-    } else {
-        ([authenticated_data, message].concat(), &[])
-    };
-    (Zeroizing::new(a), m)
-}
-
 /// Refuse what CCM* cannot encode, from lengths alone, so that a sender can
 /// check before it commits a counter. `header_len` counts everything sent in
 /// the clear before `message_len` bytes; without encryption the message is
@@ -691,185 +716,104 @@ fn reject_reserved_bits(
     Ok(())
 }
 
-/// The one door from this crate into AES. It takes the fixed-work entry point
-/// (no secret-indexed table lookups, no allocation) and wipes its output when
-/// the caller is done with it: keystream and CBC-MAC state are secrets too.
-fn encrypt_secret_block(
-    key: &Aes128Key,
-    block: &[u8; AES_BLOCK_LEN],
-) -> Zeroizing<[u8; AES_BLOCK_LEN]> {
-    let mut output = Zeroizing::new([0u8; AES_BLOCK_LEN]);
-    aes128_encrypt_block_fixed(block, key.expose_for_crypto(), &mut output);
-    output
-}
-
-fn encrypted_mic(
-    key: &Aes128Key,
-    nonce: CcmStarNonce,
-    authenticated_data: &[u8],
-    plaintext: &[u8],
-    security_level: SecurityLevel,
-    mic_len: usize,
-) -> Result<Zeroizing<Vec<u8>>, SecurityError> {
-    let tag = cbc_mac(
-        key,
-        nonce,
-        authenticated_data,
-        plaintext,
-        security_level,
-        mic_len,
-    )?;
-    let s0 = encrypt_secret_block(key, &counter_block(nonce, 0));
-    Ok(Zeroizing::new(
-        tag.iter()
-            .zip(s0.iter())
-            .map(|(tag_byte, stream_byte)| tag_byte ^ stream_byte)
-            .collect(),
-    ))
-}
-
-fn cbc_mac(
-    key: &Aes128Key,
-    nonce: CcmStarNonce,
-    authenticated_data: &[u8],
-    plaintext: &[u8],
-    security_level: SecurityLevel,
-    mic_len: usize,
-) -> Result<Zeroizing<Vec<u8>>, SecurityError> {
-    let input = ccm_mac_input(
-        nonce,
-        authenticated_data,
-        plaintext,
-        security_level,
-        mic_len,
-    )?;
-
-    let mut x = Zeroizing::new([0u8; AES_BLOCK_LEN]);
-    for chunk in input.as_chunks::<AES_BLOCK_LEN>().0 {
-        let mut xored = Zeroizing::new(*x);
-        for (byte, input_byte) in xored.iter_mut().zip(chunk) {
-            *byte ^= input_byte;
-        }
-        x = encrypt_secret_block(key, &xored);
-    }
-
-    Ok(Zeroizing::new(x[..mic_len].to_vec()))
-}
-
-/// Everything CBC-MAC reads, as one wiped buffer of whole blocks:
-/// `B0 | L(a) a, zero padded | m, zero padded`. It holds plaintext, so it is
-/// sized up front: growing it would leave unwiped copies behind.
-fn ccm_mac_input(
-    nonce: CcmStarNonce,
-    authenticated_data: &[u8],
-    plaintext: &[u8],
-    security_level: SecurityLevel,
-    mic_len: usize,
-) -> Result<Zeroizing<Vec<u8>>, SecurityError> {
-    if plaintext.len() > u16::MAX as usize {
-        return Err(SecurityError::MessageTooLong {
-            len: plaintext.len(),
-        });
-    }
-    let b0 = b0_block(
-        nonce,
-        !authenticated_data.is_empty(),
-        plaintext.len(),
-        security_level,
-        mic_len,
-    )?;
-    let encoded = if authenticated_data.is_empty() {
-        Vec::new()
-    } else {
-        encode_authenticated_data(authenticated_data)?
-    };
-    let padded = |len: usize| len.div_ceil(AES_BLOCK_LEN) * AES_BLOCK_LEN;
-    let a_end = AES_BLOCK_LEN + padded(encoded.len());
-    let mut input = Zeroizing::new(vec![0u8; a_end + padded(plaintext.len())]);
-    input[..AES_BLOCK_LEN].copy_from_slice(&b0);
-    input[AES_BLOCK_LEN..AES_BLOCK_LEN + encoded.len()].copy_from_slice(&encoded);
-    input[a_end..a_end + plaintext.len()].copy_from_slice(plaintext);
-    Ok(input)
-}
-
-fn b0_block(
-    nonce: CcmStarNonce,
-    has_authenticated_data: bool,
-    message_len: usize,
-    security_level: SecurityLevel,
-    mic_len: usize,
-) -> Result<[u8; AES_BLOCK_LEN], SecurityError> {
-    if message_len > u16::MAX as usize {
-        return Err(SecurityError::MessageTooLong { len: message_len });
-    }
-
-    let mut block = [0u8; AES_BLOCK_LEN];
-    block[0] = b0_flags(has_authenticated_data, security_level, mic_len)?;
-    block[1..14].copy_from_slice(nonce.as_bytes());
-    block[14..16].copy_from_slice(&(message_len as u16).to_be_bytes());
-    Ok(block)
-}
-
-fn b0_flags(
-    has_authenticated_data: bool,
-    security_level: SecurityLevel,
-    mic_len: usize,
-) -> Result<u8, SecurityError> {
-    validate_mic_len(mic_len)?;
-    let adata = if has_authenticated_data { 0x40 } else { 0x00 };
-    let mic_bits = if mic_len == 0 {
-        0
-    } else {
-        (((mic_len - 2) / 2) as u8) << 3
-    };
-    Ok(adata | mic_bits | CCM_L_PRIME | ccm_star_auth_only_bit(security_level))
-}
-
-fn ccm_star_auth_only_bit(_security_level: SecurityLevel) -> u8 {
-    0
-}
-
-fn encode_authenticated_data(authenticated_data: &[u8]) -> Result<Vec<u8>, SecurityError> {
-    validate_authenticated_len(authenticated_data.len())?;
-
-    let mut encoded = Vec::with_capacity(2 + authenticated_data.len());
-    encoded.extend_from_slice(&(authenticated_data.len() as u16).to_be_bytes());
-    encoded.extend_from_slice(authenticated_data);
-    Ok(encoded)
-}
-
-fn ctr_crypt(key: &Aes128Key, nonce: CcmStarNonce, input: &[u8]) -> Result<Vec<u8>, SecurityError> {
-    let mut output = Vec::with_capacity(input.len());
-    for (block_index, chunk) in input.chunks(AES_BLOCK_LEN).enumerate() {
-        let counter = (block_index + 1) as u16;
-        let stream = encrypt_secret_block(key, &counter_block(nonce, counter));
-        for (i, byte) in chunk.iter().enumerate() {
-            output.push(byte ^ stream[i]);
-        }
-    }
-    Ok(output)
-}
-
-fn counter_block(nonce: CcmStarNonce, counter: u16) -> [u8; AES_BLOCK_LEN] {
-    let mut block = [0u8; AES_BLOCK_LEN];
-    block[0] = CCM_L_PRIME;
-    block[1..14].copy_from_slice(nonce.as_bytes());
-    block[14..16].copy_from_slice(&counter.to_be_bytes());
-    block
-}
-
-fn validate_mic_len(mic_len: usize) -> Result<(), SecurityError> {
-    match mic_len {
-        0 | 4 | 8 | 16 => Ok(()),
-        other => Err(SecurityError::UnsupportedMicLength(other)),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::hazmat::{ccm_star_decrypt, ccm_star_encrypt, CCM_STAR_NONCE_LEN};
     use ieee802154_core::{AddressMode, FrameControl, KeyIdentifierMode, SecurityControl};
+
+    std::thread_local! {
+        /// The deliberate defect, off by default and per thread.
+        pub(super) static PAYLOAD_IS_MESSAGE: std::cell::Cell<bool> =
+            const { std::cell::Cell::new(false) };
+    }
+
+    /// The defect of #23719: a MIC-only level computed as if the payload were
+    /// CCM*'s message and only the header its associated data. That is the
+    /// encrypting level with the same MIC length, ciphertext thrown away.
+    pub(super) fn payload_as_message(
+        key: &Aes128Key,
+        nonce: CcmStarNonce,
+        authenticated_data: &[u8],
+        plaintext: &[u8],
+        level: CcmLevel,
+        mic: &mut [u8],
+    ) -> Result<(), SecurityError> {
+        let swapped = match level.mic_len() {
+            4 => CcmLevel::EncMic32,
+            8 => CcmLevel::EncMic64,
+            _ => CcmLevel::EncMic128,
+        };
+        let mut discarded = Zeroizing::new(plaintext.to_vec());
+        AesCcm::new(key.expose_for_crypto())
+            .seal_level(
+                swapped,
+                nonce.as_bytes(),
+                authenticated_data,
+                &mut discarded,
+                mic,
+            )
+            .map_err(ccm_error)
+    }
+
+    /// The Annex C secured beacon (MIC-64), header and payload apart.
+    fn annex_beacon_mic() -> Vec<u8> {
+        let key = Aes128Key::new([
+            0xc0, 0xc1, 0xc2, 0xc3, 0xc4, 0xc5, 0xc6, 0xc7, 0xc8, 0xc9, 0xca, 0xcb, 0xcc, 0xcd,
+            0xce, 0xcf,
+        ]);
+        let nonce = CcmStarNonce::new([
+            0xac, 0xde, 0x48, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x05, 0x02,
+        ]);
+        let header = [
+            0x08, 0xd0, 0x84, 0x21, 0x43, 0x01, 0x00, 0x00, 0x00, 0x00, 0x48, 0xde, 0xac, 0x02,
+            0x05, 0x00, 0x00, 0x00,
+        ];
+        let payload = [0x55, 0xcf, 0x00, 0x00, 0x51, 0x52, 0x53, 0x54];
+        ccm_star_encrypt(&key, nonce, &header, &payload, SecurityLevel::Mic64)
+            .unwrap()
+            .mic
+    }
+
+    /// Swapping CCM*'s message and associated data must not go unnoticed.
+    #[test]
+    fn annex_beacon_mic_catches_a_payload_passed_as_the_message() {
+        let published = [0x22, 0x3b, 0xc1, 0xec, 0x84, 0x1a, 0xb5, 0x53];
+        assert_eq!(annex_beacon_mic(), published);
+
+        PAYLOAD_IS_MESSAGE.with(|on| on.set(true));
+        let flawed = annex_beacon_mic();
+        PAYLOAD_IS_MESSAGE.with(|on| on.set(false));
+        assert_ne!(flawed, published);
+    }
+
+    #[test]
+    fn an_over_long_authenticated_input_is_refused_only_where_a_mic_is_computed() {
+        let key = Aes128Key::new([0; AES_128_KEY_LEN]);
+        let nonce = CcmStarNonce::new([0; CCM_STAR_NONCE_LEN]);
+        let header = vec![0; 0xff00];
+        let expected = SecurityError::AuthenticatedDataTooLong { len: 0xff00 };
+
+        assert_eq!(
+            ccm_star_encrypt(&key, nonce, &header, b"", SecurityLevel::Mic32),
+            Err(expected.clone())
+        );
+        assert_eq!(
+            ccm_star_decrypt(&key, nonce, &header, b"", &[0; 4], SecurityLevel::Mic32),
+            Err(expected)
+        );
+        assert!(ccm_star_encrypt(&key, nonce, &header, b"m", SecurityLevel::Enc).is_ok());
+    }
+
+    #[test]
+    fn level_none_protects_nothing() {
+        let key = Aes128Key::new([0; AES_128_KEY_LEN]);
+        let nonce = CcmStarNonce::new([0; CCM_STAR_NONCE_LEN]);
+        let output =
+            ccm_star_encrypt(&key, nonce, b"header", b"payload", SecurityLevel::None).unwrap();
+        assert_eq!(output.payload, b"payload");
+        assert!(output.mic.is_empty());
+    }
 
     fn secured_header() -> AuxiliarySecurityHeader {
         AuxiliarySecurityHeader {
@@ -1185,20 +1129,6 @@ mod tests {
                 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e,
             ]
         );
-    }
-
-    /// Wiping cannot be observed from a test, so pin the types that do it.
-    /// This stops compiling if an intermediate goes back to a plain `Vec`.
-    #[test]
-    fn secret_intermediates_wipe_themselves() {
-        let key = Aes128Key::new([0; AES_128_KEY_LEN]);
-        let nonce = CcmStarNonce::new([0; CCM_STAR_NONCE_LEN]);
-        let level = SecurityLevel::EncMic32;
-        let blocks: Zeroizing<Vec<u8>> = ccm_mac_input(nonce, b"a", b"m", level, 4).unwrap();
-        assert_eq!(blocks.len(), 3 * AES_BLOCK_LEN);
-        let _tag: Zeroizing<Vec<u8>> = cbc_mac(&key, nonce, b"a", b"m", level, 4).unwrap();
-        let _mic: Zeroizing<Vec<u8>> = encrypted_mic(&key, nonce, b"a", b"m", level, 4).unwrap();
-        let _a: Zeroizing<Vec<u8>> = ccm_inputs(b"a", b"m", level).0;
     }
 
     #[test]
