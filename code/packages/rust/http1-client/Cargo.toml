@@ -9,3 +9,31 @@ http-core = { path = "../http-core" }
 http1 = { path = "../http1" }
 tcp-client = { path = "../tcp-client" }
 url-parser = { path = "../url-parser" }
+
+[lints.rust]
+unused_must_use = "deny"
+
+# No panics and no silent numeric surprises outside tests.
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+unreachable = "deny"
+todo = "deny"
+unimplemented = "deny"
+indexing_slicing = "deny"
+string_slice = "deny"
+get_unwrap = "deny"
+unwrap_in_result = "deny"
+panic_in_result_fn = "deny"
+exit = "deny"
+let_underscore_must_use = "deny"
+mem_forget = "deny"
+arithmetic_side_effects = "deny"
+as_conversions = "deny"
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_sign_loss = "deny"
+cast_precision_loss = "deny"
+float_cmp = "deny"
+integer_division_remainder_used = "deny"
