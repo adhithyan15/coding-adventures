@@ -25,12 +25,16 @@
 //! - [`cases`]: the enumeration of what the corpus must contain.
 //! - [`sources`]: the source pictures handed to the independent encoders.
 //! - [`gif`]: a hand assembler whose files have closed-form pixels.
+//! - [`structure`]: what a file is made of, for coverage of real corpora.
+//! - [`archive`]: bounded reading of zips and zip windows.
 
+pub mod archive;
 pub mod cases;
 pub mod gif;
 pub mod manifest;
 pub mod sources;
 pub mod store;
+pub mod structure;
 
 pub use manifest::{Case, CorpusError, Format, Manifest, ManifestError, ManifestLimits};
 pub use store::{check_name, read_bounded, ByteStore, MemoryStore, StoreError};

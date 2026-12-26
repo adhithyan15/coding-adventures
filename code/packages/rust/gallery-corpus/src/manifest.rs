@@ -7,7 +7,7 @@
 //! | column | meaning |
 //! |---|---|
 //! | `id` | unique name of the case, `[A-Za-z0-9._-]` |
-//! | `format` | `jpeg` or `gif` |
+//! | `format` | `jpeg`, `gif` or `png` |
 //! | `input` | the file an independent encoder wrote |
 //! | `reference` | the pixels an independent decoder read from it (PNM) |
 //! | `supported` | `yes`: refusing this file is a bug; `no`: a typed refusal is fine |
@@ -28,6 +28,8 @@ pub enum Format {
     Jpeg,
     /// GIF, first frame (IC07).
     Gif,
+    /// PNG.
+    Png,
 }
 
 impl Format {
@@ -36,6 +38,7 @@ impl Format {
         match self {
             Self::Jpeg => "jpeg",
             Self::Gif => "gif",
+            Self::Png => "png",
         }
     }
 
@@ -43,6 +46,7 @@ impl Format {
         match text {
             "jpeg" => Some(Self::Jpeg),
             "gif" => Some(Self::Gif),
+            "png" => Some(Self::Png),
             _ => None,
         }
     }

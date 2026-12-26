@@ -56,11 +56,17 @@ fn healthy(tool: Tool) -> Result<ProcessOutput, RunError> {
         Tool::Djpeg | Tool::GifImage => exit(0, b"P5 1 1 255 \x80"),
         Tool::GifText => exit(0, &text((1, 1), (0, 0))),
         Tool::GifAlpha => exit(0, OPAQUE),
+        Tool::PngImage => exit(
+            0,
+            b"P7\nWIDTH 1\nHEIGHT 1\nDEPTH 2\nMAXVAL 255\nTUPLTYPE GRAYSCALE_ALPHA\nENDHDR\n\x80\xff",
+        ),
     }
 }
 
 fn is_control(input: &[u8]) -> bool {
-    input.starts_with(b"\xff\xd8") || input.starts_with(b"GIF89a")
+    input.starts_with(b"\xff\xd8")
+        || input.starts_with(b"GIF89a")
+        || input.starts_with(b"\x89PNG")
 }
 
 impl Fake {
@@ -624,6 +630,34 @@ fn a_warning_with_a_good_exit_status_is_not_believed() {
     let oracle = OracleReference::new(runner, ToolLimits::default());
     assert_eq!(
         oracle.reference(&case(Format::Jpeg, 1, 1), b"INPUT"),
+        Err(ReferenceError::Unavailable)
+    );
+}
+
+#[test]
+fn a_png_is_read_with_its_alpha_from_pngtopam() {
+    let pam =
+        b"P7\nWIDTH 1\nHEIGHT 1\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n\x01\x02\x03\x04";
+    let (result, seen) = ask(Format::Png, 1, 1, ToolLimits::default(), exit(0, pam));
+    let expected = pixel_container::PixelContainer {
+        width: 1,
+        height: 1,
+        data: vec![1, 2, 3, 4],
+    };
+    assert_eq!(result, Ok(Reference::Image(expected)));
+    assert_eq!((seen.len(), seen[0].tool), (1, Tool::PngImage));
+    assert_eq!(seen[0].args, ["-alphapam"]);
+    // Room for eight bytes a pixel and the longer header.
+    assert_eq!(seen[0].max_stdout, 136);
+    let png = |answer| ask(Format::Png, 1, 1, ToolLimits::default(), answer).0;
+    assert_eq!(png(exit(1, b"")), Ok(Reference::Damaged));
+    assert_eq!(png(exit(2, pam)), Err(ReferenceError::Unavailable));
+    assert_eq!(
+        png(exit(0, b"nope")),
+        Err(ReferenceError::Pnm(PnmError::Magic))
+    );
+    assert_eq!(
+        png(Err(RunError::Timeout)),
         Err(ReferenceError::Unavailable)
     );
 }

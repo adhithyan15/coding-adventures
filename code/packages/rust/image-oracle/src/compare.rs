@@ -61,6 +61,7 @@ impl Tolerance {
 /// |---|---|---|---|
 /// | JPEG | 3 | < 0.6 | IDCT and upsampling rounding differ between decoders |
 /// | GIF | 0 | 0 | lossless |
+/// | PNG | 0 | 0 | lossless |
 pub fn tolerance_for(format: Format) -> Tolerance {
     match format {
         Format::Jpeg => Tolerance {
@@ -68,7 +69,7 @@ pub fn tolerance_for(format: Format) -> Tolerance {
             mean_numerator: 6,
             mean_denominator: 10,
         },
-        Format::Gif => Tolerance {
+        Format::Gif | Format::Png => Tolerance {
             max_channel: 0,
             mean_numerator: 0,
             mean_denominator: 1,

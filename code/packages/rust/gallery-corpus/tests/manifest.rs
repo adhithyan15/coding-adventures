@@ -57,7 +57,7 @@ fn every_bad_column_is_named() {
     let columns: Vec<&str> = good.trim_end().split('\t').collect();
     let bad = [
         (0, "a/b", "id"),
-        (1, "png", "format"),
+        (1, "bmp", "format"),
         (2, "../x", "input"),
         (3, "abc", "input_sha256"),
         (4, "/etc", "reference"),

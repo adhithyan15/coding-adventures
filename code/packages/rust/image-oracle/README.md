@@ -17,7 +17,9 @@ behind a known one is reported.
 | restart | does a restart-marker twin decode to the same picture? |
 
 Both the codec (`CodecUnderTest`) and the reference (`ReferenceDecoder`) are
-injected. A crates.io-backed reference can be added as a separate test-only
+injected. PNG references arrive as PAM at any maxval. `check_case` runs one
+case at a time, and `RunLimits::max_prefixes` bounds the prefix relation on
+large files. A crates.io-backed reference can be added as a separate test-only
 crate implementing the same trait. Known failures are listed in a TSV that may
 only shrink: a row that no longer fails makes the run fail.
 

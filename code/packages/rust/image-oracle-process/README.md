@@ -3,7 +3,7 @@
 IC19: reference decoders run as programs. Part of the Toy Gallery dogfood app for Venture's image
 codecs.
 
-`OracleReference` turns `djpeg`, `giftext` and `giftopnm` into a
+`OracleReference` turns `djpeg`, `giftext`, `giftopnm` and `pngtopam` into a
 `ReferenceDecoder`. It never starts a process: it describes what to run and an
 injected `ProcessRunner` does it. Programs and arguments are a closed set of
 constants; the image goes in on standard input.

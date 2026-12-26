@@ -24,7 +24,7 @@
     {"id": 369, "status": "discharged", "control": "unguarded-twin"},
     {"id": 400, "status": "discharged", "control": "limit-exceeded"},
     {"id": 407, "status": "excluded", "reason": "reviewed: ids are kept in BTreeSet and BTreeMap, so no line is compared with every earlier line"},
-    {"id": 409, "status": "excluded", "reason": "no-dependency:zip"},
+    {"id": 409, "status": "discharged", "control": "limit-exceeded"},
     {"id": 416, "status": "excluded", "reason": "forbid-unsafe"},
     {"id": 436, "status": "discharged", "control": "reference-succeeds"},
     {"id": 674, "status": "discharged", "control": "none", "control_reason": "there is no recursion to remove; the test runs the long shape on a 64 KiB stack"},

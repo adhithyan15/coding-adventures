@@ -5,7 +5,7 @@
 //!
 //! ```text
 //!  image bytes ──▶ OracleReference ──ProcessRequest──▶ ProcessRunner (injected)
-//!                        ▲                                   │ djpeg / giftext / giftopnm
+//!                        ▲                                   │ djpeg / giftext / giftopnm / pngtopam
 //!                        └────────── ProcessOutput ◀─────────┘
 //! ```
 //!
@@ -20,6 +20,7 @@
 //! | `giftext` (giflib) | none | exit 0, the screen size and each image's position | exit 1 |
 //! | `giftopnm` (netpbm) | `-image=1` | exit 0, the first image as PBM, PGM or PPM | exit 1 |
 //! | `giftopnm` | `-image=1 -alphaout=-` | exit 0, its transparency mask as PBM | exit 1 |
+//! | `pngtopam` (netpbm) | `-alphapam` | exit 0, colour and alpha as PAM | exit 1 |
 //!
 //! # Why three programs for a GIF
 //!
@@ -70,6 +71,15 @@ const CONTROL_JPEG: [u8; 159] = [
     0x00, 0x00, 0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3f, 0x00, 0x3f, 0xff, 0xd9,
 ];
 
+/// A 1x1 grey 8-bit PNG.
+const CONTROL_PNG: [u8; 67] = [
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x00, 0x00, 0x00, 0x00, 0x3a, 0x7e, 0x9b,
+    0x55, 0x00, 0x00, 0x00, 0x0a, 0x49, 0x44, 0x41, 0x54, 0x78, 0xda, 0x63, 0x68, 0x00, 0x00, 0x00,
+    0x82, 0x00, 0x81, 0xda, 0x45, 0x08, 0x3b, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae,
+    0x42, 0x60, 0x82,
+];
+
 /// The programs that may be asked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {
@@ -81,6 +91,8 @@ pub enum Tool {
     GifImage,
     /// netpbm's reader: the transparency mask of the first image.
     GifAlpha,
+    /// netpbm's PNG reader, colour and alpha together.
+    PngImage,
 }
 
 impl Tool {
@@ -91,6 +103,7 @@ impl Tool {
             Self::GifText => &[],
             Self::GifImage => &["-image=1"],
             Self::GifAlpha => &["-image=1", "-alphaout=-"],
+            Self::PngImage => &["-alphapam"],
         }
     }
 }
@@ -300,7 +313,7 @@ impl<R: ProcessRunner> OracleReference<R> {
             (_, Some(0)) if !output.stderr.is_empty() => Err(ReferenceError::Warned),
             (_, Some(0)) => Ok(Some(output.stdout)),
             (Tool::Djpeg, Some(1 | 2))
-            | (Tool::GifText | Tool::GifImage | Tool::GifAlpha, Some(1)) => {
+            | (Tool::GifText | Tool::GifImage | Tool::GifAlpha | Tool::PngImage, Some(1)) => {
                 self.control(tool)?;
                 Ok(None)
             }
@@ -313,6 +326,7 @@ impl<R: ProcessRunner> OracleReference<R> {
         let gif;
         let input: &[u8] = match tool {
             Tool::Djpeg => &CONTROL_JPEG,
+            Tool::PngImage => &CONTROL_PNG,
             _ => {
                 gif = assemble(1, 1, &[[0; 3], [255; 3]], &[1])
                     .map_err(|_| ReferenceError::Unavailable)?;
@@ -369,8 +383,13 @@ impl<R: ProcessRunner> ReferenceDecoder for OracleReference<R> {
         if pixels > self.limits.max_pixels {
             return Err(ReferenceError::Size);
         }
-        // Three bytes a pixel, plus room for a PNM header.
-        let max_stdout = usize::try_from(pixels.saturating_mul(3).saturating_add(64))
+        // Three bytes a pixel, plus room for a PNM header. A PNG may carry
+        // alpha and sixteen bits a sample, and its PAM header is longer.
+        let (per_pixel, header) = match case.format {
+            Format::Jpeg | Format::Gif => (3, 64),
+            Format::Png => (8, 128),
+        };
+        let max_stdout = usize::try_from(pixels.saturating_mul(per_pixel).saturating_add(header))
             .map_err(|_| ReferenceError::Size)?;
         let reference = match case.format {
             Format::Jpeg => match self.ask(Tool::Djpeg, input, max_stdout)? {
@@ -380,6 +399,12 @@ impl<R: ProcessRunner> ReferenceDecoder for OracleReference<R> {
                 ),
             },
             Format::Gif => self.gif(input, max_stdout)?,
+            Format::Png => match self.ask(Tool::PngImage, input, max_stdout)? {
+                None => Reference::Damaged,
+                Some(out) => Reference::Image(
+                    pnm::parse(&out, self.limits.max_pixels).map_err(ReferenceError::Pnm)?,
+                ),
+            },
         };
         match &reference {
             Reference::Image(image) if (image.width, image.height) != (case.width, case.height) => {

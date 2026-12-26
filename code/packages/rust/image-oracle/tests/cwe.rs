@@ -144,6 +144,7 @@ fn cwe_20_extreme_limits_are_total() {
         max_input_bytes: 0,
         max_pixels: 0,
         prefix_step: 0,
+        max_prefixes: usize::MAX,
     };
     let (store, manifest) = one_case();
     let codec = Scripted::new(|_, _| clean(grey(2, 1, 7)));
