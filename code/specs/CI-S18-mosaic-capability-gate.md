@@ -279,8 +279,12 @@ run turns green again once the total is back down.
 - The workspace `Cargo.toml` and `Cargo.lock` are not gate paths: adding any
   crate would then be a full run. The analyzer has no dependencies and no build
   script, so only `[profile]` could reach it.
-- The allowlist covers configuration inside the repository. `CARGO_HOME` and
-  files above the checkout belong to the machine and are trusted.
+- Source replacement (by a packed local registry, a git source or anything
+  else) is refused in the repository's cargo configuration at or above a
+  gated crate. What remains is
+  configuration outside the checkout: the runner's `CARGO_HOME` and any
+  `.cargo` directory above the checkout. It belongs to the machine and is
+  trusted, so a replacement made there is not seen.
 - Dependents are found by reading manifests only. A crate that reaches a seed
   only through a cargo redirection (`[replace]`, a `[patch]`, and so on)
   is not pulled in, even in `full`, because `cargo_reached` starts from the
