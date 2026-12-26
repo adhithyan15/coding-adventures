@@ -345,6 +345,14 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     newestFirst: true,
     entryShape: "bullet",
   },
+  {
+    // Bullets under one `## Unreleased`, newest first. Sharded before a large
+    // MYCIN series whose parts each add an entry (#22124).
+    path: "code/specs/data/medical-shorthand/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+    entryShape: "bullet",
+  },
 
   // The remaining contended package changelogs, migrated together rather than
   // one per PR. Every sharding PR edits this list and the two guard lists in
@@ -629,6 +637,7 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
       ["code/packages/ruby/chief-of-staff-channel-epoch-activation/CHANGELOG.md", true],
       ["code/packages/ruby/chief-of-staff-channel-store/CHANGELOG.md", false],
       ["code/packages/rust/capability-os-sandbox/CHANGELOG.md", true],
+      ["code/packages/rust/capability-runtime-conformance/CHANGELOG.md", true],
       ["code/packages/rust/chief-of-staff-agent-broker/CHANGELOG.md", true],
       ["code/packages/rust/chief-of-staff-agent-discovery/CHANGELOG.md", true],
       ["code/packages/rust/chief-of-staff-agent-manifest/CHANGELOG.md", true],
