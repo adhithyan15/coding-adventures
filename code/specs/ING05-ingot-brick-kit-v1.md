@@ -233,7 +233,7 @@ brick kind, and a **claim-sha** over exactly those rows:
 
 | Brick kind | Required obligations |
 |---|---|
-| combinational | a functional row (`.../miter`) and, when the enumerable domain fits the budget, `.../exhaustive` |
+| combinational | a functional row (`.../miter`) and, when the enumerable domain fits the budget, `.../exhaustive`; every further property's `<P>/<property>/miter` and `.../exhaustive` (B5) |
 | sequential | `.../reset`, the functional step row, and for every declared invariant its `base` and `step` rows; the step row must cite **every** invariant base **and that base's step** and a reset row (VER18 section 8.8) |
 
 **Pairing and the functional row (K1b round 2).** A base and its step pair by
@@ -1134,6 +1134,41 @@ shared decode must be caught); off-by-one on a range end; `en` ignored; `hit`
 computed from the wrong subset.
 *Consumers:* 8M and 4M port space, MMIO for later RV32 MCUs, chip select inside
 `rom-port-chip` and `ram-reg-chip` (4X).
+
+**As built (B5, #21581).** What the card above left open, and where it changed.
+
+* **Crate and forms.** `hnl-bricks-bus::decoder`: one generator for both bricks, `addr_decoder`,
+  `addr_decoder_module` and `addr_decoder_inst` over a `DecoderCfg { kind, addr_w, table }`. Module
+  names are `port_decoder_a<a>_n<n>_<12 hex>` and `mmio_decoder_a<a>_n<n>_<12 hex>`. Params are
+  `addr_w` and `table`. Interface: `addr[addr_w]`, `en` -> `sel[n]`, `hit`.
+* **`select` and `sel[i]`.** `sel[i]` is the line of the record whose `select` is `i`, not of the
+  i-th record as written or as sorted. The `select` values of `n` records must be exactly
+  `0 .. n-1`: one record per line. Two ranges for one line are refused in v1.
+* **"One entry per port"** is read as: every `port-decoder` record has `size = 1` (one port), and
+  `addr_w <= 8`. A device that occupies a range of ports uses `mmio-decoder` at `addr_w <= 8`.
+* **Refusals** (typed `DecoderError`): `addr_w` out of range, empty table, more than 256 records,
+  size not a power of two, misaligned base, range past `2^addr_w`, a `port-decoder` record with
+  `size != 1`, overlap, `select` out of range, `select` used twice. The first is
+  `addr_w > 16`; there are no "wider tables by SAT" because no wider table is accepted.
+* **Three claims.** An engine claim of a combinational module is an equivalence over every
+  output, so there is no way to claim a property alone. Each property is a claim against a model
+  in which it holds by construction: `<P>` (total and exact: interval comparison per line),
+  `<P>/disjoint` (a priority chain picks one line number) and `<P>/hit` (`hit` is the OR of the
+  model's lines). Each has a `miter` row (`checked`) and an `exhaustive` row. Any netlist defect
+  is caught by all three; the tests also check disjointness and `hit == OR(sel)` on the netlist
+  pins directly, on every address.
+* **Required rows changed (2.2, VER18 8.8.1).** A comb brick claim now also requires every
+  `<P>/.../miter` and `<P>/.../exhaustive` row, in both readers (`hw-proof` and
+  `ca-assurance-report`), as a seq claim already did. Before this, the rows of a second property
+  were outside `requires` and `claim-sha`. No existing receipt has such rows, so none changes.
+  A citation's minimum is still `<P>/miter`.
+* **Models** carry at most 64 lines (a port value is a `u64`), so a table of 65 to 256 records
+  builds but cannot be claimed yet.
+* **Registered sets.** `port-decoder`: `addr_w=8`, 6 ports; twin `addr_w=3`, 3 ports.
+  `mmio-decoder`: `addr_w=16`, 5 ranges; twin `addr_w=4`, 3 ranges. All four are enumerated over
+  every address and both values of `en`.
+* **Sabotage as built.** Range end one short, `en` ignored, `hit` without the last line, shared
+  decode: each rejected by every claim on every set. Pending: the K4 sweep and the Verilog votes.
 
 **`shift-register`.**
 *Params:* `width` (1..=16), `dir` (`left`, `right`), `ser_in`, `par_in`, `par_out`.

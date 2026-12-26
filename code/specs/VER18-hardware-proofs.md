@@ -1695,7 +1695,8 @@ receipt text lines of exactly the listed rows, in ascending byte order of the ro
 `\n`. The kind is in the preimage so that a pinned `claim-sha` also commits to the completeness rule
 the claim was derived under. The reader refuses: a listed id that is
 not a row of the key; a claim that does not list what its kind requires (`comb`: `<P>/miter`, and
-`<P>/exhaustive` when the receipt has it; `seq`: a `reset` row, a functional step row (a `step-equiv` row, or a block row named `.../miter` that
+`<P>/exhaustive` when the receipt has it, and every further `<P>/.../miter` and `<P>/.../exhaustive`
+row of the key (ING05 B5: a second property of the same module); `seq`: a `reset` row, a functional step row (a `step-equiv` row, or a block row named `.../miter` that
 is `sat-drat`), every `invariant-base` paired **by exact id** (`<S>/base` with `<S>/step`) with its
 `invariant-step`, every `step-equiv` row citing a reset row and, with invariants, **every** base
 **and that base's step**; a `comb` claim with any row that is not a block row); a `claim-sha` that differs from the listed rows; a row of the key whose module
