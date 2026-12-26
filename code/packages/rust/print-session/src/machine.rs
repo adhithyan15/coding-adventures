@@ -170,21 +170,20 @@ enum Why {
 }
 
 /// Listening to what is left over, before asking anything.
+#[derive(Clone, Copy)]
 struct Drain {
-    why: Why,
     began: Ticks,
     heard: Ticks,
     reads: u32,
 }
 
 /// One status query.
+#[derive(Clone, Copy)]
 struct Query {
-    why: Why,
     attempt: u8,
     round: u8,
     deadline: Ticks,
     polls: u32,
-    status: Option<PrinterStatus>,
 }
 
 /// What a step is waiting for.
@@ -207,6 +206,7 @@ enum At {
     FinalLook,
 }
 
+#[derive(Clone, Copy)]
 enum Op {
     Idle,
     Connect,
@@ -284,6 +284,10 @@ pub struct SessionCore<D: StreamDialect, V: ValidatorFactory> {
     garbled: bool,
     read_errors: u8,
     op: Op,
+    /// Why the drain or query in progress is being made,
+    why: Why,
+    /// and what the query has heard so far.
+    reply: Option<PrinterStatus>,
     pending: Pending,
     /// Step without being told (`Command::Print`).
     drives_itself: bool,
@@ -319,6 +323,8 @@ impl<D: StreamDialect, V: ValidatorFactory> SessionCore<D, V> {
             garbled: false,
             read_errors: 0,
             op: Op::Idle,
+            why: Why::Status,
+            reply: None,
             pending: Pending::None,
             drives_itself: false,
         }
@@ -363,16 +369,8 @@ impl<D: StreamDialect, V: ValidatorFactory> SessionCore<D, V> {
 
     /// Stops a job that has sent nothing. Sends nothing.
     pub fn cancel(&mut self) -> CancelOutcome {
-        let preflighting = matches!(
-            self.op,
-            Op::Drain(Drain {
-                why: Why::Start { .. },
-                ..
-            }) | Op::Query(Query {
-                why: Why::Start { .. },
-                ..
-            })
-        );
+        let preflighting =
+            matches!(self.op, Op::Drain(_) | Op::Query(_)) && matches!(self.why, Why::Start { .. });
         match &self.run {
             Some(run) if run.effect_started => CancelOutcome::TooLate,
             None if !preflighting => CancelOutcome::NoJob,
@@ -464,7 +462,7 @@ impl<D: StreamDialect, V: ValidatorFactory> SessionCore<D, V> {
         let op = core::mem::replace(&mut self.op, Op::Idle);
         self.idle();
         match op {
-            Op::Drain(Drain { why, .. }) | Op::Query(Query { why, .. }) => match why {
+            Op::Drain(_) | Op::Query(_) => match self.take_why() {
                 Why::Status => out.event(Event::Status(Err(DeviceError::Timeout))),
                 Why::Start { .. } => self.refuse_start(FailureKind::DeadlinePassed, out),
             },
@@ -582,8 +580,8 @@ impl<D: StreamDialect, V: ValidatorFactory> SessionCore<D, V> {
         let why = Why::Start { ticket, limit };
         if self.readable() {
             self.drain(why, now, out);
-        } else if let Some(job) = job {
-            self.answer(why, None, now, Some(job), out);
+        } else {
+            self.answer(why, None, now, job, out);
         }
     }
 
@@ -666,8 +664,8 @@ impl<D: StreamDialect, V: ValidatorFactory> SessionCore<D, V> {
             Pending::Pause { .. } => {
                 self.pending = Pending::None;
                 match self.op {
-                    Op::Drain(_) => self.listen(now, job, out),
-                    Op::Query(_) => self.await_reply(now, job, out),
+                    Op::Drain(drain) => self.listen(drain, now, job, out),
+                    Op::Query(query) => self.await_reply(query, now, job, out),
                     Op::Step(_) => self.stepped(now, out),
                     Op::Idle | Op::Connect => {}
                 }
@@ -685,7 +683,7 @@ impl<D: StreamDialect, V: ValidatorFactory> SessionCore<D, V> {
     fn phase(&self) -> JobPhase {
         match (&self.op, &self.run) {
             (Op::Drain(_), _) => JobPhase::Preflight,
-            (Op::Query(q), _) => match q.why {
+            (Op::Query(_), _) => match self.why {
                 Why::Status => JobPhase::Idle,
                 Why::Start { .. } => JobPhase::Preflight,
             },
@@ -804,8 +802,8 @@ impl<D: StreamDialect, V: ValidatorFactory> SessionCore<D, V> {
 
     fn heard(&mut self, heard: Heard, now: Ticks, job: Option<&mut dyn DeviceJob>, out: &mut Out) {
         match self.op {
-            Op::Drain(_) => self.drained(heard, now, job, out),
-            Op::Query(_) => self.replied(heard, now, job, out),
+            Op::Drain(drain) => self.drained(drain, heard, now, job, out),
+            Op::Query(query) => self.replied(query, heard, now, job, out),
             Op::Step(at) => self.step_heard(at, heard, now, job, out),
             Op::Idle | Op::Connect => {}
         }
@@ -815,13 +813,17 @@ impl<D: StreamDialect, V: ValidatorFactory> SessionCore<D, V> {
 
     fn drain(&mut self, why: Why, now: Ticks, out: &mut Out) {
         self.read_errors = 0;
-        self.op = Op::Drain(Drain {
-            why,
+        self.why = why;
+        let drain = Drain {
             began: now,
             heard: now,
             reads: 0,
-        });
-        self.listen(now, None, out);
+        };
+        self.listen(drain, now, None, out);
+    }
+
+    fn take_why(&mut self) -> Why {
+        core::mem::replace(&mut self.why, Why::Status)
     }
 
     /// The most reads one drain makes, whatever the clock does.
@@ -832,32 +834,33 @@ impl<D: StreamDialect, V: ValidatorFactory> SessionCore<D, V> {
         by_time.saturating_add(16).min(self.config.max_polls)
     }
 
-    fn listen(&mut self, now: Ticks, job: Option<&mut dyn DeviceJob>, out: &mut Out) {
+    fn listen(
+        &mut self,
+        mut drain: Drain,
+        now: Ticks,
+        job: Option<&mut dyn DeviceJob>,
+        out: &mut Out,
+    ) {
         let bound = self.drain_reads();
-        loop {
-            let Op::Drain(drain) = &self.op else { return };
-            if now.saturating_since(drain.heard) >= self.config.drain_quiet
-                || now.saturating_since(drain.began) >= self.config.drain_max
-                || drain.reads >= bound
-            {
-                break;
-            }
-            let buffered = self.next_buffered(JobPhase::Preflight);
-            let Op::Drain(drain) = &mut self.op else {
-                return;
-            };
+        // A frame heard here is read as preflight's.
+        self.op = Op::Drain(drain);
+        while now.saturating_since(drain.heard) < self.config.drain_quiet
+            && now.saturating_since(drain.began) < self.config.drain_max
+            && drain.reads < bound
+        {
             drain.reads += 1;
-            match buffered {
+            match self.next_buffered(JobPhase::Preflight) {
                 Some(Heard::Report(_)) => drain.heard = now,
                 Some(_) => {}
-                None => return self.read(now, out),
+                None => {
+                    self.op = Op::Drain(drain);
+                    return self.read(now, out);
+                }
             }
         }
         self.inbox.clear();
-        let Op::Drain(drain) = core::mem::replace(&mut self.op, Op::Idle) else {
-            return;
-        };
-        let why = drain.why;
+        self.op = Op::Idle;
+        let why = self.take_why();
         if self.printing && !flawed!(busy_latch_ignored) {
             // Heard printing, not heard to stop: nothing is written.
             match why {
@@ -871,19 +874,20 @@ impl<D: StreamDialect, V: ValidatorFactory> SessionCore<D, V> {
             return self.answer(why, None, now, job, out);
         }
         self.dialect.reset_framing();
-        self.op = Op::Query(Query {
-            why,
+        self.why = why;
+        self.reply = None;
+        let query = Query {
             attempt: 0,
             round: 0,
             deadline: now,
             polls: 0,
-            status: None,
-        });
-        self.ask(now, job, out);
+        };
+        self.ask(query, now, job, out);
     }
 
     fn drained(
         &mut self,
+        mut drain: Drain,
         heard: Heard,
         now: Ticks,
         job: Option<&mut dyn DeviceJob>,
@@ -891,29 +895,32 @@ impl<D: StreamDialect, V: ValidatorFactory> SessionCore<D, V> {
     ) {
         match heard {
             Heard::Report(_) => {
-                if let Op::Drain(drain) = &mut self.op {
-                    drain.heard = now;
-                }
-                self.listen(now, job, out);
+                drain.heard = now;
+                self.listen(drain, now, job, out);
             }
-            Heard::Garbage => self.listen(now, job, out),
+            Heard::Garbage => self.listen(drain, now, job, out),
             Heard::Nothing => self.pause(now, out),
             Heard::Link(error) => {
                 // A printer that went away keeps nothing to disturb.
                 if error == LinkError::Disconnected {
                     self.printing = false;
                 }
-                if let Op::Drain(drain) = core::mem::replace(&mut self.op, Op::Idle) {
-                    self.inbox.clear();
-                    self.unasked(drain.why, error.into(), out);
-                }
+                self.inbox.clear();
+                let why = self.take_why();
+                self.unasked(why, error.into(), out);
             }
         }
     }
 
     /// Writes the next request of the query, or finishes it.
-    fn ask(&mut self, now: Ticks, job: Option<&mut dyn DeviceJob>, out: &mut Out) {
-        let Op::Query(query) = &self.op else { return };
+    fn ask(
+        &mut self,
+        mut query: Query,
+        now: Ticks,
+        job: Option<&mut dyn DeviceJob>,
+        out: &mut Out,
+    ) {
+        self.op = Op::Query(query);
         let phase = self.phase();
         if query.round < QUERY_ROUNDS {
             let mut request = vec![0; MIN_CHUNK.max(self.config.chunk_bytes.min(READ_BYTES * 2))];
@@ -922,82 +929,81 @@ impl<D: StreamDialect, V: ValidatorFactory> SessionCore<D, V> {
                 .status_request(&self.identity, phase, &mut request)
             {
                 if len > request.len() {
-                    return self.ask_failed(DeviceError::Protocol, now, job, out);
+                    return self.ask_failed(query, DeviceError::Protocol, now, job, out);
                 }
                 request.truncate(len);
                 let deadline = now.saturating_add(self.config.status);
-                if let Op::Query(query) = &mut self.op {
-                    query.deadline = deadline;
-                    query.polls = 0;
-                }
+                query.deadline = deadline;
+                query.polls = 0;
+                self.op = Op::Query(query);
                 return self.write(request, deadline, out);
             }
         }
-        if let Op::Query(query) = core::mem::replace(&mut self.op, Op::Idle) {
-            self.answer(query.why, query.status, now, job, out);
-        }
+        let why = self.take_why();
+        let status = self.reply.take();
+        self.answer(why, status, now, job, out);
     }
 
     /// Asks again from the start, or gives the printer up as unreachable.
     fn ask_failed(
         &mut self,
+        mut query: Query,
         error: DeviceError,
         now: Ticks,
         job: Option<&mut dyn DeviceJob>,
         out: &mut Out,
     ) {
-        let attempts = self.config.status_attempts;
-        let Op::Query(query) = &mut self.op else {
-            return;
-        };
         query.attempt = query.attempt.saturating_add(1);
-        if query.attempt < attempts {
+        if query.attempt < self.config.status_attempts {
             query.round = 0;
             self.dialect.reset_framing();
-            return self.ask(now, job, out);
+            return self.ask(query, now, job, out);
         }
-        if let Op::Query(query) = core::mem::replace(&mut self.op, Op::Idle) {
-            self.unasked(query.why, error, out);
-        }
+        let why = self.take_why();
+        self.unasked(why, error, out);
     }
 
-    fn await_reply(&mut self, now: Ticks, job: Option<&mut dyn DeviceJob>, out: &mut Out) {
+    fn await_reply(
+        &mut self,
+        query: Query,
+        now: Ticks,
+        job: Option<&mut dyn DeviceJob>,
+        out: &mut Out,
+    ) {
+        self.op = Op::Query(query);
         let phase = self.phase();
         match self.next_buffered(phase) {
-            Some(heard) => self.replied(heard, now, job, out),
+            Some(heard) => self.replied(query, heard, now, job, out),
             None => self.read(now, out),
         }
     }
 
     fn replied(
         &mut self,
+        mut query: Query,
         heard: Heard,
         now: Ticks,
         job: Option<&mut dyn DeviceJob>,
         out: &mut Out,
     ) {
-        let max_polls = self.config.max_polls;
-        let Op::Query(query) = &mut self.op else {
-            return;
-        };
         match heard {
             Heard::Report(report) => {
-                query.status = Some(report.status);
+                self.reply = Some(report.status);
                 query.round += 1;
-                self.ask(now, job, out);
+                self.ask(query, now, job, out);
             }
             Heard::Nothing | Heard::Garbage => {
                 query.polls += 1;
-                if query.polls >= max_polls || now >= query.deadline {
-                    self.ask_failed(DeviceError::Timeout, now, job, out);
+                self.op = Op::Query(query);
+                if query.polls >= self.config.max_polls || now >= query.deadline {
+                    self.ask_failed(query, DeviceError::Timeout, now, job, out);
                 } else {
                     self.pause(now, out);
                 }
             }
             Heard::Link(error) => {
-                if let Op::Query(query) = core::mem::replace(&mut self.op, Op::Idle) {
-                    self.unasked(query.why, error.into(), out);
-                }
+                let why = self.take_why();
+                self.unasked(why, error.into(), out);
             }
         }
     }
@@ -1507,14 +1513,13 @@ impl<D: StreamDialect, V: ValidatorFactory> SessionCore<D, V> {
                 let result = result.map_err(|e| DeviceError::from(e.error));
                 out.event(Event::Connected(result));
             }
-            Op::Query(_) => match result {
-                Ok(()) => self.await_reply(now, job, out),
+            Op::Query(query) => match result {
+                Ok(()) => self.await_reply(query, now, job, out),
                 Err(e) if e.error == LinkError::Disconnected => {
-                    if let Op::Query(query) = core::mem::replace(&mut self.op, Op::Idle) {
-                        self.unasked(query.why, e.error.into(), out);
-                    }
+                    let why = self.take_why();
+                    self.unasked(why, e.error.into(), out);
                 }
-                Err(e) => self.ask_failed(e.error.into(), now, job, out),
+                Err(e) => self.ask_failed(query, e.error.into(), now, job, out),
             },
             Op::Step(At::Writing { len, boundary }) => match result {
                 Ok(()) => self.accepted(len, boundary, now, out),
