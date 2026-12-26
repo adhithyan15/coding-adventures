@@ -125,6 +125,8 @@ fails on:
 * a mapping that repeats a key, at any depth (YAML 1.1 `on` and `true` are the
   same key), because a loader that keeps only the last value would hide the
   first;
+* a mapping key that is itself a list or mapping;
+* a workflow over 1 MiB or with more than 16 aliases;
 * a workflow it cannot read or parse, or finding no workflows at all.
 
 Only reading and parsing are turned into findings. An error in the check's own
@@ -296,5 +298,8 @@ Check `df -h` before starting work.
   cloud container.
 * **The push-trigger check reads this repository's workflow files only.** A
   webhook or third-party CI app could still react to a branch push.
+* **The alias limit bounds merge expansion but does not remove it.** A large
+  mapping merged repeatedly can still make the check slow and memory-hungry.
+  A workflow file is read in full before its size is checked.
 * **The push rules are not enforced by a hook.** An agent that skips them can
   still push a branch whose new workflow runs at once.

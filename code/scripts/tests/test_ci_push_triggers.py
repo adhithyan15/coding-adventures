@@ -84,6 +84,16 @@ DUPLICATES = {
         "on: workflow_dispatch\nx: &x {a: 1}\nenv:\n  <<: *x\n  <<: *x\n"
     ),
     "equal numbers": "on: workflow_dispatch\nenv: {1: a, 1.0: b}\n",
+    "`!!value` spelling of `push`": (
+        "on:\n  push:\n  !!value push: {branches: [main]}\n"
+    ),
+    "`=` then the string": 'on: workflow_dispatch\nenv: {=: a, "=": b}\n',
+    "two spellings of merge": (
+        "on:\n  <<: {push: null}\n  !!merge z: {push: {branches: [main]}}\n"
+    ),
+    "merge key that is a list": (
+        "on:\n  <<: {push: null}\n  !!merge [z]: {push: {branches: [main]}}\n"
+    ),
 }
 
 # Normal workflows that the duplicate-key rule must not catch.
@@ -139,9 +149,31 @@ class PushTriggerTest(unittest.TestCase):
         text = "on: push\non: workflow_dispatch\n"
         self.assertEqual(yaml.safe_load(text), {True: "workflow_dispatch"})
 
-    def test_a_list_used_as_a_key_is_refused(self):
-        found = triggers.check({"x.yml": "on: push\n? [a]\n: b\n"})
-        self.assertEqual(found, ["x.yml: cannot parse: ConstructorError"])
+    def test_a_non_scalar_key_is_refused(self):
+        for key in ("[a]", "!!str {=: push}"):
+            with self.subTest(key):
+                found = triggers.check({"x.yml": f"on: push\n? {key}\n: b\n"})
+                self.assertEqual(found, ["x.yml: cannot parse: NonScalarKey"])
+
+    def test_alias_and_size_limits(self):
+        def aliases(count):
+            refs = ", ".join(["*a"] * count)
+            return f"on: workflow_dispatch\nx: &a 1\ny: [{refs}]\n"
+
+        def sized(length):
+            head = "on: workflow_dispatch\n#"
+            return head + "x" * (length - len(head))
+
+        self.assertEqual(triggers.check({"x.yml": aliases(triggers.MAX_ALIASES)}), [])
+        self.assertEqual(
+            triggers.check({"x.yml": aliases(triggers.MAX_ALIASES + 1)}),
+            ["x.yml: cannot parse: TooManyAliases"],
+        )
+        self.assertEqual(triggers.check({"x.yml": sized(triggers.MAX_BYTES)}), [])
+        self.assertEqual(
+            triggers.check({"x.yml": sized(triggers.MAX_BYTES + 1)}),
+            [f"x.yml: larger than {triggers.MAX_BYTES} bytes"],
+        )
 
     def test_a_bug_in_the_inspection_is_not_reported_as_bad_yaml(self):
         def broken(document):

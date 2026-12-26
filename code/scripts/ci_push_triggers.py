@@ -44,10 +44,22 @@ import yaml
 ALLOWED_BRANCH = "main"
 _MERGE_TAG = "tag:yaml.org,2002:merge"
 _VALUE_TAG = "tag:yaml.org,2002:value"
+# Limits on one workflow file. Merging aliases of aliases grows exponentially
+# with the number of aliases, so both are bounded before anything is built.
+MAX_BYTES = 1024 * 1024
+MAX_ALIASES = 16
 
 
 class DuplicateKey(yaml.YAMLError):
     """A mapping spells the same key twice."""
+
+
+class NonScalarKey(yaml.YAMLError):
+    """A list or mapping is used as a key."""
+
+
+class TooManyAliases(yaml.YAMLError):
+    """More than MAX_ALIASES references to anchors."""
 
 
 class _UniqueKeyLoader(yaml.SafeLoader):
@@ -67,17 +79,29 @@ class _UniqueKeyLoader(yaml.SafeLoader):
     string and is a different one.
     """
 
+    aliases = 0
+
+    def compose_node(self, parent, index):
+        if self.check_event(yaml.AliasEvent):
+            self.aliases += 1
+            if self.aliases > MAX_ALIASES:
+                raise TooManyAliases
+        return super().compose_node(parent, index)
+
     def compose_mapping_node(self, anchor):
         node = super().compose_mapping_node(anchor)
         seen = set()
         for key_node, _ in node.value:
-            # A list or mapping used as a key cannot be hashed, and the
-            # constructor refuses it later.
-            if not isinstance(key_node, yaml.ScalarNode):
-                continue
-            # `<<` and `=` have no constructor of their own.
-            if key_node.tag in (_MERGE_TAG, _VALUE_TAG):
-                key = (key_node.tag, key_node.value)
+            if key_node.tag == _MERGE_TAG:
+                # PyYAML merges on the tag alone, whatever the text or kind of
+                # node, so every spelling is the one merge key.
+                key = (_MERGE_TAG,)
+            elif not isinstance(key_node, yaml.ScalarNode):
+                # Not only unhashable lists: `!!str {=: push}` is a mapping
+                # that loads as the string "push".
+                raise NonScalarKey
+            elif key_node.tag == _VALUE_TAG:
+                key = key_node.value  # `=` is loaded as a plain string
             else:
                 key = self.construct_object(key_node)
             if key in seen:
@@ -160,6 +184,9 @@ def check(
         return ["no workflow files found"]
     found = []
     for name, text in sorted(workflows.items()):
+        if len(text.encode("utf-8")) > MAX_BYTES:
+            found.append(f"{name}: larger than {MAX_BYTES} bytes")
+            continue
         try:
             # A SafeLoader subclass, so no more powerful than `safe_load`.
             document = yaml.load(text, Loader=_UniqueKeyLoader)
