@@ -1377,6 +1377,22 @@ def refuse_remote_sources(where: str, manifest: dict) -> None:
                     raise PolicyError(log_safe(f"{where}: {name}.{dependency}: {key} dependencies are not allowed"))
 
 
+def read_index(root: Path, name: str, limit: int = MAX_INPUT_BYTES) -> str:
+    """``name`` as the index holds it, for a tracked file that is not checked out.
+
+    The size is asked first, so an oversized blob is never read.  In a
+    blobless clone git fetches it here; if that fails, so does this.
+    """
+
+    try:
+        size = git(root, "cat-file", "-s", f":0:{name}").strip()
+        if not size.isdigit() or int(size) > limit:
+            raise PolicyError(f"{name}: larger than {limit} bytes, or of unknown size")
+        return git(root, "cat-file", "blob", f":0:{name}")
+    except subprocess.TimeoutExpired as error:
+        raise PolicyError(f"{name}: git timed out reading it from the index") from error
+
+
 def load_manifests(root: Path) -> dict[str, dict]:
     """The ``Cargo.toml`` of every crate under packages and programs, parsed.
 
@@ -1385,22 +1401,33 @@ def load_manifests(root: Path) -> dict[str, dict]:
     which reads them on every run, answers ``full`` and ``check`` exits 2.
     Only those where crates live are returned.
 
-    Lean CI jobs do not check out the human-languages corpus.  It holds no
-    manifest; one added there could not be read in ``detect``, which fails
-    closed.
+    Lean CI jobs do not check out the human-languages corpus, so a manifest
+    there is listed (tagged ``S``, skip-worktree) but not on disk:
+
+    ============  ================  =============  ===========
+    tag           under packages    on disk        read from
+                  or programs
+    ============  ================  =============  ===========
+    ``S``         no                no             the index
+    any other case                                 disk
+    ============  ================  =============  ===========
+
+    So an absent crate manifest is still an error.
     """
 
-    out = git(root, "ls-files", "-z", "--", "*Cargo.toml")
+    out = git(root, "ls-files", "-t", "-z", "--", "*Cargo.toml")
     refuse_links(root)  # before any of them is opened
     manifests = {}
-    for name in out.split("\0"):
+    for line in out.split("\0"):
+        tag, name = line[:1], line[2:]
         if name.rsplit("/", 1)[-1] != "Cargo.toml":
             continue
         is_crate = name.startswith(("code/packages/", "code/programs/"))
         crate = name.rsplit("/", 1)[0]
         if is_crate and not crate.isprintable():
             raise PolicyError(f"a crate directory has control characters: {crate!r}")
-        manifest = parse_toml(name, read_text(root / name))
+        skipped = tag == "S" and not is_crate and not os.path.lexists(root / name)
+        manifest = parse_toml(name, read_index(root, name) if skipped else read_text(root / name))
         refuse_remote_sources(name, manifest)
         if is_crate:
             manifests[crate] = manifest

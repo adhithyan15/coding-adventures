@@ -175,7 +175,11 @@ inside `code/packages` and `code/programs` or not: `[dependencies]`,
 `[dev-dependencies]`, `[build-dependencies]` and their underscore spellings,
 the same three under `[target.<cfg>]`, `[workspace.dependencies]`,
 `[patch.*]` and `[replace]`. The error names the manifest, the table and the
-dependency. A manifest that cannot be read or parsed is an error too.
+dependency. A manifest that cannot be read or parsed is an error too. Lean
+jobs do not check out the human-languages corpus: a manifest outside
+`code/packages` and `code/programs` that is marked skip-worktree and is not on
+disk is read from the git index instead, under the same size limit. A crate
+manifest that is absent stays an error.
 
 The check sits in the one pass that reads those manifests, which `select` makes
 on every run. So a new such line gives `full`, and `check` exits 2, whether or
@@ -300,6 +304,8 @@ run turns green again once the total is back down.
   `cargo metadata` resolve graph. That is cheap for other members of a
   workspace already resolved; covering the rest means resolving every
   workspace in the repository, not only those that hold a gated crate.
+- Every tracked manifest is parsed, so a deliberately invalid fixture
+  `Cargo.toml` anywhere in the repository forces a full run, which then fails.
 
 ## Later phases
 

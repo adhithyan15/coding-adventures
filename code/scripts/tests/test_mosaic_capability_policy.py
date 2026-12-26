@@ -1288,6 +1288,94 @@ class RemoteSources(Repository):
                     policy.load_manifests(self.root)
 
 
+class SparseCheckout(Repository):
+    """A lean CI job does not check out the human-languages corpus (ci.yml).
+
+    ::
+
+        repository            sparse worktree
+        code/packages/...     on disk
+        code/learning/        listed by git, tagged S, not on disk
+          human-languages/...
+    """
+
+    CORPUS = "code/learning/human-languages/"
+    CLEAN = '[package]\nname = "corpus"\n'
+
+    def sparse(self, *excluded: str) -> Path:
+        """Commit, then check out everything but ``excluded`` beside it."""
+
+        self.commit()
+        self.write("code/notes.txt", "x")
+        self.commit()
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        tree = Path(holder.name) / "lean"
+        self.git("worktree", "add", "-q", "--no-checkout", "--detach", str(tree), "HEAD")
+        patterns = ["/*", *(f"!/{name}" for name in excluded or (self.CORPUS,))]
+        self.git("-C", str(tree), "sparse-checkout", "set", "--no-cone", *patterns)
+        self.git("-C", str(tree), "checkout", "-q")
+        return tree
+
+    def tag(self, tree: Path, name: str) -> str:
+        return policy.git(tree, "ls-files", "-t", "--", name)[:1]
+
+    def select_both(self, tree: Path) -> tuple[str, str]:
+        """``(verdict, what it said on stderr)``."""
+
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            self.assertEqual(policy.main(["select", "--root", str(tree), "--diff-base=HEAD~1"]), 0)
+        return out.getvalue().strip(), err.getvalue()
+
+    def test_a_clean_manifest_that_is_not_checked_out_runs_nothing(self) -> None:
+        name = self.CORPUS + "x/Cargo.toml"
+        self.write(name, self.CLEAN)
+        tree = self.sparse()
+        self.assertFalse((tree / name).exists())
+        self.assertEqual(self.tag(tree, name), "S")
+        self.assertEqual(self.select_both(tree)[0], "mode=none\ncrates=")
+
+    def test_it_is_still_scanned(self) -> None:
+        name = self.CORPUS + "x/Cargo.toml"
+        self.write(name, self.CLEAN + '[dependencies]\ndep = { git = "https://example.invalid/r" }\n')
+        verdict, said = self.select_both(self.sparse())
+        self.assertEqual(verdict, "mode=full\ncrates=")
+        self.assertIn(f"{name}: dependencies.dep: git dependencies are not allowed", said)
+
+    def test_invalid_toml_that_is_not_checked_out_runs_everything(self) -> None:
+        name = self.CORPUS + "0:/x/Cargo.toml"
+        self.write(name, "[oops")
+        verdict, said = self.select_both(self.sparse())
+        self.assertEqual(verdict, "mode=full\ncrates=")
+        self.assertIn(f"{name}: not valid TOML", said)
+
+    def test_an_oversized_blob_is_refused_before_it_is_read(self) -> None:
+        self.write(self.CORPUS + "x/Cargo.toml", "#" * (policy.MAX_INPUT_BYTES + 1))
+        verdict, said = self.select_both(self.sparse())
+        self.assertEqual(verdict, "mode=full\ncrates=")
+        self.assertIn("larger than", said)
+
+    def test_an_absent_crate_manifest_is_still_an_error(self) -> None:
+        other = self.add_crate("plain")
+        tree = self.sparse(other + "/")
+        self.assertEqual(self.tag(tree, other + "/Cargo.toml"), "S")
+        with self.assertRaisesRegex(policy.PolicyError, "cannot read"):
+            policy.load_manifests(tree)
+
+    def test_a_skipped_manifest_that_is_on_disk_is_read_from_disk(self) -> None:
+        name = self.CORPUS + "x/Cargo.toml"
+        self.write(name, self.CLEAN)
+        # Or git clears the S tag of a file it finds on disk.
+        self.git("config", "sparse.expectFilesOutsideOfPatterns", "true")
+        tree = self.sparse()
+        (tree / name).parent.mkdir(parents=True)
+        (tree / name).write_text("[oops")
+        self.assertEqual(self.tag(tree, name), "S")
+        with self.assertRaisesRegex(policy.PolicyError, "not valid TOML"):
+            policy.load_manifests(tree)
+
+
 class LockfilesAndTheTree(Repository):
     def setUp(self) -> None:
         super().setUp()
