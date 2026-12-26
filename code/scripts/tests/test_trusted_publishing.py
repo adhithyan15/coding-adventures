@@ -7,6 +7,7 @@ import email.parser
 import hashlib
 import io
 import json
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -14,7 +15,8 @@ import unittest
 import zipfile
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+SCRIPTS = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(SCRIPTS))
 
 import publish_crates as crates
 import publish_pypi as pypi
@@ -91,6 +93,15 @@ class OidcTests(unittest.TestCase):
         with self.assertRaises(tp.PublishError) as caught:
             tp.urllib_http("GET", "http://127.0.0.1:9/", headers, None)
         self.assertNotIn("s3cret", str(caught.exception))
+
+    def test_a_secret_across_the_cut_is_not_left_half_printed(self) -> None:
+        text = "x" * 490 + BEARER
+        for payload in ({"message": text}, {"errors": [{"detail": text}]}):
+            with self.subTest(payload=list(payload)):
+                with self.assertRaises(tp.PublishError) as caught:
+                    tp.github_oidc_token("pypi", ENV, FakeHttp((403, payload)))
+                self.assertIn("x" * 490 + "***", str(caught.exception))
+                self.assertNotIn(BEARER[:6], str(caught.exception))
 
     def test_child_env_drops_the_runners_credentials(self) -> None:
         child = tp.child_env(ENV, {"X": "1"})
@@ -172,6 +183,36 @@ class PyPiTests(unittest.TestCase):
         self.assertNotIn("\n", str(caught.exception))
         self.assertEqual(len(http.requests), 3)
 
+    def test_server_errors_are_retried_a_bounded_number_of_times(self) -> None:
+        waits: list[float] = []
+        ok = (200, b"")
+        http = FakeHttp(OIDC, MINTED, (502, b""), (503, b""), ok, ok)
+        pypi.publish(self.dist, ENV, http, self.lines.append, waits.append)
+        self.assertEqual((len(http.requests), waits), (6, [5, 20]))
+        http = FakeHttp(OIDC, MINTED, *[(500, b"down")] * 3)
+        with self.assertRaisesRegex(tp.PublishError, "HTTP 500"):
+            pypi.publish(self.dist, ENV, http, self.lines.append, waits.append)
+        self.assertEqual(len(http.requests), 5)
+
+    def test_a_long_upload_refusal_is_scrubbed_before_it_is_cut(self) -> None:
+        body = ("y" * 490 + TOKEN).encode()
+        waits: list[float] = []
+        with self.assertRaises(tp.PublishError) as caught:
+            pypi.publish(self.dist, ENV, FakeHttp(OIDC, MINTED, (400, body)),
+                         self.lines.append, waits.append)
+        self.assertNotIn(TOKEN[:6], str(caught.exception))
+        self.assertEqual(waits, [])
+
+    def test_the_file_part_is_typed_and_old_metadata_has_no_license_file(self) -> None:
+        body = pypi.multipart([], "f.whl", b"w", "b0undary")
+        self.assertIn(b'filename="f.whl"\r\nContent-Type: application/octet-stream\r\n', body)
+        with zipfile.ZipFile(self.wheel, "w") as archive:
+            archive.writestr(
+                "demo_pkg-1.0.dist-info/METADATA",
+                "Metadata-Version: 2.3\nName: demo_pkg\nVersion: 1.0\nLicense-File: L\n",
+            )
+        self.assertNotIn("license_file", dict(pypi.form_fields(self.wheel)))
+
     def test_a_refused_exchange_uploads_nothing_and_leaks_nothing(self) -> None:
         refusal = (422, {"message": "Token request failed", "errors": [
             {"code": "invalid-publisher", "description": f"no publisher for {JWT}"}]})
@@ -187,6 +228,34 @@ class PyPiTests(unittest.TestCase):
         with self.assertRaises(tp.PublishError):
             pypi.publish(self.dist, ENV, http)
         self.assertEqual(http.requests, [])
+
+
+class PipeOrderTests(unittest.TestCase):
+    def test_the_mask_reaches_a_pipe_before_the_childs_output(self) -> None:
+        # A real process writing to a pipe, as on a runner: the parent's stdout
+        # is block-buffered and the child writes to the same pipe directly.
+        program = f"""
+import subprocess, sys
+from pathlib import Path
+sys.path.append({str(SCRIPTS)!r})
+import publish_crates as crates
+
+def http(method, url, headers, body):
+    if method == "DELETE":
+        return 204, b""
+    return 200, (b'{{"value": "j"}}' if method == "GET" else b'{{"token": "{TOKEN}"}}')
+
+def run(argv, cwd, env):
+    child = "import os; print(os.environ['CARGO_REGISTRY_TOKEN'])"
+    return subprocess.run([sys.executable, "-c", child], env=env).returncode
+
+env = {ENV!r}
+sys.exit(crates.publish(Path("."), "demo", env, http, run))
+"""
+        done = subprocess.run(
+            [sys.executable, "-I", "-c", program], capture_output=True, text=True, check=True
+        )
+        self.assertEqual(done.stdout.splitlines(), [f"::add-mask::{TOKEN}", TOKEN])
 
 
 class CratesTests(unittest.TestCase):

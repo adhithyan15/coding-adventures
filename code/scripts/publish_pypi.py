@@ -32,11 +32,13 @@ from __future__ import annotations
 
 import argparse
 import base64
+import email.message
 import hashlib
 import os
 import re
 import secrets
 import sys
+import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
@@ -48,6 +50,9 @@ import trusted_publishing as tp
 AUDIENCE = "pypi"
 MINT_URL = "https://pypi.org/_/oidc/mint-token"
 UPLOAD_URL = "https://upload.pypi.org/legacy/"
+#: Waits before the second and third attempt at an upload PyPI failed.
+RETRY_DELAYS = (5, 20)
+Sleep = Callable[[float], None]
 
 #: Header -> form field, for headers that appear once.
 SINGLE = {
@@ -84,6 +89,11 @@ def mint_token(env: Mapping[str, str], http: tp.Http) -> str:
     return tp.token_field(document, "token", what)
 
 
+def at_least(metadata: email.message.Message, major: int, minor: int) -> bool:
+    found = re.fullmatch(r"(\d+)\.(\d+)", metadata.get("Metadata-Version", "").strip())
+    return bool(found) and (int(found[1]), int(found[2])) >= (major, minor)
+
+
 def form_fields(path: Path) -> list[tuple[str, str]]:
     """The upload form for one distribution, without the file itself."""
     metadata = ram.core_metadata(path)
@@ -107,6 +117,9 @@ def form_fields(path: Path) -> list[tuple[str, str]]:
                 value = ", ".join(word.strip() for word in value.split(","))
             fields.append((field, value))
     for header, field in REPEATED.items():
+        # As twine: License-File exists only from metadata 2.4 on.
+        if field == "license_file" and not at_least(metadata, 2, 4):
+            continue
         fields += [(field, value) for value in metadata.get_all(header, [])]
     description = metadata.get_payload() or metadata.get("Description")
     if description:
@@ -119,20 +132,27 @@ def multipart(
 ) -> bytes:
     """A ``multipart/form-data`` body with the fields, then the file."""
 
-    def part(disposition: str, value: bytes) -> bytes:
+    def part(disposition: str, value: bytes, kind: str = "") -> bytes:
         if boundary.encode() in value:
             raise tp.PublishError("the multipart boundary occurs in the upload")
         head = f"--{boundary}\r\nContent-Disposition: form-data; {disposition}\r\n"
+        head += f"Content-Type: {kind}\r\n" if kind else ""
         return head.encode() + b"\r\n" + value + b"\r\n"
 
     # Field names are this module's constants and the file name was validated
     # by the manifest check, so neither can break out of its header.
     parts = [part(f'name="{name}"', value.encode()) for name, value in fields]
-    parts.append(part(f'name="content"; filename="{file_name}"', content))
+    disposition = f'name="content"; filename="{file_name}"'
+    parts.append(part(disposition, content, "application/octet-stream"))
     return b"".join(parts) + f"--{boundary}--\r\n".encode()
 
 
-def upload(path: Path, token: str, http: tp.Http) -> None:
+def upload(path: Path, token: str, http: tp.Http, sleep: Sleep = time.sleep) -> None:
+    """POST one file, trying again only when PyPI itself failed (5xx).
+
+    PyPI accepts an identical re-upload, so repeating a request whose outcome
+    is unknown is safe. A 4xx is a decision and is never retried.
+    """
     boundary = secrets.token_hex(32)
     body = multipart(form_fields(path), path.name, path.read_bytes(), boundary)
     basic = base64.b64encode(f"__token__:{token}".encode()).decode()
@@ -141,12 +161,14 @@ def upload(path: Path, token: str, http: tp.Http) -> None:
         "Authorization": f"Basic {basic}",
         "Content-Type": f"multipart/form-data; boundary={boundary}",
     }
-    status, response = http("POST", UPLOAD_URL, headers, body)
+    for delay in (*RETRY_DELAYS, None):
+        status, response = http("POST", UPLOAD_URL, headers, body)
+        if status < 500 or delay is None:
+            break
+        sleep(delay)
     if status != 200:
-        # PyPI explains a refused upload in the body. It is shown scrubbed, on
-        # one line (so it cannot issue workflow commands) and cut short.
-        text = tp.scrub(response.decode("utf-8", "replace"), (token, basic))
-        detail = " ".join(text.split())[:500]
+        # PyPI explains a refused upload in the body.
+        detail = tp.excerpt(response.decode("utf-8", "replace"), (token, basic))
         raise tp.PublishError(f"upload of {path.name} failed: HTTP {status}: {detail}")
 
 
@@ -154,7 +176,8 @@ def publish(
     dist: Path,
     env: Mapping[str, str],
     http: tp.Http,
-    emit: Callable[[str], None] = print,
+    emit: Callable[[str], None] = tp.say,
+    sleep: Sleep = time.sleep,
 ) -> None:
     """Upload every file in ``dist``, wheels before the source archive."""
     paths = ram.flat_files(dist)
@@ -166,7 +189,7 @@ def publish(
     token = mint_token(env, http)
     tp.mask(token, env, emit)
     for path in paths:
-        upload(path, token, http)
+        upload(path, token, http, sleep)
         emit(f"uploaded {path.name}")
 
 

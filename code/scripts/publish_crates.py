@@ -63,7 +63,7 @@ def revoke(token: str, http: tp.Http) -> None:
     headers = {"User-Agent": tp.USER_AGENT, "Authorization": f"Bearer {token}"}
     status, body = http("DELETE", TOKENS_URL, headers, None)
     if status not in (200, 204):
-        detail = tp.scrub(tp.server_errors(body), (token,))
+        detail = tp.server_errors(body, (token,))
         raise tp.PublishError(f"token revocation failed: HTTP {status}: {detail}")
 
 
@@ -73,7 +73,7 @@ def publish(
     env: Mapping[str, str],
     http: tp.Http,
     run: Run,
-    emit: Callable[[str], None] = print,
+    emit: Callable[[str], None] = tp.say,
 ) -> int:
     """Publish ``crate``; return cargo's exit status. The token is revoked."""
     if CRATE_NAME.fullmatch(crate) is None:

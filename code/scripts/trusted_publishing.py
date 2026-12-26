@@ -81,7 +81,12 @@ def urllib_http(
         with opener.open(request, timeout=300) as response:
             return response.status, response.read()
     except urllib.error.HTTPError as error:
-        return error.code, error.read()
+        # Reading an error body can itself fail, and this handler's siblings
+        # below would not catch it.
+        try:
+            return error.code, error.read()
+        except (OSError, ValueError, http.client.HTTPException):
+            return error.code, b""
     except (urllib.error.URLError, TimeoutError, OSError) as error:
         # The reason can describe the host or TLS failure, never our headers.
         reason = getattr(error, "reason", type(error).__name__)
@@ -99,7 +104,16 @@ def scrub(text: str, secrets: tuple[str, ...]) -> str:
     return text
 
 
-def server_errors(body: bytes) -> str:
+def excerpt(text: str, secrets: tuple[str, ...]) -> str:
+    """``text`` scrubbed, on one line and cut short, in that order.
+
+    Cutting first could split a secret, leaving a prefix that no longer matches.
+    A single line cannot start a ``::workflow-command::``.
+    """
+    return " ".join(scrub(text, secrets).split())[:500]
+
+
+def server_errors(body: bytes, secrets: tuple[str, ...]) -> str:
     """The registry's error strings, and nothing else from the body.
 
     PyPI answers ``{"message": ..., "errors": [{"code", "description"}]}``;
@@ -113,8 +127,7 @@ def server_errors(body: bytes) -> str:
     except (ValueError, AttributeError, TypeError):
         return "no error detail"
     text = "; ".join(item for item in found if isinstance(item, str))
-    # One line, bounded: a newline could start a `::workflow-command::`.
-    return " ".join(text.split())[:500] or "no error detail"
+    return excerpt(text, secrets) or "no error detail"
 
 
 def request_json(
@@ -134,7 +147,7 @@ def request_json(
         all_headers["Content-Type"] = "application/json"
     status, response = http(method, url, all_headers, data)
     if status != 200:
-        detail = scrub(server_errors(response), secrets)
+        detail = server_errors(response, secrets)
         raise PublishError(f"{what} failed: HTTP {status}: {detail}")
     try:
         document = json.loads(response)
@@ -172,6 +185,12 @@ def github_oidc_token(audience: str, env: Mapping[str, str], http: Http) -> str:
         secrets=(bearer,),
     )
     return token_field(document, "value", what)
+
+
+def say(line: str) -> None:
+    """Print now. stdout is a pipe on a runner, so Python would hold lines back
+    (``-I`` ignores PYTHONUNBUFFERED) while a child writes to it directly."""
+    print(line, flush=True)
 
 
 def mask(token: str, env: Mapping[str, str], emit: Callable[[str], None]) -> None:
