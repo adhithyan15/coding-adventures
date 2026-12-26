@@ -726,3 +726,36 @@ fn a_vector_name_is_judged_by_the_semantic_tree_rule() {
         );
     }
 }
+
+/// `expect.transcript` (UI96 brick 7): strings a person could hear, and a
+/// non-empty one is something positive to expect.
+#[test]
+fn a_transcript_is_a_checked_positive_expectation() {
+    let with = |transcript: &str| {
+        format!(
+            r#"{{"schema":1,"vector":"t","profiles":["all"],
+            "fixture":{{"component":"C","props":{{}}}},"steps":[],
+            "expect":{{"dispatched":[],"portCalls":[],"transcript":{transcript}}},
+            "realizable":true,"origin":"profile"}}"#
+        )
+    };
+    let parsed = parse(with(r#"["Save, button"]"#).as_bytes()).unwrap();
+    assert_eq!(
+        parsed.expect.transcript.as_deref(),
+        Some(&["Save, button".to_string()][..])
+    );
+    refused(&with("[]"), ErrorKind::Empty, "$.expect");
+    refused(
+        &with("\"Save\""),
+        ErrorKind::WrongType,
+        "$.expect.transcript",
+    );
+    refused(&with("[1]"), ErrorKind::WrongType, "$.expect.transcript[0]");
+    for hidden in ["", "a\u{202e}b", " Save"] {
+        refused(
+            &with(&format!("[\"{hidden}\"]")),
+            ErrorKind::BadName,
+            "$.expect.transcript[0]",
+        );
+    }
+}

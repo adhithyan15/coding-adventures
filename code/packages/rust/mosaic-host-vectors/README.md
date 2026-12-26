@@ -54,7 +54,8 @@ JSON, read by the repository's own bounded parser.
 | `steps` | each has one key: `event` {name, payload?}, `act` {role, name, action, value?}, `advance` {millis}, `back` {}, `lifecycle` (a transition name). Environment changes and fault-plan entries are not in the format yet |
 | `expect.dispatched`, `expect.portCalls` | required, exact and in order |
 | `expect.props` | optional, the whole object |
-| `expect`, as a whole | needs something positive: `props`, a `present` node, or a dispatched event or port call. `absent` alone is refused |
+| `expect.transcript` | optional: the reader transcript (UI96 section 5.7), exact and in order; each line passes the name rule |
+| `expect`, as a whole | needs something positive: `props`, a `present` node, a transcript line, or a dispatched event or port call. `absent` alone is refused |
 | `expect.tree` | optional: `{present: {role, name?, value?, states?}}` (an exact node; an omitted field means the node has none) or `{absent: {role, name?}}` |
 | `realizable` | boolean |
 | `drive` | `input`, `agent` or `both` (default). UI vectors only: a core vector may not narrow it |
@@ -108,8 +109,10 @@ apart from "required but did not run" (`NotLive`). `Summary` counts the two
 classes separately.
 
 The three counter vectors are **core** vectors and pass as such
-(`tests/counter.rs`). There are no committed UI vectors yet: input waits for
-the kit (UI96 brick 7) and agent for the agent surface (brick 8).
+(`tests/counter.rs`). The three `HostButton` vectors are **UI** vectors: they
+pass in `input` mode against the recording kit (`mosaic-kit-fake`), and their
+`agent` mode is `NotLive(NoDriver)` until the agent surface (UI96 brick 8). So
+none of them passes overall yet.
 
 ## Weakness matrix (UI96 rule F13)
 
@@ -149,7 +152,7 @@ the kit (UI96 brick 7) and agent for the agent surface (brick 8).
 | the input and agent modes disagree | `Fail(ModesDisagree)` |
 | unknown or missing schema version | typed `ParseError` |
 | driver reports a value nested 200,000 deep, on time or late | `Fail`, no stack overflow |
-| transcript differs (events, port calls, props, tree) | `Fail` naming the first differing index |
+| events, port calls, props, tree or reader transcript differ | `Fail` naming the first differing index |
 | a host that loses events | `Fail` (negative control in `tests/counter.rs`) |
 
 ## Compatibility
@@ -173,10 +176,10 @@ grow, so match them with a `_` arm. `src/growth.rs` checks this.
 - A driver that reports exactly what was expected without doing anything cannot
   be detected here. Real drivers need their own negative controls.
 - A caught driver panic still prints its message through the panic hook.
-- No committed vector gives input or agent coverage yet.
-- Accessibility and agent parity are **shaped** here (equal input and agent slots,
-  semantic targets, closed roles and actions) but not exercised: there is no
-  `Kit`, semantic tree or agent surface yet.
+- No committed vector gives agent coverage yet (brick 8). Input coverage is
+  `HostButton` only, against the recording kit in `mosaic-kit-fake`.
+- Agent parity is **shaped** here (equal input and agent slots, semantic
+  targets, closed roles and actions) but not exercised.
 - Line coverage is not measured or gated.
 
 ## Committed vectors

@@ -21,6 +21,23 @@ pub const COUNTER: [(&str, &str); 3] = [
     ),
 ];
 
+/// The `HostButton` vectors of UI96 brick 7: the first user-interface
+/// vectors, as `(name, source)` pairs. Each asks for input **and** an agent.
+pub const HOST_BUTTON: [(&str, &str); 3] = [
+    (
+        "host_button_press_dispatches_once",
+        include_str!("../vectors/host_button_press_dispatches_once.json"),
+    ),
+    (
+        "host_button_disabled_dispatches_nothing",
+        include_str!("../vectors/host_button_disabled_dispatches_nothing.json"),
+    ),
+    (
+        "host_button_reader_transcript",
+        include_str!("../vectors/host_button_reader_transcript.json"),
+    ),
+];
+
 /// Committed vectors allowed a `drive` other than `both`, each with why.
 ///
 /// Every UI vector is meant to be driven by input **and** by an agent, from
