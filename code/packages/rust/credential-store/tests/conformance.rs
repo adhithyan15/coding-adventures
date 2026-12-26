@@ -65,9 +65,18 @@ enum Flaw {
     ReadsBeyond,
     AcceptsUnaligned,
     IgnoresDeadline,
+    /// The read with this number fails.
+    ReadFails(u32),
+    /// Every erase after this many fails.
+    ErasesOnly(u32),
+    /// Every sync after this many fails.
+    SyncsOnly(u32),
+    /// Erases, and then says the wait had expired.
+    ErasesThenTimesOut,
 }
 
-struct Flawed(FakeFlash, Flaw);
+/// The fake, the flaw, and the reads, erases and syncs so far.
+struct Flawed(FakeFlash, Flaw, u32, u32, u32);
 
 impl FlashRegion for Flawed {
     fn geometry(&self) -> FlashGeometry {
@@ -78,7 +87,9 @@ impl FlashRegion for Flawed {
     }
     fn read(&mut self, o: u32, b: &mut [u8], w: Wait) -> Result<(), FlashError> {
         let got = self.0.read(o, b, w);
+        self.2 += 1;
         match self.1 {
+            Flaw::ReadFails(n) if self.2 == n => Err(FlashError::ReadFailed),
             Flaw::ReadsWrong => got.map(|()| b.fill(0)),
             Flaw::ReadsBeyond if got == Err(FlashError::OutOfRange) => Ok(()),
             _ => got,
@@ -98,14 +109,23 @@ impl FlashRegion for Flawed {
         }
     }
     fn erase(&mut self, b: u16, w: Wait) -> Result<(), FlashError> {
+        self.3 += 1;
         match self.1 {
+            Flaw::ErasesOnly(n) if self.3 > n => Err(FlashError::Hardware),
             Flaw::EraseFails => Err(FlashError::Hardware),
+            Flaw::ErasesThenTimesOut if w != Wait::NoWait => {
+                self.0.erase(b, Wait::NoWait)?;
+                self.0.sync(Wait::NoWait)?;
+                Err(FlashError::Timeout)
+            }
             Flaw::IgnoresDeadline => self.0.erase(b, Wait::NoWait),
             _ => self.0.erase(b, w),
         }
     }
     fn sync(&mut self, w: Wait) -> Result<(), FlashError> {
+        self.4 += 1;
         match self.1 {
+            Flaw::SyncsOnly(n) if self.4 > n => Err(FlashError::Hardware),
             Flaw::SyncFails => Err(FlashError::Hardware),
             _ => self.0.sync(w),
         }
@@ -146,8 +166,18 @@ fn each_check_finds_its_flaw() {
         (Flaw::ReadsBeyond, "read past end"),
         (Flaw::AcceptsUnaligned, "unaligned offset"),
         (Flaw::IgnoresDeadline, "expired wait"),
+        (Flaw::ReadFails(1), "read back"),
+        (Flaw::ReadFails(3), "an expired wait touched the medium"),
+        // Two erases, the refused one past the end, the expired one.
+        (Flaw::ErasesOnly(4), "erase again"),
+        (Flaw::SyncsOnly(1), "sync"),
+        (Flaw::SyncsOnly(2), "erase again"),
+        (
+            Flaw::ErasesThenTimesOut,
+            "an expired wait touched the medium",
+        ),
     ] {
-        let mut flash = Flawed(FakeFlash::small(3), flaw);
+        let mut flash = Flawed(FakeFlash::small(3), flaw, 0, 0, 0);
         assert_eq!(
             conformance::check(&mut flash, Ticks(0)),
             Err(found),

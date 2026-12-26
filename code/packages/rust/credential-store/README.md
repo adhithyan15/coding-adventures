@@ -84,29 +84,45 @@ guarantees rest on the flash assumptions F1 to F7 of RAD02 6.4.1.
 * `src/tests/explorer.rs` runs the real store through every cut point, every
   distinguishable reading of torn and part-erased cells (two reads that differ
   included) and, within a budget, media faults: lost records, unreadable and
-  stuck blocks, failing, timing out, vanishing and ignored calls.
-  `quick_*` run in every `cargo test`; `full_*` are longer, and `BUILD` runs
-  them all but `full_store_media_faults` (about fifteen minutes: run it by
-  hand, `cargo test --release -p credential-store --lib -- --ignored`, before
-  changing `store.rs`). Each search asserts a floor on the states visited.
-  With media faults the bounds are three cuts and one fault, or one cut and
-  two faults.
+  stuck blocks, failing, timing out, vanishing and ignored calls. Each search
+  asserts a floor on the states visited. Tests that explore are ignored in
+  debug builds and run in release.
 * `src/tests/rules.rs`: RS-P1 to RS-P40, each with a `cfg(test)` mutant that
   must make it fail. RS-P24 is a `compile_fail` doc test.
 * `src/tests/faults.rs`: RS-F1 to RS-F32.
 * `tests/fuzz_targets.rs`: 12,000 seeded damaged images.
 * `tests/errors.rs` and `tests/conformance.rs`: each typed error of the public
   API provoked, and a flawed port found by each conformance check.
-* Line coverage 97.6%, branch coverage 88.9% of the test build (the misses
-  are mostly defensive arms no input reaches, and the mutant switches).
+* Coverage (nightly `cargo llvm-cov --branch --release`, 2026-12-26): lines
+  98.2%, branches 95.4% of the test build.
 * `tests/no_test_hooks.rs`: no feature set compiles a mutant in.
 
 Explorer slots hold two BUSY pairs rather than sixteen, so that spending them
 all is reachable.
 
 The rule was first checked while drafting by a small model in Python. That
-model is not committed (it is not literate and does not pass the lint); the
-explorer replaces it, against the code instead of a copy of the rule.
+model is design evidence held with the specification work and is not part of
+this crate; the explorer checks the code instead of a copy of the rule.
+
+## Running the long searches
+
+Bounds are (power cuts, opens, writes, media faults), over three slots without
+a fallback and four with one. `BUILD` runs the release tests and the searches
+that take a few minutes. The other two are run **by hand, before changing
+`store.rs`**:
+
+```sh
+cargo test --release -p credential-store --lib -- --ignored \
+    full_store_media_faults full_store_two_cuts_two_faults
+```
+
+| Search | Bounds | Last run | Result |
+|---|---|---|---|
+| `full_store_media_faults` | (3, 5, 2, 1) | 2026-12-26, about 15 min | pass; 567,665 and 2,149,822 states |
+| `full_store_two_cuts_two_faults` | (2, 4, 1, 2) | 2026-12-26, about 5 min | pass; 118,084 and 476,581 states |
+
+Two cuts with two faults at five opens and two writes did not finish in half
+an hour and is not checked.
 
 ## Known limits of the rule, found by the explorer
 

@@ -14,18 +14,21 @@ fn store(n: u8, keep: bool, c: u8, o: u8, w: u8, f: u8, floor: u64) {
 }
 
 #[test]
+#[cfg_attr(debug_assertions, ignore = "explorer: run in release")]
 fn quick_store() {
     store(3, false, 2, 3, 1, 0, 600);
     store(4, true, 2, 3, 1, 0, 900);
 }
 
 #[test]
+#[cfg_attr(debug_assertions, ignore = "explorer: run in release")]
 fn quick_store_faults() {
     store(3, false, 1, 3, 1, 1, 1600);
     store(4, true, 1, 3, 1, 1, 3000);
 }
 
 #[test]
+#[cfg_attr(debug_assertions, ignore = "explorer: run in release")]
 fn quick_format_and_brownout() {
     for (n, keep) in [(3, false), (4, true)] {
         search_format(Shape::store(n, keep), 2, 4).unwrap();
@@ -34,6 +37,7 @@ fn quick_format_and_brownout() {
 }
 
 #[test]
+#[cfg_attr(debug_assertions, ignore = "explorer: run in release")]
 fn quick_counter_provision_replay() {
     search_counter(counter_shape(4), bounds(1, 3, 1, 1)).unwrap();
     search_counter(counter_shape(5), bounds(1, 3, 1, 0)).unwrap();
@@ -60,10 +64,18 @@ fn full_store_media_faults() {
 #[test]
 #[ignore = "long: BUILD runs it in release"]
 fn full_store_two_faults() {
-    // Two faults with two cuts did not finish in half an hour; one cut is
-    // what is checked.
+    // One cut, in seconds: what `BUILD` runs.
     store(3, false, 1, 4, 1, 2, 22_000);
     store(4, true, 1, 4, 1, 2, 68_000);
+}
+
+/// Two cuts and two faults, with four opens and one write: minutes, so it is
+/// run by hand (README) and not by `BUILD`.
+#[test]
+#[ignore = "long: run by hand"]
+fn full_store_two_cuts_two_faults() {
+    store(3, false, 2, 4, 1, 2, 118_000);
+    store(4, true, 2, 4, 1, 2, 470_000);
 }
 
 // ----- the model's mutants (run_all3.sh): each must be found -----------------
@@ -84,12 +96,14 @@ fn mutant(n: u8, keep: bool, b: (u8, u8, u8, u8), mutants: &[Mutant]) {
 }
 
 #[test]
+#[cfg_attr(debug_assertions, ignore = "explorer: run in release")]
 fn mutant_whole_slot() {
     mutant(3, false, (2, 3, 1, 0), &[Mutant::WholeSlot]);
     mutant(4, true, (2, 3, 1, 0), &[Mutant::WholeSlot]);
 }
 
 #[test]
+#[cfg_attr(debug_assertions, ignore = "explorer: run in release")]
 fn mutants_of_the_rule() {
     for m in [
         Mutant::NoBusy,
@@ -108,6 +122,7 @@ fn mutants_of_the_rule() {
 }
 
 #[test]
+#[cfg_attr(debug_assertions, ignore = "explorer: run in release")]
 fn mutants_brownout_and_format() {
     let shape = Shape::store(3, false);
     caught("noack", search_brownout(shape.with(&[Mutant::NoAck]), 40));
@@ -118,6 +133,7 @@ fn mutants_brownout_and_format() {
 }
 
 #[test]
+#[cfg_attr(debug_assertions, ignore = "explorer: run in release")]
 fn mutants_counter_and_provision() {
     let with = |m: &[Mutant]| counter_shape(4).with(m);
     // The model showed each of the raise and the doubt flag passes alone;
@@ -145,6 +161,7 @@ fn mutants_counter_and_provision() {
 }
 
 #[test]
+#[cfg_attr(debug_assertions, ignore = "explorer: run in release")]
 fn mutants_replay() {
     let shape = replay_shape(3);
     for (m, b) in [

@@ -217,13 +217,13 @@ impl<'a, F: FlashRegion, const E: usize, const K: usize> ReplayStore<'a, F, E, K
     pub fn open(&mut self, wait: Wait) -> Result<(), ReplayError> {
         self.ready = false;
         self.table = Self::NONE;
+        let empty_is_a_table = mutant!(self.store.mutants, EmptyAsZero);
         let table = match self.store.open(wait) {
             Opened::Current { record, report } if report.sealed => {
-                if record.is_empty() {
-                    if !mutant!(self.store.mutants, EmptyAsZero) {
-                        return Err(ReplayError::NotProvisioned);
-                    }
+                if record.is_empty() && empty_is_a_table {
                     Self::NONE
+                } else if record.is_empty() {
+                    return Err(ReplayError::NotProvisioned);
                 } else {
                     Self::decode(record).ok_or(ReplayError::Unavailable)?
                 }

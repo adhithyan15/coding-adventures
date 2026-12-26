@@ -301,6 +301,28 @@ impl<'a, F: FlashRegion> RotatingStore<'a, F> {
         Ok(true)
     }
 
+    /// Reads `len` bytes at `done` into `scratch` and once more to compare.
+    /// `Ok(None)` is unreadable, `Ok(Some(false))` two different answers.
+    /// `again` is left cleared.
+    fn read_twice(
+        &mut self,
+        base: u32,
+        done: usize,
+        len: usize,
+        again: &mut [u8; CHUNK],
+        wait: Wait,
+    ) -> Result<Option<bool>, Gone> {
+        let at = base + done as u32;
+        // Taken out so that `self` can be borrowed for the read.
+        let scratch = core::mem::take(&mut self.scratch);
+        let first = self.read_at(at, &mut scratch[done..done + len], wait);
+        self.scratch = scratch;
+        let both = first? && self.read_at(at, &mut again[..len], wait)?;
+        let same = self.scratch[done..done + len] == again[..len];
+        zeroize_bytes(again);
+        Ok(both.then_some(same))
+    }
+
     /// Reads the body and COMMIT of slot `i` twice each into `scratch`.
     /// `Ok(Ok(None))` is invalid, `Ok(Err(()))` unreadable.
     #[allow(clippy::type_complexity)]
@@ -310,38 +332,25 @@ impl<'a, F: FlashRegion> RotatingStore<'a, F> {
         let mut again = [0u8; CHUNK];
         // The first chunk holds the header, which says how much more to read.
         let step = CHUNK / self.layout.unit as usize * self.layout.unit as usize;
-        let mut end = step.min(cap);
-        let mut done = 0;
-        let mut header: Option<(u64, u16, bool)> = None;
+        match self.read_twice(base, 0, step.min(cap), &mut again, wait)? {
+            None => return Ok(Err(())),
+            Some(false) => return Ok(Ok(None)),
+            Some(true) => {}
+        }
+        let (generation, len, doubt) = match self.parse_header(i) {
+            Some(found) => found,
+            None => return Ok(Ok(None)),
+        };
+        let end = self.layout.body_len(usize::from(len)) as usize;
+        let mut done = step.min(cap).min(end);
         while done < end {
-            let len = (end - done).min(step);
-            let at = base + done as u32;
-            // Taken out so that `self` can be borrowed for the read.
-            let scratch = core::mem::take(&mut self.scratch);
-            let first = self.read_at(at, &mut scratch[done..done + len], wait);
-            self.scratch = scratch;
-            if !first? || !self.read_at(at, &mut again[..len], wait)? {
-                return Ok(Err(()));
-            }
-            if self.scratch[done..done + len] != again[..len] {
-                zeroize_bytes(&mut again);
-                return Ok(Ok(None));
-            }
-            done += len;
-            if header.is_none() {
-                let Some(found) = self.parse_header(i) else {
-                    zeroize_bytes(&mut again);
-                    return Ok(Ok(None));
-                };
-                header = Some(found);
-                end = self.layout.body_len(usize::from(found.1)) as usize;
-                done = done.min(end);
+            let n = (end - done).min(step);
+            match self.read_twice(base, done, n, &mut again, wait)? {
+                None => return Ok(Err(())),
+                Some(false) => return Ok(Ok(None)),
+                Some(true) => done += n,
             }
         }
-        zeroize_bytes(&mut again);
-        let Some((generation, len, doubt)) = header else {
-            return Ok(Ok(None));
-        };
         let crc_at = HEADER + usize::from(len);
         let mut stored = [0u8; CRC_LEN];
         stored.copy_from_slice(&self.scratch[crc_at..crc_at + CRC_LEN]);
@@ -484,9 +493,11 @@ impl<'a, F: FlashRegion> RotatingStore<'a, F> {
             self.current = None;
             return Opened::Unknown;
         }
-        let Some(top) = self.current else {
+        let newest = self.current.and_then(|i| self.rec(i).map(|rec| (i, rec)));
+        let Some((top, rec)) = newest else {
             let all = &self.scan[..usize::from(self.layout.slots)];
-            if mutant!(self.mutants, BlankAsEmpty) && all.iter().all(|s| matches!(s, Slot::Blank)) {
+            let blank = all.iter().all(|s| matches!(s, Slot::Blank));
+            if blank && mutant!(self.mutants, BlankAsEmpty) {
                 return Opened::Current {
                     record: &[],
                     report: Report {
@@ -495,7 +506,7 @@ impl<'a, F: FlashRegion> RotatingStore<'a, F> {
                     },
                 };
             }
-            return if all.iter().all(|s| matches!(s, Slot::Blank)) {
+            return if blank {
                 Opened::Unformatted
             } else if all.iter().any(|s| matches!(s, Slot::Unreadable)) {
                 Opened::Unknown
@@ -503,20 +514,17 @@ impl<'a, F: FlashRegion> RotatingStore<'a, F> {
                 Opened::Corrupt
             };
         };
-        if self.is_clean(top) && !mutant!(self.mutants, ScrubAlways) {
+        if self.is_clean(top, rec) && !mutant!(self.mutants, ScrubAlways) {
             return self.answer(false, true);
         }
         if mutant!(self.mutants, ReturnEarly) {
             return self.answer(true, false);
         }
-        self.recover(top, wait)
+        self.recover(top, rec, wait)
     }
 
     /// Step 4 of 6.4.5: sealed, not busy, and nothing else at rest.
-    fn is_clean(&self, top: u8) -> bool {
-        let Some(rec) = self.rec(top) else {
-            return false;
-        };
+    fn is_clean(&self, top: u8, rec: Rec) -> bool {
         let sealed = rec.sealed || mutant!(self.mutants, NoSeal);
         let busy = rec.busy && !mutant!(self.mutants, NoBusy);
         let mut fallbacks = 0;
@@ -524,9 +532,9 @@ impl<'a, F: FlashRegion> RotatingStore<'a, F> {
             match self.scan[usize::from(i)] {
                 _ if i == top => {}
                 Slot::Blank => {}
-                Slot::Valid(other)
-                    if self.config.keep_fallback && other.generation < rec.generation =>
-                {
+                // Older by construction: `top` is the highest generation, and
+                // a record's position fixes its generation's remainder.
+                Slot::Valid(_) if self.config.keep_fallback => {
                     fallbacks += 1;
                 }
                 _ => return false,
@@ -537,21 +545,20 @@ impl<'a, F: FlashRegion> RotatingStore<'a, F> {
 
     /// The `Current` answer for the handle's record.
     fn answer(&mut self, scrubbed: bool, sealed: bool) -> Opened<'_> {
-        let Some(rec) = self.current.and_then(|i| self.rec(i)) else {
-            return Opened::Unknown;
-        };
-        let recovered = (scrubbed || rec.doubt) && !mutant!(self.mutants, NoRecovered);
-        Opened::Current {
-            record: &self.top[HEADER..HEADER + usize::from(rec.len)],
-            report: Report { recovered, sealed },
+        match self.current.and_then(|i| self.rec(i)) {
+            None => Opened::Unknown,
+            Some(rec) => {
+                let recovered = (scrubbed || rec.doubt) && !mutant!(self.mutants, NoRecovered);
+                Opened::Current {
+                    record: &self.top[HEADER..HEADER + usize::from(rec.len)],
+                    report: Report { recovered, sealed },
+                }
+            }
         }
     }
 
     /// Step 5 of 6.4.5: scrub the top record into another slot.
-    fn recover(&mut self, top: u8, wait: Wait) -> Opened<'_> {
-        let Some(rec) = self.rec(top) else {
-            return Opened::Unknown;
-        };
+    fn recover(&mut self, top: u8, rec: Rec, wait: Wait) -> Opened<'_> {
         // Which slots read valid and older before anything was touched.
         let mut older = 0u32;
         for i in 0..self.layout.slots {
@@ -596,9 +603,7 @@ impl<'a, F: FlashRegion> RotatingStore<'a, F> {
                         .filter(|&i| i != top)
                         .filter_map(|i| self.rec(i).map(|r| (r.generation, i)))
                         .min();
-                    if let Some((_, i)) = lowest {
-                        let _ = self.erase_slot(i, wait);
-                    }
+                    let _ = lowest.map(|(_, i)| self.erase_slot(i, wait).is_ok());
                     self.current = None;
                     return Opened::Unknown;
                 }
@@ -617,7 +622,8 @@ impl<'a, F: FlashRegion> RotatingStore<'a, F> {
     fn choose_target(&self, plan: &Plan, tried: u32) -> Option<u8> {
         let n = self.layout.slots;
         let order = || (1..n).map(move |k| (plan.source + k) % n);
-        let free = |i: &u8| *i != plan.source && tried & bit(*i) == 0;
+        // `order` never yields the source.
+        let free = |i: &u8| tried & bit(*i) == 0;
         let invalid = order()
             .filter(free)
             .find(|&i| matches!(self.scan[usize::from(i)], Slot::Invalid));
@@ -817,9 +823,9 @@ impl<'a, F: FlashRegion> RotatingStore<'a, F> {
         if mutant!(self.mutants, NoSourceReread) {
             return Ok(true);
         }
-        match self.read_record(source, wait)? {
-            Ok(Some(now)) if now.generation == before.generation && now.crc == before.crc => {}
-            _ => return Ok(false),
+        let now = self.read_record(source, wait)?.ok().flatten();
+        if now.map(|n| (n.generation, n.crc)) != Some((before.generation, before.crc)) {
+            return Ok(false);
         }
         for i in 0..self.layout.slots {
             if i == source {
@@ -849,9 +855,7 @@ impl<'a, F: FlashRegion> RotatingStore<'a, F> {
             return Attempt::Failed(cause);
         }
         if mutant!(self.mutants, FailAErasesSource) {
-            if let Some((source, _)) = source {
-                let _ = self.erase_slot(source, wait);
-            }
+            let _ = source.map(|(i, _)| self.erase_slot(i, wait).is_ok());
         }
         if self.erase_slot(target, wait).is_err() {
             return Attempt::Unknown;
@@ -873,8 +877,9 @@ impl<'a, F: FlashRegion> RotatingStore<'a, F> {
         tried: &mut u32,
         wait: Wait,
     ) -> Attempt {
-        let Some(mut source) = self.rec(plan.source) else {
-            return Attempt::Unknown;
+        let mut source = match self.rec(plan.source) {
+            Some(rec) => rec,
+            None => return Attempt::Unknown,
         };
         let before = (self.scan, self.current);
         // A0 and A2: pick a target and erase it; a target that will not erase
@@ -999,9 +1004,7 @@ impl<'a, F: FlashRegion> RotatingStore<'a, F> {
                         return Attempt::Unknown;
                     }
                     sealed = false;
-                    if !mutant!(self.mutants, IgnoreErrors) {
-                        break;
-                    }
+                    break;
                 }
             }
             if !sealed {
@@ -1017,9 +1020,7 @@ impl<'a, F: FlashRegion> RotatingStore<'a, F> {
                 Err(_) => sealed = false,
             }
         }
-        if let Some(Rec { .. }) = self.rec(target) {
-            self.scan[usize::from(target)] = Slot::Valid(Rec { sealed, ..new });
-        }
+        self.scan[usize::from(target)] = Slot::Valid(Rec { sealed, ..new });
         if mutant!(self.mutants, StaleScan) {
             (self.scan, self.current) = before;
         }
@@ -1052,7 +1053,7 @@ impl<'a, F: FlashRegion> RotatingStore<'a, F> {
         if mutant!(self.mutants, KeepSecond) {
             return i == source;
         }
-        if mutant!(self.mutants, FallbackSecondHighest) && self.config.keep_fallback {
+        if mutant!(self.mutants, FallbackSecondHighest) {
             let second = (0..self.layout.slots)
                 .filter(|&k| k != target && k != source)
                 .filter_map(|k| self.rec(k).map(|r| (r.generation, k)))
@@ -1145,9 +1146,10 @@ impl<'a, F: FlashRegion> RotatingStore<'a, F> {
             FlashError::Disconnected => FormatError::Unknown,
             other => FormatError::Failed(other),
         };
+        let mut first = None;
         if mutant!(self.mutants, FmtWriteFirst) {
             self.erase_slot(target, wait).map_err(failed)?;
-            self.put_first(target, wait).map_err(failed)?;
+            first = Some(self.put_first(target, wait).map_err(failed)?);
             self.program_mark(self.layout.base(target) + self.layout.seal(), wait)
                 .map_err(failed)?;
         }
@@ -1158,9 +1160,12 @@ impl<'a, F: FlashRegion> RotatingStore<'a, F> {
             self.erase_slot(i, wait).map_err(failed)?;
         }
         if !mutant!(self.mutants, FmtWriteFirst) {
-            if let Err(cause) = self.put_first(target, wait) {
-                let _ = self.erase_slot(target, wait);
-                return Err(failed(cause));
+            match self.put_first(target, wait) {
+                Ok(rec) => first = Some(rec),
+                Err(cause) => {
+                    let _ = self.erase_slot(target, wait);
+                    return Err(failed(cause));
+                }
             }
         }
         let sealed = match if mutant!(self.mutants, FmtWriteFirst) {
@@ -1172,23 +1177,23 @@ impl<'a, F: FlashRegion> RotatingStore<'a, F> {
             Err(FlashError::Disconnected) => return Err(FormatError::Unknown),
             Err(_) => false,
         };
-        if let Some(rec) = self.rec(target) {
-            self.scan[usize::from(target)] = Slot::Valid(Rec { sealed, ..rec });
-        }
+        // Always `Some`: one of the two paths above wrote it.
+        let _ =
+            first.map(|rec| self.scan[usize::from(target)] = Slot::Valid(Rec { sealed, ..rec }));
         self.current = Some(target);
         self.closed = !sealed;
         Ok(Written::Committed { sealed })
     }
 
     /// A3 and A4 for the empty record of generation 1.
-    fn put_first(&mut self, target: u8, wait: Wait) -> Result<(), FlashError> {
+    fn put_first(&mut self, target: u8, wait: Wait) -> Result<Rec, FlashError> {
         let (len, crc) = self.encode(1, false, &Payload::Given(&[]));
         let base = self.layout.base(target);
         let body = self.layout.body_len(usize::from(len)) as usize;
         self.known_blank &= !bit(target);
         self.program_body(base, body, wait)?;
         self.program_mark(base + self.layout.commit(), wait)?;
-        self.scan[usize::from(target)] = Slot::Valid(Rec {
+        let rec = Rec {
             generation: 1,
             len,
             crc,
@@ -1196,9 +1201,10 @@ impl<'a, F: FlashRegion> RotatingStore<'a, F> {
             sealed: false,
             busy: false,
             proven: false,
-        });
+        };
+        self.scan[usize::from(target)] = Slot::Valid(rec);
         core::mem::swap(&mut self.top, &mut self.scratch);
-        Ok(())
+        Ok(rec)
     }
 
     /// Wipes a store that stays `Unknown`, when its owner asks (RAD02 6.4.6).

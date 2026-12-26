@@ -71,6 +71,7 @@ fn rs_f01_f02_cuts_in_a_write_and_in_its_scrub() {
 }
 
 #[test]
+#[cfg_attr(debug_assertions, ignore = "explorer: run in release")]
 fn rs_f03_cuts_in_a_format() {
     for shape in shapes() {
         search_format(shape, 2, 4).unwrap();
@@ -459,6 +460,7 @@ fn rs_f20_no_reset_reaches_the_counter_or_the_table() {
 }
 
 #[test]
+#[cfg_attr(debug_assertions, ignore = "explorer: run in release")]
 fn rs_f21_a_restart_loop() {
     for shape in shapes() {
         search_brownout(shape, 40).unwrap();
@@ -630,6 +632,7 @@ fn rs_f29_a_flickering_mark_on_the_only_record() {
 }
 
 #[test]
+#[cfg_attr(debug_assertions, ignore = "explorer: run in release")]
 fn rs_f30_the_tool_cut_and_repeated() {
     search_provision(counter_shape(5), bounds(1, 3, 1, 0)).unwrap();
     // The replay tool: all of the region erased, then an empty table.

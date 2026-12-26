@@ -58,7 +58,7 @@ impl FlashRegion for Shaped {
 #[test]
 fn configurations_that_do_not_fit() {
     let geometry = FakeFlash::small(4).geometry();
-    let cases: [(FlashGeometry, Config, ConfigError); 11] = [
+    let cases: [(FlashGeometry, Config, ConfigError); 13] = [
         (
             geometry,
             Config { slots: 2, ..CONFIG },
@@ -143,6 +143,22 @@ fn configurations_that_do_not_fit() {
             },
             CONFIG,
             ConfigError::SlotTooSmall,
+        ),
+        (
+            FlashGeometry {
+                block_bytes: 0,
+                ..geometry
+            },
+            CONFIG,
+            ConfigError::Geometry,
+        ),
+        (
+            FlashGeometry {
+                block_bytes: 1 << 31,
+                ..geometry
+            },
+            CONFIG,
+            ConfigError::Geometry,
         ),
     ];
     for (geometry, config, expected) in cases {
@@ -500,4 +516,279 @@ fn replay_records_that_are_not_tables() {
         ReplayStore::new(&mut flash, REPLAY, &mut work, &mut encode).unwrap();
     assert_eq!(table.open(W), Err(ReplayError::Corrupt));
     assert!(matches!(Opened::Corrupt, Opened::Corrupt));
+}
+
+#[test]
+fn attempts_need_a_sealed_record_and_room() {
+    use credential_store::attempts::{open_attempts, AttemptsError};
+    let config = Config {
+        slots: 4,
+        keep_fallback: true,
+        ..CONFIG
+    };
+    let mut flash = FakeFlash::small(4);
+    let mut work = [0; 256];
+    let mut spare = [0; 16];
+    let mut refuse = |_: &[u8], _: &mut [u8]| None;
+    let mut store = RotatingStore::new(&mut flash, config, &mut work).unwrap();
+    let got = open_attempts(&mut store, &mut spare[..15], W, &mut refuse);
+    assert_eq!(got, Err(AttemptsError::Config));
+    store.format(W).unwrap();
+    store.write(&[1], W).unwrap();
+    // Nothing to charge for a record that was not recovered.
+    assert_eq!(
+        open_attempts(&mut store, &mut spare, W, &mut refuse),
+        Ok(())
+    );
+    // A store that only ever opens unsealed is not handed out.
+    drop(store);
+    unsealable(&mut flash, config, &[1]);
+    let mut store = RotatingStore::new(&mut flash, config, &mut work).unwrap();
+    let got = open_attempts(&mut store, &mut spare, W, &mut refuse);
+    assert_eq!(got, Err(AttemptsError::Unknown));
+}
+
+/// Writes `record`, then leaves a store whose next open can only answer
+/// `sealed: false`: the newest record's SEAL is damaged and its slot, to be
+/// erased after the scrub, will not erase. With a fallback the slot that will
+/// not erase is the one before it.
+fn unsealable(flash: &mut FakeFlash, config: Config, record: &[u8]) {
+    let mut work = [0; 256];
+    let mut store = RotatingStore::new(&mut *flash, config, &mut work).unwrap();
+    store.open(W);
+    assert_eq!(store.write(record, W), Ok(SEALED));
+    drop(store);
+    let n = usize::from(config.slots);
+    let generation = |block: &[u8]| (block[..4] == *b"RST1").then(|| block[7]);
+    let newest = (0..n)
+        .max_by_key(|&b| generation(&flash.blocks[b].data))
+        .unwrap();
+    // A sealed, quiet slot ends in COMMIT, SEAL and clear BUSY pairs.
+    let seal = flash.blocks[newest]
+        .data
+        .iter()
+        .rposition(|&b| b != 0xFF)
+        .unwrap();
+    flash.restart();
+    flash.blocks[newest].data[seal] ^= 0xA5;
+    let victim = if config.keep_fallback {
+        (newest + n - 1) % n
+    } else {
+        newest
+    };
+    flash.stuck.insert(victim as u16);
+}
+
+#[test]
+fn unsealed_answers_are_refused_by_the_profiles() {
+    let mut flash = FakeFlash::small(5);
+    provision(&mut flash, COUNTER, 0).unwrap();
+    unsealable(
+        &mut flash,
+        BENEATH,
+        &[10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    );
+    assert_eq!(counter(&mut flash, COUNTER), Err(CounterError::Unavailable));
+    let beneath = Config {
+        slots: 3,
+        kind: 0xC2,
+        payload_max: ReplayConfig::payload_len(1, 1) as u16,
+        ..BENEATH
+    };
+    let mut flash = FakeFlash::small(3);
+    install(&mut flash);
+    unsealable(&mut flash, beneath, b"RPL1\0\0\0\0");
+    let mut work = [0; 256];
+    let mut encode = [0; 128];
+    let mut table: ReplayStore<'_, _, 1, 1> =
+        ReplayStore::new(&mut flash, REPLAY, &mut work, &mut encode).unwrap();
+    assert_eq!(table.open(W), Err(ReplayError::Unavailable));
+}
+
+fn install_two(flash: &mut FakeFlash) {
+    let mut work = [0; 4096];
+    provision_replay::<_, 2, 1>(
+        flash,
+        REPLAY,
+        ReplayAttestation::AllKeysReplacedAndRemoved,
+        &mut work,
+        W,
+    )
+    .unwrap();
+    flash.restart();
+}
+
+#[test]
+fn replay_shapes_and_second_keys() {
+    let mut work = [0; 4096];
+    let mut encode = [0; 4096];
+    let mut flash = FakeFlash::small(3);
+    assert!(ReplayStore::<_, 1, 0>::new(&mut flash, REPLAY, &mut work, &mut encode).is_err());
+    assert!(ReplayStore::<_, 700, 1>::new(&mut flash, REPLAY, &mut work, &mut encode).is_err());
+    install_two(&mut flash);
+    let mut table: ReplayStore<'_, _, 2, 1> =
+        ReplayStore::new(&mut flash, REPLAY, &mut work, &mut encode).unwrap();
+    table.open(W).unwrap();
+    table.admit(A, key(1), 1, W).unwrap();
+    // The same sender under another key is another entry.
+    assert_eq!(table.highest(A, key(2)), None);
+    table.admit(A, key(2), 5, W).unwrap();
+    assert_eq!(table.highest(A, key(2)), Some(5));
+    assert_eq!(table.highest(A, key(1)), Some(1));
+}
+
+#[test]
+fn the_fake_keeps_the_port_rules() {
+    let mut flash = FakeFlash::small(3);
+    let later = Wait::Until(mono_clock::Ticks(u64::MAX));
+    assert_eq!(flash.program(0, &[1, 2, 3, 4], later), Ok(()));
+    assert_eq!(flash.sync(W), Ok(()));
+    assert_eq!(
+        flash.program(0, &[1, 2, 3, 4], W),
+        Err(FlashError::NotErased)
+    );
+    assert_eq!(flash.misuse, 1);
+    arm(&mut flash, 0, GONE);
+    assert_eq!(flash.erase(1, W), Err(FlashError::Disconnected));
+    assert_eq!(flash.program(64, &[0; 4], W), Err(FlashError::Disconnected));
+}
+
+/// A commit that fails while nothing will erase any more, and a forced reset
+/// that finds a target that will not erase.
+#[test]
+fn failures_that_pile_up() {
+    let mut flash = FakeFlash::small(3);
+    let mut work = [0; 256];
+    {
+        let mut store = RotatingStore::new(&mut flash, CONFIG, &mut work).unwrap();
+        store.format(W).unwrap();
+        store.write(&[1], W).unwrap();
+    }
+    let image = flash.blocks.clone();
+    let mut answers = Vec::new();
+    for from in 0..80 {
+        flash.blocks = image.clone();
+        flash.restart();
+        flash.faults.clear();
+        flash.faults.extend((from..from + 100).map(|at| (at, HARD)));
+        let mut store = RotatingStore::new(&mut flash, CONFIG, &mut work).unwrap();
+        store.open(W);
+        answers.push(store.write(&[2], W));
+    }
+    assert!(answers.contains(&Err(WriteError::Unknown)));
+    flash.faults.clear();
+    for stuck in 0..3 {
+        flash.blocks = image.clone();
+        flash.restart();
+        flash.stuck.clear();
+        flash.stuck.insert(stuck);
+        let mut store = RotatingStore::new(&mut flash, CONFIG, &mut work).unwrap();
+        let _ = store.forced_reset(W);
+    }
+}
+
+/// A record longer than one read: every byte comes back, a flipped byte far
+/// from the header is caught, and reads that differ there are not believed.
+#[test]
+fn records_longer_than_one_read() {
+    use credential_store::fake::View;
+    let geometry = FlashGeometry {
+        block_bytes: 1024,
+        ..FakeFlash::small(3).geometry()
+    };
+    let config = Config {
+        payload_max: 600,
+        ..CONFIG
+    };
+    let record: Vec<u8> = (0..600u16).map(|i| (i % 251) as u8).collect();
+    let mut flash = FakeFlash::new(geometry);
+    let mut work = vec![0; config.workspace_len(&geometry)];
+    {
+        let mut store = RotatingStore::new(&mut flash, config, &mut work).unwrap();
+        store.format(W).unwrap();
+        assert_eq!(store.write(&record, W), Ok(SEALED));
+    }
+    let image = flash.blocks.clone();
+    let top = (0..3)
+        .max_by_key(|&b| (image[b].data[..4] == *b"RST1").then(|| image[b].data[7]))
+        .unwrap();
+    let mut read = |flash: &mut FakeFlash| {
+        flash.restart();
+        let mut store = RotatingStore::new(flash, config, &mut work).unwrap();
+        match store.open(W) {
+            Opened::Current { record, .. } => Ok(record.to_vec()),
+            other => Err(format!("{other:?}")),
+        }
+    };
+    assert_eq!(read(&mut flash), Ok(record.clone()));
+    flash.blocks[top].data[500] ^= 1;
+    assert_eq!(read(&mut flash), Err("Corrupt".into()));
+    // Unsettled cells in the second part of the body: two reads differ.
+    flash.blocks = image.clone();
+    flash.blocks[top].torn[500 / 4] = true;
+    flash
+        .plan
+        .units
+        .insert((top as u16, 500 / 4), [View::Stored, View::Garbage]);
+    assert_eq!(read(&mut flash), Err("Corrupt".into()));
+    // A read that fails part way through, at every call.
+    flash.plan = Default::default();
+    for at in 0..40 {
+        flash.blocks = image.clone();
+        flash.restart();
+        flash.faults.clear();
+        flash.faults.insert(at, Fault::Fail(FlashError::ReadFailed));
+        let mut store = RotatingStore::new(&mut flash, config, &mut work).unwrap();
+        if let Opened::Current { record: got, .. } = store.open(W) {
+            assert_eq!(got, &record[..], "call {at}");
+        }
+    }
+}
+
+/// The profiles refuse an answer whose SEAL could not be written.
+#[test]
+fn a_failed_seal_is_not_delivered() {
+    let mut flash = FakeFlash::small(5);
+    provision(&mut flash, COUNTER, 0).unwrap();
+    unsealable(
+        &mut flash,
+        BENEATH,
+        &[10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    );
+    flash.stuck.clear();
+    let image = flash.blocks.clone();
+    for at in 0..200 {
+        flash.blocks = image.clone();
+        arm(&mut flash, at, HARD);
+        let got = counter(&mut flash, COUNTER);
+        assert!(
+            matches!(got, Ok(_) | Err(CounterError::Unavailable)),
+            "{got:?}"
+        );
+        flash.faults.clear();
+    }
+    let beneath = Config {
+        slots: 3,
+        kind: 0xC2,
+        payload_max: ReplayConfig::payload_len(1, 1) as u16,
+        ..BENEATH
+    };
+    let mut flash = FakeFlash::small(3);
+    install(&mut flash);
+    unsealable(&mut flash, beneath, b"RPL1\0\0\0\0");
+    flash.stuck.clear();
+    let image = flash.blocks.clone();
+    for at in 0..200 {
+        flash.blocks = image.clone();
+        arm(&mut flash, at, HARD);
+        let mut work = [0; 256];
+        let mut encode = [0; 128];
+        let mut table: ReplayStore<'_, _, 1, 1> =
+            ReplayStore::new(&mut flash, REPLAY, &mut work, &mut encode).unwrap();
+        let got = table.open(W);
+        assert!(
+            matches!(got, Ok(()) | Err(ReplayError::Unavailable)),
+            "{got:?}"
+        );
+    }
 }

@@ -305,9 +305,7 @@ impl FlashRegion for FakeFlash {
         let parts = self.range(offset, data.len())?;
         // A failing program is left half done, so it changes cells too.
         let failed = match fault {
-            Err(error @ (FlashError::Disconnected | FlashError::Timeout)) if self.dead => {
-                return Err(error)
-            }
+            Err(error) if self.dead => return Err(error),
             Ok(true) => return Ok(()),
             other => other.err(),
         };

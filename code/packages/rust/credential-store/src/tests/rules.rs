@@ -35,13 +35,24 @@ macro_rules! property {
     ($name:ident, $check:ident: $($mutant:ident),+) => {
         #[test]
         fn $name() {
-            use Mutant::*;
-            $check(&[]).unwrap();
-            $(assert!(
-                $check(&[$mutant]).is_err(),
-                "mutant {} survived", stringify!($mutant)
-            );)+
+            property!(@body $check: $($mutant),+);
         }
+    };
+    // The same, for a property checked by exploring.
+    (explores $name:ident, $check:ident: $($mutant:ident),+) => {
+        #[test]
+        #[cfg_attr(debug_assertions, ignore = "explorer: run in release")]
+        fn $name() {
+            property!(@body $check: $($mutant),+);
+        }
+    };
+    (@body $check:ident: $($mutant:ident),+) => {
+        use Mutant::*;
+        $check(&[]).unwrap();
+        $(assert!(
+            $check(&[$mutant]).is_err(),
+            "mutant {} survived", stringify!($mutant)
+        );)+
     };
 }
 
@@ -133,10 +144,10 @@ fn every_cut_recovers(m: &[Mutant]) -> Check {
     let found = Search::run(shape(3, false, m), bounds(3, 5, 2, 0));
     found.map(|_| ())
 }
-property!(rs_p03_no_valid_slot_is_erased_before_a_commit, every_cut_recovers: EraseFirst);
-property!(rs_p04_one_answer_after_a_cut, every_cut_recovers: ReturnEarly);
-property!(rs_p05_a_clean_open_is_true, every_cut_recovers: NoBusy, TrustBusy, NoSeal, SealEarly);
-property!(rs_p30a_no_stale_scan, every_cut_recovers: StaleScan);
+property!(explores rs_p03_no_valid_slot_is_erased_before_a_commit, every_cut_recovers: EraseFirst);
+property!(explores rs_p04_one_answer_after_a_cut, every_cut_recovers: ReturnEarly);
+property!(explores rs_p05_a_clean_open_is_true, every_cut_recovers: NoBusy, TrustBusy, NoSeal, SealEarly);
+property!(explores rs_p30a_no_stale_scan, every_cut_recovers: StaleScan);
 
 fn p06(m: &[Mutant]) -> Check {
     let mut rig = Rig::new(shape(3, false, m));
@@ -359,7 +370,7 @@ fn p18(m: &[Mutant]) -> Check {
     );
     Ok(())
 }
-property!(rs_p18_format_is_repeatable_under_cuts, p18: FmtWriteFirst);
+property!(explores rs_p18_format_is_repeatable_under_cuts, p18: FmtWriteFirst);
 
 fn p19(m: &[Mutant]) -> Check {
     let mut rig = Rig::new(shape(4, true, m));
@@ -496,6 +507,7 @@ fn p23(m: &[Mutant]) -> Check {
 }
 
 #[test]
+#[cfg_attr(debug_assertions, ignore = "explorer: run in release")]
 fn rs_p23_no_counter_value_twice() {
     p23(&[]).unwrap();
     // Either defence alone holds; a cipher is not left with one.
@@ -693,12 +705,12 @@ property!(rs_p32_the_handle_keeps_a_true_picture, p32: StaleScan, NoClose);
 fn p33(m: &[Mutant]) -> Check {
     search_brownout(shape(3, false, m), 40).map(|_| ())
 }
-property!(rs_p33_a_completed_pair_is_not_spent_again, p33: NoAck);
+property!(explores rs_p33_a_completed_pair_is_not_spent_again, p33: NoAck);
 
 fn p34(m: &[Mutant]) -> Check {
     Search::run(shape(4, true, m), bounds(3, 6, 4, 0)).map(|_| ())
 }
-property!(rs_p34_a_forced_reset_never_goes_back, p34: FormatUnknown);
+property!(explores rs_p34_a_forced_reset_never_goes_back, p34: FormatUnknown);
 
 fn p35(m: &[Mutant]) -> Check {
     // A flipped payload bit: the CRC catches it.
@@ -830,7 +842,8 @@ property!(rs_p39_only_admission_makes_an_entry,
     p39: AbsentIsNew, AdmitRetired, DeliverBeforeAdmit, RemoveWithoutRecord, ReinstallIsFresh);
 
 fn p40(m: &[Mutant]) -> Check {
-    for formatted in [false, true] {
+    // Formatted first: the replay table is where a mutant shows.
+    for formatted in [true, false] {
         let mut shape = replay_shape(3);
         shape.mutants = shape.with(m).mutants;
         let mut rig = Rig::blank(shape);
