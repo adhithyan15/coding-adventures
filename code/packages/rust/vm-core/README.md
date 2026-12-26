@@ -317,6 +317,21 @@ VM's register budget. Growing `frame.registers` directly bypasses the budget.
 
 ---
 
+## Host byte capabilities (LANG83 A3)
+
+`host_read_byte` and `host_write_byte` reach the outside world only through two
+traits the application injects. A new `VMCore` has neither, so either op fails
+with `HostError::Denied` until it is granted.
+
+```rust,ignore
+vm.set_byte_input(my_input);   // impl ByteInput
+vm.set_byte_output(my_output); // impl ByteOutput
+vm.execute(&mut module, "main", &[])?;
+```
+
+End of input is sticky, the output is flushed before every read and when the
+run ends, and a write outside `0..=255` traps `Trap.Overflow`.
+
 ## Configuration
 
 | Field | Default | Effect |
