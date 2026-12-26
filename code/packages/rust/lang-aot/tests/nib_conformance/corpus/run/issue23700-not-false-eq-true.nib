@@ -1,0 +1,1 @@
+fn main() -> bool { let a: bool = false; let b: bool = !a; return b == true; }

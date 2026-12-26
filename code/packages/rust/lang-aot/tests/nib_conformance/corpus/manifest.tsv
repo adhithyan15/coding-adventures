@@ -705,3 +705,11 @@ refuse/n17-e28-for-bound.nib	refuse	refusal		nib.E28-mixed-precedence	NIB00 0.3.
 refuse/n17-e28-other-function.nib	refuse	refusal		nib.E28-mixed-precedence	NIB00 0.3.0 N17 (14b) in a function main never calls
 refuse/n17-e28-nested-parens-deep.nib	refuse	refusal		nib.E28-mixed-precedence	NIB00 0.3.0 N17 (14b) four levels of parentheses around the mix
 run/n17-digit-of-bcd-sum.nib	run	conversions	bcd-arith		NIB00 0.3.0 N17 (14a) digit of a bcd sum: oracle decimal-wraps/saturates (8 and 9); the backends do not adjust bcd +/+? (#21473), so digit inherits that defect
+run/issue23700-not-false-ne.nib	run	logic	bool-let bool-literal bool-value		issue #23700 (!a compared with a, a = false)
+run/issue23700-not-false-eq-true.nib	run	logic	bool-let bool-literal bool-value		issue #23700 (!a compared with a bool literal)
+run/issue23700-not-true-eq-false.nib	run	logic	bool-let bool-literal bool-value		issue #23700 (!a compared with false, a = true)
+run/issue23700-not-and-eq.nib	run	logic	bool-let bool-literal bool-value		issue #23700 (&& of two ! compared with a bool)
+run/issue23700-not-or-eq.nib	run	logic	bool-let bool-literal bool-value		issue #23700 (|| of two ! compared with a bool)
+run/issue23700-const-bool-eq.nib	run	logic	bool-let bool-literal bool-value		issue #23700 (bool const compared with a comparison)
+run/issue23700-const-not-eq.nib	run	logic	bool-let bool-literal bool-value		issue #23700 (folded ! const compared with a comparison)
+run/issue23700-static-bool-eq.nib	run	logic	bool-let bool-literal bool-value		issue #23700 (bool static seed compared with a comparison)

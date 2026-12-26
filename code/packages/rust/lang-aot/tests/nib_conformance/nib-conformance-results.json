@@ -15414,6 +15414,335 @@
       "kind": "run",
       "origin": "reproducer for #21480"
     },
+    "issue23700-const-bool-eq": {
+      "cells": {
+        "beam": {
+          "class": "pass"
+        },
+        "clr": {
+          "class": "pass"
+        },
+        "jit": {
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
+        },
+        "jvm": {
+          "class": "pass"
+        },
+        "llvm": {
+          "class": "compile-error",
+          "detail": "stage llvm-clang: <path> error: '%_n2' defined with type 'i64' but expected 'i1'",
+          "issues": [
+            "#22212"
+          ]
+        },
+        "native": {
+          "class": "pass"
+        },
+        "vm": {
+          "class": "pass"
+        },
+        "wasm": {
+          "class": "pass"
+        }
+      },
+      "expect": {
+        "r": 1,
+        "statics": {}
+      },
+      "family": "logic",
+      "kind": "run",
+      "origin": "issue #23700 (bool const compared with a comparison)"
+    },
+    "issue23700-const-not-eq": {
+      "cells": {
+        "beam": {
+          "class": "pass"
+        },
+        "clr": {
+          "class": "pass"
+        },
+        "jit": {
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
+        },
+        "jvm": {
+          "class": "pass"
+        },
+        "llvm": {
+          "class": "compile-error",
+          "detail": "stage llvm-clang: <path> error: '%_n2' defined with type 'i64' but expected 'i1'",
+          "issues": [
+            "#22212"
+          ]
+        },
+        "native": {
+          "class": "pass"
+        },
+        "vm": {
+          "class": "pass"
+        },
+        "wasm": {
+          "class": "pass"
+        }
+      },
+      "expect": {
+        "r": 1,
+        "statics": {}
+      },
+      "family": "logic",
+      "kind": "run",
+      "origin": "issue #23700 (folded ! const compared with a comparison)"
+    },
+    "issue23700-not-and-eq": {
+      "cells": {
+        "beam": {
+          "class": "pass"
+        },
+        "clr": {
+          "class": "pass"
+        },
+        "jit": {
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
+        },
+        "jvm": {
+          "class": "pass"
+        },
+        "llvm": {
+          "class": "compile-error",
+          "detail": "stage llvm-clang: <path> error: '%__ld14' defined with type 'i64' but expected 'i1'",
+          "issues": [
+            "#22212"
+          ]
+        },
+        "native": {
+          "class": "pass"
+        },
+        "vm": {
+          "class": "pass"
+        },
+        "wasm": {
+          "class": "pass"
+        }
+      },
+      "expect": {
+        "r": 1,
+        "statics": {}
+      },
+      "family": "logic",
+      "kind": "run",
+      "origin": "issue #23700 (&& of two ! compared with a bool)"
+    },
+    "issue23700-not-false-eq-true": {
+      "cells": {
+        "beam": {
+          "class": "pass"
+        },
+        "clr": {
+          "class": "pass"
+        },
+        "jit": {
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
+        },
+        "jvm": {
+          "class": "pass"
+        },
+        "llvm": {
+          "class": "compile-error",
+          "detail": "stage llvm-clang: <path> error: '%__ld4' defined with type 'i64' but expected 'i1'",
+          "issues": [
+            "#22212"
+          ]
+        },
+        "native": {
+          "class": "pass"
+        },
+        "vm": {
+          "class": "pass"
+        },
+        "wasm": {
+          "class": "pass"
+        }
+      },
+      "expect": {
+        "r": 1,
+        "statics": {}
+      },
+      "family": "logic",
+      "kind": "run",
+      "origin": "issue #23700 (!a compared with a bool literal)"
+    },
+    "issue23700-not-false-ne": {
+      "cells": {
+        "beam": {
+          "class": "pass"
+        },
+        "clr": {
+          "class": "pass"
+        },
+        "jit": {
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
+        },
+        "jvm": {
+          "class": "pass"
+        },
+        "llvm": {
+          "class": "compile-error",
+          "detail": "stage llvm-clang: <path> error: '%__ld4' defined with type 'i64' but expected 'i1'",
+          "issues": [
+            "#22212"
+          ]
+        },
+        "native": {
+          "class": "pass"
+        },
+        "vm": {
+          "class": "pass"
+        },
+        "wasm": {
+          "class": "pass"
+        }
+      },
+      "expect": {
+        "r": 1,
+        "statics": {}
+      },
+      "family": "logic",
+      "kind": "run",
+      "origin": "issue #23700 (!a compared with a, a = false)"
+    },
+    "issue23700-not-or-eq": {
+      "cells": {
+        "beam": {
+          "class": "pass"
+        },
+        "clr": {
+          "class": "pass"
+        },
+        "jit": {
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
+        },
+        "jvm": {
+          "class": "pass"
+        },
+        "llvm": {
+          "class": "compile-error",
+          "detail": "stage llvm-clang: <path> error: '%__ld14' defined with type 'i64' but expected 'i1'",
+          "issues": [
+            "#22212"
+          ]
+        },
+        "native": {
+          "class": "pass"
+        },
+        "vm": {
+          "class": "pass"
+        },
+        "wasm": {
+          "class": "pass"
+        }
+      },
+      "expect": {
+        "r": 1,
+        "statics": {}
+      },
+      "family": "logic",
+      "kind": "run",
+      "origin": "issue #23700 (|| of two ! compared with a bool)"
+    },
+    "issue23700-not-true-eq-false": {
+      "cells": {
+        "beam": {
+          "class": "pass"
+        },
+        "clr": {
+          "class": "pass"
+        },
+        "jit": {
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
+        },
+        "jvm": {
+          "class": "pass"
+        },
+        "llvm": {
+          "class": "compile-error",
+          "detail": "stage llvm-clang: <path> error: '%__ld4' defined with type 'i64' but expected 'i1'",
+          "issues": [
+            "#22212"
+          ]
+        },
+        "native": {
+          "class": "pass"
+        },
+        "vm": {
+          "class": "pass"
+        },
+        "wasm": {
+          "class": "compile-error",
+          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I64, found I32",
+          "issues": [
+            "#22212"
+          ]
+        }
+      },
+      "expect": {
+        "r": 1,
+        "statics": {}
+      },
+      "family": "logic",
+      "kind": "run",
+      "origin": "issue #23700 (!a compared with false, a = true)"
+    },
+    "issue23700-static-bool-eq": {
+      "cells": {
+        "beam": {
+          "class": "pass"
+        },
+        "clr": {
+          "class": "pass"
+        },
+        "jit": {
+          "class": "interpreted",
+          "detail": "0/1 reached functions ran compiled (0 cached)",
+          "issues": [
+            "#21482"
+          ]
+        },
+        "jvm": {
+          "class": "pass"
+        },
+        "llvm": {
+          "class": "compile-error",
+          "detail": "stage llvm-clang: <path> error: '%_n3' defined with type 'i64' but expected 'i1'",
+          "issues": [
+            "#22212"
+          ]
+        },
+        "native": {
+          "class": "pass"
+        },
+        "vm": {
+          "class": "pass"
+        },
+        "wasm": {
+          "class": "pass"
+        }
+      },
+      "expect": {
+        "r": 1,
+        "statics": {
+          "s": 1
+        }
+      },
+      "family": "logic",
+      "kind": "run",
+      "origin": "issue #23700 (bool static seed compared with a comparison)"
+    },
     "n17-arg-side-effect": {
       "cells": {
         "beam": {

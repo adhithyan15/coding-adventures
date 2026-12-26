@@ -1,0 +1,1 @@
+static s: bool = true; fn main() -> bool { let a: bool = 1 == 1; return s == a; }

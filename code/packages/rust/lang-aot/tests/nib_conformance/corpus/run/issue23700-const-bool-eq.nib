@@ -1,0 +1,1 @@
+const T: bool = true; fn main() -> bool { let a: bool = 1 == 1; return a == T; }

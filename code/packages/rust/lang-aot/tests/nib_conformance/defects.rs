@@ -83,6 +83,15 @@ const FOUND: &[Found] = &[
     Found { issue: 22212, program: "spec-n5-comparisons-and-logic-01", backends: &["llvm"], classes: &[CompileError], detail: None },
     Found { issue: 22212, program: "spec-n5-comparisons-and-logic-02", backends: &["llvm"], classes: &[CompileError], detail: None },
     Found { issue: 22212, program: "spec-n6-precedence-08", backends: &["llvm", "wasm"], classes: &[CompileError], detail: None },
+    // The #23700 rows compare two `bool`s, so LLVM (and, for one row, WASM) hits #22212.
+    Found { issue: 22212, program: "issue23700-not-false-ne", backends: &["llvm"], classes: &[CompileError], detail: None },
+    Found { issue: 22212, program: "issue23700-not-false-eq-true", backends: &["llvm"], classes: &[CompileError], detail: None },
+    Found { issue: 22212, program: "issue23700-not-true-eq-false", backends: &["llvm", "wasm"], classes: &[CompileError], detail: None },
+    Found { issue: 22212, program: "issue23700-not-and-eq", backends: &["llvm"], classes: &[CompileError], detail: None },
+    Found { issue: 22212, program: "issue23700-not-or-eq", backends: &["llvm"], classes: &[CompileError], detail: None },
+    Found { issue: 22212, program: "issue23700-const-bool-eq", backends: &["llvm"], classes: &[CompileError], detail: None },
+    Found { issue: 22212, program: "issue23700-const-not-eq", backends: &["llvm"], classes: &[CompileError], detail: None },
+    Found { issue: 22212, program: "issue23700-static-bool-eq", backends: &["llvm"], classes: &[CompileError], detail: None },
 ];
 
 /// The issues that explain a failing run cell, or `["NEW"]`.
