@@ -28,17 +28,19 @@ assert!(rows.next_row(&mut row).unwrap());
 
 ## Properties
 
-| ID | Property | Mutant it rejects | Evidence |
+| ID | Property | Mutants it rejects | Evidence |
 |---|---|---|---|
-| RA-P1 | a set dot is that bit, MSB first; off the page nothing changes | LSB-first packing | tested (E3) |
-| RA-P2 | padding bits stay 0 | fills whole end bytes | tested (E3, E4) |
+| RA-P1 | a set dot is that bit, MSB first; off the page nothing changes | LSB-first packing; `x == width` accepted | tested (E3, E4) |
+| RA-P2 | padding bits stay 0 after any sequence of fills | fills whole end bytes | tested (E3, E4) |
 | RA-P3 | `fill_rect` equals the per-dot loop | off-by-one right edge | tested (E3, E4) |
-| RA-P4 | `blit` equals the loop for any signed offset, both operations | wrong sign | tested (E3) |
-| RA-P5 | `collect(rows())` is the identity | drops the last row | tested (E3) |
-| RA-P6 | a constructor errs or holds `row bytes x height` | 32-bit multiply | tested (E3) |
+| RA-P4 | `blit` equals the loop for any signed offset, both operations | sign of the offset lost; `Mark` replaces | tested (E3, E4) |
+| RA-P5 | `collect(rows())` is the identity | source stops early or repeats; `collect` skips the last row | tested (E3, E4) |
+| RA-P6 | a constructor errs or holds `row bytes x height` | 32-bit multiply; long data accepted | tested (E3, E4) |
 
-RA-P7..P9 are for operations not built yet. `span_mask` is checked
-exhaustively (`tests/hostile.rs`); it is a Warrant candidate, not proved.
+Each mutant is one changed line in a test-local copy of the drawing code; the
+unchanged copy must pass the same property. RA-P7..P9 are for operations not
+built yet. `span_mask` is checked exhaustively (`tests/hostile.rs`); it is a
+Warrant candidate, not proved.
 
 ## Fault matrix
 
@@ -79,7 +81,7 @@ One row per class of `weakness-registry-v2.json` (VER15, VER15a), Rust.
 | 94 | Code Injection / Eval | excluded | Rust has no eval; no dynamic loading (analyzer) |
 | 116 | Improper Output Encoding | excluded | no output in any language is produced |
 | 117 | Log Injection | excluded | `required_capabilities.json` is empty; effect certificate has no declared effects |
-| 400 | Uncontrolled Resource Consumption | tested | `RasterLimits` bounds width, height and bytes before `try_reserve_exact`; drawing loops depend on the clipped area only |
+| 400 | Uncontrolled Resource Consumption | tested | `RasterLimits` bounds width, height and bytes before `try_reserve_exact`; drawing loops depend on the clipped area only; `collect` calls its source once per declared row, at most `max_height` |
 | 409 | Decompression Bomb | excluded | nothing is decompressed |
 | 674 | Uncontrolled Recursion | tested | no recursion (source review; no call-graph proof) |
 | 1333 | Inefficient Regular Expression (ReDoS) | excluded | no regular expressions |
@@ -110,5 +112,13 @@ CWE-191 and 1284 are covered by rows 190 and 20, CWE-770 by row 400.
 
 ## Tests
 
-`tests/properties.rs`, `tests/hostile.rs`, `tests/fuzz_targets.rs`
-(20,000 cases). Coverage has not been measured.
+`tests/properties.rs`, `tests/hostile.rs` and `tests/fuzz_targets.rs`
+(`fuzz_from_rows` and `fuzz_ops`, 20,000 cases each, bounded input).
+
+Measured 2026-12-25 with `cargo llvm-cov --branch` (nightly): 97.8% of lines,
+95.3% of branches. What is missed is unreachable while `Mono1` is the only
+layout that can be built (`blit`'s layout check) or is a defensive `else` in
+`blit`. `BUILD` does not enforce a coverage floor.
+
+`BUILD` also compiles the crate for `thumbv7em-none-eabihf`, which has no
+`std`.
