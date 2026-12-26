@@ -21,6 +21,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -67,6 +68,8 @@ def check_trust_is_never_lost() -> None:
         ("@multi_society @trust(inferred)", "inferred"),
         ('source "@multi_society"  % @multi_society', "unattributed"),
         ("@multi_society_note(x)", "unattributed"),
+        ("@multi_society :: other", "unattributed"),
+        ("@multi_society % why\n  ::other", "unattributed"),
         ('source "s"\n% more\ninteracts 2 when a(b) and d(e) for x\n  @multi_society',
          "unattributed"),
         ("contributes 2 from score >= 5 to y(f(g(h)))\n  @multi_society", None),
@@ -83,6 +86,29 @@ def check_trust_is_never_lost() -> None:
             raise AssertionError(f"{text!r} was left out silently")
         found = cas_build.parse_clauses(head + text + "\n")[0]["declared_trust"]
         assert found == tier, (text, found)
+    # tokens are never glued into a name that was not written
+    for text in ("contributes 2 from a b(c) to y", "contributes 2 from a(lo w) to y",
+                 "prior 0.1 for x(a b)", "prior 0.1 for x(a @trust(secondary))"):
+        try:
+            cas_build.parse_clauses(text + "\n")
+        except ValueError:
+            continue
+        raise AssertionError(f"{text!r} was read silently")
+    # a lone "\r" does not end a comment in a library file either
+    with tempfile.TemporaryDirectory() as directory:
+        lib = Path(directory) / "x.adj"
+        lib.write_bytes(b"prior 0.1 for x\n  % note\r@trust(authoritative)\n")
+        seen = []
+
+        def record(src: str) -> list:
+            seen.append(src)
+            raise LookupError("read enough")
+
+        try:
+            cas_build.build(check=True, lib=Path(directory), parse=record)
+        except LookupError:
+            pass
+        assert seen and "\r@trust" in seen[0], seen
     both = cas_build.parse_clauses(
         "rulebook m { prior 0.1 for covid19 @trust(inferred) "
         "contributes 2 from a2(b) to covid19 }\n")

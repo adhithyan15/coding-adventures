@@ -81,6 +81,15 @@ NOT_CODE_RE = re.compile(r'"(?:[^"\\]|\\.)*"|%.*')
 ANY_TRUST_RE = re.compile(r'(?<![\w$])trust(?!\w)')
 
 
+# The escapes of a `source` string (adj_lang.tokens); any other `\x` is kept.
+ESCAPES = {'"': '"', "\\": "\\", "n": "\n", "t": "\t"}
+
+
+def unescape(text: str) -> str:
+    """A string's content as the engine reads it."""
+    return re.sub(r"\\(.)", lambda m: ESCAPES.get(m.group(1), m.group()), text)
+
+
 def is_var(tok: str) -> bool:
     """A token is a logic variable iff it carries the `$` sigil."""
     return bool(VAR_RE.match(tok))
@@ -232,7 +241,7 @@ def parse_edges(path: Path) -> RelationStore:
             if a.group(1) == "source":
                 if src is not None:
                     raise ValueError(f"{path.name}: second source: {line.strip()!r}")
-                src = a.group(2)
+                src = unescape(a.group(2))
             continue
         # Any other line (dictionary/rulebook/use/braces) ends the current edge block.
         flush()

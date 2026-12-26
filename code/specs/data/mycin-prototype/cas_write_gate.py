@@ -46,7 +46,7 @@ _TIER_RE = re.compile(r"(?:@\s*trust\s*\(\s*([a-z_]\w*)\s*\)|(?<![@\w$])trust\s+
 
 # "Several independent authorities agree" is its own annotation, not a trust value.
 # Bare `@multi_society` means "true"; any other value is not this label.
-_MULTI_SOCIETY_RE = re.compile(r"@\s*multi_society(?![\w:])(\s*\([^()]*\)|\s*\()?")
+_MULTI_SOCIETY_RE = re.compile(r"@\s*multi_society(?![\w:])(?!\s*::)(\s*\([^()]*\)|\s*\()?")
 
 
 def declared_tier(body):
@@ -74,9 +74,10 @@ def declared_tier(body):
     return "multi_society" if marks else "unattributed"
 
 
-def parse_declared_tiers():
+def parse_declared_tiers(path=RB):
     """key('<hyp>::<evidence|prior>') -> declared trust tier, from the .adj."""
-    with open(RB) as handle:
+    # newline="": a lone "\r" in a comment must not become the newline that ends it.
+    with open(path, encoding="utf-8", newline="") as handle:
         return tiers_in(handle.read())
 
 

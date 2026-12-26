@@ -57,7 +57,7 @@ TRUST_RE = re.compile(r"@[ \t\r\n]*trust[ \t\r\n]*\([ \t\r\n]*([a-z_][a-z0-9_]*)
 _ANY_TRUST_RE = re.compile(r"(?<![\w$])trust(?!\w)")
 # "Several independent authorities agree" is its own annotation, not a trust value.
 # Read as `cas_write_gate.declared_tier` reads it. Bare means "true".
-_MULTI_SOCIETY_RE = re.compile(r"@\s*multi_society(?![\w:])(\s*\([^()]*\)|\s*\()?")
+_MULTI_SOCIETY_RE = re.compile(r"@\s*multi_society(?![\w:])(?!\s*::)(\s*\([^()]*\)|\s*\()?")
 
 
 def trust_text(src: str) -> str:
@@ -226,8 +226,9 @@ def parse_clauses(src: str) -> list[dict]:
     return clauses
 
 
-def build(check: bool = False) -> int:
-    libs = {p.name: p.read_text() for p in sorted(LIB.glob("*.adj"))}
+def build(check: bool = False, *, lib: Path = LIB, parse=None) -> int:
+    # Bytes, not `read_text`: a lone "\r" in a comment must not become a newline.
+    libs = {p.name: p.read_bytes().decode("utf-8") for p in sorted(lib.glob("*.adj"))}
     if not libs:
         print("cas_build: no lib/*.adj found", file=sys.stderr)
         return 2
@@ -252,7 +253,7 @@ def build(check: bool = False) -> int:
         dep_hashes = [name_to_hash[d] for d in lib_deps(src)]
 
         gated_clauses = []
-        for c in parse_clauses(src):
+        for c in (parse or parse_clauses)(src):
             gid = clause_grounding_id(c["kind"], c.get("finding"), c.get("value"), c["hyp"])
             rec = grounding.get(gid)
             vote = votes.get(gid)

@@ -126,6 +126,8 @@ def test_multi_society_is_the_label_and_is_never_dropped() -> None:
         for comment in ("% note\x0c@trust(authoritative)", "% x\u2028@multi_society"):
             path.write_bytes(f"{relate}  {comment}\n".encode())
             assert recall.parse_edges(path).edges[0].trust is None, comment
+        path.write_text(relate + r'  source "a \"b\" \\ \q"' + "\n")
+        assert recall.parse_edges(path).edges[0].source == r'a "b" \ \q'
         path.write_text("relate r(a, b)  % why\n")
         assert len(recall.parse_edges(path).edges) == 1
         for bad in (

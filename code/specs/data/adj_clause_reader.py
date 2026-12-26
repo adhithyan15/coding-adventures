@@ -105,26 +105,39 @@ class _Reader:
         raise ValueError(f"expected {what}, found {self.peek()!r}")
 
     def term(self) -> str:
-        """``name`` or ``name(...)``, brackets balanced."""
+        """``name`` or ``name(arg, ...)``; an argument is a term, number or ``$var``."""
         parts = [self.take("<word>")]
-        depth = 0
-        while depth or self.peek() == "(":
-            if not self.peek():
-                raise ValueError("unclosed bracket in a term")
-            depth += {"(": 1, ")": -1}.get(self.peek(), 0)
-            parts.append(self.tokens[self.at].text)
-            self.at += 1
+        if self.peek() == "(":
+            parts.append(self.take("("))
+            while True:
+                kind = self.tokens[self.at].kind if self.peek() else ""
+                if kind in ("number", "var"):
+                    parts.append(self.take(f"<{kind}>"))
+                else:
+                    parts.append(self.term())
+                if self.peek() != ",":
+                    break
+                parts.append(self.take(","))
+            parts.append(self.take(")"))
         return "".join(parts)
 
     def evidence(self) -> str:
         """Everything up to the clause's ``to``: a term or a predicate."""
         parts: list[str] = []
         depth = 0
+        previous = ""
         while depth or self.peek() != "to":
             word = self.peek()
             # Inside brackets a word such as `check` is just a name.
             if not word or word == "@" or (not depth and word in _STATEMENTS):
                 raise ValueError("a `contributes` has no readable `to`")
+            kind = self.tokens[self.at].kind
+            # The key is the tokens written together, so `a b` must not pass as
+            # `ab`. (`b -1` is a subtraction: the lexer reads `-1` as a number.)
+            names = ("word", "number", "var")
+            if previous in names and kind in names and not word.startswith("-"):
+                raise ValueError(f"unreadable evidence before {word!r}")
+            previous = kind
             depth += {"(": 1, ")": -1}.get(word, 0)
             parts.append(word)
             self.at += 1
