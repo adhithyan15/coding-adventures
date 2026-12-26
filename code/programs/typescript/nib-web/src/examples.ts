@@ -25,7 +25,7 @@ fn main() {
     source: `fn main() {
     let total: u4 = 0;
 
-    for i in 0..4 {
+    for i: u4 in 0..4 {
         total = total +% 1;
     }
 }`,
