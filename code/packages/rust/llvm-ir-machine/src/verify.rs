@@ -87,9 +87,6 @@ impl Check<'_> {
             if !last.op.is_terminator() {
                 return Err(self.fail(LoadCode::Terminator, last.line, "block has no terminator"));
             }
-            if let Some(early) = block.insts[..block.insts.len() - 1].iter().find(|x| x.op.is_terminator()) {
-                return Err(self.fail(LoadCode::Terminator, early.line, "instruction after a terminator"));
-            }
             for s in last.op.successors().into_iter().flatten() {
                 if s == 0 {
                     return Err(self.fail(LoadCode::Label, last.line, "branch to the entry block"));

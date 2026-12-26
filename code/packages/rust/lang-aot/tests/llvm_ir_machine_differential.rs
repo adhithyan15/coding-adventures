@@ -217,6 +217,9 @@ fn programs() -> Vec<(&'static str, String)> {
             "a bare llvm.trap loses buffered output",
             edges("declare void @llvm.trap()", "  call void @__print_i64(i64 1)\n  call void @llvm.trap()\n  unreachable\ndead:"),
         ),
+        // No label after the `ret`: the next instruction, `edges`' own
+        // `ret i64 0`, is an implicitly numbered block that nothing reaches.
+        ("an unlabelled block after a terminator", edges("", "  call void @__print_i64(i64 1)\n  ret i64 7")),
         ("exit status", edges("define i64 @f() {\n  ret i64 0\n}", "  %x = call i64 @f()\n  ret i64 259\ndead:")),
     ]
 }

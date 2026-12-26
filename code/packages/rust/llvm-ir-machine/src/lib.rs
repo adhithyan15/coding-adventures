@@ -103,7 +103,8 @@ pub enum Limit {
 /// How a run ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
-    /// The entry function returned this word (0 for `void`).
+    /// The entry function returned this word (0 for `void`, except for a
+    /// `void @main`, which is [`UbKind::NoExitStatus`]).
     Returned(u64),
     /// `abort()`. The trap kind, if the program named one, is on `stderr`.
     Aborted,
