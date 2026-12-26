@@ -35,14 +35,28 @@ The four changelogs are sharded first, in a byte-exact commit of their own.
 
   | package | tests | lines | branches |
   |---|---|---|---|
-  | paint-vm-svg | 118 | 100% | 99.05% (was 90.76%) |
-  | paint-vm | 59 | 100% | 99.03% |
+  | paint-vm-svg | 125 | 100% | 99.15% (was 90.76%) |
+  | paint-vm | 64 | 100% | 99.15% |
   | pixel-container | 32 | 100% | 100% |
   | paint-instructions | 69 | 100% | 100% |
 
 - Every library dependent of pixel-container passes its own suite.
 - The canvas and ASCII backends pass against the changed VM.
-- Security review: round 1 passed with three LOW findings, all fixed with negative controls.
+- **Security review: three rounds passed at this head.**
+  - Rounds 1 and 2 found seven LOW items. They are fixed, each with a negative control.
+  - Round 3, on those fixes, passed with nothing above LOW.
+- **Breaking changes**, with no callers in the repo:
+  - `MAX_DISPATCHES` is renamed `RENDER_BUDGET`;
+  - gradient ids must now be plain names;
+  - a duplicate definition id in one SVG is refused.
+
+**Known LOW follow-ups from round 3** (not fixed here; for a later PR):
+1. The SVG output bound is about 1 GB. Strings under 64 characters cost nothing, and escaping can make one 6x longer. Fix: charge for the output actually written.
+2. `assembleSvg` spreads `ctx.elements` into `push`, which overflows the stack past about 120,000 elements. This predates the change. Fix: push in a loop.
+3. `vm.charge(Infinity)` and `vm.charge(NaN)` are ignored rather than refused. Fix: refuse any value that is not a finite non-negative number.
+4. `patch()` callbacks that call `dispatch` each get a fresh budget. This predates the change, and no caller does it. Fix: give one `patch()` one render budget.
+
+Two INFO notes: getters and Proxies can make a field cost one thing and draw another; and a handler must not call `execute()` with the outer SVG context. The canvas and ASCII backends do not yet charge for size.
 
 Stacked on the REPO01 1a PR; deliver after it merges.
 
