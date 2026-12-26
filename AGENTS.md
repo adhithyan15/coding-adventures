@@ -28,5 +28,6 @@ long. When 50 or more runs are queued, follow
 - commit complete, reviewed branches locally, and branch on top of them to keep working;
 - push them oldest-root-first when the queue drops below 50.
 
-Removing a worktree whose branch is not pushed yet is allowed: the branch keeps the
-commits (CI-S19 WH05). Delete such a branch only after its pull request merges.
+Push each finished branch to GitHub without opening a pull request: a branch push starts
+no workflow, so it costs no CI, and it keeps the work if the container is lost (CI-S19 WH18).
+Then remove its worktree, but keep the branch until its pull request merges (WH05).
