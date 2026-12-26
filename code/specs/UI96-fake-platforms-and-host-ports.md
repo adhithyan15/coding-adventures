@@ -1,10 +1,9 @@
 # UI96 — Fake platforms: every Mosaic backend behind host ports, simulated on Linux, accessible and agent-operable from the start
 
-**Status:** Draft for owner review, 2026-12-26. Specification only: no code
-lands with it. The open decisions are in §16.
-**Number:** UI94 and UI95 are taken by open pull requests (#22806 "UI94
-readable Mosaic", #22892 "UI95 Mosaic component warrants"), so this is UI96. If
-another spec claims UI96 first, renumber this one.
+**Status:** Accepted, 2026-12-26. The owner approved every recommendation in
+§16.2 ("Approve all decisions"). Specification only: no code lands with it.
+**Number:** UI96. UI94 (readable Mosaic, merged in #22806) and UI95 (Mosaic
+component warrants, PR #22892) come before it.
 **Builds on:** [UI92](UI92-mosaic-verified-building-blocks.md) (rules R2, R3,
 R7 and R9; §7, the platform wrappers; finding 11),
 [BR04](BR04-repo-owned-dom.md) (`DomPort`, the one port that exists),
@@ -1748,7 +1747,11 @@ dispatch with a handful of vectors. It is also UI92 D6's slice (decision O1).
 | — | When F13 to F16 are checked in full | **At publishing a crate or package** (owner, 2026-12-26). Each change moves toward the bar (§4.1). |
 | — | Accessibility and agent control | **From the beginning, not negotiable** (owner, 2026-12-26). §5 and rules F15 and F16. |
 
-### 16.2 Open, for the owner
+### 16.2 Approved by the owner
+
+The owner approved the recommendation of every row below on 2026-12-26
+("Approve all decisions"). Each row's **Recommendation** column is now the
+decision.
 
 | # | Decision | Options | Recommendation |
 |---|---|---|---|
