@@ -114,7 +114,7 @@ One row for each class of weakness registry v2
 | 94 | Code Injection / Eval | excluded: compiled Rust, no eval; schemas are `const` data, never built from input |
 | 116 | Improper Output Encoding | excluded: the crate writes no output protocol |
 | 117 | Log Injection | discharged (tested): `ValidationError` holds offsets and rule ids; listings show payload length only (`golden::the_listing_names_the_commands_and_hides_the_raster`) |
-| 400 | Uncontrolled Resource Consumption | discharged (tested): commands at most 272 bytes, one buffered; a page fails at line 11,812 (`a_page_that_never_ends_stops_at_the_line_limit`); the decoder refuses a line past the declared count (QL-P8); fuzz heap budget |
+| 400 | Uncontrolled Resource Consumption | discharged (tested): commands at most 272 bytes, one buffered; a line past the declared count is refused as it arrives (`a_page_that_never_ends_stops_at_the_line_limit`); the decoder refuses a line past the declared count (QL-P8); fuzz heap budget |
 | 409 | Decompression Bomb | excluded: nothing is decompressed |
 | 674 | Uncontrolled Recursion | excluded: no recursion |
 | 1333 | Inefficient Regular Expression (ReDoS) | excluded: no regular expressions |

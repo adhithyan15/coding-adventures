@@ -208,7 +208,7 @@ fn a_finished_validator_needs_a_reset() {
     assert_eq!(v.push(b"\0").unwrap_err().cause, Some(ErrorKind::Failed));
 }
 
-/// The page is refused when it passes the limit, not only at its end.
+/// A page that declares the most lines and never ends stops one line later.
 #[test]
 fn a_page_that_never_ends_stops_at_the_line_limit() {
     let mut v = QlValidator::new(HARDWARE);
@@ -222,7 +222,7 @@ fn a_page_that_never_ends_stops_at_the_line_limit() {
             break e;
         }
     };
-    assert_eq!((error.rule, sent), (V4, u64::from(MODEL.max_lines) + 1));
+    assert_eq!((error.rule, sent), (V2, u64::from(MODEL.max_lines) + 1));
 }
 
 /// The print area is exact for every tape width and every pin. The oracle is
@@ -328,5 +328,19 @@ fn unknown_loaded_media_needs_the_declared_media_marked_valid() {
         }
         // A known loaded tape is compared instead.
         assert!(validate(HARDWARE, &bytes, usize::MAX).is_ok());
+    }
+}
+
+/// QL-V2 at push time: the line after the last declared one is refused as it
+/// arrives, not when the page is printed.
+#[test]
+fn a_line_beyond_the_declared_count_is_refused_at_once() {
+    for declared in [150u32, 151] {
+        let bytes = job(1, declared);
+        let mut v = QlValidator::new(HARDWARE);
+        v.push(&bytes[..bytes.len() - 1]).unwrap();
+        let error = v.push(&line()).unwrap_err();
+        assert_eq!(error.rule, V2);
+        assert_eq!(v.finish().unwrap_err(), error);
     }
 }

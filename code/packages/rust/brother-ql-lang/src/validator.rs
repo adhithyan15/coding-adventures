@@ -167,9 +167,12 @@ impl Rules {
                     fail(V3, None)?;
                 }
                 self.lines = self.lines.saturating_add(1);
-                // Stop as soon as the page is too long, not at its end.
-                if self.machine.register(1) > u64::from(model.max_lines) {
-                    fail(V4, None)?;
+                // Stop at the first line too many, not at the end of the
+                // page. The declared count is already within the model's
+                // bounds, so this bounds the page too.
+                let (expected, got) = (self.machine.register(0), self.machine.register(1));
+                if got > expected {
+                    fail(V2, Some(ErrorKind::CountMismatch { expected, got }))?;
                 }
             }
             PRINT | PRINT_FEED => {
