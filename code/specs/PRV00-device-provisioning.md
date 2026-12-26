@@ -359,8 +359,10 @@ and one shared by the radio transports (BLE and SoftAP). Each has its own stored
 
 A window lasts 10 minutes (after its delay, below) and allows each budget **3**
 handshakes that reach `ShareP` without a verified `ConfirmP`. A spent budget is
-closed: its transports are refused. The window closes when no budget is left. Arming again
-while a window is open changes nothing.
+closed: its transports are answered `Refuse(NotArmed)`. The window closes when no
+budget is left. Arming again changes nothing for a budget that is still open; it
+opens a closed budget again, with its delay, so a long radio delay never keeps
+serial shut.
 
 Sending `confirmV` lets the other side test one guess offline without ever
 replying. So the attempt is charged **before** `ShareV` leaves:
@@ -432,7 +434,7 @@ join in progress.
 | Confirming, Open | another link's `Hello` or `ShareP` | unchanged | `Refuse(Busy)` to that link |
 | Open | `Close`, link loss, limits | Armed (Closed if the window expired) | keys zeroized |
 | Armed, Negotiating, Confirming, Open | `ClockFault` | Closed | keys zeroized |
-| any but Closed | delay and window have both run, with no open session, and no txn `Trying`, `AwaitingCommit` or ended less than 2 minutes ago; or 30 minutes since the delay ended, whatever the txn | Closed | stops advertising; an open session runs to its own limits |
+| any but Closed | every budget's delay and window have run, with no open session, and no txn `Trying`, `AwaitingCommit` or ended less than 2 minutes ago; or 30 minutes since the last delay ended, whatever the txn | Closed | stops advertising; an open session runs to its own limits |
 | Armed | third charged attempt of a budget in this window not refunded, during a txn or not | Closed if no budget is left, else Armed | that budget's transports are refused |
 
 An unauthenticated link that sends nothing for 30 s is closed; at most two are
@@ -845,7 +847,7 @@ Each is a test with a `cfg(test)` mutant in the crate that must make it fail.
 | PRV-P10 | the chosen version and suite is the highest common one and at or above the floor | installer skips the check |
 | PRV-P11 | iterations outside bounds are refused before PBKDF2 | no upper bound |
 | PRV-P12 | `ShareV` is sent only after the attempt is durably charged | charges on failed `ConfirmP` |
-| PRV-P13 | guesses answered per window and per persisted delay never exceed the limit, across reboots and power cuts | counter in memory |
+| PRV-P13 | guesses answered per budget per window and per persisted delay never exceed the limit, across reboots and power cuts | counter in memory |
 | PRV-P14 | the device sends no sealed data before `confirmP` verifies | `Info` sent with `ShareV` |
 | PRV-P15 | each (key, nonce) seals one plaintext | installer requests start at counter 0 while `Info` also uses it on the device key, or a response is resealed |
 | PRV-P16 | a replayed, reflected or altered record changes nothing | counter advanced before the tag check; one key for both directions |
