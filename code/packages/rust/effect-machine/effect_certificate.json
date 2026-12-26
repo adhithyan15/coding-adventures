@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/effect-machine",
-  "source_digest": "028ca587e323a7dbe4217b5d934afcde5864eb6d0bdf26e8160fc9a8ab9cbbfc",
+  "source_digest": "cc0224da1a6e7212bdec7f9c6417530ae6fd42e0b57d86a6795f84056b9dd630",
   "manifest_digest": "6361483a8b6ba2a8ad3e357b2b9b18b332e9efdf2380d4fb2b69081e73afbd43",
   "declared_effects": [],
   "entry_points": [
@@ -63,6 +63,41 @@
     {
       "name": "run_blocking",
       "signature": "pub fn run_blocking<M: Machine, D: Driver<M> + ?Sized>( machine: &mut M, driver: &mut D, out: &mut Outbox<M::Effect, M::Event>, first: M::Input, max_steps: usize, ) -> End",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub fn new(data: D) -> Self",
+      "effects": []
+    },
+    {
+      "name": "resume",
+      "signature": "pub fn resume(state: T::State, data: D) -> Self",
+      "effects": []
+    },
+    {
+      "name": "state",
+      "signature": "pub fn state(&self) -> T::State",
+      "effects": []
+    },
+    {
+      "name": "is_final",
+      "signature": "pub fn is_final(&self) -> bool",
+      "effects": []
+    },
+    {
+      "name": "data",
+      "signature": "pub fn data(&self) -> &D",
+      "effects": []
+    },
+    {
+      "name": "run",
+      "signature": "pub fn run(&self) -> &TableRun<T>",
+      "effects": []
+    },
+    {
+      "name": "set_trace_limit",
+      "signature": "pub fn set_trace_limit(&mut self, limit: usize)",
       "effects": []
     }
   ],
