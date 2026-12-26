@@ -1,13 +1,12 @@
-//! # Execution budgets (VER06 §10.2, VER05 §5.3)
+//! # Execution budgets for properties (VER05 §5.3)
 //!
 //! Code under test can fail without returning and without panicking: it can
-//! go on for too long, or ask for too much memory. An [`ExecBudget`] is how the
-//! engines notice.
+//! go on for too long. An [`ExecBudget`] is how the property engine
+//! ([`check_property_with`](crate::pbt::check_property_with)) notices.
 //!
-//! The memory ceiling is a **detector, not a limiter**. It reads the counting
-//! allocator's tally at each tick and once the target has returned; it never
-//! refuses a request. A single request the system cannot satisfy still aborts
-//! the process.
+//! The fuzz engine has its own handle for the same job,
+//! [`StepCounter`](crate::fuzz::StepCounter), which also carries the
+//! allocation budget; see [`fuzz_target_guarded`](crate::fuzz::fuzz_target_guarded).
 //!
 //! ## Why the budget is cooperative
 //!
@@ -41,8 +40,7 @@ use std::cell::Cell;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::time::Duration;
 
-use crate::capture::{drop_contained, panic_digest, panic_message};
-use crate::counting_alloc::{thread_stats, AllocStats};
+use crate::capture::drop_contained;
 
 /// A wall-clock limit together with the clock that measures it.
 ///
@@ -69,8 +67,7 @@ impl std::fmt::Debug for Deadline<'_> {
     }
 }
 
-/// Per-execution limits shared by the fuzz and property engines. The default
-/// limits nothing. Built with the methods below, so that a new limit can never
+/// Per-execution limits for the property engine. The default limits nothing. Built with the methods below, so that a new limit can never
 /// break a caller.
 #[derive(Clone, Copy, Debug, Default)]
 #[non_exhaustive]
@@ -101,29 +98,22 @@ pub enum Trip {
     Steps,
     /// The deadline passed.
     Time,
-    /// More bytes were requested than the allocation ceiling allows.
-    Alloc,
 }
 
 /// The handle one execution polls. Created by the engine, one per execution.
 pub struct ExecBudget<'a> {
     limits: Limits<'a>,
-    max_alloc_bytes: Option<u64>,
     started: Option<Duration>,
-    alloc_start: AllocStats,
     steps: Cell<u64>,
     tripped: Cell<Option<Trip>>,
 }
 
 impl<'a> ExecBudget<'a> {
-    fn new(limits: Limits<'a>, max_alloc_bytes: Option<u64>) -> Self {
+    fn new(limits: Limits<'a>) -> Self {
         let started = limits.deadline.map(|d| (d.clock)());
         ExecBudget {
             limits,
-            max_alloc_bytes,
             started,
-            // Read last, so anything the clock allocated is not charged.
-            alloc_start: thread_stats(),
             steps: Cell::new(0),
             tripped: Cell::new(None),
         }
@@ -142,7 +132,7 @@ impl<'a> ExecBudget<'a> {
             let trip = if self.limits.max_steps.is_some_and(|max| steps > max) {
                 Some(Trip::Steps)
             } else {
-                self.exceeded_resources()
+                self.past_deadline()
             };
             self.tripped.set(trip);
         }
@@ -161,13 +151,8 @@ impl<'a> ExecBudget<'a> {
         self.tripped.get()
     }
 
-    /// The limits that can be read at any moment: memory, then time.
-    fn exceeded_resources(&self) -> Option<Trip> {
-        if let Some(max) = self.max_alloc_bytes {
-            if thread_stats().since(self.alloc_start).bytes_allocated > max {
-                return Some(Trip::Alloc);
-            }
-        }
+    /// The limit that can be read at any moment: the deadline.
+    fn past_deadline(&self) -> Option<Trip> {
         let (deadline, started) = (self.limits.deadline?, self.started?);
         // Saturating: an injected clock that runs backwards reads as "no time
         // has passed", never as a panic in the engine.
@@ -182,14 +167,12 @@ struct BudgetUnwind;
 #[derive(Debug)]
 pub(crate) enum Guarded<R> {
     Completed(R),
-    Panicked {
-        /// The stored copy, cut to a bound.
-        message: String,
-        /// The signature hash of the whole message; `None` when the payload
-        /// was not a string and `message` is a placeholder.
-        digest: Option<u32>,
-    },
-    Tripped(Trip),
+    /// `f` panicked. The payload is disposed of, never kept: the property
+    /// engine reports that a property panicked, not what it said.
+    Panicked,
+    /// The property engine reports every trip as `property-timeout`; which
+    /// limit it was is kept for `Debug` output and this module's tests.
+    Tripped(#[cfg_attr(not(test), allow(dead_code))] Trip),
 }
 
 /// Run `f` once under `limits`, turning panics and trips into values.
@@ -198,17 +181,14 @@ pub(crate) enum Guarded<R> {
 ///
 /// 1. a trip recorded by `tick` (even if `f` swallowed the unwind),
 /// 2. a panic,
-/// 3. a ceiling or deadline found exceeded once `f` returned.
-///
-/// So memory allocated while panicking never turns a crash into an OOM.
+/// 3. a deadline found exceeded once `f` returned.
 pub(crate) fn run_guarded<'a, R>(
     limits: Limits<'a>,
-    max_alloc_bytes: Option<u64>,
     f: impl FnOnce(&ExecBudget<'a>) -> R,
 ) -> Guarded<R> {
-    let budget = ExecBudget::new(limits, max_alloc_bytes);
+    let budget = ExecBudget::new(limits);
     let result = catch_unwind(AssertUnwindSafe(|| f(&budget)));
-    let at_return = budget.exceeded_resources();
+    let at_return = budget.past_deadline();
     let tripped = budget.tripped.get();
     match result {
         Ok(value) => match tripped.or(at_return) {
@@ -219,15 +199,12 @@ pub(crate) fn run_guarded<'a, R>(
             None => Guarded::Completed(value),
         },
         Err(payload) => {
-            if let Some(trip) = tripped {
-                drop_contained(payload);
-                Guarded::Tripped(trip)
-            } else {
-                let digest = panic_digest(&*payload);
-                Guarded::Panicked {
-                    message: panic_message(payload),
-                    digest,
-                }
+            // `panic_any` takes any type, so the payload's destructor is not
+            // trusted either.
+            drop_contained(payload);
+            match tripped {
+                Some(trip) => Guarded::Tripped(trip),
+                None => Guarded::Panicked,
             }
         }
     }
@@ -244,12 +221,12 @@ mod tests {
 
     #[test]
     fn steps_are_allowed_up_to_the_maximum_exactly() {
-        let ok = run_guarded(STEPS_3, None, |b| {
+        let ok = run_guarded(STEPS_3, |b| {
             (0..3).for_each(|_| b.tick());
             b.steps()
         });
         assert!(matches!(ok, Guarded::Completed(3)));
-        let over = run_guarded(STEPS_3, None, |b| loop {
+        let over = run_guarded(STEPS_3, |b| loop {
             b.tick();
         });
         assert!(matches!(over, Guarded::<()>::Tripped(Trip::Steps)));
@@ -257,7 +234,7 @@ mod tests {
 
     #[test]
     fn a_swallowed_trip_is_still_a_trip_and_keeps_unwinding() {
-        let outcome = run_guarded(STEPS_3, None, |b| {
+        let outcome = run_guarded(STEPS_3, |b| {
             for _ in 0..10 {
                 let _ = catch_unwind(AssertUnwindSafe(|| b.tick()));
             }
@@ -280,7 +257,7 @@ mod tests {
             max_steps: Some(0),
             deadline: None,
         };
-        let outcome = run_guarded(limits, None, |b| -> () {
+        let outcome = run_guarded(limits, |b| -> () {
             let _guard = TickOnDrop(b);
             panic!("boom");
         });
@@ -299,42 +276,22 @@ mod tests {
                 clock: &clock,
             }),
         };
-        let at_tick = run_guarded(limits, None, |b| loop {
+        let at_tick = run_guarded(limits, |b| loop {
             now.set(now.get() + Duration::from_millis(3));
             b.tick();
         });
         assert!(matches!(at_tick, Guarded::<()>::Tripped(Trip::Time)));
-        let at_return = run_guarded(limits, None, |_| {
+        let at_return = run_guarded(limits, |_| {
             now.set(now.get() + Duration::from_millis(11))
         });
         assert!(matches!(at_return, Guarded::Tripped(Trip::Time)));
         // Exactly the limit is allowed, and a clock running backwards is too.
-        let exact = run_guarded(limits, None, |_| {
+        let exact = run_guarded(limits, |_| {
             now.set(now.get() + Duration::from_millis(10))
         });
         assert!(matches!(exact, Guarded::Completed(())));
-        let backwards = run_guarded(limits, None, |_| now.set(Duration::ZERO));
+        let backwards = run_guarded(limits, |_| now.set(Duration::ZERO));
         assert!(matches!(backwards, Guarded::Completed(())));
         assert!(format!("{limits:?}").contains("Deadline"));
-    }
-
-    #[test]
-    fn the_allocation_ceiling_trips_at_a_tick_and_at_return() {
-        let at_return = run_guarded(Limits::default(), Some(100), |_| {
-            std::hint::black_box(vec![0u8; 101]).len()
-        });
-        assert!(matches!(at_return, Guarded::Tripped(Trip::Alloc)));
-        let under = run_guarded(Limits::default(), Some(100), |_| {
-            std::hint::black_box(vec![0u8; 100]).len()
-        });
-        assert!(matches!(under, Guarded::Completed(100)));
-        let at_tick = run_guarded(Limits::default(), Some(1000), |b| {
-            let mut kept = Vec::new();
-            loop {
-                kept.push(std::hint::black_box(vec![0u8; 64]));
-                b.tick();
-            }
-        });
-        assert!(matches!(at_tick, Guarded::<()>::Tripped(Trip::Alloc)));
     }
 }

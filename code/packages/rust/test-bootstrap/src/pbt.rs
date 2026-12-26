@@ -618,7 +618,7 @@ where
         );
     }
     let evaluate = |value: &T| {
-        let guarded = run_guarded(limits, None, |budget| prop(value, budget));
+        let guarded = run_guarded(limits, |budget| prop(value, budget));
         match guarded {
             Guarded::Completed(true) => Evaluation::Holds,
             Guarded::Completed(false) => Evaluation::Falsified,
