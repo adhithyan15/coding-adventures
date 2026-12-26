@@ -659,6 +659,10 @@ pub fn has_side_effects(op: &str) -> bool {
                 | "safepoint"
                 // String output (LANG-FULL E4)
                 | "print_str"
+                // Host byte I/O (LANG83 A3). A read consumes input, so one
+                // whose result is unused must survive too.
+                | "host_read_byte"
+                | "host_write_byte"
                 // Global variable write (LANG32)
                 | "global_store"
                 // Exception ops (AOT00 T2): `throw` is a terminator (like `ret`,

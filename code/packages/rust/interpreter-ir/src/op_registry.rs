@@ -128,7 +128,7 @@
 //! vocabulary including the families planned for later.
 
 use crate::exception_kind::{
-    CATCH_ANY, TRAP_BOUNDS, TRAP_CONV_RANGE, TRAP_DIV_ZERO, TRAP_OVERFLOW,
+    CATCH_ANY, TRAP_BOUNDS, TRAP_CONV_RANGE, TRAP_DIV_ZERO, TRAP_OVERFLOW, TRAP_TYPE,
 };
 use crate::instr::{IIRInstr, Operand};
 
@@ -161,6 +161,8 @@ pub enum OpFamily {
     Conversion,
     /// Writes to the program's single ordered output stream.
     Output,
+    /// LANG83 A3: calls that leave the program — the two host byte ops.
+    Host,
     /// LANG-FULL E4 byte strings.
     String,
     /// Program-terminating error operations.
@@ -253,6 +255,11 @@ pub const LANG83_PR7B: &str = "LANG83 PR7b";
 /// `dyn_car`, `dyn_cdr`, `dyn_pair_p`, `dyn_null_p`, `make_nil`, `make_symbol`).
 pub const LANG83_PR7F: &str = "LANG83 PR7f";
 
+/// The `introduced_by` tag of the two host byte ops (LANG83 amendment A3):
+/// `host_read_byte` and `host_write_byte`. Their instruction shapes and the
+/// read's type-hint rule are in [`crate::host_ops`].
+pub const LANG83_A3: &str = "LANG83 A3";
+
 /// One registered operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OpSpec {
@@ -262,7 +269,7 @@ pub struct OpSpec {
     pub kind: OpKind,
     /// Descriptive family.
     pub family: OpFamily,
-    /// Number of value operands. For a Builtin this excludes the leading name
+    /// Number of required value operands. For a Builtin this excludes the leading name
     /// operand (`call_builtin "print_i64", v` has arity 1).
     pub arity: usize,
     /// Whether the operation writes a `dest`.
@@ -273,6 +280,10 @@ pub struct OpSpec {
     /// compile-time literal) or `"kind"` (an `Operand::Str` trap kind from the
     /// closed table in `exception_kind`).
     pub operand_types: &'static [&'static str],
+    /// The types of trailing operands an instruction may leave out, in order.
+    /// Empty for every op but `host_read_byte`, whose end-of-input value is an
+    /// `"int_literal"` (an `Operand::Int`).
+    pub optional_operand_types: &'static [&'static str],
     /// The trap kinds this operation may raise. [`CATCH_ANY`] means "whichever
     /// registered kind its operand names" (only `trap` itself).
     pub may_trap: &'static [&'static str],
@@ -327,10 +338,12 @@ const fn spec(
     may_trap: &'static [&'static str],
     introduced_by: &'static str,
 ) -> OpSpec {
-    OpSpec { name, kind, family, arity, dest, operand_types, may_trap, terminator: false, introduced_by }
+    let optional_operand_types = &[];
+    let terminator = false;
+    OpSpec { name, kind, family, arity, dest, operand_types, optional_operand_types, may_trap, terminator, introduced_by }
 }
 
-use OpFamily::{Arithmetic, Comparison, Conversion, Dynamic, Error, Float, Output, String as Str};
+use OpFamily::{Arithmetic, Comparison, Conversion, Dynamic, Error, Float, Host, Output, String as Str};
 use OpKind::{Builtin, Op};
 
 const NO_TRAP: &[&str] = &[];
@@ -339,6 +352,7 @@ const BOUNDS_ONLY: &[&str] = &[TRAP_BOUNDS];
 const CONV_RANGE_ONLY: &[&str] = &[TRAP_CONV_RANGE];
 const DIV_ZERO_OR_OVERFLOW: &[&str] = &[TRAP_DIV_ZERO, TRAP_OVERFLOW];
 const OVERFLOW_ONLY: &[&str] = &[TRAP_OVERFLOW];
+const TYPE_OR_OVERFLOW: &[&str] = &[TRAP_TYPE, TRAP_OVERFLOW];
 const ANY_REGISTERED_KIND: &[&str] = &[CATCH_ANY];
 
 const BIN_NUM: &[&str] = &["num", "num"];
@@ -364,6 +378,12 @@ pub const STANDARD_OPS: &[OpSpec] = &[
     spec("putchar", Builtin, Output, 1, false, &["int"], NO_TRAP, "BF07"),
     spec("print_str", Op, Output, 1, false, &["str"], NO_TRAP, "LANG-FULL E4"),
     spec("write_i64", Builtin, Output, 1, false, &["int"], NO_TRAP, LANG83_PR1B),
+    // ── Host calls (LANG83 A3): one byte in, one byte out ───────────────────
+    OpSpec {
+        optional_operand_types: &["int_literal"],
+        ..spec("host_read_byte", Op, Host, 0, true, &[], NO_TRAP, LANG83_A3)
+    },
+    spec("host_write_byte", Op, Host, 1, false, &["int"], TYPE_OR_OVERFLOW, LANG83_A3),
     // There is no float writer. LANG83 PR6a's `write_f64_py` / `write_f64_js`
     // (a float in Python's / JavaScript's layout) were removed in PR7e: a
     // compiler prints a float with its own module-local helper, built from the
@@ -528,6 +548,7 @@ pub const STANDARD_OPS: &[OpSpec] = &[
         arity: 1,
         dest: false,
         operand_types: &["kind"],
+        optional_operand_types: &[],
         may_trap: ANY_REGISTERED_KIND,
         terminator: true,
         introduced_by: LANG83_PR1B,

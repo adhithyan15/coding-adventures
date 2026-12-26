@@ -420,6 +420,7 @@ static const char *const TWIG_TRAP_KINDS[] = {
     "Trap.Overflow",  /* 5 */
     "Trap.User",      /* 6 */
     "Trap.Unbound",   /* 7 (LANG84 6e; `Trap.ReferenceError` before LANG83 PR7d) */
+    "Trap.Type",      /* 8 (LANG83 A2/A3) */
 };
 
 /* __twig_trap — LANG83 `trap kind` (and the defined traps of `i64_div_floor`

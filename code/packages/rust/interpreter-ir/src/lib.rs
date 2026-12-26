@@ -87,6 +87,7 @@
 
 pub mod exception_kind;
 pub mod function;
+pub mod host_ops;
 pub mod instr;
 pub mod module;
 pub mod module_exports;

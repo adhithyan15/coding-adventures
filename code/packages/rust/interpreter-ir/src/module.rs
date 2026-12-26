@@ -265,6 +265,9 @@ impl IIRModule {
     pub fn str_literal_errors(&self) -> Vec<String> {
         let mut errors = self.str_ceiling_errors();
         errors.extend(self.bytes_operand_errors());
+
+        // LANG83 A3: the shape and type-hint rules of the two host byte ops.
+        errors.extend(crate::host_ops::host_op_errors(self).iter().map(ToString::to_string));
         errors
     }
 
