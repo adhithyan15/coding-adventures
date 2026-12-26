@@ -132,14 +132,14 @@
     {
       "category": "fs",
       "action": "create",
-      "target": "fresh directories under one private OS temp directory",
-      "justification": "The pilot stages each action's declared inputs there, through os.Root, without overwriting."
+      "target": "fresh directories, files and symlinks under one private OS temp directory, and the kiln-build-* temp directory of kiln pilot gate",
+      "justification": "The pilot stages each action's declared inputs there, through os.Root, without overwriting. The gate makes a kiln-build-* directory for what each package's BUILD lines report."
     },
     {
       "category": "fs",
       "action": "delete",
-      "target": "the pilot's own private temp directory",
-      "justification": "It is removed when the run ends."
+      "target": "the pilot's own private temp directory, and the kiln-build-* temp directory of kiln pilot gate",
+      "justification": "Each is removed, with what is in it, when its run ends."
     },
     {
       "category": "fs",
@@ -158,6 +158,78 @@
       "action": "read",
       "target": "SystemRoot, SystemDrive, windir, ComSpec, PATHEXT, PATH; for a fetch also the proxy variables and the names a pack lists",
       "justification": "Only these reach a pilot command."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "the --head and --base checkouts",
+      "justification": "`kiln pilot validate` and `kiln pilot gate` read the tracked files of the two checkouts, and the files a BUILD line left under --head."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "the report and coverage files in the pilot gate's own private kiln-build-* temp directory",
+      "justification": "What a BUILD line's test runner wrote, opened without following a link and only if it is a regular file."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "every variable of the job, less GITHUB_*, ACTIONS_*, RUNNER_*, INPUT_*, GIT_* and names holding TOKEN or SECRET",
+      "justification": "The pilot gate hands the rest to the package's own BUILD lines, which expect the environment the build tool gives them. The scrub prevents accidents; it is not a boundary against a line that looks for the values."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "the --summary, --report and --engine-output paths",
+      "justification": "The pilot gate replaces the job summary file with its own text, appends the engine_changed output, and writes its report."
+    },
+    {
+      "category": "fs",
+      "action": "delete",
+      "target": "the --summary and --report paths of kiln pilot gate",
+      "justification": "The gate removes each before writing it anew, so that a link planted there is not followed and no earlier text or report survives. A directory at --report is refused, not removed."
+    },
+    {
+      "category": "fs",
+      "action": "delete",
+      "target": "the --report path of kiln pilot run",
+      "justification": "An earlier report is removed before the run, so that a run that fails leaves none behind. A directory there is refused."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "the .kiln-report-* temporary file beside the --report path of kiln pilot run and kiln pilot gate",
+      "justification": "The report is written to a new file of this name in the report's directory and renamed into place, so that it is whole or absent."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "the .kiln-report-* temporary file beside the --report path of kiln pilot run and kiln pilot gate",
+      "justification": "The report's bytes and mode are written to it, and it is renamed onto the --report path."
+    },
+    {
+      "category": "fs",
+      "action": "delete",
+      "target": "the .kiln-report-* temporary file beside the --report path of kiln pilot run and kiln pilot gate",
+      "justification": "It is removed only when writing or renaming it failed. No other file is matched or removed."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "the --summary path of kiln pilot gate",
+      "justification": "The file is created anew, exclusively, after its removal, so that it holds the gate's text and nothing else."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "the --engine-output path of kiln pilot gate",
+      "justification": "The engine_changed output is appended there, and the file is created if the CI service has not made it."
+    },
+    {
+      "category": "proc",
+      "action": "exec",
+      "target": "sh, or cmd on Windows",
+      "justification": "The pilot gate runs the package's own BUILD lines, to compare them with Kiln's result (KILN22 section 9)."
     }
   ],
   "justification": "Kiln's key encoder is pure computation; the CLI reads a vector file and prints results; the Source and Host adapters run git, read the CI environment and walk the source tree. KILN09 explicitly selects the named trusted Linux/amd64 native fixture adapter for SDK, private filesystem, process and clock effects; its narrow byte runner ports are a manual bridge with no manifest-to-interface generation or hermetic-read attestation, and independent analysis remains a separate review obligation."

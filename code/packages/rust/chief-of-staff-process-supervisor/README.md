@@ -32,6 +32,16 @@ monotonic clock. A request over budget is answered at once with
 It is never queued or dispatched. `with_request_budget` sets the budget, and
 `rate_limited_requests` reports how many of a host's requests were refused.
 
+Every frame a host sends, heartbeats and refused requests included, is also
+charged to a frame budget, by default 256 at once and 128 a second, so a
+hostile host cannot keep a core busy. A frame over it is not refused: the
+host's pump waits for a token before decrypting it, the pipe fills and the
+host's own write blocks. `with_frame_budget` sets the budget. The waiting is
+done by the `Pacer` that `ProcessHostSupervisor::new` requires beside the clock
+(`ThreadPacer` is the real one, for an application boundary to build), and
+`paced_frames` reports how many of a host's frames waited. The budget counts
+frames, not bytes.
+
 Neither `start` nor `stop` waits for a host, because the daemon calls them
 while holding its control-plane lock (issue 22138). `start` returns with the
 host `Starting`; its pump does the secure bootstrap, and a launch that fails
@@ -69,7 +79,10 @@ request budget and hands requests to the broker relay or the dispatch worker,
 so a request is served as soon as it arrives rather than at the next reconcile
 tick. `inspect` only reports state. While a request is in flight the host is
 reported alive (it is blocked on the supervisor and cannot heartbeat), so a
-slow completion does not make a healthy host stale. The pump ends with its
+slow completion does not make a healthy host stale. That lasts at most
+`max_in_flight` (`with_max_in_flight`, 15 minutes by default) from the
+request's arrival; after it the host ages like a silent one, so a wedged
+dispatch cannot keep it "running" for good. The pump ends with its
 host; `running_host_pumps()` counts live ones.
 
 ### Per-agent channel brokers (D18S P2.6d-2b)

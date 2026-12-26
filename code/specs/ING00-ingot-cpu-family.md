@@ -272,7 +272,7 @@ Capabilities, as the issues scope them:
 | **Cycles-per-instruction function** | `1` for a one-byte instruction, `2` for a two-byte one (a function of the first byte) | chip package |
 | **Golden corpus** | G1-G7 and U1-U3 of PF46 section 10.3: Nib sources, hex, expected final state | `code/specs/data/ingot4/golden/` |
 | **Proofs program** | the binary that runs every block proof, the reset proof, the invariants and the whole-chip refinement, and prints/checks receipts | `code/programs/rust/ingot4-proofs` |
-| **Tiny Tapeout package** | `tt_um_ingot4`, `info.yaml`, cocotb test, docs | `code/programs/...` or a template repo (#21022) |
+| **Tiny Tapeout package** | `tt_um_adhithyan15_ingot4`, `info.yaml`, cocotb test, docs | `code/programs/...` or a template repo (#21022) |
 
 ### 4.4 Cross-language data
 
