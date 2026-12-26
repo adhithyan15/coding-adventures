@@ -73,3 +73,14 @@ fn a_missing_file_is_a_clean_error() {
 fn parse_itself_has_no_file_limit() {
     mosaic_package_manifest::parse(&padded(MAX_MANIFEST_BYTES + 1)).expect("text");
 }
+
+/// Only a regular file is read. A terminal or a character device would make
+/// the read wait, or never end.
+#[cfg(unix)]
+#[test]
+fn what_is_not_a_regular_file_is_refused() {
+    for path in ["/dev/null", env!("CARGO_TARGET_TMPDIR")] {
+        let error = parse_path(path.as_ref()).unwrap_err();
+        assert_eq!(error, ManifestError::NotARegularFile, "{path}");
+    }
+}

@@ -50,13 +50,19 @@ neighbours counts as one). A table written as an array (`kernel = ["1"]`) is
 refused, nesting (brackets, braces and the dots of dotted keys together) is
 limited to 16 and a dotted key to 4 parts, and no error message is longer
 than 1024 bytes, as `Display` or as `Debug`. Neither carries a control,
-format, line-separator or paragraph-separator character raw (a TOML syntax
-error keeps its newlines and tabs), and every value quoted in a message has
-its backticks escaped.
+format, line-separator or paragraph-separator character raw, and every value
+quoted in a message has its backticks escaped. Every message is one line: a
+TOML syntax error gives line, column, the reason and the offending line,
+quoted. The TOML reader's own rendering is not used, because it prints
+decoded keys, and a key can hold newlines.
 
 `parse_path` reads at most `MAX_MANIFEST_BYTES` (256 KiB; the largest real
 manifest is about 6 KB) and one byte, then refuses with `FileTooLarge`.
 `parse` takes text the caller already holds and has no such limit.
+
+`parse_path` reads only a regular file (or a link to one); anything else is
+`NotARegularFile`. Known gap: opening a named pipe with no writer still
+blocks, since avoiding that needs `O_NONBLOCK`, which needs `libc`.
 
 The key list and the rule are in `src/schema.rs`, apart from the TOML reader,
 and a test compares the list with the spec's table. To add a key: add it to
@@ -153,6 +159,7 @@ cannot fail.
 
 ```rust
 pub enum ManifestError {
+    NotARegularFile,
     FileTooLarge { limit: usize },
     TomlSyntax(String),
     TooDeeplyNested { limit: usize },

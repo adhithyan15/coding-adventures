@@ -63,7 +63,8 @@
 //!
 //! | Variant                 | Triggered by                                          |
 //! |-------------------------|--------------------------------------------------------|
-//! | `TomlSyntax`            | `toml::de::Error` — file is not even valid TOML       |
+//! | `TomlSyntax`            | not valid TOML, or a value of the wrong type (one line) |
+//! | `NotARegularFile`       | `parse_path` was given a directory or a device        |
 //! | `FileTooLarge`          | a manifest file longer than 256 KiB (`parse_path`)    |
 //! | `TooDeeplyNested`       | brackets, braces and key dots nesting past 16         |
 //! | `DottedKeyTooLong`      | a dotted key or header of more than 4 parts           |
@@ -111,6 +112,7 @@ mod backends;
 pub mod layouts;
 mod nesting;
 mod schema;
+mod syntax;
 pub mod version;
 
 pub use backends::{ANDROID_BACKEND, BACKENDS};
@@ -342,6 +344,9 @@ pub enum ManifestError {
     /// The file [`parse_path`] was given is longer than `limit` bytes
     /// ([`MAX_MANIFEST_BYTES`]).
     FileTooLarge { limit: usize },
+    /// The path [`parse_path`] was given opens, but is not a regular file: a
+    /// directory, a device or a pipe.
+    NotARegularFile,
     /// The TOML did not even parse.  Payload is `toml::de::Error::to_string()`.
     TomlSyntax(String),
     /// Tables and arrays nested past `limit`, counting brackets, braces and
@@ -490,7 +495,8 @@ pub enum ManifestRegexMatchResource {
 const MAX_ERROR_MESSAGE_BYTES: usize = 1024;
 
 /// Of a message that is too long, how much of its end to keep. A TOML syntax
-/// error quotes the offending line first and gives the reason last.
+/// error ends with the offending line, and other messages say what was wrong
+/// with a value after quoting it.
 const KEPT_TAIL_BYTES: usize = 200;
 
 /// Whether `c` changes how a line is read without being seen: the Unicode
@@ -535,16 +541,17 @@ fn is_invisible(c: char) -> bool {
 /// left out if it is over the limit.
 ///
 /// Messages quote what the author wrote, so a raw escape sequence could drive
-/// the terminal that shows them. Newlines and tabs stay only where
-/// `multiline` says the layout is ours (a TOML syntax error's quoted line and
-/// caret); elsewhere a quoted newline could forge a line of output.
-fn bounded(message: String, multiline: bool) -> String {
+/// the terminal that shows them, and a raw newline could forge a line of
+/// output. `keep_layout` keeps newlines and tabs, and is only for the pretty
+/// debug form, whose layout is ours: the strings inside it are already
+/// escaped.
+fn bounded(message: String, keep_layout: bool) -> String {
     const GAP: &str = " [...] ";
     let mut message: String =
         message
             .chars()
             .fold(String::with_capacity(message.len()), |mut out, c| {
-                if is_invisible(c) && !(multiline && matches!(c, '\n' | '\t')) {
+                if is_invisible(c) && !(keep_layout && matches!(c, '\n' | '\t')) {
                     out.extend(c.escape_default());
                 } else {
                     out.push(c);
@@ -645,7 +652,19 @@ fn unknown_key_message(table: &str, key: &str, suggestion: Option<&str>) -> Stri
 
 /// The message for [`ManifestError::UnknownBackend`].
 fn unknown_backend_message(table: &str, backend: &str, suggestion: Option<&str>) -> String {
-    let subject = format!("`[[{table}]]` has no backend `{}`", shown(backend));
+    // Every accepted name is ASCII, so anything else is escaped: `reаct`
+    // with a Cyrillic `а` must not read as `react`.
+    let echoed: String = shown(backend)
+        .chars()
+        .map(|c| {
+            if c.is_ascii() {
+                c.to_string()
+            } else {
+                c.escape_unicode().to_string()
+            }
+        })
+        .collect();
+    let subject = format!("`[[{table}]]` has no backend `{echoed}`");
     if let Some(meant) = suggestion {
         return format!("{subject}; did you mean `{meant}`?");
     }
@@ -691,6 +710,7 @@ impl std::fmt::Debug for Fields<'_> {
                 .debug_struct("FileTooLarge")
                 .field("limit", limit)
                 .finish(),
+            E::NotARegularFile => f.write_str("NotARegularFile"),
             E::TomlSyntax(value) => f.debug_tuple("TomlSyntax").field(value).finish(),
             E::TooDeeplyNested { limit } => f
                 .debug_struct("TooDeeplyNested")
@@ -826,8 +846,7 @@ impl std::fmt::Debug for Fields<'_> {
 
 impl std::fmt::Display for ManifestError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let multiline = matches!(self, Self::TomlSyntax(_));
-        f.write_str(&bounded(Unbounded(self).to_string(), multiline))
+        f.write_str(&bounded(Unbounded(self).to_string(), false))
     }
 }
 
@@ -871,6 +890,9 @@ impl std::fmt::Display for Unbounded<'_> {
             )),
             ManifestError::FileTooLarge { limit } => {
                 write!(f, "the manifest is larger than {limit} bytes")
+            }
+            ManifestError::NotARegularFile => {
+                f.write_str("the manifest is not a regular file")
             }
             ManifestError::TomlSyntax(e) => write!(f, "TOML syntax error: {e}"),
             ManifestError::MissingField { section, field } => {
@@ -1353,12 +1375,12 @@ pub fn parse(toml_source: &str) -> Result<MosaicPackage, ManifestError> {
     // reported as that, not as a missing `[components]`.
     nesting::check_nesting(toml_source)?;
     let document: toml::Table =
-        toml::from_str(toml_source).map_err(|e| ManifestError::TomlSyntax(e.to_string()))?;
+        toml::from_str(toml_source).map_err(|e| syntax_error(toml_source, &e))?;
     schema::check_document(&document)?;
 
     // Step 2: fill the typed shape. A value of the wrong type fails here.
     let raw: RawManifest =
-        toml::from_str(toml_source).map_err(|e| ManifestError::TomlSyntax(e.to_string()))?;
+        toml::from_str(toml_source).map_err(|e| syntax_error(toml_source, &e))?;
 
     // Step 3: every required section must exist.
     let raw_pkg = raw.package.ok_or(ManifestError::MissingField {
@@ -1413,6 +1435,12 @@ pub fn parse(toml_source: &str) -> Result<MosaicPackage, ManifestError> {
         host_effects,
         kernel,
     })
+}
+
+/// The reader's error as ours: its reason and position, never its own
+/// rendering (see the `syntax` module).
+fn syntax_error(source: &str, error: &toml::de::Error) -> ManifestError {
+    ManifestError::TomlSyntax(syntax::describe(source, error.message(), error.span()))
 }
 
 fn validate_app(raw: Option<RawApp>) -> Result<AppSection, ManifestError> {
@@ -1530,8 +1558,19 @@ pub const MAX_MANIFEST_BYTES: usize = 256 * 1024;
 /// model — the caller doesn't generally care whether the manifest was
 /// unreadable or unparseable, only that it could not be loaded. A file past
 /// [`MAX_MANIFEST_BYTES`] is [`ManifestError::FileTooLarge`].
+///
+/// Only a regular file (or a link to one) is read; a directory, terminal or
+/// other device is [`ManifestError::NotARegularFile`]. The question is asked
+/// of the open handle, so the answer is about the thing that would be read.
+///
+/// **Known gap:** opening a named pipe that no one is writing to waits before
+/// there is a handle to ask. Avoiding it needs the `O_NONBLOCK` flag, whose
+/// value std does not give and this crate does not take `libc` to learn.
 pub fn parse_path(path: &Path) -> Result<MosaicPackage, ManifestError> {
     let file = fs::File::open(path).map_err(io_error)?;
+    if !file.metadata().map_err(io_error)?.is_file() {
+        return Err(ManifestError::NotARegularFile);
+    }
     parse(&read_bounded(file)?)
 }
 

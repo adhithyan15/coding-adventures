@@ -19,11 +19,11 @@ const MAX_INPUT: usize = 4096;
 /// Peak use is no more than the total.
 const ALLOCATION_BUDGET: u64 = 16 * 1024 * 1024;
 
-/// Controls other than a syntax error's newline and tab, and the invisible
+/// Any control character, newline and tab included, and the invisible
 /// characters most able to reorder or split a line.
 fn unsafe_to_print(text: &str) -> bool {
     text.chars().any(|c| {
-        (c.is_control() && !matches!(c, '\n' | '\t'))
+        c.is_control()
             || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
     })
 }
@@ -40,6 +40,8 @@ fn fuzz_parse_is_total_and_bounded() {
         "[host_assets]\nfiles = [{ backend = \"*\", source = \"a\", target = \"a\" }]\n\
          [styles]\ntoken_palette = \"t.json\"\nversion = 2\n",
         "kernel = [\"1\"]\n[[package]]\n[dependancies]\n",
+        // A duplicate key holding newlines, which the reader prints decoded.
+        "[t]\n\"a\\n\\tb\" = 1\n\"a\\n\\tb\" = 2\n",
         // Dotted keys: each dot is a table, with no bracket to count.
         "[a.a.a.a]\na.a.a.a = { a.a.a.a = { a.a.a.a = 1 } }\n",
         "[[a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a]]\n\

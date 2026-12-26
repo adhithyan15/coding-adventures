@@ -483,7 +483,15 @@ fn fault_non_utf8_and_unreadable_files() {
     let mut bytes = FULL.as_bytes().to_vec();
     bytes.insert(20, 0xFF);
     std::fs::write(&file, &bytes).unwrap();
-    for path in [file.as_path(), dir.as_path(), &dir.join("absent")] {
+    // A directory can be opened on Unix, and is then refused for what it is.
+    #[cfg(unix)]
+    assert_eq!(
+        parse_path(&dir).unwrap_err(),
+        ManifestError::NotARegularFile
+    );
+    #[cfg(not(unix))]
+    assert!(parse_path(&dir).is_err());
+    for path in [file.as_path(), &dir.join("absent")] {
         let error = parse_path(path).expect_err("refused");
         assert!(
             matches!(&error, ManifestError::TomlSyntax(m) if m.starts_with("io error")),
