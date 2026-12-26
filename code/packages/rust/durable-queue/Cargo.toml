@@ -2,7 +2,7 @@
 name = "durable-queue"
 version = "0.1.0"
 edition = "2021"
-description = "Durable publish/subscribe with fenced leases: at-least-once delivery, so a message can arrive twice"
+description = "Durable publish/subscribe with fenced leases; an unanswered delivery is held unless the topic opts in to redelivery"
 license = "MIT"
 
 [features]

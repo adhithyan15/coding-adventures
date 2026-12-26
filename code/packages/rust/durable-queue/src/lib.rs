@@ -26,7 +26,7 @@
 //! #     fn settings(&self, _: &TopicId) -> TopicSettings {
 //! #         let index = IndexConfig { capacity: 8, cost_bounds: vec![], max_scan: 8 };
 //! #         TopicSettings { max_in_flight: 1, max_attempts: 3, backoff: core::time::Duration::ZERO,
-//! #             key_release: KeyRelease::OnAck, index }
+//! #             key_release: KeyRelease::OnAck, lapse: LapsePolicy::Hold, index }
 //! #     }
 //! #     fn policy(&self, _: &TopicId) -> Box<dyn OrderingPolicy> { Box::new(Fifo) }
 //! # }

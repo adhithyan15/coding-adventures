@@ -90,6 +90,7 @@ impl TopicPolicies for Plain {
             max_in_flight: 4,
             max_attempts: 3,
             backoff: Duration::ZERO,
+            lapse: LapsePolicy::Redeliver,
             key_release: KeyRelease::OnAck,
             index: IndexConfig {
                 capacity: 8,

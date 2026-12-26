@@ -87,6 +87,7 @@ impl TopicPolicies for Policies {
             max_in_flight: 2,
             max_attempts: self.max_attempts,
             backoff: Duration::ZERO,
+            lapse: LapsePolicy::Redeliver,
             key_release: KeyRelease::OnAck,
             index: IndexConfig {
                 cost_bounds: Vec::new(),

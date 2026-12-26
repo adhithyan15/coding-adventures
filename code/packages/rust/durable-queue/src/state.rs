@@ -446,8 +446,11 @@ impl State {
                             .map(|(s, _)| (m.env.id, s.clone()))
                     })
                     .collect();
+                // The process that held these stopped without answering.
+                // Those whose topic redelivers were given back already.
                 for (id, subscription) in leased {
-                    self.give_back(id, &subscription, true, None, when)?;
+                    let hold = Some(HoldReason::Lapsed);
+                    self.give_back(id, &subscription, true, hold, when)?;
                 }
             }
             Record::Publish {
@@ -538,8 +541,12 @@ impl State {
             Record::LeaseExpired {
                 id,
                 subscription,
+                hold,
                 at: when,
-            } => self.give_back(id, &Some(subscription), true, None, when)?,
+            } => {
+                let hold = hold.then_some(HoldReason::Lapsed);
+                self.give_back(id, &Some(subscription), true, hold, when)?;
+            }
             Record::Unhold { id, subscription } => {
                 let slot = Some(subscription);
                 let outdated = {

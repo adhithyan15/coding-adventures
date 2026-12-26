@@ -142,6 +142,8 @@ pub(crate) enum Record {
     LeaseExpired {
         id: ItemId,
         subscription: SubscriptionId,
+        /// The topic's policy was to hold it.
+        hold: bool,
         at: Option<u64>,
     },
     Expire {
@@ -229,6 +231,7 @@ impl Writer<'_> {
             None => 0,
             Some(HoldReason::Backoff) => 1,
             Some(HoldReason::Torn) => 2,
+            Some(HoldReason::Lapsed) => 4,
             Some(HoldReason::Salvaged) => 3,
         });
     }
@@ -403,10 +406,12 @@ impl Record {
             Record::LeaseExpired {
                 id,
                 subscription,
+                hold,
                 at,
             } => {
                 w.u8(12);
                 w.of(*id, subscription);
+                w.flag(*hold);
                 w.opt64(*at);
             }
             Record::Expire { id, at } => {
@@ -580,6 +585,7 @@ impl<'a> Reader<'a> {
             1 => Ok(Some(HoldReason::Backoff)),
             2 => Ok(Some(HoldReason::Torn)),
             3 => Ok(Some(HoldReason::Salvaged)),
+            4 => Ok(Some(HoldReason::Lapsed)),
             _ => Err(DecodeError::Bad),
         }
     }
@@ -587,7 +593,7 @@ impl<'a> Reader<'a> {
         let mut losses: Vec<Loss> = Vec::new();
         for _ in 0..self.u8()? {
             let cause = match self.hold()? {
-                Some(cause) if cause.maybe_delivered() => cause,
+                Some(cause @ (HoldReason::Torn | HoldReason::Salvaged)) => cause,
                 _ => return Err(DecodeError::Bad),
             };
             // One spelling: by cause, each once.
@@ -764,6 +770,7 @@ impl<'a> Reader<'a> {
             12 => Record::LeaseExpired {
                 id: self.id()?,
                 subscription: self.subscription()?,
+                hold: self.flag()?,
                 at: self.opt64()?,
             },
             13 => Record::Expire {

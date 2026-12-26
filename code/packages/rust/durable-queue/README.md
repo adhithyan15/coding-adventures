@@ -5,7 +5,7 @@ Durable publish/subscribe, and nothing else. Spec:
 
 Publishers put opaque payloads on opaque topics. Every subscription of a topic
 is offered each message under a lease until it is acknowledged, dead-lettered
-or withdrawn. **At least once**: a message can be delivered, and acted on, more than once.
+or withdrawn. A delivery left unanswered is **held** unless its topic opts in to **at-least-once** redelivery.
 The queue never knows whether the work happened. For work that cannot be undone,
 guard it with [`effect-ledger`](../effect-ledger): it gives **at most once with
 confirmation**, or says the outcome is **in doubt** and waits for a decision.
@@ -29,7 +29,10 @@ The crate documentation in `src/lib.rs` has a runnable example.
 
 ## Using it correctly
 
-- Handle redelivery: the same message can arrive twice.
+- A lease that ends without an answer is **held** (`HoldReason::Lapsed`) until
+  you `unhold` it: the work may have been done. Set
+  `TopicSettings::lapse` to `LapsePolicy::Redeliver` only for work that is
+  safe to do twice; that topic is then at-least-once.
 - A log error means **unknown**: drop the queue, reopen and read what is true.
   Views of a poisoned queue may be behind the log.
 - After a torn tail or a salvage, every unsettled delivery is held
@@ -56,7 +59,7 @@ The crate documentation in `src/lib.rs` has a runnable example.
 | memory | `forbid(unsafe_code)`, strict decoder, fuzzed | |
 | authority | no capabilities; medium and clocks injected | |
 | integrity | every record checksummed | records are not authenticated |
-| delivery | at least once, fenced; everything unsettled held after lost records | never "exactly once"; see `effect-ledger`. A lease the crash ended is offered again |
+| delivery | fenced; unanswered leases held, or at least once by opt-in; everything unsettled held after lost records | never "exactly once"; see `effect-ledger` |
 | ownership | the owner tag stops a wrong program | it is not authentication |
 | concurrency | | one writer per medium is assumed |
 
@@ -74,7 +77,7 @@ The crate documentation in `src/lib.rs` has a runnable example.
 | failed `payload` read | error, not poisoned | unchanged | `tests/store_faults.rs` |
 | store refuses, loses a reply, fails to compact | error, poisoned | before or after | `tests/store_faults.rs` |
 | fault while claiming the owner tag | error | tag wholly there or not | `tests/owner.rs` |
-| consumer sleeps past its lease, `maintain` run or not | `StaleClaim`; the next claim redelivers | redelivered | `src/lease_tests.rs` |
+| consumer sleeps past its lease, `maintain` run or not | `StaleClaim`; held, or offered again on a `Redeliver` topic | the same | `src/lease_tests.rs` |
 | fault while `claim_next` records a lapse | log error, poisoned | before or after; nothing lost | `src/lease_tests.rs` |
 | two workers, leases lapsing, reopens | never two owners | nothing lost | `src/lease_tests.rs` |
 | `max_attempts = 0` or an index too small | `BadConfig` | unchanged, nothing written | `src/lease_tests.rs` |

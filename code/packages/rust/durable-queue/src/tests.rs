@@ -78,6 +78,7 @@ impl TopicPolicies for Topics {
             max_in_flight: 3,
             max_attempts: 2,
             backoff: Duration::from_secs(4),
+            lapse: LapsePolicy::Redeliver,
             key_release: match topic.as_bytes() == b"done" {
                 true => KeyRelease::OnComplete,
                 false => KeyRelease::OnAck,

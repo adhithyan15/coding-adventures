@@ -175,3 +175,59 @@ fn no_fresh_incarnation_means_no_open_after_a_loss() {
     let (q, reopened) = salvage(&mut medium).unwrap();
     assert!(reopened.recovery.salvaged && q.incarnation() != 0);
 }
+
+/// The default policy.
+struct Cautious;
+
+impl TopicPolicies for Cautious {
+    fn settings(&self, topic: &TopicId) -> TopicSettings {
+        TopicSettings {
+            lapse: LapsePolicy::default(),
+            ..Plain.settings(topic)
+        }
+    }
+    fn policy(&self, topic: &TopicId) -> Box<dyn schedule_policy::OrderingPolicy> {
+        Plain.policy(topic)
+    }
+}
+
+fn reopen<'a>(medium: &'a mut MemoryMedium, time: &Hand) -> Q<&'a mut MemoryMedium> {
+    Queue::open(
+        medium,
+        LIMITS,
+        config(),
+        Box::new(Cautious),
+        Box::new(time.clone()),
+        &mut Nonces,
+    )
+    .unwrap()
+    .0
+}
+
+/// By default a lease that ends without an answer, by a crash or by time, is
+/// not offered again until somebody releases it.
+#[test]
+fn an_in_doubt_delivery_is_not_redelivered_by_itself() {
+    let mut medium = MemoryMedium::new(GEOMETRY);
+    let time = Hand::default();
+    {
+        let mut q = reopen(&mut medium, &time);
+        q.subscribe(&topic(), &reader()).unwrap();
+        publish(&mut q, 1);
+        claim(&mut q);
+    }
+    // The process died holding the lease.
+    let mut q = reopen(&mut medium, &time);
+    assert_eq!(claim(&mut q), Claim::Empty);
+    let id = publish(&mut q, 2);
+    assert!(matches!(claim(&mut q), Claim::Message(c) if c.view.id == id));
+    // The consumer slept past this one.
+    time.0.set(time.0.get() + 3_600_000_000);
+    q.maintain().unwrap();
+    assert_eq!(claim(&mut q), Claim::Empty);
+    let held: Vec<_> = q.held().map(|h| h.2).collect();
+    assert_eq!(held, [HoldReason::Lapsed; 2]);
+    // Somebody decides; only then is it offered again.
+    q.unhold(MessageId::first(1), &reader()).unwrap();
+    assert!(matches!(claim(&mut q), Claim::Message(c) if c.view.id.number == 1));
+}

@@ -16,9 +16,12 @@ arrived. A **publisher** puts an opaque payload on an opaque **topic**; every
 **subscription** of that topic is offered it under a **lease**, again and again
 until it is acknowledged, dead-lettered or withdrawn.
 
-**The guarantee is at least once.** After a crash or an expired lease a message
-is delivered again. The queue never promises "once", does not know what a
-message means, who publishes or who reads, or whether anything happened because
+**An in-doubt delivery is not repeated by itself.** A lease that ends without an
+answer (it expired, or the process stopped) leaves it unknown whether the work
+was done, so by default the delivery is held (`Lapsed`) until a caller calls
+`unhold`. A topic may opt in to `LapsePolicy::Redeliver`, which is **at least
+once**: the message is offered again and the consumer must cope with doing it
+twice. The queue never promises "once", does not know what a message means, who publishes or who reads, or whether anything happened because
 of it. "At most once, with confirmation, or in doubt" is a property of an effect
 guarded by `effect-ledger`
 ([DQ05](DQ05-effect-ledger.md)), never of this queue.
@@ -39,8 +42,8 @@ guarded by `effect-ledger`
 ```text
 publish ─▶ Waiting ──claim_next──▶ Leased ──ack──▶ Acked
              ▲  ▲                    │   └─ack (key held)─▶ Owned ──complete──▶ Acked
-   unhold ───┘  └──release, lease ───┘
-                   expiry, reopen
+   unhold ───┘  └──release, lapse ───┘
+                 (lease expiry, reopen: held Lapsed unless Redeliver)
  Waiting/returned ──newer sequence of its key──▶ Superseded
  Waiting/returned ──expired, or too many failed leases──▶ Dead ──replay, discard
 ```
@@ -145,7 +148,7 @@ Never one "TTL".
 
 | | Set by | Clock | When it passes |
 |---|---|---|---|
-| lease | the subscriber, `ClaimOptions.lease` (else `QueueConfig.lease`); `renew` restarts it | monotonic | refused at once; `claim_next` or `maintain` returns the delivery to `Waiting`; one failed attempt |
+| lease | the subscriber, `ClaimOptions.lease` (else `QueueConfig.lease`); `renew` restarts it | monotonic | refused at once; `claim_next` or `maintain` returns the delivery to `Waiting` (held `Lapsed` unless the topic redelivers); one failed attempt |
 | expiry (G11) | the publisher, `expires` | the queue host's wall clock; with none nothing expires | checked in `maintain` and `claim_next`; an `Expire` record moves `Waiting` deliveries to `Dead(Expired)`. A lease in force stays and may `ack`; if it ends without, `Dead(Expired)` |
 | attempts (G13) | the topic: `max_attempts`, `backoff` | monotonic | each lease that ends without `ack` or a clean `release` counts (expiry, or reopen). At the maximum an `Exhaust` record makes it `Dead(TooManyAttempts)`. Before that it is not offered again for `backoff * 2^(failures-1)` (at most 64 times); after a reopen the wait starts again |
 
@@ -219,9 +222,9 @@ reason `Salvaged` after a salvage and `Torn` otherwise, shown as `hold` on
 replayed until someone calls `unhold`. A consumer that guards an effect must not
 unhold it automatically; a person, or its own ledger
 ([DQ05](DQ05-effect-ledger.md)), decides. Holds are ordered
-`Backoff < Torn < Salvaged` and only ever replaced by a stronger one.
+`Backoff < Lapsed < Torn < Salvaged` and only ever replaced by a stronger one.
 
-While held that way a delivery also is not moved (`transfer` is refused) and
+While held for any reason but `Backoff`, a delivery also is not moved (`transfer` is refused) and
 not superseded by a newer sequence of its compact key: it stays in sight, and
 `unhold` then applies latest-wins. It may still be ended on purpose
 (`complete`, `discard`). A `Backoff` hold ends by itself when a delivery stops
@@ -243,6 +246,10 @@ come last in it. After a loss each surviving message takes its key again from
 its own record, and a key waiting for a message that is gone is dropped.
 Keys of ended messages may still be missing, so a publisher's retry can arrive
 as a new message: the consumer's ledger takes its own salvage hold.
+
+`open` gives back every lease that was out. For topics that redeliver it writes
+one `LeaseExpired` record each before the `Open` record; an open interrupted
+between two is finished by the next one.
 
 ## Incarnations: ids from before a loss
 
@@ -299,7 +306,7 @@ inside `replay` before it writes, does not poison the queue.
 
 DQ-Q4, Q11 and Q12 are about effects and are now `effect-ledger`'s (DQ05).
 
-Named tests: `Q::a_lease_that_expires_mid_work_redelivers`,
+Named tests: `Q::a_lease_that_expires_mid_work_redelivers` (a `Redeliver` topic),
 `Q::a_lost_renewal_is_a_stale_lease_not_a_second_holder`,
 `Q::a_message_that_expires_while_leased_is_settled_by_its_holder`,
 `Q::expiry_follows_the_queue_hosts_clock`,

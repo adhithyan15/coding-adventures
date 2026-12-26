@@ -71,7 +71,7 @@ fn torn() -> (MemoryMedium, MessageId, MessageId) {
     assert!(matches!(claim(&mut q), Claim::Message(_)));
     drop(q);
     let mut plan = FaultPlan::new();
-    plan.queue_after(MediumOp::Append, 1, MediumEffect::TornAppend { keep: 9 });
+    plan.queue_after(MediumOp::Append, 2, MediumEffect::TornAppend { keep: 9 });
     let mut faulty = FaultyMedium::new(medium, plan);
     let mut q = open(&mut faulty);
     assert!(try_publish(&mut q, 3).is_err());

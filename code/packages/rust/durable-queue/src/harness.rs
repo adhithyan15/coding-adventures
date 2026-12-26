@@ -83,6 +83,10 @@ impl TopicPolicies for Topics {
             max_in_flight: IN_FLIGHT as u16,
             max_attempts: MAX_ATTEMPTS,
             backoff: Duration::from_secs(BACKOFF),
+            lapse: match *id == topic(1) {
+                true => LapsePolicy::Hold,
+                false => LapsePolicy::Redeliver,
+            },
             key_release: match *id == topic(1) {
                 true => KeyRelease::OnComplete,
                 false => KeyRelease::OnAck,
@@ -380,9 +384,7 @@ pub struct MMessage {
 
 impl MMessage {
     fn maybe_delivered(&self) -> bool {
-        self.deliveries
-            .values()
-            .any(|d| d.hold == Some(HoldReason::Torn))
+        self.deliveries.values().any(|d| in_doubt(d.hold))
     }
 
     fn undelivered(&self) -> bool {
@@ -571,6 +573,30 @@ impl Model {
         m
     }
 
+    /// This state, and each state `open` passes through before its `Open`
+    /// record: it gives the leases of a redelivering topic back one record at
+    /// a time, so an open may be interrupted between two.
+    pub fn part_returned(&self) -> Vec<Model> {
+        let mut m = self.clone();
+        let leased: Vec<(u64, u8)> = m
+            .messages
+            .iter()
+            .filter(|(_, msg)| msg.topic == 0)
+            .flat_map(|(&id, msg)| {
+                msg.deliveries
+                    .iter()
+                    .filter(|(_, d)| d.state == DeliveryState::Leased)
+                    .filter_map(move |(&s, _)| Some((id, s?)))
+            })
+            .collect();
+        let mut states = vec![self.clone()];
+        for (id, s) in leased {
+            m.give_back(id, s, true, false);
+            states.push(m.clone());
+        }
+        states
+    }
+
     /// What `open` does to a queue a process left behind.
     pub fn reopened(&self) -> Model {
         let mut m = self.clone();
@@ -674,7 +700,12 @@ impl Model {
         let at = self.wall_now().map(WallSecs);
         let m = self.messages.get_mut(&id).unwrap();
         let expired = m.expired;
+        // Topic 1 holds what lapses; topic 0 redelivers.
+        let lapse_holds = m.topic == 1;
         let d = m.deliveries.get_mut(&Some(s)).unwrap();
+        if failed && lapse_holds {
+            d.hold = d.hold.max(Some(HoldReason::Lapsed));
+        }
         if held {
             d.hold = Some(HoldReason::Backoff);
         }
@@ -684,7 +715,7 @@ impl Model {
                 reason: DeadReason::Expired,
                 at,
             }
-        } else if outdated && d.hold != Some(HoldReason::Torn) {
+        } else if outdated && !in_doubt(d.hold) {
             DeliveryState::Superseded
         } else {
             DeliveryState::Waiting
@@ -706,7 +737,7 @@ impl Model {
             .collect();
         for id in older {
             for d in self.messages.get_mut(&id).unwrap().deliveries.values_mut() {
-                if d.state == DeliveryState::Waiting && d.hold != Some(HoldReason::Torn) {
+                if d.state == DeliveryState::Waiting && !in_doubt(d.hold) {
                     d.state = DeliveryState::Superseded;
                     keep_hold(d);
                 }
@@ -1064,7 +1095,7 @@ impl Model {
                 }
                 let d = self.delivery(id, s)?;
                 let dead = matches!(d.state, DeliveryState::Dead { .. });
-                if !dead || d.hold == Some(HoldReason::Torn) {
+                if !dead || in_doubt(d.hold) {
                     return Err(Answer::NotAllowed);
                 }
                 let old = &self.messages[&id];
@@ -1458,6 +1489,10 @@ fn over((until, length): (u64, u64), mono: u64) -> bool {
     mono > until || (length == 0 && mono >= until)
 }
 
+fn in_doubt(hold: Option<HoldReason>) -> bool {
+    hold.is_some_and(HoldReason::maybe_delivered)
+}
+
 /// A back-off hold is about waiting; it ends when the delivery stops waiting.
 fn keep_hold(d: &mut MDelivery) {
     if d.hold == Some(HoldReason::Backoff) && d.state != DeliveryState::Waiting {
@@ -1656,7 +1691,11 @@ pub fn recover<O: Opener>(
         clocks.wall.set(m.wall_now());
         clocks
     };
-    for candidate in candidates {
+    for candidate in &candidates
+        .iter()
+        .flat_map(Model::part_returned)
+        .collect::<Vec<_>>()
+    {
         let expected = candidate.reopened();
         let mut copy = medium.clone();
         let clocks = clocks_for(&expected);

@@ -110,6 +110,7 @@ fn longest() -> Vec<Record> {
         Record::LeaseExpired {
             id,
             subscription: subscription.clone(),
+            hold: true,
             at: None,
         },
         Record::Expire { id, at },

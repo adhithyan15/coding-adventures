@@ -341,6 +341,12 @@ fn flip(op: MediumOp, skip: u32, offset: u32, tally: &mut Flips) -> bool {
             break;
         }
         history.push(model.clone());
+        // A reported loss may have taken something no view shows (a
+        // subscription), so the model cannot be trusted past here.
+        if reopened.recovery.tail == record_log::Tail::Torn {
+            detected = true;
+            break;
+        }
         loop {
             let Some(&act) = script.get(next) else {
                 break 'lives;
@@ -388,7 +394,8 @@ fn flip(op: MediumOp, skip: u32, offset: u32, tally: &mut Flips) -> bool {
             let real = history
                 .iter()
                 .rev()
-                .any(|m| shows(&mut q, &after_open(&at_time(m, &model), &reopened)) == Ok(true));
+                .flat_map(Model::part_returned)
+                .any(|m| shows(&mut q, &after_open(&at_time(&m, &model), &reopened)) == Ok(true));
             assert!(real, "{op:?} {skip} {offset}: a state that never was");
         }
     }

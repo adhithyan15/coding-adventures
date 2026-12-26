@@ -108,6 +108,20 @@ pub enum KeyRelease {
     OnComplete,
 }
 
+/// What becomes of a delivery whose lease ends without an answer.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum LapsePolicy {
+    /// It is held ([`HoldReason::Lapsed`]) until somebody calls
+    /// [`unhold`](crate::Queue::unhold). Nothing that may have been done is
+    /// done again by itself.
+    #[default]
+    Hold,
+    /// It is offered again after the back-off: **at-least-once**, so the
+    /// consumer must cope with doing the same message twice. Only for work
+    /// that is safe to repeat.
+    Redeliver,
+}
+
 /// Configuration of one topic, injected at open and not stored.
 #[derive(Clone, Debug)]
 pub struct TopicSettings {
@@ -119,6 +133,8 @@ pub struct TopicSettings {
     pub backoff: Duration,
     /// When a keyed message frees its key.
     pub key_release: KeyRelease,
+    /// What a lease that ends without an answer leads to.
+    pub lapse: LapsePolicy,
     /// Bounds of each subscription's ready index; `capacity` bounds the
     /// messages waiting for it.
     pub index: IndexConfig,
@@ -251,6 +267,10 @@ pub enum DeadReason {
 pub enum HoldReason {
     /// A consumer gave it back and asked for it to wait.
     Backoff,
+    /// Its lease ended without an answer (the time ran out, or the process
+    /// stopped), so the consumer may have done the work already. See
+    /// [`LapsePolicy`].
+    Lapsed,
     /// The last write was interrupted, so records about this delivery may be
     /// gone: it may have been delivered, acknowledged or withdrawn already.
     /// **Only a person, or the consumer's own record of what it did, may lift

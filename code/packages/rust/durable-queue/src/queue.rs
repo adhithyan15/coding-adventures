@@ -103,7 +103,8 @@ type Opened<S> = core::result::Result<(Queue<S>, Reopened), QueueError<<S as Rec
 
 impl<M: LogMedium> Queue<Log<M>> {
     /// Recovers the queue from `medium` and starts a new epoch: every lease of
-    /// before is over and counts as a failed attempt.
+    /// before is over and counts as a failed attempt; see
+    /// [`LapsePolicy`] for whether it is offered again.
     pub fn open(
         medium: M,
         log: LogLimits,
@@ -278,6 +279,19 @@ impl<S: RecordStore> Queue<S> {
         }
         let epoch = queue.state.epoch.checked_add(1).ok_or(QueueError::Full)?;
         let at = queue.time.wall().map(|w| w.0);
+        // Leases of a topic that redelivers come back unheld; `Open` holds
+        // every other one.
+        for (id, subscription) in &returned {
+            let m = queue.state.live(*id).map_err(refusal)?;
+            if queue.policies.settings(&m.env.topic).lapse == LapsePolicy::Redeliver {
+                queue.commit(Record::LeaseExpired {
+                    id: *id,
+                    subscription: subscription.clone(),
+                    hold: false,
+                    at,
+                })?;
+            }
+        }
         queue.commit(Record::Open { epoch, at })?;
         // Backoff is counted on a monotonic clock, so it starts again.
         let mono = queue.time.mono();
@@ -1233,9 +1247,12 @@ impl<S: RecordStore> Queue<S> {
         notices: &mut Vec<Notice>,
     ) -> Result<(), S> {
         let at = self.wall_secs();
+        let topic = &self.state.live(id).map_err(refusal)?.env.topic;
+        let hold = self.policies.settings(topic).lapse == LapsePolicy::Hold;
         self.transition(Record::LeaseExpired {
             id,
             subscription: subscription.clone(),
+            hold,
             at,
         })?;
         let public = self.id(id);
