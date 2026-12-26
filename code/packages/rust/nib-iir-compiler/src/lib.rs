@@ -38,7 +38,7 @@
 #![warn(missing_docs)]
 #![warn(rust_2018_idioms)]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use interpreter_ir::function::IIRFunction;
 use interpreter_ir::instr::{IIRInstr, Operand};
@@ -165,6 +165,8 @@ struct Compiler {
     /// function body resolves to its literal value (a compile-time fold), so
     /// consts need no runtime storage and run on every backend.
     consts: HashMap<String, i64>,
+    /// The subset of `consts` declared `bool` (see [`folded_operand`]).
+    bool_consts: HashSet<String>,
     /// Top-level mutable `static NAME: type = const-expr;` declarations, keyed by
     /// name. Unlike consts, statics live in runtime module globals: unshadowed
     /// reads lower to `global_load` and assignments lower to `global_store`.
@@ -185,6 +187,7 @@ impl Default for Compiler {
             source_map: Vec::new(),
             current_loc: std::cell::Cell::new(SourceLoc::SYNTHETIC),
             consts: HashMap::new(),
+            bool_consts: HashSet::new(),
             statics: HashMap::new(),
             slots: HashMap::new(),
         }
@@ -231,6 +234,7 @@ impl Compiler {
         // Collect module-scoped `const`s first, so a function body that
         // references one resolves to its folded value (see `compile_primary`).
         self.consts = collect_consts(root, types)?;
+        self.bool_consts = collect_bool_const_names(root);
         let static_inits = collect_static_inits(root, &self.consts, types)?;
         self.statics = static_inits
             .iter()
@@ -283,7 +287,7 @@ impl Compiler {
                     IIRInstr::new(
                         "const",
                         Some(v.clone()),
-                        vec![Operand::Int(init.value)],
+                        vec![folded_operand(&init.ty, init.value)],
                         &init.ty,
                     ),
                 );
@@ -901,10 +905,17 @@ impl Compiler {
                     return Ok(v);
                 }
                 if let Some(&value) = self.consts.get(&name) {
+                    // The folder works in i64 (`true` folds to 1), so a `bool`
+                    // const gets its kind back here (issue #23700).
+                    let ty = if self.bool_consts.contains(&name) {
+                        "bool"
+                    } else {
+                        "i64"
+                    };
                     let v = self.fresh_var();
                     self.emit_to(
                         out,
-                        IIRInstr::new("const", Some(v.clone()), vec![Operand::Int(value)], "i64"),
+                        IIRInstr::new("const", Some(v.clone()), vec![folded_operand(ty, value)], ty),
                     );
                     return Ok(v);
                 }
@@ -1429,10 +1440,23 @@ impl Compiler {
                 );
                 Ok(dest)
             }
-            // LANG-FULL N9 — logical NOT (`!`) maps the same truthiness
-            // contract that conditions consume to a 0/1 scalar result. This
-            // branch form avoids relying on tagged equality between VM bools
-            // and integer zero while staying inside the common IIR branch set.
+            // LANG-FULL N9 — logical NOT (`!`).  NIB00 N5: `!` takes a `bool`
+            // and gives a `bool`.
+            //
+            // ```text
+            //   mov  r, true
+            //   jmp_if_false x, end     ; x false → keep r = true
+            //   mov  r, false
+            //   label end
+            // ```
+            //
+            // The two constants are **booleans** (`Operand::Bool`), never the
+            // integers 1 and 0.  The VM and the JIT compare tagged values, so
+            // `Int(1) == Bool(true)` is false there, while compiled code compares
+            // words and says true (issue #23700).  Every `bool` the front end
+            // produces (literal, comparison, `!`, `const`, `static`) therefore
+            // has to carry the same kind.  The branch form itself only tests
+            // truthiness, and stays inside the common IIR branch set.
             Some(("!", _)) | Some((_, "BANG")) => {
                 let result = self.fresh_var();
                 let end_lbl = self.fresh_label();
@@ -1440,7 +1464,7 @@ impl Compiler {
                 let one = self.fresh_var();
                 self.emit_to(
                     out,
-                    IIRInstr::new("const", Some(one.clone()), vec![Operand::Int(1)], "i64"),
+                    IIRInstr::new("const", Some(one.clone()), vec![Operand::Bool(true)], "bool"),
                 );
                 self.emit_to(
                     out,
@@ -1459,7 +1483,7 @@ impl Compiler {
                 let zero = self.fresh_var();
                 self.emit_to(
                     out,
-                    IIRInstr::new("const", Some(zero.clone()), vec![Operand::Int(0)], "i64"),
+                    IIRInstr::new("const", Some(zero.clone()), vec![Operand::Bool(false)], "bool"),
                 );
                 self.emit_to(
                     out,
@@ -1502,6 +1526,41 @@ impl Compiler {
 // ---------------------------------------------------------------------------
 // AST traversal helpers
 // ---------------------------------------------------------------------------
+
+/// The immediate for a value the constant folder produced, at declared type `ty`.
+///
+/// The folder has one representation, i64, with `false` = 0 and `true` = 1.  The
+/// IIR has two kinds, and the VM's `==` never equates them, so a `bool` must be
+/// materialised as `Operand::Bool`.
+fn folded_operand(ty: &str, value: i64) -> Operand {
+    if ty == "bool" {
+        Operand::Bool(value != 0)
+    } else {
+        Operand::Int(value)
+    }
+}
+
+/// The names of the module-scoped `const`s declared `bool`.
+fn collect_bool_const_names(root: &GrammarASTNode) -> HashSet<String> {
+    child_nodes(root)
+        .into_iter()
+        .filter_map(|decl| match decl.rule_name.as_str() {
+            "const_decl" => Some(decl),
+            "top_decl" => child_nodes(decl)
+                .into_iter()
+                .find(|c| c.rule_name == "const_decl"),
+            _ => None,
+        })
+        .filter(|cd| {
+            child_nodes(cd)
+                .into_iter()
+                .find(|n| n.rule_name == "type")
+                .and_then(nib_type_from_node)
+                == Some(NibType::Bool)
+        })
+        .filter_map(first_name)
+        .collect()
+}
 
 #[derive(Clone, Debug)]
 struct StaticInit {
@@ -3598,4 +3657,36 @@ mod tests {
             "expected line 4 (return stmt) to appear in source_map; got: {lines_seen:?}"
         );
     }
+
+    /// Issue #23700.  `!`, a `bool` const and a `bool` static must all yield a
+    /// boolean immediate.  An `Int(1)` there makes the VM's `== true` false.
+    #[test]
+    fn not_bool_const_and_bool_static_materialise_as_bools() {
+        for src in [
+            "fn main() -> bool { let a: bool = 3 == 4; return !a; }",
+            "const T: bool = true; fn main() -> bool { return T; }",
+            "static s: bool = true; fn main() -> bool { return s; }",
+        ] {
+            let m = compile_source(src, "test").unwrap_or_else(|e| panic!("{src}: {e:?}"));
+            let consts: Vec<&IIRInstr> = m.functions[0]
+                .instructions
+                .iter()
+                .filter(|i| i.op == "const" && i.type_hint == "bool")
+                .collect();
+            assert!(!consts.is_empty(), "{src}: no bool const");
+            assert!(
+                consts
+                    .iter()
+                    .all(|i| matches!(i.srcs.first(), Some(Operand::Bool(_)))),
+                "{src}: {consts:?}"
+            );
+            assert!(
+                !m.functions[0].instructions.iter().any(|i| i.op == "const"
+                    && i.type_hint != "bool"
+                    && matches!(i.srcs.first(), Some(Operand::Int(0 | 1)))),
+                "{src}: an integer stands in for a bool"
+            );
+        }
+    }
+
 }
