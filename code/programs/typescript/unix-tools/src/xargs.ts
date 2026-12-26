@@ -61,7 +61,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import { execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 
 // ---------------------------------------------------------------------------
 // Import CLI Builder.
@@ -249,46 +249,46 @@ export function buildBatches(items: string[], maxArgs: number): string[][] {
 }
 
 // ---------------------------------------------------------------------------
-// Business Logic: Build command strings.
+// Business Logic: Build command lines.
 // ---------------------------------------------------------------------------
 
 /**
- * Build the command string for a batch of items.
+ * Build the argument vectors for a batch of items.
+ *
+ * A command line here is a list, never a string: the program's name followed
+ * by one element per argument. Nothing needs quoting, and an item cannot turn
+ * into two arguments, or into a second command.
  *
  * In normal mode, items are appended to the base command:
  *
- *     command: ["echo"], items: ["hello", "world"]
- *     => "echo hello world"
+ *     command: ["echo"], items: ["hello world", "$(id)"]
+ *     => [["echo", "hello world", "$(id)"]]
  *
  * In replacement mode (-I), each item replaces the placeholder:
  *
- *     command: ["echo", "item: {}"], replaceStr: "{}", item: "foo"
- *     => "echo item: foo"
+ *     command: ["echo", "item: {}"], replaceStr: "{}", items: ["foo"]
+ *     => [["echo", "item: foo"]]
  *
  * @param baseCommand  The base command and its initial arguments.
  * @param items        The items to append or substitute.
  * @param replaceStr   The replacement string (null for normal mode).
- * @returns            Array of command strings to execute.
+ * @returns            One argument vector per command to execute.
  */
 export function buildCommands(
   baseCommand: string[],
   items: string[],
   replaceStr: string | null
-): string[] {
+): string[][] {
   if (replaceStr !== null) {
-    // Replacement mode: one command per item.
-    return items.map(item => {
-      const args = baseCommand.map(arg => arg.split(replaceStr).join(item));
-      return args.map(a => a.includes(" ") ? `"${a}"` : a).join(" ");
-    });
+    // Replacement mode: one command per item. split/join takes both the
+    // placeholder and the item literally.
+    return items.map(item =>
+      baseCommand.map(arg => arg.split(replaceStr).join(item))
+    );
   }
 
   // Normal mode: append all items to the command.
-  const quotedItems = items.map(item =>
-    item.includes(" ") ? `"${item}"` : item
-  );
-  const cmd = [...baseCommand, ...quotedItems].join(" ");
-  return [cmd];
+  return [[...baseCommand, ...items]];
 }
 
 // ---------------------------------------------------------------------------
@@ -296,32 +296,46 @@ export function buildCommands(
 // ---------------------------------------------------------------------------
 
 /**
- * Execute a single command string and return the result.
+ * Execute one command and return the result.
  *
- * @param cmdStr    The command string to execute.
+ * The program is started directly, as `execvp` does, with no shell in
+ * between. Items come from standard input, often as file names somebody else
+ * chose; a shell would run whatever `$(...)` or `;` they contained.
+ *
+ * @param command   The program's name followed by its arguments.
  * @param verbose   Whether to print the command to stderr.
  * @returns         An object with stdout and exit code.
  */
 export function executeCommand(
-  cmdStr: string,
+  command: readonly string[],
   verbose: boolean
 ): { stdout: string; exitCode: number } {
   if (verbose) {
-    process.stderr.write(cmdStr + "\n");
+    process.stderr.write(command.join(" ") + "\n");
   }
 
+  const [program, ...args] = command;
+
   try {
-    const output = execSync(cmdStr, { encoding: "utf-8", stdio: ["pipe", "pipe", "pipe"] });
+    const output = execFileSync(program, args, { encoding: "utf-8", stdio: ["pipe", "pipe", "pipe"] });
     return { stdout: output, exitCode: 0 };
   } catch (err: unknown) {
-    if (err && typeof err === "object" && "status" in err) {
-      const execErr = err as { status: number; stdout?: string };
-      return {
-        stdout: execErr.stdout || "",
-        exitCode: execErr.status || 1,
-      };
+    const { code, status, stdout } = err as {
+      code?: string;
+      status?: number | null;
+      stdout?: string;
+    };
+    if (code === "ENOENT") {
+      // `echo` is the default command, and on Windows it exists only inside
+      // the shell, so stand in for it when there is no program of that name.
+      if (program === "echo") {
+        return { stdout: args.join(" ") + "\n", exitCode: 0 };
+      }
+      process.stderr.write(`xargs: ${program}: No such file or directory\n`);
+      return { stdout: "", exitCode: 127 };
     }
-    return { stdout: "", exitCode: 1 };
+    // A status means the command ran; otherwise it could not be started.
+    return { stdout: stdout || "", exitCode: typeof status === "number" ? status || 1 : 126 };
   }
 }
 
@@ -338,7 +352,7 @@ export function executeCommand(
  * 1. Parse the input into items.
  * 2. If no items and -r is set, do nothing.
  * 3. Build batches based on -n.
- * 4. Build command strings for each batch.
+ * 4. Build an argument vector for each command.
  * 5. Execute each command.
  *
  * @param input        The raw input text.
@@ -390,8 +404,7 @@ export function runXargs(
 
   if (batches.length === 0) {
     // No items, but we should still run the command once.
-    const cmd = baseCommand.join(" ");
-    const result = executeCommand(cmd, opts.verbose);
+    const result = executeCommand(baseCommand, opts.verbose);
     return { output: result.stdout, exitCode: result.exitCode };
   }
 

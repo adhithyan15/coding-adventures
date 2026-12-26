@@ -214,6 +214,69 @@ describe("positional operands take effect", { timeout: 60_000 }, () => {
   });
 });
 
+describe("xargs passes input to the command, never to a shell", { timeout: 60_000 }, () => {
+  // CWE-78. Input lines are data, very often file names that someone else
+  // chose. Both payloads would create PWNED if a shell read the command line.
+  const payloads = ["$(touch PWNED)", "; touch PWNED"];
+
+  /** A command that reports the arguments it was really given. */
+  const showArgs = (): void =>
+    file("args.cjs", "process.stdout.write(JSON.stringify(process.argv.slice(2)));");
+
+  /** xargs over a NUL-separated list, so each item arrives whole. */
+  function xargsOver(items: string[], options: string[] = [], rest: string[] = []) {
+    showArgs();
+    file("items", items.map((item) => `${item}\0`).join(""));
+    return run("xargs", [
+      "-0", "-a", "items", ...options, process.execPath, "args.cjs", ...rest,
+    ]);
+  }
+
+  for (const payload of payloads) {
+    it(`runs nothing hidden in ${payload}`, () => {
+      const result = xargsOver([payload]);
+
+      expect(result.code).toBe(0);
+      expect(JSON.parse(result.out)).toEqual([payload]);
+      expect(exists("PWNED")).toBe(false);
+    });
+
+    it(`runs nothing hidden in ${payload} with -I`, () => {
+      const result = xargsOver([payload], ["-I", "{}"], ["<{}>"]);
+
+      expect(result.code).toBe(0);
+      expect(JSON.parse(result.out)).toEqual([`<${payload}>`]);
+      expect(exists("PWNED")).toBe(false);
+    });
+
+    it(`runs nothing hidden in ${payload} with whitespace splitting`, () => {
+      file("items", `${payload}\n`);
+
+      // The default command, echo, only prints the words.
+      const result = run("xargs", ["-a", "items"]);
+
+      expect(result.code).toBe(0);
+      expect(result.out).toBe(`${payload}\n`);
+      expect(exists("PWNED")).toBe(false);
+    });
+  }
+
+  it("keeps spaces and quotes inside one argument", () => {
+    const items = ["two words", 'say "hi"', "it's", "a  b\tc"];
+
+    const result = xargsOver(items, [], ["first arg"]);
+
+    expect(result.code).toBe(0);
+    expect(JSON.parse(result.out)).toEqual(["first arg", ...items]);
+  });
+
+  it("reports 127 when there is no such command", () => {
+    file("items", "a\n");
+
+    expect(run("xargs", ["-a", "items", "no-such-command-23043"]).code).toBe(127);
+  });
+});
+
 describe("operands are read in one place", () => {
   it("no tool names the parse result's operand field itself", () => {
     // The mistake behind #23043 was spelling that field at each use. Tools
