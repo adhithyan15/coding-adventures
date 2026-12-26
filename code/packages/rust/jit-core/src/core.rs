@@ -116,6 +116,7 @@ use interpreter_ir::instr::{IIRInstr, Operand};
 use interpreter_ir::module::IIRModule;
 use interpreter_ir::function::{FunctionTypeStatus, IIRFunction};
 use vm_core::core::{check_register_limits, check_str_ceiling, VMCore};
+use vm_core::dispatch::JitCall;
 use vm_core::value::Value;
 use vm_core::errors::VMError;
 
@@ -193,7 +194,7 @@ fn same_source(a: &IIRFunction, b: &IIRFunction) -> bool {
 }
 
 /// The resource limits of a `VMCore`, to tell whether an embedder set any.
-#[derive(PartialEq)]
+#[derive(Clone, Copy, PartialEq)]
 struct VmLimits {
     max_instructions: Option<u64>,
     max_frames: usize,
@@ -210,6 +211,19 @@ impl VmLimits {
             max_register_slots: vm.max_register_slots,
             max_memory_entries: vm.max_memory_entries,
             max_gc_heap_bytes: vm.max_gc_heap_bytes,
+        }
+    }
+
+    /// The limits in force at a `call`.  Only whether an instruction limit is
+    /// set reaches a handler, which is all that matters here: a new VM has
+    /// none.
+    fn of_call(call: &JitCall<'_>) -> Self {
+        VmLimits {
+            max_instructions: call.bounded_instructions.then_some(0),
+            max_frames: call.max_frames,
+            max_register_slots: call.max_register_slots,
+            max_memory_entries: call.max_memory_entries,
+            max_gc_heap_bytes: call.max_gc_heap_bytes,
         }
     }
 }
@@ -769,7 +783,7 @@ impl JITCore {
         }
 
         // Phase 2 — execution: compiled if the entry compiled.
-        let result = if module.get_function(fn_name).is_some() && self.entry_is_compiled(fn_name, args) {
+        let result = if self.entry_is_compiled(module, fn_name, args) {
             self.run_compiled_entry(vm, module, fn_name, args)?
         } else {
             self.run_interpreted(vm, module, fn_name, args)?
@@ -821,9 +835,7 @@ impl JITCore {
     ) -> Result<Option<Value>, VMError> {
         self.backend.begin_run();
         self.observe(vm, module);
-        // A cached function the module does not define (compiled earlier, from
-        // another module) still runs, as it always has through this method.
-        if self.entry_is_compiled(fn_name, args) {
+        if self.entry_is_compiled(module, fn_name, args) {
             return self.run_compiled_entry(vm, module, fn_name, args);
         }
 
@@ -1015,6 +1027,70 @@ impl JITCore {
                 ledger.refusal = None;
             }
         }
+        // `register_opcode` removes every handler, and a VM this engine did not
+        // compile on has none. What is still cached is still right: put it back.
+        let missing: Vec<String> = self
+            .ledger
+            .keys()
+            .filter(|name| self.cache.contains(name) && !vm.is_jit_compiled(name))
+            .cloned()
+            .collect();
+        for name in missing {
+            self.register_handler(vm, &name);
+        }
+    }
+
+    /// Register the compiled code of `fn_name` as its JIT handler on `vm`.
+    ///
+    /// The handler outlives this run, and `vm` may next be driven directly
+    /// (`VMCore::execute`), where nothing calls [`observe`](Self::observe). So
+    /// it checks for itself, on every call, that the compiled code may stand in
+    /// for the interpreter, and declines if not:
+    ///
+    /// ```text
+    ///   the callee is the function this was compiled from
+    ///   one argument per parameter, each of the declared kind
+    ///   no VM limit or mode that compiled code ignores
+    ///   no `ret_void` whose unwritten destination a result would fill
+    /// ```
+    ///
+    /// It also FAILS CLOSED: right after the run it drains the backend's error
+    /// slot (`Backend::take_error`) and returns that failure as `Err`.
+    /// vm-core's `call` propagates it with `?`, so an interpreted caller of a
+    /// trapping compiled function stops at the call — exactly as if the callee
+    /// had been interpreted.  (Returning the run's placeholder `Value::Null`
+    /// here instead is the fail-open bug the LANG83 PR1b security review
+    /// found.)
+    fn register_handler(&mut self, vm: &mut VMCore, fn_name: &str) {
+        let Some(entry) = self.cache.get(fn_name) else { return };
+        let binary = entry.binary.clone();
+        let exec_arc = entry.exec_count_arc();
+        let ledger = self.ledger.entry(fn_name.to_string()).or_default();
+        let Some(source) = ledger.source.clone() else { return };
+        let compiled_entries = Arc::clone(&ledger.compiled_entries);
+        let limit_hit = Arc::clone(&ledger.limit_hit);
+        let backend = Arc::clone(&self.backend);
+        let default_limits = self.default_limits;
+        let may_return_void = source.instructions.iter().any(|i| i.op == "ret_void");
+
+        vm.register_jit_handler(fn_name, move |call: &JitCall<'_>| {
+            if !same_source(&source, call.callee)
+                || !arguments_match(&source.params, call.args)
+                || VmLimits::of_call(call) != default_limits
+                || (call.u8_wrap && !backend.honours_u8_wrap())
+                || (call.has_dest && may_return_void)
+            {
+                return Ok(None);
+            }
+            let result = backend.run(&binary, call.args);
+            exec_arc.fetch_add(1, Ordering::Relaxed);
+            compiled_entries.fetch_add(1, Ordering::Relaxed);
+            record_limit(&*backend, &limit_hit);
+            match backend.take_error() {
+                Some(err) => Err(err),
+                None => Ok(Some(result)),
+            }
+        });
     }
 
     /// Why nothing may run compiled on `vm` as it is now, if anything.
@@ -1030,8 +1106,13 @@ impl JITCore {
 
     /// Should this entry run on the backend? Records why not, when there is
     /// compiled code that these arguments cannot go to.
-    fn entry_is_compiled(&mut self, fn_name: &str, args: &[Value]) -> bool {
-        if !self.cache.contains(fn_name) {
+    ///
+    /// Code cached from another module does not answer for one that does not
+    /// define `fn_name`: the interpreter fails such a call. (Where the module
+    /// does define it, [`observe`](Self::observe) has already dropped code
+    /// compiled from a different function.)
+    fn entry_is_compiled(&mut self, module: &IIRModule, fn_name: &str, args: &[Value]) -> bool {
+        if module.get_function(fn_name).is_none() || !self.cache.contains(fn_name) {
             return false;
         }
         let ledger = self.ledger.entry(fn_name.to_string()).or_default();
@@ -1254,41 +1335,20 @@ impl JITCore {
 
         let entry = JITCacheEntry::new(
             &fn_.name,
-            binary.clone(),
+            binary,
             backend_name,
             param_count,
             opt_cir,
             elapsed_ns,
         );
-        let exec_arc: Arc<AtomicU64> = entry.exec_count_arc();
         self.cache.put(entry);
         let ledger = self.ledger.entry(fn_.name.clone()).or_default();
         ledger.compile_time_ns = ledger.compile_time_ns.saturating_add(elapsed_ns);
         ledger.refusal = None;
         ledger.source = Some(fn_.clone());
-        let compiled_entries = Arc::clone(&ledger.compiled_entries);
-        let limit_hit = Arc::clone(&ledger.limit_hit);
 
         // Register a JIT handler so vm-core bypasses the interpreter.
-        //
-        // The handler is fallible and FAILS CLOSED: right after the run it
-        // drains the backend's error slot (`Backend::take_error`) and returns
-        // that failure as `Err`.  vm-core's `call` propagates it with `?`, so
-        // an interpreted caller of a trapping compiled function stops at the
-        // call — exactly as if the callee had been interpreted.  (Returning
-        // the run's placeholder `Value::Null` here instead is the fail-open
-        // bug the LANG83 PR1b security review found.)
-        let backend = Arc::clone(&self.backend);
-        vm.register_jit_handler(&fn_.name, move |args: &[Value]| -> Result<Value, VMError> {
-            let result = backend.run(&binary, args);
-            exec_arc.fetch_add(1, Ordering::Relaxed);
-            compiled_entries.fetch_add(1, Ordering::Relaxed);
-            record_limit(&*backend, &limit_hit);
-            match backend.take_error() {
-                Some(err) => Err(err),
-                None => Ok(result),
-            }
-        });
+        self.register_handler(vm, &fn_.name);
 
         true
     }

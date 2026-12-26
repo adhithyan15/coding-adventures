@@ -75,7 +75,9 @@
 use std::collections::HashMap;
 use interpreter_ir::module::IIRModule;
 use crate::builtins::BuiltinRegistry;
-use crate::dispatch::{run_dispatch_loop, DispatchCtx, JitHandlerMap, OpcodeHandler};
+use crate::dispatch::{
+    run_dispatch_loop, DispatchCtx, JitCall, JitHandlerMap, OpcodeHandler,
+};
 use crate::errors::VMError;
 use crate::frame::VMFrame;
 use crate::profiler::VMProfiler;
@@ -370,9 +372,12 @@ impl VMCore {
 
     /// Register a native handler for `fn_name`.
     ///
-    /// When the interpreter encounters `call fn_name`, it calls this handler
-    /// with the resolved argument values instead of pushing a new frame.
-    /// Call `unregister_jit_handler` to revert to interpreted execution.
+    /// When the interpreter encounters `call fn_name`, and the executing
+    /// module defines `fn_name`, it offers the call to this handler before
+    /// pushing a new frame (see [`JitCall`]).  The handler returns `Ok(None)`
+    /// to decline, and the call is interpreted.
+    /// Call `unregister_jit_handler` to revert to interpreted execution;
+    /// [`register_opcode`](Self::register_opcode) removes every handler.
     ///
     /// The handler returns `Result`: `Err` (e.g. [`VMError::Trap`] or
     /// [`VMError::DivisionByZero`]) stops the calling program exactly as the
@@ -380,7 +385,7 @@ impl VMCore {
     /// and no later instruction of any caller runs.
     pub fn register_jit_handler<F>(&mut self, fn_name: impl Into<String>, handler: F)
     where
-        F: Fn(&[Value]) -> Result<Value, VMError> + Send + Sync + 'static,
+        F: Fn(&JitCall<'_>) -> Result<Option<Value>, VMError> + Send + Sync + 'static,
     {
         self.jit_handlers.insert(fn_name.into(), Box::new(handler));
     }
@@ -403,7 +408,13 @@ impl VMCore {
     ///
     /// Entries here shadow the standard opcode table.  Use this to add
     /// language-specific opcodes (e.g. `"tetrad.move"`) without subclassing.
+    ///
+    /// Every JIT handler is removed: compiled code carries the meaning its ops
+    /// had when it was compiled, and `op` may have been one of them.  The VM
+    /// cannot tell which, so all go; an engine registers again what is still
+    /// right.
     pub fn register_opcode(&mut self, op: impl Into<String>, handler: OpcodeHandler) {
+        self.jit_handlers.clear();
         self.extra_opcodes.insert(op.into(), handler);
     }
 
@@ -1262,9 +1273,9 @@ mod tests {
     #[test]
     fn jit_handler_intercepts_call() {
         let mut vm = VMCore::new();
-        vm.register_jit_handler("double", |args| {
-            let n = args.first().and_then(|v| v.as_i64()).unwrap_or(0);
-            Ok(Value::Int(n * 2))
+        vm.register_jit_handler("double", |call| {
+            let n = call.args.first().and_then(|v| v.as_i64()).unwrap_or(0);
+            Ok(Some(Value::Int(n * 2)))
         });
 
         let double_fn = IIRFunction::new(
@@ -1313,7 +1324,7 @@ mod tests {
             seen.fetch_add(1, Ordering::SeqCst);
             Ok(Value::Null)
         });
-        vm.register_jit_handler("boom", |_args| {
+        vm.register_jit_handler("boom", |_call| {
             Err(VMError::Trap { kind: "Trap.Overflow".into() })
         });
 
@@ -1327,7 +1338,12 @@ mod tests {
                 IIRInstr::new("ret", None, vec![Operand::Int(0)], "i64"),
             ],
         );
+        let boom_fn = IIRFunction::new(
+            "boom", vec![], "i64",
+            vec![IIRInstr::new("ret", None, vec![Operand::Int(1)], "i64")],
+        );
         let mut module = IIRModule::new("test", "test");
+        module.add_or_replace(boom_fn);
         module.add_or_replace(main_fn);
 
         let err = vm.execute(&mut module, "main", &[]).unwrap_err();
@@ -1337,6 +1353,108 @@ mod tests {
         );
         assert_eq!(marks.load(Ordering::SeqCst), 0, "caller ran past a failed JIT call");
         assert_eq!(vm.metrics_jit_hits(), 1);
+    }
+
+    // ── What a JIT handler is offered (#22950) ──────────────────────────────
+
+    /// `main() = work(2)`, where `work(x)` returns `x + 1`.
+    fn calling_work() -> IIRModule {
+        let var = |n: &str| Operand::Var(n.into());
+        let work = IIRFunction::new(
+            "work",
+            vec![("x".into(), "i64".into())],
+            "i64",
+            vec![
+                IIRInstr::new("add", Some("r".into()), vec![var("x"), Operand::Int(1)], "i64"),
+                IIRInstr::new("ret", None, vec![var("r")], "i64"),
+            ],
+        );
+        let main = IIRFunction::new(
+            "main", vec![], "i64",
+            vec![
+                IIRInstr::new("call", Some("r".into()),
+                    vec![var("work"), Operand::Int(2)], "i64"),
+                IIRInstr::new("ret", None, vec![var("r")], "i64"),
+            ],
+        );
+        let mut module = IIRModule::new("test", "test");
+        module.add_or_replace(work);
+        module.add_or_replace(main);
+        module
+    }
+
+    /// A handler for `work` that answers 99, counting how often it was asked.
+    fn register_99(vm: &mut VMCore, accept: bool) -> std::sync::Arc<std::sync::atomic::AtomicUsize> {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let asked = std::sync::Arc::new(AtomicUsize::new(0));
+        let seen = std::sync::Arc::clone(&asked);
+        vm.register_jit_handler("work", move |call| {
+            assert_eq!(call.callee.name, "work");
+            seen.fetch_add(1, Ordering::SeqCst);
+            Ok(accept.then_some(Value::Int(99)))
+        });
+        asked
+    }
+
+    #[test]
+    fn a_handler_that_declines_leaves_the_call_to_the_interpreter() {
+        use std::sync::atomic::Ordering;
+        let mut vm = VMCore::new();
+        let asked = register_99(&mut vm, false);
+        let result = vm.execute(&mut calling_work(), "main", &[]).unwrap();
+        assert_eq!(result, Some(Value::Int(3)));
+        assert_eq!(asked.load(Ordering::SeqCst), 1);
+        assert_eq!(vm.metrics_jit_hits(), 0, "a declined call is not a hit");
+        assert_eq!(vm.fn_call_counts().get("work"), Some(&1));
+    }
+
+    #[test]
+    fn a_handler_does_not_supply_a_function_the_module_lacks() {
+        let mut vm = VMCore::new();
+        register_99(&mut vm, true);
+        let mut module = calling_work();
+        module.functions.retain(|f| f.name != "work");
+        let err = vm.execute(&mut module, "main", &[]).unwrap_err();
+        assert!(matches!(&err, VMError::UnknownOpcode(m) if m.contains("work")), "{err:?}");
+        assert_eq!(vm.metrics_jit_hits(), 0);
+    }
+
+    #[test]
+    fn a_handler_does_not_run_past_the_frame_limit() {
+        let mut vm = VMCore::new();
+        register_99(&mut vm, true);
+        vm.max_frames = 1;
+        let err = vm.execute(&mut calling_work(), "main", &[]).unwrap_err();
+        assert!(matches!(&err, VMError::FrameOverflow { depth: 1, .. }), "{err:?}");
+        assert_eq!(vm.metrics_jit_hits(), 0);
+    }
+
+    /// A budget with no room for the callee's registers: the interpreter runs
+    /// the call and reports what it reports without any handler.
+    #[test]
+    fn a_handler_is_not_consulted_when_the_register_budget_is_nearly_spent() {
+        use std::sync::atomic::Ordering;
+        let run = |handler: bool| {
+            let mut vm = VMCore::new();
+            let asked = handler.then(|| register_99(&mut vm, true));
+            vm.max_register_slots = 2;
+            let out = format!("{:?}", vm.execute(&mut calling_work(), "main", &[]));
+            (out, asked.map_or(0, |a| a.load(Ordering::SeqCst)))
+        };
+        let (interpreted, _) = run(false);
+        let (with_handler, asked) = run(true);
+        assert!(interpreted.contains("RegisterBudgetExceeded"), "{interpreted}");
+        assert_eq!(with_handler, interpreted);
+        assert_eq!(asked, 0);
+    }
+
+    #[test]
+    fn registering_an_opcode_removes_every_jit_handler() {
+        let mut vm = VMCore::new();
+        register_99(&mut vm, true);
+        assert!(vm.is_jit_compiled("work"));
+        vm.register_opcode("add", Box::new(|_, _, _| Ok(None)));
+        assert!(!vm.is_jit_compiled("work"));
     }
 
     #[test]
