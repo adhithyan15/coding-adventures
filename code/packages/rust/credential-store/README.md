@@ -1,0 +1,123 @@
+# credential-store
+
+Atomic records on raw flash: the **rotating store** of
+[RAD02 section 6.4](../../../specs/RAD02-radio-chip-ports.md), for credentials
+and the counters that travel with them. A power cut at any step leaves the old
+record or the new one, never neither and never a mix.
+
+The GitHub issue ([#23388](https://github.com/adhithyan15/coding-adventures/issues/23388))
+says "two slots". The rule that was specified needs at least three (four with a
+fallback, five for counters); the crate keeps the issue's name.
+
+## Where it sits
+
+```text
+ PRV00 adapters, radio stacks     (owners of credentials and counters)
+          |
+ credential-store                 this crate: the rule, no_std, no alloc
+          |
+ FlashRegion                      injected by the caller; defined here
+          |
+ a chip adapter, or FakeFlash
+```
+
+The crate holds no authority of its own: `required_capabilities.json` is empty.
+Time is `mono_clock::Wait`, passed through to every flash call.
+
+## Usage
+
+```rust
+use credential_store::fake::FakeFlash;
+use credential_store::{Config, Opened, RotatingStore, Written};
+use mono_clock::Wait;
+
+# fn main() -> Result<(), credential_store::ConfigError> {
+let mut flash = FakeFlash::small(3);
+let config = Config {
+    slots: 3,
+    blocks_per_slot: 1,
+    kind: 1,
+    payload_max: 32,
+    keep_fallback: false,
+};
+let mut work = [0u8; 128];
+let mut store = RotatingStore::new(&mut flash, config, &mut work)?;
+
+// A blank region is never mistaken for an empty record.
+assert_eq!(store.open(Wait::NoWait), Opened::Unformatted);
+store.format(Wait::NoWait).unwrap();
+assert_eq!(store.write(b"passphrase", Wait::NoWait), Ok(Written::Committed { sealed: true }));
+
+match store.open(Wait::NoWait) {
+    Opened::Current { record, report } => {
+        assert_eq!(record, b"passphrase");
+        assert!(report.sealed && !report.recovered);
+    }
+    other => panic!("{other:?}"),
+}
+# Ok(())
+# }
+```
+
+## What is in it
+
+| Item | For |
+|---|---|
+| `RotatingStore` | open (with recovery), write, reset, format, forced reset |
+| `attempts::open_attempts` | attempt counts: charge a recovered record before the store is open |
+| `counter::CounterRegion` | frame counters: a ceiling raised by `R` at every open; no reset path |
+| `replay::ReplayStore` | replay ceilings per sender and key; admission and retirement; no reset path |
+| `provision` (feature `provisioning`) | erase, format, first write; for a tool, never firmware |
+| `fake::FakeFlash`, `conformance` (feature `fake`) | fault-injecting flash; checks a port must pass |
+
+A slot needs room for the payload, two marks and at least 16 BUSY pairs.
+`Config::workspace_len` says how large the caller's buffer must be.
+
+Cargo features are unified across a build: a firmware image must make sure
+nothing in its dependency graph turns `provisioning` on.
+
+## Evidence
+
+All of it is on the fake. **Nothing here has been run on hardware**, and the
+guarantees rest on the flash assumptions F1 to F7 of RAD02 6.4.1.
+
+* `src/tests/explorer.rs` runs the real store through every cut point, every
+  distinguishable reading of torn and part-erased cells (two reads that differ
+  included) and, within a budget, media faults: lost records, unreadable and
+  stuck blocks, failing, timing out, vanishing and ignored calls.
+  `quick_*` run in every `cargo test`; `full_*` are longer, and `BUILD` runs
+  them all but `full_store_media_faults` (about fifteen minutes: run it by
+  hand, `cargo test --release -p credential-store --lib -- --ignored`, before
+  changing `store.rs`). Each search asserts a floor on the states visited.
+  With media faults the bounds are three cuts and one fault, or one cut and
+  two faults.
+* `src/tests/rules.rs`: RS-P1 to RS-P40, each with a `cfg(test)` mutant that
+  must make it fail. RS-P24 is a `compile_fail` doc test.
+* `src/tests/faults.rs`: RS-F1 to RS-F32.
+* `tests/fuzz_targets.rs`: 12,000 seeded damaged images.
+* `tests/errors.rs` and `tests/conformance.rs`: each typed error of the public
+  API provoked, and a flawed port found by each conformance check.
+* Line coverage 97.6%, branch coverage 88.9% of the test build (the misses
+  are mostly defensive arms no input reaches, and the mutant switches).
+* `tests/no_test_hooks.rs`: no feature set compiles a mutant in.
+
+Explorer slots hold two BUSY pairs rather than sixteen, so that spending them
+all is reachable.
+
+The rule was first checked while drafting by a small model in Python. That
+model is not committed (it is not literate and does not pass the lint); the
+explorer replaces it, against the code instead of a copy of the rule.
+
+## Known limits of the rule, found by the explorer
+
+* **Forced reset with every BUSY pair spent** erases a slot without marking the
+  source. A cut there can let a later open report `sealed: true` while that
+  slot is only part erased (test
+  `forced_reset_without_a_pair_can_leave_an_unsealed_slot`). Repeat a forced
+  reset that was interrupted.
+* **A record returned with `sealed: false` is not yet a floor.** If its erase
+  is then cut and the new slot lost (a media fault), an older record can be
+  returned. RAD02 6.4.10 says "no record older than the last one returned";
+  that holds for sealed answers only.
+* **The kept fallback** can be a slot whose COMMIT was cut or that is part
+  erased: it is the source of the top, not necessarily a reliable copy.

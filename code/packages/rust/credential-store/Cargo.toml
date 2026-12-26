@@ -1,0 +1,22 @@
+[package]
+name = "credential-store"
+version = "0.1.0"
+edition = "2021"
+description = "Atomic records on raw flash: the rotating store of RAD02 6.4 and its profiles"
+license = "MIT"
+
+[features]
+default = []
+# The re-provisioning tool's API (RAD02 6.4.11). Field firmware must not enable it.
+provisioning = []
+# `FakeFlash`, the fault-injecting fake, and the port conformance checks.
+fake = []
+
+[dependencies]
+mono-clock = { path = "../mono-clock" }
+coding_adventures_zeroize = { path = "../zeroize" }
+
+[dev-dependencies]
+# The crate's own tests always need both features, so `cargo test` can never
+# silently compile them out.
+credential-store = { path = ".", features = ["fake", "provisioning"] }

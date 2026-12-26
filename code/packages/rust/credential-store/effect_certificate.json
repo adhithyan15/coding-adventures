@@ -1,0 +1,11 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/credential-store",
+  "source_digest": "eb8277d2c6e9e20b5f7d32ee3ee41bbdd937732241c280e63ea6cb1a1c8bac1b",
+  "manifest_digest": "4d51578708405370f961c2660cb2c7b3f78fbda24070cdb31f7bedc34828e86a",
+  "declared_effects": [],
+  "entry_points": [],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}
