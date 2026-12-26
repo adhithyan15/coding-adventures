@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "reason": "Publishing deploy workflows that still build in the job holding the write token. Entries are only removed.",
+  "entries": [
+    "deploy-arithmetic.yml",
+    "deploy-arm1-web.yml",
+    "deploy-busicom.yml",
+    "deploy-commonmark.yml",
+    "deploy-electronics-visualizers.yml",
+    "deploy-engram-docs.yml",
+    "deploy-engram.yml",
+    "deploy-eniac.yml",
+    "deploy-journal.yml",
+    "deploy-lattice-docs.yml",
+    "deploy-logic-gates.yml",
+    "deploy-macsyma.yml",
+    "deploy-mosaic-docs.yml",
+    "deploy-task-app.yml",
+    "deploy-transistors.yml",
+    "deploy-unix-history.yml",
+    "deploy-visicalc.yml"
+  ]
+}
