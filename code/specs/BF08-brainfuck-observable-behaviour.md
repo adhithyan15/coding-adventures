@@ -84,6 +84,15 @@ Host services an engine needs (the Wasm imports, the VM and JIT builtins
 `putchar`/`getchar`, the JVM `env.BFRuntime` class) are provided by the harness
 with the same contracts `lang_matrix` uses.
 
+**The end-of-input cells do not test the same thing in every column.**  The
+`getchar` of the `vm`, `jit` and `jvm` columns is the harness's own and returns
+0 at end of input, so their EOF cells test the harness's host contract, not the
+engine: the front end's mapping of -1 to 0 is never reached there.  The
+harness's Wasm `getchar` returns -1, so the `wasm` cells do exercise that
+mapping.  That the input builtins disagree across engines is #23334; until it
+is resolved, a passing EOF cell in `vm`, `jit` or `jvm` is no evidence about
+the engine's own input builtin.
+
 Simulator targets are out of scope until #23328 decides what they support.
 
 ## 3. The corpus
@@ -146,10 +155,10 @@ required.
 | Class | Meaning |
 |---|---|
 | `pass` | every observable equals the expectation |
-| `known-divergence` | it does not, and an issue says why (`issues`, plus what was `observed`).  For an unchecked native or LLVM access past the tape (#22958) `observed` says only that: the result is undefined, so its bytes are not ratcheted |
+| `known-divergence` | it does not, and an issue says why (`issues`, plus what was `observed`).  For an unchecked native or LLVM access past the tape (#22958) `observed` says only that: the result is undefined, so its bytes are not ratcheted.  Only a run that returns, or dies on a signal in the run stage, is attributed to it; a timeout, harness panic or spawn failure is not |
 | `unsupported: <reason>` | the back end refused the module with a **typed** capability refusal (`UnsupportedOps`); the reason is the refused op names |
 | `interpreted-fallback` | JIT only: `main` did not run as compiled code, so this cell proves nothing about the JIT, whatever it printed (#22950).  `matches` records whether the interpreted result was right |
-| `unfiled-divergence` | a divergence no attribution rule knows.  It is visible by name, so it is filed rather than absorbed |
+| `unfiled-divergence` | a divergence no attribution rule knows.  It is visible by name, so it is filed rather than absorbed: the check fails while the committed ledger holds one |
 
 `interpreted-fallback` is never counted as a pass.  Attribution rules are a
 table in the harness keyed on engine and on the observed failure, never on the

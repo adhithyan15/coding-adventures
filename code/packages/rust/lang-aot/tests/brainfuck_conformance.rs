@@ -34,21 +34,41 @@ const FRONTEND: &str = "frontend";
 
 fn frontend(source: &str) -> Result<interpreter_ir::IIRModule, Observed> {
     lang_aot::compile_source_to_iir(lang_aot::Language::Brainfuck, source, "main").map_err(|e| {
-        let text = e.to_string();
-        // "… Parse error at L:C: …"
-        let at = text.split_once("Parse error at ").and_then(|(_, rest)| {
-            let mut parts = rest.split(':');
-            Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
-        });
-        let (reason, at) = if text.contains("nests deeper") {
-            ("nesting-limit", None)
-        } else if at.is_some() {
-            ("unmatched-bracket", at)
-        } else {
-            ("other", None)
-        };
-        Observed::failed(Ending::Refused { reason: reason.to_string(), at })
+        let (reason, at) = refusal(&e.to_string());
+        Observed::failed(Ending::Refused { reason, at })
     })
+}
+
+/// The reason and position in a front-end error, `"… Parse error at L:C: …"`.
+///
+/// The front end reports only text.  Just the messages known to mean one of
+/// BF08 §3's reasons get its name; anything else is `other` and keeps its
+/// message, so a new kind of refusal cannot pass as a bracket error.
+///
+/// | Parser message                              | Reason              |
+/// |---------------------------------------------|---------------------|
+/// | `input nests deeper than …`                 | `nesting-limit`     |
+/// | `Unexpected token: "]"` (a stray `]`)       | `unmatched-bracket` |
+/// | `Expected … or LOOP_END, got ""` (no `]`)   | `unmatched-bracket` |
+fn refusal(text: &str) -> (String, Option<(u32, u32)>) {
+    let parsed = text.split_once("Parse error at ").and_then(|(_, rest)| {
+        let mut parts = rest.splitn(3, ':');
+        let line: u32 = parts.next()?.parse().ok()?;
+        let column: u32 = parts.next()?.parse().ok()?;
+        Some(((line, column), parts.next()?.trim()))
+    });
+    match parsed {
+        // The position of the nesting limit is not meaningful (§1.1).
+        Some((_, m)) if m.starts_with("input nests deeper") => ("nesting-limit".into(), None),
+        Some((at, m))
+            if m == r#"Unexpected token: "]""#
+                || (m.starts_with("Expected ") && m.ends_with(r#"or LOOP_END, got """#)) =>
+        {
+            ("unmatched-bracket".into(), Some(at))
+        }
+        Some((at, m)) => (format!("other: {m}"), Some(at)),
+        None => (format!("other: {text}"), None),
+    }
 }
 
 /// One engine's observation of one case, or why it could not be made.
@@ -161,6 +181,8 @@ fn brainfuck_conformance_ratchet() {
     }
     let committed = std::fs::read_to_string(&path).expect("ledger.json: record it with BRAINFUCK_CONFORMANCE=gen");
     let parse = |t: &str| serde_json::from_str::<serde_json::Value>(t).expect("ledger is JSON");
+    let unfiled = ledger::unfiled(&parse(&committed));
+    assert!(unfiled.is_empty(), "file an issue and add an attribution rule for:\n{}", unfiled.join("\n"));
     let (mut problems, skips) = ledger::diff(&parse(&committed), &parse(&fresh));
     for s in &skips {
         println!("{s}");
@@ -281,6 +303,53 @@ fn the_ratchet_fails_in_both_directions() {
     assert_eq!(ledger::diff(&ledger("pass"), &serde_json::json!({"cases": {}})).0.len(), 1);
     let (problems, skips) = ledger::diff(&ledger("pass"), &ledger("not-run (tool missing: erl)"));
     assert!(problems.is_empty() && skips.len() == 1);
+}
+
+/// Only what an unchecked access can do is #22958.  Any other way of failing
+/// to finish on an off-tape case stays visible.
+#[test]
+fn control_only_a_return_or_a_signal_is_the_unchecked_tape() {
+    let case = corpus::load().into_iter().find(|c| c.id == "bounds-write-left").expect("case");
+    for (column, run) in [("native", "native-run"), ("llvm", "llvm-run")] {
+        let class = |ending| {
+            let cell = ledger::judge(column, &case, &Observed::failed(ending), true);
+            (cell.class, cell.issues)
+        };
+        let crash = |stage, what: &str| Ending::Crash { stage, what: what.to_string() };
+        let filed = (Class::KnownDivergence, vec!["#22958"]);
+        assert_eq!(class(Ending::Returned), filed);
+        assert_eq!(class(crash(run, "signal 11")), filed);
+        for (stage, what) in [
+            (run, "timeout"),
+            (run, "spawn: No such file or directory"),
+            (run, "unrecognised failure"),
+            ("harness", "panic"),
+            ("harness", "timeout"),
+        ] {
+            assert_eq!(class(crash(stage, what)), (Class::Unfiled, vec![]), "{column} {stage}: {what}");
+        }
+    }
+}
+
+#[test]
+fn a_ledger_with_an_unfiled_cell_is_rejected() {
+    let ledger = |class: Class| serde_json::json!({"cases": {"c": {"vm": {"class": class.name()}}}});
+    assert_eq!(ledger::unfiled(&ledger(Class::Unfiled)), ["c [vm]"]);
+    assert!(ledger::unfiled(&ledger(Class::KnownDivergence)).is_empty());
+}
+
+#[test]
+fn front_end_refusals_are_labelled_by_kind() {
+    let of = |source: &str| match frontend(source) {
+        Err(Observed { ending: Ending::Refused { reason, at }, .. }) => (reason, at),
+        other => panic!("{source:?} was not refused: {other:?}"),
+    };
+    assert_eq!(of("]"), ("unmatched-bracket".into(), Some((1, 1))));
+    assert_eq!(of("+["), ("unmatched-bracket".into(), Some((1, 3))));
+    assert_eq!(of(&"[".repeat(200)), ("nesting-limit".into(), None));
+    let (reason, at) = refusal("x: Parse error at 2:7: parse tree too large: 9 nodes");
+    assert_eq!((reason.as_str(), at), ("other: parse tree too large: 9 nodes", Some((2, 7))));
+    assert_eq!(refusal("out of cheese"), ("other: out of cheese".into(), None));
 }
 
 #[test]
