@@ -77,7 +77,7 @@ mod event;
 mod host_name;
 
 pub use actor::{Actor, NoAgent};
-pub use eligibility::{eligibility, is_presented, Ineligible};
+pub use eligibility::{eligibility, is_presented, Eligibility, Ineligible};
 pub use event::{DispatchSink, EventName, EventNameError, SinkRefused, EVENT_NAME_MAX_BYTES};
 pub use host_name::{name_from_host, HOST_NAME_MAX_BYTES};
 /// Re-exported so generated code needs one import for names.

@@ -1,0 +1,198 @@
+//! # A grant: what one agent may do, and how often (UI96 section 5.5)
+//!
+//! Authority is a value that the composition root writes out in full. There is
+//! no default grant and no "all".
+//!
+//! | Part | Narrowest | Notes |
+//! |---|---|---|
+//! | window | one tree tag | a grant for one screen says nothing about another |
+//! | subtree | one element and what is under it | the rest is not in the agent's tree at all |
+//! | text | authored only | `user` and `remote` text must be asked for |
+//! | actions | none | `invoke` and `focus` are the two the surface performs |
+//! | risk ceiling | `Safe` | above it, `Mutating` is out of the grant and `Irreversible` needs confirmation |
+//! | expiry | required | using a grant does not renew it |
+//! | budget | required | acts and snapshots in any window of time |
+//!
+//! A [`GrantSpec`] is plain data the composition root fills in. [`Grant::issue`]
+//! checks it and **seals** it: a `Grant` has no method that changes what it
+//! allows, and it cannot be cloned, because a copy would be a second budget.
+
+use std::collections::VecDeque;
+use std::fmt;
+
+use mosaic_semantics::{ActionKind, NodeId, RiskClass, TextClasses};
+
+/// Most acts, or snapshots, a budget may allow in one window. It bounds the
+/// memory a grant holds.
+pub const MAX_BUDGET: u32 = 1024;
+
+/// Which grant, in audit records. The composition root keeps them distinct.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GrantId(pub u32);
+
+/// How often, and how much at once.
+///
+/// The window slides: **no span of `window_millis` holds more than `acts`
+/// requests to act**, however the requests are timed. A fixed window would
+/// allow twice the number across its edge.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Budget {
+    /// Requests to act in any window, refused ones included.
+    pub acts: u32,
+    /// Snapshots in any window.
+    pub snapshots: u32,
+    /// The window. Not zero.
+    pub window_millis: u64,
+    /// Most nodes in one snapshot.
+    pub max_snapshot_nodes: usize,
+    /// Most bytes of shown text in one snapshot.
+    pub max_snapshot_text_bytes: usize,
+}
+
+/// The authority to be granted, written out.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GrantSpec {
+    /// Named in audit records.
+    pub id: GrantId,
+    /// The tag of the one tree (window) it covers.
+    pub window: u32,
+    /// The element it is limited to, with what is under it. `None` is the whole
+    /// window.
+    pub subtree: Option<NodeId>,
+    /// Which text may be read.
+    pub text: TextClasses,
+    /// Which actions may be requested.
+    pub actions: Vec<ActionKind>,
+    /// The riskiest class that may be requested without a person.
+    /// `Irreversible` here is the separately granted capability of UI96
+    /// decision O19.
+    pub max_risk: RiskClass,
+    /// The grant is dead from this time of the injected clock on.
+    pub expires_at_millis: u64,
+    /// How often, and how much.
+    pub budget: Budget,
+}
+
+impl GrantSpec {
+    /// The least a grant can be: the whole window, authored text only, no
+    /// action, and a risk ceiling of `Safe`.
+    pub fn read_only(
+        id: GrantId,
+        window: u32,
+        expires_at_millis: u64,
+        budget: Budget,
+    ) -> GrantSpec {
+        GrantSpec {
+            id,
+            window,
+            subtree: None,
+            text: TextClasses::default(),
+            actions: Vec::new(),
+            max_risk: RiskClass::Safe,
+            expires_at_millis,
+            budget,
+        }
+    }
+}
+
+/// Why a [`GrantSpec`] was not issued.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GrantError {
+    /// A window of zero would never limit anything.
+    EmptyWindow,
+    /// More than [`MAX_BUDGET`] acts or snapshots.
+    BudgetTooLarge,
+}
+
+impl fmt::Display for GrantError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            GrantError::EmptyWindow => "the budget window is zero",
+            GrantError::BudgetTooLarge => "the budget is too large",
+        })
+    }
+}
+
+impl std::error::Error for GrantError {}
+
+/// The times of the last admitted requests, oldest first: at most `limit`.
+#[derive(Debug, Default)]
+struct Window {
+    admitted: VecDeque<u64>,
+}
+
+impl Window {
+    /// Admit a request at `now`, or refuse it. `now` never goes back (the
+    /// surface keeps the latest time it has seen), so a clock that is wound
+    /// back refills nothing. A refused request is not remembered: a flood
+    /// cannot push its own refusals into the future.
+    fn admit(&mut self, now: u64, limit: u32, window: u64) -> bool {
+        while self
+            .admitted
+            .front()
+            .is_some_and(|&at| now.saturating_sub(at) >= window)
+        {
+            self.admitted.pop_front();
+        }
+        let room = self.admitted.len() < limit as usize;
+        if room {
+            self.admitted.push_back(now);
+        }
+        room
+    }
+}
+
+/// An issued grant: sealed authority and the budget already spent.
+///
+/// ```compile_fail,E0599
+/// use mosaic_agent::Grant;
+/// fn copy(grant: Grant) -> (Grant, Grant) {
+///     (grant.clone(), grant)
+/// }
+/// ```
+///
+/// ```compile_fail,E0616
+/// use mosaic_agent::Grant;
+/// fn widen(grant: &mut Grant) {
+///     grant.spec.max_risk = mosaic_semantics::RiskClass::Irreversible;
+/// }
+/// ```
+#[derive(Debug)]
+pub struct Grant {
+    spec: GrantSpec,
+    acts: Window,
+    snapshots: Window,
+}
+
+impl Grant {
+    /// Check `spec` and seal it.
+    pub fn issue(spec: GrantSpec) -> Result<Grant, GrantError> {
+        if spec.budget.window_millis == 0 {
+            return Err(GrantError::EmptyWindow);
+        }
+        if spec.budget.acts > MAX_BUDGET || spec.budget.snapshots > MAX_BUDGET {
+            return Err(GrantError::BudgetTooLarge);
+        }
+        Ok(Grant {
+            spec,
+            acts: Window::default(),
+            snapshots: Window::default(),
+        })
+    }
+
+    /// What was granted, to read.
+    pub fn spec(&self) -> &GrantSpec {
+        &self.spec
+    }
+
+    pub(crate) fn admit_act(&mut self, now: u64) -> bool {
+        let budget = self.spec.budget;
+        self.acts.admit(now, budget.acts, budget.window_millis)
+    }
+
+    pub(crate) fn admit_snapshot(&mut self, now: u64) -> bool {
+        let budget = self.spec.budget;
+        self.snapshots
+            .admit(now, budget.snapshots, budget.window_millis)
+    }
+}

@@ -1,0 +1,167 @@
+//! The fault plan: the audit sink, the host, the clock and a tree at its
+//! limits.
+
+mod common;
+
+use common::*;
+use mosaic_agent::*;
+use mosaic_kit::authored_name;
+use mosaic_semantics::{ActionKind, Limits, Node, NodeId};
+
+use ActionKind::{Focus, Invoke};
+
+#[test]
+fn no_record_no_action_and_no_reason() {
+    let (host, save) = one_button();
+    let (mut ui, _, audit) = surface(host);
+    let mut all = grant(full());
+    audit.fail_write.set(true);
+    // Allowed, stale and out of grant cannot be told apart.
+    for (target, action) in [
+        (save, Invoke),
+        (save, Focus),
+        (NodeId::from_parts(1, 99, 0), Invoke),
+        (save, ActionKind::Toggle),
+    ] {
+        assert_eq!(ui.act(&mut all, target, action), Err(ActFault::Unrecorded));
+    }
+    assert_eq!(ui.snapshot(&mut all), Err(SnapshotRefusal::Unrecorded));
+    assert!(ui.host().sent.is_empty() && ui.host().focused.is_empty());
+    audit.fail_write.set(false);
+    assert_eq!(ui.act(&mut all, save, Invoke), Ok(ActOutcome::Done));
+}
+
+#[test]
+fn a_lost_outcome_leaves_the_record_started() {
+    let (host, save) = one_button();
+    let (mut ui, _, audit) = surface(host);
+    audit.fail_finish.set(true);
+    assert_eq!(
+        ui.act(&mut grant(full()), save, Invoke),
+        Err(ActFault::OutcomeUnrecorded)
+    );
+    assert_eq!(ui.host().sent.len(), 1);
+    assert_eq!(audit.outcomes(), [Recorded::Started]);
+}
+
+#[test]
+fn a_failing_host_is_recorded_and_not_retried() {
+    for action in [Invoke, Focus] {
+        let (mut host, save) = one_button();
+        host.refuse = true;
+        let (mut ui, _, audit) = surface(host);
+        let mut all = grant(full());
+        assert_eq!(ui.act(&mut all, save, action), Err(ActFault::Host));
+        assert_eq!(audit.outcomes(), [Recorded::HostFailed]);
+        ui.host_mut().refuse = false;
+        assert!(ui.host().sent.is_empty() && ui.host().focused.is_empty());
+    }
+}
+
+#[test]
+fn a_broken_clock_means_nothing_happens_and_says_so() {
+    let (host, save) = one_button();
+    let (mut ui, clock, audit) = surface(host);
+    let mut spec = full();
+    spec.budget.acts = 1;
+    let mut one = grant(spec);
+    clock.broken.set(true);
+    assert_eq!(ui.act(&mut one, save, Invoke), Err(ActFault::Clock));
+    assert_eq!(ui.snapshot(&mut one), Err(SnapshotRefusal::Clock));
+    assert!(ui.host().sent.is_empty());
+    let records = audit.records.borrow().clone();
+    assert!(records
+        .iter()
+        .all(|r| r.outcome == Recorded::ClockFailed && r.at_millis.is_none()));
+    assert_eq!(records.len(), 2);
+    audit.fail_write.set(true);
+    assert_eq!(ui.act(&mut one, save, Invoke), Err(ActFault::Clock));
+    // Nothing was spent while the clock was down.
+    clock.broken.set(false);
+    audit.fail_write.set(false);
+    assert_eq!(ui.act(&mut one, save, Invoke), Ok(ActOutcome::Done));
+}
+
+#[test]
+fn the_ends_of_time() {
+    let (host, save) = one_button();
+    let (mut ui, clock, _) = surface(host);
+    let mut spec = full();
+    spec.budget.acts = 1;
+    spec.budget.window_millis = u64::MAX;
+    spec.expires_at_millis = u64::MAX;
+    let mut one = grant(spec);
+    clock.now.set(u64::MAX - 1);
+    assert_eq!(ui.act(&mut one, save, Invoke), Ok(ActOutcome::Done));
+    assert_eq!(
+        ui.act(&mut one, save, Invoke),
+        Ok(ActOutcome::BudgetExceeded)
+    );
+    // The last instant is past every expiry, and refills nothing.
+    clock.now.set(u64::MAX);
+    assert_eq!(
+        ui.act(&mut one, save, Invoke),
+        Ok(ActOutcome::BudgetExceeded)
+    );
+    let mut fresh = grant(full());
+    assert_eq!(ui.act(&mut fresh, save, Invoke), Ok(ActOutcome::OutOfGrant));
+}
+
+/// A screen of the tree's full node limit, and one as deep as it may be: the
+/// surface answers, within its size budget, on an ordinary test thread.
+#[test]
+fn a_tree_at_its_limits() {
+    let limits = Limits::default();
+    let mut host = Host::new(1, limits);
+    let mut at = host.root();
+    for _ in 1..limits.max_depth - 1 {
+        at = host.group(at);
+    }
+    let deep = host.button(at, Node::button(authored_name!("Deep")), "onDeep");
+    while host.tree.len() < limits.max_nodes as usize {
+        let root = host.root();
+        host.add(root, Node::button(authored_name!("Wide")));
+    }
+    let (mut ui, _, _) = surface(host);
+    let mut all = grant(full());
+    let view = ui.snapshot(&mut all).unwrap();
+    assert_eq!(view.nodes.len(), limits.max_nodes as usize);
+    assert_eq!(ui.act(&mut all, deep, Invoke), Ok(ActOutcome::Done));
+    let mut spec = full();
+    spec.budget.max_snapshot_nodes = limits.max_nodes as usize - 1;
+    assert_eq!(
+        ui.snapshot(&mut grant(spec)),
+        Err(SnapshotRefusal::TooLarge)
+    );
+}
+
+#[test]
+fn an_empty_tree_and_debug_output() {
+    let (mut host, save) = one_button();
+    let root = host.root();
+    host.tree.remove(root).unwrap();
+    let (mut ui, _, _) = surface(host);
+    let mut all = grant(full());
+    assert_eq!(ui.act(&mut all, save, Invoke), Ok(ActOutcome::OutOfGrant));
+    assert_eq!(ui.snapshot(&mut all), Err(SnapshotRefusal::OutOfGrant));
+    assert!(format!("{ui:?}").starts_with("AgentSurface"));
+    for fault in [
+        ActFault::Unrecorded,
+        ActFault::Clock,
+        ActFault::Host,
+        ActFault::OutcomeUnrecorded,
+    ] {
+        assert!(!fault.to_string().is_empty());
+    }
+    for refusal in [
+        SnapshotRefusal::BudgetExceeded,
+        SnapshotRefusal::OutOfGrant,
+        SnapshotRefusal::TooLarge,
+        SnapshotRefusal::Unrecorded,
+        SnapshotRefusal::Clock,
+    ] {
+        assert!(!refusal.to_string().is_empty());
+    }
+    assert!(!GrantError::EmptyWindow.to_string().is_empty());
+    assert!(!GrantError::BudgetTooLarge.to_string().is_empty());
+}
