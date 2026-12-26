@@ -205,9 +205,9 @@ on disk that no action runs is still `test-file-undeclared`.
 
 An action that declares a `.warrant` file is held to it (`warrant-names`):
 `unit` has one test `warrant example <name>` per `example` block, `property`
-one `warrant claim <name>` per `claim`, and no others. In the pilot gate a test
-may also be named by base's copy of the file (`Action.PriorContracts`), so that
-a block is removed first and its test second (KILN22 section 5.1).
+one `warrant claim <name>` per `claim`, and no others, except a test whose
+declared name the owner file retires (`Action.RetiredTests`), so that a block is
+removed first and its test second (KILN22 section 5.1).
 
 It fails closed. A block opening must be indented, `example name:` or
 `claim name:`, with nothing but a `--` comment after the colon; any other line that starts with

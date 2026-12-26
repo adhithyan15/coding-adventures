@@ -815,26 +815,25 @@ may declare, under these terms:
   The failures are `contract-unreadable` and `contract-untested`, in fixed
   text that carries nothing from the file.
 
-**A test may be named by either copy (D-KILN22-contract-removal).** The union
-applies both ways: the tests must stand for every block of both copies, and the
-run-time name check (§10.4) accepts a test that stands for a block of either.
-The gate hands base's copy to the run for that; base's copy is never staged or
-run. So a block is removed in two changes, as specs come before code:
+**Removing a block takes two changes (D-KILN22-retired).** The union above is
+the required side only. The run-time name check (§10.4) accepts a test that the
+head's copy names, or whose declared name the head's marker lists in
+`retired_tests` (§8.2). Retiring a name requires nothing and excuses no block
+that either copy still states.
 
-1. A change to the contract alone removes the block. Base's copy still names its
-   test, so the test stays and the change passes.
-2. A second change removes the test. Neither copy asks for it, so it passes.
+1. One change removes the block and lists its test's declared name in
+   `retired_tests`. Base's copy still requires the test, which stays.
+2. A later change removes the test (with `removed_tests`) and the entry.
+   Neither copy asks for it.
 
-A rename is the new block with its test, then the two steps for the old one. One
-change removing a block and its test is refused: base's copy still requires the
-name (`contract-untested`).
+Between the two, the entry keeps the leftover test accepted, so other changes
+pass. A rename is the new block with its test, then the two steps for the old
+one. Step 1 without the entry is refused (`warrant-names`), and one change doing
+both steps is refused by base's copy (`contract-untested`). An entry whose test
+is already gone is allowed; the gate reports it as `INFO stale-entry`.
 
-**What this costs between the two steps.** Once step 1 is on `main`, neither
-copy names the leftover test, so the gate refuses every change that does not
-remove it (`warrant-names`), whatever that change touches, and a head-only run
-of Kiln (`kiln pilot run`, and Kiln's own tests that use it) fails on `main`
-too. Step 2 itself passes. So step 2 is prepared before step 1 merges and
-follows it at once; pull requests checked in between are run again afterwards.
+A marker is under `code/kiln/`, a gate path, so both changes are engine changes
+in the sense above.
 
 ### 5.2 The engine digest
 
@@ -1093,6 +1092,11 @@ migrations never conflict:
  "required_actions":["install","dep:test-bootstrap","build","unit","sabotage"],
  "removed_actions":[]}
 ```
+
+A marker may also hold `retired_tests`, a list of at most 512 distinct declared
+test names, each at most 512 characters with no line break. It is optional, read
+from the tree under test, and only ever accepts a test (§5.1). Anything else in
+the field fails as an invalid marker, in fixed text.
 
 Rules, checked by `kiln pilot validate`, **built from base**, on every pull
 request:

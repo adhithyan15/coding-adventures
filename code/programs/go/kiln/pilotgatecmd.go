@@ -219,10 +219,10 @@ func runGate(args []string, stdout, stderr io.Writer, host gateHost) int {
 		return fail(err)
 	}
 	defer func() { _ = trees.Close() }()
-	config.Pilot = func(ctx context.Context, pkg string, files pilotgate.Tree, prior map[string][]byte) (pilot.Report, error) {
+	config.Pilot = func(ctx context.Context, pkg string, files pilotgate.Tree) (pilot.Report, error) {
 		return pilot.Run(ctx, pilot.Config{
 			Package: pkg, Packs: host.packs, Entries: files, Texts: files, Trees: trees, Runner: host.runner,
-			Report: out, Getenv: os.Getenv, OS: runtime.GOOS, Files: "git", PriorContracts: prior,
+			Report: out, Getenv: os.Getenv, OS: runtime.GOOS, Files: "git",
 		})
 	}
 	if host.pilot != nil {
@@ -261,6 +261,7 @@ func runGate(args []string, stdout, stderr io.Writer, host gateHost) int {
 func announce(out console, r pilotgate.Report) {
 	_ = out.Info("judge built from base commit " + r.Base + " (bootstrap: " + strconv.FormatBool(r.Bootstrap) + ")")
 	for _, p := range r.Packages {
+		announceStale(out, p.PackagePlan)
 		for _, f := range p.Comparison.Findings {
 			_ = out.Problem("finding: " + f)
 		}
@@ -280,6 +281,13 @@ func announce(out console, r pilotgate.Report) {
 	}
 }
 
+// announceStale says which retired names no test has any more.
+func announceStale(out console, p pilotgate.PackagePlan) {
+	for _, name := range p.StaleRetired {
+		_ = out.Info("INFO stale-entry: " + p.Name + " retires a test it no longer declares: " + name)
+	}
+}
+
 // validateOnly runs no code of the change at all.
 func validateOnly(a gateArgs, config pilotgate.Config, out console) int {
 	failures := config.Judge.Check(config.Base)
@@ -291,6 +299,9 @@ func validateOnly(a gateArgs, config pilotgate.Config, out console) int {
 			return 1
 		}
 		failures, engine = v.Failures, v.EngineChanged
+		for _, p := range v.Packages {
+			announceStale(out, p)
+		}
 	}
 	if a.engineOutput != "" {
 		if err := appendFile(a.engineOutput, "engine_changed="+strconv.FormatBool(engine)+"\n"); err != nil {
