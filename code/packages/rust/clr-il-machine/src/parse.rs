@@ -27,25 +27,97 @@ use std::collections::HashMap;
 /// Every instruction form the machine models (SM12). A test checks that each
 /// has a unit test (SM22).
 pub const FORMS: &[&str] = &[
-    "add", "add.ovf", "and", "beq", "bge", "bgt.un", "ble.un", "blt", "blt.un", "bne.un", "box", "br",
-    "brfalse", "brtrue", "call", "callvirt", "castclass", "ceq", "cgt", "cgt.un", "clt", "conv.i4",
-    "conv.i8", "conv.ovf.i4", "conv.ovf.i8", "conv.r8", "conv.u1", "conv.u2", "div", "isinst", "ldarg",
-    "ldc.i4", "ldc.i4.0", "ldc.i4.1", "ldc.i4.2", "ldc.i4.m1", "ldc.i4.s", "ldc.i8", "ldc.r4", "ldc.r8",
-    "ldelem.i4", "ldelem.i8", "ldelem.r4", "ldelem.r8", "ldelem.ref", "ldelem.u1", "ldlen", "ldloc",
-    "ldloca", "ldnull", "ldsfld", "ldstr", "mul", "mul.ovf", "neg", "newarr", "newobj", "not", "or",
-    "pop", "rem", "ret", "shl", "shr", "shr.un", "starg", "stelem.i1", "stelem.i4", "stelem.i8",
-    "stelem.r4", "stelem.r8", "stelem.ref", "stind.i4", "stloc", "stsfld", "sub", "sub.ovf", "throw",
-    "unbox.any", "xor",
+    "add",
+    "add.ovf",
+    "and",
+    "beq",
+    "bge",
+    "bgt.un",
+    "ble.un",
+    "blt",
+    "blt.un",
+    "bne.un",
+    "box",
+    "br",
+    "brfalse",
+    "brtrue",
+    "call",
+    "callvirt",
+    "castclass",
+    "ceq",
+    "cgt",
+    "cgt.un",
+    "clt",
+    "conv.i4",
+    "conv.i8",
+    "conv.ovf.i4",
+    "conv.ovf.i8",
+    "conv.r8",
+    "conv.u1",
+    "conv.u2",
+    "div",
+    "isinst",
+    "ldarg",
+    "ldc.i4",
+    "ldc.i4.0",
+    "ldc.i4.1",
+    "ldc.i4.2",
+    "ldc.i4.m1",
+    "ldc.i4.s",
+    "ldc.i8",
+    "ldc.r4",
+    "ldc.r8",
+    "ldelem.i4",
+    "ldelem.i8",
+    "ldelem.r4",
+    "ldelem.r8",
+    "ldelem.ref",
+    "ldelem.u1",
+    "ldlen",
+    "ldloc",
+    "ldloca",
+    "ldnull",
+    "ldsfld",
+    "ldstr",
+    "mul",
+    "mul.ovf",
+    "neg",
+    "newarr",
+    "newobj",
+    "not",
+    "or",
+    "pop",
+    "rem",
+    "ret",
+    "shl",
+    "shr",
+    "shr.un",
+    "starg",
+    "stelem.i1",
+    "stelem.i4",
+    "stelem.i8",
+    "stelem.r4",
+    "stelem.r8",
+    "stelem.ref",
+    "stind.i4",
+    "stloc",
+    "stsfld",
+    "sub",
+    "sub.ovf",
+    "throw",
+    "unbox.any",
+    "xor",
 ];
 
 /// Bare words `ilasm` would not read as a member name. Not the whole keyword
 /// list: it is the instruction mnemonics and the type and method keywords.
 const KEYWORDS: &[&str] = &[
-    "add", "and", "box", "br", "call", "ceq", "cgt", "clt", "div", "dup", "jmp", "mul", "neg", "nop",
-    "not", "or", "pop", "rem", "ret", "shl", "shr", "sub", "switch", "throw", "xor", "unbox", "arglist",
-    "int", "int8", "int16", "int32", "int64", "float32", "float64", "string", "object", "void", "bool",
-    "char", "class", "value", "method", "field", "static", "public", "private", "instance", "init",
-    "handler", "filter", "finally", "fault", "catch", "vararg", "native", "unsigned",
+    "add", "and", "box", "br", "call", "ceq", "cgt", "clt", "div", "dup", "jmp", "mul", "neg",
+    "nop", "not", "or", "pop", "rem", "ret", "shl", "shr", "sub", "switch", "throw", "xor",
+    "unbox", "arglist", "int", "int8", "int16", "int32", "int64", "float32", "float64", "string",
+    "object", "void", "bool", "char", "class", "value", "method", "field", "static", "public",
+    "private", "instance", "init", "handler", "filter", "finally", "fault", "catch", "vararg",
+    "native", "unsigned",
 ];
 
 const MAX_LOCALS: usize = 4096;
@@ -94,11 +166,19 @@ pub(crate) fn parse(source: &str) -> Result<Module, LoadError> {
 
 impl Parser {
     fn line(&self) -> u32 {
-        self.toks.get(self.pos).or_else(|| self.toks.last()).map_or(1, |t| t.1)
+        self.toks
+            .get(self.pos)
+            .or_else(|| self.toks.last())
+            .map_or(1, |t| t.1)
     }
 
     fn reject(&self, code: LoadCode, line: u32, detail: impl Into<String>) -> LoadError {
-        LoadError::Rejected { code, method: self.method.clone(), line, detail: detail.into() }
+        LoadError::Rejected {
+            code,
+            method: self.method.clone(),
+            line,
+            detail: detail.into(),
+        }
     }
 
     fn syntax(&self, detail: impl Into<String>) -> LoadError {
@@ -106,7 +186,11 @@ impl Parser {
     }
 
     fn unmodelled(&self, what: impl Into<String>) -> LoadError {
-        LoadError::Unmodelled { what: what.into(), method: self.method.clone(), line: self.line() }
+        LoadError::Unmodelled {
+            what: what.into(),
+            method: self.method.clone(),
+            line: self.line(),
+        }
     }
 
     fn peek(&self) -> Option<&Tok> {
@@ -114,7 +198,10 @@ impl Parser {
     }
 
     fn next(&mut self) -> Result<Tok, LoadError> {
-        let t = self.peek().cloned().ok_or_else(|| self.syntax("unexpected end of file"))?;
+        let t = self
+            .peek()
+            .cloned()
+            .ok_or_else(|| self.syntax("unexpected end of file"))?;
         self.pos += 1;
         Ok(t)
     }
@@ -188,7 +275,9 @@ impl Parser {
         let mut module = None;
         let mut assembly = None;
         while let Some(tok) = self.peek().cloned() {
-            let Tok::Word(word) = tok else { return Err(self.syntax("expected a directive")) };
+            let Tok::Word(word) = tok else {
+                return Err(self.syntax("expected a directive"));
+            };
             self.pos += 1;
             match word.as_str() {
                 ".assembly" => {
@@ -224,7 +313,14 @@ impl Parser {
     }
 
     fn class_body(&mut self) -> Result<Module, LoadError> {
-        for flag in ["public", "auto", "ansi", "abstract", "sealed", "beforefieldinit"] {
+        for flag in [
+            "public",
+            "auto",
+            "ansi",
+            "abstract",
+            "sealed",
+            "beforefieldinit",
+        ] {
             if !self.eat_word(flag) {
                 return Err(self.unmodelled(format!("class without `{flag}`")));
             }
@@ -249,7 +345,11 @@ impl Parser {
                     let ty = self.ty()?;
                     let name = self.name()?;
                     if fields.iter().any(|f| f.0 == name) {
-                        return Err(self.reject(LoadCode::Duplicate, self.line(), format!("field {name}")));
+                        return Err(self.reject(
+                            LoadCode::Duplicate,
+                            self.line(),
+                            format!("field {name}"),
+                        ));
                     }
                     fields.push((name, ty));
                 }
@@ -258,11 +358,19 @@ impl Parser {
                     let (method, is_entry) = self.method_body(index)?;
                     let same = |m: &Method| m.name == method.name && m.params == method.params;
                     if methods.iter().any(same) {
-                        return Err(self.reject(LoadCode::Duplicate, method.line, format!("method {}", method.name)));
+                        return Err(self.reject(
+                            LoadCode::Duplicate,
+                            method.line,
+                            format!("method {}", method.name),
+                        ));
                     }
                     if is_entry {
                         if entry.is_some() || method.ret != Ty::Void || !method.params.is_empty() {
-                            return Err(self.reject(LoadCode::BadEntryPoint, method.line, "one `static void()` only"));
+                            return Err(self.reject(
+                                LoadCode::BadEntryPoint,
+                                method.line,
+                                "one `static void()` only",
+                            ));
                         }
                         entry = Some(index);
                     }
@@ -272,13 +380,22 @@ impl Parser {
                 other => return Err(self.unmodelled(format!("class member `{other}`"))),
             }
         }
-        let entry = entry.ok_or_else(|| self.reject(LoadCode::BadEntryPoint, self.line(), "no `.entrypoint`"))?;
+        let entry = entry
+            .ok_or_else(|| self.reject(LoadCode::BadEntryPoint, self.line(), "no `.entrypoint`"))?;
         self.resolve(&fields, &mut methods)?;
-        Ok(Module { fields: fields.into_iter().map(|f| f.1).collect(), methods, entry })
+        Ok(Module {
+            fields: fields.into_iter().map(|f| f.1).collect(),
+            methods,
+            entry,
+        })
     }
 
     /// Turn every by-name reference into an index, or refuse it.
-    fn resolve(&mut self, fields: &[(String, Ty)], methods: &mut [Method]) -> Result<(), LoadError> {
+    fn resolve(
+        &mut self,
+        fields: &[(String, Ty)],
+        methods: &mut [Method],
+    ) -> Result<(), LoadError> {
         for fix in std::mem::take(&mut self.fixups) {
             self.method = methods[fix.method].name.clone();
             let shown = format!("{}::{}", fix.owner, fix.name);
@@ -295,7 +412,9 @@ impl Parser {
                     Some(params) => {
                         let i = methods
                             .iter()
-                            .position(|m| m.name == fix.name && &m.params == params && m.ret == fix.ret)
+                            .position(|m| {
+                                m.name == fix.name && &m.params == params && m.ret == fix.ret
+                            })
                             .filter(|_| !fix.instance)
                             .ok_or_else(|| unknown(self))?;
                         Ok(Callee::Method(i))
@@ -338,7 +457,11 @@ impl Parser {
         self.expect("[")?;
         let assembly = self.word()?;
         if !self.externs.contains(&assembly) {
-            return Err(self.reject(LoadCode::UnknownMember, self.line(), format!("undeclared assembly {assembly}")));
+            return Err(self.reject(
+                LoadCode::UnknownMember,
+                self.line(),
+                format!("undeclared assembly {assembly}"),
+            ));
         }
         self.expect("]")?;
         self.word()
@@ -490,7 +613,11 @@ impl Parser {
                 }
                 ".locals" => {
                     if !self.eat_word("init") {
-                        return Err(self.reject(LoadCode::UninitialisedLocals, line, ".locals without init"));
+                        return Err(self.reject(
+                            LoadCode::UninitialisedLocals,
+                            line,
+                            ".locals without init",
+                        ));
                     }
                     if !method.locals.is_empty() {
                         return Err(self.unmodelled("a second .locals"));
@@ -501,7 +628,11 @@ impl Parser {
                         }
                         if let Some(name) = name {
                             if local_names.insert(name.clone(), slot).is_some() {
-                                return Err(self.reject(LoadCode::Duplicate, line, format!("local {name}")));
+                                return Err(self.reject(
+                                    LoadCode::Duplicate,
+                                    line,
+                                    format!("local {name}"),
+                                ));
                             }
                         }
                         method.locals.push(ty);
@@ -510,7 +641,14 @@ impl Parser {
                 d if d.starts_with('.') => return Err(self.unmodelled(format!("directive `{d}`"))),
                 mnemonic => {
                     let at = method.code.len();
-                    let op = self.instruction(mnemonic, line, (index, at), &method, &local_names, &mut branches)?;
+                    let op = self.instruction(
+                        mnemonic,
+                        line,
+                        (index, at),
+                        &method,
+                        &local_names,
+                        &mut branches,
+                    )?;
                     method.code.push(Instr { op, line });
                 }
             }
@@ -526,16 +664,26 @@ impl Parser {
         }
         // A label at the very end names no instruction.
         if labels.values().any(|&t| t >= method.code.len()) {
-            return Err(self.reject(LoadCode::FallsOffEnd, self.line(), "a label ends the method"));
+            return Err(self.reject(
+                LoadCode::FallsOffEnd,
+                self.line(),
+                "a label ends the method",
+            ));
         }
         Ok((method, entry))
     }
 
     /// `ldloc V_0`, `ldloc bytes`, `ldloc 0`.
-    fn local(&mut self, method: &Method, names: &HashMap<String, usize>) -> Result<usize, LoadError> {
+    fn local(
+        &mut self,
+        method: &Method,
+        names: &HashMap<String, usize>,
+    ) -> Result<usize, LoadError> {
         let line = self.line();
         let slot = match self.peek() {
-            Some(Tok::Word(w)) if w.starts_with(|c: char| c.is_ascii_digit()) => usize::try_from(self.integer()?).ok(),
+            Some(Tok::Word(w)) if w.starts_with(|c: char| c.is_ascii_digit()) => {
+                usize::try_from(self.integer()?).ok()
+            }
             _ => names.get(&self.name()?).copied(),
         };
         slot.filter(|&s| s < method.locals.len())
@@ -586,7 +734,16 @@ impl Parser {
         } else {
             None
         };
-        self.fixups.push(Fixup { method: at.0, instr: at.1, owner, name, instance, ret, params, line });
+        self.fixups.push(Fixup {
+            method: at.0,
+            instr: at.1,
+            owner,
+            name,
+            instance,
+            ret,
+            params,
+            line,
+        });
         Ok(())
     }
 
@@ -608,7 +765,11 @@ impl Parser {
         }
         let mut branch = |p: &mut Parser| -> Result<usize, LoadError> {
             let label = p.name()?;
-            branches.push(Branch { instr: at.1, label, line });
+            branches.push(Branch {
+                instr: at.1,
+                label,
+                line,
+            });
             Ok(0)
         };
         Ok(match mnemonic {
@@ -621,11 +782,17 @@ impl Parser {
                 // `0xFFFFFFFF` is a legal int32 spelling; -1 and 2³²-1 both are.
                 let n = self.integer()?;
                 let ok = (i64::from(i32::MIN)..=i64::from(u32::MAX)).contains(&n);
-                Op::LdcI4(if ok { n as i32 } else { return Err(self.syntax("ldc.i4 out of range")) })
+                Op::LdcI4(if ok {
+                    n as i32
+                } else {
+                    return Err(self.syntax("ldc.i4 out of range"));
+                })
             }
             "ldc.i4.s" => {
                 let n = self.integer()?;
-                Op::LdcI4(i32::from(i8::try_from(n).map_err(|_| self.syntax("ldc.i4.s out of range"))?))
+                Op::LdcI4(i32::from(
+                    i8::try_from(n).map_err(|_| self.syntax("ldc.i4.s out of range"))?,
+                ))
             }
             "ldc.i4.0" => Op::LdcI4(0),
             "ldc.i4.1" => Op::LdcI4(1),
@@ -638,7 +805,9 @@ impl Parser {
             }
             "ldc.r8" => {
                 let b = self.bytes(Some(8))?;
-                Op::LdcR8(f64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]))
+                Op::LdcR8(f64::from_le_bytes([
+                    b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
+                ]))
             }
             "ldstr" => {
                 if self.eat_word("bytearray") {
@@ -646,7 +815,13 @@ impl Parser {
                     if b.len() % 2 != 0 {
                         return Err(self.syntax("ldstr bytearray needs UTF-16 code units"));
                     }
-                    Op::LdStr(b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect())
+                    Op::LdStr(
+                        b.as_chunks::<2>()
+                            .0
+                            .iter()
+                            .map(|&c| u16::from_le_bytes(c))
+                            .collect(),
+                    )
                 } else {
                     match self.next()? {
                         Tok::Str(s) => Op::LdStr(s.encode_utf16().collect()),
@@ -720,7 +895,9 @@ impl Parser {
             "box" | "unbox.any" => {
                 let ty = self.ty()?;
                 if ty != Ty::Int32 {
-                    return Err(self.unmodelled(format!("{mnemonic} of a type other than System.Int32")));
+                    return Err(
+                        self.unmodelled(format!("{mnemonic} of a type other than System.Int32"))
+                    );
                 }
                 if mnemonic == "box" {
                     Op::Box(ty)
@@ -731,7 +908,9 @@ impl Parser {
             "castclass" | "isinst" => {
                 let ty = self.ty()?;
                 if ty != Ty::Array(Box::new(Ty::Object)) {
-                    return Err(self.unmodelled(format!("{mnemonic} to a type other than object[]")));
+                    return Err(
+                        self.unmodelled(format!("{mnemonic} to a type other than object[]"))
+                    );
                 }
                 if mnemonic == "isinst" {
                     Op::IsInst(ty)

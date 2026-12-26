@@ -26,6 +26,8 @@
 use crate::ast::*;
 use crate::float_text::dotnet_round_trip;
 use crate::shims::Shim;
+use std::collections::HashMap;
+use std::rc::Rc;
 
 /// Where the program's input comes from (SM16).
 pub trait ByteInput {
@@ -149,12 +151,15 @@ enum Val {
     Ref(usize),
     /// The address of a local in frame `frame`. Pointers only travel down the
     /// stack (no returns, fields or arrays of them), so the frame is alive.
-    Ptr { frame: usize, slot: usize },
+    Ptr {
+        frame: usize,
+        slot: usize,
+    },
 }
 
 #[derive(Debug)]
 enum Obj {
-    Str(Vec<u16>),
+    Str(Rc<[u16]>),
     Array(Ty, Vec<Val>),
     BoxedI4(i32),
     Exception(Vec<u16>),
@@ -179,6 +184,8 @@ struct Machine<'m, 'h> {
     host: Host<'h>,
     limits: Limits,
     heap: Vec<Obj>,
+    /// `ldstr` literals are interned, so the same literal is the same object.
+    interned: HashMap<&'m [u16], Val>,
     used: usize,
     frames: Vec<Frame>,
     statics: Vec<Val>,
@@ -244,7 +251,11 @@ macro_rules! integer_binop {
                     if b == 0 {
                         return Err(Outcome::Fault(Fault::DivideByZero));
                     }
-                    let r = if op == BinOp::Div { a.checked_div(b) } else { a.checked_rem(b) };
+                    let r = if op == BinOp::Div {
+                        a.checked_div(b)
+                    } else {
+                        a.checked_rem(b)
+                    };
                     r.ok_or(over)?
                 }
             })
@@ -297,9 +308,13 @@ fn compare(cmp: Cmp, a: Val, b: Val) -> Step<bool> {
         _ => None,
     };
     Ok(match (a, b) {
-        (Val::I4(a), Val::I4(b)) => {
-            ints(cmp, i64::from(a), i64::from(b), u64::from(a as u32), u64::from(b as u32))
-        }
+        (Val::I4(a), Val::I4(b)) => ints(
+            cmp,
+            i64::from(a),
+            i64::from(b),
+            u64::from(a as u32),
+            u64::from(b as u32),
+        ),
         (Val::F(a), Val::F(b)) => match cmp {
             Cmp::Eq => a == b,
             Cmp::Gt => a > b,
@@ -359,7 +374,11 @@ fn convert(conv: Conv, v: Val) -> Step<Val> {
             // `hi + 1` is a power of two, so it is exact as a double.
             let inside = t >= lo as f64 && t < (hi as f64) + 1.0;
             if !inside {
-                return Err(Outcome::Fault(if checked { Fault::Overflow } else { Fault::Unspecified }));
+                return Err(Outcome::Fault(if checked {
+                    Fault::Overflow
+                } else {
+                    Fault::Unspecified
+                }));
             }
             t as i64
         }
@@ -376,7 +395,9 @@ fn convert(conv: Conv, v: Val) -> Step<Val> {
 /// `NumberStyles.Integer`: white space, a sign, digits, white space, then
 /// optional NULs.
 fn parse_integer(text: &[u16]) -> Option<i128> {
-    let s: String = char::decode_utf16(text.iter().copied()).collect::<Result<_, _>>().ok()?;
+    let s: String = char::decode_utf16(text.iter().copied())
+        .collect::<Result<_, _>>()
+        .ok()?;
     let white = |c: char| c == ' ' || ('\t'..='\r').contains(&c);
     let s = s.trim_end_matches('\0').trim_matches(white);
     let digits = s.strip_prefix(['+', '-']).unwrap_or(s);
@@ -392,6 +413,7 @@ pub(crate) fn run(module: &Module, host: Host<'_>, limits: Limits) -> Report {
         host,
         limits,
         heap: Vec::new(),
+        interned: HashMap::new(),
         used: 0,
         frames: Vec::new(),
         statics: module.fields.iter().map(zero).collect(),
@@ -403,7 +425,9 @@ pub(crate) fn run(module: &Module, host: Host<'_>, limits: Limits) -> Report {
     let outcome = match m.enter(module.entry, Vec::new()) {
         Err(o) => o,
         Ok(()) => loop {
-            let Some(frame) = m.frames.last() else { break Outcome::Completed };
+            let Some(frame) = m.frames.last() else {
+                break Outcome::Completed;
+            };
             at = (frame.method, frame.pc);
             if steps >= limits.steps {
                 break Outcome::Limit(LimitKind::Steps);
@@ -416,7 +440,12 @@ pub(crate) fn run(module: &Module, host: Host<'_>, limits: Limits) -> Report {
     };
     let method = &module.methods[at.0];
     let line = method.code.get(at.1).map_or(method.line, |i| i.line);
-    Report { outcome, steps, method: method.name.clone(), line }
+    Report {
+        outcome,
+        steps,
+        method: method.name.clone(),
+        line,
+    }
 }
 
 impl Machine<'_, '_> {
@@ -431,7 +460,8 @@ impl Machine<'_, '_> {
 
     fn alloc(&mut self, obj: Obj) -> Step<Val> {
         let size = match &obj {
-            Obj::Str(s) | Obj::Exception(s) => s.len().saturating_mul(2),
+            Obj::Str(s) => s.len().saturating_mul(2),
+            Obj::Exception(s) => s.len().saturating_mul(2),
             // Arrays are charged by `newarr`, before they are built.
             _ => 0,
         };
@@ -441,7 +471,7 @@ impl Machine<'_, '_> {
     }
 
     fn text(&mut self, units: Vec<u16>) -> Step<Val> {
-        self.alloc(Obj::Str(units))
+        self.alloc(Obj::Str(units.into()))
     }
 
     fn object(&self, v: Val) -> Step<&Obj> {
@@ -453,17 +483,17 @@ impl Machine<'_, '_> {
     }
 
     /// A string argument; null is `NullReferenceException`.
-    fn units(&self, v: Val) -> Step<Vec<u16>> {
+    fn units(&self, v: Val) -> Step<Rc<[u16]>> {
         match self.object(v)? {
-            Obj::Str(s) => Ok(s.clone()),
+            Obj::Str(s) => Ok(Rc::clone(s)),
             _ => Err(FAULT_INTERNAL),
         }
     }
 
     /// A string argument that .NET accepts as null (`Concat`, `Write`).
-    fn units_or_empty(&self, v: Val) -> Step<Vec<u16>> {
+    fn units_or_empty(&self, v: Val) -> Step<Rc<[u16]>> {
         if v == Val::Null {
-            Ok(Vec::new())
+            Ok(Rc::from([]))
         } else {
             self.units(v)
         }
@@ -476,7 +506,13 @@ impl Machine<'_, '_> {
         let m = &self.module.methods[method];
         self.charge((m.locals.len() + args.len() + 4) * std::mem::size_of::<Val>())?;
         let locals = m.locals.iter().map(zero).collect();
-        self.frames.push(Frame { method, pc: 0, args, locals, stack: Vec::new() });
+        self.frames.push(Frame {
+            method,
+            pc: 0,
+            args,
+            locals,
+            stack: Vec::new(),
+        });
         Ok(())
     }
 
@@ -542,7 +578,14 @@ impl Machine<'_, '_> {
             Op::LdcR4(x) => self.push(Val::F(f64::from(*x)))?,
             Op::LdcR8(x) => self.push(Val::F(*x))?,
             Op::LdStr(units) => {
-                let v = self.text(units.clone())?;
+                let v = match self.interned.get(units.as_slice()) {
+                    Some(&v) => v,
+                    None => {
+                        let v = self.text(units.clone())?;
+                        self.interned.insert(units, v);
+                        v
+                    }
+                };
                 self.push(v)?;
             }
             Op::LdNull => self.push(Val::Null)?,
@@ -603,7 +646,10 @@ impl Machine<'_, '_> {
             }
             Op::Br(t) => self.frame()?.pc = *t,
             Op::BrTrue(t) | Op::BrFalse(t) => {
-                let truthy = !matches!(self.pop()?, Val::I4(0) | Val::I8(0) | Val::Nat(0) | Val::Null);
+                let truthy = !matches!(
+                    self.pop()?,
+                    Val::I4(0) | Val::I8(0) | Val::Nat(0) | Val::Null
+                );
                 if truthy == matches!(instr.op, Op::BrTrue(_)) {
                     self.frame()?.pc = *t;
                 }
@@ -629,7 +675,8 @@ impl Machine<'_, '_> {
                     Some(narrow(&method.ret, self.pop()?))
                 };
                 if let Some(done) = self.frames.pop() {
-                    let size = (done.locals.len() + done.args.len() + 4) * std::mem::size_of::<Val>();
+                    let size =
+                        (done.locals.len() + done.args.len() + 4) * std::mem::size_of::<Val>();
                     self.used = self.used.saturating_sub(size);
                 }
                 if let Some(v) = result {
@@ -646,16 +693,24 @@ impl Machine<'_, '_> {
             Op::Call(Callee::Method(index)) => {
                 let target = &module.methods[*index];
                 let stack = &mut self.frame()?.stack;
-                let from = stack.len().checked_sub(target.params.len()).ok_or(FAULT_INTERNAL)?;
+                let from = stack
+                    .len()
+                    .checked_sub(target.params.len())
+                    .ok_or(FAULT_INTERNAL)?;
                 let args = stack.split_off(from);
-                let args = target.params.iter().zip(args).map(|(t, v)| narrow(t, v)).collect();
+                let args = target
+                    .params
+                    .iter()
+                    .zip(args)
+                    .map(|(t, v)| narrow(t, v))
+                    .collect();
                 self.enter(*index, args)?;
             }
             Op::Call(Callee::Shim(shim)) => self.shim(*shim)?,
             Op::NewException => {
                 let message = self.pop()?;
                 let message = self.units_or_empty(message)?;
-                let v = self.alloc(Obj::Exception(message))?;
+                let v = self.alloc(Obj::Exception(message.to_vec()))?;
                 self.push(v)?;
             }
             Op::Box(_) => {
@@ -731,8 +786,12 @@ impl Machine<'_, '_> {
                         return Err(Outcome::Fault(Fault::ArrayTypeMismatch));
                     }
                 }
-                let Val::Ref(at) = array else { return Err(FAULT_INTERNAL) };
-                let Some(Obj::Array(_, items)) = self.heap.get_mut(at) else { return Err(FAULT_INTERNAL) };
+                let Val::Ref(at) = array else {
+                    return Err(FAULT_INTERNAL);
+                };
+                let Some(Obj::Array(_, items)) = self.heap.get_mut(at) else {
+                    return Err(FAULT_INTERNAL);
+                };
                 let slot = usize::try_from(index)
                     .ok()
                     .and_then(|i| items.get_mut(i))
@@ -757,8 +816,13 @@ impl Machine<'_, '_> {
     }
 
     fn store(&mut self, address: Val, value: Val) -> Step<()> {
-        let Val::Ptr { frame, slot } = address else { return Err(FAULT_INTERNAL) };
-        let local = self.frames.get_mut(frame).and_then(|f| f.locals.get_mut(slot));
+        let Val::Ptr { frame, slot } = address else {
+            return Err(FAULT_INTERNAL);
+        };
+        let local = self
+            .frames
+            .get_mut(frame)
+            .and_then(|f| f.locals.get_mut(slot));
         *local.ok_or(FAULT_INTERNAL)? = value;
         Ok(())
     }
@@ -792,7 +856,9 @@ impl Machine<'_, '_> {
         if byte < 0x80 || self.latin1_input {
             Ok(u16::from(byte))
         } else {
-            Err(Outcome::Unmodelled("non-ASCII input with the default console encoding"))
+            Err(Outcome::Unmodelled(
+                "non-ASCII input with the default console encoding",
+            ))
         }
     }
 
@@ -895,9 +961,14 @@ impl Machine<'_, '_> {
                 let stream = self.pop()?;
                 self.object(stream)?;
                 let bytes = match self.object(array)? {
-                    Obj::Array(Ty::UInt8, items) => Self::range(offset, count, items.len()).map(|r| {
-                        items[r].iter().map(|v| if let Val::I4(n) = v { *n as u8 } else { 0 }).collect::<Vec<u8>>()
-                    })?,
+                    Obj::Array(Ty::UInt8, items) => {
+                        Self::range(offset, count, items.len()).map(|r| {
+                            items[r]
+                                .iter()
+                                .map(|v| if let Val::I4(n) = v { *n as u8 } else { 0 })
+                                .collect::<Vec<u8>>()
+                        })?
+                    }
                     _ => return Err(FAULT_INTERNAL),
                 };
                 self.write(false, &bytes)?;
@@ -944,7 +1015,9 @@ impl Machine<'_, '_> {
                 let start = self.pop_i4()?;
                 let v = self.pop()?;
                 let s = self.units(v)?;
-                let rest = i32::try_from(s.len()).map_err(|_| FAULT_INTERNAL)?.saturating_sub(start);
+                let rest = i32::try_from(s.len())
+                    .map_err(|_| FAULT_INTERNAL)?
+                    .saturating_sub(start);
                 let r = Self::range(start, rest, s.len())?;
                 let v = self.text(s[r].to_vec())?;
                 self.push(v)?;
@@ -953,7 +1026,7 @@ impl Machine<'_, '_> {
                 let count = self.pop_i4()?;
                 let start = self.pop_i4()?;
                 let v = self.pop()?;
-                let mut s = self.units(v)?;
+                let mut s = self.units(v)?.to_vec();
                 let r = Self::range(start, count, s.len())?;
                 if shim == Shim::StringRemove {
                     s.drain(r);
@@ -985,10 +1058,10 @@ impl Machine<'_, '_> {
             Shim::StringConcat => {
                 let b = self.pop()?;
                 let a = self.pop()?;
-                let mut s = self.units_or_empty(a)?;
+                let mut s = self.units_or_empty(a)?.to_vec();
                 let t = self.units_or_empty(b)?;
                 self.charge(t.len().saturating_mul(2))?;
-                s.extend(t);
+                s.extend_from_slice(&t);
                 let v = self.text(s)?;
                 self.push(v)?;
             }
@@ -1012,7 +1085,7 @@ impl Machine<'_, '_> {
                     (_, Val::Null) => 1,
                     _ => {
                         let (a, b) = (self.units(a)?, self.units(b)?);
-                        match a.iter().zip(&b).find(|(x, y)| x != y) {
+                        match a.iter().zip(b.iter()).find(|(x, y)| x != y) {
                             Some((&x, &y)) => i32::from(x) - i32::from(y),
                             None => a.len() as i32 - b.len() as i32,
                         }
@@ -1029,12 +1102,24 @@ impl Machine<'_, '_> {
                 let culture = self.pop()?;
                 let format = self.pop()?;
                 let address = self.pop()?;
-                if !matches!(self.object(culture)?, Obj::Culture) || self.units(format)? != [u16::from(b'R')] {
-                    return Err(Outcome::Unmodelled("a Double.ToString format other than invariant \"R\""));
+                if !matches!(self.object(culture)?, Obj::Culture)
+                    || *self.units(format)? != [u16::from(b'R')]
+                {
+                    return Err(Outcome::Unmodelled(
+                        "a Double.ToString format other than invariant \"R\"",
+                    ));
                 }
-                let Val::Ptr { frame, slot } = address else { return Err(FAULT_INTERNAL) };
-                let value = self.frames.get(frame).and_then(|f| f.locals.get(slot)).copied();
-                let Some(Val::F(x)) = value else { return Err(FAULT_INTERNAL) };
+                let Val::Ptr { frame, slot } = address else {
+                    return Err(FAULT_INTERNAL);
+                };
+                let value = self
+                    .frames
+                    .get(frame)
+                    .and_then(|f| f.locals.get(slot))
+                    .copied();
+                let Some(Val::F(x)) = value else {
+                    return Err(FAULT_INTERNAL);
+                };
                 let v = self.text(dotnet_round_trip(x).encode_utf16().collect())?;
                 self.push(v)?;
             }
@@ -1054,7 +1139,11 @@ impl Machine<'_, '_> {
             Shim::Int32TryParse | Shim::Int64TryParse => {
                 let address = self.pop()?;
                 let v = self.pop()?;
-                let n = if v == Val::Null { None } else { parse_integer(&self.units(v)?) };
+                let n = if v == Val::Null {
+                    None
+                } else {
+                    parse_integer(&self.units(v)?)
+                };
                 let (value, ok) = if shim == Shim::Int32TryParse {
                     let n = n.and_then(|n| i32::try_from(n).ok());
                     (Val::I4(n.unwrap_or(0)), n.is_some())

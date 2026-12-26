@@ -59,7 +59,12 @@ pub enum LoadError {
 impl fmt::Display for LoadError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            LoadError::Rejected { code, method, line, detail } => {
+            LoadError::Rejected {
+                code,
+                method,
+                line,
+                detail,
+            } => {
                 write!(f, "line {line}, method `{method}`: {code:?}: {detail}")
             }
             LoadError::Unmodelled { what, method, line } => {

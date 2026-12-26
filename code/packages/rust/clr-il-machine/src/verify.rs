@@ -74,6 +74,9 @@ fn merge(a: &V, b: &V) -> Option<V> {
     }
 }
 
+/// Hostile-input bound: stack slots kept across all instructions of a method.
+const MAX_STATE_SLOTS: usize = 1 << 20;
+
 pub(crate) fn verify(module: &Module) -> Result<(), LoadError> {
     for method in &module.methods {
         Verifier { module, method }.run()?;
@@ -88,8 +91,17 @@ struct Verifier<'m> {
 
 impl Verifier<'_> {
     fn error(&self, code: LoadCode, pc: usize, detail: impl Into<String>) -> LoadError {
-        let line = self.method.code.get(pc).map_or(self.method.line, |i| i.line);
-        LoadError::Rejected { code, method: self.method.name.clone(), line, detail: detail.into() }
+        let line = self
+            .method
+            .code
+            .get(pc)
+            .map_or(self.method.line, |i| i.line);
+        LoadError::Rejected {
+            code,
+            method: self.method.name.clone(),
+            line,
+            detail: detail.into(),
+        }
     }
 
     fn run(&self) -> Result<(), LoadError> {
@@ -100,6 +112,7 @@ impl Verifier<'_> {
         let mut states: Vec<Option<Vec<V>>> = vec![None; len];
         let mut work = Vec::new();
         let mut first_unseen = 0;
+        let mut kept = 0usize;
         while first_unseen < len {
             if states[first_unseen].is_none() {
                 states[first_unseen] = Some(Vec::new());
@@ -107,10 +120,22 @@ impl Verifier<'_> {
             }
             while let Some(pc) = work.pop() {
                 let mut stack = states[pc].clone().unwrap_or_default();
+                kept = kept.saturating_add(stack.len());
+                if kept > MAX_STATE_SLOTS {
+                    return Err(LoadError::Unmodelled {
+                        what: "a method needing more than 2^20 verifier stack slots".into(),
+                        method: self.method.name.clone(),
+                        line: self.method.line,
+                    });
+                }
                 let (falls, target) = self.step(pc, &mut stack)?;
                 let next = if falls {
                     if pc + 1 >= len {
-                        return Err(self.error(LoadCode::FallsOffEnd, pc, "control leaves the method"));
+                        return Err(self.error(
+                            LoadCode::FallsOffEnd,
+                            pc,
+                            "control leaves the method",
+                        ));
                     }
                     Some(pc + 1)
                 } else {
@@ -125,7 +150,13 @@ impl Verifier<'_> {
         Ok(())
     }
 
-    fn flow(&self, states: &mut [Option<Vec<V>>], work: &mut Vec<usize>, to: usize, stack: &[V]) -> Result<(), LoadError> {
+    fn flow(
+        &self,
+        states: &mut [Option<Vec<V>>],
+        work: &mut Vec<usize>,
+        to: usize,
+        stack: &[V],
+    ) -> Result<(), LoadError> {
         let Some(old) = &states[to] else {
             states[to] = Some(stack.to_vec());
             work.push(to);
@@ -137,7 +168,11 @@ impl Verifier<'_> {
         }
         let merged: Option<Vec<V>> = old.iter().zip(stack).map(|(a, b)| merge(a, b)).collect();
         let merged = merged.ok_or_else(|| {
-            self.error(LoadCode::StackDisagreement, to, format!("{old:?} meets {stack:?}"))
+            self.error(
+                LoadCode::StackDisagreement,
+                to,
+                format!("{old:?} meets {stack:?}"),
+            )
         })?;
         if &merged != old {
             states[to] = Some(merged);
@@ -147,7 +182,9 @@ impl Verifier<'_> {
     }
 
     fn pop(&self, pc: usize, stack: &mut Vec<V>) -> Result<V, LoadError> {
-        stack.pop().ok_or_else(|| self.error(LoadCode::StackUnderflow, pc, "pop from an empty stack"))
+        stack
+            .pop()
+            .ok_or_else(|| self.error(LoadCode::StackUnderflow, pc, "pop from an empty stack"))
     }
 
     fn pop_as(&self, pc: usize, stack: &mut Vec<V>, ty: &Ty) -> Result<(), LoadError> {
@@ -155,7 +192,11 @@ impl Verifier<'_> {
         if assignable(&v, ty) {
             Ok(())
         } else {
-            Err(self.error(LoadCode::TypeMismatch, pc, format!("{v:?} where {ty:?} is needed")))
+            Err(self.error(
+                LoadCode::TypeMismatch,
+                pc,
+                format!("{v:?} where {ty:?} is needed"),
+            ))
         }
     }
 
@@ -176,7 +217,9 @@ impl Verifier<'_> {
         let ok = match (a, b) {
             (V::I4 | V::Native, V::I4 | V::Native) | (V::I8, V::I8) | (V::F, V::F) => true,
             // References: equality, and the `cgt.un null` idiom for "not null".
-            (V::Obj(_) | V::Null, V::Obj(_) | V::Null) => matches!(cmp, Cmp::Eq | Cmp::NeUn | Cmp::GtUn),
+            (V::Obj(_) | V::Null, V::Obj(_) | V::Null) => {
+                matches!(cmp, Cmp::Eq | Cmp::NeUn | Cmp::GtUn)
+            }
             _ => false,
         };
         if ok {
@@ -204,7 +247,11 @@ impl Verifier<'_> {
         if ok {
             Ok(Some(element))
         } else {
-            Err(self.error(LoadCode::TypeMismatch, pc, format!("{elem:?} access to {element:?}[]")))
+            Err(self.error(
+                LoadCode::TypeMismatch,
+                pc,
+                format!("{elem:?} access to {element:?}[]"),
+            ))
         }
     }
 
@@ -230,7 +277,12 @@ impl Verifier<'_> {
                 let a = self.pop(pc, s)?;
                 let integer_only = matches!(
                     op,
-                    BinOp::And | BinOp::Or | BinOp::Xor | BinOp::AddOvf | BinOp::SubOvf | BinOp::MulOvf
+                    BinOp::And
+                        | BinOp::Or
+                        | BinOp::Xor
+                        | BinOp::AddOvf
+                        | BinOp::SubOvf
+                        | BinOp::MulOvf
                 );
                 let result = match (&a, &b) {
                     (V::I4, V::I4) => V::I4,
@@ -244,7 +296,9 @@ impl Verifier<'_> {
             Op::Shift(_) => {
                 let amount = self.pop(pc, s)?;
                 let value = self.pop(pc, s)?;
-                if !matches!(amount, V::I4 | V::Native) || !matches!(value, V::I4 | V::I8 | V::Native) {
+                if !matches!(amount, V::I4 | V::Native)
+                    || !matches!(value, V::I4 | V::I8 | V::Native)
+                {
                     return Err(self.mismatch(pc, "shift", &[&value, &amount]));
                 }
                 s.push(value);
@@ -435,15 +489,26 @@ impl Signature {
         };
         let (ret, rest) = text.split_once(' ').unwrap_or(("void", text));
         let (owner, rest) = rest.split_once("::").unwrap_or((rest, ""));
-        let params = rest.split_once('(').map_or("", |p| p.1).trim_end_matches(')');
-        let this = instance.then(|| match owner {
+        let params = rest
+            .split_once('(')
+            .map_or("", |p| p.1)
+            .trim_end_matches(')');
+        let this = instance.then_some(match owner {
             "System.String" => Ty::String,
             "System.Double" => Ty::Float64,
             "System.IO.TextReader" => Ty::Class(Class::TextReader),
             "System.IO.Stream" => Ty::Class(Class::Stream),
             _ => Ty::Class(Class::TextWriter),
         });
-        Signature { this, ret: short(ret), params: params.split(',').filter(|p| !p.is_empty()).map(short).collect() }
+        Signature {
+            this,
+            ret: short(ret),
+            params: params
+                .split(',')
+                .filter(|p| !p.is_empty())
+                .map(short)
+                .collect(),
+        }
     }
 }
 

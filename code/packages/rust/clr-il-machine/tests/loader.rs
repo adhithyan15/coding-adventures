@@ -1,0 +1,243 @@
+//! Every load check has a source it rejects (LANG110 SM23), and the run
+//! limits, traps and streams behave as declared.
+
+mod common;
+
+use clr_il_machine::{load, Fault, LimitKind, Limits, LoadCode, LoadError, Outcome};
+use common::{code, module, refused, run_source, LIMITS};
+
+fn rejected(source: &str) -> LoadCode {
+    match load(source).map(|_| ()).expect_err(source) {
+        LoadError::Rejected { code, .. } => code,
+        other => panic!("{other}"),
+    }
+}
+
+fn unmodelled(source: &str) -> String {
+    match load(source).map(|_| ()).expect_err(source) {
+        LoadError::Unmodelled { what, .. } => what,
+        other => panic!("{other}"),
+    }
+}
+
+#[test]
+fn stack_checks() {
+    assert_eq!(code("add;ret"), LoadCode::StackUnderflow);
+    assert_eq!(code("ldc.i4 1;ret"), LoadCode::TypeMismatch);
+    // Two paths reach `J` with different depths, then different types.
+    assert_eq!(
+        code("ldc.i4 1;brtrue J;ldc.i4 1;J:;ret"),
+        LoadCode::StackDisagreement
+    );
+    assert_eq!(
+        code("ldc.i4 1;ldc.i4 1;brtrue J;pop;ldc.i8 1;J:;pop;ret"),
+        LoadCode::StackDisagreement
+    );
+    // Null and a string merge to string; a string and an array to object.
+    assert!(load(&module(
+        "ldnull;ldc.i4 1;brtrue J;pop;ldstr \"\";J:;stloc s;ret",
+        ""
+    ))
+    .is_ok());
+    assert_eq!(
+        code("ldstr \"\";ldc.i4 1;brtrue J;pop;ldloc a;J:;stloc s;ret"),
+        LoadCode::TypeMismatch
+    );
+    assert_eq!(code("ldc.i4 1"), LoadCode::FallsOffEnd);
+    assert_eq!(code(""), LoadCode::FallsOffEnd);
+    assert_eq!(code("ret;L:"), LoadCode::FallsOffEnd);
+}
+
+/// SM07: code nothing reaches is checked too.
+#[test]
+fn unreachable_code_is_verified() {
+    assert_eq!(code("ret;add;ret"), LoadCode::StackUnderflow);
+    assert_eq!(code("ret;ldc.i4 1"), LoadCode::FallsOffEnd);
+}
+
+#[test]
+fn ilasm_defaults() {
+    // No `.maxstack` means 8.
+    let method = |n: usize| {
+        let body = format!("{}{}ret", "ldc.i4 1\n".repeat(n), "pop\n".repeat(n));
+        module(
+            "ret",
+            &format!(".method private static void m() cil managed {{\n{body}\n}}"),
+        )
+    };
+    assert!(load(&method(8)).is_ok());
+    assert_eq!(rejected(&method(9)), LoadCode::StackOverflow);
+    // `.locals` without `init` is not verifiable.
+    let m = ".method private static void m() cil managed { .locals (int32 a)\n ret }";
+    assert_eq!(rejected(&module("ret", m)), LoadCode::UninitialisedLocals);
+    // A keyword cannot be a bare name; quoted it can.
+    let named = |n: &str| {
+        module(
+            "ret",
+            &format!(".method public static void {n}() cil managed {{ ret }}"),
+        )
+    };
+    assert_eq!(rejected(&named("neg")), LoadCode::Syntax);
+    assert!(load(&named("'neg'")).is_ok());
+}
+
+#[test]
+fn names_and_members() {
+    assert_eq!(code("L:;L:;ret"), LoadCode::Duplicate);
+    assert_eq!(
+        rejected(&module("ret", ".field public static int32 G")),
+        LoadCode::Duplicate
+    );
+    let twice = ".method public static int32 'twice'(int32 a) cil managed { ldarg 0\n ret }";
+    assert_eq!(rejected(&module("ret", twice)), LoadCode::Duplicate);
+    let second = ".method public static void Other() cil managed { .entrypoint\n ret }";
+    assert_eq!(rejected(&module("ret", second)), LoadCode::BadEntryPoint);
+    let source = module("ret", "").replace(".entrypoint", "");
+    assert_eq!(rejected(&source), LoadCode::BadEntryPoint);
+    assert_eq!(code("call void P::nothing();ret"), LoadCode::UnknownMember);
+    assert_eq!(
+        code("call int64 P::'twice'(int32);pop;ret"),
+        LoadCode::UnknownMember
+    );
+    assert_eq!(
+        code("newarr [Other]System.Byte;pop;ret"),
+        LoadCode::UnknownMember
+    );
+    assert_eq!(
+        code("callvirt void [System.Console]System.Console::Write(int64);ret"),
+        LoadCode::Syntax
+    );
+}
+
+#[test]
+fn text_errors() {
+    for bad in [
+        "ldstr \"open",
+        "ldstr #;pop",
+        "ldstr 5;pop",
+        "ldc.i4 five;pop",
+    ] {
+        assert_eq!(code(&format!("{bad};ret")), LoadCode::Syntax, "{bad}");
+    }
+    assert_eq!(rejected(""), LoadCode::Syntax);
+    assert_eq!(rejected(".assembly t { }"), LoadCode::Syntax);
+}
+
+/// SM13: outside the subset is `Unmodelled`, never skipped.
+#[test]
+fn outside_the_subset_is_unmodelled() {
+    for body in [
+        "dup;ret",
+        "br.s L;L:;ret",
+        ".try;ret",
+        "call void [System.Console]System.Console::Beep();ret",
+        "call void [System.Console]System.Console::WriteLine(string);ret",
+        "box [System.Runtime]System.Int64;ret",
+        "castclass [System.Runtime]System.String;ret",
+        "newarr [System.Runtime]System.Decimal;ret",
+        "ldstr \"\\101\";ret",
+    ] {
+        assert!(
+            matches!(refused(body), LoadError::Unmodelled { .. }),
+            "{body}: {}",
+            refused(body)
+        );
+    }
+    assert!(unmodelled(".class interface x { }").contains("class without"));
+    assert!(unmodelled(".custom x").contains(".custom"));
+    assert!(unmodelled(&module("ret", ".property int32 X")).contains(".property"));
+    assert!(unmodelled(&" ".repeat(5 << 20)).contains("4 MiB"));
+}
+
+#[test]
+fn errors_name_the_method_and_line() {
+    let text = refused("add;ret").to_string();
+    assert!(
+        text.contains("method `Run`") && text.starts_with("line "),
+        "{text}"
+    );
+    assert!(refused("dup;ret")
+        .to_string()
+        .contains("unmodelled: instruction `dup`"));
+}
+
+#[test]
+fn limits_are_typed() {
+    let spin = module("L:;br L", "");
+    let ran = run_source(
+        &spin,
+        b"",
+        Limits {
+            steps: 10,
+            ..LIMITS
+        },
+    );
+    assert_eq!(ran.report.outcome, Outcome::Limit(LimitKind::Steps));
+    assert_eq!(ran.report.steps, 10);
+
+    let hog = module(
+        "ldc.i4 2147483647;newarr [System.Runtime]System.Int64;pop;ret",
+        "",
+    );
+    assert_eq!(
+        run_source(&hog, b"", LIMITS).report.outcome,
+        Outcome::Limit(LimitKind::Memory)
+    );
+
+    let deep = ".method public static void 'down'() cil managed { call void P::'down'()\n ret }";
+    let ran = run_source(&module("call void P::'down'();ret", deep), b"", LIMITS);
+    assert_eq!(ran.report.outcome, Outcome::Limit(LimitKind::Frames));
+    assert_eq!(ran.report.method, "down");
+}
+
+/// How the back end emits a trap: flush, `newobj Exception(kind)`, `throw`.
+/// Output written first is kept.
+#[test]
+fn a_trap_is_the_thrown_message() {
+    let body = "ldc.i4 1;{W4};{OUT};callvirt instance void [System.Runtime]System.IO.TextWriter::Flush();\
+                ldstr \"Trap.DivZero\";newobj instance void [System.Runtime]System.Exception::.ctor(string);throw";
+    let ran = run_source(&module(body, ""), b"", LIMITS);
+    assert_eq!(ran.report.outcome, Outcome::Threw("Trap.DivZero".into()));
+    assert_eq!(ran.stdout, b"1\n");
+}
+
+/// A platform fault is never a trap.
+#[test]
+fn a_platform_fault_is_not_a_trap() {
+    let ran = run_source(&module("ldc.i4 1;ldc.i4.0;div;pop;ret", ""), b"", LIMITS);
+    assert_eq!(ran.report.outcome, Outcome::Fault(Fault::DivideByZero));
+}
+
+/// LANG110 SM20: the machine shares no code with the back end, because it has
+/// no dependency of any kind.
+#[test]
+fn the_machine_depends_on_nothing() {
+    let manifest = include_str!("../Cargo.toml");
+    let after = manifest.split_once("[dependencies]").expect("section").1;
+    assert!(
+        after
+            .lines()
+            .all(|l| l.trim().is_empty() || l.starts_with('#')),
+        "{after}"
+    );
+    assert_eq!(manifest.matches("dependencies]").count(), 1);
+}
+
+/// Literals are interned, as the runtime does.
+#[test]
+fn a_literal_is_one_object() {
+    assert_eq!(common::out("ldstr \"x\";ldstr \"x\";ceq;{W4}"), "1\n");
+}
+
+/// A deep stack held over a long method is refused, not allocated.
+#[test]
+fn verifier_memory_is_bounded() {
+    let body = format!(
+        "{}{}{}ret",
+        "ldc.i4 1\n".repeat(2000),
+        "ldc.i4 1\npop\n".repeat(1000),
+        "pop\n".repeat(2000)
+    );
+    let m = format!(".method private static void m() cil managed {{\n.maxstack 4096\n{body}\n}}");
+    assert!(unmodelled(&module("ret", &m)).contains("verifier stack slots"));
+}

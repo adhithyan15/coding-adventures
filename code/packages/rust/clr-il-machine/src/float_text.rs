@@ -17,8 +17,11 @@
 //! | condition             | example    |
 //! |-----------------------|------------|
 //! | `e < -4`              | `1E-05`    |
-//! | `e + 1 > max(n, 15)`  | `1E+15`    |
-//! | otherwise             | `123.456`, `100`, `0.0001` |
+//! | `e >= 17`             | `1E+17`    |
+//! | otherwise             | `123.456`, `10000000000000000`, `0.0001` |
+//!
+//! The threshold is 17 whatever `n` is (`"R"` formats as `"G17"` would).
+//! `lang-aot`'s differential test checks this table against real `dotnet`.
 
 /// The text .NET would print.
 pub fn dotnet_round_trip(x: f64) -> String {
@@ -34,8 +37,12 @@ pub fn dotnet_round_trip(x: f64) -> String {
     }
     let (digits, exp) = shortest(x.abs());
     let n = digits.len() as i32;
-    let body = if exp < -4 || exp + 1 > n.max(15) {
-        let tail = if n > 1 { format!(".{}", &digits[1..]) } else { String::new() };
+    let body = if !(-4..17).contains(&exp) {
+        let tail = if n > 1 {
+            format!(".{}", &digits[1..])
+        } else {
+            String::new()
+        };
         let esign = if exp < 0 { '-' } else { '+' };
         format!("{}{tail}E{esign}{:02}", &digits[..1], exp.unsigned_abs())
     } else if exp < 0 {
@@ -54,10 +61,14 @@ fn shortest(x: f64) -> (String, i32) {
     for precision in 0..17usize {
         // `{:.*e}` rounds the exact binary value to `precision + 1` digits.
         let text = format!("{x:.precision$e}");
-        let Some((mantissa, exponent)) = text.split_once('e') else { continue };
+        let Some((mantissa, exponent)) = text.split_once('e') else {
+            continue;
+        };
         let exponent: i32 = exponent.parse().unwrap_or(0);
         let all: String = mantissa.chars().filter(char::is_ascii_digit).collect();
-        let Ok(rounded) = all.parse::<u64>() else { continue };
+        let Ok(rounded) = all.parse::<u64>() else {
+            continue;
+        };
         let scale = exponent - precision as i32;
         for candidate in [rounded, rounded + 1, rounded.saturating_sub(1)] {
             let back: f64 = format!("{candidate}e{scale}").parse().unwrap_or(f64::NAN);

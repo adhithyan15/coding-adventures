@@ -24,12 +24,21 @@ pub(crate) enum Tok {
 pub(crate) const MAX_SOURCE: usize = 4 * 1024 * 1024;
 
 fn syntax(line: u32, detail: &str) -> LoadError {
-    LoadError::Rejected { code: LoadCode::Syntax, method: String::new(), line, detail: detail.to_string() }
+    LoadError::Rejected {
+        code: LoadCode::Syntax,
+        method: String::new(),
+        line,
+        detail: detail.to_string(),
+    }
 }
 
 pub(crate) fn lex(source: &str) -> Result<Vec<(Tok, u32)>, LoadError> {
     if source.len() > MAX_SOURCE {
-        return Err(LoadError::Unmodelled { what: "source larger than 4 MiB".into(), method: String::new(), line: 1 });
+        return Err(LoadError::Unmodelled {
+            what: "source larger than 4 MiB".into(),
+            method: String::new(),
+            line: 1,
+        });
     }
     let mut out = Vec::new();
     let mut line = 1u32;
@@ -69,7 +78,14 @@ pub(crate) fn lex(source: &str) -> Result<Vec<(Tok, u32)>, LoadError> {
                         Some(d) => s.push(d),
                     }
                 }
-                out.push((if c == '"' { Tok::Str(s) } else { Tok::Quoted(s) }, line));
+                out.push((
+                    if c == '"' {
+                        Tok::Str(s)
+                    } else {
+                        Tok::Quoted(s)
+                    },
+                    line,
+                ));
             }
             ':' => {
                 let p = if chars.peek() == Some(&':') {
