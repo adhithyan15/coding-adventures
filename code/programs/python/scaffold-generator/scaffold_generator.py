@@ -1114,9 +1114,9 @@ def update_rust_workspace(repo_root: str, pkg_name: str) -> bool:
 # Main scaffold logic
 # =========================================================================
 
-def find_repo_root() -> str:
-    """Walk up from cwd to find the git root."""
-    d = os.getcwd()
+def find_repo_root(start: str | None = None) -> str:
+    """Walk up from ``start`` (default: the current directory) to the git root."""
+    d = os.getcwd() if start is None else os.path.abspath(start)
     while True:
         if os.path.exists(os.path.join(d, ".git")):
             return d

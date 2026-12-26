@@ -128,6 +128,19 @@ def register_module(suite: Suite, mod: ModuleType) -> None:
                         f"{mod_label}/{obj.__name__}.{name}",
                         _wrap(_call_plain),
                     )
+                elif tuple(member_params) == ("tmp_path",):
+
+                    def _call_tmp(
+                        tmp_path: Path,
+                        cls: type[Any] = obj,
+                        method_name: str = name,
+                    ) -> None:
+                        getattr(cls(), method_name)(tmp_path)
+
+                    suite.add(
+                        f"{mod_label}/{obj.__name__}.{name}",
+                        _wrap(_call_tmp),
+                    )
                 elif tuple(member_params) == ("tmp_path", "monkeypatch"):
 
                     def _call_tmp_mp(

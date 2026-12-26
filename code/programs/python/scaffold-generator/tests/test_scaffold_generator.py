@@ -10,7 +10,7 @@ from pathlib import Path
 
 # Import the module directly (not as a package)
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
-from _harness import MonkeyPatch, raises  # noqa: E402
+from _harness import raises  # noqa: E402
 from scaffold_generator import (  # noqa: E402
     to_snake_case,
     to_camel_case,
@@ -201,29 +201,23 @@ class TestDependencyResolution:
 class TestRepoRootDetection:
     """Worktrees expose ``.git`` as a file, not a directory.
 
-    These tests change the working directory into the fake repository, so
-    they use pytest's ``tmp_path`` rather than ``tempfile.TemporaryDirectory``.
-    A ``with TemporaryDirectory()`` block deletes its directory when the block
-    ends, but ``monkeypatch.chdir`` only restores the old working directory at
-    test teardown, which is later. Linux and macOS let a process delete the
-    directory it is standing in; Windows refuses (``WinError 32``: "being used
-    by another process"), so the cleanup failed there. ``tmp_path`` is removed
-    by pytest long after teardown has restored the working directory.
+    Each test passes the nested directory to start from, so the working
+    directory of the test process never changes.
     """
 
     def test_find_repo_root_accepts_a_git_directory(
-        self, tmp_path: Path, monkeypatch: MonkeyPatch
+        self, tmp_path: Path
     ) -> None:
         (tmp_path / ".git").mkdir()
         nested = tmp_path / "code" / "packages"
         nested.mkdir(parents=True)
 
-        monkeypatch.chdir(nested)
+        found = find_repo_root(str(nested))
 
-        assert os.path.realpath(find_repo_root()) == os.path.realpath(tmp_path)
+        assert os.path.realpath(found) == os.path.realpath(tmp_path)
 
     def test_find_repo_root_accepts_a_git_file(
-        self, tmp_path: Path, monkeypatch: MonkeyPatch
+        self, tmp_path: Path
     ) -> None:
         (tmp_path / ".git").write_text(
             "gitdir: /tmp/example-worktree\n", encoding="utf-8"
@@ -231,9 +225,9 @@ class TestRepoRootDetection:
         nested = tmp_path / "code" / "packages"
         nested.mkdir(parents=True)
 
-        monkeypatch.chdir(nested)
+        found = find_repo_root(str(nested))
 
-        assert os.path.realpath(find_repo_root()) == os.path.realpath(tmp_path)
+        assert os.path.realpath(found) == os.path.realpath(tmp_path)
 
 
 # =========================================================================
