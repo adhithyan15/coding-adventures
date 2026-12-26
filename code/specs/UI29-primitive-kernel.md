@@ -295,9 +295,11 @@ and its value silently dropped.
 **Node tags.** A tag is one of the kernel tags below; a package reference
 `pkg::P::C` (the package resolver finds it, UI34); or the name of a
 component exported by the layout's own package (UI34 §5). Anything else is
-`UnknownPrimitive`. **The kernel wins:** a bare tag that is a kernel name is
-the primitive even when the package exports a component of that name, which
-is then mounted only as `pkg::P::Name`. A layout compiled on its own has no sibling components.
+`UnknownPrimitive`. A bare tag that is both a
+kernel name and an export of the enclosing package (`Column` inside a package
+that exports a `Column`) is an error naming both readings; the component is
+written `pkg::P::Column`. A component's own name in its own layout is the
+primitive, since it cannot mount itself.
 
 **Props of a kernel tag.** A prop is accepted on a tag if it is in the
 tag's row, or:
@@ -305,10 +307,12 @@ tag's row, or:
 - the tag is not `For`, `If` or `Else`, and the prop is one of the *bound
   style* props of UI36 (`width`, `height`, `min-width`, `max-width`,
   `min-height`, `max-height`, `background`) or a UI28-1 state predicate
-  `state-when-<state>` (`<state>` not empty). The node must have a part name,
-  and the part's `.msl` must declare `state <state>`; the package artifact
-  builder checks the second after dependency layouts and styles are merged,
-  and skips a build with no styled part at all;
+  `state-when-<state>` (`<state>` not empty). The node must have a part name.
+  The package artifact builder checks `<state>` twice: it must be a built-in
+  state or a value of a `one-of` slot of the component whose layout writes it
+  (styled or not), and, after dependency layouts and styles are merged, the
+  part's `.msl` must declare `state <state>` (skipped by a build with no
+  styled part at all);
 - the node is a generic container (`Box`, `Row`, `Column`, `Stack`, `Text`,
   `Image`, `Spacer`, `Divider`, `Icon`, `Scroll`, `HostScroll`), its first
   `onClick` or `onTap` is an `emit:` whose `.mil` emit declares parameters,
