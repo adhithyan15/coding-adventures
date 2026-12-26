@@ -53,6 +53,7 @@ macro_rules! closed_set {
 closed_set!(
     /// The initial platform profiles of UI96 section 6.2. `mosaic-platform-profiles`
     /// (brick 3) will own the tables behind these names.
+    #[non_exhaustive]
     Profile {
         AndroidPhone => "android-phone",
         AndroidTablet => "android-tablet",
@@ -76,6 +77,7 @@ closed_set!(
 
 closed_set!(
     /// The closed role set of UI96 section 5.1.
+    #[non_exhaustive]
     Role {
         Button => "button",
         Link => "link",
@@ -104,6 +106,7 @@ closed_set!(
 closed_set!(
     /// Node states (UI96 section 5.1). `checked` has three values: absent
     /// (unchecked), `checked` and `mixed`.
+    #[non_exhaustive]
     State {
         Disabled => "disabled",
         Selected => "selected",
@@ -122,6 +125,7 @@ closed_set!(
 
 closed_set!(
     /// The semantic actions of UI96 section 5.1.
+    #[non_exhaustive]
     Action {
         Invoke => "invoke",
         SetValue => "setValue",
@@ -139,6 +143,7 @@ closed_set!(
 
 closed_set!(
     /// Lifecycle transitions (UI96 section 7.2, `host-mosaic-lifecycle`).
+    #[non_exhaustive]
     Lifecycle {
         Opened => "opened",
         Foregrounded => "foregrounded",
@@ -233,6 +238,7 @@ pub struct Target {
 
 /// One thing done to the fixture.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum Step {
     /// Deliver a semantic event to an app core.
     Event {
