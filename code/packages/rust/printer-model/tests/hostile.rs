@@ -4,7 +4,7 @@ use print_raster::{PixelLayout, Resolution};
 use printer_model::compact::{
     age_units, printer, printer_word, system, Entry, Frame, FrameError, Observed, MAX_PRINTERS,
 };
-use printer_model::media::{standard, Colorants, Hmm, MediaError, MediaRequest};
+use printer_model::media::{standard, Colorants, Hmm, MediaError, MediaRequest, MediaShape};
 use printer_model::{
     diff_status, merge, CapabilityReport, Completion, CustomRange, CutSupport, DeviceKey,
     DeviceKeyError, DeviceState, DocumentFormat, FeatureSet, InputForm, JobTag, JobTagError,
@@ -415,6 +415,10 @@ fn custom_sizes_stay_inside_the_range() {
     assert!(!caps.can_print_media(&red));
     let roll = standard::continuous_roll(a4.width, Hmm(1_000), Hmm(50_000));
     assert!(caps.can_print_media(&roll));
+    // A custom size is a plain rectangle; a die shape has to be listed.
+    let mut round = a4.clone();
+    round.shape = MediaShape::Ellipse;
+    assert!(!caps.can_print_media(&round));
 }
 
 #[test]
@@ -619,4 +623,50 @@ fn a_report_can_say_nothing_is_loaded() {
     let live = says(Some(Loaded::Medium(a4.clone())));
     let out = merge(&fixed, Some(&found), Some(&live));
     assert_eq!(out.media.loaded, Some(a4));
+}
+
+/// A list that had to leave something out is an error even when everything it
+/// left out was mild.
+#[test]
+fn overflow_alone_is_an_error() {
+    let mut status = PrinterStatus {
+        state: DeviceState::Idle,
+        ..PrinterStatus::default()
+    };
+    for kind in ReasonKind::ALL {
+        status.reasons.insert(Reason {
+            kind,
+            severity: Severity::Report,
+        });
+    }
+    assert!(status.has_error());
+    assert!(!status.is_ready());
+    let word = printer_word(&Observed {
+        connected: true,
+        status: Some(&status),
+        ..Observed::default()
+    });
+    assert_eq!(word & printer::FAULTS, printer::OTHER_FAULT);
+}
+
+#[test]
+fn a_delta_for_an_unknown_slot_adds_nothing() {
+    let mut held = Frame::full(0, &[entry(1)]).unwrap();
+    let mut bytes = vec![0x81, 0, 0, 0, 0, 1, 9];
+    bytes.extend_from_slice(&printer::READY.to_le_bytes());
+    bytes.push(0);
+    held.apply(&Frame::decode(&bytes).unwrap());
+    assert_eq!(held.printers(), [entry(1)]);
+}
+
+#[test]
+fn a_repeated_vendor_key_is_invalid() {
+    let mut ticket = JobTicket::default();
+    ticket.vendor.insert("a", b"").unwrap();
+    ticket.vendor.insert("b", b"").unwrap();
+    let mut bytes = encoded(&ticket);
+    // The second key, three bytes from the end: length, key, value length.
+    let at = bytes.len() - 2;
+    bytes[at] = b'a';
+    assert_eq!(JobTicket::decode(&bytes), Err(TicketError::Invalid));
 }

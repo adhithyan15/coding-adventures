@@ -181,6 +181,17 @@ fn pm_p2_decoding_allocates_little_whatever_the_input() {
         }
         bytes
     }
+    // The largest ticket there is: every option full, the longest name.
+    let largest = largest_ticket();
+    let (decoded, stats) = measure(|| JobTicket::decode(&largest));
+    assert!(decoded.is_ok());
+    let allocated = stats.expect("counted").bytes_allocated;
+    assert!(
+        allocated <= 4 * 1024,
+        "{} B of {} B",
+        allocated,
+        largest.len()
+    );
     holds_and_kills(
         gen,
         |bytes| {
@@ -194,6 +205,26 @@ fn pm_p2_decoding_allocates_little_whatever_the_input() {
             ..Flaws::default()
         },
     );
+}
+
+fn largest_ticket() -> Vec<u8> {
+    let mut media = standard::iso_a4();
+    media.name = (1..=256)
+        .rev()
+        .find_map(|n| MediaName::new(&"a".repeat(n)).ok());
+    let mut ticket = JobTicket {
+        media: MediaRequest::Exact(media),
+        ..JobTicket::default()
+    };
+    for i in 0..MAX_VENDOR_OPTIONS {
+        ticket
+            .vendor
+            .insert(&format!("{i:032}"), &[1; MAX_VENDOR_VALUE])
+            .unwrap();
+    }
+    let mut bytes = Vec::new();
+    ticket.encode(&mut bytes);
+    bytes
 }
 
 fn reason(rng: &mut SplitMix64) -> Reason {
@@ -591,7 +622,7 @@ fn report(rng: &mut SplitMix64) -> Option<CapabilityReport> {
 }
 
 fn capabilities(rng: &mut SplitMix64) -> PrinterCapabilities {
-    PrinterCapabilities {
+    let mut out = PrinterCapabilities {
         inputs: (0..rng.bounded(4)).map(|_| input_form(rng)).collect(),
         media: MediaSupport {
             supported: medias(rng),
@@ -607,7 +638,12 @@ fn capabilities(rng: &mut SplitMix64) -> PrinterCapabilities {
             completion: Completion::Reported,
             page_flow: PageFlow::Stream,
         },
-    }
+    };
+    out.media.resolved = medias(rng)
+        .into_iter()
+        .map(|m| resolved_of(m, true))
+        .collect();
+    out
 }
 
 /// Is `narrow` something `held` already allowed?
@@ -634,29 +670,60 @@ fn layers(rng: &mut SplitMix64) -> Layers {
     (capabilities(rng), report(rng), report(rng))
 }
 
+/// Is the result something this report allows?
+fn within_report(out: &PrinterCapabilities, report: &CapabilityReport) -> bool {
+    let inputs = report.inputs.as_ref().is_none_or(|allowed| {
+        out.inputs
+            .iter()
+            .all(|n| allowed.iter().any(|h| within(n, h)))
+    });
+    let media = report.supported.as_ref().is_none_or(|allowed| {
+        out.media.supported.iter().all(|m| allowed.contains(m))
+            && out
+                .media
+                .resolved
+                .iter()
+                .all(|r| allowed.contains(&r.media))
+            && out.media.custom.is_none()
+    });
+    let features = report.features.as_ref().is_none_or(|said| {
+        let f = &out.features;
+        f.duplex <= said.duplex
+            && f.cancel_while_printing <= said.cancel_while_printing
+            && f.colors.iter().all(|c| said.colors.contains(c))
+            && f.qualities.iter().all(|q| said.qualities.contains(q))
+            && f.native_copies <= said.native_copies.max(1)
+            && (f.cut == CutSupport::None || f.cut == said.cut || said.cut == CutSupport::Both)
+    });
+    inputs && media && features
+}
+
 fn never_adds((fixed, discovered, live): &Layers) -> bool {
     let out = merge(fixed, discovered.as_ref(), live.as_ref());
-    let forms = out
-        .inputs
-        .iter()
-        .all(|n| fixed.inputs.iter().any(|h| within(n, h)));
+    let reports = [discovered, live];
+    // The fixed table, read as a report, bounds the result as well.
+    let table = CapabilityReport {
+        inputs: Some(fixed.inputs.clone()),
+        supported: None,
+        loaded: None,
+        features: Some(fixed.features.clone()),
+    };
     let media = out
         .media
         .supported
         .iter()
-        .all(|m| fixed.media.supported.contains(m));
-    let f = &out.features;
-    let features = f.duplex <= fixed.features.duplex
-        && f.cancel_while_printing <= fixed.features.cancel_while_printing
-        && f.colors.iter().all(|c| fixed.features.colors.contains(c))
-        && f.qualities
+        .all(|m| fixed.media.supported.contains(m))
+        && out
+            .media
+            .resolved
             .iter()
-            .all(|q| fixed.features.qualities.contains(q))
-        && f.native_copies <= fixed.features.native_copies.max(1)
-        && (f.cut == CutSupport::None
-            || f.cut == fixed.features.cut
-            || fixed.features.cut == CutSupport::Both);
-    forms && media && features
+            .all(|r| fixed.media.resolved.contains(r));
+    media
+        && within_report(&out, &table)
+        && reports
+            .into_iter()
+            .flatten()
+            .all(|r| within_report(&out, r))
 }
 
 fn latest_loaded_wins((fixed, discovered, live): &Layers) -> bool {
