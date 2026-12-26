@@ -363,14 +363,59 @@ fn returns_declared_kind(f: &IIRFunction, cir: &[CIRInstr]) -> bool {
     operands_match && carriers_match
 }
 
-/// Can control run past the last instruction of `f`?
+/// Can some path from the entry of `f` run past its last instruction?
 ///
-/// Every path either jumps (to a label, which is an instruction of `f`) or
-/// goes on to the next one, so it cannot if the last one never goes on.
+/// The interpreter returns no value there, which compiled code cannot express.
+/// Looking only at the last instruction is not enough: an `if` whose two arms
+/// both return leaves a label at the end that nothing reaches, and statements
+/// after a `return` are dead code. So follow control from instruction 0:
+///
+/// ```text
+///   ret, ret_void, trap        →  stop
+///   jmp L                      →  L
+///   jmp_if_true/false c, L     →  L  and  the next instruction
+///   anything else              →  the next instruction
+///
+///   0  jmp_if_false c, L0          reached
+///   1  ret a                       reached     stop
+///   2  jmp L1                      dead
+///   3  label L0                    reached
+///   4  ret b                       reached     stop
+///   5  label L1                    dead        -> cannot fall off
+/// ```
+///
+/// Both ways of every branch are followed, whatever its condition, and a jump
+/// to a label that does not exist counts as falling off.
 fn may_fall_off_end(f: &IIRFunction) -> bool {
-    !f.instructions
-        .last()
-        .is_some_and(|i| matches!(i.op.as_str(), "ret" | "ret_void" | "jmp" | "trap"))
+    // The first `label` of a name wins, as in the interpreter's `label_index`.
+    let mut labels: HashMap<&str, usize> = HashMap::new();
+    for (ip, i) in f.instructions.iter().enumerate() {
+        if let ("label", Some(name)) = (i.op.as_str(), i.srcs.first().and_then(Operand::as_var)) {
+            labels.entry(name).or_insert(ip);
+        }
+    }
+    let mut seen = vec![false; f.instructions.len()];
+    let mut todo = vec![0];
+    while let Some(ip) = todo.pop() {
+        let Some(i) = f.instructions.get(ip) else { return true };
+        if std::mem::replace(&mut seen[ip], true) {
+            continue;
+        }
+        let target = |n: usize| i.srcs.get(n).and_then(Operand::as_var).and_then(|l| labels.get(l));
+        match i.op.as_str() {
+            "ret" | "ret_void" | "trap" => {}
+            "jmp" => match target(0) {
+                Some(&t) => todo.push(t),
+                None => return true,
+            },
+            "jmp_if_true" | "jmp_if_false" => match target(1) {
+                Some(&t) => todo.extend([t, ip + 1]),
+                None => return true,
+            },
+            _ => todo.push(ip + 1),
+        }
+    }
+    false
 }
 
 /// Keep the tier limit the last run stopped at, if it stopped at one.

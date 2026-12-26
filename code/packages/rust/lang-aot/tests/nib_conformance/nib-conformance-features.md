@@ -66,8 +66,8 @@ One frontend serves every backend, so a refusal row has one cell. `refused n/N` 
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | accepted-but-should-refuse | . | . | . | . | . | . | . | . | 13 |
 | compile-error | 3 | 37 | 29 | 15 | 35 | 36 | 3 | 3 | . |
-| interpreted | . | . | . | . | . | . | . | 162 | . |
-| partial-jit | . | . | . | . | . | . | . | 86 | . |
+| interpreted | . | . | . | . | . | . | . | 164 | . |
+| partial-jit | . | . | . | . | . | . | . | 84 | . |
 | pass | 400 | 369 | 381 | 393 | 375 | 374 | 405 | 157 | . |
 | refused-ok | . | . | . | . | . | . | . | . | 349 |
 | wrong-result | 27 | 24 | 20 | 22 | 20 | 20 | 22 | 22 | . |
