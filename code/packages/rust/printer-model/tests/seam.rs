@@ -405,3 +405,39 @@ fn link_errors_map_to_device_errors() {
         assert_eq!(DeviceError::from(link), device, "{link:?}");
     }
 }
+
+fn two_pages() -> ScriptedJob {
+    ScriptedJob::new(JobTag::new("t").unwrap(), vec![page(), page()])
+}
+
+/// A cancel after the job has started moving cannot make it vanish: the
+/// consumer is told, is latched, and cannot reprint by accident.
+#[test]
+fn a_cancel_after_a_step_has_an_outcome_and_latches() {
+    let done = DeviceSignal::PageDone { page: 0, copy: 0 };
+    for (signals, pages_completed) in [(vec![done], 1), (vec![], 0)] {
+        let mut d = device();
+        let mut j = two_pages();
+        let ticket = JobTicket::default();
+        d.script(Script::Run(vec![(Step::Working, signals)]));
+        d.start(&mut j, &ticket, Wait::NoWait).unwrap();
+        d.step(&mut j, Wait::NoWait);
+        d.answer_cancel(Ok(CancelOutcome::Cancelled));
+        assert_eq!(d.cancel(), Ok(CancelOutcome::Cancelled));
+        assert!(d.needs_acknowledgement());
+        let refused = d.start(&mut j, &ticket, Wait::NoWait).unwrap_err();
+        assert_eq!(refused.kind, FailureKind::PreviousJobInDoubt);
+        assert_eq!(
+            d.step(&mut j, Wait::NoWait),
+            Step::Finished(JobOutcome::Failed(Failure {
+                kind: FailureKind::Cancelled,
+                effect_started: true,
+                pages_completed,
+                status: None,
+            }))
+        );
+        assert!(d.needs_acknowledgement(), "reporting does not acknowledge");
+        d.acknowledge_in_doubt();
+        prints(&mut d, &mut j);
+    }
+}

@@ -16,9 +16,9 @@ use print_raster::testing::{RowEffect, RowOp, ScriptedRows};
 use print_raster::{Raster, RasterSpec};
 
 use crate::{
-    CancelOutcome, DeviceError, DeviceIdentity, DeviceJob, DeviceSignal, Doubt, FailureKind,
-    JobOutcome, JobSourceError, JobTag, JobTicket, PageData, PrintDevice, PrinterCapabilities,
-    PrinterStatus, Reconcile, StartError, Step,
+    CancelOutcome, DeviceError, DeviceIdentity, DeviceJob, DeviceSignal, Doubt, Failure,
+    FailureKind, JobOutcome, JobSourceError, JobTag, JobTicket, PageData, PrintDevice,
+    PrinterCapabilities, PrinterStatus, Reconcile, StartError, Step,
 };
 
 /// The one operation of a job source.
@@ -149,6 +149,8 @@ pub struct ScriptedDevice {
     reconciles: VecDeque<Result<Reconcile, DeviceError>>,
     cancels: VecDeque<Result<CancelOutcome, DeviceError>>,
     pages_done: u32,
+    /// A step of the running job has returned: bytes may have gone.
+    stepped: bool,
     running: Option<VecDeque<(Step, Vec<DeviceSignal>)>>,
     signals: Vec<DeviceSignal>,
     calls: Vec<Call>,
@@ -165,6 +167,7 @@ impl ScriptedDevice {
             reconciles: VecDeque::new(),
             cancels: VecDeque::new(),
             pages_done: 0,
+            stepped: false,
             running: None,
             signals: Vec::new(),
             calls: vec![],
@@ -184,8 +187,10 @@ impl ScriptedDevice {
         self.reconciles.push_back(answer);
     }
 
-    /// The next `cancel` answers this. `Ok(Cancelled)` also ends the job;
-    /// `Ok(Requested)` leaves it to the script.
+    /// The next `cancel` answers this. `Ok(Cancelled)` ends the job: with no
+    /// step taken it is simply gone; after a step the next `step` reports
+    /// `Failed(Cancelled)` with `effect_started`, and the device is latched
+    /// until acknowledged. `Ok(Requested)` leaves it to the script.
     pub fn answer_cancel(&mut self, answer: Result<CancelOutcome, DeviceError>) {
         self.cancels.push_back(answer);
     }
@@ -233,6 +238,7 @@ impl PrintDevice for ScriptedDevice {
             Some(Script::Run(steps)) => {
                 self.running = Some(steps.into());
                 self.pages_done = 0;
+                self.stepped = false;
                 Ok(())
             }
             Some(Script::Refuse(error)) => Err(error),
@@ -245,6 +251,7 @@ impl PrintDevice for ScriptedDevice {
         let Some(steps) = &mut self.running else {
             return Step::Idle;
         };
+        self.stepped = true;
         let Some((mut step, mut signals)) = steps.pop_front() else {
             return Step::Working;
         };
@@ -268,7 +275,8 @@ impl PrintDevice for ScriptedDevice {
         }
         self.signals.extend(signals);
         if let Step::Finished(outcome) = &step {
-            self.in_doubt = matches!(outcome, JobOutcome::InDoubt(_));
+            // Only `acknowledge_in_doubt` clears the latch.
+            self.in_doubt |= matches!(outcome, JobOutcome::InDoubt(_));
             self.running = None;
         }
         step
@@ -291,8 +299,22 @@ impl PrintDevice for ScriptedDevice {
             Some(_) => CancelOutcome::TooLate,
             None => CancelOutcome::NoJob,
         }));
-        if answer == Ok(CancelOutcome::Cancelled) {
-            self.running = None;
+        if answer == Ok(CancelOutcome::Cancelled) && self.running.is_some() {
+            if self.stepped {
+                // Paper may show part of the job: it still ends with an
+                // outcome, and nothing new starts until a person has looked.
+                let failed = Failure {
+                    kind: FailureKind::Cancelled,
+                    effect_started: true,
+                    pages_completed: self.pages_done,
+                    status: None,
+                };
+                let end = (Step::Finished(JobOutcome::Failed(failed)), Vec::new());
+                self.running = Some(VecDeque::from([end]));
+                self.in_doubt = true;
+            } else {
+                self.running = None;
+            }
         }
         answer
     }
