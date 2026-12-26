@@ -166,6 +166,19 @@
 //! }
 //! ```
 //!
+//! A macro of the caller's own called `assert` does not turn that check off:
+//!
+//! ```compile_fail,E0080
+//! macro_rules! assert {
+//!     ($($ignored:tt)*) => {
+//!         ()
+//!     };
+//! }
+//! fn never_called<T>() {
+//!     let name = mosaic_semantics::authored_name!("");
+//! }
+//! ```
+//!
 //! A nameless element cannot be had as a [`Node`] outside this crate, so it
 //! cannot be given an action or a value:
 //!

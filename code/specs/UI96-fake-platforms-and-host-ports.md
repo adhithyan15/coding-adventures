@@ -569,7 +569,7 @@ narrowest reading:
 | Point | Choice |
 |---|---|
 | The kernel roster | UI92 B0 does not exist yet, so the roster starts in `mosaic-semantics` with `HostButton` |
-| Names | refuse emptiness, controls, line separators, noncharacters and every format character (Unicode Cf) but ZWNJ and ZWJ, which need a visible character before them (words may end in one); refuse text made only of spaces, blank characters or combining marks; 1,024 bytes at most. The visible format signs, such as the Arabic number signs, are refused with the rest. Also refused: unassigned default-ignorables, U+034F, U+17B4, U+17B5, U+16FE4, private-use characters, a leading mark, more than eight marks in a row, a variation selector that is not the only one directly after a visible non-mark, a blank letter (Hangul filler, blank braille cell, blank note head) beside another blank, marks aside, U+FFFC, space at either end and two spaces in a row. Joiners and selectors still carry hidden bits, so a name stays untrusted data |
+| Names | refuse emptiness, controls, line separators, noncharacters and every format character (Unicode Cf) but ZWNJ and ZWJ, which need a visible character before them (words may end in one); refuse text made only of spaces, blank characters or combining marks; 1,024 bytes at most. The visible format signs, such as the Arabic number signs, are refused with the rest. Also refused: unassigned default-ignorables, U+034F, U+17B4, U+17B5, U+16FE4, private-use characters, a leading mark, more than eight marks in a row, a variation selector that is not the only one directly after a visible non-mark, a blank letter (Hangul filler, blank braille cell, blank note head) beside another blank, marks aside, U+FFFC, a space or blank letter at either end and two spaces in a row. Joiners and selectors still carry hidden bits, so a name stays untrusted data |
 | `labelled-by` | a name source only. The label must have a text name of its own, so a chain is one hop and cannot cycle |
 | Value provenance | text and numbers carry it; a toggle state does not. A number from the user or the network is withheld like text |
 | Changes | value and states change in place. `rename` changes the name and raises the generation of the element and of everything that then reads differently (elements labelled by it, and elements described by it or by one of those), moving inbound references along. Anything else replaces the node: new generation, its own relations and sensitivity kept |
@@ -593,7 +593,7 @@ narrowest reading:
 | Bind approvals to descriptions (brick 8) | `relate(.., DescribedBy, ..)` and removing a description target do not restamp the described element, so an approval binds to the `described_by` id set as well as the element's id |
 | Refuse the unnamed at dispatch (brick 8) | a `Dangling` element lists no actions, but the tree performs none either way. Dispatch refuses an action on a `Dangling` name itself |
 | Views are output only (brick 8) | `ViewText` and `AgentNode` can be built by anyone, so neither is ever accepted as input |
-| Strip before naming (brick 7) | some honest platform strings are refused by design (the crate README lists them). A sanctioned stripping helper belongs to the kit, so hosts do not each write one |
+| Strip before naming (brick 7) | some honest platform strings are refused by design (the crate README lists them), and white space must be trimmed and collapsed. A sanctioned stripping helper belongs to the kit, so hosts do not each write one |
 
 ### 5.2 Nothing is built without semantics
 

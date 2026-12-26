@@ -131,7 +131,7 @@ pub struct Number {
 #[macro_export]
 macro_rules! authored_number {
     ($value:literal, $min:literal, $max:literal, $step:literal) => {{
-        const _: () = assert!(
+        const _: () = ::core::assert!(
             $crate::__private::is_number($value, $min, $max, $step),
             "not a valid number"
         );

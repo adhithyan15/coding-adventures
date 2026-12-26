@@ -771,7 +771,7 @@ fn other_ignorable_characters_are_refused() {
 #[test]
 fn blank_letters_cannot_be_run_together() {
     let slot = NameSlot::declare("subject");
-    for name in ["\u{115F}\u{1161}", "Save\u{2800}as", "a\u{3164}b"] {
+    for name in ["a\u{115F}\u{1161}", "Save\u{2800}as", "a\u{3164}b"] {
         assert!(slot.name(name, Origin::User).is_ok(), "{name:?}");
     }
     assert_refused_at(&[
@@ -780,6 +780,10 @@ fn blank_letters_cannot_be_run_together() {
         ("Save\u{2800}\u{2800}", 7),
         ("Save \u{2800}", 5),
         ("Save\u{2800} ", 7),
+        // Inside the name, where the rule for the ends cannot answer for it.
+        ("Save \u{2800}x", 5),
+        ("Save\u{2800}\u{2800}x", 7),
+        ("Save\u{2800} x", 7),
     ]);
 }
 
@@ -898,4 +902,16 @@ fn a_nameless_element_cannot_be_renamed() {
         assert!(tree.get(plain).unwrap().name().is_none());
         assert_eq!(tree.text_bytes(), bytes);
     }
+}
+
+/// A blank letter at either end pads a name as a space would.
+#[test]
+fn a_blank_letter_cannot_start_or_end_a_name() {
+    assert_refused_at(&[
+        ("\u{3164}Save", 0),
+        ("Save\u{3164}", 4),
+        ("\u{3164}Save\u{3164}", 0),
+        ("\u{1D159}x\u{2800}", 0),
+        ("Save\u{2800}\u{0301}", 4),
+    ]);
 }
