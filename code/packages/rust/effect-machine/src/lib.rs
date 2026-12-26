@@ -223,6 +223,8 @@ pub trait Driver<M: Machine> {
     /// Performs one effect, blocking, and returns its result as an input.
     fn perform(&mut self, id: EffectId, effect: M::Effect) -> M::Input;
     /// Waits until `at` (or gives up trying) and returns the timer input.
+    /// If the clock has not reached `at` by then, [`run_blocking`] keeps the
+    /// wake-up pending and asks again, within its step budget.
     fn wait_until(&mut self, at: Ticks) -> M::Input;
     /// Delivers one event.
     fn event(&mut self, event: M::Event);
@@ -254,6 +256,9 @@ pub enum End {
 /// woken "now" on every turn would otherwise keep its own effects waiting for
 /// ever. So a due timer is late by at most one effect, and an effect by at
 /// most one timer.
+///
+/// A wait that returns before the instant asked for does not use up the
+/// wake-up: the machine hears the early timer, and another follows.
 ///
 /// The budget is what makes this loop bounded even if a machine spins or the
 /// clock stops.
@@ -287,7 +292,12 @@ pub fn run_blocking<M: Machine, D: Driver<M> + ?Sized>(
             out.timer_jumped = false;
             driver.perform(id, effect)
         } else if let Some(at) = out.take_wake() {
-            driver.wait_until(at)
+            let timer = driver.wait_until(at);
+            // The driver gave up early: the wake-up is still owed.
+            if driver.now() < at {
+                out.wake_at(at);
+            }
+            timer
         } else {
             return End::Idle;
         };

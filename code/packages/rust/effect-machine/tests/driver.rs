@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use effect_machine::{run_blocking, Driver, EffectId, End, Machine, Outbox, MAX_EFFECT_ID};
-use mono_clock::{MonoClock, SimClock, Ticks};
+use mono_clock::{MonoClock, SimClock, Ticks, Wait};
 
 #[derive(Debug, Clone, PartialEq)]
 enum Input {
@@ -50,6 +50,8 @@ struct Host {
     clock: SimClock,
     /// A stopped clock: waiting does not move time.
     stalled: bool,
+    /// How many times `wait_until` gives up before the instant asked for.
+    gives_up: u32,
     takes: Duration,
     performed: Vec<u32>,
     events: Vec<usize>,
@@ -60,6 +62,7 @@ impl Host {
         Host {
             clock: SimClock::new(),
             stalled: false,
+            gives_up: 0,
             takes: Duration::ZERO,
             performed: Vec::new(),
             events: Vec::new(),
@@ -77,7 +80,9 @@ impl Driver<Recorder> for Host {
         Input::Done(id, effect)
     }
     fn wait_until(&mut self, at: Ticks) -> Input {
-        if !self.stalled {
+        if self.gives_up > 0 {
+            self.gives_up -= 1;
+        } else if !self.stalled {
             self.clock.advance(at.saturating_since(self.clock.now()));
         }
         Input::Timer
@@ -252,4 +257,31 @@ fn a_small_budget_cannot_starve_effects_either() {
         input = Input::Timer;
     }
     assert_eq!(host.performed, vec![1, 2]);
+}
+
+/// A wait that gives up early must not lose the deadline: the machine asked for
+/// a timer input no later than `at`, and it asked once. The driver keeps asking
+/// until the clock really gets there, and the deadline (from
+/// [`Wait::after`], never early) is then seen as expired.
+#[test]
+fn a_wait_that_gives_up_early_does_not_lose_the_wake_up() {
+    let mut host = Host::new();
+    let deadline = Wait::after(&host.clock, Duration::from_micros(30));
+    let Wait::Until(at) = deadline else {
+        unreachable!()
+    };
+    let mut m = Recorder {
+        wake: Some(at),
+        ..Recorder::default()
+    };
+    // Inject.
+    host.gives_up = 2;
+    let end = run_blocking(&mut m, &mut host, &mut Outbox::new(), Input::Go(vec![]), 20);
+    // Handle: the early timers arrive, and nothing is taken to be expired.
+    let early: Vec<Ticks> = m.heard[1..3].iter().map(|(_, now)| *now).collect();
+    assert!(early.iter().all(|&now| !deadline.is_expired(now)));
+    // Recover: the same run reaches the deadline.
+    assert_eq!(end, End::Idle);
+    assert_eq!(m.heard.len(), 4);
+    assert!(deadline.is_expired(m.heard[3].1));
 }
