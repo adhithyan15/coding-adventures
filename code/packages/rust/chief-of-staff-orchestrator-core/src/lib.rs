@@ -25,7 +25,8 @@ use chief_of_staff_service_reconciler::{
     ServiceReconciler, SupervisorObservation, SupervisorPhase,
 };
 use chief_of_staff_service_registry::{
-    DesiredState, HostEntry, HostName, HostRegistration, LoadedHost, RegistryError, ServiceRegistry,
+    DesiredState, HostEntry, HostName, HostRegistration, LoadedHost, RegistryError,
+    RegistryListEntry, Revision, ServiceRegistry,
 };
 use chief_of_staff_tool_api::PrivilegeTier;
 use chief_of_staff_trust_checker::{
@@ -634,6 +635,17 @@ where
             .map_err(OrchestratorCoreError::Registry)
     }
 
+    /// List every record in stable key order, corrupt ones included, so the
+    /// operator can see what needs repair (D18R R2d). [`Self::list_hosts`]
+    /// stays strict.
+    pub fn list_host_entries(
+        &self,
+    ) -> Result<Vec<RegistryListEntry>, OrchestratorCoreError<S::Error, A::Error>> {
+        ServiceRegistry::new(self.backend.as_ref())
+            .list_entries()
+            .map_err(OrchestratorCoreError::Registry)
+    }
+
     /// CAS-update only the desired lifecycle state of an existing registration.
     pub fn set_desired_state(
         &self,
@@ -703,6 +715,30 @@ where
         }
         registry
             .replace_stopped_registration(&loaded, registration, desired_state)
+            .map_err(OrchestratorCoreError::Registry)
+    }
+
+    /// Replace the corrupt record at `revision` with a fresh registration
+    /// (D18R R2d).
+    ///
+    /// An explicit operation rather than a lenient `register_host`: the caller
+    /// states which unreadable bytes it means to discard, so a registration can
+    /// never clobber a record that is valid, or that changed since it was
+    /// listed. Like `reload_host`, it never overlaps old and new processes.
+    pub fn replace_corrupt_host(
+        &mut self,
+        registration: HostRegistration,
+        desired_state: DesiredState,
+        revision: &Revision,
+    ) -> Result<LoadedHost, OrchestratorCoreError<S::Error, A::Error>> {
+        let host_name = registration.host_name().clone();
+        self.backoff().forget(&host_name);
+        self.stop_for_repair(&host_name, revision)?;
+        ServiceRegistry::new(self.backend.as_ref())
+            .replace_corrupt(
+                &HostEntry::registered(registration, desired_state),
+                revision,
+            )
             .map_err(OrchestratorCoreError::Registry)
     }
 
@@ -777,6 +813,52 @@ where
             durable,
             authoritative,
         })
+    }
+
+    /// Remove the corrupt record at `revision`, stopping any process supervised
+    /// under its name first (D18R R2d).
+    pub fn deregister_corrupt_host(
+        &mut self,
+        host_name: &HostName,
+        revision: &Revision,
+    ) -> Result<(), OrchestratorCoreError<S::Error, A::Error>> {
+        self.backoff().forget(host_name);
+        self.stop_for_repair(host_name, revision)?;
+        ServiceRegistry::new(self.backend.as_ref())
+            .deregister_corrupt(host_name, revision)
+            .map_err(OrchestratorCoreError::Registry)
+    }
+
+    /// Make sure nothing runs under a corrupt record's name before repairing it.
+    ///
+    /// The order matters. The record is checked first, so a request that will
+    /// be refused (valid record, stale revision) never stops a healthy host.
+    /// Then the host is asked to stop, and unless it has already been reaped
+    /// the repair fails with `HostStillActive`, leaving the record in place.
+    /// The operator repeats the command; the repeat is also what reaps the exit
+    /// or enforces the stop timeout, since the reconciler never inspects a
+    /// corrupt host. There is no desired state to require here: it is part of
+    /// what cannot be read.
+    fn stop_for_repair(
+        &mut self,
+        host_name: &HostName,
+        revision: &Revision,
+    ) -> Result<(), OrchestratorCoreError<S::Error, A::Error>> {
+        ServiceRegistry::new(self.backend.as_ref())
+            .load_corrupt(host_name, revision)
+            .map_err(OrchestratorCoreError::Registry)?;
+        let active = self
+            .supervisor
+            .stop(host_name)
+            .and_then(|()| self.supervisor.is_active(host_name))
+            .map_err(|source| OrchestratorCoreError::Supervisor {
+                host_name: host_name.clone(),
+                source,
+            })?;
+        if active {
+            return Err(OrchestratorCoreError::HostStillActive(host_name.clone()));
+        }
+        Ok(())
     }
 
     /// Delete stopped intent only after process authority is absent or reaped.
@@ -976,6 +1058,7 @@ mod tests {
         DenyHostLaunchBindings, HostProgram, ThreadPacer, UuidV7SessionIdSource,
     };
     use chief_of_staff_service_reconciler::ReconcileAction;
+    use chief_of_staff_service_registry::host_record_key;
     use chief_of_staff_service_registry::{PackagePath, RestartPolicy};
     use chief_of_staff_tool_api::ApprovalAssurance;
     use chief_of_staff_trust_checker::{ApprovalOutcome, ApprovalPrompt, TrustRequest};
@@ -984,7 +1067,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex;
     use std::time::Duration;
-    use storage_core::InMemoryStorageBackend;
+    use storage_core::{InMemoryStorageBackend, StorageBackend, StoragePutInput};
 
     #[derive(Clone, Debug, PartialEq, Eq)]
     struct FakeError(&'static str);
@@ -1004,6 +1087,9 @@ mod tests {
         stops: Vec<String>,
         fail_inspect: bool,
         fail_start: bool,
+        fail_stop: bool,
+        /// Something else that happens while the supervisor is stopping a host.
+        during_stop: Option<Box<dyn FnOnce() + Send>>,
     }
 
     #[derive(Clone, Default)]
@@ -1038,12 +1124,24 @@ mod tests {
             Ok(())
         }
 
+        fn is_active(&mut self, host_name: &HostName) -> Result<bool, Self::Error> {
+            let state = self.0.lock().expect("supervisor mutex poisoned");
+            Ok(matches!(
+                state.observations.get(host_name.as_str()),
+                Some(SupervisorObservation::Instance(instance))
+                    if !matches!(instance.phase(), SupervisorPhase::Exited { .. })
+            ))
+        }
+
         fn stop(&mut self, host_name: &HostName) -> Result<(), Self::Error> {
-            self.0
-                .lock()
-                .expect("supervisor mutex poisoned")
-                .stops
-                .push(host_name.as_str().to_string());
+            let mut state = self.0.lock().expect("supervisor mutex poisoned");
+            if state.fail_stop {
+                return Err(FakeError("stop failed"));
+            }
+            state.stops.push(host_name.as_str().to_string());
+            if let Some(effect) = state.during_stop.take() {
+                effect();
+            }
             Ok(())
         }
     }
@@ -1569,6 +1667,16 @@ mod tests {
         OrchestratorCore<FakeSupervisor, FakeAuthorizer>,
         Arc<Mutex<SupervisorState>>,
     ) {
+        backed_off_core_over(Arc::new(InMemoryStorageBackend::new()))
+    }
+
+    /// [`backed_off_core`] over a backend the test can also reach.
+    fn backed_off_core_over(
+        backend: Arc<InMemoryStorageBackend>,
+    ) -> (
+        OrchestratorCore<FakeSupervisor, FakeAuthorizer>,
+        Arc<Mutex<SupervisorState>>,
+    ) {
         let supervisor = FakeSupervisor::default();
         let state = Arc::clone(&supervisor.0);
         state
@@ -1576,7 +1684,7 @@ mod tests {
             .expect("supervisor mutex poisoned")
             .fail_inspect = true;
         let mut core = core(
-            Arc::new(InMemoryStorageBackend::new()),
+            backend,
             supervisor,
             FakeAuthorizer::allowing(Arc::new(Mutex::new(Vec::new()))),
             Arc::new(TestClock::new(1_000..1_100)),
@@ -1871,6 +1979,275 @@ mod tests {
                 RegistryError::HostNotFound(_)
             ))
         ));
+    }
+
+    /// Overwrite a host's record with bytes the codec refuses, the way bit rot
+    /// or a restored backup would.
+    fn corrupt_record(backend: &InMemoryStorageBackend, host: &str) {
+        let record = backend
+            .get("chief-service-registry", &host_record_key(&name(host)))
+            .expect("read record")
+            .expect("record exists");
+        backend
+            .put(
+                StoragePutInput::new(
+                    record.namespace,
+                    record.key,
+                    record.content_type,
+                    record.metadata,
+                    b"SECRET-not-a-record".to_vec(),
+                )
+                .expect("valid storage input"),
+            )
+            .expect("raw record is storable");
+    }
+
+    // ----- Repairing a corrupt record (D18R R2d) ------------------------------
+
+    /// One registered host whose record has since rotted.
+    struct Rotten {
+        backend: Arc<InMemoryStorageBackend>,
+        supervisor: Arc<Mutex<SupervisorState>>,
+        core: OrchestratorCore<FakeSupervisor, FakeAuthorizer>,
+        /// What the operator would be shown.
+        revision: Revision,
+    }
+
+    fn rotten() -> Rotten {
+        let backend = Arc::new(InMemoryStorageBackend::new());
+        let fake = FakeSupervisor::default();
+        let supervisor = Arc::clone(&fake.0);
+        let core = core(
+            Arc::clone(&backend),
+            fake,
+            FakeAuthorizer::allowing(Arc::new(Mutex::new(Vec::new()))),
+            Arc::new(TestClock::new(1_000..1_100)),
+        );
+        core.register_host(registration("agent-host", 1), DesiredState::Running)
+            .expect("register host");
+        corrupt_record(&backend, "agent-host");
+        let revision = stored_revision(&backend);
+        Rotten {
+            backend,
+            supervisor,
+            core,
+            revision,
+        }
+    }
+
+    fn stored_revision(backend: &InMemoryStorageBackend) -> Revision {
+        backend
+            .get(
+                "chief-service-registry",
+                &host_record_key(&name("agent-host")),
+            )
+            .expect("read record")
+            .expect("record exists")
+            .revision
+    }
+
+    fn set_live(supervisor: &Arc<Mutex<SupervisorState>>, exited: bool) {
+        let observation = if exited {
+            SupervisorObservation::exited([1; 32], Some(0), Some(1), Some(2))
+        } else {
+            SupervisorObservation::starting([1; 32], 7, 1, None, None)
+        }
+        .expect("valid observation");
+        supervisor
+            .lock()
+            .expect("supervisor mutex poisoned")
+            .observations
+            .insert("agent-host".to_string(), observation);
+    }
+
+    fn stops(supervisor: &Arc<Mutex<SupervisorState>>) -> usize {
+        supervisor
+            .lock()
+            .expect("supervisor mutex poisoned")
+            .stops
+            .len()
+    }
+
+    type RepairError = OrchestratorCoreError<FakeError, FakeError>;
+
+    /// Run one of the two repairs.
+    fn repair(rotten: &mut Rotten, replace: bool, revision: &Revision) -> Result<(), RepairError> {
+        if replace {
+            rotten
+                .core
+                .replace_corrupt_host(
+                    registration("agent-host", 2),
+                    DesiredState::Stopped,
+                    revision,
+                )
+                .map(|_| ())
+        } else {
+            rotten
+                .core
+                .deregister_corrupt_host(&name("agent-host"), revision)
+        }
+    }
+
+    fn assert_repaired(rotten: &Rotten, replace: bool) {
+        let loaded = rotten.core.load_host(&name("agent-host")).expect("load");
+        assert_eq!(
+            loaded.map(|host| host.entry().registration().clone()),
+            replace.then(|| registration("agent-host", 2))
+        );
+    }
+
+    #[test]
+    fn corrupt_records_are_listed_beside_the_revision_a_repair_needs() {
+        let rotten = rotten();
+        let entries = rotten.core.list_host_entries().expect("list entries");
+        let [RegistryListEntry::Corrupt(corrupt)] = entries.as_slice() else {
+            panic!("expected one corrupt entry, got {entries:?}");
+        };
+        assert_eq!(corrupt.host_name(), Some(&name("agent-host")));
+        assert_eq!(corrupt.revision(), &rotten.revision);
+        assert!(!corrupt.diagnostic().contains("SECRET"));
+    }
+
+    #[test]
+    fn a_corrupt_record_is_repaired_by_either_operation() {
+        for replace in [false, true] {
+            let mut rotten = rotten();
+            let revision = rotten.revision.clone();
+            repair(&mut rotten, replace, &revision).expect("repair");
+            assert_repaired(&rotten, replace);
+        }
+    }
+
+    #[test]
+    fn a_corrupt_repair_waits_for_a_running_instance_to_exit() {
+        for replace in [false, true] {
+            let mut rotten = rotten();
+            let revision = rotten.revision.clone();
+            set_live(&rotten.supervisor, false);
+            let error = repair(&mut rotten, replace, &revision).expect_err("still running");
+            assert!(
+                matches!(error, OrchestratorCoreError::HostStillActive(_)),
+                "{error:?}"
+            );
+            assert_eq!(stops(&rotten.supervisor), 1, "asked to stop");
+            assert_eq!(stored_revision(&rotten.backend), revision, "record kept");
+
+            set_live(&rotten.supervisor, true);
+            repair(&mut rotten, replace, &revision).expect("repair once exited");
+            assert_repaired(&rotten, replace);
+        }
+    }
+
+    #[test]
+    fn a_corrupt_repair_keeps_the_record_when_the_stop_fails() {
+        for replace in [false, true] {
+            let mut rotten = rotten();
+            let revision = rotten.revision.clone();
+            rotten
+                .supervisor
+                .lock()
+                .expect("supervisor mutex poisoned")
+                .fail_stop = true;
+            let error = repair(&mut rotten, replace, &revision).expect_err("stop failed");
+            assert!(
+                matches!(error, OrchestratorCoreError::Supervisor { .. }),
+                "{error:?}"
+            );
+            assert_eq!(stored_revision(&rotten.backend), revision);
+        }
+    }
+
+    #[test]
+    fn a_corrupt_repair_is_refused_when_the_record_changed_underneath() {
+        for replace in [false, true] {
+            // Changed before the request: nothing is even stopped.
+            let mut rotten = rotten();
+            let stale = rotten.revision.clone();
+            corrupt_record(&rotten.backend, "agent-host");
+            let error = repair(&mut rotten, replace, &stale).expect_err("stale revision");
+            assert!(
+                matches!(
+                    error,
+                    OrchestratorCoreError::Registry(RegistryError::ConcurrentUpdate(_))
+                ),
+                "{error:?}"
+            );
+            assert_eq!(stops(&rotten.supervisor), 0);
+
+            // Changed while the host was stopping.
+            let revision = stored_revision(&rotten.backend);
+            let backend = Arc::clone(&rotten.backend);
+            rotten
+                .supervisor
+                .lock()
+                .expect("supervisor mutex poisoned")
+                .during_stop = Some(Box::new(move || corrupt_record(&backend, "agent-host")));
+            let error = repair(&mut rotten, replace, &revision).expect_err("rewritten");
+            assert!(
+                matches!(
+                    error,
+                    OrchestratorCoreError::Registry(RegistryError::ConcurrentUpdate(_))
+                ),
+                "{error:?}"
+            );
+            assert_ne!(stored_revision(&rotten.backend), revision, "newer kept");
+        }
+    }
+
+    #[test]
+    fn a_corrupt_repair_never_touches_a_valid_record_or_its_process() {
+        for replace in [false, true] {
+            let mut rotten = rotten();
+            let revision = rotten.revision.clone();
+            repair(&mut rotten, true, &revision).expect("make the record valid");
+            let valid = stored_revision(&rotten.backend);
+            let stopped_before = stops(&rotten.supervisor);
+            set_live(&rotten.supervisor, false);
+
+            let error = repair(&mut rotten, replace, &valid).expect_err("record is valid");
+            assert!(
+                matches!(
+                    error,
+                    OrchestratorCoreError::Registry(RegistryError::NotCorrupt(_))
+                ),
+                "{error:?}"
+            );
+            assert_eq!(stops(&rotten.supervisor), stopped_before);
+            assert_eq!(stored_revision(&rotten.backend), valid);
+        }
+    }
+
+    #[test]
+    fn repairing_a_host_forgets_its_backoff() {
+        for replace in [false, true] {
+            let backend = Arc::new(InMemoryStorageBackend::new());
+            let (mut core, _state) = backed_off_core_over(Arc::clone(&backend));
+            // The record rots while the host is backed off, and no scheduled
+            // tick runs before the operator repairs it.
+            corrupt_record(&backend, "agent-host");
+            let revision = stored_revision(&backend);
+            // The same registration afterwards, so only `forget` can reset it.
+            if replace {
+                core.replace_corrupt_host(
+                    registration("agent-host", 1),
+                    DesiredState::Running,
+                    &revision,
+                )
+                .expect("replace");
+            } else {
+                core.deregister_corrupt_host(&name("agent-host"), &revision)
+                    .expect("deregister");
+                ServiceRegistry::new(backend.as_ref())
+                    .register(&HostEntry::registered(
+                        registration("agent-host", 1),
+                        DesiredState::Running,
+                    ))
+                    .expect("restored outside the core");
+            }
+            let report = core.reconcile_scheduled().expect("tick after repair");
+            assert!(report.backed_off().is_empty());
+            assert_eq!(report.outcomes().len(), 1);
+        }
     }
 
     #[test]

@@ -55,6 +55,8 @@ The core exposes bounded operations to:
 - load or list registered hosts in stable host-name order;
 - CAS-update only `DesiredState` for an existing registration;
 - inspect one host using the owned supervisor as live authority; and
+- list, replace or deregister a corrupt record at a named revision, after its
+  process has exited (D18R R2d);
 - deregister one exact loaded revision only when desired state is `Stopped` and
   supervisor authority reports `Absent` or `Exited`.
 

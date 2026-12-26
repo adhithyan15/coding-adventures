@@ -15,11 +15,12 @@ use chief_of_staff_pipeline_bindings::{
     HostPipelineBinding, LoadedHostPipelineBinding, PipelineId,
 };
 use chief_of_staff_service_reconciler::{
-    HostSupervisor, ReconcileAction, ReconcileReport, SupervisorObservation, SupervisorPhase,
+    bounded_cause, HostSupervisor, ReconcileAction, ReconcileReport, SupervisorObservation,
+    SupervisorPhase,
 };
 use chief_of_staff_service_registry::{
     DesiredState, HostName, HostRegistration, HostStatus, LoadedHost, PackagePath,
-    QuarantineDeadline, RegistryError, RestartPolicy,
+    QuarantineDeadline, RegistryError, RegistryListEntry, RestartPolicy, Revision,
 };
 use chief_of_staff_trust_checker::TrustRequestContext;
 use coding_adventures_json_parser::try_parse_json;
@@ -63,6 +64,10 @@ pub enum Operation {
     WireHostPipeline,
     /// Authorize and remove one host's current pipeline binding.
     UnwireHostPipeline,
+    /// Remove one corrupt host record at a named revision.
+    DeregisterCorruptHost,
+    /// Overwrite one corrupt host record at a named revision.
+    ReplaceCorruptHost,
 }
 
 /// Authentication and per-operation authorization boundary.
@@ -118,8 +123,8 @@ pub trait ChiefControlPlane {
         desired_state: DesiredState,
     ) -> Result<LoadedHost, ControlPlaneError>;
 
-    /// Return durable hosts in stable host-name order.
-    fn list_hosts(&mut self) -> Result<Vec<LoadedHost>, ControlPlaneError>;
+    /// Return every durable record in stable key order, corrupt ones included.
+    fn list_hosts(&mut self) -> Result<Vec<RegistryListEntry>, ControlPlaneError>;
 
     /// CAS-update one host's desired lifecycle state.
     fn set_desired_state(
@@ -148,6 +153,22 @@ pub trait ChiefControlPlane {
 
     /// Safely delete stopped intent for an absent or exited host.
     fn deregister_host(&mut self, host_name: &HostName) -> Result<(), ControlPlaneError>;
+
+    /// Remove the corrupt record at `revision`, after any process under its
+    /// name has exited (D18R R2d).
+    fn deregister_corrupt_host(
+        &mut self,
+        host_name: &HostName,
+        revision: &Revision,
+    ) -> Result<(), ControlPlaneError>;
+
+    /// Overwrite the corrupt record at `revision` with a fresh registration.
+    fn replace_corrupt_host(
+        &mut self,
+        registration: HostRegistration,
+        desired_state: DesiredState,
+        revision: &Revision,
+    ) -> Result<LoadedHost, ControlPlaneError>;
 
     /// Authorize and persist one exact host pipeline binding.
     fn wire_host_pipeline(
@@ -185,8 +206,8 @@ where
         OrchestratorCore::reload_host(self, registration, desired_state).map_err(map_core_error)
     }
 
-    fn list_hosts(&mut self) -> Result<Vec<LoadedHost>, ControlPlaneError> {
-        OrchestratorCore::list_hosts(self).map_err(map_core_error)
+    fn list_hosts(&mut self) -> Result<Vec<RegistryListEntry>, ControlPlaneError> {
+        OrchestratorCore::list_host_entries(self).map_err(map_core_error)
     }
 
     fn set_desired_state(
@@ -211,6 +232,24 @@ where
 
     fn deregister_host(&mut self, host_name: &HostName) -> Result<(), ControlPlaneError> {
         OrchestratorCore::deregister_host(self, host_name).map_err(map_core_error)
+    }
+
+    fn deregister_corrupt_host(
+        &mut self,
+        host_name: &HostName,
+        revision: &Revision,
+    ) -> Result<(), ControlPlaneError> {
+        OrchestratorCore::deregister_corrupt_host(self, host_name, revision).map_err(map_core_error)
+    }
+
+    fn replace_corrupt_host(
+        &mut self,
+        registration: HostRegistration,
+        desired_state: DesiredState,
+        revision: &Revision,
+    ) -> Result<LoadedHost, ControlPlaneError> {
+        OrchestratorCore::replace_corrupt_host(self, registration, desired_state, revision)
+            .map_err(map_core_error)
     }
 
     fn wire_host_pipeline(
@@ -249,9 +288,9 @@ fn map_registry_error(error: RegistryError) -> ControlPlaneError {
     match error {
         RegistryError::InvalidField { .. } => ControlPlaneError::InvalidInput,
         RegistryError::HostNotFound(_) => ControlPlaneError::NotFound,
-        RegistryError::ConflictingRegistration(_) | RegistryError::ConcurrentUpdate(_) => {
-            ControlPlaneError::Conflict
-        }
+        RegistryError::ConflictingRegistration(_)
+        | RegistryError::ConcurrentUpdate(_)
+        | RegistryError::NotCorrupt(_) => ControlPlaneError::Conflict,
         RegistryError::Storage(_)
         | RegistryError::CorruptRecord(_)
         | RegistryError::TooManyHosts => ControlPlaneError::Internal,
@@ -583,6 +622,41 @@ impl DaemonClient {
         )
     }
 
+    /// Remove the corrupt record that `list_hosts` showed at `revision`.
+    pub fn deregister_corrupt_host(
+        &mut self,
+        host_name: &HostName,
+        revision: &Revision,
+    ) -> Result<JsonValue, DaemonClientError> {
+        self.call(
+            "deregister_corrupt_host",
+            object(vec![
+                (
+                    "host_name",
+                    JsonValue::String(host_name.as_str().to_string()),
+                ),
+                ("revision", JsonValue::String(revision.as_str().to_string())),
+            ]),
+        )
+    }
+
+    /// Overwrite the corrupt record that `list_hosts` showed at `revision`.
+    pub fn replace_corrupt_host(
+        &mut self,
+        registration: &HostRegistration,
+        desired_state: DesiredState,
+        revision: &Revision,
+    ) -> Result<JsonValue, DaemonClientError> {
+        let mut params = registration_params(registration, desired_state);
+        if let JsonValue::Object(fields) = &mut params {
+            fields.push((
+                "revision".to_string(),
+                JsonValue::String(revision.as_str().to_string()),
+            ));
+        }
+        self.call("replace_corrupt_host", params)
+    }
+
     /// Authorize and persist one exact host pipeline binding.
     pub fn wire_host_pipeline(
         &mut self,
@@ -817,6 +891,8 @@ enum Method {
     DeregisterHost,
     WireHostPipeline,
     UnwireHostPipeline,
+    DeregisterCorruptHost,
+    ReplaceCorruptHost,
 }
 
 impl Method {
@@ -832,6 +908,8 @@ impl Method {
             "deregister_host" => Some(Self::DeregisterHost),
             "wire_host_pipeline" => Some(Self::WireHostPipeline),
             "unwire_host_pipeline" => Some(Self::UnwireHostPipeline),
+            "deregister_corrupt_host" => Some(Self::DeregisterCorruptHost),
+            "replace_corrupt_host" => Some(Self::ReplaceCorruptHost),
             _ => None,
         }
     }
@@ -848,6 +926,8 @@ impl Method {
             Self::DeregisterHost => Some(Operation::DeregisterHost),
             Self::WireHostPipeline => Some(Operation::WireHostPipeline),
             Self::UnwireHostPipeline => Some(Operation::UnwireHostPipeline),
+            Self::DeregisterCorruptHost => Some(Operation::DeregisterCorruptHost),
+            Self::ReplaceCorruptHost => Some(Operation::ReplaceCorruptHost),
         }
     }
 
@@ -1020,7 +1100,7 @@ fn dispatch<C: ChiefControlPlane>(
             require_empty(params)?;
             control_plane
                 .list_hosts()
-                .map(|hosts| JsonValue::Array(hosts.iter().map(loaded_host_json).collect()))
+                .map(|entries| JsonValue::Array(entries.iter().map(list_entry_json).collect()))
                 .map_err(PublicError::from)
         }
         Method::SetDesiredState => {
@@ -1055,6 +1135,31 @@ fn dispatch<C: ChiefControlPlane>(
                 .map(|()| object(vec![("deregistered", JsonValue::Bool(true))]))
                 .map_err(PublicError::from)
         }
+        Method::DeregisterCorruptHost => {
+            if !has_exact_fields(params, &["host_name", "revision"]) {
+                return Err(PublicError::InvalidParams);
+            }
+            let host_name = parse_host_name(field(params, "host_name"))?;
+            let revision = parse_revision(field(params, "revision"))?;
+            control_plane
+                .deregister_corrupt_host(&host_name, &revision)
+                .map(|()| object(vec![("deregistered", JsonValue::Bool(true))]))
+                .map_err(PublicError::from)
+        }
+        Method::ReplaceCorruptHost => {
+            // A registration plus the revision it may overwrite.
+            let revision = parse_revision(field(params, "revision"))?;
+            let rest: Vec<(String, JsonValue)> = params
+                .iter()
+                .filter(|(name, _)| name != "revision")
+                .cloned()
+                .collect();
+            let (registration, desired_state) = parse_registration(&rest)?;
+            control_plane
+                .replace_corrupt_host(registration, desired_state, &revision)
+                .map(|host| loaded_host_json(&host))
+                .map_err(PublicError::from)
+        }
         Method::WireHostPipeline => {
             let context = trust_context.ok_or(PublicError::Internal)?;
             let binding = parse_pipeline_binding(params)?;
@@ -1071,6 +1176,41 @@ fn dispatch<C: ChiefControlPlane>(
                 .map(|binding| unwired_pipeline_json(binding.as_ref()))
                 .map_err(PublicError::from)
         }
+    }
+}
+
+fn parse_revision(value: Option<&JsonValue>) -> Result<Revision, PublicError> {
+    match value {
+        Some(JsonValue::String(value)) => {
+            Revision::new(value.clone()).map_err(|_| PublicError::InvalidParams)
+        }
+        _ => Err(PublicError::InvalidParams),
+    }
+}
+
+/// One `list_hosts` element. A record that decodes is a host object, as before.
+/// One that does not is `{host_name, corrupt, diagnostic, revision}`: enough to
+/// see it and to repair it, and nothing from its bytes (D18R R2d).
+fn list_entry_json(entry: &RegistryListEntry) -> JsonValue {
+    match entry {
+        RegistryListEntry::Loaded(host) => loaded_host_json(host),
+        RegistryListEntry::Corrupt(corrupt) => object(vec![
+            (
+                "host_name",
+                corrupt.host_name().map_or(JsonValue::Null, |name| {
+                    JsonValue::String(name.as_str().to_string())
+                }),
+            ),
+            ("corrupt", JsonValue::Bool(true)),
+            (
+                "diagnostic",
+                JsonValue::String(bounded_cause(corrupt.diagnostic())),
+            ),
+            (
+                "revision",
+                JsonValue::String(corrupt.revision().as_str().to_string()),
+            ),
+        ]),
     }
 }
 
@@ -1800,6 +1940,10 @@ mod tests {
             Ok(())
         }
 
+        fn is_active(&mut self, _host_name: &HostName) -> Result<bool, Self::Error> {
+            Ok(false)
+        }
+
         fn stop(&mut self, _host_name: &HostName) -> Result<(), Self::Error> {
             Ok(())
         }
@@ -2337,7 +2481,7 @@ mod tests {
             Err(ControlPlaneError::Internal)
         }
 
-        fn list_hosts(&mut self) -> Result<Vec<LoadedHost>, ControlPlaneError> {
+        fn list_hosts(&mut self) -> Result<Vec<RegistryListEntry>, ControlPlaneError> {
             Ok(Vec::new())
         }
 
@@ -2358,6 +2502,23 @@ mod tests {
         }
 
         fn deregister_host(&mut self, _host_name: &HostName) -> Result<(), ControlPlaneError> {
+            Err(ControlPlaneError::Internal)
+        }
+
+        fn deregister_corrupt_host(
+            &mut self,
+            _host_name: &HostName,
+            _revision: &Revision,
+        ) -> Result<(), ControlPlaneError> {
+            Err(ControlPlaneError::Internal)
+        }
+
+        fn replace_corrupt_host(
+            &mut self,
+            _registration: HostRegistration,
+            _desired_state: DesiredState,
+            _revision: &Revision,
+        ) -> Result<LoadedHost, ControlPlaneError> {
             Err(ControlPlaneError::Internal)
         }
 
@@ -2487,7 +2648,7 @@ mod tests {
                 Err(ControlPlaneError::Conflict)
             }
 
-            fn list_hosts(&mut self) -> Result<Vec<LoadedHost>, ControlPlaneError> {
+            fn list_hosts(&mut self) -> Result<Vec<RegistryListEntry>, ControlPlaneError> {
                 self.record("list");
                 Ok(Vec::new())
             }
@@ -2521,6 +2682,23 @@ mod tests {
                 assert_eq!(host_name.as_str(), "typed-host");
                 self.record("deregister");
                 Err(ControlPlaneError::Forbidden)
+            }
+
+            fn deregister_corrupt_host(
+                &mut self,
+                _host_name: &HostName,
+                _revision: &Revision,
+            ) -> Result<(), ControlPlaneError> {
+                Err(ControlPlaneError::Internal)
+            }
+
+            fn replace_corrupt_host(
+                &mut self,
+                _registration: HostRegistration,
+                _desired_state: DesiredState,
+                _revision: &Revision,
+            ) -> Result<LoadedHost, ControlPlaneError> {
+                Err(ControlPlaneError::Internal)
             }
 
             fn wire_host_pipeline(
@@ -2791,7 +2969,7 @@ mod tests {
             ) -> Result<LoadedHost, ControlPlaneError> {
                 unreachable!()
             }
-            fn list_hosts(&mut self) -> Result<Vec<LoadedHost>, ControlPlaneError> {
+            fn list_hosts(&mut self) -> Result<Vec<RegistryListEntry>, ControlPlaneError> {
                 panic!("poison")
             }
             fn set_desired_state(
@@ -2810,6 +2988,23 @@ mod tests {
             fn deregister_host(&mut self, _: &HostName) -> Result<(), ControlPlaneError> {
                 unreachable!()
             }
+            fn deregister_corrupt_host(
+                &mut self,
+                _host_name: &HostName,
+                _revision: &Revision,
+            ) -> Result<(), ControlPlaneError> {
+                Err(ControlPlaneError::Internal)
+            }
+
+            fn replace_corrupt_host(
+                &mut self,
+                _registration: HostRegistration,
+                _desired_state: DesiredState,
+                _revision: &Revision,
+            ) -> Result<LoadedHost, ControlPlaneError> {
+                Err(ControlPlaneError::Internal)
+            }
+
             fn wire_host_pipeline(
                 &mut self,
                 _: &TrustRequestContext,
@@ -2833,5 +3028,96 @@ mod tests {
         }));
         assert!(panic.is_err());
         assert!(matches!(api.into_parts(), Err(DaemonApiError::Poisoned)));
+    }
+
+    /// The whole operator path over the wire: see the corrupt record without its
+    /// bytes, then repair it by naming the revision shown (D18R R2d).
+    #[test]
+    fn corrupt_records_are_listed_and_repaired_over_the_wire() {
+        use storage_core::{StorageBackend, StorageMetadata, StoragePutInput};
+        let backend = Arc::new(InMemoryStorageBackend::new());
+        let rot = |host: &str| {
+            backend
+                .put(
+                    StoragePutInput::new(
+                        "chief-service-registry",
+                        format!("hosts/{host}"),
+                        "application/vnd.coding-adventures.chief-host-v1",
+                        StorageMetadata::Object(Vec::new()),
+                        b"SECRET".to_vec(),
+                    )
+                    .unwrap(),
+                )
+                .unwrap()
+                .revision
+        };
+        let authorizer = TestAuthorizer::allowing();
+        let operations = Arc::clone(&authorizer.operations);
+        let api = DaemonApi::new(core(Arc::clone(&backend)), authorizer);
+        let mut session = DaemonSession::default();
+        authenticate(&api, &mut session);
+        let gone = rot("gone-host");
+        let kept = rot("kept-host");
+
+        let listed = api.handle_text(&mut session, &request("list", "list_hosts", "{}"));
+        assert!(listed.contains(r#""ok":true"#), "{listed}");
+        assert!(listed.contains(r#""corrupt":true"#), "{listed}");
+        assert!(listed.contains(r#""host_name":"gone-host""#), "{listed}");
+        assert!(
+            listed.contains(&format!(r#""revision":"{gone}""#)),
+            "{listed}"
+        );
+        assert!(!listed.contains("SECRET"));
+
+        let deregister =
+            |revision: &Revision| format!(r#"{{"host_name":"gone-host","revision":"{revision}"}}"#);
+        let stale = api.handle_text(
+            &mut session,
+            &request("stale", "deregister_corrupt_host", &deregister(&kept)),
+        );
+        assert!(stale.contains(r#""code":"conflict""#), "{stale}");
+        let removed = api.handle_text(
+            &mut session,
+            &request("remove", "deregister_corrupt_host", &deregister(&gone)),
+        );
+        assert!(removed.contains(r#""deregistered":true"#), "{removed}");
+
+        let replacement = format!(
+            r#"{{"host_name":"kept-host","package_path":"pkg/agent","package_hash":"{}","restart_policy":"never","desired_state":"stopped","revision":"{kept}"}}"#,
+            "22".repeat(32)
+        );
+        let replaced = api.handle_text(
+            &mut session,
+            &request("replace", "replace_corrupt_host", &replacement),
+        );
+        assert!(replaced.contains(r#""ok":true"#), "{replaced}");
+        // Now valid, so the same request cannot overwrite it again.
+        let again = api.handle_text(
+            &mut session,
+            &request("again", "replace_corrupt_host", &replacement),
+        );
+        assert!(again.contains(r#""code":"conflict""#), "{again}");
+        let listed = api.handle_text(&mut session, &request("list2", "list_hosts", "{}"));
+        assert!(!listed.contains("corrupt"), "{listed}");
+        assert!(listed.contains(r#""host_name":"kept-host""#), "{listed}");
+
+        for params in [
+            r#"{"host_name":"gone-host"}"#,
+            r#"{"host_name":"gone-host","revision":7}"#,
+            r#"{"host_name":"gone-host","revision":""}"#,
+        ] {
+            let rejected = api.handle_text(
+                &mut session,
+                &request("bad", "deregister_corrupt_host", params),
+            );
+            assert!(
+                rejected.contains(r#""code":"invalid_params""#),
+                "{rejected}"
+            );
+        }
+        // Each repair is its own authorization decision.
+        let operations = operations.lock().unwrap();
+        assert!(operations.contains(&Operation::DeregisterCorruptHost));
+        assert!(operations.contains(&Operation::ReplaceCorruptHost));
     }
 }

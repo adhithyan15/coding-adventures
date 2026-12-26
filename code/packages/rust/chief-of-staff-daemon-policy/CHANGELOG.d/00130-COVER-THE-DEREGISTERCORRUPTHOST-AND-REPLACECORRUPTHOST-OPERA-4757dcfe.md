@@ -1,0 +1,1 @@
+- Cover the `DeregisterCorruptHost` and `ReplaceCorruptHost` operations in the authorizer test (D18R R2d, #12138).

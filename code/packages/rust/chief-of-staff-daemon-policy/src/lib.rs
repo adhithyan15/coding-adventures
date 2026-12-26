@@ -555,6 +555,8 @@ mod tests {
             Operation::DeregisterHost,
             Operation::WireHostPipeline,
             Operation::UnwireHostPipeline,
+            Operation::DeregisterCorruptHost,
+            Operation::ReplaceCorruptHost,
         ] {
             assert!(policy.authorize(&session, operation).unwrap());
         }

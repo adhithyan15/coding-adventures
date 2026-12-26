@@ -131,6 +131,10 @@ impl HostSupervisor for FakeSupervisor {
         Ok(())
     }
 
+    fn is_active(&mut self, _host_name: &HostName) -> Result<bool, Self::Error> {
+        Ok(false)
+    }
+
     fn stop(&mut self, _host_name: &HostName) -> Result<(), Self::Error> {
         Ok(())
     }

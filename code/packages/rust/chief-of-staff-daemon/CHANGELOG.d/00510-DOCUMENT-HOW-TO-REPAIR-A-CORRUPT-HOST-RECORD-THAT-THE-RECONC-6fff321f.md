@@ -1,0 +1,1 @@
+- Document how to repair a corrupt host record that the reconcile log names, and give the test supervisor `is_active` (D18R R2d, #12138).
