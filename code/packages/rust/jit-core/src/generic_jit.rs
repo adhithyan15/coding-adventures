@@ -514,6 +514,12 @@ impl Backend for GenericCirJit {
         "generic-cir-jit"
     }
 
+    /// The opcodes follow each instruction's type (`i64` adds trap, `i8`
+    /// is range-checked); none reduces modulo 256 for a wrapping VM.
+    fn supports_u8_wrap(&self) -> bool {
+        false
+    }
+
     fn compile(&self, ir: &[CIRInstr]) -> Option<Vec<u8>> {
         // Resolve builtins used by this function to indices.  Only the
         // names that appear in `call_builtin` srcs get assigned indices,
