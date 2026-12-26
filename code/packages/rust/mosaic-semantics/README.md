@@ -45,7 +45,7 @@ literals.
 | An undeclared action class reads as `Irreversible`; of two declarations the riskier stays | `Node::with_action` |
 | Authored text only, unless the grant adds user or remote text | `TextClasses` |
 | A sensitive value, and `checked`, `selected`, `expanded` and `invalid`, are absent from the agent view | `SemanticTree::agent_view` |
-| Removing, replacing or renaming a node makes old ids stale; `rename` moves references along | `SemanticTree` |
+| Removing, replacing or renaming a node makes old ids stale. `rename` also stales everything that then reads differently, moves references along and returns the new ids | `SemanticTree` |
 | Every roster entry carries a semantics table, or the build fails | `Primitive::semantics` |
 
 The macros stop honest code from passing a cached or downloaded string off as

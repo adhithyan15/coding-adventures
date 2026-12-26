@@ -78,7 +78,10 @@ fn edits_preserve_the_invariants() {
                     None => Ok(()),
                 },
                 4 => match pick(a) {
-                    Some(id) => tree.rename(id, name).map(|new| issued.push(new)),
+                    Some(id) => tree.rename(id, name).map(|done| {
+                        issued.push(done.id);
+                        issued.extend(done.dependents.iter().map(|d| d.1));
+                    }),
                     None => Ok(()),
                 },
                 _ => match (pick(a), pick(b)) {
