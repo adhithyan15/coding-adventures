@@ -5,7 +5,7 @@
 mod v8_oracle_support;
 
 use v8_oracle_support::{
-    assert_all_valid, rejections, NodeProcess, OracleError, ScriptOutput, ScriptRunner,
+    assert_all_valid, check_emitted, rejections, NodeProcess, OracleError, ScriptOutput, ScriptRunner,
 };
 
 /// A runner that answers with canned output, or reports the tool missing.
@@ -64,4 +64,20 @@ fn the_real_engine_rejects_an_invalid_module() {
             assert_eq!(refused[0].name, "invalid");
         }
     }
+}
+
+#[test]
+fn a_missing_engine_is_logged_once_for_many_emitted_modules() {
+    let (mut log, once) = (Vec::new(), std::sync::Once::new());
+    for _ in 0..3 {
+        assert_eq!(check_emitted(&Fake(None), &mut log, &once, "column", &[0]), Ok(()));
+    }
+    assert_eq!(String::from_utf8(log).unwrap(), "not-run (tool missing: node): column\n");
+}
+
+#[test]
+fn an_emitted_module_the_engine_refuses_is_an_error() {
+    let once = std::sync::Once::new();
+    let answer = check_emitted(&Fake(Some("0\tbad\nchecked 1\n")), &mut Vec::new(), &once, "column", &[0]);
+    assert_eq!(answer, Err("bad".to_string()));
 }
