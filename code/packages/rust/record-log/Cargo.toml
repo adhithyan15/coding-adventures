@@ -1,0 +1,21 @@
+[package]
+name = "record-log"
+version = "0.1.0"
+edition = "2021"
+description = "A crash-safe, checksummed, append-only record log over an injected storage medium"
+license = "MIT"
+
+[features]
+default = []
+# `MemoryMedium` and `FaultyMedium`, the in-memory fakes.
+fake = ["dep:fault-plan"]
+
+[dependencies]
+fault-plan = { path = "../fault-plan", optional = true }
+
+[dev-dependencies]
+# The crate's own tests always need the fakes, so `cargo test -p record-log`
+# can never silently compile them out.
+record-log = { path = ".", features = ["fake"] }
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
+fault-plan = { path = "../fault-plan" }

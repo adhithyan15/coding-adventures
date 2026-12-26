@@ -1,0 +1,17 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/record-log",
+  "source_digest": "7b475b8abe5fb9b994ebeef768764e4da377c6826aa5fc62f50ce0c6bf74e570",
+  "manifest_digest": "688eae1b0f603cc4cbd7a000d1dec4c5d65571fe0670377ad3acd78c8a1b7202",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "crc32",
+      "signature": "pub fn crc32(data: &[u8]) -> u32",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}
