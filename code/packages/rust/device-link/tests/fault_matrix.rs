@@ -70,6 +70,8 @@ fn write_faults() {
         ),
         (LinkEffect::Busy, LinkError::Busy, 0),
         (LinkEffect::Os(32), LinkError::Os(32), 0),
+        (LinkEffect::AccessDenied, LinkError::AccessDenied, 0),
+        (LinkEffect::Protocol, LinkError::Protocol, 0),
         (SLOW, LinkError::Timeout, 0),
     ];
     for (effect, error, arrived) in cases {
@@ -95,6 +97,8 @@ fn read_faults() {
         (LinkEffect::Disconnect { after: 2 }, Ok(2)),
         (LinkEffect::Busy, Err(LinkError::Busy)),
         (LinkEffect::Os(5), Err(LinkError::Os(5))),
+        (LinkEffect::AccessDenied, Err(LinkError::AccessDenied)),
+        (LinkEffect::Protocol, Err(LinkError::Protocol)),
         (SLOW, Err(LinkError::Timeout)),
         (LinkEffect::ZeroLength, Ok(0)),
         (LinkEffect::Short { max: 1 }, Ok(1)),
@@ -113,6 +117,8 @@ fn close_faults_still_close() {
     for (effect, error) in [
         (LinkEffect::Timeout, LinkError::Timeout),
         (LinkEffect::Os(9), LinkError::Os(9)),
+        (LinkEffect::AccessDenied, LinkError::AccessDenied),
+        (LinkEffect::Protocol, LinkError::Protocol),
     ] {
         let clock = SimClock::new();
         let mut c = connector(clock.clone(), one(LinkOp::Close, effect));
@@ -130,6 +136,8 @@ fn connect_faults() {
         (LinkEffect::Timeout, ConnectError::Timeout),
         (LinkEffect::Busy, ConnectError::Busy),
         (LinkEffect::Os(1), ConnectError::Os(1)),
+        (LinkEffect::AccessDenied, ConnectError::AccessDenied),
+        (LinkEffect::IdentityChanged, ConnectError::IdentityChanged),
         (LinkEffect::Disconnect { after: 0 }, ConnectError::NotFound),
         (SLOW, ConnectError::Timeout),
     ];
@@ -160,7 +168,7 @@ fn packets(plan: Plan, clock: &SimClock) -> MemoryPacketLink {
 #[test]
 fn send_faults_through_the_stream_adapter() {
     // (effect on the second packet, error, packets the peer got)
-    let cases: [(LinkEffect, Option<LinkError>, &[&str]); 9] = [
+    let cases: [(LinkEffect, Option<LinkError>, &[&str]); 11] = [
         (LinkEffect::Timeout, Some(LinkError::Timeout), &["abcd"]),
         (
             LinkEffect::Partial { accept: 1 },
@@ -179,6 +187,12 @@ fn send_faults_through_the_stream_adapter() {
         ),
         (LinkEffect::Busy, Some(LinkError::Busy), &["abcd"]),
         (LinkEffect::Os(2), Some(LinkError::Os(2)), &["abcd"]),
+        (
+            LinkEffect::AccessDenied,
+            Some(LinkError::AccessDenied),
+            &["abcd"],
+        ),
+        (LinkEffect::Protocol, Some(LinkError::Protocol), &["abcd"]),
         (SLOW, Some(LinkError::Timeout), &["abcd"]),
         (LinkEffect::DropPacket, None, &["abcd"]),
         (LinkEffect::DuplicatePacket, None, &["abcd", "ef", "ef"]),
@@ -212,7 +226,7 @@ fn send_faults_through_the_stream_adapter() {
 
 #[test]
 fn recv_faults_through_the_stream_adapter() {
-    let cases: [(LinkEffect, Result<&str, LinkError>); 8] = [
+    let cases: [(LinkEffect, Result<&str, LinkError>); 10] = [
         (LinkEffect::Timeout, Err(LinkError::Timeout)),
         (
             LinkEffect::Disconnect { after: 0 },
@@ -220,6 +234,8 @@ fn recv_faults_through_the_stream_adapter() {
         ),
         (LinkEffect::Busy, Err(LinkError::Busy)),
         (LinkEffect::Os(3), Err(LinkError::Os(3))),
+        (LinkEffect::AccessDenied, Err(LinkError::AccessDenied)),
+        (LinkEffect::Protocol, Err(LinkError::Protocol)),
         (SLOW, Err(LinkError::Timeout)),
         (LinkEffect::ZeroLength, Ok("")),
         (LinkEffect::DropPacket, Ok("two")),

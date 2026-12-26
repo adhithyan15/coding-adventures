@@ -180,3 +180,52 @@ fn faults_around_a_binding_are_reported_and_recovered_from() {
     link.write(b"ok", Wait::NoWait).unwrap();
     assert_eq!(link.link.written(), b"ok");
 }
+
+/// An unannounced swap, injected through the plan: the bound connector refuses
+/// it every time it happens, and only the original device or a person's
+/// decision gets a link again.
+#[test]
+fn an_injected_swap_never_yields_a_link_to_another_device() {
+    let clock = SimClock::new();
+    let properties = LinkProperties {
+        direction: Direction::Bidirectional,
+        duplex: Duplex::Half,
+        delivery: Delivery::Acked,
+        epoch: 0,
+    };
+    let mine = Some(Fingerprint([1; 32]));
+    for device in [mine, None] {
+        let mut faults = FaultPlan::new();
+        for skip in [1, 0, 1] {
+            faults.queue_after(LinkOp::Connect, skip, LinkEffect::OtherDevice);
+        }
+        let c = clock.clone();
+        let inner = MemoryConnector::new(clock.clone(), faults, move |_| {
+            let mut link = MemoryLink::new(c.clone(), properties, FaultPlan::new());
+            link.set_fingerprint(device);
+            link
+        });
+        let mut bound = BoundConnector::new(inner, None);
+        assert!(bound.connect(Wait::NoWait).is_ok());
+        // Nameless devices cannot be bound, so bind to a name that is known.
+        bound.bind(mine);
+        let mut outcome = || bound.connect(Wait::NoWait).map(|l| l.fingerprint());
+        for _ in 0..2 {
+            assert!(outcome() == Err(ConnectError::IdentityChanged));
+        }
+        if device == mine {
+            // The original is back.
+            assert!(outcome() == Ok(mine));
+            assert!(outcome() == Err(ConnectError::IdentityChanged));
+            assert!(outcome() == Ok(mine));
+        } else {
+            // A device without a name never satisfies a binding: a visible,
+            // lasting refusal until a person forgets the binding.
+            for _ in 0..3 {
+                assert!(outcome() == Err(ConnectError::IdentityChanged));
+            }
+            bound.bind(None);
+            assert!(bound.connect(Wait::NoWait).is_ok());
+        }
+    }
+}

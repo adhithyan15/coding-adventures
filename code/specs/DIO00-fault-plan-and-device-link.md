@@ -229,6 +229,10 @@ pub enum LinkEffect {
     DropPacket,                     // packet link: send reports success, packet vanishes
     DuplicatePacket,                // packet link: peer sees it twice
     Os(i64),
+    AccessDenied,
+    Protocol,                       // the other end broke the transport's rules
+    IdentityChanged,                // connect only: the connector says so
+    OtherDevice,                    // connect only: an unannounced swap
 }
 pub struct MemoryLink { .. }        // was MemoryTransport
 pub struct MemoryPacketLink { .. }
@@ -243,14 +247,18 @@ impl MemoryLink {
     pub fn disconnect(&mut self);   // the device goes away
     pub fn is_open(&self) -> bool;
     pub fn unread(&self) -> usize;
+    pub fn set_fingerprint(&mut self, fingerprint: Option<Fingerprint>);
 }
+impl Identified for MemoryLink { .. }
 ```
 
 A `Slow` that passes the deadline becomes `Timeout`. A read with no data under
 `Wait::Until(t)` advances the clock to `t` and returns `Timeout`; under `NoWait`
 it returns `Ok(0)`. `Disconnect` reports `Progress::AtLeast(after)`; `Partial`
 reports `Exact(accept)`, both clamped to the bytes offered. `Slow` under
-`NoWait` is `Timeout`. An effect that does not apply to an operation is a
+`NoWait` is `Timeout`. `AccessDenied` and `Protocol` move nothing and leave the
+link alive (on `connect`, `Protocol` is a no-op). `OtherDevice` hands out a link
+whose fingerprint differs from the one it would have had. An effect that does not apply to an operation is a
 no-op. Capacity: 32 MiB written; beyond it `TooLarge`; a packet link also keeps
 at most 65,536 packets.
 

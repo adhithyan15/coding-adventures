@@ -10,11 +10,17 @@
 //! | `Partial` | `accept` bytes, then `Timeout` (a packet: none) | no effect |
 //! | `Disconnect` | `after` bytes, then dead | up to `after` bytes, then dead |
 //! | `Busy`, `Os` | error, nothing moved | error, nothing moved |
+//! | `AccessDenied`, `Protocol` | error, nothing moved | error, nothing moved |
 //! | `Slow` | time passes; past the deadline it is `Timeout` | the same |
 //! | `ZeroLength` | no effect | `Ok(0)` |
 //! | `Short` | no effect | at most `max` bytes (packet: no effect) |
 //! | `DropPacket` | packet link: "sent", but vanishes | packet link: one lost |
 //! | `DuplicatePacket` | packet link: arrives twice | packet link: delivered twice |
+//!
+//! `connect` takes `Timeout`, `Busy`, `Os`, `Slow`, `AccessDenied`,
+//! `Disconnect` (not found) and two faults of its own: `IdentityChanged`, the
+//! connector saying so itself, and `OtherDevice`, a swap nobody announces,
+//! which only a [`BoundConnector`](crate::BoundConnector) notices.
 
 use alloc::collections::VecDeque;
 use alloc::vec::Vec;
@@ -24,8 +30,8 @@ use fault_plan::FaultPlan;
 use mono_clock::{MonoClock, SimClock, Wait};
 
 use crate::{
-    ByteLink, ConnectError, Connector, Direction, LinkError, LinkProperties, PacketLink, Progress,
-    WriteError,
+    ByteLink, ConnectError, Connector, Direction, Fingerprint, Identified, LinkError,
+    LinkProperties, PacketLink, Progress, WriteError,
 };
 
 /// The most bytes a fake keeps in one direction.
@@ -48,15 +54,29 @@ pub enum LinkOp {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum LinkEffect {
     Timeout,
-    Partial { accept: usize },
-    Disconnect { after: usize },
+    Partial {
+        accept: usize,
+    },
+    Disconnect {
+        after: usize,
+    },
     Busy,
     Slow(Duration),
     ZeroLength,
-    Short { max: usize },
+    Short {
+        max: usize,
+    },
     DropPacket,
     DuplicatePacket,
     Os(i64),
+    /// The host no longer allows this.
+    AccessDenied,
+    /// The other end broke the transport's rules.
+    Protocol,
+    /// `connect` only: a device answered, but not the expected one.
+    IdentityChanged,
+    /// `connect` only: a link to a device with another fingerprint.
+    OtherDevice,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -120,6 +140,8 @@ impl Core {
             }
             Some(LinkEffect::Busy) => Err(LinkError::Busy),
             Some(LinkEffect::Os(code)) => Err(LinkError::Os(code)),
+            Some(LinkEffect::AccessDenied) => Err(LinkError::AccessDenied),
+            Some(LinkEffect::Protocol) => Err(LinkError::Protocol),
             Some(LinkEffect::Slow(by)) => {
                 // A non-blocking attempt cannot take long: it just fails.
                 if wait == Wait::NoWait {
@@ -156,6 +178,8 @@ impl Core {
         match effect {
             Some(LinkEffect::Timeout) => Err(LinkError::Timeout),
             Some(LinkEffect::Os(code)) => Err(LinkError::Os(code)),
+            Some(LinkEffect::AccessDenied) => Err(LinkError::AccessDenied),
+            Some(LinkEffect::Protocol) => Err(LinkError::Protocol),
             _ => Ok(()),
         }
     }
@@ -166,6 +190,7 @@ pub struct MemoryLink {
     core: Core,
     incoming: VecDeque<u8>,
     written: Vec<u8>,
+    fingerprint: Option<Fingerprint>,
 }
 
 impl MemoryLink {
@@ -178,7 +203,13 @@ impl MemoryLink {
             core: Core::new(clock, properties, faults),
             incoming: VecDeque::new(),
             written: Vec::new(),
+            fingerprint: None,
         }
+    }
+
+    /// Which device this link says is on the other end.
+    pub fn set_fingerprint(&mut self, fingerprint: Option<Fingerprint>) {
+        self.fingerprint = fingerprint;
     }
 
     /// Bytes the "device" says. Anything beyond [`CAPACITY`] is dropped.
@@ -299,6 +330,12 @@ impl ByteLink for MemoryLink {
 
     fn close(&mut self) -> Result<(), LinkError> {
         self.core.close()
+    }
+}
+
+impl Identified for MemoryLink {
+    fn fingerprint(&self) -> Option<Fingerprint> {
+        self.fingerprint
     }
 }
 
@@ -474,6 +511,7 @@ impl<F: FnMut(u32) -> MemoryLink> Connector for MemoryConnector<F> {
         if wait.is_expired(self.clock.now()) {
             return Err(ConnectError::Timeout);
         }
+        let mut swapped = false;
         match self.faults.next(LinkOp::Connect) {
             Some(LinkEffect::Timeout) => {
                 if let Wait::Until(t) = wait {
@@ -483,6 +521,9 @@ impl<F: FnMut(u32) -> MemoryLink> Connector for MemoryConnector<F> {
             }
             Some(LinkEffect::Busy) => return Err(ConnectError::Busy),
             Some(LinkEffect::Os(code)) => return Err(ConnectError::Os(code)),
+            Some(LinkEffect::AccessDenied) => return Err(ConnectError::AccessDenied),
+            Some(LinkEffect::IdentityChanged) => return Err(ConnectError::IdentityChanged),
+            Some(LinkEffect::OtherDevice) => swapped = true,
             Some(LinkEffect::Disconnect { .. }) => return Err(ConnectError::NotFound),
             Some(LinkEffect::Slow(by)) => {
                 if wait == Wait::NoWait {
@@ -502,6 +543,12 @@ impl<F: FnMut(u32) -> MemoryLink> Connector for MemoryConnector<F> {
             .ok_or(ConnectError::Unsupported)?;
         let mut link = (self.make)(epoch);
         link.core.properties.epoch = epoch;
+        if swapped {
+            // Any value unlike the one the device would have given.
+            let mut other = link.fingerprint.map_or([0; 32], |f| f.0);
+            other[0] ^= 0xff;
+            link.fingerprint = Some(Fingerprint(other));
+        }
         self.last_epoch = epoch;
         Ok(link)
     }

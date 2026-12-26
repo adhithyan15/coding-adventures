@@ -28,7 +28,7 @@ fn byte(input: &mut &[u8]) -> u8 {
 }
 
 fn effect(input: &mut &[u8]) -> LinkEffect {
-    let kind = byte(input) % 10;
+    let kind = byte(input) % 12;
     let n = match byte(input) {
         255 => usize::MAX,
         n => usize::from(n % 12),
@@ -43,6 +43,8 @@ fn effect(input: &mut &[u8]) -> LinkEffect {
         6 => LinkEffect::Short { max: n },
         7 => LinkEffect::DropPacket,
         8 => LinkEffect::DuplicatePacket,
+        9 => LinkEffect::AccessDenied,
+        10 => LinkEffect::Protocol,
         _ => LinkEffect::Os(n as i64),
     }
 }

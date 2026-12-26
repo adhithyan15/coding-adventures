@@ -65,12 +65,13 @@ new one with a larger epoch.
 
 | Operation | Injected | Handling | Recovery |
 |---|---|---|---|
-| write | timeout, partial, disconnect, busy, OS error, slow | typed `WriteError` with honest progress; no retry | same link, or reconnect |
-| read | timeout, disconnect (with and without bytes), busy, OS, slow, zero length, short | typed error, `Ok(0)` or fewer bytes | same link, or reconnect |
-| close | timeout, OS error | error returned, link closed anyway; second close `Ok` | new link |
-| connect | timeout, busy, OS, not found, slow | typed `ConnectError`, no epoch used | next connect |
-| send (second packet) | timeout, partial, disconnect before and after, busy, OS, slow, drop, duplicate | `AtLeast(whole packets before)`; drop and duplicate are silent, as on real packet links | same link, or a new one |
-| recv | timeout, disconnect, busy, OS, slow, zero length, drop, duplicate | typed error or the surviving packet | same link, or a new one |
+| write | timeout, partial, disconnect, busy, OS error, access denied, protocol, slow | typed `WriteError` with honest progress; no retry | same link, or reconnect |
+| read | timeout, disconnect (with and without bytes), busy, OS, access denied, protocol, slow, zero length, short | typed error, `Ok(0)` or fewer bytes | same link, or reconnect |
+| close | timeout, OS error, access denied, protocol | error returned, link closed anyway; second close `Ok` | new link |
+| connect | timeout, busy, OS, access denied, identity changed, not found, slow | typed `ConnectError`, no epoch used | next connect |
+| send (second packet) | timeout, partial, disconnect before and after, busy, OS, access denied, protocol, slow, drop, duplicate | `AtLeast(whole packets before)`; drop and duplicate are silent, as on real packet links | same link, or a new one |
+| recv | timeout, disconnect, busy, OS, access denied, protocol, slow, zero length, drop, duplicate | typed error or the surviving packet | same link, or a new one |
+| connect, bound | another device answers without saying (`OtherDevice`), named or nameless | `IdentityChanged`, nothing read or written | only the original device, or a person rebinding (`tests/bound.rs`) |
 
 Silent packet loss and duplication cannot be detected at this layer: the
 protocol above must number or acknowledge.
@@ -136,5 +137,5 @@ CWE-191 and 1284 are covered by rows 190 and 20, CWE-770 by row 400.
 `tests/properties.rs` (E3, fixed seeds), `tests/fault_matrix.rs`,
 `tests/fuzz_targets.rs` (100,000 byte-decoded sequences), `tests/hostile.rs`,
 `tests/bound.rs` and `tests/surface.rs`. Measured with cargo-llvm-cov over
-`src/`: 98.6% of lines, 95.7% of branches (nightly). `BUILD` does not gate on
+`src/`: 97.8% of lines, 94.4% of branches (nightly), as summarised. `BUILD` does not gate on
 coverage.

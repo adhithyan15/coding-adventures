@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/device-link",
-  "source_digest": "ce43adba067aa853b99954c83eb904b0b6324aecf92838353394160cbf34774f",
+  "source_digest": "2e66fb400926d65078d0f5d5c8b5ecf89934fa36dd5f6f34b3d36d79ac7db5b8",
   "manifest_digest": "723030fc5a6d4ae2d912b9fd15881eeb647b1e22a1afacf474299c582b2ccf89",
   "declared_effects": [],
   "entry_points": [
