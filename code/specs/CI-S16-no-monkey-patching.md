@@ -129,7 +129,10 @@ preload's.
 
 **What the pins do not cover.** Every value the preload installs comes from
 `dom-env`'s built output, which `check-realm` does not pin; neither are the
-compiler's settings or the built copies of the two pinned files. Those rest on
+compiler's settings (`tsconfig.json`) or the built copies of the two pinned
+files; nor are `bin/cli.mjs`, which could add an earlier `--import`, and the
+package's `BUILD` files. `cli.mjs` is code-owned but unpinned;
+`BUILD`, `BUILD_windows` and `tsconfig.json` are neither. Those rest on
 ordinary review and the build.
 
 **Still forbidden:**
