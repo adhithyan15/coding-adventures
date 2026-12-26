@@ -184,6 +184,12 @@ pub struct HttpClient {
     /// The User-Agent header sent with every request.
     /// Default: "Venture/0.1".
     pub user_agent: String,
+
+    /// 1xx responses accepted before the final one. Default: 8.
+    pub max_interim_responses: usize,
+
+    /// Deadline for the whole call, redirects included. Default: 300 s.
+    pub total_timeout: Duration,
 }
 
 impl HttpClient {
@@ -197,21 +203,29 @@ impl HttpClient {
     pub fn get(&self, url: &str) -> Result<HttpResponse, HttpClientError>;
 
     /// As `get` and `post_form`, over connections opened by `connector`.
-    pub fn get_with(&self, connector: &dyn Connector, url: &str)
-        -> Result<HttpResponse, HttpClientError>;
-    pub fn post_form_with(&self, connector: &dyn Connector, url: &str, body: &[u8])
-        -> Result<HttpResponse, HttpClientError>;
+    pub fn get_with(&self, connector: &dyn Connector, clock: &dyn Clock,
+        url: &str) -> Result<HttpResponse, HttpClientError>;
+    pub fn post_form_with(&self, connector: &dyn Connector, clock: &dyn Clock,
+        url: &str, body: &[u8]) -> Result<HttpResponse, HttpClientError>;
+
+    /// Refuse a setting outside its range (see Limits).
+    pub fn validate(&self) -> Result<(), HttpClientError>;
 }
 
 /// The only operations the client needs from a byte stream. There is no
 /// shutdown: a client written against this trait cannot half-close.
+/// `read_chunk` returns what has arrived, at most `max_bytes`; empty means
+/// end of stream.
 pub trait Connection {
     fn write_all(&mut self, data: &[u8]) -> Result<(), TcpError>;
     fn flush(&mut self) -> Result<(), TcpError>;
-    fn read_until_limit(&mut self, delimiter: u8, max_bytes: usize)
-        -> Result<Vec<u8>, TcpError>;
-    fn read_exact(&mut self, n: usize) -> Result<Vec<u8>, TcpError>;
     fn read_chunk(&mut self, max_bytes: usize) -> Result<Vec<u8>, TcpError>;
+}
+
+/// A monotonic clock. `SystemClock` is the implementation `get` and
+/// `post_form` use.
+pub trait Clock {
+    fn now(&self) -> Duration;
 }
 
 /// Opens one `Connection` per request. `TcpConnector` is the `tcp-client`
@@ -252,8 +266,51 @@ pub enum HttpClientError {
     /// A response exceeded the configured head or body bound.
     ResponseHeadTooLarge { limit: usize },
     ResponseBodyTooLarge { limit: usize },
+
+    /// Also: InvalidConfig, UrlTooLong, InvalidStatusLine,
+    /// InvalidContentLength, UnsupportedProtocolSwitch,
+    /// TooManyInterimResponses, TransportOverrun, DeadlineExceeded,
+    /// and the request-validation errors.
 }
 ```
+
+## Response Rules
+
+* The status line is exactly `HTTP/1.x SP 3DIGIT`, followed by a space or the
+  line end, with a status from 100 to 599.
+* `Content-Length` is digits only and every repeat is identical (RFC 9112
+  §6.3). Otherwise the response is refused.
+* `1xx` responses other than 101 are read and discarded (RFC 9110 §15.2), at
+  most `max_interim_responses` of them; all heads share `max_head_bytes`.
+  `101` is refused: the client never sends `Upgrade`.
+* The body is read in pieces of at most 8 KiB. A declared length allocates
+  nothing up front.
+
+## Limits
+
+| Setting | Default | Accepted range |
+|---------|---------|----------------|
+| `max_redirects` | 5 | 0 to 20 |
+| `max_head_bytes` | 64 KiB | 1 byte to 1 MiB |
+| `max_body_bytes` | 64 MiB | 0 to 1 GiB |
+| `max_interim_responses` | 8 | 0 to 32 |
+| `user_agent` | `Venture/0.1` | at most 1024 bytes |
+| `total_timeout`, connect, read and write timeouts | 300 s, 30 s | over 0, at most 1 h; read and write timeouts may not be absent |
+| socket `buffer_size` | 8 KiB | 1 byte to 1 MiB |
+| URL, given or redirected to | | at most 64 KiB |
+
+The deadline is checked before every connect, write, flush and read, and each
+socket timeout is cut to the time left at connect. One operation under way can
+overrun by at most its own timeout. Name resolution has no timeout (#23098).
+
+## Capabilities
+
+`get` and `post_form` resolve names, open TCP connections and read the
+monotonic clock; `required_capabilities.json` declares this. `get_with` and
+`post_form_with` receive all three. Where to connect is the injected
+`Connector`'s decision: it sees the host and port of every hop.
+
+The formal contract is [http1-client.warrant](http1-client.warrant).
 
 ## Testing Strategy
 
