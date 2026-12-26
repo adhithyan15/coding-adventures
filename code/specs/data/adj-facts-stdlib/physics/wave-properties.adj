@@ -77,13 +77,14 @@
 %     (OpenStax, Physics — Rice University open textbook)
 %     "Period—time it takes for one wave cycle to complete"
 %
-% An ADJ `table` carries ONE provenance envelope, so the `source`/`locator`/
-% `trust` below hold the single cleanest span: the OpenStax statement that fixes
-% the first row (wavelength → distance_between_identical_parts). Every OTHER
-% row's per-fact source and verbatim span is listed above, so each definition
-% remains independently checkable. All four rows come from the same OpenStax
-% Physics page — a peer-reviewed open textbook (a teaching summary), so `trust
-% consensus`.
+% An ADJ `table` has one envelope `source`; further sentences belong in `cites`
+% clauses, and a row may carry its own `{ … }` block (ADJ-TABLES RS-5e). Here,
+% the `source`/`locator`/`trust` below hold the single cleanest span: the
+% OpenStax statement that fixes the first row (wavelength →
+% distance_between_identical_parts). Every OTHER row's per-fact source and
+% verbatim span is listed above, so each definition remains independently
+% checkable. All four rows come from the same OpenStax Physics page — a
+% peer-reviewed open textbook (a teaching summary), so `trust consensus`.
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

@@ -20,5 +20,5 @@ import "magnet-poles.adj"
 ? magnet_pole_interaction(opposite_poles, $Out)  % expect attract
 ? magnet_pole_interaction(north_to_north, $Out)  % expect repel
 ? magnet_pole_interaction(north_to_south, $Out)  % expect attract
-? magnet_pole_interaction($P, attract)           % expect opposite_poles — reverse recall
+? magnet_pole_interaction($P, attract)           % expect opposite_poles and north_to_south — reverse recall
 ? magnet_pole_interaction(single_pole, $Out)     % expect abstain — not a pole pairing

@@ -22,7 +22,7 @@
     "@coding-adventures/forme-aot-css-slicer": "file:../forme-aot-css-slicer",
     "@coding-adventures/forme-aot-meta-link-tags": "file:../forme-aot-meta-link-tags",
     "@coding-adventures/forme-aot-rss-discovery-link": "file:../forme-aot-rss-discovery-link",
-    "parse5": "^7.3.0"
+    "parse5": "^8.1.1"
   },
   "devDependencies": {
     "@coding-adventures/test-bootstrap": "file:../test-bootstrap",

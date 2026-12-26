@@ -1,0 +1,1 @@
+- Flattened supervisor drain run summaries for host logs and scheduler loops.

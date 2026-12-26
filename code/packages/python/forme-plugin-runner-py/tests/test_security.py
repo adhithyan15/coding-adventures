@@ -1,16 +1,24 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import io
 import os
 import select
 import subprocess
 import sys
 import time
+from collections.abc import Callable, Coroutine
 from pathlib import Path
 from typing import Any
 
-import pytest
+from coding_adventures_test_bootstrap import (
+    Suite,
+    parametrize,
+    raises,
+    register_namespace,
+    run_main,
+)
 
 from forme_plugin_runner import define_stage
 from forme_plugin_runner.peer import Peer, ProtocolError, RpcFault, _rpc_error
@@ -62,7 +70,7 @@ def test_stage_metadata_refuses_legacy_kernel_api() -> None:
     async def legacy(value: Any, _config: Any, _context: Any) -> Any:
         return value
 
-    with pytest.raises(ProtocolError, match="stage metadata is invalid"):
+    with raises(ProtocolError, match="stage metadata is invalid"):
         _validate_stage(legacy)
 
 
@@ -70,14 +78,14 @@ async def test_stream_failure_discards_buffered_values_and_wakes_reader() -> Non
     stream = StreamInput(2, 128)
     await stream.push({"stale": True})
     await stream.fail(RuntimeError("stop"))
-    with pytest.raises(RuntimeError, match="stop"):
+    with raises(RuntimeError, match="stop"):
         await stream.__anext__()
 
     empty = StreamInput(2, 128)
     blocked = asyncio.create_task(empty.__anext__())
     await asyncio.sleep(0)
     await empty.fail(RuntimeError("stop"))
-    with pytest.raises(RuntimeError, match="stop"):
+    with raises(RuntimeError, match="stop"):
         await blocked
 
 
@@ -139,28 +147,28 @@ async def test_capability_retirement_requires_ack_and_retains_failed_tombstone()
     failed.peer = failed_peer  # type: ignore[assignment]
     failed.capability_input_ids.add(702)
     failed.inputs[702] = StreamInput(1, 128)
-    with pytest.raises(ProtocolError, match="no acknowledgement"):
+    with raises(ProtocolError, match="no acknowledgement"):
         await failed._close_capability_stream(12, 702, True)
     assert 702 in failed.retiring_capability_input_ids
     assert isinstance(failed_peer.failed_with, ProtocolError)
 
     for method in ("stream.value", "stream.end", "stream.error"):
         await failed.notification(method, {"streamId": 702, "value": "late"})
-    with pytest.raises(RpcFault, match="PROTOCOL_VIOLATION"):
+    with raises(RpcFault, match="PROTOCOL_VIOLATION"):
         await failed.notification("stream.unknown", {"streamId": 702})
 
 
 async def test_peer_budgets_outgoing_work_and_rejects_boolean_error_codes() -> None:
     peer = _peer(max_outgoing_notifications=1)
     peer.notify_nowait("log", {"message": "one"})
-    with pytest.raises(ProtocolError, match="too many"):
+    with raises(ProtocolError, match="too many"):
         peer.notify_nowait("log", {"message": "two"})
     await peer.drain_notifications()
 
     request = asyncio.create_task(peer.request("ctx.env.get", {}))
     await asyncio.sleep(0)
     await peer._receive({"jsonrpc": "2.0", "id": -1, "error": {"code": True, "message": "bad"}})
-    with pytest.raises(ProtocolError, match="malformed"):
+    with raises(ProtocolError, match="malformed"):
         await request
 
 
@@ -181,7 +189,7 @@ async def test_peer_rejects_excess_concurrent_host_requests() -> None:
         on_notification=_notification,
     )
     await peer._receive({"jsonrpc": "2.0", "id": 1, "method": "one", "params": {}})
-    with pytest.raises(ProtocolError, match="too many"):
+    with raises(ProtocolError, match="too many"):
         await peer._receive({"jsonrpc": "2.0", "id": 2, "method": "two", "params": {}})
     gate.set()
     await asyncio.gather(*tuple(peer._answers))
@@ -202,7 +210,7 @@ async def test_notification_drain_tracks_every_task_before_raising() -> None:
     await asyncio.sleep(0)
     assert not draining.done()
     gate.set()
-    with pytest.raises(ProtocolError, match="first"):
+    with raises(ProtocolError, match="first"):
         await draining
     assert not peer._outgoing
 
@@ -232,7 +240,7 @@ async def test_strict_params_and_lifecycle_hooks() -> None:
 
     state = RunnerState(stage, "lifecycle", None, 2, 128)
     state.peer = _peer()
-    with pytest.raises(ProtocolError, match="must be an object"):
+    with raises(ProtocolError, match="must be an object"):
         await state.request(1, "handshake", [])
     await state.request(
         2,
@@ -280,7 +288,7 @@ async def test_cancellation_closes_blocked_output_iterator() -> None:
     )
     await asyncio.sleep(0)
     state.cancel("stop")
-    with pytest.raises(RpcFault) as failure:
+    with raises(RpcFault) as failure:
         await running
     assert failure.value.code == -32800
     assert closed.is_set()
@@ -293,8 +301,7 @@ def test_unexpected_errors_are_redacted() -> None:
     }
 
 
-@pytest.mark.parametrize("active", [False, True])
-def test_runner_exits_after_termination_signal(active: bool) -> None:
+def check_runner_exits_after_termination_signal(active: bool) -> None:
     fixture = Path(__file__).with_name("fixture.py")
     process = subprocess.Popen(
         [sys.executable, str(fixture), "conformance", "-", "single"],
@@ -358,3 +365,43 @@ def test_runner_exits_after_termination_signal(active: bool) -> None:
         if process.poll() is None:
             process.kill()
             process.wait(timeout=2)
+
+
+def _namespace_with_sync_tests() -> dict[str, Any]:
+    """Return ``globals()`` with every ``async def test_*`` run to completion.
+
+    ``register_namespace`` calls each test body and does not await it, so a bare
+    coroutine function would "pass" without executing.  Each coroutine test is
+    therefore wrapped in ``asyncio.run`` -- a fresh event loop per test, exactly
+    what the per-test loop of the async plugin it replaces provided.
+    """
+    namespace = dict(globals())
+    for name, obj in list(namespace.items()):
+        if name.startswith("test_") and inspect.iscoroutinefunction(obj):
+            namespace[name] = _run_sync(obj)
+    return namespace
+
+
+def _run_sync(test: Callable[[], Coroutine[Any, Any, None]]) -> Callable[[], None]:
+    def run() -> None:
+        asyncio.run(test())
+
+    return run
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all security tests into ``suite``."""
+    register_namespace(suite, "security", _namespace_with_sync_tests())
+    parametrize(
+        suite,
+        "security/test_runner_exits_after_termination_signal",
+        [False, True],
+        check_runner_exits_after_termination_signal,
+        ids=["inactive", "active"],
+    )
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

@@ -137,10 +137,12 @@ needed.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from typing import Any
 
 from grammar_tools import (
+    MAX_RELEX_PAIRS,
     Alternation,
     GrammarRule,
     Group,
@@ -149,6 +151,7 @@ from grammar_tools import (
     OneOrMoreRepetition,
     ParserGrammar,
     PositiveLookahead,
+    RelexRule,
     Repetition,
     RuleReference,
     SeparatedRepetition,
@@ -158,6 +161,15 @@ from grammar_tools import (
     Optional as OptionalElement,
 )
 from lexer import Token, TokenType
+
+from lang_parser.relex import LazyState, RelexEntry, RelexStats
+from lang_parser.token_source import (
+    LexerTokenSource,
+    ResumableLexer,
+    TokenSourceError,
+    is_eof,
+    token_has_type,
+)
 
 # A grammar element is any node in the EBNF rule tree.
 GrammarElement = (
@@ -247,8 +259,158 @@ class GrammarParseError(Exception):
 
 
 # =============================================================================
+# F12: THE REFUSALS OF A LAZY PARSE
+# =============================================================================
+#
+# A parser built with ``GrammarParser.with_lexer`` can fail in ways a parser
+# over a token list cannot: it re-reads tokens, so it can run out of its
+# re-read allowance, and it drives a lexer, which can fail. Each refusal is a
+# ``GrammarParseError`` subclass (so code that catches parse errors keeps
+# working) whose message starts with a fixed text, the same text as the Go
+# port's ``ErrRelexLimit`` and its neighbours:
+#
+#   error                     message starts with
+#   ------------------------  ------------------------------------------------
+#   RelexLimitError           re-lex limit exceeded; ...    (N attempts)
+#   RelexBudgetError          re-lex work budget exceeded; ... (spent > budget)
+#   LexerFailedError          the lexer failed: <the lexer's message>
+#   LazyParserReusedError     this parser already ran; ...
+#   LazyPreParseHooksError    pre-parse hooks need the whole token list; ...
+#   InputDoesNotLexError      the input does not lex to its end
+#
+# The first two fail CLOSED: over a limit the parse stops with an error,
+# never with a guess.
+
+RELEX_LIMIT_MESSAGE = "re-lex limit exceeded; the input is too ambiguous to parse"
+RELEX_BUDGET_MESSAGE = (
+    "re-lex work budget exceeded; the input is too ambiguous to parse"
+)
+LEXER_FAILED_MESSAGE = "the lexer failed"
+LAZY_PARSER_REUSED_MESSAGE = (
+    "this parser already ran; build a new one with GrammarParser.with_lexer"
+)
+LAZY_PRE_PARSE_HOOKS_MESSAGE = (
+    "pre-parse hooks need the whole token list; a parser built with "
+    "GrammarParser.with_lexer reads tokens lazily"
+)
+INPUT_DOES_NOT_LEX_MESSAGE = "the input does not lex to its end"
+
+
+class _LazyRefusal(GrammarParseError):
+    """Base of the F12 refusals: a fixed message plus an optional detail.
+
+    Attributes:
+        detail: The part after the fixed text (an attempt count, the work
+            spent against the budget, the lexer's message), or None.
+    """
+
+    base_message = ""
+
+    def __init__(self, detail: str | None = None, token: Token | None = None) -> None:
+        self.detail = detail
+        message = self.base_message
+        if detail is not None:
+            message = self._with_detail(message, detail)
+        super().__init__(message, token)
+
+    @staticmethod
+    def _with_detail(message: str, detail: str) -> str:
+        return f"{message} ({detail})"
+
+
+class RelexLimitError(_LazyRefusal):
+    """More re-read attempts than the cap allows (detail: "N attempts")."""
+
+    base_message = RELEX_LIMIT_MESSAGE
+
+
+class RelexBudgetError(_LazyRefusal):
+    """Re-reading cost more than the work budget (detail: "spent > budget")."""
+
+    base_message = RELEX_BUDGET_MESSAGE
+
+
+class LexerFailedError(_LazyRefusal):
+    """The lexer raised, or broke its contract; its message follows."""
+
+    base_message = LEXER_FAILED_MESSAGE
+
+    @staticmethod
+    def _with_detail(message: str, detail: str) -> str:
+        return f"{message}: {detail}"
+
+
+class LazyParserReusedError(_LazyRefusal):
+    """``parse()`` called twice on a lazy parser, which reads its lexer once."""
+
+    base_message = LAZY_PARSER_REUSED_MESSAGE
+
+
+class LazyPreParseHooksError(_LazyRefusal):
+    """Pre-parse hooks need the whole token list, which a lazy parse never has."""
+
+    base_message = LAZY_PRE_PARSE_HOOKS_MESSAGE
+
+
+class InputDoesNotLexError(_LazyRefusal):
+    """The stream ended at text that does not lex, not at EOF."""
+
+    base_message = INPUT_DOES_NOT_LEX_MESSAGE
+
+
+class _Refused(Exception):
+    """Carries a refusal out of the parse, past every rule.
+
+    Deliberately NOT a ``GrammarParseError``: the rule-reference matcher
+    catches those as "this rule did not match" and tries the next
+    alternative, which would turn "stop, over the budget" into "keep
+    going". ``parse()`` unwraps it.
+    """
+
+    def __init__(self, error: GrammarParseError) -> None:
+        super().__init__(str(error))
+        self.error = error
+
+
+# =============================================================================
 # HELPER: TOKEN TYPE NAME EXTRACTION
 # =============================================================================
+
+
+# =============================================================================
+# F12: LEX_ERROR TOKENS ARE NEVER CONSUMED
+# =============================================================================
+#
+# The grammar lexer's one-token-at-a-time API (``GrammarLexer.next_token``,
+# F12) does not raise on text it cannot lex. It returns a token of type
+# ``"LEX_ERROR"`` instead (one character, or a whole reserved word), so that
+# a wrong guess about a context-dependent token fails the parse only if the
+# parser actually needs that text. Every later token is EOF.
+#
+# That design is sound only if NO grammar element ever accepts a LEX_ERROR.
+# Two elements could:
+#
+# - a **literal** (``"enum"``) matches by text alone, so with ``enum``
+#   reserved, ``x.enum`` would parse with the error token standing in for
+#   the keyword;
+# - a **token reference** matches by type name, so a grammar that happens to
+#   name a token ``LEX_ERROR`` would accept one.
+#
+# Both refuse it below. Since nothing can step over a LEX_ERROR, the EOF the
+# lexer returns after it is unreachable, so it can never count as a
+# successful end of input either: ``parse()`` stops in front of the
+# LEX_ERROR and reports it.
+#
+# The value equals ``lexer.LEX_ERROR_TYPE_NAME``. It is spelled out here so
+# that this module still imports against a lexer that predates F12; a test
+# pins the two together.
+
+LEX_ERROR_TYPE_NAME = "LEX_ERROR"
+
+
+def _is_lex_error(token: Token) -> bool:
+    """True if ``token`` is an F12 LEX_ERROR, which no element may consume."""
+    return _token_type_name(token) == LEX_ERROR_TYPE_NAME
 
 
 def _token_type_name(token: Token) -> str:
@@ -352,6 +514,16 @@ class GrammarParser:
         self._pre_parse_hooks: list[Callable[[list[Token]], list[Token]]] = []
         self._post_parse_hooks: list[Callable[[ASTNode], ASTNode]] = []
 
+        # F12: set by ``with_lexer`` for a parser that lexes as it goes;
+        # None for a parser over a token list, whose code path never looks
+        # at any of these.
+        self._lazy: LazyState | None = None
+        self._lazy_used = False
+        # Test knob: drop every finished memo entry on each accepted re-read
+        # and each undo, instead of the precise invalidation (see
+        # ``LazyState.wipe``). Sound but slow; tests compare the two.
+        self._relex_conservative_memo = False
+
     def add_pre_parse(self, hook: Callable[[list[Token]], list[Token]]) -> None:
         """Register a token transform to run before parsing.
 
@@ -409,7 +581,17 @@ class GrammarParser:
             return any(self._element_references_newline(e) for e in element.elements)
         if isinstance(element, Alternation):
             return any(self._element_references_newline(c) for c in element.choices)
-        if isinstance(element, (Repetition, OptionalElement, Group, PositiveLookahead, NegativeLookahead, OneOrMoreRepetition)):
+        if isinstance(
+            element,
+            (
+                Repetition,
+                OptionalElement,
+                Group,
+                PositiveLookahead,
+                NegativeLookahead,
+                OneOrMoreRepetition,
+            ),
+        ):
             return self._element_references_newline(element.element)
         if isinstance(element, SeparatedRepetition):
             return (
@@ -443,6 +625,10 @@ class GrammarParser:
             GrammarParseError: If the grammar has no rules, the input doesn't
                 match, or there are unconsumed tokens.
         """
+        # F12: a parser built with with_lexer has its own entry point.
+        if self._lazy is not None:
+            return self._parse_lazy()
+
         # Stage 1: Pre-parse hooks transform the token list.
         # Common use cases: token disambiguation, injecting synthetic tokens.
         # Each hook is list[Token] → list[Token].
@@ -738,7 +924,9 @@ class GrammarParser:
                     self._pos += 1
                     token = self._current()
 
-            if token.value == element.value:
+            # F12: a LEX_ERROR carries the raw text, which can equal the
+            # literal (a reserved word); it must still never match.
+            if token.value == element.value and not _is_lex_error(token):
                 self._pos += 1
                 return [token]
             self._record_failure(f'"{element.value}"')
@@ -828,6 +1016,12 @@ class GrammarParser:
                 self._pos += 1
                 token = self._current()
 
+        # F12: a LEX_ERROR is never consumed, not even by a reference that
+        # names it (see "LEX_ERROR TOKENS ARE NEVER CONSUMED" above).
+        if _is_lex_error(token):
+            self._record_failure(element.name)
+            return None
+
         # Get the type name of the current token.
         type_name = _token_type_name(token)
 
@@ -849,6 +1043,544 @@ class GrammarParser:
             pass
 
         self._record_failure(element.name)
+        return None
+
+    # =========================================================================
+    # F12: LAZY LEXING AND RE-READING
+    # =========================================================================
+    #
+    # Everything below runs only for a parser built with ``with_lexer``. It
+    # does not branch inside the methods above: ``with_lexer`` points the
+    # instance's ``_current``, ``_parse_rule`` and ``_match_element`` at the
+    # lazy twins below, so a parser over a token list runs exactly the code
+    # it ran before F12 (the differential test holds it to that, byte for
+    # byte), and a lazy parse uses the same number of Python frames per
+    # grammar level, so deep input reaches the recursion limit at the same
+    # depth either way.
+    #
+    # Each twin is its list-path original plus four things:
+    #
+    #   reading   every token read goes through _current_lazy, which lexes
+    #             up to it and raises lz.cur, the furthest token the
+    #             computation in progress looked at;
+    #   memo      a rule records how far it looked (its examined mark) and
+    #             files its entry under it, so a re-read of any token it
+    #             looked at moves the entry out (see relex.py);
+    #   undo      an element that fails undoes the re-reads made while it
+    #             was tried, newest first; so do lookaheads, a separator
+    #             whose element does not follow, and a left-recursion
+    #             growth attempt that does not grow;
+    #   work      every step is charged once anything was re-read.
+
+    @classmethod
+    def with_lexer(
+        cls,
+        lexer: ResumableLexer[Any],
+        grammar: ParserGrammar,
+    ) -> GrammarParser:
+        """A parser that pulls tokens from ``lexer`` as it goes (F12).
+
+        The grammar's relex rules (``ParserGrammar.relex``, from a
+        ``relex:`` section) can then correct the lexer's first guess::
+
+            tokens = parse_token_grammar(TOKENS)       # has `group div:`
+            grammar = parse_parser_grammar(
+                "relex:\\n  SLASH from REGEX in mode div\\n"
+                "expr = NAME { SLASH NAME } ;")
+            parser = GrammarParser.with_lexer(GrammarLexer("a / b / c", tokens),
+                                              grammar)
+            ast = parser.parse()   # the guess REGEX "/ b /" is read as SLASH
+
+        ``lexer`` must be at the start of its input and used by nothing
+        else. Here it must be at offset 0 and not claimed by another lazy
+        parser, and it is claimed for good. Then, since the caller still
+        holds it, every token is lexed only from where this parser left
+        the lexer: moved by anything else, before ``parse()`` or during it,
+        the parse fails with ``LexerFailedError``. So no lexer left
+        part-way can make a parse succeed on the rest of its input. (The
+        check is by offset; a move undone exactly is not seen, and changes
+        nothing.) With no relex rules the parse
+        gives exactly what ``GrammarParser(lexer.tokenize(), grammar)``
+        gives, tree and errors alike, wherever the input lexes. Where the
+        lexer finds text it cannot lex, the parse fails only if it needs
+        that text, and never succeeds on the end the lexer reports after it.
+
+        The parser is single-use (a second ``parse()`` raises
+        ``LazyParserReusedError``) and refuses pre-parse hooks
+        (``LazyPreParseHooksError``), which need the whole token list.
+        Post-parse hooks run as usual. ``relex_stats()`` reports the
+        attempts and work of the parse.
+
+        Raises:
+            ValueError: A relex rule that the grammar-tools parser could
+                never have produced (a hand-built grammar must not get past
+                what a .grammar file cannot), or more than
+                ``MAX_RELEX_PAIRS`` (target, from) pairs.
+            LexerInUseError: ``lexer`` is not at offset 0, or another lazy
+                parser (or token source) already claimed it. A
+                ``ValueError`` too.
+            TokenSourceError: The lexer failed while its offset was read.
+        """
+        alts, relexable = _compile_relex(grammar.relex)
+        parser = cls([], grammar)
+        source: LexerTokenSource[Any] = LexerTokenSource(lexer, relexable)
+        # The parser's token list IS the source's buffer: the source only
+        # ever changes it in place.
+        parser._tokens = source.tokens
+        parser._lazy = LazyState(source, alts, len(grammar.rules))
+        parser._current = parser._current_lazy  # type: ignore[method-assign]
+        parser._parse_rule = parser._parse_rule_lazy  # type: ignore[method-assign]
+        parser._match_element = parser._match_element_lazy  # type: ignore[method-assign]
+        return parser
+
+    def relex_stats(self) -> RelexStats:
+        """The F12 accounting so far: re-read attempts, the work charged
+        since the first one, and the budget at the input size seen. All zero
+        for a parser over a token list."""
+        if self._lazy is None:
+            return RelexStats()
+        return self._lazy.stats()
+
+    def _parse_lazy(self) -> ASTNode:
+        """``parse()`` for a parser built with ``with_lexer``."""
+        lz: LazyState = self._lazy  # type: ignore[assignment]
+        if self._lazy_used:
+            raise LazyParserReusedError()
+        self._lazy_used = True
+        if self._pre_parse_hooks:
+            raise LazyPreParseHooksError()
+        lz.conservative = self._relex_conservative_memo
+        try:
+            result = self._parse_lazy_body(lz)
+        except _Refused as refused:
+            raise refused.error from None
+        except TokenSourceError as exc:
+            raise LexerFailedError(str(exc)) from exc
+        for hook in self._post_parse_hooks:
+            result = hook(result)
+        return result
+
+    def _parse_lazy_body(self, lz: LazyState) -> ASTNode:
+        """The core of ``parse()``, as the list path runs it, then the end
+        checks of a lazy parse."""
+        if not self._grammar.rules:
+            raise GrammarParseError("Grammar has no rules")
+
+        result = self._parse_rule(self._grammar.rules[0].name)
+
+        # Skip trailing newlines. (_current lexes up to the cursor first, so
+        # "pos < len(tokens)" then means what it means for a token list.)
+        while True:
+            tok = self._current()
+            if self._pos < len(self._tokens) and _token_type_name(tok) == "NEWLINE":
+                self._pos += 1
+                self._charge(1)
+            else:
+                break
+
+        if self._pos < len(self._tokens):
+            tok = self._current()
+            if _token_type_name(tok) != "EOF":
+                if self._furthest_expected and self._furthest_pos > self._pos:
+                    expected_str = " or ".join(self._furthest_expected[:5])
+                    # Lex as far as the list path would have the token.
+                    lz.source.fill(self._furthest_pos)
+                    furthest_tok = (
+                        self._tokens[self._furthest_pos]
+                        if self._furthest_pos < len(self._tokens)
+                        else tok
+                    )
+                    raise GrammarParseError(
+                        f"Expected {expected_str}, got {furthest_tok.value!r}",
+                        furthest_tok,
+                    )
+                raise GrammarParseError(f"Unexpected token: {tok.value!r}", tok)
+
+        # The stream must have ended at a real EOF. The source already stops
+        # at a LEX_ERROR and nothing consumes one, so this cannot fire on its
+        # own; it is the second, independent check that a parse never
+        # succeeds on the EOF a stopped lexer reports.
+        tokens = self._tokens
+        if not tokens or not is_eof(tokens[-1]):
+            raise InputDoesNotLexError(token=tokens[-1] if tokens else None)
+        return result
+
+    # -- reading, charging, undoing -----------------------------------------
+
+    def _current_lazy(self) -> Token:
+        """``_current`` for a lazy parse: lex up to the cursor, and note that
+        the computation in progress looked at it."""
+        lz: LazyState = self._lazy  # type: ignore[assignment]
+        pos = self._pos
+        if pos > lz.cur:
+            lz.cur = pos
+        tokens = self._tokens
+        if pos < len(tokens):
+            return tokens[pos]
+        lz.source.fill(pos)
+        self._check_budget()
+        # Past the end: the token that ended the stream, as for a list.
+        return tokens[pos] if pos < len(tokens) else tokens[-1]
+
+    def _charge(self, units: int) -> None:
+        """Count ``units`` of work once anything was re-read, and check the
+        budget."""
+        lz: LazyState = self._lazy  # type: ignore[assignment]
+        if lz.attempts > 0:
+            lz.work += units
+            self._check_budget()
+
+    def _check_budget(self) -> None:
+        """Once anything was re-read, going over the work budget ends the
+        parse (fail closed). Runs after every charge and every call into the
+        source."""
+        lz: LazyState = self._lazy  # type: ignore[assignment]
+        if lz.attempts > 0:
+            spent = lz.spent()
+            budget = lz.budget()
+            if spent > budget:
+                raise _Refused(RelexBudgetError(f"{spent} > {budget}"))
+
+    def _reset_furthest(self, index: int) -> None:
+        """Forget failure information at or past ``index``: it described
+        tokens that are no longer there."""
+        if self._furthest_pos >= index:
+            self._furthest_pos = 0
+            self._furthest_expected = []
+
+    def _rollback(self, mark: int) -> None:
+        """Undo the re-reads newer than ``mark`` (an undo-log length),
+        newest first.
+
+        For a re-read of token p: accepting it moved the entries that looked
+        at p or later (computed from the old tokens) into its record; now the
+        entries that looked at p or later were computed from the new tokens,
+        so they go, and the recorded ones come back. Backtracking therefore
+        never recomputes, or re-reads, what it had already worked out for
+        the original tokens.
+        """
+        lz: LazyState = self._lazy  # type: ignore[assignment]
+        while len(lz.log) > mark:
+            entry = lz.log.pop()
+            lz.source.undo(entry.undo)
+            index = entry.undo.index
+            if lz.conservative:
+                lz.wipe(self._memo)
+            else:
+                _, work = lz.take_from(index, self._memo)
+                lz.work += work + len(entry.stash)
+                for item in entry.stash:
+                    lz.put_back(item, self._memo)
+            self._reset_furthest(index)
+            self._check_budget()
+
+    def _try_relex(self, name: str, found: Token) -> list[ASTNode | Token] | None:
+        """Try to re-read the token at the cursor as a ``name``, per the
+        relex rules. On success the re-read is logged for undo, the stale
+        memo entries are moved into the log, and the new token is consumed.
+        """
+        lz: LazyState = self._lazy  # type: ignore[assignment]
+        # One hashed lookup, however many sources the rules for ``name``
+        # list. It answers as a scan with ``token_has_type`` would (see
+        # ``LexerTokenSource._is_relexable``): a LEX_ERROR is of no kind,
+        # and any other token is of exactly the kind its type name says.
+        if _is_lex_error(found):
+            return None
+        mode = lz.alts[name].get(_token_type_name(found))
+        if mode is None:
+            return None
+
+        limit = lz.attempt_limit()
+        if lz.attempts >= limit:
+            raise _Refused(RelexLimitError(f"{limit} attempts"))
+        if lz.attempts == 0:
+            lz.work_before = lz.source.work_count()
+        lz.attempts += 1
+
+        # Look before committing: a reading that does not fit changes
+        # nothing and costs one token. (Committing and undoing it would move
+        # every live override after the token twice: O(n^2).)
+        pos = self._pos
+        source = lz.source
+        peeked = source.peek_at(pos, mode)
+        self._check_budget()
+        if peeked is None or not token_has_type(peeked, name):
+            return None
+        undo = source.relex_at(pos, mode)
+        self._check_budget()
+        if undo is None:  # pragma: no cover - peek_at said it could
+            return None
+        tokens = self._tokens
+        if pos >= len(tokens) or not token_has_type(tokens[pos], name):
+            # A source whose peek and commit disagree; never keep its
+            # reading.
+            source.undo(undo)
+            return None
+        if lz.conservative:
+            lz.wipe(self._memo)
+            stash: list[Any] = []
+        else:
+            stash, work = lz.take_from(pos, self._memo)
+            lz.work += work + len(stash)
+        lz.log.append(RelexEntry(undo, stash))
+        self._reset_furthest(pos)
+        # Moving the stale entries was charged: over the budget, the parse
+        # ends here.
+        self._check_budget()
+        self._pos = pos + 1
+        return [tokens[pos]]
+
+    # -- the lazy twins ---------------------------------------------------------
+
+    def _parse_rule_lazy(self, rule_name: str) -> ASTNode:
+        """``_parse_rule`` for a lazy parse (see the original for the
+        seed-and-grow algorithm). In addition it tracks how far the rule
+        looks, apart from its caller, and files the rule's memo entry with
+        that once it is finished, so a re-read of anything it looked at
+        invalidates it."""
+        if rule_name not in self._rules:
+            raise GrammarParseError(f"Undefined rule: {rule_name}")
+        lz: LazyState = self._lazy  # type: ignore[assignment]
+
+        memo_key = (rule_name, self._pos)
+        if memo_key in self._memo:
+            cached_result, cached_end_pos = self._memo[memo_key]
+            self._pos = cached_end_pos
+            # The hit looked as far as the entry did, and is charged; a
+            # growing seed whose tokens were re-read since is not used.
+            lz.note_hit(memo_key)
+            self._charge(1)
+            stale, work = lz.stale_seed(memo_key)
+            self._charge(work)
+            if cached_result is None or stale:
+                raise GrammarParseError(
+                    f"Expected {rule_name}, got {self._current().value!r}",
+                    self._current(),
+                )
+            return ASTNode(rule_name=rule_name, children=cached_result)
+
+        start_pos = self._pos
+        rule = self._rules[rule_name]
+        outer = lz.cur
+        lz.cur = start_pos
+
+        # The guard: in the memo, not filed, so never moved (see relex.py).
+        self._memo[memo_key] = (None, start_pos)
+
+        children = self._match_element(rule.body)
+        self._memo[memo_key] = (children, self._pos)
+
+        if children is not None:
+            while True:
+                prev_end = self._pos
+                self._pos = start_pos
+                self._memo[memo_key] = (children, prev_end)
+                # A hit on the seed depends on what the seed looked at.
+                lz.mark_seed(memo_key, max(lz.cur, prev_end - 1))
+                mark = len(lz.log)
+                new_children = self._match_element(rule.body)
+                if new_children is None or self._pos <= prev_end:
+                    # Could not grow: undo the attempt's re-reads, so the
+                    # result kept is the one built from the tokens as they
+                    # were, and restore the best result.
+                    if len(lz.log) > mark:
+                        self._rollback(mark)
+                    self._pos = prev_end
+                    self._memo[memo_key] = (children, prev_end)
+                    break
+                children = new_children
+            lz.clear_seed(memo_key)
+
+        mine = lz.cur
+        lz.cur = max(mine, outer)
+        lz.file(memo_key, mine)
+
+        if children is None:
+            self._pos = start_pos
+            self._record_failure(rule_name)
+            raise GrammarParseError(
+                f"Expected {rule_name}, got {self._current().value!r}",
+                self._current(),
+            )
+
+        pos, steps = _compute_node_position_counted(children)
+        self._charge(steps)
+        if pos:
+            return ASTNode(rule_name=rule_name, children=children, **pos)
+        return ASTNode(rule_name=rule_name, children=children)
+
+    def _match_element_lazy(
+        self,
+        element: GrammarElement,
+    ) -> list[ASTNode | Token] | None:
+        """``_match_element`` for a lazy parse: it charges the element and,
+        if the element fails, undoes the re-reads made while it was tried,
+        so whatever is tried next sees the original tokens.
+
+        One frame per element, like the original: the branches set
+        ``result`` and fall through to the shared epilogue.
+        """
+        lz: LazyState = self._lazy  # type: ignore[assignment]
+        self._charge(1)
+        mark = len(lz.log)
+        save_pos = self._pos
+        result: list[ASTNode | Token] | None
+
+        if isinstance(element, Sequence):
+            children: list[ASTNode | Token] | None = []
+            for sub in element.elements:
+                part = self._match_element(sub)
+                if part is None:
+                    self._pos = save_pos
+                    children = None
+                    break
+                children.extend(part)  # type: ignore[union-attr]
+            result = children
+
+        elif isinstance(element, Alternation):
+            result = None
+            for choice in element.choices:
+                self._pos = save_pos
+                result = self._match_element(choice)
+                if result is not None:
+                    break
+            else:
+                self._pos = save_pos
+
+        elif isinstance(element, Repetition):
+            result = []
+            while True:
+                save_rep = self._pos
+                part = self._match_element(element.element)
+                if part is None:
+                    self._pos = save_rep
+                    break
+                result.extend(part)
+
+        elif isinstance(element, OptionalElement):
+            part = self._match_element(element.element)
+            result = [] if part is None else part
+
+        elif isinstance(element, Group):
+            result = self._match_element(element.element)
+
+        elif isinstance(element, RuleReference):
+            if element.is_token:
+                result = self._match_token_reference_lazy(element)
+            else:
+                try:
+                    result = [self._parse_rule(element.name)]
+                except GrammarParseError:
+                    self._pos = save_pos
+                    result = None
+
+        elif isinstance(element, Literal):
+            token = self._current()
+            if not self._newlines_significant:
+                while _token_type_name(token) == "NEWLINE":
+                    self._pos += 1
+                    self._charge(1)
+                    token = self._current()
+            if token.value == element.value and not _is_lex_error(token):
+                self._pos += 1
+                result = [token]
+            else:
+                self._record_failure(f'"{element.value}"')
+                result = None
+
+        elif isinstance(element, (PositiveLookahead, NegativeLookahead)):
+            # A lookahead's re-reads go with it: undone whether it matched
+            # or not (a failed match has undone its own already).
+            part = self._match_element(element.element)
+            if len(lz.log) > mark:
+                self._rollback(mark)
+            self._pos = save_pos
+            matched = part is not None
+            if isinstance(element, NegativeLookahead):
+                matched = not matched
+            result = [] if matched else None
+
+        elif isinstance(element, OneOrMoreRepetition):
+            first = self._match_element(element.element)
+            if first is None:
+                self._pos = save_pos
+                result = None
+            else:
+                result = list(first)
+                while True:
+                    save_rep = self._pos
+                    part = self._match_element(element.element)
+                    if part is None:
+                        self._pos = save_rep
+                        break
+                    result.extend(part)
+
+        elif isinstance(element, SeparatedRepetition):
+            first = self._match_element(element.element)
+            if first is None:
+                self._pos = save_pos
+                result = None if element.at_least_one else []
+            else:
+                result = list(first)
+                while True:
+                    save_sep = self._pos
+                    sep_mark = len(lz.log)
+                    sep = self._match_element(element.separator)
+                    if sep is None:
+                        self._pos = save_sep
+                        break
+                    nxt = self._match_element(element.element)
+                    if nxt is None:
+                        # The separator matched but no element follows:
+                        # its re-reads go too.
+                        if len(lz.log) > sep_mark:
+                            self._rollback(sep_mark)
+                        self._pos = save_sep
+                        break
+                    result.extend(sep)
+                    result.extend(nxt)
+
+        else:  # pragma: no cover - every element type is handled above
+            result = None
+
+        if result is None and len(lz.log) > mark:
+            self._rollback(mark)
+        return result
+
+    def _match_token_reference_lazy(
+        self, element: RuleReference,
+    ) -> list[ASTNode | Token] | None:
+        """``_match_token_reference`` for a lazy parse: skipped newlines are
+        charged, and a mismatch may be a wrong guess the relex rules can
+        correct."""
+        token = self._current()
+        if not self._newlines_significant and element.name != "NEWLINE":
+            while _token_type_name(token) == "NEWLINE":
+                self._pos += 1
+                self._charge(1)
+                token = self._current()
+
+        # F12: a LEX_ERROR is never consumed, and never re-read either (no
+        # rule may name LEX_ERROR as a source).
+        if _is_lex_error(token):
+            self._record_failure(element.name)
+            return None
+
+        if _token_type_name(token) == element.name:
+            self._pos += 1
+            return [token]
+        try:
+            expected_type = TokenType[element.name]
+            if token.type == expected_type:
+                self._pos += 1
+                return [token]
+        except KeyError:
+            pass
+
+        self._record_failure(element.name)
+        lz: LazyState = self._lazy  # type: ignore[assignment]
+        if element.name in lz.alts:
+            return self._try_relex(element.name, token)  # maybe a wrong guess
         return None
 
 
@@ -901,6 +1633,132 @@ def _compute_node_position(
         "end_line": last.line,
         "end_column": last.column,
     }
+
+
+# F12: a lazy parse charges the steps of the position walk, like every other
+# step (the walk descends the first and last spines of the children, which a
+# parse that re-reads can make it repeat). Same walk, same result, counted.
+
+
+def _first_token_counted(
+    children: list[ASTNode | Token], steps: list[int],
+) -> Token | None:
+    for child in children:
+        steps[0] += 1
+        if isinstance(child, ASTNode):
+            tok = _first_token_counted(child.children, steps)
+            if tok is not None:
+                return tok
+        else:
+            return child
+    return None
+
+
+def _last_token_counted(
+    children: list[ASTNode | Token], steps: list[int],
+) -> Token | None:
+    for i in range(len(children) - 1, -1, -1):
+        child = children[i]
+        steps[0] += 1
+        if isinstance(child, ASTNode):
+            tok = _last_token_counted(child.children, steps)
+            if tok is not None:
+                return tok
+        else:
+            return child
+    return None
+
+
+def _compute_node_position_counted(
+    children: list[ASTNode | Token],
+) -> tuple[dict[str, int] | None, int]:
+    """``_compute_node_position`` plus the number of children it visited."""
+    steps = [0]
+    first = _first_token_counted(children, steps)
+    last = _last_token_counted(children, steps)
+    if first is None or last is None:
+        return None, steps[0]
+    return {
+        "start_line": first.line,
+        "start_column": first.column,
+        "end_line": last.line,
+        "end_column": last.column,
+    }, steps[0]
+
+
+# ===========================================================================
+# F12: RELEX RULES FOR THE ENGINE
+# ===========================================================================
+
+
+def _compile_relex(
+    rules: Iterable[RelexRule] | None,
+) -> tuple[dict[str, dict[str, str]], frozenset[str]]:
+    """Resolve the grammar's relex rules for the engine.
+
+    Returns two hashed tables, so that nothing the parser does per token
+    grows with the number of rules:
+
+    ======================  =============================================
+    ``alts[target][from]``  the mode to re-read a ``from`` token in when
+                            the grammar expects ``target``
+    ``relexable``           every rule's ``from`` kinds (the tokens the
+                            source keeps lexer states for)
+    ======================  =============================================
+
+    Building them is linear in the number of (target, from) pairs, which is
+    capped at ``MAX_RELEX_PAIRS``, as grammar-tools caps a ``relex:``
+    section. A pair named twice keeps its first mode: grammar-tools refuses
+    that in a .grammar file, and "first wins" is what a scan of the rules in
+    grammar order gave.
+
+    Raises:
+        ValueError: A rule the grammar-tools parser could never have
+            produced: an empty name or mode, EOF or LEX_ERROR, no sources,
+            a target among its sources, a field that is not a string, or
+            more than ``MAX_RELEX_PAIRS`` pairs in all. A hand-built grammar
+            must not get past what a .grammar file cannot.
+    """
+    alts: dict[str, dict[str, str]] = {}
+    relexable: set[str] = set()
+    pairs = 0
+    for rule in rules or ():
+        _check_relex_rule(rule)
+        pairs += len(rule.sources)
+        if pairs > MAX_RELEX_PAIRS:
+            raise ValueError(
+                f"too many relex (target, from) pairs (max {MAX_RELEX_PAIRS})"
+            )
+        relexable.update(rule.sources)
+        by_source = alts.setdefault(rule.target, {})
+        for kind in rule.sources:
+            by_source.setdefault(kind, rule.mode)
+    return alts, frozenset(relexable)
+
+
+def _check_relex_rule(rule: object) -> None:
+    target = getattr(rule, "target", None)
+    sources = getattr(rule, "sources", None)
+    mode = getattr(rule, "mode", None)
+    names = [target, *sources] if isinstance(sources, tuple | list) else [target]
+    bad = (
+        not isinstance(sources, tuple | list)
+        or not sources
+        or type(mode) is not str
+        or not mode
+        or any(
+            type(name) is not str
+            or not name
+            or name in ("EOF", LEX_ERROR_TYPE_NAME)
+            for name in names
+        )
+        or target in sources
+    )
+    if bad:
+        raise ValueError(
+            f"malformed relex rule (line {getattr(rule, 'line_number', '?')}): "
+            f"{target!r} from {sources!r} in mode {mode!r}"
+        )
 
 
 # ===========================================================================

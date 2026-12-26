@@ -1,0 +1,1 @@
+- Require connection-local authentication and per-operation authorization.

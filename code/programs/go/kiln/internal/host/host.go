@@ -5,7 +5,6 @@
 package host
 
 import (
-	"fmt"
 	"io"
 	"os"
 	"runtime"
@@ -256,16 +255,16 @@ func reportPlain(out io.Writer, e Event) {
 	switch e.Level {
 	case GroupStart:
 		for _, l := range lines(e.Message) {
-			fmt.Fprintln(out, plainLine("== "+l+" =="))
+			writeLine(out, plainLine(plainGroupOpen+l+plainGroupClose))
 		}
 	case GroupEnd:
 	default:
-		prefix := map[Level]string{Warning: "warning: ", Error: "error: ", Notice: "note: "}[e.Level]
+		prefix := map[Level]string{Warning: plainWarning, Error: plainError, Notice: plainNotice}[e.Level]
 		if e.Title != "" {
-			prefix += strings.Join(lines(e.Title), " ") + ": "
+			prefix += strings.Join(lines(e.Title), " ") + plainTitleSep
 		}
 		for _, l := range lines(e.Message) {
-			fmt.Fprintln(out, plainLine(prefix+l))
+			writeLine(out, plainLine(prefix+l))
 		}
 	}
 }

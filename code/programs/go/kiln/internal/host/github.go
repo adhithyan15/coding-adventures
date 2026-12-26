@@ -2,7 +2,6 @@ package host
 
 import (
 	"encoding/json"
-	"fmt"
 	"io"
 	"os"
 	"runtime"
@@ -71,7 +70,7 @@ const maxEventBytes = 8 << 20
 func (g *GitHub) eventDefaultBranch() (string, error) {
 	path := g.getenv("GITHUB_EVENT_PATH")
 	if path == "" {
-		return "", fmt.Errorf("GITHUB_EVENT_PATH is not set")
+		return "", errEventPathUnset
 	}
 	f, err := openEvent(path)
 	if err != nil {
@@ -83,14 +82,14 @@ func (g *GitHub) eventDefaultBranch() (string, error) {
 		return "", err
 	}
 	if !fi.Mode().IsRegular() {
-		return "", fmt.Errorf("event file is not a regular file")
+		return "", errEventNotRegular
 	}
 	data, err := io.ReadAll(io.LimitReader(f, maxEventBytes+1))
 	if err != nil {
 		return "", err
 	}
 	if len(data) > maxEventBytes {
-		return "", fmt.Errorf("event file exceeds %d bytes", maxEventBytes)
+		return "", errEventTooLarge
 	}
 	var ev struct {
 		Repository struct {
@@ -101,7 +100,7 @@ func (g *GitHub) eventDefaultBranch() (string, error) {
 		return "", err
 	}
 	if ev.Repository.DefaultBranch == "" {
-		return "", fmt.Errorf("event file has no repository.default_branch")
+		return "", errEventNoDefaultBranch
 	}
 	return ev.Repository.DefaultBranch, nil
 }
@@ -206,9 +205,9 @@ func (g *GitHub) Report(e Event) {
 	cmd := func(name string) {
 		props := ""
 		if e.Title != "" {
-			props = " title=" + escapeProperty(cleanKeepNL(e.Title))
+			props = cmdTitleProp + escapeProperty(cleanKeepNL(e.Title))
 		}
-		fmt.Fprintf(g.out, "::%s%s::%s\n", name, props, escapeData(cleanKeepNL(e.Message)))
+		writeLine(g.out, cmdMarker+name+props+cmdMarker+escapeData(cleanKeepNL(e.Message)))
 	}
 	switch e.Level {
 	case Error:
@@ -218,12 +217,12 @@ func (g *GitHub) Report(e Event) {
 	case Notice:
 		cmd("notice")
 	case GroupStart:
-		fmt.Fprintf(g.out, "::group::%s\n", escapeData(cleanKeepNL(e.Message)))
+		writeLine(g.out, cmdGroup+escapeData(cleanKeepNL(e.Message)))
 	case GroupEnd:
-		fmt.Fprintln(g.out, "::endgroup::")
+		writeLine(g.out, cmdEndGroup)
 	default:
 		for _, l := range lines(e.Message) {
-			fmt.Fprintln(g.out, plainLine(l))
+			writeLine(g.out, plainLine(l))
 		}
 	}
 }

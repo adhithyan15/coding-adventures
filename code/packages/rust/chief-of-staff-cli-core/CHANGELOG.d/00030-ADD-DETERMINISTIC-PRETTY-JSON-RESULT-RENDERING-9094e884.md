@@ -1,0 +1,1 @@
+- Add deterministic pretty-JSON result rendering.

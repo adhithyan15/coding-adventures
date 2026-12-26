@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — Windows test compiler (#22497)
+
+- `BUILD_windows` sets `SIR_CC=gcc` before `cargo test -p c-to-semantic-ir`. The
+  tests try `cc`, then `clang`, then `gcc`. CI's Windows build PATH no
+  longer carries Ruby's MSYS2 devkit, so no `cc` remains, and Visual
+  Studio's `clang.exe` targets MSVC, where the tests' `-lm` names a
+  missing `m.lib`. `gcc` is the MinGW-w64 compiler CI's toolchain
+  self-check verifies first.
+
 ## Unreleased — PREP01 bounded C octal integer stringize
 
 - Admit one unsuffixed raw `0[0-7]+` integer at `#`, preserving every leading

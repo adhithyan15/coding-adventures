@@ -47,7 +47,7 @@ our $VERSION = '0.01';
 # correctness but we list them alphabetically for readability.
 my @KNOWN_LANGUAGES = qw(
     python ruby go rust typescript elixir lua perl swift wasm haskell starlark
-    java kotlin csharp fsharp dotnet ocaml
+    java kotlin csharp fsharp dotnet ocaml adj
 );
 
 # SKIP_DIRS -- directory names that we never descend into during the walk.
@@ -335,7 +335,13 @@ sub _infer_language {
 
     # Perl's `grep { COND } LIST` returns matching elements. Here we check
     # each path component against the known language list.
-    for my $lang (@KNOWN_LANGUAGES) {
+    # An ADJ package's namespace or name may spell another language, so the
+    # packages/adj boundary is decided before the component search below.
+    for my $index (0 .. $#parts - 1) {
+        return 'adj' if $parts[$index] eq 'packages' && $parts[$index + 1] eq 'adj';
+    }
+
+    for my $lang (grep { $_ ne 'adj' } @KNOWN_LANGUAGES) {
         return $lang if grep { $_ eq $lang } @parts;
     }
     return 'unknown';
@@ -352,6 +358,15 @@ sub _infer_language {
 # @return qualified package name.
 sub _infer_package_name {
     my ($path, $language) = @_;
+    # ADJ rulebook packages (specs/ADJ-PACKAGES.md) are named by their whole path
+    # below packages/adj, so facts/physics and formulas/physics stay distinct.
+    if ($language eq 'adj') {
+        my @parts = grep { length } File::Spec->splitdir($path);
+        for my $index (reverse 0 .. $#parts - 2) {
+            next unless $parts[$index] eq 'packages' && $parts[$index + 1] eq 'adj';
+            return join '/', 'adj', @parts[$index + 2 .. $#parts];
+        }
+    }
     my $basename = File::Basename::basename($path);
     return "$language/$basename";
 }

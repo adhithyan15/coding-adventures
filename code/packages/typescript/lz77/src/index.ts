@@ -12,9 +12,13 @@
  * const compressed = compress(data);
  * const original = decompress(compressed);
  * ```
+ *
+ * Bad input throws an `Lz77Error` with a `code`; no call returns partial data.
  */
 
 export {
+  Lz77Error,
+  type Lz77ErrorCode,
   type Token,
   token,
   encode,

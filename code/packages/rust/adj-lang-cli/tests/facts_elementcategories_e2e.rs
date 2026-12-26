@@ -75,6 +75,11 @@ fn chemistry_element_categories_recall_binds_property_with_citation() {
         out.contains("chem.libretexts.org") && out.contains("\"trust\":\"consensus\""),
         "carries the source citation: {out}"
     );
+    // #15318: the nonmetal row's sentences must name their own subject.
+    assert!(
+        out.contains("\"source\":\"Elements that tend to gain electrons to form anions during chemical reactions are called non-metals. These are electronegative elements with high ionization energies. They are non-lustrous, brittle and poor conductors of heat and electricity (except graphite).\""),
+        "nonmetal carries the three sentences that name it: {out}"
+    );
     // A compound is not one of the three broad element categories — honest
     // abstention, never a fabricated property.
     assert!(out.contains("\"abstained\":true"), "compound abstains: {out}");

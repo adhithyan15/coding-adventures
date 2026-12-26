@@ -1,7 +1,8 @@
+# build-tool: deps=python/test-bootstrap
 # needs-toolchain: python
 uv venv --quiet --clear
 uv pip install -e ../warrant-corpus -e ".[dev]" --quiet
-.venv/bin/python tests/warrant_evidence.py exec -m pytest tests/ -v --tb=short
+PYTHONPATH="src:../test-bootstrap/src" .venv/bin/python tests/warrant_evidence.py exec tests/run_tests.py
 .venv/bin/python tests/warrant_evidence.py check evidence/test-manifest.json
 .venv/bin/python tests/warrant_evidence.py sabotage
 .venv/bin/python tests/warrant_evidence.py validate-manifest evidence/test-manifest.json --registry ../../../specs/fixtures/ct-compare-warrant-v1/consumers.json

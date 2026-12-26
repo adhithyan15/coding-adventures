@@ -16,10 +16,11 @@ involved can be tested together.
 1. The test builds a `ProcessHostSupervisor` with `ChannelBrokers`. The
    broker binary is pinned by its SHA-256, and the keys are files in a
    scratch directory with mode 0600.
-2. `start` launches the agent's broker first. The broker gets exactly its
-   key descriptors and reports its public keys in `Ready`, and the launcher
-   checks them against the channel definitions. Only then is the host
-   spawned.
+2. `start` starts the agent's broker, then the host, and waits for neither.
+   The broker gets exactly its key descriptors and reports its public keys in
+   `Ready`, and its relay checks them against the channel definitions. Only
+   then is the host offered its secure channel. `broker-e2e-silent-broker`
+   and `broker-e2e-exiting-broker` stand in for brokers that never get there.
 3. The host's channel requests go to its broker. Every storage operation
    the broker needs comes back to the supervisor as a callback, so the
    broker never touches storage itself.

@@ -14,9 +14,25 @@ import '_grammar.dart';
 ///
 /// Mirrors the reference's independently measured `MAX_RULE_DEPTH`
 /// of 140: the four recursion shapes (parens, nested calls, unary
-/// prefix chains, power chains) trip the cap at 14, 14, 131, and 66
+/// prefix chains, power chains) trip the cap at 13, 13, 129, and 65
 /// levels respectively — re-measured on this engine and pinned by
 /// test — instead of overflowing the stack.
+///
+/// The reference trips at 14, 14, 131 and 66: one level later, or two
+/// for the unary chain (#22210). The cap counts rule frames the same
+/// way in both engines, but they answer differently at the cap
+/// itself. At the boundary the parser makes a speculative probe deeper
+/// than the reading that wins: `atom` at a closing `)` or at the end
+/// of input, `list_literal` at the end of a unary chain, where neither
+/// can start.
+///
+/// - The Rust engine proves that such a probe fails (its FIRST set
+///   excludes the current token) and answers "no match" without
+///   refusing.
+/// - The Dart engine refuses the probe. Its refusal used to fail open
+///   (an enclosing rule backtracked past it), which is why the old
+///   measurement agreed with the reference. A refusal is now fatal,
+///   so the probe fails the whole parse earlier.
 const int maxRuleDepth = 140;
 
 /// Creates a [GrammarParser] wired to the Axiom grammar and the

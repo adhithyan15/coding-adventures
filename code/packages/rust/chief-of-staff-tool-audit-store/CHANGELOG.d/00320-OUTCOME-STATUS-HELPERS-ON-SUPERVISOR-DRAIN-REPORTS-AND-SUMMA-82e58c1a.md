@@ -1,0 +1,1 @@
+- Outcome status helpers on supervisor drain reports and summaries.

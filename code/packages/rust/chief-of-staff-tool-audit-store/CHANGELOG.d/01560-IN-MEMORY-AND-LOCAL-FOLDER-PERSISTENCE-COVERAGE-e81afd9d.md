@@ -1,0 +1,1 @@
+- In-memory and local-folder persistence coverage.

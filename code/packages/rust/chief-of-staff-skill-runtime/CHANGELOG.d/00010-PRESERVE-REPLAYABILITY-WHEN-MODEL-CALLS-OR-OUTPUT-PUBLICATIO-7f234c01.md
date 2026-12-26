@@ -1,0 +1,1 @@
+- Preserve replayability when model calls or output publication fail.

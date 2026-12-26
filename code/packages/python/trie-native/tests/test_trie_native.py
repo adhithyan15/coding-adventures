@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import pytest
+from coding_adventures_test_bootstrap import Suite, raises, register_namespace, run_main
 
 from trie_native import KeyNotFoundError, Trie
 
@@ -39,7 +39,7 @@ def test_dict_like_item_access_and_delete() -> None:
     del trie["banana"]
     assert trie.search("banana") is None
 
-    with pytest.raises(KeyNotFoundError):
+    with raises(KeyNotFoundError):
         _ = trie["banana"]
 
 
@@ -58,3 +58,14 @@ def test_delete_nonexistent_returns_false() -> None:
     trie = Trie()
     trie.insert("apple", 1)
     assert trie.delete("missing") is False
+
+
+def register_tests(suite: Suite) -> None:
+    """Register every test in this module into ``suite``."""
+    register_namespace(suite, "trie-native", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

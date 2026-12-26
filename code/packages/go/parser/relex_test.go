@@ -916,7 +916,7 @@ func TestRelexSaturatingArithmetic(t *testing.T) {
 			t.Errorf("got %d want %d", tc.got, tc.want)
 		}
 	}
-	lz := newLazyState(&fakeSource{tokenSource: newLexerTokenSource[int](nil, nil)}, Options{})
+	lz := newLazyState(&fakeSource{tokenSource: newLexerTokenSource[int](nil, kindSet{})}, Options{})
 	if b := lz.budget(0); b != RelexWorkBase {
 		t.Errorf("empty budget %d", b)
 	}
@@ -988,6 +988,15 @@ type scriptedLexer struct {
 	at                        int
 	snapErr, restoreErr, next error
 	offsets                   []int // Offset results, in order, when set
+	claimed                   bool
+}
+
+func (l *scriptedLexer) Claim() bool {
+	if l.claimed {
+		return false
+	}
+	l.claimed = true
+	return true
 }
 
 func (l *scriptedLexer) Snapshot() (int, error) { return l.at, l.snapErr }
@@ -1054,7 +1063,8 @@ func TestRelexReportsLexerFailures(t *testing.T) {
 
 func TestRelexRefusesALexerWhoseOffsetMovesBackwards(t *testing.T) {
 	l := scripted("NAME")
-	l.offsets = []int{5, 2}
+	// Construction (0), then NAME from 0 to 5, then EOF from 5 back to 2.
+	l.offsets = []int{0, 0, 5, 5, 2}
 	_, perr := NewGrammarParserWithLexer[int](l, mustParserGrammar(t, "program = NAME ;"), Options{}).Parse()
 	wantErr(t, perr, ErrLexerFailed, ErrOffsetBackwards.Error())
 }
@@ -1062,7 +1072,7 @@ func TestRelexRefusesALexerWhoseOffsetMovesBackwards(t *testing.T) {
 func TestRelexLexerTokenSourceContract(t *testing.T) {
 	newSrc := func(text string) (*lexerTokenSource[lexer.LexerSnapshot], *[]lexer.Token) {
 		lx := mustCompileLexer(t, mustTokenGrammar(t, relexTokens)).NewLexer(text)
-		return newLexerTokenSource[lexer.LexerSnapshot](lx, []relexKind{{"REGEX", stringToTokenType("REGEX")}}), &[]lexer.Token{}
+		return newLexerTokenSource[lexer.LexerSnapshot](lx, newKindSet([]relexKind{{"REGEX", stringToTokenType("REGEX")}})), &[]lexer.Token{}
 	}
 	all := func(s *lexerTokenSource[lexer.LexerSnapshot], buf *[]lexer.Token) []string {
 		s.fill(buf, 1<<20)
@@ -1341,7 +1351,7 @@ func (f *faultyLexer) Restore(s int) error {
 
 func TestRelexTokenSourceFailsClosedOnLexerFaults(t *testing.T) {
 	toks := []lexer.Token{{TypeName: "REGEX", Value: "/b/"}, {TypeName: "EOF"}}
-	relexable := []relexKind{{"REGEX", stringToTokenType("REGEX")}}
+	relexable := newKindSet([]relexKind{{"REGEX", stringToTokenType("REGEX")}})
 	for _, tc := range []struct {
 		name                  string
 		failSnap, failRestore int
@@ -1445,7 +1455,7 @@ func TestRelexMatchingIsRefusedOnceOverBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	src := &fakeSource{tokenSource: newLexerTokenSource[int](scripted("NAME"), nil), extra: 1e12, relexed: true}
+	src := &fakeSource{tokenSource: newLexerTokenSource[int](scripted("NAME"), kindSet{}), extra: 1e12, relexed: true}
 	s := &parseState{c: c, lz: newLazyState(src, Options{}), slow: true}
 	s.lz.attempts = 1 // something was re-read, so work counts
 	if s.match(c.rules[0].body) {
@@ -1509,7 +1519,7 @@ func TestRelexAStashPutBackSavesTheGrowthLoopFromRepeatingAttempts(t *testing.T)
 
 func TestRelexMovingOverridesIsChargedOnePerEntry(t *testing.T) {
 	lx := mustCompileLexer(t, mustTokenGrammar(t, relexTokens)).NewLexer("/a/ /b/ /c/")
-	s := newLexerTokenSource[lexer.LexerSnapshot](lx, []relexKind{{"REGEX", stringToTokenType("REGEX")}})
+	s := newLexerTokenSource[lexer.LexerSnapshot](lx, newKindSet([]relexKind{{"REGEX", stringToTokenType("REGEX")}}))
 	buf := &[]lexer.Token{}
 	s.fill(buf, 10)
 	s.relexAt(buf, 1, "default")

@@ -51,6 +51,7 @@ and **Verilator** (lint and time zero). The words used are "checked",
 | 6 | `verilator_lint` | `--lint-only -Wall`; only `UNUSEDSIGNAL` and `SYNCASYNCNET` are allowed (plus `SYMRSVDWORD` on the `rand_*` designs, see "Findings"). |
 | 6 | `verilator_x_initial_edge` | the `tz_*` designs under Verilator with and without `--x-initial-edge`, and the timed testbench under Verilator. |
 | 7 | `sky130_postmap` | Yosys `synth -flatten; dfflibmap; abc` with the sky130 liberty file, then equivalence of the mapped netlist with the gold model. |
+| (note) | no timing vote | The `sky130_postmap` vote is a logic-equivalence check of the mapped netlist. It runs no static timing, so it neither records nor can record max-slew, setup or hold results; the max-slew warnings seen for Ingot-4 come from the Tiny Tapeout GDS run, see `ingot4-proofs/README.md`. |
 | 8 | the record | `results/<name>.json`: SHA-256 of the Verilog **next to** the header's `hnlf-sha256`, SHA-256 of the gold model and the testbenches, tool versions, each outcome. |
 
 ## Running

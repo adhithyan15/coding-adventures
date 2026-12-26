@@ -1,0 +1,1 @@
+- Reject missing, changing, final-component-symlinked, and non-regular key paths.

@@ -1,0 +1,1 @@
+- Strict line-delimited JSON-RPC transport for the D18 host protocol.

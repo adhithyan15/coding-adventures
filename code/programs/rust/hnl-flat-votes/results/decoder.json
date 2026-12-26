@@ -1,0 +1,25 @@
+{
+  "schema": "hnl-flat-votes 1",
+  "name": "decoder",
+  "role": "an Ingot-4 netlist the committed proofs cite",
+  "hnlf_sha256": "520892ace0f8ccfcd07dc9c1f3f2f2da90a463c9fc81880fcfad0e1510f36d3a",
+  "hier_verilog_sha256": "9b64bb952131d68d5e94044cff69f59b540ed38fa7b317a2542c98ed26c7a20e",
+  "flat_verilog_sha256": "d3a9c4718845a417a32a9474b808817f6a275936648d3ed639585a04db117b76",
+  "script_sha256": "c422f65492db7fa346dfaa0361c3a889c28e85537410aa5f6a9deb5c27b2e262",
+  "mutants": "crossed_net dropped_cell wrong_kind",
+  "equiv_cells": "15",
+  "structural_check": "78 cells, 0 flops, 0 constants, 217 pins bound",
+  "mut_crossed_net_verilog_sha256": "bb49b37ecbd8667cbf3245dc7520892df796739cb5239a3bf3cbc031fae8d9d2",
+  "mut_crossed_net_script_sha256": "a4e45647f49e4a528ad94ca664c543d108dbddb2552eba7cf1fb24495e229dad",
+  "mut_dropped_cell_verilog_sha256": "90920df6b18d560dfb9d07481cb4d1c62206c866f675e11a4e05ef76866ec8a0",
+  "mut_dropped_cell_script_sha256": "5dc2a8aba5f826390f2be0003162988f00f120297b2504aa77b9db2a584cf739",
+  "mut_wrong_kind_verilog_sha256": "889fd3a9840b9ec0a1b6e33f1cceffbec809a57adcde10139069cf45c2249527",
+  "mut_wrong_kind_script_sha256": "a489cb8179d6276728291baaaa9f5559e7adb1ff2eebeba8b1291559d42915c8",
+  "tools": {
+    "yosys": "Yosys 0.33 (git sha1 2584903a060)"
+  },
+  "votes": {
+    "yosys_equiv": {"outcome": "pass", "detail": "all 15 matched pairs (output bits and 0 flip-flop states) reported equivalent by induction from a free initial state"},
+    "yosys_mutants": {"outcome": "pass", "detail": "3 of 3 mutants rejected by the same script: crossed_net dropped_cell wrong_kind"}
+  }
+}

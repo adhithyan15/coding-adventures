@@ -1,0 +1,1 @@
+- Canonical tool definition, invocation request, event, result, and metric types.

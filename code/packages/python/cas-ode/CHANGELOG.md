@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+### Changed
+
+- Ported the test suite (366 tests, unchanged) off `pytest` / `pytest-cov` onto the
+  zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (the five `tests/test_*.py` files, combined by `tests/run_tests.py`;
+  shared `raises` / `register_namespace` helpers come from `coding_adventures_test_bootstrap`). Dropped the
+  pytest dev dependencies and `[tool.pytest.ini_options]`.
+
 ## [0.8.0] — 2026-05-29
 
 ### Added

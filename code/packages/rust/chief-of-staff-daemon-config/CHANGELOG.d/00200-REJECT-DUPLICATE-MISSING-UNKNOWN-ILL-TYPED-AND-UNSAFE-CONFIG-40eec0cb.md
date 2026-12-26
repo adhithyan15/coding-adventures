@@ -1,0 +1,1 @@
+- Reject duplicate, missing, unknown, ill-typed, and unsafe configuration.

@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -133,12 +132,11 @@ func merge(o fsOps, snapshotDir, deltaFile, outDir string, auth Authority, now t
 	}
 	snap, err := loadDir(snapshotDir)
 	if err != nil {
-		return st, fmt.Errorf("snapshot: %w", err)
+		return st, wrap(msgSnapshot, err)
 	}
 	for _, e := range snap {
 		if e.rec.At.After(now.Add(MaxClockSkew)) {
-			return st, fmt.Errorf("snapshot: %s: record for %s is dated %s, after now",
-				e.name, e.rec.Hex(), e.rec.At.Format(time.RFC3339))
+			return st, errSnapshotRecordFuture(e.name, e.rec.Hex(), e.rec.At)
 		}
 	}
 	// The sequence order is what makes a rollback detectable: the mark is
@@ -152,19 +150,19 @@ func merge(o fsOps, snapshotDir, deltaFile, outDir string, auth Authority, now t
 			newest = segs[n-1].seq
 		}
 		if newest < mark {
-			return st, fmt.Errorf("ledger: snapshot is older than the high-water mark: newest sequence %d, mark %d", newest, mark)
+			return st, errOlderThanMark(newest, mark)
 		}
 	}
 	deltaRecs, _, err := readRecordFile(deltaFile, MaxSegmentBytes)
 	if err != nil {
-		return st, fmt.Errorf("delta: %w", err)
+		return st, wrap(msgDelta, err)
 	}
 	st.Snapshot, st.Delta = len(snap), len(deltaRecs)
 	all := make([]entry, len(snap), len(snap)+len(deltaRecs))
 	copy(all, snap)
 	for i, r := range deltaRecs {
 		if r.At.After(now.Add(MaxClockSkew)) {
-			return st, fmt.Errorf("delta: line %d is dated %s, after now", i+1, r.At.Format(time.RFC3339))
+			return st, errDeltaFuture(i+1, r.At)
 		}
 		// Re-stamp: the writer does not choose its own time.  A pass keeps
 		// its own (earlier) time, capped at now, so a job that started before

@@ -134,6 +134,12 @@ type consumerInputs struct {
 // repositoryInputsByPackage merges every relation (and the
 // repositoryInputConsumers table) into per-package-name inputs (the selector matches consumers by name; language only filters -language).
 func repositoryInputsByPackage() map[string]*consumerInputs {
+	return repositoryInputsByPackageFrom(repositoryInputConsumers)
+}
+
+// repositoryInputsByPackageFrom is repositoryInputsByPackage over a given
+// consumer table, such as one with its Warrant evidence rows bound.
+func repositoryInputsByPackageFrom(consumers []repositoryInputConsumer) map[string]*consumerInputs {
 	out := make(map[string]*consumerInputs)
 	add := func(c consumerRef, paths, globs []string) {
 		in := out[c.name]
@@ -152,7 +158,7 @@ func repositoryInputsByPackage() map[string]*consumerInputs {
 			add(c, relation.paths, relation.globs)
 		}
 	}
-	for _, consumer := range repositoryInputConsumers {
+	for _, consumer := range consumers {
 		add(consumerRef{consumer.name, consumer.language}, consumer.paths, consumer.globs)
 	}
 	return out

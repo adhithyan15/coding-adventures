@@ -226,8 +226,11 @@ func MetadataExecutionReferences(name, text string) []string {
 // ValidateNoExecutedMetadata fails when any tracked file under code/ uses a
 // metadata-class location as code (see the table at the top of this file).
 // It is a best-effort tripwire, not a security boundary (see above).
-func ValidateNoExecutedMetadata(repoRoot string) error {
-	cmd := gitexec.Command(repoRoot, "ls-files", "-z", "--", "code")
+//
+// git is the program and environment the composer resolved (issue #22197),
+// so the build tool's own environment cannot redirect the index it reads.
+func ValidateNoExecutedMetadata(git gitexec.Git, repoRoot string) error {
+	cmd := git.Command(repoRoot, "ls-files", "-z", "--", "code")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	output, err := cmd.Output()

@@ -55,6 +55,7 @@ type charLexer struct {
 }
 
 func (l *charLexer) Snapshot() (int, error) { return l.pos, nil }
+func (l *charLexer) Claim() bool            { return true }
 func (l *charLexer) Restore(s int) error    { l.pos = s; return nil }
 func (l *charLexer) Offset() int            { return l.pos }
 

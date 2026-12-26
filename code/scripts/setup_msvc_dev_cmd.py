@@ -9,20 +9,40 @@ Node 20 runtime is retired on current GitHub-hosted runners. A later setup step
 can add another compiler directory to ``GITHUB_PATH``; ``--promote-vs-clang-cl``
 revalidates the selected Visual Studio compiler against the active MSVC STL and
 re-adds that directory without rerunning ``vcvarsall``.
+
+Two more modes shape and check the PATH the Windows build steps run with
+(``code/specs/CI-windows-mixed-toolchain-path.md``):
+
+``--normalize-windows-path`` / ``--print-posix-path``
+    Put the MSVC and Visual Studio LLVM directories first, drop Ruby's MSYS2
+    devkit, and deduplicate. Nothing else is promoted: a directory moved to the
+    front of PATH changes which compiler *every* later build runs, and which
+    DLLs that compiler's helper programs load. MB09 promoted Strawberry Perl
+    and opam's Cygwin as well; from then on ``gcc`` meant Ruby's UCRT64
+    compiler, which exited 1 with an empty stderr, and 42 packages failed.
+
+``--verify-c-toolchain``
+    A setup self-check. It proves, on the exact build PATH, that ``gcc`` is the
+    expected MinGW-w64 compiler, that it compiles, links and runs a C program,
+    and that ``go test -race`` (which builds ``runtime/cgo`` with it) works. On
+    failure it prints the evidence a person needs: every ``gcc.exe`` on PATH in
+    order, ``gcc -v``, ``go env CC``, the failing command's output and the PATH.
 """
 
 from __future__ import annotations
 
 import argparse
 import locale
+import ntpath
 import os
 import re
 import shlex
 import shutil
 import subprocess  # nosec B404 -- fixed local runner tools only
+import sys
 import tempfile
-from collections.abc import Callable, Iterable, Mapping
-from pathlib import Path
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from pathlib import Path, PureWindowsPath
 
 PATH_LIKE_VARIABLES = frozenset({"PATH", "INCLUDE", "LIB", "LIBPATH"})
 ENVIRONMENT_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_()]*$")
@@ -67,13 +87,26 @@ def deduplicate_path_like(value: str) -> str:
     return ";".join(result)
 
 
-def normalize_windows_path(
-    value: str, *, priority_dirs: Iterable[str] = ()
-) -> str:
-    """Place verified toolchain directories first and deduplicate PATH entries."""
+def _never_excluded(_entry: str) -> bool:
+    return False
 
-    prefix = [entry for entry in priority_dirs if entry]
-    existing = [entry for entry in value.split(";") if entry]
+
+def normalize_windows_path(
+    value: str,
+    *,
+    priority_dirs: Iterable[str] = (),
+    exclude: Callable[[str], bool] = _never_excluded,
+) -> str:
+    """Place verified toolchain directories first, drop excluded entries, dedupe.
+
+    ``exclude`` removes an entry wherever it appears, including among the
+    priority directories, so a caller cannot promote what it also excludes.
+    The relative order of every other entry is kept: the only reordering this
+    function does is the short, verified ``priority_dirs`` prefix.
+    """
+
+    prefix = [entry for entry in priority_dirs if entry and not exclude(entry)]
+    existing = [entry for entry in value.split(";") if entry and not exclude(entry)]
     return deduplicate_path_like(";".join([*prefix, *existing]))
 
 
@@ -403,15 +436,69 @@ def _default_is_msvc_dir(directory: str) -> bool:
     ).is_file()
 
 
-def _default_is_cygwin_dir(directory: str) -> bool:
-    return (Path(directory) / "x86_64-w64-mingw32-gcc.exe").is_file()
+# Subsystem directories of an MSYS2 tree. RubyInstaller's devkit lives at
+# ``<ruby prefix>\msys64`` (ruby/setup-ruby junctions it there), and
+# setup-ruby adds ``msys64\ucrt64\bin`` and ``msys64\usr\bin`` to PATH.
+#
+#     <prefix>\bin\ruby.exe            the Ruby that owns the devkit
+#     <prefix>\msys64\ucrt64\bin        gcc.exe, cc.exe, ld.exe, MinGW DLLs
+#     <prefix>\msys64\usr\bin           sh.exe, bash.exe, perl.exe, link.exe
+#
+# Ruby builds native gems with that devkit by prepending it to its own
+# process PATH (RubyInstaller's ``enable_msys_apps``), so nothing outside Ruby
+# needs it on PATH, and everything outside Ruby is better off without it.
+MSYS2_SUBSYSTEM_DIRS = frozenset(
+    {"usr", "ucrt64", "mingw64", "mingw32", "clang64", "clangarm64"}
+)
 
 
-def _default_is_perl_dir(directory: str) -> bool:
-    return (Path(directory) / "perl.exe").is_file()
+def msys2_tree_owner(entry: str) -> str | None:
+    r"""Return ``<prefix>`` when ``entry`` is ``<prefix>\msys64\<subsystem>\bin``.
+
+    Pure string work on Windows path syntax (forward or back slashes, any
+    case), so it behaves the same when tested on Linux.
+
+    >>> msys2_tree_owner(r"C:\Ruby\x64\msys64\ucrt64\bin\\")
+    'C:\\Ruby\\x64'
+    >>> msys2_tree_owner(r"C:\msys64\usr\bin") is None   # no owner directory
+    True
+    """
+
+    trimmed = entry.rstrip("\\/")
+    if not trimmed:
+        return None
+    bin_dir = PureWindowsPath(trimmed)
+    subsystem = bin_dir.parent
+    msys_root = subsystem.parent
+    owner = msys_root.parent
+    if (
+        bin_dir.name.casefold() != "bin"
+        or subsystem.name.casefold() not in MSYS2_SUBSYSTEM_DIRS
+        or msys_root.name.casefold() != "msys64"
+        or owner == msys_root
+        or not owner.name
+    ):
+        return None
+    return str(owner)
 
 
-STRAWBERRY_PERL_BIN = r"C:\Strawberry\perl\bin"
+def _default_is_ruby_prefix(prefix: str) -> bool:
+    return (Path(prefix) / "bin" / "ruby.exe").is_file()
+
+
+def is_ruby_devkit_dir(
+    entry: str,
+    *,
+    is_ruby_prefix: Callable[[str], bool] = _default_is_ruby_prefix,
+) -> bool:
+    r"""True for a ``bin`` directory of the MSYS2 devkit that a Ruby owns.
+
+    The owner must hold ``bin\ruby.exe``; a standalone MSYS2 (``C:\msys64``),
+    Git for Windows or GHCup's MSYS2 is never matched.
+    """
+
+    owner = msys2_tree_owner(entry)
+    return owner is not None and is_ruby_prefix(owner)
 
 
 def msvc_tools_bin(
@@ -424,8 +511,9 @@ def msvc_tools_bin(
 
     vc_tools_key = _find_env_key(environment, "VCToolsInstallDir")
     if vc_tools_key and environment[vc_tools_key]:
+        # PureWindowsPath: the same string Path gives on Windows, on any host.
         candidate = str(
-            Path(environment[vc_tools_key]) / "bin" / "HostX64" / architecture
+            PureWindowsPath(environment[vc_tools_key]) / "bin" / "HostX64" / architecture
         )
         if is_msvc_dir(candidate):
             return candidate
@@ -448,53 +536,61 @@ def vs_clang_bin(
     return None
 
 
-def opam_cygwin_bin(
-    environment: Mapping[str, str],
-    *,
-    is_cygwin_dir: Callable[[str], bool] = _default_is_cygwin_dir,
-) -> str | None:
-    """Locate opam's internal Cygwin bin directory if OCaml was initialized."""
-
-    opam_root_key = _find_env_key(environment, "OPAMROOT")
-    if opam_root_key and environment[opam_root_key]:
-        candidate = str(Path(environment[opam_root_key]) / ".cygwin" / "root" / "bin")
-        if is_cygwin_dir(candidate):
-            return candidate
-    return None
-
-
-def strawberry_perl_bin(
-    *,
-    is_perl_dir: Callable[[str], bool] = _default_is_perl_dir,
-) -> str | None:
-    """Locate Strawberry Perl's native bin directory ahead of Cygwin/MSYS perl."""
-
-    if is_perl_dir(STRAWBERRY_PERL_BIN):
-        return STRAWBERRY_PERL_BIN
-    return None
-
-
 def collect_priority_dirs(
     environment: Mapping[str, str],
     architecture: str,
     *,
     is_msvc_dir: Callable[[str], bool] = _default_is_msvc_dir,
     has_clang_cl: Callable[[str], bool] = _default_has_clang_cl,
-    is_perl_dir: Callable[[str], bool] = _default_is_perl_dir,
-    is_cygwin_dir: Callable[[str], bool] = _default_is_cygwin_dir,
 ) -> list[str]:
-    """Order MSVC > VS clang-cl > Strawberry Perl > opam Cygwin on Windows PATH."""
+    """Order MSVC > VS clang-cl at the front of Windows PATH, and nothing else.
+
+    Only these two directories are promoted. Neither holds a ``gcc``, a POSIX
+    shell or MinGW runtime DLLs, so promoting them cannot change which C
+    compiler a cgo, Python or Rust build finds. Strawberry Perl and opam's
+    Cygwin were once promoted here too (MB09); each is now selected by the
+    recipes that need it (see ``code/specs/CI-windows-mixed-toolchain-path.md``).
+    """
 
     dirs: list[str] = []
     for candidate in (
         msvc_tools_bin(environment, architecture, is_msvc_dir=is_msvc_dir),
         vs_clang_bin(environment, architecture, has_clang_cl=has_clang_cl),
-        strawberry_perl_bin(is_perl_dir=is_perl_dir),
-        opam_cygwin_bin(environment, is_cygwin_dir=is_cygwin_dir),
     ):
         if candidate:
             dirs.append(candidate)
     return dirs
+
+
+def build_path(
+    environment: Mapping[str, str],
+    architecture: str,
+    *,
+    is_msvc_dir: Callable[[str], bool] = _default_is_msvc_dir,
+    has_clang_cl: Callable[[str], bool] = _default_has_clang_cl,
+    is_ruby_prefix: Callable[[str], bool] = _default_is_ruby_prefix,
+) -> tuple[str, list[str], list[str]]:
+    """Compute the Windows build PATH from ``environment``.
+
+    Returns ``(normalized, priority_dirs, removed)``: the PATH value, the
+    directories placed first, and the Ruby devkit entries that were dropped
+    (in their original spelling, for the step log).
+    """
+
+    path_key = _find_env_key(environment, "PATH")
+    current = environment.get(path_key, "") if path_key else ""
+    priority = collect_priority_dirs(
+        environment, architecture, is_msvc_dir=is_msvc_dir, has_clang_cl=has_clang_cl
+    )
+
+    def exclude(entry: str) -> bool:
+        return is_ruby_devkit_dir(entry, is_ruby_prefix=is_ruby_prefix)
+
+    removed = [entry for entry in current.split(";") if entry and exclude(entry)]
+    normalized = normalize_windows_path(
+        current, priority_dirs=priority, exclude=exclude
+    )
+    return normalized, priority, removed
 
 
 def format_posix_path_export(
@@ -520,6 +616,297 @@ def format_posix_path_export(
     return f"export PATH={shlex.quote(posix_path)}"
 
 
+# ── Windows C toolchain self-check ───────────────────────────────────────────
+#
+# The check runs as its own setup step, on the same PATH the build steps use,
+# before any package builds. It exists because the failure it guards against
+# is silent: when MB09's PATH made Ruby's UCRT64 gcc the build compiler, that
+# gcc exited 1 with an empty stderr, so each of 42 packages failed with a
+# message that named neither gcc nor PATH. Here the same breakage fails one
+# step, names the check that failed, and prints the evidence.
+#
+#     check                          catches
+#     ─────────────────────────────  ───────────────────────────────────────
+#     first gcc.exe on PATH          a promoted or re-added toolchain dir
+#     compile + link + run probe.c   a gcc that starts but cannot build
+#     go env CC reads back           a Go config that ignores the pin
+#     go test -race on a tiny module runtime/cgo and the race runtime build
+
+#: The runner image's MinGW-w64, the compiler pull-request jobs already use
+#: for cgo (``code/scripts/build-conduit-capi-windows-gnu.ps1`` prefers it too).
+EXPECTED_WINDOWS_GCC = r"C:\mingw64\bin\gcc.exe"
+
+C_PROBE_OUTPUT = "windows-c-toolchain-probe-ok"
+C_PROBE_SOURCE = (
+    "#include <stdio.h>\n"
+    "\n"
+    "int main(void) {\n"
+    f'    puts("{C_PROBE_OUTPUT}");\n'
+    "    return 0;\n"
+    "}\n"
+)
+
+# A two-goroutine counter: small, but `go test -race` must still build
+# runtime/cgo and the race runtime with the configured C compiler, link a
+# race-enabled test binary and run it.
+GO_RACE_MODULE = {
+    "go.mod": "module windowstoolchainprobe\n\ngo 1.21\n",
+    "counter.go": (
+        "package windowstoolchainprobe\n"
+        "\n"
+        'import "sync"\n'
+        "\n"
+        "// Count increments a mutex-guarded counter from two goroutines.\n"
+        "func Count(perWorker int) int {\n"
+        "\tvar mu sync.Mutex\n"
+        "\tvar wg sync.WaitGroup\n"
+        "\ttotal := 0\n"
+        "\tfor worker := 0; worker < 2; worker++ {\n"
+        "\t\twg.Add(1)\n"
+        "\t\tgo func() {\n"
+        "\t\t\tdefer wg.Done()\n"
+        "\t\t\tfor i := 0; i < perWorker; i++ {\n"
+        "\t\t\t\tmu.Lock()\n"
+        "\t\t\t\ttotal++\n"
+        "\t\t\t\tmu.Unlock()\n"
+        "\t\t\t}\n"
+        "\t\t}()\n"
+        "\t}\n"
+        "\twg.Wait()\n"
+        "\treturn total\n"
+        "}\n"
+    ),
+    "counter_test.go": (
+        "package windowstoolchainprobe\n"
+        "\n"
+        'import "testing"\n'
+        "\n"
+        "func TestCount(t *testing.T) {\n"
+        "\tif got := Count(1000); got != 2000 {\n"
+        '\t\tt.Fatalf("Count(1000) = %d, want 2000", got)\n'
+        "\t}\n"
+        "}\n"
+    ),
+}
+
+#: ``run(argv, cwd, env)`` -> completed process with text stdout/stderr. An
+#: implementation must report a missing executable or a timeout as a failed
+#: process, not raise, so every failure reaches the diagnostics.
+Runner = Callable[
+    [Sequence[str], Path | None, Mapping[str, str] | None],
+    subprocess.CompletedProcess[str],
+]
+
+
+class ToolchainCheckError(RuntimeError):
+    """One failed self-check, with the command result that shows why."""
+
+    def __init__(
+        self,
+        check: str,
+        detail: str = "",
+        result: subprocess.CompletedProcess[str] | None = None,
+    ) -> None:
+        super().__init__(check)
+        self.check = check
+        self.detail = detail
+        self.result = result
+
+
+def path_entries(path: str) -> list[str]:
+    """Split a Windows PATH value, dropping empty entries."""
+
+    return [entry for entry in path.split(";") if entry]
+
+
+def executable_candidates(
+    name: str, path: str, *, is_file: Callable[[str], bool]
+) -> list[str]:
+    """Every ``<dir>\\<name>.exe`` on ``path``, in PATH order (``where name``)."""
+
+    found: list[str] = []
+    for directory in path_entries(path):
+        candidate = ntpath.join(directory, f"{name}.exe")
+        if is_file(candidate):
+            found.append(candidate)
+    return found
+
+
+def same_windows_path(left: str, right: str) -> bool:
+    """Compare two Windows paths the way the file system does."""
+
+    return ntpath.normcase(ntpath.normpath(left)) == ntpath.normcase(
+        ntpath.normpath(right)
+    )
+
+
+def _output_text(result: subprocess.CompletedProcess[str]) -> str:
+    return (result.stdout or "").strip()
+
+
+def verify_c_toolchain(
+    *,
+    path: str,
+    expected_gcc: str,
+    workdir: Path,
+    run: Runner,
+    is_file: Callable[[str], bool],
+    pin_go_cc: bool,
+    base_env: Mapping[str, str],
+    log: Callable[[str], None] = print,
+) -> str:
+    """Prove the build PATH's C compiler works for C and for cgo.
+
+    Returns the verified compiler path; raises :class:`ToolchainCheckError`
+    naming the first check that failed.
+    """
+
+    candidates = executable_candidates("gcc", path, is_file=is_file)
+    if not candidates:
+        raise ToolchainCheckError("no gcc.exe is on the build PATH")
+    gcc = candidates[0]
+    if not same_windows_path(gcc, expected_gcc):
+        raise ToolchainCheckError(
+            f"the first gcc.exe on the build PATH is {gcc}, expected {expected_gcc}",
+            "A directory ahead of the expected compiler shadows it; see the "
+            "PATH below and code/specs/CI-windows-mixed-toolchain-path.md.",
+        )
+    log(f"gcc on the build PATH: {gcc}")
+
+    workdir.mkdir(parents=True, exist_ok=True)
+    source = workdir / "probe.c"
+    program = workdir / "probe.exe"
+    source.write_text(C_PROBE_SOURCE, encoding="utf-8", newline="\n")
+    compiled = run([gcc, "-O2", "-o", str(program), str(source)], workdir, None)
+    if compiled.returncode != 0:
+        raise ToolchainCheckError(
+            "gcc could not compile and link a C probe", result=compiled
+        )
+    ran = run([str(program)], workdir, None)
+    if ran.returncode != 0 or _output_text(ran) != C_PROBE_OUTPUT:
+        raise ToolchainCheckError(
+            "the compiled C probe did not run and print its marker",
+            f"expected stdout {C_PROBE_OUTPUT!r}",
+            ran,
+        )
+    log("compiled, linked and ran a C probe")
+
+    if pin_go_cc:
+        pinned = run(["go", "env", "-w", f"CC={gcc}"], workdir, None)
+        if pinned.returncode != 0:
+            raise ToolchainCheckError("go env -w CC failed", result=pinned)
+    go_cc = run(["go", "env", "CC"], workdir, None)
+    configured = _output_text(go_cc)
+    if ntpath.isabs(configured):
+        configured_path = configured
+    else:
+        # A bare name, as Go's default ``gcc`` is, resolves through PATH.
+        bare = configured[:-4] if configured.casefold().endswith(".exe") else configured
+        found = executable_candidates(bare, path, is_file=is_file) if bare else []
+        configured_path = found[0] if found else ""
+    if go_cc.returncode != 0 or not same_windows_path(configured_path or "?", gcc):
+        raise ToolchainCheckError(
+            f"go env CC is {configured!r}, which does not resolve to {gcc}",
+            result=go_cc,
+        )
+    log(f"go env CC: {configured}")
+
+    module = workdir / "race"
+    module.mkdir(exist_ok=True)
+    for name, text in GO_RACE_MODULE.items():
+        (module / name).write_text(text, encoding="utf-8", newline="\n")
+    race_env = dict(base_env)
+    race_env["CGO_ENABLED"] = "1"
+    raced = run(["go", "test", "-race", "-count=1", "."], module, race_env)
+    if raced.returncode != 0:
+        raise ToolchainCheckError(
+            "go test -race could not build and run a race-enabled test",
+            "This builds runtime/cgo and the race runtime with go env CC.",
+            raced,
+        )
+    log("go test -race built and passed a race-enabled test")
+    return gcc
+
+
+def _describe_result(result: subprocess.CompletedProcess[str]) -> list[str]:
+    args = result.args if isinstance(result.args, (list, tuple)) else [result.args]
+    lines = [f"$ {subprocess.list2cmdline([str(arg) for arg in args])}"]
+    lines.append(f"exit code: {result.returncode}")
+    for label, text in (("stdout", result.stdout), ("stderr", result.stderr)):
+        text = (text or "").rstrip()
+        lines.append(f"{label}: (empty)" if not text else f"{label}:")
+        if text:
+            lines.extend(f"  {line}" for line in text.splitlines())
+    return lines
+
+
+def toolchain_diagnostics(
+    error: ToolchainCheckError,
+    *,
+    path: str,
+    run: Runner,
+    is_file: Callable[[str], bool],
+) -> list[str]:
+    """The lines a person needs to see why the self-check failed."""
+
+    lines = [f"::error title=Windows C toolchain self-check::{error.check}"]
+    if error.detail:
+        lines.append(error.detail)
+    if error.result is not None:
+        lines.append("--- failing command ---")
+        lines.extend(_describe_result(error.result))
+
+    candidates = executable_candidates("gcc", path, is_file=is_file)
+    lines.append("--- where gcc (every gcc.exe on PATH, in order) ---")
+    lines.extend(candidates or ["(none)"])
+    # The same question asked of Windows itself, in case PATHEXT or an
+    # App Execution Alias finds something the scan above does not.
+    lines.extend(_describe_result(run(["where.exe", "gcc"], None, None)))
+
+    lines.append("--- gcc -v ---")
+    gcc = candidates[0] if candidates else "gcc"
+    lines.extend(_describe_result(run([gcc, "-v"], None, None)))
+    lines.append("--- go env CC CGO_ENABLED ---")
+    lines.extend(_describe_result(run(["go", "env", "CC", "CGO_ENABLED"], None, None)))
+
+    entries = path_entries(path)
+    lines.append(f"--- PATH ({len(entries)} entries, in order) ---")
+    lines.extend(f"{index:3d} {entry}" for index, entry in enumerate(entries))
+    return lines
+
+
+def run_captured(
+    argv: Sequence[str],
+    cwd: Path | None,
+    env: Mapping[str, str] | None,
+    *,
+    timeout: float = 900,
+) -> subprocess.CompletedProcess[str]:
+    """Run a fixed local tool and capture its text output, never raising."""
+
+    try:
+        return subprocess.run(  # nosec B603 -- fixed probe commands, no shell
+            list(argv),
+            cwd=cwd,
+            env=None if env is None else dict(env),
+            check=False,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+        )
+    except OSError as error:
+        return subprocess.CompletedProcess(
+            list(argv), 127, "", f"could not start: {error}"
+        )
+    except subprocess.TimeoutExpired as error:
+        stdout = error.stdout if isinstance(error.stdout, str) else ""
+        return subprocess.CompletedProcess(
+            list(argv), 124, stdout, f"timed out after {timeout:.0f} s"
+        )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--arch", default="x64", choices=("x64", "x86", "arm64"))
@@ -531,12 +918,27 @@ def main() -> int:
     parser.add_argument(
         "--normalize-windows-path",
         action="store_true",
-        help="deduplicate PATH and enforce MSVC > VS clang-cl > Strawberry Perl > opam Cygwin precedence in GITHUB_ENV",
+        help="deduplicate PATH, put MSVC > VS clang-cl first and drop Ruby's MSYS2 devkit, in GITHUB_ENV",
     )
     parser.add_argument(
         "--print-posix-path",
         action="store_true",
         help="print an `export PATH=...` command with normalized Windows PATH converted via cygpath",
+    )
+    parser.add_argument(
+        "--verify-c-toolchain",
+        action="store_true",
+        help="self-check the current PATH's gcc: expected path, C probe, go env CC, go test -race",
+    )
+    parser.add_argument(
+        "--expect-gcc",
+        default=EXPECTED_WINDOWS_GCC,
+        help=f"absolute gcc.exe that must come first on PATH (default {EXPECTED_WINDOWS_GCC})",
+    )
+    parser.add_argument(
+        "--pin-go-cc",
+        action="store_true",
+        help="with --verify-c-toolchain: run `go env -w CC=<verified gcc>` before the Go check",
     )
     args = parser.parse_args()
 
@@ -564,20 +966,45 @@ def main() -> int:
             raise RuntimeError("GITHUB_ENV must be set to normalize Windows PATH")
         path_key = _find_env_key(os.environ, "PATH")
         current_path = os.environ.get(path_key, "") if path_key else ""
-        priority_dirs = collect_priority_dirs(os.environ, args.arch)
-        normalized = normalize_windows_path(current_path, priority_dirs=priority_dirs)
+        normalized, priority_dirs, removed = build_path(os.environ, args.arch)
         append_github_environment(Path(github_env), {"PATH": normalized})
         print(
             f"Normalized Windows PATH from {len(current_path)} to {len(normalized)} "
             f"chars ({len(priority_dirs)} priority dir(s))"
         )
+        for directory in priority_dirs:
+            print(f"  first: {directory}")
+        for directory in removed:
+            print(f"  removed Ruby MSYS2 devkit: {directory}")
         return 0
     if args.print_posix_path:
+        normalized, _priority_dirs, removed = build_path(os.environ, args.arch)
+        # stdout is eval'd by the build step; the log line goes to stderr.
+        for directory in removed:
+            print(f"removed Ruby MSYS2 devkit from PATH: {directory}", file=sys.stderr)
+        print(format_posix_path_export(normalized))
+        return 0
+    if args.verify_c_toolchain:
         path_key = _find_env_key(os.environ, "PATH")
         current_path = os.environ.get(path_key, "") if path_key else ""
-        priority_dirs = collect_priority_dirs(os.environ, args.arch)
-        normalized = normalize_windows_path(current_path, priority_dirs=priority_dirs)
-        print(format_posix_path_export(normalized))
+        with tempfile.TemporaryDirectory(prefix="c-toolchain-probe-") as scratch:
+            try:
+                gcc = verify_c_toolchain(
+                    path=current_path,
+                    expected_gcc=args.expect_gcc,
+                    workdir=Path(scratch),
+                    run=run_captured,
+                    is_file=os.path.isfile,
+                    pin_go_cc=args.pin_go_cc,
+                    base_env=os.environ,
+                )
+            except ToolchainCheckError as error:
+                for line in toolchain_diagnostics(
+                    error, path=current_path, run=run_captured, is_file=os.path.isfile
+                ):
+                    print(line)
+                return 1
+        print(f"Windows C toolchain self-check passed with {gcc}")
         return 0
 
     program_files = os.environ.get("ProgramFiles(x86)")

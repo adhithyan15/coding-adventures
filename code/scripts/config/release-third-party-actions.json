@@ -1,0 +1,115 @@
+{
+  "version": 1,
+  "actions": [
+    {
+      "action": "browser-actions/setup-chrome",
+      "justification": "Installs Chrome for page verification in three Pages deploy workflows. Follow-up: use the runner's preinstalled Chrome.",
+      "workflows": [
+        "deploy-blog.yml",
+        "deploy-products.yml",
+        "deploy-root.yml"
+      ]
+    },
+    {
+      "action": "dtolnay/rust-toolchain",
+      "justification": "Selects the pinned Rust toolchain before building shipped binaries. Follow-up: a first-party rustup script.",
+      "workflows": [
+        "deploy-engram.yml",
+        "deploy-journal.yml",
+        "deploy-ml-learning.yml",
+        "deploy-mosaic-docs.yml",
+        "deploy-task-app.yml",
+        "deploy-visicalc.yml",
+        "publish.yml",
+        "release-engram.yml",
+        "release-journal.yml",
+        "release-task-app.yml",
+        "release-twig-vscode.yml",
+        "release-venture.yml",
+        "release-visicalc.yml"
+      ]
+    },
+    {
+      "action": "gradle/actions/setup-gradle",
+      "justification": "Provisions the pinned Gradle for Android and Compose release builds. Follow-up: a checksum-verified download script.",
+      "workflows": [
+        "release-engram.yml",
+        "release-journal.yml",
+        "release-task-app.yml"
+      ]
+    },
+    {
+      "action": "jurplel/install-qt-action",
+      "justification": "Installs Qt for the Qt release payloads. Follow-up: a checksum-verified install from the official Qt mirror.",
+      "workflows": [
+        "release-journal.yml",
+        "release-task-app.yml"
+      ]
+    },
+    {
+      "action": "peaceiris/actions-gh-pages",
+      "justification": "Pushes built sites to gh-pages with a contents write token. Highest-priority follow-up: a first-party git push script.",
+      "workflows": [
+        "deploy-arithmetic.yml",
+        "deploy-arm1-web.yml",
+        "deploy-busicom.yml",
+        "deploy-code39.yml",
+        "deploy-commonmark.yml",
+        "deploy-crypto.yml",
+        "deploy-electronics-visualizers.yml",
+        "deploy-engram-docs.yml",
+        "deploy-engram.yml",
+        "deploy-eniac.yml",
+        "deploy-journal.yml",
+        "deploy-lattice-docs.yml",
+        "deploy-logic-gates.yml",
+        "deploy-macsyma.yml",
+        "deploy-ml-learning.yml",
+        "deploy-mosaic-docs.yml",
+        "deploy-nib-web.yml",
+        "deploy-task-app.yml",
+        "deploy-transistors.yml",
+        "deploy-unix-history.yml",
+        "deploy-visicalc.yml",
+        "human-languages-books.yml"
+      ]
+    },
+    {
+      "action": "pyo3/maturin-action",
+      "justification": "Builds native Python wheels in publish.yml. Follow-up: run a hash-pinned maturin directly.",
+      "workflows": [
+        "publish.yml"
+      ]
+    },
+    {
+      "action": "pypa/gh-action-pypi-publish",
+      "justification": "PyPA's own trusted-publishing uploader. Follow-up: assess a first-party OIDC upload with hash-pinned twine.",
+      "workflows": [
+        "publish.yml"
+      ]
+    },
+    {
+      "action": "ruby/setup-ruby",
+      "justification": "Installs the pinned Ruby to build and push gems and sites. Follow-up: a first-party install script.",
+      "workflows": [
+        "deploy-ml-learning.yml",
+        "publish.yml"
+      ]
+    },
+    {
+      "action": "rust-lang/crates-io-auth-action",
+      "justification": "The Rust project's own crates.io OIDC token exchange. Follow-up: a first-party exchange and revoke script.",
+      "workflows": [
+        "publish.yml"
+      ]
+    },
+    {
+      "action": "subosito/flutter-action",
+      "justification": "Installs the pinned Flutter SDK for release payloads. Follow-up: a checksum-verified SDK download script.",
+      "workflows": [
+        "release-engram.yml",
+        "release-task-app.yml"
+      ]
+    }
+  ]
+}

@@ -309,12 +309,24 @@ func repositoryRelativePackagePath(pkg discovery.Package) (string, error) {
 		return candidate, err
 	}
 
+	// A Kiln plugin unit (KILN17 section 6.1) lives at code/kiln/plugins/<name>,
+	// outside both buckets, so its root comes from its path and never from its
+	// "go/kiln-plugins/<name>" identity.
+	parts := strings.Split(filepath.ToSlash(filepath.Clean(pkg.Path)), "/")
+	if n := len(parts); n >= 4 && parts[n-4] == "code" && parts[n-3] == "kiln" && parts[n-2] == "plugins" {
+		unit := strings.Join(parts[n-4:], "/")
+		return unit, validateRepositoryPath(unit)
+	}
+
 	identity := strings.Split(pkg.Name, "/")
 	var candidate string
 	if len(identity) == 3 && identity[1] == "programs" {
 		candidate = "code/programs/" + identity[0] + "/" + identity[2]
 	} else if len(identity) == 2 {
 		candidate = "code/packages/" + identity[0] + "/" + identity[1]
+	} else if len(identity) > 2 && identity[0] == "adj" {
+		// ADJ packages are named by their whole path below packages/adj.
+		candidate = "code/packages/" + pkg.Name
 	} else {
 		return "", fmt.Errorf("cannot derive repository-relative package path")
 	}

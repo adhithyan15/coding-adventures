@@ -1,0 +1,1 @@
+- Claim one bounded start or stop mutation per host before invoking the supervisor.
