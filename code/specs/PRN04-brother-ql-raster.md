@@ -99,6 +99,25 @@ it is stored. It does not require the invalidate run or check page numbering,
 `0C`/`1A` against a page count, or cut-every against auto cut; those are the
 job validator's rules.
 
+### Divergence: LG-P3 is not in `brother-ql-lang` (2026-12-26)
+
+PRN26's LG-P3 (every encoder output for a valid job passes strict validation)
+is **not built in `brother-ql-lang`** and cannot be: the property quantifies
+over an encoder's output, the encoder is `brother-ql-raster`, which depends on
+this crate and is not yet in the tree, and a `*-lang` crate must not depend on
+encoder code (PRN26, "Validate before send"). A stand-in encoder written here
+would only repeat LG-P1 and LG-P2 and say nothing about the real one.
+
+LG-P3 is owed by `brother-ql-raster`, against `QlValidator`, with a
+`cfg(test)`-only encoder defect (validator and encoder disagree on padding)
+that the test catches. It is not discharged until then.
+
+What fails closed meanwhile: the validator accepts only what its own rules
+accept, so encoder and validator disagreeing makes a job refused, never
+accepted; `Job::parse` and `Job::write` use the same rules; and no encoder in
+the tree can send anything. The property that is at risk is availability (a
+valid job wrongly refused), not safety.
+
 ## Model table (§2.3, Appendix A, and observation)
 
 | Item | QL-800 |

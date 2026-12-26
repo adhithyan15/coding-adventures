@@ -597,7 +597,9 @@ rejected job reaches the link.
 declared; mutant: stores extra lines), QL-P9 (the injected model decides;
 mutant: a built-in one) and QL-P10 (status error bytes keep their places;
 mutant: swapped). QL-P1 and QL-P2 (PRN04) are tested there for the decoding
-half; LG-P3 needs an encoder and belongs to the encoder's crate.
+half. LG-P3 is **not discharged** by `brother-ql-lang`: it needs an encoder and
+belongs to the encoder's crate (see the divergence note in
+[PRN04](PRN04-brother-ql-raster.md)).
 
 ## Tests, fuzz, proofs, coverage
 
