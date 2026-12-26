@@ -1,11 +1,11 @@
 # FM10 — Forme Interactive Demos
 
-> **Status:** Draft, 2026-12-26. Nothing in this file is implemented. Section 12
-> lists the decisions the owner has not made; slices that depend on one MUST NOT
-> start until it is made.
+> **Status:** Draft, 2026-12-26. Nothing in this file is implemented. The design
+> decisions D1–D9 are recorded in §12 (decision record D-FORME-FM10).
 > **Scope:** What Forme needs so that an interactive demo (today a React app) can
-> be authored once as Forme content and rendered on the web, in native desktop
-> applications, and, with recorded degradation, in terminal and print.
+> be authored once as Forme content and rendered on the web and in a native
+> desktop application, with recorded degradation elsewhere. §11 limits the first
+> milestone to `code39`.
 > **Builds on:** [FM04](FM04-forme-style-ir.md) (Style IR),
 > [FM05](FM05-forme-interactivity-ir.md) (Interactivity IR v1),
 > [P2D00](P2D00-paint-instructions.md) (paint IR),
@@ -34,7 +34,7 @@ A demo is almost always the same small machine:
 ```
 
 Only the middle box is specific to a demo. Everything else can be **data**. This
-specification makes it data: the pure function stays a reviewed package export,
+specification makes it so: the pure function is one reviewed WebAssembly module,
 and the rest is declared in the IR, so that a backend which has never heard of
 barcodes can still run the barcode demo.
 
@@ -47,14 +47,17 @@ These statements were checked against `main` while drafting.
 | FM05 v1 has state, predicates, bindings, triggers and effects | True as a **schema**, validator and canonical serializer (`forme-interactivity-ir`). |
 | The web backend runs that declarative behaviour | **False.** `forme-render-static` checks element references and selects island modules. No backend evaluates `state`, `bindings` or `handlers`; the terminal backend records them as dropped. |
 | Islands are web only, with page-origin authority | True (FM05 §12). |
-| Content IR can express a form control, a drawing, or a stable element ID | **False.** `document-ast` has none of the three. |
+| Content IR can express a form control or a drawing | False. |
+| Forme already has a block container or a block ID that a surface could anchor to | **No.** FM01's `ContentNode` carries a `LogicalId` and revision for a whole document (and sources may read frontmatter `id:`). `document-ast` has no block ID; its containers (document, blockquote, list and item, table) all carry meaning of their own. |
 | The FM09 authoring shell renders content natively | False. It is a Tauri product that hosts web content. |
-| A native UI stack exists | Mosaic: SwiftUI, XAML, Qt, Compose and Flutter emitters and a Rust engine (UI38). It shares no code path with Forme today. |
-| A paint stack exists | P2D00 types in TypeScript and Rust; SVG and Canvas backends; native Rust backends (Metal, Direct2D, Cairo, Skia and others). |
+| Mosaic has native and web machinery | True: SwiftUI, XAML, Qt, Compose and Flutter emitters; `mosaic-emit-html` and `mosaic-emit-webcomponent`; a Rust engine contract (UI38) with a WASM transport, `mosaic-app-wasm`; `Host*` controls. It shares no code path with Forme today. |
+| The kernel has a select control | **No.** There is no `HostSelect` primitive; UI29-3 surveys it as not yet in the toolkit. UI64 is the browser engine's controls, not a Mosaic primitive. |
+| The kernel has multi-line input | **Yes**, `HostInput` with `multiline: true` (UI29 §2.1); Qt lowers it to `TextArea`. |
+| Rust versions of the demos' logic exist | The **core** logic does (`code39`, `caesar-cipher`, `atbash-cipher`, `intel4004-simulator`, `nib-compiler`). The **demo-model glue** in `App.tsx` does not. Parity with TypeScript is unverified. |
+| The Rust `code39` crate is self-contained | No. It depends on `barcode-layout-1d`, which depends on `text-interfaces` and `text-native` (platform text libraries). Whether that closure builds for `wasm32-unknown-unknown` with no imports is unverified, and §11 makes it the first thing to settle. |
+| A paint stack exists | P2D00 types in TypeScript and Rust; SVG and Canvas backends; `paint-vm-ascii`; native Rust backends. |
 
-So Forme has the *vocabulary* of interactivity and not yet a *runtime*. The first
-declarative evaluator is work this specification must deliver, on the web as
-well as natively.
+So Forme has the *vocabulary* of interactivity and not yet a *runtime*.
 
 ## 3. The demos
 
@@ -122,8 +125,9 @@ the packages `ui-components`, `store`, `mosaic-flux-react`,
 
 **Non-goals.** Applications (storage, accounts, routing) are Mosaic's job (UI38),
 not this specification's. Retiring React from Mosaic's React emitter is out of
-scope. The other demos in the table are not promised by the slices in §11; each
-is assessed after the pilot.
+scope. The other demos in the table are not promised by §11; each is assessed
+after the pilot. **Free-form pointer interaction** (drag, hover hit-testing) is
+out of scope until a pilot needs it.
 
 ### 3.3 What the reader downloads today
 
@@ -145,23 +149,30 @@ minification.
 The second row matters as much as the first. `code39-visualizer` and
 `cryptography-visualizer` compile their stylesheet **at run time** in the
 reader's browser (`nib-web` already compiles it at build time). Removing React without also compiling Lattice at build time
-would remove only about half of the overhead.
+would remove only about half of the overhead. The weight is not the CSS, which is
+a few kilobytes: it is the compiler (lexer, parser, grammar tools and
+transpiler) shipped so the browser can produce that CSS. Slice S0 removes it
+ahead of everything else.
 
 ## 4. Gap analysis
 
-| The demos need | FM05 v1 | FM10 adds |
-|---|---|---|
-| Read what the reader typed or selected | `ValueExpr` is `literal` or `state`; there is no event value | `event-value` (§5.2) |
-| Text inputs, textarea, select, range, buttons | none, and none in Content IR | `control` surface nodes (§5.4) |
-| Compute from state | deliberately no functions | `derived` values and the `compute` call (§6) |
-| Show a variable-length list (steps, traces, tokens) | none | `repeat` (§5.4) |
-| Highlight an active cell or best row | none | `variant` (§5.4) |
-| Draw a barcode or chart | none | `drawing` (§7) |
-| Show a validation error | `visible` and `text` | derived result, then `when` |
-| Copy to clipboard | no host effects | `request` effect (§9) |
-| A place in the document with a stable ID and fallback | element IDs exist only in rendered HTML | `region` node (§5.1) |
-| Run on a native backend | islands cannot | no island is needed for the three demos |
-| Run at all on the web | no evaluator | web evaluator (§8.1) |
+"v1" below means the first milestone (§11). "Later" is a named later slice.
+
+| The demos need | FM05 v1 | FM10 adds | When |
+|---|---|---|---|
+| A place in the document with a fallback | nothing | `region` node (§5.1) | v1 |
+| Read what the reader typed | `ValueExpr` is `literal` or `state` | `event-value` (§5.2) | v1 |
+| A text input | none | `control` kind `text` (§5.4) | v1 |
+| Compute from state | deliberately no functions | `derived` over one WASM model (§6) | v1 |
+| Variable-length lists | none | `repeat` | v1 |
+| Show a validation error | `visible`, `text` | `when` on the result envelope | v1 |
+| Draw a barcode | none | `drawing` (§7) | v1 |
+| Run on the web at all | no evaluator | TypeScript evaluator (§8.1) | v1 |
+| Run natively | islands cannot | Rust evaluator (§8.2) | v1 |
+| Select, range, textarea, button | none | more control kinds | later |
+| Highlight a cell or best row | none | `variant` | later |
+| Step a simulator | none | `update` effect (§5.5) | later |
+| Copy to clipboard | no host effects | `request` effect (§9) | later |
 
 ## 5. Interactivity IR v2
 
@@ -169,337 +180,406 @@ v2 is a superset of v1. A v1 document MUST keep its bytes and meaning. A v2
 document declares `"version": 2`. All FM05 §2 rules still apply: closed unions,
 unknown fields rejected, frozen validated snapshots, canonical serialization.
 
+The **first-milestone subset** is: `region`, the `text` control, `event-value`,
+`derived`, and the surface nodes `text`, `control`, `repeat`, `when` and
+`drawing`, plus the v1 state, predicates, `input` trigger and `set-state`
+effect. A validator MUST reject everything else in a v2 document until the slice
+that adds it.
+
 ### 5.1 Regions
 
-Content IR gains one block node:
+Content IR gains one block node, in the **TypeScript and Rust** `document-ast`
+packages, with a shared conformance fixture:
 
 ```ts
 interface RegionNode {
   readonly type: "region";
-  readonly id: string;                 // FM05 §4 identifier grammar
-  readonly children: readonly BlockNode[];   // the authored fallback
+  readonly id: string;                        // FM05 §4 identifier grammar
+  readonly children: readonly BlockNode[];    // the authored fallback
 }
 ```
 
-A region is a named box whose children are what the reader sees when nothing
-runs. A renderer that does not know the surface MUST render the children. This
-gives every backend the same anchor, which an HTML `id` cannot do.
+The authored children are the fallback **only for a backend that cannot
+evaluate the surface**. A build that can evaluate it MUST always replace the
+children with its own result; no judgement about which is "better" is made.
+A renderer that does not know the surface MUST render the children, and one that
+does not know the node MUST fail loudly, never skip it. Other language
+implementations add the node when a consumer needs it.
 
-`document-ast` is implemented in several languages. This is an additive node,
-and each consumer MUST render its children or fail loudly, never skip it.
-(Decision D4 in §12.)
+FM01 offers no reusable mechanism (§2), which is why a node is added.
 
 ### 5.2 Values
 
 ```ts
 type ValueExpr =
-  | LiteralValue | StateValue                      // v1
-  | { kind: "event-value" }                        // only inside a handler
+  | LiteralValue | StateValue                       // v1
+  | { kind: "event-value" }                         // only inside a handler
   | { kind: "derived"; name: string; path: readonly (string | number)[] }
-  | { kind: "item"; path: readonly (string | number)[] };  // inside repeat
+  | { kind: "item"; path: readonly (string | number)[] };  // only inside repeat
 ```
 
-`event-value` is the control's current value, converted to the target state's
-declared type; a value that does not convert leaves state unchanged.
+`event-value` is the control's current value converted to the target state's
+declared type; a value that does not convert, or exceeds the control's
+`maxBytes`, leaves state unchanged and the reader is told.
 
 `path` is a list of literal keys and indices, at most 16 long. It is **not** a
 JavaScript property path. Lookup reads own data properties only. The keys
 `__proto__`, `prototype` and `constructor` MUST be rejected at validation and
 again at lookup (CWE-1321). A missing key yields `null`.
 
+`text` shows one value and there are no string operators, so the model returns
+display strings already formed.
+
 ### 5.3 Derived values
 
 ```ts
-interface ComputeCall {
-  readonly packageName: string;
-  readonly export: string;
-  readonly input: Readonly<Record<string, ValueExpr>>;  // state or literal
+interface DerivedDeclaration {
+  readonly name: string;
+  readonly call: {
+    readonly module: string;                                  // manifest entry
+    readonly input: Readonly<Record<string, ValueExpr>>;      // state or literal
+  };
 }
-interface DerivedDeclaration { readonly name: string; readonly call: ComputeCall; }
 ```
 
-A derived value is **a binding, not an effect**: it is a function of state and
-nothing else. When an input changes, the evaluator recomputes it. This choice
-has a large consequence: the build can evaluate every derived value at the
-initial state and write the real result into the page, so the zero-JavaScript
-fallback is generated, not hand-written, and cannot drift.
+A derived value is **a binding, not an effect**: a function of state and nothing
+else. The build evaluates it at the initial state and writes the real result
+into the page, so the no-script page is generated and cannot drift. Its value is
+the whole result envelope of §6.1, so a surface reads `["ok"]`, `["value", …]`
+or `["message"]`. Derived values MUST NOT depend on other derived values.
 
-Derived values MUST NOT depend on other derived values in v2. Compose inside the
-function instead; this removes cycle detection and ordering questions.
+**Ordering.** Every evaluation gets a sequence number, numbered as UI38 §4.1
+numbers events. UI38 applies events serially and does not discard any; FM10 adds
+that for derived results **the latest sequence wins**: a result older than one
+already applied is dropped, and keystrokes that arrive while a call is in flight
+are coalesced into one following call.
 
-"Compile on click" needs no effect: the handler copies `source` into a second
-state `compiled-source`, and the derived compile reads that. Stepping the 4004
-simulator needs one thing more, "steps = steps + 25", so v2 also allows:
+**Limits on dynamic data are run-time checks.** A validator sees the surface, not
+what the model will return. Both evaluators MUST check, on every evaluation, the
+item count against `repeat.max` and the total expanded node count, and MUST show
+the reader that a list was truncated.
 
-```ts
-| { kind: "update"; state: string; call: ComputeCall }   // new Effect
-```
-
-`update` replaces one state with the result of a call whose inputs may include
-`event-value` and literals. It has the same contract and limits as §6.
-
-The simulator's mutable object does not survive as state. The pure form is
-`simulate({ hex, steps }) -> { machine, trace }`, which replays from reset.
-Replay is deterministic and bounded by the same 10,000 steps.
+A state that feeds a derived value, or is bound to a control, MUST have
+`persist: "none"`.
 
 ### 5.4 Surfaces
 
-A surface is the declarative tree shown inside a region when the backend can
-run it.
-
 ```ts
-interface Surface { readonly region: string; readonly root: SurfaceNode; }
+interface Surface { readonly region: string; readonly children: readonly SurfaceNode[]; }
 
 type SurfaceNode =
-  | { kind: "group"; role: "stack" | "row" | "grid" | "table" | "list";
-      label?: string; children: readonly SurfaceNode[] }
   | { kind: "text"; value: ValueExpr; as: "body" | "heading" | "code" | "status" }
-  | { kind: "control"; control: Control }
+  | { kind: "control"; control:
+      { kind: "text"; id: string; label: string; state: string; maxBytes: number } }
   | { kind: "repeat"; over: ValueExpr; max: number; child: SurfaceNode }
   | { kind: "when"; predicate: Predicate; child: SurfaceNode }
-  | { kind: "variant"; name: string; when: Predicate; child: SurfaceNode }
   | { kind: "drawing"; scene: ValueExpr; description: ValueExpr };
-
-type Control =
-  | { kind: "text" | "textarea"; id: string; label: string; state: string; maxBytes: number }
-  | { kind: "select"; id: string; label: string; state: string;
-      options: readonly { value: string; label: string }[] }
-  | { kind: "range"; id: string; label: string; state: string;
-      min: number; max: number; step: number }
-  | { kind: "button"; id: string; label: string; disabled?: Predicate };
 ```
 
-Every control MUST have a visible text label. `repeat.max` is at most 10,000 and
-the validator also bounds nodes after expansion; truncation MUST be visible to
-the reader, never silent. There is no markup, selector, style string, or URL in
-a surface. `variant.name` is an identifier that the theme styles.
+A surface's children stack vertically. A handler may target a control by its ID.
+Every control MUST have a visible label. `repeat.max` is at most 1,000 in v1.
+There is no markup, selector, style string or URL in a surface.
+
+Later slices add `group` (`role: "stack" | "row" | "grid" | "table" | "list"`),
+`variant` (a named visual state), and the `select`, `range`, `textarea` and
+`button` controls. `select` also needs a new Mosaic primitive (§2).
+
+### 5.5 `update` (later, with the nib slice)
+
+Stepping the 4004 simulator needs "steps = steps + 25", which a derived value
+cannot express. The nib slice adds one effect,
+`{ kind: "update"; state; call }`, with the same call contract as §6. It MUST NOT
+be reachable from a `timer` or `visible` trigger, so that computation advances
+only when the reader acts. The simulator becomes `simulate({hex, steps})`, a
+replay from reset bounded at 10,000 steps.
 
 ## 6. The compute contract
 
-### 6.1 Shape
+### 6.1 One module
 
-A compute function is a package export listed in a reviewed manifest:
+Each demo's logic is a small **demo-model crate** in Rust. It holds the
+view-model glue that lives in `App.tsx` today (symbol layouts, bar and space
+counts; later per-character steps and frequencies) and calls the existing core
+crates. It compiles to **one import-free `wasm32-unknown-unknown` module** with
+a declared maximum linear memory.
+
+That module, bound by digest, is **the reviewed artifact**. The build, the web
+and the native application all run those same bytes. There is no TypeScript copy
+of the logic: a single implementation is the point.
+
+The ABI is deliberately tiny. The module exports `memory`, a function that
+returns a fixed input buffer, and `model(input_length)` returning the location
+and length of the output. Input and output are JSON:
 
 ```text
-(input: Json) -> { "ok": true, "value": Json } | { "ok": false, "code": string, "message": string }
+{ "ok": true, "value": Json } | { "ok": false, "code": string, "message": string }
 ```
 
-It MUST:
+**Rules for a demo crate**, each MUST:
 
-1. declare `required_capabilities.json` with an empty list, and have no runtime
-   dependency that declares more;
-2. be deterministic: no clock, randomness, locale or time zone, environment,
-   network, storage, shared mutable state, or transcendental floating-point
-   results in output;
-3. accept and return only JSON within declared byte, depth and node limits
-   (defaults: 64 KiB in, 1 MiB out, depth 32);
-4. declare a fuel budget and an input schema and output schema;
-5. report bad input as `ok: false`, never by throwing.
+1. deterministic: no clock, randomness, locale, environment or host call, and no
+   output that depends on hash-map iteration order;
+2. **bounded by its own contract**: a declared maximum input size in bytes and
+   explicit caps on every loop or step count that input can drive. v1 has no
+   engine fuel;
+3. **no floating-point numbers in output**: integers, strings, booleans, arrays
+   and objects. Return counts and totals and let the surface size bars;
+4. no `serde_json`; use a small bounded JSON codec with depth and size limits;
+5. bad input returns `ok: false`, never a trap.
 
-The host validates input before the call and output after it, parses output
-into objects without a prototype chain, and freezes the result. As FM05 §9
-does for islands, product configuration MUST bind each `(packageName, export)`
-to the exact SHA-256 of the reviewed artifact.
+For `code39`: input at most 64 bytes; `repeat` lists and scene sizes follow.
+(Today's app has no cap, so this is a recorded behaviour change.)
+
+**Size gate.** If the optimised `code39` module is over about 40 KB gzipped, the
+fallback is an embedded JavaScript engine running one TypeScript implementation.
+It is never two implementations.
+
+**Native linking** of a demo crate is a later optimisation. It MUST pass the
+same vectors and the hardening list in §10.3 (SEC-2).
+
+**Alternatives rejected.**
+
+- Embedded JS engine as the default: a new third-party dependency in every native
+  host.
+- TypeScript through the repository's own compilers: they cover a small numeric
+  subset today.
+- A purpose-built bytecode: a second virtual machine to design, verify and audit,
+  when WASM already is one.
+- A Forme expression language: it grows into a programming language inside the IR.
 
 ### 6.2 Threat model
 
 | Risk | CWE | Control | What it does not cover |
 |---|---|---|---|
-| Huge input or output | CWE-400 | byte, depth, node limits on both sides | cost within the limits |
-| Infinite loop | CWE-835 | fuel on metered backends; deadline that terminates the worker elsewhere | a deadline is not deterministic |
-| Deep recursion (parsers) | CWE-674 | parser depth limit; isolate so overflow is caught | |
-| Prototype pollution through keys or paths | CWE-1321 | rules in §5.2; key screening on parse | a buggy function polluting its own realm |
-| Ambient authority | CWE-250 | empty capability list, static analysis, run off the document thread | a JS worker still has `fetch`; page CSP MUST set `connect-src 'none'` |
-| Unreviewed code | CWE-829 | digest-bound allowlist | a reviewed function that is wrong |
-| Output becoming markup | CWE-79 | surfaces accept text and validated scenes only | |
+| Huge input or output | CWE-400 | contract caps, checked by host before and after | cost within the caps |
+| Infinite loop | CWE-835 | explicit step caps; deadline where the call can be terminated | native has no kill switch until engine fuel exists; record `fuel-unmetered` |
+| Deep recursion | CWE-674 | codec and parser depth limits; a trap discards the instance | |
+| Memory exhaustion | CWE-770 | required declared maximum | |
+| Prototype pollution | CWE-1321 | §5.2 rules; screened parse into prototype-free objects | |
+| Ambient authority | CWE-250 | empty import section | the loader around the module is ordinary code |
+| Unreviewed bytes | CWE-829 | digest check before instantiation | a reviewed function that is wrong |
+| Output becoming markup | CWE-79 | text nodes; closed scene grammar (§7) | |
 
-**Fuel, honestly.** A JavaScript engine in a browser offers no instruction
-counter. A WebAssembly or interpreter backend can meter deterministically, but
-the repository's `wasm-execution` has no fuel metering today. So: a metered
-backend MUST stop at the declared fuel; a backend that cannot meter MUST run the
-call where it can be terminated, enforce a deadline, and report the
-degradation `fuel-unmetered`. It MUST NOT claim the fuel bound.
+Engine fuel in `wasm-execution` (which has none today) comes later as defence in
+depth, not as the bound.
 
-### 6.3 Determinism across backends
+### 6.3 Vectors and traces
 
-Each compute package MUST ship canonical conformance vectors (input bytes,
-expected output bytes), including error cases. Every backend that runs it MUST
-pass all of them. A backend that cannot run it shows the build-time result and
-records `compute-unavailable`.
-
-### 6.4 How backends run it (decision D1)
-
-The web runs JavaScript or WebAssembly. Native backends have these options.
-
-| Option | Author writes | For | Against |
-|---|---|---|---|
-| **A. Embedded JS engine** (QuickJS, JavaScriptCore, or a Rust engine) | TypeScript once | the demos' code is reused as is | new third-party dependency in every native host; engine differences; metering varies |
-| **B. TypeScript to WASM** | TypeScript once | one sandbox everywhere | the repository has no TypeScript-to-WASM compiler; third-party tools either embed a JS engine or accept a different language |
-| **C. Rust, compiled to WASM for web and linked natively** | Rust once | matches UI38's "operations live once in Rust"; `code39`, `caesar-cipher`, `atbash-cipher`, `intel4004-simulator` and `nib-compiler` already exist in Rust | web ships WASM plus a loader, size unmeasured; new demos are written in Rust; parity with the TypeScript versions is unverified |
-| **D. The repository's own compilers** | TypeScript or JavaScript once | no dependency, fits the repository's purpose | `javascript-iir-compiler` covers a small numeric subset; this is a long project |
-| **E. Two implementations** | twice | no new dependency | contradicts "very little additional effort"; drift held back only by vectors |
-
-The contract in §6.1 is engine-neutral, so web slices do not wait for this
-decision.
+A demo crate MUST ship canonical vectors (input bytes, expected output bytes),
+including every error code, run against the built module. The two evaluators
+MUST pass one shared **trace suite**: initial state and events, with expected
+state, derived results and rendered surface.
 
 ## 7. Drawing
 
-### 7.1 Reuse P2D00
+A drawing is a `PaintScene` (P2D00) returned by the model. No second vector
+format is introduced and no demo touches a canvas.
 
-A drawing is a `PaintScene`, carried as a literal or returned by a compute call.
-No second vector format is introduced, and no demo touches a canvas.
+**Scene profile v0** MUST be a closed subset with a canonical JSON form:
 
-What P2D00 does not yet provide, and this specification requires:
+- instructions: `rect`, `text`, `group` (translation only). `path`, `ellipse`,
+  `clip`, `line`, `image`, layers, filters and gradients are rejected;
+- coordinates and sizes: integers within 0 to 100,000;
+- colours: `^#[0-9a-f]{6}([0-9a-f]{2})?$`, or the two roles `foreground` and
+  `background`, which the backend resolves from the theme so dark mode works;
+- fonts: `font_ref` is `role:body` or `role:code`, nothing else;
+- text: bounded length, no control characters;
+- at most **2,000 instructions** per evaluation, nesting at most 8.
 
-- **A wire profile.** A canonical JSON form with a bounded validator, shared by
-  TypeScript and Rust (the Rust crate has no serialization today). Profile v1
-  admits `rect`, `ellipse`, `line`, `path`, `group`, `clip` and `text`.
-- **No fetching.** `image`, filters, layers and `url(...)` paint values are
-  rejected in v1 (CWE-918).
-- **Finite numbers and counts.** Coordinates finite; at most 20,000
-  instructions; nesting at most 32.
-- **Theme colors.** P2D00 colors are concrete strings, so a scene cannot follow
-  dark mode. Profile v1 allows the role names `foreground`, `background`,
-  `muted`, `accent`, `error` besides hex colors, and the backend resolves roles
-  from the Style IR theme.
-- **Meaning.** A scene has no accessibility tree. `drawing.description` is
-  required and MUST convey the same information (for the barcode: the encoded
-  text and the bar widths).
+`drawing.description` is required and MUST carry the same information (for the
+barcode, the encoded text and symbol widths), because a scene has no
+accessibility tree.
 
-### 7.2 Per backend
-
-| Backend | Rendering | Degradation record |
+| Backend | v1 rendering | Degradation record |
 |---|---|---|
-| Web | inline SVG with `viewBox`, `<title>` and `<desc>`, generated at build time and updated in place | none |
-| Native desktop | a paint primitive over the Rust paint backends (§8.2) | `drawing-unsupported` shows the description |
-| Terminal | the description; a backend MAY use `paint-vm-ascii` if it preserves the meaning | `drawing-described` |
-| PDF and print | the initial-state vector where a PDF paint backend exists (none in Forme today), otherwise the description | `drawing-static` or `drawing-described` |
+| Web | inline SVG with `viewBox`, `<title>` and `<desc>` | none |
+| Native, the chosen toolkit | a bounded rect-list leaf (§8.2) | scene text there: `drawing-unsupported` |
+| Other toolkits | the description | `drawing-unsupported` |
+| Terminal | `paint-vm-ascii` where it preserves meaning, else the description | `drawing-described` |
+| PDF | out of v1 | `drawing-described` |
+
+The `code39` model emits rectangles only; human-readable text is surface text.
 
 ## 8. Backends
 
 ### 8.1 Web
 
-The build renders each surface at the initial state into static, semantic HTML
-inside its region, replacing the authored fallback only when the result is at
-least as informative. Controls that cannot work without script MUST be rendered
+**Build time.** The build instantiates the module with an empty import object,
+evaluates the initial state, and writes semantic HTML and inline SVG into the
+region, replacing the authored children. Controls that need script are rendered
 disabled with a visible note.
 
-A small evaluator, shipped as one external module only on pages with surfaces,
-attaches to that HTML. It uses `textContent` and DOM construction, never markup
-strings from state, and never `eval`. Compute modules load per page, by digest.
-Lattice is compiled to CSS **at build time**; no stylesheet compiler reaches the
-reader.
+**Run time.** A small TypeScript evaluator, shipped only on pages with surfaces,
+attaches to that HTML. Its DOM, module loader and worker, digest function and
+timers are **narrow injected ports**; one entry file wires the browser ones. It
+writes with `textContent` and DOM construction, never markup strings built from
+state, and never `eval`. Compute runs off the document thread so a deadline can
+terminate it.
 
-### 8.2 Native desktop (decision D2)
+The web does not use `mosaic-emit-html` or `-webcomponent` in v1; the surface is
+rendered by Forme's own renderer.
 
-| Route | What it takes | For | Against |
-|---|---|---|---|
-| **M. Lower Forme to Mosaic** | lower Content IR, surfaces and Style IR to Mosaic IR; one Rust `MosaicApp` that evaluates Interactivity IR; a paint-scene kernel primitive | real native controls and accessibility on five toolkits; UI38 bridge, effects and packaging exist | rich prose is new work; UI39 `Path` draws only circle, line, curve and arc, so a scene primitive is a kernel change (a `Box` imitation of bars is not acceptable) |
-| **P. New renderer on the paint stack** | layout, text input, focus, selection, IME, scrolling, accessibility tree, windowing | exact control; scenes are trivial; `document-ast-to-layout`, `layout-to-paint` and Venture show a start | rebuilds what toolkits give free; accessibility alone is a large project |
-| **W. Webview** (Tauri, as FM09 does) | almost nothing: load the web output | cheapest; identical behaviour; works for every demo | **it keeps a browser engine.** It drops React but is not a native render; UI38 already refuses Electron as native proof |
+### 8.2 Native: lower Forme to Mosaic
 
-Under route M there is **no per-demo host code**: the generated application
-contains the generic evaluator, the lowered views, and the compute modules. A
-demo that needs hand-written Swift, XAML or Kotlin is a failure of this
-specification.
+The real risk is **rich prose**, not drawing. v1 lowers the surface plus
+headings, paragraphs and code blocks, with inline text and line breaks only. A
+**strict profile MUST reject everything else** at build time.
 
-The web evaluator and the Rust evaluator are two implementations of one
-semantics. They MUST pass one shared suite of traces (initial state, events,
-expected state, derived values and effect requests).
+One **Rust evaluator crate** implements `MosaicApp`, interprets Interactivity IR
+and runs the same WASM bytes with the repository's `wasm-runtime`. There is no
+per-demo host code: a demo that needs hand-written toolkit code fails this
+specification. Whether `wasm-runtime` executes what `rustc` 1.100.0 emits for
+the model is unverified and is checked first.
 
-### 8.3 Terminal and print
+**One toolkit in v1: Qt.** It was chosen because `ci.yml`'s
+`mosaic-linux-runtime` job already installs Qt, builds, installs and launches
+generated applications with `QT_QPA_PLATFORM=offscreen`. An offscreen launch is
+not keyboard or screen-reader evidence; that is gathered separately and, until
+it is, reported as not run.
 
-These render the build-time surface as static content, omit controls, and record
-one `interactivity-static` degradation per region naming what was dropped. This
-extends FM05 §12.1.
+The lowered application uses `HostInput`, `Text`, `For`, `If` (for `when`) and
+`Column`, plus **one new bounded rect-list drawing leaf**. UI39 `Path` draws
+circle, line, curve and arc only, and a pile of `Box`es imitating bars is not
+acceptable. Other toolkits report `drawing-unsupported`.
 
-## 9. Host services
+**Prose spike.** Before the lowering is built out, a spike MUST show Qt prose
+that is selectable and navigable by screen reader. If it cannot, the fallback is
+Mosaic controls plus a paint surface for prose. No new paint renderer is written.
 
-A surface never calls a host. It **asks**:
+A **webview** is allowed only as a labelled interim preview. It keeps a browser
+engine and is never native proof.
 
-```ts
-| { kind: "request"; capability: "clipboard.write-text";
-    value: ValueExpr; outcome: string }   // outcome: enum state
-```
+### 8.3 Style
 
-- The capability set is closed. v2 has `clipboard.write-text` only. Adding one
-  is a specification change.
-- The application boundary grants it (CLAUDE.md rules 16–18): web product
-  configuration per route; native manifests through UI38 §6 and UI47's effect
-  completion. The evaluator receives an injected port and has no default.
-- A request MUST follow a direct user activation, and never runs at load, on a
-  timer, or from a derived value.
-- Without a grant the outcome is `unavailable`, and the reader sees it. The
-  text stays selectable so it can be copied by hand.
+Web styling is Lattice compiled to CSS **at build time** (S0). Native styling
+does not translate that CSS. It maps surface meaning to a **small fixed token
+set**, to be agreed with the `.msl` authors as `.msl` parts:
 
-`devicePixelRatio` and canvas disappear, because SVG and native paint scale
-themselves.
+| Surface | Token (part name) |
+|---|---|
+| `text` `as` body / heading / code / status | `demo-text-body`, `demo-text-heading`, `demo-text-code`, `demo-text-status` |
+| `control` text, and its label | `demo-field`, `demo-field-label` |
+| `drawing` frame | `demo-drawing` |
+| `repeat` container | `demo-list` |
+| surface root | `demo-surface` |
+| `group.role` (later) | `demo-stack`, `demo-row`, `demo-grid`, `demo-table` (`list` uses `demo-list`) |
+| `variant` (later) | `demo-active`, `demo-emphasis` |
+| colour roles | `demo-foreground`, `demo-background` |
+
+A `variant` name outside this list MUST be rejected by the strict profile.
+
+## 9. Host services (later, with the crypto slice)
+
+v1 has **no** host effects. When clipboard arrives, a surface asks:
+`{ kind: "request"; capability: "clipboard.write-text"; value; outcome }`. Write
+text only; never read. The application boundary grants it per route or per
+application (CLAUDE.md rules 16–18), natively through UI38 §6 and UI47. It MUST
+follow a direct user activation and never run from load, a timer or a derived
+value. Without a grant the outcome is `unavailable` and the text stays
+selectable.
 
 ## 10. Acceptance
 
 ### 10.1 Mobile and accessibility (PF02)
 
-Every demo page MUST pass PF02 at 320, 360, 390, 768 and 1280 CSS pixels, both
-orientations and themes, 200% text and 400% reflow. Unrun checks are
-`INCOMPLETE`, never a pass. In particular:
+Every demo page MUST pass PF02, starting at 320 CSS pixels, then 360, 390, 768
+and 1280, both orientations and themes, 200% text and 400% reflow. Unrun checks
+are `INCOMPLETE`. Wide content (the barcode) reflows or uses the labelled,
+keyboard-focusable local scroll region of MD03. Inputs keep focus across
+updates, errors are announced once, and with JavaScript disabled the page shows
+the explanation and the real initial result.
 
-- wide content (barcode, substitution table, traces) reflows, or uses the
-  labelled, keyboard-focusable local scroll region of MD03;
-- every control works by keyboard and touch, keeps focus across updates, and
-  has a programmatic name;
-- errors and copy outcomes are announced once through a live region;
-- with JavaScript disabled, the page shows the explanation and the real
-  initial-state result (input, encoding, drawing, lists).
+### 10.2 JavaScript and WASM budgets
 
-### 10.2 JavaScript budgets
+Gzip bytes of everything executable downloaded for the page, measured on built
+output by a gate that fails closed.
 
-Gzip bytes of everything executable a reader downloads for the page, measured on
-built output by a gate that fails closed.
-
-| Page | Today (upper bound, §3.3) | Budget |
+| Item | Today (upper bound, §3.3) | Budget |
 |---|---:|---:|
-| Shared evaluator | — | 10 KB |
-| `code39/` | ~201 KB | 35 KB |
-| `crypto/` | ~187 KB | 20 KB |
-| `nib-web/` | ~168 KB | 100 KB |
+| Evaluator and loader | — | 10 KB |
+| `code39` model module | — | 40 KB (the §6.1 gate) |
+| `code39/` page total | ~201 KB | 50 KB |
+| `crypto/`, `nib-web/` | ~187 KB, ~168 KB | set by their slices |
 
-The budgets are targets chosen before any measurement of the new code. A slice
-that misses one MUST report the number; raising a budget is the owner's choice.
-No page without a surface may gain any JavaScript.
+These are targets, set before any measurement of new code. No page without a
+surface may gain any JavaScript.
+
+### 10.3 Security requirements
+
+Each is a MUST with a test that fails when the control is removed (rules 17–19).
+
+| ID | Requirement | Test |
+|---|---|---|
+| SEC-1 | Build-time compute MUST run only as the import-free WASM, or inside the FM02 sandbox; never with the build's filesystem, network or deploy authority. | A module with an import, and a build step that loads the model any other way, are both rejected. |
+| SEC-2 | Natively linked compute is **not in v1**. If ever allowed it MUST use `forbid(unsafe_code)`, no build scripts or proc macros, an audited dependency closure, and panic containment. | v1: the native manifest links no demo crate. Later: a negative control crate with `unsafe` or a build script is rejected. |
+| SEC-3 | The digest MUST NOT be circular: the build uses the pinned toolchain (`rust = 1.100.0`), is reproducible, and CI compares it with a checked-in digest; if it cannot be made reproducible, the artifact is committed and reviewed. Web and native MUST verify the bytes before instantiating. | A one-byte change fails CI and both loaders. |
+| SEC-4 | `'wasm-unsafe-eval'` is a per-route CSP widening that MUST be granted explicitly. The build MUST validate that the import section is empty. | A route without the grant ships no module; pages without surfaces keep the strict policy; a module with an import fails the build. |
+| SEC-5 | A module MUST declare a maximum linear memory; one without is rejected. | Such a module fails validation in build and native. |
+| SEC-6 | The web evaluator's DOM, loader or worker, and timers MUST be narrow injected ports, and the loader MUST load only allowlisted digests. | Unit tests with fakes; an unlisted URL or digest is refused. |
+| SEC-7 | Demos MUST declare no snapshot or storage effect. Clipboard, when added, is write-text only. | The generated native manifest contains nothing beyond what §8.2 needs; an added storage effect fails the check. |
+| SEC-8 | State that feeds a derived value MUST NOT be persisted in v2. | The validator rejects `persist: "session"` or `"local"` on it. |
+| SEC-9 | Scene colours, fonts and text MUST match the closed grammar of §7 before reaching SVG, with the instruction cap and coalescing enforced. | Hostile strings, a 2,001st instruction and a burst of keystrokes are each tested. |
+
+Two limits are worth stating plainly. A static host that cannot set response
+headers delivers CSP only by `<meta>`, which may not govern a worker loaded from
+a URL; the web slice MUST show in a real browser what policy its worker has and
+record it. And the deadline exists only where a call can be terminated.
 
 ## 11. Delivery plan
 
-Each slice is one mergeable change with tests first, a changelog shard, and a
-security review. A React app is deleted only by the slice that replaces it.
+Each slice is one mergeable change with tests first, a changelog shard and a
+security review.
 
-| Slice | Content | Acceptance | Degradations recorded |
-|---|---|---|---|
-| S1 | `region` node; Content IR consumers render its children | fallback renders in HTML and terminal; unknown-node negative control | — |
-| S2 | Interactivity IR v2 schema and validator | v1 bytes unchanged; hostile-key, limit and dangling-reference tests | — |
-| S3 | compute contract: manifest, validator, limits, build-time evaluation; `code39` module | vectors pass; loop, oversize and pollution negative controls | `fuel-unmetered` |
-| S4 | paint-scene wire profile and build-time SVG | golden scenes; rejected `image` and non-finite values | `drawing-described` |
-| S5 | web renderer and evaluator | trace suite; no-JS output; zero bytes on static pages | `interactivity-static` |
-| S6 | **pilot:** `code39-visualizer` as Forme content; delete the React app | same URL; parity cases from today's tests; PF02; budget | canvas renderer toggle removed |
-| S7 | `cryptography-visualizer`, with `request` | copy success, refusal and no-grant paths; PF02; budget | clipboard `unavailable` |
-| S8 | `nib-web`, with `update` | every example compiles; step and run match the old traces; budget | `fuel-unmetered` |
-| S9 | Rust evaluator (needs D1, D2) | passes the S3 vectors and S5 traces | per unsupported node |
-| S10 | Forme-to-Mosaic lowering for prose and surfaces | strict profile rejects what it cannot express | per unsupported style |
-| S11 | paint-scene primitive in Mosaic | scenes and descriptions verified per backend | `drawing-unsupported` |
-| S12 | the pilot as a native application | launches; keyboard and screen-reader evidence; no hand-written host code | as above |
+**S0, ahead of FM10.** Compile Lattice at build time in `code39-visualizer` and
+`cryptography-visualizer`. No Forme dependency; removes about 90 KB from each.
 
-S9 to S12 assume decision D2 is route M. After S8, assess the remaining demos of
-§3.2 against v2 and record which fit and which stay islands or applications.
+**Milestone 1: `code39`, web and non-web together.**
 
-## 12. Open decisions
-
-| # | Decision | Recommendation |
+| Slice | Content | Acceptance |
 |---|---|---|
-| D1 | How native backends run compute (§6.4) | **C, Rust** compiled for both targets, for demos that must run natively. It adds no engine and agrees with UI38. Measure the pilot's WASM size in S3 before fixing it; if it breaks the budget, keep TypeScript on the web under shared vectors. If writing demos in TypeScript matters more than avoiding a dependency, choose A. |
-| D2 | Native route (§8.2) | **M, Mosaic.** Allow W only as a clearly labelled interim preview that does not count as native. Do not start P. |
-| D3 | Derived binding or compute effect (§5.3) | **Both, one contract:** `derived` by default; `update` only where the next state depends on the previous one. |
-| D4 | Add `region` to Content IR (§5.1) | **Yes.** The alternative, a specially named fenced block, shows as code in every renderer that does not know it. |
-| D5 | Islands for these demos | **None.** Keep islands for what surfaces cannot express, and never add surface features to chase one demo. |
-| D6 | Parity bar for the replacements | **Behaviour and information parity, not pixel parity.** Drop the SVG/Canvas toggle. |
-| D7 | Demo styling | **Lattice compiled at build time** for the web; Style IR roles for native. Do not stretch Style IR to hold the full stylesheets. |
-| D8 | Public URLs | **Keep** `code39/`, `crypto/` and `nib-web/`. |
-| D9 | Where the content lives | **One Forme site of demos**, so the evaluator and theme are shared and cached. |
+| M1.1 | `code39-demo` crate, one `model` export, integer-only output, vectors; import-free build | settle the `text-native` dependency (§2), for example by feature-gating text in `barcode-layout-1d`; SEC-3, SEC-4, SEC-5; size gate measured; `wasm-runtime` runs the vectors |
+| M1.2 | `region` in TypeScript and Rust `document-ast` | shared fixture; consumers render children or fail loudly |
+| M1.3 | IR v2 subset and shared trace suite | v1 bytes unchanged; hostile-key, limit and persistence tests (SEC-8) |
+| M1.4 | scene profile v0 and SVG | golden scenes; SEC-9 |
+| M1.5 | web: build-time evaluation, TypeScript evaluator, one route | SEC-1, SEC-6; trace suite; no-script output; PF02 from 320 px; budgets |
+| M1.6 | Rust evaluator crate implementing `MosaicApp`, headless | trace suite, rendering through `paint-vm-ascii` or SVG to golden output |
+| M1.7 | prose spike, lowering, rect-list leaf, Qt application | launches in CI; typing updates the drawing; strict profile rejects other content; SEC-2, SEC-7; no hand-written host code |
+| M1.8 | cutover | only after M1.5 **and** M1.7 pass: publish at `code39/`, delete the React app |
+
+The React app stays until M1.8, so the non-web proof lands before anything is
+deleted. The pilot is **one route in an existing Forme site**, published at the
+existing URL. Parity is behaviour and information, not pixels; the SVG/Canvas
+toggle is dropped and recorded. Selecting and reading lists (token cards, run
+chips) are rendered as repeated text.
+
+**After milestone 1**, each its own slice and none started by it: crypto
+(`select`, `range`, `button`, `variant`, `group`, `request`, and `HostSelect` in
+Mosaic); nib (`textarea`, `button`, `update`); more toolkits; engine fuel;
+native linking; one demos site, which is the end state; then assess the larger
+demos of §3.2.
+
+**Not in v1:** `update`, `request` and clipboard, `variant`, `group`, `select`,
+`range`, `textarea`, `button`, persistence of control-bound state, scene
+`path`/`ellipse`/`clip`, more than two colour roles, PDF scenes, engine fuel,
+natively linked compute, prose beyond headings, paragraphs and code, more than
+one toolkit, the single demos site, the crypto and nib migrations, `region`
+beyond TypeScript and Rust, and the larger demos.
+
+## 12. Decision record (D-FORME-FM10)
+
+| # | Decision |
+|---|---|
+| D1 | One Rust demo-model crate per demo, one import-free WASM module, run everywhere (§6). Fallback on size: embedded JS engine, never two implementations. |
+| D2 | Lower Forme to Mosaic; one toolkit (Qt); strict prose subset; no new paint renderer (§8.2). |
+| D3 | `derived` now; `update` with nib, never from `timer` or `visible` (§5.3, §5.5). |
+| D4 | `region` node in TypeScript and Rust `document-ast` (§5.1). |
+| D5 | No islands for these demos. |
+| D6 | Behaviour and information parity; no floats in compute output. |
+| D7 | Lattice at build time as slice S0; fixed native token set (§8.3). |
+| D8 | Keep `code39/`, `crypto/`, `nib-web/`. |
+| D9 | One demos site eventually; v1 is one route in an existing Forme site. |
+
+**Still to be settled by evidence,** not yet decided: whether the model's
+dependency closure builds import-free; its size; whether `wasm-runtime` runs it;
+whether Qt prose passes the spike; and the token names in §8.3, pending
+agreement with `.msl`.
