@@ -178,58 +178,75 @@ fn me_p3_safe_inside_printable_inside_the_box() {
     );
 }
 
+/// A valid medium with no margins whose shape satisfies `wanted`. With margins
+/// the safe area only shrinks, so zero margins is the hardest case.
+fn bare_medium(rng: &mut SplitMix64, wanted: fn(&MediaShape) -> bool) -> Media {
+    loop {
+        let mut m = medium(rng);
+        m.margins = Margins::default();
+        if wanted(&m.shape) {
+            return m;
+        }
+    }
+}
+
 /// Every corner of the safe area of an ellipse or rounded rectangle lies on the
 /// piece. Exact integer geometry: coordinates are doubled so that centres are
 /// whole numbers.
-#[test]
-fn me_p4_shape_corners_are_on_the_label() {
-    fn gen(rng: &mut SplitMix64) -> Media {
-        loop {
-            let mut m = medium(rng);
-            m.margins = Margins::default();
-            if matches!(
-                m.shape,
-                MediaShape::Ellipse | MediaShape::RoundedRectangle { .. }
-            ) {
-                return m;
-            }
-        }
+fn corners_are_on_the_label(m: &Media, s: Switches) -> bool {
+    let MediaLength::Fixed(length) = m.length else {
+        return false;
+    };
+    let r = m.safe_area_with(s).unwrap();
+    if r.width.0 == 0 || r.height.0 == 0 {
+        return true;
     }
-    holds_and_kills(
-        gen,
-        |m, s| {
-            let MediaLength::Fixed(length) = m.length else {
+    let (w, h) = (i128::from(m.width.0), i128::from(length.0));
+    let xs = [r.x.0, r.x.0 + r.width.0];
+    let ys = [r.y.0, r.y.0 + r.height.0];
+    xs.iter().all(|&x| {
+        ys.iter().all(|&y| {
+            // Distance from the centre, doubled.
+            let dx = (2 * i128::from(x) - w).abs();
+            let dy = (2 * i128::from(y) - h).abs();
+            if dx > w || dy > h {
                 return false;
-            };
-            let r = m.safe_area_with(s).unwrap();
-            if r.width.0 == 0 || r.height.0 == 0 {
-                return true;
             }
-            let (w, h) = (i128::from(m.width.0), i128::from(length.0));
-            let xs = [r.x.0, r.x.0 + r.width.0];
-            let ys = [r.y.0, r.y.0 + r.height.0];
-            xs.iter().all(|&x| {
-                ys.iter().all(|&y| {
-                    // Distance from the centre, doubled.
-                    let dx = (2 * i128::from(x) - w).abs();
-                    let dy = (2 * i128::from(y) - h).abs();
-                    if dx > w || dy > h {
-                        return false;
-                    }
-                    match m.shape {
-                        MediaShape::Ellipse => dx * dx * h * h + dy * dy * w * w <= w * w * h * h,
-                        MediaShape::RoundedRectangle { radius } => {
-                            let rad = 2 * i128::from(radius.0);
-                            // How far into the corner square the point is.
-                            let cx = dx - (w - rad);
-                            let cy = dy - (h - rad);
-                            cx <= 0 || cy <= 0 || cx * cx + cy * cy <= rad * rad
-                        }
-                        _ => true,
-                    }
-                })
-            })
+            match m.shape {
+                MediaShape::Ellipse => dx * dx * h * h + dy * dy * w * w <= w * w * h * h,
+                MediaShape::RoundedRectangle { radius } => {
+                    let rad = 2 * i128::from(radius.0);
+                    // How far into the corner square the point is.
+                    let cx = dx - (w - rad);
+                    let cy = dy - (h - rad);
+                    cx <= 0 || cy <= 0 || cx * cx + cy * cy <= rad * rad
+                }
+                _ => true,
+            }
+        })
+    })
+}
+
+/// The two shapes are checked separately because they round in different
+/// places: with one mixed generator, the ellipse's failures alone would kill
+/// the mutant and nothing would show that the rounded-corner check can fail.
+#[test]
+fn me_p4_ellipse_corners_are_on_the_label() {
+    holds_and_kills(
+        |rng| bare_medium(rng, |s| matches!(s, MediaShape::Ellipse)),
+        corners_are_on_the_label,
+        Switches {
+            round_outward: true,
+            ..Switches::SOUND
         },
+    );
+}
+
+#[test]
+fn me_p4_rounded_corners_are_on_the_label() {
+    holds_and_kills(
+        |rng| bare_medium(rng, |s| matches!(s, MediaShape::RoundedRectangle { .. })),
+        corners_are_on_the_label,
         Switches {
             round_outward: true,
             ..Switches::SOUND

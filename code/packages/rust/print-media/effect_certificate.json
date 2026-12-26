@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/print-media",
-  "source_digest": "e2bac9f3781aa7090d59a264e8905265e289b60aee7b4835c8ef98466b2c7cae",
+  "source_digest": "347d62ee8c292a9b69a70e44bf133c00b41d943592b35a27c18610e0a64f6045",
   "manifest_digest": "83f7a46c68b4e997f9d0f59fb9442a113f68f2776ae161ee867bf554b526f5b0",
   "declared_effects": [],
   "entry_points": [],
