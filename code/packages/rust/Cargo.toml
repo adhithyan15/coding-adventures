@@ -16,6 +16,7 @@ members = [
     "v8-test262",
     "browser-bookmarks",
     "bounded-json",
+    "isolated-run",
     "bounded-source-file",
     "neural-framework",
     "browser-bookmarks-file",
