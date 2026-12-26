@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/effect-machine",
-  "source_digest": "cc0224da1a6e7212bdec7f9c6417530ae6fd42e0b57d86a6795f84056b9dd630",
+  "source_digest": "6403b1cba5fe06c59260f8c703f72bd1ef78dd115de7bcd193ffc9efeefb9470",
   "manifest_digest": "6361483a8b6ba2a8ad3e357b2b9b18b332e9efdf2380d4fb2b69081e73afbd43",
   "declared_effects": [],
   "entry_points": [
@@ -38,6 +38,11 @@
     {
       "name": "take_expired",
       "signature": "pub fn take_expired(&mut self, now: Ticks) -> Option<(EffectId, Effect)> where Effect: Timed,",
+      "effects": []
+    },
+    {
+      "name": "queued_effects",
+      "signature": "pub fn queued_effects(&self) -> usize",
       "effects": []
     },
     {

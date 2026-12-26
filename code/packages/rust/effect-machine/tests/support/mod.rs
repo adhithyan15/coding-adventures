@@ -74,6 +74,8 @@ pub struct Jobs {
     /// Ask to be woken "now" on every turn.
     pub storm: bool,
     pub handled: usize,
+    /// Dies once while handling a lapsed or finished effect.
+    pub dies_on_report: bool,
 }
 
 impl Machine for Jobs {
@@ -87,6 +89,10 @@ impl Machine for Jobs {
 
     fn handle(&mut self, input: In, now: Ticks, out: &mut Outbox<Job, Note>) {
         self.handled += 1;
+        if matches!(input, In::Done(..) | In::Lapsed(_)) && std::mem::take(&mut self.dies_on_report)
+        {
+            panic!("injected: the machine died on a report");
+        }
         match input {
             In::Start(n) => {
                 for job in 0..n {
@@ -154,6 +160,12 @@ pub struct Host {
     /// The ground truth: every job that left, with its effect id.
     pub performed: Vec<(EffectId, u32)>,
     pub notes: Vec<Note>,
+    /// Dies once in the first `now` after a job has left.
+    pub dies_on_now: bool,
+    /// Dies once before taking an event.
+    pub dies_on_event: bool,
+    /// Dies once inside `wait_until`.
+    pub dies_in_wait: bool,
 }
 
 impl Host {
@@ -164,6 +176,9 @@ impl Host {
 
 impl Driver<Jobs> for Host {
     fn now(&mut self) -> Ticks {
+        if !self.performed.is_empty() && std::mem::take(&mut self.dies_on_now) {
+            panic!("injected: the clock died");
+        }
         self.clock.now()
     }
     fn perform(&mut self, id: EffectId, Job { job, .. }: Job) -> In {
@@ -182,6 +197,9 @@ impl Driver<Jobs> for Host {
         In::Done(job, reply)
     }
     fn wait_until(&mut self, at: Ticks) -> In {
+        if std::mem::take(&mut self.dies_in_wait) {
+            panic!("injected: the wait died");
+        }
         if self.gives_up > 0 {
             self.gives_up -= 1;
         } else if !self.stalled {
@@ -189,8 +207,11 @@ impl Driver<Jobs> for Host {
         }
         In::Timer
     }
-    fn event(&mut self, note: Note) {
-        self.notes.push(note);
+    fn event(&mut self, note: &Note) {
+        if std::mem::take(&mut self.dies_on_event) {
+            panic!("injected: the event sink died");
+        }
+        self.notes.push(*note);
     }
 }
 

@@ -102,7 +102,7 @@ impl Driver<Recorder> for Host {
         }
         Input::Timer
     }
-    fn event(&mut self, event: usize) {
+    fn event(&mut self, &event: &usize) {
         self.events.push(event);
     }
 }

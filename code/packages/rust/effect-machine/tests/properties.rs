@@ -71,7 +71,7 @@ fn flawed(
         let now = h.now();
         j.handle(input, now, o);
         for note in o.take_events() {
-            h.event(note);
+            h.event(&note);
         }
         if step == max && !flaws.overruns {
             return End::OutOfSteps;
