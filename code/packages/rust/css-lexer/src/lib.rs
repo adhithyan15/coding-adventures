@@ -20,6 +20,8 @@
 //! assert!(try_tokenize_css("a { b: ` }").is_err()); // an error, not a panic
 //! ```
 
+#![forbid(unsafe_code)]
+
 use std::borrow::Cow;
 
 use grammar_tools::token_grammar::{TokenDefinition, TokenGrammar};
@@ -247,7 +249,7 @@ pub fn decode_css_escapes(text: &str) -> Cow<'_, str> {
                     let Some(digit) = chars.peek().and_then(|c| c.to_digit(16)) else {
                         break;
                     };
-                    value = value * 16 + digit;
+                    value = value.saturating_mul(16).saturating_add(digit);
                     chars.next();
                 }
                 // One whitespace character ends the digits; CR LF counts as one.
@@ -276,6 +278,22 @@ pub fn decode_css_escapes(text: &str) -> Cow<'_, str> {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::string_slice,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    clippy::float_cmp,
+    clippy::integer_division_remainder_used,
+    clippy::let_underscore_must_use
+)]
 mod tests {
     use super::*;
     use lexer::token::TokenType;

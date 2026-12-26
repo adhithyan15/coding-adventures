@@ -9,6 +9,10 @@
 //!   splits descendant selectors.
 //! * **Totality.** Any input, small or large, returns a tree or an error.
 
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing, clippy::string_slice)]
+#![allow(clippy::arithmetic_side_effects, clippy::as_conversions, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+#![allow(clippy::let_underscore_must_use, clippy::integer_division_remainder_used)]
+
 use coding_adventures_css_lexer::{
     try_tokenize_css, MAX_CSS_SOURCE_BYTES, MAX_CSS_TOKENS, SOURCE_TOO_LARGE_MESSAGE,
     TOO_MANY_TOKENS_MESSAGE,
@@ -197,7 +201,7 @@ const PIECES: &[&str] = &[
 ];
 
 #[test]
-fn property_any_input_returns_and_conserves_tokens() {
+fn cwe_248_any_input_returns_and_conserves_tokens() {
     let mut random = Seeded(5);
     let mut accepted = 0;
     for _ in 0..600 {
@@ -258,7 +262,7 @@ fn fuzz_large_stylesheets_return() {
 /// The limits reach the parser's caller as errors. (Exact boundaries are
 /// tested in the lexer.)
 #[test]
-fn over_limit_stylesheets_are_refused_whole() {
+fn cwe_400_over_limit_stylesheets_are_refused_whole() {
     let big = format!("a{{b:c}}{}", " ".repeat(MAX_CSS_SOURCE_BYTES));
     assert_eq!(parse(&big).unwrap_err(), SOURCE_TOO_LARGE_MESSAGE);
     let many = ";".repeat(MAX_CSS_TOKENS + 1);
@@ -268,7 +272,7 @@ fn over_limit_stylesheets_are_refused_whole() {
 /// The nesting limit, at limit and limit+1 for each recursive shape. The cap
 /// counts grammar rules, so each shape gets its own number of levels.
 #[test]
-fn the_depth_limit_is_exact_for_every_shape() {
+fn cwe_674_the_depth_limit_is_exact_for_every_shape() {
     let shapes: [(&str, &str, &str, &str, usize); 5] = [
         ("", ".a{", "color:red", "}", 33),
         ("", "@media{", "a{color:red}", "}", 39),

@@ -4,6 +4,10 @@
 //! in an assertion: the declarations (`property:value`) and the selectors
 //! (`.a .b`, one space for a descendant).
 
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing, clippy::string_slice)]
+#![allow(clippy::arithmetic_side_effects, clippy::as_conversions, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+#![allow(clippy::let_underscore_must_use, clippy::integer_division_remainder_used)]
+
 use coding_adventures_css_parser::try_create_css_parser;
 use parser::grammar_parser::{ASTNodeOrToken, GrammarASTNode};
 

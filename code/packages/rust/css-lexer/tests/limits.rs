@@ -4,6 +4,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing, clippy::string_slice)]
 #![allow(clippy::arithmetic_side_effects, clippy::as_conversions, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+#![allow(clippy::let_underscore_must_use, clippy::integer_division_remainder_used)]
 
 use coding_adventures_css_lexer::{
     try_tokenize_css, try_tokenize_css_with_options, CssLexerOptions, MAX_CSS_SOURCE_BYTES,

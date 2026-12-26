@@ -1,8 +1,10 @@
 //! CSS parser backed by compiled parser grammar.
 
+#![forbid(unsafe_code)]
+
 use coding_adventures_css_lexer::{try_tokenize_css_with_options, CssLexerOptions};
 use lexer::token::{LexerError, Token, TOKEN_PRECEDED_BY_SPACE};
-use parser::grammar_parser::{ASTNodeOrToken, GrammarASTNode, GrammarParser};
+use parser::grammar_parser::{GrammarParseError, ASTNodeOrToken, GrammarASTNode, GrammarParser};
 
 mod _grammar;
 
@@ -97,13 +99,25 @@ const MAX_RULE_DEPTH: usize = 170;
 /// that is not written in the source as its value reads (a string, whose
 /// quotes are gone) leaves its successor's flag alone; no compound selector
 /// part ends in one.
-fn ignore_comment_only_gaps(source: &str, tokens: &mut [Token]) {
+fn ignore_comment_only_gaps(source: &str, tokens: &mut [Token]) -> Result<(), LexerError> {
     if !source.contains("/*") {
-        return;
+        return Ok(());
     }
     let text = source.strip_prefix('\u{feff}').unwrap_or(source);
-    let mut characters = Vec::with_capacity(text.len());
-    let mut lines = vec![0];
+    // Both tables are sized by the input, so their space is asked for first
+    // and a refusal is an error, not an abort (CWE-789).
+    let mut characters = Vec::new();
+    let mut lines = Vec::new();
+    let line_count = text.matches('\n').count().saturating_add(1);
+    characters
+        .try_reserve_exact(text.len().saturating_add(1))
+        .and_then(|()| lines.try_reserve_exact(line_count))
+        .map_err(|_| LexerError {
+            message: OUT_OF_MEMORY_MESSAGE.to_string(),
+            line: 1,
+            column: 1,
+        })?;
+    lines.push(0);
     for (offset, character) in text.char_indices() {
         characters.push(offset);
         if character == '\n' {
@@ -131,8 +145,9 @@ fn ignore_comment_only_gaps(source: &str, tokens: &mut [Token]) {
                 text.get(start..)
                     .is_some_and(|rest| rest.starts_with(token.value.as_str()))
             })
-            .map(|start| start + token.value.len());
+            .map(|start| start.saturating_add(token.value.len()));
     }
+    Ok(())
 }
 
 /// Whether `gap` is empty or a run of `/* ... */` comments.
@@ -213,6 +228,23 @@ fn split_descendant_compounds(mut node: GrammarASTNode) -> GrammarASTNode {
     node
 }
 
+/// The message of the error for a source whose tables do not fit in memory.
+pub const OUT_OF_MEMORY_MESSAGE: &str = "CSS source is too large for the memory available";
+
+/// Say where and why a parse failed without quoting the stylesheet.
+///
+/// The text of a [`GrammarParseError`] quotes the token it stopped at, and a
+/// stylesheet may hold credentials (`url(https://user:password@host/)`).
+/// Anything that logs or shows a failure should use this instead (CWE-209).
+pub fn describe_parse_error(error: &GrammarParseError) -> String {
+    let reason = if error.depth_exceeded {
+        "the stylesheet nests deeper than supported"
+    } else {
+        "syntax error"
+    };
+    format!("{reason} at {}:{}", error.token.line, error.token.column)
+}
+
 /// How much input [`try_create_css_parser_with_options`] accepts: the lexer's
 /// byte and token limits, with the same defaults (2 MiB and 262144 tokens).
 ///
@@ -250,7 +282,7 @@ pub fn try_create_css_parser_with_options(
     options: &CssParserOptions,
 ) -> Result<GrammarParser, LexerError> {
     let mut tokens = try_tokenize_css_with_options(source, options)?;
-    ignore_comment_only_gaps(source, &mut tokens);
+    ignore_comment_only_gaps(source, &mut tokens)?;
     let grammar = _grammar::parser_grammar();
     let mut parser = GrammarParser::new(tokens, grammar).with_max_depth(MAX_RULE_DEPTH);
     parser.add_post_parse(Box::new(split_descendant_compounds));
@@ -258,6 +290,22 @@ pub fn try_create_css_parser_with_options(
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::string_slice,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    clippy::float_cmp,
+    clippy::integer_division_remainder_used,
+    clippy::let_underscore_must_use
+)]
 mod tests {
     use super::*;
     /// A parser for input that the test knows lexes.
@@ -579,6 +627,22 @@ mod tests {
 
 
 #[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::string_slice,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    clippy::float_cmp,
+    clippy::integer_division_remainder_used,
+    clippy::let_underscore_must_use
+)]
 mod comment_gap_tests {
     use super::*;
 
