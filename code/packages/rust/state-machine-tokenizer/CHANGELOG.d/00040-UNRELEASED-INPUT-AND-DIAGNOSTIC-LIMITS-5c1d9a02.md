@@ -17,3 +17,4 @@
 
 - A work meter that panicked while the duplicate-attribute index was being
   emptied could leave the old names in it.
+
