@@ -67,6 +67,11 @@ export type Value =
   | { kind: "int"; text: string }
   | { kind: "bytes"; value: Uint8Array };
 
+/**
+ * With `isCi: false`, `message` carries thrown text and counterexamples exactly
+ * as they are: newlines, `#` and control characters included.  Sanitise it
+ * before writing it into TAP or any other line-oriented format (VER05a §6.8).
+ */
 export type Verdict =
   | { status: "pass" }
   | { status: "fail"; failureId: string; message: string };
@@ -550,6 +555,7 @@ export class Gen<T> {
 
 // --- Property Verification Options & Runner --------------------------------
 
+/** Each option counts only as an own property of the object (VER05a §6.5). */
 export interface PbtOptions {
   numTests?: number;
   seed?: bigint | number;
@@ -581,6 +587,38 @@ function safeStringify(val: unknown): string {
   }
 }
 
+// Looked up once, when the module loads: a property runs in this process and
+// may replace `Object.hasOwn` before a later call reads its options.  The
+// option reader receives this record as a parameter, so a test can pass a fake
+// one instead of patching `Object` (CI-S16 R2).
+
+/** Exported for the tests; the package index does not re-export it. */
+export const INTRINSICS = Object.freeze({
+  hasOwn: Object.hasOwn as (target: object, name: PropertyKey) => boolean,
+});
+
+/**
+ * Build the reader that returns an option only if the caller's object carries
+ * it itself:
+ *
+ *   { numTests: 5 }                  -> 5
+ *   {}  inheriting numTests: 0       -> undefined, so the default
+ *
+ * An inherited value is not the caller's decision (VER05a §6.5).  Exported for
+ * the tests; the package index does not re-export it.
+ */
+export function createOptionReader(intr: typeof INTRINSICS = INTRINSICS) {
+  const { hasOwn } = intr;
+  return function ownOption<K extends keyof PbtOptions>(
+    options: PbtOptions,
+    name: K,
+  ): PbtOptions[K] | undefined {
+    return hasOwn(options, name) ? options[name] : undefined;
+  };
+}
+
+const ownOption = createOptionReader();
+
 /** `instanceof` that answers "no" when asking the question throws. */
 function isExhausted(err: unknown): boolean {
   try {
@@ -599,12 +637,20 @@ export function checkProperty<T>(
 ): Verdict {
   const rng = new SplitMix64(seed);
   // Read once: an option could be a getter.
-  const requested: unknown = options.numTests;
+  const requested: unknown = ownOption(options, "numTests");
   const numTests = requested === undefined ? 100 : requested;
   // Fail closed: a forgotten option must not put an input in a public log.
-  // An inherited value is not the caller's decision: a polluted
-  // Object.prototype.isCi must not switch disclosure on.
-  const isCi = !(Object.hasOwn(options, "isCi") && options.isCi === false);
+  // A polluted Object.prototype.isCi must not switch disclosure on.
+  const isCi = ownOption(options, "isCi") !== false;
+  // Every option is read here, before the property has run even once, so
+  // nothing the property does can change the limits of this call.  A getter
+  // that throws must not stop a verdict: shrink with the default then.
+  let maxSteps = 1000;
+  try {
+    maxSteps = ownOption(options, "maxShrinkSteps") ?? 1000;
+  } catch {
+    // Keep the default.
+  }
 
   // What was thrown may quote the input (a failed assertion does), so in CI its
   // text is redacted along with the counterexample (VER05 §5.2).
@@ -668,7 +714,6 @@ export function checkProperty<T>(
       let minimal = candidate;
       let steps = 0;
       if (shrink) {
-        const maxSteps = options.maxShrinkSteps ?? 1000;
         // The most that may be reported (VER05a §6.4).
         const ceiling = Number.isSafeInteger(maxSteps) && maxSteps >= 0 ? maxSteps : 1000;
         try {
@@ -693,13 +738,13 @@ export function checkProperty<T>(
       }
 
       if (isCi) {
-        const reproStr = `iter:${iteration};steps:${steps};shrunk:${safeStringify(minimal)}`;
-        const encoder = new TextEncoder();
-        const digest = fnv1a64(encoder.encode(reproStr));
+        // No digest of the input: an unkeyed one can be reversed by trying
+        // every value of a small domain (VER05a §6.6).  The input is not even
+        // serialised on this path.
         return {
           status: "fail",
           failureId: FID_COUNTEREXAMPLE,
-          message: `property falsified after ${iteration} iterations (shrunk in ${steps} steps, repro-fnv: ${digest.toString(16).padStart(16, "0")})`,
+          message: `property falsified after ${iteration} iterations (shrunk in ${steps} steps)`,
         };
       }
 
@@ -719,7 +764,7 @@ export function assertProperty<T>(
   prop: (val: T) => boolean | void,
   options?: PbtOptions,
 ): void {
-  const seed = options?.seed ?? 42n;
+  const seed = (options && ownOption(options, "seed")) ?? 42n;
   const verdict = checkProperty(
     seed,
     options ?? {},
