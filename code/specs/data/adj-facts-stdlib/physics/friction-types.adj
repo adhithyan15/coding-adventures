@@ -94,13 +94,14 @@
 % canonical per-row source is therefore the single Testbook page that states all
 % four cleanly, kept uniform so the trust tier is honest across every row.)
 %
-% An ADJ `table` carries ONE provenance envelope, so the `source`/`locator`/
-% `trust` below hold the single cleanest span: the Testbook statement that fixes
-% the first row (static -> at_rest). Every OTHER row's per-fact source and
-% verbatim span is listed above, so each context remains independently
-% checkable. All four rows come from the same Testbook "Types of Friction"
-% teaching summary — a secondary teaching resource, not a primary government or
-% university source — so `trust consensus`.
+% An ADJ `table` has one envelope `source`; further sentences belong in `cites`
+% clauses, and a row may carry its own `{ … }` block (ADJ-TABLES RS-5e). Here,
+% the `source`/`locator`/`trust` below hold the single cleanest span: the
+% Testbook statement that fixes the first row (static -> at_rest). Every OTHER
+% row's per-fact source and verbatim span is listed above, so each context
+% remains independently checkable. All four rows come from the same Testbook
+% "Types of Friction" teaching summary — a secondary teaching resource, not a
+% primary government or university source — so `trust consensus`.
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

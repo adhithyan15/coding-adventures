@@ -1098,15 +1098,94 @@ fn counterexample_message(what: &str, env: &[V]) -> String {
 type Admit = fn(&[V]) -> bool;
 type Holds = fn(&[V], Fault) -> bool;
 
-/// Bounded-exhaustive enumeration of the Cartesian product of binder domains.
-pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+/// The result of the one evaluation used by a D202b ordinary exhaustive case.
+/// Only an actual `V::Bool(false)` is a semantic refutation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CaseEvaluation {
+    Satisfied,
+    Refuted,
+    Skipped,
+    Unavailable,
+}
+
+impl CaseEvaluation {
+    fn positive(self) -> bool {
+        matches!(self, Self::Satisfied | Self::Skipped)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MemberDetection {
+    Detected,
+    NoDetection,
+    Inconclusive,
+}
+
+#[derive(Default)]
+struct FirstFailureOrigin(std::sync::OnceLock<MemberDetection>);
+
+impl FirstFailureOrigin {
+    fn observe(&self, evaluation: CaseEvaluation) -> bool {
+        match evaluation {
+            CaseEvaluation::Satisfied | CaseEvaluation::Skipped => true,
+            CaseEvaluation::Refuted => {
+                let _ = self.0.set(MemberDetection::Detected);
+                false
+            }
+            CaseEvaluation::Unavailable => {
+                let _ = self.0.set(MemberDetection::Inconclusive);
+                false
+            }
+        }
+    }
+
+    fn record_crash(&self, detection: MemberDetection) {
+        let _ = self.0.set(detection);
+    }
+
+    fn after_failure(&self) -> MemberDetection {
+        self.0.get().copied().unwrap_or(MemberDetection::Inconclusive)
+    }
+}
+
+fn is_detected_member(result: &MemberDetection) -> bool {
+    matches!(result, MemberDetection::Detected)
+}
+
+fn legacy_member_detection(verdict: &Verdict) -> MemberDetection {
+    if is_detected(verdict) {
+        MemberDetection::Detected
+    } else {
+        MemberDetection::NoDetection
+    }
+}
+
+fn legacy_member_detection_fuzz(result: &(Verdict, Stats)) -> MemberDetection {
+    if is_detected_fuzz(result) {
+        MemberDetection::Detected
+    } else {
+        MemberDetection::NoDetection
+    }
+}
+
+/// D202b's bounded first slice: retain the public exhaustive verdict and stats
+/// while privately attributing only an observed Bool(false) from an admitted
+/// case to a negative-control member.
+fn exhaustive_core<Evaluate>(
+    tys: &[Ty],
+    admit: Admit,
+    mut evaluate: Evaluate,
+    fault: Fault,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: FnMut(&[V], Fault) -> CaseEvaluation,
+{
     let mut stats = Stats::default();
-    // Check the budget BEFORE materialising any domain: a hostile width would
-    // otherwise allocate gigabytes first and be refused afterwards.
     if !within_budget(tys) {
         return (
             Verdict::fail("corpus-malformed", "exhaustive domain exceeds the budget"),
             stats,
+            MemberDetection::Inconclusive,
         );
     }
     let domains: Vec<Vec<V>> = tys.iter().map(|t| domain(*t)).collect();
@@ -1115,14 +1194,28 @@ pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verd
         let env: Vec<V> = idx.iter().zip(&domains).map(|(i, d)| d[*i].clone()).collect();
         if admit(&env) {
             stats.cases += 1;
-            if !holds(&env, fault) {
-                return (
-                    Verdict::fail(
-                        "property-counterexample",
-                        counterexample_message("exhaustive suite falsified the claim", &env),
-                    ),
-                    stats,
-                );
+            match evaluate(&env, fault) {
+                CaseEvaluation::Satisfied | CaseEvaluation::Skipped => {}
+                CaseEvaluation::Refuted => {
+                    return (
+                        Verdict::fail(
+                            "property-counterexample",
+                            counterexample_message("exhaustive suite falsified the claim", &env),
+                        ),
+                        stats,
+                        MemberDetection::Detected,
+                    );
+                }
+                CaseEvaluation::Unavailable => {
+                    return (
+                        Verdict::fail(
+                            "property-counterexample",
+                            counterexample_message("exhaustive suite falsified the claim", &env),
+                        ),
+                        stats,
+                        MemberDetection::Inconclusive,
+                    );
+                }
             }
         } else {
             stats.discarded += 1;
@@ -1134,9 +1227,10 @@ pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verd
                     return (
                         Verdict::fail("property-exhausted", "refinement admitted no case"),
                         stats,
+                        MemberDetection::Inconclusive,
                     );
                 }
-                return (Verdict::Pass, stats);
+                return (Verdict::Pass, stats, MemberDetection::NoDetection);
             }
             pos -= 1;
             idx[pos] += 1;
@@ -1145,6 +1239,33 @@ pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verd
             }
             idx[pos] = 0;
         }
+    }
+}
+
+impl V {
+    /// `Some(false)` is Detected, `Some(true)` is NoDetection, and `None`
+    /// is Inconclusive. The public example still uses `truthy()` directly.
+    fn __warrant_d202_example_classify(value: V) -> ::std::option::Option<bool> {
+        match value {
+            V::Bool(false) => ::std::option::Option::Some(false),
+            V::Bool(true) => ::std::option::Option::Some(true),
+            _ => ::std::option::Option::None,
+        }
+    }
+}
+/// Bounded-exhaustive enumeration of the Cartesian product of binder domains.
+pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+    let (verdict, stats, _) = exhaustive_core(tys, admit, |env, fault| exhaustive_bool_case(holds, env, fault), fault);
+    (verdict, stats)
+}
+
+/// The public boolean runner shares the typed campaign loop but discards its
+/// private origin classification, preserving the established API and rows.
+fn exhaustive_bool_case(holds: Holds, env: &[V], fault: Fault) -> CaseEvaluation {
+    if holds(env, fault) {
+        CaseEvaluation::Satisfied
+    } else {
+        CaseEvaluation::Refuted
     }
 }
 
@@ -1645,8 +1766,19 @@ fn acceptance_probe(seed: u64, tys: &[Ty], admit: Admit) -> Result<(), String> {
     acceptance_verdict(admitted, ACCEPT_PROBE)
 }
 
-/// L2 property suite over relation-biased generators.
-pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+// D202b ordinary-profile negative controls use this same property campaign
+// with a typed result from each predicate invocation. The public runner above
+// remains the compatibility path for every other profile.
+fn property_core<Evaluate>(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    evaluate: Evaluate,
+    fault: Fault,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation + std::panic::RefUnwindSafe,
+{
     let seed = SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64();
     let options = PbtOptions {
         num_tests: PROPERTY_CASES as usize,
@@ -1657,6 +1789,7 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
     let cases = Cell::new(0u64);
     let discarded = Cell::new(0u64);
     let equal = Cell::new(0u64);
+    let origin = FirstFailureOrigin::default();
     let rescue = tys.iter().all(|t| exact_support(*t)) && within_budget(tys);
     let pool: std::cell::RefCell<Option<Vec<Vec<V>>>> = std::cell::RefCell::new(None);
     let probed = Cell::new(false);
@@ -1680,8 +1813,6 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
             let mut slot = pool.borrow_mut();
             let set = slot.get_or_insert_with(|| {
                 let set = admissible_set(tys, admit);
-                // Rescued cases repeat members of a small set: say how small, so
-                // the case count is not read as that many distinct cases.
                 eprintln!(
                     "# property {tag}: rescued by enumeration, {} distinct admissible case(s)",
                     set.len()
@@ -1703,7 +1834,7 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
         seed,
         &options,
         gen,
-        move |env: &Vec<V>| holds(env, fault),
+        |env: &Vec<V>| origin.observe(evaluate(env, fault)),
         |c: Vec<V>, p: &dyn Fn(&Vec<V>) -> bool| shrink_comp(tys, c, p),
     );
     let stats = Stats {
@@ -1712,7 +1843,30 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
         equal: equal.get(),
         ..Stats::default()
     };
+    let detection = match &verdict {
+        Verdict::Pass => MemberDetection::NoDetection,
+        Verdict::Fail { .. } => origin.after_failure(),
+    };
+    (verdict, stats, detection)
+}
+pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+    let (verdict, stats, _) = property_core(tag, tys, admit, |env, fault| {
+        if holds(env, fault) { CaseEvaluation::Satisfied } else { CaseEvaluation::Refuted }
+    }, fault);
     (verdict, stats)
+}
+
+fn property_member<Evaluate>(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    evaluate: Evaluate,
+    fault: Fault,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation + std::panic::RefUnwindSafe,
+{
+    property_core(tag, tys, admit, evaluate, fault)
 }
 
 fn cover(cov: &mut CoverageBitmap, env: &[V]) {
@@ -1744,15 +1898,21 @@ fn cover(cov: &mut CoverageBitmap, env: &[V]) {
     }
 }
 
-/// Coverage-guided fuzz campaign; the claim body is the oracle.
-pub fn fuzz_claim(
+// D202b ordinary-profile fuzz controls preserve the existing campaign and
+// minimizer calls while retaining only the first original crash's typed
+// source. Probe callbacks remain observable to the public counters, but cannot
+// replace the campaign's first failure origin.
+fn fuzz_claim_core<Evaluate>(
     tag: &str,
     tys: &[Ty],
     admit: Admit,
-    holds: Holds,
+    evaluate: Evaluate,
     fault: Fault,
     iterations: u64,
-) -> (Verdict, Stats) {
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation,
+{
     let opts = FuzzOptions {
         max_iterations: iterations as usize,
         seed: SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64(),
@@ -1767,6 +1927,7 @@ pub fn fuzz_claim(
         })
         .collect();
     let admitted = Cell::new(0u64);
+    let first_origin = FirstFailureOrigin::default();
     let report = fuzz::fuzz_target(&corpus, &opts, |input, cov| {
         let env = decode(input, tys);
         cover(cov, &env);
@@ -1775,16 +1936,30 @@ pub fn fuzz_claim(
             return FuzzOutcome::Pass;
         }
         admitted.set(admitted.get() + 1);
-        match catch_unwind(AssertUnwindSafe(|| holds(&env, fault))) {
-            Ok(true) => FuzzOutcome::Pass,
-            Ok(false) => FuzzOutcome::Crash {
-                kind: "claim-violated".into(),
-                frames: vec![tag.to_string()],
-            },
-            Err(_) => FuzzOutcome::Crash {
-                kind: "panic".into(),
-                frames: vec![tag.to_string()],
-            },
+        let result = catch_unwind(AssertUnwindSafe(|| evaluate(&env, fault)));
+        match result {
+            Ok(CaseEvaluation::Satisfied | CaseEvaluation::Skipped) => FuzzOutcome::Pass,
+            Ok(CaseEvaluation::Refuted) => {
+                first_origin.record_crash(MemberDetection::Detected);
+                FuzzOutcome::Crash {
+                    kind: "claim-violated".into(),
+                    frames: vec![tag.to_string()],
+                }
+            }
+            Ok(CaseEvaluation::Unavailable) => {
+                first_origin.record_crash(MemberDetection::Inconclusive);
+                FuzzOutcome::Crash {
+                    kind: "claim-violated".into(),
+                    frames: vec![tag.to_string()],
+                }
+            }
+            Err(_) => {
+                first_origin.record_crash(MemberDetection::Inconclusive);
+                FuzzOutcome::Crash {
+                    kind: "panic".into(),
+                    frames: vec![tag.to_string()],
+                }
+            }
         }
     });
     let stats = Stats {
@@ -1796,12 +1971,45 @@ pub fn fuzz_claim(
         return (
             Verdict::fail(FID_FUZZ_CRASH, format!("fuzz campaign found {} ({} hits)", c.kind, c.hits)),
             stats,
+            first_origin.after_failure(),
         );
     }
     if stats.admitted == 0 {
-        return (Verdict::fail("corpus-mismatch", "fuzz campaign admitted no input"), stats);
+        return (
+            Verdict::fail("corpus-mismatch", "fuzz campaign admitted no input"),
+            stats,
+            MemberDetection::Inconclusive,
+        );
     }
-    (Verdict::Pass, stats)
+    (Verdict::Pass, stats, MemberDetection::NoDetection)
+}
+
+pub fn fuzz_claim(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    holds: Holds,
+    fault: Fault,
+    iterations: u64,
+) -> (Verdict, Stats) {
+    let (verdict, stats, _) = fuzz_claim_core(tag, tys, admit, |env, fault| {
+        if holds(env, fault) { CaseEvaluation::Satisfied } else { CaseEvaluation::Refuted }
+    }, fault, iterations);
+    (verdict, stats)
+}
+
+fn fuzz_claim_member<Evaluate>(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    evaluate: Evaluate,
+    fault: Fault,
+    iterations: u64,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation,
+{
+    fuzz_claim_core(tag, tys, admit, evaluate, fault, iterations)
 }
 
 // ----- manifest recording ---------------------------------------------------
@@ -1858,6 +2066,12 @@ fn is_detected(v: &Verdict) -> bool {
         }
         Verdict::Pass => false,
     }
+}
+
+/// A fuzz negative-control member with no admitted inputs did not evaluate
+/// its claim and cannot attribute a caught fault (VER04h 6.1, D202a).
+fn is_detected_fuzz(result: &(Verdict, Stats)) -> bool {
+    result.1.admitted > 0 && is_detected(&result.0)
 }
 
 fn seed_of(tag: &str) -> u64 {
@@ -1989,7 +2203,6 @@ pub fn run_main(src_dir: &std::path::Path) -> i32 {
             return 2;
         }
     }
-    std::panic::set_hook(Box::new(|_| ()));
     let fault_var = std::env::var("WARRANT_EVIDENCE_FAULT").ok();
     let filter_var = std::env::var("WARRANT_EVIDENCE_FILTER").ok();
     let fault = match resolve_sabotage(fault_var.as_deref(), filter_var.as_deref()) {
@@ -2190,108 +2403,612 @@ fn model_mpe_pitch_bend_model(b_cents: V, b_bend_range: V) -> V {
 }
 
 #[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_shruti_0_sa(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_shruti_0_sa(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_shruti_0_sa("shruti_ratio", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_shruti_ratio(&[], &[V::Fixed(F::U8, 0i128)], fault)) == V::Ok(Box::new(V::Con("RationalRatio", 0, "RationalRatio", vec![V::Fixed(F::U64, 1i128), V::Fixed(F::U64, 1i128)]))))
+    }
+}
+
+#[allow(unused_variables)]
 pub fn example_shruti_0_sa(fault: Fault) -> bool {
-    V::Bool(op_shruti_ratio(&[], &[V::Fixed(F::U8, 0i128)], fault) == V::Ok(Box::new(V::Con("RationalRatio", 0, "RationalRatio", vec![V::Fixed(F::U64, 1i128), V::Fixed(F::U64, 1i128)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_shruti_0_sa(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_shruti_7_antara_ga(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_shruti_7_antara_ga(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_shruti_7_antara_ga("shruti_ratio", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_shruti_ratio(&[], &[V::Fixed(F::U8, 7i128)], fault)) == V::Ok(Box::new(V::Con("RationalRatio", 0, "RationalRatio", vec![V::Fixed(F::U64, 5i128), V::Fixed(F::U64, 4i128)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_shruti_7_antara_ga(fault: Fault) -> bool {
-    V::Bool(op_shruti_ratio(&[], &[V::Fixed(F::U8, 7i128)], fault) == V::Ok(Box::new(V::Con("RationalRatio", 0, "RationalRatio", vec![V::Fixed(F::U64, 5i128), V::Fixed(F::U64, 4i128)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_shruti_7_antara_ga(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_shruti_13_pa(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_shruti_13_pa(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_shruti_13_pa("shruti_ratio", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_shruti_ratio(&[], &[V::Fixed(F::U8, 13i128)], fault)) == V::Ok(Box::new(V::Con("RationalRatio", 0, "RationalRatio", vec![V::Fixed(F::U64, 3i128), V::Fixed(F::U64, 2i128)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_shruti_13_pa(fault: Fault) -> bool {
-    V::Bool(op_shruti_ratio(&[], &[V::Fixed(F::U8, 13i128)], fault) == V::Ok(Box::new(V::Con("RationalRatio", 0, "RationalRatio", vec![V::Fixed(F::U64, 3i128), V::Fixed(F::U64, 2i128)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_shruti_13_pa(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_shruti_21_n2(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_shruti_21_n2(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_shruti_21_n2("shruti_ratio", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_shruti_ratio(&[], &[V::Fixed(F::U8, 21i128)], fault)) == V::Ok(Box::new(V::Con("RationalRatio", 0, "RationalRatio", vec![V::Fixed(F::U64, 243i128), V::Fixed(F::U64, 128i128)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_shruti_21_n2(fault: Fault) -> bool {
-    V::Bool(op_shruti_ratio(&[], &[V::Fixed(F::U8, 21i128)], fault) == V::Ok(Box::new(V::Con("RationalRatio", 0, "RationalRatio", vec![V::Fixed(F::U64, 243i128), V::Fixed(F::U64, 128i128)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_shruti_21_n2(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_shruti_22_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_shruti_22_rejected(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_shruti_22_rejected("shruti_ratio", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_shruti_ratio(&[], &[V::Fixed(F::U8, 22i128)], fault)) == V::err_of(V::Name("INVALID_INPUT".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_shruti_22_rejected(fault: Fault) -> bool {
-    V::Bool(op_shruti_ratio(&[], &[V::Fixed(F::U8, 22i128)], fault) == V::err_of(V::Name("INVALID_INPUT".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_shruti_22_rejected(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_melakarta_1_kanakangi(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_melakarta_1_kanakangi(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_melakarta_1_kanakangi("melakarta_swaras", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_melakarta_swaras(&[], &[V::Fixed(F::U8, 1i128)], fault)) == V::Ok(Box::new(V::Con("MelakartaSwaras", 0, "MelakartaSwaras", vec![V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 1i128)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_melakarta_1_kanakangi(fault: Fault) -> bool {
-    V::Bool(op_melakarta_swaras(&[], &[V::Fixed(F::U8, 1i128)], fault) == V::Ok(Box::new(V::Con("MelakartaSwaras", 0, "MelakartaSwaras", vec![V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 1i128)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_melakarta_1_kanakangi(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_melakarta_15_mayamalavagowla(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_melakarta_15_mayamalavagowla(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_melakarta_15_mayamalavagowla("melakarta_swaras", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_melakarta_swaras(&[], &[V::Fixed(F::U8, 15i128)], fault)) == V::Ok(Box::new(V::Con("MelakartaSwaras", 0, "MelakartaSwaras", vec![V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 3i128), V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 3i128)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_melakarta_15_mayamalavagowla(fault: Fault) -> bool {
-    V::Bool(op_melakarta_swaras(&[], &[V::Fixed(F::U8, 15i128)], fault) == V::Ok(Box::new(V::Con("MelakartaSwaras", 0, "MelakartaSwaras", vec![V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 3i128), V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 3i128)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_melakarta_15_mayamalavagowla(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_melakarta_29_shankarabharanam(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_melakarta_29_shankarabharanam(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_melakarta_29_shankarabharanam("melakarta_swaras", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_melakarta_swaras(&[], &[V::Fixed(F::U8, 29i128)], fault)) == V::Ok(Box::new(V::Con("MelakartaSwaras", 0, "MelakartaSwaras", vec![V::Fixed(F::U8, 2i128), V::Fixed(F::U8, 3i128), V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 2i128), V::Fixed(F::U8, 3i128)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_melakarta_29_shankarabharanam(fault: Fault) -> bool {
-    V::Bool(op_melakarta_swaras(&[], &[V::Fixed(F::U8, 29i128)], fault) == V::Ok(Box::new(V::Con("MelakartaSwaras", 0, "MelakartaSwaras", vec![V::Fixed(F::U8, 2i128), V::Fixed(F::U8, 3i128), V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 2i128), V::Fixed(F::U8, 3i128)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_melakarta_29_shankarabharanam(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_melakarta_65_mechakalyani(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_melakarta_65_mechakalyani(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_melakarta_65_mechakalyani("melakarta_swaras", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_melakarta_swaras(&[], &[V::Fixed(F::U8, 65i128)], fault)) == V::Ok(Box::new(V::Con("MelakartaSwaras", 0, "MelakartaSwaras", vec![V::Fixed(F::U8, 2i128), V::Fixed(F::U8, 3i128), V::Fixed(F::U8, 2i128), V::Fixed(F::U8, 2i128), V::Fixed(F::U8, 3i128)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_melakarta_65_mechakalyani(fault: Fault) -> bool {
-    V::Bool(op_melakarta_swaras(&[], &[V::Fixed(F::U8, 65i128)], fault) == V::Ok(Box::new(V::Con("MelakartaSwaras", 0, "MelakartaSwaras", vec![V::Fixed(F::U8, 2i128), V::Fixed(F::U8, 3i128), V::Fixed(F::U8, 2i128), V::Fixed(F::U8, 2i128), V::Fixed(F::U8, 3i128)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_melakarta_65_mechakalyani(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_melakarta_72_rasikapriya(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_melakarta_72_rasikapriya(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_melakarta_72_rasikapriya("melakarta_swaras", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_melakarta_swaras(&[], &[V::Fixed(F::U8, 72i128)], fault)) == V::Ok(Box::new(V::Con("MelakartaSwaras", 0, "MelakartaSwaras", vec![V::Fixed(F::U8, 3i128), V::Fixed(F::U8, 3i128), V::Fixed(F::U8, 2i128), V::Fixed(F::U8, 3i128), V::Fixed(F::U8, 3i128)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_melakarta_72_rasikapriya(fault: Fault) -> bool {
-    V::Bool(op_melakarta_swaras(&[], &[V::Fixed(F::U8, 72i128)], fault) == V::Ok(Box::new(V::Con("MelakartaSwaras", 0, "MelakartaSwaras", vec![V::Fixed(F::U8, 3i128), V::Fixed(F::U8, 3i128), V::Fixed(F::U8, 2i128), V::Fixed(F::U8, 3i128), V::Fixed(F::U8, 3i128)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_melakarta_72_rasikapriya(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_melakarta_0_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_melakarta_0_rejected(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_melakarta_0_rejected("melakarta_swaras", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_melakarta_swaras(&[], &[V::Fixed(F::U8, 0i128)], fault)) == V::err_of(V::Name("INVALID_INPUT".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_melakarta_0_rejected(fault: Fault) -> bool {
-    V::Bool(op_melakarta_swaras(&[], &[V::Fixed(F::U8, 0i128)], fault) == V::err_of(V::Name("INVALID_INPUT".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_melakarta_0_rejected(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_melakarta_73_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_melakarta_73_rejected(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_melakarta_73_rejected("melakarta_swaras", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_melakarta_swaras(&[], &[V::Fixed(F::U8, 73i128)], fault)) == V::err_of(V::Name("INVALID_INPUT".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_melakarta_73_rejected(fault: Fault) -> bool {
-    V::Bool(op_melakarta_swaras(&[], &[V::Fixed(F::U8, 73i128)], fault) == V::err_of(V::Name("INVALID_INPUT".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_melakarta_73_rejected(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_tihai_teental_5_1(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_tihai_teental_5_1(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_tihai_teental_5_1("tihai_solve", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_tihai_solve(&[], &[V::Fixed(F::U64, 16i128), V::Fixed(F::U64, 5i128), V::Fixed(F::U64, 1i128)], fault)) == V::Ok(Box::new(V::Con("TihaiPlan", 0, "TihaiPlan", vec![V::Fixed(F::U64, 17i128), V::Fixed(F::U64, 2i128), V::Fixed(F::U64, 15i128)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_tihai_teental_5_1(fault: Fault) -> bool {
-    V::Bool(op_tihai_solve(&[], &[V::Fixed(F::U64, 16i128), V::Fixed(F::U64, 5i128), V::Fixed(F::U64, 1i128)], fault) == V::Ok(Box::new(V::Con("TihaiPlan", 0, "TihaiPlan", vec![V::Fixed(F::U64, 17i128), V::Fixed(F::U64, 2i128), V::Fixed(F::U64, 15i128)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_tihai_teental_5_1(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_tihai_teental_exact_cycle(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_tihai_teental_exact_cycle(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_tihai_teental_exact_cycle("tihai_solve", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_tihai_solve(&[], &[V::Fixed(F::U64, 16i128), V::Fixed(F::U64, 4i128), V::Fixed(F::U64, 2i128)], fault)) == V::Ok(Box::new(V::Con("TihaiPlan", 0, "TihaiPlan", vec![V::Fixed(F::U64, 16i128), V::Fixed(F::U64, 1i128), V::Fixed(F::U64, 0i128)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_tihai_teental_exact_cycle(fault: Fault) -> bool {
-    V::Bool(op_tihai_solve(&[], &[V::Fixed(F::U64, 16i128), V::Fixed(F::U64, 4i128), V::Fixed(F::U64, 2i128)], fault) == V::Ok(Box::new(V::Con("TihaiPlan", 0, "TihaiPlan", vec![V::Fixed(F::U64, 16i128), V::Fixed(F::U64, 1i128), V::Fixed(F::U64, 0i128)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_tihai_teental_exact_cycle(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_tihai_zero_beats_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_tihai_zero_beats_rejected(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_tihai_zero_beats_rejected("tihai_solve", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_tihai_solve(&[], &[V::Fixed(F::U64, 0i128), V::Fixed(F::U64, 4i128), V::Fixed(F::U64, 0i128)], fault)) == V::err_of(V::Name("INVALID_INPUT".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_tihai_zero_beats_rejected(fault: Fault) -> bool {
-    V::Bool(op_tihai_solve(&[], &[V::Fixed(F::U64, 0i128), V::Fixed(F::U64, 4i128), V::Fixed(F::U64, 0i128)], fault) == V::err_of(V::Name("INVALID_INPUT".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_tihai_zero_beats_rejected(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_tihai_zero_phrase_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_tihai_zero_phrase_rejected(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_tihai_zero_phrase_rejected("tihai_solve", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_tihai_solve(&[], &[V::Fixed(F::U64, 16i128), V::Fixed(F::U64, 0i128), V::Fixed(F::U64, 1i128)], fault)) == V::err_of(V::Name("INVALID_INPUT".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_tihai_zero_phrase_rejected(fault: Fault) -> bool {
-    V::Bool(op_tihai_solve(&[], &[V::Fixed(F::U64, 16i128), V::Fixed(F::U64, 0i128), V::Fixed(F::U64, 1i128)], fault) == V::err_of(V::Name("INVALID_INPUT".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_tihai_zero_phrase_rejected(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_mpe_center_zero(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_mpe_center_zero(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_mpe_center_zero("mpe_pitch_bend_14bit", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_mpe_pitch_bend_14bit(&[], &[V::Fixed(F::I64, 0i128), V::Fixed(F::U8, 48i128)], fault)) == V::Ok(Box::new(V::Con("PitchBend14", 0, "PitchBend14", vec![V::Fixed(F::U16, 8192i128)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_mpe_center_zero(fault: Fault) -> bool {
-    V::Bool(op_mpe_pitch_bend_14bit(&[], &[V::Fixed(F::I64, 0i128), V::Fixed(F::U8, 48i128)], fault) == V::Ok(Box::new(V::Con("PitchBend14", 0, "PitchBend14", vec![V::Fixed(F::U16, 8192i128)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_mpe_center_zero(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_mpe_max_48_st(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_mpe_max_48_st(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_mpe_max_48_st("mpe_pitch_bend_14bit", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_mpe_pitch_bend_14bit(&[], &[V::Fixed(F::I64, 4800i128), V::Fixed(F::U8, 48i128)], fault)) == V::Ok(Box::new(V::Con("PitchBend14", 0, "PitchBend14", vec![V::Fixed(F::U16, 16383i128)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_mpe_max_48_st(fault: Fault) -> bool {
-    V::Bool(op_mpe_pitch_bend_14bit(&[], &[V::Fixed(F::I64, 4800i128), V::Fixed(F::U8, 48i128)], fault) == V::Ok(Box::new(V::Con("PitchBend14", 0, "PitchBend14", vec![V::Fixed(F::U16, 16383i128)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_mpe_max_48_st(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_mpe_min_48_st(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_mpe_min_48_st(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_mpe_min_48_st("mpe_pitch_bend_14bit", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_mpe_pitch_bend_14bit(&[], &[V::neg(&V::Fixed(F::I64, 4800i128)), V::Fixed(F::U8, 48i128)], fault)) == V::Ok(Box::new(V::Con("PitchBend14", 0, "PitchBend14", vec![V::Fixed(F::U16, 0i128)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_mpe_min_48_st(fault: Fault) -> bool {
-    V::Bool(op_mpe_pitch_bend_14bit(&[], &[V::neg(&V::Fixed(F::I64, 4800i128)), V::Fixed(F::U8, 48i128)], fault) == V::Ok(Box::new(V::Con("PitchBend14", 0, "PitchBend14", vec![V::Fixed(F::U16, 0i128)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_mpe_min_48_st(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_mpe_zero_range_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_mpe_zero_range_rejected(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_mpe_zero_range_rejected("mpe_pitch_bend_14bit", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_mpe_pitch_bend_14bit(&[], &[V::Fixed(F::I64, 0i128), V::Fixed(F::U8, 0i128)], fault)) == V::err_of(V::Name("INVALID_INPUT".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_mpe_zero_range_rejected(fault: Fault) -> bool {
-    V::Bool(op_mpe_pitch_bend_14bit(&[], &[V::Fixed(F::I64, 0i128), V::Fixed(F::U8, 0i128)], fault) == V::err_of(V::Name("INVALID_INPUT".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_mpe_zero_range_rejected(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_mpe_out_of_range_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_mpe_out_of_range_rejected(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_mpe_out_of_range_rejected("mpe_pitch_bend_14bit", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_mpe_pitch_bend_14bit(&[], &[V::Fixed(F::I64, 4801i128), V::Fixed(F::U8, 48i128)], fault)) == V::err_of(V::Name("INVALID_INPUT".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_mpe_out_of_range_rejected(fault: Fault) -> bool {
-    V::Bool(op_mpe_pitch_bend_14bit(&[], &[V::Fixed(F::I64, 4801i128), V::Fixed(F::U8, 48i128)], fault) == V::err_of(V::Name("INVALID_INPUT".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_mpe_out_of_range_rejected(fault, ::std::option::Option::None, &completed).truthy()
 }
 
 const CLAIM_SHRUTI_RATIO_ALL_U8_MATCHES_MODEL_NAMES: &[&str] = &["i"];
@@ -2306,37 +3023,83 @@ fn claim_shruti_ratio_all_u8_matches_model_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_shruti_ratio_all_u8_matches_model_holds(env: &[V], fault: Fault) -> bool {
-    let b_i = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_shruti_ratio(&[], &[b_i.clone()], fault) == model_shruti_ratio_model(b_i.clone())).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_shruti_ratio_all_u8_matches_model(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_shruti_ratio_all_u8_matches_model(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_shruti_ratio_all_u8_matches_model(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_i = env[0].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_shruti_ratio_all_u8_matches_model("shruti_ratio", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_shruti_ratio(&[], &[b_i.clone()], fault)) == model_shruti_ratio_model(b_i.clone())))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_shruti_ratio_all_u8_matches_model_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_shruti_ratio_all_u8_matches_model(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_shruti_ratio_all_u8_matches_model_holds(env: &[V], fault: Fault) -> bool {
+    claim_shruti_ratio_all_u8_matches_model_exh_case(env, fault).positive()
+}
+
+fn exh_shruti_ratio_all_u8_matches_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_SHRUTI_RATIO_ALL_U8_MATCHES_MODEL_TYS, claim_shruti_ratio_all_u8_matches_model_admit, claim_shruti_ratio_all_u8_matches_model_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_SHRUTI_RATIO_ALL_U8_MATCHES_MODEL_TYS, claim_shruti_ratio_all_u8_matches_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_shruti_ratio_all_u8_matches_model(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_shruti_ratio_all_u8_matches_model(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_shruti_ratio_all_u8_matches_model_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_shruti_ratio_all_u8_matches_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/indian_music_theory/shruti_ratio_all_u8_matches_model", CLAIM_SHRUTI_RATIO_ALL_U8_MATCHES_MODEL_TYS, claim_shruti_ratio_all_u8_matches_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_shruti_ratio_all_u8_matches_model(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_shruti_ratio_all_u8_matches_model(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/indian_music_theory/shruti_ratio_all_u8_matches_model", CLAIM_SHRUTI_RATIO_ALL_U8_MATCHES_MODEL_TYS, claim_shruti_ratio_all_u8_matches_model_admit, claim_shruti_ratio_all_u8_matches_model_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_shruti_ratio_all_u8_matches_model_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_shruti_ratio_all_u8_matches_model(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_shruti_ratio_all_u8_matches_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/indian_music_theory/shruti_ratio_all_u8_matches_model", CLAIM_SHRUTI_RATIO_ALL_U8_MATCHES_MODEL_TYS, claim_shruti_ratio_all_u8_matches_model_admit, claim_shruti_ratio_all_u8_matches_model_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/indian_music_theory/shruti_ratio_all_u8_matches_model", CLAIM_SHRUTI_RATIO_ALL_U8_MATCHES_MODEL_TYS, claim_shruti_ratio_all_u8_matches_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_shruti_ratio_all_u8_matches_model(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_shruti_ratio_all_u8_matches_model(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_shruti_ratio_all_u8_matches_model_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2352,42 +3115,88 @@ fn claim_shruti_ratio_valid_in_octave_admit(env: &[V]) -> bool {
     true && V::compare(&b_i.clone(), &V::Fixed(F::U8, 22i128), "<").truthy()
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_shruti_ratio_valid_in_octave_holds(env: &[V], fault: Fault) -> bool {
-    let b_i = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| (|| -> V {
-let s = op_shruti_ratio(&[], &[b_i.clone()], fault);
-{ let mut bs: Vec<V> = Vec::new(); if pat_match(&Pat::Ok(&Pat::Bind), &s, &mut bs) { let mut it = bs.into_iter(); let b_r = it.next().expect("binder"); return V::Bool(V::Bool(V::compare(&b_r.field("den"), &V::Fixed(F::U64, 1i128), ">=").truthy() && V::compare(&b_r.field("num"), &b_r.field("den"), ">=").truthy()).truthy() && V::compare(&b_r.field("num"), &V::arith(&V::Fixed(F::U64, 2i128), &b_r.field("den"), '*'), "<").truthy()); } }
-{ let mut bs: Vec<V> = Vec::new(); if pat_match(&Pat::Err(&Pat::Wild), &s, &mut bs) { return V::Bool(false); } }
-panic!("non-exhaustive match")
-})().truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_shruti_ratio_valid_in_octave(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_shruti_ratio_valid_in_octave(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_shruti_ratio_valid_in_octave(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_i = env[0].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| (|| -> V {
+let s = V::__warrant_d202_claim_after_adapter_shruti_ratio_valid_in_octave("shruti_ratio", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_shruti_ratio(&[], &[b_i.clone()], fault));
+{ let mut bs: Vec<V> = Vec::new(); if pat_match(&Pat::Ok(&Pat::Bind), &s, &mut bs) { let mut it = bs.into_iter(); let b_r = it.next().expect("binder"); return V::Bool(V::Bool(V::compare(&b_r.field("den"), &V::Fixed(F::U64, 1i128), ">=").truthy() && V::compare(&b_r.field("num"), &b_r.field("den"), ">=").truthy()).truthy() && V::compare(&b_r.field("num"), &V::arith(&V::Fixed(F::U64, 2i128), &b_r.field("den"), '*'), "<").truthy()); } }
+{ let mut bs: Vec<V> = Vec::new(); if pat_match(&Pat::Err(&Pat::Wild), &s, &mut bs) { return V::Bool(false); } }
+panic!("non-exhaustive match")
+})())) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_shruti_ratio_valid_in_octave_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_shruti_ratio_valid_in_octave(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_shruti_ratio_valid_in_octave_holds(env: &[V], fault: Fault) -> bool {
+    claim_shruti_ratio_valid_in_octave_exh_case(env, fault).positive()
+}
+
+fn exh_shruti_ratio_valid_in_octave_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_SHRUTI_RATIO_VALID_IN_OCTAVE_TYS, claim_shruti_ratio_valid_in_octave_admit, claim_shruti_ratio_valid_in_octave_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_SHRUTI_RATIO_VALID_IN_OCTAVE_TYS, claim_shruti_ratio_valid_in_octave_admit, |env, case_fault| V::__warrant_d202_claim_eval_shruti_ratio_valid_in_octave(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_shruti_ratio_valid_in_octave(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_shruti_ratio_valid_in_octave_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_shruti_ratio_valid_in_octave_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/indian_music_theory/shruti_ratio_valid_in_octave", CLAIM_SHRUTI_RATIO_VALID_IN_OCTAVE_TYS, claim_shruti_ratio_valid_in_octave_admit, |env, case_fault| V::__warrant_d202_claim_eval_shruti_ratio_valid_in_octave(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_shruti_ratio_valid_in_octave(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/indian_music_theory/shruti_ratio_valid_in_octave", CLAIM_SHRUTI_RATIO_VALID_IN_OCTAVE_TYS, claim_shruti_ratio_valid_in_octave_admit, claim_shruti_ratio_valid_in_octave_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_shruti_ratio_valid_in_octave_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_shruti_ratio_valid_in_octave(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_shruti_ratio_valid_in_octave_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/indian_music_theory/shruti_ratio_valid_in_octave", CLAIM_SHRUTI_RATIO_VALID_IN_OCTAVE_TYS, claim_shruti_ratio_valid_in_octave_admit, claim_shruti_ratio_valid_in_octave_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/indian_music_theory/shruti_ratio_valid_in_octave", CLAIM_SHRUTI_RATIO_VALID_IN_OCTAVE_TYS, claim_shruti_ratio_valid_in_octave_admit, |env, case_fault| V::__warrant_d202_claim_eval_shruti_ratio_valid_in_octave(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_shruti_ratio_valid_in_octave(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_shruti_ratio_valid_in_octave_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2403,37 +3212,83 @@ fn claim_melakarta_swaras_all_u8_matches_model_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_melakarta_swaras_all_u8_matches_model_holds(env: &[V], fault: Fault) -> bool {
-    let b_n = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_melakarta_swaras(&[], &[b_n.clone()], fault) == model_melakarta_swaras_model(b_n.clone())).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_melakarta_swaras_all_u8_matches_model(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_melakarta_swaras_all_u8_matches_model(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_melakarta_swaras_all_u8_matches_model(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_n = env[0].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_melakarta_swaras_all_u8_matches_model("melakarta_swaras", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_melakarta_swaras(&[], &[b_n.clone()], fault)) == model_melakarta_swaras_model(b_n.clone())))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_melakarta_swaras_all_u8_matches_model_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_melakarta_swaras_all_u8_matches_model(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_melakarta_swaras_all_u8_matches_model_holds(env: &[V], fault: Fault) -> bool {
+    claim_melakarta_swaras_all_u8_matches_model_exh_case(env, fault).positive()
+}
+
+fn exh_melakarta_swaras_all_u8_matches_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_MELAKARTA_SWARAS_ALL_U8_MATCHES_MODEL_TYS, claim_melakarta_swaras_all_u8_matches_model_admit, claim_melakarta_swaras_all_u8_matches_model_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_MELAKARTA_SWARAS_ALL_U8_MATCHES_MODEL_TYS, claim_melakarta_swaras_all_u8_matches_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_melakarta_swaras_all_u8_matches_model(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_melakarta_swaras_all_u8_matches_model(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_melakarta_swaras_all_u8_matches_model_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_melakarta_swaras_all_u8_matches_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/indian_music_theory/melakarta_swaras_all_u8_matches_model", CLAIM_MELAKARTA_SWARAS_ALL_U8_MATCHES_MODEL_TYS, claim_melakarta_swaras_all_u8_matches_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_melakarta_swaras_all_u8_matches_model(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_melakarta_swaras_all_u8_matches_model(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/indian_music_theory/melakarta_swaras_all_u8_matches_model", CLAIM_MELAKARTA_SWARAS_ALL_U8_MATCHES_MODEL_TYS, claim_melakarta_swaras_all_u8_matches_model_admit, claim_melakarta_swaras_all_u8_matches_model_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_melakarta_swaras_all_u8_matches_model_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_melakarta_swaras_all_u8_matches_model(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_melakarta_swaras_all_u8_matches_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/indian_music_theory/melakarta_swaras_all_u8_matches_model", CLAIM_MELAKARTA_SWARAS_ALL_U8_MATCHES_MODEL_TYS, claim_melakarta_swaras_all_u8_matches_model_admit, claim_melakarta_swaras_all_u8_matches_model_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/indian_music_theory/melakarta_swaras_all_u8_matches_model", CLAIM_MELAKARTA_SWARAS_ALL_U8_MATCHES_MODEL_TYS, claim_melakarta_swaras_all_u8_matches_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_melakarta_swaras_all_u8_matches_model(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_melakarta_swaras_all_u8_matches_model(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_melakarta_swaras_all_u8_matches_model_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2449,42 +3304,88 @@ fn claim_melakarta_swaras_valid_ordering_admit(env: &[V]) -> bool {
     true && V::Bool(V::compare(&b_n.clone(), &V::Fixed(F::U8, 1i128), ">=").truthy() && V::compare(&b_n.clone(), &V::Fixed(F::U8, 72i128), "<=").truthy()).truthy()
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_melakarta_swaras_valid_ordering_holds(env: &[V], fault: Fault) -> bool {
-    let b_n = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| (|| -> V {
-let s = op_melakarta_swaras(&[], &[b_n.clone()], fault);
-{ let mut bs: Vec<V> = Vec::new(); if pat_match(&Pat::Ok(&Pat::Bind), &s, &mut bs) { let mut it = bs.into_iter(); let b_s = it.next().expect("binder"); return V::Bool(V::Bool(V::Bool(V::Bool(V::Bool(V::Bool(V::compare(&b_s.field("r"), &V::Fixed(F::U8, 1i128), ">=").truthy() && V::compare(&b_s.field("r"), &b_s.field("g"), "<=").truthy()).truthy() && V::compare(&b_s.field("g"), &V::Fixed(F::U8, 3i128), "<=").truthy()).truthy() && V::Bool(V::Bool(b_s.field("m") == V::Fixed(F::U8, 1i128)).truthy() || V::Bool(b_s.field("m") == V::Fixed(F::U8, 2i128)).truthy()).truthy()).truthy() && V::compare(&b_s.field("d"), &V::Fixed(F::U8, 1i128), ">=").truthy()).truthy() && V::compare(&b_s.field("d"), &b_s.field("n"), "<=").truthy()).truthy() && V::compare(&b_s.field("n"), &V::Fixed(F::U8, 3i128), "<=").truthy()); } }
-{ let mut bs: Vec<V> = Vec::new(); if pat_match(&Pat::Err(&Pat::Wild), &s, &mut bs) { return V::Bool(false); } }
-panic!("non-exhaustive match")
-})().truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_melakarta_swaras_valid_ordering(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_melakarta_swaras_valid_ordering(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_melakarta_swaras_valid_ordering(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_n = env[0].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| (|| -> V {
+let s = V::__warrant_d202_claim_after_adapter_melakarta_swaras_valid_ordering("melakarta_swaras", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_melakarta_swaras(&[], &[b_n.clone()], fault));
+{ let mut bs: Vec<V> = Vec::new(); if pat_match(&Pat::Ok(&Pat::Bind), &s, &mut bs) { let mut it = bs.into_iter(); let b_s = it.next().expect("binder"); return V::Bool(V::Bool(V::Bool(V::Bool(V::Bool(V::Bool(V::compare(&b_s.field("r"), &V::Fixed(F::U8, 1i128), ">=").truthy() && V::compare(&b_s.field("r"), &b_s.field("g"), "<=").truthy()).truthy() && V::compare(&b_s.field("g"), &V::Fixed(F::U8, 3i128), "<=").truthy()).truthy() && V::Bool(V::Bool(b_s.field("m") == V::Fixed(F::U8, 1i128)).truthy() || V::Bool(b_s.field("m") == V::Fixed(F::U8, 2i128)).truthy()).truthy()).truthy() && V::compare(&b_s.field("d"), &V::Fixed(F::U8, 1i128), ">=").truthy()).truthy() && V::compare(&b_s.field("d"), &b_s.field("n"), "<=").truthy()).truthy() && V::compare(&b_s.field("n"), &V::Fixed(F::U8, 3i128), "<=").truthy()); } }
+{ let mut bs: Vec<V> = Vec::new(); if pat_match(&Pat::Err(&Pat::Wild), &s, &mut bs) { return V::Bool(false); } }
+panic!("non-exhaustive match")
+})())) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_melakarta_swaras_valid_ordering_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_melakarta_swaras_valid_ordering(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_melakarta_swaras_valid_ordering_holds(env: &[V], fault: Fault) -> bool {
+    claim_melakarta_swaras_valid_ordering_exh_case(env, fault).positive()
+}
+
+fn exh_melakarta_swaras_valid_ordering_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_MELAKARTA_SWARAS_VALID_ORDERING_TYS, claim_melakarta_swaras_valid_ordering_admit, claim_melakarta_swaras_valid_ordering_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_MELAKARTA_SWARAS_VALID_ORDERING_TYS, claim_melakarta_swaras_valid_ordering_admit, |env, case_fault| V::__warrant_d202_claim_eval_melakarta_swaras_valid_ordering(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_melakarta_swaras_valid_ordering(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_melakarta_swaras_valid_ordering_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_melakarta_swaras_valid_ordering_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/indian_music_theory/melakarta_swaras_valid_ordering", CLAIM_MELAKARTA_SWARAS_VALID_ORDERING_TYS, claim_melakarta_swaras_valid_ordering_admit, |env, case_fault| V::__warrant_d202_claim_eval_melakarta_swaras_valid_ordering(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_melakarta_swaras_valid_ordering(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/indian_music_theory/melakarta_swaras_valid_ordering", CLAIM_MELAKARTA_SWARAS_VALID_ORDERING_TYS, claim_melakarta_swaras_valid_ordering_admit, claim_melakarta_swaras_valid_ordering_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_melakarta_swaras_valid_ordering_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_melakarta_swaras_valid_ordering(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_melakarta_swaras_valid_ordering_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/indian_music_theory/melakarta_swaras_valid_ordering", CLAIM_MELAKARTA_SWARAS_VALID_ORDERING_TYS, claim_melakarta_swaras_valid_ordering_admit, claim_melakarta_swaras_valid_ordering_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/indian_music_theory/melakarta_swaras_valid_ordering", CLAIM_MELAKARTA_SWARAS_VALID_ORDERING_TYS, claim_melakarta_swaras_valid_ordering_admit, |env, case_fault| V::__warrant_d202_claim_eval_melakarta_swaras_valid_ordering(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_melakarta_swaras_valid_ordering(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_melakarta_swaras_valid_ordering_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2501,38 +3402,84 @@ fn claim_tihai_solve_bedam_matches_model_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_tihai_solve_bedam_matches_model_holds(env: &[V], fault: Fault) -> bool {
-    let b_t = env[0].clone();
-    let b_p = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_tihai_solve(&[], &[b_t.clone(), b_p.clone(), V::Fixed(F::U64, 0i128)], fault) == model_tihai_solve_model(b_t.clone(), b_p.clone(), V::Fixed(F::U64, 0i128))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_tihai_solve_bedam_matches_model(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_tihai_solve_bedam_matches_model(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_tihai_solve_bedam_matches_model(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_t = env[0].clone();
+    let b_p = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_tihai_solve_bedam_matches_model("tihai_solve", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_tihai_solve(&[], &[b_t.clone(), b_p.clone(), V::Fixed(F::U64, 0i128)], fault)) == model_tihai_solve_model(b_t.clone(), b_p.clone(), V::Fixed(F::U64, 0i128))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_tihai_solve_bedam_matches_model_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_tihai_solve_bedam_matches_model(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_tihai_solve_bedam_matches_model_holds(env: &[V], fault: Fault) -> bool {
+    claim_tihai_solve_bedam_matches_model_exh_case(env, fault).positive()
+}
+
+fn exh_tihai_solve_bedam_matches_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_TIHAI_SOLVE_BEDAM_MATCHES_MODEL_TYS, claim_tihai_solve_bedam_matches_model_admit, claim_tihai_solve_bedam_matches_model_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_TIHAI_SOLVE_BEDAM_MATCHES_MODEL_TYS, claim_tihai_solve_bedam_matches_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_tihai_solve_bedam_matches_model(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_tihai_solve_bedam_matches_model(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_tihai_solve_bedam_matches_model_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_tihai_solve_bedam_matches_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/indian_music_theory/tihai_solve_bedam_matches_model", CLAIM_TIHAI_SOLVE_BEDAM_MATCHES_MODEL_TYS, claim_tihai_solve_bedam_matches_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_tihai_solve_bedam_matches_model(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_tihai_solve_bedam_matches_model(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/indian_music_theory/tihai_solve_bedam_matches_model", CLAIM_TIHAI_SOLVE_BEDAM_MATCHES_MODEL_TYS, claim_tihai_solve_bedam_matches_model_admit, claim_tihai_solve_bedam_matches_model_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_tihai_solve_bedam_matches_model_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_tihai_solve_bedam_matches_model(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_tihai_solve_bedam_matches_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/indian_music_theory/tihai_solve_bedam_matches_model", CLAIM_TIHAI_SOLVE_BEDAM_MATCHES_MODEL_TYS, claim_tihai_solve_bedam_matches_model_admit, claim_tihai_solve_bedam_matches_model_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/indian_music_theory/tihai_solve_bedam_matches_model", CLAIM_TIHAI_SOLVE_BEDAM_MATCHES_MODEL_TYS, claim_tihai_solve_bedam_matches_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_tihai_solve_bedam_matches_model(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_tihai_solve_bedam_matches_model(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_tihai_solve_bedam_matches_model_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2549,38 +3496,84 @@ fn claim_tihai_solve_teental_matches_model_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_tihai_solve_teental_matches_model_holds(env: &[V], fault: Fault) -> bool {
-    let b_p = env[0].clone();
-    let b_g = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_tihai_solve(&[], &[V::Fixed(F::U64, 16i128), b_p.clone(), b_g.clone()], fault) == model_tihai_solve_model(V::Fixed(F::U64, 16i128), b_p.clone(), b_g.clone())).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_tihai_solve_teental_matches_model(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_tihai_solve_teental_matches_model(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_tihai_solve_teental_matches_model(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_p = env[0].clone();
+    let b_g = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_tihai_solve_teental_matches_model("tihai_solve", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_tihai_solve(&[], &[V::Fixed(F::U64, 16i128), b_p.clone(), b_g.clone()], fault)) == model_tihai_solve_model(V::Fixed(F::U64, 16i128), b_p.clone(), b_g.clone())))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_tihai_solve_teental_matches_model_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_tihai_solve_teental_matches_model(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_tihai_solve_teental_matches_model_holds(env: &[V], fault: Fault) -> bool {
+    claim_tihai_solve_teental_matches_model_exh_case(env, fault).positive()
+}
+
+fn exh_tihai_solve_teental_matches_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_TIHAI_SOLVE_TEENTAL_MATCHES_MODEL_TYS, claim_tihai_solve_teental_matches_model_admit, claim_tihai_solve_teental_matches_model_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_TIHAI_SOLVE_TEENTAL_MATCHES_MODEL_TYS, claim_tihai_solve_teental_matches_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_tihai_solve_teental_matches_model(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_tihai_solve_teental_matches_model(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_tihai_solve_teental_matches_model_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_tihai_solve_teental_matches_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/indian_music_theory/tihai_solve_teental_matches_model", CLAIM_TIHAI_SOLVE_TEENTAL_MATCHES_MODEL_TYS, claim_tihai_solve_teental_matches_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_tihai_solve_teental_matches_model(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_tihai_solve_teental_matches_model(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/indian_music_theory/tihai_solve_teental_matches_model", CLAIM_TIHAI_SOLVE_TEENTAL_MATCHES_MODEL_TYS, claim_tihai_solve_teental_matches_model_admit, claim_tihai_solve_teental_matches_model_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_tihai_solve_teental_matches_model_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_tihai_solve_teental_matches_model(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_tihai_solve_teental_matches_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/indian_music_theory/tihai_solve_teental_matches_model", CLAIM_TIHAI_SOLVE_TEENTAL_MATCHES_MODEL_TYS, claim_tihai_solve_teental_matches_model_admit, claim_tihai_solve_teental_matches_model_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/indian_music_theory/tihai_solve_teental_matches_model", CLAIM_TIHAI_SOLVE_TEENTAL_MATCHES_MODEL_TYS, claim_tihai_solve_teental_matches_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_tihai_solve_teental_matches_model(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_tihai_solve_teental_matches_model(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_tihai_solve_teental_matches_model_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2597,43 +3590,89 @@ fn claim_tihai_solve_lands_on_sam_admit(env: &[V]) -> bool {
     true && V::Bool(V::Bool(V::Bool(V::compare(&b_t.clone(), &V::Fixed(F::U64, 1i128), ">=").truthy() && V::compare(&b_t.clone(), &V::Fixed(F::U64, 1000000i128), "<=").truthy()).truthy() && V::compare(&b_p.clone(), &V::Fixed(F::U64, 1i128), ">=").truthy()).truthy() && V::compare(&b_p.clone(), &V::Fixed(F::U64, 1000000i128), "<=").truthy()).truthy()
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_tihai_solve_lands_on_sam_holds(env: &[V], fault: Fault) -> bool {
-    let b_t = env[0].clone();
-    let b_p = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| (|| -> V {
-let s = op_tihai_solve(&[], &[b_t.clone(), b_p.clone(), V::Fixed(F::U64, 1i128)], fault);
-{ let mut bs: Vec<V> = Vec::new(); if pat_match(&Pat::Ok(&Pat::Bind), &s, &mut bs) { let mut it = bs.into_iter(); let b_plan = it.next().expect("binder"); return V::Bool(V::Bool(V::unwrap_or(&V::divrem(false, &V::arith(&b_plan.field("start_beat"), &b_plan.field("total_span"), '+'), &b_t.clone()), &V::Fixed(F::U64, 1i128)) == V::Fixed(F::U64, 0i128)).truthy() && V::compare(&b_plan.field("cycles_spanned"), &V::Fixed(F::U64, 1i128), ">=").truthy()); } }
-{ let mut bs: Vec<V> = Vec::new(); if pat_match(&Pat::Err(&Pat::Wild), &s, &mut bs) { return V::Bool(false); } }
-panic!("non-exhaustive match")
-})().truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_tihai_solve_lands_on_sam(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_tihai_solve_lands_on_sam(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_tihai_solve_lands_on_sam(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_t = env[0].clone();
+    let b_p = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| (|| -> V {
+let s = V::__warrant_d202_claim_after_adapter_tihai_solve_lands_on_sam("tihai_solve", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_tihai_solve(&[], &[b_t.clone(), b_p.clone(), V::Fixed(F::U64, 1i128)], fault));
+{ let mut bs: Vec<V> = Vec::new(); if pat_match(&Pat::Ok(&Pat::Bind), &s, &mut bs) { let mut it = bs.into_iter(); let b_plan = it.next().expect("binder"); return V::Bool(V::Bool(V::unwrap_or(&V::divrem(false, &V::arith(&b_plan.field("start_beat"), &b_plan.field("total_span"), '+'), &b_t.clone()), &V::Fixed(F::U64, 1i128)) == V::Fixed(F::U64, 0i128)).truthy() && V::compare(&b_plan.field("cycles_spanned"), &V::Fixed(F::U64, 1i128), ">=").truthy()); } }
+{ let mut bs: Vec<V> = Vec::new(); if pat_match(&Pat::Err(&Pat::Wild), &s, &mut bs) { return V::Bool(false); } }
+panic!("non-exhaustive match")
+})())) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_tihai_solve_lands_on_sam_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_tihai_solve_lands_on_sam(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_tihai_solve_lands_on_sam_holds(env: &[V], fault: Fault) -> bool {
+    claim_tihai_solve_lands_on_sam_exh_case(env, fault).positive()
+}
+
+fn exh_tihai_solve_lands_on_sam_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_TIHAI_SOLVE_LANDS_ON_SAM_TYS, claim_tihai_solve_lands_on_sam_admit, claim_tihai_solve_lands_on_sam_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_TIHAI_SOLVE_LANDS_ON_SAM_TYS, claim_tihai_solve_lands_on_sam_admit, |env, case_fault| V::__warrant_d202_claim_eval_tihai_solve_lands_on_sam(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_tihai_solve_lands_on_sam(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_tihai_solve_lands_on_sam_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_tihai_solve_lands_on_sam_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/indian_music_theory/tihai_solve_lands_on_sam", CLAIM_TIHAI_SOLVE_LANDS_ON_SAM_TYS, claim_tihai_solve_lands_on_sam_admit, |env, case_fault| V::__warrant_d202_claim_eval_tihai_solve_lands_on_sam(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_tihai_solve_lands_on_sam(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/indian_music_theory/tihai_solve_lands_on_sam", CLAIM_TIHAI_SOLVE_LANDS_ON_SAM_TYS, claim_tihai_solve_lands_on_sam_admit, claim_tihai_solve_lands_on_sam_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_tihai_solve_lands_on_sam_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_tihai_solve_lands_on_sam(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_tihai_solve_lands_on_sam_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/indian_music_theory/tihai_solve_lands_on_sam", CLAIM_TIHAI_SOLVE_LANDS_ON_SAM_TYS, claim_tihai_solve_lands_on_sam_admit, claim_tihai_solve_lands_on_sam_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/indian_music_theory/tihai_solve_lands_on_sam", CLAIM_TIHAI_SOLVE_LANDS_ON_SAM_TYS, claim_tihai_solve_lands_on_sam_admit, |env, case_fault| V::__warrant_d202_claim_eval_tihai_solve_lands_on_sam(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_tihai_solve_lands_on_sam(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_tihai_solve_lands_on_sam_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2649,37 +3688,83 @@ fn claim_tihai_solve_rejects_oversized_gap_admit(env: &[V]) -> bool {
     true && V::compare(&b_g.clone(), &V::Fixed(F::U64, 1000000i128), ">").truthy()
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_tihai_solve_rejects_oversized_gap_holds(env: &[V], fault: Fault) -> bool {
-    let b_g = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_tihai_solve(&[], &[V::Fixed(F::U64, 16i128), V::Fixed(F::U64, 4i128), b_g.clone()], fault) == V::err_of(V::Name("INVALID_INPUT".into()))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_tihai_solve_rejects_oversized_gap(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_tihai_solve_rejects_oversized_gap(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_tihai_solve_rejects_oversized_gap(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_g = env[0].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_tihai_solve_rejects_oversized_gap("tihai_solve", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_tihai_solve(&[], &[V::Fixed(F::U64, 16i128), V::Fixed(F::U64, 4i128), b_g.clone()], fault)) == V::err_of(V::Name("INVALID_INPUT".into()))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_tihai_solve_rejects_oversized_gap_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_tihai_solve_rejects_oversized_gap(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_tihai_solve_rejects_oversized_gap_holds(env: &[V], fault: Fault) -> bool {
+    claim_tihai_solve_rejects_oversized_gap_exh_case(env, fault).positive()
+}
+
+fn exh_tihai_solve_rejects_oversized_gap_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_TIHAI_SOLVE_REJECTS_OVERSIZED_GAP_TYS, claim_tihai_solve_rejects_oversized_gap_admit, claim_tihai_solve_rejects_oversized_gap_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_TIHAI_SOLVE_REJECTS_OVERSIZED_GAP_TYS, claim_tihai_solve_rejects_oversized_gap_admit, |env, case_fault| V::__warrant_d202_claim_eval_tihai_solve_rejects_oversized_gap(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_tihai_solve_rejects_oversized_gap(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_tihai_solve_rejects_oversized_gap_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_tihai_solve_rejects_oversized_gap_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/indian_music_theory/tihai_solve_rejects_oversized_gap", CLAIM_TIHAI_SOLVE_REJECTS_OVERSIZED_GAP_TYS, claim_tihai_solve_rejects_oversized_gap_admit, |env, case_fault| V::__warrant_d202_claim_eval_tihai_solve_rejects_oversized_gap(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_tihai_solve_rejects_oversized_gap(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/indian_music_theory/tihai_solve_rejects_oversized_gap", CLAIM_TIHAI_SOLVE_REJECTS_OVERSIZED_GAP_TYS, claim_tihai_solve_rejects_oversized_gap_admit, claim_tihai_solve_rejects_oversized_gap_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_tihai_solve_rejects_oversized_gap_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_tihai_solve_rejects_oversized_gap(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_tihai_solve_rejects_oversized_gap_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/indian_music_theory/tihai_solve_rejects_oversized_gap", CLAIM_TIHAI_SOLVE_REJECTS_OVERSIZED_GAP_TYS, claim_tihai_solve_rejects_oversized_gap_admit, claim_tihai_solve_rejects_oversized_gap_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/indian_music_theory/tihai_solve_rejects_oversized_gap", CLAIM_TIHAI_SOLVE_REJECTS_OVERSIZED_GAP_TYS, claim_tihai_solve_rejects_oversized_gap_admit, |env, case_fault| V::__warrant_d202_claim_eval_tihai_solve_rejects_oversized_gap(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_tihai_solve_rejects_oversized_gap(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_tihai_solve_rejects_oversized_gap_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2696,38 +3781,84 @@ fn claim_mpe_pitch_bend_matches_model_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_mpe_pitch_bend_matches_model_holds(env: &[V], fault: Fault) -> bool {
-    let b_cents = env[0].clone();
-    let b_bend_range = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_mpe_pitch_bend_14bit(&[], &[b_cents.clone(), b_bend_range.clone()], fault) == model_mpe_pitch_bend_model(b_cents.clone(), b_bend_range.clone())).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_mpe_pitch_bend_matches_model(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_mpe_pitch_bend_matches_model(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_mpe_pitch_bend_matches_model(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_cents = env[0].clone();
+    let b_bend_range = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_mpe_pitch_bend_matches_model("mpe_pitch_bend_14bit", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_mpe_pitch_bend_14bit(&[], &[b_cents.clone(), b_bend_range.clone()], fault)) == model_mpe_pitch_bend_model(b_cents.clone(), b_bend_range.clone())))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_mpe_pitch_bend_matches_model_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_mpe_pitch_bend_matches_model(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_mpe_pitch_bend_matches_model_holds(env: &[V], fault: Fault) -> bool {
+    claim_mpe_pitch_bend_matches_model_exh_case(env, fault).positive()
+}
+
+fn exh_mpe_pitch_bend_matches_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_MPE_PITCH_BEND_MATCHES_MODEL_TYS, claim_mpe_pitch_bend_matches_model_admit, claim_mpe_pitch_bend_matches_model_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_MPE_PITCH_BEND_MATCHES_MODEL_TYS, claim_mpe_pitch_bend_matches_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_mpe_pitch_bend_matches_model(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_mpe_pitch_bend_matches_model(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_mpe_pitch_bend_matches_model_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_mpe_pitch_bend_matches_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/indian_music_theory/mpe_pitch_bend_matches_model", CLAIM_MPE_PITCH_BEND_MATCHES_MODEL_TYS, claim_mpe_pitch_bend_matches_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_mpe_pitch_bend_matches_model(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_mpe_pitch_bend_matches_model(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/indian_music_theory/mpe_pitch_bend_matches_model", CLAIM_MPE_PITCH_BEND_MATCHES_MODEL_TYS, claim_mpe_pitch_bend_matches_model_admit, claim_mpe_pitch_bend_matches_model_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_mpe_pitch_bend_matches_model_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_mpe_pitch_bend_matches_model(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_mpe_pitch_bend_matches_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/indian_music_theory/mpe_pitch_bend_matches_model", CLAIM_MPE_PITCH_BEND_MATCHES_MODEL_TYS, claim_mpe_pitch_bend_matches_model_admit, claim_mpe_pitch_bend_matches_model_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/indian_music_theory/mpe_pitch_bend_matches_model", CLAIM_MPE_PITCH_BEND_MATCHES_MODEL_TYS, claim_mpe_pitch_bend_matches_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_mpe_pitch_bend_matches_model(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_mpe_pitch_bend_matches_model(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_mpe_pitch_bend_matches_model_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2744,43 +3875,89 @@ fn claim_mpe_pitch_bend_bounded_when_ok_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_mpe_pitch_bend_bounded_when_ok_holds(env: &[V], fault: Fault) -> bool {
-    let b_cents = env[0].clone();
-    let b_bend_range = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| (|| -> V {
-let s = op_mpe_pitch_bend_14bit(&[], &[b_cents.clone(), b_bend_range.clone()], fault);
-{ let mut bs: Vec<V> = Vec::new(); if pat_match(&Pat::Ok(&Pat::Bind), &s, &mut bs) { let mut it = bs.into_iter(); let b_pb = it.next().expect("binder"); return V::compare(&b_pb.field("value"), &V::Fixed(F::U16, 16383i128), "<="); } }
-{ let mut bs: Vec<V> = Vec::new(); if pat_match(&Pat::Err(&Pat::Wild), &s, &mut bs) { return V::Bool(true); } }
-panic!("non-exhaustive match")
-})().truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_mpe_pitch_bend_bounded_when_ok(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_mpe_pitch_bend_bounded_when_ok(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_mpe_pitch_bend_bounded_when_ok(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_cents = env[0].clone();
+    let b_bend_range = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| (|| -> V {
+let s = V::__warrant_d202_claim_after_adapter_mpe_pitch_bend_bounded_when_ok("mpe_pitch_bend_14bit", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_mpe_pitch_bend_14bit(&[], &[b_cents.clone(), b_bend_range.clone()], fault));
+{ let mut bs: Vec<V> = Vec::new(); if pat_match(&Pat::Ok(&Pat::Bind), &s, &mut bs) { let mut it = bs.into_iter(); let b_pb = it.next().expect("binder"); return V::compare(&b_pb.field("value"), &V::Fixed(F::U16, 16383i128), "<="); } }
+{ let mut bs: Vec<V> = Vec::new(); if pat_match(&Pat::Err(&Pat::Wild), &s, &mut bs) { return V::Bool(true); } }
+panic!("non-exhaustive match")
+})())) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_mpe_pitch_bend_bounded_when_ok_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_mpe_pitch_bend_bounded_when_ok(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_mpe_pitch_bend_bounded_when_ok_holds(env: &[V], fault: Fault) -> bool {
+    claim_mpe_pitch_bend_bounded_when_ok_exh_case(env, fault).positive()
+}
+
+fn exh_mpe_pitch_bend_bounded_when_ok_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_MPE_PITCH_BEND_BOUNDED_WHEN_OK_TYS, claim_mpe_pitch_bend_bounded_when_ok_admit, claim_mpe_pitch_bend_bounded_when_ok_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_MPE_PITCH_BEND_BOUNDED_WHEN_OK_TYS, claim_mpe_pitch_bend_bounded_when_ok_admit, |env, case_fault| V::__warrant_d202_claim_eval_mpe_pitch_bend_bounded_when_ok(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_mpe_pitch_bend_bounded_when_ok(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_mpe_pitch_bend_bounded_when_ok_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_mpe_pitch_bend_bounded_when_ok_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/indian_music_theory/mpe_pitch_bend_bounded_when_ok", CLAIM_MPE_PITCH_BEND_BOUNDED_WHEN_OK_TYS, claim_mpe_pitch_bend_bounded_when_ok_admit, |env, case_fault| V::__warrant_d202_claim_eval_mpe_pitch_bend_bounded_when_ok(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_mpe_pitch_bend_bounded_when_ok(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/indian_music_theory/mpe_pitch_bend_bounded_when_ok", CLAIM_MPE_PITCH_BEND_BOUNDED_WHEN_OK_TYS, claim_mpe_pitch_bend_bounded_when_ok_admit, claim_mpe_pitch_bend_bounded_when_ok_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_mpe_pitch_bend_bounded_when_ok_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_mpe_pitch_bend_bounded_when_ok(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_mpe_pitch_bend_bounded_when_ok_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/indian_music_theory/mpe_pitch_bend_bounded_when_ok", CLAIM_MPE_PITCH_BEND_BOUNDED_WHEN_OK_TYS, claim_mpe_pitch_bend_bounded_when_ok_admit, claim_mpe_pitch_bend_bounded_when_ok_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/indian_music_theory/mpe_pitch_bend_bounded_when_ok", CLAIM_MPE_PITCH_BEND_BOUNDED_WHEN_OK_TYS, claim_mpe_pitch_bend_bounded_when_ok_admit, |env, case_fault| V::__warrant_d202_claim_eval_mpe_pitch_bend_bounded_when_ok(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_mpe_pitch_bend_bounded_when_ok(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_mpe_pitch_bend_bounded_when_ok_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2893,208 +4070,376 @@ fn op_mpe_pitch_bend_14bit(_w: &[u64], args: &[V], fault: Fault) -> V {
     }
 }
 
-fn neg_ex_shruti_0_sa(fault: Fault) -> Verdict {
-    example_verdict(example_shruti_0_sa(fault))
+fn neg_ex_shruti_0_sa(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_shruti_0_sa(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_shruti_7_antara_ga(fault: Fault) -> Verdict {
-    example_verdict(example_shruti_7_antara_ga(fault))
+fn neg_ex_shruti_7_antara_ga(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_shruti_7_antara_ga(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_shruti_13_pa(fault: Fault) -> Verdict {
-    example_verdict(example_shruti_13_pa(fault))
+fn neg_ex_shruti_13_pa(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_shruti_13_pa(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_shruti_21_n2(fault: Fault) -> Verdict {
-    example_verdict(example_shruti_21_n2(fault))
+fn neg_ex_shruti_21_n2(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_shruti_21_n2(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_shruti_22_rejected(fault: Fault) -> Verdict {
-    example_verdict(example_shruti_22_rejected(fault))
+fn neg_ex_shruti_22_rejected(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_shruti_22_rejected(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_melakarta_1_kanakangi(fault: Fault) -> Verdict {
-    example_verdict(example_melakarta_1_kanakangi(fault))
+fn neg_ex_melakarta_1_kanakangi(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_melakarta_1_kanakangi(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_melakarta_15_mayamalavagowla(fault: Fault) -> Verdict {
-    example_verdict(example_melakarta_15_mayamalavagowla(fault))
+fn neg_ex_melakarta_15_mayamalavagowla(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_melakarta_15_mayamalavagowla(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_melakarta_29_shankarabharanam(fault: Fault) -> Verdict {
-    example_verdict(example_melakarta_29_shankarabharanam(fault))
+fn neg_ex_melakarta_29_shankarabharanam(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_melakarta_29_shankarabharanam(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_melakarta_65_mechakalyani(fault: Fault) -> Verdict {
-    example_verdict(example_melakarta_65_mechakalyani(fault))
+fn neg_ex_melakarta_65_mechakalyani(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_melakarta_65_mechakalyani(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_melakarta_72_rasikapriya(fault: Fault) -> Verdict {
-    example_verdict(example_melakarta_72_rasikapriya(fault))
+fn neg_ex_melakarta_72_rasikapriya(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_melakarta_72_rasikapriya(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_melakarta_0_rejected(fault: Fault) -> Verdict {
-    example_verdict(example_melakarta_0_rejected(fault))
+fn neg_ex_melakarta_0_rejected(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_melakarta_0_rejected(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_melakarta_73_rejected(fault: Fault) -> Verdict {
-    example_verdict(example_melakarta_73_rejected(fault))
+fn neg_ex_melakarta_73_rejected(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_melakarta_73_rejected(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_tihai_teental_5_1(fault: Fault) -> Verdict {
-    example_verdict(example_tihai_teental_5_1(fault))
+fn neg_ex_tihai_teental_5_1(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_tihai_teental_5_1(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_tihai_teental_exact_cycle(fault: Fault) -> Verdict {
-    example_verdict(example_tihai_teental_exact_cycle(fault))
+fn neg_ex_tihai_teental_exact_cycle(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_tihai_teental_exact_cycle(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_tihai_zero_beats_rejected(fault: Fault) -> Verdict {
-    example_verdict(example_tihai_zero_beats_rejected(fault))
+fn neg_ex_tihai_zero_beats_rejected(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_tihai_zero_beats_rejected(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_tihai_zero_phrase_rejected(fault: Fault) -> Verdict {
-    example_verdict(example_tihai_zero_phrase_rejected(fault))
+fn neg_ex_tihai_zero_phrase_rejected(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_tihai_zero_phrase_rejected(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_mpe_center_zero(fault: Fault) -> Verdict {
-    example_verdict(example_mpe_center_zero(fault))
+fn neg_ex_mpe_center_zero(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_mpe_center_zero(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_mpe_max_48_st(fault: Fault) -> Verdict {
-    example_verdict(example_mpe_max_48_st(fault))
+fn neg_ex_mpe_max_48_st(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_mpe_max_48_st(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_mpe_min_48_st(fault: Fault) -> Verdict {
-    example_verdict(example_mpe_min_48_st(fault))
+fn neg_ex_mpe_min_48_st(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_mpe_min_48_st(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_mpe_zero_range_rejected(fault: Fault) -> Verdict {
-    example_verdict(example_mpe_zero_range_rejected(fault))
+fn neg_ex_mpe_zero_range_rejected(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_mpe_zero_range_rejected(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_mpe_out_of_range_rejected(fault: Fault) -> Verdict {
-    example_verdict(example_mpe_out_of_range_rejected(fault))
+fn neg_ex_mpe_out_of_range_rejected(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_mpe_out_of_range_rejected(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_exh_shruti_ratio_all_u8_matches_model(fault: Fault) -> Verdict {
-    exh_shruti_ratio_all_u8_matches_model(fault).0
+fn neg_exh_shruti_ratio_all_u8_matches_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_shruti_ratio_all_u8_matches_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_shruti_ratio_all_u8_matches_model(fault: Fault) -> Verdict {
-    prop_shruti_ratio_all_u8_matches_model(fault).0
+fn neg_prop_shruti_ratio_all_u8_matches_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_shruti_ratio_all_u8_matches_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_shruti_ratio_all_u8_matches_model(fault: Fault) -> Verdict {
-    fuz_shruti_ratio_all_u8_matches_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_shruti_ratio_all_u8_matches_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_shruti_ratio_all_u8_matches_model_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_shruti_ratio_valid_in_octave(fault: Fault) -> Verdict {
-    exh_shruti_ratio_valid_in_octave(fault).0
+fn neg_exh_shruti_ratio_valid_in_octave(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_shruti_ratio_valid_in_octave_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_shruti_ratio_valid_in_octave(fault: Fault) -> Verdict {
-    prop_shruti_ratio_valid_in_octave(fault).0
+fn neg_prop_shruti_ratio_valid_in_octave(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_shruti_ratio_valid_in_octave_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_shruti_ratio_valid_in_octave(fault: Fault) -> Verdict {
-    fuz_shruti_ratio_valid_in_octave(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_shruti_ratio_valid_in_octave(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_shruti_ratio_valid_in_octave_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_melakarta_swaras_all_u8_matches_model(fault: Fault) -> Verdict {
-    exh_melakarta_swaras_all_u8_matches_model(fault).0
+fn neg_exh_melakarta_swaras_all_u8_matches_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_melakarta_swaras_all_u8_matches_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_melakarta_swaras_all_u8_matches_model(fault: Fault) -> Verdict {
-    prop_melakarta_swaras_all_u8_matches_model(fault).0
+fn neg_prop_melakarta_swaras_all_u8_matches_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_melakarta_swaras_all_u8_matches_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_melakarta_swaras_all_u8_matches_model(fault: Fault) -> Verdict {
-    fuz_melakarta_swaras_all_u8_matches_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_melakarta_swaras_all_u8_matches_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_melakarta_swaras_all_u8_matches_model_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_melakarta_swaras_valid_ordering(fault: Fault) -> Verdict {
-    exh_melakarta_swaras_valid_ordering(fault).0
+fn neg_exh_melakarta_swaras_valid_ordering(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_melakarta_swaras_valid_ordering_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_melakarta_swaras_valid_ordering(fault: Fault) -> Verdict {
-    prop_melakarta_swaras_valid_ordering(fault).0
+fn neg_prop_melakarta_swaras_valid_ordering(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_melakarta_swaras_valid_ordering_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_melakarta_swaras_valid_ordering(fault: Fault) -> Verdict {
-    fuz_melakarta_swaras_valid_ordering(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_melakarta_swaras_valid_ordering(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_melakarta_swaras_valid_ordering_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_tihai_solve_bedam_matches_model(fault: Fault) -> Verdict {
-    exh_tihai_solve_bedam_matches_model(fault).0
+fn neg_exh_tihai_solve_bedam_matches_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_tihai_solve_bedam_matches_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_tihai_solve_bedam_matches_model(fault: Fault) -> Verdict {
-    prop_tihai_solve_bedam_matches_model(fault).0
+fn neg_prop_tihai_solve_bedam_matches_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_tihai_solve_bedam_matches_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_tihai_solve_bedam_matches_model(fault: Fault) -> Verdict {
-    fuz_tihai_solve_bedam_matches_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_tihai_solve_bedam_matches_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_tihai_solve_bedam_matches_model_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_tihai_solve_teental_matches_model(fault: Fault) -> Verdict {
-    exh_tihai_solve_teental_matches_model(fault).0
+fn neg_exh_tihai_solve_teental_matches_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_tihai_solve_teental_matches_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_tihai_solve_teental_matches_model(fault: Fault) -> Verdict {
-    prop_tihai_solve_teental_matches_model(fault).0
+fn neg_prop_tihai_solve_teental_matches_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_tihai_solve_teental_matches_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_tihai_solve_teental_matches_model(fault: Fault) -> Verdict {
-    fuz_tihai_solve_teental_matches_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_tihai_solve_teental_matches_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_tihai_solve_teental_matches_model_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_tihai_solve_lands_on_sam(fault: Fault) -> Verdict {
-    exh_tihai_solve_lands_on_sam(fault).0
+fn neg_exh_tihai_solve_lands_on_sam(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_tihai_solve_lands_on_sam_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_tihai_solve_lands_on_sam(fault: Fault) -> Verdict {
-    prop_tihai_solve_lands_on_sam(fault).0
+fn neg_prop_tihai_solve_lands_on_sam(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_tihai_solve_lands_on_sam_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_tihai_solve_lands_on_sam(fault: Fault) -> Verdict {
-    fuz_tihai_solve_lands_on_sam(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_tihai_solve_lands_on_sam(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_tihai_solve_lands_on_sam_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_tihai_solve_rejects_oversized_gap(fault: Fault) -> Verdict {
-    exh_tihai_solve_rejects_oversized_gap(fault).0
+fn neg_exh_tihai_solve_rejects_oversized_gap(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_tihai_solve_rejects_oversized_gap_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_tihai_solve_rejects_oversized_gap(fault: Fault) -> Verdict {
-    prop_tihai_solve_rejects_oversized_gap(fault).0
+fn neg_prop_tihai_solve_rejects_oversized_gap(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_tihai_solve_rejects_oversized_gap_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_tihai_solve_rejects_oversized_gap(fault: Fault) -> Verdict {
-    fuz_tihai_solve_rejects_oversized_gap(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_tihai_solve_rejects_oversized_gap(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_tihai_solve_rejects_oversized_gap_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_mpe_pitch_bend_matches_model(fault: Fault) -> Verdict {
-    exh_mpe_pitch_bend_matches_model(fault).0
+fn neg_exh_mpe_pitch_bend_matches_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_mpe_pitch_bend_matches_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_mpe_pitch_bend_matches_model(fault: Fault) -> Verdict {
-    prop_mpe_pitch_bend_matches_model(fault).0
+fn neg_prop_mpe_pitch_bend_matches_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_mpe_pitch_bend_matches_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_mpe_pitch_bend_matches_model(fault: Fault) -> Verdict {
-    fuz_mpe_pitch_bend_matches_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_mpe_pitch_bend_matches_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_mpe_pitch_bend_matches_model_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_mpe_pitch_bend_bounded_when_ok(fault: Fault) -> Verdict {
-    exh_mpe_pitch_bend_bounded_when_ok(fault).0
+fn neg_exh_mpe_pitch_bend_bounded_when_ok(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_mpe_pitch_bend_bounded_when_ok_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_mpe_pitch_bend_bounded_when_ok(fault: Fault) -> Verdict {
-    prop_mpe_pitch_bend_bounded_when_ok(fault).0
+fn neg_prop_mpe_pitch_bend_bounded_when_ok(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_mpe_pitch_bend_bounded_when_ok_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_mpe_pitch_bend_bounded_when_ok(fault: Fault) -> Verdict {
-    fuz_mpe_pitch_bend_bounded_when_ok(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_mpe_pitch_bend_bounded_when_ok(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_mpe_pitch_bend_bounded_when_ok_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
 pub fn build_suite(fault: Fault) -> Suite {
@@ -3283,163 +4628,163 @@ pub fn build_suite(fault: Fault) -> Suite {
         (v, s, String::new())
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "example".into(), ..Meta::new("warrant/indian_music_theory/negctl/example/melakarta_swaras/field-zero", "negctl", "melakarta_swaras", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 7] = [("melakarta_1_kanakangi", neg_ex_melakarta_1_kanakangi), ("melakarta_15_mayamalavagowla", neg_ex_melakarta_15_mayamalavagowla), ("melakarta_29_shankarabharanam", neg_ex_melakarta_29_shankarabharanam), ("melakarta_65_mechakalyani", neg_ex_melakarta_65_mechakalyani), ("melakarta_72_rasikapriya", neg_ex_melakarta_72_rasikapriya), ("melakarta_0_rejected", neg_ex_melakarta_0_rejected), ("melakarta_73_rejected", neg_ex_melakarta_73_rejected)];
-        let caught: Vec<&str> = attacking("melakarta_swaras", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 7] = [("melakarta_1_kanakangi", neg_ex_melakarta_1_kanakangi), ("melakarta_15_mayamalavagowla", neg_ex_melakarta_15_mayamalavagowla), ("melakarta_29_shankarabharanam", neg_ex_melakarta_29_shankarabharanam), ("melakarta_65_mechakalyani", neg_ex_melakarta_65_mechakalyani), ("melakarta_72_rasikapriya", neg_ex_melakarta_72_rasikapriya), ("melakarta_0_rejected", neg_ex_melakarta_0_rejected), ("melakarta_73_rejected", neg_ex_melakarta_73_rejected)];
+        let caught: Vec<&str> = attacking("melakarta_swaras", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("melakarta_swaras", Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "example".into(), ..Meta::new("warrant/indian_music_theory/negctl/example/melakarta_swaras/missing-error", "negctl", "melakarta_swaras", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 7] = [("melakarta_1_kanakangi", neg_ex_melakarta_1_kanakangi), ("melakarta_15_mayamalavagowla", neg_ex_melakarta_15_mayamalavagowla), ("melakarta_29_shankarabharanam", neg_ex_melakarta_29_shankarabharanam), ("melakarta_65_mechakalyani", neg_ex_melakarta_65_mechakalyani), ("melakarta_72_rasikapriya", neg_ex_melakarta_72_rasikapriya), ("melakarta_0_rejected", neg_ex_melakarta_0_rejected), ("melakarta_73_rejected", neg_ex_melakarta_73_rejected)];
-        let caught: Vec<&str> = attacking("melakarta_swaras", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 7] = [("melakarta_1_kanakangi", neg_ex_melakarta_1_kanakangi), ("melakarta_15_mayamalavagowla", neg_ex_melakarta_15_mayamalavagowla), ("melakarta_29_shankarabharanam", neg_ex_melakarta_29_shankarabharanam), ("melakarta_65_mechakalyani", neg_ex_melakarta_65_mechakalyani), ("melakarta_72_rasikapriya", neg_ex_melakarta_72_rasikapriya), ("melakarta_0_rejected", neg_ex_melakarta_0_rejected), ("melakarta_73_rejected", neg_ex_melakarta_73_rejected)];
+        let caught: Vec<&str> = attacking("melakarta_swaras", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("melakarta_swaras", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "exhaustive".into(), ..Meta::new("warrant/indian_music_theory/negctl/exhaustive/melakarta_swaras/field-zero", "negctl", "melakarta_swaras", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("melakarta_swaras_all_u8_matches_model", neg_exh_melakarta_swaras_all_u8_matches_model), ("melakarta_swaras_valid_ordering", neg_exh_melakarta_swaras_valid_ordering)];
-        let caught: Vec<&str> = attacking("melakarta_swaras", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("melakarta_swaras_all_u8_matches_model", neg_exh_melakarta_swaras_all_u8_matches_model), ("melakarta_swaras_valid_ordering", neg_exh_melakarta_swaras_valid_ordering)];
+        let caught: Vec<&str> = attacking("melakarta_swaras", || runs.iter().find(|(_, f)| is_detected_member(&f("melakarta_swaras", Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "exhaustive".into(), ..Meta::new("warrant/indian_music_theory/negctl/exhaustive/melakarta_swaras/missing-error", "negctl", "melakarta_swaras", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("melakarta_swaras_all_u8_matches_model", neg_exh_melakarta_swaras_all_u8_matches_model), ("melakarta_swaras_valid_ordering", neg_exh_melakarta_swaras_valid_ordering)];
-        let caught: Vec<&str> = attacking("melakarta_swaras", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("melakarta_swaras_all_u8_matches_model", neg_exh_melakarta_swaras_all_u8_matches_model), ("melakarta_swaras_valid_ordering", neg_exh_melakarta_swaras_valid_ordering)];
+        let caught: Vec<&str> = attacking("melakarta_swaras", || runs.iter().find(|(_, f)| is_detected_member(&f("melakarta_swaras", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "property".into(), ..Meta::new("warrant/indian_music_theory/negctl/property/melakarta_swaras/field-zero", "negctl", "melakarta_swaras", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("melakarta_swaras_all_u8_matches_model", neg_prop_melakarta_swaras_all_u8_matches_model), ("melakarta_swaras_valid_ordering", neg_prop_melakarta_swaras_valid_ordering)];
-        let caught: Vec<&str> = attacking("melakarta_swaras", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("melakarta_swaras_all_u8_matches_model", neg_prop_melakarta_swaras_all_u8_matches_model), ("melakarta_swaras_valid_ordering", neg_prop_melakarta_swaras_valid_ordering)];
+        let caught: Vec<&str> = attacking("melakarta_swaras", || runs.iter().find(|(_, f)| is_detected_member(&f("melakarta_swaras", Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "property".into(), ..Meta::new("warrant/indian_music_theory/negctl/property/melakarta_swaras/missing-error", "negctl", "melakarta_swaras", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("melakarta_swaras_all_u8_matches_model", neg_prop_melakarta_swaras_all_u8_matches_model), ("melakarta_swaras_valid_ordering", neg_prop_melakarta_swaras_valid_ordering)];
-        let caught: Vec<&str> = attacking("melakarta_swaras", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("melakarta_swaras_all_u8_matches_model", neg_prop_melakarta_swaras_all_u8_matches_model), ("melakarta_swaras_valid_ordering", neg_prop_melakarta_swaras_valid_ordering)];
+        let caught: Vec<&str> = attacking("melakarta_swaras", || runs.iter().find(|(_, f)| is_detected_member(&f("melakarta_swaras", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "fuzz".into(), ..Meta::new("warrant/indian_music_theory/negctl/fuzz/melakarta_swaras/field-zero", "negctl", "melakarta_swaras", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("melakarta_swaras_all_u8_matches_model", neg_fuz_melakarta_swaras_all_u8_matches_model), ("melakarta_swaras_valid_ordering", neg_fuz_melakarta_swaras_valid_ordering)];
-        let caught: Vec<&str> = attacking("melakarta_swaras", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("melakarta_swaras_all_u8_matches_model", neg_fuz_melakarta_swaras_all_u8_matches_model), ("melakarta_swaras_valid_ordering", neg_fuz_melakarta_swaras_valid_ordering)];
+        let caught: Vec<&str> = attacking("melakarta_swaras", || runs.iter().find(|(_, f)| is_detected_member(&f("melakarta_swaras", Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "fuzz".into(), ..Meta::new("warrant/indian_music_theory/negctl/fuzz/melakarta_swaras/missing-error", "negctl", "melakarta_swaras", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("melakarta_swaras_all_u8_matches_model", neg_fuz_melakarta_swaras_all_u8_matches_model), ("melakarta_swaras_valid_ordering", neg_fuz_melakarta_swaras_valid_ordering)];
-        let caught: Vec<&str> = attacking("melakarta_swaras", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("melakarta_swaras_all_u8_matches_model", neg_fuz_melakarta_swaras_all_u8_matches_model), ("melakarta_swaras_valid_ordering", neg_fuz_melakarta_swaras_valid_ordering)];
+        let caught: Vec<&str> = attacking("melakarta_swaras", || runs.iter().find(|(_, f)| is_detected_member(&f("melakarta_swaras", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "example".into(), ..Meta::new("warrant/indian_music_theory/negctl/example/mpe_pitch_bend_14bit/field-zero", "negctl", "mpe_pitch_bend_14bit", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("mpe_center_zero", neg_ex_mpe_center_zero), ("mpe_max_48_st", neg_ex_mpe_max_48_st), ("mpe_min_48_st", neg_ex_mpe_min_48_st), ("mpe_zero_range_rejected", neg_ex_mpe_zero_range_rejected), ("mpe_out_of_range_rejected", neg_ex_mpe_out_of_range_rejected)];
-        let caught: Vec<&str> = attacking("mpe_pitch_bend_14bit", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 5] = [("mpe_center_zero", neg_ex_mpe_center_zero), ("mpe_max_48_st", neg_ex_mpe_max_48_st), ("mpe_min_48_st", neg_ex_mpe_min_48_st), ("mpe_zero_range_rejected", neg_ex_mpe_zero_range_rejected), ("mpe_out_of_range_rejected", neg_ex_mpe_out_of_range_rejected)];
+        let caught: Vec<&str> = attacking("mpe_pitch_bend_14bit", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("mpe_pitch_bend_14bit", Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "example".into(), ..Meta::new("warrant/indian_music_theory/negctl/example/mpe_pitch_bend_14bit/missing-error", "negctl", "mpe_pitch_bend_14bit", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("mpe_center_zero", neg_ex_mpe_center_zero), ("mpe_max_48_st", neg_ex_mpe_max_48_st), ("mpe_min_48_st", neg_ex_mpe_min_48_st), ("mpe_zero_range_rejected", neg_ex_mpe_zero_range_rejected), ("mpe_out_of_range_rejected", neg_ex_mpe_out_of_range_rejected)];
-        let caught: Vec<&str> = attacking("mpe_pitch_bend_14bit", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 5] = [("mpe_center_zero", neg_ex_mpe_center_zero), ("mpe_max_48_st", neg_ex_mpe_max_48_st), ("mpe_min_48_st", neg_ex_mpe_min_48_st), ("mpe_zero_range_rejected", neg_ex_mpe_zero_range_rejected), ("mpe_out_of_range_rejected", neg_ex_mpe_out_of_range_rejected)];
+        let caught: Vec<&str> = attacking("mpe_pitch_bend_14bit", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("mpe_pitch_bend_14bit", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "exhaustive".into(), ..Meta::new("warrant/indian_music_theory/negctl/exhaustive/mpe_pitch_bend_14bit/field-zero", "negctl", "mpe_pitch_bend_14bit", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("mpe_pitch_bend_matches_model", neg_exh_mpe_pitch_bend_matches_model), ("mpe_pitch_bend_bounded_when_ok", neg_exh_mpe_pitch_bend_bounded_when_ok)];
-        let caught: Vec<&str> = attacking("mpe_pitch_bend_14bit", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("mpe_pitch_bend_matches_model", neg_exh_mpe_pitch_bend_matches_model), ("mpe_pitch_bend_bounded_when_ok", neg_exh_mpe_pitch_bend_bounded_when_ok)];
+        let caught: Vec<&str> = attacking("mpe_pitch_bend_14bit", || runs.iter().find(|(_, f)| is_detected_member(&f("mpe_pitch_bend_14bit", Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "exhaustive".into(), ..Meta::new("warrant/indian_music_theory/negctl/exhaustive/mpe_pitch_bend_14bit/missing-error", "negctl", "mpe_pitch_bend_14bit", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("mpe_pitch_bend_matches_model", neg_exh_mpe_pitch_bend_matches_model), ("mpe_pitch_bend_bounded_when_ok", neg_exh_mpe_pitch_bend_bounded_when_ok)];
-        let caught: Vec<&str> = attacking("mpe_pitch_bend_14bit", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("mpe_pitch_bend_matches_model", neg_exh_mpe_pitch_bend_matches_model), ("mpe_pitch_bend_bounded_when_ok", neg_exh_mpe_pitch_bend_bounded_when_ok)];
+        let caught: Vec<&str> = attacking("mpe_pitch_bend_14bit", || runs.iter().find(|(_, f)| is_detected_member(&f("mpe_pitch_bend_14bit", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "property".into(), ..Meta::new("warrant/indian_music_theory/negctl/property/mpe_pitch_bend_14bit/field-zero", "negctl", "mpe_pitch_bend_14bit", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("mpe_pitch_bend_matches_model", neg_prop_mpe_pitch_bend_matches_model), ("mpe_pitch_bend_bounded_when_ok", neg_prop_mpe_pitch_bend_bounded_when_ok)];
-        let caught: Vec<&str> = attacking("mpe_pitch_bend_14bit", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("mpe_pitch_bend_matches_model", neg_prop_mpe_pitch_bend_matches_model), ("mpe_pitch_bend_bounded_when_ok", neg_prop_mpe_pitch_bend_bounded_when_ok)];
+        let caught: Vec<&str> = attacking("mpe_pitch_bend_14bit", || runs.iter().find(|(_, f)| is_detected_member(&f("mpe_pitch_bend_14bit", Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "property".into(), ..Meta::new("warrant/indian_music_theory/negctl/property/mpe_pitch_bend_14bit/missing-error", "negctl", "mpe_pitch_bend_14bit", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("mpe_pitch_bend_matches_model", neg_prop_mpe_pitch_bend_matches_model), ("mpe_pitch_bend_bounded_when_ok", neg_prop_mpe_pitch_bend_bounded_when_ok)];
-        let caught: Vec<&str> = attacking("mpe_pitch_bend_14bit", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("mpe_pitch_bend_matches_model", neg_prop_mpe_pitch_bend_matches_model), ("mpe_pitch_bend_bounded_when_ok", neg_prop_mpe_pitch_bend_bounded_when_ok)];
+        let caught: Vec<&str> = attacking("mpe_pitch_bend_14bit", || runs.iter().find(|(_, f)| is_detected_member(&f("mpe_pitch_bend_14bit", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "fuzz".into(), ..Meta::new("warrant/indian_music_theory/negctl/fuzz/mpe_pitch_bend_14bit/field-zero", "negctl", "mpe_pitch_bend_14bit", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("mpe_pitch_bend_matches_model", neg_fuz_mpe_pitch_bend_matches_model), ("mpe_pitch_bend_bounded_when_ok", neg_fuz_mpe_pitch_bend_bounded_when_ok)];
-        let caught: Vec<&str> = attacking("mpe_pitch_bend_14bit", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("mpe_pitch_bend_matches_model", neg_fuz_mpe_pitch_bend_matches_model), ("mpe_pitch_bend_bounded_when_ok", neg_fuz_mpe_pitch_bend_bounded_when_ok)];
+        let caught: Vec<&str> = attacking("mpe_pitch_bend_14bit", || runs.iter().find(|(_, f)| is_detected_member(&f("mpe_pitch_bend_14bit", Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "fuzz".into(), ..Meta::new("warrant/indian_music_theory/negctl/fuzz/mpe_pitch_bend_14bit/missing-error", "negctl", "mpe_pitch_bend_14bit", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("mpe_pitch_bend_matches_model", neg_fuz_mpe_pitch_bend_matches_model), ("mpe_pitch_bend_bounded_when_ok", neg_fuz_mpe_pitch_bend_bounded_when_ok)];
-        let caught: Vec<&str> = attacking("mpe_pitch_bend_14bit", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("mpe_pitch_bend_matches_model", neg_fuz_mpe_pitch_bend_matches_model), ("mpe_pitch_bend_bounded_when_ok", neg_fuz_mpe_pitch_bend_bounded_when_ok)];
+        let caught: Vec<&str> = attacking("mpe_pitch_bend_14bit", || runs.iter().find(|(_, f)| is_detected_member(&f("mpe_pitch_bend_14bit", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "example".into(), ..Meta::new("warrant/indian_music_theory/negctl/example/shruti_ratio/field-zero", "negctl", "shruti_ratio", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("shruti_0_sa", neg_ex_shruti_0_sa), ("shruti_7_antara_ga", neg_ex_shruti_7_antara_ga), ("shruti_13_pa", neg_ex_shruti_13_pa), ("shruti_21_n2", neg_ex_shruti_21_n2), ("shruti_22_rejected", neg_ex_shruti_22_rejected)];
-        let caught: Vec<&str> = attacking("shruti_ratio", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 5] = [("shruti_0_sa", neg_ex_shruti_0_sa), ("shruti_7_antara_ga", neg_ex_shruti_7_antara_ga), ("shruti_13_pa", neg_ex_shruti_13_pa), ("shruti_21_n2", neg_ex_shruti_21_n2), ("shruti_22_rejected", neg_ex_shruti_22_rejected)];
+        let caught: Vec<&str> = attacking("shruti_ratio", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("shruti_ratio", Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "example".into(), ..Meta::new("warrant/indian_music_theory/negctl/example/shruti_ratio/missing-error", "negctl", "shruti_ratio", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("shruti_0_sa", neg_ex_shruti_0_sa), ("shruti_7_antara_ga", neg_ex_shruti_7_antara_ga), ("shruti_13_pa", neg_ex_shruti_13_pa), ("shruti_21_n2", neg_ex_shruti_21_n2), ("shruti_22_rejected", neg_ex_shruti_22_rejected)];
-        let caught: Vec<&str> = attacking("shruti_ratio", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 5] = [("shruti_0_sa", neg_ex_shruti_0_sa), ("shruti_7_antara_ga", neg_ex_shruti_7_antara_ga), ("shruti_13_pa", neg_ex_shruti_13_pa), ("shruti_21_n2", neg_ex_shruti_21_n2), ("shruti_22_rejected", neg_ex_shruti_22_rejected)];
+        let caught: Vec<&str> = attacking("shruti_ratio", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("shruti_ratio", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "exhaustive".into(), ..Meta::new("warrant/indian_music_theory/negctl/exhaustive/shruti_ratio/field-zero", "negctl", "shruti_ratio", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("shruti_ratio_all_u8_matches_model", neg_exh_shruti_ratio_all_u8_matches_model), ("shruti_ratio_valid_in_octave", neg_exh_shruti_ratio_valid_in_octave)];
-        let caught: Vec<&str> = attacking("shruti_ratio", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("shruti_ratio_all_u8_matches_model", neg_exh_shruti_ratio_all_u8_matches_model), ("shruti_ratio_valid_in_octave", neg_exh_shruti_ratio_valid_in_octave)];
+        let caught: Vec<&str> = attacking("shruti_ratio", || runs.iter().find(|(_, f)| is_detected_member(&f("shruti_ratio", Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "exhaustive".into(), ..Meta::new("warrant/indian_music_theory/negctl/exhaustive/shruti_ratio/missing-error", "negctl", "shruti_ratio", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("shruti_ratio_all_u8_matches_model", neg_exh_shruti_ratio_all_u8_matches_model), ("shruti_ratio_valid_in_octave", neg_exh_shruti_ratio_valid_in_octave)];
-        let caught: Vec<&str> = attacking("shruti_ratio", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("shruti_ratio_all_u8_matches_model", neg_exh_shruti_ratio_all_u8_matches_model), ("shruti_ratio_valid_in_octave", neg_exh_shruti_ratio_valid_in_octave)];
+        let caught: Vec<&str> = attacking("shruti_ratio", || runs.iter().find(|(_, f)| is_detected_member(&f("shruti_ratio", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "property".into(), ..Meta::new("warrant/indian_music_theory/negctl/property/shruti_ratio/field-zero", "negctl", "shruti_ratio", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("shruti_ratio_all_u8_matches_model", neg_prop_shruti_ratio_all_u8_matches_model), ("shruti_ratio_valid_in_octave", neg_prop_shruti_ratio_valid_in_octave)];
-        let caught: Vec<&str> = attacking("shruti_ratio", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("shruti_ratio_all_u8_matches_model", neg_prop_shruti_ratio_all_u8_matches_model), ("shruti_ratio_valid_in_octave", neg_prop_shruti_ratio_valid_in_octave)];
+        let caught: Vec<&str> = attacking("shruti_ratio", || runs.iter().find(|(_, f)| is_detected_member(&f("shruti_ratio", Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "property".into(), ..Meta::new("warrant/indian_music_theory/negctl/property/shruti_ratio/missing-error", "negctl", "shruti_ratio", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("shruti_ratio_all_u8_matches_model", neg_prop_shruti_ratio_all_u8_matches_model), ("shruti_ratio_valid_in_octave", neg_prop_shruti_ratio_valid_in_octave)];
-        let caught: Vec<&str> = attacking("shruti_ratio", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("shruti_ratio_all_u8_matches_model", neg_prop_shruti_ratio_all_u8_matches_model), ("shruti_ratio_valid_in_octave", neg_prop_shruti_ratio_valid_in_octave)];
+        let caught: Vec<&str> = attacking("shruti_ratio", || runs.iter().find(|(_, f)| is_detected_member(&f("shruti_ratio", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "fuzz".into(), ..Meta::new("warrant/indian_music_theory/negctl/fuzz/shruti_ratio/field-zero", "negctl", "shruti_ratio", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("shruti_ratio_all_u8_matches_model", neg_fuz_shruti_ratio_all_u8_matches_model), ("shruti_ratio_valid_in_octave", neg_fuz_shruti_ratio_valid_in_octave)];
-        let caught: Vec<&str> = attacking("shruti_ratio", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("shruti_ratio_all_u8_matches_model", neg_fuz_shruti_ratio_all_u8_matches_model), ("shruti_ratio_valid_in_octave", neg_fuz_shruti_ratio_valid_in_octave)];
+        let caught: Vec<&str> = attacking("shruti_ratio", || runs.iter().find(|(_, f)| is_detected_member(&f("shruti_ratio", Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "fuzz".into(), ..Meta::new("warrant/indian_music_theory/negctl/fuzz/shruti_ratio/missing-error", "negctl", "shruti_ratio", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("shruti_ratio_all_u8_matches_model", neg_fuz_shruti_ratio_all_u8_matches_model), ("shruti_ratio_valid_in_octave", neg_fuz_shruti_ratio_valid_in_octave)];
-        let caught: Vec<&str> = attacking("shruti_ratio", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("shruti_ratio_all_u8_matches_model", neg_fuz_shruti_ratio_all_u8_matches_model), ("shruti_ratio_valid_in_octave", neg_fuz_shruti_ratio_valid_in_octave)];
+        let caught: Vec<&str> = attacking("shruti_ratio", || runs.iter().find(|(_, f)| is_detected_member(&f("shruti_ratio", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "example".into(), ..Meta::new("warrant/indian_music_theory/negctl/example/tihai_solve/field-zero", "negctl", "tihai_solve", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 4] = [("tihai_teental_5_1", neg_ex_tihai_teental_5_1), ("tihai_teental_exact_cycle", neg_ex_tihai_teental_exact_cycle), ("tihai_zero_beats_rejected", neg_ex_tihai_zero_beats_rejected), ("tihai_zero_phrase_rejected", neg_ex_tihai_zero_phrase_rejected)];
-        let caught: Vec<&str> = attacking("tihai_solve", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 4] = [("tihai_teental_5_1", neg_ex_tihai_teental_5_1), ("tihai_teental_exact_cycle", neg_ex_tihai_teental_exact_cycle), ("tihai_zero_beats_rejected", neg_ex_tihai_zero_beats_rejected), ("tihai_zero_phrase_rejected", neg_ex_tihai_zero_phrase_rejected)];
+        let caught: Vec<&str> = attacking("tihai_solve", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("tihai_solve", Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "example".into(), ..Meta::new("warrant/indian_music_theory/negctl/example/tihai_solve/missing-error", "negctl", "tihai_solve", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 4] = [("tihai_teental_5_1", neg_ex_tihai_teental_5_1), ("tihai_teental_exact_cycle", neg_ex_tihai_teental_exact_cycle), ("tihai_zero_beats_rejected", neg_ex_tihai_zero_beats_rejected), ("tihai_zero_phrase_rejected", neg_ex_tihai_zero_phrase_rejected)];
-        let caught: Vec<&str> = attacking("tihai_solve", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 4] = [("tihai_teental_5_1", neg_ex_tihai_teental_5_1), ("tihai_teental_exact_cycle", neg_ex_tihai_teental_exact_cycle), ("tihai_zero_beats_rejected", neg_ex_tihai_zero_beats_rejected), ("tihai_zero_phrase_rejected", neg_ex_tihai_zero_phrase_rejected)];
+        let caught: Vec<&str> = attacking("tihai_solve", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("tihai_solve", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "exhaustive".into(), ..Meta::new("warrant/indian_music_theory/negctl/exhaustive/tihai_solve/field-zero", "negctl", "tihai_solve", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 4] = [("tihai_solve_bedam_matches_model", neg_exh_tihai_solve_bedam_matches_model), ("tihai_solve_teental_matches_model", neg_exh_tihai_solve_teental_matches_model), ("tihai_solve_lands_on_sam", neg_exh_tihai_solve_lands_on_sam), ("tihai_solve_rejects_oversized_gap", neg_exh_tihai_solve_rejects_oversized_gap)];
-        let caught: Vec<&str> = attacking("tihai_solve", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 4] = [("tihai_solve_bedam_matches_model", neg_exh_tihai_solve_bedam_matches_model), ("tihai_solve_teental_matches_model", neg_exh_tihai_solve_teental_matches_model), ("tihai_solve_lands_on_sam", neg_exh_tihai_solve_lands_on_sam), ("tihai_solve_rejects_oversized_gap", neg_exh_tihai_solve_rejects_oversized_gap)];
+        let caught: Vec<&str> = attacking("tihai_solve", || runs.iter().find(|(_, f)| is_detected_member(&f("tihai_solve", Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "exhaustive".into(), ..Meta::new("warrant/indian_music_theory/negctl/exhaustive/tihai_solve/missing-error", "negctl", "tihai_solve", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 4] = [("tihai_solve_bedam_matches_model", neg_exh_tihai_solve_bedam_matches_model), ("tihai_solve_teental_matches_model", neg_exh_tihai_solve_teental_matches_model), ("tihai_solve_lands_on_sam", neg_exh_tihai_solve_lands_on_sam), ("tihai_solve_rejects_oversized_gap", neg_exh_tihai_solve_rejects_oversized_gap)];
-        let caught: Vec<&str> = attacking("tihai_solve", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 4] = [("tihai_solve_bedam_matches_model", neg_exh_tihai_solve_bedam_matches_model), ("tihai_solve_teental_matches_model", neg_exh_tihai_solve_teental_matches_model), ("tihai_solve_lands_on_sam", neg_exh_tihai_solve_lands_on_sam), ("tihai_solve_rejects_oversized_gap", neg_exh_tihai_solve_rejects_oversized_gap)];
+        let caught: Vec<&str> = attacking("tihai_solve", || runs.iter().find(|(_, f)| is_detected_member(&f("tihai_solve", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "property".into(), ..Meta::new("warrant/indian_music_theory/negctl/property/tihai_solve/field-zero", "negctl", "tihai_solve", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 4] = [("tihai_solve_bedam_matches_model", neg_prop_tihai_solve_bedam_matches_model), ("tihai_solve_teental_matches_model", neg_prop_tihai_solve_teental_matches_model), ("tihai_solve_lands_on_sam", neg_prop_tihai_solve_lands_on_sam), ("tihai_solve_rejects_oversized_gap", neg_prop_tihai_solve_rejects_oversized_gap)];
-        let caught: Vec<&str> = attacking("tihai_solve", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 4] = [("tihai_solve_bedam_matches_model", neg_prop_tihai_solve_bedam_matches_model), ("tihai_solve_teental_matches_model", neg_prop_tihai_solve_teental_matches_model), ("tihai_solve_lands_on_sam", neg_prop_tihai_solve_lands_on_sam), ("tihai_solve_rejects_oversized_gap", neg_prop_tihai_solve_rejects_oversized_gap)];
+        let caught: Vec<&str> = attacking("tihai_solve", || runs.iter().find(|(_, f)| is_detected_member(&f("tihai_solve", Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "property".into(), ..Meta::new("warrant/indian_music_theory/negctl/property/tihai_solve/missing-error", "negctl", "tihai_solve", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 4] = [("tihai_solve_bedam_matches_model", neg_prop_tihai_solve_bedam_matches_model), ("tihai_solve_teental_matches_model", neg_prop_tihai_solve_teental_matches_model), ("tihai_solve_lands_on_sam", neg_prop_tihai_solve_lands_on_sam), ("tihai_solve_rejects_oversized_gap", neg_prop_tihai_solve_rejects_oversized_gap)];
-        let caught: Vec<&str> = attacking("tihai_solve", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 4] = [("tihai_solve_bedam_matches_model", neg_prop_tihai_solve_bedam_matches_model), ("tihai_solve_teental_matches_model", neg_prop_tihai_solve_teental_matches_model), ("tihai_solve_lands_on_sam", neg_prop_tihai_solve_lands_on_sam), ("tihai_solve_rejects_oversized_gap", neg_prop_tihai_solve_rejects_oversized_gap)];
+        let caught: Vec<&str> = attacking("tihai_solve", || runs.iter().find(|(_, f)| is_detected_member(&f("tihai_solve", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "fuzz".into(), ..Meta::new("warrant/indian_music_theory/negctl/fuzz/tihai_solve/field-zero", "negctl", "tihai_solve", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 4] = [("tihai_solve_bedam_matches_model", neg_fuz_tihai_solve_bedam_matches_model), ("tihai_solve_teental_matches_model", neg_fuz_tihai_solve_teental_matches_model), ("tihai_solve_lands_on_sam", neg_fuz_tihai_solve_lands_on_sam), ("tihai_solve_rejects_oversized_gap", neg_fuz_tihai_solve_rejects_oversized_gap)];
-        let caught: Vec<&str> = attacking("tihai_solve", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 4] = [("tihai_solve_bedam_matches_model", neg_fuz_tihai_solve_bedam_matches_model), ("tihai_solve_teental_matches_model", neg_fuz_tihai_solve_teental_matches_model), ("tihai_solve_lands_on_sam", neg_fuz_tihai_solve_lands_on_sam), ("tihai_solve_rejects_oversized_gap", neg_fuz_tihai_solve_rejects_oversized_gap)];
+        let caught: Vec<&str> = attacking("tihai_solve", || runs.iter().find(|(_, f)| is_detected_member(&f("tihai_solve", Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "fuzz".into(), ..Meta::new("warrant/indian_music_theory/negctl/fuzz/tihai_solve/missing-error", "negctl", "tihai_solve", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 4] = [("tihai_solve_bedam_matches_model", neg_fuz_tihai_solve_bedam_matches_model), ("tihai_solve_teental_matches_model", neg_fuz_tihai_solve_teental_matches_model), ("tihai_solve_lands_on_sam", neg_fuz_tihai_solve_lands_on_sam), ("tihai_solve_rejects_oversized_gap", neg_fuz_tihai_solve_rejects_oversized_gap)];
-        let caught: Vec<&str> = attacking("tihai_solve", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 4] = [("tihai_solve_bedam_matches_model", neg_fuz_tihai_solve_bedam_matches_model), ("tihai_solve_teental_matches_model", neg_fuz_tihai_solve_teental_matches_model), ("tihai_solve_lands_on_sam", neg_fuz_tihai_solve_lands_on_sam), ("tihai_solve_rejects_oversized_gap", neg_fuz_tihai_solve_rejects_oversized_gap)];
+        let caught: Vec<&str> = attacking("tihai_solve", || runs.iter().find(|(_, f)| is_detected_member(&f("tihai_solve", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     suite

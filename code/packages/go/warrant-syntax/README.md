@@ -67,7 +67,7 @@ for _, t := range tokens {
 ```sh
 go test -count=1 ./... -cover          # unit, conformance, fuzz seeds (~95% coverage)
 go test -race -count=1 ./...
-go test -run='^$' -fuzz=FuzzAdmitAndCapture -fuzztime=60s .
+go test -run='^$' -fuzz=FuzzAdmitAndCapture -fuzztime=500000x .
 ```
 
 If Rust's behaviour changes on purpose, regenerate the expected answers from

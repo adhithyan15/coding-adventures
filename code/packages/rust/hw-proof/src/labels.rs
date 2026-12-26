@@ -36,6 +36,12 @@ pub const LABEL_INDUCTION: &str =
 /// A `refine` row that observes every memory port (a later slice).
 pub const LABEL_REFINE_OBS: &str = "step refinement of the netlist to the ISA model including memory-port observations, DRAT certificate checked; model is Rust, not Warrant";
 
+/// A `refine` row that observes every memory port, against a machine **a client built on top of
+/// the ISA model** (a one-clock wrapper that states a frame the model does not: the first-byte
+/// frame of `ingot4-proofs`, VER18 7.6.6). The wrapper is the client's own Rust, so the row says
+/// so, and it is not a basis for `gate.isa-equivalence`.
+pub const LABEL_REFINE_WRAPPED: &str = "one-clock step refinement of the netlist to a machine built on the ISA model, including memory-port observations, DRAT certificate checked; the first-byte frame is stated by the client, not by the ISA model; model is Rust, not Warrant; not a basis for gate.isa-equivalence";
+
 /// A `refine` row without memory-port observation (a later slice).
 pub const LABEL_REFINE_NO_OBS: &str = "correct given supplied bytes: next state only, memory ports not observed; not a basis for gate.isa-equivalence";
 
@@ -45,6 +51,42 @@ pub const LABEL_REFINE_SYSTEM: &str = "step refinement of a transition system to
 
 /// The `init` row of such a system: its initial states map into the machine's.
 pub const LABEL_INIT_SYSTEM: &str = "initial states of a transition system map to initial states of a machine, DRAT certificate checked by drat-check; not a statement about any netlist; assumes the encoder, the construction of the system and the checker";
+
+/// A mutation-adequacy row (VER18 7.6.5): every single-site mutant was killed by a claim of
+/// the set or justified equivalent, and every justification is structural, exhaustive or
+/// DRAT-checked.
+pub const LABEL_MUTATION: &str = "mutation adequacy: every single-site mutant was killed by a claim of the set or justified equivalent; kills are replayed counterexamples; equivalents are structural, exhaustive or DRAT-checked; assumes the encoder and the checker";
+
+/// The same row when some equivalent rests on a sampled or declared-unobserved argument.
+pub const LABEL_MUTATION_TESTED: &str = "mutation adequacy: every single-site mutant was killed by a claim of the set or justified equivalent; kills are replayed counterexamples; some equivalents are tested, not checked; assumes the encoder and the checker";
+
+/// The label of a mutation row for a run that covers `1` mutant in `stride` (VER18 7.6.5).
+/// `stride` 1 is the whole list and gets [`LABEL_MUTATION`] or [`LABEL_MUTATION_TESTED`]; any
+/// other stride gets a label that says **sampled mutant (1 in N)**, never "every single-site
+/// mutant", so a sample receipt cannot be mistaken for the whole audit.
+pub fn mutation_label(stride: usize, all_checked: bool) -> String {
+    match (stride, all_checked) {
+        (0 | 1, true) => LABEL_MUTATION.to_string(),
+        (0 | 1, false) => LABEL_MUTATION_TESTED.to_string(),
+        (n, checked) => format!(
+            "mutation adequacy of a sample: every sampled mutant (1 in {n}) was killed by a claim of the set or justified equivalent; kills are replayed counterexamples; {} equivalents are {}; the other mutants were not examined; assumes the encoder and the checker",
+            if checked { "all" } else { "some" },
+            if checked {
+                "structural, exhaustive or DRAT-checked"
+            } else {
+                "tested, not checked"
+            },
+        ),
+    }
+}
+
+/// Whether `label` (as a receipt token) is one of the two labels of a **full** run.
+pub fn is_full_mutation_label(label: &str) -> bool {
+    label == label_token(LABEL_MUTATION) || label == label_token(LABEL_MUTATION_TESTED)
+}
+
+/// A vacuity row (VER18 7.6.5).
+pub const LABEL_VACUITY: &str = "vacuity check: the constraint or start set is satisfiable and the claim depends on its outputs; a statement about the claim, not about the design";
 
 /// Words no label or message may contain (VER18 section 8.6). Matched case-insensitively.
 pub const FORBIDDEN_WORDS: [&str; 7] = [

@@ -1692,11 +1692,12 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
-    /// W0810 if `name` is one of the five names a hardware document reserves
-    /// (VER04w 3.6) and `profile hardware` is on.  The span is the name's own.
+    /// W0810 if `name` is one of the six names a hardware document reserves
+    /// (VER04w 3.6, and `set` of VER04y 3.5) and the profile is `hardware` or `machine`.
+    /// The span is the name's own.
     ///
     /// ```text
-    /// bits  to_bits  extract  zext  sext      reserved ONLY under `profile hardware`
+    /// bits  to_bits  extract  zext  sext  set      reserved ONLY in the hardware family
     /// ```
     ///
     /// Without the profile they are ordinary identifiers, so no existing document
@@ -1704,7 +1705,10 @@ impl<'a> Parser<'a> {
     /// shadowed by it, and a reader could not tell which one ran.
     fn refuse_reserved_name(&self, name: &str, span: (usize, usize)) -> Result<(), ParserError> {
         if self.profile.is_hardware_family()
-            && matches!(name, "bits" | "to_bits" | "extract" | "zext" | "sext")
+            && matches!(
+                name,
+                "bits" | "to_bits" | "extract" | "zext" | "sext" | "set"
+            )
         {
             return Err(ParserError::new(
                 ParserErrorKind::HardwareNotAdmitted,

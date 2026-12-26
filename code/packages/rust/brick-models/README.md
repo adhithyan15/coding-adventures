@@ -25,6 +25,7 @@ model and the check would agree with itself. This crate is therefore kept apart 
 ```
 src/models/mod.rs            generated index, one `pub mod` per file (merge=union)
 src/models/ripple_adder.rs   AdderModel { w, fault }, native(w), FILES
+src/models/vga_timing.rs     VgaModel { p, fault }, native(p), machine_*, frame_pins, check_sequence, FILES
 ```
 
 `AdderModel` states `sum = a + b + cin` in `w + 1` bits through a form that differs from the
@@ -36,3 +37,8 @@ the two named sabotages (`CarryInInverted`, `CarryOutDropped`) used as engine co
 `cargo test`, `cargo clippy -D warnings`, `cargo doc -D warnings`, the capability analyzer
 (`--dir`, `--check-module`, `--verify-cert effect_certificate.json`) and tarpaulin at 95%.
 Evidence labels used by the receipts: tested, exhaustive, checked.
+
+`vga_timing` has two independent oracles besides the `BvDomain` model: a state machine of `if` chains
+(`machine_pins`, `machine_next`) and a counter-free closed form (`frame_pins`, `shape`).
+`check_sequence` runs the machine for two frames against the closed form (part 2 of the ING05 2.10
+pattern).  `Fault` selects the six named model sabotages.

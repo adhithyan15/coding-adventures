@@ -34,7 +34,7 @@
 
   Measured 2026-09-16 UTC by this table's own fetch of MedlinePlus "Blood", inline tags removed without
   inserting a space, only ASCII whitespace collapsed.
-  - The envelope and all three row spans occur **exactly once** on the page and **zero** times against the
+  - The envelope and all three row spans occur **exactly once** in the page's tag-stripped text and **zero** times against the
     404 control -- and this host gives a real one: a nonsense path returns **404 with a 0-byte body**,
     stronger than the LibreTexts control in shard 03570, which returned a full error page.
   - **Zero U+00A0 anywhere** on the page or in the file. Checked up front rather than discovered mid-way,

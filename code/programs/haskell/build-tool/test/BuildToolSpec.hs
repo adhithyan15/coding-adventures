@@ -168,6 +168,12 @@ buildToolSpec = do
         it "rejects unexpected positional args" $ do
             parseArgs ["oops"] `shouldBe` Left "unexpected positional argument: oops"
 
+    -- ADJ rulebook packages are named by their whole path below packages/adj.
+    describe "ADJ rulebook packages" $
+        it "infers the adj bucket even when a name spells another language" $ do
+            inferLanguage "/repo/code/packages/adj/facts/physics" `shouldBe` "adj"
+            inferLanguage "/repo/code/packages/adj/facts/python" `shouldBe` "adj"
+
     describe "inferLanguage" $ do
         it "detects haskell package paths" $ do
             inferLanguage "/repo/code/packages/haskell/logic-gates" `shouldBe` "haskell"

@@ -1,0 +1,5 @@
+- `smart_home.list_runtime_maintenance_work_order_evidence_review_disposition_action_outcome_readiness_handoff_reconciliations`
+  and
+  `smart_home.get_runtime_maintenance_work_order_evidence_review_disposition_action_outcome_readiness_handoff_reconciliation_summary`
+  tool descriptors for read-only runtime maintenance handoff reconciliation
+  checkpoint review.

@@ -55,7 +55,7 @@
 
 #![forbid(unsafe_code)]
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use chief_of_staff_broker_protocol::{
     definition_digest, Callback, CallbackOp, CallbackOutcome, CallbackReply, Refusal,
@@ -114,6 +114,12 @@ pub struct InFlight {
     channel_id: ChannelId,
     callbacks: u32,
     append: Append,
+    /// The message ids this request asked the store to reserve under. An id
+    /// is noted *before* the write, because a write can land and still
+    /// report an error; the sequence would then never be learnt. A list,
+    /// not one id: a refused reservation may be asked for again. The
+    /// callback budget bounds it.
+    minted: Vec<[u8; 16]>,
     grants_loaded: bool,
     grants_saved: bool,
 }
@@ -123,18 +129,28 @@ pub struct InFlight {
 /// ```text
 ///   None ──ReserveAppend──► Reserved(s) ──CommitAppend(s)──► Committing(s) ──ok──► Closed
 ///                               │                                │
-///                               └──────AbandonAppend(s)──────────┴──────────────► Closed
+///                               └──────AbandonAppend(s)──────────┘
+///                                             ▼
+///                                       Abandoning(s) ──ok──► Closed
+///                                         │     ▲
+///                                         └─────┘ AbandonAppend(s) again
 /// ```
 ///
 /// A refused commit leaves `Committing(s)`, from which the broker may still
-/// give the reservation back. Otherwise the channel would stay stuck behind
-/// it until the broker is replaced. Both arrows into `Closed` are taken only
-/// once the store has done the work, so a refused abandon can be retried.
+/// give the reservation back. `Closed` is entered only once the store has
+/// done the work, so a refused abandon can be retried.
+///
+/// Asking to abandon is one-way. `Abandoning` admits no commit, even when
+/// the store refused: an append the broker meant to drop must never land.
+///
+/// Whatever is not `Closed` when the request ends is the daemon's to give
+/// back ([`LeftOpen`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Append {
     None,
     Reserved(Sequence),
     Committing(Sequence),
+    Abandoning(Sequence),
     Closed,
 }
 
@@ -165,6 +181,7 @@ impl InFlight {
             channel_id: ChannelId(*channel),
             callbacks: 0,
             append: Append::None,
+            minted: Vec::new(),
             grants_loaded: false,
             grants_saved: false,
         })
@@ -175,11 +192,14 @@ impl InFlight {
         self.request_id
     }
 
-    /// The reservation a Publish made and neither committed nor abandoned.
-    /// The caller abandons it if the broker ends mid-request.
+    /// The reservation a Publish made and neither committed nor abandoned,
+    /// as far as this request knows. It does not see a reservation whose
+    /// write landed but reported an error; [`LeftOpen`] does.
     pub fn open_reservation(&self) -> Option<Sequence> {
         match self.append {
-            Append::Reserved(sequence) | Append::Committing(sequence) => Some(sequence),
+            Append::Reserved(sequence)
+            | Append::Committing(sequence)
+            | Append::Abandoning(sequence) => Some(sequence),
             Append::None | Append::Closed => None,
         }
     }
@@ -222,8 +242,8 @@ impl InFlight {
             }
         }
         // The append: grant work first, each step at most once; then one
-        // reservation; then one commit attempt and, at most once, giving
-        // the reservation back.
+        // reservation; then at most one commit attempt, and giving the
+        // reservation back.
         let next = match (call, self.append) {
             (Callback::LoadMissingGrants { .. }, Append::None) if !self.grants_loaded => {
                 self.grants_loaded = true;
@@ -246,16 +266,70 @@ impl InFlight {
             }
             (Callback::CommitAppend { .. }, _) => return Err(Violation::AppendOutOfOrder),
             // Closed only once the store has abandoned it; a refused
-            // abandon may be retried, within the request's budget.
+            // abandon may be retried, within the request's budget, but
+            // nothing else may follow it.
             (
                 Callback::AbandonAppend { sequence, .. },
-                Append::Reserved(reserved) | Append::Committing(reserved),
-            ) if reserved.0 == *sequence => self.append,
+                Append::Reserved(reserved)
+                | Append::Committing(reserved)
+                | Append::Abandoning(reserved),
+            ) if reserved.0 == *sequence => Append::Abandoning(reserved),
             (Callback::AbandonAppend { .. }, _) => return Err(Violation::AppendOutOfOrder),
             _ => self.append,
         };
         self.append = next;
         Ok(())
+    }
+}
+
+/// Reservations that finished requests left open, for the daemon to give
+/// back (D18S P2.6d, issue #22151).
+///
+/// ```text
+///   commit refused ──► broker abandons ──► abandon refused too (disk full)
+///                                              │
+///   channel would now answer PendingAppend     ▼
+///   to every publish, until restart       note(), then give_back(),
+///                                         again before and after each
+///                                         later request, and once when
+///                                         the relay ends
+/// ```
+///
+/// The daemon does this itself because it cannot rely on the broker: the
+/// broker's abandon may have been refused, lost or never sent. It needs no
+/// authority from the broker or its binding. Giving a reservation back only
+/// consumes a sequence, so it is safe even for a channel since unwired.
+///
+/// A reservation is remembered by the message id this daemon minted, so only
+/// that one is ever given back, never another writer's. While storage fails,
+/// the channel stays refused: nothing is assumed to have been cleared.
+///
+/// Ids are grouped by channel, since a channel has at most one pending
+/// header and one read of its state settles the whole group. Each group is
+/// capped at [`MAX_LEFT_OPEN_PER_CHANNEL`], so a long fault cannot grow it
+/// without bound. Past the cap the oldest id is forgotten. If that was the
+/// pending one, the channel stays refused until the abandon at the next
+/// broker launch, which does not depend on this record. The cap is per
+/// channel, so one channel cannot push out another's entries, and only
+/// channels the broker is bound to are ever noted.
+#[derive(Debug, Default)]
+pub struct LeftOpen(BTreeMap<ChannelId, VecDeque<[u8; 16]>>);
+
+/// How many reserved message ids [`LeftOpen`] remembers for one channel.
+pub const MAX_LEFT_OPEN_PER_CHANNEL: usize = 64;
+
+impl LeftOpen {
+    /// Record what `finished`, a request that is over, may have left
+    /// pending. A request that committed or abandoned leaves nothing.
+    pub fn note(&mut self, finished: &InFlight) {
+        if finished.append == Append::Closed || finished.minted.is_empty() {
+            return;
+        }
+        let ids = self.0.entry(finished.channel_id).or_default();
+        ids.extend(&finished.minted);
+        while ids.len() > MAX_LEFT_OPEN_PER_CHANNEL {
+            ids.pop_front();
+        }
     }
 }
 
@@ -308,6 +382,35 @@ impl<'a> CallbackServer<'a> {
             Ok(reply) => CallbackOutcome::Ok(reply),
             Err(refusal) => CallbackOutcome::Refused { op, refusal },
         })
+    }
+
+    /// Abandon each reservation in `left` that is still pending, keeping
+    /// those storage would not let go of, for another try. One pass, with
+    /// one read of each channel's state.
+    pub fn give_back(&self, left: &mut LeftOpen) {
+        left.0.retain(|channel, ids| {
+            let store = ChannelStore::new(self.backend, *channel);
+            let state = match store.state() {
+                Ok(state) => state,
+                // No channel state, so nothing was ever reserved.
+                Err(ChannelStoreError::NotInitialized) => return false,
+                Err(_) => return true,
+            };
+            // Nothing pending: committed, abandoned, or never written.
+            let Some(header) = state.pending_header else {
+                return false;
+            };
+            // Only the pending id still matters. The rest never will.
+            let pending = header.fields().message_id();
+            ids.retain(|message_id| *message_id == pending);
+            // Still ours: keep it only if the abandon fails. The store
+            // checks the sequence again under compare-and-swap, and
+            // sequences are never reused.
+            !ids.is_empty()
+                && store
+                    .abandon_pending_at(header.fields().sequence())
+                    .is_err()
+        });
     }
 
     /// Step [2]: is this broker's agent, right now, allowed this channel in
@@ -427,6 +530,7 @@ impl<'a> CallbackServer<'a> {
                     .next_metadata()
                     .map_err(|_| Refusal::Unavailable)?;
                 store.initialize().map_err(store_refusal)?;
+                in_flight.minted.push(*metadata.message_id.as_bytes());
                 let header = store
                     .reserve_append_with_hash(
                         AppendRequest {

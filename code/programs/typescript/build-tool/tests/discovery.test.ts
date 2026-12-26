@@ -572,3 +572,23 @@ describe("SKIP_DIRS", () => {
     expect(SKIP_DIRS.has("dist-newstyle")).toBe(true);
   });
 });
+
+// ADJ rulebook packages are named by their whole path below packages/adj.
+describe("ADJ rulebook packages", () => {
+  it("keeps same-basename packages distinct", () => {
+    const root = makeTempDir();
+    try {
+      for (const name of ["facts/physics", "formulas/physics", "facts/python"]) {
+        writeFile(path.join(root, "code/packages/adj", name, "BUILD"), "echo stub");
+      }
+      const packages = discoverPackages(root);
+      expect(packages.map((pkg) => [pkg.name, pkg.language])).toEqual([
+        ["adj/facts/physics", "adj"],
+        ["adj/facts/python", "adj"],
+        ["adj/formulas/physics", "adj"],
+      ]);
+    } finally {
+      rmDir(root);
+    }
+  });
+});

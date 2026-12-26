@@ -69,7 +69,7 @@ mod exec;
 #[cfg(windows)]
 pub use exec::{check_trusted_file, open_trusted_file};
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
-pub use exec::{VerifiedExecutable, VerifyError, MAX_EXECUTABLE_BYTES};
+pub use exec::{ReadGate, VerifiedExecutable, VerifyError, MAX_EXECUTABLE_BYTES};
 
 /// Isolate `command`'s descriptors for an agent spawn.
 ///

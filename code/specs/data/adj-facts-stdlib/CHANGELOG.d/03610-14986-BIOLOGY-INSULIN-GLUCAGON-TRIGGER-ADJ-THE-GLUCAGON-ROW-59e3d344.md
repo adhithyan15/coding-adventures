@@ -8,7 +8,7 @@
 
   Measured 2026-09-16 UTC by this table's own fetch of the NCI SEER Training Modules "Pancreas" page,
   inline tags removed without inserting a space, only ASCII whitespace collapsed.
-  - The envelope and both row spans occur **exactly once** on the page and **zero** times against a real
+  - The envelope and both row spans occur **exactly once** in the page's tag-stripped text and **zero** times against a real
     404 control on the same host.
   - **The page's 41,705 bytes are pure ASCII** (zero above 127), and none of U+00A0, U+2013 or U+2019
     appears in it. It *does* encode **U+2014 three times as `&mdash;`** — in the `<title>`, the `<h1>` and

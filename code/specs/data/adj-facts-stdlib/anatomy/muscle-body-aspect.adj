@@ -66,10 +66,11 @@
 %
 % Provenance: reproduces, byte-for-byte, spans already quoted inside
 % `muscle-groups.adj`'s own header, from the SAME English Wikipedia articles
-% that table already cites -- no new WebFetch, only a different schema
-% decoding a different clause of each already-verified quote. `trust
-% consensus` -- the same tier the parent table already carries (Wikipedia is
-% a secondary reference, not a primary government source).
+% that table already cites -- copied and not re-checked against the page at
+% authoring; only the schema differs, decoding a different clause of each
+% already-verified quote. `trust consensus` -- the same tier the parent table
+% already carries (Wikipedia is a secondary reference, not a primary government
+% source).
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts, feedback_no_byte_arithmetic_for_llm.)
 % ============================================================================

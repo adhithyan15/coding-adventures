@@ -206,8 +206,8 @@ function repositoryRelativePackagePath(pkg: Package): string {
   if (identity.length === 3 && identity[1] === "programs") {
     return `code/programs/${identity[0]}/${identity[2]}`;
   }
-  if (identity.length === 2) {
-    return `code/packages/${identity[0]}/${identity[1]}`;
+  if (identity.length === 2 || (identity.length > 2 && identity[0] === "adj")) {
+    return `code/packages/${identity.join("/")}`;
   }
   throw new Error("cannot derive repository-relative package path");
 }

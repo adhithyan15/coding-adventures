@@ -81,6 +81,7 @@ start a program. It holds exactly::
     GIT_CONFIG_GLOBAL=/dev/null
                                skip ~/.gitconfig
     GIT_PAGER=cat              never start a pager
+    LC_ALL=C                   untranslated messages, byte-order sorting
     GIT_CEILING_DIRECTORIES=<parent of the repository root>
                                git never walks above the root looking for
                                a repository: a root that is not one fails,
@@ -132,7 +133,10 @@ the current directory, which is usually the repository root), and only
 ``cmd.exe``). It runs the file with every symlink resolved, and refuses a
 git inside the repository being built: a checked-in or planted ``git``
 would otherwise answer questions about its own repository. The inside check
-has three layers, and any one saying "inside" refuses:
+has three layers, and any one saying "inside" refuses. "The repository"
+is every enclosing work tree, not the root alone (see
+``_repositories_above``): a submodule, a nested worktree or a ``--root``
+subdirectory leaves no part of the outer checkout trusted.
 
 1. Spellings, case ignored: the program as found and as resolved, against
    the root as given and as resolved, compared on whole path components
@@ -222,6 +226,9 @@ HARDENED_ENV: dict[str, str] = {
     "GIT_CONFIG_NOSYSTEM": "1",
     "GIT_CONFIG_GLOBAL": _NULL_DEVICE,
     "GIT_PAGER": "cat",
+    # Untranslated messages and byte-order sorting, so what a caller reads
+    # back does not depend on the operator's language (as the Go adapter).
+    "LC_ALL": "C",
     "GIT_NO_LAZY_FETCH": "1",
     "GIT_ALLOW_PROTOCOL": "",
     "GIT_TERMINAL_PROMPT": "0",
@@ -345,6 +352,36 @@ def _shares_dir_with(program: str, root: str) -> bool:
         if parent == current:
             return False
         current = parent
+
+
+def _repositories_above(start: str) -> list[str]:
+    """Every work tree holding ``start`` (absolute), innermost first.
+
+    A directory is a work tree when it has a ``.git`` entry: a directory,
+    or the file a submodule or linked worktree has. ``start`` alone when
+    none has one. The repository being built can be nested (a submodule, a
+    worktree inside another checkout, a ``--root`` subdirectory), and a
+    build step there can write the outer checkout too, so a git in any of
+    them is refused. The same walk as the TypeScript tool's
+    ``repositoriesAbove``.
+
+        /work/outer/.git, /work/outer/sub/.git  (start /work/outer/sub)
+        -> ["/work/outer/sub", "/work/outer"]
+        /work/plain                             (no .git above it)
+        -> ["/work/plain"]
+    """
+    found = []
+    directory = start
+    while True:
+        # exists() follows symlinks and answers False on an error, so a
+        # dangling ".git" link marks nothing.
+        if os.path.exists(os.path.join(directory, ".git")):
+            found.append(directory)
+        parent = os.path.dirname(directory)
+        if parent == directory:
+            break
+        directory = parent
+    return found or [start]
 
 
 # _MAX_SYMLINK_HOPS bounds _walks_outside, as the kernel bounds a lookup
@@ -526,22 +563,28 @@ def resolve_git(repo_root: Path | str, path_value: str | None = None) -> str | N
         home = os.path.realpath(os.path.dirname(spelled), strict=True)
         given_root = os.path.abspath(repo_root)
         root = os.path.realpath(given_root, strict=True)
-        for p in (spelled, program, home):
-            for d in (given_root, root):
-                if _inside(p, d):
-                    return None
-        if _shares_dir_with(program, root) or _shares_dir_with(home, root):
+        # Every enclosing work tree, found from the resolved root (compared
+        # by spelling and identity) and from the root as given (spelling
+        # only: a PATH entry written through the same alias is inside).
+        roots = _repositories_above(root)
+        spellings = roots + _repositories_above(given_root)
+
+        def spelled_inside(path: str) -> bool:
+            return any(_inside(path, d) for d in spellings)
+
+        def same_as_inside(path: str) -> bool:
+            return any(_shares_dir_with(path, r) for r in roots)
+
+        if any(spelled_inside(p) for p in (spelled, program, home)):
+            return None
+        if same_as_inside(program) or same_as_inside(home):
             return None
 
         # Every directory the lookup reads a name from, one hop at a time:
         # a chain through the repository that ends outside was still chosen
         # by the repository.
         def inside_root(directory: str) -> bool:
-            return (
-                _inside(directory, given_root)
-                or _inside(directory, root)
-                or _shares_dir_with(directory, root)
-            )
+            return spelled_inside(directory) or same_as_inside(directory)
 
         if not _walks_outside(spelled, inside_root):
             return None
@@ -697,16 +740,64 @@ def _run(
     timeout: float | None,
     text: bool,
 ) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        [git.program, *git_args(subcommand, *args)],
+    """Start git, read its output with a bound, and return the result.
+
+    This is ``subprocess.run(..., timeout=timeout)`` with one difference.
+    When the timeout passes, ``run`` kills git and then, on Windows only,
+    calls ``communicate()`` again with no timeout to collect what is left.
+    A process git started (a hook, a helper) can inherit the pipes and
+    hold them open after git is gone, and that second read waits for as
+    long as it lives. Here every platform does what ``run`` does on POSIX:
+    kill git, reap it, and raise ``TimeoutExpired`` without reading again.
+
+        git answers in time          -> CompletedProcess (any exit code)
+        git, or a pipe, outlasts it  -> kill, reap, raise TimeoutExpired
+        output missing (a reader     -> CompletedProcess, exit code 128
+          thread failed, Windows)
+
+    ``communicate(timeout)`` covers the reads as well as the wait, so a
+    pipe held open after git exits also ends in ``TimeoutExpired``, never
+    in a short answer.
+    """
+    argv = [git.program, *git_args(subcommand, *args)]
+    # Not a with block: on the timeout path its exit would close the pipes,
+    # and on Windows communicate's reader threads hold each pipe's lock
+    # while blocked in read, so that close would wait for the process
+    # holding the pipe, the very wait this function exists to avoid.
+    # communicate closes both pipes itself once it has read them to the end.
+    process = subprocess.Popen(
+        argv,
         # The image to start, named outright: on Windows, without it the
         # command line is parsed again to choose the program.
         executable=git.program,
         cwd=cwd,
         env=git.env,
         stdin=subprocess.DEVNULL,
-        capture_output=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         text=text,
-        timeout=timeout,
-        check=False,
     )
+    try:
+        stdout, stderr = process.communicate(timeout=timeout)
+    except BaseException:
+        # A timeout, or anything else (an interrupt, say): git must not
+        # outlive the call. Reaping it is bounded once it is killed. The
+        # pipes are not read again (see above).
+        process.kill()
+        process.wait()
+        if sys.platform != "win32":
+            # POSIX reads in this thread, so no other thread holds the
+            # pipes' locks and closing cannot block. On Windows the reader
+            # threads close them once the holder lets go.
+            for pipe in (process.stdout, process.stderr):
+                if pipe is not None:
+                    pipe.close()
+        raise
+    if stdout is None or stderr is None:
+        # On Windows, a reader thread that failed (a decode error, say)
+        # leaves its output as None even when git exited 0. That is no
+        # answer, so it is reported as a failure here, not left to each
+        # caller to notice.
+        empty = "" if text else b""
+        return subprocess.CompletedProcess(argv, 128, empty, "output was not read")
+    return subprocess.CompletedProcess(argv, process.returncode, stdout, stderr)

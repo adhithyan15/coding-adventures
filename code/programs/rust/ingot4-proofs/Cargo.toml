@@ -21,6 +21,10 @@ path = "src/main.rs"
 coding_adventures_sha256 = { path = "../../../packages/rust/sha256" }
 hw-proof = { path = "../../../packages/rust/hw-proof" }
 hnl-flat = { path = "../../../packages/rust/hnl-flat", features = ["hnl"] }
+# The per-netlist output check of the flattener (tcb.hnl.from-netlist-correct) and the
+# hierarchical value it reads.
+hnl-flat-check = { path = "../../../packages/rust/hnl-flat-check" }
+gate-netlist-format = { path = "../../../packages/rust/gate-netlist-format" }
 hnl-builder = { path = "../../../packages/rust/hnl-builder" }
 hnl-bricks-comb = { path = "../../../packages/rust/hnl-bricks-comb" }
 hnl-bricks-mem = { path = "../../../packages/rust/hnl-bricks-mem" }
@@ -28,6 +32,10 @@ ingot4-netlist = { path = "../../../packages/rust/ingot4-netlist" }
 ingot4-isa = { path = "../../../packages/rust/ingot4-isa" }
 
 [dev-dependencies]
+# The composition test (VER18 6.7) re-derives the CNF of a real obligation gate by gate: it needs the
+# encoder's own types and the AIG, nothing third-party.
+bit-blaster = { path = "../../../packages/rust/bit-blaster" }
+cdcl-sat = { path = "../../../packages/rust/cdcl-sat" }
 hnl-aig = { path = "../../../packages/rust/hnl-aig" }
 intel4004-gatelevel = { path = "../../../packages/rust/intel4004-gatelevel" }
 cpu-lockstep = { path = "../../../packages/rust/cpu-lockstep", default-features = false }

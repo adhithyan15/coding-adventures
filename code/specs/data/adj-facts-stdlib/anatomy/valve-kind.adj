@@ -53,10 +53,11 @@
 %
 % Provenance: reproduces, byte-for-byte, the SAME four spans already quoted
 % inside `heart-valves.adj`'s own header, from the SAME NCI SEER Training
-% Modules "Structure of the Heart" page that table already cites -- no new
-% WebFetch, only a different schema decoding the classifying adjective of
-% each already-verified quote. `trust authoritative` -- the same tier the
-% parent table already carries (NCI is a primary U.S. government reference).
+% Modules "Structure of the Heart" page that table already cites -- copied and
+% not re-checked against the page at authoring; only the schema differs,
+% decoding the classifying adjective of each already-verified quote. `trust
+% authoritative` -- the same tier the parent table already carries (NCI is a
+% primary U.S. government reference).
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts, feedback_no_byte_arithmetic_for_llm.)
 % ============================================================================

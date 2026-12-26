@@ -1,0 +1,34 @@
+[package]
+name = "hnl-flat-votes"
+version = "0.1.0"
+edition = "2021"
+description = "The external Yosys vote on the HNL flattener (assumption tcb.hnl.from-netlist-correct): gen writes, for the Ingot-4 blocks and tops and a reference design, the hierarchical Verilog of the HNL source and the flat Verilog of the flattened netlist; votes.sh runs Yosys equiv_make, equiv_simple and equiv_induct on them; record stores the outcomes with the SHA-256 of every file; check (no external tool) fails when the committed record's binding fields and vote outcomes no longer match"
+license = "MIT"
+# An evidence-only host program, not a published package.
+publish = false
+
+[lib]
+name = "hnl_flat_votes"
+path = "src/lib.rs"
+
+[[bin]]
+name = "hnl-flat-votes"
+path = "src/main.rs"
+
+# A standalone cargo root, like the other programs under code/programs/rust (see
+# hnl-verilog-votes): every dependency is an in-repository path crate, no third-party
+# crate is named here (Cargo.lock pins the transitive ones).
+[workspace]
+
+[dependencies]
+# The flattener under vote, the flat value, and the flat-Verilog writer.
+hnl-flat = { path = "../../../packages/rust/hnl-flat", features = ["hnl"] }
+hnl-verilog = { path = "../../../packages/rust/hnl-verilog" }
+# The per-netlist structural check (run again here so a vote is never recorded for a
+# netlist the structural check refuses) and the hierarchical value.
+hnl-flat-check = { path = "../../../packages/rust/hnl-flat-check" }
+gate-netlist-format = { path = "../../../packages/rust/gate-netlist-format" }
+# The Ingot-4 corpus: the same generators ingot4-proofs builds its blocks from.
+hnl-builder = { path = "../../../packages/rust/hnl-builder" }
+hnl-bricks-mem = { path = "../../../packages/rust/hnl-bricks-mem" }
+ingot4-netlist = { path = "../../../packages/rust/ingot4-netlist" }

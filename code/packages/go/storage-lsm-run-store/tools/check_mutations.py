@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Verify cleanup authority, conservative reservations, and sealed receipts."""
+
 from __future__ import annotations
 
 import json
@@ -12,7 +13,15 @@ from pathlib import Path
 PACKAGE = Path(__file__).resolve().parents[1]
 GO = os.environ.get("GO", "go")
 ENV = os.environ.copy()
-ENV.update({"GOWORK": "off", "GOTOOLCHAIN": "local", "GOPROXY": "off", "GOFLAGS": "-p=2 -mod=readonly", "GOMAXPROCS": "2"})
+ENV.update(
+    {
+        "GOWORK": "off",
+        "GOTOOLCHAIN": "local",
+        "GOPROXY": "off",
+        "GOFLAGS": "-p=2 -mod=readonly",
+        "GOMAXPROCS": "2",
+    }
+)
 
 MUTATIONS = [
     {
@@ -34,16 +43,16 @@ MUTATIONS = [
     {
         "name": "retain-full-reservation-for-unknown-create",
         "file": "store.go",
-        "old": "case CreateUnknown:\n\t\tstore.records[id] = &runRecord{state: runUnknown, reservation: maximum}",
-        "new": "case CreateUnknown:\n\t\tstore.retained -= maximum\n\t\tstore.records[id] = &runRecord{state: runUnknown, reservation: maximum}",
+        "old": "case CreateUnknown:\n\t\tstate.records[id] = &runRecord{state: runUnknown, reservation: maximum}",
+        "new": "case CreateUnknown:\n\t\tstate.retained -= maximum\n\t\tstate.records[id] = &runRecord{state: runUnknown, reservation: maximum}",
         "test": "TestUnknownAndNoEffectCreationNeverAuthorizeRemoval",
         "witness": "unknown accounting retained=",
     },
     {
         "name": "release-budget-after-no-effect-create",
         "file": "store.go",
-        "old": "case CreateNoEffect:\n\t\tstore.liveRuns--\n\t\tstore.retained -= maximum",
-        "new": "case CreateNoEffect:\n\t\tstore.liveRuns--",
+        "old": "case CreateNoEffect:\n\t\tstate.liveRuns--\n\t\tstate.retained -= maximum",
+        "new": "case CreateNoEffect:\n\t\tstate.liveRuns--",
         "test": "TestUnknownAndNoEffectCreationNeverAuthorizeRemoval",
         "witness": "no-effect accounting retained=",
     },
@@ -66,10 +75,26 @@ MUTATIONS = [
     {
         "name": "aborted-run-remains-unreadable",
         "file": "writer.go",
-        "old": "writer.record.writer = nil\n\twriter.record.state = runOwnedUnsealed\n\twriter.store.active = nil\n\treturn primary",
-        "new": "writer.record.writer = nil\n\twriter.record.state = runSealed\n\twriter.store.active = nil\n\treturn primary",
+        "old": "writer.record.writer = nil\n\twriter.record.state = runOwnedUnsealed\n\twriter.owner.active = nil\n\treturn primary",
+        "new": "writer.record.writer = nil\n\twriter.record.state = runSealed\n\twriter.owner.active = nil\n\treturn primary",
         "test": "TestAbortWritesNoFooterKeepsIDUnsealedAndAllowsCleanup",
         "witness": "Open aborted ID=",
+    },
+    {
+        "name": "begin-does-not-fork-shared-owner-scalars",
+        "file": "store.go",
+        "old": "if state == nil {\n\t\treturn nil, Attempt{}, ErrAttemptLimit\n\t}\n\tif state.closed {",
+        "new": "if state == nil {\n\t\treturn nil, Attempt{}, ErrAttemptLimit\n\t}\n\tstateCopy := *state\n\tstate = &stateCopy\n\tif state.closed {",
+        "test": "TestCopiedStoreSharesRunQuotaAndIdentifierHighWater",
+        "witness": "Begin",
+    },
+    {
+        "name": "close-does-not-detach-shared-owner-state",
+        "file": "store.go",
+        "old": "if state.closed {\n\t\treturn state.closeErr\n\t}\n\tstate.closed = true",
+        "new": "stateCopy := *state\n\tstate = &stateCopy\n\tif state.closed {\n\t\treturn state.closeErr\n\t}\n\tstate.closed = true",
+        "test": "TestCopiedStoreCloseIsSharedExactlyOnce",
+        "witness": "Begin after alias Close()",
     },
 ]
 
@@ -89,10 +114,22 @@ for mutation in MUTATIONS:
     with tempfile.TemporaryDirectory(prefix="lsm-run-store-mutant-") as temporary:
         root = Path(temporary)
         mutated, overlay = root / mutation["file"], root / "overlay.json"
-        mutated.write_text(original.replace(mutation["old"], mutation["new"], 1), encoding="utf-8")
-        overlay.write_text(json.dumps({"Replace": {str(source): str(mutated)}}), encoding="utf-8")
+        mutated.write_text(
+            original.replace(mutation["old"], mutation["new"], 1), encoding="utf-8"
+        )
+        overlay.write_text(
+            json.dumps({"Replace": {str(source): str(mutated)}}), encoding="utf-8"
+        )
         result = subprocess.run(
-            [GO, "test", f"-overlay={overlay}", "-count=1", "-run", f"^{mutation['test']}$", "."],
+            [
+                GO,
+                "test",
+                f"-overlay={overlay}",
+                "-count=1",
+                "-run",
+                f"^{mutation['test']}$",
+                ".",
+            ],
             cwd=PACKAGE,
             env=ENV,
             text=True,
@@ -100,7 +137,13 @@ for mutation in MUTATIONS:
             stderr=subprocess.STDOUT,
             check=False,
         )
-        if result.returncode == 0 or mutation["witness"] not in result.stdout or "build failed" in result.stdout:
+        if (
+            result.returncode == 0
+            or mutation["witness"] not in result.stdout
+            or "build failed" in result.stdout
+        ):
             print(result.stdout, file=sys.stderr)
-            raise SystemExit(f"{mutation['name']}: behavioral witness did not kill the mutant")
+            raise SystemExit(
+                f"{mutation['name']}: behavioral witness did not kill the mutant"
+            )
     print(f"PASS {mutation['name']}")

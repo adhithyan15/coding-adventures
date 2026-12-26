@@ -10,6 +10,14 @@ its output, then remove the prior pass by exact store ID. A run is not trusted
 just because its reader opened: the advertised extent must match the sealed
 receipt, and `RunReader` must reach EOF with the same verified receipt.
 
+Copies of a constructed `Store` share its run ownership, ID high-water mark,
+quotas, readers, and close state. `Writer` and `RunReader` keep the owner state
+that issued them, even if the caller later assigns a different Store value to
+the original wrapper. A zero-value Store has no shared owner; copying it before
+Close leaves independent zero-value wrappers. Calls through every alias must
+remain serialized and non-overlapping, including Backend callbacks; callback
+reentry is unsupported. Store operations are not safe for concurrent use.
+
 `OpenWithReceipt` is the diagnostic form of `Open`. It reports whether the
 backend supplied a handle and whether failed admission attempted to close it,
 including the exact close error. A close refusal does not claim that the

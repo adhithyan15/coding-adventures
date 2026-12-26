@@ -122,6 +122,12 @@ func probe(out *os.File) int {
 	say("ptrace", e)
 	_, _, e = syscall.RawSyscall(435, 0, 0, 0) // clone3
 	say("clone3", e)
+	// io_uring_setup(8, NULL).  The recorder asks strace not to print this
+	// call's parameter block, so its result is all the parser judges: it must
+	// be the filter's.  Without the filter the kernel answers EFAULT to the null
+	// pointer, so EPERM here cannot be the kernel's own.
+	_, _, e = syscall.RawSyscall(425, 8, 0, 0)
+	say("io-uring-setup", e)
 	// PR_SET_MM (KILN04 D48): refused by the filter whatever the option, the
 	// sub-option and the capability check.  Argument 5 is nonzero on purpose:
 	// without the filter the kernel answers EINVAL to that before it ever looks
@@ -392,6 +398,7 @@ func TestSandboxFilesystem(t *testing.T) {
 var probeRefusals = []string{
 	"clone-untraced=operation not permitted", "clone-newuser=operation not permitted", "unshare=operation not permitted",
 	"mount=operation not permitted", "ptrace=operation not permitted", "clone3=function not implemented", "threads=ok",
+	"io-uring-setup=operation not permitted",
 	"loopback=ok", "external=refused", "docker=refused",
 	// KILN04 D48: PR_SET_MM is EPERM (the arguments make the kernel's own answer
 	// EINVAL, so this is the filter's), also with junk in the option's high word;

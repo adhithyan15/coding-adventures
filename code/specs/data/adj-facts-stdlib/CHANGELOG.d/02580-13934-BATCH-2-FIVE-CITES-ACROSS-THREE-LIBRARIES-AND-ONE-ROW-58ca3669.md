@@ -12,7 +12,7 @@
   A definitional problem rather than a fetch problem, and not one to settle by preference.
 
   `macronutrients` is partial in the unusual direction — 3 of 4 rows were already covered and only
-  ALCOHOL needed evidence. The figure appears **exactly once** on the page, parenthetically, inside a
+  ALCOHOL needed evidence. The figure appears **exactly once** in the page's tag-stripped text, parenthetically, inside a
   sentence whose subject is the pronoun "it", so the quote is widened to name alcohol. The page is
   titled "Weight loss and alcohol" and says alcohol is "high in calories" and has "empty calories" —
   phrases that *sound* supporting while never stating 7 per gram. Matching on "alcohol near calories"

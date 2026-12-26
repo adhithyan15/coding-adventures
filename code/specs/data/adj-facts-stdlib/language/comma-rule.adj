@@ -13,10 +13,11 @@
 %       % use_commas_to_separate_elements_in_a_list_of_more_than_two_elements
 %
 % A native `table` (ADJ-TABLES RS-5): each `row` lowers to a ground
-% relation `comma_rule(rule, description)` carrying the source citation, so
-% the lookup above is the ordinary SLD binding query — the engine returns
-% the description WITH its source, on the CPU, with zero model calls, and
-% abstains on a comma-related term that is not one of these three. The
+% relation `comma_rule(rule, description)` carrying the provenance that row
+% states in its own `{ … }` block, and the envelope's for whatever the row does
+% not state, so the lookup above is the ordinary SLD binding query — the engine
+% returns the description WITH its source, on the CPU, with zero model calls,
+% and abstains on a comma-related term that is not one of these three. The
 % query also runs BACKWARD — bind a description and recall the rule it
 % names:
 %

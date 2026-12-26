@@ -54,6 +54,7 @@ use crate::solve::{
     judge, model_satisfies, propagation_refutes, solve_cnf, Evidence, Judged, Verdict,
 };
 use crate::system::TransitionSystem;
+use bit_blaster::aig::{Aig, Edge};
 use cdcl_sat::{write_dimacs, Cnf};
 use coding_adventures_sha256::sha256_hex;
 use hnl_aig::{import, CutAig};
@@ -113,16 +114,31 @@ fn hw(code: Code, m: impl Into<String>) -> Failure {
     Failure::finding(code, m)
 }
 
-/// Refuse a CNF the checker's default `max_vars` would reject: the obligation is too big for
+/// The variable cap of the *stricter* of the two checkers (`drat-check` and `lrat-check`
+/// each have their own default; today they are equal, and if one is ever lowered this follows
+/// it, so a CNF is refused up front whenever either checker would reject it).
+///
+/// Only the variable cap is combined. `lrat-check` also caps formula clauses (2^24) and
+/// `drat-check` does not, but that cap is unreachable here: the CNF of an AIG gets at most
+/// about three clauses per variable (an AND gate is three clauses; inputs and latches add
+/// none), so 2^20 variables give about 3 * 2^20 clauses, far below 2^24. Should the encoding
+/// ever change that, `lrat-check` rejects the formula, so the run fails closed.
+pub(crate) const CHECKER_MAX_VARS: usize =
+    if drat_check::DEFAULT_MAX_VARS < lrat_check::DEFAULT_MAX_VARS {
+        drat_check::DEFAULT_MAX_VARS
+    } else {
+        lrat_check::DEFAULT_MAX_VARS
+    };
+
+/// Refuse a CNF the checkers' default `max_vars` would reject: the obligation is too big for
 /// this encoding and there is no point solving it (`HW04`: a checker limit, VER18 6.5).
 pub(crate) fn check_checker_size(cnf: &Cnf) -> Result<(), Failure> {
-    if cnf.num_vars > drat_check::DEFAULT_MAX_VARS {
+    if cnf.num_vars > CHECKER_MAX_VARS {
         return Err(hw(
             Code::Hw04,
             format!(
                 "the CNF has {} variables, above the checker's default limit {}, so no proof of it can be checked; the remedy is a better encoding",
-                cnf.num_vars,
-                drat_check::DEFAULT_MAX_VARS
+                cnf.num_vars, CHECKER_MAX_VARS
             ),
         ));
     }
@@ -357,6 +373,67 @@ pub fn obligation_cnf(
     check_shape(claim, &cut, limits)?;
     let miter = Miter::build(claim, &cut, None, limits)?;
     Ok(miter.encode(true).cnf)
+}
+
+/// One obligation of a claim as an AIG, before Tseitin (VER18 6.7, 6.8): the graph, and the
+/// edges the CNF asserts as unit clauses, in the order it asserts them.
+///
+/// `roots` is `Env`, `Inv` (those the claim has) and then `Bad`, for a `comb-equiv` or
+/// `step-equiv` claim; for a transition claim, its constraints and then `Bad`. The CNF of the
+/// obligation is the Tseitin encoding of the cones of `roots`, each asserted true, in that
+/// order. A model of that CNF exists exactly when some input makes **every** root true, so the
+/// obligation holds exactly when the single edge `AND(roots)` is the constant 0 as a function of
+/// the inputs: the question an independent tool (ABC) can be asked about the AIG alone.
+#[derive(Clone)]
+pub struct ObligationAig {
+    /// The row id the obligation's evidence carries (`<claim>/miter`, `<claim>/base`, ...).
+    pub id: String,
+    /// The graph: the netlist's cut plus the specification, the constraints and the XORs.
+    pub aig: Aig,
+    /// The asserted edges, in assertion order.
+    pub roots: Vec<Edge>,
+}
+
+/// The obligations of `claim` on `net` as AIGs, one per row that has a SAT obligation (a
+/// `comb-equiv` or `step-equiv` claim has one, a `reset` claim one, an invariant two per
+/// conjunct). `refine` claims are refused (`HW10`): their obligation is built from several
+/// graphs, as for [`obligation_cnf`].
+pub fn obligation_aigs(
+    claim: &Claim<'_>,
+    net: &FlatNetlist,
+    limits: &Limits,
+) -> Result<Vec<ObligationAig>, Failure> {
+    limits.validate()?;
+    if matches!(claim.kind, Kind::Refine | Kind::ResetSecondForm) {
+        return Err(hw(
+            Code::Hw10,
+            "obligation_aigs has no form for a refine or second-form reset claim: its graph is built by prove",
+        ));
+    }
+    if claim.kind.is_transition() {
+        return Ok(crate::induct::obligation_graphs(claim, net, limits)?
+            .into_iter()
+            .map(|(id, aig, roots)| ObligationAig { id, aig, roots })
+            .collect());
+    }
+    let cut = import(net).map_err(|e| {
+        hw(
+            Code::Hw01,
+            format!("the netlist cannot be imported: {}", echo(&e.to_string())),
+        )
+    })?;
+    check_shape(claim, &cut, limits)?;
+    let miter = Miter::build(claim, &cut, None, limits)?;
+    // The order `Miter::encode(true)` asserts them in.
+    let roots = [miter.env, miter.inv, Some(miter.bad)]
+        .into_iter()
+        .flatten()
+        .collect();
+    Ok(vec![ObligationAig {
+        id: format!("{}/miter", claim.id),
+        aig: miter.aig,
+        roots,
+    }])
 }
 
 /// Run every gate for a `refine` claim over any [`TransitionSystem`] (VER04y 7.2): the
@@ -633,8 +710,12 @@ mod tests {
 
     #[test]
     fn a_cnf_above_the_checker_variable_limit_is_hw04() {
-        assert!(check_checker_size(&Cnf::new(drat_check::DEFAULT_MAX_VARS)).is_ok());
-        let e = check_checker_size(&Cnf::new(drat_check::DEFAULT_MAX_VARS + 1)).unwrap_err();
+        assert!(check_checker_size(&Cnf::new(CHECKER_MAX_VARS)).is_ok());
+        assert_eq!(
+            CHECKER_MAX_VARS,
+            drat_check::DEFAULT_MAX_VARS.min(lrat_check::DEFAULT_MAX_VARS)
+        );
+        let e = check_checker_size(&Cnf::new(CHECKER_MAX_VARS + 1)).unwrap_err();
         assert_eq!(e.code(), Some(Code::Hw04));
         assert!(e.to_string().contains("variables"));
     }

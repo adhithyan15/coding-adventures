@@ -1429,7 +1429,28 @@ mod tests {
         encode(RespValue::Array(Some(values))).expect("test command should encode")
     }
 
-    fn read_response(stream: &mut TcpStream) -> io::Result<RespValue> {
+    /// `read`, retried for as long as it reports `Interrupted` (EINTR).
+    ///
+    /// EINTR does not mean the connection failed: the system call was cut short
+    /// before any byte moved, and asking again is the whole remedy. It is what a
+    /// signal handler installed without `SA_RESTART` produces. On Linux it can
+    /// happen even with no handler at all: a socket with a read timeout
+    /// (`SO_RCVTIMEO`, which these clients set) is never restarted after the
+    /// process is stopped and continued. See `signal(7)`.
+    ///
+    /// `read_exact` and `write_all` already retry it; a raw `read` does not.
+    fn read_retrying(reader: &mut impl Read, buffer: &mut [u8]) -> io::Result<usize> {
+        loop {
+            match reader.read(buffer) {
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                outcome => return outcome,
+            }
+        }
+    }
+
+    // The response readers take any `Read`, not just a `TcpStream`, so that a
+    // test can hand them a reader that fails on cue.
+    fn read_response(stream: &mut impl Read) -> io::Result<RespValue> {
         let mut buffer = Vec::new();
         let mut chunk = [0u8; 1024];
         loop {
@@ -1443,7 +1464,7 @@ mod tests {
                     ));
                 }
             }
-            let n = stream.read(&mut chunk)?;
+            let n = read_retrying(stream, &mut chunk)?;
             if n == 0 {
                 return Err(io::Error::new(
                     io::ErrorKind::UnexpectedEof,
@@ -1598,7 +1619,7 @@ mod tests {
         Ok(output)
     }
 
-    fn read_responses(stream: &mut TcpStream, count: usize) -> io::Result<Vec<RespValue>> {
+    fn read_responses(stream: &mut impl Read, count: usize) -> io::Result<Vec<RespValue>> {
         let mut values = Vec::with_capacity(count);
         let mut buffer = Vec::new();
         let mut chunk = [0u8; 1024];
@@ -1609,7 +1630,7 @@ mod tests {
                     values.push(value);
                 }
                 Ok(None) => {
-                    let n = stream.read(&mut chunk)?;
+                    let n = read_retrying(stream, &mut chunk)?;
                     if n == 0 {
                         return Err(io::Error::new(
                             io::ErrorKind::UnexpectedEof,
@@ -1837,7 +1858,7 @@ print(json.dumps({"version":1,"kind":"response","body":{"id":body["id"],"result"
 
     fn assert_peer_closed(stream: &mut TcpStream) {
         let mut one = [0u8; 1];
-        match stream.read(&mut one) {
+        match read_retrying(stream, &mut one) {
             Ok(0) => {}
             Err(error) if error.kind() == io::ErrorKind::ConnectionReset => {}
             Ok(count) => panic!("expected peer close, read {count} byte(s)"),
@@ -1900,7 +1921,7 @@ print(json.dumps({"version":1,"kind":"response","body":{"id":body["id"],"result"
         write_command(&mut stream, &[b"PING"]);
         let mut one = [0u8; 1];
         assert!(matches!(
-            stream.read(&mut one),
+            read_retrying(&mut stream, &mut one),
             Err(error)
                 if error.kind() == io::ErrorKind::WouldBlock
                     || error.kind() == io::ErrorKind::TimedOut
@@ -2109,6 +2130,69 @@ print(json.dumps({"version":1,"kind":"response","body":{"id":body["id"],"result"
             b'A'..=b'F' => Ok(byte - b'A' + 10),
             _ => Err(format!("invalid hex byte: {byte}")),
         }
+    }
+
+    /// A reader that plays back a script, one step per `read` call: either an
+    /// error of the given kind or some bytes. Once the script runs out it
+    /// reports end of stream. No signals or sockets are needed to produce EINTR.
+    struct ScriptedReader(VecDeque<Result<Vec<u8>, io::ErrorKind>>);
+
+    impl Read for ScriptedReader {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            match self.0.pop_front() {
+                Some(Ok(bytes)) => {
+                    buffer[..bytes.len()].copy_from_slice(&bytes);
+                    Ok(bytes.len())
+                }
+                Some(Err(kind)) => Err(kind.into()),
+                None => Ok(0),
+            }
+        }
+    }
+
+    fn scripted_reader<const N: usize>(steps: [Result<&[u8], io::ErrorKind>; N]) -> ScriptedReader {
+        ScriptedReader(
+            steps
+                .into_iter()
+                .map(|step| step.map(<[u8]>::to_vec))
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn read_retrying_retries_only_interrupted_reads() {
+        let mut buffer = [0u8; 8];
+        let mut interrupted = scripted_reader([Err(io::ErrorKind::Interrupted), Ok(b"data")]);
+        let n = read_retrying(&mut interrupted, &mut buffer).expect("retried read");
+        assert_eq!(&buffer[..n], b"data");
+
+        // Any other error, such as an expired read timeout, reaches the caller.
+        let mut timed_out = scripted_reader([Err(io::ErrorKind::WouldBlock), Ok(b"data")]);
+        let error = read_retrying(&mut timed_out, &mut buffer).expect_err("timeout");
+        assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+    }
+
+    #[test]
+    fn response_readers_survive_interrupted_reads() {
+        let pong = RespValue::SimpleString("PONG".to_string());
+
+        let mut one = scripted_reader([
+            Err(io::ErrorKind::Interrupted),
+            Ok(b"+PO"),
+            Err(io::ErrorKind::Interrupted),
+            Ok(b"NG\r\n"),
+        ]);
+        assert_eq!(read_response(&mut one).expect("one response"), pong);
+
+        let mut two = scripted_reader([
+            Ok(b"+PONG\r\n"),
+            Err(io::ErrorKind::Interrupted),
+            Ok(b"+PONG\r\n"),
+        ]);
+        assert_eq!(
+            read_responses(&mut two, 2).expect("two responses"),
+            vec![pong.clone(), pong]
+        );
     }
 
     #[test]

@@ -91,3 +91,107 @@ The implementation is verified against the canonical `pbt-v1` suite (`code/specs
 - All 25 conformance cases must pass.
 - Falsification suite validates that invalid or corrupted properties fail as expected.
 - Zero external runtime npm dependencies (`"dependencies": {}`).
+
+---
+
+## 6. The standalone `@coding-adventures/pbt` package (#22716)
+
+`code/packages/typescript/pbt` carries the same engine as a package of its own.
+The contract below is for that package. The copy inside `test-bootstrap` is not
+changed by it.
+
+### 6.1 CI mode is injected, never read
+
+The library reads no environment variable and no other ambient host state. The
+caller decides VER05 §5.2 disclosure with `PbtOptions.isCi`, and does so at the
+application boundary (for example `isCi: Boolean(process.env.CI)`).
+
+| `isCi`            | counterexample and thrown text |
+|-------------------|--------------------------------|
+| `false`           | shown                          |
+| `true`            | redacted                       |
+| absent, or any other value | redacted              |
+
+Only an **own** `isCi` property that is the boolean `false` discloses. An
+inherited one (for example a polluted `Object.prototype.isCi`) is ignored.
+A caller who forgets the option loses
+detail; it never leaks an input into a public log.
+
+### 6.2 `numTests`
+
+`numTests` is 100 when absent. Otherwise it must be a safe integer of at least
+1. Zero, negatives, fractions, `NaN`, `Infinity`, strings, booleans and `null`
+give a `property-exhausted` verdict that names the rule, and neither the
+generator nor the property is called. This extends VER05 §7.1 item 1.
+
+### 6.3 A verdict for every thrown value
+
+`checkProperty` returns a verdict whatever a generator or property throws,
+including a value whose prototype lookup, `message` or string conversion itself
+throws. Outside CI mode such a value is described as
+`[unprintable thrown value]`.
+
+### 6.4 The shrink step count
+
+The count is the shrinker's word, so it is bounded before it is printed: a safe
+integer is clamped to `[0, maxShrinkSteps]`, and anything else prints as 0. A
+`maxShrinkSteps` that is not a non-negative safe integer counts as the default,
+1000, for this purpose. The bound narrows, but does not close, what a hostile
+shrinker could encode in the number. A `maxShrinkSteps` getter that throws does
+not escape `checkProperty`: shrinking runs with the default, 1000.
+
+### 6.5 Options are own properties only (#22723)
+
+Every option (`numTests`, `seed`, `maxShrinkSteps`, `isCi`) is read only when it
+is an **own** property of the options object. An inherited value is treated as
+absent and the default applies, so a polluted `Object.prototype` cannot set or
+widen an option. The same rule means a getter defined on a class prototype is
+not seen; pass a plain object. `maxRetries` is declared but `checkProperty`
+never reads it (retry budgets live in `Gen.filter`).
+
+All four are read before the property first runs, each exactly once, so a
+property cannot change the limits of its own run. The own-property check uses
+`Object.hasOwn` as captured when the module loads.
+
+Tests cover the capture without patching a global (CI-S16 R2): the option
+reader is built by `createOptionReader` over a frozen record, so a fake
+`hasOwn` can be passed in, and the production record is compared with the
+original.
+
+### 6.6 The CI report carries no digest (#22723)
+
+In CI mode the counterexample message is exactly:
+
+```text
+property falsified after <iteration> iterations (shrunk in <steps> steps)
+```
+
+Earlier versions appended `repro-fnv`, an unkeyed 64-bit FNV-1a of
+`iter;steps;shrunk`. A small input domain could be recovered from it by trying
+every value, so it has been removed. In CI mode the counterexample is now never
+serialised at all.
+
+This is a deliberate divergence from VER05 §5.2, which asks for a content hash
+of a reproducer bundle. That hash only helps if the bundle is stored privately
+(no such store exists), and it is safe only if it is keyed. A keyed digest needs
+a secret random key, which is a capability the caller would have to inject. It
+can be added later as an injected function; the library itself must not reach
+for randomness or `crypto`. Reproduce a CI failure by running locally with the
+same seed and `isCi: false`.
+
+### 6.7 Known residual channels
+
+CI mode reduces disclosure; it does not make a failure report secret-free.
+
+- **Step count.** The printed count is chosen by the shrinker (within §6.4), so
+  it carries up to about 10 bits per failure at the default limit
+  (log2 of 1001), and more with a larger `maxShrinkSteps`.
+- **Iteration number.** It depends on the seed and on which case failed first.
+- **Failure ID.** A panic and a counterexample are told apart.
+
+### 6.8 Raw thrown text outside CI mode
+
+With `isCi: false`, `verdict.message` carries the thrown value's text and the
+counterexample **unescaped**, including newlines, `#` and control characters.
+The library does not sanitise it. A consumer that writes it into TAP, or any
+other line-oriented or markup format, must sanitise it first.
