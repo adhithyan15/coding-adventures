@@ -580,6 +580,94 @@ class TestStop:
 
 
 # ---------------------------------------------------------------------------
+# 6b. stop() is never lost (CWE-364)
+# ---------------------------------------------------------------------------
+#
+# A program installs its SIGTERM handler and *then* calls run().  The signal can
+# land in between, so the handler calls stop() on a loop that is not running
+# yet.  If run() forgets that request, the "shut down" is silently dropped.
+# That is a signal handler race condition, CWE-364.
+
+
+class _RecordingListener:
+    """Fake listener: counts accept() calls and blocks them until close().
+
+    It needs no socket, so what ``run()`` did with it can be checked exactly.
+    """
+
+    def __init__(self) -> None:
+        self.accepts = 0
+        self.accepting = threading.Event()
+        self._closed = threading.Event()
+
+    @property
+    def closed(self) -> bool:
+        return self._closed.is_set()
+
+    def accept(self) -> StdlibConnection:
+        self.accepts += 1
+        self.accepting.set()
+        self._closed.wait()
+        raise OSError("listener closed")
+
+    def close(self) -> None:
+        self._closed.set()
+
+
+def _returns(thread: threading.Thread, loop: StdlibEventLoop) -> bool:
+    """Did ``run()`` return by itself?  Always leaves the loop stopped."""
+    thread.join(timeout=2.0)
+    returned = not thread.is_alive()
+    if not returned:
+        loop.stop()  # clean up so a failing test does not leak a thread
+        thread.join(timeout=2.0)
+    return returned
+
+
+class TestStopIsNeverLost:
+    """A stop() that arrives before run() ends that run (CWE-364)."""
+
+    def test_stop_before_run_returns_without_accepting(self) -> None:
+        loop = StdlibEventLoop()
+        listener: Any = _RecordingListener()
+        loop.stop()
+        srv = _start_loop(loop, listener, EchoHandler(loop))
+
+        assert _returns(srv, loop), "stop() before run() was lost"
+        assert listener.accepts == 0
+        # The same end state as a stop() during a run: the listener is closed.
+        assert listener.closed
+
+    def test_without_stop_run_keeps_accepting(self) -> None:
+        """Negative control: run() does not return on its own."""
+        loop = StdlibEventLoop()
+        listener: Any = _RecordingListener()
+        srv = _start_loop(loop, listener, EchoHandler(loop))
+
+        assert listener.accepting.wait(timeout=2.0)
+        assert srv.is_alive()
+        assert not listener.closed
+        loop.stop()
+        assert _returns(srv, loop)
+
+    def test_an_honoured_stop_does_not_stop_the_next_run(self) -> None:
+        """Negative control: one stop() ends one run(), not every later one."""
+        loop = StdlibEventLoop()
+        first_listener: Any = _RecordingListener()
+        loop.stop()
+        first = _start_loop(loop, first_listener, EchoHandler(loop))
+        assert _returns(first, loop), "stop() before run() was lost"
+
+        listener, port = _make_listener()
+        second = _start_loop(loop, listener, EchoHandler(loop))
+        with _connect(port) as sock:
+            sock.sendall(b"ping")
+            assert _recv_all_timeout(sock, 4) == b"ping"
+        loop.stop()
+        assert _returns(second, loop)
+
+
+# ---------------------------------------------------------------------------
 # 7. StdlibConnection unit tests
 # ---------------------------------------------------------------------------
 

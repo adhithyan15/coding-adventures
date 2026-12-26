@@ -105,6 +105,11 @@ handler = MyHandler(loop)
 loop.run(listener, handler)
 ```
 
+`stop()` can also be called before `run()` starts, for example from a signal
+handler. It stays pending until one `run()` honours it: that run closes its
+listener and returns without accepting. A `stop()` made after a run has
+returned therefore ends the *next* run immediately.
+
 ---
 
 ## Stable interfaces

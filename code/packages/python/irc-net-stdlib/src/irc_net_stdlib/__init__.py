@@ -511,10 +511,9 @@ class StdlibEventLoop:
     """
 
     def __init__(self) -> None:
-        # Whether the event loop is currently running.  Set to True by run(),
-        # False by stop().  Worker threads check this in their outer loop
-        # (though in practice the clean shutdown path is via listener.close()).
-        self._running: bool = False
+        # Stop request.  Set by stop(), checked by the accept loop, and cleared
+        # by run() only as it returns (see "A stop is never lost" in run()).
+        self._stop_event: threading.Event = threading.Event()
 
         # Map from ConnId → Connection for all currently-open connections.
         # Protected by _conns_lock.  Must hold _conns_lock to read or write.
@@ -546,38 +545,52 @@ class StdlibEventLoop:
         :param listener: Bound, listening socket wrapper.
         :param handler: Callback receiver for connection lifecycle events.
         """
-        self._running = True
+        # A stop is never lost (CWE-364).
+        #
+        # A program installs its SIGTERM handler first and calls run() second,
+        # so the signal can arrive in between.  We therefore never reset the
+        # request on the way in.  The order of the next two steps matters:
+        # publish the listener, *then* look for a pending stop.  stop() does
+        # the mirror image (set the request, then look for a listener), so
+        # whichever way the two interleave at least one of them sees the other.
         self._listener = listener
+        if self._stop_event.is_set():
+            # Already told to stop: finish as a stop() during the run would
+            # have, with the listener closed.
+            listener.close()
 
-        # Accept loop: each iteration blocks in listener.accept() until a new
-        # client connects.  When stop() is called it closes the listener socket,
-        # which causes accept() to raise OSError, which we catch to exit.
-        while self._running:
-            try:
-                conn = listener.accept()
-            except OSError:
-                # listener.close() was called by stop() — this is our exit
-                # signal.  Break out of the accept loop.
-                break
+        try:
+            # Accept loop: each iteration blocks in listener.accept() until a new
+            # client connects.  When stop() is called it closes the listener socket,
+            # which causes accept() to raise OSError, which we catch to exit.
+            while not self._stop_event.is_set():
+                try:
+                    conn = listener.accept()
+                except OSError:
+                    # listener.close() was called by stop() — this is our exit
+                    # signal.  Break out of the accept loop.
+                    break
 
-            # Register the connection before spawning the thread, so that
-            # send_to() can find it immediately (even before on_connect fires).
-            with self._conns_lock:
-                self._conns[conn.id] = conn
+                # Register the connection before spawning the thread, so that
+                # send_to() can find it immediately (even before on_connect fires).
+                with self._conns_lock:
+                    self._conns[conn.id] = conn
 
-            # Spawn a daemon thread to service this connection.
-            # daemon=True means this thread will be killed if the process
-            # exits while it is still running (e.g. after run() returns).
-            t = threading.Thread(
-                target=self._worker,
-                args=(conn, handler),
-                daemon=True,
-                name=f"irc-conn-{conn.id}",
-            )
-            t.start()
-
-        # After the accept loop exits, clear the listener reference.
-        self._listener = None
+                # Spawn a daemon thread to service this connection.
+                # daemon=True means this thread will be killed if the process
+                # exits while it is still running (e.g. after run() returns).
+                t = threading.Thread(
+                    target=self._worker,
+                    args=(conn, handler),
+                    daemon=True,
+                    name=f"irc-conn-{conn.id}",
+                )
+                t.start()
+        finally:
+            # The accept loop is over, so drop the listener reference and
+            # mark this run's stop request as used up.
+            self._listener = None
+            self._stop_event.clear()
 
     def stop(self) -> None:
         """Signal the event loop to stop accepting new connections.
@@ -585,11 +598,12 @@ class StdlibEventLoop:
         Safe to call from any thread, including from signal handlers.
         Returns immediately (does not wait for in-flight connections to finish).
 
-        Mechanism: we set _running to False so the accept loop knows to exit,
+        Mechanism: we record the request so the accept loop knows to exit,
         then close the listener socket to unblock the accept() call that may
-        be currently waiting for a new connection.
+        be currently waiting for a new connection.  Calling this before
+        ``run()`` is fine: the request stays pending for the next ``run()``.
         """
-        self._running = False
+        self._stop_event.set()
         if self._listener is not None:
             self._listener.close()
 
