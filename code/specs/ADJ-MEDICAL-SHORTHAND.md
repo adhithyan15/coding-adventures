@@ -129,7 +129,7 @@ manifests that list them were re-pinned. For example
 `synthetic-bootstrap-v1/ARTIFACTS.json` from
 `0de59d4656de43acb283db34c67e4d82b6c8165814e730e9bb4d705d85956a44` to
 `1cfa1ceaf2926b5f343d438b984e79f4d37efa218d444c3feb9e6e9d3ad25a97`.
-`data/adj-trust-resyntax-2026-12-25.tsv` lists old and new digests for every file.
+`data/adj-trust-resyntax-2026-12-25.tsv` lists old and new digests for every rewritten or re-pinned data file.
 Recorded outputs, binary and software hashes, and the digests that replay results
 and revision lineage recorded are those of the original runs. The rewritten
 bundles therefore do not replay as they stand; replay uses the bundle from commit

@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Tests for the label cas_write_gate reads from a clause.
 
 Run: python3 test_cas_write_gate.py   (exits non-zero on failure)
