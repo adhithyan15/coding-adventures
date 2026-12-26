@@ -7,3 +7,9 @@ description = "Build-time source generation for typed state-machine definitions"
 [dependencies]
 state-machine = { path = "../state-machine" }
 state-machine-markup-deserializer = { path = "../state-machine-markup-deserializer" }
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
+state-machine-markup-json-serializer = { path = "../state-machine-markup-json-serializer" }
+state-machine-markup-json-deserializer = { path = "../state-machine-markup-json-deserializer" }
+state-machine-markup-serializer = { path = "../state-machine-markup-serializer" }

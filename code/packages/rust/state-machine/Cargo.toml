@@ -4,5 +4,10 @@ version = "0.1.0"
 edition = "2021"
 description = "State machines from DFA to PDA — the computational models behind parsing and pattern matching"
 
+[features]
+# Without "std" only the `table` module is built (no_std + alloc).
+default = ["std"]
+std = ["dep:directed-graph"]
+
 [dependencies]
-directed-graph = { path = "../directed-graph" }
+directed-graph = { path = "../directed-graph", optional = true }

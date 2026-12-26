@@ -13,6 +13,8 @@ use std::fmt;
 use state_machine::{MachineKind, MatcherDefinition, StateMachineDefinition, TransitionDefinition};
 use state_machine_markup_deserializer::{validate_definition, StateMachineMarkupError};
 
+mod table_source;
+
 /// Errors that can occur before source text is emitted.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StateMachineSourceError {
@@ -30,6 +32,10 @@ pub enum StateMachineSourceError {
     },
     /// A generated Rust identifier would be a reserved word.
     ReservedIdentifier { identifier: String },
+    /// A control name outside the grammar of `state_machine::names`.
+    InvalidName { name: String },
+    /// A control definition failed `state_machine::analysis::check`.
+    Rejected { findings: Vec<String> },
 }
 
 impl fmt::Display for StateMachineSourceError {
@@ -56,6 +62,8 @@ impl fmt::Display for StateMachineSourceError {
                 f,
                 "`{left}` and `{right}` both generate the Rust identifier `{identifier}`"
             ),
+            Self::InvalidName { name } => write!(f, "{name:?} is not an identifier"),
+            Self::Rejected { findings } => write!(f, "{}", findings.join("; ")),
             Self::ReservedIdentifier { identifier } => {
                 write!(f, "`{identifier}` is a reserved Rust identifier")
             }
@@ -88,6 +96,11 @@ impl StateMachineRustSourceCompiler for StateMachineDefinition {
 pub fn to_rust_source(definition: &StateMachineDefinition) -> Result<String> {
     ensure_supported_kind(definition)?;
     validate_definition(definition).map_err(StateMachineSourceError::Validation)?;
+
+    // Control machines become static tables, not run-time constructors.
+    if definition.profile.as_deref() == Some("control/v1") {
+        return table_source::emit(definition);
+    }
 
     let function_stem = rust_identifier(&definition.name)?;
     ensure_function_names_do_not_collide(&function_stem, definition)?;
@@ -574,7 +587,7 @@ fn rust_string_literal(value: &str) -> String {
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
             '\0' => out.push_str("\\0"),
-            ch if ch.is_control() => {
+            ch if ch.is_control() || is_bidi_control(ch) => {
                 out.push_str("\\u{");
                 out.push_str(&format!("{:X}", ch as u32));
                 out.push('}');
@@ -593,7 +606,7 @@ fn comment_text(value: &str) -> String {
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
-            ch if ch.is_control() => {
+            ch if ch.is_control() || is_bidi_control(ch) => {
                 out.push_str("\\u{");
                 out.push_str(&format!("{:X}", ch as u32));
                 out.push('}');
@@ -602,6 +615,15 @@ fn comment_text(value: &str) -> String {
         }
     }
     out
+}
+
+/// The characters that reorder text on screen. rustc refuses them, raw, in
+/// literals and comments, so they are written as `\u{..}` (the same value).
+fn is_bidi_control(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+    )
 }
 
 fn rust_identifier(source: &str) -> Result<String> {
