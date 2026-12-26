@@ -18,6 +18,9 @@ cargo test --locked -q -p coding_adventures_hash_functions --test runtime_capabi
 # operation report `not ok`.  The first (WX-FAULT1) controls attack a Bytes -> U32/U64 result:
 # flip-result-bit XORs the least significant bit of the integer.
 cargo run --locked -q -p coding_adventures_warrant_grammar --example gen_evidence -- --check hash-functions
+# CI-S16 at package level (issue #21974): no allowlisted monkey patches
+# remain in this package, and this scoped run keeps it that way.
+python3 ../../../scripts/monkey_patch_policy.py check --only code/packages/rust/hash-functions
 WARRANT_EVIDENCE_OUT=evidence/test-manifest.json cargo test --locked -q -p coding_adventures_hash_functions --test warrant_evidence
 # Negative controls (WD-HARN1c): each line plants a fault (WARRANT_EVIDENCE_FAULT), aims the
 # generated test target at one cheap claim (WARRANT_EVIDENCE_FILTER) and hands the run to the

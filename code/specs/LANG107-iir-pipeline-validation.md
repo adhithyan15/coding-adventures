@@ -60,6 +60,23 @@ before the VER standard. Four facts show the gap.
 
 The words MUST, MUST NOT and MAY are requirements.
 
+### 1.4 Where checks run (G rules)
+
+Owner's standing rule (2026-12-25): "do not add or remove existing global checks and then move them
+to run locally. We can catch problems or drifts later or add reconciliation step that runs only on
+main runs."
+
+| ID | Rule |
+|---|---|
+| G01 | This spec adds **no** check that runs on every PR. Its heavy and repo-wide checks (ratchets, ledgers, perturbation, the swap drill, Miri additions, fuzz campaigns) run **locally**, through documented scripts `code/scripts/iir-*.sh`. A contributor runs the scripts that apply before pushing. |
+| G02 | Drift is caught by **one** reconciliation job (#22957) that runs only on pushes to `main` and on `workflow_dispatch`. It runs the same scripts, reports on a tracking issue, and never blocks a PR. |
+| G03 | The per-package BUILD tests of a changed package are unaffected. No repo-wide or cross-column campaign is wired into a BUILD file. |
+| G04 | A negative control runs in the same script as the check it controls, so it runs locally and in the main-only job. A script also tests that the job's step which invokes it is present and not commented out. |
+| G05 | Existing heavy, repo-wide every-PR checks move to the same pattern: a local script plus the main-only job. The owner confirmed this on 2026-12-25 for `lang_matrix` (#22957). Per-package BUILD tests stay as they are. |
+
+In this spec, a check that "fails" fails its local script and the main-only job. A missing or skipped
+run is reported as not run, never as passed.
+
 ## 2. The verifier
 
 ### 2.1 Interface
@@ -148,6 +165,9 @@ pub enum VerifyError {
     FallsOffEnd { at: Location },                            // V23
     BadTypeHint { at: Option<Location>, hint: Name },        // V24
     LimitExceeded { at: Option<Location>, limit: LimitId, got: u64, max: u64 }, // V25
+    BadArrayHint { at: Location, hint: Name },               // V26
+    BadTypeTarget { at: Location, target: Name },            // V27
+    BadConstLiteral { at: Location, hint: Name },            // V28
 }
 
 impl VerifyError {
@@ -262,14 +282,15 @@ The registry rows #22812 adds or completes. Operand kinds:
 | `store_reg` `store_mem` | `v, v` | no | yes | yes |
 | `global_load` | `name` | yes | yes | yes |
 | `global_store` | `name, v` | no | yes | yes |
-| `alloc_bytes` | `v*` (0 or 1) | yes | **no** | yes (a stub that returns 0) |
+| `alloc_bytes` | `v` | yes | **no** | yes (a stub that returns 0) |
 | `load_byte` | `v, v` | yes | **no** | yes |
 | `store_byte` | `v, v, v` | no | **no** | yes |
 | `alloc_array` | `v` | yes | yes | yes |
 | `array_len` | `v` | yes | yes | yes |
 | `array_get` | `v, v` | yes | yes | yes |
 | `array_set` | `v, v, v` | no | yes | yes |
-| `alloc` `gc_alloc` | `v*` (0 to 2) | yes | `alloc` only | yes |
+| `alloc` | `v` (0 operands is a deprecated form, LANG83 A2) | yes | yes | yes |
+| `gc_alloc` | `v*` (0 to 2) | yes | **no** | yes |
 | `field_load` `gc_field_load` | `v, v` | yes | `field_load` only | yes |
 | `field_store` `gc_field_store` | `v, v, v` | no | `field_store` only | yes |
 | `is_null` `box` `unbox` | `v` | yes | yes | yes |
@@ -431,6 +452,14 @@ T := "u4" | "u8" | "u16" | "u32" | "u64" | "i8" | "i16" | "i32" | "i64"
 - `polymorphic` is a profiler value for `observed_type`. It is not a valid `type_hint`.
 - `void` is not valid on an instruction that has a `dest`.
 
+**Rules from [LANG83](LANG83-iir-standard-operation-registry.md) amendment A2.**
+
+| ID | Rule |
+|---|---|
+| V26 | The `type_hint` of `alloc_array` is `array<T>`. |
+| V27 | The target `T` of `cast` and `type_assert` is `srcs[1]` (`Operand::Str`) when present, else the `type_hint`. When both are present they are equal. `T` is in A2's list for that op. |
+| V28 | A `const` with a narrow hint (`u4 u8 u16 u32 i8 i16 i32`) has a literal inside that type's range. A `const` with a `ref<…>` hint has no integer literal other than `0`, which means `Null`. |
+
 **Disagreement.** `CONCRETE_TYPES` (`opcodes.rs:93-98`) omits `u4`, which `vm-core` masks
 (`dispatch.rs:213`) and Nib front ends use. The corpus run of
 #22813 may find more hints. Each one is either added here by a spec change or
@@ -468,8 +497,8 @@ There are two stages.
 
 | Stage | Where | Checks |
 |---|---|---|
-| `Portable` | at front-end exit, on what the front end actually emits, and on the output of every pass | V01 to V25 against the registry; `lowered_only` ops and hints are refused (§2.4, §2.9) |
-| `Lowered(column)` | after that column's lowering, before anything consumes the column IIR | V01 to V25 with `lowered_only` forms allowed, plus the column's op-support, feature, type and limit tables |
+| `Portable` | at front-end exit, on what the front end actually emits, and on the output of every pass | V01 to V28 against the registry; `lowered_only` ops and hints are refused (§2.4, §2.9) |
+| `Lowered(column)` | after that column's lowering, before anything consumes the column IIR | V01 to V28 with `lowered_only` forms allowed, plus the column's op-support, feature, type and limit tables |
 
 A consumer MUST verify before its first effect: before running, compiling, emitting or writing
 anything. This is enforced by type, not by call-site obligations. `VerifiedModule` is a typestate
@@ -566,13 +595,14 @@ This applies to every layer of the pipeline, not only `verify`.
 | ID | Rule |
 |---|---|
 | E1 | One closed enum per layer: `DecodeError`, `VerifyError`, `LinkError`, `PassError`, `LowerError` (one per back end), `VmError`, `JitError`, `AotError`, `SemError`,
-`EngineError` (the `IirEngine` boundary; engine-neutral, see E8). No `Custom(String)`, `Other`, `Box<dyn Error>`, `Vec<String>` or newtype-over-`String` variants. Today's offenders include `VMError::Custom` (`vm-core/src/errors.rs:118`), `DeserialiseError(String)` (`serialise.rs:398`) and `validate() -> Vec<String>` (`module.rs:399`). |
+`EngineError` (the `IirEngine` boundary; engine-neutral, see E8). The native JIT tier (LANG109) adds `SealError`, `CodeMemoryError`, `EntryError` and `TierRefusal`; its lowering errors are the back ends' `LowerError`, not `JitError`. No `Custom(String)`, `Other`, `Box<dyn Error>`, `Vec<String>` or newtype-over-`String` variants. Today's offenders include `VMError::Custom` (`vm-core/src/errors.rs:118`), `DeserialiseError(String)` (`serialise.rs:398`) and `validate() -> Vec<String>` (`module.rs:399`). |
 | E2 | Every variant carries `at: Location { function, index, op }`, optional only for module-level errors, and the offending values as typed fields, not pre-formatted text. |
 | E3 | `Display` is two sentences: what happened, with the values, then the likely cause. Example: "add overflowed i8: 100 + 100 = 200 is outside -128..=127. Use int_add_wrap if wrapping is intended." |
-| E4 | `fn code(&self) -> ErrorCode`: stable, append-only, in the form `IIR-<L><nnn>` (for example `IIR-V022`, `IIR-T005`), where `<L>` is a layer letter. One table lives in `interpreter-ir`. Codes that cross `IirEngine` use the engine-neutral letter `E` (E8). A test checks that codes are unique and that every variant has a message. |
+| E4 | `fn code(&self) -> ErrorCode`: stable, append-only, in the form `IIR-<L><nnn>` (for example `IIR-V022`, `IIR-T005`), where `<L>` is a layer letter. One table lives in `interpreter-ir`. The native tier's letters are `L` for every back end's `LowerError` variant (one number space), `Z` for `SealError`, `C` for `CodeMemoryError`, `N` for `EntryError` and `R` for `TierRefusal`. Codes that cross `IirEngine` use the engine-neutral letter `E` (E8). A test checks that codes are unique and that every variant has a message. |
 | E5 | `fn trap_kind(&self) -> Option<TrapKind>`. Only program faults map to trap kinds. Budget, depth, host and internal-invariant errors return `None` and are their own variants: `StepBudgetExceeded`, `CallDepthExceeded`, `OutOfMemory`, `Host(..)`, `Internal(InvariantId)`. These are layer variants; at the `IirEngine` boundary a budget is an `Ending` (§3.2) and an internal failure is neutral (E8). |
-| E6 | A shrink-only ratchet counts stringly variants per crate. |
+| E6 | A shrink-only ratchet counts stringly variants per crate. It runs as G01 says. |
 | E7 | **Cross-column surface.** The trap **kind** is mandatory in every column. Through `IirEngine` it is **only** in `Outcome` (`Ending::Trapped`, §3.2): an engine MUST NOT write a `trap:` line, or any other report of a trap, to the `Host`. The **driver** (the composition root) prints the human line `trap: <kind>` to stderr from `Outcome`. A compiled artifact has no driver, so it reports through its column's LANG83 channel: it prints its own stderr line `trap: <kind>` through its runtime's output interface (§6.2), or uses the JVM/CLR exception message, the BEAM atom or the Wasm `__trap` id. The location is mandatory in the VM, JIT and oracle, and optional in AOT columns. |
+| E7a | **Budget endings in a compiled artifact.** An artifact that ends by a budget rather than a trap (`HeapLimitExceeded`, `OutOfFuel`, `CallDepthExceeded`) prints `ending: <Ending>` to stderr through the same channel, and never a `trap:` line. A column's strict parser recognises `trap: <kind>` and `ending: <Ending>`; any other final report is `crash`. The line is removed from the compared stderr in both cases. Exit status is not compared. |
 | E8 | **Engine-neutral boundary.** `EngineError`, `Outcome` and their codes come from one engine-neutral table in `interpreter-ir`. A layer-specific error or code (`VmError`, `JitError`, `Internal`) never crosses `IirEngine`: the engine maps it to a neutral one. The `Location` and value fields of an error are **diagnostics**: they are unspecified, and they change under optimization. Nothing compares them across engines. |
 | E9 | **Diagnostics stay at the root.** The diagnostics interface is readable only by composition roots and per-engine tests. No test under the swap drill (LANG108 §8.4) asserts on it, and an engine MAY return nothing. No `Host` builtin and no diagnostic exposes an engine's identity to a program. |
 
@@ -714,14 +744,14 @@ text; this section restates it.
   until an unsigned family exists. No front end emits `"u64"`.
 - **`div` and `mod`.** `div`: a zero divisor raises `Trap.DivZero`; `MIN / -1`, or any quotient
   outside `T`, raises `Trap.Overflow`. `mod`: zero raises `Trap.DivZero`; `MIN mod -1` is 0. This
-  matches `i64_div_floor` and `i64_mod_floor`.
+  matches `i64_div_floor` and `i64_mod_floor`. A `mod` result outside `T` raises `Trap.Overflow` (LANG83 A2).
 - **Shifts.** `shl`: an amount outside `0..=N-1` raises `Trap.Overflow`, and so does a result
-  outside `T`. `shr`: the same amount rule; it is an arithmetic shift of the 64-bit value. For
-  unsigned narrow types this equals a logical shift **only if the operand is in `T`'s range**. That is the narrow-range invariant, which LANG83
-  A2 (#22861) will define: producing ops trap or wrap, and values entering a function (parameters,
-  loads, call results, `io_in`) are range-checked. `verify` cannot prove it. Until A2 merges, an
-  out-of-range operand to any narrow-hinted op is
-  `SemError::Undefined { case: NarrowOperandOutOfRange }` in the oracle.
+  outside `T`. `shr`: the same amount rule; it is an arithmetic shift of the exact value, and a
+  result outside `T` raises `Trap.Overflow`.
+- **Narrow ranges.** LANG83 A2 is the normative text for the narrow-range invariant: every narrow
+  definition is in range (checked, trapping or reducing as the op says), and every op reads its
+  operands as their exact values. So no operand is undefined, whatever the hint. `verify` proves only
+  the `const` case (V28).
 - **Wrap ops.** `add_wrap` would be an illegal name: LANG83's naming rule and `DISPATCH_PREFIXES`
   (`op_registry.rs:540`) would make native back ends read it as `add` with type suffix `wrap`. Each
   `int_*_wrap` op reduces its result modulo 2^N, zero-extending unsigned results and sign-extending
@@ -744,8 +774,7 @@ text; this section restates it.
 | shifts | one unsigned compare, `amt >u N-1` |
 
 **The oracle** computes in `i128` and range-checks against `T`, a different method from every back
-end. `SemError::Undefined` applies to these cases only as stated under
-Shifts.
+end. No case here is `SemError::Undefined`.
 
 **No configuration-dependent masking.** `VMCore::u8_wrap` and `with_u8_wrap` ("Tetrad mode",
 `vm-core/src/core.rs:94`, `:361`) are removed. A module's meaning must not depend on VM
@@ -760,7 +789,7 @@ amounts to 0..63 (`handle_shl`, `handle_shr`) and wraps `MIN / -1` in `div`.
 ### 3.6 Traps
 
 The oracle raises exactly the closed table of LANG83: `Trap.Bounds`, `Trap.Null`, `Trap.DivZero`,
-`Trap.ConvRange`, `Trap.Overflow`, `Trap.User`, `Trap.Unbound`. Output written before a trap is part
+`Trap.ConvRange`, `Trap.Overflow`, `Trap.User`, `Trap.Unbound`, `Trap.Type` (LANG83 A2). Output written before a trap is part
 of the outcome.
 
 **Disagreement.** LANG83 and `opcodes::trap_kinds` say `unbox` traps `Trap.Null`. `vm-core` maps
@@ -786,7 +815,7 @@ fix is tested in `vm-core`, not against the oracle.
    reason recorded.
 2. **Mutation controls.** For each op, the crate has a named mutant (a test build option passed as a
    parameter, never a global) that changes that op's meaning. At least one test MUST fail for every
-   mutant. A surviving mutant fails CI.
+   mutant. A surviving mutant fails the crate's own tests (G03); a repo-wide mutation campaign runs as G01 says.
 3. Edge tables (`MIN`, `MAX`, `-1`, `0`, NaN, `-0.0`, empty string) are written by hand from LANG83.
 4. When every column disagrees with the oracle in the same way, that is a finding to investigate,
    not proof that the oracle is wrong.
@@ -800,21 +829,22 @@ Each op the oracle runs names the text it is written from. An op with **no norma
 |---|---|---|
 | `const`, `add sub mul div mod neg` | LANG01 "Arithmetic"; LANG83 A1 | defined |
 | `and or xor not` | LANG01 "Bitwise"; `LANG-FULL-IMPLEMENTATION.md` E2 for narrow widths | defined |
-| `shl shr`, `int_*_wrap`, `i64_*_overflows` | LANG01 "Bitwise"; LANG83 A1 | defined |
+| `shl shr`, `int_*_wrap`, `i64_*_overflows` | LANG01 "Bitwise"; LANG83 A1, A2 (narrow ranges) | defined |
 | `cmp_*` | LANG01 "Comparison"; LANG83 "Families" | defined |
 | `jmp jmp_if_* label ret ret_void call` | LANG01 "Control flow", "Function calls"; V15 to V23 | defined |
 | other registry ops (`i64_*`, `f64_*`, conversions, `str_*`, `print_str`, `trap`, `dyn_*`) and registry builtins | LANG83 | defined |
 | `alloc_closure` `call_closure` | `LANG34-closures.md` | defined; **required before the lift** |
-| cells: `alloc` `field_load` `field_store` `is_null` | none | `Unsupported`; **a spec PR is required before the lift** |
-| `mov` | none | `Unsupported` |
-| `load_mem` `store_mem`, `io_in` `io_out`, `cast`, `type_assert` | LANG01 lists the operand shape only | `Unsupported` |
+| cells: `alloc` `field_load` `field_store` `is_null` | LANG83 A2 "Cells" | defined; **required before the lift** |
+| `mov` | LANG83 A2 "`mov`" | defined |
+| `load_mem` `store_mem`, `io_in` `io_out`, `cast`, `type_assert` | LANG83 A2 "Byte memory", "Ports", "`cast`", "`type_assert`" | defined |
 | lowered-only forms (§2.4): `gc_*`, `safepoint`, `box`, `unbox`, `load_reg` `store_reg` | not portable IIR | never reach the oracle |
-| `alloc_bytes` `load_byte` `store_byte` (`vm-core`'s `alloc_bytes` is a stub that returns 0) | none | `Unsupported` |
-| `alloc_array` `array_*` | `lang-full-e5-arrays.md`, to be cited in a spec PR | `Unsupported` until then |
-| `global_load` `global_store` | `lang-full-e6-globals.md`, to be cited in a spec PR | `Unsupported` until then |
+| `alloc_bytes` `load_byte` `store_byte` | LANG83 A2 "Byte memory" | defined |
+| `alloc_array` `array_*` | LANG83 A2 "Arrays" | defined |
+| `global_load` `global_store` | LANG83 A2 "Globals" | defined |
 
-The `Unsupported` rows are gaps the harness reports. #22861 (LANG83 A2) closes them, and is a lift
-condition (§9).
+An op with no row here is `Unsupported`, a gap the harness reports. LANG83 A2 (#22861) is the source
+for the data ops above, and is a lift condition (§9). Where `vm-core` differs from A2 is tracked in
+#22978.
 
 ## 4. Conformance ledger
 
@@ -826,6 +856,9 @@ columns lower it and call `lower_verify`. The corpus is the `op_conformance` cas
 
 A runner returns failure as data. It never panics on a column failure.
 
+The full harness is run by `code/scripts/iir-conformance.sh` and by the main-only job, not by
+`lang-aot`'s BUILD (G01 to G03).
+
 The column list is data (§1.3). Adding a column adds a row of capability, type and limit tables; it
 does not change the harness rules.
 
@@ -833,7 +866,8 @@ does not change the harness rules.
 schedule, JIT off/on/eager, hash seeds, register renaming (the canonical digest is unchanged),
 allocation order, how output writes are chunked and interleaved, which conforming engine runs, and
 the optimizer pipeline (#22866). A cell holds one
-class, which must be the same under every perturbation.
+class, which must be the same under every perturbation. Perturbation runs and the swap drill (LANG108
+§8.4) run as G01 and G02 say.
 
 ### 4.2 Schema
 
@@ -879,6 +913,12 @@ The tool is `interpreter-ir::canon` (new): `canonicalise(&IIRModule) -> IIRModul
 - Values carry a type prefix (`i64:`, `f64:` with the bit pattern, `bool:`, `str:` in hex).
 - `detail` is a **closed, normalised vocabulary** defined by the harness (for example `host-panic`,
   `signal`, `timeout`, `unparsed-trap`). Free panic text would break byte determinism.
+- **Native columns (LANG109 NJ44).** Simulated native results are columns named
+  `native-jit/<target>` and `native-aot/<target>`, where `<target>` is `x86_64-sysv`, `x86_64-ms`,
+  `aarch64-linux` or `aarch64-macos`. A cell of these columns also has `evidence`: `sim-checked` or
+  `sim-unchecked`. It comes from the committed table of targets (LANG109 NJ22), not from the host,
+  so the ledger bytes do not depend on where it was regenerated. Hardware results go in the
+  main-only job's report, not in the committed ledger.
 - **Bool rule.** `Bool(b)` equals `Int(b)` only for the `dest` of `cmp_*`, `str_eq` and `is_null`.
 
 ### 4.3 Full-width observation
@@ -909,6 +949,7 @@ Reused from `nib_conformance/ledger.rs`:
 | `refused-wrong-reason` | refused, but for another reason |
 | `accepted-but-should-refuse` | a column accepted a module it must refuse |
 | `not-run (tool missing: X)` | the host lacks the toolchain |
+| `not-reached` | (native columns, LANG109) the simulator could not model the run, or the diagnostics do not show that native code ran. It is never a pass, and like any failing cell it carries an issue (§4.5) |
 
 A cell compares `(ending, kind, stdout, stderr)` only, never exit codes. `stdout` and `stderr` are
 compared separately; their interleaving and write chunking are unspecified. A returned value is
@@ -925,10 +966,12 @@ observable contract. They are per-engine checks, outside the swap drill (§2.13 
   also fails until it is recorded.
 - Every cell that is not `pass` or `refused-ok` carries at least one issue number, except `not-run`.
   A failing cell with no issue fails the check.
-- `not-run` cells are left out of the comparison and print `SKIP`. CI names the columns that MUST
-  run, and fails if one did not.
+- `not-run` cells are left out of the comparison and print `SKIP`. The script and the
+  main-only job name the columns that MUST run, and fail if one did not.
 - No cell is ignored or quarantined. Removing a program needs a reason in the PR.
 - Regenerating twice gives identical bytes.
+- The check runs locally before pushing, and again in the main-only job, which reports drift (G01,
+  G02).
 
 Defect links follow `nib_conformance/defects.rs`: explicit rules, and every unexplained failure is
 reported as `NEW`.
@@ -959,6 +1002,9 @@ the fault model (§7), where the input is valid and the layers below fail.
 
 The fuzz engine these targets run on must catch panics and enforce step, allocation and time
 budgets (#22830).
+
+Fuzz campaigns run through `code/scripts/iir-fuzz.sh` and the main-only job (G01). Short, fixed-seed
+regression tests of one package stay in that package's BUILD (G03).
 
 H04 includes a known gap: versions before 1.3 accept trailing bytes (`serialise.rs`, the
 `str_max_bytes` match). #22817 decides whether to refuse them by filing an issue.
@@ -999,11 +1045,11 @@ dedicated platform layer behind an interface.
 | PI05 | One narrow trait per facility, shaped by what the consumer needs. No single `Platform` object is passed around. |
 | PI06 | Each crate declares its needs in `required_capabilities.json`, and the interfaces are **generated** from it (rule 17). A hand-written trait is recorded as an explicit generation gap. Grants are scoped (rules 18 and 19). |
 | PI07 | Every operation returns a typed error. No interface method panics on a platform failure. |
-| PI08 | Each interface has a fake that accepts a fault plan (§7.3). Fakes live in separate `*-testkit` crates that appear only under `[dev-dependencies]`, and a manifest test enforces this. No fake is reachable from a shipped artifact (VER00 §6.1). |
+| PI08 | Each interface has a fake that accepts a fault plan (§7.3). Fakes live in separate `*-testkit` crates that appear only under `[dev-dependencies]`, and a manifest check enforces this (G01). No fake is reachable from a shipped artifact (VER00 §6.1). |
 | PI09 | Supporting a new OS or CPU means adding one implementation per interface and wiring it at the boundary. A change to core logic is a defect in the interface. |
-| PI10 | A shrink-only ratchet counts PI01 and PI02 violations per crate. A change that lowers a count lowers the recorded number. No count may rise. The count is lexical, so it is a **no-growth ratchet, not proof of absence**. |
+| PI10 | A shrink-only ratchet counts PI01 and PI02 violations per crate. A change that lowers a count lowers the recorded number. No count may rise. The count is lexical, so it is a **no-growth ratchet, not proof of absence**. It runs as G01 says. |
 | PI11 | No interface takes a path (VER00 §8.6.4, VER38 §4.2). Resources are handles. For toolchains the interface is `NativeLinker::link(LinkRequest) -> bytes`, not a generic tool runner. |
-| PI12 | `BlockSource`, `CodeMemory` and `StackBounds` are `unsafe trait`s. A fault fake may only fail or delegate (for example `FailNth<B>`). |
+| PI12 | `BlockSource`, `CodeMemory` and `StackBounds` are `unsafe trait`s, and so are the native tier's `NativeEntry`, `SlotTable`, `NativeStackMemory` and per-OS raw-call traits (LANG109 §6). A fault fake may only fail or delegate (for example `FailNth<B>`). A scripted or simulated implementation, which returns results of its own, is not a fail-or-delegate fault fake. |
 
 Choosing a *code generation target* is data, not a `cfg`. Emitting x86-64 bytes on an ARM host needs
 no interface.
@@ -1017,7 +1063,7 @@ Scope includes `twig-aot`: its linker, runtime and in-process-exec surfaces.
 | native linking (`ld`, `xcrun`, `cc`, Windows linkers) | `NativeLinker` (#22848) | `twig-aot/src/lib.rs:1058`, `:1096`, `:2443`, `:2569-2663`. clang, java, dotnet and erl are spawned by tests only |
 | artifacts and sources | path-free `FileStore` / artifact sink over handles (#22849) | `lang-aot/src/lib.rs` `compile_file_to_*` |
 | clocks and timers | `MonotonicClock` (#22853) | `jit-core/src/core.rs:424`; `aot-core/src/core.rs:131` |
-| **executable memory** (its own capability category, not `ffi`): mmap/mprotect, `VirtualAlloc`, instruction-cache flush | `CodeMemory` (#22850) | `jit-loader-macos/src/lib.rs:95`, `:111`, `:208`; `twig-aot/src/lib.rs:745-829`, which has no icache flush (#22843) |
+| **executable memory** (its own capability category, not `ffi`): mmap/mprotect, `VirtualAlloc`, instruction-cache flush; it also covers the native tier's **native stacks** (LANG109 NJ08), under one byte quota | `CodeMemory` (#22850), `NativeStackMemory` | `jit-loader-macos/src/lib.rs:95`, `:111`, `:208`; `twig-aot/src/lib.rs:745-829`, which has no icache flush (#22843) |
 | raw heap memory | `BlockSource` (#22845) | `gc-core/src/flat_heap.rs:71` (`std::alloc`) |
 | stack bounds | `StackBounds` (#22852) | `gc-core-capi` |
 | signals and exceptions | `FaultSignals` | native trap paths in the linked runtimes |
@@ -1050,12 +1096,58 @@ The audit and interface proposal are on **#22825**. The slices are:
 
 Rules for the migration:
 
-1. The ratchet (PI10) lands first, modelled on `monkey_patch_policy.py`, with a negative control: an
+1. The ratchet (PI10) lands first, run by `code/scripts/iir-ratchets.sh` and the main-only job, modelled on `monkey_patch_policy.py`, with a negative control: an
    added `Command::new` fails it.
 2. Move one facility at a time. Each move lowers the ratchet and adds no behaviour change.
 
 The fault seams of #22819 MUST use these interfaces. A facility gets one interface, not one for
 platform support and another for faults.
+
+### 6.4 Unsafe isolation (UI rules)
+
+Owner rule (2026-12-25, #22954): "unsafe code is kept away from safe code in their own crates. I
+assume JIT compilation requires unsafe code. But even the unsafe code should remain behind interfaces
+and we should be able to inject faults and other things into that interface so that the code that
+relies on the unsafe code is designed to handle all the faults from the beginning."
+
+These rules extend the platform rules (§6.1) from OS calls to all `unsafe` code, and give the fault
+model (§7) its seams. They apply to every crate in the pipeline: the core crates, the JIT, AOT, the
+back ends, `iir-semantics`, the harnesses and the `*-iir-compiler` front ends.
+
+| ID | Rule |
+|---|---|
+| UI01 | `unsafe` (blocks, `fn`, `impl`, `trait`, `#[unsafe(..)]` attributes) appears only in small, dedicated crates named on a committed allowlist: executable memory, raw heap blocks, FFI shims, the native-entry trampoline and the like. Each entry states the purpose and the interface. |
+| UI02 | Every other crate in scope has `#![forbid(unsafe_code)]` in each target root, or `unsafe_code = "forbid"` under `[lints.rust]`, which covers all targets. Tests are included: a test that needs `unsafe` belongs to an allowlisted crate or uses a safe helper from one. |
+| UI03 | An unsafe crate exposes a narrow interface (one trait per facility, PI05). Methods are safe where possible, and a safe function is sound for **every** input: it never runs unchecked bytes and never relies on who produced a value (a front end, a pass). An `unsafe trait` is used only where the obligation sits with the implementor, as for `BlockSource`, `CodeMemory` and `StackBounds` (PI12). |
+| UI04 | Safety contracts are written down: `# Safety` on each `unsafe fn` and `unsafe trait`, `// SAFETY:` on each block and `impl`. `unsafe_op_in_unsafe_fn` is denied, so no operation hides in an `unsafe fn` body. |
+| UI05 | Consumers receive the interface by injection, with **no default** (PI03, PI04). |
+| UI06 | Each interface ships with its fault-injecting fake, and consumers are tested against it from their first version. The fake may only fail or delegate (`FailNth<B>`, PI08, PI12), so it needs no unsound behaviour to inject a fault. The fault fake is this fail-or-delegate one. Other test implementations, such as scripted or simulated ones, MAY sit beside it, but they do not replace it. An interface without a fake, or a consumer without fault tests, is not done. |
+| UI07 | Every fault becomes a typed error (§2.13) or a reported fallback (§7.1): never a panic, a hang or UB. Every fallible operation on the interface is a fault-plan point with a `SeamId` (§7.3), a ledger cell (§7.6) and a negative control (§7.7). |
+| UI08 | Every unsafe crate runs under Miri, through `code/scripts/iir-miri.sh` and the main-only job (G01). Additions such as `gc-core` go there, **not** into the every-PR `miri-blocking` job (G05). OS-facing parts sit behind a small internal interface with a mock OS layer, so the logic above the system call runs under Miri. What Miri cannot run (inline assembly, real system calls, foreign code) is listed per crate and reported as not covered, never as passed. |
+| UI09 | Every change to an allowlisted crate gets its own security review. Each such crate has a recorded line-coverage floor of at least 95%, which may rise and never falls. |
+| UI10 | **Allowlist ratchet.** The allowlist only shrinks; an addition needs review. A temporary entry names its migration issue. Negative control: `unsafe` added to a crate that is not listed fails the check. |
+| UI11 | **Forbid ratchet.** Every crate in scope that is not listed carries the UI02 setting. Negative control: removing it from one crate fails the check. |
+| UI12 | **Site-count ratchet.** Each listed crate has a recorded count of unsafe sites, tests included. A change that lowers a count lowers the record; no count rises. The count is lexical, so it is a no-growth ratchet, not proof of soundness. Negative control: one added `unsafe` block fails the check. |
+
+The three UI ratchets and their controls run through `code/scripts/iir-ratchets.sh` and the
+main-only job (G01, G02, G04).
+
+The interfaces of §6.2 are the first of these seams:
+
+| Unsafe facility | Interface | Fault seam |
+|---|---|---|
+| raw heap blocks | `BlockSource` | F01 |
+| executable memory | `CodeMemory` | F05 |
+| native entry (LANG109) | `NativeEntry`, `SlotTable` | F05; F04 inside native code |
+| native stack (LANG109) | `NativeStackMemory` | F05 |
+| stack bounds and stack scan | `StackBounds` | F01, F02 |
+
+A facility gets one interface (§6.3). Where unsafe code has no row here (FFI shims, tagged-pointer
+heap access), the change that isolates it defines the interface under UI03 to UI07.
+
+C sources linked into artifacts are outside the Rust lint. They stay behind `twig_host.h` (§6.2), and
+the ratchets MUST NOT report them as checked. The per-crate inventory, the recommended crate splits
+and the proposed ratchet seeds are on #22954.
 
 ## 7. Fault model
 
@@ -1086,7 +1178,7 @@ output is not re-run in the interpreter.
 | F02 | GC schedule | a `GcSchedule` policy | collect at every safepoint; force moving collection; finalizer fails or resurrects | masked: same result as the oracle |
 | F03 | host capabilities used by builtins | `ProgramOutput`, `FileStore`, `Environment` | write error, short write, short read, EOF, interrupted | typed error; EOF as the builtin documents it |
 | F04 | clock and step budget | `MonotonicClock`, a `StepBudget` | expire at instruction N, inside a call, inside a protected region; clock jumps | typed budget error; frames unwound |
-| F05 | JIT compile and deopt | the `jit-core` backend trait; `CodeMemory` | refuse, fail part-way, fail to map or protect memory, fail every guard | reported fallback with a reason; or typed error |
+| F05 | JIT compile and deopt | the `jit-core` backend trait; `CodeMemory`; for the native tier also sealing, `NativeStackMemory` and `NativeEntry` (LANG109) | refuse, fail part-way, fail to map or protect memory or a native stack, fail to publish or enter, fail every guard | reported fallback with a reason; or typed error |
 | F06 | AOT toolchains | `NativeLinker`, `FileStore` | tool missing, crashes, non-zero exit, killed, times out, partial or empty output, linker failure | typed error naming the tool and stage; no artifact left that looks complete |
 | F07 | reading module bytes | `FileStore` | read errors and short reads before decode (truncation and bit flips are H02 and H03, §5) | typed read or decode error |
 | F08 | `vm-concurrency` | `TaskExecutor`, the scheduler's choice function, `MonotonicClock` | task trap or typed error, cancel at every suspension point, starvation, reordered wake-ups | typed error in the joining task; siblings and channels consistent; no lost wake-up |
@@ -1121,8 +1213,10 @@ pub struct Fault { pub seam: SeamId, pub at: u64, pub effect: Effect }
 ```
 
 `SeamId` is a closed enum with one value per injected operation (for example `BlockAlloc`,
-`OutputWrite`, `CodeInstall`, `Link`). `Effect` is a closed enum of the failures a seam's contract
-can return (for example `Fail(ErrorCode)`, `Short(n)`, `Expire`). **v1 fault plans inject a single
+`OutputWrite`, `CodeReserve`, `CodeCommit`, `CodeRelease`, `CodeSeal`, `NativeStackMap`,
+`NativePublish`, `NativeEnter`, `Link`). The seven code and native names replace the single
+`CodeInstall` seam (LANG109 §13). `Effect` is a closed enum of the failures a seam's contract can
+return (for example `Fail(ErrorCode)`, `Short(n)`, `Expire`). **v1 fault plans inject a single
 fault.**
 
 The runner (#22820) does this for each corpus program:
@@ -1170,7 +1264,7 @@ I06 matters because `vm-core` keeps `globals`, `memory`, `arrays` and the heap a
 
 ### 7.6 Fault ledger
 
-`iir-fault-results.json`, with the same rules as §4.5 (two-way ratchet, issue links, deterministic
+`iir-fault-results.json`, with the same rules as §4.5 (two-way ratchet, issue links, run as G01 says, deterministic
 bytes).
 
 ```json
@@ -1210,6 +1304,9 @@ that shows the ledger turns red (#22821). Examples:
 
 A seam without a control is not counted as tested.
 
+The fault plans, the ledger and these controls run through `code/scripts/iir-faults.sh` and the
+main-only job (G01, G04).
+
 ### 7.8 Relation to VER E2
 
 VER00 §6 describes a simulated host with fault plans, and §6.4 puts chaos injection in the
@@ -1239,7 +1336,7 @@ Triage flow:
 3. Link it under "Findings" on #22579, in rank order.
 4. Add it to the ledger cell that shows it.
 5. A P0 is taken before any other work in this effort.
-6. A fix adds a test that fails without it, and updates the ledger in the same PR. One PR closes one
+6. A fix adds a test that fails without it, and updates the ledger (regenerated locally, G01) in the same PR. One PR closes one
    issue.
 
 ## 9. Pause and pause-lift
@@ -1258,7 +1355,8 @@ features. A new op, type or trap kind is a new feature.
 **The pause lifts when all of these hold:**
 
 1. Every entry point of §2.11 requires or builds a `VerifiedModule`.
-2. The conformance ledger (§4) and the fault ledger (§7.6) run in CI.
+2. The conformance ledger (§4) and the fault ledger (§7.6) are reproduced by their local scripts
+   and are green in the main-only reconciliation job (G02).
 3. No P0 is open.
 4. Every P1 is fixed, or has a recorded owner decision.
 5. The oracle covers closures and cells (§3.1).
@@ -1270,7 +1368,8 @@ Reserved (`experimental`) ops and their ledger cells are outside this count.
 The owner confirms the lift on #22579.
 
 The platform-interface migration (§6.3) is required work. Completing it is not a lift condition
-(§10, Q10). But before the lift the ratchet MUST run in CI, and every seam used by F01 to F06 MUST
+(§10, Q10). But before the lift the ratchet MUST run from its local
+script and be green in the main-only job, and every seam used by F01 to F06 MUST
 already be an injected interface.
 
 ## 10. Decisions
@@ -1289,7 +1388,7 @@ independent review; the owner may override** it.
 | Q7 | Ceilings? | Accept the proposed ceilings; also bound type-hint length to 4,096 and parameters to 65,536. Check against the corpus. | default |
 | Q8 | Are `twig-aot` and the linked C runtimes in scope? | Yes. | default |
 | Q9 | Production defaults (#22819) or rule 17? | Rule 17 / PI03 wins for platform facilities. Policies may have defaults. | default |
-| Q10 | Must the platform-interface migration finish before the pause lifts? | No, but the ratchet must be in CI and every seam in F01 to F06 must already be an injected interface. | default |
+| Q10 | Must the platform-interface migration finish before the pause lifts? | No, but the ratchet must run locally and be green in the main-only job, and every seam in F01 to F06 must already be an injected interface. | default |
 | Q11 | A checksum on the module format? | Not for now. Record the gap. | default |
 
 ## 11. Delivery map
@@ -1298,7 +1397,7 @@ independent review; the owner may override** it.
 |---|---|---|
 | 0 spec | #22807 | this document |
 | 1 measure | #22808 | confirm suspected defects |
-| 1 | #22809 | Miri on `gc-core`, `vm-core`, `dynval-runtime` |
+| 1 | #22809 | Miri on `gc-core`, `vm-core`, `dynval-runtime`, in the local script and the main-only job (G01) |
 | 1 | #22810 | gate audit |
 | 1 | #22811 | baseline run of `lang_matrix`, `op_conformance`, `nib_conformance` |
 | 2 verifier | #22812 | `interpreter-ir::verify()` and the registry move (§2) |
@@ -1315,6 +1414,8 @@ independent review; the owner may override** it.
 | 5 | #22818 | GC hostile tests |
 | platform | #22825 | audit and interface proposal (§6) |
 | platform | #22842, #22843, #22845 to #22853 | PI-0 to PI-10 (§6.3) |
+| checks | #22957 | the main-only reconciliation job; `lang_matrix` leaves per-PR CI (§1.4) |
+| unsafe | #22954 | unsafe isolation: inventory, the three UI ratchets, crate splits (§6.4) |
 | fault | #22819 | seams (§7.2) |
 | fault | #22820 | fault-plan runner and ledger (§7.3, §7.6) |
 | fault | #22821 | negative controls (§7.7) |
