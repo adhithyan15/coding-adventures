@@ -12,7 +12,8 @@ made it longer.
 Commit finished work until it is PR-ready (tests, BUILD, security review
 recorded against an exact SHA), then push the branch without a PR and stack
 dependent work on it. A branch push starts no CI (`ci_push_triggers.py` keeps
-it so); push one branch per `git push`. Unreviewed WIP stays local. Only
+it so); run that check in the branch's worktree before every push, and push
+one branch per `git push`. Unreviewed WIP stays local. Only
 opening a PR, or pushing to a branch that has one, waits for the gate. Open PRs
 oldest base first:
 
