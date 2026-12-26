@@ -11,7 +11,8 @@
 //! ```
 //!
 //! A run ends at the step limit, at `HLT`, at an undefined byte (both oracles must refuse with
-//! `UnknownOpcode` and leave their state alone) or where no oracle votes. A step on which only
+//! `UnknownOpcode` and leave their state alone) or where no oracle votes (a two-byte
+//! instruction at `0xFFF`: the model's step is then checked against the spec's rule). A step on which only
 //! one oracle can vote is counted as such and never reported as agreement.
 //!
 //! **Vacuity guards** fail the run if any counter that shows the fuzz exercised something is
@@ -22,9 +23,10 @@
 //!
 //! | variable | effect |
 //! |---|---|
-//! | `INGOT4X_FUZZ_CASES` | number of cases (values below 512 are raised to 512) |
+//! | `INGOT4X_FUZZ_CASES` | number of cases (512 to 1,000,000; smaller values are raised to 512) |
+//! | `INGOT4X_FUZZ_UNBOUNDED` | `1` allows more than 1,000,000 cases |
 //! | `INGOT4X_FUZZ_SEED` | the seed (decimal or `0x` hex) |
-//! | `INGOT4X_FUZZ_CASE` | replay one case only (vacuity guards are then skipped) |
+//! | `INGOT4X_FUZZ_CASE` | replay one case only, below the case count (vacuity guards are then skipped; at least one step must be agreed) |
 
 mod common;
 
@@ -38,6 +40,8 @@ use intel4004_simulator::Intel4004Error;
 const SEED: u64 = 0x1_4004_0001;
 /// The floor of the spec (and the CI size).
 const CASES: u64 = 512;
+/// The ceiling on `INGOT4X_FUZZ_CASES` without `INGOT4X_FUZZ_UNBOUNDED=1`.
+const MAX_CASES: u64 = 1_000_000;
 /// One step limit for all three machines.
 const STEP_LIMIT: u32 = 256;
 /// The page-end offsets a `JCN`, `ISZ`, `JIN` or `FIN` is planted at.
@@ -129,7 +133,7 @@ struct Counters {
     ends_at_fff: u64,
     /// Steps judged by one oracle only (the behavioural one can no longer fetch).
     single_oracle_steps: u64,
-    /// Two-byte instructions at 0xFFF, which only the model runs.
+    /// Two-byte instructions at 0xFFF: the oracles refuse, only the model runs them.
     model_only_refusals: u64,
     /// Cases on which at least one oracle voted at least once.
     admitted: u64,
@@ -222,6 +226,65 @@ impl Counters {
     }
 }
 
+// ------------------------------------------------------------- the model-only wrap rule --
+
+/// What spec sections 5 and 9.1 say a two-byte instruction at `0xFFF` does: no oracle can
+/// vote on it, so the rule is restated here. The second byte is `ROM[(0xFFF + 1) mod 4096]`,
+/// and "the page of pc + 2" is page 0.
+fn wrapped_two_byte(before: System, byte0: u8, byte1: u8) -> System {
+    let mut s = before;
+    let a = &mut s.core.arch;
+    let low = byte0 & 0xF;
+    let (absolute, in_page_0) = (u16::from(low) << 8 | u16::from(byte1), u16::from(byte1));
+    let next = 0x001; // (0xFFF + 2) mod 4096
+    match describe(byte0).mnemonic {
+        "JCN" => {
+            // TEST is not asserted here, so bit 0 contributes nothing.
+            let any = (low & 4 != 0 && a.acc == 0) || (low & 2 != 0 && a.carry);
+            a.pc = if (low & 8 != 0) != any {
+                in_page_0
+            } else {
+                next
+            };
+        }
+        "FIM" => {
+            a.regs[usize::from(low & !1)] = byte1 >> 4;
+            a.regs[usize::from(low | 1)] = byte1 & 0xF;
+            a.pc = next;
+        }
+        "JUN" => a.pc = absolute,
+        "JMS" => {
+            a.stack[usize::from(a.stack_ptr)] = next;
+            a.stack_ptr = (a.stack_ptr + 1) % 3;
+            a.pc = absolute;
+        }
+        "ISZ" => {
+            let r = &mut a.regs[usize::from(low)];
+            *r = (*r + 1) & 0xF;
+            a.pc = if *r != 0 { in_page_0 } else { next };
+        }
+        other => panic!("{other} is not a two-byte instruction"),
+    }
+    s
+}
+
+/// One healthy model step of a two-byte instruction at `0xFFF`, checked against the rule.
+fn check_wrapped_step(isa: &Isa, before: System, rom: &[u8]) -> Result<(), String> {
+    let byte0 = rom[0x0FFF];
+    let mut model = before;
+    let out = system_step(isa, &mut model, rom, TEST_PIN_NOT_ASSERTED, true, None)
+        .map_err(|e| e.to_string())?;
+    let expected = wrapped_two_byte(before, byte0, rom[0]);
+    if model == expected && out.tag == Tag::Executed && out.consumed == 2 {
+        Ok(())
+    } else {
+        Err(format!(
+            "model at 0xFFF on {byte0:#04x}: {:?} consumed {}, core {:?}, rule {:?}",
+            out.tag, out.consumed, model.core, expected.core
+        ))
+    }
+}
+
 // --------------------------------------------------------------------------- one case --
 
 struct Machines {
@@ -305,6 +368,11 @@ fn run_case(
                 );
             if !(gate_ok && sim_ok) {
                 return Err(fail(step, format!("oracles at truncated 0xFFF: {g:?}")));
+            }
+            // No oracle can vote, so a mutant cannot be detected here; the healthy model is
+            // checked against the spec's rule.
+            if defect.is_none() {
+                check_wrapped_step(&isa, model, rom).map_err(|e| fail(step, e))?;
             }
             c.model_only_refusals += 1;
             return Ok(None);
@@ -465,15 +533,84 @@ fn threads() -> u64 {
     std::thread::available_parallelism().map_or(1, |n| n.get() as u64)
 }
 
+/// The case numbers to run. Pure, so the refusals are testable without the environment.
+fn case_range(
+    replay: Option<u64>,
+    requested: Option<u64>,
+    unbounded: bool,
+) -> Result<std::ops::Range<u64>, String> {
+    let cases = requested.unwrap_or(CASES).max(CASES);
+    if cases > MAX_CASES && !unbounded {
+        return Err(format!(
+            "INGOT4X_FUZZ_CASES={cases} is over {MAX_CASES}; set INGOT4X_FUZZ_UNBOUNDED=1 to allow it"
+        ));
+    }
+    let Some(index) = replay else {
+        return Ok(0..cases);
+    };
+    match index.checked_add(1) {
+        Some(end) if index < cases => Ok(index..end),
+        _ => Err(format!(
+            "INGOT4X_FUZZ_CASE={index} is not below the case count {cases} (see INGOT4X_FUZZ_CASES)"
+        )),
+    }
+}
+
+#[test]
+fn the_case_range_refuses_empty_and_oversized_requests() {
+    assert_eq!(case_range(None, None, false), Ok(0..CASES));
+    assert_eq!(case_range(None, Some(3), false), Ok(0..CASES));
+    assert_eq!(case_range(None, Some(MAX_CASES), false), Ok(0..MAX_CASES));
+    assert!(case_range(None, Some(MAX_CASES + 1), false).is_err());
+    assert_eq!(
+        case_range(None, Some(MAX_CASES + 1), true),
+        Ok(0..MAX_CASES + 1)
+    );
+    assert_eq!(case_range(Some(CASES - 1), None, false), Ok(511..512));
+    assert_eq!(case_range(Some(700), Some(1000), false), Ok(700..701));
+    assert!(case_range(Some(CASES), None, false).is_err());
+    assert!(case_range(Some(u64::MAX), None, false).is_err());
+    assert!(case_range(Some(u64::MAX), Some(u64::MAX), true).is_err());
+}
+
+/// Every two-byte first byte at `0xFFF`, from several random states: the fuzz meets only a
+/// few of them.
+#[test]
+fn two_byte_instructions_at_0xfff_follow_the_spec() {
+    let isa = Isa::new(12).expect("W = 12");
+    let mut rng = Rng(SEED);
+    let mut rom = vec![0u8; ROM_BYTES];
+    let mut covered = 0;
+    for byte0 in (0..=0xFFu8).filter(|&b| describe(b).length == 2) {
+        covered += 1;
+        for k in 0..8 {
+            let mut system = random_system(&mut rng);
+            system.core.arch.pc = 0x0FFF;
+            // Make the taken and fall-through sides of JCN and ISZ both occur.
+            if k % 2 == 0 {
+                system.core.arch.acc = 0;
+                system.core.arch.regs[usize::from(byte0 & 0xF)] = 0xF;
+            }
+            rom[0x0FFF] = byte0;
+            rom[0] = rng.byte();
+            check_wrapped_step(&isa, system, &rom).unwrap();
+        }
+    }
+    // JCN 16, FIM 8, JUN 16, JMS 16, ISZ 16.
+    assert_eq!(covered, 72);
+}
+
 #[test]
 fn state_randomised_differential_fuzz() {
     let seed = env_number("INGOT4X_FUZZ_SEED").unwrap_or(SEED);
     let replay = env_number("INGOT4X_FUZZ_CASE");
-    let cases = env_number("INGOT4X_FUZZ_CASES").unwrap_or(CASES).max(CASES);
-    let range = match replay {
-        Some(i) => i..i + 1,
-        None => 0..cases,
-    };
+    let requested = env_number("INGOT4X_FUZZ_CASES");
+    let unbounded = std::env::var("INGOT4X_FUZZ_UNBOUNDED").is_ok_and(|v| v == "1");
+    let range = case_range(replay, requested, unbounded).unwrap_or_else(|e| panic!("{e}"));
+    let count = range
+        .end
+        .checked_sub(range.start)
+        .expect("a range runs forwards");
     let started = std::time::Instant::now();
     let workers = threads();
     let (total, failures) = std::thread::scope(|scope| {
@@ -506,13 +643,16 @@ fn state_randomised_differential_fuzz() {
     });
     if let Some((index, f)) = failures.iter().min_by_key(|(i, _)| *i) {
         panic!(
-            "fuzz failed: seed {seed:#x} case {index} step {}: {}\nreplay with INGOT4X_FUZZ_SEED={seed:#x} INGOT4X_FUZZ_CASE={index}",
-            f.step, f.message
+            "fuzz failed: seed {seed:#x} case {index} step {}: {}\nreplay with INGOT4X_FUZZ_SEED={seed:#x} INGOT4X_FUZZ_CASE={index}{}",
+            f.step,
+            f.message,
+            // A case past the default count is only reachable with the same count.
+            requested.map_or(String::new(), |n| format!(" INGOT4X_FUZZ_CASES={n}"))
         );
     }
     println!(
         "fuzz: seed {seed:#x}, {} cases, {:?}; steps agreed by both oracles {}, single-oracle {}, model-only refusals {}, admitted cases {}, ends: halt {} undefined {} limit {}; 0xFFF endings {}, wrapped-stack BBL {}; changing writes main {:?} status {:?}; re-reads main {:?} status {:?}; page ends {:?}; min votes per byte {}",
-        range.end - range.start,
+        count,
         started.elapsed(),
         total.agreed_steps,
         total.single_oracle_steps,
@@ -535,6 +675,10 @@ fn state_randomised_differential_fuzz() {
             .unwrap_or(0),
     );
     if replay.is_some() {
+        assert!(
+            total.agreed_steps > 0,
+            "the replayed case agreed on no step: nothing was checked"
+        );
         println!("replay of one case: vacuity guards skipped");
         return;
     }

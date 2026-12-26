@@ -136,6 +136,7 @@ fn mutant(defect: Defect) -> IsaOracle {
 #[test]
 fn each_defect_is_caught_at_the_first_affected_instruction() {
     let mut covered = std::collections::BTreeSet::new();
+    let mut pc_only = std::collections::BTreeSet::new();
     for (defect, bytes, expected_step) in PROGRAMS {
         covered.insert(defect.label());
         let rom = rom_of(bytes);
@@ -159,6 +160,12 @@ fn each_defect_is_caught_at_the_first_affected_instruction() {
             let detected = m != g;
             assert_eq!(affected, detected, "{}", defect.label());
             if affected {
+                // Is `pc` the only thing the mutant got wrong?
+                let mut same_pc = m;
+                same_pc.0.pc = h.0.pc;
+                if same_pc == h {
+                    pc_only.insert(defect.label());
+                }
                 found = Some(step);
                 break;
             }
@@ -170,7 +177,7 @@ fn each_defect_is_caught_at_the_first_affected_instruction() {
         assert_eq!(found, Some(expected_step), "{}", defect.label());
 
         // And `run_lockstep` reports it. Its tuple holds the PC *before* a step, so a
-        // PC-only difference shows one row later.
+        // PC-only difference shows exactly one row later; anything else shows at once.
         let mut broken = mutant(defect);
         let mut sim = SimulatorOracle::new();
         let mut gate = GateLevelOracle::new();
@@ -183,14 +190,20 @@ fn each_defect_is_caught_at_the_first_affected_instruction() {
         let Verdict::Diverged(d) = verdict else {
             panic!("{}: not killed", defect.label())
         };
-        assert!(
-            d.step == u64::from(expected_step) || d.step == u64::from(expected_step) + 1,
-            "{}: step {}",
-            defect.label(),
-            d.step
+        let row_delay = u64::from(pc_only.contains(defect.label()));
+        assert_eq!(
+            d.step,
+            u64::from(expected_step) + row_delay,
+            "{}",
+            defect.label()
         );
         assert!(d.disagreeing.iter().any(|n| n.starts_with("ingot4x")));
     }
+    assert_eq!(
+        pc_only.into_iter().collect::<Vec<_>>(),
+        ["IszBranchesOnOldValue", "PageFromOwnAddress"],
+        "the defects allowed to show one row late"
+    );
     assert_eq!(
         covered.len(),
         Defect::ALL.len(),

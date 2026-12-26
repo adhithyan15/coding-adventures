@@ -71,8 +71,10 @@ documentation for the worked program.
 
 `env::Env` holds RAM, status characters, ports and the `SRC` latch so that core plus
 environment can be compared with the two 4004 oracles. No brick claim may cite it. When the
-ING05 `ram-model` (#21579) and `port-model` (#21833) land, a differential test against them is
-to be added (TODO in `src/env.rs`); slice C4 (#21603) reuses this environment.
+ING05 B3 `ram-model` (#21579) and the port side, ING05 B4 `port-latch` / `gpio` (#21580),
+land, a differential test against them is to be added (TODO in `src/env.rs`). The ING07
+chip-local `port-model` (#21833) consumes the port bricks and does not own them. Slice C4
+(#21603) reuses this environment.
 
 ## How it is tested
 
@@ -91,6 +93,10 @@ A longer fuzz campaign, or one case replayed:
 INGOT4X_FUZZ_CASES=20000 cargo test --release -p ingot4x-isa --test fuzz -- --nocapture
 INGOT4X_FUZZ_SEED=0x140040001 INGOT4X_FUZZ_CASE=17 cargo test --release -p ingot4x-isa --test fuzz
 ```
+
+A replayed case number must be below the case count, so replaying a case of a longer campaign
+needs the same `INGOT4X_FUZZ_CASES`. More than 1,000,000 cases needs
+`INGOT4X_FUZZ_UNBOUNDED=1`.
 
 ## Status
 

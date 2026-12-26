@@ -15,7 +15,7 @@ use ingot4x_isa::env::{system_step, Env, System};
 use ingot4x_isa::opcodes::{describe, Class};
 use ingot4x_isa::state::{field_widths, State, FIELD_COUNT, FIELD_NAMES};
 use ingot4x_isa::step::{output_names, output_widths};
-use ingot4x_isa::{Defect, Isa, IsaError, IsaOracle, Tag, TEST_PIN_NOT_ASSERTED};
+use ingot4x_isa::{Defect, Isa, IsaError, IsaOracle, PcModulo4096, Tag, TEST_PIN_NOT_ASSERTED};
 
 fn isa() -> Isa {
     Isa::new(12).unwrap()
@@ -539,4 +539,95 @@ fn errors_and_defects_have_readable_names() {
     }
     let labels: std::collections::BTreeSet<&str> = Defect::ALL.iter().map(|d| d.label()).collect();
     assert_eq!(labels.len(), 16);
+}
+
+/// Out-of-width scalars are refused, never masked into range.
+#[test]
+fn out_of_width_scalars_are_refused() {
+    let out = |what, got, max| IsaError::OutOfRange { what, got, max };
+    let mut case = Case::new(CoreState::default(), 0x19);
+    case.test = 2;
+    assert_eq!(step_one(&isa(), &case, None), Err(out("test", 2, 1)));
+    case.test = 1;
+    case.rdata = 16;
+    assert_eq!(step_one(&isa(), &case, None), Err(out("rdata", 16, 15)));
+
+    let narrow = Isa::new(8).unwrap();
+    type Edit = fn(&mut CoreState);
+    let edits: [(Edit, IsaError); 6] = [
+        (|s| s.arch.pc = 0x100, out("pc", 0x100, 0xFF)),
+        (|s| s.arch.acc = 16, out("acc", 16, 15)),
+        (|s| s.arch.regs[7] = 16, out("register", 16, 15)),
+        (|s| s.arch.stack[2] = 0x100, out("stack slot", 0x100, 0xFF)),
+        (|s| s.arch.stack_ptr = 4, out("sp", 4, 3)),
+        (|s| s.dcl = 8, out("dcl", 8, 7)),
+    ];
+    for (edit, expected) in edits {
+        let mut state = CoreState::default();
+        edit(&mut state);
+        assert_eq!(pack_states(&narrow, &[state]).err(), Some(expected.clone()));
+        assert!(!expected.to_string().is_empty());
+    }
+    // The largest values that do fit are accepted.
+    let mut state = CoreState::default();
+    (
+        state.arch.pc,
+        state.arch.acc,
+        state.arch.stack_ptr,
+        state.dcl,
+    ) = (0xFF, 15, 3, 7);
+    assert!(pack_states(&narrow, &[state]).is_ok());
+
+    // The oracle and the system model refuse the same way, and leave the machine alone.
+    let mut oracle = IsaOracle::new(8).unwrap();
+    let mut system = System::reset();
+    system.core.arch.pc = 0x105;
+    oracle.set_system(system);
+    assert!(oracle.step().is_err());
+    assert_eq!(*oracle.system(), system);
+    let mut oracle = IsaOracle::new(12).unwrap();
+    oracle.set_test_pin(2);
+    assert!(oracle.step().is_err());
+    assert_eq!(*oracle.system(), System::reset());
+}
+
+/// An oracle that only reports a chosen `pc`, for the wrapper's bounds.
+struct FixedPc(u16);
+
+impl Oracle for FixedPc {
+    fn name(&self) -> &str {
+        "fixed-pc"
+    }
+    fn reset(&mut self) {}
+    fn load(&mut self, _: &[u8]) -> Result<(), cpu_lockstep::OracleError> {
+        Ok(())
+    }
+    fn step(&mut self) -> Result<cpu_lockstep::Retired, cpu_lockstep::OracleError> {
+        Ok(cpu_lockstep::Retired {
+            pc_before: self.0,
+            mnemonic: "NOP".into(),
+        })
+    }
+    fn state(&self) -> Result<ArchState, cpu_lockstep::OracleError> {
+        Ok(ArchState {
+            pc: self.0,
+            acc: 3,
+            ..ArchState::default()
+        })
+    }
+}
+
+#[test]
+fn pc_modulo_4096_folds_only_a_single_wrap() {
+    for (raw, folded) in [(0, 0), (0xFFF, 0xFFF), (0x1000, 0), (0x1001, 1)] {
+        let mut wrapped = PcModulo4096(FixedPc(raw));
+        assert_eq!(wrapped.step().unwrap().pc_before, folded);
+        let state = wrapped.state().unwrap();
+        assert_eq!((state.pc, state.acc), (folded, 3));
+    }
+    for raw in [0x1002, 0x2000, 0xFFFF] {
+        let mut wrapped = PcModulo4096(FixedPc(raw));
+        assert!(wrapped.step().is_err(), "{raw:#x}");
+        assert!(wrapped.state().is_err(), "{raw:#x}");
+    }
 }

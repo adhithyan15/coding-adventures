@@ -92,11 +92,18 @@ impl StepAig {
 
     /// The names of the inputs (`"byte1"`, `"rdata"`, a state field name, ...) that the cone
     /// of influence of `edges` reaches.
-    pub fn support(&self, edges: &[Edge]) -> BTreeSet<&'static str> {
+    ///
+    /// An edge naming a node this graph does not have is refused. An [`Edge`] does not record
+    /// which graph it came from, so a foreign edge whose node number happens to be in range
+    /// cannot be told apart: pass only this graph's edges.
+    pub fn support(&self, edges: &[Edge]) -> Result<BTreeSet<&'static str>, IsaError> {
         let n = self.aig.num_nodes();
         let mut live = vec![false; n];
         for e in edges {
-            live[e.node()] = true;
+            *live.get_mut(e.node()).ok_or(IsaError::ForeignEdge {
+                node: e.node(),
+                nodes: n,
+            })? = true;
         }
         let mut names = BTreeSet::new();
         for i in (0..n).rev() {
@@ -114,7 +121,7 @@ impl StepAig {
                 Node::False => {}
             }
         }
-        names
+        Ok(names)
     }
 
     /// Evaluate on 64 patterns: `inputs` holds one word per input bit; the result holds one

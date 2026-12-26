@@ -24,6 +24,8 @@
 //!   report "agree" across it. [`IsaOracle::tagged`] lists them.
 //! * The model's `pc` is modulo 2^W. The behavioural oracle can hold `0x1000`; wrap it in
 //!   [`PcModulo4096`] to compare `pc` modulo 2^12 (spec section 9.1).
+//! * A `TEST` level over 1, or a state field wider than the model's (a `pc` of 2^W or more),
+//!   makes `step()` fail ([`crate::IsaError::OutOfRange`]); nothing is masked into range.
 
 use crate::concrete::CoreState;
 use crate::defect::Defect;
@@ -69,9 +71,10 @@ impl IsaOracle {
         }
     }
 
-    /// Drive the `TEST` pin (model-only: the oracles cannot follow `0`).
+    /// Drive the `TEST` pin (model-only: the oracles cannot follow `0`). A level over 1 is
+    /// kept as given and refused by the next `step()`.
     pub fn set_test_pin(&mut self, level: u8) {
-        self.test = level & 1;
+        self.test = level;
     }
 
     /// Core plus environment as they are now.
@@ -123,7 +126,9 @@ impl Oracle for IsaOracle {
             return Err(OracleError::new("the machine is halted"));
         }
         let pc = self.system.core.arch.pc;
-        let byte0 = self.rom.get(usize::from(pc)).copied().unwrap_or(0);
+        // The same fetch index as `system_step`; an out-of-width `pc` is refused there.
+        let index = usize::from(pc) & ((1usize << self.isa.width()) - 1);
+        let byte0 = self.rom.get(index).copied().unwrap_or(0);
         let defect = self.active();
         let out = system_step(
             &self.isa,
@@ -190,11 +195,29 @@ impl GateMutable for IsaOracle {
     }
 }
 
+/// The largest `pc` [`PcModulo4096`] folds: one two-byte step past `0xFFF`.
+const MAX_WRAPPING_PC: u16 = 0x1001;
+
+/// `pc` modulo 2^12, for a `pc` no further than one instruction past `0xFFF`.
+fn fold_pc(pc: u16) -> Result<u16, OracleError> {
+    if pc <= MAX_WRAPPING_PC {
+        Ok(pc & 0x0FFF)
+    } else {
+        Err(OracleError::new(format!(
+            "pc {pc:#06x} is more than one instruction past 0xfff: not a single wrap"
+        )))
+    }
+}
+
 /// Another oracle with its `pc` reported modulo 2^12 (spec section 9.1).
 ///
 /// The behavioural simulator increments `pc` unmasked, so after an instruction ending at
-/// `0xFFF` it holds `0x1000` where the model holds 0. Only `pc` is changed; everything else,
-/// extended state included, is forwarded.
+/// `0xFFF` it holds `0x1000` where the model holds 0. Only the two places a `pc` is reported
+/// are changed, [`Oracle::state`] and [`Retired::pc_before`]; everything else, extended state
+/// included, is forwarded.
+///
+/// Only that single wrap is folded: a `pc` over `0x1001` is an error, because discarding its
+/// high bits would hide a broken oracle behind an agreement.
 pub struct PcModulo4096<O>(pub O);
 
 impl<O: Oracle> Oracle for PcModulo4096<O> {
@@ -208,11 +231,13 @@ impl<O: Oracle> Oracle for PcModulo4096<O> {
         self.0.load(program)
     }
     fn step(&mut self) -> Result<Retired, OracleError> {
-        self.0.step()
+        let mut retired = self.0.step()?;
+        retired.pc_before = fold_pc(retired.pc_before)?;
+        Ok(retired)
     }
     fn state(&self) -> Result<ArchState, OracleError> {
         let mut state = self.0.state()?;
-        state.pc &= 0x0FFF;
+        state.pc = fold_pc(state.pc)?;
         Ok(state)
     }
     fn ext_state(&self) -> Result<ExtState, OracleError> {

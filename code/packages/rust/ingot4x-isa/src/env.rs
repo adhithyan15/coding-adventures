@@ -8,10 +8,11 @@
 //! fuzzing only. No brick claim cites it, and it is not the specification of the RAM or port
 //! chips (ING05 `brick-models` is). Because a second model of the same thing can drift,
 //!
-//! > TODO(#21579, #21833): when `ram-model` (ING05 B3, issue #21579) and `port-model` (ING07
-//! > I8-25a, issue #21833, or ING05's port bricks) land, add a differential test between this
-//! > environment and those models. Slice C4 (#21603) reuses this environment and does not
-//! > write a third.
+//! > TODO(#21579, #21580): when `ram-model` (ING05 B3, issue #21579) and the port side,
+//! > `port-latch` / `gpio` (ING05 B4, issue #21580), land, add a differential test between this
+//! > environment and those models. The ING07 chip-local `port-model` (I8-25a, issue #21833) is
+//! > a consumer of the port bricks, not their owner. Slice C4 (#21603) reuses this environment
+//! > and does not write a third.
 //!
 //! ## State (spec section 4.1)
 //!

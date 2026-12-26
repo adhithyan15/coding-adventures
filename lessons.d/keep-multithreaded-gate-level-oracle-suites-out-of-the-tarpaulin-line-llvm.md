@@ -12,4 +12,4 @@ cause (not measured) is many threads updating the same llvm coverage counters in
 
 Name the suites on the coverage line (`--test model --test symbolic ...`) and leave the heavy
 differential suites to `cargo test --release`. Check the number first: here the four light
-suites gave 98.66% of the crate's lines in under a minute.
+suites gave 98.78% of the crate's lines (1054 of 1067) in under a minute.

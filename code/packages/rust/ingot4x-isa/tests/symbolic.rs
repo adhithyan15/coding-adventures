@@ -4,6 +4,7 @@
 
 mod common;
 
+use bit_blaster::aig::Aig;
 use common::{random_system, Rng};
 use hw_proof::Concrete;
 use ingot4x_isa::concrete::{fetch_addresses_scalar, pack_cases, step_one, Case, CoreState, LANES};
@@ -107,6 +108,26 @@ fn a_wrong_shape_or_budget_is_refused() {
     ));
 }
 
+#[test]
+fn support_refuses_an_edge_from_outside_the_graph() {
+    let aig = bit_blast(&Isa::new(8).unwrap(), Some(0), DEFAULT_MAX_ANDS, None).unwrap();
+    let nodes = aig.aig().num_nodes();
+    let mut other = Aig::new();
+    let far = (0..=nodes)
+        .map(|_| other.input())
+        .last()
+        .expect("at least one input");
+    assert_eq!(
+        aig.support(&[far]),
+        Err(IsaError::ForeignEdge {
+            node: far.node(),
+            nodes
+        })
+    );
+    // The graph's own edges are still accepted.
+    assert!(aig.support(aig.outputs()).is_ok());
+}
+
 /// Spec 3.1: `io` and `fetch_addresses` have no `rdata` in their cone, at any `byte0`.
 #[test]
 fn io_and_fetch_addresses_never_read_rdata() {
@@ -114,12 +135,12 @@ fn io_and_fetch_addresses_never_read_rdata() {
         let aig = bit_blast(&Isa::new(w).unwrap(), None, DEFAULT_MAX_ANDS, None).unwrap();
         let io = io_edges(&aig);
         assert!(!io.is_empty());
-        assert!(!aig.support(&io).contains("rdata"), "W={w}");
+        assert!(!aig.support(&io).unwrap().contains("rdata"), "W={w}");
         for fetch in aig.fetch_outputs() {
-            assert!(!aig.support(fetch).contains("rdata"), "W={w}");
+            assert!(!aig.support(fetch).unwrap().contains("rdata"), "W={w}");
         }
         // The check is not vacuous: the next state does read rdata.
-        assert!(aig.support(aig.outputs()).contains("rdata"));
+        assert!(aig.support(aig.outputs()).unwrap().contains("rdata"));
     }
 }
 
@@ -145,7 +166,7 @@ fn no_instruction_reads_an_input_it_does_not_use() {
                 .flat_map(|i| aig.output_field(i).to_vec())
                 .collect();
             edges.extend(io_edges(&aig));
-            let support = aig.support(&edges);
+            let support = aig.support(&edges).unwrap();
             for input in OPTIONAL_INPUTS {
                 if support.contains(input) {
                     assert!(
@@ -155,7 +176,7 @@ fn no_instruction_reads_an_input_it_does_not_use() {
                     included.insert((describe(byte0).mnemonic, input));
                 }
             }
-            assert!(!aig.support(&io_edges(&aig)).contains("byte1"));
+            assert!(!aig.support(&io_edges(&aig)).unwrap().contains("byte1"));
         }
         // Not vacuous: the readers do read.
         for (mnemonic, input) in [

@@ -10,8 +10,9 @@
 //!   acc[0]:  w0  bit 0 of acc in lane 0 is bit 0 of word 0, in lane 1 bit 1, ...
 //! ```
 //!
-//! Scalars are masked to their architectural width on the way in: the model's state *is* its
-//! bits, and this is the only place a wider number is narrowed.
+//! A scalar wider than its architectural width is **refused** on the way in
+//! ([`IsaError::OutOfRange`]), never narrowed: a masked input would answer a different
+//! question from the one asked. ([`lanes_of`] is the raw bit packer and takes the low bits.)
 
 use crate::defect::Defect;
 use crate::error::IsaError;
@@ -157,29 +158,42 @@ fn mask(width: usize) -> u64 {
     (1u64 << (width & 63)) - 1
 }
 
-/// Pack up to 64 scalar states into one bit-sliced [`State`] (unused lanes are 0).
+/// Refuse `got` if it is larger than `max`.
+fn in_range(what: &'static str, got: u64, max: u64) -> Result<u64, IsaError> {
+    if got <= max {
+        Ok(got)
+    } else {
+        Err(IsaError::OutOfRange { what, got, max })
+    }
+}
+
+/// Pack up to 64 scalar states into one bit-sliced [`State`] (unused lanes are 0). A field
+/// that does not fit its width (`pc` and the stack slots: W bits) is refused.
 pub fn pack_states(isa: &Isa, states: &[CoreState]) -> Result<State<Lanes>, IsaError> {
     if states.len() > LANES {
         return Err(IsaError::TooManyLanes { got: states.len() });
     }
     let w = isa.width();
-    let col = |width: usize, f: &dyn Fn(&CoreState) -> u64| {
-        let v: Vec<u64> = states.iter().map(|s| f(s) & mask(width)).collect();
+    let col = |what: &'static str, width: usize, f: &dyn Fn(&CoreState) -> u64| {
+        let v = states
+            .iter()
+            .map(|s| in_range(what, f(s), mask(width)))
+            .collect::<Result<Vec<u64>, _>>()?;
         lanes_of(width, &v)
     };
     Ok(State {
-        pc: col(w, &|s| u64::from(s.arch.pc))?,
-        acc: col(4, &|s| u64::from(s.arch.acc))?,
-        cy: col(1, &|s| u64::from(s.arch.carry))?,
+        pc: col("pc", w, &|s| u64::from(s.arch.pc))?,
+        acc: col("acc", 4, &|s| u64::from(s.arch.acc))?,
+        cy: col("cy", 1, &|s| u64::from(s.arch.carry))?,
         regs: (0..REGISTERS)
-            .map(|i| col(4, &|s| u64::from(s.arch.regs[i])))
+            .map(|i| col("register", 4, &|s| u64::from(s.arch.regs[i])))
             .collect::<Result<_, _>>()?,
         stack: (0..3)
-            .map(|i| col(w, &|s| u64::from(s.arch.stack[i])))
+            .map(|i| col("stack slot", w, &|s| u64::from(s.arch.stack[i])))
             .collect::<Result<_, _>>()?,
-        sp: col(2, &|s| u64::from(s.arch.stack_ptr))?,
-        halted: col(1, &|s| u64::from(s.arch.halted))?,
-        dcl: col(3, &|s| u64::from(s.dcl))?,
+        sp: col("sp", 2, &|s| u64::from(s.arch.stack_ptr))?,
+        halted: col("halted", 1, &|s| u64::from(s.arch.halted))?,
+        dcl: col("dcl", 3, &|s| u64::from(s.dcl))?,
     })
 }
 
@@ -249,13 +263,17 @@ pub struct Batch {
     pub n: usize,
 }
 
-/// Pack up to 64 cases.
+/// Pack up to 64 cases. A `test` level over 1 or `rdata` over 15 is refused.
 pub fn pack_cases(isa: &Isa, cases: &[Case]) -> Result<Batch, IsaError> {
     let states: Vec<CoreState> = cases.iter().map(|c| c.state).collect();
     let col = |width: usize, f: &dyn Fn(&Case) -> u64| {
         let v: Vec<u64> = cases.iter().map(f).collect();
         lanes_of(width, &v)
     };
+    for c in cases.iter().take(LANES) {
+        in_range("test", u64::from(c.test), 1)?;
+        in_range("rdata", u64::from(c.rdata), mask(4))?;
+    }
     Ok(Batch {
         state: pack_states(isa, &states)?,
         byte0: col(8, &|c| u64::from(c.byte0))?,

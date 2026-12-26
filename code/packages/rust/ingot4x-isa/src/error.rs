@@ -44,6 +44,22 @@ pub enum IsaError {
         /// How many were given.
         got: usize,
     },
+    /// A scalar input does not fit its architectural width. It is refused, never masked.
+    OutOfRange {
+        /// Which value.
+        what: &'static str,
+        /// The value given.
+        got: u64,
+        /// The largest value it may hold.
+        max: u64,
+    },
+    /// An AIG edge names a node the graph does not have (it came from another graph).
+    ForeignEdge {
+        /// The node the edge names.
+        node: usize,
+        /// How many nodes the graph has.
+        nodes: usize,
+    },
     /// The domain recorded a fault while the step was built (a width mismatch inside the
     /// specification, or the symbolic AND budget).
     Domain(DomainFault),
@@ -70,6 +86,12 @@ impl fmt::Display for IsaError {
             } => write!(f, "a state has {expected} {what} entries, got {got}"),
             IsaError::TooManyLanes { got } => {
                 write!(f, "{got} cases do not fit in 64 lanes")
+            }
+            IsaError::OutOfRange { what, got, max } => {
+                write!(f, "{what} is {got}, the largest value is {max}")
+            }
+            IsaError::ForeignEdge { node, nodes } => {
+                write!(f, "edge names node {node} of a graph with {nodes} nodes")
             }
             IsaError::Domain(fault) => write!(f, "the domain faulted: {fault}"),
         }

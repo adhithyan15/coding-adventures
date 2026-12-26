@@ -223,13 +223,19 @@ fn the_mutation_sweep_kills_the_memory_defects_it_can_reach() {
     assert!(model.set_mutation(Some(99)).is_err());
     let outcome = mutation_sweep(&mut sim, &mut model, &ALL_MEMORY_OPS, 100).unwrap();
     assert!(model.active_mutation().is_none());
-    let killed = format!("{outcome:?}");
     for d in [
         Defect::RamBanksAliased,
         Defect::StatusWritesMain,
         Defect::WmpIgnoresBank,
     ] {
-        assert!(killed.contains(d.label()), "{killed}");
+        assert!(
+            outcome
+                .iter()
+                .find(|o| o.label == d.label())
+                .is_some_and(|o| o.killed()),
+            "{} survived: {outcome:?}",
+            d.label()
+        );
     }
 }
 
