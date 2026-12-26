@@ -165,8 +165,6 @@ The event-loop implementations (`irc-net-selectors` and below) avoid this by bei
 
 ---
 
-## Implementation
-
 ## Stopping the loop
 
 `stop()` may be called from any thread, or from a signal handler, at any time,
@@ -183,6 +181,8 @@ including **before** `run()` has started. The contract:
 after the handlers are installed but before `run()` would be silently lost
 (CWE-364, signal handler race condition). The `_running` flag in the sketch
 below is not a substitute for this contract.
+
+## Implementation
 
 ### Python
 
