@@ -347,12 +347,13 @@ def test_storage_helpers_and_sorted_set_edges() -> None:
 
 
 def test_public_frame_and_time_helpers() -> None:
-    # current_time_ms() is the real clock (a static helper other packages
-    # call), so bracket it between two readings of our own.
+    # By default current_time_ms() is the real clock, so bracket it between
+    # two readings of our own.
     before = time.time_ns() // 1_000_000
     engine = DataStoreEngine()
     now = engine.current_time_ms()
     assert before <= now <= time.time_ns() // 1_000_000
+    assert DataStoreEngine(Store(clock=lambda: 42)).current_time_ms() == 42
     frame = CommandFrame.new("ping")
     assert engine.execute_frame(frame).value == "PONG"
 

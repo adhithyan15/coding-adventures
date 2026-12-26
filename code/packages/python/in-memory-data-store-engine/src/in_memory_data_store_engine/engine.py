@@ -234,9 +234,9 @@ class DataStoreEngine:
             "INFO": self._info,
         }
 
-    @staticmethod
-    def current_time_ms() -> int:
-        return _now_ms()
+    def current_time_ms(self) -> int:
+        """Milliseconds since 1970, read from the store's clock."""
+        return self.store.clock()
 
     def execute_frame(self, frame: CommandFrame | None) -> EngineResponse:
         if frame is None:

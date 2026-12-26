@@ -136,6 +136,17 @@ def test_aof_replays_successful_mutations_and_canonicalizes_expire() -> None:
             assert replayed.execute_parts([b"GET", b"db1"]).value == b"value"
 
 
+def test_aof_absolute_expiry_uses_the_store_clock() -> None:
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        aof = Path(tmp_dir) / "appendonly.aof"
+        clock_ms = 5_000_000
+        with InMemoryDataStore(store=Store(clock=lambda: clock_ms), aof_path=aof) as store:
+            store.execute_parts([b"SET", b"k", b"v"])
+            store.execute_parts([b"EXPIRE", b"k", b"10"])
+        # 5_000_000 ms is second 5000, so ten seconds later is 5010.
+        assert b"EXPIREAT\r\n$1\r\nk\r\n$4\r\n5010\r\n" in aof.read_bytes()
+
+
 def test_aof_none_sync_policy_and_empty_replay() -> None:
     with tempfile.TemporaryDirectory() as tmp_dir:
         aof = Path(tmp_dir) / "appendonly.aof"

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 from _harness import raises
 from pcm_audio import PCMBuffer, PCMFormat
@@ -152,6 +153,18 @@ def test_larger_limits_cannot_loosen_the_builtin_caps() -> None:
     object.__setattr__(fast.pcm_format, "sample_rate_hz", MAX_SAMPLE_RATE_HZ + 1)
     with raises(ValueError, match="MAX_SAMPLE_RATE_HZ=192000.0"):
         ZeroOrderHoldDACSignal(fast, max_sample_rate_hz=10**9)
+
+
+def test_tightened_limits_survive_replace() -> None:
+    short = PCMBuffer((0,), PCMFormat(sample_rate_hz=100.0))
+    signal = ZeroOrderHoldDACSignal(short, max_samples=2, max_sample_rate_hz=100)
+    signal = replace(signal, pcm_buffer=short)
+    longer = PCMBuffer((0, 0, 0), PCMFormat(sample_rate_hz=100.0))
+    with raises(ValueError, match="MAX_SAMPLES=2"):
+        replace(signal, pcm_buffer=longer)
+    faster = PCMBuffer((0,), PCMFormat(sample_rate_hz=101.0))
+    with raises(ValueError, match="MAX_SAMPLE_RATE_HZ=100"):
+        replace(signal, pcm_buffer=faster)
 
 
 def test_limits_must_be_positive_ints() -> None:

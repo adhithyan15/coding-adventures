@@ -106,7 +106,7 @@ class InMemoryDataStore:
             or frame.command not in _AOF_COMMANDS
         ):
             return
-        command = _canonical_command(frame)
+        command = _canonical_command(frame, self.engine.current_time_ms())
         self._aof.write(encode_array(command.to_parts()))
         self._aof.flush()
         if self.aof_sync_policy is AofSyncPolicy.ALWAYS:
@@ -188,11 +188,11 @@ def _command_from_resp(value: RespValue) -> CommandFrame | None:
     return CommandFrame.from_parts(parts)
 
 
-def _canonical_command(frame: CommandFrame) -> CommandFrame:
+def _canonical_command(frame: CommandFrame, now_ms: int) -> CommandFrame:
     if frame.command != "EXPIRE" or len(frame.args) != 2:
         return frame
     seconds = int(frame.args[1].decode("ascii"))
-    absolute_seconds = DataStoreEngine.current_time_ms() // 1000 + seconds
+    absolute_seconds = now_ms // 1000 + seconds
     return CommandFrame.new("EXPIREAT", (frame.args[0], str(absolute_seconds).encode("ascii")))
 
 

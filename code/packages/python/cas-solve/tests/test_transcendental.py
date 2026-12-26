@@ -696,6 +696,18 @@ class TestTryCompound:
         assert len(result) == 2
         assert len(solve.equations) == 2
 
+    def test_inverts_each_root_with_the_real_solver(self, mock_bridge) -> None:
+        """u = 0 with u = sin(x) is handed to the real inner solver.
+
+        Nothing is injected; the fake bridge stands in for ``symbolic_vm``,
+        which is outside this package.
+        """
+        result = _try_compound(_sin(X), IRInteger(0), X)
+
+        equation = IRApply(EQUAL, (_sin(X), IRInteger(0)))
+        assert result
+        assert result == try_solve_transcendental(equation, X)
+
     def test_bare_var_returns_none(self) -> None:
         """Bare x can't be substituted → None."""
         result = _try_compound(X, IRInteger(0), X)

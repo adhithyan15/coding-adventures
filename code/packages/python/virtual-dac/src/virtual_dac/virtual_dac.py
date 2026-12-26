@@ -6,7 +6,7 @@ becomes a voltage and that voltage is held until the next sample time.
 
 from __future__ import annotations
 
-from dataclasses import InitVar, dataclass, field
+from dataclasses import dataclass, field
 from math import floor, isfinite
 from numbers import Integral, Real
 
@@ -114,16 +114,19 @@ class ZeroOrderHoldDACSignal:
     """Virtual DAC output using a simple zero-order hold staircase."""
 
     pcm_buffer: PCMBuffer
-    # Optional, tighter than the built-in caps; checked here and not stored.
-    max_samples: InitVar[int | None] = field(default=None, kw_only=True)
-    max_sample_rate_hz: InitVar[int | None] = field(default=None, kw_only=True)
+    # Optional, tighter than the built-in caps. They are kept (but left out of
+    # repr and equality) so that dataclasses.replace() carries them over.
+    max_samples: int | None = field(
+        default=None, kw_only=True, repr=False, compare=False
+    )
+    max_sample_rate_hz: int | None = field(
+        default=None, kw_only=True, repr=False, compare=False
+    )
 
-    def __post_init__(
-        self, max_samples: int | None, max_sample_rate_hz: int | None
-    ) -> None:
-        sample_limit = _tightened("max_samples", MAX_SAMPLES, max_samples)
+    def __post_init__(self) -> None:
+        sample_limit = _tightened("max_samples", MAX_SAMPLES, self.max_samples)
         rate_limit = _tightened(
-            "max_sample_rate_hz", MAX_SAMPLE_RATE_HZ, max_sample_rate_hz
+            "max_sample_rate_hz", MAX_SAMPLE_RATE_HZ, self.max_sample_rate_hz
         )
         if not isinstance(self.pcm_buffer, PCMBuffer):
             raise ValueError("pcm_buffer must be a PCMBuffer")

@@ -712,20 +712,42 @@ def test_platform_metadata_uses_constants_and_nonempty_fallback() -> None:
 
 
 def _platform_probes(source: str) -> list[str]:
-    """Every way ``source`` could reach ``platform`` beyond ``python_version``.
+    """What in ``source`` could reach ``platform`` beyond ``python_version``.
 
     ``platform.system()`` and friends may spawn commands or read the registry.
     The only use allowed is the plain ``import platform`` followed by
-    ``platform.python_version``. Aliased and ``from`` imports, passing the
-    module around, and looking it up by name are all reported. This reads the
-    source; it is a guard against slips, not a sandbox (a name assembled at
-    run time would get past it).
+    ``platform.python_version``. Exactly these are reported:
+
+    * ``import platform as x``, ``import platform.x`` and
+      ``from platform import ...``;
+    * an imported name ``platform`` from any module;
+    * the bare name ``platform`` used other than as
+      ``platform.python_version``;
+    * a ``.platform`` attribute on anything but the name ``sys``. The one
+      other read allowed is the exact statement ``os_name = source.platform``
+      inside ``_platform_metadata``, where ``source`` is ``sys`` or a test's
+      stand-in for its constants;
+    * a string constant equal to ``"platform"``, wherever it appears;
+    * a call to ``exec``, ``eval`` or ``compile``, bare or via ``builtins``.
+
+    This reads the source and is a guard against slips, not a sandbox: a
+    name assembled at run time (``"plat" + "form"``) or a builtin reached
+    under another name gets past it.
     """
     tree = ast.parse(source)
     allowed = {
         id(node.value)
         for node in ast.walk(tree)
         if isinstance(node, ast.Attribute) and node.attr == "python_version"
+    }
+    constant_reads = {
+        id(statement.value)
+        for function in ast.walk(tree)
+        if isinstance(function, ast.FunctionDef)
+        and function.name == "_platform_metadata"
+        for statement in ast.walk(function)
+        if isinstance(statement, ast.Assign)
+        and ast.unparse(statement) == "os_name = source.platform"
     }
     found: list[str] = []
     for node in ast.walk(tree):
@@ -739,23 +761,33 @@ def _platform_probes(source: str) -> list[str]:
         elif isinstance(node, ast.ImportFrom):
             if node.level == 0 and (node.module or "").split(".")[0] == "platform":
                 found.append("from import")
+            found += [
+                "imports a name called platform"
+                for name in node.names
+                if name.name == "platform"
+            ]
         elif isinstance(node, ast.Name):
             if node.id == "platform" and id(node) not in allowed:
                 found.append("bare use of the module")
-        elif isinstance(node, ast.Call | ast.Subscript):
-            if isinstance(node, ast.Subscript):
-                looked_up: list[ast.expr] = [node.slice]
-            else:
-                func = node.func
-                callee = getattr(func, "id", getattr(func, "attr", None))
-                if callee not in {"getattr", "__import__", "import_module"}:
-                    continue
-                looked_up = node.args
-            if any(
-                isinstance(arg, ast.Constant) and arg.value == "platform"
-                for arg in looked_up
+        elif isinstance(node, ast.Attribute):
+            if (
+                node.attr == "platform"
+                and id(node) not in constant_reads
+                and not (isinstance(node.value, ast.Name) and node.value.id == "sys")
             ):
-                found.append("lookup by name")
+                found.append("platform attribute")
+        elif isinstance(node, ast.Constant):
+            if node.value == "platform":
+                found.append("the module's name as a string")
+        elif isinstance(node, ast.Call):
+            func = node.func
+            if isinstance(func, ast.Attribute):
+                base = getattr(func.value, "id", None)
+                callee = func.attr if base == "builtins" else None
+            else:
+                callee = getattr(func, "id", None)
+            if callee in {"exec", "eval", "compile"}:
+                found.append("runs code from a value")
     return found
 
 
@@ -774,6 +806,14 @@ def test_source_never_probes_the_host_platform() -> None:
 def test_platform_probe_check_rejects_each_way_in() -> None:
     """Negative control: the check must actually catch what it claims to."""
     for hostile in (
+        "import sys\nsys.modules.get('platform').system()",
+        "__import__(name='platform').system()",
+        "from importlib import import_module as load\nload('platform').system()",
+        "import uuid\nuuid.platform.system()",
+        "from uuid import platform as p\np.system()",
+        "exec('import platform; platform.system()')",
+        "def f(source):\n    os_name = source.platform",
+        "def _platform_metadata(source):\n    source.platform.system()",
         "import platform as p\np.system()",
         "from platform import system\nsystem()",
         "import platform\nplatform.system()",

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import struct
 from collections.abc import Iterable, Sized
-from dataclasses import InitVar, dataclass, field
+from dataclasses import dataclass, field
 from math import isfinite
 from numbers import Integral, Real
 
@@ -238,11 +238,14 @@ class PCMBuffer:
     pcm_format: PCMFormat
     start_time_seconds: float = 0.0
     clipped_sample_count: int = 0
-    # Optional, tighter than MAX_SAMPLES; checked here and not stored.
-    max_samples: InitVar[int | None] = field(default=None, kw_only=True)
+    # Optional, tighter than MAX_SAMPLES. It is kept (but left out of repr and
+    # equality) so that dataclasses.replace() carries it to the new buffer.
+    max_samples: int | None = field(
+        default=None, kw_only=True, repr=False, compare=False
+    )
 
-    def __post_init__(self, max_samples: int | None) -> None:
-        limit = _tightened("max_samples", MAX_SAMPLES, max_samples)
+    def __post_init__(self) -> None:
+        limit = _tightened("max_samples", MAX_SAMPLES, self.max_samples)
         if isinstance(self.samples, (str, bytes, bytearray)) or not isinstance(
             self.samples, Iterable
         ):

@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import struct
 from collections.abc import Iterator
+from dataclasses import replace
 
 from _harness import raises, wrap_test
 from coding_adventures_test_bootstrap import Suite
@@ -438,6 +439,16 @@ def test_larger_limits_cannot_loosen_the_builtin_caps() -> None:
     header = struct.pack("<4sI4s", b"RIFF", MAX_WAV_BYTES, b"WAVE") + bytes(32)
     with raises(ValueError, match=f"MAX_WAV_BYTES={MAX_WAV_BYTES}"):
         validate_wav_header(header, max_wav_bytes=MAX_WAV_BYTES * 10)
+
+
+def test_a_tightened_limit_survives_replace() -> None:
+    tight = PCMBuffer((0,), PCMFormat(), max_samples=2)
+    moved = replace(tight, start_time_seconds=1.0)
+    with raises(ValueError, match="MAX_SAMPLES=2"):
+        replace(moved, samples=(0, 0, 0))
+    # The limit is a guard, not part of the buffer's value.
+    assert tight == PCMBuffer((0,), PCMFormat())
+    assert "max_samples" not in repr(tight)
 
 
 def test_limits_must_be_positive_ints() -> None:
