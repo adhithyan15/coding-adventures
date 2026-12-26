@@ -134,7 +134,9 @@ A VM in `u8_wrap` mode likewise runs nothing compiled
 The compiled entry runs only when there is one argument per parameter and each
 is of the declared kind; otherwise the interpreter runs it and the report's
 `entry_fallback` says `EntryArgumentsMismatch`. A function that can run off
-its end is not compiled (`MayFallOffEnd`).
+its end is not compiled (`MayFallOffEnd`), nor is one whose `ret`s are not all
+provably of the declared return kind (`ReturnKindMismatch`), because compiled
+code converts the result to that kind.
 
 `GenericCirJit` applies no backward-jump cap by default, as the interpreter
 applies none. `with_step_cap(Some(n))` opts in to one; it is a budget per run,

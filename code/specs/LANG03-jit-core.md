@@ -292,7 +292,8 @@ The Rust `jit-core` differs from the sketch above in two ways.
 - **Agreement.** The compiled entry runs only when the arguments match the
   signature one for one (otherwise `entry_fallback:
   EntryArgumentsMismatch`). A function that can fall off its end is not
-  compiled (`MayFallOffEnd`). A `u8_wrap` VM runs nothing compiled unless the
+  compiled (`MayFallOffEnd`), nor is one whose `ret`s are not all provably of
+  the declared return kind (`ReturnKindMismatch`). A `u8_wrap` VM runs nothing compiled unless the
   backend answers `honours_u8_wrap` (`VmModeNotSupportedByTier`).
 - **Diagnostics.** `JITCore::report()` gives, per function: compiled,
   compiled and interpreted entries, deopts, invalidation, compile time and a

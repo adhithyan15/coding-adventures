@@ -146,6 +146,9 @@ The host wires `putchar` / `getchar` into the VM via
 `u8_wrap` mode is not used: it masks every arithmetic result, so the Rust
 wrapper's data pointer wrapped to cell 0 after 256 steps (#22950).
 
+The Python `brainfuck` package still passes `u8_wrap=True`, so its pointer
+still wraps at 256. It lags this spec (#23052).
+
 ## Command → IIR Mapping
 
 Each Brainfuck command compiles to a fixed sequence of `IIRInstr`s.
