@@ -34,7 +34,7 @@ use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use command_stream::validate::JobValidator;
+use command_stream::validate::{JobSummary, JobValidator};
 use print_raster::{Raster, RasterSpec, RowSource};
 use printer_model::testing::ScriptedJob;
 use printer_model::{
@@ -68,6 +68,45 @@ pub enum Check {
 pub struct Violation {
     pub check: Check,
     pub detail: &'static str,
+}
+
+/// The gate's verdict on a whole job: its summary if it accepts the bytes.
+fn judged<V: ValidatorFactory>(gate: &V, expect: &Expectations, job: &[u8]) -> Option<JobSummary> {
+    let mut v = gate.for_job(expect).ok()?;
+    v.push(job).ok()?;
+    v.finish().ok()
+}
+
+/// What the gate counted is what was expected, and it claims no media check
+/// (the expectations name no loaded medium).
+fn counts_match(summary: &JobSummary, expect: &Expectations) -> bool {
+    summary.pages == expect.pages
+        && expect
+            .raster_lines
+            .is_none_or(|n| n == summary.raster_lines)
+        && !summary.media_checked
+}
+
+fn ends_page(boundary: Boundary, page: u32) -> bool {
+    matches!(boundary, Boundary::PageEnd { page: p, .. } if p == page)
+}
+
+/// One reply's reports against contract 6. `probe` is a reply the fixture
+/// says is a completion report.
+fn completion_means(got: &[Report], probe: bool, reported: bool) -> Checked {
+    let done = got
+        .iter()
+        .any(|r| matches!(r.verdict, Verdict::PageDone | Verdict::JobDone));
+    ensure(
+        !done || reported,
+        Check::Completion,
+        "done, where the status model reports no completion",
+    )?;
+    ensure(
+        !probe || (got.len() == 1 && done == reported),
+        Check::Completion,
+        "a completion reply means something else",
+    )
 }
 
 /// What was exercised, so that a test can see that the pass was not empty.
@@ -372,18 +411,10 @@ impl<D: StreamDialect, V: ValidatorFactory> Fixture<D, V> {
             "the dialect says what is loaded, which only the device may",
         )?;
         // The second opinion accepts exactly this job.
-        let judge = |job: &[u8]| {
-            let mut v = self.gate.for_job(&expect).ok()?;
-            v.push(job).ok()?;
-            v.finish().ok()
-        };
+        let judge = |job: &[u8]| judged(&self.gate, &expect, job);
         let summary = judge(&bytes).ok_or(violation(Check::Gate, "the gate refuses the job"))?;
         ensure(
-            summary.pages == expect.pages
-                && expect
-                    .raster_lines
-                    .is_none_or(|n| n == summary.raster_lines)
-                && !summary.media_checked,
+            counts_match(&summary, &expect),
             Check::Gate,
             "the gate counts something else",
         )?;
@@ -394,10 +425,7 @@ impl<D: StreamDialect, V: ValidatorFactory> Fixture<D, V> {
             ..expect
         };
         ensure(
-            !self
-                .gate
-                .for_job(&other)
-                .is_ok_and(|mut v| v.push(&bytes).is_ok() && v.finish().is_ok()),
+            judged(&self.gate, &other, &bytes).is_none(),
             Check::Gate,
             "the gate accepts a job with other than the expected pages",
         )?;
@@ -580,19 +608,7 @@ impl<D: StreamDialect, V: ValidatorFactory> Fixture<D, V> {
                 .chain(samples.clone().map(|r| (false, r)))
             {
                 let got = self.reports_in(reply, reply.len(), phase)?;
-                let done = got
-                    .iter()
-                    .any(|r| matches!(r.verdict, Verdict::PageDone | Verdict::JobDone));
-                ensure(
-                    !done || reported,
-                    Check::Completion,
-                    "done, where the status model reports no completion",
-                )?;
-                ensure(
-                    !probe || (got.len() == 1 && done == reported),
-                    Check::Completion,
-                    "a completion reply means something else",
-                )?;
+                completion_means(&got, probe, reported)?;
             }
         }
         Ok(())
@@ -661,11 +677,7 @@ impl<D: StreamDialect, V: ValidatorFactory> Fixture<D, V> {
         for _ in 0..100_000 {
             match encoder.next(&mut job, &mut out) {
                 Ok(Emit::Bytes { len, boundary }) => {
-                    ensure(
-                        !matches!(boundary, Boundary::PageEnd { page: p, .. } if p == page),
-                        check,
-                        "a faulty page was ended",
-                    )?;
+                    ensure(!ends_page(boundary, page), check, "a faulty page was ended")?;
                     let bytes = out
                         .get(..len)
                         .ok_or(violation(check, "an overlong chunk"))?;
@@ -685,10 +697,7 @@ impl<D: StreamDialect, V: ValidatorFactory> Fixture<D, V> {
             "no byte was written before the fault; give larger pages",
         )?;
         ensure(
-            !self
-                .gate
-                .for_job(&expect)
-                .is_ok_and(|mut v| v.push(&sent).is_ok() && v.finish().is_ok()),
+            judged(&self.gate, &expect, &sent).is_none(),
             check,
             "the bytes before the failure are a whole job",
         )?;

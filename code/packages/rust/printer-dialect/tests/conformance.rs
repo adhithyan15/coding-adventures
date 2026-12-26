@@ -672,6 +672,11 @@ fn a_fixture_that_gives_nothing_to_check_is_rejected() {
         run(|f| f.completion_replies = vec![reply(event::IDLE, 0)]),
         Check::Completion
     );
+    // A "completion reply" that is no reply at all.
+    assert_eq!(
+        run(|f| f.completion_replies = vec![Vec::new()]),
+        Check::Completion
+    );
     // A status model that reports, with no completion to show.
     assert_eq!(
         run(|f| f
@@ -769,4 +774,40 @@ impl ValidatorFactory for SaysChecked {
     fn for_job(&self, expect: &Expectations) -> Result<Checked, ValidationError> {
         ToyGate.for_job(expect).map(Checked)
     }
+}
+
+/// A gate that reads the job right and reports the wrong number of lines.
+struct LineShort;
+struct OneLineMore(<ToyGate as ValidatorFactory>::Validator);
+
+impl JobValidator for OneLineMore {
+    fn push(&mut self, bytes: &[u8]) -> Result<(), ValidationError> {
+        self.0.push(bytes)
+    }
+    fn finish(&mut self) -> Result<JobSummary, ValidationError> {
+        self.0.finish().map(|s| JobSummary {
+            raster_lines: s.raster_lines + 1,
+            ..s
+        })
+    }
+    fn reset(&mut self) {
+        self.0.reset();
+    }
+}
+
+impl ValidatorFactory for LineShort {
+    type Validator = OneLineMore;
+    fn for_job(&self, expect: &Expectations) -> Result<OneLineMore, ValidationError> {
+        ToyGate.for_job(expect).map(OneLineMore)
+    }
+}
+
+#[test]
+fn a_gate_that_miscounts_lines_is_rejected() {
+    let got = check_dialect(&fixture(
+        ToyDialect::default,
+        LineShort,
+        Completion::Reported,
+    ));
+    assert_eq!(got.unwrap_err().check, Check::Gate);
 }
