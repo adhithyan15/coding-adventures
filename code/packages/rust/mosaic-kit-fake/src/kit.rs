@@ -344,10 +344,19 @@ impl<C: RecordClock, S: DispatchSink> Mounted<C, S> {
     }
 
     /// Render again with `disabled` changed. A disabled button loses focus.
+    ///
+    /// Only a button: the group is refused with [`KitError::NotPressable`],
+    /// because `disabled` is not inherited yet and disabling it would leave
+    /// its buttons working. When containers become primitives they must pass
+    /// `disabled` down.
     pub fn set_disabled(&mut self, id: NodeId, disabled: bool) -> Result<(), KitError> {
+        let current = self.tree.get(id)?.states();
+        if !self.on_click.contains_key(&id) {
+            return Err(KitError::NotPressable);
+        }
         let states = States {
             disabled,
-            ..self.tree.get(id)?.states()
+            ..current
         };
         self.tree.set_states(id, states)?;
         self.drop_unreachable_focus()

@@ -1,0 +1,2 @@
+- `set_disabled` refuses a node that is not a button (`NotPressable`).
+- `BUILD` runs the capability analyzer.
