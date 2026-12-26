@@ -35,6 +35,12 @@ fn registration() {
     ];
     for (b, name, params, modules) in cases {
         assert_eq!(b.name(), name);
+        // the spec digest covers this brick's own model file
+        let own = format!("{}.rs", name.replace('-', "_"));
+        assert!(
+            b.model_files().iter().any(|(f, _)| f.ends_with(&own)),
+            "{name}"
+        );
         assert_eq!(b.kind(), BrickKind::Seq);
         assert!(b.time_dependent());
         let sets = b.sets();
@@ -447,5 +453,26 @@ fn the_verilog_votes_are_about_the_claimed_modules() {
         for vote in ["yosys_equiv", "icarus_sim"] {
             assert!(record.contains(&format!("\"{vote}\": {{\"outcome\": \"pass\"")));
         }
+    }
+}
+
+/// The honest claims, as the engine sees them without a receipt: every job of every set holds.
+/// (The receipts and their controls are checked by `brick-proofs check`.)
+#[test]
+fn every_claim_of_the_unsabotaged_bricks_holds() {
+    for b in [&Timer as &dyn BrickProof, &Div] {
+        let mut ids = Vec::new();
+        let result = b.prove(None, &mut |jobs: &[Job<'_>]| {
+            for job in jobs {
+                let id = job.claim.id().to_string();
+                if let Err(e) = hw_proof::prove(&job.claim, job.net, &kit::limits()) {
+                    panic!("{id}: {e}");
+                }
+                ids.push(id);
+            }
+            Err(kit::refusal("probe finished"))
+        });
+        assert!(result.is_err());
+        assert!(ids.len() >= 2 * b.sets().len(), "{}: {ids:?}", b.name());
     }
 }
