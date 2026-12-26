@@ -1,5 +1,6 @@
 //! Regressions for issue #22774. Every serial here is synthetic.
 
+use device_identity::BoundedText;
 use printer_probe::*;
 
 const FAKE: &str = "ZQ9FAKE01";
@@ -13,7 +14,7 @@ fn device(id: String, name: Option<String>) -> UsbFacts {
             subclass: 1,
             protocol: 2,
         }],
-        name,
+        name: name.as_deref().map(BoundedText::cut),
         device_id: Some(DeviceIdBytes::new(id.into_bytes())),
         ..UsbFacts::default()
     }
@@ -139,10 +140,10 @@ fn render(case: &Case) -> String {
                     subclass: 1,
                     protocol: 2,
                 }],
-                manufacturer: Some(case.copy.clone()),
-                name: Some(format!("Box {}", case.copy)),
+                manufacturer: Some(BoundedText::cut(&case.copy)),
+                name: Some(BoundedText::cut(&format!("Box {}", case.copy))),
                 device_id: Some(DeviceIdBytes::new(id.clone())),
-                status: Some(case.copy.clone().into_bytes()),
+                status: Some(StatusBytes::new(case.copy.clone().into_bytes())),
                 ..UsbFacts::default()
             };
             let report = probe(core::slice::from_ref(&facts));

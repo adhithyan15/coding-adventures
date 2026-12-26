@@ -1,48 +1,80 @@
 //! Which printer is attached, what state it is in, and what would fix it.
 //!
-//! Every host (edge box, phone, browser, a desktop app) has the same question
-//! and can gather the same facts without any printer-specific code:
+//! Every host has the same question and can gather the same facts without any
+//! printer-specific code:
 //!
 //! ```text
 //!   USB descriptors ─┐
 //!   1284 device ID  ─┼─► probe() ─► kind + advice + can_print ─► caller decides
 //!   status reply    ─┘      ▲
-//!                        MODELS table (everything brand-specific lives here)
+//!                        MODELS table (everything model-specific lives here)
 //! ```
 //!
 //! The rule for hosts: **gather facts, move bytes, and hold no printer logic
 //! of your own.** The answer is made of typed values ([`Kind`], [`Advice`],
-//! [`Problem`]); the caller owns every word a person reads. Which advice a
-//! printer needs lives in a table next to its maker's product ids.
+//! [`Problem`]); the caller owns every word a person reads.
 //!
 //! # The decision, for one device
 //!
-//! | maker  | looks like                          | answer                       |
-//! |--------|-------------------------------------|------------------------------|
-//! | Brother| a disk, no printer interface        | wrong mode                   |
-//! | Brother| a model we can print to             | supported / needs attention  |
-//! | Brother| any other printer                   | unsupported                  |
-//! | other  | a printer interface or a device ID  | unsupported                  |
-//! | other  | anything else                       | unsupported (not a printer)  |
-//! | any    | a hub                               | ignored                      |
+//! "Ours" means the maker whose printers the [`MODELS`] table lists. A model
+//! is known by its product id, or by the model its device ID names, which is
+//! only ever *compared* with the table ([`device_identity::ModelKey`]).
 //!
-//! With several devices the most useful one wins: a printer that can print
-//! beats one that needs help, which beats a keyboard.
+//! | looks like                                             | answer            |
+//! |--------------------------------------------------------|-------------------|
+//! | a hub                                                  | ignored           |
+//! | ours, known model, and its two names disagree          | conflicting       |
+//! | ours, known model, device ID cut or unreadable         | conflicting       |
+//! | ours, a disk and no printer interface                  | wrong mode        |
+//! | ours, a printable model, no printer interface          | needs attention   |
+//! | ours, a printable model                                | supported / needs attention |
+//! | ours, a printable model, reply names another model     | conflicting       |
+//! | ours, a model known by name only                       | unsupported       |
+//! | anything else with a printer interface or a device ID  | unsupported       |
+//! | anything else                                          | not a printer     |
+//!
+//! Anything unclear is refused: no dialect is chosen. That includes two or
+//! more printable models at once, which gives [`Kind::Several`]; a host that
+//! wants to let the person choose asks [`probe_each`] and calls [`probe`] with
+//! the one device.
+//!
+//! # Read only
+//!
+//! [`probe`] does no I/O. [`probe_asking`] may send one thing, a
+//! [`StatusQuery`], through a [`StatusPort`]. The query's bytes are fixed and
+//! its value cannot be made outside this crate, so there is no way to ask this
+//! crate to send anything that prints, feeds, cuts or changes a setting.
 //!
 //! # Privacy
 //!
-//! There is deliberately **no field for a serial number**. A host need not read
-//! it, and the one inside an IEEE 1284 device ID is never copied into the
-//! result: names that contain it are left out, even when the id is malformed.
-//! `Debug` of [`UsbFacts`] (defined in `host-ports`) shows no raw bytes. A serial that appears
-//! only in a product name, under no serial key, cannot be recognised.
-//!
-//! Nothing here does I/O: facts in, a value out.
+//! There is no field for a serial number, and no model text from a device is
+//! in any answer except inside a name that passed
+//! [`device_identity::admit_name`]. That name is a [`BoundedText`], which
+//! `Debug` does not print.
 
 #![forbid(unsafe_code)]
 #![no_std]
 
 extern crate alloc;
+
+/// `true` while a unit test has switched a deliberate defect on, so that it can
+/// show that a property would notice it. Outside `cfg(test)` it is `false`.
+macro_rules! flawed {
+    ($name:ident) => {{
+        #[cfg(test)]
+        let on = crate::flaws::current().$name;
+        #[cfg(not(test))]
+        let on = false;
+        on
+    }};
+}
+
+#[cfg(test)]
+extern crate std;
+#[cfg(test)]
+mod flaws;
+#[cfg(test)]
+mod property_tests;
 
 // Generated from the manifest and not edited by hand.
 #[allow(dead_code)]
@@ -50,37 +82,40 @@ extern crate alloc;
 pub mod capabilities;
 
 mod advice;
+mod query;
+pub mod testing;
 
-use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 
 use brother_ql_raster::{
-    parse_status, to_printer_status, MediaKind, Phase, QlStatus, StatusKind, USB_PRODUCT_PRINTER,
-    USB_PRODUCT_STORAGE, USB_VENDOR,
+    media_continuous, parse_status, to_printer_status, MediaKind, ModelLimits, Phase, QlStatus,
+    StatusKind, MODEL_QL800, USB_PRODUCT_PRINTER, USB_PRODUCT_STORAGE, USB_VENDOR,
 };
-use device_identity::{parse_device_id, BoundedText, DeviceId1284};
+use device_identity::{
+    admit_name, parse_device_id, parse_device_id_response, BoundedText, DeviceId1284,
+};
 
 pub use advice::{Advice, FileModeStep, Problem};
+pub use query::{probe_asking, QueryError, StatusPort, StatusQuery};
 
 /// USB interface class numbers (USB-IF "Defined Class Codes").
 pub const CLASS_PRINTER: u8 = 7;
 pub const CLASS_MASS_STORAGE: u8 = 8;
 pub const CLASS_HUB: u8 = 9;
+/// The one subclass the printer class defines.
+const SUBCLASS_PRINTER: u8 = 1;
 
 /// The raster language of the only models we can print to.
 pub const DIALECT_QL: &str = "brother-ql-raster";
 
 /// The model named for a disk of a known maker whose model cannot be told.
-const UNKNOWN_BROTHER_MODEL: &str = "unknown";
-
-/// The only roll width this probe accepts today.
-const ROLL_MM: u8 = 62;
+const UNKNOWN_MODEL: &str = "unknown";
 
 /// The facts a host gathers. They are the hardware port's own types, so what a
-/// port returns goes straight into [`probe`], and their `Debug` hides serial
-/// numbers. [`DeviceIdBytes::expose`] is the one way to the raw ID.
-pub use host_ports::{DeviceIdBytes, Interface, UsbFacts};
+/// port returns goes straight into [`probe`], and their `Debug` hides what a
+/// device said about itself.
+pub use host_ports::{DeviceIdBytes, Interface, StatusBytes, UsbFacts};
 
 /// Why a device cannot be used.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -91,12 +126,14 @@ pub enum Why {
     NotYetSupported,
     /// Not a printer at all.
     NotAPrinter,
+    /// What it says about itself does not agree with itself.
+    Conflicting,
 }
 
 /// A mode in which a printer is present but cannot print.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Mode {
-    /// It poses as a USB disk (Brother calls this "Editor Lite").
+    /// It poses as a USB disk.
     FileTransfer,
 }
 
@@ -108,6 +145,8 @@ pub enum Kind {
         dialect: &'static str,
         /// True only when a status reply was read and it was clean.
         ready: bool,
+        /// The width of the loaded continuous roll, when a reply said so.
+        roll_mm: Option<u8>,
     },
     WrongMode {
         model: &'static str,
@@ -122,6 +161,10 @@ pub enum Kind {
         product: u16,
         why: Why,
     },
+    /// Two or more printers we could drive: which one is meant is not known.
+    Several {
+        count: usize,
+    },
 }
 
 impl Kind {
@@ -133,16 +176,17 @@ impl Kind {
             Kind::WrongMode { .. } => "wrong_mode",
             Kind::NeedsAttention { .. } => "needs_attention",
             Kind::Unsupported { .. } => "unsupported",
+            Kind::Several { .. } => "several",
         }
     }
 
-    /// The model, when we know it.
+    /// The model, from our table, when we know it.
     pub const fn model(&self) -> Option<&'static str> {
         match self {
             Kind::Supported { model, .. }
             | Kind::WrongMode { model, .. }
             | Kind::NeedsAttention { model, .. } => Some(model),
-            Kind::None | Kind::Unsupported { .. } => None,
+            Kind::None | Kind::Unsupported { .. } | Kind::Several { .. } => None,
         }
     }
 }
@@ -168,7 +212,7 @@ pub struct Model {
     /// The product id it shows in file-transfer mode, if known.
     pub storage_product: Option<u16>,
     /// Seen on real hardware by us. If not, the id comes from public driver
-    /// tables and may be wrong; the class fallback does not depend on it.
+    /// tables and may be wrong.
     pub verified: bool,
     /// We have an encoder that is meant for it.
     pub printable: bool,
@@ -176,10 +220,9 @@ pub struct Model {
     pub leave_file_mode: &'static [FileModeStep],
 }
 
-const EDITOR_LITE_OFF: &[FileModeStep] =
-    &[FileModeStep::HoldEditorLiteButton, FileModeStep::Reconnect];
+const HOLD_BUTTON: &[FileModeStep] = &[FileModeStep::HoldEditorLiteButton, FileModeStep::Reconnect];
 
-/// The models we know by name. All are Brother's (vendor `0x04F9`).
+/// The models we know by name. All are of one maker (vendor `0x04F9`).
 pub const MODELS: [Model; 3] = [
     Model {
         name: "QL-800",
@@ -187,7 +230,7 @@ pub const MODELS: [Model; 3] = [
         storage_product: Some(USB_PRODUCT_STORAGE),
         verified: true,
         printable: true,
-        leave_file_mode: EDITOR_LITE_OFF,
+        leave_file_mode: HOLD_BUTTON,
     },
     Model {
         name: "QL-810W",
@@ -195,7 +238,7 @@ pub const MODELS: [Model; 3] = [
         storage_product: None,
         verified: false,
         printable: false,
-        leave_file_mode: EDITOR_LITE_OFF,
+        leave_file_mode: HOLD_BUTTON,
     },
     Model {
         name: "QL-820NWB",
@@ -203,16 +246,30 @@ pub const MODELS: [Model; 3] = [
         storage_product: None,
         verified: false,
         printable: false,
-        leave_file_mode: EDITOR_LITE_OFF,
+        leave_file_mode: HOLD_BUTTON,
     },
 ];
 
-/// For a Brother disk whose model we cannot tell.
-const BROTHER_FILE_MODE: &[FileModeStep] =
-    &[FileModeStep::TurnOffFileMode, FileModeStep::Reconnect];
+/// For a disk of our maker whose model we cannot tell.
+const ANY_FILE_MODE: &[FileModeStep] = &[FileModeStep::TurnOffFileMode, FileModeStep::Reconnect];
 
 /// The answer for all the attached devices.
 pub fn probe(devices: &[UsbFacts]) -> Report {
+    let count = candidates(devices).len();
+    if count > 1 && !flawed!(first_of_several_picked) {
+        let kind = Kind::Several { count };
+        return report(kind, vec![Advice::ConnectOnlyOne]);
+    }
+    probe_each(devices)
+        .into_iter()
+        // `min_by_key` keeps the first of equals.
+        .min_by_key(rank)
+        .unwrap_or_else(nothing)
+}
+
+/// One report for every device that is not a hub, in input order, for a host
+/// that lets the person choose.
+pub fn probe_each(devices: &[UsbFacts]) -> Vec<Report> {
     devices
         .iter()
         .enumerate()
@@ -222,9 +279,18 @@ pub fn probe(devices: &[UsbFacts]) -> Report {
             report.device = Some(at);
             report
         })
-        // `min_by_key` keeps the first of equals.
-        .min_by_key(rank)
-        .unwrap_or_else(nothing)
+        .collect()
+}
+
+/// The places of the devices that are a printable model in printer mode.
+fn candidates(devices: &[UsbFacts]) -> Vec<usize> {
+    devices
+        .iter()
+        .enumerate()
+        .filter(|(_, d)| !is_hub(d))
+        .filter(|(_, d)| matches!(assess(d, device_id(d).as_ref()), Face::Printable(_)))
+        .map(|(at, _)| at)
+        .collect()
 }
 
 /// Lower is more useful to the person.
@@ -234,16 +300,13 @@ fn rank(report: &Report) -> u8 {
         Kind::Supported { .. } => 1,
         Kind::NeedsAttention { .. } => 2,
         Kind::WrongMode { .. } => 3,
-        Kind::Unsupported {
-            why: Why::NotYetSupported,
-            ..
-        } => 4,
-        Kind::Unsupported {
-            why: Why::UnknownPrinter,
-            ..
-        } => 5,
-        Kind::Unsupported { .. } => 6,
-        Kind::None => 7,
+        Kind::Unsupported { why, .. } => match why {
+            Why::NotYetSupported => 4,
+            Why::Conflicting => 5,
+            Why::UnknownPrinter => 6,
+            Why::NotAPrinter => 7,
+        },
+        Kind::Several { .. } | Kind::None => 8,
     }
 }
 
@@ -270,80 +333,128 @@ fn has(d: &UsbFacts, class: u8) -> bool {
     d.class == class || d.interfaces.iter().any(|i| i.class == class)
 }
 
-/// The 1284 text, without the big-endian length the printer class puts first.
-/// Text starts with a letter, so a first byte below a space is a length.
+/// The parsed device ID. A host hands over either the framed answer (two
+/// length bytes, big end first, then the text) or the text alone; text starts
+/// with a letter, so a first byte below a space is a length.
 fn device_id(d: &UsbFacts) -> Option<DeviceId1284> {
-    let raw = d.device_id.as_ref()?.expose();
-    let text = match raw {
-        [high, low, rest @ ..] if *high < 0x20 => {
-            let announced = usize::from(u16::from_be_bytes([*high, *low])).saturating_sub(2);
-            &rest[..announced.min(rest.len())]
+    let raw = d.device_id.as_ref()?.expose_with_serial();
+    let parsed = match raw.first() {
+        Some(&first) if first < 0x20 => parse_device_id_response(raw),
+        _ => {
+            // Some hosts hand over the whole zero-filled transfer buffer.
+            let end = raw.iter().rposition(|&b| b != 0).map_or(0, |i| i + 1);
+            parse_device_id(&raw[..end])
         }
-        _ => raw,
     };
-    // Some hosts hand over the whole zero-filled transfer buffer.
-    let end = text.iter().rposition(|&b| b != 0).map_or(0, |i| i + 1);
-    parse_device_id(&text[..end]).ok()
+    parsed.ok()
 }
 
-fn model_of(d: &UsbFacts, id: Option<&DeviceId1284>) -> Option<&'static Model> {
+/// What one device is, before its status reply is read.
+enum Face {
+    Conflicting,
+    FileMode(Option<&'static Model>),
+    NoInterface(&'static Model),
+    Printable(&'static Model),
+    NotYet(&'static Model),
+    Other { printer: bool },
+}
+
+fn assess(d: &UsbFacts, id: Option<&DeviceId1284>) -> Face {
+    let printer_face = has(d, CLASS_PRINTER);
+    let other = Face::Other {
+        printer: printer_face || id.is_some(),
+    };
+    if d.vendor != USB_VENDOR && !flawed!(any_vendor_is_ours) {
+        return other;
+    }
     let by_product = MODELS
         .iter()
         .find(|m| m.printer_product == d.product || m.storage_product == Some(d.product));
-    by_product.or_else(|| {
-        let said = id?.model.as_deref()?.trim();
-        MODELS.iter().find(|m| m.name.eq_ignore_ascii_case(said))
-    })
+    let named = id.and_then(|i| i.model_key.as_ref());
+    let by_name = named.and_then(|key| MODELS.iter().find(|m| key.matches(m.name)));
+    let storage_id = by_product.is_some_and(|m| m.storage_product == Some(d.product));
+    let disk = storage_id || has(d, CLASS_MASS_STORAGE);
+    // The product id says one model and the device ID names another, or one
+    // we have never heard of.
+    let names_disagree = by_product
+        .zip(named)
+        .is_some_and(|(m, key)| !key.matches(m.name));
+    // A known model is a printer or a disk, never both.
+    let faces_disagree = by_product.is_some() && printer_face && disk;
+    if (names_disagree && !flawed!(names_may_disagree)) || faces_disagree {
+        return Face::Conflicting;
+    }
+    let model = by_product.or(by_name);
+    // An ID that is there and cannot be read, or was cut before it named a
+    // model, might have said anything.
+    let id_said = d
+        .device_id
+        .as_ref()
+        .is_some_and(|raw| raw.expose_with_serial().iter().any(|&b| b != 0));
+    let unreadable = id_said && id.is_none_or(|i| i.truncated && i.model_key.is_none());
+    if unreadable && printer_face && model.is_some() && !flawed!(unreadable_id_ignored) {
+        return Face::Conflicting;
+    }
+    if disk && !printer_face && !flawed!(a_disk_may_print) {
+        return Face::FileMode(model);
+    }
+    let Some(model) = model else {
+        return other;
+    };
+    if !model.printable {
+        return Face::NotYet(model);
+    }
+    let usable = d
+        .interfaces
+        .iter()
+        .any(|i| i.class == CLASS_PRINTER && i.subclass == SUBCLASS_PRINTER);
+    match usable || flawed!(interface_not_required) {
+        true => Face::Printable(model),
+        false => Face::NoInterface(model),
+    }
 }
 
 fn probe_one(d: &UsbFacts) -> Report {
     let id = device_id(d);
-    let printer_face = has(d, CLASS_PRINTER);
-
-    if d.vendor == USB_VENDOR {
-        let model = model_of(d, id.as_ref());
-        let storage_id = model.is_some_and(|m| m.storage_product == Some(d.product));
-        if !printer_face && (storage_id || has(d, CLASS_MASS_STORAGE)) {
-            return wrong_mode(model);
-        }
-        match model {
-            Some(m) if m.printable => return printable(m, d.status.as_deref()),
-            Some(m) => return not_yet(d, m),
-            None => {}
-        }
+    let id = id.as_ref();
+    match assess(d, id) {
+        Face::Conflicting => conflicting(d),
+        Face::FileMode(model) => wrong_mode(model),
+        Face::NoInterface(m) => needs(m, vec![Problem::NoPrinterInterface]),
+        Face::Printable(m) => printable(d, m),
+        Face::NotYet(m) => not_yet(d, m),
+        Face::Other { printer } => unsupported(d, id, printer),
     }
-    let why = if printer_face || id.is_some() {
-        Why::UnknownPrinter
-    } else {
-        Why::NotAPrinter
-    };
-    unsupported(d, id.as_ref(), why)
+}
+
+fn unsupported_kind(d: &UsbFacts, why: Why) -> Kind {
+    Kind::Unsupported {
+        vendor: d.vendor,
+        product: d.product,
+        why,
+    }
+}
+
+fn conflicting(d: &UsbFacts) -> Report {
+    let kind = unsupported_kind(d, Why::Conflicting);
+    report(kind, vec![Advice::Conflicting, use_supported()])
 }
 
 fn wrong_mode(model: Option<&'static Model>) -> Report {
     let (name, steps) = match model {
         Some(m) => (Some(m.name), m.leave_file_mode),
-        None => (None, BROTHER_FILE_MODE),
+        None => (None, ANY_FILE_MODE),
     };
     let mut advice = vec![Advice::InFileMode { model: name }];
     advice.extend(steps.iter().map(|&step| Advice::LeaveFileMode(step)));
     let kind = Kind::WrongMode {
-        model: name.unwrap_or(UNKNOWN_BROTHER_MODEL),
+        model: name.unwrap_or(UNKNOWN_MODEL),
         mode: Mode::FileTransfer,
     };
     report(kind, advice)
 }
 
-fn printable(m: &'static Model, status: Option<&[u8]>) -> Report {
-    let problems = status.map(problems_in).unwrap_or_default();
-    if problems.is_empty() {
-        let kind = Kind::Supported {
-            model: m.name,
-            dialect: DIALECT_QL,
-            ready: status.is_some(),
-        };
-        return report(kind, vec![Advice::Connected { model: m.name }]);
-    }
+fn needs(m: &'static Model, problems: Vec<Problem>) -> Report {
     let advice = problems.iter().map(|&p| Advice::Fix(p)).collect();
     let kind = Kind::NeedsAttention {
         model: m.name,
@@ -352,13 +463,34 @@ fn printable(m: &'static Model, status: Option<&[u8]>) -> Report {
     report(kind, advice)
 }
 
-/// What a status reply says is wrong. Empty means ready.
-fn problems_in(reply: &[u8]) -> Vec<Problem> {
-    match parse_status(reply) {
-        Ok(status) => ql_problems(&status),
-        // Cut short or not a status reply: we don't know, so we don't print.
-        Err(_) => vec![Problem::NoReply],
+/// A printable model, judged by its status reply when one was read.
+fn printable(d: &UsbFacts, m: &'static Model) -> Report {
+    let mut roll_mm = None;
+    if let Some(reply) = &d.status {
+        match parse_status(reply.expose_with_serial()) {
+            // Cut short or not a status reply: we don't know, so we don't
+            // print.
+            Err(_) if !flawed!(bad_reply_is_ready) => return needs(m, vec![Problem::NoReply]),
+            Err(_) => {}
+            Ok(status) => {
+                if status.model_code != MODEL_QL800 && !flawed!(reply_model_ignored) {
+                    return conflicting(d);
+                }
+                let problems = ql_problems(&status);
+                if !problems.is_empty() && !flawed!(problems_ignored) {
+                    return needs(m, problems);
+                }
+                roll_mm = status.media.map(|media| media.width_mm);
+            }
+        }
     }
+    let kind = Kind::Supported {
+        model: m.name,
+        dialect: DIALECT_QL,
+        ready: d.status.is_some(),
+        roll_mm,
+    };
+    report(kind, vec![Advice::Connected { model: m.name }])
 }
 
 /// Error bit `n` of the reply (information 1 is bits 0..8).
@@ -372,6 +504,7 @@ const ERROR_BITS: [(u16, Problem); 7] = [
     (14, Problem::MediaCannotBeFed),
 ];
 
+/// What a status reply says is wrong. Empty means ready.
 fn ql_problems(s: &QlStatus) -> Vec<Problem> {
     let mut found: Vec<Problem> = ERROR_BITS
         .iter()
@@ -379,16 +512,15 @@ fn ql_problems(s: &QlStatus) -> Vec<Problem> {
         .map(|&(_, p)| p)
         .collect();
     if found.is_empty() {
-        if to_printer_status(s).has_error() || s.kind == StatusKind::TurnedOff {
+        if to_printer_status(s, &ModelLimits::QL_800).has_error() || s.kind == StatusKind::TurnedOff
+        {
             found.push(Problem::PrinterError);
-        } else if s.phase == Phase::Printing {
+        } else if s.phase != Phase::Receiving {
             found.push(Problem::StillPrinting);
         } else {
             match s.media {
                 None => found.push(Problem::NoMedia),
-                Some(m) if m.kind != MediaKind::Continuous || m.width_mm != ROLL_MM => {
-                    found.push(Problem::WrongMedia)
-                }
+                Some(m) if !takes(m.kind, m.width_mm) => found.push(Problem::WrongMedia),
                 Some(_) => {}
             }
         }
@@ -396,12 +528,18 @@ fn ql_problems(s: &QlStatus) -> Vec<Problem> {
     found
 }
 
-fn not_yet(d: &UsbFacts, m: &'static Model) -> Report {
-    let kind = Kind::Unsupported {
-        vendor: d.vendor,
-        product: d.product,
-        why: Why::NotYetSupported,
+/// Can the encoder print on this? Any continuous roll it has a layout for.
+fn takes(kind: MediaKind, width_mm: u8) -> bool {
+    let continuous = kind == MediaKind::Continuous || flawed!(die_cut_accepted);
+    let known = match flawed!(one_width_only) {
+        true => width_mm == 62,
+        false => media_continuous(width_mm, &ModelLimits::QL_800).is_some(),
     };
+    continuous && known
+}
+
+fn not_yet(d: &UsbFacts, m: &'static Model) -> Report {
+    let kind = unsupported_kind(d, Why::NotYetSupported);
     report(
         kind,
         vec![Advice::NotYetSupported { model: m.name }, use_supported()],
@@ -419,45 +557,54 @@ fn use_supported() -> Advice {
     }
 }
 
-/// The device's own words for itself, bounded and without its serial number.
-fn seen_as(d: &UsbFacts, id: Option<&DeviceId1284>) -> Option<String> {
+/// The device's own words for itself, for a person to read: bounded, and only
+/// if they cannot identify the unit.
+fn seen_as(d: &UsbFacts, id: Option<&DeviceId1284>) -> Option<BoundedText> {
+    let raw = d.device_id.as_ref().map(DeviceIdBytes::expose_with_serial);
+    let admit = |text: &str| match flawed!(names_unscrubbed) {
+        true => Some(BoundedText::cut(text)),
+        false => admit_name(raw, text),
+    };
+    let shown = |text: &Option<BoundedText>, judged| match flawed!(names_unscrubbed) {
+        true => text.as_ref().map(|t| BoundedText::cut(t.as_str())),
+        false => judged,
+    };
     let maker = id
         .and_then(|i| i.manufacturer.as_deref())
-        .or(d.manufacturer.as_deref());
-    let model = id.and_then(|i| i.model.as_deref()).or(d.name.as_deref());
-    let hidden = d.serials();
-    let mut joined = String::new();
-    for word in [maker, model]
+        .and_then(admit)
+        .or_else(|| shown(&d.manufacturer, d.shown_manufacturer().and_then(admit)));
+    let model = id
+        .and_then(|i| i.model.as_deref())
+        .and_then(admit)
+        .or_else(|| shown(&d.name, d.shown_name().and_then(admit)));
+    let words: Vec<&str> = [&maker, &model]
         .into_iter()
         .flatten()
-        .map(str::trim)
+        .map(|t| t.as_str().trim())
         .filter(|w| !w.is_empty())
-        .filter(|w| !hidden.hides(w))
-    {
-        if !joined.is_empty() {
-            // Between the device's own words, not words of ours.
-            joined.push(' ');
-        }
-        joined.push_str(word);
+        .collect();
+    // Between the device's own words, not words of ours. Judged again: two
+    // words may spell a serial between them.
+    let joined = words.join(" ");
+    match joined.is_empty() {
+        true => None,
+        false => admit(&joined),
     }
-    let text = BoundedText::cut(&joined);
-    // Checked again: two words may spell it between them.
-    (!text.as_str().is_empty() && !hidden.hides(text.as_str())).then(|| text.as_str().to_string())
 }
 
-fn unsupported(d: &UsbFacts, id: Option<&DeviceId1284>, why: Why) -> Report {
+fn unsupported(d: &UsbFacts, id: Option<&DeviceId1284>, printer: bool) -> Report {
     let name = seen_as(d, id);
-    let advice = if why == Why::NotAPrinter {
-        vec![Advice::NotAPrinter { name }, Advice::ConnectPrinter]
-    } else {
-        vec![Advice::UnknownPrinter { name }, use_supported()]
+    let (why, advice) = match printer {
+        true => (
+            Why::UnknownPrinter,
+            vec![Advice::UnknownPrinter { name }, use_supported()],
+        ),
+        false => (
+            Why::NotAPrinter,
+            vec![Advice::NotAPrinter { name }, Advice::ConnectPrinter],
+        ),
     };
-    let kind = Kind::Unsupported {
-        vendor: d.vendor,
-        product: d.product,
-        why,
-    };
-    report(kind, advice)
+    report(unsupported_kind(d, why), advice)
 }
 
 /// Compiles and runs the README's example with the documentation tests.

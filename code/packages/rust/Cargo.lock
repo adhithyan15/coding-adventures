@@ -12363,6 +12363,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "printer-probe"
+version = "0.1.0"
+dependencies = [
+ "brother-ql-lang",
+ "brother-ql-raster",
+ "coding_adventures_test_bootstrap",
+ "device-identity",
+ "host-ports",
+]
+
+[[package]]
 name = "proc-macro2"
 version = "1.0.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"

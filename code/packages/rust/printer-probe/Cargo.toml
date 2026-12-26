@@ -11,4 +11,5 @@ host-ports = { path = "../host-ports" }
 brother-ql-raster = { path = "../brother-ql-raster" }
 
 [dev-dependencies]
+brother-ql-lang = { path = "../brother-ql-lang" }
 coding_adventures_test_bootstrap = { path = "../test-bootstrap" }

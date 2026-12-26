@@ -4,8 +4,8 @@
 //! words, in its own language; the stable [`Problem::code`] is there for hosts
 //! that pass answers across a wire.
 
-use alloc::string::String;
 use alloc::vec::Vec;
+use device_identity::BoundedText;
 
 /// A problem a printer can report.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -21,6 +21,8 @@ pub enum Problem {
     PrinterInUse,
     NoReply,
     PrinterError,
+    /// The model is known but it shows no printer interface.
+    NoPrinterInterface,
 }
 
 impl Problem {
@@ -37,6 +39,7 @@ impl Problem {
             Problem::PrinterInUse => "printer_in_use",
             Problem::NoReply => "no_reply",
             Problem::PrinterError => "printer_error",
+            Problem::NoPrinterInterface => "no_printer_interface",
         }
     }
 }
@@ -76,13 +79,17 @@ pub enum Advice {
     UseSupported {
         models: Vec<&'static str>,
     },
-    /// Not a printer. `name` is the device's own, bounded and without its
-    /// serial number; the ids are in [`crate::Kind::Unsupported`].
+    /// Not a printer. `name` is the device's own, bounded and only if it
+    /// cannot identify the unit; the ids are in [`crate::Kind::Unsupported`].
     NotAPrinter {
-        name: Option<String>,
+        name: Option<BoundedText>,
     },
     /// A printer we do not know. `name` as above.
     UnknownPrinter {
-        name: Option<String>,
+        name: Option<BoundedText>,
     },
+    /// What the device says about itself does not agree. Nothing is chosen.
+    Conflicting,
+    /// Two or more printers we could drive are attached. Leave one.
+    ConnectOnlyOne,
 }

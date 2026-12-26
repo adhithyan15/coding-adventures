@@ -20,6 +20,7 @@ members = [
     "printer-dialect",
     "brother-ql-lang",
     "brother-ql-raster",
+    "printer-probe",
     "effect-machine",
     "host-ports",
     "ca-capability-analyzer",

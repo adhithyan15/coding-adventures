@@ -4,6 +4,7 @@
 use brother_ql_raster::{
     encode_status, idle_status, ErrorSet, MediaKind, Phase, QlStatus, StatusKind,
 };
+use device_identity::BoundedText;
 use printer_probe::*;
 
 const BROTHER: u16 = 0x04F9;
@@ -28,7 +29,7 @@ fn ql800() -> UsbFacts {
 
 fn with_status(s: QlStatus) -> Report {
     let mut d = ql800();
-    d.status = Some(encode_status(&s).to_vec());
+    d.status = Some(StatusBytes::new(encode_status(&s).to_vec()));
     probe(&[d])
 }
 
@@ -43,7 +44,9 @@ fn no_brand(r: &Report) {
 /// The bounded device name an unsupported answer carries.
 fn name_of(r: &Report) -> Option<&str> {
     r.advice.iter().find_map(|a| match a {
-        Advice::NotAPrinter { name } | Advice::UnknownPrinter { name } => name.as_deref(),
+        Advice::NotAPrinter { name } | Advice::UnknownPrinter { name } => {
+            name.as_ref().map(BoundedText::as_str)
+        }
         _ => None,
     })
 }
@@ -73,7 +76,8 @@ fn ql800_without_status_may_try_but_is_not_claimed_ready() {
         Kind::Supported {
             model: "QL-800",
             dialect: DIALECT_QL,
-            ready: false
+            ready: false,
+            roll_mm: None,
         }
     );
     assert_eq!(
@@ -226,7 +230,7 @@ fn every_problem_a_status_can_report() {
         (bit(14), Problem::MediaCannotBeFed),
         (bit(15), Problem::PrinterError),
         (idle_status(0), Problem::NoMedia),
-        (idle_status(29), Problem::WrongMedia),
+        (idle_status(63), Problem::WrongMedia),
         (die_cut, Problem::WrongMedia),
         (
             QlStatus {
@@ -266,7 +270,7 @@ fn a_truncated_or_alien_status_blocks_printing() {
     let good = encode_status(&idle_status(62));
     for bad in [&good[..31], &good[..0], &[0u8; 32][..]] {
         let mut d = ql800();
-        d.status = Some(bad.to_vec());
+        d.status = Some(StatusBytes::new(bad));
         let r = probe(&[d]);
         assert!(
             matches!(&r.kind, Kind::NeedsAttention { problems, .. } if problems == &[Problem::NoReply])
@@ -295,8 +299,8 @@ fn unknown_printers_are_named_and_refused() {
 
     // A Brother printer of an unknown model; descriptor strings are used.
     let mut d = device(BROTHER, 0x0001, CLASS_PRINTER);
-    d.manufacturer = Some("Brother".into());
-    d.name = Some("HL-L2350".into());
+    d.manufacturer = Some(BoundedText::cut("Brother"));
+    d.name = Some(BoundedText::cut("HL-L2350"));
     let r = probe(&[d]);
     assert_eq!(name_of(&r), Some("Brother HL-L2350"));
     assert!(!r.can_print);
@@ -328,8 +332,8 @@ fn other_devices_are_not_printers() {
 }
 
 #[test]
-fn a_malformed_or_hostile_device_id_is_ignored() {
-    for bad in [&b"not an id"[..], b"", &[0, 1], &[0, 99, b'M'], &[0xff; 40]] {
+fn a_device_id_that_cannot_be_read_stops_our_printer() {
+    for bad in [&b"not an id"[..], &[0, 1], &[0, 99, b'M'], &[0xff; 40]] {
         let mut d = device(2, 3, CLASS_PRINTER);
         d.device_id = Some(DeviceIdBytes::new(bad));
         let r = probe(&[d]);
@@ -342,6 +346,14 @@ fn a_malformed_or_hostile_device_id_is_ignored() {
         ));
         let mut q = ql800();
         q.device_id = Some(DeviceIdBytes::new(bad));
+        let r = probe(&[q]);
+        assert!(!r.can_print, "{bad:?}");
+        assert_eq!(r.advice[0], Advice::Conflicting);
+    }
+    // Nothing at all is not an ID.
+    for none in [&b""[..], &[0; 64]] {
+        let mut q = ql800();
+        q.device_id = Some(DeviceIdBytes::new(none));
         assert!(probe(&[q]).can_print);
     }
 }
@@ -360,7 +372,7 @@ fn a_serial_number_never_comes_out() {
 #[test]
 fn long_and_control_character_names_are_bounded() {
     let mut d = device(2, 3, CLASS_PRINTER);
-    d.name = Some("a\n\u{7}".repeat(1000));
+    d.name = Some(BoundedText::cut(&"a\n\u{7}".repeat(1000)));
     let r = probe(&[d]);
     let name = name_of(&r).expect("a name");
     assert!(name.len() < 300 && !name.contains('\n'));
@@ -370,19 +382,34 @@ fn long_and_control_character_names_are_bounded() {
 fn the_most_useful_device_wins() {
     let keyboard = device(1, 2, 3);
     let other = device(2, 3, CLASS_PRINTER);
+    let mut confused = ql800();
+    confused.device_id = Some(DeviceIdBytes::new(&b"MFG:Maker;MDL:QL-810W;"[..]));
     let later = device(BROTHER, 0x209C, CLASS_PRINTER);
     let disk = device(BROTHER, 0x209E, CLASS_MASS_STORAGE);
     let mut open = ql800();
     let mut cover = idle_status(62);
     cover.errors = ErrorSet(1 << 12);
-    open.status = Some(encode_status(&cover).to_vec());
-    let mut ready = ql800();
-    ready.status = Some(encode_status(&idle_status(62)).to_vec());
-    let ladder = [keyboard, other, later, disk, open, ql800(), ready];
+    open.status = Some(StatusBytes::new(encode_status(&cover).to_vec()));
+    let mut ladder = vec![keyboard, other, confused, later, disk];
     // Each new device is better than all before it.
     for n in 1..=ladder.len() {
         assert_eq!(probe(&ladder[..n]).device, Some(n - 1), "{n}");
     }
+    for best in [open.clone(), ql800()] {
+        ladder.push(best);
+        assert_eq!(probe(&ladder).device, Some(ladder.len() - 1));
+        ladder.pop();
+    }
+    // Two we could drive: neither is chosen, whatever their state.
+    ladder.extend([open, ql800()]);
+    let r = probe(&ladder);
+    assert_eq!(r.kind, Kind::Several { count: 2 });
+    assert_eq!((r.kind.code(), r.kind.model()), ("several", None));
+    assert!(!r.can_print && r.device.is_none());
+    assert_eq!(r.advice, [Advice::ConnectOnlyOne]);
+    let each = probe_each(&ladder);
+    assert_eq!(each.len(), ladder.len());
+    assert!(each[6].can_print && each[6].device == Some(6));
 }
 
 #[test]
@@ -408,7 +435,7 @@ fn arbitrary_input_never_panics_and_only_ql800_can_print() {
             bytes.resize(32, 0);
             bytes[..3].copy_from_slice(&[0x80, 0x20, 0x42]);
         }
-        d.status = Some(bytes);
+        d.status = Some(StatusBytes::new(bytes));
         let vendor = d.vendor;
         let r = probe(&[d]);
         if r.can_print {

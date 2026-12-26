@@ -8,10 +8,30 @@ person reads. Spec: the "Probe and guidance" section of
 
 ## Privacy
 
-No `Debug` output (of the report or of `UsbFacts`) contains the serial number
-the device ID declares, even when the ID is malformed or NUL padded. A serial
-that appears only in a product name, under no serial key, cannot be recognised.
-Checked by `tests/serial.rs` (generated serials, property and fuzz).
+There is no serial number field. No model text from a device is in any answer
+except inside the name of an unknown device, and that name has passed
+`device_identity::admit_name`. It is a `BoundedText`, which `Debug` does not
+print; a host that shows it calls `as_str()`. A short or word-like serial that
+the device ID does not declare cannot be recognised.
+
+## Read only
+
+`probe` does no I/O. `probe_asking` may send one request, the 3-byte status
+request (`ESC i S`), through your `StatusPort`: once, only to the one attached
+printer it can drive, and only if you gave no status for it. The request is a
+`StatusQuery`, which cannot be made outside the crate, so this crate cannot ask
+a port to print, feed, cut or set anything. What your port writes is your code.
+`testing::FakeStatusPort` is a fault-injecting port.
+
+## When it refuses
+
+`can_print` is false, and no dialect is named, when the maker is not ours; the
+product id and the device ID name different models; the device ID was cut
+before it named a model, or cannot be read; a model shows both a disk and a
+printer face, or no printer interface; the status reply names another model,
+cannot be read, or reports a problem; the status request failed; or two
+printers that could be driven are attached (`Kind::Several`; use
+`probe_each` to let the person choose).
 
 ## Where it sits
 
@@ -35,6 +55,9 @@ One `UsbFacts` per attached device. No host reads the serial number.
 | macOS | IOKit `IOUSBHostDevice` registry properties | IOUSBHost control request | documented only |
 
 A status reply is optional: a print session asks for it anyway.
+
+The table is how each host could gather the facts; no host code is in this
+repository's test of this crate.
 
 ## Usage
 
@@ -66,6 +89,16 @@ printer in file-transfer mode, so unknown file-mode ids still get help.
 
 ## Limits
 
+* Nothing here has been run against hardware since these rules were written.
+  The status request is sent without the flush and reset that the print
+  dialect sends first.
 * A device is what it claims to be. Do not authorize anything by the answer.
 * The status reply is understood for Brother QL only.
 * There is no serial number field, and one inside a device ID never comes out.
+
+## Tests
+
+`src/property_tests.rs` (PRN12 PP-P1 to PP-P13, each with a `cfg(test)` defect
+that must falsify it), `tests/no_test_hooks.rs`, `tests/probe.rs`,
+`tests/faults.rs`, `tests/hostile.rs`, `tests/serial.rs`,
+`tests/fuzz_targets.rs`. Properties are sampled, not proved.
