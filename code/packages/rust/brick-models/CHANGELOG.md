@@ -1,5 +1,9 @@
 # Changelog: `brick-models`
 
+## Unreleased (B-cbus, #23301)
+
+- `cbus4` (`MonitorModel`, six wrong variants, `MonitorRst`, `native`).
+
 ## Unreleased (B6 security review)
 
 - `timer` model: `MAX_CNT_W` and `MAX_PRE_W` are 10, matching the brick.

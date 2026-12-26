@@ -24,6 +24,7 @@ model and the check would agree with itself. This crate is therefore kept apart 
 
 ```
 src/models/mod.rs            generated index, one `pub mod` per file (merge=union)
+src/models/cbus4.rs          MonitorModel { p, fault }, native(p), MonitorRst, FILES
 src/models/clock_enable_div.rs  DivModel, native(p), DivOracle, closed_tick, DivRst, DivInRange, FILES
 src/models/gpio.rs           GpioModel { p, fault }, native(p), PortFile, GpioRst, FILES
 src/models/input_sync.rs     SyncModel { p, fault }, native(p), delayed (closed form), SyncRst, FILES

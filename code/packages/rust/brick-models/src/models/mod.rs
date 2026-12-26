@@ -2,6 +2,7 @@
 //! directory listing: one `pub mod` line per file, sorted.  Do not edit by hand; add a file and
 //! run the command (or add the one line: `.gitattributes` merges this file with `merge=union`).
 
+pub mod cbus4;
 pub mod clock_enable_div;
 pub mod gpio;
 pub mod input_sync;
