@@ -26,7 +26,9 @@ refer to it; its terms restrict redistribution, so it is not committed).
 
 ```rust
 pub enum Compression { None, PackBits }
-pub struct Ql800 { pub feed_margin_dots: u16, pub compression: Compression } // Default: 35, None
+pub struct Ql800 { pub feed_margin_dots: u16, pub compression: Compression, .. }
+impl Ql800 { pub fn new(model: ModelLimits) -> Self; }  // margin: the model's least; no Default
+pub struct QlGate { pub model: ModelLimits }           // Validator = QlCheck
 impl StreamDialect for Ql800 { type Frame = QlStatus; type Encoder = QlEncoder; .. }
 
 pub fn media_continuous(width_mm: u8) -> Option<Media>;         // from the table below
@@ -76,7 +78,7 @@ pub enum DecodeError {
 |---|---|
 | its own status parser | `parse_status` delegates the bytes to `brother-ql-lang` (one parser of untrusted replies) and names the fields; `StatusError` is `Length` or `BadHeader` |
 | `QlDecoder` in `brother-ql-raster` | built in `brother-ql-lang`, with the differences in "The decoder as built" below |
-| `Ql800 { feed_margin_dots, compression }` | plus private reply state (cooling, query sent); start from `Ql800::default()` |
+| `Ql800 { feed_margin_dots, compression }` | `Ql800::new(ModelLimits)` plus private reply state (cooling, query sent); see "Model, margin and failure" |
 | — | `Report::model` is `Expected` only for model code `0x38`; any other is `Other` |
 | — | `QlGate`, the `ValidatorFactory` of PRN26; `idle_status(width)`, the observed reply, for fakes |
 | `frame_status` buffering | the dialect keeps no bytes: `consumed == 0` asks the engine to keep them |
@@ -100,24 +102,32 @@ it is stored. It does not require the invalidate run or check page numbering,
 `0C`/`1A` against a page count, or cut-every against auto cut; those are the
 job validator's rules.
 
-### Divergence: LG-P3 is not in `brother-ql-lang` (2026-12-26)
+### Model, margin and failure (2026-12-26)
+
+* The application passes a `ModelLimits` to the dialect and to `QlGate`. Line
+  counts, margins and the most pages (copies counted) of a job come from it.
+  The encoder keeps its own pin table and 90-byte line so that it stays a
+  separate opinion; a model that disagrees publishes no medium and takes no
+  job.
+* A job's feed margin is its medium's `offset_y_px`. `feed_margin_dots` only
+  sets what `capabilities` publishes. A margin outside the model's range is
+  `UnsupportedMedia`; no default is substituted.
+* Pages times copies above `max_pages` is `BadCopies`, before any byte.
+* DI-P6: after any error but `BufferTooSmall`, or a panic out of the job source
+  that the caller catches, every later call returns the same error. A page with
+  rows left over, or a job whose page count changed, is `SpecChanged`, and the
+  page is never ended.
+* `expectations` leaves `loaded_width_mm` as `None`. `QlGate` also refuses a
+  job whose raster line count differs from the expected one.
+
+### LG-P3 is discharged here, not in `brother-ql-lang` (2026-12-26)
 
 PRN26's LG-P3 (every encoder output for a valid job passes strict validation)
-is **not built in `brother-ql-lang`** and cannot be: the property quantifies
-over an encoder's output, the encoder is `brother-ql-raster`, which depends on
-this crate and is not yet in the tree, and a `*-lang` crate must not depend on
-encoder code (PRN26, "Validate before send"). A stand-in encoder written here
-would only repeat LG-P1 and LG-P2 and say nothing about the real one.
-
-LG-P3 is owed by `brother-ql-raster`, against `QlValidator`, with a
-`cfg(test)`-only encoder defect (validator and encoder disagree on padding)
-that the test catches. It is not discharged until then.
-
-What fails closed meanwhile: the validator accepts only what its own rules
-accept, so encoder and validator disagreeing makes a job refused, never
-accepted; `Job::parse` and `Job::write` use the same rules; and no encoder in
-the tree can send anything. The property that is at risk is availability (a
-valid job wrongly refused), not safety.
+cannot be built in `brother-ql-lang`: it quantifies over an encoder's output,
+and a `*-lang` crate must not depend on encoder code (PRN26, "Validate before
+send"). It is built here (`src/property_tests.rs`), against `QlValidator`, with
+a `cfg(test)`-only encoder defect (encoder and validator disagree on padding).
+QL-P1 likewise reads the bytes back with `brother-ql-lang`'s `QlDecoder`.
 
 ## Model table (§2.3, Appendix A, and observation)
 
@@ -357,28 +367,38 @@ duplicated completion, garbage status and power-off.
 
 | ID | Property | Mutant it kills |
 |---|---|---|
-| QL-P1 | decode(encode(job)) equals each page padded to print width and at least 150 rows, for every copy | unmirrored column mapping |
-| QL-P2 | pushing a stream in any chunking gives the same events | parser assumes a whole command per chunk |
-| QL-P3 | every raster line is 90 bytes and margin pins are 0 | uses another width's margins |
-| QL-P4 | the print-information line count equals the lines emitted | counts page height, not padded height |
-| QL-P5 | `parse_status(encode_status(s)) == s` for every status | swapped error bytes |
-| QL-P6 | every 16-bit error value survives parsing, and any set bit makes the status not ready | masks unused bits |
-| QL-P7 | exactly the final output page ends `1A` | marks every copy's last page |
+| QL-P1 | `QlDecoder` makes of the job each page padded to print width and at least the model's least rows, for every copy | unmirrored column mapping |
+| QL-P2 | any output buffer sizes give the same bytes (DI-P1) | loses a row where a buffer fills |
+| QL-P3 | every raster line is 90 bytes and margin pins are 0 | inks a margin pin |
+| QL-P4 | the declared line count equals the lines sent | declares the unpadded height |
+| QL-P5 | `parse_status(encode_status(s)) == s` | swapped error bytes |
+| QL-P6 | every 16-bit error value survives, and any set bit is not ready | masks unused bits |
+| QL-P7 | exactly the final output page ends the job | every copy's last page does |
+| LG-P3 | every accepted job passes strict validation | pads one line short |
+| QL-P8 | a failed encoder stays failed and never ends the faulty page | forgets the failure |
+| QL-P9 | a page with rows left over is never ended | cuts it short |
+| QL-P10 | the feed margin is the medium's | uses the dialect's own |
+| QL-P11 | pages times copies above the model's cap are refused | accepts them |
+| QL-P12 | the gate refuses another line count | does not count |
+| QL-P13 | the dialect claims no loaded width | reads it off the medium |
+| DI-P2 | chunking does not change frames | drops a partial reply |
+| DI-P5 | one query a round, none while printing | asks in any phase |
 
-The decoder's column mapping is written independently of the encoder's helper,
-and a fixed asymmetric vector is checked byte by byte (on 62 mm a dot at column
-0 sets stream bit 707), or QL-P1 cannot kill its mutant. DI-P1..P5 (PRN03) also
-run.
+The defects are `cfg(test)` switches in the encoder and dialect
+(`src/flaws.rs`), held there by `tests/no_test_hooks.rs`. The crate also passes
+`printer-dialect`'s conformance kit with no exemption, and
+`tests/faults.rs` injects printer and job-source faults, each asserted handled
+and recovered from.
 
 ## Golden tests (hardware-verified bytes)
 
-`tests/golden_job.rs`: for a `696 x N` page (N = 150 and one N >= 256, so the
+`tests/golden.rs`: for a `696 x N` page (N = 150 and one N >= 256, so the
 little-endian count is exercised), default ticket and `Ql800` defaults, the
 concatenated job bytes before the first raster line and after the last equal the
 known-good header and footer above, **byte for byte, written as literals in the
 test**. Total length is `header + 93 * N + 1`, each line starts `67 00 5A`, and
 a single dot at column 0, then 695, sets exactly stream bit 707, then 12.
-`tests/golden_status.rs`: the observed idle reply parses as ready, 62 mm
+`tests/golden.rs` also: the observed idle reply parses as ready, 62 mm
 continuous. Changing any of these bytes needs a new hardware check.
 
 ## Fuzz, hostile, proofs, coverage
