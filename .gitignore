@@ -175,6 +175,8 @@ build_output.txt
 /code/programs/typescript/language-ladder/CHANGELOG.md
 /code/packages/rust/lang-aot/CHANGELOG.md
 /code/packages/rust/algol-iir-compiler/CHANGELOG.md
+/code/packages/rust/vm-core/CHANGELOG.md
+/code/packages/rust/jit-core/CHANGELOG.md
 /code/specs/data/adj-facts-stdlib/CHANGELOG.md
 /code/specs/data/medical-shorthand/CHANGELOG.md
 /code/packages/rust/mermaid-parser/CHANGELOG.md
@@ -196,6 +198,7 @@ build_output.txt
 /code/packages/rust/mosaic-compile/CHANGELOG.md
 /code/packages/rust/moslayout-compiler/CHANGELOG.md
 /code/packages/rust/html-parser/CHANGELOG.md
+/code/packages/rust/image-codec-gif/CHANGELOG.md
 /code/programs/mosaic/engram-app/CHANGELOG.md
 /code/programs/mosaic/journal-app/CHANGELOG.md
 /code/programs/mosaic/venture-browser/CHANGELOG.md
@@ -217,6 +220,7 @@ build_output.txt
 /code/packages/ruby/chief-of-staff-channel-store/CHANGELOG.md
 /code/packages/rust/capability-os-sandbox/CHANGELOG.md
 /code/packages/rust/capability-runtime-conformance/CHANGELOG.md
+/code/packages/rust/http1-client/CHANGELOG.md
 /code/packages/rust/chief-of-staff-agent-broker/CHANGELOG.md
 /code/packages/rust/chief-of-staff-agent-discovery/CHANGELOG.md
 /code/packages/rust/chief-of-staff-agent-manifest/CHANGELOG.md
@@ -294,6 +298,9 @@ build_output.txt
 /code/packages/rust/wasm-types/CHANGELOG.md
 /code/packages/rust/wasm-execution/CHANGELOG.md
 /code/packages/rust/wasm-runtime/CHANGELOG.md
+/code/packages/rust/html-lexer/CHANGELOG.md
+/code/packages/rust/html-tree-builder/CHANGELOG.md
+/code/packages/rust/state-machine-tokenizer/CHANGELOG.md
 # The monorepo changelog. `CHANGELOG.d/_meta.md` at the repository root is now
 # its entry point, the same rule the repo standard already applies to packages.
 /CHANGELOG.md

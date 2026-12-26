@@ -143,6 +143,10 @@ instruction index `deopt_anchor`.
 | `load_mem`  | (address,) | Load from RAM address into `dest` |
 | `store_mem` | (address, value) | Store a value to a RAM address |
 
+[LANG83](LANG83-iir-standard-operation-registry.md) amendment A2 is the normative meaning of the memory ops. `load_mem` and
+`store_mem` address one 65,536-byte memory (a store keeps the low 8 bits) and are deprecated in
+favour of byte buffers. A2 also defines `mov`, cells, arrays, globals and byte buffers.
+
 ### Function calls
 
 | Mnemonic | Operands | Description |
@@ -157,12 +161,16 @@ instruction index `deopt_anchor`.
 | `io_in`   | (port,) | Read from I/O port into `dest` |
 | `io_out`  | (port, value) | Write value to I/O port |
 
+Ports belong to the host and are not memory; `io_out` is not a print. See [LANG83](LANG83-iir-standard-operation-registry.md) amendment A2.
+
 ### Type coercions
 
 | Mnemonic | Operands | Description |
 |----------|----------|-------------|
-| `cast`    | (value, target_type) | Coerce value to target_type |
-| `type_assert` | (value, expected_type) | Guard: deopt if value is not expected_type |
+| `cast`    | (value[, target_type]) | Convert value to target_type, truncating integers |
+| `type_assert` | (value[, expected_type]) | Guard: trap `Trap.Type` if value is not an expected_type |
+
+The type operand is optional; without it the instruction's `type_hint` names the type. See [LANG83](LANG83-iir-standard-operation-registry.md) amendment A2.
 
 ---
 
