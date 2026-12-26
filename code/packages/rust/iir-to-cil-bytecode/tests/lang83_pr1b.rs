@@ -113,7 +113,7 @@ fn trap_flushes_console_out_then_throws_the_kind() {
 }
 
 #[test]
-fn write_i64_calls_console_write_int64() {
+fn write_i64_writes_the_decimal_digits_as_bytes() {
     let il = il_of(&module(
         vec![
             IIRInstr::new("const", Some("n".into()), vec![Operand::Int(-5)], "i64"),
@@ -122,8 +122,10 @@ fn write_i64_calls_console_write_int64() {
         ],
         vec![],
     ));
-    assert!(il.contains("call void [System.Console]System.Console::Write(int64)"), "{il}");
-    assert!(!il.contains("WriteLine(int64)"), "no newline");
+    assert!(il.contains("System.Convert::ToString(int64, class [System.Runtime]System.IFormatProvider)"), "{il}");
+    assert!(il.contains("call void MainProgram::__iir_write_bytes(string)"), "{il}");
+    assert!(!il.contains("System.Console::Write"), "{il}");
+    assert!(!il.contains("String::Concat"), "no newline: {il}");
 }
 
 #[test]

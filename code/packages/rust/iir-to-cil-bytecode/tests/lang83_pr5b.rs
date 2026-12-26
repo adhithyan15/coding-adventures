@@ -5,7 +5,7 @@
 //! | a literal   | printable ASCII only (`ldstr "…"`)            | any bytes; non-ASCII as `ldstr bytearray (b 00 …)` |
 //! | `print_str` | `Console.Write(string)` (console encoding)    | `__iir_write_bytes(string)`: one byte per char    |
 //! | `putchar`   | `Console.Write(char)` (`0xFF` → `C3 BF`)       | the byte as a one-char string, same writer        |
-//! | `input_str` | `ReadLine` in the console's input encoding    | the launcher sets `Console.InputEncoding` Latin-1 |
+//! | `input_str` | `ReadLine` in the console's input encoding    | the raw stdin bytes up to LF (#23323)             |
 //!
 //! There is no CoreCLR on the development hosts, so these tests pin the IL,
 //! and run a stack-depth model over the synthetic writer: CoreCLR rejects IL
@@ -70,14 +70,14 @@ fn call_effect(line: &str) -> (usize, usize) {
     (n_args + usize::from(instance), usize::from(ret != "void"))
 }
 
-/// `(pops, pushes)` of each opcode the writer uses.
+/// `(pops, pushes)` of each opcode the synthetic methods use.
 fn effect(line: &str) -> (usize, usize) {
     match line.split_whitespace().next().unwrap() {
-        "ldarg" | "ldloc" | "ldc.i4" | "ldsfld" => (0, 1),
-        "stloc" | "stsfld" | "brtrue" => (1, 0),
-        "newarr" | "conv.u1" => (1, 1),
-        "add" => (2, 1),
-        "blt" => (2, 0),
+        "ldarg" | "ldloc" | "ldc.i4" | "ldc.i4.0" | "ldc.i4.1" | "ldc.i4.s" | "ldsfld" | "newobj" => (0, 1),
+        "stloc" | "stsfld" | "brtrue" | "brfalse" | "pop" => (1, 0),
+        "newarr" | "conv.u1" | "conv.u2" => (1, 1),
+        "add" | "sub" => (2, 1),
+        "blt" | "beq" => (2, 0),
         "stelem.i1" => (3, 0),
         "br" | "ret" => (0, 0),
         "call" | "callvirt" => call_effect(line),
@@ -86,8 +86,9 @@ fn effect(line: &str) -> (usize, usize) {
 }
 
 /// Walk every path: labels and branches with an empty stack, no underflow,
-/// `ret` (void) with an empty stack. Returns the deepest stack seen.
-fn assert_stack_shape(code: &[String]) -> usize {
+/// and `ret` with exactly `returned` values (0 for a void method, else 1).
+/// Returns the deepest stack seen.
+fn assert_stack_shape(code: &[String], returned: usize) -> usize {
     let labels: HashMap<&str, usize> =
         code.iter().enumerate().filter_map(|(i, l)| l.strip_suffix(':').map(|n| (n, i))).collect();
     let mut depth_at: Vec<Option<usize>> = vec![None; code.len()];
@@ -111,8 +112,8 @@ fn assert_stack_shape(code: &[String]) -> usize {
         let after = depth - pops + pushes;
         deepest = deepest.max(after);
         match line.split_whitespace().next().unwrap() {
-            "ret" => assert_eq!(after, 0, "a void method returns with an empty stack"),
-            op @ ("br" | "blt" | "brtrue") => {
+            "ret" => assert_eq!(after, returned, "wrong stack depth at ret"),
+            op @ ("br" | "blt" | "beq" | "brtrue" | "brfalse") => {
                 assert_eq!(after, 0, "branch {line:?} must leave the stack empty");
                 let target = line.split_whitespace().nth(1).unwrap();
                 work.push((labels[target], 0));
@@ -139,7 +140,7 @@ fn print_str_and_putchar_go_through_one_byte_writer_with_a_sound_stack() {
     assert_eq!(il.matches(".field private static class [System.Runtime]System.IO.Stream __iir_stdout").count(), 1);
     let writer = method_lines(&il, "__iir_write_bytes");
     let code: Vec<String> = writer.into_iter().filter(|l| !l.starts_with('.')).collect();
-    let deepest = assert_stack_shape(&code);
+    let deepest = assert_stack_shape(&code, 0);
     assert!(deepest <= 8, "within .maxstack 8 (deepest {deepest})");
     // The writer flushes Console.Out before writing, so the stream stays ordered.
     assert!(code[1].ends_with("TextWriter::Flush()"), "{code:#?}");
@@ -153,19 +154,36 @@ fn print_str_and_putchar_go_through_one_byte_writer_with_a_sound_stack() {
     assert!(!il.contains("set_InputEncoding"), "{il}");
 }
 
+/// #23323: each input builtin reads the one raw stdin stream, and only the
+/// reader methods a module needs are emitted, each with a sound stack shape.
 #[test]
-fn input_str_reads_latin1() {
-    let il = il_of(vec![
-        IIRInstr::new("call_builtin", Some("s".into()), vec![v("input_str")], "str"),
-        IIRInstr::new("print_str", None, vec![v("s")], "void"),
-        IIRInstr::new("const", Some("z".into()), vec![Operand::Int(0)], "i64"),
-        IIRInstr::new("ret", None, vec![v("z")], "i64"),
-    ])
-    .unwrap();
-    let launcher = il.split(".entrypoint").nth(1).expect("a launcher");
-    let set = launcher.find("System.Console::set_InputEncoding").expect("Latin-1 input");
-    assert!(launcher[..set].contains("System.Text.Encoding::get_Latin1()"), "{launcher}");
-    assert!(set < launcher.find("MccarthyEntry()").unwrap(), "set before the entry runs");
+fn every_input_builtin_reads_raw_bytes() {
+    for (builtin, ty, methods) in [
+        ("getchar", "i64", &["__iir_read_byte"][..]),
+        ("input_more", "i64", &["__iir_read_byte", "__iir_input_more"][..]),
+        ("input_str", "str", &["__iir_read_byte", "__iir_read_line"][..]),
+        ("input_i64", "i64", &["__iir_read_byte", "__iir_read_line"][..]),
+    ] {
+        let il = il_of(vec![
+            IIRInstr::new("call_builtin", Some("s".into()), vec![v(builtin)], ty),
+            IIRInstr::new("const", Some("z".into()), vec![Operand::Int(0)], "i64"),
+            IIRInstr::new("ret", None, vec![v("z")], "i64"),
+        ])
+        .unwrap();
+        assert!(il.contains("System.Console::OpenStandardInput()"), "{builtin}: {il}");
+        for text_api in ["Console::Read()", "Console::ReadLine()", "Console::get_In()", "set_InputEncoding"] {
+            assert!(!il.contains(text_api), "{builtin}: {text_api} in {il}");
+        }
+        for name in ["__iir_read_byte", "__iir_input_more", "__iir_read_line"] {
+            let defined = il.lines().any(|l| l.contains(".method") && l.contains(&format!(" {name}(")));
+            assert_eq!(defined, methods.contains(&name), "{builtin}: {name} in {il}");
+            if !defined {
+                continue;
+            }
+            let code: Vec<String> = method_lines(&il, name).into_iter().filter(|l| !l.starts_with('.')).collect();
+            assert_stack_shape(&code, 1);
+        }
+    }
 }
 
 #[test]

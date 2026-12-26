@@ -196,10 +196,15 @@ fn cil_string_literal(ctx: &str, s: &str) -> Result<String, IIRClrError> {
 // | a literal     | `ldstr bytearray (b0 00 b1 00 …)`: the UTF-16LE of one char per byte |
 // | `print_str`   | `__iir_write_bytes(string)`: each char becomes one byte      |
 // | `putchar`     | the masked byte as a one-char string, through the same method |
-// | `input_str`   | the launcher sets `Console.InputEncoding` to Latin-1          |
+// | `print_i64`, `write_i64` | invariant-culture digits, through the same method |
+// | `getchar`     | `__iir_read_byte()`: one byte of the raw stdin stream, or -1 |
+// | `input_more`  | `__iir_input_more()`: one byte read and held, never lost     |
+// | `input_str`, `input_i64` | `__iir_read_line()`: the bytes up to LF, one char each |
 //
-// `Console.Write(string)` / `Write(char)` encode with the console's encoding
-// (UTF-8 on CI), so the char U+00FF came out as the two bytes `C3 BF`.
+// Nothing goes through `Console.In` or `Console.Out`: both are TEXT streams.
+// They encode and decode with the console's encoding (UTF-8 on CI), so the
+// char U+00FF came out as the two bytes `C3 BF`, and the input bytes `C3 A9`
+// came in as the single char U+00E9 (#23323).
 
 /// The literal operand of an `ldstr` for a string of `bytes` (LANG83 PR5b).
 ///
@@ -238,17 +243,16 @@ const STDOUT_FIELD: &str = "__iir_stdout";
 /// `void __iir_write_bytes(string s)`: write each char of `s` as one byte.
 ///
 /// ```text
-///   Console.Out.Flush();                 // what Console.Write wrote goes first
+///   Console.Out.Flush();                 // keeps any Console.Out text first
 ///   n = s.Length; b = new uint8[n];
 ///   for (i = 0; i < n; i++) b[i] = (uint8) s[i];
 ///   if (__iir_stdout == null) __iir_stdout = Console.OpenStandardOutput();
 ///   __iir_stdout.Write(b, 0, n); __iir_stdout.Flush();
 /// ```
 ///
-/// `Console.Out` and the raw stream share the process's stdout, and each
-/// flushes before the other writes, so `print_str`, `putchar`, `write_i64`
-/// and `print_i64` stay one ordered stream; the trap sequence's
-/// `Console.Out.Flush()` finds the raw stream already flushed. As in the
+/// Every output op (`print_str`, `putchar`, `write_i64`, `print_i64`) goes
+/// through this one raw stream, so they stay one ordered stream; the trap
+/// sequence's `Console.Out.Flush()` finds it already flushed. As in the
 /// float helpers, the stack is empty at every label and branch (CoreCLR
 /// rejects IL whose stack shape differs between the edges into a label).
 /// `{ASM}` is replaced with the assembly name.
@@ -297,6 +301,121 @@ const WRITE_BYTES_IL: &str = r#"  .method private static void __iir_write_bytes(
     ret
   }
 "#;
+
+// ── Raw standard input (#23323) ─────────────────────────────────────────────
+//
+// Every input builtin reads the SAME raw stream, `Console.OpenStandardInput()`,
+// through three small methods. No `TextReader` is involved, so no byte is ever
+// decoded: the 256 byte values arrive as 0..=255, as on the VM.
+//
+//   getchar ────────────────────────────────┐
+//   input_more  ── __iir_input_more ────────┼──► __iir_read_byte ──► stdin
+//   input_str ──┬─ __iir_read_line ─────────┘
+//   input_i64 ──┘
+//
+// `input_more` must look at the next byte without consuming it, and a raw
+// stream cannot peek. So it reads the byte and HOLDS it in a static field:
+//
+//   __iir_held == 0      nothing is held
+//   __iir_held == b + 1  byte `b` is the next byte to hand out
+//
+// (The `+ 1` lets the CLR's zero initialisation mean "empty" even though 0 is a
+// perfectly good byte.) Every reader goes through `__iir_read_byte`, which
+// drains the held byte first, so a peek can never lose or reorder input.
+
+/// The synthetic methods of the raw stdin reader, reserved when used.
+const READ_BYTE_METHOD: &str = "__iir_read_byte";
+const INPUT_MORE_METHOD: &str = "__iir_input_more";
+const READ_LINE_METHOD: &str = "__iir_read_line";
+const STDIN_FIELD: &str = "__iir_stdin";
+const HELD_FIELD: &str = "__iir_held";
+
+/// `int32 __iir_read_byte()`: the next stdin byte, `0..=255`, or `-1` at EOF.
+const READ_BYTE_IL: &str = r#"  .method private static int32 __iir_read_byte() cil managed {
+    .maxstack 2
+    ldsfld int32 {ASM}Program::__iir_held
+    brfalse READ
+    ldsfld int32 {ASM}Program::__iir_held
+    ldc.i4.1
+    sub
+    ldc.i4.0
+    stsfld int32 {ASM}Program::__iir_held
+    ret
+  READ:
+    ldsfld class [System.Runtime]System.IO.Stream {ASM}Program::__iir_stdin
+    brtrue OPEN
+    call class [System.Runtime]System.IO.Stream [System.Console]System.Console::OpenStandardInput()
+    stsfld class [System.Runtime]System.IO.Stream {ASM}Program::__iir_stdin
+  OPEN:
+    ldsfld class [System.Runtime]System.IO.Stream {ASM}Program::__iir_stdin
+    callvirt instance int32 [System.Runtime]System.IO.Stream::ReadByte()
+    ret
+  }
+"#;
+
+/// `int32 __iir_input_more()`: `1` if a byte remains (and holds it), else `0`.
+const INPUT_MORE_IL: &str = r#"  .method private static int32 __iir_input_more() cil managed {
+    .maxstack 2
+    .locals init (int32 b)
+    call int32 {ASM}Program::__iir_read_byte()
+    stloc b
+    ldloc b
+    ldc.i4.0
+    blt END
+    ldloc b
+    ldc.i4.1
+    add
+    stsfld int32 {ASM}Program::__iir_held
+    ldc.i4.1
+    ret
+  END:
+    ldc.i4.0
+    ret
+  }
+"#;
+
+/// `string __iir_read_line()`: the bytes up to the next LF (consumed, not
+/// kept) or EOF, one char per byte. Every other byte, CR included, is content,
+/// as on the VM; at EOF the result is `""`, never null.
+const READ_LINE_IL: &str = r#"  .method private static string __iir_read_line() cil managed {
+    .maxstack 2
+    .locals init (class [System.Runtime]System.Text.StringBuilder sb, int32 c)
+    newobj instance void [System.Runtime]System.Text.StringBuilder::.ctor()
+    stloc sb
+  NEXT:
+    call int32 {ASM}Program::__iir_read_byte()
+    stloc c
+    ldloc c
+    ldc.i4.0
+    blt DONE
+    ldloc c
+    ldc.i4.s 10
+    beq DONE
+    ldloc sb
+    ldloc c
+    conv.u2
+    callvirt instance class [System.Runtime]System.Text.StringBuilder [System.Runtime]System.Text.StringBuilder::Append(char)
+    pop
+    br NEXT
+  DONE:
+    ldloc sb
+    callvirt instance string [System.Runtime]System.Object::ToString()
+    ret
+  }
+"#;
+
+/// Turn the integer on the stack (`int32` or `int64`) into its decimal string,
+/// with the invariant culture: ASCII digits and `-`, whatever the host locale.
+fn emit_invariant_decimal(il: &mut String, prim: &str) {
+    let _ = writeln!(
+        il,
+        "    call class [System.Runtime]System.Globalization.CultureInfo [System.Runtime]System.Globalization.CultureInfo::get_InvariantCulture()"
+    );
+    let _ = writeln!(
+        il,
+        "    call string [System.Runtime]System.Convert::ToString({prim}, class [System.Runtime]System.IFormatProvider)"
+    );
+}
 
 /// `true` if any instruction is `call_builtin <name>`.
 fn module_uses_builtin(module: &IIRModule, name: &str) -> bool {
@@ -1059,9 +1178,18 @@ pub fn emit_il(module: &IIRModule, config: &IIRClrConfig) -> Result<String, IIRC
     }
 
     // LANG83 PR5b: the byte writer's cached stdout stream, when used.
-    let writes_bytes = module_uses_op(module, "print_str") || module_uses_builtin(module, "putchar");
+    let writes_bytes = module_uses_op(module, "print_str")
+        || ["putchar", "print_i64", "write_i64"].iter().any(|b| module_uses_builtin(module, b));
     if writes_bytes {
         let _ = writeln!(il, "  .field private static class [System.Runtime]System.IO.Stream {STDOUT_FIELD}");
+    }
+    // #23323: the raw stdin stream and the one held byte, when the module reads.
+    let uses_input_more = module_uses_builtin(module, "input_more");
+    let reads_lines = ["input_str", "input_i64"].iter().any(|b| module_uses_builtin(module, b));
+    let reads_bytes = uses_input_more || reads_lines || module_uses_builtin(module, "getchar");
+    if reads_bytes {
+        let _ = writeln!(il, "  .field private static class [System.Runtime]System.IO.Stream {STDIN_FIELD}");
+        let _ = writeln!(il, "  .field private static int32 {HELD_FIELD}");
     }
 
     // Every IIR function becomes a static method. Order is irrelevant — `ilasm`
@@ -1071,7 +1199,25 @@ pub fn emit_il(module: &IIRModule, config: &IIRClrConfig) -> Result<String, IIRC
         emit_method(&mut il, module, f, asm, &globals)?;
     }
 
-    // LANG83 PR5b: the byte writer behind `print_str` and `putchar`.
+    // #23323: the raw stdin reader, only the methods the module needs.
+    for (used, name, helper) in [
+        (reads_bytes, READ_BYTE_METHOD, READ_BYTE_IL),
+        (uses_input_more, INPUT_MORE_METHOD, INPUT_MORE_IL),
+        (reads_lines, READ_LINE_METHOD, READ_LINE_IL),
+    ] {
+        if !used {
+            continue;
+        }
+        if let Some(f) = module.functions.iter().find(|f| f.name == name) {
+            return Err(IIRClrError::InvalidOperand {
+                function: f.name.clone(),
+                detail: format!("a module function may not take the synthetic method name {name}"),
+            });
+        }
+        il.push_str(&helper.replace("{ASM}", asm));
+    }
+
+    // LANG83 PR5b: the byte writer behind every output op.
     if writes_bytes {
         if let Some(f) = module.functions.iter().find(|f| f.name == WRITE_BYTES_METHOD) {
             return Err(IIRClrError::InvalidOperand {
@@ -1143,20 +1289,6 @@ pub fn emit_il(module: &IIRModule, config: &IIRClrConfig) -> Result<String, IIRC
         "callvirt instance void [System.Runtime]System.IO.TextWriter::Write(string)";
     let write_int =
         "callvirt instance void [System.Runtime]System.IO.TextWriter::Write(int32)";
-    // LANG83 PR5b: `input_str` reads one char per input byte. `ReadLine`
-    // decodes with `Console.InputEncoding` (UTF-8 on CI), which would turn the
-    // input byte 0xFF into U+FFFD; Latin-1 maps each byte to the char of the
-    // same value. Set before the entry runs, so `Console.In` is created with it.
-    if module_uses_builtin(module, "input_str") {
-        let _ = writeln!(
-            il,
-            "    call class [System.Runtime]System.Text.Encoding [System.Runtime]System.Text.Encoding::get_Latin1()"
-        );
-        let _ = writeln!(
-            il,
-            "    call void [System.Console]System.Console::set_InputEncoding(class [System.Runtime]System.Text.Encoding)"
-        );
-    }
     let _ = writeln!(il, "    {err}");
     let _ = writeln!(il, "    ldstr \"<<EXIT>>\"");
     let _ = writeln!(il, "    {write_str}");
@@ -2582,15 +2714,16 @@ fn emit_method(
             // | `pair?`     | `ld x; isinst object[]; ldnull; ceq; ldc.i4.0; ceq` |
             // | `not`       | `ld x; ldc.i4.1; xor` |
             // | `equal?`    | `ld a; unbox.any int32; ld b; unbox.any int32; ceq` |
-            // | `print_i64` | `ld val; call void Console::WriteLine(int32)`  (no dest) |
+            // | `print_i64` | `ld val`; decimal + `\n` to `__iir_write_bytes`  (no dest) |
             "call_builtin" => {
                 let builtin = var_src(f, instr, 0, "call_builtin")?;
                 // `print_i64` is the I/O primitive Dartmouth BASIC's `PRINT` lowers to.
                 // Unlike the predicate builtins it has **no dest** (it's a side effect),
-                // so handle it before the dest lookup. The value is loaded and handed to
-                // `System.Console.WriteLine(int32)` — the CLR analogue of the wasm
-                // `env.__print_i64` host import / JVM `env.BasicRuntime.println(J)V`.
-                // CLR-int64: `Console.WriteLine` is overloaded on both integer
+                // so handle it before the dest lookup. The value is loaded, turned
+                // into its decimal string and written as bytes — the CLR analogue of
+                // the wasm `env.__print_i64` host import / JVM
+                // `env.BasicRuntime.println(J)V`.
+                // CLR-int64: `Convert.ToString` is overloaded on both integer
                 // widths, so pick the overload that matches the value's own
                 // slot — an `int64` value prints in full instead of being
                 // narrowed to fit an `int32` overload. (BASIC's `PRINT` of a
@@ -2600,10 +2733,14 @@ fn emit_method(
                     let val_ty = regs.home(val)?.ty;
                     let overload = if val_ty == "int64" { "int64" } else { "int32" };
                     load_var_as(il, &regs, val, overload)?;
-                    let _ = writeln!(
-                        il,
-                        "    call void [System.Console]System.Console::WriteLine({overload})"
-                    );
+                    // #23323: the digits and `\n`, as bytes on the raw stream.
+                    // `Console.WriteLine` wrote through the console's encoding,
+                    // with the current culture's minus sign and the host's line
+                    // ending.
+                    emit_invariant_decimal(il, overload);
+                    let _ = writeln!(il, "    ldstr \"\\n\"");
+                    let _ = writeln!(il, "    call string [System.Runtime]System.String::Concat(string, string)");
+                    let _ = writeln!(il, "    call void {asm}Program::{WRITE_BYTES_METHOD}(string)");
                     continue;
                 }
                 // `putchar` — Brainfuck's `.`. Also a dest-less side effect, so handle
@@ -2611,16 +2748,14 @@ fn emit_method(
                 // (not its decimal value): mask to 8 bits, widen to the 16-bit `char`,
                 // and call `Console.Write(char)` — so `.` of 65 emits `A`, not `65`.
                 // The CLR analogue of LLVM's libc `putchar` / wasm's `env.putchar`.
-                // `write_i64` (LANG83 PR1b) — decimal, NO newline:
-                // `Console.Write(int64)`, the same `Console.Out` writer as
-                // `print_i64`/`putchar`/`print_str`, so the stream stays ordered.
+                // `write_i64` (LANG83 PR1b) — decimal, NO newline: the same
+                // digits and raw writer as `print_i64`, so the stream stays
+                // ordered.
                 if builtin == "write_i64" {
                     let val = var_src(f, instr, 1, "write_i64")?;
                     load_var_as(il, &regs, val, "int64")?;
-                    let _ = writeln!(
-                        il,
-                        "    call void [System.Console]System.Console::Write(int64)"
-                    );
+                    emit_invariant_decimal(il, "int64");
+                    let _ = writeln!(il, "    call void {asm}Program::{WRITE_BYTES_METHOD}(string)");
                     continue;
                 }
                 if builtin == "putchar" {
@@ -2677,24 +2812,20 @@ fn emit_method(
                         let _ = writeln!(il, "    ceq");
                         store_var_from(il, &regs, dest, "int32")?;
                     }
-                    // `getchar` — Brainfuck's `,`. Read one character from stdin.
-                    // `Console.Read()` returns the next char as an `int32`, or `-1` at
+                    // `getchar` — Brainfuck's `,`. Read one byte from stdin.
+                    // `__iir_read_byte` returns it as an `int32`, or `-1` at
                     // EOF; the result is stored raw (a later `store_byte` truncates it
                     // to the 8-bit cell — EOF lands as `0xFF`, the conventional BF
                     // behaviour). The CLR analogue of libc `getchar` / wasm `env.getchar`.
                     "getchar" => {
-                        let _ = writeln!(
-                            il,
-                            "    call int32 [System.Console]System.Console::Read()"
-                        );
+                        let _ = writeln!(il, "    call int32 {asm}Program::{READ_BYTE_METHOD}()");
                         store_var_from(il, &regs, dest, "int32")?;
                     }
-                    // Peek the same TextReader that Console.ReadLine consumes.
-                    // EOF is -1; exceptions propagate rather than becoming EOF.
+                    // Peek the same raw stream `input_str` / `input_i64` consume:
+                    // `1` while a byte remains, `0` at EOF. Read errors throw
+                    // rather than becoming EOF.
                     "input_more" => {
-                        let _ = writeln!(il, "    call class [System.Runtime]System.IO.TextReader [System.Console]System.Console::get_In()");
-                        let _ = writeln!(il, "    callvirt instance int32 [System.Runtime]System.IO.TextReader::Peek()");
-                        let _ = writeln!(il, "    ldc.i4.m1\n    cgt");
+                        let _ = writeln!(il, "    call int32 {asm}Program::{INPUT_MORE_METHOD}()");
                         store_var_from(il, &regs, dest, "int32")?;
                     }
                     // Match the destination width and the permissive numeric
@@ -2707,26 +2838,21 @@ fn emit_method(
                         } else {
                             ("Int32", "int32", input_i32_slot)
                         };
-                        let _ = writeln!(il, "    call string [System.Console]System.Console::ReadLine()");
+                        let _ = writeln!(il, "    call string {asm}Program::{READ_LINE_METHOD}()");
                         let _ = writeln!(il, "    ldloca {slot}");
                         let _ = writeln!(il, "    call bool [System.Runtime]System.{width}::TryParse(string, {prim}&)");
                         let _ = writeln!(il, "    pop\n    ldloc {slot}");
                         store_var_from(il, &regs, dest, prim)?;
                     }
                     // `input_str` — BASIC's string `INPUT A$` (E4-dyn). Reads one
-                    // whole line from stdin *as the string value itself* — no
-                    // `Int32.Parse`, unlike `input_i64`. `Console.ReadLine()`
-                    // already returns a `System.String`, which is exactly the CLR
-                    // representation of a `str` local (`cil_local_type("str")`), so
-                    // the result stores straight into the `str`-typed dest. Like
-                    // numeric input, this retains the host string representation:
-                    // at EOF ReadLine yields null. Numeric input instead maps
-                    // EOF to zero through TryParse.
+                    // line from stdin *as the string value itself* — no
+                    // `TryParse`, unlike `input_i64`. The `System.String` holds
+                    // one char per byte, which is exactly the CLR
+                    // representation of a `str` local, so it stores straight
+                    // into the `str`-typed dest. At EOF it is `""`, as on the
+                    // VM; numeric input maps EOF to zero through TryParse.
                     "input_str" => {
-                        let _ = writeln!(
-                            il,
-                            "    call string [System.Console]System.Console::ReadLine()"
-                        );
+                        let _ = writeln!(il, "    call string {asm}Program::{READ_LINE_METHOD}()");
                         store_var(il, &regs, dest)?;
                     }
                     other => {
@@ -3725,7 +3851,7 @@ mod tests {
     }
 
     #[test]
-    fn print_i64_emits_console_writeline_and_discards_result() {
+    fn print_i64_writes_decimal_bytes_and_discards_result() {
         // A printing program: `print_i64(7); ret 0` — BASIC's `PRINT 7` shape.
         let instrs = vec![
             IIRInstr::new("const", Some("v".into()), vec![Operand::Int(7)], "i32"),
@@ -3742,15 +3868,16 @@ mod tests {
         m.functions.push(IIRFunction::new("main", vec![], "i32", instrs));
         m.entry_point = Some("main".into());
         let il = emit_il(&m, &IIRClrConfig::new("Main")).unwrap();
-        // The value is written via Console.WriteLine(int32) inside the entry method…
+        // The value is turned into digits and written as bytes (#23323)…
         assert!(
-            il.contains("call void [System.Console]System.Console::WriteLine(int32)"),
-            "print_i64 must call Console.WriteLine(int32); got:\n{il}"
+            il.contains("System.Convert::ToString(int32, class [System.Runtime]System.IFormatProvider)"),
+            "print_i64 must format with a format provider; got:\n{il}"
         );
+        assert!(!il.contains("System.Console::Write"), "{il}");
         // …and the launcher must DISCARD (pop) the entry's result, not re-print it:
-        // for a printing program there is exactly one WriteLine and a `pop`.
+        // for a printing program there is exactly one write of the value.
         assert_eq!(
-            il.matches("System.Console::WriteLine(int32)").count(),
+            il.matches("call void MainProgram::__iir_write_bytes(string)").count(),
             1,
             "a printing program prints exactly once (no double-print); got:\n{il}"
         );
@@ -4516,9 +4643,9 @@ mod tests {
         );
     }
 
-    /// `getchar` reads a character via `Console::Read()`.
+    /// `getchar` reads one byte of the raw stdin stream (#23323).
     #[test]
-    fn getchar_reads_via_console_read() {
+    fn getchar_reads_one_raw_byte() {
         let instrs = vec![
             IIRInstr::new("call_builtin", Some("c".into()), vec![Operand::Var("getchar".into())], "i32"),
             IIRInstr::new("ret", None, vec![Operand::Var("c".into())], "i32"),
@@ -4528,17 +4655,19 @@ mod tests {
         m.entry_point = Some("main".into());
         let il = emit_il(&m, &IIRClrConfig::new("Main")).unwrap();
         assert!(
-            il.contains("call int32 [System.Console]System.Console::Read()"),
-            "getchar → Console.Read(); got:\n{il}"
+            il.contains("call int32 MainProgram::__iir_read_byte()"),
+            "getchar → the raw byte reader; got:\n{il}"
         );
+        assert!(il.contains("System.Console::OpenStandardInput()"), "{il}");
+        assert!(!il.contains("System.Console::Read()"), "{il}");
     }
 
     /// E4-dyn: BASIC string `INPUT A$` lowers to `call_builtin "input_str"`,
-    /// which reads a whole line as the string value via `Console.ReadLine()` —
+    /// which reads a whole line of raw bytes as the string value —
     /// and, unlike numeric `input_i64`, does *not* parse it (`Int32.Parse` must
     /// not appear). The `str` result stores into a `System.String` local.
     #[test]
-    fn input_str_reads_line_via_console_readline() {
+    fn input_str_reads_a_line_of_raw_bytes() {
         let instrs = vec![
             IIRInstr::new("call_builtin", Some("s".into()), vec![Operand::Var("input_str".into())], "str"),
             IIRInstr::new("const", Some("z".into()), vec![Operand::Int(0)], "i32"),
@@ -4549,9 +4678,10 @@ mod tests {
         m.entry_point = Some("main".into());
         let il = emit_il(&m, &IIRClrConfig::new("Main")).unwrap();
         assert!(
-            il.contains("call string [System.Console]System.Console::ReadLine()"),
-            "input_str → Console.ReadLine(); got:\n{il}"
+            il.contains("call string MainProgram::__iir_read_line()"),
+            "input_str → the raw line reader; got:\n{il}"
         );
+        assert!(!il.contains("System.Console::ReadLine()"), "{il}");
         assert!(
             !il.contains("Int32::Parse"),
             "input_str is a raw string read — it must NOT parse the line; got:\n{il}"

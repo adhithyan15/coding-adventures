@@ -179,13 +179,13 @@ CoreCLR — the last `not`-shaped gap (the bytecode path had it since the E2 wor
 textual `.il` path had no `not` arm at all, only the lispy `call_builtin "not"`).
 
 As of 0.17.0 it also emits the **`print_i64`** I/O primitive (Dartmouth BASIC's `PRINT`)
-as `call void [System.Console]System.Console::WriteLine(int32)`; for a program that
+as decimal text plus `\n` on the raw stdout stream; for a program that
 prints, the `Run()` launcher discards the entry method's result (`pop`) instead of
-`Console.WriteLine`-ing it, so the program prints exactly once.
+printing it again, so the program prints exactly once.
 
 As of 0.29.0 the textual `.il` path emits the **E4 literal string** foothold:
 `str_const` lowers to `ldstr` into a `string` local, `print_str` lowers to
-`Console.Write(string)`, and direct-literal `str_len` calls
+`__iir_write_bytes(string)`, and direct-literal `str_len` calls
 `String::get_Length()` while direct-literal `str_index` calls
 `String::get_Chars(int32)`, direct-literal `str_eq` calls
 `String::Equals(string,string)`, direct-literal `str_cmp` calls
@@ -207,8 +207,8 @@ representation owns the shared UTF-8 byte semantics.
 As of 0.18.0 it emits the **Brainfuck byte-tape ops** (LANG-MATRIX LM-C Brainfuck — the
 last code-gen cell): `alloc_bytes` → `newarr [System.Runtime]System.Byte` into an
 `unsigned int8[]` local (the tape), `load_byte` → `ldelem.u1` (unsigned cell), `store_byte`
-→ `stelem.i1` (8-bit wrap-around), and `putchar`/`getchar` → `Console::Write(char)` /
-`Console::Read()`. `putchar` joins `print_i64` as a "this program prints" signal, so a
+→ `stelem.i1` (8-bit wrap-around), and `putchar`/`getchar` → one raw byte of
+stdout / stdin (see "Standard input and output are bytes" below). `putchar` joins `print_i64` as a "this program prints" signal, so a
 Brainfuck program's launcher discards the entry result rather than re-printing it. CIL
 `brfalse`/`brtrue` test any integer width against zero, so the loop guard needs no
 special i64 handling (unlike the JVM's `lcmp` / wasm's `i64.eqz`).
@@ -296,12 +296,32 @@ CLR simulator / PE packager
 
 ### Portable input EOF on real CoreCLR
 
-The textual CIL emitter supports `input_more` using the same Console reader
+The textual CIL emitter supports `input_more` using the same raw stdin stream
 as numeric and string input. Peeks do not consume data; EOF returns zero.
 Numeric reads return zero at EOF or for malformed/out-of-range input, using
 Int32 or Int64 according to the destination. I/O exceptions propagate.
 Four FLOW-MATIC input/EOF cases execute through ilasm and dotnet in the LANG
 matrix. The encoded strict API separately supports integer reads and peeks.
+
+### Standard input and output are bytes
+
+Nothing goes through `Console.In` or `Console.Out`, which decode and encode
+text with the console's encoding (UTF-8 on Linux). Input builtins read
+`Console.OpenStandardInput()` with `ReadByte`; output ops write
+`Console.OpenStandardOutput()`. So all 256 byte values pass through unchanged,
+as on the VM.
+
+| op | behaviour |
+| --- | --- |
+| `getchar` | the next byte, `0..=255`; `-1` at EOF |
+| `input_more` | `1` if a byte remains (it is held, not lost); `0` at EOF |
+| `input_str` | the bytes up to LF, one char each; CR is content; `""` at EOF |
+| `input_i64` | the same line, parsed; `0` at EOF or if malformed |
+| `print_i64`, `write_i64` | invariant-culture decimal (`print_i64` adds `\n`) |
+| `print_str`, `putchar` | one byte per char |
+
+`lang-aot/tests/clr_raw_stdio.rs` runs these on real `dotnet` and compares the
+exact bytes with the VM.
 
 ### Default encoded input refusal (VM-059)
 
@@ -320,7 +340,7 @@ simulator's reserved host MemberRefs.
 [LANG83](../../../specs/LANG83-iir-standard-operation-registry.md) standard registry
 (`interpreter_ir::op_registry::STANDARD_OPS`). "Lowered" describes the textual `emit_il` path (real `ilasm` + CoreCLR); the binary simulator path is narrower. `lang-aot` refuses a
 module that uses a refused op at compile time, with a typed error. Since LANG83 PR1b the textual path also lowers `write_i64`
-(`Console.Write(int64)`), `i64_div_floor`/`i64_mod_floor` (explicit zero and
+(decimal, no newline), `i64_div_floor`/`i64_mod_floor` (explicit zero and
 `MIN / -1` branches before `div`/`rem`, then a floor fix-up) and `trap`
 (`Console.Out.Flush()` then `throw new Exception(kind)`); the binary
 simulator path refuses them with a typed error. LANG83 PR4 adds `i64_add_ovf`/`i64_sub_ovf`/

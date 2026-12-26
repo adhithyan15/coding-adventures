@@ -2054,8 +2054,8 @@ fn encoded_input_refusal_preserves_textual_input() {
     let generator = IIRClrCodeGenerator::default_name();
     for (builtin, ty, text_call) in [
         ("input_i64", "i64", "TryParse"),
-        ("input_str", "str", "Console::ReadLine"),
-        ("input_more", "i64", "TextReader::Peek"),
+        ("input_str", "str", "Program::__iir_read_line()"),
+        ("input_more", "i64", "Program::__iir_input_more()"),
     ] {
         let module = single_fn(vec![
             IIRInstr::new("call_builtin", Some("value".into()),
