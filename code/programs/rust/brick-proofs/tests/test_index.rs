@@ -162,6 +162,7 @@ fn the_real_indexes_are_current() {
         render(
             Kind::Bricks,
             &set(&[
+                "clock_enable_div",
                 "gpio",
                 "input_sync",
                 "port_latch",
@@ -169,6 +170,7 @@ fn the_real_indexes_are_current() {
                 "reset_sync",
                 "ripple_adder",
                 "rom_image",
+                "timer",
                 "vga_timing"
             ])
         )
@@ -180,6 +182,7 @@ fn the_real_indexes_are_current() {
         render(
             Kind::Models,
             &set(&[
+                "clock_enable_div",
                 "gpio",
                 "input_sync",
                 "port_latch",
@@ -188,6 +191,7 @@ fn the_real_indexes_are_current() {
                 "ripple_adder",
                 "rom_image",
                 "rom_model",
+                "timer",
                 "vga_timing"
             ])
         )

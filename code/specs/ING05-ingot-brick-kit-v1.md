@@ -1200,7 +1200,7 @@ pulse two clocks wide. *Consumers:* UART, SPI, `debounce`, `pwm`, `watchdog`.
 * **Params.** `cnt_w` 1..=16, `pre_w` 0..=16, `compare`, `reload`. `compare` and `reload` are
   flags: `compare` adds the `cmp` input and the `match` output; `reload` adds the reload-mode bit of
   the control register and needs `compare`. There is no reload *value*: reload mode sends the
-  counter back to 0 at `cmp`. Registered sets: real `cnt_w=8, pre_w=4`, twin `cnt_w=4, pre_w=2`,
+  counter back to 0 at `cmp`. Registered sets: real `cnt_w=8, pre_w=4`, twin `cnt_w=3, pre_w=2`,
   both with `compare=1, reload=1`; the other flag combinations are simulated, not registered.
 * **Interface.** `clk rst en wr_ctl ctl_d wr_cnt wdata cmp clear_flag -> cnt overflow match flag`.
   The card names a control register but no way to write it: `wr_ctl` loads `ctl_d` (bit 0 enable,
@@ -1224,6 +1224,13 @@ pulse two clocks wide. *Consumers:* UART, SPI, `debounce`, `pwm`, `watchdog`.
   recorded here; the claim is monolithic over the flattened module.
 * **Rungs.** Twin: `checked` and `exhaustive` (every state and input). Real: `checked` (SAT and
   DRAT, every state); 38 free bits are past the enumeration bound.
+* **Twin width (change).** The card's twin is `cnt_w=4, pre_w=2`, which is 2^24 cases: inside the
+  bound, but `gen`, `check` and every `conform` re-enumerate it, and the debug-build test suite of
+  `brick-proofs` took over ten minutes for one test binary. The registered twin is `cnt_w=3,
+  pre_w=2` (2^21 cases).
+* **Wide widths.** A flat netlist ranks flip-flops by name, so above 10 bits the counters of
+  `hnl_bricks_mem::up_counter` (`q_0` .. `q_15`) are not ranked numerically. No registered timer
+  set is that wide; a wider one needs that settled first (the divider pads its own wire names).
 
 **As built (B6, #21582): `clock-enable-div`.**
 

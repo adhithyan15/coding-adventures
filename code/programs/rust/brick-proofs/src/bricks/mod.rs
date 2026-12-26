@@ -5,6 +5,7 @@
 
 use crate::kit::BrickProof;
 
+pub mod clock_enable_div;
 pub mod gpio;
 pub mod input_sync;
 pub mod port_latch;
@@ -12,12 +13,14 @@ pub mod read_reg;
 pub mod reset_sync;
 pub mod ripple_adder;
 pub mod rom_image;
+pub mod timer;
 pub mod vga_timing;
 
 /// Every brick, in file-name order.
 #[rustfmt::skip]
 pub fn all() -> Vec<Box<dyn BrickProof>> {
     vec![
+        Box::new(clock_enable_div::Brick),
         Box::new(gpio::Brick),
         Box::new(input_sync::Brick),
         Box::new(port_latch::Brick),
@@ -25,6 +28,7 @@ pub fn all() -> Vec<Box<dyn BrickProof>> {
         Box::new(reset_sync::Brick),
         Box::new(ripple_adder::Brick),
         Box::new(rom_image::Brick),
+        Box::new(timer::Brick),
         Box::new(vga_timing::Brick),
     ]
 }

@@ -30,6 +30,18 @@ The structural lint `check_reset_synchroniser` runs inside `prove`.  An assert t
 flop is equal to the right netlist in whole clocks, so only the lint rejects it.  Nothing here is a
 statement about metastability.
 
+## The timing bricks (B6)
+
+| brick | real | twin | rows | model sabotage |
+|---|---|---|---|---|
+| `timer` | `cnt_w=8;pre_w=4` (compare, reload) | `cnt_w=3;pre_w=2` | `reset`, `miter`; twin `exhaustive` | terminal off by one, flag not sticky, prescaler early, clear beats set, write and increment, enable ignored, reload missing, stops instead of wrapping, reset not zero |
+| `clock-enable-div` | `div_w=16` | `div_w=4` | `reset`, `inv/base`, `inv/step`, `step/miter`, `miter`; twin also `step/exhaustive`, `exhaustive` | period one too long, pulse two wide, zero ticks, reload missing, reset not zero |
+
+Both are time-dependent (ING05 2.10): `conform` runs part 2 (the spec machine alone against
+arithmetic, `exhaustive` over the stated domain) and part 3 (the netlist from reset against a
+second written model, `tested`).  The weakest of the three is `tested`.  The timer has no
+invariant: every state is legal.  Netlist mutants are in `tests/test_timing.rs`.
+
 ## The ROM bricks (B2)
 
 | brick | real | twin | rows | model sabotage |

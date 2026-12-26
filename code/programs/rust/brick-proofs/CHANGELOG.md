@@ -1,5 +1,11 @@
 # Changelog: `brick-proofs`
 
+## Unreleased (B6, #21582)
+
+- Bricks `timer` (real `cnt_w=8;pre_w=4`, twin `3;2`) and `clock-enable-div` (real `div_w=16`,
+  twin `4`) with contracts, receipts and lock rows.  Both time-dependent: `conform` runs parts 2
+  and 3 of the ING05 2.10 pattern.
+
 ## Unreleased (B9, #21584)
 
 - Brick `reset-sync` (real `stages=3`, twin `stages=2`) with its contract, receipt, lock rows and

@@ -138,6 +138,7 @@ fn scratch() -> (Scratch, Ctx) {
     .unwrap();
     // the model is the real file: conform binds the brick's model text to it byte for byte
     for m in [
+        "clock_enable_div",
         "gpio",
         "input_sync",
         "port_latch",
@@ -147,6 +148,7 @@ fn scratch() -> (Scratch, Ctx) {
         "rom_image",
         // not a brick: the model of the rom-cut, which rom_image imports
         "rom_model",
+        "timer",
         "vga_timing",
     ] {
         std::fs::copy(
@@ -156,6 +158,7 @@ fn scratch() -> (Scratch, Ctx) {
         .unwrap();
     }
     let names = [
+        "clock_enable_div",
         "gpio",
         "input_sync",
         "port_latch",
@@ -163,6 +166,7 @@ fn scratch() -> (Scratch, Ctx) {
         "reset_sync",
         "ripple_adder",
         "rom_image",
+        "timer",
         "vga_timing",
     ]
     .map(String::from)
@@ -173,6 +177,7 @@ fn scratch() -> (Scratch, Ctx) {
     std::fs::write(models.join("mod.rs"), render(Kind::Models, &with_cut)).unwrap();
     std::fs::create_dir_all(ctx.program_dir.join("src/bricks")).unwrap();
     for m in [
+        "clock_enable_div",
         "gpio",
         "input_sync",
         "port_latch",
@@ -180,6 +185,7 @@ fn scratch() -> (Scratch, Ctx) {
         "reset_sync",
         "ripple_adder",
         "rom_image",
+        "timer",
         "vga_timing",
     ] {
         std::fs::copy(
@@ -202,6 +208,7 @@ fn scratch() -> (Scratch, Ctx) {
     .unwrap();
     std::fs::create_dir_all(ctx.program_dir.join("contracts")).unwrap();
     for c in [
+        "clock-enable-div",
         "gpio",
         "input-sync",
         "port-latch",
@@ -209,6 +216,7 @@ fn scratch() -> (Scratch, Ctx) {
         "reset-sync",
         "ripple-adder",
         "rom-image",
+        "timer",
         "vga-timing",
     ] {
         std::fs::copy(
@@ -228,12 +236,13 @@ fn gen_then_check_then_every_way_check_fails() {
     assert_eq!(run_with(&Cmd::Check, &b, &ctx).0, 2);
     let (code, out, err) = run_with(&Cmd::Gen, &b, &ctx);
     assert_eq!((code, err.len()), (0, 0), "{err:?}");
-    assert_eq!(out.len(), 9, "eight receipts and the versions table");
+    assert_eq!(out.len(), 11, "ten receipts and the versions table");
     let (code, out, _) = run_with(&Cmd::Check, &b, &ctx);
     assert_eq!(code, 0);
     assert!(out.iter().all(|l| l.ends_with("is current")));
     // the generated files equal the committed ones
     for f in [
+        "receipts/clock-enable-div.txt",
         "receipts/gpio.txt",
         "receipts/input-sync.txt",
         "receipts/port-latch.txt",
@@ -241,6 +250,7 @@ fn gen_then_check_then_every_way_check_fails() {
         "receipts/reset-sync.txt",
         "receipts/ripple-adder.txt",
         "receipts/rom-image.txt",
+        "receipts/timer.txt",
         "receipts/vga-timing.txt",
         "brick-versions.lock",
     ] {
@@ -414,7 +424,7 @@ fn index_through_the_command_line() {
     assert!(err[0].contains("index-stale"));
     let (code, out, _) = run_with(&Cmd::Index, &b, &ctx);
     assert_eq!(code, 0);
-    assert!(out[0].contains("(9 entries)"));
+    assert!(out[0].contains("(11 entries)"));
     assert_eq!(run_with(&Cmd::IndexCheck, &b, &ctx).0, 0);
     // a stray file refuses the rewrite
     std::fs::write(ctx.program_dir.join("src/bricks/NOTES.txt"), "").unwrap();
@@ -433,7 +443,7 @@ fn index_through_the_command_line() {
 #[test]
 fn current_rows_are_the_registered_modules() {
     let rows = current_rows(&bricks::all()).unwrap();
-    assert_eq!(rows.len(), 18);
+    assert_eq!(rows.len(), 22);
     assert_eq!(rows.iter().filter(|r| r.name == "ripple-adder").count(), 2);
     assert_eq!(rows.iter().filter(|r| r.name == "vga-timing").count(), 4);
     // two bricks that share module names are refused
