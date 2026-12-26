@@ -298,6 +298,7 @@ build_output.txt
 /code/packages/rust/wasm-module-parser/CHANGELOG.md
 /code/packages/rust/wasm-module-encoder/CHANGELOG.md
 /code/packages/rust/wasm-validator/CHANGELOG.md
+/code/packages/rust/wasm-runtime/CHANGELOG.md
 /code/packages/rust/wasm-wast-parser/CHANGELOG.md
 /code/packages/dart/wasm-types/CHANGELOG.md
 # The monorepo changelog. `CHANGELOG.d/_meta.md` at the repository root is now

@@ -270,6 +270,7 @@ jobs:
               'code/packages/rust/wasm-module-parser/CHANGELOG.d/*.md'
               'code/packages/rust/wasm-module-encoder/CHANGELOG.d/*.md'
               'code/packages/rust/wasm-validator/CHANGELOG.d/*.md'
+              'code/packages/rust/wasm-runtime/CHANGELOG.d/*.md'
               'code/packages/rust/wasm-wast-parser/CHANGELOG.d/*.md'
               'code/packages/dart/wasm-types/CHANGELOG.d/*.md'
               'CHANGELOG.d/*.md'
@@ -484,6 +485,7 @@ jobs:
             code/packages/rust/wasm-module-parser/CHANGELOG.md \
             code/packages/rust/wasm-module-encoder/CHANGELOG.md \
             code/packages/rust/wasm-validator/CHANGELOG.md \
+            code/packages/rust/wasm-runtime/CHANGELOG.md \
             code/packages/rust/wasm-wast-parser/CHANGELOG.md \
             code/packages/dart/wasm-types/CHANGELOG.md \
             code/packages/typescript/capability-ts-generator/CHANGELOG.md \

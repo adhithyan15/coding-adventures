@@ -659,6 +659,12 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     headingLevel: 2,
     newestFirst: true,
   },
+  // The reference-type soundness fix (#23709) adds an entry.
+  {
+    path: "code/packages/rust/wasm-runtime/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
   {
     path: "code/packages/rust/wasm-wast-parser/CHANGELOG.md",
     headingLevel: 2,
