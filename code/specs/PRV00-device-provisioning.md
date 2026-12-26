@@ -324,8 +324,9 @@ The device answers a handshake only while its **window** is open.
 | no committed credentials, per-arming code | a button press |
 | has committed credentials | a button press only; never anything heard over a transport |
 
-A window lasts 10 minutes and allows **3** handshakes that reach `ShareP`
-without a verified `ConfirmP`. Then it closes.
+A window lasts 10 minutes (after its delay, below) and allows **3** handshakes
+that reach `ShareP` without a verified `ConfirmP`. Then it closes. Arming again
+while a window is open changes nothing.
 
 Sending `confirmV` lets the other side test one guess offline without ever
 replying. So the attempt is charged **before** `ShareV` leaves:
@@ -335,10 +336,22 @@ replying. So the attempt is charged **before** `ShareV` leaves:
 3. only then compute and send `ShareV`;
 4. when `ConfirmP` verifies, write `failed = 0`.
 
-When `failed` is above 3, a new window accepts a `ShareP` only after a delay of
-`min(2^(failed-3), 3600)` seconds (`RateLimited` until then). Only the count is
-stored, never a deadline: after a reboot the whole delay starts again. A factory
-reset clears the count.
+**Delay.** When arming finds `failed` at 3 or more, the window begins with a
+delay of `min(2^(failed-2), 3600)` seconds, and its 10 minutes start when that
+delay ends:
+
+```text
+ arm --> delay d (0 if failed < 3, at most 3600 s) --> 10 minute window
+         ShareP: RateLimited, nothing charged          ShareP accepted
+```
+
+The delay runs once per window, before its first `ShareP` is accepted; charges
+made inside the window add no further delay until the next arming. A `ShareP`
+during the delay is answered `Refuse(RateLimited)` with the seconds left. Only
+the count is stored, never a deadline: after a reboot the next arming runs the
+whole delay again. So however large `failed` is, an armed device that nobody
+else is using accepts a correct code within delay plus window (PRV-P35). A
+factory reset clears the count.
 
 The installer also limits itself: after 3 failed confirmations with one device it
 stops until the person acts, so a fake device gets at most one guess per attempt
@@ -356,15 +369,16 @@ join in progress.
 
 | State | Event | Next | Does |
 |---|---|---|---|
-| Closed | arming (section 7) | Armed | starts listening and advertising |
+| Closed | arming (section 7) | Armed | starts listening and advertising; starts the delay if one is due |
 | Closed | `Hello` | Closed | `Refuse(NotArmed)` |
 | Armed | `Hello` with a common version and suite | Negotiating | chooses session id and nonce |
-| Negotiating | valid `ShareP`, attempt charged | Confirming | sends `ShareV` |
+| Negotiating | `ShareP` while the delay runs | Armed | `Refuse(RateLimited)`; nothing charged |
+| Negotiating | valid `ShareP`, delay over, attempt charged | Confirming | sends `ShareV` |
 | Confirming | `ConfirmP` verifies | Open | refunds, sends `Info` |
 | Confirming | wrong tag, other message, 30 s | Armed | `Refuse(AuthFailed)` or nothing; keys zeroized |
 | Negotiating, Confirming, Open | another link's `Hello` | unchanged | `Refuse(Busy)` to that link |
 | Open | `Close`, link loss, limits | Armed (Closed if the window expired) | keys zeroized |
-| any but Closed | window expires with no open session | Closed | stops advertising |
+| any but Closed | delay and window have both run, with no open session | Closed | stops advertising |
 | Armed | third charged attempt of this window not refunded | Closed | |
 
 An unauthenticated link that sends nothing for 30 s is closed; at most two are
@@ -379,6 +393,9 @@ held. An open session outlives the window that admitted it, up to its own limits
 | Idle, Scanning | `SetCredentials` | Staged | holds the candidate **in memory only** |
 | Staged | `SetCredentials`, same txn and bytes | Staged | `Ok` |
 | Staged | `SetCredentials`, same txn, other bytes | Staged | `Error(Conflict)` |
+| Staged | `SetCredentials` with another txn | Staged | replaces and zeroizes the earlier candidate; `Ok` |
+| Staged | `Scan` | Staged | `Error(Busy)` |
+| Staged | the session ends, or 120 s without `Apply` | Idle | candidate zeroized |
 | Staged | `Apply` | Trying | leaves the old network, joins the new |
 | Trying | `Apply` or `SetCredentials`, same txn | Trying | reports status; nothing is restarted |
 | Trying, AwaitingCommit | another txn | unchanged | `Error(Busy)` |
@@ -393,7 +410,8 @@ held. An open session outlives the window that admitted it, up to its own limits
 
 `Commit` for the txn already in the committed record answers `Committed` again.
 `Commit` in any other state answers `Error(NotReady)`. `Abort` after a commit
-answers `Error(AlreadyCommitted)`. A link loss changes nothing here. A reboot in
+answers `Error(AlreadyCommitted)`. Losing the installer's session discards a
+`Staged` candidate and changes nothing once `Trying` has begun. A reboot in
 any state before the store write completes starts with the last committed
 credentials, or none.
 
@@ -429,7 +447,8 @@ All on the injected monotonic clock. Each wait is also bounded by a count.
 
 | Wait | Limit |
 |---|---|
-| window | 10 min |
+| window | its delay (0 to 3600 s), then 10 min |
+| staged candidate without `Apply` | 120 s |
 | handshake (first `Hello` to verified `ConfirmP`) | 30 s |
 | session idle / total | 2 min / 15 min |
 | reassembly | 5 s |
@@ -471,25 +490,46 @@ error carries a confidence of `Reported` or `Inferred`.
 ## 10. Credential store
 
 The store holds two records: **configuration** (empty, or SSID, security,
-passphrase, hidden flag, last txn id) and **attempts** (`failed`). Each is kept
-in its own pair of slots. The verifier record is factory data, read-only here.
+passphrase, hidden flag, last txn id) and **attempts** (`failed`). The verifier
+record is factory data, read-only here. The port under the store is the flash
+region of RAD00's chip ports (RAD02), or a file that behaves like one. It
+reports a blank slot, an invalid slot and a failed read distinctly.
 
 ```text
 slot = magic (4) | format (1) | kind (1) | generation (u64) | length (u16)
        | payload | SHA-256 of all preceding bytes
 ```
 
-- The current record is the valid slot with the highest generation.
-- A write goes to the **other** slot with `generation + 1`, is read back and
-  compared, and only then is the older slot erased.
-- A factory reset first writes a newer **empty** record, then erases the other
-  slot. It never erases the newest first, which would bring older credentials
-  back.
-- Both slots blank: empty. No valid slot but not blank: `Corrupt`; the device
-  reports it, does not guess, and needs a physical reset. A corrupt attempts pair
+The current record is the valid slot with the highest generation. A generation
+that would overflow is `Corrupt`, not a wrap.
+
+**Storage rule** (this spec and RAD02 section 6.4 use the same one):
+
+- The credential store and the attempts store each rotate over at least three
+  slots in disjoint erase blocks.
+- A write or scrub targets a slot holding neither of the two newest valid
+  records. Older slots are erased only after the new one is synced and verified.
+- Open never erases the only other valid record.
+- Format (factory, or physical reset of an unformatted or corrupt store) erases
+  all slots and writes empty generation 1.
+- Reset of a healthy store writes empty current+1, then erases older slots (so
+  old credentials never return).
+- Blank means Unformatted, never empty. Blank or corrupt attempts storage
   refuses handshakes.
-- `Full` and write errors are typed; the previous record stays current.
-- Payloads are bounded (512 bytes), zeroized in memory, and never printed.
+- A torn format reads Corrupt; repeat the reset.
+- A retry erases before reprogramming.
+- Verify bypasses caches.
+- A `ReadFailed` slot is invalid, not fatal to open.
+- If erasing old slots fails after the new one verified, the write is committed
+  and the fault reported.
+
+So a new device is made usable in one of two ways, both supported: a factory
+format step, or a physical reset at first use. Neither a blank store nor an
+interrupted format bricks the device, because the physical reset formats it
+again. `Unformatted` and `Corrupt` are reported, never guessed at.
+
+`Full` and write errors are typed; the previous record stays current. Payloads
+are bounded (512 bytes), zeroized in memory, and never printed.
 
 Encryption at rest and protection against restoring an old flash image are not
 provided by this brick; both are platform properties and are reported
@@ -612,6 +652,7 @@ Each row is tested twice with fakes: **handling** while the fault is on, and
 | PF-M4 | cancel at each step | `Cancelled` or `InDoubt`, one outcome | old or new configuration, then a new run works |
 | PF-M5 | no `Commit` | rolled back at 120 s | new txn works |
 | PF-M6 | session lost in `AwaitingCommit` | fail-safe keeps running | reconnect and commit in time, or rolled back |
+| PF-M7 | session lost, or no `Apply` for 120 s, in `Staged`; a second txn; `Scan` while staged | candidate zeroized; replaced; `Error(Busy)` | a new `SetCredentials` is applied |
 
 ### 14.5 Air, radio and access point (RAD01 or scripted `NetworkJoin`)
 
@@ -638,10 +679,13 @@ Each row is tested twice with fakes: **handling** while the fault is on, and
 | Id | Inject | Expected handling | Expected recovery |
 |---|---|---|---|
 | PF-S1 | power cut at every write and erase step of commit | old or new configuration, never a mix, never none when one existed | boots and joins |
-| PF-S2 | power cut at every step of factory reset | old current or empty; older credentials never return | reset again completes |
+| PF-S2 | power cut at every step of a reset of a healthy store | old current or empty; older credentials never return | reset again completes |
 | PF-S3 | write failure; store full; read-back mismatch | `StorageFailed`; old record current | retry after clearing works |
-| PF-S4 | corrupt one slot; corrupt both | other slot used; `StorageCorrupt` | physical reset, then provisioning works |
+| PF-S4 | corrupt one slot; corrupt all slots; a slot that fails to read | another valid slot is used; `StorageCorrupt` only when none is valid | physical reset (format), then provisioning works |
 | PF-S5 | reset of the device in every machine state | last committed or none; no live keys or codes | provisioning restarts |
+| PF-S6 | blank store; power cut at every step of a factory format or of a first-use physical reset | `Unformatted` or `Corrupt`; handshakes refused; never read as empty or as `failed = 0` | repeat the factory format or the physical reset, then provisioning works |
+| PF-S7 | weak new slot (reads back, later reads differently), with a power cut at every scrub step | one of the two newest valid records always survives | boots and joins; the next write uses a third slot |
+| PF-S8 | erasing an old slot fails after the new record verified | the write is committed and the fault reported | a later write erases before programming |
 | PF-C1 | clock jumps forward at every wait | early expiry, rollback, window closed | new run works |
 | PF-C2 | clock stops | count bounds still end every retry loop | clock resumes, works |
 | PF-C3 | entropy fails or repeats | no session id, share or code is produced; `EntropyFailed` | healthy source after reopen works |
@@ -684,7 +728,7 @@ Each is a test with a `cfg(test)` mutant in the crate that must make it fail.
 | PRV-P24 | an unanswered `Commit` is `InDoubt` and nothing is retried across sessions | re-applies automatically |
 | PRV-P25 | after a power cut at any store step the configuration is old or new | overwrites the current slot |
 | PRV-P26 | factory reset never resurrects older credentials | erases the newest slot first |
-| PRV-P27 | corruption is never read as empty | bad checksum treated as blank |
+| PRV-P27 | blank or corrupt storage is never read as empty | bad checksum treated as blank; blank read as empty |
 | PRV-P28 | the join is never weaker than the requested security | falls back to WPA2 |
 | PRV-P29 | every wait ends by its deadline and count | unbounded retry |
 | PRV-P30 | a forward clock jump never extends a window or the fail-safe | jump treated as time not passed, restarting the timer |
@@ -692,6 +736,10 @@ Each is a test with a `cfg(test)` mutant in the crate that must make it fail.
 | PRV-P32 | every 1 or 2 symbol error in a code is detected | one check symbol |
 | PRV-P33 | a static short code cannot be constructed or accepted | class 2 accepted from a label |
 | PRV-P34 | with faults ended and an honest installer present, every run reaches `Committed` | a stuck state after reset |
+| PRV-P35 | for every value of `failed`, an armed device accepts a correct code within delay plus window | the delay counted inside the 10 minutes |
+| PRV-P36 | unformatted or corrupt attempts storage refuses handshakes and never reads as `failed = 0` | blank attempts read as zero |
+| PRV-P37 | a staged candidate is zeroized when its session ends or after 120 s | candidate kept across sessions |
+| PRV-P38 | a write or scrub erases neither of the two newest valid records, and open never erases the only other valid record | the other slot erased first |
 
 Exhaustive checks: the machine tables over all (state, event) pairs; the
 check-symbol property over all single and double errors; power cuts over every
@@ -704,9 +752,9 @@ store step. Fuzz: datagrams, messages, each body, the QR and code parsers.
 | [#23383](https://github.com/adhithyan15/coding-adventures/issues/23383) | `provision-codec` | 5.1, 5.3 to 5.5, 12; PRV-P1 to P4 | `[]` |
 | [#23384](https://github.com/adhithyan15/coding-adventures/issues/23384) | `p256-group` | 6.2 (point and scalar rules), constant time | `[]` |
 | [#23385](https://github.com/adhithyan15/coding-adventures/issues/23385) | `spake2plus` | 6.1, 6.2; P7, P8 | `[]` (randomness is injected) |
-| [#23386](https://github.com/adhithyan15/coding-adventures/issues/23386) | `provision-session` | 5.2, 6, 7; P5, P6, P9 to P19 | `[]` |
-| [#23387](https://github.com/adhithyan15/coding-adventures/issues/23387) | `provision-machine` | 8, 12; P20 to P24, P29, P30 | `[]` |
-| [#23388](https://github.com/adhithyan15/coding-adventures/issues/23388) | `credential-store` | 10; P25 to P27 | core `[]`; a flash or file adapter: read and write of exactly its region |
+| [#23386](https://github.com/adhithyan15/coding-adventures/issues/23386) | `provision-session` | 5.2, 6, 7; P5, P6, P9 to P19, P35 | `[]` |
+| [#23387](https://github.com/adhithyan15/coding-adventures/issues/23387) | `provision-machine` | 8, 12; P20 to P24, P29, P30, P37 | `[]` |
+| [#23388](https://github.com/adhithyan15/coding-adventures/issues/23388) | `credential-store` | 10; P25 to P27, P36, P38 | core `[]`; a flash or file adapter: read and write of exactly its region |
 | [#23389](https://github.com/adhithyan15/coding-adventures/issues/23389) | `network-join` | 9; P28; PF-N, PF-I | port and fake `[]`; a real adapter: the one radio or network service it is given |
 | [#23390](https://github.com/adhithyan15/coding-adventures/issues/23390) | `provision-serial` | 4 (serial); PF-T9 | framing `[]`; adapter: the one serial port |
 | [#23391](https://github.com/adhithyan15/coding-adventures/issues/23391) | `provision-ble` | 4 (BLE); PF-T8, T11 | mapping `[]`; adapter: the one controller (the taxonomy gap of RAD00 section 9 applies) |
