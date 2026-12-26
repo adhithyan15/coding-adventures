@@ -198,6 +198,8 @@ pub type HttpHandler = Arc<dyn Fn(HttpRequest) -> HttpResponse + Send + Sync + '
 #[derive(Clone)]
 pub struct HttpConnectionState {
     buffer: Vec<u8>,
+    /// How far into `buffer` the end of the head has been looked for.
+    scan: HeadScan,
     limits: HttpServerLimits,
     policy: HttpPolicy,
     /// The head of the request now arriving, once it has passed the policy.
@@ -214,6 +216,45 @@ impl fmt::Debug for HttpConnectionState {
             .field("buffered", &self.buffer.len())
             .field("limits", &self.limits)
             .finish()
+    }
+}
+
+/// Where the search for the blank line that ends a head has got to.
+///
+/// ```text
+///   \r\n            blank lines before the request line are skipped
+///   GET / ...\r\n
+///   Name: value\r\n
+///   \r\n            the first blank line after a line ends the head
+/// ```
+///
+/// Each byte is looked at once, however many pieces the head arrives in, so a
+/// head sent a byte at a time costs no more than one sent whole.
+#[derive(Debug, Clone, Copy, Default)]
+struct HeadScan {
+    scanned: usize,
+    line_start: usize,
+    /// A line that is not blank has been seen.
+    in_head: bool,
+}
+
+impl HeadScan {
+    /// Whether `buffer`, which only ever grows between calls, holds a whole
+    /// head.
+    fn complete(&mut self, buffer: &[u8]) -> bool {
+        while let Some(at) = buffer[self.scanned..].iter().position(|&b| b == b'\n') {
+            let end = self.scanned + at;
+            let blank = matches!(&buffer[self.line_start..end], [] | [b'\r']);
+            self.scanned = end + 1;
+            self.line_start = end + 1;
+            if !blank {
+                self.in_head = true;
+            } else if self.in_head {
+                return true;
+            }
+        }
+        self.scanned = buffer.len();
+        false
     }
 }
 
@@ -245,6 +286,7 @@ impl HttpConnectionState {
             accepted: None,
             closing: false,
             buffer: Vec::new(),
+            scan: HeadScan::default(),
             limits: HttpServerLimits {
                 max_request_head_bytes: options.max_request_head_bytes.max(1),
                 max_request_body_bytes: options.max_request_body_bytes,
@@ -310,19 +352,23 @@ impl HttpConnectionState {
         let parsed = match self.accepted.take() {
             Some(parsed) => parsed,
             None => {
-                if self.buffer.len() > self.limits.max_request_head_bytes
-                    && !contains_head_terminator(&self.buffer)
+                // Strict framing has no use for blank lines before a request.
+                if self.policy.strict_framing
+                    && matches!(self.buffer.first(), Some(b'\r' | b'\n'))
                 {
-                    return Err(HttpServerError::RequestHeadTooLarge);
+                    return Err(HttpServerError::AmbiguousHead);
                 }
-
-                let parsed = match parse_request_head(&self.buffer) {
-                    Ok(parsed) => parsed,
-                    Err(Http1ParseError::IncompleteHead) => {
-                        return Ok(Popped::Wait { send: b"" })
+                if !self.scan.complete(&self.buffer) {
+                    // Whatever the unfinished head holds, it may not pass the
+                    // limit: blank lines count too.
+                    if self.buffer.len() > self.limits.max_request_head_bytes {
+                        return Err(HttpServerError::RequestHeadTooLarge);
                     }
-                    Err(error) => return Err(error.into()),
-                };
+                    return Ok(Popped::Wait { send: b"" });
+                }
+                // The next head is looked for from the start of what is left.
+                self.scan = HeadScan::default();
+                let parsed = parse_request_head(&self.buffer)?;
 
                 if parsed.body_offset > self.limits.max_request_head_bytes {
                     return Err(HttpServerError::RequestHeadTooLarge);
@@ -837,6 +883,10 @@ impl MailboxHttpServer {
             // their replies back in submission order via a per-connection reorder
             // buffer (WEB01b-1b), so the wire stays HTTP/1.1-correct.
             |info: TcpConnectionInfo, state: &mut HttpConnectionState, bytes: &[u8], submitter| {
+                // A refused connection is closing: keep nothing more of it.
+                if state.closing {
+                    return TcpHandlerResult::default();
+                }
                 state.buffer.extend_from_slice(bytes);
                 // Drain EVERY complete request the read delivered — a single TCP
                 // read can carry more than one (coalesced segments, or a pipelined
@@ -868,9 +918,11 @@ impl MailboxHttpServer {
                         }
                         Ok(Popped::Wait { .. }) => return TcpHandlerResult::default(),
                         Err(error) => {
+                            state.closing = true;
+                            state.buffer = Vec::new();
                             return TcpHandlerResult::write_and_close(serialize_response(
                                 &error_response(error),
-                            ))
+                            ));
                         }
                     }
                 }
@@ -971,11 +1023,6 @@ fn error_response(error: HttpServerError) -> HttpResponse {
     HttpResponse::new(status, message.as_bytes())
         .with_header("Content-Type", "text/plain")
         .close()
-}
-
-fn contains_head_terminator(bytes: &[u8]) -> bool {
-    bytes.windows(4).any(|window| window == b"\r\n\r\n")
-        || bytes.windows(2).any(|window| window == b"\n\n")
 }
 
 fn default_reason(status: u16) -> &'static str {
@@ -1482,6 +1529,35 @@ mod tests {
         );
     }
 
+    /// Blank lines are not a head, but they count against its limit.
+    #[cfg(not(target_os = "windows"))]
+    #[test]
+    fn mailbox_http_server_answers_a_flood_of_blank_lines() {
+        let options = HttpServerOptions {
+            max_request_head_bytes: 256,
+            ..HttpServerOptions::default()
+        };
+        let server = MailboxHttpServer::bind("127.0.0.1", 0, options, 1, |_| {
+            HttpResponse::ok("never")
+        })
+        .expect("bind mailbox HTTP server");
+        let addr = server.local_addr();
+        let serve_handle = {
+            let server = server.clone();
+            thread::spawn(move || server.serve())
+        };
+        let mut stream = TcpStream::connect(addr).expect("connect");
+        stream
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .expect("timeout");
+        stream.write_all(&b"\r\n".repeat(200)).expect("write");
+        let mut reply = [0u8; 13];
+        stream.read_exact(&mut reply).expect("reply");
+        assert_eq!(&reply, b"HTTP/1.1 413 ");
+        server.stop();
+        let _ = serve_handle.join();
+    }
+
     /// WEB01b-1b: a `MailboxHttpServer` writes a **pipelined** connection's
     /// responses in REQUEST order, even though the (unordered) worker pool
     /// finishes them out of order. Determinism: the handler for request `k` sleeps
@@ -1696,5 +1772,74 @@ mod policy_tests {
     fn the_default_policy_is_the_old_behaviour() {
         let two = "GET / HTTP/1.1\n\nGET / HTTP/1.1\n\n";
         assert_eq!(run(HttpPolicy::default(), &[two]).1, 2);
+    }
+
+    /// A state with a small head limit, and what feeding it `chunks` for ever
+    /// does: the most it ever buffered, and the reply that closed it.
+    fn flood(policy: HttpPolicy, first: &[u8], then: &[u8]) -> (usize, String) {
+        let options = HttpServerOptions {
+            max_request_head_bytes: 256,
+            ..HttpServerOptions::default()
+        };
+        let mut state = HttpConnectionState::with_policy(&options, policy);
+        let handler: HttpHandler = Arc::new(|_| HttpResponse::ok("never"));
+        let mut most = 0;
+        let mut chunk = first;
+        for _ in 0..1_000 {
+            let result = state.receive(connection(), chunk, &handler);
+            most = most.max(state.buffer.len());
+            if result.close {
+                return (most, String::from_utf8(result.write).expect("utf8"));
+            }
+            chunk = then;
+        }
+        panic!("still open after 1,000 chunks, {most} bytes buffered");
+    }
+
+    #[test]
+    fn endless_blank_lines_are_bounded_and_answered() {
+        let (most, reply) = flood(HttpPolicy::default(), b"\r\n", b"\r\n");
+        assert!(most <= 256, "{most}");
+        assert!(reply.starts_with("HTTP/1.1 413 "), "{reply}");
+    }
+
+    #[test]
+    fn an_endless_line_after_blank_lines_is_bounded_and_answered() {
+        let (most, reply) = flood(HttpPolicy::default(), b"\n\n", b"aaaaaaaa");
+        assert!(most <= 256, "{most}");
+        assert!(reply.starts_with("HTTP/1.1 413 "), "{reply}");
+    }
+
+    #[test]
+    fn strict_framing_refuses_a_leading_line_ending_at_once() {
+        for first in [&b"\r\n"[..], b"\n", b"\r"] {
+            let (most, reply) = flood(strict(), first, b"x");
+            assert_eq!(most, 0);
+            assert!(reply.starts_with("HTTP/1.1 400 "), "{reply}");
+        }
+    }
+
+    /// The search for the end of a head goes on from where it stopped, and
+    /// finds what a search of the whole buffer at once would.
+    #[test]
+    fn the_head_scan_resumes_where_it_stopped() {
+        for input in [
+            &b"GET / HTTP/1.1\r\nA: b\r\n\r\n"[..],
+            b"\r\n\nGET / HTTP/1.1\nA: b\n\n",
+            b"GET / HTTP/1.1\r\n\r\r\n",
+            b"\r\n\r\n\r\n",
+        ] {
+            let mut scan = HeadScan::default();
+            let mut ended = None;
+            for length in 1..=input.len() {
+                if scan.complete(&input[..length]) {
+                    ended = Some(length);
+                    break;
+                }
+                assert_eq!(scan.scanned, length, "every byte is looked at once");
+            }
+            let parsed = parse_request_head(input).ok().map(|p| p.body_offset);
+            assert_eq!(ended, parsed, "{input:?}");
+        }
     }
 }
