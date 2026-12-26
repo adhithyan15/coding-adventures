@@ -16,6 +16,7 @@
  */
 import { assertProperty, describe, expect, fuzzTarget, Gen, it } from "@coding-adventures/test-bootstrap";
 import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import {
   createDomEnvironment,
   DEFAULT_DOM_ENV_BUDGET,
@@ -271,7 +272,7 @@ describe("CWE-248: a listener that throws", () => {
     const { NODE_TEST_CONTEXT, NODE_V8_COVERAGE, ...environment } = process.env;
     const file = new URL(`./fixtures/${fixture}`, import.meta.url);
     try {
-      execFileSync(process.execPath, ["--test", file.pathname], { env: environment, stdio: "pipe" });
+      execFileSync(process.execPath, ["--test", fileURLToPath(file)], { env: environment, stdio: "pipe" });
       return true;
     } catch {
       return false;

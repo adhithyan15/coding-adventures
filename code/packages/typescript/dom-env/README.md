@@ -55,6 +55,9 @@ The `window` is never written to, so its three listener methods come back
 from the factory:
 
 ```ts
+import { createDomEnvironment, resetDocument } from "@coding-adventures/dom-env";
+
+const collected: unknown[] = [];
 const { document, MouseEvent } = createDomEnvironment({
   window: {},
   reportError: (error) => collected.push(error),
