@@ -103,7 +103,7 @@ fn status_line_is_exact() {
         );
     }
     for line in ["HTTP/1.0 200", "HTTP/1.1 200 ", "HTTP/1.7 204 x y"] {
-        let response = format!("{line}\r\nContent-Length: 0\r\n\r\n");
+        let response = format!("{line}\nContent-Length: 0\n\n");
         assert!(Fake::serving(&[response.as_bytes()]).get(&client()).is_ok(), "{line}");
     }
 }
@@ -248,7 +248,7 @@ fn headers_and_body_round_trip() {
         if case % 2 == 0 {
             sent.push(("Content-Length".into(), body.len().to_string()));
         }
-        let end = "\r\n";
+        let end = if case % 3 == 0 { "\n" } else { "\r\n" };
         let mut response = format!("HTTP/1.1 200 OK{end}");
         for (name, value) in &sent {
             response.push_str(&format!("{name}: {value}{end}"));

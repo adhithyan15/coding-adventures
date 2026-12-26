@@ -484,8 +484,8 @@ pub enum HttpClientError {
     /// A [`Connection`] returned more bytes than it was asked for.
     TransportOverrun { requested: usize, returned: usize },
     DeadlineExceeded { limit: Duration },
-    /// A bare CR or LF, a folded line, or a space before the colon: the head
-    /// could be read two ways (CWE-444).
+    /// A CR that does not end a line: the head could be read two ways
+    /// (CWE-444).
     InvalidHeaderLine,
     /// A `Transfer-Encoding` other than `chunked`, on a body that would
     /// otherwise be read until end of stream.
@@ -791,30 +791,81 @@ fn redact(error: Http1ParseError) -> Http1ParseError {
     }
 }
 
-/// Every line ends in CR LF, holds no other CR or LF, does not start with
-/// white space (RFC 9112 §5.2, obsolete folding) and has none before its colon
-/// (§5.1). Anything else is read differently by different parsers.
-fn check_lines(head: &[u8]) -> Result<(), HttpClientError> {
+/// The head with one spelling for everything a browser tolerates, so that the
+/// shared parser, the framing checks and the caller all read the same headers
+/// (CWE-444). The rules follow RFC 9112 for a user agent, and Chromium where
+/// the RFC leaves a choice.
+///
+/// * A line ends at LF, with or without CR before it (§2.2). The same rule
+///   finds the end of the head, in `Incoming::head`.
+/// * Any other CR is refused: some readers break a line there.
+/// * A line that starts with SP or HTAB continues the header above it: the
+///   break and the indent become one SP (§5.2), so a continuation can lengthen
+///   a value but never name a header. With no header above it, it is dropped.
+/// * SP and HTAB before the colon are removed, as Chromium does:
+///   `Content-Length : 2` is a `Content-Length` to framing and caller alike.
+/// * A name that is then not a token is dropped with its continuations, as
+///   Chromium does, so that no looser trimming can turn it into one.
+///
+/// A line with no colon, or nothing before it, is left for the parser to refuse.
+fn normalize(head: &[u8]) -> Result<Vec<u8>, HttpClientError> {
+    let blank = |byte: &u8| matches!(byte, b' ' | b'\t');
+    let mut out = Vec::with_capacity(head.len());
+    let mut status_line = true;
+    // Whether the last line written is a header that a fold may continue.
+    let mut open = false;
     for line in head.split_inclusive(|&byte| byte == b'\n') {
-        let line = line
-            .strip_suffix(b"\r\n")
-            .ok_or(HttpClientError::InvalidHeaderLine)?;
-        let folded = matches!(line.first(), Some(b' ' | b'\t'));
-        let spaced_name = line
-            .split(|&byte| byte == b':')
-            .next()
-            .is_some_and(|name| name.len() < line.len() && name.last().is_some_and(|&b| b == b' ' || b == b'\t'));
-        if folded || spaced_name || line.contains(&b'\r') {
+        let line = line.strip_suffix(b"\n").unwrap_or(line);
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        if line.contains(&b'\r') {
             return Err(HttpClientError::InvalidHeaderLine);
         }
+        if !status_line && line.first().is_some_and(blank) {
+            if open {
+                let indent = line.iter().take_while(|&byte| blank(byte)).count();
+                out.truncate(out.len().saturating_sub(2));
+                out.push(b' ');
+                out.extend_from_slice(line.get(indent..).unwrap_or_default());
+                out.extend_from_slice(b"\r\n");
+            }
+            continue;
+        }
+        let colon = line.iter().position(|&byte| byte == b':');
+        let (name, rest) = match colon {
+            Some(colon) if !status_line && colon > 0 => line.split_at(colon),
+            _ => (line, &b""[..]),
+        };
+        open = !rest.is_empty();
+        let mut name = name;
+        if open {
+            while let Some((last, front)) = name.split_last() {
+                if !blank(last) {
+                    break;
+                }
+                name = front;
+            }
+            if !name.iter().all(|&byte| is_token_byte(byte)) {
+                open = false;
+                continue;
+            }
+        }
+        status_line = false;
+        out.extend_from_slice(name);
+        out.extend_from_slice(rest);
+        out.extend_from_slice(b"\r\n");
     }
-    Ok(())
+    Ok(out)
+}
+
+/// `tchar` of RFC 9110 §5.6.2.
+fn is_token_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte)
 }
 
 /// Parse a head and hold it to what the shared parser is lenient about.
 fn parse_head(bytes: &[u8]) -> Result<http1::ParsedResponseHead, HttpClientError> {
-    let parsed =
-        parse_response_head(bytes).map_err(|error| HttpClientError::Http(redact(error)))?;
+    let parsed = parse_response_head(&normalize(bytes)?)
+        .map_err(|error| HttpClientError::Http(redact(error)))?;
 
     // `HTTP/1.x SP 3DIGIT`, then a space or the end of the line.
     let well_formed = matches!(
@@ -842,9 +893,6 @@ fn parse_head(bytes: &[u8]) -> Result<http1::ParsedResponseHead, HttpClientError
             return Err(HttpClientError::InvalidContentLength);
         }
     }
-    // After the status line, so that garbage is reported as garbage.
-    check_lines(bytes)?;
-
     // Two framings at once is how responses are smuggled (RFC 9112 §6.3).
     if parsed.head.header("Transfer-Encoding").is_some() {
         if parsed.head.header("Content-Length").is_some() {

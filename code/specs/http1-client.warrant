@@ -152,11 +152,15 @@ warrant http1_client v1
   example chunked_is_unsupported:
     get(b"485454502f312e3120323030204f4b0d0a5472616e736665722d456e636f64696e673a206368756e6b65640d0a0d0a300d0a0d0a") == Err(HttpError.UNSUPPORTED_FRAMING)
   example bare_line_feed:
-    get(b"485454502f312e3020323030204f4b0a436f6e74656e742d4c656e6774683a20300a0a") == Err(HttpError.HEADER_LINE)
-  example folded_header:
-    get(b"485454502f312e3020323030204f4b0d0a583a20610d0a20436f6e74656e742d4c656e6774683a20320d0a0d0a6f6b") == Err(HttpError.HEADER_LINE)
+    get(b"485454502f312e3020323030204f4b0a436f6e74656e742d4c656e6774683a20320a0a6f6b") == Ok(Response(200u32, b"6f6b"))
+  example folded_line_is_not_a_header:
+    get(b"485454502f312e3020323030204f4b0d0a583a20610d0a20436f6e74656e742d4c656e6774683a20310d0a0d0a6f6b") == Ok(Response(200u32, b"6f6b"))
   example space_before_colon:
-    get(b"485454502f312e3020323030204f4b0d0a436f6e74656e742d4c656e677468203a20320d0a0d0a6f6b") == Err(HttpError.HEADER_LINE)
+    get(b"485454502f312e3020323030204f4b0d0a436f6e74656e742d4c656e677468203a20310d0a0d0a6f6b") == Ok(Response(200u32, b"6f"))
+  example non_token_name_is_dropped:
+    get(b"485454502f312e3020323030204f4b0d0a436f6e74656e742d4c656e6774680b3a20310d0a0d0a6f6b") == Ok(Response(200u32, b"6f6b"))
+  example bare_carriage_return:
+    get(b"485454502f312e3020323030204f4b0d0a583a20610d620d0a0d0a") == Err(HttpError.HEADER_LINE)
   example length_with_transfer_coding:
     get(b"485454502f312e3020323030204f4b0d0a436f6e74656e742d4c656e6774683a20320d0a5472616e736665722d456e636f64696e673a206368756e6b65640d0a0d0a6f6b") == Err(HttpError.CONTENT_LENGTH)
   example unknown_transfer_coding:

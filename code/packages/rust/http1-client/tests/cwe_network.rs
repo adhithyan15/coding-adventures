@@ -51,23 +51,23 @@ fn cwe_444_conflicting_framing_is_refused() {
     }
     let same = b"HTTP/1.0 200 OK\r\nContent-Length: 2\r\nContent-Length: 2\r\n\r\nhello";
     assert_eq!(Fake::serving(&[same]).get(&client()).unwrap().body, b"he");
-    // Two framings at once, and every way of writing a line that another
-    // parser reads differently.
+    // Two framings at once, a coding this client cannot undo, and a CR that
+    // some readers would take for a line break.
     use HttpClientError as E;
     for (headers, expected) in [
         ("Content-Length: 2\r\nTransfer-Encoding: chunked\r\n", "length"),
         ("Transfer-Encoding: gzip\r\nContent-Length: 2\r\n", "length"),
+        ("Content-Length: 2\nTransfer-Encoding : chunked\n", "length"),
         ("Transfer-Encoding: gzip\r\n", "coding"),
+        ("Transfer-Encoding : gzip\r\n", "coding"),
+        ("Transfer-Encoding:\r\n gzip\r\n", "coding"),
         ("Transfer-Encoding: \"chunked\"\r\n", "coding"),
-        ("X: a\r\n Content-Length: 2\r\n", "line"),
-        ("X: a\r\n\tfolded: b\r\n", "line"),
-        ("Content-Length : 2\r\n", "line"),
-        ("Content-Length\t: 2\r\n", "line"),
-        ("X: a\nContent-Length: 2\r\n", "line"),
-        ("Content-Length: 2\n", "line"),
         ("X: a\rContent-Length: 2\r\n", "line"),
+        ("Content-Length: 2\r\r\n", "line"),
         ("Content-Length: 0x2\r\n", "length"),
         ("Content-Length: 2,2\r\n", "length"),
+        ("Content-Length: 2\r\n 5\r\n", "length"),
+        ("Content-Length: 2\r\nContent-Length : 3\r\n", "length"),
     ] {
         let got = fails_with(&response(headers, b"ok"), &client());
         let kind = match got {
@@ -80,8 +80,6 @@ fn cwe_444_conflicting_framing_is_refused() {
         };
         assert_eq!(kind, expected, "{headers:?}");
     }
-    let bare = b"HTTP/1.0 200 OK\nContent-Length: 2\n\nok";
-    assert!(matches!(fails_with(bare, &client()), E::InvalidHeaderLine));
     // Control: the same header written properly is accepted.
     let good = response("X: a\r\nContent-Length: 2\r\n", b"ok");
     assert_eq!(Fake::serving(&[&good]).get(&client()).unwrap().body, b"ok");
@@ -350,7 +348,7 @@ fn cwe_248_hostile_framing_never_exceeds_limits() {
             accepted += 1;
         }
     }
-    assert!(accepted > 50, "fuzz must reach the success path: {accepted}");
+    assert!(accepted > 100, "fuzz must reach the success path: {accepted}");
 }
 /// The request is exactly the five or seven lines we build, with no control
 /// byte from any input (CWE-93, CWE-113).
@@ -487,6 +485,82 @@ fn cwe_248_mutated_responses_return() {
     }
 }
 
+// ── CWE-444: what is tolerated, and reads one way only ───────────────────────
+
+/// The headers and body of an accepted response.
+fn accepted(bytes: &[u8]) -> (Vec<(String, String)>, Vec<u8>) {
+    let got = Fake::serving(&[bytes]).get(&client()).unwrap();
+    let headers = got.head.headers.into_iter();
+    (headers.map(|h| (h.name, h.value)).collect(), got.body)
+}
+
+fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
+    list.iter()
+        .map(|&(name, value)| (name.into(), value.into()))
+        .collect()
+}
+
+/// LF with or without CR, mixed in one head: every byte split agrees on where
+/// the head ends, so body bytes never become headers or the reverse.
+#[test]
+fn cwe_444_bare_line_feeds_are_read_one_way() {
+    for end_of_head in ["\n\n", "\r\n\n", "\n\r\n", "\r\n\r\n"] {
+        let bytes =
+            format!("HTTP/1.0 200 OK\nX: a\r\nContent-Length: 6{end_of_head}\nY: b\n");
+        for segment in 0..bytes.len() {
+            let fake = Fake::serving(&[bytes.as_bytes()]);
+            fake.0.borrow_mut().segment = segment;
+            let got = fake.get(&client()).unwrap();
+            assert_eq!(got.body, b"\nY: b\n", "{end_of_head:?} {segment}");
+            assert_eq!(got.head.headers.len(), 2);
+        }
+    }
+}
+
+/// A folded line used to be read as a header of its own.
+#[test]
+fn cwe_444_a_folded_line_never_becomes_a_header() {
+    for (headers, expected) in [
+        ("X: a\r\n Content-Length: 1\r\n", &[("X", "a Content-Length: 1")][..]),
+        ("X: a\n\tTransfer-Encoding: gzip\n", &[("X", "a Transfer-Encoding: gzip")]),
+        ("X:\r\n \t a\r\n  b\r\n", &[("X", "a b")]),
+        // Nothing above to continue: the line is dropped.
+        (" Content-Length: 1\r\nX: a\r\n", &[("X", "a")]),
+    ] {
+        let (got, body) = accepted(&response(headers, b"ok"));
+        assert_eq!(got, pairs(expected), "{headers:?}");
+        assert_eq!(body, b"ok", "{headers:?}");
+    }
+    // A fold inside Content-Length continues its value, visibly.
+    let (got, body) = accepted(&response("Content-Length:\r\n 1\r\n", b"ok"));
+    assert_eq!((got, body), (pairs(&[("Content-Length", "1")]), b"o".to_vec()));
+    // Control: unfolded, the same text does set the length.
+    assert_eq!(accepted(&response("Content-Length: 1\r\n", b"ok")).1, b"o");
+}
+
+/// Chromium trims SP and HTAB before the colon, and drops a name that is not
+/// a token. Framing and the caller see the same list.
+#[test]
+fn cwe_444_a_space_before_the_colon_names_the_same_header() {
+    for spaced in ["Content-Length ", "Content-Length\t", "content-length \t "] {
+        let (got, body) = accepted(&response(&format!("{spaced}: 1\r\n"), b"ok"));
+        assert_eq!(got, pairs(&[(spaced.trim_end(), "1")]), "{spaced:?}");
+        assert_eq!(body, b"o", "{spaced:?}");
+    }
+    // Looser trimming would make each of these a Content-Length.
+    for odd in [
+        "Content-Length\u{b}",
+        "Content-Length\u{a0}",
+        "Content-Length\u{c}",
+        "Content Length",
+    ] {
+        let headers = format!("{odd}: 1\r\n folded\r\nX: a\r\n");
+        let (got, body) = accepted(&response(&headers, b"ok"));
+        assert_eq!(got, pairs(&[("X", "a")]), "{odd:?}");
+        assert_eq!(body, b"ok", "{odd:?}");
+    }
+}
+
 // ── CWE-93, 20 ───────────────────────────────────────────────────────────────
 
 /// Every control byte in every value a caller puts into the request head.
@@ -521,6 +595,26 @@ fn cwe_93_caller_values_never_add_a_line() {
         ..HttpClient::new()
     };
     assert!(client.get_with(&fake, &fake, URL).is_ok());
+}
+
+/// A folded or LF-only `Location` cannot put a line into the next request.
+#[test]
+fn cwe_113_a_tolerated_location_cannot_inject() {
+    for head in [
+        "Location: /a\r\n Evil: 1\r\n",
+        "Location: /a\n\tEvil: 1\n",
+        "Location : /a\n",
+    ] {
+        let redirect = format!("HTTP/1.0 302 Found\r\n{head}\r\n");
+        let fake = Fake::serving(&[redirect.as_bytes(), OK]);
+        let got = fake.get(&client());
+        for request in &fake.0.borrow().requests {
+            assert_clean_request(request, b"");
+            assert!(!request.windows(6).any(|w| w == b"\nEvil:"));
+        }
+        // A fold leaves a space in the URL, which is refused.
+        assert_eq!(got.is_ok(), !head.contains("Evil"), "{head:?}");
+    }
 }
 
 /// The arguments the types allow: empty, not a URL, no host, odd schemes and
@@ -887,7 +981,7 @@ fn cwe_209_errors_hold_no_userinfo_or_body_bytes() {
         b"HTTP/1.0 200 OK\r\nSECRET body without a blank line\r\n\r\n",
         b"HTTP/1.0 200 OK\r\n: SECRET\r\n\r\n",
         b"HTTP/1.0 200 OK\r\nContent-Length: SECRET\r\n\r\n",
-        b"HTTP/1.0 200 OK\r\nX: SECRET\n\r\n",
+        b"HTTP/1.0 200 OK\r\nX: SECRET\r\r\n\r\n",
     ];
     for bytes in attacks {
         clean(fails_with(bytes, &client()));

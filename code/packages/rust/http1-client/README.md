@@ -58,9 +58,11 @@ included, to 300 seconds. Every setting has an accepted range that
 CWE classes, exploit tests and fault injection:
 [`http1-client.hardening.json`](../../../specs/http1-client.hardening.json).
 
-Head lines must end in CR LF, without folding or a space before the colon.
-A response with both `Content-Length` and `Transfer-Encoding`, or with a
-coding other than `chunked` and no length, is refused.
+The head is read as browsers read it: LF line ends, folded lines and white
+space before a colon are accepted, each with one meaning (see NET05). A CR
+that does not end a line is refused. Chunked bodies are not decoded, so a
+response with both `Content-Length` and `Transfer-Encoding`, or with another
+coding and no length, is refused too.
 
 ## Capabilities
 

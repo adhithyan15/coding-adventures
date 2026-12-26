@@ -286,12 +286,24 @@ pub enum HttpClientError {
 * The body is read in pieces of at most 8 KiB. A declared length allocates
   nothing up front, and a buffer the allocator will not grow is
   `OutOfMemory`.
-* Every head line ends in CR LF. A bare CR or LF, a folded line, or white
-  space before a colon is `InvalidHeaderLine` (RFC 9112 §2.2, §5).
-* `Transfer-Encoding` with `Content-Length` is `InvalidContentLength`. A
-  coding other than `chunked` on a body that would be read to end of stream is
-  `UnsupportedTransferCoding`. `chunked` itself is refused as unsupported
-  framing.
+* The head is read as browsers read it, with one meaning for each input
+  (RFC 9112; Chromium where the RFC leaves a choice):
+  * A line ends at LF, with or without CR (§2.2). The same rule finds the end
+    of the head. Any other CR is `InvalidHeaderLine`.
+  * An obsolete line fold becomes one SP in the value above it (§5.2), so it
+    never names a header. A line that starts with white space and has no
+    header above it is dropped.
+  * SP and HTAB before the colon are removed, matching Chromium's
+    `HttpUtil::HeadersIterator` (§5.1 asks only a server to refuse this in a
+    request). `Content-Length : 2` is a `Content-Length` both to framing and in
+    the returned headers.
+  * A name that is then not a token is dropped with its folds, as Chromium
+    does. A line with no colon, or an empty name, is still refused.
+* This client does not decode chunked bodies, and so refuses what it cannot
+  frame: `Transfer-Encoding` with `Content-Length` is `InvalidContentLength`,
+  a chunked body is `UnsupportedBodyFraming`, and any other coding on a body
+  that would be read to end of stream is `UnsupportedTransferCoding`. This is
+  stricter than a browser.
 * Parse errors keep their variant and drop the quoted line, so server bytes do
   not reach logs.
 * Without `Content-Length`, HTTP/1.0 cannot tell a cut body from a complete
