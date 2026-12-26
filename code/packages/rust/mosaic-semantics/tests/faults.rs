@@ -2,9 +2,9 @@
 //! Each fault ends in a typed refusal or a reported state, never a panic.
 
 use mosaic_semantics::{
-    authored_name, Bounds, ContainerRole, Limits, Name, NameSlot, Node, Number, NumberError,
-    Origin, Politeness, Provenance, Reference, Relation, Role, SemanticTree, States, Text,
-    TextClasses, TextError, TreeError, Value, ViewValue, NAME_MAX_BYTES, TEXT_MAX_BYTES,
+    authored_name, authored_text, Bounds, ContainerRole, Limits, Name, NameSlot, Node, Number,
+    NumberError, Origin, Politeness, Provenance, Reference, Relation, Role, SemanticTree, States,
+    Text, TextClasses, TextError, TreeError, Value, ViewValue, NAME_MAX_BYTES, TEXT_MAX_BYTES,
 };
 
 fn button() -> Node {
@@ -210,7 +210,7 @@ fn a_replacement_of_a_secret_stays_secret_and_keeps_its_children() {
         .unwrap();
     let child = tree.insert(Some(secret), button()).unwrap();
     let open = Node::named(Role::TextField, authored_name!("Password"))
-        .with_value(Value::Text(Text::authored("hunter2")));
+        .with_value(Value::Text(authored_text!("hunter2")));
     let new = tree.replace(secret, open).unwrap();
     assert!(tree.get(new).unwrap().is_sensitive());
     let view = tree.agent_view(new, TextClasses::default()).unwrap();
@@ -243,8 +243,6 @@ fn hostile_names_are_refused_without_being_echoed() {
     };
     assert_eq!(slot.name(&too_long, Origin::User).err(), Some(limit));
     assert!(slot.name(&too_long[1..], Origin::User).is_ok());
-    assert_eq!(Name::authored(""), Err(TextError::Empty));
-    assert!(Name::authored("Save").is_ok());
 
     let huge = "a".repeat(TEXT_MAX_BYTES + 1);
     assert_eq!(
@@ -360,7 +358,7 @@ fn the_rest_of_a_node_survives_the_tree() {
 fn a_nameless_element_cannot_be_made_actionable() {
     use mosaic_semantics::{ActionKind, RiskClass};
     let (mut tree, [root, ..]) = root_and_two();
-    let secret = Value::Text(Text::authored("v"));
+    let secret = Value::Text(authored_text!("v"));
     for structure in [
         Node::from(Node::container(ContainerRole::Group)),
         Node::from(Node::decorative_image()),
