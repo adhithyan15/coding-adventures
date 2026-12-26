@@ -66,7 +66,6 @@ EXCLUDED code/tests/rust-guest-microbenchmark-consumer  # downstream smoke is bu
 # ---------------------------------------------------------------------------
 
 # Needs a non-Windows host to verify
-PENDING code/packages/rust/jit-loader-macos  # macOS-only mmap/mprotect JIT loader; needs a BUILD gated on `[ "$(uname)" = Darwin ]` and a macOS host to verify — cannot be checked from here
 PENDING code/packages/rust/sir-conformance  # cross-backend conformance harness; test suite is red on a Windows host — needs Linux triage before it can be watched
 
 # Paint VM backends that need a native library present at build time. Their

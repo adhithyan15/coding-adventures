@@ -3,5 +3,5 @@
   "version": 1,
   "package": "rust/ingotg1-netlist",
   "capabilities": [],
-  "justification": "Pure computation: builds in-memory gate_netlist_format::Netlist values from API calls and derives a truth table from ingotg1-isa's decode function. No filesystem, network, process, clock or environment access."
+  "justification": "Pure computation: builds in-memory gate_netlist_format::Netlist values from API calls, derives a truth table from ingotg1-isa decode function, and simulates a netlist in memory (TopGpu). No filesystem, network, process, clock or environment access."
 }

@@ -1,4 +1,6 @@
 cargo build -p matrix-rust-napi --release --manifest-path ..\..\rust\Cargo.toml
 copy /Y ..\..\rust\target\release\matrix_rust_napi.dll matrix_rust_napi.node
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
 npm ci --silent
-npx vitest run --coverage
+npm test

@@ -345,6 +345,14 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     newestFirst: true,
     entryShape: "bullet",
   },
+  {
+    // Bullets under one `## Unreleased`, newest first. Sharded before a large
+    // MYCIN series whose parts each add an entry (#22124).
+    path: "code/specs/data/medical-shorthand/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+    entryShape: "bullet",
+  },
 
   // The remaining contended package changelogs, migrated together rather than
   // one per PR. Every sharding PR edits this list and the two guard lists in
@@ -518,6 +526,13 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     newestFirst: true,
   },
   {
+    // `###` entries under `## Unreleased` above one released `## [0.1.0]`,
+    // newest first. Sharded before adding the manifest-load-failure entry.
+    path: "code/packages/rust/mosaic-compile/CHANGELOG.md",
+    headingLevel: 3,
+    newestFirst: true,
+  },
+  {
     // 15 `###` entries under `## [Unreleased]` above the released
     // `## [0.1.1]` and `## [0.1.0]`, newest first. Phase 0 of UI92 adds one
     // per security brick that touches the layout analyzer (#22424).
@@ -592,6 +607,17 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
   // native tool integration notes were appended to their complete prior history.
   {
     path: "code/packages/typescript/capability-ts-generator/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  // Each release or Unreleased section is one entry (#22843).
+  {
+    path: "code/packages/rust/jit-loader-macos/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/twig-aot/CHANGELOG.md",
     headingLevel: 2,
     newestFirst: true,
   },
@@ -703,6 +729,8 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
       ["code/packages/typescript/chief-of-staff-channel-store/CHANGELOG.md", true],
       ["code/packages/typescript/chief-of-staff-sdk/CHANGELOG.md", true],
       ["code/packages/typescript/forme-plugin-host/CHANGELOG.md", true],
+      // Same bullet shape; sharded before adding a release-workflow entry.
+      ["code/programs/typescript/web-app-scaffold-generator/CHANGELOG.md", true],
     ] as const
   ).map(
     ([path, newestFirst]): DocShardPlan => ({
