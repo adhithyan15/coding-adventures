@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/printer-model",
-  "source_digest": "a03c6273d45aaed13d225029bded383d2162c1411a9eefd7122aaff13835ed8e",
+  "source_digest": "6bc342a4fc9f48a8e234d30779f3cc9abbc20abdbfdfc491572d122ec4293b12",
   "manifest_digest": "c7ab3793627da4d29f2da08ef83e6ae788ac49ae171081a648f9c9803697a594",
   "declared_effects": [],
   "entry_points": [],

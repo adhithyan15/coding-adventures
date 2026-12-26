@@ -286,7 +286,8 @@ Rules every implementation keeps (the effect line):
 3. Nothing retries `InDoubt`. After it, `start` returns `PreviousJobInDoubt`
    until `acknowledge_in_doubt` is called. A driver latches this way after an
    `InDoubt` outcome (including a page that fails once anything may have been
-   sent), after a cancel once any step ran, and after a `reconcile` that
+   sent), after a job is cancelled after anything may have been sent
+   (`effect_started` is true), and after a `reconcile` that
    answers in doubt. Only an `acknowledge_in_doubt` given after the outcome
    was delivered clears the latch; an earlier one does not.
 4. `Failed` with `effect_started` means partial output may exist. PRN09 treats
