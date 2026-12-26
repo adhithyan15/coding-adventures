@@ -141,6 +141,8 @@ stop and ask the user for guidance. Don't loop forever.
 
 ### Step 5: Push
 
+For a warehouse branch (CI-S19), push with `wpush`, or `release_push` for an open PR, never a bare `git push`.
+
 Once the security review passes:
 
 ```
