@@ -11,7 +11,9 @@ license = "MIT"
 testing = []
 
 [dependencies]
-coding_adventures_aes_ccm = { path = "../aes-ccm" }
+# `unauthenticated-decrypt` for level `Enc`, which carries no MIC: only
+# `SecuredFrameParts::decrypt_unauthenticated` reaches it.
+coding_adventures_aes_ccm = { path = "../aes-ccm", features = ["unauthenticated-decrypt"] }
 coding_adventures_zeroize = { path = "../zeroize" }
 ieee802154-core = { path = "../ieee802154-core" }
 

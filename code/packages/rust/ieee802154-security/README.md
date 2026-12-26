@@ -151,5 +151,6 @@ move the window. Levels without a MIC, or below the minimum, are refused.
 ## Testing
 
 `tests/vectors.rs` checks the IEEE 802.15.4 Annex C beacon, data and command
-frames and a worked Zigbee network-layer frame; the unit tests also check
-RFC 3610 packet vector #1.
+frames (as carried by Tock/OpenThread, not checked against the standard's text)
+and a worked Zigbee network-layer frame; the unit tests also check RFC 3610
+packet vector #1.

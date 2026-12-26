@@ -296,7 +296,7 @@ fn ccm_open(
     if let Some(level) = ccm_level(security_level) {
         let ccm = AesCcm::new(key.expose_for_crypto());
         let outcome = if mic_len == 0 {
-            ccm.decrypt_unauthenticated(nonce.as_bytes(), &mut payload)
+            ccm.decrypt_unauthenticated(level, nonce.as_bytes(), &mut payload)
         } else {
             ccm.open_level(
                 level,
