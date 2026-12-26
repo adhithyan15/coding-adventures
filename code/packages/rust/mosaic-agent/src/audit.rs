@@ -68,6 +68,25 @@ pub enum Recorded {
     ClockFailed,
 }
 
+/// Refused requests that were counted instead of recorded, by why. Each count
+/// stops at `u32::MAX`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Suppressed {
+    /// Acts past the budget.
+    pub act_budget: u32,
+    /// Snapshots past the budget.
+    pub snapshot_budget: u32,
+    /// Requests of either sort while the clock could not be read.
+    pub clock: u32,
+}
+
+impl Suppressed {
+    /// All of them together.
+    pub fn total(self) -> u64 {
+        u64::from(self.act_budget) + u64::from(self.snapshot_budget) + u64::from(self.clock)
+    }
+}
+
 /// One request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AuditRecord {
@@ -92,10 +111,9 @@ pub struct AuditRecord {
     /// What the clock actually said. It differs from `at_millis` exactly when
     /// the clock has gone back.
     pub clock_millis: Option<u64>,
-    /// How many requests under this grant were refused and **not** recorded
+    /// The requests under this grant that were refused and **not** recorded
     /// since its last record: repeats of a budget or clock refusal that was.
-    /// It stops counting at `u32::MAX`.
-    pub suppressed: u32,
+    pub suppressed: Suppressed,
 }
 
 /// The record could not be written.

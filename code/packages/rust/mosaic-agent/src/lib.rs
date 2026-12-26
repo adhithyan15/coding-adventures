@@ -97,7 +97,7 @@ mod grant;
 mod host;
 mod surface;
 
-pub use audit::{AuditFault, AuditRecord, AuditSink, Recorded, Request, RequestedBy};
+pub use audit::{AuditFault, AuditRecord, AuditSink, Recorded, Request, RequestedBy, Suppressed};
 pub use grant::{Budget, Grant, GrantError, GrantId, GrantSpec, MAX_BUDGET};
 pub use host::{AgentClock, AgentHost, AgentStamp, ClockFault, HostFault};
 pub use surface::{

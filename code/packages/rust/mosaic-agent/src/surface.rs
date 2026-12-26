@@ -35,6 +35,7 @@ use mosaic_semantics::{
     ActionKind, AgentNode, Node, NodeId, RiskClass, Role, SemanticTree, ViewText, ViewValue,
 };
 
+use crate::audit::Suppressed;
 use crate::audit::{AuditFault, AuditRecord, AuditSink, Recorded, Request, RequestedBy};
 use crate::grant::{Grant, GrantSpec, Repeat};
 use crate::host::{AgentClock, AgentHost, AgentStamp};
@@ -315,7 +316,7 @@ impl<H: AgentHost, C: AgentClock, L: AuditSink> AgentSurface<H, C, L> {
             outcome: Recorded::Started,
             at_millis: time.map(|t| t.0),
             clock_millis: time.map(|t| t.1),
-            suppressed: 0,
+            suppressed: Suppressed::default(),
         })
     }
 

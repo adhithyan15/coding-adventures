@@ -52,9 +52,10 @@ struct Tee<L> {
 impl<L: AuditSink> AuditSink for Tee<L> {
     fn write(&mut self, record: &AuditRecord) -> Result<(), AuditFault> {
         self.inner.write(record)?;
-        // Refusals folded away before this record. In a vector's run they are
-        // all requests to act: it takes one snapshot, at the end.
-        for _ in 0..record.suppressed.min(MAX_STEPS) {
+        // Acts past the budget that were folded away before this record. A
+        // folded snapshot or clock refusal answered no act step, or one that
+        // failed the run.
+        for _ in 0..record.suppressed.act_budget.min(MAX_STEPS) {
             let refused = Recorded::Outcome(ActOutcome::BudgetExceeded);
             self.answers.push((0, refused));
         }
@@ -225,6 +226,8 @@ where
         _: Profile,
         wanted: &VectorGrant,
     ) -> Result<Progress, DriveError> {
+        // The last grant is dropped without `Grant::close`: `observe` ends
+        // with a snapshot, whose record carried every pending count.
         self.session = None;
         self.started = self.started.checked_add(1).ok_or(DriveError::Failed)?;
         let screen = mount(fixture, self.started, self.clock.clone(), self.sink.clone())?;
@@ -281,5 +284,50 @@ where
         seen.snapshot = Some(snapshot.nodes.iter().map(snapshot_node).collect());
         seen.outcomes = Some(recorded(session.surface.audit()));
         Ok(seen)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mosaic_agent::{RequestedBy, Suppressed};
+
+    struct Accepts;
+
+    impl AuditSink for Accepts {
+        fn write(&mut self, _: &AuditRecord) -> Result<(), AuditFault> {
+            Ok(())
+        }
+        fn finish(&mut self, _: u64, _: Recorded) -> Result<(), AuditFault> {
+            Ok(())
+        }
+    }
+
+    /// Only acts past the budget are answers a vector's act steps got. A
+    /// folded snapshot or clock failure is not turned into one.
+    #[test]
+    fn only_folded_acts_become_answers() {
+        let mut tee = Tee {
+            inner: Accepts,
+            answers: Vec::new(),
+        };
+        let record = AuditRecord {
+            seq: 1,
+            actor: RequestedBy::Agent,
+            grant: GrantId(1),
+            request: Request::Snapshot,
+            role: None,
+            risk: None,
+            outcome: Recorded::Served(0),
+            at_millis: None,
+            clock_millis: None,
+            suppressed: Suppressed {
+                act_budget: 2,
+                snapshot_budget: 5,
+                clock: 7,
+            },
+        };
+        tee.write(&record).unwrap();
+        assert_eq!(recorded(&tee), [StepOutcome::BudgetExceeded; 2]);
     }
 }

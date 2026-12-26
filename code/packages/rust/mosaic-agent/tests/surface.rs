@@ -33,7 +33,7 @@ fn a_granted_invoke_dispatches_once_as_the_agent() {
             outcome: Recorded::Outcome(ActOutcome::Done),
             at_millis: Some(1),
             clock_millis: Some(1),
-            suppressed: 0,
+            suppressed: Suppressed::default(),
         }
     );
 }

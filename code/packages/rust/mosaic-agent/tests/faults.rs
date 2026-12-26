@@ -167,12 +167,12 @@ fn an_empty_tree_and_debug_output() {
     assert!(!GrantError::BudgetTooLarge.to_string().is_empty());
 }
 
-fn suppressed(audit: &Audit) -> Vec<u32> {
+fn suppressed(audit: &Audit) -> Vec<u64> {
     audit
         .records
         .borrow()
         .iter()
-        .map(|r| r.suppressed)
+        .map(|r| r.suppressed.total())
         .collect()
 }
 
@@ -332,6 +332,59 @@ fn a_flapping_clock_leaves_a_bounded_number_of_records() {
     // One budget refusal and one clock failure in the window.
     let records = audit.records.borrow();
     assert_eq!(records.len(), 2);
-    let counted: u64 = records.iter().map(|r| u64::from(r.suppressed)).sum();
-    assert_eq!(counted + u64::from(none.suppressed()) + 2, 10_000);
+    let counted: u64 = records.iter().map(|r| r.suppressed.total()).sum();
+    assert_eq!(counted + none.suppressed().total() + 2, 10_000);
+}
+
+/// Re-review INFO-6: what was folded is told apart by kind, and closing a
+/// grant hands back what no record carried.
+#[test]
+fn closing_a_grant_returns_the_counts_by_kind() {
+    let (host, save) = one_button();
+    let audit = Audit::default();
+    let clock = Clock::default();
+    let mut ui = AgentSurface::new(host, clock.clone(), audit.clone());
+    let mut spec = full();
+    spec.budget.acts = 0;
+    spec.budget.snapshots = 0;
+    let mut none = grant(spec);
+    for _ in 0..3 {
+        let _ = ui.act(&mut none, save, Invoke);
+    }
+    for _ in 0..5 {
+        let _ = ui.snapshot(&mut none);
+    }
+    clock.broken.set(true);
+    for _ in 0..8 {
+        let _ = ui.act(&mut none, save, Invoke);
+    }
+    // Each record written took what was pending with it.
+    let reported: Vec<Suppressed> = audit
+        .records
+        .borrow()
+        .iter()
+        .map(|r| r.suppressed)
+        .collect();
+    let acts = Suppressed {
+        act_budget: 2,
+        ..Suppressed::default()
+    };
+    let snapshots = Suppressed {
+        snapshot_budget: 4,
+        ..Suppressed::default()
+    };
+    assert_eq!(
+        reported,
+        [Suppressed::default(), acts, snapshots],
+        "act refusal, snapshot refusal, clock failure"
+    );
+    let left = none.close();
+    assert_eq!(
+        left,
+        Suppressed {
+            clock: 7,
+            ..Suppressed::default()
+        }
+    );
+    assert_eq!(left.total(), 7);
 }
