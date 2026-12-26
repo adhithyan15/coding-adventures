@@ -35,10 +35,21 @@ pub enum BackendError { /* 5 variants */ }
 | Returns | `ret_*`, `ret_void` | ✓ |
 | Anything else, including other arithmetic, comparisons, and labels | — | returns `None` |
 
-Same op set as `iir-to-intel4004` v0.3.0.  All trivial-ROM byte
-sequences from the lang-aot intel4004 e2e smoke test
-(`[0xD5, 0x40, 0x00]` for `const_i64 v=5; ret_i64 v`) reproduce
-byte-for-byte through the new pipeline.
+Same op set as `iir-to-intel4004` v0.3.0.  The lang-aot intel4004 e2e
+smoke test pins `[0xD5, 0x01]` for `const_i64 v=5; ret_i64 v`.
+
+## Returning halts (#23041)
+
+Every `ret_*` / `ret_void` / empty body lowers to `HLT` (`0x01`), the halt
+opcode of the repository's 4004 simulators (spec 07d).  It replaces
+`JUN 0x000`, which was a halt only when it sat at ROM address 0; after any
+other code it restarted the program and repeated its RAM writes.
+
+`call` is not lowered, so the entry function (at address 0) is the only one
+that runs, and halting on its return is the whole contract.  Two limits:
+
+- The real 4004 has no HLT, so on hardware the image does not stop there.
+- When `JMS` calls are lowered, a non-entry function's `ret` must be `BBL`.
 
 ## Why is `Backend::run` not implemented?
 
@@ -52,14 +63,14 @@ round-trip disassembly, or an EPROM burner for a 4004 dev board.
 
 - 3 Backend trait basics (`name()`, `compile` returns `Some`/`None`,
   `run` panics).
-- 1 empty-CIR HALT_LOOP fallback.
+- 1 empty-CIR `HLT` fallback.
 - 5 trivial-ROM regressions: const 0/5/15/-1/bool=true → exact bytes.
 - 1 out-of-range immediate → `ImmediateOutOfRange`.
-- 1 two-const eviction trace (5 bytes).
-- 1 ret-of-evicted-var-emits-LD trace (6 bytes).
-- 1 ret_void-only → exact 2-byte HALT_LOOP.
+- 1 two-const eviction trace (4 bytes).
+- 1 ret-of-evicted-var-emits-LD trace (5 bytes).
+- 1 ret_void-only → exact 1-byte `HLT`.
 - 1 undefined-var-in-ret → `UndefinedVariable`.
-- 1 `mov_i64` byte trace (7 bytes).
+- 1 `mov_i64` byte trace (6 bytes).
 - 1 unsupported-op (`add_i64`) → `UnsupportedOp`.
 
 All pass on first try.
@@ -83,8 +94,8 @@ unaffected.
 The Route-B regression compiles a Nib source program through Nib IIR and AOT
 specialization, emits 4004 bytes, and runs those bytes on the in-tree 4004
 simulator. For `15 +% 1`, the independent language oracle is `(15 + 1) mod
-16 = 0`; the observed accumulator at the generated `JUN 0x000` return loop
-must equal that value. A constant-return control checks the same path. An
+16 = 0`; the accumulator when the generated `HLT` stops the simulator must
+equal that value. A constant-return control checks the same path. An
 out-of-range literal remains a refusal. Existing Route-A golden images are
 not evidence for this Route-B behavior.
 

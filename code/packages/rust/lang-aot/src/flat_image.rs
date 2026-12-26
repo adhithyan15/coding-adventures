@@ -187,7 +187,7 @@ impl FlatTarget {
     /// not run off into whatever follows.  ARMv7 keeps its empty output.
     fn empty_image(self) -> Vec<u8> {
         match self {
-            Self::Intel4004 => intel4004_encoder::HALT_LOOP.to_vec(),
+            Self::Intel4004 => vec![intel4004_encoder::HLT_OPCODE],
             Self::Intel8008 => vec![intel8008_encoder::HLT],
             Self::Intel8080 => vec![intel8080_encoder::HLT],
             Self::Intel8051 => vec![intel8051_encoder::encode_halt()],

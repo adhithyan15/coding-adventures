@@ -24,6 +24,14 @@ Each `add_u4` clears the 4004 carry input before `ADD`, so a preceding
 overflow cannot change Nib's modulo-16 semantics. Wider additions remain
 unsupported, and wide constants still fail with `ImmediateOutOfRange`.
 
+## Returning
+
+Every `ret` lowers to `HLT` (`0x01`), the halt of the repository's 4004
+simulators. `call` is not lowered, so only the entry function runs and its
+return ends the program. The real 4004 has no HLT, so an image burned to
+hardware does not stop there. Once calls are lowered, a non-entry `ret` must
+become `BBL`.
+
 ## See also
 
 - [`intel4004-encoder`](../intel4004-encoder)

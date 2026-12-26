@@ -178,21 +178,81 @@ fn sparc_v8_starts_in_main() {
     assert_eq!(sim.regs.read(8), 42);
 }
 
+/// Run a 4004 image until it halts, at most `steps` instructions.  Returns the
+/// simulator and the mnemonic of every instruction executed, so that a test can
+/// count side effects even when the program never stops.
+fn run_4004(bytes: &[u8], steps: usize) -> (intel4004_simulator::Intel4004Simulator, Vec<String>) {
+    let mut sim = intel4004_simulator::Intel4004Simulator::new(4096);
+    sim.load_program(bytes).expect("fits ROM");
+    let mut executed = Vec::new();
+    while !sim.halted && executed.len() < steps {
+        executed.push(sim.step().expect("runs").mnemonic);
+    }
+    (sim, executed)
+}
+
 /// The 4004 is a 4-bit machine, so its constants stop at 15.
 #[test]
 fn intel4004_starts_in_main() {
     let bytes = image(NIBBLE_FUNCTIONS, compile_file_to_intel4004_bin);
-    let mut sim = intel4004_simulator::Intel4004Simulator::new(4096);
-    sim.load_program(&bytes).expect("fits ROM");
-    // The return is `JUN 0x000` (0x40 0x00); stop when it is reached.
-    for _ in 0..64 {
-        if bytes[sim.pc..].starts_with(&[0x40, 0x00]) {
-            assert_eq!(sim.snapshot().accumulator, 9);
-            return;
-        }
-        sim.step().expect("runs");
+    let (sim, _) = run_4004(&bytes, 64);
+    assert!(sim.halted);
+    assert_eq!(sim.accumulator, 9);
+}
+
+/// Returning from `main` halts; it does not restart `main` (#23041).
+///
+/// ```text
+///   main:  counter = counter + 1 ; return        (RAM starts at 0)
+///   f:     spill = 7             ; return        (never called)
+///
+///   return = JUN 0x000:  main, main, main, ...   counter 1, 2, 3, ...
+///   return = HLT:        main, stop              counter 1
+/// ```
+///
+/// The increment is read-modify-write, so a second run of `main` shows in RAM
+/// as well as in the instruction trace.  `f` is laid out right after `main`, so
+/// its cell also shows that execution does not fall through into it.
+///
+/// The back end lowers no port writes (`WMP`, `WRR`), so RAM is the only side
+/// effect a compiled program can have.
+#[test]
+fn intel4004_return_from_main_halts_after_one_ram_write() {
+    let ins = |op: &str, dest: Option<&str>, srcs: Vec<Operand>, ty: &str| {
+        IIRInstr::new(op, dest.map(str::to_string), srcs, ty)
+    };
+    let var = |name: &str| Operand::Var(name.into());
+    // Declared first, so `counter` is RAM character 1 and `spill` is 0.
+    let helper = vec![
+        ins("const", Some("v"), vec![Operand::Int(7)], "u4"),
+        ins("global_store", None, vec![var("spill"), var("v")], "u4"),
+        ins("ret", None, vec![var("v")], "u4"),
+    ];
+    let main = vec![
+        ins("global_load", Some("old"), vec![var("counter")], "u4"),
+        ins("const", Some("one"), vec![Operand::Int(1)], "u4"),
+        ins("add", Some("new"), vec![var("old"), var("one")], "u4"),
+        ins("global_store", None, vec![var("counter"), var("new")], "u4"),
+        ins("ret_void", None, vec![], "void"),
+    ];
+    let mut module = IIRModule::new("once", "test");
+    for (name, body) in [("f", helper), ("main", main)] {
+        module
+            .functions
+            .push(IIRFunction::new(name, vec![], "u4", body));
     }
-    panic!("never reached the return");
+    module.entry_point = Some("main".into());
+    let bytes = lower_iir_to_flat_image(&module, FlatTarget::Intel4004)
+        .expect("lowering")
+        .bytes;
+
+    let (mut sim, executed) = run_4004(&bytes, 256);
+    let writes = executed.iter().filter(|m| *m == "WRM").count();
+    assert_eq!(writes, 1, "RAM is written exactly once");
+    assert!(sim.halted, "main's return stops the CPU");
+    assert_eq!(sim.ram[0][0][1], 1, "counter was incremented once");
+    assert_eq!(sim.ram[0][0][0], 0, "the helper after main never ran");
+    assert!(sim.step().is_err(), "a halted CPU executes nothing more");
 }
 
 #[test]

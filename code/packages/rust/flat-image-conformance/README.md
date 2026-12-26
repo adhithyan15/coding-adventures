@@ -2,7 +2,9 @@
 
 Tests only, not published. It checks that the flat `.bin` images `lang-aot`
 writes for bare machines start executing in `main`
-([#23023](https://github.com/adhithyan15/coding-adventures/issues/23023)).
+([#23023](https://github.com/adhithyan15/coding-adventures/issues/23023)) and
+halt when `main` returns
+([#23041](https://github.com/adhithyan15/coding-adventures/issues/23041)).
 
 ## Where it fits
 

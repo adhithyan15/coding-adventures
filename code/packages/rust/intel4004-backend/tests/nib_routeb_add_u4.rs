@@ -5,7 +5,7 @@
 
 use aot_core::{infer::infer_types, specialise::aot_specialise};
 use intel4004_backend::{compile, BackendError};
-use intel4004_encoder::HALT_LOOP;
+use intel4004_encoder::HLT_OPCODE;
 use intel4004_simulator::{Intel4004Simulator, Intel4004Trace};
 use jit_core::backend::FunctionContext;
 use nib_iir_compiler::compile_source;
@@ -29,15 +29,13 @@ fn compile_nib_main(source: &str) -> (Vec<u8>, Vec<jit_core::cir::CIRInstr>) {
     (bytes, cir)
 }
 
-/// Run straight-line emitted code up to its final `JUN 0x000` return loop.
+/// Run straight-line emitted code until its return halts the simulator.
 ///
-/// The backend is emit-only and uses a self-loop instead of HLT. Stop when
-/// the real simulator reaches that final instruction, then execute the jump
-/// and read the architectural accumulator at the return observation point.
+/// The backend is emit-only; its return is `HLT`, so the unmodified bytes run
+/// to completion and leave the returned value in the accumulator.  The traces
+/// are those of the body, without the final `HLT`.
 fn execute_to_return(bytes: &[u8]) -> (u8, Vec<Intel4004Trace>) {
-    assert!(bytes.len() >= HALT_LOOP.len());
-    let return_address = bytes.len() - HALT_LOOP.len();
-    assert_eq!(&bytes[return_address..], &HALT_LOOP);
+    assert_eq!(bytes.last(), Some(&HLT_OPCODE));
 
     let mut simulator = Intel4004Simulator::new(4096);
     simulator
@@ -45,23 +43,16 @@ fn execute_to_return(bytes: &[u8]) -> (u8, Vec<Intel4004Trace>) {
         .expect("emitted image fits 4004 ROM");
     let mut traces = Vec::new();
     for _ in 0..256 {
-        if simulator.pc == return_address {
-            let return_trace = simulator
-                .step()
-                .expect("return loop is a valid instruction");
-            assert_eq!(return_trace.address, return_address);
-            assert_eq!(return_trace.raw, HALT_LOOP[0]);
-            assert_eq!(return_trace.raw2, Some(HALT_LOOP[1]));
-            assert_eq!(simulator.pc, 0, "JUN 0x000 returns to the program entry");
+        let trace = simulator
+            .step()
+            .expect("compiled body has valid 4004 opcodes");
+        if simulator.halted {
+            assert_eq!(trace.address, bytes.len() - 1, "the last byte halts");
             return (simulator.accumulator, traces);
         }
-        traces.push(
-            simulator
-                .step()
-                .expect("compiled body has valid 4004 opcodes"),
-        );
+        traces.push(trace);
     }
-    panic!("simulator did not reach the generated return loop");
+    panic!("simulator did not reach the generated halt");
 }
 
 /// Independent host-side oracle for the value semantics of one Nib `u4` add.
@@ -98,8 +89,7 @@ fn nib_u4_wrap_add_survives_prior_hardware_carry_on_real_route_b_bytes() {
     assert_eq!(
         bytes.as_slice(),
         &[
-            0xdf, 0xb0, 0xd1, 0xb1, 0xa0, 0xf1, 0x81, 0xb2, 0xd0, 0xb3, 0xa2, 0xf1, 0x83, 0x40,
-            0x00,
+            0xdf, 0xb0, 0xd1, 0xb1, 0xa0, 0xf1, 0x81, 0xb2, 0xd0, 0xb3, 0xa2, 0xf1, 0x83, 0x01,
         ],
         "Route-B bytes for (15 +% 1) +% 0"
     );
