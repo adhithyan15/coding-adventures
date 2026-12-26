@@ -134,6 +134,8 @@ pub enum TreeError {
     SelfReference,
     /// The label node has no text name of its own.
     LabelTargetUnnamed,
+    /// A node with no name was given an action, a value or a secret.
+    UnnamedActionable,
     /// The slot has no generation left to give a replacement. Remove the node,
     /// which retires the slot, and insert a new one.
     GenerationsExhausted,
@@ -152,6 +154,7 @@ impl fmt::Display for TreeError {
             TreeError::SelfReference => f.write_str("a node cannot refer to itself"),
             TreeError::LabelTargetUnnamed => f.write_str("the label node has no text name"),
             TreeError::GenerationsExhausted => f.write_str("no generation is left for this slot"),
+            TreeError::UnnamedActionable => f.write_str("a node without a name cannot be operated"),
         }
     }
 }
@@ -381,7 +384,15 @@ impl SemanticTree {
 
     /// Add `node` as the last child of `parent`, or as the root when `parent`
     /// is `None`.
-    pub fn insert(&mut self, parent: Option<NodeId>, node: Node) -> Result<NodeId, TreeError> {
+    pub fn insert(
+        &mut self,
+        parent: Option<NodeId>,
+        node: impl Into<Node>,
+    ) -> Result<NodeId, TreeError> {
+        let node = node.into();
+        if node.is_unnamed_actionable() {
+            return Err(TreeError::UnnamedActionable);
+        }
         let (parent_slot, depth) = match parent {
             None if self.root.is_some() => return Err(TreeError::RootExists),
             None => (None, 1),
@@ -437,10 +448,14 @@ impl SemanticTree {
     /// Put a different element where `id` was. Children stay; relations are
     /// dropped; the returned id has a new generation and `id` is stale. A
     /// sensitive element's replacement is sensitive too.
-    pub fn replace(&mut self, id: NodeId, mut node: Node) -> Result<NodeId, TreeError> {
+    pub fn replace(&mut self, id: NodeId, node: impl Into<Node>) -> Result<NodeId, TreeError> {
+        let mut node = node.into();
         let old = self.get(id)?;
         if old.is_sensitive() {
             node.keep_secret();
+        }
+        if node.is_unnamed_actionable() {
+            return Err(TreeError::UnnamedActionable);
         }
         let old_bytes = old.text_bytes();
         self.check_name(&node, Some(id))?;
@@ -497,6 +512,9 @@ impl SemanticTree {
     /// Change the value of an element that stays the same element.
     pub fn set_value(&mut self, id: NodeId, value: Option<Value>) -> Result<(), TreeError> {
         let node = self.get(id)?;
+        if value.is_some() && node.name().is_none() {
+            return Err(TreeError::UnnamedActionable);
+        }
         let old = node.value().map_or(0, Value::text_bytes);
         let total = self.budget(old, value.as_ref().map_or(0, Value::text_bytes))?;
         self.entry_mut(id)?.node.set_value(value);
@@ -611,6 +629,7 @@ mod tests {
             TreeError::SelfReference,
             TreeError::LabelTargetUnnamed,
             TreeError::GenerationsExhausted,
+            TreeError::UnnamedActionable,
         ] {
             assert!(!error.to_string().is_empty());
         }

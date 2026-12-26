@@ -115,7 +115,7 @@ mod text;
 mod tree;
 mod view;
 
-pub use node::{Bounds, Checked, Node, Number, NumberError, Politeness, States, Value};
+pub use node::{Bounds, Checked, Node, Number, NumberError, Politeness, States, Structure, Value};
 pub use role::{ActionKind, ContainerRole, RiskClass, Role, UnknownAction, UnknownRole};
 pub use roster::{NameSource, Primitive, SemanticsTable, StateKind};
 pub use text::{

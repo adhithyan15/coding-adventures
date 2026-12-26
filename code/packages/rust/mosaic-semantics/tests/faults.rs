@@ -12,7 +12,7 @@ fn button() -> Node {
 }
 
 fn group() -> Node {
-    Node::container(ContainerRole::Group)
+    Node::container(ContainerRole::Group).into()
 }
 
 fn root_and_two() -> (SemanticTree, [mosaic_semantics::NodeId; 3]) {
@@ -93,7 +93,10 @@ fn every_limit_refuses_and_leaves_the_tree_as_it_was() {
         budget
     );
     assert_eq!(
-        tree.insert(Some(root), group().with_description(long.clone())),
+        tree.insert(
+            Some(root),
+            Node::from(group()).with_description(long.clone())
+        ),
         budget.map(|()| child)
     );
     assert_eq!(
@@ -350,6 +353,37 @@ fn the_rest_of_a_node_survives_the_tree() {
         ContainerRole::Cell,
         ContainerRole::Group,
     ] {
-        assert!(Node::container(role).name().is_none());
+        assert!(Node::from(Node::container(role)).name().is_none());
+    }
+}
+
+/// H1: nothing without a name can be operated, however it was built.
+#[test]
+fn a_nameless_element_cannot_be_made_actionable() {
+    use mosaic_semantics::{ActionKind, RiskClass};
+    let (mut tree, [root, ..]) = root_and_two();
+    let secret = Value::Text(Text::authored("v"));
+    for structure in [
+        Node::from(Node::container(ContainerRole::Group)),
+        Node::from(Node::decorative_image()),
+    ] {
+        for node in [
+            structure
+                .clone()
+                .with_declared_action(ActionKind::Invoke, RiskClass::Safe),
+            structure.clone().with_action(ActionKind::Focus),
+            structure.clone().with_value(secret.clone()),
+            structure.clone().sensitive(),
+        ] {
+            let refused = Err(TreeError::UnnamedActionable);
+            assert_eq!(tree.insert(Some(root), node.clone()), refused);
+            assert_eq!(tree.replace(root, node), refused);
+        }
+        let plain = tree.insert(Some(root), structure).unwrap();
+        assert_eq!(
+            tree.set_value(plain, Some(secret.clone())),
+            Err(TreeError::UnnamedActionable)
+        );
+        assert!(tree.set_value(plain, None).is_ok());
     }
 }
