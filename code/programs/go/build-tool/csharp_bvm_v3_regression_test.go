@@ -171,7 +171,6 @@ func TestCSharpSharedBVMInputsPreserveJavaRustTypeScriptAndKilnRoutes(t *testing
 		{Name: "rust/board-vm-protocol", Language: "rust"},
 		{Name: "typescript/board-vm-client", Language: "typescript"},
 		{Name: "go/programs/kiln", Language: "go"},
-		{Name: "go/programs/build-tool", Language: "go"},
 	}
 	for changed, want := range map[string]map[string]bool{
 		boardVMCSharpBVM01Path: {"csharp/board-vm-protocol": true, "java/board-vm-protocol": true},
@@ -184,9 +183,7 @@ func TestCSharpSharedBVMInputsPreserveJavaRustTypeScriptAndKilnRoutes(t *testing
 			"csharp/board-vm-protocol": true, "java/board-vm-protocol": true,
 			"rust/board-vm-protocol": true, "typescript/board-vm-client": true,
 		},
-		boardVMCSharpWorkflowPath: {
-			"csharp/board-vm-protocol": true, "go/programs/kiln": true, "go/programs/build-tool": true,
-		},
+		boardVMCSharpWorkflowPath: {"csharp/board-vm-protocol": true, "go/programs/kiln": true},
 	} {
 		got, err := repositoryInputConsumersForChange([]string{changed}, packages, "all")
 		if err != nil || !reflect.DeepEqual(got, want) {
@@ -206,7 +203,6 @@ func TestCSharpSharedBVMInputsPreserveJavaRustTypeScriptAndKilnRoutes(t *testing
 	withoutCSharpWithKiln := []discovery.Package{
 		{Name: "java/board-vm-protocol", Language: "java"},
 		{Name: "go/programs/kiln", Language: "go"},
-		{Name: "go/programs/build-tool", Language: "go"},
 	}
 	if _, err := repositoryInputConsumersForChange([]string{boardVMCSharpWorkflowPath}, withoutCSharpWithKiln, "all"); err == nil || !strings.Contains(err.Error(), "csharp/board-vm-protocol") {
 		t.Fatalf("workflow without C# consumer did not name missing C# consumer: %v", err)

@@ -321,7 +321,6 @@ func TestCSharpBoardVMProtocolInputsSelectAndExportExactAuthority(t *testing.T) 
 		{Name: "rust/board-vm-protocol", Language: "rust"},
 		{Name: "typescript/board-vm-client", Language: "typescript"},
 		{Name: "go/programs/kiln", Language: "go"},
-		{Name: "go/programs/build-tool", Language: "go"},
 		{Name: "unknown/products", Language: "unknown"},
 	}
 	for _, input := range inputs {
@@ -338,7 +337,6 @@ func TestCSharpBoardVMProtocolInputsSelectAndExportExactAuthority(t *testing.T) 
 			want["typescript/board-vm-client"] = true
 		} else if input == boardVMCSharpWorkflowPath {
 			want["go/programs/kiln"] = true
-			want["go/programs/build-tool"] = true
 		}
 		got, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
 		if err != nil || !reflect.DeepEqual(got, want) {

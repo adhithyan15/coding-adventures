@@ -585,6 +585,13 @@ build, so it cannot choose by itself. From an empty target the step takes about
 step of the job failed, so an unrelated red package does not silently skip it. A build-tool test pins
 the step, its condition and both commands.
 
+**Accepted limit: the step's pin test.** A test in `go/programs/build-tool`
+pins this step, but `ci.yml` is not an input of that package: every PR touching
+only `ci.yml` would then pay a full build-tool test run to guard one step. The
+test runs whenever build-tool is rebuilt and on every forced full build, so a
+weakened step is caught by the next full build of `main` at the latest, and the
+change is visible in the `ci.yml` diff.
+
 ### 7.3 Versioning: when a contract change forces a major
 
 The contract is part of the public interface. The rule is deliberately
