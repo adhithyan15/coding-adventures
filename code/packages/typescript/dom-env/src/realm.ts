@@ -51,9 +51,10 @@ export interface Behaviour {
   reset(realm: Realm, form: Element): void;
   /** `data` is what the attribute is about to hold; `null` if removed. */
   attributeChanging(realm: Realm, element: Element, name: string, data: string | null): void;
-  attributeChanged(realm: Realm, element: Element, name: string): void;
+  attributeChanged(realm: Realm, element: Element, name: string, old: string | null): void;
   inserted(realm: Realm, node: Node): void;
   detached(realm: Realm, node: Node): void;
+  formsMoved(realm: Realm, node: Node, root: Node): void;
   removed(realm: Realm, parent: Node): void;
 }
 
@@ -61,7 +62,7 @@ export interface Behaviour {
  * Keep `reporter`'s error with the one about to be thrown, as its `cause`. An
  * error that already has one keeps it, and a thrown primitive cannot take one.
  */
-function attachCause(error: unknown, reporter: unknown): void {
+export function attachCause(error: unknown, reporter: unknown): void {
   if (typeof error !== "object" || error === null) return;
   if (!Object.isExtensible(error) || Object.hasOwn(error, "cause")) return;
   Object.defineProperty(error, "cause", { value: reporter, configurable: true, writable: true });
@@ -168,18 +169,26 @@ export class Realm {
    */
   finishing<T>(apply: () => T): T {
     this.#finishing++;
-    let owed: { error: unknown } | null = null;
     let result: T;
     try {
       result = apply();
-    } finally {
-      if (--this.#finishing === 0) {
-        owed = this.#owed;
-        this.#owed = null;
-      }
+    } catch (error) {
+      // The change's own error stands; a held one goes with it.
+      const held = this.#finished();
+      if (held !== null) attachCause(error, held.error);
+      throw error;
     }
-    if (owed !== null) throw owed.error;
+    const held = this.#finished();
+    if (held !== null) throw held.error;
     return result;
+  }
+
+  /** Leave {@link finishing}; hand over what was held if that was the last. */
+  #finished(): { error: unknown } | null {
+    if (--this.#finishing > 0) return null;
+    const held = this.#owed;
+    this.#owed = null;
+    return held;
   }
 
   /**

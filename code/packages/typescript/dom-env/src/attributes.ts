@@ -64,7 +64,7 @@ export class AttributeStore {
   readonly #budget: DomEnvBudget;
   readonly #foldsCase: boolean;
   readonly #charge: (delta: number) => void;
-  readonly #changed: (name: string) => void;
+  readonly #changed: (name: string, old: string | null) => void;
   readonly #changing: (name: string, data: string | null) => void;
   #array: Attr[] | null = null;
   #map: NamedNodeMap | null = null;
@@ -78,7 +78,7 @@ export class AttributeStore {
     budget: DomEnvBudget,
     foldsCase: boolean,
     charge: (delta: number) => void,
-    changed: (name: string) => void,
+    changed: (name: string, old: string | null) => void,
     changing: (name: string, data: string | null) => void,
   ) {
     this.#budget = budget;
@@ -123,9 +123,10 @@ export class AttributeStore {
     this.#changing(key, data);
     const existing = this.#byName.get(key);
     if (existing !== undefined) {
-      this.#charge(this.#size(data) - this.#size(Attr.read(CONSTRUCT, existing).value));
+      const old = Attr.read(CONSTRUCT, existing).value;
+      this.#charge(this.#size(data) - this.#size(old));
       Attr.write(CONSTRUCT, existing, data);
-      this.#changed(key);
+      this.#changed(key, old);
       return;
     }
     const { maxAttributesPerElement } = this.#budget;
@@ -135,7 +136,7 @@ export class AttributeStore {
     this.#charge(this.#size(key) + this.#size(data));
     this.#byName.set(key, new Attr(CONSTRUCT, key, data));
     this.#array = null;
-    this.#changed(key);
+    this.#changed(key, null);
   }
 
   remove(name: string): void {
@@ -148,7 +149,7 @@ export class AttributeStore {
     this.#charge(-this.#size(stored.name) - this.#size(stored.value));
     this.#byName.delete(stored.name);
     this.#array = null;
-    this.#changed(stored.name);
+    this.#changed(stored.name, stored.value);
   }
 
   get map(): NamedNodeMap {

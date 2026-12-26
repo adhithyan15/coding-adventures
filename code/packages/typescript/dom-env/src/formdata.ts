@@ -83,7 +83,7 @@ function* collect(realm: Realm, form: Element, submitter: Element | null): Itera
   }
   const { elements, ids } = survey(realm, rootOf(form));
   for (const element of elements) {
-    if (!isOption(element) && formOwner(realm, element, ids) === form) yield* entriesOf(element, submitter);
+    if (!isOption(element) && formOwner(realm, element, () => ids) === form) yield* entriesOf(element, submitter);
   }
 }
 

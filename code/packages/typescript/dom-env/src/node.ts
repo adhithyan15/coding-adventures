@@ -98,7 +98,7 @@ export let remembered: (node: Node, find: (node: Node) => Node | null) => Node |
 /** A node's children now, read from the private links. */
 export let childrenOf: (node: Node) => IterableIterator<Node>;
 /** Mark a new element as a form control the tree has to watch. */
-export let markFormPart: (node: Node, part: "input" | "option" | "select") => void;
+export let markFormPart: (node: Node, part: "input" | "option" | "select" | "form") => void;
 /** Inputs in the subtree rooted at `node`. */
 export let markedInputs: (node: Node) => number;
 /** A number that changes whenever anything is linked or unlinked below. */
@@ -128,6 +128,7 @@ export class Node extends EventTarget {
   /** Inputs and options in the subtree rooted here. */
   #inputs = 0;
   #options = 0;
+  #forms = 0;
   #isSelect = false;
   #version = 0;
   /** What {@link remembered} last found among the children. */
@@ -174,6 +175,7 @@ export class Node extends EventTarget {
     markFormPart = (node, part) => {
       if (part === "input") node.#inputs = 1;
       else if (part === "option") node.#options = 1;
+      else if (part === "form") node.#forms = 1;
       else node.#isSelect = true;
     };
     markedInputs = (node) => node.#inputs;
@@ -197,7 +199,11 @@ export class Node extends EventTarget {
     removeAllChildren = (node) => {
       if (node.#options > 0) node.#realm.ready(); // not once half way
       node.#realm.finishing(() => {
-        while (node.#first !== null) node.#detach(node.#first);
+        while (node.#first !== null) {
+          const child = node.#first;
+          node.#detach(child);
+          node.#noteForms(child, Node.#rootOf(node));
+        }
       });
     };
   }
@@ -377,7 +383,10 @@ export class Node extends EventTarget {
     const node = Node.#check(child, "removeChild");
     if (node.#parent !== this) throw new DomError("NotFoundError", "removeChild");
     if (node.#options > 0) this.#realm.ready(); // the select settles after
-    this.#realm.finishing(() => this.#detach(node));
+    this.#realm.finishing(() => {
+      this.#detach(node);
+      this.#noteForms(node, Node.#rootOf(this));
+    });
     return child;
   }
 
@@ -437,9 +446,13 @@ export class Node extends EventTarget {
     // Inserting a node before itself means "leave it where it is".
     const next = before === child ? child.#next : before;
     this.#realm.finishing(() => {
+      // Settled after the attach, so that a move within a tree changes nothing.
+      const from = child.#parent === null ? null : Node.#rootOf(child);
       if (child.#parent !== null) child.#parent.#detach(child);
       this.#attach(child, next);
       if (child.#inputs + child.#options > 0) this.#realm.behaviour.inserted(this.#realm, child);
+      this.#noteForms(child, root);
+      if (from !== null && from !== root) this.#noteForms(child, from);
     });
   }
 
@@ -506,7 +519,7 @@ export class Node extends EventTarget {
     else before.#previous = child;
     this.#shiftCursorForInsert(previous, before);
     this.#changed(1, child.#size, child.#bytes, child.#listening, child.#signalled);
-    this.#countParts(child.#inputs, child.#options);
+    this.#countParts(child.#inputs, child.#options, child.#forms);
   }
 
   /** A child was linked in between `previous` and `before`. */
@@ -532,6 +545,11 @@ export class Node extends EventTarget {
     }
   }
 
+  /** Radios that name a form by id may gain or lose it with `moved`. */
+  #noteForms(moved: Node, root: Node): void {
+    if (moved.#forms > 0) this.#realm.behaviour.formsMoved(this.#realm, moved, root);
+  }
+
   #detach(child: Node): void {
     this.#realm.refuseWhileMetering();
     this.#shiftCursorForRemove(child);
@@ -542,7 +560,7 @@ export class Node extends EventTarget {
     else child.#next.#previous = child.#previous;
     child.#parent = child.#previous = child.#next = null;
     this.#changed(-1, -child.#size, -child.#bytes, -child.#listening, -child.#signalled);
-    this.#countParts(-child.#inputs, -child.#options);
+    this.#countParts(-child.#inputs, -child.#options, -child.#forms);
     if (child.#inputs > 0) this.#realm.behaviour.detached(this.#realm, child);
     if (child.#options > 0) this.#realm.behaviour.removed(this.#realm, this);
   }
@@ -561,10 +579,11 @@ export class Node extends EventTarget {
   }
 
   /** Carry a subtree's form controls up, and note that something changed. */
-  #countParts(inputs: number, options: number): void {
+  #countParts(inputs: number, options: number, forms: number): void {
     for (let node: Node | null = this; node !== null; node = node.#parent) {
       node.#inputs += inputs;
       node.#options += options;
+      node.#forms += forms;
       node.#version++;
     }
   }

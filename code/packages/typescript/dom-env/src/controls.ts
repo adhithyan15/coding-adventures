@@ -135,6 +135,10 @@ export class HTMLButtonElement extends HTMLElement {
 }
 
 export class HTMLFormElement extends HTMLElement {
+  constructor(...args: ConstructorParameters<typeof HTMLElement>) {
+    super(...args);
+    markFormPart(this, "form");
+  }
   #mine(): this {
     return this;
   }

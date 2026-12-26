@@ -106,10 +106,10 @@ export function survey(realm: Realm, root: Node): { elements: Element[]; ids: Ma
 /**
  * The form a control belongs to. A `form="id"` attribute on a connected
  * control names it, and nothing else counts; otherwise the nearest ancestor.
- * An option takes its select's. `ids` saves the search for a caller that has
- * surveyed the tree.
+ * An option takes its select's. `ids` is asked for only if the attribute has
+ * to be looked up, so a caller with several to ask surveys the tree once.
  */
-export function formOwner(realm: Realm, element: Element, ids?: ReadonlyMap<string, Element>): Element | null {
+export function formOwner(realm: Realm, element: Element, ids?: Ids): Element | null {
   if (isOption(element)) {
     const select = ownerSelect(element);
     return select === null ? null : formOwner(realm, select, ids);
@@ -118,7 +118,7 @@ export function formOwner(realm: Realm, element: Element, ids?: ReadonlyMap<stri
   if (wanted !== null) {
     const root = rootOf(element);
     if (root.nodeType === 9) {
-      const found = (ids ?? survey(realm, root).ids).get(wanted);
+      const found = (ids === undefined ? survey(realm, root).ids : ids()).get(wanted);
       return found !== undefined && isHTML(found, "form") ? found : null;
     }
   }
@@ -156,8 +156,9 @@ function reindex(realm: Realm, input: HTMLInputElement): void {
   realm.radios.remove(input);
   const name = nameOf(input);
   if (name === "" || !isRadio(input) || !checkedness(input).checked) return;
-  const form = attributeOf(input, "form") === null ? formAround(input) : undefined;
-  realm.radios.add(input, rootOf(input), name, form);
+  const wanted = attributeOf(input, "form");
+  if (wanted === null) realm.radios.add(input, rootOf(input), name, formAround(input));
+  else realm.radios.addFloating(input, rootOf(input), name, wanted);
 }
 
 export function uncheck(realm: Realm, radio: HTMLInputElement): void {
@@ -187,10 +188,10 @@ export function rivals(realm: Realm, radio: Element, ids: Ids = idsOf(realm, rad
     found = [...(named.byForm.get(formAround(radio)) ?? [])];
   } else {
     if (floating.length === 0 && named.byForm.size === 0) return [];
-    const form = formOwner(realm, radio, ids());
+    const form = formOwner(realm, radio, ids);
     found = [
       ...((named.byForm.get(form) as ReadonlySet<Element> | undefined) ?? []),
-      ...floating.filter((other) => formOwner(realm, other, ids()) === form),
+      ...floating.filter((other) => formOwner(realm, other, ids) === form),
     ];
   }
   realm.work(found.length + floating.length, true);
@@ -364,18 +365,50 @@ export function options(realm: Realm, select: Element): HTMLOptionsCollection {
 // ── What tree and attribute changes mean ───────────────────────────────────
 
 /** Attributes whose change can move a checkedness or a selection. */
-const WATCHED: ReadonlySet<string> = new Set(["checked", "type", "name", "form", "selected", "multiple", "size"]);
+const WATCHED: ReadonlySet<string> = new Set(["checked", "type", "name", "form", "id", "selected", "multiple", "size"]);
 
 /** Before an attribute changes: refuse it here if what follows could not. */
 export function attributeChanging(realm: Realm, element: Element, name: string, data: string | null): void {
   if (!WATCHED.has(name)) return;
-  if (isInput(element) || isOption(element) || isSelect(element)) realm.ready();
+  if (isInput(element) || isOption(element) || isSelect(element) || isHTML(element, "form")) realm.ready();
   if (name === "type" && isInput(element)) roomToRetype(element, data);
 }
 
-export function attributeChanged(realm: Realm, element: Element, name: string): void {
+export function attributeChanged(realm: Realm, element: Element, name: string, old: string | null): void {
   if (!WATCHED.has(name)) return;
-  realm.finishing(() => followChange(realm, element, name));
+  realm.finishing(() => {
+    if (name !== "id") followChange(realm, element, name);
+    else if (isHTML(element, "form")) settlePointing(realm, rootOf(element), [old, attributeOf(element, "id")]);
+  });
+}
+
+/**
+ * Settle the checked radios of `root` whose `form` attribute is one of `ids`:
+ * the form they name may just have changed, come or gone.
+ */
+function settlePointing(realm: Realm, root: Node, ids: readonly (string | null)[]): void {
+  const affected = new Set<Element>();
+  for (const id of ids) {
+    if (id !== null) for (const radio of realm.radios.pointingAt(root, id)) affected.add(radio);
+  }
+  realm.work(affected.size, true);
+  settleRadios(realm, [...affected] as HTMLInputElement[]);
+}
+
+/**
+ * The forms under `node` have just arrived in, or left, the tree at `root`.
+ * The subtree is only searched if some checked radio there names a form.
+ */
+export function formsMoved(realm: Realm, node: Node, root: Node): void {
+  if (!realm.radios.anyPointing(root)) return;
+  const ids: (string | null)[] = [];
+  let visited = 0;
+  for (let at: Node | null = node; at !== null; at = following(at, node)) {
+    visited++;
+    if (isHTML(at, "form")) ids.push(attributeOf(at as Element, "id"));
+  }
+  realm.work(visited, true);
+  settlePointing(realm, root, ids);
 }
 
 function followChange(realm: Realm, element: Element, name: string): void {
@@ -446,7 +479,7 @@ export function restoreDefaults(realm: Realm, form: Element): void {
     const inputs: HTMLInputElement[] = [];
     for (const element of elements) {
       if (!(isInput(element) || isTextArea(element) || isSelect(element))) continue;
-      if (formOwner(realm, element, ids) !== form) continue;
+      if (formOwner(realm, element, () => ids) !== form) continue;
       if (isSelect(element)) {
         for (const option of optionsIn(element)) {
           setSelectedness(option, { checked: attributeOf(option, "selected") !== null, dirty: false });
@@ -543,6 +576,7 @@ for (const helper of [idsOf, rivals, sameGroup, settleRadios, setChecked, ownerS
 for (const helper of [optionDisabled, settleSelect, rereadSelect, setSelected, selectValue, setSelectValue, options]) {
   Object.freeze(helper);
 }
+for (const helper of [settlePointing, formsMoved]) Object.freeze(helper);
 for (const helper of [attributeChanging, attributeChanged, followChange, inputsIn, detached, inserted, removed]) {
   Object.freeze(helper);
 }

@@ -834,8 +834,8 @@ Building forms changed or settled this spec as follows.
   `InvalidStateError`.
 - `form="id"` names the owner of a connected control, and only a `form`
   element counts. A radio group is re-checked when `checked`, `name`, `type`
-  or `form` changes, when a radio is inserted and on reset; **not** when a
-  form's `id` changes.
+  or `form` changes, when a radio is inserted and on reset (and see "Settled
+  after review" below).
 - A single-choice `select` keeps one selected option across insertion,
   removal and `selected` changes; a drop-down (`size` absent or 1) takes the
   first enabled one.
@@ -853,6 +853,11 @@ Building forms changed or settled this spec as follows.
   not walk the tree. Radios with a `form` attribute are resolved when compared,
   which needs one walk: many of those under **one name** still cost the tree
   each.
+- Checked radios that name a form by id are settled again when a form's id
+  changes and when a form is inserted or removed. A non-form element that takes
+  or gives up such an id does not settle them.
+- A meter error on the way out of a dispatch is never replaced by a second
+  one, which becomes its `cause`.
 - A cancelled radio click settles the group again, and gives the old radio
   back only if it is still of the group.
 - A meter that throws while a change is being finished is heard after it.

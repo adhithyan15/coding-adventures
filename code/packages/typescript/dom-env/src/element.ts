@@ -66,9 +66,9 @@ export class Element extends Node {
       budgetOf(this),
       namespace === HTML_NAMESPACE,
       (delta) => charge(this, delta),
-      (name) => {
+      (name, old) => {
         if (name === "class") this.#classList?.forget();
-        realm.behaviour.attributeChanged(realm, this, name);
+        realm.behaviour.attributeChanged(realm, this, name, old);
       },
       (name, data) => realm.behaviour.attributeChanging(realm, this, name, data),
     );

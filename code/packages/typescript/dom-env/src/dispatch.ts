@@ -31,6 +31,7 @@
 import { DomError } from "./errors.js";
 import { stateOf } from "./events.js";
 import { Node, parentOf } from "./node.js";
+import { attachCause } from "./realm.js";
 import { faceOf, invoke, realmIfTarget } from "./target.js";
 import type { activationFinder } from "./activation.js";
 import type { Event, EventState } from "./events.js";
@@ -86,6 +87,7 @@ export function dispatch(
     state.path = path.map(faceOf);
     realm.depth++;
     let delivered = false;
+    let failed: { error: unknown } | null = null;
     try {
       // A checkbox is toggled before its listeners see it.
       activation?.before();
@@ -98,6 +100,9 @@ export function dispatch(
         invoke(path[i], event as Event, state, false);
       }
       delivered = true;
+    } catch (error) {
+      failed = { error };
+      throw error;
     } finally {
       realm.depth--;
       state.dispatching = false;
@@ -107,7 +112,15 @@ export function dispatch(
       state.stop = false;
       state.immediate = false;
       // Undone when cancelled, and when the meter or a budget stopped the dispatch.
-      if (!delivered || state.canceled) activation?.cancelled();
+      if (!delivered || state.canceled) {
+        try {
+          activation?.cancelled();
+        } catch (error) {
+          // Never in place of the error already on its way out.
+          if (failed === null) throw error;
+          attachCause(failed.error, error);
+        }
+      }
     }
     if (!state.canceled) activation?.activate();
     return !state.canceled;

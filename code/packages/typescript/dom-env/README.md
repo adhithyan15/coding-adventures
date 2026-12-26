@@ -139,7 +139,7 @@ differences known by design.
 | Event init dictionaries and listener options are read as own properties only | CWE-1321 |
 | `timeStamp` numbers the dispatch; it is not a time | no clock |
 | No constraint validation, text selection, `selectedIndex` or `form.elements` | not in BR05 §4 |
-| `labels` is not live; a radio group is not re-checked when a form's `id` changes | BR05 amendments, slice 4 |
+| `labels` is not live; a non-form element taking or giving up a form's `id` does not re-check radio groups | BR05 amendments, slice 4 |
 | `new EventTarget()` is refused | a target belongs to an environment |
 | `maxNodes`, `maxTreeBytes` and `maxListeners` are per tree, not per document lifetime | live nodes cannot be counted |
 

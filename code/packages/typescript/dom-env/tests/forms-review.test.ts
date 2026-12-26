@@ -531,3 +531,120 @@ describe("classList coerces its arguments before reading the tokens (CWE-367)", 
     expect(asked).toBe(0);
   });
 });
+
+describe("LOW-1: a meter that throws during a radio click", () => {
+  type Meter = { step(amount: number): void };
+
+  /** A radio click in which the meter throws `errors[i]` at step `at + i`. */
+  function click(at: number, sticky: boolean, cancel: boolean): { thrown: unknown; errors: Error[]; checked: boolean[] } {
+    let step = 0;
+    let armed = false;
+    const errors: Error[] = [];
+    const meter: Meter = {
+      step() {
+        if (!armed) return;
+        const n = step++;
+        if (n === at || (sticky && n > at)) {
+          errors.push(new Error(`meter ${n}`));
+          throw errors[errors.length - 1];
+        }
+      },
+    };
+    const window = createDomEnvironment({ window: {}, meter });
+    const first = connect(window, radio(window, "g", { checked: "" }));
+    const second = connect(window, radio(window, "g"));
+    const floating = connect(window, radio(window, "g", { form: "nowhere" }));
+    if (cancel) second.addEventListener("click", (event: any) => event.preventDefault());
+    let thrown: unknown = null;
+    armed = true;
+    try {
+      second.click();
+    } catch (error) {
+      thrown = error;
+    }
+    armed = false;
+    return { thrown, errors, checked: [first.checked, second.checked, floating.checked] };
+  }
+
+  it("throws the meter's own error, whichever step it is, and leaves one checked", () => {
+    let carried = 0;
+    for (const cancel of [false, true]) {
+      for (const sticky of [false, true]) {
+        let at = 0;
+        for (; at < 200; at++) {
+          const { thrown, errors, checked } = click(at, sticky, cancel);
+          if (errors.length === 0) break;
+          expect(thrown).toBe(errors[0]);
+          expect(checked.filter(Boolean).length).toBe(1);
+          // Of later errors at most one travels with it, as its cause.
+          const { cause } = errors[0] as Error & { cause?: unknown };
+          if (cause !== undefined) {
+            expect(errors.includes(cause as Error)).toBe(true);
+            carried++;
+          }
+        }
+        expect(at > 2 && at < 200).toBe(true);
+      }
+    }
+    expect(carried > 0).toBe(true);
+  });
+});
+
+describe("INFO-1: a form that changes its id, arrives or leaves", () => {
+  function setup(): { window: Made; named: any; loose: any; form: any } {
+    const window = env();
+    const named = connect(window, radio(window, "g", { form: "f" }));
+    const form = make(window, "form", { id: "f" });
+    const loose = connect(window, radio(window, "g"));
+    return { window, named, loose, form };
+  }
+  /** Check the radio with `form="f"` and the owner-less one, then `change`. */
+  function after(start: (s: ReturnType<typeof setup>) => void, change: (s: ReturnType<typeof setup>) => void): boolean[] {
+    const s = setup();
+    start(s);
+    s.named.checked = true;
+    s.loose.checked = true;
+    change(s);
+    return [s.named.checked, s.loose.checked];
+  }
+  const present = (s: ReturnType<typeof setup>): void => void connect(s.window, s.form);
+
+  it("settles the radios that name it when they join a group", () => {
+    const body = (s: ReturnType<typeof setup>): any => s.window.document.body!;
+    expect(after(present, () => {})).toEqual([true, true]);
+    expect(after(present, (s) => body(s).removeChild(s.form))).toEqual([true, false]);
+    expect(after(present, (s) => s.form.setAttribute("id", "other"))).toEqual([true, false]);
+    expect(after(present, (s) => s.form.removeAttribute("id"))).toEqual([true, false]);
+    expect(after(present, (s) => make(s.window, "div").appendChild(s.form))).toEqual([true, false]);
+    // A move within the tree takes the form away only for an instant.
+    expect(after(present, (s) => body(s).insertBefore(s.form, body(s).firstChild))).toEqual([true, true]);
+    expect(after(present, (s) => (body(s).textContent = ""))).toEqual([true, true]);
+  });
+
+  it("leaves other forms and unnamed ones alone", () => {
+    const other = (s: ReturnType<typeof setup>): void => {
+      present(s);
+      connect(s.window, make(s.window, "form"));
+      connect(s.window, make(s.window, "div", {}, make(s.window, "form", { id: "z" })));
+    };
+    expect(after(other, () => {})).toEqual([true, true]);
+    // A form arriving takes the radio that names it out of the loose group.
+    expect(after(() => {}, present)).toEqual([false, true]);
+    const div = after(present, (s) => s.window.document.body!.appendChild(make(s.window, "div", { id: "x" })).setAttribute("id", "y"));
+    expect(div).toEqual([true, true]);
+  });
+});
+
+describe("INFO-2: the tree is surveyed only when a form has to be looked up", () => {
+  it("does not survey a detached tree for its floating radios", () => {
+    const window = counted();
+    const root = make(window, "div");
+    for (let i = 0; i < 500; i++) root.appendChild(make(window, "i"));
+    const floating = root.appendChild(radio(window, "g", { form: "f", checked: "" }));
+    const plain = root.appendChild(radio(window, "g"));
+    const before = window.work();
+    plain.checked = true;
+    expect(window.work() - before < 50).toBe(true);
+    expect(floating.checked).toBe(false);
+  });
+});

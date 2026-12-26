@@ -63,7 +63,8 @@ function fire(realm: Realm, target: EventTarget, event: Event, reserved = false)
 }
 
 function toggle(realm: Realm, input: HTMLInputElement, radio: boolean): Activation {
-  let was: Checkedness;
+  // Unset if `before` never got as far as changing anything.
+  let was: Checkedness | undefined;
   let others: [HTMLInputElement, Checkedness][] = [];
   realm.take(2); // `input` and `change`
   return {
@@ -74,8 +75,10 @@ function toggle(realm: Realm, input: HTMLInputElement, radio: boolean): Activati
       check(realm, input, { checked: radio || !was.checked, dirty: true });
     },
     cancelled() {
+      const before = was;
+      if (before === undefined) return;
       realm.finishing(() => {
-        check(realm, input, was);
+        check(realm, input, before);
         // Give back what was checked, if it is still of this group; listeners
         // may have moved it, or checked another, which then gives way.
         const back = others.filter(([other]) => sameGroup(realm, input, other));
