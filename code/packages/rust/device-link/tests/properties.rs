@@ -299,7 +299,7 @@ fn dl_p6_p7(stream: Stream) -> Verdict {
             )
         },
         move |(cs, max, size)| {
-            let mut s = PacketStream::new(packet_link(*max));
+            let mut s = PacketStream::new(packet_link(*max)).unwrap();
             if !cs.iter().all(|c| (stream.write)(&mut s, c)) {
                 return false;
             }
@@ -313,7 +313,7 @@ fn dl_p6_p7(stream: Stream) -> Verdict {
                 assert!(back.push_incoming_packet(p));
             }
             let got = if stream.lose_remainder {
-                let mut s = PacketStream::new(back);
+                let mut s = PacketStream::new(back).unwrap();
                 let mut got = Vec::new();
                 let mut buf = vec![0; *max];
                 while let Ok(n @ 1..) = s.read(&mut buf, Wait::NoWait) {
@@ -321,7 +321,7 @@ fn dl_p6_p7(stream: Stream) -> Verdict {
                 }
                 got
             } else {
-                drain(PacketStream::new(back), *size)
+                drain(PacketStream::new(back).unwrap(), *size)
             };
             got == cs.concat()
         },

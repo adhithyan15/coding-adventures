@@ -10,14 +10,26 @@
 //! ```
 
 use alloc::vec::Vec;
+use core::fmt;
 
 use mono_clock::Wait;
 
-use crate::{ByteLink, LinkError, LinkProperties, PacketLink, Progress, WriteError};
+use crate::{ByteLink, Delivery, LinkError, LinkProperties, PacketLink, Progress, WriteError};
 
 /// The largest packet the adapter will buffer for reading. No real transport
 /// comes near it; a link that claims more can still be written to.
 pub const MAX_BUFFERED_PACKET: usize = 64 * 1024;
+
+/// [`PacketStream::new`] was given a transport that may lose packets without
+/// saying so. The link comes back, untouched.
+pub struct LossyTransport<P>(pub P);
+
+impl<P> fmt::Debug for LossyTransport<P> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // The link may hold traffic, so only the type is named.
+        f.write_str("LossyTransport")
+    }
+}
 
 /// A [`ByteLink`] made from a [`PacketLink`].
 pub struct PacketStream<P: PacketLink> {
@@ -31,7 +43,20 @@ pub struct PacketStream<P: PacketLink> {
 }
 
 impl<P: PacketLink> PacketStream<P> {
-    pub fn new(inner: P) -> Self {
+    /// A stream over a transport that keeps order and does not lose packets
+    /// silently. A lost packet would leave a hole in the stream that nothing
+    /// here can see, so a link whose writes are [`Delivery::Unacked`] is
+    /// handed back instead (DIO02 rule 3).
+    pub fn new(inner: P) -> Result<Self, LossyTransport<P>> {
+        match inner.properties().delivery {
+            Delivery::Unacked => Err(LossyTransport(inner)),
+            Delivery::Acked | Delivery::Buffered => Ok(Self::new_lossy(inner)),
+        }
+    }
+
+    /// A stream over any transport, holes and all. Only for a protocol above
+    /// that numbers or checks what it receives.
+    pub fn new_lossy(inner: P) -> Self {
         PacketStream {
             inner,
             rx: Vec::new(),

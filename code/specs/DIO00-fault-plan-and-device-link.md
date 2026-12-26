@@ -146,6 +146,13 @@ pub enum ConnectError { Timeout, NotFound, Busy, AccessDenied, Unsupported, Os(i
 /// A ByteLink made from a PacketLink: writes are chunked to max_payload,
 /// reads drain one received packet at a time (one buffered remainder).
 pub struct PacketStream<P: PacketLink> { .. }
+impl<P: PacketLink> PacketStream<P> {
+    /// Refuses a `Delivery::Unacked` link and hands it back (DIO02 rule 3).
+    pub fn new(inner: P) -> Result<Self, LossyTransport<P>>;
+    /// The explicit choice to stream over a transport that may lose packets.
+    pub fn new_lossy(inner: P) -> Self;
+}
+pub struct LossyTransport<P>(pub P);      // Debug names the type only
 
 impl ByteLink for Box<dyn ByteLink> { .. }
 ```

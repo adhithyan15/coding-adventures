@@ -59,7 +59,7 @@ use core::fmt;
 use mono_clock::Wait;
 
 pub use bound::{BoundConnector, Fingerprint, Identified};
-pub use packet_stream::{PacketStream, MAX_BUFFERED_PACKET};
+pub use packet_stream::{LossyTransport, PacketStream, MAX_BUFFERED_PACKET};
 
 /// Why a link operation failed. Holds no data bytes, so it is safe to log.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

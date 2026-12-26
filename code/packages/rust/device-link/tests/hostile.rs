@@ -88,7 +88,7 @@ fn capacity_is_enforced() {
 
 #[test]
 fn packet_sizes_of_one_and_the_largest_number() {
-    let mut one = PacketStream::new(MemoryPacketLink::new(
+    let mut one = PacketStream::new_lossy(MemoryPacketLink::new(
         SimClock::new(),
         props(Direction::Bidirectional),
         0, // counts as 1
@@ -97,7 +97,7 @@ fn packet_sizes_of_one_and_the_largest_number() {
     one.write(b"abc", Wait::NoWait).unwrap();
     assert_eq!(one.inner().sent().len(), 3);
 
-    let mut huge = PacketStream::new(MemoryPacketLink::new(
+    let mut huge = PacketStream::new_lossy(MemoryPacketLink::new(
         SimClock::new(),
         props(Direction::Bidirectional),
         usize::MAX,
@@ -148,7 +148,7 @@ impl PacketLink for Liar {
 
 #[test]
 fn a_lying_packet_link_is_a_protocol_error() {
-    let mut s = PacketStream::new(Liar);
+    let mut s = PacketStream::new_lossy(Liar);
     assert_eq!(s.read(&mut [0; 8], Wait::NoWait), Err(LinkError::Protocol));
     s.write(b"abc", Wait::NoWait).unwrap();
 }
@@ -162,7 +162,7 @@ fn closing_the_adapter_drops_buffered_bytes() {
         Plan::new(),
     );
     inner.push_incoming_packet(b"secret");
-    let mut s = PacketStream::new(inner);
+    let mut s = PacketStream::new_lossy(inner);
     assert_eq!(s.read(&mut [0; 2], Wait::NoWait), Ok(2));
     s.close().unwrap();
     assert_eq!(s.read(&mut [0; 2], Wait::NoWait), Err(LinkError::Closed));
@@ -200,5 +200,36 @@ fn errors_display_without_data() {
         LinkError::Os(-1),
     ] {
         assert!(!e.to_string().is_empty());
+    }
+}
+
+/// DIO02 rule 3: nobody gets a stream with holes by accident.
+#[test]
+fn an_unacked_transport_needs_the_lossy_constructor() {
+    for (delivery, accepted) in [
+        (Delivery::Acked, true),
+        (Delivery::Buffered, true),
+        (Delivery::Unacked, false),
+    ] {
+        let properties = LinkProperties {
+            delivery,
+            ..props(Direction::Bidirectional)
+        };
+        let mut plan = Plan::new();
+        plan.queue(LinkOp::Send, LinkEffect::DropPacket);
+        let inner = MemoryPacketLink::new(SimClock::new(), properties, 2, plan);
+        match PacketStream::new(inner) {
+            Ok(_) => assert!(accepted, "{delivery:?}"),
+            Err(refused) => {
+                assert!(!accepted, "{delivery:?}");
+                assert_eq!(format!("{refused:?}"), "LossyTransport");
+                // The link comes back untouched, and the explicit choice
+                // gets the stream it asked for, hole included.
+                assert_eq!(refused.0.faults().calls(), 0);
+                let mut stream = PacketStream::new_lossy(refused.0);
+                stream.write(b"abcd", Wait::NoWait).unwrap();
+                assert_eq!(stream.inner().sent(), [b"cd".to_vec()]);
+            }
+        }
     }
 }

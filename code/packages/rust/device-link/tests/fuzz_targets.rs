@@ -159,7 +159,7 @@ fn run(mut input: &[u8], edges: &mut dyn FnMut(usize)) {
         for p in incoming.chunks(max) {
             inner.push_incoming_packet(p);
         }
-        let mut link = PacketStream::new(inner);
+        let mut link = PacketStream::new(inner).unwrap();
         drive(
             &mut input,
             &mut link,

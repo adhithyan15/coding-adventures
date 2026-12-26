@@ -187,7 +187,7 @@ fn send_faults_through_the_stream_adapter() {
         let clock = SimClock::new();
         let mut plan = Plan::new();
         plan.queue_after(LinkOp::Send, 1, effect);
-        let mut s = PacketStream::new(packets(plan, &clock));
+        let mut s = PacketStream::new(packets(plan, &clock)).unwrap();
         let result = s.write(b"abcdef", after(&clock));
         assert_eq!(result.err().map(|e| e.error), error, "{effect:?}");
         if let Err(e) = result {
@@ -202,7 +202,7 @@ fn send_faults_through_the_stream_adapter() {
                 s.write(b"x", after(&clock)).unwrap_err().error,
                 LinkError::Disconnected
             );
-            s = PacketStream::new(packets(Plan::new(), &clock));
+            s = PacketStream::new(packets(Plan::new(), &clock)).unwrap();
         }
         let start = s.inner().sent().len();
         s.write(b"again!", after(&clock)).unwrap();
@@ -227,7 +227,7 @@ fn recv_faults_through_the_stream_adapter() {
     ];
     for (effect, want) in cases {
         let clock = SimClock::new();
-        let mut s = PacketStream::new(packets(one(LinkOp::Recv, effect), &clock));
+        let mut s = PacketStream::new(packets(one(LinkOp::Recv, effect), &clock)).unwrap();
         let mut buf = [0; 16];
         let got = s.read(&mut buf, after(&clock));
         assert_eq!(
@@ -240,7 +240,7 @@ fn recv_faults_through_the_stream_adapter() {
                 s.read(&mut buf, after(&clock)),
                 Err(LinkError::Disconnected)
             );
-            s = PacketStream::new(packets(Plan::new(), &clock));
+            s = PacketStream::new(packets(Plan::new(), &clock)).unwrap();
         }
         assert!(s.read(&mut buf, after(&clock)).unwrap() > 0);
     }
