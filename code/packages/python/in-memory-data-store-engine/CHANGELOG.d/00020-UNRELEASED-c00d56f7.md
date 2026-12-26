@@ -1,5 +1,3 @@
-# Changelog
-
 ## Unreleased
 
 - Port test suite from `pytest` / `pytest-cov` to zero-dependency
@@ -8,6 +6,3 @@
   strict MyPy with followed local imports, and pytest through the named
   interpreter on both canonical and Windows fronts.
 
-## 0.1.0 - 2026-07-14
-
-- Add the pure-Python in-memory data store execution engine.
