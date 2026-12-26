@@ -12,3 +12,7 @@
   the pinned toolchain); the npm job runs a checksum-pinned npm instead of
   `npm install -g`.
 - `PyO3/maturin-action` and `ruby/setup-ruby` run only in read-only build jobs.
+- `gem push` names `--host https://rubygems.org`; a gem whose metadata names
+  another push host, or that carries extra tar members, is refused.
+- The crates.io job accepts only the known `.cargo` configuration
+  (`code/scripts/release_cargo_config.py`).

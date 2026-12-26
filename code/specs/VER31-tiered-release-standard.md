@@ -522,7 +522,10 @@ every publish job of every language, and in a dry-run mode on demand.
 - **Build and publish are separate jobs for every registry.** A job that holds a
   registry credential (`release` environment, `id-token: write` or a registry
   secret) runs no build backend, gemspec or package script, uses only GitHub's
-  own actions, and installs nothing but a checksum-pinned npm. The Rust job is
+  own actions, and installs no packages. Two tools are fetched: a
+  checksum-pinned npm (npm job) and the pinned Rust toolchain through the
+  runner's `rustup` (crates.io job), which `rustup` verifies against its own
+  channel manifest, not against a digest held here. The Rust job is
   the one exception to "no package source": cargo can only publish from source,
   so it sparse-checks-out the Rust workspace and runs `--no-verify`, which
   compiles nothing.
@@ -532,7 +535,9 @@ every publish job of every language, and in a dry-run mode on demand.
   - crates.io: `publish_crates.py` exchanges the OIDC token, runs
     `cargo publish`, and revokes the token. It replaces
     `rust-lang/crates-io-auth-action`.
-  - RubyGems: the runner image's `gem push`.
+  - RubyGems: the runner image's `gem push --host https://rubygems.org`. Gem
+    metadata naming any other push host is refused, and the gem is checked as
+    the runner's RubyGems reads it.
   - Python and Ruby: the `build-*` jobs (`contents: read`) upload `dist/` with a
     sha256 manifest and report the manifest's digest as a job output. The
     publish job checks the digest, the exact file set, and that every file's
