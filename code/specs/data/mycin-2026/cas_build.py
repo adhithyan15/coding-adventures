@@ -88,8 +88,15 @@ def sha(text: str) -> str:
 
 
 def lib_deps(src: str) -> list[str]:
-    """The `import "X.adj"` targets of a library, in source order."""
-    return IMPORT_RE.findall(src)
+    """The `import "X.adj"` targets of a library, in source order.
+
+    `IMPORT_RE` (which also rewrites them) wants each alone on its line. The
+    engine does not, so an import it would miss is refused: its dependency
+    would otherwise be left out of the manifest and the object."""
+    found = IMPORT_RE.findall(src)
+    if [f'"{name}"' for name in found] != adj_clause_reader.statement_arguments(src, "import"):
+        raise ValueError('every `import "X.adj"` must be alone on its line')
+    return found
 
 
 def topo_order(libs: dict[str, str]) -> list[str]:

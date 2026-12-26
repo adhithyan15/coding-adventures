@@ -109,6 +109,15 @@ def check_trust_is_never_lost() -> None:
         except LookupError:
             pass
         assert seen and "\r@trust" in seen[0], seen
+    # an import the rewrite would miss is refused, not dropped
+    assert cas_build.lib_deps('% import "x.adj"\r\nimport "a.adj"\r\n') == ["a.adj"]
+    for text in ('import "a.adj"\rprior 0.2 for g\r', 'import "a.adj" % why\n',
+                 'import "a.adj" import "b.adj"\n', '% c\n1import "a.adj"\n'):
+        try:
+            cas_build.lib_deps(text)
+        except ValueError:
+            continue
+        raise AssertionError(f"{text!r} lost an import")
     both = cas_build.parse_clauses(
         "rulebook m { prior 0.1 for covid19 @trust(inferred) "
         "contributes 2 from a2(b) to covid19 }\n")

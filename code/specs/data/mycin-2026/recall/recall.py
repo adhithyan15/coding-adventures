@@ -54,6 +54,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[1]))
+import adj_clause_reader  # noqa: E402  (the shared ADJ tokenizer)
+
 DEFAULT_EDGES = HERE / "iem-edges.adj"
 
 # A logic variable is a `$`-prefixed name:  $Enzyme, $Disease, $Pattern.
@@ -212,7 +215,7 @@ def parse_edges(path: Path) -> RelationStore:
         if pending is not None and re.match(r"\s*(?:cites|quote)\b", line):
             raise ValueError(f"{path.name}: unsupported annotation: {line.strip()!r}")
         m = RELATE_RE.match(line)
-        if not m and re.search(r"(?<![\w$@:])relate(?!\w)", NOT_CODE_RE.sub(" ", line)):
+        if not m and adj_clause_reader.statement_arguments(line, "relate"):
             raise ValueError(f"{path.name}: unreadable relate clause: {line.strip()!r}")
         if m:
             flush()  # commit the previous edge before starting a new one

@@ -143,6 +143,8 @@ def test_multi_society_is_the_label_and_is_never_dropped() -> None:
             relate + '    source "s" relate r(c, d)\n    @trust(authoritative)\n',
             relate + '    source "s" rule\n    @multi_society\n',
             "rulebook m { relate r(a, b)\n",
+            "let x = 1relate r(a, b)\n",
+            "constrain 1 >= 1relate r(a, b)\n",
             relate + '    @multi_society\n    ("false")\n',
             relate + '    @multi_society\n    % why\n    (inferred)\n',
             relate + "    @multi_society\n    ::x\n",

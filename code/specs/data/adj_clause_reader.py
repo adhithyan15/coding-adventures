@@ -86,6 +86,20 @@ def _tokens(text: str) -> list[_Token]:
     return found
 
 
+def statement_arguments(text: str, keyword: str) -> list[str]:
+    """The token after each use of ``keyword`` as a statement word in ``text``.
+
+    Read from tokens, so it is not fooled by a comment or a string, nor by a
+    keyword glued to a number (``1relate``). ``@keyword`` is an annotation.
+    """
+    found = _tokens(text)
+    return [
+        found[i + 1].text if i + 1 < len(found) else ""
+        for i, token in enumerate(found)
+        if token.text == keyword and (not i or found[i - 1].text not in ("@", "::"))
+    ]
+
+
 class _Reader:
     def __init__(self, text: str) -> None:
         self.tokens = _tokens(text)
@@ -133,9 +147,9 @@ class _Reader:
                 raise ValueError("a `contributes` has no readable `to`")
             kind = self.tokens[self.at].kind
             # The key is the tokens written together, so `a b` must not pass as
-            # `ab`. (`b -1` is a subtraction: the lexer reads `-1` as a number.)
+            # `ab`, nor `b -1` (two operands to the engine) as `b - 1`.
             names = ("word", "number", "var")
-            if previous in names and kind in names and not word.startswith("-"):
+            if previous in names and kind in names:
                 raise ValueError(f"unreadable evidence before {word!r}")
             previous = kind
             depth += {"(": 1, ")": -1}.get(word, 0)

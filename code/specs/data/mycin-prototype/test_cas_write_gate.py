@@ -82,8 +82,14 @@ assert gate.tiers_in('contributes 2 from csf(high) to x\n @trust(inferred)\n'
 assert gate.tiers_in("contributes 2 from exam(check) to x @trust(inferred)\n"
                      "@prior contributes 2 from a(b) to y @er::grade(prior)\n") == {
     "x::exam(check)": "inferred", "y::a(b)": "unattributed"}
-# `b -1` is a subtraction, though the lexer reads `-1` as one number
-assert "x::a>=b-1" in gate.tiers_in("contributes 2 from a >= b -1 to x\n")
+# the engine reads `b -1` as two operands, so it is not the key of `b - 1`
+try:
+    gate.tiers_in("contributes 2 from a >= b -1 to x\n")
+except ValueError:
+    pass
+else:
+    raise AssertionError("`b -1` was glued")
+assert "x::a>=-1" in gate.tiers_in("contributes 2 from a >= -1 to x\n")
 # an `@prior` that no clause owns is an annotation, not the start of a clause
 assert gate.tiers_in("observe a(b) @prior\nprior 0.1 for x\n") == {"x::prior": "unattributed"}
 assert gate.declared_tier("@multi_society :: other") == "unattributed"
