@@ -13,6 +13,32 @@ It depends on two pieces of work that are not on `main` when this is written:
 
 Those must merge first. Section, rule and invariant names below refer to them.
 
+The design has been reviewed; the review's decisions are folded in below.
+
+### Prerequisites
+
+| prerequisite | state |
+|---|---|
+| CI-S18 and the split shape on `main` | not merged |
+| full history in the CI job that runs the checker | **already met**: the checker runs in job `contracts` of `ci.yml` ("Repo-wide metadata contracts"), whose checkout sets `fetch-depth: 0` with `filter: blob:none`. It must stay so. |
+| `CODEOWNERS` lines (below), in their own small pull request | not done |
+| a required CI job for the differential test (section 2) | not done; needs a `ci.yml` change |
+
+The lines to add to `.github/CODEOWNERS`:
+
+```
+/.github/workflows/deploy-*.yml @adhithyan15
+/.github/actions/ @adhithyan15
+/code/scripts/tests/test_deploy_workflows_drop_checkout_credentials.py @adhithyan15
+/code/scripts/tests/test_deploy_workflow_simulation.py @adhithyan15
+/code/scripts/portfolio_checks.d/deploy-workflow-simulation.json @adhithyan15
+/code/specs/data/deploy-split/ @adhithyan15
+/code/packages/python/github-actions-simulator/ @adhithyan15
+```
+
+The existing file's comment says a `main` ruleset requiring code-owner review is
+what gives these lines force. Whether that ruleset is active is UNVERIFIED.
+
 ## The problem
 
 Three workflows deploy with Forme: `deploy-root.yml` (deployment owner
@@ -37,11 +63,11 @@ and is not the code of the run that is publishing.**
    ----------------------                 -------------------------
    checkout, npm, tests      artifact     guard
    site build, audits     ------------->  download-artifact@<sha>
-   deploy:dry-run            (data)       forme-publish@<sha>  <- only step
-   upload deploy input                                            with a token
+   write-free plan           (data)       forme-publish@<sha>  <- only step
+   upload deploy input    manifest hash                           with a token
         |                                          |
         runs the commit's code                     runs old, reviewed code
-        cannot write                               treats the artifact as data
+        no token, cannot write                               treats the artifact as data
 ```
 
 ## 1. Workflow shape
@@ -52,27 +78,37 @@ Unchanged from the split shape.
 
 ### `build`
 
-`permissions: contents: read` (products also `pull-requests: read`, for its
-activity snapshot). Checkout with `persist-credentials: false`. It runs, in this
-order: bootstrap, the site build (which includes `verify.ts`), tests, audits,
-`deploy:dry-run`, and the upload of the deploy input.
+`permissions: contents: read`, and no step is given a token: no
+`secrets.*` or `github.token` in any `env`, `with` or `run`. Checkout with
+`persist-credentials: false`. (`actions/checkout` and the artifact actions use
+the runner's own credentials internally; nothing hands one to repository code.)
+It runs, in this order: bootstrap, the site build (which includes `verify.ts`),
+tests, audits, the write-free plan, and the upload of the deploy input.
 
-**What the dry run needs.** `forme deploy --dry-run` reads the target ref,
-commit, trees and ownership blobs of this repository through
-`createGitHubRestReadBoundary`, which can only issue `GET`. It works
-anonymously, but anonymous calls are limited to 60 an hour per address, shared
-by every job on that runner address. So the dry-run step, and no other added
-step, gets:
+**The write-free plan replaces `deploy:dry-run`.** It runs the publisher's own
+planning code, from the run's commit, against the built deploy input:
 
-```yaml
-env:
-  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+```
+git fetch --depth=1 --filter=blob:none \
+    https://github.com/adhithyan15/coding-adventures.git heads/gh-pages
 ```
 
-In this job that token is **read-only**, because the job's `permissions` say so.
-The permission block is the control; the token's name is the same in both jobs.
-Code from the commit can read this token. It grants read access to a public
-repository (and, for products, to its pull request list).
+anonymously, the same read path as the publisher. It is given no way to push:
+the entry point lives in `code/scripts/`, and the action itself has no dry-run
+input. It performs every check of section 2 that precedes the push and prints
+the planned additions, changes and deletions. It does not use the REST API, so
+the 60-requests-an-hour anonymous limit does not apply; what limits GitHub puts
+on anonymous fetches is UNVERIFIED.
+
+This also replaces the products `deploy:check-plan` step: the site table
+enforces the same three prefixes (PF-011).
+
+**The products pull request snapshot** (`gh pr list`) needs a token, so it
+leaves `deploy-products.yml`, together with `pull-requests: read`. It moves to
+the read-only pull request workflow (section 4) or is deleted. The visible cost:
+the published page no longer lists open pull requests. The step is
+`continue-on-error` today, so the build is expected to cope without the file;
+check that in migration step 4.
 
 **The deploy input** is what `forme build --deploy-input` already writes, so no
 new manifest format is introduced:
@@ -92,6 +128,20 @@ expect. The upload is one `upload-artifact` of exactly
 `if-no-files-found: error` and `retention-days: 1`, only on the events that
 publish.
 
+**The manifest hash** travels outside the artifact. After the last check, an
+inline step writes it as a job output:
+
+```yaml
+outputs:
+  manifest-sha256: ${{ steps.input.outputs.manifest-sha256 }}
+steps:
+  # ... build, tests, audits, plan ...
+  - id: input
+    working-directory: code/sites/<site>/.forme/deploy-input
+    run: echo "manifest-sha256=$(sha256sum deploy-manifest.json | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+  # ... upload ...
+```
+
 ### `publish`
 
 Exactly three steps, in this order:
@@ -101,7 +151,7 @@ publish:
   needs: [refuse-rerun, build]
   if: github.ref == 'refs/heads/main'
   runs-on: ubuntu-latest
-  timeout-minutes: 30
+  timeout-minutes: <T>                     # fixed in migration step 1
   permissions:
     contents: write
   concurrency:
@@ -111,19 +161,35 @@ publish:
   steps:
     - name: Guard against re-runs          # the existing GUARD_STEP
     - uses: actions/download-artifact@<pinned sha>
-      with:
+      with:                                # current run only: no run-id,
+                                           # repository or github-token
         name: forme-<owner>-deploy-input
         path: forme-deploy-input
     - uses: adhithyan15/coding-adventures/.github/actions/forme-publish@<40-hex>
       with:
         deployment-owner: <owner>
         input-directory: forme-deploy-input
+        manifest-sha256: ${{ needs.build.outputs.manifest-sha256 }}
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 ```
 
 No checkout, no `setup-node`, no npm, no `run` step other than the guard. The
 token appears in one step.
+
+The rule this shape satisfies (invariant I4, section 5):
+
+> Every step in a job with any write permission is either (a) an inline guard
+> from the fixed allowlist, or (b) a `uses:` at a 40-hex commit that is an
+> ancestor of `main` and differs from `github.sha`. The job has no checkout and
+> no `run` that executes workspace or artifact content.
+
+For an action in this repository, `main` is this repository's `main`, and the
+checker tests the ancestry. A third-party action such as `download-artifact` is
+not a commit of this repository: for it, the checker's exact list of reviewed
+SHAs stands, and ancestry in its own repository is UNVERIFIED. A pinned commit
+of this repository always differs from `github.sha`, because the workflow at
+`github.sha` contains the pin and no commit can contain its own id.
 
 ## 2. The publisher action
 
@@ -133,6 +199,7 @@ token appears in one step.
 .github/actions/forme-publish/
   action.yml          runs: { using: node24, main: src/main.js }  (no pre, no post)
   src/*.js            hand-written JavaScript, committed as it runs
+  src/site-table.js   the frozen site table
   README.md
 code/scripts/tests/forme_publish/     tests (node:test, Node built-ins only)
 ```
@@ -152,6 +219,7 @@ file that reads the environment and builds the real ones.
 |---|---|---|
 | `deployment-owner` | input, one of `landing`, `blog`, `products` | selects a row of the site table |
 | `input-directory` | input, relative, inside `GITHUB_WORKSPACE` | where the artifact was downloaded |
+| `manifest-sha256` | input, 64 lowercase hex, from the `build` job output | binds the download to what `build` checked |
 | `GITHUB_TOKEN` | step environment | the only credential |
 | repository | constant `adhithyan15/coding-adventures`; must equal `GITHUB_REPOSITORY` | never from the artifact |
 | ref | constant `heads/gh-pages` | never from the artifact |
@@ -159,32 +227,58 @@ file that reads the environment and builds the real ones.
 | retry limit | constant 3 (four attempts), as the CLI default | |
 | allowed paths | site table in the action | see below |
 
-**The site table** is new; FM08 has no equivalent. Because all three sites
-publish to the root, ownership records stop a site from *overwriting* another
-site's file but not from *creating* a file anywhere unclaimed. A compromised
-build could otherwise add `engram/index.html`. The table limits each owner to
-the paths its current record uses (read from `gh-pages` at `ff24614e038`):
+**The site table** is publisher-side policy, new, and recorded in
+[FM08](FM08-forme-deploy-runner.md) section 6.1. It is a frozen constant in
+`src/site-table.js`, so it is read from the pinned commit; it is never read from
+the run's commit or from the artifact. Because all three sites publish to the
+root, ownership records stop a site from *overwriting* another site's file but
+not from *creating* a file anywhere unclaimed. A compromised build could
+otherwise add `engram/index.html`. The table limits each owner to the paths its
+current record uses (read from `gh-pages` at `ff24614e038`):
 
-| owner | allowed output paths | files recorded then |
-|---|---|---|
-| `landing` | `index.html`, `assets/**` | 2 |
-| `blog` | `blog/**`, `terminal/**` | 96 |
-| `products` | `products/**`, `factory/**`, `about/**` | 2346 |
+| owner | workflow | allowed output paths | files recorded then |
+|---|---|---|---|
+| `landing` | `deploy-root.yml` | `index.html`, `assets/**` | 2 |
+| `blog` | `deploy-blog.yml` | `blog/**`, `terminal/**` | 96 |
+| `products` | `deploy-products.yml` | `products/**`, `factory/**`, `about/**` | 2346 |
 
 Adding a route therefore takes an action change and then a pin bump. A manifest
 path outside its row fails the run before the target is read. The table limits
 desired paths only; deletion is governed by the ownership record, as before.
 
+Whatever the table allows, a segment equal to `.git` in any letter case is
+refused, in desired paths and in records. A `.github` segment or a `.nojekyll`
+name is refused the same way unless the owner's row allows it by name; none does
+today.
+
+### Runtime self-checks
+
+Before anything else, the action fails unless:
+
+- `GITHUB_ACTION_REF` is 40 lowercase hex;
+- `GITHUB_ACTION_REPOSITORY` is `adhithyan15/coding-adventures`;
+- `GITHUB_WORKFLOW_REF` is exactly
+  `adhithyan15/coding-adventures/.github/workflows/<owner's workflow>@refs/heads/main`.
+
+These catch a call by tag or branch, a copy called from elsewhere and the wrong
+owner in a workflow. They run inside the pinned code, but a caller controls the
+job around it, so they are a second check and not the boundary. That the runner
+sets these variables as described for a subdirectory `node24` action is
+UNVERIFIED until the first deploy; a missing value fails closed.
+
 ### Verifying the input
 
 Everything in the input directory is untrusted. Before any network access:
 
+0. The action creates its work directory `RUNNER_TEMP/forme-publish` with mode
+   0700, and refuses if it already exists.
 1. `input-directory` is resolved and must be a real directory inside the
    workspace; no component of it may be a symbolic link.
 2. It contains exactly `deploy-manifest.json` and `content/`. Every entry is
    examined with `lstat`; only directories and regular files with a link count
    of 1 are accepted. Files are opened with `O_NOFOLLOW`.
-3. The manifest is parsed with the rules of `parseDeployManifest`: no duplicate
+3. The SHA-256 of the manifest's bytes equals `manifest-sha256`; then the
+   manifest is parsed with the rules of `parseDeployManifest`: no duplicate
    or unexpected keys, version 1, counts and totals that match, portable output
    paths (`validateOutputPath`), no duplicate or file/directory prefix
    collision, no `.forme` path.
@@ -201,8 +295,9 @@ and use.
 ### Ownership semantics, preserved
 
 These are the semantics of `publishGitHubPagesSite` in
-`forme-deploy-runner-github-pages-adapter`. The publisher restates them in
-JavaScript; where this list and that code differ, the code is right and this
+`forme-deploy-runner-github-pages-adapter`, matched against the adapter as of
+commit `63013c184aeec76f09bde2c35987726f7b8a6d20`. The publisher restates them
+in plain JavaScript; where this list and that code differ, the code is right and this
 list is a bug.
 
 **The record** is `.forme/deployments/<owner>.json`, serialized exactly as
@@ -220,6 +315,8 @@ existing records stay valid and no migration of their format is needed:
   1,024 records, 16 MiB each, 64 MiB together, 100,000 files each. Exact keys;
   the owner must match the file name.
 - The target tree has at most 100,000 entries.
+- No entry of mode `120000` (symbolic link) or `160000` (submodule) lies at or
+  under this owner's allowed paths. This is stricter than the adapter.
 - **Every** owner's recorded file, not only this owner's, must be a `100644`
   blob with the recorded blob id. Otherwise the run fails closed.
 
@@ -249,14 +346,13 @@ adapter. It can then only create new paths.
 
 **Not carried over: bootstrap adoption.** `--bootstrap-ownership` records
 existing unowned files for a first deployment. All three records exist, so the
-step does nothing today, and the publisher does not implement it. If a record is
-ever lost, the deploy fails closed on the first existing file, and repair is a
-reviewed, manual use of the Forme CLI. The two `deploy.bootstrap.json` files stay
-for the dry run.
+step does nothing today, and the publisher does not implement it. A lost or
+inconsistent record makes the deploy fail closed; section 8 is the repair. The
+two `deploy.bootstrap.json` files stay for that runbook.
 
 ### Git use and the single publication point
 
-The action works in a new bare repository under `RUNNER_TEMP`. It never creates
+The action works in a new bare repository inside its work directory. It never creates
 a working tree from `gh-pages`, so no file of that branch is written to disk and
 no symbolic link in it can be followed.
 
@@ -298,7 +394,7 @@ Rules for running `git`:
 
 | outcome | action |
 |---|---|
-| push rejected as not a fast-forward | read the new head and plan again from it; four attempts in all |
+| push rejected as not a fast-forward | **fetch again**, re-read every record and the tree, and plan again; four attempts in all. No earlier base state is reused |
 | push rejected for another reason (rule, permission) | fail, no retry |
 | push ends ambiguously (connection lost, server error) | fetch; succeed only if this owner's record now equals the desired one, else fail as `INDETERMINATE` |
 | fetch fails transiently (429, 502, 503, 504, connection) | bounded backoff, at most 30 s a wait |
@@ -323,19 +419,29 @@ In the repository, run without network or token:
 - fault tests: each `git` call failing, and the ref moving between read and push;
 - tests against a real local bare repository as the remote, including a
   concurrent writer;
-- **differential tests** against the TypeScript core and adapter: on generated
-  states both accept or refuse alike and produce the same tree and record bytes;
+- **differential tests** against the TypeScript core and adapter (below);
 - negative controls for symlinks, hard links, extra files and escaping paths.
+
+**The differential test is a required CI gate.** On generated states the two
+implementations must accept or refuse alike and produce the same tree and record
+bytes; the intended differences (site table, reserved names, tree modes, no
+bootstrap) are listed in the test and nowhere else. The job runs whenever
+`.github/actions/forme-publish/**`, its tests,
+`forme-deploy-runner-core/**` or `forme-deploy-runner-github-pages-adapter/**`
+changes, and `ci-gate` depends on it. A change to the adapter's behaviour
+therefore cannot merge until the publisher matches, and updates the commit named
+above. It runs without a token.
 
 ## 3. Changing the pin
 
-The pin is the trust decision, so it moves on its own:
+The pin is the trust decision, so it moves on its own. **A pin may only change
+in a separate, pin-only pull request**, and the checker enforces this:
 
 1. A pull request changes the action and its tests. No pin changes.
 2. After it merges, a second pull request changes only the 40-character value in
-   one or more `uses:` lines (plus its changelog shard if one is required). It
-   names the old and new commits and links the diff of
-   `.github/actions/forme-publish` between them.
+   one or more `uses:` lines, and no other line of any file. It names the old
+   and new commits and links the diff of `.github/actions/forme-publish`
+   between them.
 
 Checker rules:
 
@@ -343,27 +449,31 @@ Checker rules:
   `adhithyan15/coding-adventures/.github/actions/forme-publish@<40 lowercase
   hex>`. Tags, branches, short ids and `./` paths are refused.
 - The commit is an ancestor of `origin/main`
-  (`git merge-base --is-ancestor`) and contains
-  `.github/actions/forme-publish/action.yml`. A clone too shallow to decide
-  **fails**. Reachability matters because GitHub resolves a commit id through
-  the repository's fork network, so an id can name code that was never merged.
-- Comparing with the base branch: a change to an existing pin value comes with
-  no other change to a workflow or to the action directory.
+  (`git merge-base --is-ancestor`) and `git ls-tree` finds
+  `.github/actions/forme-publish/action.yml` in it. A clone too shallow to
+  decide **fails**; the `contracts` job already fetches full history.
+  Reachability matters because GitHub resolves a commit id through the
+  repository's fork network, so an id can name code that was never merged.
+- Against the merge base with `origin/main`: if the value of an existing pin
+  differs, every changed line in the whole diff must be such a pin value.
+  Otherwise the check fails.
+- A pull request that introduces a first call (a workflow conversion) may not
+  change the action directory.
 
 The commit to pin is the one that is on `main` after merging, which differs from
 the branch commit when a pull request is squashed.
 
 The checker runs from the pull request's own tree, so it catches mistakes, not
-an author who also edits the checker. Review of `.github/` and of the checker is
-the boundary. A `CODEOWNERS` entry with required review is recommended and is
-outside this spec.
+an author who also edits the checker. Code-owner review of `.github/` and of the
+checker (the prerequisite above) is the boundary.
 
 ## 4. Pull request validation
 
 Each site gets `.github/workflows/forme-<site>-pr.yml`: `pull_request` only, the
 same path filters as today, `permissions: contents: read`, checkout without
-persisted credentials, and the same bootstrap, build, test, audit and dry-run
-commands. It uploads only reports. It has no `publish` job and uses no
+persisted credentials, and the same bootstrap, build, test, audit and plan
+commands. The products one may also take the pull request snapshot, with
+`pull-requests: read`; its output is never deployed. It uploads only reports. It has no `publish` job and uses no
 `deploy-*` concurrency group. `deploy-<site>.yml` keeps `push`,
 `workflow_dispatch` and, for products, `schedule`.
 
@@ -373,7 +483,12 @@ check added to one is not silently missing from the other.
 **Live checks after publishing.** The availability and preserved-route checks
 run repository code and can wait 30 minutes, so they leave the write job. They
 become a fourth job, `verify-live`: `needs: publish`, `contents: read`, no
-secrets. It must not hold the `gh-pages-deployment` group.
+secrets, no concurrency group. It starts with the same re-run guard, so a re-run
+cannot end green without having published.
+
+A `verify-live` failure turns the run red. It does not hold the publish queue,
+and it does not roll anything back: the publish already happened, and recovery
+is a new commit.
 
 ## 5. Checker and simulator
 
@@ -382,16 +497,21 @@ secrets. It must not hold the `gh-pages-deployment` group.
 A second allowed publish shape, selected by the `publish` job's third step. The
 `peaceiris` shape is unchanged. For the `forme-publish` shape:
 
+- the I4 rule of section 1, with the guard allowlist holding the exact
+  `GUARD_STEP`;
 - exactly the three steps of section 1, with exactly those keys and `with`
   names; `deployment-owner` must be the owner assigned to that workflow;
+- `manifest-sha256` is exactly the `needs.build.outputs` expression, and
+  `build` has exactly that output and the inline step that sets it;
 - the download name matches the one upload in `build`, whose path is exactly
-  `code/sites/<site>/.forme/deploy-input`;
-- the only secret in `publish` is that step's `env.GITHUB_TOKEN`;
-- in `build`, `secrets.GITHUB_TOKEN` is allowed only as the `env` of the exact
-  dry-run step, in a job whose permissions are read-only;
+  `code/sites/<site>/.forme/deploy-input`; the download has no `run-id`,
+  `repository` or `github-token`;
+- the only secret in the workflow is the publish step's `env.GITHUB_TOKEN`;
+  `build` and `verify-live` have none;
 - the pin rules of section 3;
-- `timeout-minutes: 30` for this shape; `schedule` allowed only for
-  `deploy-products.yml`; `verify-live` allowed as the one job after `publish`;
+- the `timeout-minutes` value fixed in migration step 1; `schedule` allowed only
+  for `deploy-products.yml`; `verify-live` allowed as the one job after
+  `publish`;
 - the action counts as a publisher everywhere the checker asks "does this step
   publish" or "is this workflow covered", so it cannot be used outside this
   shape.
@@ -416,13 +536,14 @@ Invariants, to be proved by SAT as for the split sites:
 | | statement for this shape |
 |---|---|
 | I1 | publish only if `build` and its verification succeeded in the same run for the same commit |
-| I4 | no job that checks out, or runs code **from the run's commit**, holds write permission |
+| I4 | every step in a job with any write permission is either (a) an inline guard from the fixed allowlist, or (b) a `uses:` at a 40-hex commit that is an ancestor of `main` and differs from `github.sha`; the job has no checkout and no `run` that executes workspace or artifact content |
 | I5 | every injected failure ends non-success; a re-run neither publishes nor ends green |
 | I7 | only `main` content is published |
 
-I4 needs the added words. `forme-publish` is repository code that runs with
+I4 is worded this way because `forme-publish` is repository code that runs with
 write permission, from an earlier commit; the model treats it like any other
-pinned action, and section 3 is what justifies that. The proof does not show the
+pinned action, and section 3 is what justifies that. Ancestry is a fact the
+model is given by the checker, not one it proves. The proof does not show the
 pinned code is correct. It does not model ownership or deletion either; those are
 covered by the tests of section 2.
 
@@ -430,11 +551,13 @@ covered by the tests of section 2.
 
 Each step is its own pull request, and each leaves every site deployable.
 
-1. **Publisher and tests** (`.github/actions/forme-publish/`). Nothing calls it.
-   Run it once in write-free mode against a fetched copy of the live
-   `gh-pages` for all three owners, and compare the planned changes with
-   `npm run deploy:dry-run`. "Write-free" is a test entry point; the action
-   itself has no dry-run input.
+1. **Publisher, plan entry point and tests**, with the differential gate.
+   Nothing calls the action. Run the plan against the live `gh-pages` for all
+   three owners and compare with `npm run deploy:dry-run`. **Measure the publish
+   time** on an `ubuntu-latest` runner: the whole run for the real products
+   input, pushing to a local bare repository seeded from `gh-pages`. Set `<T>`
+   to about three times that, in this spec and the checker. The measurement
+   leaves out the push to GitHub, so compare again after step 4.
 2. **Checker and simulator** for the second shape, plus the pin rules.
 3. **`landing`**: split the workflow, add `forme-landing-pr.yml`, pin the commit
    from step 1. It has two files and a hashed asset name, so a change to the
@@ -450,8 +573,10 @@ Each step is its own pull request, and each leaves every site deployable.
 **Existing records** are not rewritten. The first run through the new publisher
 reads them as they are.
 
-**Rollback** is reverting that site's workflow pull request. Records written by
-either publisher are readable by the other.
+**Rollback** in the mixed period is reverting that site's workflow pull request.
+That restores the old write-job shape, in which repository code can reach the
+write token, and needs its exemption entry back. Records written by either
+publisher are readable by the other.
 
 **Mixed period.** Converted and unconverted workflows share the
 `gh-pages-deployment` group, so they take turns. Writers outside the group are
@@ -470,6 +595,11 @@ actions, reviewers, and the content the `main` build produces.
 | artifact path escapes the deploy root | CWE-22 | portable-path rules, site table, no checkout of the target |
 | links in the artifact or branch | CWE-59 | `lstat`, `O_NOFOLLOW`, link count 1; the branch is never materialised |
 | file swapped between check and use | CWE-367 | hash and write the same buffer |
+| artifact replaced or taken from another run | CWE-345 | manifest hash as a job output; download limited to the current run |
+| work directory planted by an earlier step | CWE-377, CWE-379 | fresh, mode 0700, refused if it exists |
+| writing `.git`, `.github` or `.nojekyll` | CWE-22, CWE-73 | reserved names, any letter case for `.git` |
+| link or submodule already under an owner's paths | CWE-59 | modes `120000` and `160000` refused |
+| action called by tag, from elsewhere or for the wrong owner | CWE-829 | runtime self-checks |
 | malformed manifest or record | CWE-20 | strict parsers, fail closed |
 | resource exhaustion | CWE-400, CWE-770 | FM08 limits, checked before reading content; job timeout |
 | option or command injection into `git` | CWE-88, CWE-78 | argument arrays, constants, NUL-separated input |
@@ -481,10 +611,10 @@ actions, reviewers, and the content the `main` build produces.
 
 ### What remains
 
-- **A compromised build chooses the site's content.** The manifest proves the
-  artifact is self-consistent, not that it is honest (CWE-345). The most it can
-  do is publish bad files within that owner's allowed paths and delete that
-  owner's own files.
+- **A compromised build chooses the site's content.** The manifest and its hash
+  prove that what is published is what `build` produced, not that it is honest.
+  The most it can do is publish bad files within that owner's allowed paths and
+  delete that owner's own files.
 - Artifact transport integrity rests on GitHub's artifact service.
 - A mistake in the publisher that passes review is pinned until it is fixed and
   the pin moved.
@@ -496,12 +626,49 @@ actions, reviewers, and the content the `main` build produces.
   order, so an older build can publish after a newer one (I3, not proved).
 - Another writer changing an owned file makes every Forme deploy fail until it
   is repaired. That is intended.
-- The read token is visible to build code.
+- **History growth.** Every publish adds a commit to `gh-pages`, in this
+  repository. GitHub's published limits are: published sites no larger than
+  1 GB, a recommended 1 GB for the source repository, and a 10-minute Pages
+  deployment timeout. The current sizes are not measured here. The publisher
+  never rewrites history; any squash of `gh-pages` is a separately reviewed
+  force-push procedure with every deploy stopped, outside this spec.
 
-## Open questions for review
+### Other writers of `gh-pages`
 
-1. Is the site table (section 2) wanted? It is an addition to FM08.
-2. Is dropping bootstrap adoption acceptable?
-3. Is `verify-live` the right home for the live checks?
-4. Publish timeout: today's deploy job allows 60 minutes. 30 is a proposal; a
-   first products deploy time should be measured.
+22 workflows publish with `peaceiris/actions-gh-pages` at `84c30a85c199` (v4.1.0),
+every one with `keep_files: true` and a non-empty `destination_dir`. From that
+commit's `src/git-utils.ts`: with `keep_files` true, existing files in the
+destination are not removed; new assets are copied into the destination
+directory; a `.git` directory in the publish directory is deleted first; the push
+is not forced unless `force_orphan` is set. So they do not reach the root
+`.forme/`, and none of their `destination_dir` values overlaps a path in the
+site table. Not verified: where the action writes `.nojekyll`, and that no
+publish directory contains a `.forme` directory (it would land under
+`destination_dir`, not at the root). `keep_files` preserves files; it does not
+stop a writer replacing a file of the same name inside its own destination.
+
+## 8. Runbook: repairing an ownership record
+
+For a deploy failing with "does not match its recorded Git blob" (a recorded
+file changed or vanished) or "would overwrite an unowned target blob" (the record
+is missing or behind). This is manual work by a maintainer with their own
+credentials. No workflow does it.
+
+1. Disable the three Forme deploy workflows and let running publishes finish.
+2. Fetch `gh-pages` with history. Find the cause with
+   `git log --stat -- .forme/deployments/<owner>.json <failing path>`. Fix the
+   writer that caused it before repairing.
+3. **A recorded file was changed or removed:** restore it from the last commit
+   where it matched the record.
+4. **The record was deleted or damaged:** restore it from the last good commit,
+   and confirm each file it lists has the recorded blob id at the head
+   (`git ls-tree`).
+5. Commit steps 3 or 4 as an ordinary commit and push without force. If the push
+   is rejected, start again from step 2.
+6. **No good record exists:** write a `deploy.bootstrap.json` listing the exact
+   files and digests to adopt, have it reviewed, run
+   `forme deploy --bootstrap-ownership` with `--dry-run`, then without. The
+   second command records ownership and then publishes the given build.
+7. Run the publisher's plan for all three owners; all must pass.
+8. Re-enable the workflows and start a new run (`workflow_dispatch` or a new
+   commit). Re-runs are refused.
