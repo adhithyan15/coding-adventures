@@ -31,7 +31,7 @@ impl Ql800 { pub fn new(model: ModelLimits) -> Self; }  // margin: the model's l
 pub struct QlGate { pub model: ModelLimits }           // Validator = QlCheck
 impl StreamDialect for Ql800 { type Frame = QlStatus; type Encoder = QlEncoder; .. }
 
-pub fn media_continuous(width_mm: u8) -> Option<Media>;         // from the table below
+pub fn media_continuous(width_mm: u8, model: &ModelLimits) -> Option<Media>;  // table below
 
 pub struct QlStatus {                    // the 32 bytes, decoded; `raw` keeps them all
     pub raw: [u8; 32], pub model_code: u8, pub errors: ErrorSet,
@@ -48,7 +48,7 @@ pub enum StatusError { Length { expected: usize, actual: usize }, BadHeader }
 
 pub fn parse_status(bytes: &[u8]) -> Result<QlStatus, StatusError>;
 pub fn encode_status(status: &QlStatus) -> [u8; 32];            // for the simulated printer
-pub fn to_printer_status(status: &QlStatus) -> PrinterStatus;
+pub fn to_printer_status(status: &QlStatus, model: &ModelLimits) -> PrinterStatus;
 
 pub const USB_VENDOR: u16 = 0x04F9;
 pub const USB_PRODUCT_PRINTER: u16 = 0x209B;
@@ -113,6 +113,11 @@ job validator's rules.
   sets what `capabilities` publishes. A margin outside the model's range is
   `UnsupportedMedia`; no default is substituted.
 * Pages times copies above `max_pages` is `BadCopies`, before any byte.
+* The encoder writes a 400 byte preamble: a model whose invalidate bounds
+  exclude it takes no job.
+* A reply cut short never swallows the next: a header, whole or begun, inside
+  the 32 bytes ends the first frame.
+* The cooling warning is cleared by "turned off" and by `begin_job`.
 * DI-P6: after any error but `BufferTooSmall`, or a panic out of the job source
   that the caller catches, every later call returns the same error. A page with
   rows left over, or a job whose page count changed, is `SpecChanged`, and the
@@ -381,6 +386,7 @@ duplicated completion, garbage status and power-off.
 | QL-P11 | pages times copies above the model's cap are refused | accepts them |
 | QL-P12 | the gate refuses another line count | does not count |
 | QL-P13 | the dialect claims no loaded width | reads it off the medium |
+| QL-P14 | on every tape, quality, cut and margin the job is exactly the specified bytes | never flags high quality |
 | DI-P2 | chunking does not change frames | drops a partial reply |
 | DI-P5 | one query a round, none while printing | asks in any phase |
 
@@ -405,7 +411,8 @@ continuous. Changing any of these bytes needs a new hardware check.
 
 - E4: `parse_status` (exact and wrong lengths); `QlDecoder::push` on mutated
   valid jobs with random chunking; encoding on byte-decoded pages and tickets.
-  Budgets: 10,000 iterations, 4 KiB input (decoder: 64 KiB), 2 MiB heap,
+  Budgets: 10,000 iterations (the encoder: in release; 1,000 in debug, which
+  reads every dot back), 4 KiB input (decoder: 64 KiB), 2 MiB heap,
   1,000,000 steps.
 - Hostile: truncated at every offset; all 65,536 error pairs; all 256 values of
   each status byte; `67 00 FF`; line count `0xFFFFFFFF`; lines before print

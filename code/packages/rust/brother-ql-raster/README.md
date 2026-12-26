@@ -62,6 +62,7 @@ dialect (`src/property_tests.rs`, `src/flaws.rs`). The switches exist under
 | QL-P11 | pages x copies above the cap are refused | accepts them |
 | QL-P12 | the gate counts raster lines | does not count |
 | QL-P13 | no loaded width is claimed | reads it off the medium |
+| QL-P14 | every tape, quality, cut and margin gives exactly the specified bytes | high quality never flagged |
 | DI-P2 | chunked replies give the same frames | drops a partial one |
 | DI-P5 | one query a round, none while printing | any phase |
 
@@ -140,6 +141,6 @@ CWE-191 and 1284 are covered by rows 190 and 20, CWE-770 by row 400.
 ## Tests
 
 `src/property_tests.rs`, `tests/golden.rs`, `tests/faults.rs`,
-`tests/hostile.rs`, `tests/fuzz_targets.rs` (10,000 encoder cases),
+`tests/hostile.rs`, `tests/fuzz_targets.rs` (10,000 encoder cases in release, 1,000 in debug),
 `tests/conformance.rs` (the PRN03 kit and the model check),
 `tests/no_test_hooks.rs`.
