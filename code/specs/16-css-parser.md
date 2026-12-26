@@ -124,7 +124,15 @@ name-start = letter | "_" | any code point >= U+0080 | escape
 name-char  = name-start | digit | "-"
 ```
 
-A newline is line feed, carriage return or form feed. `IDENT`, `FUNCTION`,
+A newline is line feed, carriage return or form feed. A backslash before a raw
+NUL decodes to U+FFFD.
+
+**The token patterns must match in linear time** (CWE-1333), because the grammar
+is shared with ports whose regex engines backtrack. Writing `hex{1,6}` directly
+before `name-char*` is exponential there, so `css.tokens` spells the escape so
+that each input splits only one way; the matched text is the one the grammar
+above describes. Attribute selector values are decoded as lexed, without further
+trimming of quotes, parentheses or spaces. `IDENT`, `FUNCTION`,
 `CUSTOM_PROPERTY`, `AT_KEYWORD` and `HASH` are built from these classes.
 A `DIMENSION` unit is one or more letters, non-ASCII code points or escapes
 (digits and `-` in units stay unsupported). So `.a\:b`, `.é`, `\9` and
