@@ -57,7 +57,7 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from "react";
 import type { TableBaseProps, ColumnDef } from "./Table.js";
-import { safePixelRatio, type CanvasHost } from "../ports.js";
+import { safeCanvasWidth, safePixelRatio, type CanvasHost } from "../ports.js";
 import { resolveCellValue } from "./Table.js";
 import { useCanvasTheme, type CanvasTheme } from "../hooks/useCanvasTheme.js";
 import { useGridKeyboard } from "../hooks/useGridKeyboard.js";
@@ -462,14 +462,17 @@ export function CanvasTable<T>({
 }: TableBaseProps<T> & { host: CanvasHost }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const theme = useCanvasTheme(containerRef);
+  const theme = useCanvasTheme(host.computedStyle, containerRef);
+  // Held aside, so that a new host object each render subscribes only once.
+  const hostRef = useRef(host);
+  hostRef.current = host;
 
   // Detect text direction
   const [direction, setDirection] = useState<"ltr" | "rtl">("ltr");
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
-    const dir = getComputedStyle(el).direction;
+    const dir = hostRef.current.computedStyle(el).getPropertyValue("direction");
     setDirection(dir === "rtl" ? "rtl" : "ltr");
   }, []);
 
@@ -488,23 +491,17 @@ export function CanvasTable<T>({
 
   const widthRef = useRef(800);
 
-  // Resize observer
+  // The container's width, followed. Only remembered: the next draw uses it,
+  // so however often the host reports, nothing renders (CWE-400).
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
     widthRef.current = container.clientWidth || 800;
 
-    if (typeof ResizeObserver === "undefined") return;
-
-    const observer = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        widthRef.current = entry.contentRect.width;
-      }
+    return hostRef.current.observeResize(container, (width) => {
+      widthRef.current = safeCanvasWidth(width, widthRef.current);
     });
-
-    observer.observe(container);
-    return () => observer.disconnect();
   }, []);
 
   // ---------------------------------------------------------------------------

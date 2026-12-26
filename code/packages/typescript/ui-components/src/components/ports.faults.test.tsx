@@ -5,12 +5,21 @@
  * CWE-79 and CWE-1333 do not arise from what they are given.
  */
 import { describe, it, expect, afterEach } from "@coding-adventures/test-bootstrap";
-import { render, screen, cleanup, fireEvent } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, act } from "@testing-library/react";
 import { CanvasTable } from "./CanvasTable.js";
+import { DataTable } from "./DataTable.js";
 import { Table } from "./Table.js";
 import { CalendarView } from "./CalendarView.js";
-import { fakeCanvas, fakeDragTarget } from "../testing/fakes.js";
-import type { CanvasSurface } from "../ports.js";
+import { fakeCanvas, fakeDragTarget, fakeResize, fakeStyle, fakeTableHost } from "../testing/fakes.js";
+import {
+  MAX_CANVAS_WIDTH,
+  MAX_STYLE_VALUE_LENGTH,
+  safeCanvasWidth,
+  safeStyleValue,
+  type CanvasSurface,
+  type ComputedStyle,
+  type ObserveResize,
+} from "../ports.js";
 
 afterEach(cleanup);
 
@@ -22,7 +31,7 @@ const lost = (): never => {
 
 function shown(canvas: CanvasSurface): HTMLCanvasElement {
   const { container } = render(
-    <CanvasTable host={{ dragTarget: fakeDragTarget(), canvas }} columns={columns} data={data} />,
+    <CanvasTable host={{ ...fakeCanvas(), canvas }} columns={columns} data={data} />,
   );
   // Whatever the surface did, the grid that assistive technology reads is there.
   expect(screen.getByRole("grid")).toBeTruthy();
@@ -149,5 +158,179 @@ describe("CalendarView: an invalid date is refused in every view", () => {
       );
       cleanup();
     }
+  });
+});
+
+const resizableProps = { columns, data, resizable: true } as const;
+
+/** Every colour and font the surface was given. */
+function painted(style: Record<string, unknown>): { fills: unknown[]; fonts: unknown[]; numbers: number[] } {
+  const host = fakeCanvas({ style });
+  const context = host.canvas.context(document.createElement("canvas")) as unknown as Record<string, unknown>;
+  const fills: unknown[] = [];
+  const fonts: unknown[] = [];
+  const recorded = new Proxy(context, {
+    set: (kept, name: string, value) => {
+      if (name === "fillStyle") fills.push(value);
+      if (name === "font") fonts.push(value);
+      kept[name] = value;
+      return true;
+    },
+  });
+  const canvas = { context: () => recorded as unknown as CanvasRenderingContext2D, pixelRatio: () => 1 };
+  render(<CanvasTable host={{ ...host, canvas }} columns={columns} data={data} />);
+  const numbers = host.calls
+    .filter(([name]) => name !== "fillText")
+    .flatMap(([, args]) => args.filter((arg): arg is number => typeof arg === "number"));
+  cleanup();
+  return { fills, fonts, numbers };
+}
+
+describe("computedStyle faults", () => {
+  it("CWE-755: a read that throws reaches the caller", () => {
+    const broken: ComputedStyle = lost;
+    const unreadable: ComputedStyle = () => ({ getPropertyValue: lost });
+    for (const computedStyle of [broken, unreadable]) {
+      for (const table of [
+        <DataTable key="d" host={{ ...fakeTableHost(), computedStyle }} columns={columns} data={data} />,
+        <CanvasTable key="c" host={{ ...fakeCanvas(), computedStyle }} columns={columns} data={data} />,
+      ]) {
+        expect(() => render(table)).toThrow("surface lost");
+        cleanup();
+      }
+    }
+  });
+
+  it("CWE-20: an empty value is the default theme", () => {
+    const { fills, fonts } = painted({});
+    expect(fills).toContain("#16213e");
+    expect(fills).toContain("#e0e0e0");
+    expect(String(fonts[0])).toContain("system-ui");
+  });
+
+  it("uses what the theme says", () => {
+    const { fills, fonts } = painted({ "--panel-bg": " #000000 ", "--sans": "serif" });
+    expect(fills).toContain("#000000");
+    expect(String(fonts[0])).toContain("serif");
+  });
+
+  it("CWE-20, CWE-1284: a huge value or one that is no string is not used", () => {
+    const huge = "x".repeat(MAX_STYLE_VALUE_LENGTH + 1);
+    const { fills, fonts } = painted({ "--panel-bg": huge, "--sans": huge, "--body-text": Number.NaN });
+    expect(fills).toContain("#16213e");
+    expect(fills).toContain("#e0e0e0");
+    expect(String(fonts[0]).length < MAX_STYLE_VALUE_LENGTH).toBe(true);
+    expect([safeStyleValue(" ", "d"), safeStyleValue("y".repeat(MAX_STYLE_VALUE_LENGTH), "d").length]).toEqual([
+      "d",
+      MAX_STYLE_VALUE_LENGTH,
+    ]);
+  });
+
+  it("CWE-20, CWE-74: calc() garbage, NaN and injected CSS do not reach the geometry or break the font", () => {
+    const garbage = "calc(NaN * 1e999px); } body { x: url(javascript:alert(1)) @99:900:italic";
+    const { fonts, numbers } = painted({ "--panel-bg": "NaN", "--sans": garbage, direction: garbage });
+    expect(numbers.every(Number.isFinite)).toBe(true);
+    expect(fonts.length > 0).toBe(true);
+    expect(fonts.some((font) => /[;{}]/.test(String(font)))).toBe(false);
+  });
+
+  it("only rtl turns the columns round", () => {
+    for (const [direction, width] of [["rtl", "90"], ["ltr", "110"], ["RTL; x", "110"]] as const) {
+      render(<DataTable host={fakeTableHost({ direction })} {...resizableProps} />);
+      fireEvent.keyDown(screen.getByRole("separator"), { key: "ArrowRight" });
+      expect(screen.getByRole("separator").getAttribute("aria-valuenow")).toBe(width);
+      cleanup();
+    }
+  });
+
+  it("CWE-835: a host rebuilt on every render does not read for ever", () => {
+    let reads = 0;
+    const style = fakeStyle({ "--panel-bg": "red" });
+    const ui = () => (
+      <CanvasTable host={{ ...fakeCanvas(), computedStyle: (el) => (reads++, style(el)) }} columns={columns} data={data} />
+    );
+    const { rerender } = render(ui());
+    rerender(ui());
+    expect(reads).toBe(2);
+  });
+});
+
+describe("observeResize faults", () => {
+  const widthAfter = (width: number): number => {
+    const observeResize = fakeResize();
+    const host = { ...fakeCanvas(), observeResize };
+    const { container, rerender } = render(<CanvasTable host={host} columns={[{ id: "n", header: "N", accessor: "name" }]} data={data} />);
+    act(() => observeResize.report(width));
+    rerender(<CanvasTable host={host} columns={[{ id: "n", header: "N", accessor: "name" }]} data={[...data, ...data]} />);
+    const drawn = parseFloat(container.querySelector("canvas")!.style.width);
+    cleanup();
+    return drawn;
+  };
+
+  it("CWE-20, CWE-1284: a width that is negative, NaN or infinite is ignored, a huge one capped", () => {
+    expect([640, -5, Number.NaN, Infinity, 1e12].map(widthAfter)).toEqual([640, 800, 800, 800, MAX_CANVAS_WIDTH]);
+    expect([safeCanvasWidth(0, 7), safeCanvasWidth(-1, 7)]).toEqual([0, 7]);
+  });
+
+  it("CWE-400: a storm of reports draws nothing until something else changes", () => {
+    const host = fakeCanvas();
+    render(<CanvasTable host={host} columns={columns} data={data} />);
+    const drawn = host.calls.length;
+    act(() => {
+      for (let width = 0; width < 100_000; width++) host.observeResize.report(width);
+    });
+    expect(host.calls.length).toBe(drawn);
+  });
+
+  it("CWE-404, CWE-672: one subscription, stopped once, and a late report or second stop is harmless", () => {
+    const observeResize = fakeResize();
+    const stops: (() => void)[] = [];
+    const reports: ((width: number) => void)[] = [];
+    const recording: ObserveResize = (element, onWidth) => {
+      reports.push(onWidth);
+      const stop = observeResize(element, onWidth);
+      stops.push(stop);
+      return stop;
+    };
+    const host = () => ({ ...fakeCanvas(), observeResize: recording });
+    const { rerender, unmount } = render(<CanvasTable host={host()} columns={columns} data={data} />);
+    rerender(<CanvasTable host={host()} columns={columns} data={data} />);
+    expect([stops.length, observeResize.listening()]).toEqual([1, 1]);
+    unmount();
+    expect([observeResize.stopped(), observeResize.listening()]).toEqual([1, 0]);
+    stops[0]!();
+    reports[0]!(10);
+    expect(observeResize.listening()).toBe(0);
+  });
+
+  it("CWE-755: a subscribe or a stop that throws reaches the caller", () => {
+    expect(() => render(<CanvasTable host={{ ...fakeCanvas(), observeResize: lost }} columns={columns} data={data} />))
+      .toThrow("surface lost");
+    cleanup();
+    const { unmount } = render(
+      <CanvasTable host={{ ...fakeCanvas(), observeResize: () => lost }} columns={columns} data={data} />,
+    );
+    expect(() => unmount()).toThrow("surface lost");
+  });
+});
+
+describe("canvas header hit testing over the drag target", () => {
+  it("a press near a column edge drags it; elsewhere nothing starts", () => {
+    const dragTarget = fakeDragTarget();
+    render(<CanvasTable host={{ ...fakeCanvas(), dragTarget }} {...resizableProps} />);
+    const grid = screen.getByRole("grid");
+    for (const [clientX, clientY, cursor] of [[100, 5, "col-resize"], [50, 5, ""], [100, 500, ""]] as const) {
+      fireEvent.mouseMove(grid, { clientX, clientY });
+      expect(grid.style.cursor).toBe(cursor);
+    }
+    fireEvent.mouseDown(grid, { clientX: 50, clientY: 5 });
+    fireEvent.mouseDown(grid, { clientX: 100, clientY: 500 });
+    expect(dragTarget.count()).toBe(0);
+    fireEvent.mouseDown(grid, { clientX: 100, clientY: 5 });
+    expect(dragTarget.count()).toBe(2);
+    act(() => dragTarget.fire("mousemove", 130));
+    expect(screen.getByRole("separator").getAttribute("aria-valuenow")).toBe("130");
+    act(() => dragTarget.fire("mouseup"));
+    expect(dragTarget.count()).toBe(0);
   });
 });

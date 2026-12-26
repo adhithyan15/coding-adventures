@@ -57,13 +57,24 @@ export type { LocaleMap } from "./i18n/index.js";
 export type {
   CanvasHost,
   CanvasSurface,
+  ComputedStyle,
+  ComputedStyleValues,
+  ObserveResize,
+  StyleProperty,
   DragTarget,
   FrameScheduler,
   MatchMedia,
   MediaQueryState,
   TableHost,
 } from "./ports.js";
-export { MAX_PIXEL_RATIO, safePixelRatio } from "./ports.js";
+export {
+  MAX_CANVAS_WIDTH,
+  MAX_PIXEL_RATIO,
+  MAX_STYLE_VALUE_LENGTH,
+  safeCanvasWidth,
+  safePixelRatio,
+  safeStyleValue,
+} from "./ports.js";
 
 export { TabList } from "./components/TabList.js";
 export { SliderControl } from "./components/SliderControl.js";

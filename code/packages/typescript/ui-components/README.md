@@ -44,10 +44,8 @@ npm install
 ## Usage
 
 The application passes in the host ports listed in `src/ports.ts`. The library
-has no defaults for them and catches nothing they throw. One gap is recorded:
-`getComputedStyle` (`CanvasTable`, `DataTable`, `useCanvasTheme`) and
-`ResizeObserver` (`CanvasTable`) are still read from the browser directly.
-Make these once, outside any component:
+has no defaults for them and catches nothing they throw. Make these once,
+outside any component:
 
 ```ts
 const frames = {
@@ -56,12 +54,27 @@ const frames = {
   cancel: (id: number) => cancelAnimationFrame(id),
 };
 const matchMedia = (query: string) => window.matchMedia(query);
+const computedStyle = (element: Element) => window.getComputedStyle(element);
+const observeResize = (element: Element, onWidth: (width: number) => void) => {
+  const observer = new ResizeObserver((entries) => {
+    for (const entry of entries) onWidth(entry.contentRect.width);
+  });
+  observer.observe(element);
+  return () => observer.disconnect();
+};
 const host = {
   dragTarget: document,
+  computedStyle,
+  observeResize,
   canvas: { context: (c: HTMLCanvasElement) => c.getContext("2d"), pixelRatio: () => window.devicePixelRatio },
 };
 const now = () => new Date(); // CalendarView's `now`
 ```
+
+The tables read the computed properties `direction`, `--panel-bg`,
+`--body-text`, `--panel-header`, `--tab-active-text`, `--panel-border` and
+`--sans`, and no other. A resize report is only remembered; the next draw uses
+it.
 
 ### TabList
 

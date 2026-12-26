@@ -3,7 +3,45 @@
  * they were asked, and faulting ones. They implement the interfaces; none
  * wraps or spies on a real object (BR05 §10).
  */
-import type { CanvasHost, DragTarget, FrameScheduler, MatchMedia } from "../ports.js";
+import type {
+  CanvasHost,
+  ComputedStyle,
+  DragTarget,
+  FrameScheduler,
+  MatchMedia,
+  ObserveResize,
+  TableHost,
+} from "../ports.js";
+
+/** Computed style from a table of values; anything else reads as unset. */
+export function fakeStyle(values: Record<string, unknown> = {}): ComputedStyle {
+  return () => ({ getPropertyValue: (property) => (values[property] ?? "") as string });
+}
+
+/** Resize reports the test sends itself, and a count of what was stopped. */
+export function fakeResize(): ObserveResize & { report(width: number): void; listening(): number; stopped(): number } {
+  const heard = new Set<(width: number) => void>();
+  let stops = 0;
+  const observe: ObserveResize = (_element, onWidth) => {
+    heard.add(onWidth);
+    return () => {
+      stops++;
+      heard.delete(onWidth);
+    };
+  };
+  return Object.assign(observe, {
+    report: (width: number) => {
+      for (const onWidth of [...heard]) onWidth(width);
+    },
+    listening: () => heard.size,
+    stopped: () => stops,
+  });
+}
+
+/** What an HTML table needs, all fake. */
+export function fakeTableHost(values: Record<string, unknown> = {}): TableHost {
+  return { dragTarget: fakeDragTarget(), computedStyle: fakeStyle(values) };
+}
 
 type Listener = (event: MouseEvent) => void;
 
@@ -30,7 +68,9 @@ export interface Drawing {
  * A canvas that records. `failOn` names a method that throws when called, as a
  * lost surface does.
  */
-export function fakeCanvas(options: { ratio?: number; failOn?: string } = {}): CanvasHost & Drawing {
+export function fakeCanvas(
+  options: { ratio?: number; failOn?: string; style?: Record<string, unknown> } = {},
+): CanvasHost & Drawing & { readonly observeResize: ReturnType<typeof fakeResize> } {
   const calls: [string, unknown[]][] = [];
   const context = new Proxy<Record<string, unknown>>(
     {},
@@ -47,7 +87,8 @@ export function fakeCanvas(options: { ratio?: number; failOn?: string } = {}): C
   );
   return {
     calls,
-    dragTarget: fakeDragTarget(),
+    ...fakeTableHost(options.style),
+    observeResize: fakeResize(),
     canvas: {
       context: () => context as unknown as CanvasRenderingContext2D,
       pixelRatio: () => options.ratio ?? 1,

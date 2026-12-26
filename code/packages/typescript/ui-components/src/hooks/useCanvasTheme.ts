@@ -11,7 +11,7 @@
  * ```
  * Container <div> mounts in the DOM
  *   → useEffect fires (runs after paint, so computed styles are available)
- *     → getComputedStyle(container) reads live CSS values
+ *     → the host's computedStyle(container) reads live CSS values
  *       → Returns typed CanvasTheme object
  *         → Canvas useEffect draws with these colors
  * ```
@@ -27,7 +27,8 @@
  * the canvas still renders with sensible dark colors.
  */
 
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { safeStyleValue, type ComputedStyle, type ComputedStyleValues, type StyleProperty } from "../ports.js";
 
 /**
  * Theme values extracted from CSS custom properties for Canvas rendering.
@@ -39,9 +40,9 @@ import { useEffect, useState, type RefObject } from "react";
 export interface CanvasTheme {
   /** Background color for the table body area. From --panel-bg. */
   bodyBg: string;
-  /** Text color for body cells. From --body-text or color. */
+  /** Text color for body cells. From --body-text. */
   bodyText: string;
-  /** Background for the header row. From --panel-header or --tab-active. */
+  /** Background for the header row. From --panel-header. */
   headerBg: string;
   /** Text color for header cells. From --tab-active-text. */
   headerText: string;
@@ -64,17 +65,9 @@ const DEFAULTS: CanvasTheme = {
   fontFamily: "system-ui, -apple-system, sans-serif",
 };
 
-/**
- * Reads a CSS custom property from an element's computed style.
- * Returns the trimmed value, or the fallback if the property is empty/unset.
- */
-function readCssProp(
-  style: CSSStyleDeclaration,
-  prop: string,
-  fallback: string,
-): string {
-  const value = style.getPropertyValue(prop).trim();
-  return value || fallback;
+/** One property of the computed style, or the fallback where it is unusable. */
+function readCssProp(style: ComputedStyleValues, prop: StyleProperty, fallback: string): string {
+  return safeStyleValue(style.getPropertyValue(prop), fallback);
 }
 
 /**
@@ -85,22 +78,24 @@ function readCssProp(
  * on the `<html>` element to detect runtime theme class changes.
  */
 export function useCanvasTheme(
+  computedStyle: ComputedStyle,
   containerRef: RefObject<HTMLElement | null>,
 ): CanvasTheme {
   const [theme, setTheme] = useState<CanvasTheme>(DEFAULTS);
+  // Held aside: a new function each render must not read, set and render again.
+  const computedStyleRef = useRef(computedStyle);
+  computedStyleRef.current = computedStyle;
 
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
 
-    const style = getComputedStyle(el);
+    const style = computedStyleRef.current(el);
 
     setTheme({
       bodyBg: readCssProp(style, "--panel-bg", DEFAULTS.bodyBg),
-      bodyText: readCssProp(style, "--body-text", DEFAULTS.bodyText) ||
-        readCssProp(style, "color", DEFAULTS.bodyText),
-      headerBg: readCssProp(style, "--panel-header", DEFAULTS.headerBg) ||
-        readCssProp(style, "--tab-active", DEFAULTS.headerBg),
+      bodyText: readCssProp(style, "--body-text", DEFAULTS.bodyText),
+      headerBg: readCssProp(style, "--panel-header", DEFAULTS.headerBg),
       headerText: readCssProp(style, "--tab-active-text", DEFAULTS.headerText),
       borderColor: readCssProp(style, "--panel-border", DEFAULTS.borderColor),
       altRowBg: DEFAULTS.altRowBg,

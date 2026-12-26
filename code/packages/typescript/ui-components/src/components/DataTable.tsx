@@ -149,10 +149,12 @@ export function DataTable<T>({
 
   // Detect text direction for RTL support
   const [direction, setDirection] = useState<"ltr" | "rtl">("ltr");
+  const computedStyleRef = useRef(host.computedStyle);
+  computedStyleRef.current = host.computedStyle;
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
-    const dir = getComputedStyle(el).direction;
+    const dir = computedStyleRef.current(el).getPropertyValue("direction");
     setDirection(dir === "rtl" ? "rtl" : "ltr");
   }, []);
 

@@ -1,3 +1,4 @@
+import { fakeStyle } from "../testing/fakes.js";
 import { afterEach, describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { render, screen, cleanup } from "@testing-library/react";
 import { DataTable } from "./DataTable.js";
@@ -5,7 +6,7 @@ import type { ColumnDef } from "./Table.js";
 
 afterEach(cleanup);
 
-const host = { dragTarget: document };
+const host = { dragTarget: document, computedStyle: fakeStyle() };
 
 // ---------------------------------------------------------------------------
 // Test data
