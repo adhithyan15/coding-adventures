@@ -9134,10 +9134,10 @@
         "not_yet_supported": 0
       },
       "assert_invalid": {
-        "pass": 16,
+        "pass": 17,
         "fail": 0,
         "trap": 0,
-        "not_yet_supported": 1
+        "not_yet_supported": 0
       },
       "assert_malformed": {
         "pass": 0,
@@ -15520,10 +15520,10 @@
         "not_yet_supported": 0
       },
       "assert_invalid": {
-        "pass": 101,
+        "pass": 121,
         "fail": 0,
         "trap": 0,
-        "not_yet_supported": 20
+        "not_yet_supported": 0
       },
       "assert_malformed": {
         "pass": 0,
@@ -15955,10 +15955,10 @@
       "not_yet_supported": 10
     },
     "assert_invalid": {
-      "pass": 2703,
+      "pass": 2724,
       "fail": 0,
       "trap": 0,
-      "not_yet_supported": 59
+      "not_yet_supported": 38
     },
     "assert_malformed": {
       "pass": 1828,
