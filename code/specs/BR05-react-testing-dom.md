@@ -1089,3 +1089,50 @@ stands, and the next change asks again.
 - Text selection (`selectionStart`, `selectionEnd`, `setSelectionRange`) stays
   unpromised: no slice owns it, and no pilot package needs it. Two demo apps
   read it in a key handler; a test of those would be the reason to add it.
+
+## Amendments from slice 8
+
+Slice 8 built the preload, its CI gate and a measured pilot. It stops at the
+owner's gate (§9).
+
+- **§7.2.** The refusals are plain functions in `test-bootstrap/src/dom-realm.ts`
+  so that each can be tried with a fake. The list of names, the descriptor shape
+  and the one `defineProperties` stay in the pinned preload.
+- The preload passes `dom-env` a scheduler built from the host's
+  `queueMicrotask` and a 16 ms `setTimeout`. It is the only place that touches
+  them.
+- **§7.3.** `dom-env` also returns `CSSStyleDeclaration`; the preload names it
+  as withheld and still refuses any other extra or missing name.
+- `dom-env` gained `ELEMENT_NODE` and its sibling constants, and `children`.
+  Without the constants `dom-accessibility-api` computes an empty accessible
+  name for everything.
+- `test-bootstrap`'s BUILD now builds the sibling `dom-env` for the preload's
+  own tests. `test-bootstrap` gains no dependency.
+
+**Not built from §9 slice 8:** `createExpect` (§7.5), the conformance scenarios
+against jsdom (§8), and the migration of the three pilot apps with injected
+collaborators and their CWE and fault suites (§10).
+
+**Pilot**, existing tests with only their import lines changed:
+
+| App | jsdom (Vitest) | `dom-env` |
+|---|---|---|
+| `cryptography-visualizer` | 12 of 12 | 10 of 12 |
+| `code39-visualizer` | 4 of 4 | 0 of 4 |
+| `nib-web` | 3 of 3 | 3 of 3 |
+
+All six failures are tests redefining host objects (`devicePixelRatio`,
+`HTMLCanvasElement.prototype.getContext`, `navigator.clipboard`), which §10
+replaces by injection. With its `beforeAll` patch removed, `code39-visualizer`
+passed 4 of 4; its canvas test only checks that the element is there.
+
+Known gaps the pilot's tests did not need:
+
+- `new EventTarget()` is refused. React, React DOM and Testing Library do not
+  construct one; `chai`, which Vitest uses, does at import.
+- A Node `AbortSignal` is not `instanceof EventTarget`, and Node's `Response`
+  does not recognise the replaced `FormData`: it sends `[object Object]`.
+- Style values are stored as written. jsdom normalises colours to `rgb()`,
+  zero lengths to `0px`, and drops invalid values.
+- No selection (`selectionStart`, `setSelectionRange`), constraint validation,
+  `cloneNode`, `append`, `dataset` or element-sibling accessors.

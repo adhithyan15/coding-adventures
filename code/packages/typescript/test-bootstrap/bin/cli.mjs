@@ -80,8 +80,11 @@ async function main() {
     // `never-pass` reaches test files through this package's preload entry.
     const preload =
       sabotage === "never-pass" ? ["--import", new URL("../dist/never-pass.js", import.meta.url).href] : [];
+    const domPreload = new URL("../dist/dom-preload.host.js", import.meta.url).href;
+    const dom = flags.dom ? ["--import", domPreload] : [];
     const nodeArgs = [
       "--experimental-strip-types",
+      ...dom,
       ...preload,
       "--test",
       ...resolvedFiles,
@@ -108,6 +111,10 @@ async function main() {
     process.exit(child.status ?? (child.signal ? 1 : 0));
   }
 
+  if (flags.dom) {
+    console.error("usage error: --dom applies to test files");
+    process.exit(USAGE_EXIT);
+  }
   // Otherwise, run self-corpus.  Its one sabotage mode is `always-pass`; running
   // it under another name would claim a check that was not made.
   if (sabotage !== "none" && sabotage !== "always-pass") {

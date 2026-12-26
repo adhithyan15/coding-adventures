@@ -136,15 +136,13 @@ non-writable, non-configurable descriptors.
 Writable objects such as `document`, and **new** global names (for example
 through `Object.assign(window, ...)`), are not stopped by either.
 
-### The script change (not made yet)
+### The script change (made in BR05 slice 8)
 
-`code/scripts/monkey_patch_policy.py` does not implement this today, and the
-preload does not exist. **Nothing enforces the static half today:**
-`.github/workflows/ci.yml` has `monkey_patch_policy.py check` commented out
-("TEMPORARILY DISABLED 2026-12-19", #21974), so JS2, a hash pin, a cap or a new
-detector added to that command would run nowhere. The slice that adds the
-preload (BR05 slice 8) therefore makes these changes first, each with a
-negative-control test:
+The full `check` is still commented out in `.github/workflows/ci.yml`
+("TEMPORARILY DISABLED 2026-12-19", #21974), so JS2 is enforced nowhere else.
+`check-realm` runs as a blocking step. It has these parts, each with a
+negative-control test. The cap of 0 or 1 is checked with the preload, not by
+allowlist parsing:
 
 0. A `check-realm` mode covering the preload's hash and shape, `runner-realm`
    validation and its ratchet, and JS4. It runs as a blocking step in the

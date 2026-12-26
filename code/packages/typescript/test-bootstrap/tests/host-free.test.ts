@@ -19,6 +19,13 @@ const ALLOWED: ReadonlyMap<string, readonly string[]> = new Map([
   ["node:async_hooks", ["sabotage.host.ts"]],
 ]);
 
+// The DOM preload is the one composition point that reads the working
+// directory's manifest and loads its sibling (BR05 §7.2). Each allowance is
+// for that one file.
+const isPreload = (name: string): boolean => name.startsWith("dom-preload.") && name.endsWith(".ts");
+const PRELOAD_MODULES: readonly string[] = ["node:fs", "node:path", "node:process", "node:url"];
+const PRELOAD_WORDS: readonly string[] = ["process", "import("];
+
 // The core must not reach a host module through a host file either.  Only the
 // two composition points may import one.
 const WIRING: ReadonlyMap<string, readonly string[]> = new Map([
@@ -69,12 +76,12 @@ function violations(sources: ReadonlyMap<string, string>): string[] {
       const relative = specifier.startsWith("./") || specifier.startsWith("../");
       const allowed = relative
         ? !specifier.includes(".host.") || WIRING.get(specifier)?.includes(name) === true
-        : ALLOWED.get(specifier)?.includes(name) === true;
+        : ALLOWED.get(specifier)?.includes(name) === true || (isPreload(name) && PRELOAD_MODULES.includes(specifier));
       if (!allowed) found.push(`${name}: import ${specifier}`);
     }
     const stripped = ts.createPrinter({ removeComments: true }).printFile(file);
     for (const [label, pattern] of BANNED) {
-      if (pattern.test(stripped)) found.push(`${name}: ${label}`);
+      if (pattern.test(stripped) && !(isPreload(name) && PRELOAD_WORDS.includes(label))) found.push(`${name}: ${label}`);
     }
   }
   return found;
@@ -130,6 +137,11 @@ describe("src/ is free of ambient host services", () => {
       // A `//` inside a string or regex must not hide what follows it.
       ["after-string.ts", 'const u = "http://x"; const v = process.env;', "process"],
       ["after-regex.ts", "const r = /[/]*'/; console.log(r);", "console"],
+      // The preload's allowances reach no further than themselves.
+      ["dom-preload.x.ts", 'import { spawnSync } from "node:child_process";', "import node:child_process"],
+      ["dom-preload.x.ts", "console.log(1);", "console"],
+      ["dom-realm.ts", "const v = process.cwd();", "process"],
+      ["dom-realm.ts", 'import { readFileSync } from "node:fs";', "import node:fs"],
     ];
     for (const [name, text, label] of forms) {
       expect(violations(new Map([[name, text]]))).toContain(`${name}: ${label}`);

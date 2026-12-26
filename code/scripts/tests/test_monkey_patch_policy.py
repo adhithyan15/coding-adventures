@@ -9,6 +9,7 @@ doing its job.  Nothing here reads the real repository.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -1213,6 +1214,93 @@ class ReviewRound4Repros(unittest.TestCase):
         self.assertEqual(lines("a.rs", text, "RS1"), [1])
         text = '#[no_mangle]\npub extern "C" fn r#getenv(n: *const u8) {}\n'
         self.assertEqual(lines("a.rs", text, "RS1"), [1])
+
+
+class RunnerRealmTests(unittest.TestCase):
+    """The one exempted file: its pin, its shape, its ratchet and JS4."""
+
+    PRELOAD = ('const realmDescriptors = {};\n'
+               'Object.defineProperties(globalThis, realmDescriptors);\n').encode()
+
+    def allow(self, entries: list[dict[str, object]] | None = None, cap: int = 1,
+              base: bool = False) -> policy.Allowlist:
+        caps = {c: 0 for c in policy.CATEGORIES} | {"runner-realm": cap, "tracked-follow-up": 9}
+        if entries is None:
+            entries = [entry(policy.REALM_KEY, category="runner-realm")]
+        return policy.validate_allowlist({"schema": 1, "category_caps": caps, "entries": entries}, "t", base)
+
+    def problems(self, preload: bytes | None, allow: policy.Allowlist | None = None,
+                 base: policy.Allowlist | None = None, pin: bytes | None = None,
+                 files: dict[str, bytes] | None = None) -> str:
+        source = FakeSource(dict(files or {}))
+        if preload is not None:
+            source.files[policy.REALM_PRELOAD_PATH] = preload
+        digest = hashlib.sha256(self.PRELOAD if pin is None else pin).hexdigest()
+        with unittest.mock.patch.object(policy, "REALM_PRELOAD_SHA256", digest):
+            return "\n".join(policy.check_realm(source, allow or self.allow(), base).problems)
+
+    def test_the_exempted_shape_passes(self) -> None:
+        self.assertEqual(self.problems(self.PRELOAD), "")
+
+    def test_a_changed_byte_fails(self) -> None:
+        self.assertIn("bytes differ", self.problems(self.PRELOAD + b" "))
+
+    def test_a_second_statement_fails_even_when_pinned(self) -> None:
+        for extra in (b"window.x = 1;\n", b"Object.defineProperties(globalThis, realmDescriptors);\n"):
+            preload = self.PRELOAD + extra
+            self.assertIn("exactly one global write", self.problems(preload, pin=preload))
+
+    def test_the_preload_needs_its_entry_and_the_entry_its_preload(self) -> None:
+        self.assertIn("needs its runner-realm entry", self.problems(self.PRELOAD, self.allow([])))
+        self.assertIn("cannot be checked", self.problems(None))
+        self.assertEqual(self.problems(None, self.allow([])), "")
+
+    def test_a_cap_of_two_fails(self) -> None:
+        self.assertIn("cap is 0 or 1", self.problems(self.PRELOAD, self.allow(cap=2)))
+
+    def test_no_second_key_and_no_other_shape_of_entry(self) -> None:
+        for bad in (entry("other.ts::JS2", category="runner-realm"),
+                    entry(policy.REALM_KEY, 2, category="runner-realm"),
+                    entry(policy.REALM_KEY),
+                    entry("a.ts::JS4")):
+            with self.assertRaises(policy.PolicyError):
+                self.allow([bad])
+
+    def test_the_new_key_and_cap_pass_the_ratchet_once(self) -> None:
+        caps = {c: 0 for c in policy.CATEGORIES if c != "runner-realm"} | {"tracked-follow-up": 9}
+        old = {"schema": 1, "category_caps": caps, "entries": []}
+        base = policy.validate_allowlist(old, "base", True)
+        with self.assertRaises(policy.PolicyError):
+            policy.validate_allowlist(old, "head")
+        found = policy.detect_js2(policy.REALM_PRELOAD_PATH, self.PRELOAD.decode(), policy.ScanContext())
+        self.assertEqual(policy.evaluate(found, self.allow(), base).problems, [])
+        self.assertEqual(self.problems(self.PRELOAD, base=base), "")
+
+    def test_a_changed_key_fails_against_the_base(self) -> None:
+        base = self.allow()
+        other = policy.Allowlist(base.caps, {"old.ts::JS2": base.entries[policy.REALM_KEY]})
+        self.assertIn("key changed", self.problems(self.PRELOAD, base=other))
+        found = policy.detect_js2(policy.REALM_PRELOAD_PATH, self.PRELOAD.decode(), policy.ScanContext())
+        self.assertIn("new allowlist key", "\n".join(policy.evaluate(found, base, other).problems))
+
+    def test_every_way_of_naming_the_preload_is_found(self) -> None:
+        name = "@coding-adventures/test-bootstrap/dom"
+        for text in (f'import "{name}";', f"export * from '{name}';", f"await import(`{name}`);",
+                     f'import {{\n  a,\n}} from\n  "{name}";', f'// see `dom-preload.host.ts`',
+                     'spawn(["--import", "../dist/dom-preload.host.js"]);'):
+            self.assertIn("would load the DOM preload", self.problems(self.PRELOAD, files={"a.mts": text.encode()}), text)
+        for text in ('import "@coding-adventures/test-bootstrap";', 'const p = "dom-preload-";'):
+            self.assertEqual(detectors("a.ts", text), [], text)
+
+    def test_only_the_cli_line_is_exempt(self) -> None:
+        line = policy.REALM_LOADER_LINE
+        self.assertEqual(detectors(policy.REALM_LOADER_PATH, "    " + line), [])
+        self.assertEqual(detectors("other/cli.mjs", line), ["JS4"])
+        self.assertEqual(detectors(policy.REALM_LOADER_PATH, line + " x();"), ["JS4"])
+
+    def test_the_pinned_hash_is_the_real_preload(self) -> None:
+        real = Path(__file__).resolve().parents[3] / policy.REALM_PRELOAD_PATH
+        self.assertEqual(hashlib.sha256(real.read_bytes()).hexdigest(), policy.REALM_PRELOAD_SHA256)
 
 
 if __name__ == "__main__":

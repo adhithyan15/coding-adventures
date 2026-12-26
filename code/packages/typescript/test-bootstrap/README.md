@@ -217,3 +217,17 @@ clean campaigns. These are returned-callback counts and caller-recorded edges,
 not a process watchdog, enforced OOM/timeout, native coverage, or source-proof
 claim. See `code/specs/VER06b-typescript-fuzz-engine.md` §8 for limits and
 truncation behavior.
+
+## `--dom`
+
+```sh
+test-bootstrap --dom dist-test/*.test.js
+node --import @coding-adventures/test-bootstrap/dom --test dist-test/*.test.js
+```
+
+Each test file's process starts with a DOM from the sibling `dom-env` as its
+globals, so React and Testing Library find one at import time. The working
+directory's `package.json` must declare `@coding-adventures/dom-env` as a
+`file:` dependency. The names are fixed and cannot be redefined: inject host
+behaviour into the component instead. Call Testing Library's `cleanup` in an
+`afterEach` of your own.

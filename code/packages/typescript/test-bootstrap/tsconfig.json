@@ -9,6 +9,8 @@
     "src/cli_spec.ts",
     "src/corpus.ts",
     "src/deep_equal.ts",
+    "src/dom-preload.host.ts",
+    "src/dom-realm.ts",
     "src/each.ts",
     "src/equality.ts",
     "src/fuzz.ts",

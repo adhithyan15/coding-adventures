@@ -4,7 +4,8 @@
     "tracked-follow-up": 721,
     "negative-control": 8,
     "pattern-data": 56,
-    "host-boundary": 2
+    "host-boundary": 2,
+    "runner-realm": 1
   },
   "entries": [
     {
@@ -2889,6 +2890,13 @@
       "count": 2,
       "category": "tracked-follow-up",
       "reason": "JS2 seed (CI-S16 phase 1): write to a global, built-in or host object; inject the host capability instead (R2, R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/typescript/test-bootstrap/src/dom-preload.host.ts::JS2",
+      "count": 1,
+      "category": "runner-realm",
+      "reason": "The pinned DOM preload defines one new realm's globals once (CI-S16 R7).",
       "reference": "unfiled"
     },
     {

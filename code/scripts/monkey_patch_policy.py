@@ -95,6 +95,7 @@ from __future__ import annotations
 import argparse
 import ast
 import bisect
+import hashlib
 import json
 import os
 import re
@@ -111,15 +112,26 @@ from typing import Protocol
 DEFAULT_ALLOWLIST = Path("code/specs/data/monkey-patching/allowlist.json")
 SCHEMA_VERSION = 1
 
-CATEGORIES = ("tracked-follow-up", "negative-control", "pattern-data", "host-boundary")
+CATEGORIES = ("tracked-follow-up", "negative-control", "pattern-data", "host-boundary", "runner-realm")
+
+# The one exempted file (CI-S16, "The runner-realm exception").  Its bytes are
+# pinned, so editing it needs an edit here, in view of the same review.
+REALM_PRELOAD_PATH = "code/packages/typescript/test-bootstrap/src/dom-preload.host.ts"
+REALM_PRELOAD_SHA256 = "9e8c32398adc89f1b2bff6f2a16f53607ad33816db2bb71820d7d41d089b1706"
+REALM_KEY = f"{REALM_PRELOAD_PATH}::JS2"
+REALM_STATEMENT = "Object.defineProperties(globalThis, realmDescriptors);"
+# The one string that may name the preload: the CLI building its URL.
+REALM_LOADER_PATH = "code/packages/typescript/test-bootstrap/bin/cli.mjs"
+REALM_LOADER_LINE = 'const domPreload = new URL("../dist/dom-preload.host.js", import.meta.url).href;'
 DETECTORS = (
-    "JS1", "JS2", "JS3", "PY0", "PY1", "PY2", "PY3", "RB1", "RB2", "RB3",
+    "JS1", "JS2", "JS3", "JS4", "PY0", "PY1", "PY2", "PY3", "RB1", "RB2", "RB3",
     "PL1", "PL2", "LU1", "GO1", "GO2", "GO3", "RS1", "JV1", "CS1", "SW1",
     "DT1", "EX1", "HS1", "CC1", "SH1", "XX0",
 )
 LANGUAGE_OF_DETECTOR = {
     "JS1": "typescript/javascript", "JS2": "typescript/javascript",
-    "JS3": "typescript/javascript", "PY0": "python", "PY1": "python",
+    "JS3": "typescript/javascript", "JS4": "typescript/javascript",
+    "PY0": "python", "PY1": "python",
     "PY2": "python", "PY3": "python", "RB1": "ruby", "RB2": "ruby",
     "RB3": "ruby", "PL1": "perl", "PL2": "perl", "LU1": "lua", "GO1": "go",
     "GO2": "go", "GO3": "go", "RS1": "rust", "JV1": "java/kotlin",
@@ -585,6 +597,26 @@ def detect_js3(path: str, text: str, ctx: ScanContext) -> list[Finding]:
     return [
         f for f in _js3_base(path, text, ctx) if not _JS3_BARE_SPYON_DECL.search(f.text)
     ]
+
+
+# A quoted or backtick string that would load the DOM preload.  Comments are
+# scanned too.  A specifier that is computed or joined up stays unseen.
+_JS4_STRING = re.compile(r""""([^"\n]*)"|'([^'\n]*)'|`([^`\n]*)`""")
+
+
+def detect_js4(path: str, text: str, ctx: ScanContext) -> list[Finding]:
+    if "test-bootstrap/dom" not in text and "dom-preload.host" not in text:
+        return []
+    hits: list[Hit] = []
+    for number, line in enumerate(text.split("\n"), 1):
+        if path == REALM_LOADER_PATH and line.strip() == REALM_LOADER_LINE:
+            continue
+        for match in _JS4_STRING.finditer(line):
+            value = next(group for group in match.groups() if group is not None)
+            if value.endswith("test-bootstrap/dom") or "dom-preload.host" in value:
+                hits.append((number, line))
+                break
+    return _findings(path, "JS4", hits)
 
 
 # ---------------------------------------------------------------------------
@@ -1265,7 +1297,7 @@ def _register(exts: tuple[str, ...], *detectors: Detector) -> None:
         _BY_EXT[ext] = _BY_EXT.get(ext, ()) + detectors
 
 
-_register(JS_EXTS, detect_js1, detect_js2, detect_js3)
+_register(JS_EXTS, detect_js1, detect_js2, detect_js3, detect_js4)
 _register((".py",), detect_py1, detect_py2, detect_py3)
 _register((".rb", ".rake"), detect_rb1, detect_rb2, detect_rb3)
 _register((".pl", ".pm", ".t"), detect_pl1, detect_pl2)
@@ -1421,7 +1453,7 @@ class Allowlist:
     entries: dict[str, dict[str, object]]  # key -> {count, category, reason, reference}
 
 
-def validate_allowlist(document: object, label: str) -> Allowlist:
+def validate_allowlist(document: object, label: str, base: bool = False) -> Allowlist:
     """Check structure; every entry needs a count, category, reason, reference."""
 
     if (
@@ -1432,6 +1464,9 @@ def validate_allowlist(document: object, label: str) -> Allowlist:
         raise PolicyError(f"{label}: expected an object with schema {SCHEMA_VERSION}")
     caps = document.get("category_caps")
     entries = document.get("entries")
+    # A base written before the runner-realm category has a cap of none.
+    if base and isinstance(caps, dict) and set(caps) == set(CATEGORIES) - {"runner-realm"}:
+        caps = {**caps, "runner-realm": 0}
     if not isinstance(caps, dict) or set(caps) != set(CATEGORIES):
         raise PolicyError(f"{label}: category_caps must define exactly {list(CATEGORIES)}")
     if not all(type(v) is int and v >= 0 for v in caps.values()):
@@ -1463,6 +1498,10 @@ def validate_allowlist(document: object, label: str) -> Allowlist:
         reference = entry.get("reference")
         if not isinstance(reference, str) or not REFERENCE_RE.match(reference):
             raise PolicyError(f"{where} reference must be '#<n>', 'PR #<n>' or 'unfiled'")
+        if match.group("detector") == "JS4":
+            raise PolicyError(f"{where}: a JS4 finding cannot be allowlisted")
+        if (key == REALM_KEY) != (entry["category"] == "runner-realm") or (key == REALM_KEY and count != 1):
+            raise PolicyError(f"{where}: runner-realm is exactly {REALM_KEY} with count 1")
         by_key[key] = {k: entry[k] for k in ("count", "category", "reason", "reference")}
     counts = Counter(e["category"] for e in by_key.values())
     for category, cap in caps.items():
@@ -1471,12 +1510,12 @@ def validate_allowlist(document: object, label: str) -> Allowlist:
     return Allowlist({k: int(v) for k, v in caps.items()}, by_key)
 
 
-def parse_allowlist(text: str, label: str) -> Allowlist:
+def parse_allowlist(text: str, label: str, base: bool = False) -> Allowlist:
     try:
         document = json.loads(text, object_pairs_hook=unique_json_object)
     except (ValueError, RecursionError) as error:  # JSONDecodeError is a ValueError
         raise PolicyError(f"cannot read {label}: {type(error).__name__}: {error}") from error
-    return validate_allowlist(document, label)
+    return validate_allowlist(document, label, base)
 
 
 def load_allowlist(path: Path) -> Allowlist:
@@ -1585,6 +1624,9 @@ def evaluate(
             entry = allow.entries[key]
             old = base.entries.get(key)
             if old is None:
+                # The one key that may be new, and only while the base has none.
+                if key == REALM_KEY and not any(e["category"] == "runner-realm" for e in base.entries.values()):
+                    continue
                 verdict.problems.append(f"{key}: new allowlist key (count {entry['count']}); the allowlist may only shrink.")
                 continue
             if int(entry["count"]) > int(old["count"]):  # type: ignore[call-overload]
@@ -1597,10 +1639,62 @@ def evaluate(
                     f"reclassifying a patch needs a spec change, not a list edit."
                 )
         for category in CATEGORIES:
-            if allow.caps[category] > base.caps[category]:
+            # validate_allowlist holds the runner-realm cap at 0 or 1.
+            if category != "runner-realm" and allow.caps[category] > base.caps[category]:
                 verdict.problems.append(
                     f"cap for {category} raised from {base.caps[category]} to {allow.caps[category]} against the base ref."
                 )
+    return verdict
+
+
+# ---------------------------------------------------------------------------
+# The runner realm
+# ---------------------------------------------------------------------------
+
+
+def realm_problems(data: bytes | None, allow: Allowlist) -> list[str]:
+    """Hold the preload to its pin and shape.  ``data`` is None if it is absent."""
+
+    listed = REALM_KEY in allow.entries
+    problems = [] if allow.caps["runner-realm"] <= 1 else ["the runner-realm cap is 0 or 1."]
+    if data is None:
+        if listed:
+            problems.append(f"{REALM_PRELOAD_PATH}: listed but not readable, so it cannot be checked.")
+        return problems
+    if hashlib.sha256(data).hexdigest() != REALM_PRELOAD_SHA256:
+        problems.append(
+            f"{REALM_PRELOAD_PATH}: its bytes differ from REALM_PRELOAD_SHA256. A change to the preload "
+            f"needs the pin changed in the same reviewed change."
+        )
+    found = detect_js2(REALM_PRELOAD_PATH, decode(data), ScanContext())
+    if [f.text for f in found] != [REALM_STATEMENT]:
+        problems.append(f"{REALM_PRELOAD_PATH}: must hold exactly one global write, {REALM_STATEMENT!r}.")
+    if not listed:
+        problems.append(f"{REALM_KEY}: the preload needs its runner-realm entry.")
+    return problems
+
+
+def check_realm(source: Source, allow: Allowlist, base: Allowlist | None) -> Verdict:
+    """The preload, the runner-realm ratchet and JS4: no legacy backlog."""
+
+    verdict = Verdict()
+    preload: bytes | None = None
+    for path in source.paths():
+        if PurePosixPath(path).suffix.lower() not in JS_EXTS or is_excluded(path):
+            continue
+        data = source.read(path)
+        if not isinstance(data, bytes):
+            continue
+        if path == REALM_PRELOAD_PATH:
+            preload = data
+        for finding in detect_js4(path, decode(data), ScanContext()):
+            verdict.problems.append(f"{finding.key}: line {finding.line} would load the DOM preload: {finding.text}")
+    verdict.problems.extend(realm_problems(preload, allow))
+    if base is not None:
+        old = [k for k, e in base.entries.items() if e["category"] == "runner-realm"]
+        new = [k for k, e in allow.entries.items() if e["category"] == "runner-realm"]
+        if old and new and old != new:
+            verdict.problems.append(f"runner-realm key changed from {old} to {new} against the base ref.")
     return verdict
 
 
@@ -1612,6 +1706,7 @@ SEED_REASONS = {
     "JS1": "prototype write on a class this file does not declare; migrate to an injected collaborator (R2).",
     "JS2": "write to a global, built-in or host object; inject the host capability instead (R2, R4).",
     "JS3": "whole-module or global mocking API; inject the collaborator and pass a fake or spy (R2).",
+    "JS4": "a string that would load the DOM preload; only the test runner's CLI may (CI-S16 R7).",
     "PY0": "file does not parse with ast, so Python patching cannot be analysed; make it parseable or exclude it by spec.",
     "PY1": "assignment to an attribute of an imported module or class; make it an option or inject it (R2, R4).",
     "PY2": "patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
@@ -1692,6 +1787,8 @@ _NEGATIVE_CONTROL_PERL_PREFIX = "code/packages/perl/test-bootstrap/t/"
 def classify_seed(path: str, detector: str) -> tuple[str, str]:
     """Category and reason for a seeded key."""
 
+    if f"{path}::{detector}" == REALM_KEY:
+        return "runner-realm", "The pinned DOM preload defines one new realm's globals once (CI-S16 R7)."
     if detector == "XX0" and ("/generated/" in f"/{path}" or "_vectors" in path.rsplit("/", 1)[-1]):
         return "pattern-data", _GENERATED_DATA_REASON
     if (detector == "PL1" and path.startswith(_NEGATIVE_CONTROL_PERL_PREFIX)) or (
@@ -1760,13 +1857,14 @@ def make_source(root: Path, rev: str | None) -> Source:
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("check", "inventory", "seed"):
+    for name in ("check", "check-realm", "inventory", "seed"):
         p = sub.add_parser(name)
         p.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
         p.add_argument("--rev", help="scan this git revision instead of the working tree")
-        if name == "check":
+        if name in ("check", "check-realm"):
             p.add_argument("--allowlist", type=Path)
             p.add_argument("--base-ref", help="compare the allowlist with its content at this git ref")
+        if name == "check":
             p.add_argument("--only", action="append", default=[], metavar="PREFIX",
                            help="scope the check to paths under this prefix (repeatable); "
                                 "the package-level form a package BUILD runs")
@@ -1806,7 +1904,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _run(args: argparse.Namespace, root: Path) -> int:
-    if args.command == "check":
+    if args.command in ("check", "check-realm"):
         # Read and validate the allowlist and the base first: cheap, and a
         # malformed list should not cost a full scan.
         allow_path = (args.allowlist or root / DEFAULT_ALLOWLIST).resolve()
@@ -1821,7 +1919,19 @@ def _run(args: argparse.Namespace, root: Path) -> int:
             if base_text is None:
                 print(f"note: {relative} does not exist at {args.base_ref}; growth check skipped.")
             else:
-                base = parse_allowlist(base_text, f"{args.base_ref}:{relative}")
+                base = parse_allowlist(base_text, f"{args.base_ref}:{relative}", base=True)
+    if args.command == "check-realm":
+        source = make_source(root, args.rev)
+        try:
+            verdict = check_realm(source, allow, base)
+        finally:
+            if isinstance(source, GitRevision):
+                source.close()
+        if not verdict.ok:
+            print(render_failure(verdict), file=sys.stderr)
+            return 1
+        print("monkey-patch realm check ok.")
+        return 0
     only = tuple(getattr(args, "only", None) or ())
     result = _scan(root, args.rev, only)
     if args.command == "check" and result.empty_prefixes:
@@ -1840,6 +1950,8 @@ def _run(args: argparse.Namespace, root: Path) -> int:
         ))
         return 0
     if args.command == "seed":
+        if any(f.detector == "JS4" for f in result.findings):
+            raise PolicyError("a JS4 finding cannot be seeded into the allowlist")
         seed = build_seed(result.findings)
         print(json.dumps(seed, indent=2))
         by_cat = Counter(e["category"] for e in seed["entries"])  # type: ignore[attr-defined]
@@ -1847,6 +1959,17 @@ def _run(args: argparse.Namespace, root: Path) -> int:
               + f"; entries={len(seed['entries'])}", file=sys.stderr)  # type: ignore[arg-type]
         return 0
     verdict = evaluate(result.findings, allow, base, relative_path_for_message(allow_path, root), only)
+    if _in_scope(REALM_PRELOAD_PATH, only):
+        preload = root / REALM_PRELOAD_PATH
+        data = preload.read_bytes() if args.rev is None and preload.is_file() else None
+        if args.rev is not None:
+            source = GitRevision(root, args.rev)
+            try:
+                found = source.read(REALM_PRELOAD_PATH) if REALM_PRELOAD_PATH in source.paths() else None
+                data = found if isinstance(found, bytes) else None
+            finally:
+                source.close()
+        verdict.problems.extend(realm_problems(data, allow))
     if not verdict.ok:
         print(render_failure(verdict), file=sys.stderr)
         return 1
