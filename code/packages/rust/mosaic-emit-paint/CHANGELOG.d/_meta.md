@@ -1,0 +1,2 @@
+# Changelog — mosaic-emit-paint
+

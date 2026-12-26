@@ -147,6 +147,7 @@ const MIN_SHARDABLE_ENTRIES = 10;
  * CLAUDE.md rule 12 requires Mosaic packages to be sharded whatever their size.
  */
 const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
+  "code/packages/rust/mosaic-emit-paint/CHANGELOG.md": 1,
   "code/packages/rust/mosaic-driver/CHANGELOG.md": 1,
   "code/packages/rust/mosaic-app-wasm/CHANGELOG.md": 6,
   "code/packages/rust/mosaic-app-runtime/CHANGELOG.md": 2,

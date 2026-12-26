@@ -174,6 +174,7 @@ jobs:
               'code/packages/rust/mosaic-app-runtime/CHANGELOG.d/*.md'
               'code/packages/rust/mosaic-app-wasm/CHANGELOG.d/*.md'
               'code/packages/rust/mosaic-driver/CHANGELOG.d/*.md'
+              'code/packages/rust/mosaic-emit-paint/CHANGELOG.d/*.md'
               'code/packages/rust/html-parser/CHANGELOG.d/*.md'
               'code/packages/rust/dom-core/CHANGELOG.d/*.md'
               'code/programs/mosaic/engram-app/CHANGELOG.d/*.md'
@@ -384,6 +385,7 @@ jobs:
             code/packages/rust/mosaic-app-runtime/CHANGELOG.md \
             code/packages/rust/mosaic-app-wasm/CHANGELOG.md \
             code/packages/rust/mosaic-driver/CHANGELOG.md \
+            code/packages/rust/mosaic-emit-paint/CHANGELOG.md \
             code/packages/rust/html-parser/CHANGELOG.md \
             code/packages/rust/dom-core/CHANGELOG.md \
             code/programs/mosaic/engram-app/CHANGELOG.md \
