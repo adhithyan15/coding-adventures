@@ -22,7 +22,7 @@
 
 use std::borrow::Cow;
 
-use grammar_tools::token_grammar::TokenGrammar;
+use grammar_tools::token_grammar::{TokenDefinition, TokenGrammar};
 use lexer::grammar_lexer::GrammarLexer;
 use lexer::token::{LexerError, Token};
 
@@ -43,6 +43,9 @@ pub const SOURCE_TOO_LARGE_MESSAGE: &str = "CSS source is larger than the suppor
 
 /// The `message` of the [`LexerError`] for a source over the token limit.
 pub const TOO_MANY_TOKENS_MESSAGE: &str = "CSS source has more tokens than the supported limit";
+
+/// The message of the error for a comment with no `*/`.
+pub const UNTERMINATED_COMMENT_MESSAGE: &str = "CSS comment is not terminated";
 
 /// How much input [`try_tokenize_css_with_options`] accepts. The default is
 /// [`MAX_CSS_SOURCE_BYTES`] and [`MAX_CSS_TOKENS`].
@@ -108,10 +111,50 @@ const UNIT_ESCAPE_BRANCH: &str = r"|\\(?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F]
 /// token.
 fn grammar_for(source: &str) -> TokenGrammar {
     let mut grammar = _grammar::token_grammar();
+    bound_rescans(&mut grammar);
     if source.is_ascii() && !source.contains('\\') {
         narrow_to_ascii(&mut grammar);
     }
     grammar
+}
+
+/// The name of the token that stands for a comment with no `*/`.
+const UNTERMINATED_COMMENT: &str = "UNTERMINATED_COMMENT";
+
+/// An unquoted URL may not hold an unescaped `(` (CSS Syntax 4.3.6).
+const URL_PATTERN: &str = r#"url\((?:[^)'"(\\]|\\[\s\S])*\)"#;
+
+/// Make every failed match cheap (CWE-1333, CWE-407).
+///
+/// The engine never backtracks, but the lexer tries each pattern again at
+/// every position, so a pattern that scans far and then fails is quadratic:
+///
+/// ```text
+/// /*a/*a/*a ...        each `/*` searched the rest of the sheet for `*/`
+/// url(a url(a ...      each `url(` searched the rest of the sheet for `)`
+/// ```
+///
+/// An unterminated comment is therefore matched once, to the end of the
+/// input, and refused. The comment pattern that is skipped is tried first, so
+/// this one only ever matches a comment that is not closed. A URL stops at
+/// the next `(`, which every later `url(` brings with it.
+fn bound_rescans(grammar: &mut TokenGrammar) {
+    for definition in &mut grammar.definitions {
+        if definition.name == "URL_TOKEN" {
+            definition.pattern = URL_PATTERN.to_string();
+        }
+    }
+    grammar.definitions.insert(
+        0,
+        TokenDefinition {
+            name: UNTERMINATED_COMMENT.to_string(),
+            pattern: r"/\*[\s\S]*".to_string(),
+            is_regex: true,
+            line_number: 0,
+            alias: None,
+            guard: Default::default(),
+        },
+    );
 }
 
 fn narrow_to_ascii(grammar: &mut TokenGrammar) {
@@ -149,6 +192,16 @@ pub fn try_tokenize_css_with_options(
         return Err(limit_error(SOURCE_TOO_LARGE_MESSAGE));
     }
     let tokens = create_css_lexer(source).tokenize()?;
+    if let Some(open) = tokens
+        .iter()
+        .find(|token| token.type_name.as_deref() == Some(UNTERMINATED_COMMENT))
+    {
+        return Err(LexerError {
+            message: UNTERMINATED_COMMENT_MESSAGE.to_string(),
+            line: open.line,
+            column: open.column,
+        });
+    }
     // The lexer always ends with EOF, which is not counted. Subtracting it
     // cannot overflow, whatever the limit.
     if tokens.len().saturating_sub(1) > options.max_tokens {
@@ -255,13 +308,14 @@ mod tests {
     /// For ASCII input without a backslash, both grammars give the same tokens
     /// and the same errors.
     #[test]
-    fn property_narrowed_grammar_is_equivalent_on_plain_ascii() {
+    fn cwe_436_narrowed_and_full_grammars_agree_on_plain_ascii() {
         const PIECES: &[&str] = &[
             "a", "Z", "e", "0", "9", "-", "--", "_", ".", "#", "@", "(", ")", "{", "}", ":", ";",
             " ", "\x0c", "\n", "\"", "'", "%", "+", "U+", "url(", "/*", "*/", "<!--", "-->", "$",
             "!", "1e3", "px",
         ];
-        let full = _grammar::token_grammar();
+        let mut full = _grammar::token_grammar();
+        bound_rescans(&mut full);
         let mut state = 23_118u64;
         let mut below = |bound: usize| {
             state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
@@ -270,7 +324,11 @@ mod tests {
         for _ in 0..300 {
             let source: String = (0..below(10)).map(|_| PIECES[below(PIECES.len())]).collect();
             assert_eq!(
-                try_tokenize_css(&source),
+                grammar_for(&source).definitions.len(),
+                full.definitions.len()
+            );
+            assert_eq!(
+                GrammarLexer::new(&source, &grammar_for(&source)).tokenize(),
                 GrammarLexer::new(&source, &full).tokenize(),
                 "{source:?}"
             );
@@ -282,7 +340,8 @@ mod tests {
     /// selects the full grammar) lexes the same under both grammars.
     #[test]
     fn every_short_plain_ascii_source_lexes_the_same_narrowed_or_not() {
-        let full = _grammar::token_grammar();
+        let mut full = _grammar::token_grammar();
+        bound_rescans(&mut full);
         let narrow = grammar_for("");
         let alphabet = [
             'a', 'U', '1', '-', '_', '.', '#', '@', '(', '"', '%', '+', '/', '*', ' ', '\n', '$',

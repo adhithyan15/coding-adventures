@@ -2,6 +2,9 @@
 //! and token count are bounded. Each limit is tested at limit-1, limit and
 //! limit+1, and a refusal is an error, never a truncated token list.
 
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing, clippy::string_slice)]
+#![allow(clippy::arithmetic_side_effects, clippy::as_conversions, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+
 use coding_adventures_css_lexer::{
     try_tokenize_css, try_tokenize_css_with_options, CssLexerOptions, MAX_CSS_SOURCE_BYTES,
     MAX_CSS_TOKENS, SOURCE_TOO_LARGE_MESSAGE,
@@ -17,7 +20,7 @@ fn the_limits_are_the_documented_numbers() {
 
 /// Whitespace makes a long source with no tokens, so only the byte limit acts.
 #[test]
-fn the_byte_limit_is_exact() {
+fn cwe_400_the_byte_limit_is_exact() {
     for length in [MAX_CSS_SOURCE_BYTES - 1, MAX_CSS_SOURCE_BYTES] {
         let tokens = try_tokenize_css(&" ".repeat(length)).expect("within the limit");
         assert_eq!(tokens.len(), 1);
@@ -29,7 +32,7 @@ fn the_byte_limit_is_exact() {
 
 /// The byte order mark counts: the limit is on what arrived.
 #[test]
-fn the_byte_limit_counts_the_byte_order_mark() {
+fn cwe_131_the_byte_limit_counts_bytes_not_characters() {
     let source = format!("\u{feff}{}", " ".repeat(MAX_CSS_SOURCE_BYTES - 2));
     assert_eq!(source.len(), MAX_CSS_SOURCE_BYTES + 1);
     let error = try_tokenize_css(&source).unwrap_err();
@@ -37,7 +40,7 @@ fn the_byte_limit_counts_the_byte_order_mark() {
 }
 
 #[test]
-fn the_token_limit_is_exact() {
+fn cwe_400_the_token_limit_is_exact() {
     for count in [MAX_CSS_TOKENS - 1, MAX_CSS_TOKENS] {
         let tokens = try_tokenize_css(&";".repeat(count)).expect("within the limit");
         assert_eq!(tokens.len(), count + 1, "every token and EOF");

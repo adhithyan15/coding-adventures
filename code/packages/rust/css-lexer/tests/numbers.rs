@@ -9,6 +9,9 @@
 //! DIMENSION. The exponent belongs to the number whenever a digit follows the
 //! `e` (after an optional sign); otherwise the `e` starts a unit.
 
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing, clippy::string_slice)]
+#![allow(clippy::arithmetic_side_effects, clippy::as_conversions, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+
 use coding_adventures_css_lexer::try_tokenize_css;
 use lexer::token::TokenType;
 

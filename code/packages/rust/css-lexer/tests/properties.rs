@@ -7,6 +7,9 @@
 //! exactly when that gap is not empty. The CSS parser relies on the flag to
 //! tell `.a .b` from `.a.b`.
 
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing, clippy::string_slice)]
+#![allow(clippy::arithmetic_side_effects, clippy::as_conversions, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+
 use coding_adventures_css_lexer::{try_tokenize_css, MAX_CSS_TOKENS};
 use lexer::token::{Token, TokenType, TOKEN_PRECEDED_BY_SPACE};
 

@@ -4,6 +4,9 @@
 //! input, tokenizing returns `Ok` or `Err`; it never panics. Randomness comes
 //! from a fixed-seed generator, so every run checks the same inputs.
 
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing, clippy::string_slice)]
+#![allow(clippy::arithmetic_side_effects, clippy::as_conversions, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+
 use coding_adventures_css_lexer::{decode_css_escapes, try_tokenize_css};
 use lexer::token::{Token, TokenType};
 
@@ -181,7 +184,7 @@ fn check_total(bytes: &[u8]) {
 }
 
 #[test]
-fn property_any_bytes_tokenize_or_error() {
+fn cwe_248_any_bytes_tokenize_or_error() {
     let mut random = Seeded(23_118);
     for _ in 0..200 {
         let length = random.below(24);
@@ -225,7 +228,7 @@ fn property_escaped_identifiers_round_trip() {
 /// hex escape could end after any digit. Rust's engine never backtracks, but
 /// the grammar is shared, so the input stays in every port's corpus.
 #[test]
-fn cwe_1333_many_hex_escapes_before_a_failure() {
+fn cwe_1333_many_hex_escapes_before_a_failure_return() {
     for prefix in ["", "@", "#", "--", "1"] {
         for unit in ["\\aaaaaa", "\\aaaaaa ", "\\111111"] {
             let source = format!("{prefix}{}$(", unit.repeat(1_000));
