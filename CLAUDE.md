@@ -114,18 +114,7 @@
 - After implementation, verify: tests pass, coverage high, README exists, CHANGELOG updated, spec still accurate
 - If implementation diverged from spec, update spec and note divergence in commit message
 - Push early and often — create PRs as soon as a branch has meaningful work, keep pushing commits into the same PR as work progresses
-- **CI is a delivery queue, not a work queue: use the warehouse.** The free
-  Actions plan saturates. Push a branch for review only while repo-wide queued
-  runs are under 50 (`gh api 'repos/adhithyan15/coding-adventures/actions/runs?status=queued&per_page=1' --jq .total_count`).
-  While the gate is closed, never wait on it: commit finished work as a PR-ready
-  **shelf** (tests, changelog, security review, PR text all done locally),
-  record it in the local ledger, branch the next piece of work on top, and keep
-  going. Check the gate on a 30-60 minute timer, never in a loop. When it opens,
-  deliver shelves oldest-first (a shelf goes only after the shelves it builds on
-  have merged), at most two per opening, each re-checked alone on current
-  `origin/main`. In ephemeral containers, back shelves up to `warehouse/` refs:
-  no workflow runs on non-`main` pushes. Full procedure:
-  [CI-S18](code/specs/CI-S18-warehouse-local-delivery-queue.md).
+- **CI is scarce, so never wait on it: use the warehouse pattern.** Commit everything a PR needs, push reviewed work to branches with no PR (which runs no CI), stack on top, and open PRs oldest-base-first only when the queue gate allows. This governs when "create PRs as soon as" above applies. See [CI-S19](code/specs/CI-S19-warehouse-pattern.md).
 - Keep the todo list updated — check off items as they're completed, add new items as they're discovered
 - **Before pushing code, always run `/security-review` to have a sub-agent perform a security code review. Do not push until the review passes.**
 - **For changes that touch `twig-vm` or its deps**, also run `code/scripts/miri-twig-vm.sh` locally before pushing.  Per-PR CI runs Miri on `lang-runtime-core` + `dynval-runtime` (where the unsafe lives) as a blocking check; twig-vm Miri is informational on PRs and runs nightly, so the local script is the canonical verification.  Wallclock ~30-90 min; run in a separate terminal during code review.
