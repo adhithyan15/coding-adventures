@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from fractions import Fraction
 from pathlib import Path
 
@@ -177,23 +178,30 @@ class TestCwe20TypeAndNumericValidation:
         prof = InstrumentProfile(
             "big", "Big", "additive", 1.0, (HarmonicPartial(1.0, 1.0e308),), env
         )
-        with raises(ValueError, match="amplitude_jitter overflows"):
-            InstrumentSignal(
+        # Extreme but in-range draws: the effective amplitude stays in [0, 1]
+        # however large the jitter is.
+        loud = VariationProfile(amplitude_jitter=1.5e308, seed=1)
+        for draw, expected in ((1.0, 1.0), (-1.0, 0.0)):
+            signal = InstrumentSignal(
                 100.0,
                 prof,
                 0.05,
-                amplitude=0.0,
-                variation_profile=VariationProfile(amplitude_jitter=1.5e308, seed=1),
-                jitter_factory=_always(2.0),
+                amplitude=0.5,
+                variation_profile=loud,
+                jitter_factory=_always(draw),
             )
-        with raises(ValueError, match="harmonic_jitter overflows"):
+            assert signal.effective_amplitude == expected
+        # Harmonic jitter: a huge factor is refused by HarmonicPartial, and a
+        # negative one clamps the partial to silence.
+        wild = VariationProfile(harmonic_jitter=1.5e308, seed=1)
+        with raises(ValueError, match="amplitude must be finite"):
             InstrumentSignal(
-                100.0,
-                prof,
-                0.05,
-                variation_profile=VariationProfile(harmonic_jitter=1.5e308, seed=1),
-                jitter_factory=_always(2.0),
+                100.0, prof, 0.05, variation_profile=wild, jitter_factory=_always(1.0)
             )
+        muted = InstrumentSignal(
+            100.0, prof, 0.05, variation_profile=wild, jitter_factory=_always(-1.0)
+        )
+        assert muted.effective_harmonic_profile[0].amplitude == 0.0
         # Real SplitMix64 harmonic_jitter scaling pushing p_amp -> inf
         with raises(ValueError, match="amplitude must be finite"):
             InstrumentSignal(
@@ -219,6 +227,73 @@ class TestCwe20TypeAndNumericValidation:
                 variation_profile=VariationProfile(harmonic_jitter=0.5, seed=0),
                 jitter_factory=_always(0.8),
             )
+
+    @parametrize(
+        "draw",
+        [float("nan"), float("inf"), float("-inf"), 1.0000001, -2.0, 100.0, True, "0"],
+    )
+    def test_cwe20_injected_jitter_draw_is_validated(self, draw: object) -> None:
+        with raises(ValueError, match="jitter draw must be a finite number"):
+            InstrumentSignal(
+                100.0,
+                get_instrument("piano_naive"),
+                0.05,
+                variation_profile=VariationProfile(attack_jitter_ms=5.0, seed=1),
+                jitter_factory=_always(draw),  # type: ignore[arg-type]
+            )
+
+    def test_cwe20_harmonic_jitter_draw_is_validated(self) -> None:
+        class _LateNan:
+            """Three good draws (pitch, amplitude, attack), then NaN."""
+
+            def __init__(self) -> None:
+                self._draws = [0.0, 0.0, 0.0]
+
+            def next_float_signed(self) -> float:
+                return self._draws.pop() if self._draws else float("nan")
+
+        with raises(ValueError, match="jitter draw must be a finite number"):
+            InstrumentSignal(
+                100.0,
+                get_instrument("piano_naive"),
+                0.05,
+                variation_profile=VariationProfile(harmonic_jitter=0.5, seed=1),
+                jitter_factory=lambda _seed: _LateNan(),
+            )
+
+    def test_cwe20_draws_at_the_range_ends_respect_the_bounds(self) -> None:
+        profile = VariationProfile(
+            pitch_cents_jitter=1200.0, attack_jitter_ms=1.0e9, seed=1
+        )
+        prof = get_instrument("piano_naive")
+        high = InstrumentSignal(
+            100.0, prof, 0.05, variation_profile=profile, jitter_factory=_always(1.0)
+        )
+        low = InstrumentSignal(
+            100.0, prof, 0.05, variation_profile=profile, jitter_factory=_always(-1.0)
+        )
+        assert high.effective_fundamental_hz == 200.0
+        assert low.effective_fundamental_hz == 50.0
+        assert high.effective_envelope.attack_seconds == MAX_NOTE_DURATION_SECONDS
+        assert low.effective_envelope.attack_seconds == 0.0
+
+    def test_jitter_factory_survives_replace_and_counts_in_equality(self) -> None:
+        profile = VariationProfile(pitch_cents_jitter=1200.0, seed=1)
+        prof = get_instrument("piano_naive")
+        up = _always(1.0)
+        signal = InstrumentSignal(
+            100.0, prof, 0.05, variation_profile=profile, jitter_factory=up
+        )
+        copy = replace(signal, amplitude=0.5)
+        assert copy.jitter_factory is up
+        assert copy.effective_fundamental_hz == 200.0
+        assert signal == InstrumentSignal(
+            100.0, prof, 0.05, variation_profile=profile, jitter_factory=up
+        )
+        assert signal != InstrumentSignal(
+            100.0, prof, 0.05, variation_profile=profile, jitter_factory=_always(-1.0)
+        )
+        assert "jitter_factory" not in repr(signal)
 
     @parametrize(
         ("field", "match"),

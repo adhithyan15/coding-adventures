@@ -345,13 +345,18 @@ def run_neural_bytecode_training_step(
         function.instructions, values, parameters, gradients,
         x=x, target=target, learning_rate=state.learning_rate,
     )
+    # The register file is injected, so what it hands back is checked again
+    # before it leaves the VM.
+    prediction, loss = outputs["y"], values["loss"]
+    if any(type(v) is not float or not math.isfinite(v) for v in (prediction, loss)):
+        raise ArithmeticError("NN58 register file returned a non-finite result")
     next_state = _make_training_state(
         module.model_id or "", parameters, {key: 0.0 for key in ids},
         state.learning_rate, state.sequence_id, sample_index + 1,
     )
     return {
-        "prediction": outputs["y"],
-        "loss": values["loss"],
+        "prediction": prediction,
+        "loss": loss,
         "current_gradients": dict(current_gradients),
         "accumulated_gradients": dict(accumulated),
     }, next_state

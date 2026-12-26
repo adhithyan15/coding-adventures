@@ -729,6 +729,35 @@ def test_nn58_caller_adjacent_state_and_terminal_preflight_preserve_continuation
                      "a successful penultimate step must stop at the terminal sentinel")
 
 
+class _LyingRegisters(dict):
+    """A register file whose first read of one slot returns NaN."""
+
+    def __init__(self, slot: str) -> None:
+        super().__init__()
+        self._slot: str | None = slot
+
+    def __getitem__(self, name: str) -> float:
+        if name == self._slot:
+            self._slot = None
+            return float("nan")
+        return super().__getitem__(name)
+
+
+def test_nn58_cwe20_non_finite_register_reads_never_reach_the_caller():
+    module = _nn58_api("compile_neural_graph_to_training_bytecode")(_nn58_graph())
+    state = _nn58_api("create_neural_training_state")(
+        module, learning_rate=0.05, sequence_id="lying")
+    run_step = _nn58_api("run_neural_bytecode_training_step")
+    for slot in ("prediction", "loss"):
+        try:
+            run_step(module, state, x=1.0, target=0.0, sequence_id="lying",
+                     sample_index=0, register_file=lambda slot=slot: _LyingRegisters(slot))
+        except ArithmeticError as exc:
+            assert str(exc) == "NN58 register file returned a non-finite result"
+        else:
+            raise AssertionError(f"a NaN {slot} read must be refused")
+
+
 def _wrap(fn: Callable[[], object]) -> Callable[[Ctx], HarnessVerdict]:
     def _run(_ctx: Ctx) -> HarnessVerdict:
         try:

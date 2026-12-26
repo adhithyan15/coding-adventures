@@ -173,6 +173,12 @@ def _wav_byte_limit(max_wav_bytes: int | None) -> int:
     return min(MAX_WAV_BYTES, max_wav_bytes)
 
 
+def _describe_limit(limit: int) -> str:
+    """Name the limit that was hit: the built-in one, or the caller's own."""
+    name = "MAX_WAV_BYTES" if limit == MAX_WAV_BYTES else "max_wav_bytes"
+    return f"{name} ({limit})"
+
+
 def _check_no_symlinks(target_path: Path, fs: WavFileSystem) -> None:
     """Verify that neither target nor any ancestor is a symlink or junction."""
     anchored = Path(os.path.abspath(target_path))
@@ -397,16 +403,18 @@ def to_wav_bytes(
     total_wav_size = calc_total_wav_bytes(payload_size)
     if not check_wav_size_bounds(total_wav_size) or total_wav_size > limit:
         raise ValueError(
-            f"total WAV bytes {total_wav_size} exceeds MAX_WAV_BYTES ({limit})"
+            f"total WAV bytes {total_wav_size} exceeds {_describe_limit(limit)}"
         )
 
     raw_frames = pcm_buffer.to_little_endian_bytes()
     result = encode(channel_count, sample_width, sample_rate, raw_frames)
+    if not isinstance(result, (bytes, bytearray)):
+        raise TypeError("encode must return bytes or bytearray")
     if len(result) > limit:
         raise ValueError(
-            f"serialized WAV size ({len(result)}) exceeds MAX_WAV_BYTES ({limit})"
+            f"serialized WAV size ({len(result)}) exceeds {_describe_limit(limit)}"
         )
-    return result
+    return bytes(result)
 
 
 def write_wav(
@@ -474,14 +482,14 @@ def read_wav(
         if st.st_size > limit:
             raise ValueError(
                 f"WAV file size ({st.st_size} bytes) exceeds "
-                f"MAX_WAV_BYTES ({limit})"
+                f"{_describe_limit(limit)}"
             )
         with fs.fdopen(fd, "rb") as f:
             fd = -1
             wav_bytes = f.read(limit + 1)
         if len(wav_bytes) > limit:
             raise ValueError(
-                f"Read bytes ({len(wav_bytes)}) exceed MAX_WAV_BYTES ({limit})"
+                f"Read bytes ({len(wav_bytes)}) exceed {_describe_limit(limit)}"
             )
         return from_wav_bytes(wav_bytes)
     finally:

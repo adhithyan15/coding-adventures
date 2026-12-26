@@ -109,7 +109,8 @@ In accordance with the Verified Shipping Program:
 
 Seeded variation draws come from `SplitMix64`. `InstrumentSignal` accepts
 `jitter_factory` (a callable from seed to an object with `next_float_signed()`)
-for callers that need a different source.
+for callers that need a different source. Every draw must be a finite number
+in [-1, 1], or `ValueError` is raised.
 
 ## Development
 

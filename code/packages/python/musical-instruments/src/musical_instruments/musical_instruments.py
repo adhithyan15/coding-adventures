@@ -18,7 +18,7 @@ in compliance with VER15.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Sized
-from dataclasses import InitVar, dataclass
+from dataclasses import dataclass, field
 from math import floor, isfinite
 from numbers import Integral, Real
 from typing import Protocol
@@ -205,6 +205,32 @@ class JitterSource(Protocol):
     """What ``InstrumentSignal`` asks of a random source: draws in [-1, 1]."""
 
     def next_float_signed(self) -> float: ...
+
+
+def _jitter_draw(source: JitterSource) -> float:
+    """Take one draw and hold the source to its contract (CWE-20).
+
+    The source is injected, so its output is input.  A NaN would slip through
+    ``min``/``max`` clamps (``min(60.0, nan)`` is ``60.0``), and a draw of 100
+    would exceed the jitter bound the caller configured.
+
+    ==========================  ============
+    draw                        result
+    ==========================  ============
+    real number in [-1, 1]      that float
+    NaN, infinity, out of range ``ValueError``
+    bool or non-number          ``ValueError``
+    ==========================  ============
+    """
+    draw = source.next_float_signed()
+    # The range comparison is False for NaN, so it rejects NaN and infinities.
+    if (
+        isinstance(draw, bool)
+        or not isinstance(draw, Real)
+        or not -1.0 <= draw <= 1.0
+    ):
+        raise ValueError("jitter draw must be a finite number in [-1, 1]")
+    return float(draw)
 
 
 # Builds a fresh source from a ``VariationProfile`` seed.  ``SplitMix64`` is
@@ -532,11 +558,11 @@ class InstrumentSignal:
     amplitude: float = 1.0
     sample_rate_hz: float = DEFAULT_SAMPLE_RATE_HZ
     variation_profile: VariationProfile | None = None
-    # An init-only value: it shapes the effective_* fields and is not stored,
-    # so it takes no part in equality or ``repr``.
-    jitter_factory: InitVar[JitterFactory] = SplitMix64
+    # A real field, so ``dataclasses.replace`` carries it over and two signals
+    # built from different factories are not equal.  Left out of ``repr``.
+    jitter_factory: JitterFactory = field(default=SplitMix64, repr=False, kw_only=True)
 
-    def __post_init__(self, jitter_factory: JitterFactory) -> None:
+    def __post_init__(self) -> None:
         fund_hz = _positive_float("fundamental_hz", self.fundamental_hz)
         object.__setattr__(self, "fundamental_hz", fund_hz)
         if not isinstance(self.instrument, InstrumentProfile):
@@ -563,10 +589,10 @@ class InstrumentSignal:
 
         # Deterministic micro-variation via SplitMix64 PRNG
         if var.seed is not None:
-            rng = jitter_factory(var.seed)
+            rng = self.jitter_factory(var.seed)
 
             # 1. Pitch jitter in cents: f' = f * 2^(cents / 1200)
-            pitch_draw = rng.next_float_signed()
+            pitch_draw = _jitter_draw(rng)
             delta_cents = pitch_draw * var.pitch_cents_jitter
             try:
                 ratio = 2.0 ** (delta_cents / 1200.0)
@@ -581,14 +607,13 @@ class InstrumentSignal:
                 )
 
             # 2. Amplitude jitter
-            amp_draw = rng.next_float_signed()
+            amp_draw = _jitter_draw(rng)
+            # Finite: the draw is within [-1, 1] and the jitter is finite.
             amp_factor = 1.0 + amp_draw * var.amplitude_jitter
-            if not isfinite(amp_factor):
-                raise ValueError("amplitude_jitter overflows finite float range")
             eff_amp = max(0.0, min(1.0, self.amplitude * amp_factor))
 
             # 3. Attack jitter (ms to seconds)
-            atk_draw = rng.next_float_signed()
+            atk_draw = _jitter_draw(rng)
             atk_delta = atk_draw * (var.attack_jitter_ms / 1000.0)
             base_env = self.instrument.envelope_profile
             eff_atk = max(
@@ -605,10 +630,8 @@ class InstrumentSignal:
             if var.harmonic_jitter > 0.0:
                 varied_partials: list[HarmonicPartial] = []
                 for p in self.instrument.harmonic_profile:
-                    h_draw = rng.next_float_signed()
+                    h_draw = _jitter_draw(rng)
                     p_factor = 1.0 + h_draw * var.harmonic_jitter
-                    if not isfinite(p_factor):
-                        raise ValueError("harmonic_jitter overflows finite float range")
                     p_amp = max(0.0, p.amplitude * p_factor)
                     varied_partials.append(
                         HarmonicPartial(p.frequency_multiplier, p_amp, p.phase_cycles)

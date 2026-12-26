@@ -332,13 +332,22 @@ def test_to_wav_bytes_unbounded_limits() -> None:
 
     # Exceed the byte limit before serialization: one sample is a 46-byte WAV.
     buf_size = PCMBuffer((0,), fmt)
-    with raises(ValueError, match="total WAV bytes 46 exceeds MAX_WAV_BYTES"):
+    with raises(ValueError, match="total WAV bytes 46 exceeds max_wav_bytes .45."):
         to_wav_bytes(buf_size, max_wav_bytes=45)
     assert len(to_wav_bytes(buf_size, max_wav_bytes=46)) == 46
 
     # A serializer that returns more than the limit is caught afterwards
-    with raises(ValueError, match="serialized WAV size .* exceeds MAX_WAV_BYTES"):
+    with raises(ValueError, match="serialized WAV size .* exceeds max_wav_bytes .46."):
         to_wav_bytes(buf_size, max_wav_bytes=46, encode=lambda *_: b"x" * 47)
+
+
+def test_cwe20_encoder_result_type_is_checked() -> None:
+    pcm = PCMBuffer((0,), PCMFormat(sample_rate_hz=8.0))
+    for bad in (None, "RIFF", [0] * 46, memoryview(b"x")):
+        with raises(TypeError, match="encode must return bytes or bytearray"):
+            to_wav_bytes(pcm, encode=lambda *_, bad=bad: bad)  # type: ignore[misc]
+    result = to_wav_bytes(pcm, encode=lambda *_: bytearray(b"ok"))
+    assert type(result) is bytes and result == b"ok"
 
 
 def test_max_wav_bytes_only_tightens() -> None:
@@ -409,7 +418,7 @@ def test_read_wav_rejects_payload_overflow() -> None:
         wav_path = Path(tmp_dir).resolve() / "overflow.wav"
         wav_path.write_bytes(b"x" * 50)
 
-        with raises(ValueError, match="Read bytes .* exceed MAX_WAV_BYTES"):
+        with raises(ValueError, match="Read bytes .* exceed max_wav_bytes .64."):
             read_wav(wav_path, fs=_GrowingFile(), max_wav_bytes=64)
 
 
