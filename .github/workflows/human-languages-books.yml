@@ -147,6 +147,8 @@ jobs:
               'code/programs/typescript/language-ladder/CHANGELOG.d/*.md'
               'code/packages/rust/lang-aot/CHANGELOG.d/*.md'
               'code/packages/rust/algol-iir-compiler/CHANGELOG.d/*.md'
+              'code/packages/rust/vm-core/CHANGELOG.d/*.md'
+              'code/packages/rust/jit-core/CHANGELOG.d/*.md'
               'code/specs/data/adj-facts-stdlib/CHANGELOG.d/*.md'
               'code/specs/data/medical-shorthand/CHANGELOG.d/*.md'
               'code/packages/rust/mermaid-parser/CHANGELOG.d/*.md'
@@ -349,6 +351,8 @@ jobs:
             code/programs/typescript/language-ladder/CHANGELOG.md \
             code/packages/rust/lang-aot/CHANGELOG.md \
             code/packages/rust/algol-iir-compiler/CHANGELOG.md \
+            code/packages/rust/vm-core/CHANGELOG.md \
+            code/packages/rust/jit-core/CHANGELOG.md \
             code/specs/data/adj-facts-stdlib/CHANGELOG.md \
             code/specs/data/medical-shorthand/CHANGELOG.md \
             code/packages/rust/mermaid-parser/CHANGELOG.md \
