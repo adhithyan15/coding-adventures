@@ -1201,7 +1201,14 @@ def cargo_test_only_violations(
         relative = declaration.get("path")
         if not isinstance(relative, str):
             return None
-        target = (base.parent / relative / "Cargo.toml").resolve()
+        # Cargo folds `..` textually; resolve() follows links first. Where they
+        # differ (even through a link outside the repository, such as /bin),
+        # the edge built here would not be Cargo's.
+        target = Path(os.path.normpath(base.parent / relative / "Cargo.toml"))
+        if target != (base.parent / relative / "Cargo.toml").resolve():
+            violations.append(
+                f"{display(base)}: dependency path {relative!r} goes through a symlink"
+            )
         return target if target in documents else None
 
     # `foo = { workspace = true }` inherits from a [workspace.dependencies]

@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -341,6 +342,24 @@ class CargoTestOnlyExceptionTests(unittest.TestCase):
         self.assert_passes()
         (self.root / "link").symlink_to("harness", target_is_directory=True)
         self.assert_fails("link: tracked symlink")
+
+    def test_a_path_through_a_link_outside_the_repository_fails(self) -> None:
+        self.approve()
+        self.write("harness/Cargo.toml", self.HARNESS + self.USES)
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        base = Path(outside.name).resolve()
+        (base / "real" / "deeper").mkdir(parents=True)
+        (base / "link").symlink_to("real/deeper", target_is_directory=True)
+        # Textually `link/..` is `base`; followed, it is `base/real`. So Cargo
+        # sees the harness in the repository and resolve() sees nothing.
+        climb = os.path.relpath(self.root, base)
+        self.write(
+            "library/Cargo.toml",
+            f'{self.LIBRARY}[dependencies]\n'
+            f'harness = {{ path = "{base}/link/../{climb}/harness" }}\n',
+        )
+        self.assert_fails("goes through a symlink")
 
     def test_unapproved_growth_still_fails(self) -> None:
         self.write("library/Cargo.toml",
