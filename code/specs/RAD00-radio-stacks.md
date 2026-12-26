@@ -297,8 +297,8 @@ form, which does not exist yet and is part of C5.
 
 Where a chip performs a step, the rules for that step are the vendor's. The
 adapter lists them as `not-ours` in its assurance report, never as passed. Only
-RAD-I1 to RAD-I3, RAD-I11, RAD-F4, RAD-F20 and RAD-F21 may be `not-ours`; all
-others stay ours. The conformance cases of a `not-ours` rule count as `not-run`.
+RAD-I1 to RAD-I3, RAD-I10 to RAD-I12, RAD-F4, RAD-F10, RAD-F20 and RAD-F21 may
+be `not-ours`; all others stay ours. The conformance cases of a `not-ours` rule count as `not-run`.
 Test: an adapter report that marks any other id `not-ours` is rejected; mutant:
 any id is accepted.
 RAD-F12 and RAD-F19 are checked against what the chip reports, and `Unknown`
@@ -359,7 +359,7 @@ checks it and the mutant that test must fail.
 | Id | Rule |
 |---|---|
 | RAD-F1 | No entropy, or a failing entropy check (section 7.2): no key generation, no pairing, no join |
-| RAD-F2 | A counter store that is unreadable, corrupt or full: stop sending secured frames |
+| RAD-F2 | A counter or bond store that is unreadable, corrupt or full: stop sending secured frames. If it is unreadable or corrupt, also accept nothing secured until freshness is re-established or the keys are replaced |
 | RAD-F3 | A counter near exhaustion: rekey; if rekeying fails, stop |
 | RAD-F4 | A public key that is not on the curve, is the identity, or reflects our own: abort pairing |
 | RAD-F5 | No silent downgrade. Offered WPA3 is not quietly replaced by WPA2 for a network recorded as WPA3 |
@@ -411,7 +411,7 @@ Every test uses fakes and, where air is involved, [RAD01](RAD01-simulated-air.md
 | RAD-I12 | lose an acknowledgement: second transmission is byte-identical and delivered once | frame secured again on retry |
 | RAD-I13 | tear every store write: the next counter sent is past a skipped block. Damage the last ceiling record, then replay: rejected. Roll the store back to an older generation while the fake keeps its anchor: the keys are retired | resumes at the last recorded value; recovered ceiling used as is; rollback accepted; anchor stored in the same generation as the store |
 | RAD-F1 | source off or stuck output: key generation fails, and still fails after good samples return | register returned without checking; health failure not latched |
-| RAD-F2 | store unreadable or full: nothing secured is sent | carries on from memory |
+| RAD-F2 | store unreadable or full: nothing secured is sent. Corrupt a non-tail ceiling record, then replay an accepted frame: it is rejected, and nothing is sent | carries on from memory; only the send path is stopped |
 | RAD-F3 | counter at the last block: rekey, else stop | counter wraps |
 | RAD-F4 | off-curve, identity and reflected keys abort | curve check skipped |
 | RAD-F5 | WPA3-recorded network offering only WPA2 is not joined | falls back to WPA2 |

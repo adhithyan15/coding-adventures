@@ -299,6 +299,7 @@ The injected effects and the RAD00 catalogue they cover:
 | `ClockJump` (forward only), `DriftChange` | X12 |
 | `EntropyFail(until)`, `EntropyStuck(value, until)` (same bytes repeated) | X12 |
 | `StoreFail(until)`, `StoreTorn(after n bytes)` (with a power cut), `StoreRollback(generations)` | X7, X12 |
+| `StoreCorrupt(offset, until)` (damages the stored record at that offset; clearing restores it) | X12 |
 
 `until` is a duration, `cleared` (ends at a matching `Clear(effect)` action) or
 `forever`. It must be written; a script that omits it is refused.
@@ -490,7 +491,7 @@ layer.
 | AIR-P15 | events at one instant run in the key order of section 4.1, whatever order actors are listed in; with zero propagation delay, a transmission end runs before the deliveries of the same sequence | ties broken by insertion into a hash map; delivery handled before its transmission end |
 | AIR-P16 | golden values of the draw, the dB table, partial overlap, back-to-back frames and airtime with the 2.4 GHz signal extension | words mixed in another order; closed intervals |
 | AIR-P17 | after `until` or `Clear`, the port behaves normally again; an effect without `until` is refused | effect never cleared |
-| AIR-P18 | `EntropyStuck` and a torn or rolled-back store are visible to the code under test | fake returns fresh bytes, or the newest record |
+| AIR-P18 | `EntropyStuck` and a torn, corrupt or rolled-back store are visible to the code under test | fake returns fresh bytes, or the newest record |
 | AIR-P19 | an actor list with an unknown or repeated device id is refused | last entry wins |
 
 - E3: each property as a seeded `check_property` test with `num_tests > 0` and
