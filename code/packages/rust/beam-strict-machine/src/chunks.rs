@@ -4,11 +4,13 @@
 //!   "FOR1" <u32 size> "BEAM"  ( <4-byte tag> <u32 len> <len bytes> <pad to 4> )*
 //! ```
 //!
-//! Every count here is compared with the bytes that must hold its entries
-//! before anything is allocated, so a short file cannot claim a huge table.
+//! Every count here is compared with the bytes that must hold its entries, so
+//! a short file cannot claim a huge table. No table is reserved from a count:
+//! each grows as entries are read, and is charged as it grows.
 
 use crate::error::{reject, unmodelled, LoadCode, LoadError};
-use std::collections::HashSet;
+use crate::limits::Budget;
+use std::collections::{HashMap, HashSet};
 
 /// A cursor over one chunk. `base` is its offset in the file, for errors.
 pub(crate) struct Reader<'a> {
@@ -127,38 +129,69 @@ impl<'a> Chunks<'a> {
     }
 }
 
+/// The atom table: the texts in order, and each text's index.
+///
+/// The index is what makes a name lookup one step, at load and at run time. A
+/// linear scan would be quadratic over a literal table full of atoms, and a
+/// hidden cost per library call that no budget charges.
+#[derive(Debug, Default)]
+pub(crate) struct Atoms {
+    pub(crate) text: Vec<String>,
+    index: HashMap<String, u32>,
+}
+
+impl Atoms {
+    pub(crate) fn get(&self, name: &str) -> Option<u32> {
+        self.index.get(name).copied()
+    }
+
+    /// Add `name` unless it is there. `true` when it was added.
+    pub(crate) fn add(&mut self, name: &str, budget: &mut Budget, offset: usize) -> Result<bool, LoadError> {
+        if self.index.contains_key(name) {
+            return Ok(false);
+        }
+        let Ok(at) = u32::try_from(self.text.len()) else {
+            return reject(LoadCode::Index, offset, "too many atoms");
+        };
+        budget.entry::<String, u32>(offset)?;
+        // The text is kept twice: in the table and as the index key.
+        budget.charge_memory(2 * name.len(), offset)?;
+        budget.push(&mut self.text, name.to_string(), offset)?;
+        self.index.insert(name.to_string(), at);
+        Ok(true)
+    }
+}
+
 /// `AtU8`: a count, then each atom as a one-byte length and UTF-8 text. OTP 28
 /// writes a negative count and another layout; we do not emit it.
-pub(crate) fn atoms(mut r: Reader<'_>) -> Result<Vec<String>, LoadError> {
+pub(crate) fn atoms(mut r: Reader<'_>, budget: &mut Budget) -> Result<Atoms, LoadError> {
     let at = r.offset();
     if r.left() >= 1 && r.bytes[r.at] & 0x80 != 0 {
         return unmodelled("the negative-count AtU8 layout", at);
     }
     let n = r.count(1)?;
-    let mut atoms = Vec::with_capacity(n);
-    let mut seen = HashSet::new();
+    let mut atoms = Atoms::default();
     for _ in 0..n {
         let at = r.offset();
         let len = usize::from(r.u8()?);
         let Ok(text) = std::str::from_utf8(r.take(len)?) else {
             return reject(LoadCode::Format, at, "an atom is not UTF-8");
         };
-        if !seen.insert(text) {
+        if !atoms.add(text, budget, at)? {
             return reject(LoadCode::Index, at, format!("atom {text:?} is listed twice"));
         }
-        atoms.push(text.to_string());
     }
     r.finish()?;
     Ok(atoms)
 }
 
 /// `ImpT`, `ExpT` and `LocT`: a count, then rows of three words.
-pub(crate) fn triples(mut r: Reader<'_>) -> Result<Vec<([u32; 3], usize)>, LoadError> {
+pub(crate) fn triples(mut r: Reader<'_>, budget: &mut Budget) -> Result<Vec<([u32; 3], usize)>, LoadError> {
     let n = r.count(12)?;
-    let mut rows = Vec::with_capacity(n);
+    let mut rows = Vec::new();
     for _ in 0..n {
         let at = r.offset();
-        rows.push(([r.u32()?, r.u32()?, r.u32()?], at));
+        budget.push(&mut rows, ([r.u32()?, r.u32()?, r.u32()?], at), at)?;
     }
     r.finish()?;
     Ok(rows)

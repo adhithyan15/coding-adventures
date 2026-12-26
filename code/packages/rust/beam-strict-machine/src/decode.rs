@@ -136,7 +136,10 @@ enum Term {
 /// How long a big integer may be: what an `i128` holds.
 const MAX_INT_BYTES: usize = 16;
 
-fn compact(r: &mut Reader<'_>) -> Result<Term, LoadError> {
+/// One header and its value: the whole of every operand but the extended
+/// form. It never calls itself, which is what keeps the decoder's stack flat
+/// however the input nests.
+fn raw(r: &mut Reader<'_>) -> Result<(u8, i128), LoadError> {
     let at = r.offset();
     let head = r.u8()?;
     let tag = head & 7;
@@ -175,22 +178,39 @@ fn compact(r: &mut Reader<'_>) -> Result<Term, LoadError> {
             _ => return unmodelled("an unsigned operand wider than 127 bits", at),
         }
     };
-    let index = || match u64::try_from(value) {
+    Ok((tag, value))
+}
+
+/// The tag of `u` in [`raw`]'s result.
+const TAG_U: u8 = 0;
+
+/// One operand.
+///
+/// ```text
+///   u i a x y f h        header [bytes]
+///   z 4 (literal)        header  u-term        <- exactly one more raw read
+/// ```
+fn compact(r: &mut Reader<'_>) -> Result<Term, LoadError> {
+    let at = r.offset();
+    let (tag, value) = raw(r)?;
+    let index = |value: i128| match u64::try_from(value) {
         Ok(v) => Ok(v),
         Err(_) => reject(LoadCode::Instruction, at, "an index does not fit 64 bits"),
     };
     Ok(match tag {
-        0 => Term::U(index()?),
+        TAG_U => Term::U(index(value)?),
         1 => Term::I(value),
         2 => Term::Atom(match u32::try_from(value) {
             Ok(v) => v,
             Err(_) => return reject(LoadCode::Index, at, "atom index out of range"),
         }),
-        3 => Term::X(index()?),
-        4 => Term::Y(index()?),
-        5 => Term::F(index()?),
-        7 if value == 4 => match compact(r)? {
-            Term::U(i) => Term::Literal(i),
+        3 => Term::X(index(value)?),
+        4 => Term::Y(index(value)?),
+        5 => Term::F(index(value)?),
+        // The inner term must be a `u`; `raw` reads it without recursing, so
+        // a chain of literal headers is refused at the second one.
+        7 if value == 4 => match raw(r)? {
+            (TAG_U, i) => Term::Literal(index(i)?),
             _ => return reject(LoadCode::Instruction, at, "a literal index must be `u`"),
         },
         7 => return unmodelled(format!("extended operand {value}"), at),

@@ -281,8 +281,8 @@ impl<'m, 'h> Machine<'m, 'h> {
                     let holds = match test {
                         Compare::ExactEq => self.heap.exact_eq(a, b, &mut self.steps_left)?,
                         Compare::ExactNe => !self.heap.exact_eq(a, b, &mut self.steps_left)?,
-                        Compare::Lt => self.heap.order(a, b, &module.atoms, &mut self.steps_left)? == Ordering::Less,
-                        Compare::Ge => self.heap.order(a, b, &module.atoms, &mut self.steps_left)? != Ordering::Less,
+                        Compare::Lt => self.heap.order(a, b, &module.atoms.text, &mut self.steps_left)? == Ordering::Less,
+                        Compare::Ge => self.heap.order(a, b, &module.atoms.text, &mut self.steps_left)? != Ordering::Less,
                     };
                     if !holds {
                         next = fail as usize;
@@ -373,7 +373,7 @@ impl<'m, 'h> Machine<'m, 'h> {
         match t {
             Term::Int(v) => Value::Int(v),
             Term::Float(v) => Value::Float(v),
-            Term::Atom(a) => Value::Atom(self.module.atoms[a as usize].clone()),
+            Term::Atom(a) => Value::Atom(self.module.atoms.text[a as usize].clone()),
             Term::Nil => Value::Nil,
             _ => Value::Compound,
         }
@@ -419,7 +419,7 @@ impl Module {
         );
         Report {
             outcome,
-            function: self.function_at(pc).map(|f| self.atoms[f.name as usize].clone()).unwrap_or_default(),
+            function: self.function_at(pc).map(|f| self.atoms.text[f.name as usize].clone()).unwrap_or_default(),
             offset: self.offsets.get(pc).copied().unwrap_or(0),
             steps: limits.steps - machine.steps_left,
             executed,

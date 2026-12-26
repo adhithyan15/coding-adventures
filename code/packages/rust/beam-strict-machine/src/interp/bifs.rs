@@ -163,9 +163,53 @@ impl Machine<'_, '_> {
     /// The text of an atom argument.
     fn atom_text(&self, t: Term) -> Result<&str, Stop> {
         match t {
-            Term::Atom(a) => Ok(&self.module.atoms[a as usize]),
+            Term::Atom(a) => Ok(&self.module.atoms.text[a as usize]),
             _ => badarg(),
         }
+    }
+
+    /// `lists:sublist(List, Start, Len)`, walking as OTP 27's `lists.erl` does.
+    /// It is lazy: it looks only at the cells it needs, so what is wrong
+    /// further down (an improper tail) goes unnoticed.
+    ///
+    /// ```text
+    ///   Start = 1, list, Len >= 0   -> take Len, stopping early at []
+    ///   Start >= 2, []              -> []              (Len is not looked at)
+    ///   Start >= 2, [_ | T]         -> sublist(T, Start - 1, Len)
+    ///   anything else               -> function_clause
+    /// ```
+    fn sublist(&mut self, list: Term, start: Term, len: Term) -> Result<Term, Stop> {
+        let Term::Int(mut start) = start else { return function_clause() };
+        let mut t = list;
+        loop {
+            match (t, start) {
+                (Term::Nil | Term::Cons(_), 1) if matches!(len, Term::Int(n) if n >= 0) => break,
+                (Term::Nil, 2..) => return Ok(Term::Nil),
+                (Term::Cons(i), 2..) => {
+                    self.tick()?;
+                    t = self.heap.conses[i as usize].1;
+                    start -= 1;
+                }
+                _ => return function_clause(),
+            }
+        }
+        let Term::Int(mut left) = len else { return function_clause() };
+        let mut items = Vec::new();
+        while left > 0 {
+            match t {
+                Term::Cons(i) => {
+                    self.tick()?;
+                    let (head, tail) = self.heap.conses[i as usize];
+                    self.charge(std::mem::size_of::<Term>())?;
+                    items.push(head);
+                    t = tail;
+                    left -= 1;
+                }
+                Term::Nil => break,
+                _ => return function_clause(),
+            }
+        }
+        self.list(&items, Term::Nil)
     }
 
     pub(super) fn shim(&mut self, import: u32, args: &[Term]) -> Result<Term, Stop> {
@@ -252,7 +296,7 @@ impl Machine<'_, '_> {
                 }
             }
             Shim::Error => match a {
-                Term::Atom(k) => Err(Stop::Raised(self.module.atoms[k as usize].clone())),
+                Term::Atom(k) => Err(Stop::Raised(self.module.atoms.text[k as usize].clone())),
                 _ => unmodelled("erlang:error of a term that is not an atom"),
             },
             Shim::Display => {
@@ -332,6 +376,9 @@ impl Machine<'_, '_> {
             Shim::Trim => {
                 let text = self.bytes(a)?;
                 let [drop] = self.bytes(c)?[..] else { return unmodelled("string:trim of several characters") };
+                if drop == b'\r' {
+                    return unmodelled("string:trim of a carriage return");
+                }
                 let kept = match self.atom_text(b)? {
                     "leading" => &text[text.iter().take_while(|&&x| x == drop).count()..],
                     "trailing" => &text[..text.len() - text.iter().rev().take_while(|&&x| x == drop).count()],
@@ -343,6 +390,9 @@ impl Machine<'_, '_> {
             Shim::Split => {
                 let text = self.bytes(a)?;
                 let [separator] = self.bytes(b)?[..] else { return unmodelled("a long string:split separator") };
+                if separator == b'\r' {
+                    return unmodelled("string:split at a carriage return");
+                }
                 let parts: Vec<Term> = match text.iter().position(|&x| x == separator) {
                     Some(at) => vec![self.byte_list(&text[..at])?, self.byte_list(&text[at + 1..])?],
                     None => vec![a],
@@ -357,17 +407,7 @@ impl Machine<'_, '_> {
                 let items = self.proper_list(a)?;
                 self.tuple(items)
             }
-            Shim::Sublist => {
-                let items = self.proper_list(a)?;
-                let (Term::Int(start), Term::Int(len)) = (b, c) else { return function_clause() };
-                if start < 1 || len < 0 {
-                    return function_clause();
-                }
-                let n = items.len() as i128;
-                let from = (start - 1).min(n) as usize;
-                let to = from + len.min(n - from as i128) as usize;
-                self.list(&items[from..to], Term::Nil)
-            }
+            Shim::Sublist => self.sublist(a, b, c),
             Shim::Nth => {
                 let items = self.proper_list(b)?;
                 let Term::Int(n) = a else { return function_clause() };

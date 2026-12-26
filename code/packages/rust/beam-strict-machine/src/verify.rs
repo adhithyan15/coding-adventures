@@ -77,7 +77,7 @@ const MAX_HEAP_WORDS: u32 = 1 << 20;
 
 pub(crate) fn verify(module: &Module, budget: &mut Budget) -> Result<(), LoadError> {
     for f in &module.functions {
-        function(module, f, budget).map_err(|e| e.in_function(&module.atoms[f.name as usize]))?;
+        function(module, f, budget).map_err(|e| e.in_function(&module.atoms.text[f.name as usize]))?;
     }
     Ok(())
 }
@@ -85,8 +85,10 @@ pub(crate) fn verify(module: &Module, budget: &mut Budget) -> Result<(), LoadErr
 fn function(module: &Module, f: &Function, budget: &mut Budget) -> Result<(), LoadError> {
     let entry = State { x: Set::first(f.arity), frame: None, heap: 0 };
     // States are kept only at labels; `work` holds labels to (re)walk.
+    budget.entry::<usize, State>(module.offsets[f.entry()])?;
     let mut at_label = HashMap::from([(f.entry(), entry)]);
-    let mut work = vec![f.entry()];
+    let mut work = Vec::new();
+    budget.push(&mut work, f.entry(), module.offsets[f.entry()])?;
     while let Some(leader) = work.pop() {
         let mut state = at_label[&leader];
         let mut pc = leader;
@@ -94,7 +96,7 @@ fn function(module: &Module, f: &Function, budget: &mut Budget) -> Result<(), Lo
             budget.charge_work(module.offsets[pc])?;
             let branch = step(module, pc, &mut state)?;
             if let Some(to) = branch.jump {
-                merge(module, &mut at_label, &mut work, to, state)?;
+                merge(module, budget, &mut at_label, &mut work, to, state)?;
             }
             if !branch.falls {
                 break;
@@ -104,7 +106,7 @@ fn function(module: &Module, f: &Function, budget: &mut Budget) -> Result<(), Lo
                 return reject(LoadCode::Label, module.offsets[pc - 1], "control runs off the end of the function");
             }
             if matches!(module.code[pc], Insn::Label(_)) {
-                merge(module, &mut at_label, &mut work, pc, state)?;
+                merge(module, budget, &mut at_label, &mut work, pc, state)?;
                 break;
             }
         }
@@ -114,15 +116,16 @@ fn function(module: &Module, f: &Function, budget: &mut Budget) -> Result<(), Lo
 
 fn merge(
     module: &Module,
+    budget: &mut Budget,
     at_label: &mut HashMap<usize, State>,
     work: &mut Vec<usize>,
     pc: usize,
     new: State,
 ) -> Result<(), LoadError> {
     let Some(old) = at_label.get_mut(&pc) else {
+        budget.entry::<usize, State>(module.offsets[pc])?;
         at_label.insert(pc, new);
-        work.push(pc);
-        return Ok(());
+        return budget.push(work, pc, module.offsets[pc]);
     };
     let frame = match (old.frame, new.frame) {
         (None, None) => None,
@@ -132,7 +135,7 @@ fn merge(
     let met = State { x: old.x.and(new.x), frame, heap: old.heap.min(new.heap) };
     if met != *old {
         *old = met;
-        work.push(pc);
+        budget.push(work, pc, module.offsets[pc])?;
     }
     Ok(())
 }

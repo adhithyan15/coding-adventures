@@ -239,7 +239,7 @@ impl Beam {
     }
 }
 
-/// A `LitT` payload: the size, then a zlib stream of one stored block.
+/// A `LitT` payload: the size, then a zlib stream of stored blocks.
 pub fn litt(plain: &[u8]) -> Vec<u8> {
     let (mut a, mut b) = (1u32, 0u32);
     for &byte in plain {
@@ -247,10 +247,15 @@ pub fn litt(plain: &[u8]) -> Vec<u8> {
         b = (b + a) % 65_521;
     }
     let mut out = (plain.len() as u32).to_be_bytes().to_vec();
-    out.extend_from_slice(&[0x78, 0x01, 0x01]);
-    out.extend_from_slice(&(plain.len() as u16).to_le_bytes());
-    out.extend_from_slice(&(!(plain.len() as u16)).to_le_bytes());
-    out.extend_from_slice(plain);
+    out.extend_from_slice(&[0x78, 0x01]);
+    // A stored block holds at most 65535 bytes.
+    let blocks: Vec<&[u8]> = plain.chunks(0xffff).collect();
+    for (at, block) in blocks.iter().enumerate() {
+        out.push(u8::from(at + 1 == blocks.len()));
+        out.extend_from_slice(&(block.len() as u16).to_le_bytes());
+        out.extend_from_slice(&(!(block.len() as u16)).to_le_bytes());
+        out.extend_from_slice(block);
+    }
     out.extend_from_slice(&((b << 16) | a).to_be_bytes());
     out
 }

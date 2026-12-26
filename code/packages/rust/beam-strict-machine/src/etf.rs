@@ -5,6 +5,7 @@
 
 use crate::chunks::Reader;
 use crate::error::{reject, unmodelled, LoadCode, LoadError};
+use crate::limits::Budget;
 
 /// One literal term, not yet placed on a heap.
 #[derive(Debug, Clone, PartialEq)]
@@ -18,14 +19,16 @@ pub(crate) enum Literal {
     List(Vec<Literal>),
 }
 
-/// How deep lists may nest; ours nest once.
+/// How deep lists may nest; ours nest once. This is the bound on the recursion
+/// in [`term`] (and on every later walk of a [`Literal`], including dropping
+/// it).
 const MAX_DEPTH: u32 = 16;
 
 /// A whole literal table, once inflated: a count, then each term with its size.
-pub(crate) fn table(data: &[u8], base: usize) -> Result<Vec<Literal>, LoadError> {
+pub(crate) fn table(data: &[u8], base: usize, budget: &mut Budget) -> Result<Vec<Literal>, LoadError> {
     let mut r = Reader::new(data, base);
     let n = r.count(5)?;
-    let mut all = Vec::with_capacity(n);
+    let mut all = Vec::new();
     for _ in 0..n {
         let size = r.u32()? as usize;
         let at = r.offset();
@@ -33,14 +36,15 @@ pub(crate) fn table(data: &[u8], base: usize) -> Result<Vec<Literal>, LoadError>
         if t.u8()? != 131 {
             return reject(LoadCode::Format, at, "a literal has no version byte");
         }
-        all.push(term(&mut t, 0)?);
+        let literal = term(&mut t, 0, budget)?;
+        budget.push(&mut all, literal, at)?;
         t.finish()?;
     }
     r.finish()?;
     Ok(all)
 }
 
-fn term(r: &mut Reader<'_>, depth: u32) -> Result<Literal, LoadError> {
+fn term(r: &mut Reader<'_>, depth: u32, budget: &mut Budget) -> Result<Literal, LoadError> {
     let at = r.offset();
     if depth > MAX_DEPTH {
         return unmodelled("a deeply nested literal", at);
@@ -58,13 +62,18 @@ fn term(r: &mut Reader<'_>, depth: u32) -> Result<Literal, LoadError> {
         107 => {
             let b = r.take(2)?;
             let len = usize::from(u16::from_be_bytes([b[0], b[1]]));
-            Literal::String(r.take(len)?.to_vec())
+            let bytes = r.take(len)?;
+            budget.charge_memory(len, at)?;
+            Literal::String(bytes.to_vec())
         }
         108 => {
             let n = r.count(1)?;
-            let mut items = Vec::with_capacity(n);
+            // Never `with_capacity(n)`: `n` is only a claim, and at every
+            // level of nesting it may claim all the bytes that are left.
+            let mut items = Vec::new();
             for _ in 0..n {
-                items.push(term(r, depth + 1)?);
+                let item = term(r, depth + 1, budget)?;
+                budget.push(&mut items, item, at)?;
             }
             if r.u8()? != 106 {
                 return unmodelled("an improper literal list", at);
@@ -74,7 +83,10 @@ fn term(r: &mut Reader<'_>, depth: u32) -> Result<Literal, LoadError> {
         119 => {
             let len = usize::from(r.u8()?);
             match std::str::from_utf8(r.take(len)?) {
-                Ok(s) => Literal::Atom(s.to_string()),
+                Ok(s) => {
+                    budget.charge_memory(len, at)?;
+                    Literal::Atom(s.to_string())
+                }
                 Err(_) => return reject(LoadCode::Format, at, "an atom is not UTF-8"),
             }
         }

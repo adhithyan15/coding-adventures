@@ -7,3 +7,10 @@ description = "Strict in-repo machine for the .beam files the BEAM back end ship
 # Deliberately empty (LANG110 SM20): the machine shares no code with the back
 # end it checks, not even the `ir-to-beam` encoder the back end writes with.
 [dependencies]
+
+# Test-only, and nothing that reads or writes `.beam` (SM20 lists them): the
+# counting allocator behind tests/memory.rs, and the hash behind
+# tests/shim_digest.rs.
+[dev-dependencies]
+coding_adventures_sha256 = { path = "../sha256" }
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }

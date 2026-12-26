@@ -27,9 +27,14 @@
 //! * `string:trim/3` drops one given character from one end; `string:split/2`
 //!   splits at the first one-character separator; `string:to_integer/1` reads
 //!   an optional sign and digits and returns `{Int, Rest}` or
-//!   `{error, no_integer}`.
-//! * `lists:sublist/3` needs `Start >= 1` and `Len >= 0` (else
-//!   `function_clause`) and is otherwise lenient; `lists:nth/2` is not.
+//!   `{error, no_integer}`. A carriage return as the character of `trim` or
+//!   `split` is `Unmodelled`: OTP works on grapheme clusters, and CR LF is
+//!   one (the only one a latin1 string can hold).
+//! * `lists:sublist/3` walks as OTP's does, lazily: from `Start >= 2`, an
+//!   empty list gives `[]` whatever `Len` is; from `Start = 1`, `Len >= 0`
+//!   elements are taken, stopping at `[]`; anything else, including an
+//!   improper tail it has to look at, is `function_clause`. `lists:nth/2` is
+//!   strict.
 //! * `atomics` cells are signed 64-bit and start at zero; indices start at 1.
 //!   `ets` here is one `set` table keyed by integer.
 //!
@@ -41,6 +46,10 @@
 /// SM26a). CI installs this release; the shim differential refuses to compare
 /// against any other, so a toolchain bump forces a review of the table.
 pub const PLATFORM_RELEASE: &str = "27";
+
+/// SHA-256 of the reviewed rows and the notes above (`tests/shim_digest.rs`
+/// says how the text is built).
+pub const SHIM_TABLE_SHA256: &str = "2d2f096b17c96befaf276ff33dd02c98a72e5fa92502475c379e29824732e8c1";
 
 /// How the back end calls a function.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

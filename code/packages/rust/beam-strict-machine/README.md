@@ -28,7 +28,16 @@ matched by `deallocate` on every path; list cells only on heap `test_heap`
 reserved. `erl` itself checks little of this on load, but it does refuse a
 function that ends in an odd number of labels, so this does too.
 
-The library rows state OTP 27 behaviour (`PLATFORM_RELEASE`).
+The library rows state OTP 27 behaviour (`PLATFORM_RELEASE`). The table and the
+semantics notes are also pinned by content (`SHIM_TABLE_SHA256`), so a changed
+row or sentence fails a test until it is reviewed against real OTP.
+
+## What loading may cost
+
+`load_with_limits` charges every table it builds, entry by entry, before
+growing it, and reserves nothing from a count the file only claims
+(`tests/memory.rs` measures this with a counting allocator). No input decides
+how deep the loader recurses.
 
 ## What it runs
 
@@ -40,6 +49,8 @@ wrapped. The standard device is latin1 (`erl -noshell` under `LANG=C`).
 
 - `erlang:float_to_list/2` (Erlang's shortest float digits) and `math:pow`,
   `sin`, `cos`, `log`, `exp`, `atan`, `tan`.
+- A carriage return as the character of `string:trim` or `string:split` (CR LF
+  is one grapheme cluster to OTP).
 - `FunT`, `StrT` data, compressed (non-stored) or uncompressed `LitT`.
 - `~w` of anything but one integer; `display` of anything but an integer.
 - No disassembler or trace (LANG110 SM24), and no garbage collector: the memory

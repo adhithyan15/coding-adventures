@@ -919,6 +919,10 @@ dependencies = [
 [[package]]
 name = "beam-strict-machine"
 version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+]
 
 [[package]]
 name = "bezier2d"

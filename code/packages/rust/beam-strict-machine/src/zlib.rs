@@ -13,17 +13,20 @@
 //! ```
 
 use crate::error::{reject, unmodelled, LoadCode, LoadError};
+use crate::limits::Budget;
 
 /// The data inside `stream`. Stored blocks only shrink when unwrapped, so the
 /// output is never longer than the input.
-pub(crate) fn inflate_stored(stream: &[u8], offset: usize) -> Result<Vec<u8>, LoadError> {
+pub(crate) fn inflate_stored(stream: &[u8], offset: usize, budget: &mut Budget) -> Result<Vec<u8>, LoadError> {
     let bad = |why: &str| reject::<Vec<u8>>(LoadCode::Format, offset, format!("zlib: {why}"));
     let [cmf, flg, rest @ ..] = stream else { return bad("truncated header") };
     if cmf & 0x0f != 8 || cmf >> 4 > 7 || (u16::from(*cmf) * 256 + u16::from(*flg)) % 31 != 0 || flg & 0x20 != 0 {
         return bad("bad header");
     }
     let mut at = rest;
-    let mut out = Vec::new();
+    // Reserved from the bytes really here, not from any claimed size.
+    budget.charge_memory(stream.len(), offset)?;
+    let mut out = Vec::with_capacity(stream.len());
     loop {
         let [head, l0, l1, n0, n1, data @ ..] = at else { return bad("truncated block") };
         // BFINAL is bit 0, BTYPE bits 1 and 2; the rest is padding.
@@ -60,6 +63,11 @@ fn adler32(data: &[u8]) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::limits::LoadLimits;
+
+    fn inflate(s: &[u8]) -> Result<Vec<u8>, LoadError> {
+        inflate_stored(s, 0, &mut Budget::new(LoadLimits::DEFAULT))
+    }
 
     /// `zlib:compress/1` at level 0 of `"hello world"`, typed out by hand from
     /// RFC 1950 and 1951; `436929629` is `erlang:adler32(<<"hello world">>)`.
@@ -68,16 +76,16 @@ mod tests {
         let mut s = vec![0x78, 0x01, 0x01, 11, 0, 0xf4, 0xff];
         s.extend_from_slice(b"hello world");
         s.extend_from_slice(&436_929_629u32.to_be_bytes());
-        assert_eq!(inflate_stored(&s, 0).unwrap(), b"hello world");
+        assert_eq!(inflate(&s).unwrap(), b"hello world");
         for (at, what) in [(0, "header"), (3, "length"), (8, "checksum")] {
             let mut bad = s.clone();
             bad[at] ^= 1;
-            assert!(matches!(inflate_stored(&bad, 0), Err(LoadError::Rejected { .. })), "{what}");
+            assert!(matches!(inflate(&bad), Err(LoadError::Rejected { .. })), "{what}");
         }
         for cut in 0..s.len() {
-            assert!(inflate_stored(&s[..cut], 0).is_err(), "cut at {cut}");
+            assert!(inflate(&s[..cut]).is_err(), "cut at {cut}");
         }
         s[2] = 0x03; // a fixed-Huffman block
-        assert!(matches!(inflate_stored(&s, 0), Err(LoadError::Unmodelled { .. })));
+        assert!(matches!(inflate(&s), Err(LoadError::Unmodelled { .. })));
     }
 }

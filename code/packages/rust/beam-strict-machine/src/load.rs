@@ -11,7 +11,7 @@
 //! `L2` is the entry: what `call` and the export table name. `L1` only exists
 //! for the runtime to report `function_clause`.
 
-use crate::chunks::{self, Chunks, Reader};
+use crate::chunks::{self, Atoms, Chunks, Reader};
 use crate::decode::{self, Insn, Tables};
 use crate::error::{reject, unmodelled, LoadCode, LoadError};
 use crate::etf::{self, Literal};
@@ -57,7 +57,7 @@ impl Function {
 /// numbers: linking replaced them.
 #[derive(Debug)]
 pub struct Module {
-    pub(crate) atoms: Vec<String>,
+    pub(crate) atoms: Atoms,
     pub(crate) code: Vec<Insn>,
     /// Byte offset of each instruction in the `Code` chunk, for reports.
     pub(crate) offsets: Vec<usize>,
@@ -75,13 +75,13 @@ impl Module {
     /// The arity of each exported function called `name`, smallest first.
     pub fn export_arities(&self, name: &str) -> Vec<u32> {
         let mut found: Vec<u32> =
-            self.exports.keys().filter(|(a, _)| self.atoms[*a as usize] == name).map(|k| k.1).collect();
+            self.exports.keys().filter(|(a, _)| Some(*a) == self.atom(name)).map(|k| k.1).collect();
         found.sort_unstable();
         found
     }
 
     pub(crate) fn atom(&self, name: &str) -> Option<u32> {
-        self.atoms.iter().position(|a| a == name).map(|i| i as u32)
+        self.atoms.get(name)
     }
 
     pub(crate) fn shim(&self, import: u32) -> Shim {
@@ -95,14 +95,14 @@ impl Module {
 }
 
 pub(crate) fn load(bytes: &[u8], limits: LoadLimits) -> Result<Module, LoadError> {
-    let mut budget = Budget::new(limits, bytes.len())?;
+    let mut budget = Budget::new(limits);
     let chunks = Chunks::read(bytes)?;
 
-    let mut atoms = chunks::atoms(chunks.require("AtU8")?)?;
-    if atoms.is_empty() {
+    let mut atoms = chunks::atoms(chunks.require("AtU8")?, &mut budget)?;
+    if atoms.text.is_empty() {
         return reject(LoadCode::Index, 0, "no module name atom");
     }
-    let atom_count = atoms.len() as u32;
+    let atom_count = atoms.text.len() as u32;
 
     fixed_chunks(&chunks)?;
     let literals = match chunks.get("LitT") {
@@ -113,15 +113,15 @@ pub(crate) fn load(bytes: &[u8], limits: LoadLimits) -> Result<Module, LoadError
             if size == 0 {
                 return unmodelled("an uncompressed LitT", at);
             }
-            let data = crate::zlib::inflate_stored(r.take(r.left())?, at)?;
+            let data = crate::zlib::inflate_stored(r.take(r.left())?, at, &mut budget)?;
             if data.len() != size {
                 return reject(LoadCode::Format, at, "LitT inflates to another size");
             }
-            etf::table(&data, at)?
+            etf::table(&data, at, &mut budget)?
         }
     };
 
-    let imports = imports(chunks.require("ImpT")?, &atoms)?;
+    let imports = imports(chunks.require("ImpT")?, &atoms.text, &mut budget)?;
 
     let mut r = chunks.require("Code")?;
     let header_at = r.offset();
@@ -139,12 +139,12 @@ pub(crate) fn load(bytes: &[u8], limits: LoadLimits) -> Result<Module, LoadError
         if u32::from(opcode) > max_opcode {
             return reject(LoadCode::Instruction, at, format!("opcode {opcode} is above the declared maximum"));
         }
-        code.push(insn);
-        offsets.push(at);
-        forms.push(decode::form_index(opcode).unwrap_or_default() as u8);
+        budget.push(&mut code, insn, at)?;
+        budget.push(&mut offsets, at, at)?;
+        budget.push(&mut forms, decode::form_index(opcode).unwrap_or_default() as u8, at)?;
     }
 
-    let functions = functions(&code, &offsets, &atoms)?;
+    let functions = functions(&code, &offsets, &atoms.text, &mut budget)?;
     if functions.len() != function_count as usize {
         return reject(LoadCode::Function, header_at, "the function count is wrong");
     }
@@ -156,44 +156,59 @@ pub(crate) fn load(bytes: &[u8], limits: LoadLimits) -> Result<Module, LoadError
             if n == 0 || n >= label_count {
                 return reject(LoadCode::Label, offsets[pc], format!("label {n} is outside the declared count"));
             }
+            budget.entry::<u32, usize>(offsets[pc])?;
             if labels.insert(n, pc).is_some() {
                 return reject(LoadCode::Label, offsets[pc], format!("label {n} is defined twice"));
             }
         }
     }
 
-    let entries: HashMap<usize, usize> = functions.iter().enumerate().map(|(i, f)| (f.entry(), i)).collect();
+    let mut entries: HashMap<usize, usize> = HashMap::new();
+    for (i, f) in functions.iter().enumerate() {
+        budget.entry::<usize, usize>(offsets[f.start])?;
+        entries.insert(f.entry(), i);
+    }
     for f in &functions {
         link(f, &mut code, &offsets, &labels, &entries, &functions, &imports)
-            .map_err(|e| e.in_function(&atoms[f.name as usize]))?;
+            .map_err(|e| e.in_function(&atoms.text[f.name as usize]))?;
     }
 
     let mut exports = HashMap::new();
     for (table, chunk) in [("ExpT", Some(chunks.require("ExpT")?)), ("LocT", chunks.get("LocT"))] {
         let Some(chunk) = chunk else { continue };
-        for ([name, arity, label], at) in chunks::triples(chunk)? {
+        for ([name, arity, label], at) in chunks::triples(chunk, &mut budget)? {
             let target = labels.get(&label).and_then(|pc| entries.get(pc));
             let Some(&i) = target.filter(|&&i| Some(functions[i].name + 1) == Some(name) && functions[i].arity == arity)
             else {
                 return reject(LoadCode::Function, at, format!("a {table} row does not name a function entry"));
             };
-            if table == "ExpT" && exports.insert((name - 1, arity), i).is_some() {
-                return reject(LoadCode::Function, at, "a function is exported twice");
+            if table == "ExpT" {
+                budget.entry::<(u32, u32), usize>(at)?;
+                if exports.insert((name - 1, arity), i).is_some() {
+                    return reject(LoadCode::Function, at, "a function is exported twice");
+                }
             }
         }
     }
 
     for extra in WELL_KNOWN {
-        if !atoms.iter().any(|a| a == extra) {
-            atoms.push(extra.to_string());
-        }
+        atoms.add(extra, &mut budget, 0)?;
     }
-    // A literal atom must exist at run time.
-    let mut pending: Vec<&Literal> = literals.iter().collect();
+    // A literal atom must exist at run time. An explicit stack, not recursion.
+    let mut pending: Vec<&Literal> = Vec::new();
+    for l in &literals {
+        budget.push(&mut pending, l, 0)?;
+    }
     while let Some(l) = pending.pop() {
         match l {
-            Literal::Atom(a) if !atoms.contains(a) => atoms.push(a.clone()),
-            Literal::List(items) => pending.extend(items),
+            Literal::Atom(a) => {
+                atoms.add(a, &mut budget, 0)?;
+            }
+            Literal::List(items) => {
+                for item in items {
+                    budget.push(&mut pending, item, 0)?;
+                }
+            }
             _ => {}
         }
     }
@@ -221,16 +236,16 @@ fn fixed_chunks(chunks: &Chunks<'_>) -> Result<(), LoadError> {
 }
 
 /// Every import must be in the shim table.
-fn imports(r: Reader<'_>, atoms: &[String]) -> Result<Vec<usize>, LoadError> {
+fn imports(r: Reader<'_>, atoms: &[String], budget: &mut Budget) -> Result<Vec<usize>, LoadError> {
     let mut all = Vec::new();
-    for ([module, name, arity], at) in chunks::triples(r)? {
+    for ([module, name, arity], at) in chunks::triples(r, budget)? {
         let atom = |i: u32| match (i as usize).checked_sub(1).and_then(|i| atoms.get(i)) {
             Some(a) => Ok(a.as_str()),
             None => reject(LoadCode::Index, at, format!("import atom {i} is not in the table")),
         };
         let (module, name) = (atom(module)?, atom(name)?);
         match shims::find(module, name, arity) {
-            Some(row) => all.push(row),
+            Some(row) => budget.push(&mut all, row, at)?,
             None => return unmodelled(format!("import {module}:{name}/{arity}"), at),
         }
     }
@@ -238,7 +253,12 @@ fn imports(r: Reader<'_>, atoms: &[String]) -> Result<Vec<usize>, LoadError> {
 }
 
 /// Split the code into functions and check the preamble of each.
-fn functions(code: &[Insn], offsets: &[usize], atoms: &[String]) -> Result<Vec<Function>, LoadError> {
+fn functions(
+    code: &[Insn],
+    offsets: &[usize],
+    atoms: &[String],
+    budget: &mut Budget,
+) -> Result<Vec<Function>, LoadError> {
     if code.last() != Some(&Insn::IntCodeEnd) || code.iter().filter(|i| **i == Insn::IntCodeEnd).count() != 1 {
         return reject(LoadCode::Function, 0, "the code must end with one int_code_end");
     }
@@ -260,6 +280,7 @@ fn functions(code: &[Insn], offsets: &[usize], atoms: &[String]) -> Result<Vec<F
         if arity > 255 {
             return reject(LoadCode::Arity, at, "arity above 255");
         }
+        budget.entry::<(u32, u32), ()>(at)?;
         if !seen.insert((function, arity)) {
             let name = &atoms[function as usize];
             return reject(LoadCode::Function, at, format!("{name}/{arity} is defined twice"));
@@ -273,7 +294,8 @@ fn functions(code: &[Insn], offsets: &[usize], atoms: &[String]) -> Result<Vec<F
                 return reject(LoadCode::Function, at, "an empty function");
             }
         }
-        all.push(Function { name: function, arity, start: pc - 1, end: code.len() - 1 });
+        let next = Function { name: function, arity, start: pc - 1, end: code.len() - 1 };
+        budget.push(&mut all, next, at)?;
     }
     if all.first().map(|f| f.start) != Some(0) {
         return reject(LoadCode::Function, 0, "code outside any function");

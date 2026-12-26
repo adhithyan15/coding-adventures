@@ -62,6 +62,13 @@ fn list(m: &mut Beam, items: &[i128], into: u32, live: u32) {
     }
 }
 
+/// `[1, 2 | 3]` in `x0`.
+fn improper(m: &mut Beam) {
+    m.op(TEST_HEAP, &[u(4), u(0)]);
+    m.op(PUT_LIST, &[i(2), i(3), x(0)]);
+    m.op(PUT_LIST, &[i(1), x(0), x(0)]);
+}
+
 fn text(m: &mut Beam, s: &str, into: u32, live: u32) {
     let items: Vec<i128> = s.bytes().map(i128::from).collect();
     list(m, &items, into, live);
@@ -246,6 +253,47 @@ cases! {
     sqrt_of_a_negative_is_badarith => case(Outcome::Fault(Fault::Badarith), |m| {
         m.op(MOVE, &[i(-1), x(0)]);
         m.ext("math", "sqrt", 1);
+        m.op(RETURN, &[]);
+    });
+
+    // -- where the model stops --------------------------------------------
+    trim_of_a_carriage_return_is_unmodelled => case(
+        Outcome::Unmodelled("string:trim of a carriage return".into()), |m| {
+        text(m, "\r\na", 0, 0);
+        let direction = m.a("leading");
+        m.op(MOVE, &[direction, x(1)]);
+        text(m, "\r", 2, 2);
+        m.ext("string", "trim", 3);
+        m.op(RETURN, &[]);
+    });
+    split_at_a_carriage_return_is_unmodelled => case(
+        Outcome::Unmodelled("string:split at a carriage return".into()), |m| {
+        text(m, "a\r\n", 0, 0);
+        text(m, "\r", 1, 1);
+        m.ext("string", "split", 2);
+        m.op(RETURN, &[]);
+    });
+    // `lists:sublist/3` walks lazily, as OTP's source does.
+    sublist_past_an_empty_list_ignores_the_length => case(Outcome::Returned(Value::Nil), |m| {
+        m.op(MOVE, &[nil(), x(0)]);
+        m.op(MOVE, &[i(2), x(1)]);
+        m.op(MOVE, &[i(-1), x(2)]);
+        m.ext("lists", "sublist", 3);
+        m.op(RETURN, &[]);
+    });
+    sublist_stops_before_an_improper_tail => case(returns(2), |m| {
+        improper(m);
+        m.op(MOVE, &[i(1), x(1)]);
+        m.op(MOVE, &[i(2), x(2)]);
+        m.ext("lists", "sublist", 3);
+        m.bif("length", 1, &[x(0)], x(0));
+        m.op(RETURN, &[]);
+    });
+    sublist_into_an_improper_tail_is_an_error => case(Outcome::Fault(Fault::FunctionClause), |m| {
+        improper(m);
+        m.op(MOVE, &[i(1), x(1)]);
+        m.op(MOVE, &[i(3), x(2)]);
+        m.ext("lists", "sublist", 3);
         m.op(RETURN, &[]);
     });
 

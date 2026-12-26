@@ -52,6 +52,8 @@ impl Heap {
                 }
                 (Term::Tuple(x), Term::Tuple(y)) => {
                     let (x, y) = (&self.tuples[x as usize], &self.tuples[y as usize]);
+                    // Queueing the pairs is work of its own.
+                    *steps = steps.checked_sub(x.len() as u64).ok_or(Incomparable::Steps)?;
                     todo.extend(x.iter().copied().zip(y.iter().copied()));
                     x.len() == y.len()
                 }

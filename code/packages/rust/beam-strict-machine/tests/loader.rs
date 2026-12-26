@@ -76,6 +76,14 @@ fn indices_must_be_in_their_tables() {
 }
 
 #[test]
+fn a_literal_index_must_be_a_u_term() {
+    // `x(0)`, and another literal header, where the index should be.
+    for inner in [0x03, 0x47] {
+        refuses(LoadCode::Instruction, |m| m.op(MOVE, &[Op(vec![0x47, inner, 0x00]), x(0)]));
+    }
+}
+
+#[test]
 fn unknown_things_are_unmodelled_not_skipped() {
     assert_eq!(unmodelled(&main0(|m| m.op(5, &[]))), "opcode 5");
     assert_eq!(unmodelled(&main0(|m| {
@@ -315,6 +323,7 @@ fn damaged_input_never_panics() {
     m.op(RETURN, &[]);
     let good = m.bytes();
     assert!(load(&good).is_ok());
+    deep_inputs_are_refused_not_overflowed();
     for cut in 0..good.len() {
         assert!(load(&good[..cut]).is_err(), "cut at {cut}");
     }
@@ -329,4 +338,48 @@ fn damaged_input_never_panics() {
             }
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// Depth: no input may set how deep the loader recurses (SM06)
+// ---------------------------------------------------------------------------
+
+/// `0x47` is "extended operand 4", a literal, whose index follows. A chain of
+/// them once recursed once per byte.
+fn literal_header_chain(length: usize) -> Vec<u8> {
+    main0(|m| m.op(MOVE, &[Op(vec![0x47; length]), x(0)]))
+}
+
+/// `[[[[ ... ]]]]`, `levels` deep, as the module's one literal.
+fn nested_list_literal(levels: usize) -> Vec<u8> {
+    let mut term = [108, 0, 0, 0, 1].repeat(levels);
+    term.extend(std::iter::repeat_n(106, levels + 1));
+    main0(|m| {
+        let deep = m.literal(&term);
+        m.op(MOVE, &[deep, x(0)]);
+        m.op(RETURN, &[]);
+    })
+}
+
+/// Load both on a stack far smaller than either depth. Run as a child process:
+/// a stack overflow aborts the whole process, so only a parent can report it.
+#[test]
+#[ignore = "a child process of damaged_input_never_panics"]
+fn loads_deep_inputs_on_a_small_stack() {
+    let worker = std::thread::Builder::new().stack_size(256 << 10).spawn(|| {
+        assert_eq!(rejected(&literal_header_chain(4 << 20)), LoadCode::Instruction);
+        assert_eq!(unmodelled(&nested_list_literal(200_000)), "a deeply nested literal");
+    });
+    worker.expect("spawn").join().expect("the loader panicked");
+}
+
+fn deep_inputs_are_refused_not_overflowed() {
+    let out = std::process::Command::new(std::env::current_exe().expect("test binary"))
+        .args(["--exact", "loads_deep_inputs_on_a_small_stack", "--ignored"])
+        .output()
+        .expect("child");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{}: {stdout}{}", out.status, String::from_utf8_lossy(&out.stderr));
+    // The child must have run its test, or success would prove nothing.
+    assert!(stdout.contains("1 passed"), "{stdout}");
 }
