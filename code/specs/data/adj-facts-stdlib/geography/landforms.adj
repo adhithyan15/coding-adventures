@@ -15,11 +15,12 @@
 %     ? landform_description(canyon, $Desc)      % deep_narrow
 %
 % This is a native `table` (ADJ-TABLES RS-5): each `row` lowers to a ground
-% relation `landform_description(landform, description)` carrying the table's
-% citation, so the lookup above is the ordinary SLD binding query — the engine
-% returns the descriptor WITH its source, on the CPU, with zero model calls, and
-% abstains on a word that is not one of these landforms (it never invents a
-% descriptor).
+% relation `landform_description(landform, description)` carrying the
+% provenance that row states in its own `{ … }` block, and the envelope's for
+% whatever the row does not state, so the lookup above is the ordinary SLD
+% binding query — the engine returns the descriptor WITH its source, on the
+% CPU, with zero model calls, and abstains on a word that is not one of these
+% landforms (it never invents a descriptor).
 %
 % Each common landform and the short defining descriptor the source states for
 % it, as a little truth table:

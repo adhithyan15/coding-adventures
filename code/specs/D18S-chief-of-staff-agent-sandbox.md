@@ -176,7 +176,9 @@ feature: a clear rejection at sign time instead of an opaque `EPERM` at runtime.
 
 Every agent is launched with no network, no filesystem, no subprocess
 execution, no FFI or dynamic loading, and no environment inheritance, except
-what S-I6 grants explicitly.
+what S-I6 grants explicitly. The deny-all does **not** cover randomness, the
+clock or threads: every agent has all three, whatever its manifest says
+(S-P1a).
 
 The design makes this cheap: because capabilities are exercised by asking the
 broker, the sandbox never has to express "allow reading this path" in OS terms.
@@ -502,7 +504,8 @@ anywhere without these preconditions.
 ### S-I6 — capabilities are brokered by default; direct grants are opt-in and bounded
 
 A declared capability defaults to **brokered**: denied at the OS level,
-available only by asking. A capability may be promoted to a **direct grant**
+available only by asking. (`rand`, `time` and `thread` are the recorded
+exception: they are **ambient**, S-P1a.) A capability may be promoted to a **direct grant**
 only where the OS can enforce it narrowly and a measurement justifies it —
 brokering per-read over a large data directory is the motivating case.
 
@@ -918,14 +921,23 @@ is not a boundary; that is the S-B1 error this spec exists to prevent.
 ### S-P1 — every capability maps to a primitive with an honest coverage label
 
 `capability-os-sandbox` lowers manifests into per-platform plans labelled
-`direct`, `brokered`, `launch_time`, or `unsupported`. (`advisory` exists to
-be refused: S-P2.) Those labels are load-bearing and are never rounded up.
+`direct`, `brokered`, `launch_time`, `ambient`, or `unsupported`. (`advisory`
+exists to be refused: S-P2.) Those labels are load-bearing and are never
+rounded up.
+
+| Label | What it claims |
+|---|---|
+| `direct` | a kernel primitive names the exact declared target |
+| `brokered` | the base denies the operation; a broker performs it after checking the manifest |
+| `launch_time` | the boundary is set when the process is spawned |
+| `ambient` | **no claim**: the base sandbox grants it to every agent, declared or not (S-P1a) |
+| `unsupported` | the platform cannot enforce it; the launch fails (S-P3) |
 
 | Platform | Primitives | Privilege | Floor |
 |---|---|---|---|
 | **OpenBSD** | `pledge`, `unveil`, `fd_inheritance` | none | 5.9 / 6.4 |
 | **FreeBSD** | Capsicum `capability_mode`, `cap_rights`, `fd_rights`; jail `rctl`, `vnet_firewall` | none | **11+** |
-| **Linux** | `seccomp` (process, clock, brokered resolver), `landlock.path_beneath`, `fd_table` | none | 3.5 seccomp; Landlock ABI-negotiated |
+| **Linux** | `seccomp` (process, brokered resolver; clock, entropy and threads are ambient, S-P1a), `landlock.path_beneath`, `fd_table` | none | 3.5 seccomp; Landlock ABI-negotiated |
 | **Linux, privileged mode only** | `mount_namespace`, `cgroup_bpf.sock_addr` | `CAP_BPF`/`CAP_NET_ADMIN`, cgroup delegation | — |
 | **macOS** | `seatbelt.profile`, `posix_spawn.file_actions`, env allowlist | none | 10.5+ |
 | **Windows** | AppContainer ACL and network capability, `restricted_token`, `job_object`, `process_mitigation.dll_policy`, `handle_inheritance` | none for AppContainer | 8+ |
@@ -1009,6 +1021,77 @@ on failure.** `ENOSYS` from `cap_enter` on a kernel without `options
 CAPABILITIES`, `EOPNOTSUPP` from `landlock_create_ruleset`, and `EINVAL` from
 `seccomp` are launch failures under S-P3, never warnings. An unchecked return
 leaves the process entirely unsandboxed while the plan reports success.
+
+### S-P1a — randomness, the clock and threads are ambient in the base sandbox
+
+**Recorded exception (#22161, #22549).** `rand:read`, `time:read`,
+`time:sleep`, `thread:spawn` and `thread:message` are not enforced per
+capability. They are lowered to `ambient` on every platform, Portable
+included, under the primitives `<os>.base.ambient_entropy`,
+`<os>.base.ambient_clock` and `<os>.base.ambient_threads`. Every agent has
+them, with or without the capability:
+
+| Platform | What the base grants every agent |
+|---|---|
+| Linux | seccomp allows `getrandom`, `clock_gettime`, `clock_getres`, `gettimeofday`, `nanosleep`, `clock_nanosleep`, `clone` with `CLONE_THREAD` and `futex` (`clone3` answers `ENOSYS`, so libc falls back to `clone`); Landlock grants read of `/dev/urandom` |
+| macOS | Seatbelt allows reading `/dev/urandom` and `/dev/random`; it does not mediate the clock, `getentropy` or thread creation |
+| Windows, FreeBSD, OpenBSD | AppContainer (and a job that limits processes, not threads), Capsicum capability mode and `pledge("stdio")` all leave randomness, the clock and threads available |
+
+An earlier draft of the lowering labelled these `brokered` ("the broker serves
+entropy", "the broker answers them"). That was false: no applier denied them,
+so no broker was ever in the path.
+
+**Why they stay granted.**
+
+- Rust std, libc and the dynamic loader call `getrandom` at start and at
+  run time (hash map seeds, allocator hardening). A program without it does
+  not run.
+- The same is true of the clock. On Linux most clock reads are answered by
+  the vDSO with no syscall at all, so a seccomp filter cannot see them, and
+  CPU instructions such as `rdtsc` and `rdrand` are outside any syscall
+  filter.
+
+- Rust std and most language runtimes create threads, so withholding thread
+  creation from agents that declare none is not practical. No primitive could
+  scope a thread to a declared role either: a role is a name inside the
+  agent's own address space.
+
+Threads were first lowered to `unsupported`. Since the Linux base allowed
+`clone(CLONE_THREAD)` to every agent regardless, that refused only the
+manifest that *declared* a thread role, and left one that declared none no
+more confined (#22549).
+
+**What the label means.** A manifest that declares `rand:read`, `time:*` or
+`thread:*` is accurate, and it launches: `launch_preconditions` accepts an `ambient`
+rule. The rule restricts nothing and grants nothing the agent did not already
+have. A summary counts it in `ambient_rules`, never as brokered or native
+enforcement.
+
+**The D21 consequence.** D21 gives `rand`, `time` and `thread` capabilities so that a
+simulated host can control every source of nondeterminism. The kernel sandbox
+does not deliver that. **The absence of a `rand`, `time` or `thread`
+capability does not make an agent deterministic, replayable or
+single-threaded**, and no consumer may infer it from
+a manifest or from a sandbox plan. If determinism is ever required it needs a
+separate mechanism: for example, code reaching clocks and entropy only through
+its generated capability interface, with brokered implementations behind it
+(#22142), backed by build-time checks against direct use.
+
+`ambient` here describes the D18S agent sandbox only. A stricter boundary may
+still enforce one of these classes: the VER08b runtime gate denies `clone`
+unless a thread role is declared and its caller accepts the coarse mapping.
+
+**The rule that keeps this honest.** A capability class other than `fs` may be
+labelled `brokered` only if the base filter gives every agent no syscall and no
+file path that performs it. `fs` is the exception: the base already lets every
+agent read the runtime library trees and a few fixed device files
+(`LIBRARY_DIRECTORIES` and `BASE_FILES` on Linux), so an `fs:read` grant inside
+those paths adds nothing beyond the base. On Linux and macOS a test pins the
+base grants to the classes labelled `ambient` (Linux: entropy, clock and
+threads, by running the seccomp program; macOS: by reading the profile). For
+Windows, FreeBSD and OpenBSD a test pins the modelled `BasePolicy` primitive
+list and the labels, and on Windows that the applier accepts an ambient rule;
+none of those tests observes what the OS itself permits.
 
 ### S-P2 — advisory coverage is not a grant
 
@@ -1163,7 +1246,11 @@ through S-I3 before two weeks are spent on Windows.
      - All `net:*` grants are brokered. No unprivileged primitive scopes a
        socket or a lookup to one host.
      - A wildcard or glob target is brokered.
-     - Time grants are brokered too.
+     - `rand` and `time` grants are `ambient`: the base grants them to every
+       agent, so no rule restricts them (S-P1a, #22161). P2.1 first labelled
+       them brokered, which no applier made true.
+     - `thread` grants are `ambient` for the same reason (S-P1a, #22549).
+       They were first `unsupported`, while the Linux base allowed threads.
    - What stays `Direct` is exact-path filesystem rules: Landlock, Seatbelt
      literals, AppContainer ACLs, Capsicum and unveil. The Linux applier must
      probe the Landlock ABI and refuse the launch when the kernel cannot
@@ -1516,9 +1603,17 @@ through S-I3 before two weeks are spent on Windows.
          sandbox denies agents process creation in the first place. Joining
          the reader is bounded at 2 s;
        - a host still `Starting` when the bootstrap timeout has passed is
-         ended.
+         ended. That one deadline runs from the spawn and covers both the
+         host's hello and its Ready (issue 22138).
      - Length bounds already exist on every frame and field, and are
        unchanged.
+     - The request budget does not bound the CPU a host can cost: heartbeats
+       are not requests, and a refusal is still a decryption and an
+       encryption. Since issue 22506 every frame is also charged to a frame
+       budget (256 at once, 128 a second), and the host's pump waits, rather
+       than refusing, until it has a token. D18R (**Frame budget**) describes
+       it. It supersedes the 64-records-per-`refresh` bound above, which went
+       when the pump took over from `refresh`.
    - **P2.6c, beneath-resolution (S-K5).** It lives in
      `chief-of-staff-broker-roots`. No brokered `fs:*` operation exists
      yet; when one does, it must go through this crate.
@@ -1670,6 +1765,46 @@ through S-I3 before two weeks are spent on Windows.
        re-encryption.
      - A commit that fails is followed by an `abandon` for the same
        sequence.
+     - **The abandon can fail too**, often for the same reason as the
+       commit (a full disk, a locked file). Nobody would then give the
+       reservation back until the broker was replaced, and every later
+       publish on the channel would be refused as `PendingAppend`. So:
+       - The broker reads the abandon's answer. If it was refused, the
+         request answers `Unavailable` ("try again"), whatever failed
+         first. A reply to some other callback is fatal.
+       - The broker is not trusted to recover, and is not ended for this.
+         When the daemon receives a request's `Response`, it gives back
+         any reservation that request left open. It does this before the
+         host sees the response. If storage still refuses, it remembers
+         the reservation and tries again before and after each later
+         request. The channel is refused until storage heals, and then
+         works again.
+       - The same happens when a request ends with no `Response`: the
+         broker exits, stalls past its deadline, sends a bad frame or makes
+         a violating callback. When the relay ends, for any reason, it
+         notes the request in flight and makes one more pass. No callback
+         is served by then, so a broker not yet killed cannot commit. The
+         relay reports its end first, so a slow store does not delay the
+         kill, and is joined only after the pass.
+       - The memory is bounded: 64 message ids per channel, grouped by
+         channel, with one state read per channel per pass. Past the cap
+         the oldest is forgotten, and the abandon at the next launch
+         covers it.
+       - The daemon remembers the message id it minted, not the sequence.
+         So it also finds a reservation whose write landed but reported an
+         error. It abandons the pending header only if that header carries
+         this id: never another broker's reservation.
+       - Once a request has asked to abandon, it can never commit, even if
+         the abandon was refused. Only the abandon may be repeated. No
+         later request can commit the old header either: a commit needs a
+         reservation made in its own request.
+       - The abandon at the next launch, below, covers whatever the last
+         pass could not. The daemon does not rely on it alone, because a
+         restart policy may never launch another broker.
+
+       Rejected: ending the broker on a refused abandon. The abandon at
+       launch would hit the same storage fault, and a passing hiccup would
+       cost the agent its broker and host.
      - Killing a broker between `reserve` and `commit` would leave the
        channel stuck behind the pending header. So, before a new broker
        serves an agent, the daemon abandons any pending reservation on
@@ -1717,8 +1852,9 @@ through S-I3 before two weeks are spent on Windows.
      - the binding, re-resolved on every callback, still names the
        channel, so unwiring a pipeline revokes a running broker;
      - the request has callbacks left in its budget (16). A Publish gets at
-       most one `ReserveAppend`, followed by one `CommitAppend` or one
-       `AbandonAppend`, so a budget cannot be spent looping reservations.
+       most one `ReserveAppend`, followed by at most one `CommitAppend`,
+       and `AbandonAppend` if that fails or is never made, so a budget
+       cannot be spent looping reservations.
 
      `ReadReceiverPage` returns the receiver's grants for every epoch in the
      page along with the messages. So Receive needs no separate grant
@@ -1819,6 +1955,9 @@ through S-I3 before two weeks are spent on Windows.
         the building:
         - The channel store gained `abandon_pending_at(sequence)`, so an
           abandon gives back only the reservation it names.
+        - The in-process path (no `[hosts.broker]`) publishes with the store's
+          one-call append, which settles its own reservation when the commit
+          fails (D18P, "One-call append").
         - A second acknowledgement of the same message is refused, as the
           old dispatcher refused it, because its receipt is gone once
           acknowledged.
@@ -1827,7 +1966,9 @@ through S-I3 before two weeks are spent on Windows.
           fit one frame.
         - A refused commit may be abandoned within the same request, so a
           failed publish does not leave the channel stuck until the broker
-          is replaced.
+          is replaced. A refused abandon is covered by the daemon (above;
+          issue #22151). The first build ignored it, and also let a commit
+          follow a refused abandon.
      2. **P2.6d-2:** the supervisor launches a broker per agent, by digest,
         and routes the channel operations to it. Pending reservations are
         abandoned at launch. `ExactChannelKeyAuthority` leaves the daemon
@@ -1866,6 +2007,10 @@ through S-I3 before two weeks are spent on Windows.
             broker. The relay only queues writes to the broker, to a
             writer thread, so a broker that stops reading is caught by
             the deadline rather than holding the relay.
+          - `VerifiedExecutable` takes an optional **read gate** (issue
+            22659), asked before each read it makes while hashing. It can
+            delay or fail a read and never sees or supplies bytes, so it
+            cannot make a binary pass. Tests use it to stall the hash.
           - Residuals, recorded:
             - The `Ready` check cannot see a wrong *channel master key*:
               it has no public half. A broker with a wrong one publishes
@@ -1882,7 +2027,11 @@ through S-I3 before two weeks are spent on Windows.
               the system's.
 
         **2b, supervisor wiring, behind `[hosts.broker]`.**
-        - The broker launches before its host. The host's end ends the
+        - The broker is verified and launched on its relay's thread, off the
+          daemon's control-plane lock (issue 22659), and the supervisor does
+          not wait for it or for its Ready (issue 22645): the host's process
+          is spawned at once and is offered its secure channel only after
+          Ready has passed (D18R). The host's end ends the
           broker; the broker's end, or a violation, ends the host. Both are
           killed and reaped.
         - At most one live broker per agent: a relaunch waits until the old
@@ -1897,7 +2046,10 @@ through S-I3 before two weeks are spent on Windows.
           digest is the trust anchor, so a table without one is refused.
           The daemon verifies the binary at startup, so a wrong one stops
           the daemon rather than every launch. The launcher verifies it
-          again before each launch, through the descriptor it executes.
+          again before each launch, through the descriptor it executes, on the
+          thread that then executes it (issue 22659). The hash is not cached:
+          the open descriptor fixes *which* file runs, not its bytes, which
+          root or the daemon's user could rewrite in place after startup.
         - The broker's key table is `[data_plane] channel_keys`, slot for
           slot. The daemon opens none of those files for the broker: the
           launcher opens one agent's files when it launches that agent's
@@ -2079,6 +2231,51 @@ through S-I3 before two weeks are spent on Windows.
         holds the supervisor: another host's requests and heartbeats are
         served meanwhile (tested with a dispatcher that blocks until
         released).
+
+        **Tool deadlines (#22545).** A tool handler is synchronous and
+        cannot be stopped from outside, so a hung one used to hold its
+        host's dispatch worker for ever. The daemon, the application
+        boundary that may own threads, enforces each tool's timeout:
+        - **Deadline.** Every model-tool call, smart-home and agent tools
+          alike, carries `deadline_at = requested_at + timeout_seconds *
+          1000` (saturating, Unix ms). A definition with no
+          `timeout_seconds` gets 60 s, which is above every timeout declared
+          by a tool the daemon offers (the longest is `net.fetch`'s 45 s).
+          Handlers see it as `ToolExecutionContext::deadline_at`, and
+          `net.fetch` takes the earlier of it and its own 45 s (D18V V-R5).
+        - **Bounded pool.** The call runs on one of a fixed number of tool
+          workers, shared by all hosts: `[data_plane] tool_workers`, 16 by
+          default, 1 to 256. The dispatch worker waits for it no longer than
+          the timeout.
+        - **Abandoned results.** A call still running at its deadline is
+          answered `ToolTimeout` (`details.reason = "deadline_exceeded"`).
+          The handler keeps running and what it returns is dropped, never
+          delivered. Its worker rejoins the pool when it returns.
+        - **Refusal when full.** With every worker busy, a new call is
+          refused at once and never run: `ToolConflict`
+          (`details.reason = "tool_workers_busy"`), the kind already used
+          when a bounded resource such as the lease table is full. Not
+          `ToolTimeout`, which would leave open whether the call happened.
+          Nothing is queued and no thread is added.
+        - **Panics.** A handler that panics gives the host an internal
+          failure for that call, and the worker survives. (The host is no
+          longer ended for it: the panic is no longer on its dispatch
+          worker.)
+
+        **Residuals, recorded.**
+        - `ToolTimeout` does not mean nothing happened. A call with side
+          effects may complete after it, and records its handler writes
+          itself (the smart-home authorization audit) then show the late
+          outcome.
+        - `CancellationToken` is a plain copied flag that nothing outside
+          the handler can set, so a timed-out handler is not asked to stop.
+        - The system DNS lookup in `net.fetch` cannot be interrupted. The
+          caller gets its answer on time, but a hung resolver keeps one tool
+          worker occupied until the operating system gives up.
+        - The pool has no per-host share. One host whose calls hang can fill
+          it, after which every host's tool calls are refused until a
+          handler returns. The same holds for handlers queued on one lock,
+          such as the smart-home controller's.
 7. **macOS Seatbelt** (Tier A). macOS has none of the three things the
    Linux applier (steps 4 and 5) is built on:
    - there is no `execveat`, so every exec is by path;

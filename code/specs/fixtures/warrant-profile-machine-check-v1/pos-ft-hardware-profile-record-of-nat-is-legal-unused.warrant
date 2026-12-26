@@ -1,0 +1,5 @@
+-- expect: ok
+-- row: VER04y 3.2 in any other position a record of Nat is still legal in a hardware document
+warrant t v1 profile hardware
+  record Bad1(x: Nat)
+  model f(b: Bad1) -> Nat = b.x

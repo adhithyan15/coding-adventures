@@ -1,0 +1,11 @@
+-- expect: ok
+-- row: VER04y 4.3 state: Bool is a hardware value
+warrant t v1 profile machine
+  record I(x: Bits<4>)
+  model b_init(s: Bool) -> Bool = not s
+  model b_step(s: Bool, e: I) -> Bool = not s
+  machine M:
+    state Bool
+    inputs I
+    init b_init
+    step b_step

@@ -92,6 +92,41 @@ export class SpecError extends CliBuilderError {
   }
 }
 
+/** Which of the contract's three size refusals a `SpecLimitError` is. */
+export type SpecLimitCode = "SPEC_TOO_LARGE" | "SPEC_TOO_DEEP" | "SPEC_LIMIT_EXCEEDED";
+
+/**
+ * A spec that is too big, too deep, or has too much of something. It is a
+ * `SpecError`, with the machine-readable `code` and the name of the limit
+ * (see limits.ts) that a caller would raise.
+ */
+export class SpecLimitError extends SpecError {
+  public readonly code: SpecLimitCode;
+  public readonly limit: string;
+
+  constructor(code: SpecLimitCode, limit: string, message: string) {
+    super(message);
+    this.name = "SpecLimitError";
+    this.code = code;
+    this.limit = limit;
+    Object.setPrototypeOf(this, new.target.prototype);
+  }
+}
+
+/**
+ * A spec string holding a character a terminal would obey (text-safety.ts).
+ * The message names the place and the code point, never the string.
+ */
+export class SpecUnsafeTextError extends SpecError {
+  public readonly code = "SPEC_UNSAFE_TEXT";
+
+  constructor(message: string) {
+    super(message);
+    this.name = "SpecUnsafeTextError";
+    Object.setPrototypeOf(this, new.target.prototype);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // ParseError — one entry in the error list
 // ---------------------------------------------------------------------------
@@ -116,6 +151,11 @@ export class SpecError extends CliBuilderError {
  * - `suggestion` — Optional corrective hint, e.g., a fuzzy match for a
  *   typo'd flag name. Only present when the library can make a useful guess.
  *
+ * - `value` — What the person typed, when the error is about something they
+ *   typed. It is raw: it may be a password, and may hold control characters,
+ *   so a consumer that shows or logs it decides how (CWE-209, CWE-150). No
+ *   `message` contains a typed value.
+ *
  * - `context` — The `command_path` at the point where the error was detected,
  *   e.g., `["git", "remote", "add"]`. Helps the user understand which
  *   subcommand's rules triggered the error.
@@ -137,6 +177,8 @@ export interface ParseError {
   readonly message: string;
   /** Optional fuzzy-match suggestion or corrective hint. */
   readonly suggestion?: string;
+  /** What was typed, raw and unescaped. Never part of `message`. */
+  readonly value?: string;
   /** The command_path where this error was detected. */
   readonly context: string[];
 }
@@ -168,20 +210,28 @@ export interface ParseError {
  * ```
  */
 export class ParseErrors extends CliBuilderError {
-  /** All errors collected during this parse attempt. */
+  /**
+   * The errors collected during this parse attempt, at most
+   * `Limits.maxDiagnostics` of them.
+   */
   public readonly errors: ParseError[];
 
-  constructor(errors: ParseError[]) {
+  /** True when more errors were found than `errors` holds. */
+  public readonly truncated: boolean;
+
+  constructor(errors: ParseError[], truncated = false) {
     // Build a combined message so that the Error.message property is useful
     // even if the caller doesn't inspect the individual errors.
     const summary =
       errors.length === 1
         ? errors[0].message
         : `${errors.length} parse errors:\n` +
-          errors.map((e) => `  - ${e.message}`).join("\n");
+          errors.map((e) => `  - ${e.message}`).join("\n") +
+          (truncated ? "\n  (more errors are not shown)" : "");
     super(summary);
     this.name = "ParseErrors";
     this.errors = errors;
+    this.truncated = truncated;
     Object.setPrototypeOf(this, new.target.prototype);
   }
 }

@@ -3,5 +3,5 @@
   "version": 1,
   "package": "typescript/fuzz",
   "capabilities": [],
-  "justification": "Pure computation. No filesystem, network, process, or environment access needed."
+  "justification": "Pure computation. No filesystem, network, process, or environment access needed by the library. The test-only gate entry tests/coverage_gate.mjs reads src/ and the lcov report."
 }

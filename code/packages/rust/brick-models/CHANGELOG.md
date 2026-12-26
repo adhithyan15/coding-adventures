@@ -22,3 +22,16 @@
 - Round 3: `conform` reads this manifest header by header (tables allow-listed to `package`,
   `dependencies`, `dev-dependencies`, `lints`), refuses a `build.rs` at the crate root and requires
   `src` and `src/models` to be real directories.
+
+## Unreleased (B14, #21575)
+
+- `models::vga_timing`: `VgaModel`, `Fault` (five sabotages), `Params`/`Axis`, `native(p)`, the state
+  machine (`machine_pins`, `machine_next`), the closed form (`frame_pins`, `shape`),
+  `check_sequence`, `VgaRst`, `VgaInRange`, `FILES`.  New `tests/test_vga_timing.rs`.
+
+### B14 round 2
+
+- `frame_pins` is written from the raw lengths (no `Axis` helper); `check_sequence` also reads the
+  front porch, sync length, back porch and picture length off the machine's waveform on both axes
+  (`AxisTrace`); `Fault::OutOfRangeNoWrap`; `Fault::LineEndEarly` now raises `line_end` one clock
+  early and not on the last clock; `debug_assert!(p.check().is_ok())` at the public entry points.

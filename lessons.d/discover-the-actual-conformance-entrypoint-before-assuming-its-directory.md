@@ -30,3 +30,16 @@ tracked specification is `D21d-snapshot-read-type-artifacts.md`. The read-only
 command exited2; no edit or validation depended on that missing read. Discover
 the actual tracked spec path before opening it, even when its identifier is
 known. Repeat the intended contract read using the returned complete name.
+
+D21l preparation then guessed a boundary JSON location and a Go buildinputs
+glob from conceptual names; both were nonexistent and the read exited2. No
+mutation or validation depended on it. A full tracked-path inventory found the
+actual fixture boundary and D21e contract, which were then read successfully.
+Treat the full path inventory as the prerequisite for every follow-up operand,
+including paths whose subsystem or display name is already familiar.
+
+During D21m review, a batched read used a guessed boundary_history test name
+after the changed-path inventory had already listed boundary_narratives. The
+missing-file read exited1 after source/stat inspection, with no mutation or
+test run. Use the exact discovered test filename for the remaining review;
+a familiar descriptive synonym is not an executable path.

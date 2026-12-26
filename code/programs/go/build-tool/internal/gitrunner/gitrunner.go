@@ -22,6 +22,8 @@
 // The build tool's other git commands (the BUILD-front -G pass, the CI
 // workflow patch and the ls-files validators) still go through
 // internal/gitexec, because the port has no neutral question for them yet.
+// They run the same absolute program, with the same environment built from
+// nothing, that main resolves once and passes to both (issue #22197).
 //
 // # The Runner contract, clause by clause
 //

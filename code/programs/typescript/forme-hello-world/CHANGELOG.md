@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Security
+
+- Refreshed the lockfile's record of the linked `forme-render-static` package to
+  `parse5` `^8.1.1` (was the stale `^7.3.0`), with npm 11.13.0. No installed
+  dependency changes.
+
 ### Changed
 
 - Migrated off Vitest onto Node's built-in test runner plus

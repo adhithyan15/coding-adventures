@@ -74,7 +74,7 @@ const ALL_TOOLCHAINS = [
 ];
 
 function toolchainForLanguage(language: string): string {
-  if (language === "wasm") {
+  if (language === "wasm" || language === "adj") {
     return "rust";
   }
   if (language === "csharp" || language === "fsharp" || language === "dotnet") {

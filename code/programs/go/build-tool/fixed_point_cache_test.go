@@ -225,6 +225,11 @@ func copyFixedPointReaderInputs(t *testing.T, repositoryRoot, root string) {
 	t.Helper()
 	inputs := append(append(append(append([]string{}, fixedPointInputPaths...), fixedPointReporterInputs...), fixedPointWarrantIRInputs...), warrantAssurancePaths...)
 	inputs = append(inputs, caAssuranceCompileInputPaths...)
+	// The reporter hashes its whole external closure (#22678). The lane package
+	// directories themselves are left out: only their hashed files and trees are
+	// needed, and a developer checkout may hold .venv or node_modules there.
+	inputs = append(inputs, caAssuranceReporterFileInputs()...)
+	inputs = append(inputs, caAssuranceReporterTreeInputs()...)
 	// Cache-plan subprocess fixtures now include the real Warrant provider as a
 	// prerequisite. Its typed external trees must exist in the synthetic repo
 	// root so the production package hasher can exercise the declared closure.
@@ -247,6 +252,25 @@ func copyFixedPointReaderInputs(t *testing.T, repositoryRoot, root string) {
 		}
 		seen[input] = true
 		copyFixedPointFixturePath(t, repositoryRoot, root, input)
+	}
+	// A lane's real BUILD and manifest declare dependencies the synthetic
+	// repository does not carry. Their bytes are only hash inputs here, so stub
+	// the ones this helper copied for the reporter.
+	stubs := map[string]string{
+		"BUILD": "echo lane-cache-probe\n", "BUILD_windows": "echo lane-cache-probe\n",
+		"package.json": "{}\n", "pyproject.toml": "",
+	}
+	for _, input := range caAssuranceReporterFileInputs() {
+		for _, lane := range caAssuranceLanePackages {
+			for name, stub := range stubs {
+				if input != lane+"/"+name {
+					continue
+				}
+				if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(input)), []byte(stub), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
 	}
 	readerInventory, err := discoverWarrantGrammarReaderInputs(repositoryRoot)
 	if err != nil {
@@ -276,12 +300,17 @@ func copyFixedPointReaderInputs(t *testing.T, repositoryRoot, root string) {
 
 func ensureFixedPointReaderPackages(t *testing.T, root string) {
 	t.Helper()
-	for _, packageName := range []string{"board-vm-client", "fixed-point", "ca-assurance-report", "warrant-ir", "warrant-grammar"} {
+	// The adopter crates the reporter reads get a stub package too: their real
+	// Cargo.toml was copied in as an input, and a crate with no BUILD fails
+	// repository validation.
+	packageNames := append([]string{"board-vm-client", "fixed-point", "ca-assurance-report", "warrant-ir", "warrant-grammar"}, caAssuranceAdopters...)
+	for _, packageName := range packageNames {
 		packageRoot := filepath.Join(root, "code/packages/rust", packageName)
 		if err := os.MkdirAll(packageRoot, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if packageName == "fixed-point" || !fixedPointFixtureFileExists(filepath.Join(packageRoot, "Cargo.toml")) {
+		if packageName == "fixed-point" || containsExactPath(caAssuranceAdopters, packageName) ||
+			!fixedPointFixtureFileExists(filepath.Join(packageRoot, "Cargo.toml")) {
 			contents := "[package]\nname = \"" + packageName + "\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"
 			if err := os.WriteFile(filepath.Join(packageRoot, "Cargo.toml"), []byte(contents), 0o644); err != nil {
 				t.Fatal(err)

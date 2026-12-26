@@ -50,10 +50,10 @@
 % inside `determiner-type.adj`'s own header (its truth table, "quote
 % (verbatim)" column, demonstrative_determiner row), from the SAME
 % Grammarly "What Are Determiners?" article that table already cites --
-% no new WebFetch, only a different schema decoding a part of that
-% already-verified quote. `trust consensus` -- the same tier the parent
-% table already carries (Grammarly is a reputable secondary reference,
-% not a primary standards body).
+% copied and not re-checked against the page at authoring; only the schema
+% differs, decoding a part of that already-verified quote. `trust consensus` --
+% the same tier the parent table already carries (Grammarly is a reputable
+% secondary reference, not a primary standards body).
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

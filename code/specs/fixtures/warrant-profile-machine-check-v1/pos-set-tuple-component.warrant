@@ -1,0 +1,4 @@
+-- expect: ok
+-- row: VER04y 3.5 set<0>(t, e)
+warrant t v1 profile hardware
+  model f(t: (Bits<4>, Bool), a: Bits<4>) -> (Bits<4>, Bool) = set<0>(t, a)

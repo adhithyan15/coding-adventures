@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- The BUILD fuzz passes are bounded by executions, not by a clock (#22702):
+  `FuzzChangeList` 300000x, `FuzzNewChangeSet` 150000x. Under Go 1.26.1 a
+  `-fuzztime` duration that expires can fail the run with `context deadline
+  exceeded` and no failing input. A failing input still fails the build.
+
 ### Changed
 
 - `Query`'s documentation now says what the shared point is when two

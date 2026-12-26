@@ -37,6 +37,7 @@
         "code/specs/SAFEX03-rust-checked-compilation.md",
         "code/specs/SAFEX04-rust-boolean-execution.md",
         "code/specs/SAFEX05-rust-language-evidence.md",
+        "code/specs/SAFEX09-source-bound-helper-receipts.md",
         "code/specs/SAFEX10-independent-source-language-oracle.md",
         "code/specs/SAFEX13-rust-compile-diagnostics.md",
         "code/specs/SAFEX14-rust-unicode-scalar-qualification.md",
@@ -690,20 +691,6 @@
         "typescript/forme-sandbox-linux"
       ],
       "paths": [
-        "code/specs/FM02-forme-plugin-host.md"
-      ]
-    },
-    "build-macos-os-suites": {
-      "scope": "step",
-      "description": "Suites that run only on macOS plus the Go capability analyzer tests whose temp-path and architecture checks are platform-sensitive.",
-      "packages": [
-        "typescript/forme-sandbox-core",
-        "typescript/forme-sandbox-macos",
-        "go/ca-capability-analyzer"
-      ],
-      "paths": [
-        "code/scripts/adj_stdlib_provenance.py",
-        "code/scripts/tests/test_adj_stdlib_provenance.py",
         "code/specs/FM02-forme-plugin-host.md"
       ]
     },

@@ -97,11 +97,15 @@
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================
 
+% The rule's `source` is the NASA page's framing sentence, the same one
+% `states-of-matter.adj` uses for its table (#15359). It names no single
+% state, because this rule joins whichever state a layer has; the sentence
+% about each state travels on that state's own row in the derivation.
 import "earth-layers.adj"
 import "../chemistry/states-of-matter.adj"
 
 rule { head: earth_layer_matter_behavior($Layer, $Behavior)
        when: has_state($Layer, $State), matter_state($State, $Behavior)
-       source "A solid holds its shape and the volume of a solid is fixed by the shape of the solid."
+       source "We call this property of matter the phase of the matter."
        locator "https://www.grc.nasa.gov/www/k-12/airplane/state.html"
        trust authoritative }

@@ -310,13 +310,13 @@ hashingSpec = describe "package hashing" $ do
         languageSourceInputRegistryValue `shouldBe` checked
         canonicalRegistryDigest checked `shouldBe` languageSourceInputRegistryDigest
         languageSourceInputRegistryDigest
-            `shouldBe` "dd4c5c02625d1ee106222b28fd1c3f44468804e927d153902f6d77e04453928b"
+            `shouldBe` "18d5d0d34389471f8830e93c6e9008b425e28eef6da3aaf885135c66c264ac25"
 
     it "makes every embedded registry language reachable from discovery" $ do
         let rules = registryLanguages languageSourceInputRegistry
             languages = map ruleLanguage rules
-        length languages `shouldBe` 23
-        length (Map.fromList [(language, ()) | language <- languages]) `shouldBe` 23
+        length languages `shouldBe` 24
+        length (Map.fromList [(language, ()) | language <- languages]) `shouldBe` 24
         forM_ languages $ \language ->
             inferLanguage ("code" </> "packages" </> language </> "demo")
                 `shouldBe` language

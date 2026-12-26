@@ -14,9 +14,10 @@
 
 use chief_of_staff_tool_api::{
     InMemoryToolRuntime, JsonSchema, PrivilegeTier as ToolPrivilegeTier, SchemaProperty,
-    ToolApiError, ToolCallError, ToolConcurrency, ToolDefinition, ToolErrorKind, ToolEventKind,
-    ToolExecutionContext, ToolHandlerOutput, ToolIdempotency, ToolInvocationRequest, ToolResult,
-    ToolSideEffects, ToolStability, ToolStreaming,
+    ToolApiError, ToolApprovalChallenge, ToolApprovalGrant, ToolCallError, ToolConcurrency,
+    ToolDefinition, ToolErrorKind, ToolEventKind, ToolExecutionContext, ToolHandlerOutput,
+    ToolIdempotency, ToolInvocationRequest, ToolPolicyProfile, ToolResult, ToolSideEffects,
+    ToolStability, ToolStreaming,
 };
 use coding_adventures_json_value::{JsonNumber, JsonValue};
 use smart_home_controller_runtime::{
@@ -32,7 +33,7 @@ use smart_home_core::{
     EventId, Health, IntegrationCatalogSummary, IntegrationId, MediaCommandType, Metadata,
     PrivilegeTier, ProtocolFamily, ProtocolIdentifier, RuntimeKind, Scene, SceneAction, SceneId,
     SceneScope, SmartHomeToolCatalogSummary, StateConfidence, StateDelta, StateSnapshot,
-    StateSource, Value, VaultRef,
+    StateSource, Value,
 };
 use smart_home_discovery::{
     DiscoveryPairingAction, DiscoveryPairingPlan, DiscoveryPairingPlanOptions,
@@ -231,17 +232,17 @@ use smart_home_runtime::{
     RuntimeCapabilityGrantSort, RuntimeClearDesiredStateToolOutput,
     RuntimeClearDesiredStateToolRequest, RuntimeCommandResultQuery, RuntimeCommandResultRecord,
     RuntimeCommandResultSort, RuntimeCommandResultSummary, RuntimeCommandToolRequest,
-    RuntimeCompletePairingToolOutput, RuntimeCompletePairingToolRequest, RuntimeDiscoverToolOutput,
-    RuntimeDiscoverToolRequest, RuntimeError, RuntimeEvent, RuntimeEventCheckpoint,
-    RuntimeEventDeliveryBatch, RuntimeEventDeliveryOptions, RuntimeEventDeliverySummary,
-    RuntimeEventFilter, RuntimeEventLogRecord, RuntimeEventLogSummary, RuntimeEventQuery,
-    RuntimeEventSort, RuntimePairBridgeToolOutput, RuntimePairBridgeToolRequest,
-    RuntimePairingPlanToolRequest, RuntimePairingSession, RuntimePairingSessionId,
-    RuntimePairingSessionInventorySummary, RuntimePairingSessionQuery, RuntimePairingSessionSort,
-    RuntimePendingWorkSummary, RuntimePollEventsToolOutput, RuntimePollEventsToolRequest,
-    RuntimeReadSnapshot, RuntimeReadToolOutput, RuntimeReadToolRequest,
-    RuntimeReportEventToolOutput, RuntimeReportEventToolRequest, RuntimeRoomQuery, RuntimeRoomSort,
-    RuntimeRoomSummary, RuntimeSetDesiredStateToolOutput, RuntimeSetDesiredStateToolRequest,
+    RuntimeCompletePairingToolOutput, RuntimeDiscoverToolOutput, RuntimeDiscoverToolRequest,
+    RuntimeError, RuntimeEvent, RuntimeEventCheckpoint, RuntimeEventDeliveryBatch,
+    RuntimeEventDeliveryOptions, RuntimeEventDeliverySummary, RuntimeEventFilter,
+    RuntimeEventLogRecord, RuntimeEventLogSummary, RuntimeEventQuery, RuntimeEventSort,
+    RuntimePairBridgeToolOutput, RuntimePairBridgeToolRequest, RuntimePairingPlanToolRequest,
+    RuntimePairingSession, RuntimePairingSessionId, RuntimePairingSessionInventorySummary,
+    RuntimePairingSessionQuery, RuntimePairingSessionSort, RuntimePendingWorkSummary,
+    RuntimePollEventsToolOutput, RuntimePollEventsToolRequest, RuntimeReadSnapshot,
+    RuntimeReadToolOutput, RuntimeReadToolRequest, RuntimeReportEventToolOutput,
+    RuntimeReportEventToolRequest, RuntimeRoomQuery, RuntimeRoomSort, RuntimeRoomSummary,
+    RuntimeSetDesiredStateToolOutput, RuntimeSetDesiredStateToolRequest,
     RuntimeSubscribeToolOutput, RuntimeSubscribeToolRequest, RuntimeSubscriptionBacklogStatus,
     RuntimeSubscriptionId, RuntimeSubscriptionInventorySummary, RuntimeSubscriptionQuery,
     RuntimeSubscriptionSnapshot, RuntimeSubscriptionSort, RuntimeSupervisionObservation,
@@ -254,6 +255,7 @@ use smart_home_runtime::{
 };
 use std::collections::BTreeSet;
 use std::convert::Infallible;
+use std::sync::Arc;
 use storage_core::StorageBackend;
 
 macro_rules! heap_object {
@@ -847,10 +849,38 @@ pub const SMART_HOME_LIST_INTEGRATION_READINESS_GAPS_TOOL_ID: &str =
 pub const SMART_HOME_GET_INTEGRATION_READINESS_GAP_SUMMARY_TOOL_ID: &str =
     "smart_home.get_integration_readiness_gap_summary";
 
+/// Source of approval grants for tools that declare a privilege tier at or
+/// above `Tier2`.
+///
+/// The model-facing agent surface does not decide approval itself. It builds
+/// the challenge for the call and asks this injected provider, which stands
+/// for whatever trusted approval surface the host has (a notification, a
+/// biometric prompt, a hardware key). The provider returns a challenge-bound
+/// [`ToolApprovalGrant`] only after a human approved; `None` means no approval
+/// was given and the call fails with `ToolApprovalRequired`.
+///
+/// The provider is injected through
+/// [`SmartHomeToolBridge::with_approval_provider`]; there is no global.
+pub trait ToolApprovalProvider: Send + Sync {
+    fn approve(&self, challenge: &ToolApprovalChallenge) -> Option<ToolApprovalGrant>;
+}
+
+/// Provider that never approves. This is the bridge default, so a host that
+/// has not wired a real approval surface fails closed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DenyAllToolApprovals;
+
+impl ToolApprovalProvider for DenyAllToolApprovals {
+    fn approve(&self, _challenge: &ToolApprovalChallenge) -> Option<ToolApprovalGrant> {
+        None
+    }
+}
+
 /// Thread-safe D18D adapter over the central durable smart-home controller.
 pub struct SmartHomeToolBridge<B> {
     controller: SmartHomeControllerRuntime<B>,
     default_principal_id: AgentId,
+    approvals: Arc<dyn ToolApprovalProvider>,
 }
 
 impl<B> Clone for SmartHomeToolBridge<B> {
@@ -858,6 +888,7 @@ impl<B> Clone for SmartHomeToolBridge<B> {
         Self {
             controller: self.controller.clone(),
             default_principal_id: self.default_principal_id.clone(),
+            approvals: Arc::clone(&self.approvals),
         }
     }
 }
@@ -870,7 +901,17 @@ impl<B: StorageBackend + 'static> SmartHomeToolBridge<B> {
         Self {
             controller: controller.into(),
             default_principal_id,
+            approvals: Arc::new(DenyAllToolApprovals),
         }
+    }
+
+    /// Replace the approval provider consulted by
+    /// [`SmartHomeToolBridge::invoke_for_agent`] for `Tier2`-and-above tools.
+    /// The default denies everything.
+    #[must_use]
+    pub fn with_approval_provider(mut self, approvals: Arc<dyn ToolApprovalProvider>) -> Self {
+        self.approvals = approvals;
+        self
     }
 
     pub fn controller(&self) -> SmartHomeControllerRuntime<B> {
@@ -971,14 +1012,30 @@ impl<B: StorageBackend + 'static> SmartHomeToolBridge<B> {
         agent_surface: bool,
     ) -> Result<ToolResult, ToolApiError> {
         let mut runtime = if agent_surface {
-            InMemoryToolRuntime::agent_surface()
+            // The agent surface enforces each tool's declared tier: anything
+            // at `Tier2` or above is held until an approval grant arrives.
+            let mut runtime = InMemoryToolRuntime::agent_surface();
+            runtime.set_policy(
+                ToolPolicyProfile::allow_all()
+                    .with_approval_required_at_or_above(ToolPrivilegeTier::Tier2),
+            );
+            runtime
         } else {
             InMemoryToolRuntime::new()
         };
         let definition = smart_home_tool_definition(&request.tool_id)
             .ok_or_else(|| ToolApiError::UnknownTool(request.tool_id.clone()))?;
+        let grant = (agent_surface && definition.required_tier >= ToolPrivilegeTier::Tier2)
+            .then(|| {
+                self.approvals
+                    .approve(&ToolApprovalChallenge::for_invocation(&definition, request))
+            })
+            .flatten();
         runtime.register_handler(definition, self.handler_for(&request.tool_id))?;
-        Ok(runtime.invoke(request))
+        Ok(match grant {
+            Some(grant) => runtime.invoke_with_approval(request, &grant),
+            None => runtime.invoke(request),
+        })
     }
 
     fn handler_for(
@@ -2332,9 +2389,12 @@ impl<B: StorageBackend + 'static> SmartHomeToolBridge<B> {
                     Ok(read_output_handler_output(output, "get_health"))
                 }
                 SMART_HOME_COMMAND_TOOL_ID => {
+                    // This bridge holds no integration, so nothing behind it
+                    // can reach a device. Saying `accepted` here would let
+                    // the model report a change that never happened (#22156).
                     let request = command_request(&arguments)?;
                     let result = runtime
-                        .execute_command_tool(principal_id, request, now_ms)
+                        .record_undispatched_command_tool(principal_id, request, now_ms)
                         .map_err(runtime_error)?;
                     Ok(
                         ToolHandlerOutput::new(command_result_json(&result)).with_event(
@@ -3232,16 +3292,24 @@ impl<B: StorageBackend + 'static> SmartHomeToolBridge<B> {
                     ))
                 }
                 SMART_HOME_PAIR_BRIDGE_TOOL_ID => {
-                    let request = pair_bridge_request(&arguments)?;
+                    let request = pair_bridge_request(&arguments, now_ms)?;
                     let output = runtime
                         .execute_pair_bridge_tool(principal_id, request, now_ms)
                         .map_err(runtime_error)?;
                     Ok(pair_bridge_output_handler_output(output))
                 }
                 SMART_HOME_COMPLETE_PAIRING_TOOL_ID => {
-                    let request = complete_pairing_request(&arguments, now_ms)?;
+                    let (session_id, metadata) = complete_pairing_arguments(&arguments)?;
+                    // `now_ms` is the trusted invocation clock. The credential
+                    // reference is the one trusted code bound to the session;
+                    // the model supplies neither.
                     let output = runtime
-                        .execute_complete_pairing_tool(principal_id, request, now_ms)
+                        .execute_agent_complete_pairing_tool(
+                            principal_id,
+                            session_id,
+                            metadata,
+                            now_ms,
+                        )
                         .map_err(runtime_error)?;
                     Ok(complete_pairing_output_handler_output(output))
                 }
@@ -11190,16 +11258,16 @@ fn pair_bridge_definition() -> ToolDefinition {
         tool_id: SMART_HOME_PAIR_BRIDGE_TOOL_ID.to_string(),
         display_name: "Pair smart-home bridge".to_string(),
         description:
-            "Start a D23 bridge-pairing session; secrets remain in the smart-home vault path."
+            "Start a D23 bridge-pairing session that lasts ttl_ms (1 to 600000 milliseconds) from now; secrets remain in the smart-home vault path."
                 .to_string(),
         input_schema: object_schema(
             vec![
                 SchemaProperty::new("session_id", JsonSchema::String),
                 SchemaProperty::new("bridge_id", JsonSchema::String),
-                SchemaProperty::new("expires_at_ms", JsonSchema::Integer),
+                SchemaProperty::new("ttl_ms", JsonSchema::Integer),
                 SchemaProperty::new("metadata", JsonSchema::Any),
             ],
-            vec!["session_id", "bridge_id", "expires_at_ms"],
+            vec!["session_id", "bridge_id", "ttl_ms"],
             false,
         ),
         output_schema: Some(object_schema(
@@ -11210,7 +11278,7 @@ fn pair_bridge_definition() -> ToolDefinition {
                 SchemaProperty::new("started_at_ms", JsonSchema::Integer),
                 SchemaProperty::new("expires_at_ms", JsonSchema::Integer),
                 SchemaProperty::new("status", JsonSchema::String),
-                SchemaProperty::new("vault_ref", JsonSchema::Any),
+                SchemaProperty::new("credential_bound", JsonSchema::Boolean),
                 SchemaProperty::new("metadata", JsonSchema::Any),
             ],
             vec![
@@ -11220,7 +11288,7 @@ fn pair_bridge_definition() -> ToolDefinition {
                 "started_at_ms",
                 "expires_at_ms",
                 "status",
-                "vault_ref",
+                "credential_bound",
                 "metadata",
             ],
             false,
@@ -11247,16 +11315,14 @@ fn complete_pairing_definition() -> ToolDefinition {
         tool_id: SMART_HOME_COMPLETE_PAIRING_TOOL_ID.to_string(),
         display_name: "Complete smart-home pairing".to_string(),
         description:
-            "Complete a D23 bridge-pairing session using a VaultRef and non-secret metadata only."
+            "Complete a D23 bridge-pairing session you started, using the credential reference trusted code bound to it; the time and reference are never supplied by the caller."
                 .to_string(),
         input_schema: object_schema(
             vec![
                 SchemaProperty::new("session_id", JsonSchema::String),
-                SchemaProperty::new("vault_ref", JsonSchema::String),
-                SchemaProperty::new("completed_at_ms", JsonSchema::Integer),
                 SchemaProperty::new("metadata", JsonSchema::Any),
             ],
-            vec!["session_id", "vault_ref"],
+            vec!["session_id"],
             false,
         ),
         output_schema: Some(object_schema(
@@ -11267,7 +11333,7 @@ fn complete_pairing_definition() -> ToolDefinition {
                 SchemaProperty::new("started_at_ms", JsonSchema::Integer),
                 SchemaProperty::new("expires_at_ms", JsonSchema::Integer),
                 SchemaProperty::new("status", JsonSchema::String),
-                SchemaProperty::new("vault_ref", JsonSchema::Any),
+                SchemaProperty::new("credential_bound", JsonSchema::Boolean),
                 SchemaProperty::new("metadata", JsonSchema::Any),
             ],
             vec![
@@ -11277,7 +11343,7 @@ fn complete_pairing_definition() -> ToolDefinition {
                 "started_at_ms",
                 "expires_at_ms",
                 "status",
-                "vault_ref",
+                "credential_bound",
                 "metadata",
             ],
             false,
@@ -11303,7 +11369,9 @@ fn command_definition() -> ToolDefinition {
     ToolDefinition {
         tool_id: SMART_HOME_COMMAND_TOOL_ID.to_string(),
         display_name: "Command smart-home entity".to_string(),
-        description: "Send a low-risk command to a smart-home entity through the D23 runtime."
+        description: "Request a low-risk command for a smart-home entity through the D23 runtime. \
+                      No device integration is connected to this tool yet: the request is recorded \
+                      with status not_dispatched and the device is not changed."
             .to_string(),
         input_schema: object_schema(
             vec![
@@ -13140,13 +13208,38 @@ fn get_worker_heartbeat_schedule_request(
     })
 }
 
+/// The longest a model-started pairing session may live: ten minutes.
+///
+/// A pairing ceremony is a person walking to a bridge and pressing its link
+/// button, which takes seconds to a few minutes (a Hue link button itself
+/// stays open for about thirty seconds). Ten minutes leaves room for a slow
+/// human without leaving a pending session around to be completed much later,
+/// when nobody remembers approving it.
+pub const MAX_PAIRING_TTL_MS: u64 = 10 * 60 * 1_000;
+
+/// Build the runtime request for `pair_bridge`.
+///
+/// The model chooses only *how long* the session may live, within
+/// [`MAX_PAIRING_TTL_MS`]. It never states a point in time: the expiry is
+/// `now_ms + ttl_ms`, where `now_ms` is the trusted invocation clock. An
+/// absolute model timestamp could be set arbitrarily far ahead, and the
+/// trusted-clock expiry check at completion would then never fire.
 fn pair_bridge_request(
     arguments: &JsonValue,
+    now_ms: u64,
 ) -> Result<RuntimePairBridgeToolRequest, ToolCallError> {
+    let ttl_ms = required_u64(arguments, "ttl_ms")?;
+    if ttl_ms == 0 || ttl_ms > MAX_PAIRING_TTL_MS {
+        return Err(validation_error(format!(
+            "ttl_ms must be between 1 and {MAX_PAIRING_TTL_MS}"
+        )));
+    }
     let mut request = RuntimePairBridgeToolRequest::new(
         RuntimePairingSessionId::trusted(required_string(arguments, "session_id")?),
         BridgeId::trusted(required_string(arguments, "bridge_id")?),
-        required_u64(arguments, "expires_at_ms")?,
+        // Saturating, so a clock near the end of its range cannot wrap into
+        // the past; the runtime refuses a session with no time left.
+        now_ms.saturating_add(ttl_ms),
     );
     let metadata = optional_metadata(arguments)?;
     if !metadata.is_empty() {
@@ -13155,20 +13248,17 @@ fn pair_bridge_request(
     Ok(request)
 }
 
-fn complete_pairing_request(
+/// The only model-supplied inputs to `complete_pairing`: which session, and
+/// non-secret metadata. The completion time and the credential reference are
+/// never read from the arguments (the input schema is closed, so a caller that
+/// sends `completed_at_ms` or `vault_ref` is rejected at validation).
+fn complete_pairing_arguments(
     arguments: &JsonValue,
-    now_ms: u64,
-) -> Result<RuntimeCompletePairingToolRequest, ToolCallError> {
-    let mut request = RuntimeCompletePairingToolRequest::new(
+) -> Result<(RuntimePairingSessionId, Vec<Metadata>), ToolCallError> {
+    Ok((
         RuntimePairingSessionId::trusted(required_string(arguments, "session_id")?),
-        VaultRef::trusted(required_string(arguments, "vault_ref")?),
-        optional_u64(arguments, "completed_at_ms")?.unwrap_or(now_ms),
-    );
-    let metadata = optional_metadata(arguments)?;
-    if !metadata.is_empty() {
-        request = request.with_metadata(metadata);
-    }
-    Ok(request)
+        optional_metadata(arguments)?,
+    ))
 }
 
 fn integration_catalog_query(
@@ -37353,6 +37443,7 @@ impl CommandRiskAuditRow {
             CommandStatus::Rejected => ("command_execution", "inspect_rejected_command"),
             CommandStatus::TimedOut => ("bridge_runtime", "restore_command_delivery"),
             CommandStatus::Failed => ("command_execution", "inspect_failed_command"),
+            CommandStatus::NotDispatched => ("bridge_runtime", "connect_integration"),
         };
 
         Self {
@@ -37453,6 +37544,7 @@ struct CommandRiskAuditSummary {
     rejected_results: usize,
     timed_out_results: usize,
     failed_results: usize,
+    not_dispatched_results: usize,
     denied_authorizations: usize,
     allowed_authorizations: usize,
     approval_gated_authorizations: usize,
@@ -37474,6 +37566,7 @@ impl CommandRiskAuditSummary {
                         Some(CommandStatus::Rejected) => summary.rejected_results += 1,
                         Some(CommandStatus::TimedOut) => summary.timed_out_results += 1,
                         Some(CommandStatus::Failed) => summary.failed_results += 1,
+                        Some(CommandStatus::NotDispatched) => summary.not_dispatched_results += 1,
                         None => {}
                     }
                 }
@@ -37504,7 +37597,10 @@ impl CommandRiskAuditSummary {
     }
 
     fn failure_results(&self) -> usize {
-        self.rejected_results + self.timed_out_results + self.failed_results
+        self.rejected_results
+            + self.timed_out_results
+            + self.failed_results
+            + self.not_dispatched_results
     }
 
     fn has_command_risks(&self) -> bool {
@@ -37695,6 +37791,7 @@ fn command_risk_statuses_for_query(query: &CommandRiskAuditQuery) -> Vec<Command
             CommandStatus::Rejected,
             CommandStatus::TimedOut,
             CommandStatus::Failed,
+            CommandStatus::NotDispatched,
         ];
     }
     Vec::new()
@@ -47064,13 +47161,8 @@ fn complete_pairing_output_handler_output(
                 string(pairing_status_label(output.session.status)),
             ),
             (
-                "vault_ref",
-                output
-                    .session
-                    .vault_ref
-                    .as_ref()
-                    .map(|vault_ref| string(vault_ref.as_str()))
-                    .unwrap_or(JsonValue::Null),
+                "credential_bound",
+                JsonValue::Bool(output.session.vault_ref.is_some()),
             ),
         ]),
     )
@@ -51417,7 +51509,8 @@ fn complete_pairing_output_json(output: &RuntimeCompletePairingToolOutput) -> Js
     pairing_session_json_without_requester(&output.session)
 }
 
-/// A pairing session without `requested_by`, for the two model-facing tools.
+/// A pairing session without `requested_by` or the credential reference, for
+/// the two model-facing tools.
 ///
 /// `RuntimePairingSession.requested_by` is typed `AgentId`, and both
 /// `smart_home.pair_bridge` and `smart_home.complete_pairing` are on
@@ -51428,16 +51521,23 @@ fn complete_pairing_output_json(output: &RuntimeCompletePairingToolOutput) -> Js
 ///
 /// The field stays on the supervisor-facing `smart_home.list_pairing_sessions`,
 /// where knowing who requested a session is the point.
+///
+/// The `vault_ref` is replaced by the boolean `credential_bound`. The model
+/// cannot choose or use a reference, so all it needs to know is whether one is
+/// there; echoing the name would only put a vault path into model context.
 fn pairing_session_json_without_requester(session: &RuntimePairingSession) -> JsonValue {
     let JsonValue::Object(fields) = pairing_session_json(session) else {
         unreachable!("pairing_session_json always builds an object");
     };
-    JsonValue::Object(
-        fields
-            .into_iter()
-            .filter(|(name, _)| name != "requested_by")
-            .collect(),
-    )
+    let mut visible: Vec<(String, JsonValue)> = fields
+        .into_iter()
+        .filter(|(name, _)| name != "requested_by" && name != "vault_ref")
+        .collect();
+    visible.push((
+        "credential_bound".to_string(),
+        JsonValue::Bool(session.vault_ref.is_some()),
+    ));
+    JsonValue::Object(visible)
 }
 
 fn discover_output_json(output: &RuntimeDiscoverToolOutput) -> JsonValue {
@@ -85526,6 +85626,10 @@ fn command_result_summary_json(summary: &RuntimeCommandResultSummary) -> JsonVal
             integer(summary.timed_out_results as i64),
         ),
         ("failed_results", integer(summary.failed_results as i64)),
+        (
+            "not_dispatched_results",
+            integer(summary.not_dispatched_results as i64),
+        ),
         ("failure_results", integer(summary.failure_results() as i64)),
         (
             "first_sequence",
@@ -85674,6 +85778,10 @@ fn command_risk_audit_summary_json(summary: &CommandRiskAuditSummary) -> JsonVal
             integer(summary.timed_out_results as i64),
         ),
         ("failed_results", integer(summary.failed_results as i64)),
+        (
+            "not_dispatched_results",
+            integer(summary.not_dispatched_results as i64),
+        ),
         ("failure_results", integer(summary.failure_results() as i64)),
         (
             "denied_authorizations",
@@ -90319,6 +90427,7 @@ fn parse_command_status(label: &str) -> Result<CommandStatus, ToolCallError> {
         "rejected" | "reject" => Ok(CommandStatus::Rejected),
         "timed_out" | "timeout" | "timedout" => Ok(CommandStatus::TimedOut),
         "failed" | "failure" => Ok(CommandStatus::Failed),
+        "not_dispatched" => Ok(CommandStatus::NotDispatched),
         _ => Err(validation_error(format!(
             "unknown command result status `{label}`"
         ))),
@@ -92755,6 +92864,7 @@ fn command_status_label(status: CommandStatus) -> &'static str {
         CommandStatus::Rejected => "rejected",
         CommandStatus::TimedOut => "timed_out",
         CommandStatus::Failed => "failed",
+        CommandStatus::NotDispatched => "not_dispatched",
     }
 }
 
@@ -96878,7 +96988,7 @@ mod tests {
         RequestedBy, ToolCatalogExport, ToolExecutionJournal, ToolExecutionTrace,
         ToolInvocationRequest, ToolValidationReport,
     };
-    use smart_home_core::{smart_home_tool_catalog, CapabilityGrant, CapabilityGrantId};
+    use smart_home_core::{smart_home_tool_catalog, CapabilityGrant, CapabilityGrantId, VaultRef};
     use smart_home_discovery::{
         DiscoveryWorkerFailure, DiscoveryWorkerId, DiscoveryWorkerKind, DiscoveryWorkerRun,
         MDNS_DISCOVERY_SERVICE_TYPE_METADATA_KEY,
@@ -99640,10 +99750,18 @@ mod tests {
         assert!(integer_value(field(output, "total_blocked_count").unwrap()).unwrap() >= 1);
 
         let command_results = field(output, "command_results").unwrap();
-        assert!(integer_value(field(command_results, "accepted_results").unwrap()).unwrap() >= 1);
+        // No integration is connected, so the command is recorded as not
+        // dispatched, and the brief must surface that as a failure.
+        assert!(
+            integer_value(field(command_results, "not_dispatched_results").unwrap()).unwrap() >= 1
+        );
+        assert_eq!(
+            field(command_results, "accepted_results"),
+            Some(&integer(0))
+        );
         assert_eq!(
             field(command_results, "has_failures"),
-            Some(&JsonValue::Bool(false))
+            Some(&JsonValue::Bool(true))
         );
         let authorization_gaps = field(output, "authorization_gaps").unwrap();
         assert!(
@@ -99664,27 +99782,27 @@ mod tests {
         );
         assert_eq!(
             field(summary, "next_tool"),
-            Some(&string(SMART_HOME_LIST_AUTHORIZATION_GAP_AUDIT_TOOL_ID))
+            Some(&string(SMART_HOME_LIST_COMMAND_RESULTS_TOOL_ID))
         );
         assert_eq!(
             field(summary, "next_action"),
-            Some(&string("draft_capability_grant_update"))
+            Some(&string("inspect_command_failures"))
         );
 
         let decision = field(output, "decision").unwrap();
         assert_eq!(field(decision, "recommendation"), Some(&string("hold")));
         assert_eq!(
             field(decision, "recommended_tool"),
-            Some(&string(SMART_HOME_LIST_AUTHORIZATION_GAP_AUDIT_TOOL_ID))
+            Some(&string(SMART_HOME_LIST_COMMAND_RESULTS_TOOL_ID))
         );
         assert_eq!(
             field(decision, "recommended_action"),
-            Some(&string("draft_capability_grant_update"))
+            Some(&string("inspect_command_failures"))
         );
-        assert_eq!(field(decision, "owner_lane"), Some(&string("policy")));
+        assert_eq!(field(decision, "owner_lane"), Some(&string("runtime")));
         assert_eq!(
             field(decision, "reason"),
-            Some(&string("missing_capability_grants"))
+            Some(&string("command_result_failures"))
         );
 
         assert_eq!(
@@ -99834,23 +99952,23 @@ mod tests {
         );
         assert_eq!(
             field(summary, "next_tool"),
-            Some(&string(SMART_HOME_LIST_AUTHORIZATION_GAP_AUDIT_TOOL_ID))
+            Some(&string(SMART_HOME_LIST_COMMAND_RESULTS_TOOL_ID))
         );
 
         let decision = field(output, "decision").unwrap();
         assert_eq!(field(decision, "recommendation"), Some(&string("hold")));
         assert_eq!(
             field(decision, "recommended_tool"),
-            Some(&string(SMART_HOME_LIST_AUTHORIZATION_GAP_AUDIT_TOOL_ID))
+            Some(&string(SMART_HOME_LIST_COMMAND_RESULTS_TOOL_ID))
         );
         assert_eq!(
             field(decision, "recommended_action"),
-            Some(&string("draft_capability_grant_update"))
+            Some(&string("inspect_command_failures"))
         );
-        assert_eq!(field(decision, "owner_lane"), Some(&string("policy")));
+        assert_eq!(field(decision, "owner_lane"), Some(&string("runtime")));
         assert_eq!(
             field(decision, "reason"),
-            Some(&string("missing_capability_grants"))
+            Some(&string("command_result_failures"))
         );
 
         let lifecycle = field(output, "command_lifecycle").unwrap();
@@ -100009,27 +100127,27 @@ mod tests {
         );
         assert_eq!(
             field(summary, "next_tool"),
-            Some(&string(SMART_HOME_LIST_AUTHORIZATION_GAP_AUDIT_TOOL_ID))
+            Some(&string(SMART_HOME_LIST_COMMAND_RESULTS_TOOL_ID))
         );
         assert_eq!(
             field(summary, "next_action"),
-            Some(&string("draft_capability_grant_update"))
+            Some(&string("inspect_command_failures"))
         );
 
         let decision = field(output, "decision").unwrap();
         assert_eq!(field(decision, "recommendation"), Some(&string("hold")));
         assert_eq!(
             field(decision, "recommended_tool"),
-            Some(&string(SMART_HOME_LIST_AUTHORIZATION_GAP_AUDIT_TOOL_ID))
+            Some(&string(SMART_HOME_LIST_COMMAND_RESULTS_TOOL_ID))
         );
         assert_eq!(
             field(decision, "recommended_action"),
-            Some(&string("draft_capability_grant_update"))
+            Some(&string("inspect_command_failures"))
         );
-        assert_eq!(field(decision, "owner_lane"), Some(&string("policy")));
+        assert_eq!(field(decision, "owner_lane"), Some(&string("runtime")));
         assert_eq!(
             field(decision, "reason"),
-            Some(&string("missing_capability_grants"))
+            Some(&string("command_result_failures"))
         );
 
         let command_audit = field(output, "command_audit_dossier").unwrap();
@@ -114460,7 +114578,7 @@ mod tests {
             object([
                 ("session_id", string("pairing-session-1")),
                 ("bridge_id", string("bridge-1")),
-                ("expires_at_ms", integer(2_000)),
+                ("ttl_ms", integer(960)),
                 (
                     "metadata",
                     object([("initiated_by", string("chief-of-staff-test"))]),
@@ -114475,16 +114593,23 @@ mod tests {
             Some(&string("pending_user_presence"))
         );
 
+        // Trusted code (a pairing service) binds the credential reference to
+        // the session. The model neither chooses it nor supplies a time.
+        runtime
+            .borrow_mut()
+            .bind_pairing_credential(
+                &RuntimePairingSessionId::trusted("pairing-session-1"),
+                &BridgeId::trusted("bridge-1"),
+                &AgentId::trusted(AGENT_ID),
+                "vault://smart-home/hue/bridge-1/app-key",
+                1_045,
+            )
+            .unwrap();
         let complete_pairing_request = request(
             "call-complete-pairing",
             SMART_HOME_COMPLETE_PAIRING_TOOL_ID,
             object([
                 ("session_id", string("pairing-session-1")),
-                (
-                    "vault_ref",
-                    string("vault://smart-home/hue/bridge-1/app-key"),
-                ),
-                ("completed_at_ms", integer(1_050)),
                 (
                     "metadata",
                     object([("credential_kind", string("application_key"))]),
@@ -114500,8 +114625,8 @@ mod tests {
             Some(&string("completed"))
         );
         assert_eq!(
-            field(complete_pairing_output, "vault_ref"),
-            Some(&string("vault://smart-home/hue/bridge-1/app-key"))
+            field(complete_pairing_output, "credential_bound"),
+            Some(&JsonValue::Bool(true))
         );
 
         let set_desired_state_request = request(
@@ -114560,7 +114685,7 @@ mod tests {
         assert!(command_trace.result.ok);
         assert_eq!(
             field(command_trace.result.output.as_ref().unwrap(), "status"),
-            Some(&string("accepted"))
+            Some(&string("not_dispatched"))
         );
         assert_eq!(command_trace.summary().progress_event_count, 1);
 
@@ -114905,7 +115030,7 @@ mod tests {
             SMART_HOME_LIST_COMMAND_RESULTS_TOOL_ID,
             object([
                 ("bridge_id", string("bridge-1")),
-                ("status", string("accepted")),
+                ("status", string("not_dispatched")),
                 ("sort", string("newest_first")),
                 ("limit", integer(1)),
             ]),
@@ -114936,12 +115061,12 @@ mod tests {
                 field(command_result_record, "command_result").unwrap(),
                 "status"
             ),
-            Some(&string("accepted"))
+            Some(&string("not_dispatched"))
         );
         assert_eq!(
             field(
                 field(list_command_results_output, "summary").unwrap(),
-                "accepted_results"
+                "not_dispatched_results"
             ),
             Some(&integer(1))
         );
@@ -114949,7 +115074,7 @@ mod tests {
         let command_result_summary_request = request(
             "call-command-result-summary",
             SMART_HOME_GET_COMMAND_RESULT_SUMMARY_TOOL_ID,
-            object([("statuses", JsonValue::Array(vec![string("accepted")]))]),
+            object([("statuses", JsonValue::Array(vec![string("not_dispatched")]))]),
             1_102,
         );
         let command_result_summary_trace =
@@ -114964,11 +115089,11 @@ mod tests {
         );
         assert_eq!(
             field(command_result_summary, "failure_results"),
-            Some(&integer(0))
+            Some(&integer(1))
         );
         assert_eq!(
             field(command_result_summary, "has_failures"),
-            Some(&JsonValue::Bool(false))
+            Some(&JsonValue::Bool(true))
         );
 
         let list_authorization_request = request(
@@ -119314,7 +119439,7 @@ mod tests {
             object([
                 ("session_id", string("pairing-session-1")),
                 ("bridge_id", string("bridge-1")),
-                ("expires_at_ms", integer(2_000)),
+                ("ttl_ms", integer(960)),
             ]),
             1_000,
         ));
@@ -122213,4 +122338,7 @@ mod tests {
             assert_eq!(command_type_label(command), label);
         }
     }
+
+    mod command_dispatch;
+    mod pairing_security;
 }

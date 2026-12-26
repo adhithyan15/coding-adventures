@@ -2,7 +2,7 @@
 //! (`adj-facts-stdlib/anatomy/tooth-part-property.adj`) driven through the
 //! built CLI: a native `table` naming a descriptive property of two named
 //! tooth parts, decoded from clauses already sitting unused inside
-//! `tooth-parts.adj`'s own already-quoted MedlinePlus/StatPearls source
+//! `tooth-parts.adj`'s own MedlinePlus/StatPearls header
 //! sentences -- a sibling to that table. Resolves binding-query recall
 //! (both directions) with the source's citation, and abstains on a real,
 //! already-tabled tooth part (enamel) whose own quote states only its

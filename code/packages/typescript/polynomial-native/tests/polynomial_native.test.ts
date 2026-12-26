@@ -13,7 +13,7 @@
 //   [3, 0, 2] = 3 + 0·x + 2·x² = 3 + 2x²
 //   [1, 2, 3] = 1 + 2x + 3x²
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   normalize,
   degree,

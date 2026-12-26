@@ -97,12 +97,14 @@
 %     "It consists of pancreatic acinar cells that secrete digestive enzymes into
 %      tiny ducts interwoven between the cells."
 %
-% An ADJ `table` carries ONE provenance envelope, so the `source`/`locator`/
-% `trust` below hold the single cleanest span: the NCI SEER Training sentence
-% that fixes the first row (esophagus → passageway). Every OTHER row's per-fact
-% source and verbatim span is listed above, so each pair remains independently
-% checkable. Both sources are primary U.S. government / NIH references (NIH
-% NIDDK; NCI SEER Training), so `trust authoritative`.
+% An ADJ `table` has one envelope `source`; further sentences belong in `cites`
+% clauses, and a row may carry its own `{ … }` block (ADJ-TABLES RS-5e). Here,
+% the `source`/`locator`/`trust` below hold the single cleanest span: the NCI
+% SEER Training sentence that fixes the first row (esophagus → passageway).
+% Every OTHER row's per-fact source and verbatim span is listed above, so each
+% pair remains independently checkable. Both sources are primary U.S.
+% government / NIH references (NIH NIDDK; NCI SEER Training), so `trust
+% authoritative`.
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts, feedback_no_byte_arithmetic_for_llm.)
 % ============================================================================

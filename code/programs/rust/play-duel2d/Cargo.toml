@@ -1,0 +1,47 @@
+[package]
+name = "play-duel2d"
+version = "0.1.0"
+edition = "2021"
+description = "Deterministic, hostile-input-hardened 2D Platform Arena Duel Fighter composing game-rollback-net, game-asset-pack, game-render-list, physics2d-kinematic, camera2d-viewport, game-anim-tick, game-entity-handles, and game-replay-checkpoint"
+license = "MIT"
+publish = false
+
+[workspace]
+
+[lib]
+name = "play_duel2d"
+path = "src/lib.rs"
+
+[[bin]]
+name = "play-duel2d"
+path = "src/main.rs"
+
+[dependencies]
+arcade-sfx = { path = "../../../packages/rust/arcade-sfx" }
+audio-mixer-realtime = { path = "../../../packages/rust/audio-mixer-realtime" }
+camera2d-viewport = { path = "../../../packages/rust/camera2d-viewport" }
+coding_adventures_sha256 = { path = "../../../packages/rust/sha256" }
+game-anim-tick = { path = "../../../packages/rust/game-anim-tick" }
+game-asset-pack = { path = "../../../packages/rust/game-asset-pack" }
+game-clock = { path = "../../../packages/rust/game-clock" }
+game-entity-handles = { path = "../../../packages/rust/game-entity-handles" }
+game-input-frame = { path = "../../../packages/rust/game-input-frame" }
+game-render-list = { path = "../../../packages/rust/game-render-list" }
+game-replay-checkpoint = { path = "../../../packages/rust/game-replay-checkpoint" }
+game-rollback-net = { path = "../../../packages/rust/game-rollback-net" }
+paint-instructions = { path = "../../../packages/rust/paint-instructions" }
+paint-vm-ascii = { path = "../../../packages/rust/paint-vm-ascii" }
+palette-indexed = { path = "../../../packages/rust/palette-indexed" }
+pcm-audio = { path = "../../../packages/rust/pcm-audio" }
+physics2d-kinematic = { path = "../../../packages/rust/physics2d-kinematic" }
+pixel-container = { path = "../../../packages/rust/pixel-container" }
+sprite-oam = { path = "../../../packages/rust/sprite-oam" }
+tilemap2d = { path = "../../../packages/rust/tilemap2d" }
+window-cadence-input = { path = "../../../packages/rust/window-cadence-input" }
+window-core = { path = "../../../packages/rust/window-core" }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+window-win32 = { path = "../../../packages/rust/window-win32" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+window-appkit = { path = "../../../packages/rust/window-appkit" }

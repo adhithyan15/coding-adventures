@@ -78,6 +78,9 @@ refused. `seatbelt_shim` and `seatbelt_shim_sha256` come as a pair: either
 both or neither, on every platform. The daemon requires them on macOS and
 never opens them on Linux.
 
+`[data_plane] tool_workers` optionally sizes the bounded pool that model-tool
+calls run on: 1 to 256, 16 by default (D18S P2.6d-4).
+
 ## Validation
 
 ```sh

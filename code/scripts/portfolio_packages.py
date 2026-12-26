@@ -90,6 +90,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 OUT_REL = "code/sites/data/portfolio-packages.json"
 SCHEMA_VERSION = 1
 PACKAGES_DIR = "code/packages"
+TEST_PROGRAMS_DIR = "code/programs/typescript"
 SPECS_DIR = "code/specs"
 GATE_REL = "code/scripts/release_gate.py"
 BUCKETS_REL = "code/assumptions/buckets-v1.json"
@@ -800,11 +801,23 @@ TEST_FILE = re.compile(r"(_test\.|\.test\.|\.spec\.|(^|/)test_[^/]*\.py$|Tests?\
 RUST_TEST = re.compile(r"#\[(cfg\(test\)|test)\]")
 
 
+def is_test_file(rel: str) -> bool:
+    parts = rel.split("/")
+    return any(part in TEST_DIRS for part in parts[:-1]) or bool(TEST_FILE.search(rel))
+
+
 def has_tests(repo: Repo, base: str, files: set[str], lane: str) -> tuple[str, str]:
     for rel in sorted(files):
-        parts = rel.split("/")
-        if any(part in TEST_DIRS for part in parts[:-1]) or TEST_FILE.search(rel):
+        if is_test_file(rel):
             return MET, f"test files found (for example {rel})"
+    if lane == "typescript":
+        # A package the test runner depends on keeps its tests outside itself,
+        # in the program named exactly <name>-test-cli, so the runner never
+        # tests its own dependencies.  Only that one directory counts.
+        program = f"{TEST_PROGRAMS_DIR}/{base.rsplit('/', 1)[-1]}-test-cli/"
+        for path in sorted(repo.entries):
+            if path.startswith(program) and is_test_file(path[len(program):]):
+                return MET, f"test files found in the package's test program (for example {path})"
     if lane in ("rust", "wasm", "mosaic"):
         for rel in sorted(f for f in files if f.endswith(".rs"))[:40]:
             text = repo.text(f"{base}/{rel}")
@@ -1094,7 +1107,7 @@ def spec_stem(name: str) -> str:
 
 def build(repo: Repo) -> dict[str, object]:
     REDACTIONS[0] = 0
-    repo.load(PACKAGES_DIR, SPECS_DIR, "code/scripts/release_gate.py", "code/assumptions")
+    repo.load(PACKAGES_DIR, SPECS_DIR, TEST_PROGRAMS_DIR, "code/scripts/release_gate.py", "code/assumptions")
     dirs = package_dirs(repo)
     ladder = Ladder(repo)
     try:

@@ -104,6 +104,7 @@ export const DISCOVERY_LANGUAGES: ReadonlySet<string> = new Set([
   "twig",
   "starlark",
   "dotnet",
+  "adj",
 ]);
 
 // ---------------------------------------------------------------------------
@@ -230,6 +231,18 @@ export function inferLanguage(dirPath: string): string {
  */
 export function inferPackageName(dirPath: string, language: string): string {
   const parts = dirPath.split(/[/\\]/);
+  // ADJ rulebook packages (specs/ADJ-PACKAGES.md) are named by their whole path
+  // below packages/adj, so facts/physics and formulas/physics stay distinct.
+  if (language === "adj") {
+    // Same boundary that inferLanguage used: the first packages/programs.
+    const boundary = parts.findIndex(
+      (part) => part === "packages" || part === "programs",
+    );
+    const below = parts.slice(boundary + 2).filter(Boolean);
+    if (parts[boundary] === "packages" && below.length > 0) {
+      return `${language}/${below.join("/")}`;
+    }
+  }
   const isProgram = parts.some((part, index) =>
     part === "programs" && index + 1 < parts.length
   );

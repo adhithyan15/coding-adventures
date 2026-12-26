@@ -368,16 +368,41 @@ func (g Git) ShallowCheck() (Command, error) {
 // the program, the directory, the global options and a fresh copy of the
 // hardened environment.
 func (g Git) command(step Step) (Command, error) {
-	parent, ok := parentDir(g.RepoRoot)
-	if g.Runner == nil || !g.Limits.Valid() || g.Limits.MaxInput == maxInt || !isAbsolute(g.Program) || !ok {
+	env, err := Environment(g.RepoRoot)
+	if err != nil || g.Runner == nil || !g.Limits.Valid() || g.Limits.MaxInput == maxInt || !isAbsolute(g.Program) {
 		return Command{}, &Error{Problem: ProblemInvalidConfig, Index: -1}
 	}
 	args := make([]string, 0, len(globalArgs)+len(diffArgsBefore)+2+len(diffArgsAfter))
 	args = append(args, globalArgs...)
+	return Command{Step: step, Program: g.Program, Args: args, Dir: g.RepoRoot, Env: env}, nil
+}
+
+// Environment returns a fresh copy of the complete environment the adapter
+// runs git with for the repository at repoRoot: the hardened variables (see
+// hardenedEnv) and GIT_CEILING_DIRECTORIES set to repoRoot's parent.
+// Nothing in it comes from the host.
+//
+//	Environment("/work/repo")
+//	  → GIT_CONFIG_NOSYSTEM=1 … GIT_GRAFT_FILE=/dev/null
+//	    GIT_CEILING_DIRECTORIES=/work
+//	Environment("/work/repo/")  → ProblemInvalidConfig (see parentDir)
+//
+// It is exported for a composer that must still run git for a question the
+// port cannot ask yet (the Go build tool's BUILD-front -G pass, CI-workflow
+// patch and ls-files validators, issue #22197). Such a composer starts git
+// with the same environment instead of keeping a second, drifting copy. The
+// copy is the caller's: changing it changes no later answer.
+//
+// repoRoot must be absolute and clean, exactly as for Git.RepoRoot;
+// anything else is a ProblemInvalidConfig error and no environment.
+func Environment(repoRoot string) ([]string, error) {
+	parent, ok := parentDir(repoRoot)
+	if !ok {
+		return nil, &Error{Problem: ProblemInvalidConfig, Index: -1}
+	}
 	env := make([]string, 0, len(hardenedEnv)+1)
 	env = append(env, hardenedEnv...)
-	env = append(env, ceilingVar+parent)
-	return Command{Step: step, Program: g.Program, Args: args, Dir: g.RepoRoot, Env: env}, nil
+	return append(env, ceilingVar+parent), nil
 }
 
 // safeRevision accepts the revision spellings a build needs (branch and tag

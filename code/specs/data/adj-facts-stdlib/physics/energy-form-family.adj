@@ -16,10 +16,11 @@
 %     ? energy_form_family(chemical, $Family)   % potential
 %
 % This is a native `table` (ADJ-TABLES RS-5): each `row` lowers to a ground
-% relation `energy_form_family(form, family)` carrying the table's citation,
-% so the lookup above is the ordinary SLD binding query — the engine returns
-% the family WITH its source, on the CPU, with zero model calls, and abstains
-% on a form this source does not classify.
+% relation `energy_form_family(form, family)` carrying the provenance that row
+% states in its own `{ … }` block, and the envelope's for whatever the row does
+% not state, so the lookup above is the ordinary SLD binding query — the engine
+% returns the family WITH its source, on the CPU, with zero model calls, and
+% abstains on a form this source does not classify.
 %
 % Discovered via a header-revisit, the same "sibling table, different schema"
 % shape already used for `chemistry/chemical-bond-family.adj` (bond →
@@ -113,7 +114,7 @@
 % "quoted character-for-character" is true of what a reader sees, not of
 % the fetched markup.
 %
-% An ADJ `table` carries ONE provenance envelope, and the `source`/`locator`/
+% An ADJ `table` has one envelope `source`, and here the `source`/`locator`/
 % `trust` below hold that single classification sentence — the span that
 % fixes the two-family split every row draws from. It names no row key, so it
 % mis-warrants nothing, and it is unchanged by this edit. The source is a primary
@@ -122,50 +123,52 @@
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts, feedback_no_byte_arithmetic_for_llm.)
 % ============================================================================
+% SOURCES REPLACED (#15199). This note supersedes what the header above says
+% about sources, spans and rows. The old pages refused automated access, so the
+% table's sentences were re-taken from pages that allow it. `trust` is unchanged.
+% HOW THE FAMILY IS GROUNDED. The definitions do not name their family.
+% Each row therefore CITES two things, neither as its
+% `source`: the sentence that opens the page's potential or kinetic list, and
+% the definition of the form that appears in that list. The link between them
+% is the page's list structure, not either span by itself.
 
 table energy_form_family {
     columns form, family
 
-    % Each row CITES the page's own definition of its form. `cites`, not
-    % `source`: the definition says what chemical energy IS and says
-    % nothing about whether it is POTENTIAL or KINETIC. The family comes
-    % from which HEADING the form is listed under, and no sentence on the
-    % page states it — measured, 7 of the 8 forms have no sentence naming
-    % both the form and a family, and the eighth is a false positive.
-    %
-    % So this table is deliberately NOT converted to per-row `source`
-    % (ADJ-TABLES RS-5e, issue #14986). A `source` asserts that the span
-    % warrants the row; none of these warrants a family.
     row (chemical, potential) {
-        cites "Chemical energy is energy stored in the bonds of atoms and molecules." locator "https://www.eia.gov/energyexplained/what-is-energy/forms-of-energy.php"
+        cites "Potential energy is stored energy, or the energy of position. It consists of the following forms:" locator "https://www.ndstudies.gov/energy/level2/node/32"
+        cites "Chemical energy is energy stored in the bonds between atoms in molecules." locator "https://www.ndstudies.gov/energy/level2/node/32"
     }
     row (mechanical, potential) {
-        cites "Mechanical energy is energy stored in objects by tension." locator "https://www.eia.gov/energyexplained/what-is-energy/forms-of-energy.php"
+        cites "Potential energy is stored energy, or the energy of position. It consists of the following forms:" locator "https://www.ndstudies.gov/energy/level2/node/32"
+        cites "Elastic energy, or stored mechanical energy, is energy stored in objects because of a force being applied." locator "https://www.ndstudies.gov/energy/level2/node/32"
     }
     row (nuclear, potential) {
-        cites "Nuclear energy is energy stored in the nucleus of an atom—the energy that holds the nucleus together." locator "https://www.eia.gov/energyexplained/what-is-energy/forms-of-energy.php"
+        cites "Potential energy is stored energy, or the energy of position. It consists of the following forms:" locator "https://www.ndstudies.gov/energy/level2/node/32"
+        cites "Nuclear energy is the stored energy of the nucleus, or center, of an atom." locator "https://www.ndstudies.gov/energy/level2/node/32"
     }
     row (gravitational, potential) {
-        cites "Gravitational energy is energy stored in an object's height." locator "https://www.eia.gov/energyexplained/what-is-energy/forms-of-energy.php"
+        cites "Potential energy is stored energy, or the energy of position. It consists of the following forms:" locator "https://www.ndstudies.gov/energy/level2/node/32"
+        cites "Gravitational energy is stored energy associated with gravity because of position or place." locator "https://www.ndstudies.gov/energy/level2/node/32"
     }
     row (radiant, kinetic) {
-        cites "Radiant energy is electromagnetic energy that travels in transverse waves." locator "https://www.eia.gov/energyexplained/what-is-energy/forms-of-energy.php"
+        cites "Kinetic energy is the energy of motion. It consists of the following forms:" locator "https://www.ndstudies.gov/energy/level2/node/32"
+        cites "Radiant energy is the energy of electromagnetic radiation traveling in waves." locator "https://www.ndstudies.gov/energy/level2/node/32"
     }
     row (thermal, kinetic) {
-        cites "Thermal energy, or heat, is the energy that comes from atoms and molecules moving in a substance." locator "https://www.eia.gov/energyexplained/what-is-energy/forms-of-energy.php"
+        cites "Kinetic energy is the energy of motion. It consists of the following forms:" locator "https://www.ndstudies.gov/energy/level2/node/32"
+        cites "Thermal energy, or heat, is the internal energy in substances caused by atoms and molecules moving and colliding with each other." locator "https://www.ndstudies.gov/energy/level2/node/32"
     }
     row (motion, kinetic) {
-        cites "Motion energy is energy stored in moving objects." locator "https://www.eia.gov/energyexplained/what-is-energy/forms-of-energy.php"
+        cites "Kinetic energy is the energy of motion. It consists of the following forms:" locator "https://www.ndstudies.gov/energy/level2/node/32"
+        cites "Motion energy is the movement of substances and objects from one place to another when a force is applied." locator "https://www.ndstudies.gov/energy/level2/node/32"
     }
     row (electrical, kinetic) {
-        cites "Electrical energy is delivered by tiny, charged particles, called electrons, that typically move through a wire." locator "https://www.eia.gov/energyexplained/what-is-energy/forms-of-energy.php"
+        cites "Kinetic energy is the energy of motion. It consists of the following forms:" locator "https://www.ndstudies.gov/energy/level2/node/32"
+        cites "Electrical energy is the movement of electrons." locator "https://www.ndstudies.gov/energy/level2/node/32"
     }
 
-    % THE ENVELOPE IS UNCHANGED AND IS ALREADY THE RIGHT SPAN: it names
-    % no row key and states the two-family split every row draws from.
-    % Nothing here mis-warranted a row; the gap this change closes is
-    % that seven of the eight rows carried no span of their own at all.
-    source "Many forms of energy exist, but energy is either potential energy or kinetic energy."
-    locator "https://www.eia.gov/energyexplained/what-is-energy/forms-of-energy.php"
+    source "Energy is found in different forms, but all energy falls into the following two categories – potential energy and kinetic energy."
+    locator "https://www.ndstudies.gov/energy/level2/node/32"
     trust authoritative
 }

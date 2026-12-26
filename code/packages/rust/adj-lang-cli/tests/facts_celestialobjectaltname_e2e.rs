@@ -60,7 +60,8 @@ fn celestial_object_alt_name_recalls_both_terms_with_citation() {
         "asteroid's alternate name is minor_planets: {out}"
     );
     assert!(
-        out.contains("science.nasa.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("\"source\":\"Asteroids, sometimes called minor planets, are rocky, airless remnants left over from the early formation of our solar system about 4.6 billion years ago.\",\"locator\":\"https://science.nasa.gov/solar-system/asteroids/\"")
+            && out.contains("\"trust\":\"authoritative\""),
         "carries the NASA citation: {out}"
     );
 }

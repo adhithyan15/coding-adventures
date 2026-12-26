@@ -1,7 +1,6 @@
 package legacy
 
 import (
-	"fmt"
 	"io"
 )
 
@@ -43,15 +42,15 @@ type neverFile struct {
 func readSmall(src Source, path string, limit int64) ([]byte, error) {
 	rc, err := src.Open(path)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, wrap(path, err)
 	}
 	defer rc.Close()
 	data, err := io.ReadAll(io.LimitReader(rc, limit+1))
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, wrap(path, err)
 	}
 	if int64(len(data)) > limit {
-		return nil, fmt.Errorf("%s exceeds the %d byte limit", path, limit)
+		return nil, errExceedsLimit(path, limit)
 	}
 	return data, nil
 }
@@ -70,7 +69,7 @@ func loadPolicy(src Source, names map[string]bool) (*policy, error) {
 	}
 	var pf pinnedFile
 	if err := policyDecode(data, &pf); err != nil {
-		return nil, fmt.Errorf("%s: %w", PinnedPath, err)
+		return nil, wrap(PinnedPath, err)
 	}
 	if err := checkSorted(PinnedPath+" languages", pf.Languages); err != nil {
 		return nil, err
@@ -84,7 +83,7 @@ func loadPolicy(src Source, names map[string]bool) (*policy, error) {
 	}
 	var nf neverFile
 	if err := policyDecode(data, &nf); err != nil {
-		return nil, fmt.Errorf("%s: %w", NeverPath, err)
+		return nil, wrap(NeverPath, err)
 	}
 	if err := checkNameList(NeverPath+" packages", nf.Packages, names); err != nil {
 		return nil, err
@@ -96,19 +95,19 @@ func loadPolicy(src Source, names map[string]bool) (*policy, error) {
 		return nil, err
 	}
 	if pol.tc, err = ParseToolchains(data); err != nil {
-		return nil, fmt.Errorf("%s: %w", ToolchainsPath, err)
+		return nil, wrap(ToolchainsPath, err)
 	}
 	if data, err = readSmall(src, EnvPath, maxPolicyBytes); err != nil {
 		return nil, err
 	}
 	if pol.env, err = ParseEnvPolicy(data); err != nil {
-		return nil, fmt.Errorf("%s: %w", EnvPath, err)
+		return nil, wrap(EnvPath, err)
 	}
 	if data, err = readSmall(src, HostRootsPath, maxPolicyBytes); err != nil {
 		return nil, err
 	}
 	if pol.roots, err = ParseHostRoots(data, pol.tc); err != nil {
-		return nil, fmt.Errorf("%s: %w", HostRootsPath, err)
+		return nil, wrap(HostRootsPath, err)
 	}
 	return pol, nil
 }
