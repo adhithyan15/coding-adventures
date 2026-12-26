@@ -97,6 +97,11 @@ Every impairment is caller supplied and deterministic. See
 and the shared vectors in `code/specs/fixtures/network-simulation-v1/` for
 ordering, resource limits, validation, and trace semantics.
 
+`DeterministicLink` also takes optional `max_pending_copies`,
+`max_pending_frame_bytes`, `max_trace_events` and `max_trace_frame_hex_bytes`
+keywords. Each can only tighten the built-in cap; zero, negative and non-`int`
+values raise `ValueError`.
+
 ## Development
 
 ```bash

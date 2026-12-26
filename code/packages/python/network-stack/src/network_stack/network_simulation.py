@@ -24,6 +24,29 @@ MAX_TRACE_EVENTS = 1_000_000
 MAX_TRACE_FRAME_HEX_BYTES = 64 * 1_048_576
 
 
+def _tightened(name: str, builtin: int, given: int | None) -> int:
+    """The limit in force when a caller asks for ``given``.
+
+    A caller may only *tighten* a built-in safety cap, never loosen it, so the
+    answer is the smaller of the two:
+
+    ======  =================
+    given   limit in force
+    ======  =================
+    None    ``builtin``
+    10      min(builtin, 10)
+    huge    ``builtin``
+    0, -1   error
+    2.5     error (not an int; neither is ``True``)
+    ======  =================
+    """
+    if given is None:
+        return builtin
+    if type(given) is not int or given <= 0:
+        raise ValueError(f"{name} must be a positive int")
+    return min(builtin, given)
+
+
 def _exact_int(value: object, minimum: int, maximum: int, name: str) -> int:
     """Validate an integer without accepting ``bool`` as an integer."""
     if type(value) is not int or not minimum <= value <= maximum:
@@ -87,7 +110,31 @@ class DeterministicLink:
     the original immediate FIFO semantics. This class is opt-in.
     """
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        max_pending_copies: int | None = None,
+        max_pending_frame_bytes: int | None = None,
+        max_trace_events: int | None = None,
+        max_trace_frame_hex_bytes: int | None = None,
+    ) -> None:
+        # Each keyword can only tighten the module's built-in cap.
+        self._max_pending_copies = _tightened(
+            "max_pending_copies", MAX_PENDING_COPIES, max_pending_copies
+        )
+        self._max_pending_frame_bytes = _tightened(
+            "max_pending_frame_bytes",
+            MAX_PENDING_FRAME_BYTES,
+            max_pending_frame_bytes,
+        )
+        self._max_trace_events = _tightened(
+            "max_trace_events", MAX_TRACE_EVENTS, max_trace_events
+        )
+        self._max_trace_frame_hex_bytes = _tightened(
+            "max_trace_frame_hex_bytes",
+            MAX_TRACE_FRAME_HEX_BYTES,
+            max_trace_frame_hex_bytes,
+        )
         self._now = 0
         self._next_sequence = 0
         # Separate heaps keep receive selection logarithmic, even with many
@@ -145,13 +192,13 @@ class DeterministicLink:
             raise ValueError("delivery tick exceeds the clock limit")
         if self._next_sequence > MAX_SEQUENCE:
             raise ValueError("send sequence limit exhausted")
-        if len(self._trace) >= MAX_TRACE_EVENTS:
+        if len(self._trace) >= self._max_trace_events:
             raise ValueError("trace event limit exhausted")
         copies_to_queue = 0 if script.drop else script.copies
         pending_bytes = len(frame) * copies_to_queue
-        if self._pending_count + copies_to_queue > MAX_PENDING_COPIES:
+        if self._pending_count + copies_to_queue > self._max_pending_copies:
             raise ValueError("pending copy limit exceeded")
-        if self._pending_frame_bytes + pending_bytes > MAX_PENDING_FRAME_BYTES:
+        if self._pending_frame_bytes + pending_bytes > self._max_pending_frame_bytes:
             raise ValueError("pending frame byte limit exceeded")
 
         sequence = self._next_sequence
@@ -203,11 +250,12 @@ class DeterministicLink:
         queue = self._pending[receiver]
         if not queue or queue[0][0] > self._now:
             return None
-        if len(self._trace) >= MAX_TRACE_EVENTS:
+        if len(self._trace) >= self._max_trace_events:
             raise ValueError("trace event limit exhausted")
         delivery_tick, sequence, copy_index, frame = queue[0]
         frame_hex_bytes = len(frame) * 2
-        if self._trace_frame_hex_bytes + frame_hex_bytes > MAX_TRACE_FRAME_HEX_BYTES:
+        hex_total = self._trace_frame_hex_bytes + frame_hex_bytes
+        if hex_total > self._max_trace_frame_hex_bytes:
             raise ValueError("trace frame byte limit exceeded")
         heapq.heappop(queue)
         self._pending_count -= 1
