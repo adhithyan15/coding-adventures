@@ -22,8 +22,8 @@ const (
 	oneExample  = "warrant lz77 v1\n  example one:\n    f(1) == 1\n"
 )
 
-// undeclared is the repository with no action declaring the contract, whatever
-// the real declarations hold today.
+// undeclared is the repository with no action declaring the contract, and no
+// test of unit named for a block, whatever the real declarations hold today.
 func undeclared(t *testing.T) tree {
 	t.Helper()
 	tr := repository(t)
@@ -36,6 +36,11 @@ func undeclared(t *testing.T) tree {
 			value["inputs"] = slices.DeleteFunc(value["inputs"].([]any), func(x any) bool { return x == declaredAs })
 		})
 	}
+	redeclare(t, tr, "unit", func(value map[string]any) {
+		value["tests"] = slices.DeleteFunc(value["tests"].([]any), func(x any) bool {
+			return strings.Contains(x.(string), "warrant ")
+		})
+	})
 	return tr
 }
 
