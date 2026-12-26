@@ -31,6 +31,12 @@ use vm_core::value::Value;
 const DEFAULT_MEMORY_SIZE: usize = 64 * 1024;
 const DEFAULT_STEP_LIMIT: usize = 100_000;
 const MEMORY_BOUNDS_EXIT_CODE: i32 = 2;
+/// Initial stack pointer the entry stub installs when nothing else has:
+/// `0x10 << 12` = 64 KiB, the top of [`DEFAULT_MEMORY_SIZE`].
+const RESET_STACK_TOP_UPPER: u32 = (DEFAULT_MEMORY_SIZE >> 12) as u32;
+/// Size of [`entry_stub`], and therefore the entry function's byte offset in
+/// every image [`compile_module`] produces.
+pub const ENTRY_STUB_BYTES: usize = 5 * 4;
 const ARG_REGISTERS: [u32; 8] = [10, 11, 12, 13, 14, 15, 16, 17];
 const A1: u32 = 11;
 const A2: u32 = 12;
@@ -190,18 +196,79 @@ pub fn compile(ctx: &FunctionContext<'_>, cir: &[CIRInstr]) -> Result<Vec<u8>, B
     Ok(assemble(&lowerer.words))
 }
 
+/// The two words that stop the in-tree simulator.
+///
+/// `riscv-simulator` defines halt as `ecall` while `mtvec` is zero.  `a7`
+/// selects a host service there, and `0` is not a service, so clearing it
+/// makes the `ecall` a plain halt that leaves `a0`/`a1` (the result) alone.
+/// Without the clear, a `main` whose last service was, say, "write byte"
+/// would perform it again instead of stopping.
+///
+/// This is the simulator's contract.  Real hardware and `qemu-riscv32` trap
+/// on `ecall` and give `a7 = 0` their own meaning.
+fn halt_words() -> [u32; 2] {
+    [
+        encode_addi(HOST_ECALL_SERVICE_REGISTER as u32, X0_ZERO, 0),
+        encode_ecall(),
+    ]
+}
+
+/// The code at byte 0 of every module image (#23054).
+///
+/// A flat image has no loader: the CPU starts at byte 0 with every register
+/// zero.  `main` ends in `ret` (`jalr x0, ra, 0`) like any other function, so
+/// if `main` sat at byte 0 it would "return" to `ra = 0`, itself, and run for
+/// ever, repeating its side effects.  So byte 0 *calls* `main` and halts when
+/// it comes back:
+///
+/// ```text
+///   0x00  bne  sp, x0, +8     keep a stack the loader already set up
+///   0x04  lui  sp, 0x10       otherwise sp = 64 KiB (reset leaves it 0)
+///   0x08  jal  ra, main       ra = 0x0C, main is at 0x14
+///   0x0c  addi a7, x0, 0  ┐   main returns here
+///   0x10  ecall           ┘   halt
+///   0x14  main: ...           entry function, then every other function
+/// ```
+///
+/// Why a stub rather than lowering the entry's `ret` as a halt: the entry may
+/// also be called (recursion), and then its `ret` must really return.  With
+/// the stub no function body changes.
+///
+/// Why `sp` is set: a function that calls another saves `ra` at `sp - N`.
+/// From the reset value 0 that address wraps below zero, outside memory, and
+/// the function cannot get back to its caller.  The stub assumes
+/// RAM reaches 64 KiB, the size [`run_binary`] already uses; a loader with a
+/// different map sets `sp` first and the stub leaves it alone.
+fn entry_stub() -> [u32; ENTRY_STUB_BYTES / 4] {
+    let [clear_service, ecall] = halt_words();
+    // `jal` is PC-relative: from 0x08 to the first byte after the stub.
+    let to_entry = (ENTRY_STUB_BYTES - 8) as i32;
+    [
+        encode_bne(STACK_POINTER, X0_ZERO, 8),
+        encode_lui(STACK_POINTER, RESET_STACK_TOP_UPPER),
+        encode_jal(X1_RA, to_entry),
+        clear_service,
+        ecall,
+    ]
+}
+
 /// Lower and link a module of CIR functions into one executable RV32I image.
 ///
-/// The entry function begins at address zero so [`run_binary`] can execute the
-/// image directly. Direct calls marshal scalar and 64-bit pair values through
-/// the starter RV32 ABI. Values that remain live in the caller are deliberately
-/// refused until caller-save spilling lands.
+/// The image begins with [`entry_stub`], which calls the entry function and
+/// halts when it returns, so a plain load-and-run at address zero runs the
+/// program once.  The entry function follows at [`ENTRY_STUB_BYTES`], then the
+/// other functions, then module data.  Every function, the entry included,
+/// ends in a real `ret`.  Direct calls marshal scalar and 64-bit pair values
+/// through the starter RV32 ABI. Values that remain live in the caller are
+/// deliberately refused until caller-save spilling lands.
+///
+/// A module with no functions is a bare halt.
 pub fn compile_module(
     functions: &[ModuleFunction<'_>],
     entry_point: Option<&str>,
 ) -> Result<Vec<u8>, BackendError> {
     if functions.is_empty() {
-        return Ok(RET_WORD.to_le_bytes().to_vec());
+        return Ok(assemble(&halt_words()));
     }
     let mut ordered: Vec<&ModuleFunction<'_>> = functions.iter().collect();
     if let Some(entry_point) = entry_point {
@@ -283,14 +350,17 @@ pub fn compile_module(
     }
 
     let mut function_offsets = HashMap::with_capacity(ordered.len());
-    let mut offset = 0usize;
+    // Every address is relative to byte 0 of the image, so the stub's size is
+    // part of each function's offset and of the data section's.
+    let mut offset = ENTRY_STUB_BYTES;
     for (function, lowerer) in ordered.iter().zip(&lowerers) {
         function_offsets.insert(function.context.name.to_owned(), offset);
         offset += lowerer.words.len() * 4;
     }
 
     let mut bytes = Vec::with_capacity(offset);
-    let mut function_offset = 0usize;
+    bytes.extend_from_slice(&assemble(&entry_stub()));
+    let mut function_offset = ENTRY_STUB_BYTES;
     for (function, lowerer) in ordered.iter().zip(&mut lowerers) {
         lowerer
             .resolve_calls(function_offset, &function_offsets)
@@ -321,18 +391,16 @@ pub fn compile_module(
         bytes[offset + cursor_offset..offset + cursor_offset + 4]
             .copy_from_slice(&heap_start.to_le_bytes());
     }
-    if bytes.is_empty() {
-        bytes.extend_from_slice(&RET_WORD.to_le_bytes());
-    }
     Ok(bytes)
 }
 
 /// Run a function binary under the starter RV32I ABI.
 ///
-/// The input binary ends in a normal `ret`.  The runner appends a single
-/// `ecall` trampoline, initializes `ra` to it, and starts the function at
-/// address zero.  This preserves normal function code while giving a flat
-/// binary a deterministic simulator exit point.
+/// A single-function binary from [`compile`] ends in a normal `ret`.  The
+/// runner appends an `ecall` trampoline, initializes `ra` to it, and starts
+/// the function at address zero.  A [`compile_module`] image halts by itself
+/// (see [`entry_stub`]) and never reaches the trampoline; the runner still
+/// supplies its arguments and collects its result and host events.
 pub fn run_binary(binary: &[u8], args: &[Value]) -> Result<RunResult, BackendError> {
     run_binary_with_input(binary, args, &[])
 }

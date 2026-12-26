@@ -1989,6 +1989,13 @@ pub fn compile_file_to_wasm(
 ///
 /// No `cfg(target_os = ...)` gating: emitting bytes is platform-agnostic.
 ///
+/// # Layout and halt
+///
+/// Byte 0 is an entry stub that calls `main` and, when it returns, halts with
+/// `ecall` (`a7 = 0`); `main` follows it.  See
+/// `riscv_backend::compile_module`.  That halt is `riscv-simulator`'s
+/// convention (`mtvec = 0`); hardware and `qemu-riscv32` trap on `ecall`.
+///
 /// # Wire format
 ///
 /// Each emitted word is written as **little-endian** bytes per the RISC-V
@@ -2013,8 +2020,9 @@ pub fn compile_file_to_riscv32_bin(
     let module = compile_request_to_iir(language, &source, stem)?;
 
     // Route through aot_core::infer + aot_core::specialise, then let the
-    // RISC-V backend lay out the whole module. This keeps the selected entry
-    // at address zero and lets it patch direct module-local `jal` calls.
+    // RISC-V backend lay out the whole module. It puts an entry stub at
+    // address zero, the selected entry right after it, and patches direct
+    // module-local `jal` calls.
     let _ = stem;
     let mut cir_functions = Vec::with_capacity(module.functions.len());
     for f in &module.functions {
