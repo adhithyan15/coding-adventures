@@ -60,7 +60,7 @@ use virtual_machine::{
     CodeObject, GenericVM, Instruction, Operand, TypedVMValue, VMError, VMResult, Value,
 };
 use wasm_leb128::{decode_signed, decode_signed_bounded, decode_unsigned, decode_unsigned_bounded};
-use wasm_opcodes::get_opcode;
+use wasm_opcodes::{get_opcode, GcOp as GcOpcode, MiscOp, GC_PREFIX, MISC_PREFIX};
 use wasm_types::{
     AbstractHeapType, CanonicalGroup, FuncType, FunctionBody, GlobalType, HeapType, TypeKind,
     TypeSubtyping, ValueType, ValueTypeError, REF_NULL_PREFIX, REF_PREFIX,
@@ -2657,14 +2657,15 @@ pub fn evaluate_const_expr_gc(
             // arithmetic ops above, just arity 1 instead of 2. Any other
             // `0xFB` sub-opcode is illegal in a constant expression and
             // falls through to the catch-all below.
-            0xFB => {
+            GC_PREFIX => {
                 if pos >= expr.len() {
                     return Err(TrapError::new("truncated WasmGC opcode in constant expression"));
                 }
                 let sub = expr[pos];
                 pos += 1;
-                match sub {
-                    0x1C => {
+                let kind = GcOpcode::from_sub_opcode(u32::from(sub));
+                match kind {
+                    Some(GcOpcode::RefI31) => {
                         let v = match stack.pop() {
                             Some(WasmValue::I32(v)) => v,
                             _ => return Err(TrapError::new("ref.i31: expected an i32 operand")),
@@ -2675,10 +2676,10 @@ pub fn evaluate_const_expr_gc(
                     // fourth slice) -- see this function's own doc comment
                     // for why constant-expression allocation is real and
                     // persistent, not a throwaway.
-                    0x00 | 0x01 => {
+                    Some(GcOpcode::StructNew) | Some(GcOpcode::StructNewDefault) => {
                         let (type_idx, consumed) = decode_unsigned(expr, pos).map_err(|e| TrapError::new(e.message))?;
                         pos += consumed;
-                        let fields = if sub == 0x00 {
+                        let fields = if kind == Some(GcOpcode::StructNew) {
                             let n = *struct_field_counts.get(type_idx as usize).ok_or_else(|| {
                                 TrapError::new(format!("struct.new: no field count registered for struct type {type_idx}"))
                             })? as usize;
@@ -2700,7 +2701,7 @@ pub fn evaluate_const_expr_gc(
                     }
                     // array.new / array.new_default <type_idx> (W33 fourth
                     // slice): pop [value?, i32 length].
-                    0x06 | 0x07 => {
+                    Some(GcOpcode::ArrayNew) | Some(GcOpcode::ArrayNewDefault) => {
                         let (type_idx, consumed) = decode_unsigned(expr, pos).map_err(|e| TrapError::new(e.message))?;
                         pos += consumed;
                         let len = match stack.pop() {
@@ -2710,7 +2711,7 @@ pub fn evaluate_const_expr_gc(
                         if len > MAX_ARRAY_ALLOC {
                             return Err(TrapError::new(format!("array.new: requested length {len} exceeds the maximum of {MAX_ARRAY_ALLOC}")));
                         }
-                        let elements = if sub == 0x06 {
+                        let elements = if kind == Some(GcOpcode::ArrayNew) {
                             let val = stack.pop().ok_or_else(|| TrapError::new("array.new: constant expression stack underflow"))?;
                             vec![val; len]
                         } else {
@@ -2726,7 +2727,7 @@ pub fn evaluate_const_expr_gc(
                     }
                     // array.new_fixed <type_idx> <count> (W33 fourth
                     // slice): pop exactly `count` element values.
-                    0x08 => {
+                    Some(GcOpcode::ArrayNewFixed) => {
                         let (type_idx, sz1) = decode_unsigned(expr, pos).map_err(|e| TrapError::new(e.message))?;
                         pos += sz1;
                         let (count, sz2) = decode_unsigned(expr, pos).map_err(|e| TrapError::new(e.message))?;
@@ -2935,27 +2936,27 @@ pub enum DecodedOperand {
     /// slice) for the one instruction whose second immediate is a literal
     /// COUNT rather than an index (`array.new_fixed`). Unused fields are `0`.
     ///
-    /// | sub  | instruction         | type_idx | field_idx | extra |
-    /// |------|---------------------|----------|-----------|-------|
-    /// | 0x00 | struct.new          | ✓        | —         | —     |
-    /// | 0x01 | struct.new_default  | ✓        | —         | —     |
-    /// | 0x02 | struct.get          | ✓        | ✓         | —     |
-    /// | 0x03 | struct.get_s        | ✓        | ✓         | —     |
-    /// | 0x04 | struct.set          | ✓        | ✓         | —     |
-    /// | 0x05 | struct.get_u        | ✓        | ✓         | —     |
-    /// | 0x06 | array.new           | ✓        | —         | —     |
-    /// | 0x07 | array.new_default   | ✓        | —         | —     |
-    /// | 0x08 | array.new_fixed     | ✓        | —         | ✓ (count) |
-    /// | 0x0B | array.get           | ✓        | —         | —     |
-    /// | 0x0C | array.get_s         | ✓        | —         | —     |
-    /// | 0x0D | array.get_u         | ✓        | —         | —     |
-    /// | 0x0E | array.set           | ✓        | —         | —     |
-    /// | 0x0F | array.len           | —        | —         | —     |
-    /// | 0x1C | ref.i31             | —        | —         | —     |
-    /// | 0x1D | i31.get_s           | —        | —         | —     |
-    /// | 0x1E | i31.get_u           | —        | —         | —     |
-    /// | 0x18 | br_on_cast          | —        | labelidx  | — (+ `flags`, `source_heap_type` = ht1, `heap_type` = ht2) |
-    /// | 0x19 | br_on_cast_fail     | —        | labelidx  | — (+ `flags`, `source_heap_type` = ht1, `heap_type` = ht2) |
+    /// | instruction         | type_idx | field_idx | extra |
+    /// |---------------------|----------|-----------|-------|
+    /// | struct.new          | ✓        | —         | —     |
+    /// | struct.new_default  | ✓        | —         | —     |
+    /// | struct.get          | ✓        | ✓         | —     |
+    /// | struct.get_s        | ✓        | ✓         | —     |
+    /// | struct.set          | ✓        | ✓         | —     |
+    /// | struct.get_u        | ✓        | ✓         | —     |
+    /// | array.new           | ✓        | —         | —     |
+    /// | array.new_default   | ✓        | —         | —     |
+    /// | array.new_fixed     | ✓        | —         | ✓ (count) |
+    /// | array.get           | ✓        | —         | —     |
+    /// | array.get_s         | ✓        | —         | —     |
+    /// | array.get_u         | ✓        | —         | —     |
+    /// | array.set           | ✓        | —         | —     |
+    /// | array.len           | —        | —         | —     |
+    /// | ref.i31             | —        | —         | —     |
+    /// | i31.get_s           | —        | —         | —     |
+    /// | i31.get_u           | —        | —         | —     |
+    /// | br_on_cast          | —        | labelidx  | — (+ `flags`, `source_heap_type` = ht1, `heap_type` = ht2) |
+    /// | br_on_cast_fail     | —        | labelidx  | — (+ `flags`, `source_heap_type` = ht1, `heap_type` = ht2) |
     ///
     /// Carrying all five together (rather than a bare `Int(sub)`) lets the
     /// single `0xFB` handler dispatch *and* read its indices from one place.
@@ -3180,58 +3181,21 @@ pub fn decode_function_body(body: &FunctionBody) -> Result<Vec<DecodedInstructio
 
         // ── WasmGC two-byte opcodes: `0xFB <sub-opcode> [immediates]` ──────────
         //
-        // The MVP opcode table (`get_opcode`) is single-byte and doesn't know
-        // the `0xFB` GC prefix, so we decode it explicitly: read the sub-opcode
-        // byte, then any index immediates it carries, and bundle them in a
-        // `Gc { sub, type_idx, field_idx, extra }` operand. The engine's
-        // `0xFB` handler dispatches on `sub` and reads the indices from there.
-        //
-        //   sub  instruction         immediates
-        //   0x00 struct.new          <type_idx>
-        //   0x01 struct.new_default  <type_idx>                    (W33 fourth slice)
-        //   0x02 struct.get          <type_idx> <field_idx>
-        //   0x03 struct.get_s        <type_idx> <field_idx>        (W33 fourth slice)
-        //   0x04 struct.set          <type_idx> <field_idx>
-        //   0x05 struct.get_u        <type_idx> <field_idx>        (W33 fourth slice; NOT the real spec's own 0x05=set)
-        //   0x06 array.new           <type_idx>                    (W33 fourth slice)
-        //   0x07 array.new_default   <type_idx>                    (W33 fourth slice)
-        //   0x08 array.new_fixed     <type_idx> <extra=count>      (W33 fourth slice)
-        //   0x0B array.get           <type_idx>                    (W33 fourth slice)
-        //   0x0C array.get_s        <type_idx>                    (W33 fourth slice)
-        //   0x0D array.get_u        <type_idx>                    (W33 fourth slice)
-        //   0x0E array.set          <type_idx>                    (W33 fourth slice)
-        //   0x0F array.len          (none -- no type immediate)   (W33 fourth slice)
-        //   0x09 array.new_data      <type_idx> <data_idx>          (W38 slice 3; SECOND index (data_idx) carried in `field_idx`, repurposed -- same convention as array.copy's `0x11` below)
-        //   0x0A array.new_elem      <type_idx> <elem_idx>          (W38 slice 5; same `field_idx`-carries-second-index convention as `0x09`, just an elem_idx instead of a data_idx)
-        //   0x10 array.fill         <type_idx>                    (W38 slice 2)
-        //   0x11 array.copy         <dest_type_idx> <src_type_idx> (W38 slice 2; SECOND index carried in `field_idx`, repurposed -- see `GcOp::field_idx`'s own doc comment)
-        //   0x12 array.init_data     <type_idx> <data_idx>          (W38 slice 3; same `field_idx`-carries-data_idx convention as `0x09` above)
-        //   0x13 array.init_elem     <type_idx> <elem_idx>          (W38 slice 5; same `field_idx`-carries-second-index convention as `0x12`, just an elem_idx instead of a data_idx)
-        //   0x1C ref.i31       (none)
-        //   0x1D i31.get_s     (none)
-        //   0x1E i31.get_u     (none, W20)
-        //
-        // See `wasm-wast-parser::encode_gc_struct_array_instr`'s own doc
-        // comment for why this repo's OWN sub-opcode numbering deliberately
-        // deviates from the real GC spec's for struct.set/struct.get_u
-        // specifically (preserving this engine's pre-existing, already-
-        // shipped struct.set = 0x04 byte-for-byte).
-        if opcode_byte == 0xFB {
-            let sub = if offset < code.len() {
-                let s = code[offset];
-                offset += 1;
-                s
-            } else {
-                0
-            };
+        // The single-byte `get_opcode` table does not know the `0xFB` GC
+        // prefix, so it is decoded here: the sub-opcode names a `GcOp`, and
+        // each `GcOp` has a fixed immediate shape. The numbers live only in
+        // `wasm_opcodes::GC_OPS`, which the writers of this bytecode use too.
+        if opcode_byte == GC_PREFIX {
+            let (sub, sub_size) = decode_sub_opcode(code, offset);
+            offset += sub_size;
             // The heap-type immediates of ref.test/ref.cast/br_on_cast are
             // `s33`, not indices, so they live apart from `type_idx`.
             let mut source_heap_type = None;
             let mut heap_type = None;
-            let (type_idx, field_idx, extra, flags) = match sub {
+            let (type_idx, field_idx, extra, flags) = match GcOpcode::from_sub_opcode(u32::from(sub)) {
                 // struct.new / struct.new_default: one index immediate (the
                 // struct type).
-                0x00 | 0x01 => {
+                Some(GcOpcode::StructNew) | Some(GcOpcode::StructNewDefault) => {
                     let (t, sz) = decode_leb_u32(code, offset);
                     offset += sz;
                     (t, 0, 0, 0)
@@ -3241,7 +3205,7 @@ pub fn decode_function_body(body: &FunctionBody) -> Result<Vec<DecodedInstructio
                 // `s33` (Core Spec 3.0, Binary Instructions): an abstract
                 // tier is one byte (0x69..=0x74), a type index a
                 // non-negative signed LEB128.
-                0x14..=0x17 => {
+                Some(GcOpcode::RefTest) | Some(GcOpcode::RefTestNull) | Some(GcOpcode::RefCast) | Some(GcOpcode::RefCastNull) => {
                     let (heap, sz) = decode_heap_type_immediate(code, offset);
                     heap_type = heap;
                     offset += sz;
@@ -3249,7 +3213,7 @@ pub fn decode_function_body(body: &FunctionBody) -> Result<Vec<DecodedInstructio
                 }
                 // struct.get / struct.get_s / struct.get_u / struct.set: two
                 // index immediates (type, field).
-                0x02..=0x05 => {
+                Some(GcOpcode::StructGet) | Some(GcOpcode::StructGetS) | Some(GcOpcode::StructSet) | Some(GcOpcode::StructGetU) => {
                     let (t, sz1) = decode_leb_u32(code, offset);
                     let (f, sz2) = decode_leb_u32(code, offset + sz1);
                     offset += sz1 + sz2;
@@ -3258,7 +3222,7 @@ pub fn decode_function_body(body: &FunctionBody) -> Result<Vec<DecodedInstructio
                 // array.new / array.new_default / array.get / array.get_s /
                 // array.get_u / array.set: one index immediate (the array
                 // type) -- W33 fourth slice.
-                0x06 | 0x07 | 0x0B | 0x0C | 0x0D | 0x0E => {
+                Some(GcOpcode::ArrayNew) | Some(GcOpcode::ArrayNewDefault) | Some(GcOpcode::ArrayGet) | Some(GcOpcode::ArrayGetS) | Some(GcOpcode::ArrayGetU) | Some(GcOpcode::ArraySet) => {
                     let (t, sz) = decode_leb_u32(code, offset);
                     offset += sz;
                     (t, 0, 0, 0)
@@ -3266,26 +3230,13 @@ pub fn decode_function_body(body: &FunctionBody) -> Result<Vec<DecodedInstructio
                 // array.new_fixed: type index PLUS a literal element count
                 // (carried in `extra`, unlike every other immediate here
                 // which is an index) -- W33 fourth slice.
-                0x08 => {
+                Some(GcOpcode::ArrayNewFixed) => {
                     let (t, sz1) = decode_leb_u32(code, offset);
                     let (n, sz2) = decode_leb_u32(code, offset + sz1);
                     offset += sz1 + sz2;
                     (t, 0, n, 0)
                 }
-                // array.len: NO type immediate at all -- an array's length
-                // is a property of the heap object itself (W33 fourth
-                // slice; see `wasm-wast-parser::encode_array_len`'s own doc
-                // comment for the real spec rationale).
-                0x0F => (0, 0, 0, 0),
-                // array.new_data <type_idx> <data_idx> (W38 slice 3:
-                // `code/specs/W38-wasm-gc-array-bulk-ops.md`): TWO index
-                // immediates -- same two-index decode shape struct.get/
-                // struct.set's own `0x02..=0x05` arm above already uses,
-                // and array.copy's own `0x11` arm below reuses too. The
-                // data-segment index rides in `field_idx` (repurposed --
-                // see `GcOp::field_idx`'s own doc comment; this op never
-                // touches a struct field, so there is no real ambiguity).
-                0x09 => {
+                Some(GcOpcode::ArrayNewData) => {
                     let (t, sz1) = decode_leb_u32(code, offset);
                     let (data_idx, sz2) = decode_leb_u32(code, offset + sz1);
                     offset += sz1 + sz2;
@@ -3296,7 +3247,7 @@ pub fn decode_function_body(body: &FunctionBody) -> Result<Vec<DecodedInstructio
                 // two-index decode shape as `array.new_data` (`0x09`)
                 // immediately above -- the elem-segment index rides in
                 // `field_idx` (repurposed, same convention).
-                0x0A => {
+                Some(GcOpcode::ArrayNewElem) => {
                     let (t, sz1) = decode_leb_u32(code, offset);
                     let (elem_idx, sz2) = decode_leb_u32(code, offset + sz1);
                     offset += sz1 + sz2;
@@ -3305,7 +3256,7 @@ pub fn decode_function_body(body: &FunctionBody) -> Result<Vec<DecodedInstructio
                 // array.fill: one index immediate (the array type) -- W38
                 // slice 2, same one-index decode shape as `0x06 | 0x07`
                 // above.
-                0x10 => {
+                Some(GcOpcode::ArrayFill) => {
                     let (t, sz) = decode_leb_u32(code, offset);
                     offset += sz;
                     (t, 0, 0, 0)
@@ -3317,7 +3268,7 @@ pub fn decode_function_body(body: &FunctionBody) -> Result<Vec<DecodedInstructio
                 // (repurposed -- see `GcOp::field_idx`'s own doc comment;
                 // this op never touches a struct field, so there is no
                 // real ambiguity).
-                0x11 => {
+                Some(GcOpcode::ArrayCopy) => {
                     let (dest_t, sz1) = decode_leb_u32(code, offset);
                     let (src_t, sz2) = decode_leb_u32(code, offset + sz1);
                     offset += sz1 + sz2;
@@ -3326,7 +3277,7 @@ pub fn decode_function_body(body: &FunctionBody) -> Result<Vec<DecodedInstructio
                 // array.init_data <type_idx> <data_idx> (W38 slice 3): same
                 // two-index decode shape as `array.new_data` (`0x09`) above
                 // -- the data-segment index again rides in `field_idx`.
-                0x12 => {
+                Some(GcOpcode::ArrayInitData) => {
                     let (t, sz1) = decode_leb_u32(code, offset);
                     let (data_idx, sz2) = decode_leb_u32(code, offset + sz1);
                     offset += sz1 + sz2;
@@ -3336,7 +3287,7 @@ pub fn decode_function_body(body: &FunctionBody) -> Result<Vec<DecodedInstructio
                 // two-index decode shape as `array.init_data` (`0x12`)
                 // immediately above -- the elem-segment index again rides
                 // in `field_idx`.
-                0x13 => {
+                Some(GcOpcode::ArrayInitElem) => {
                     let (t, sz1) = decode_leb_u32(code, offset);
                     let (elem_idx, sz2) = decode_leb_u32(code, offset + sz1);
                     offset += sz1 + sz2;
@@ -3358,7 +3309,7 @@ pub fn decode_function_body(body: &FunctionBody) -> Result<Vec<DecodedInstructio
                 // `ref.cast`'s single immediate above. `source_heap_type`
                 // is ht1 and `heap_type` is ht2, so `type_idx` and `extra`
                 // stay 0 for this pair.
-                0x18 | 0x19 => {
+                Some(GcOpcode::BrOnCast) | Some(GcOpcode::BrOnCastFail) => {
                     let f = if offset < code.len() { code[offset] } else { 0 };
                     offset += 1;
                     let (label_idx, sz1) = decode_leb_u32(code, offset);
@@ -3369,12 +3320,22 @@ pub fn decode_function_body(body: &FunctionBody) -> Result<Vec<DecodedInstructio
                     offset += sz1 + sz2 + sz3;
                     (0, label_idx, 0, f)
                 }
-                // ref.i31 / i31.get_s / i31.get_u (W20) (and any unknown
-                // sub-opcode): no immediates.
-                _ => (0, 0, 0, 0),
+                // No immediates: `array.len` (an array's length is a property
+                // of the heap object itself, W33 fourth slice), the two
+                // extern bridges and the `i31` instructions. An unassigned
+                // sub-opcode also consumes nothing; the handler rejects it.
+                Some(
+                    GcOpcode::ArrayLen
+                    | GcOpcode::AnyConvertExtern
+                    | GcOpcode::ExternConvertAny
+                    | GcOpcode::RefI31
+                    | GcOpcode::I31GetS
+                    | GcOpcode::I31GetU,
+                )
+                | None => (0, 0, 0, 0),
             };
             instructions.push(DecodedInstruction {
-                opcode: 0xFB,
+                opcode: GC_PREFIX,
                 operand: DecodedOperand::Gc {
                     sub,
                     type_idx,
@@ -3396,20 +3357,20 @@ pub fn decode_function_body(body: &FunctionBody) -> Result<Vec<DecodedInstructio
         // (see its own doc comment); the `0xFC` handler unpacks and dispatches
         // on `sub`.
         //
-        //   sub          instruction         immediates
-        //   0x00-0x07    *.trunc_sat_*_s/u   (none -- WASM03)
-        //   0x08         memory.init         <data_idx:u32leb> <memidx:u32leb> (task #95, #92/W18)
-        //   0x09         data.drop           <data_idx:u32leb> (task #95)
-        //   0x0A         memory.copy         <dst_memidx:u32leb> <src_memidx:u32leb> (task #92/W18)
-        //   0x0B         memory.fill         <memidx:u32leb> (task #92/W18)
-        //   0x0C         table.init          <elem_idx:u32leb> <table_idx:u32leb> (task #97)
-        //   0x0D         elem.drop           <elem_idx:u32leb> (task #97)
-        //   0x0E         table.copy          <dst_table_idx:u32leb> <src_table_idx:u32leb> (task #97)
-        //   0x0F         table.grow          <table_idx:u32leb> (task #98)
-        //   0x10         table.size          <table_idx:u32leb> (task #98)
-        //   0x11         table.fill          <table_idx:u32leb> (task #98)
+        //   instruction         immediates
+        //   *.trunc_sat_*_s/u   (none -- WASM03)
+        //   memory.init         <data_idx:u32leb> <memidx:u32leb> (task #95, #92/W18)
+        //   data.drop           <data_idx:u32leb> (task #95)
+        //   memory.copy         <dst_memidx:u32leb> <src_memidx:u32leb> (task #92/W18)
+        //   memory.fill         <memidx:u32leb> (task #92/W18)
+        //   table.init          <elem_idx:u32leb> <table_idx:u32leb> (task #97)
+        //   elem.drop           <elem_idx:u32leb> (task #97)
+        //   table.copy          <dst_table_idx:u32leb> <src_table_idx:u32leb> (task #97)
+        //   table.grow          <table_idx:u32leb> (task #98)
+        //   table.size          <table_idx:u32leb> (task #98)
+        //   table.fill          <table_idx:u32leb> (task #98)
         //
-        // `trunc_sat`'s 8 sub-opcodes need no extra immediate bytes consumed
+        // The 8 `trunc_sat` instructions need no extra immediate bytes consumed
         // here (the default `_ => (0, 0)` arm already handles that correctly).
         // The memory-index immediate(s) memory.copy/fill/init carry are
         // real LEB128 `u32`s (task #92/W18, multi-memory proposal) --
@@ -3425,16 +3386,11 @@ pub fn decode_function_body(body: &FunctionBody) -> Result<Vec<DecodedInstructio
         // copy` each carry a SECOND real index in `aux` too (`memory.fill`
         // needs only one, carried in `data_idx` like `data.drop`), reusing
         // the same repurposed-slot pattern.
-        if opcode_byte == 0xFC {
-            let sub = if offset < code.len() {
-                let s = code[offset];
-                offset += 1;
-                s
-            } else {
-                0
-            };
-            let (data_idx, aux) = match sub {
-                0x08 => {
+        if opcode_byte == MISC_PREFIX {
+            let (sub, sub_size) = decode_sub_opcode(code, offset);
+            offset += sub_size;
+            let (data_idx, aux) = match MiscOp::from_sub_opcode(u32::from(sub)) {
+                Some(MiscOp::MemoryInit) => {
                     // `memory.init` (task #92/W18 fix): the trailing
                     // memory-index immediate is a REAL LEB128 `u32`, not
                     // always a single `0x00` byte -- a prior version just
@@ -3450,12 +3406,12 @@ pub fn decode_function_body(body: &FunctionBody) -> Result<Vec<DecodedInstructio
                     offset += sz1 + sz2;
                     (idx, memidx as u8)
                 }
-                0x09 => {
+                Some(MiscOp::DataDrop) => {
                     let (idx, sz) = decode_leb_u32(code, offset);
                     offset += sz;
                     (idx, 0)
                 }
-                0x0A => {
+                Some(MiscOp::MemoryCopy) => {
                     // `memory.copy` (task #92/W18 fix): dst/src memidx
                     // immediates are both real LEB128 `u32`s, same fix as
                     // `memory.init` above. `data_idx` carries dst,
@@ -3466,31 +3422,31 @@ pub fn decode_function_body(body: &FunctionBody) -> Result<Vec<DecodedInstructio
                     offset += sz1 + sz2;
                     (dst_memidx, src_memidx as u8)
                 }
-                0x0B => {
+                Some(MiscOp::MemoryFill) => {
                     // `memory.fill` (task #92/W18 fix): same real-LEB128
                     // fix as above; `data_idx` carries the real memidx.
                     let (memidx, sz) = decode_leb_u32(code, offset);
                     offset += sz;
                     (memidx, 0)
                 }
-                0x0C => {
+                Some(MiscOp::TableInit) => {
                     let (elem_idx, sz1) = decode_leb_u32(code, offset);
                     let (table_idx, sz2) = decode_leb_u32(code, offset + sz1);
                     offset += sz1 + sz2;
                     (elem_idx, table_idx as u8)
                 }
-                0x0D => {
+                Some(MiscOp::ElemDrop) => {
                     let (elem_idx, sz) = decode_leb_u32(code, offset);
                     offset += sz;
                     (elem_idx, 0)
                 }
-                0x0E => {
+                Some(MiscOp::TableCopy) => {
                     let (dst_table_idx, sz1) = decode_leb_u32(code, offset);
                     let (src_table_idx, sz2) = decode_leb_u32(code, offset + sz1);
                     offset += sz1 + sz2;
                     (dst_table_idx, src_table_idx as u8)
                 }
-                0x0F..=0x11 => {
+                Some(MiscOp::TableGrow) | Some(MiscOp::TableSize) | Some(MiscOp::TableFill) => {
                     let (idx, sz) = decode_leb_u32(code, offset);
                     offset += sz;
                     (idx, 0)
@@ -3498,7 +3454,7 @@ pub fn decode_function_body(body: &FunctionBody) -> Result<Vec<DecodedInstructio
                 _ => (0, 0),
             };
             instructions.push(DecodedInstruction {
-                opcode: 0xFC,
+                opcode: MISC_PREFIX,
                 operand: DecodedOperand::BulkMemory { sub, data_idx, aux },
             });
             continue;
@@ -4037,6 +3993,20 @@ fn decode_leb_u32(data: &[u8], offset: usize) -> (u32, usize) {
     match decode_unsigned(data, offset) {
         Ok((val, consumed)) => (val as u32, consumed),
         Err(_) => (0, 1),
+    }
+}
+
+/// Read the sub-opcode that follows a `0xFB` or `0xFC` prefix.
+///
+/// The binary format makes it an unsigned LEB128 `u32`, so a padded encoding
+/// such as `0x8A 0x00` names the same instruction as `0x0A`. Reading a single
+/// byte would disagree with the validator about where the immediates start.
+/// A value no table lists (and a truncated one) becomes `u8::MAX`, which names
+/// no instruction, so the handler reports it rather than running something else.
+fn decode_sub_opcode(code: &[u8], offset: usize) -> (u8, usize) {
+    match decode_unsigned(code, offset) {
+        Ok((value, consumed)) => (u8::try_from(value).unwrap_or(u8::MAX), consumed),
+        Err(_) => (u8::MAX, 0),
     }
 }
 
@@ -6522,43 +6492,51 @@ fn register_numeric_i64(vm: &mut GenericVM) {
     //     `i31.wast` test vectors (e.g. `i31.get_s(0x7fff_ffff)` must be
     //     `-1`, which a pure pass-through gets wrong). See `code/specs/
     //     W20-wasm-gc-i31-conformance.md`.
-    //   - `struct.new` (0x00): pop `struct_field_counts[type_idx]` field values
+    //   - `struct.new`: pop `struct_field_counts[type_idx]` field values
     //     (last field on top), allocate a `GcStruct` on the heap, push a
     //     `Ref(Some(handle))` (L3b-3a-3b).
-    //   - `struct.get` (0x02): pop a non-null struct ref, push `fields[field_idx]`.
-    //   - `struct.set` (0x04): pop the new value then a non-null struct ref,
+    //   - `struct.get`: pop a non-null struct ref, push `fields[field_idx]`.
+    //   - `struct.set`: pop the new value then a non-null struct ref,
     //     write `fields[field_idx]`.
     //
     // Every failure mode (unknown type/field index, null deref, missing arity,
     // type mismatch, unknown sub-opcode) is a clean trap, never a panic.
-    vm.register_context_opcode(0xFB, |vm, instr, _code, ctx| {
+    vm.register_context_opcode(GC_PREFIX, |vm, instr, _code, ctx| {
         let ctx = get_ctx(ctx);
         let op_idx = operand_int(instr) as usize;
         let op = *ctx.gc_ops.get(op_idx).ok_or_else(|| {
             VMError::GenericError(format!("WasmGC operand index {op_idx} out of range"))
         })?;
-        match op.sub {
+        // Every GC instruction is handled below; the enum match has no `_`
+        // arm, so a new one in the table cannot be silently ignored here.
+        let Some(kind) = GcOpcode::from_sub_opcode(u32::from(op.sub)) else {
+            return Err(VMError::GenericError(format!(
+                "unsupported WasmGC opcode 0xFB 0x{:02X}",
+                op.sub
+            )));
+        };
+        match kind {
             // `ref.i31`: mask the operand to a real 31-bit `i31ref` payload
             // (W20 — see this handler's own doc comment for why this isn't
             // a plain pass-through).
-            0x1C => {
+            GcOpcode::RefI31 => {
                 let v = pop_wasm(vm)?.as_i32().map_err(VMError::from)?;
                 push_wasm(vm, WasmValue::I32(v & 0x7FFF_FFFF));
             }
             // `i31.get_s`: sign-extend from bit 30 (W20).
-            0x1D => {
+            GcOpcode::I31GetS => {
                 let v = pop_i31_payload(vm, "i31.get_s")?;
                 push_wasm(vm, WasmValue::I32((v << 1) >> 1));
             }
             // `i31.get_u`: zero-extend / re-mask to 31 bits (W20, new).
-            0x1E => {
+            GcOpcode::I31GetU => {
                 let v = pop_i31_payload(vm, "i31.get_u")?;
                 push_wasm(vm, WasmValue::I32(v & 0x7FFF_FFFF));
             }
 
             // struct.new <type_idx>: allocate a struct object, popping one
             // value per declared field from the stack (last field on top).
-            0x00 => {
+            GcOpcode::StructNew => {
                 let n = *ctx
                     .struct_field_counts
                     .get(op.type_idx as usize)
@@ -6594,7 +6572,7 @@ fn register_numeric_i64(vm: &mut GenericVM) {
             // value (an `f32` field defaults to `F32(0.0)`, a reference
             // field to `Ref(None)`, etc. — never a blind `I32(0)`) rather
             // than popping anything from the stack.
-            0x01 => {
+            GcOpcode::StructNewDefault => {
                 let storage = ctx.struct_field_storage.get(op.type_idx as usize).ok_or_else(|| {
                     VMError::GenericError(format!(
                         "struct.new_default: no field storage registered for struct type {} \
@@ -6625,7 +6603,7 @@ fn register_numeric_i64(vm: &mut GenericVM) {
             // "Packed field instructions" module (e.g. `set_get_packed_g0_1`
             // writes `257` to an `i8` field, expects both `get_s`/`get_u`
             // to read back `1`).
-            0x02 | 0x03 | 0x05 => {
+            GcOpcode::StructGet | GcOpcode::StructGetS | GcOpcode::StructGetU => {
                 let handle = pop_struct_ref(vm, "struct.get")?;
                 let obj = ctx.gc_heap.get(handle as usize).and_then(|slot| slot.as_ref()).ok_or_else(|| {
                     VMError::GenericError(format!("struct.get: dangling handle {handle}"))
@@ -6645,7 +6623,7 @@ fn register_numeric_i64(vm: &mut GenericVM) {
                     .get(op.type_idx as usize)
                     .and_then(|fs| fs.get(op.field_idx as usize))
                     .copied();
-                let val = extend_packed_value(raw, storage, op.sub == 0x03)?;
+                let val = extend_packed_value(raw, storage, kind == GcOpcode::StructGetS)?;
                 push_wasm(vm, val);
             }
 
@@ -6653,7 +6631,7 @@ fn register_numeric_i64(vm: &mut GenericVM) {
             // None-slot clean-trap reasoning as struct.get above. No
             // truncation needed at write time -- see struct.get's own doc
             // comment on this arm above.
-            0x04 => {
+            GcOpcode::StructSet => {
                 // Stack order: ... ref, value (value on top).
                 // W35 slice 2 (security review): see struct.new's (0x00)
                 // identical comment -- `gc_heap` persists across calls,
@@ -6677,7 +6655,7 @@ fn register_numeric_i64(vm: &mut GenericVM) {
 
             // array.new <type_idx> (W33 fourth slice): pop [value, i32
             // length], allocate an array of `length` copies of `value`.
-            0x06 => {
+            GcOpcode::ArrayNew => {
                 let len = pop_array_length(vm, "array.new")?;
                 // W35 slice 2 (security review): see struct.new's (0x00)
                 // identical comment.
@@ -6690,7 +6668,7 @@ fn register_numeric_i64(vm: &mut GenericVM) {
             // array.new_default <type_idx> (W33 fourth slice): pop [i32
             // length], allocate an array of `length` copies of the
             // element type's own zero value.
-            0x07 => {
+            GcOpcode::ArrayNewDefault => {
                 let len = pop_array_length(vm, "array.new_default")?;
                 let storage = ctx.array_element_storage.get(op.type_idx as usize).copied().flatten().ok_or_else(|| {
                     VMError::GenericError(format!(
@@ -6707,7 +6685,7 @@ fn register_numeric_i64(vm: &mut GenericVM) {
             // array.new_fixed <type_idx> <count=extra> (W33 fourth slice):
             // pop exactly `extra` element values off the stack (last
             // element on top, same convention as struct.new's fields).
-            0x08 => {
+            GcOpcode::ArrayNewFixed => {
                 let n = op.extra as usize;
                 if n > MAX_ARRAY_ALLOC {
                     return Err(VMError::GenericError(format!(
@@ -6744,7 +6722,7 @@ fn register_numeric_i64(vm: &mut GenericVM) {
             // segment_byte_range`) runs strictly AFTER, so a trap there
             // never leaves a partially-allocated array behind (no array
             // is allocated at all until every check has passed).
-            0x09 => {
+            GcOpcode::ArrayNewData => {
                 let n = pop_array_length(vm, "array.new_data")?;
                 let s = pop_wasm(vm)?.as_i32().map_err(VMError::from)? as u32 as usize;
                 let (storage, width) = array_numeric_storage_width(ctx, op.type_idx, "array.new_data")?;
@@ -6791,7 +6769,7 @@ fn register_numeric_i64(vm: &mut GenericVM) {
             // strictly AFTER, so a trap there never leaves a
             // partially-allocated array behind (no array is allocated at
             // all until every check has passed).
-            0x0A => {
+            GcOpcode::ArrayNewElem => {
                 let n = pop_array_length(vm, "array.new_elem")?;
                 let s = pop_wasm(vm)?.as_i32().map_err(VMError::from)? as u32 as usize;
                 let segment = resolve_array_elem_segment(ctx, op.field_idx as usize, "array.new_elem")?;
@@ -6816,7 +6794,7 @@ fn register_numeric_i64(vm: &mut GenericVM) {
             // doesn't string-match trap text, see `wasm-conformance`'s own
             // `assert_trap` doc comment, but the real, precise message
             // still belongs here for anyone reading a real trap).
-            0x0B..=0x0D => {
+            GcOpcode::ArrayGet | GcOpcode::ArrayGetS | GcOpcode::ArrayGetU => {
                 let idx = pop_wasm(vm)?.as_i32().map_err(VMError::from)? as u32 as usize;
                 let handle = pop_array_ref(vm, "array.get")?;
                 let obj = ctx.gc_heap.get(handle as usize).and_then(|slot| slot.as_ref()).ok_or_else(|| {
@@ -6827,14 +6805,14 @@ fn register_numeric_i64(vm: &mut GenericVM) {
                 };
                 let raw = *a.elements.get(idx).ok_or_else(|| VMError::GenericError(format!("out of bounds array access: index {idx}, length {}", a.elements.len())))?;
                 let storage = ctx.array_element_storage.get(op.type_idx as usize).copied().flatten();
-                let val = extend_packed_value(raw, storage, op.sub == 0x0C)?;
+                let val = extend_packed_value(raw, storage, kind == GcOpcode::ArrayGetS)?;
                 push_wasm(vm, val);
             }
 
             // array.set <type_idx> (W33 fourth slice): pop [arrayref, i32
             // index, value], write the element. No truncation needed at
             // write time -- see struct.get's own doc comment.
-            0x0E => {
+            GcOpcode::ArraySet => {
                 // W35 slice 2 (security review): see struct.new's (0x00)
                 // identical comment.
                 let val = flatten_ref_for_durable_storage(ctx, pop_wasm(vm)?)?;
@@ -6853,7 +6831,7 @@ fn register_numeric_i64(vm: &mut GenericVM) {
 
             // array.len (W33 fourth slice): NO type immediate. Pop an
             // arrayref, push its length as i32.
-            0x0F => {
+            GcOpcode::ArrayLen => {
                 let handle = pop_array_ref(vm, "array.len")?;
                 let obj = ctx.gc_heap.get(handle as usize).and_then(|slot| slot.as_ref()).ok_or_else(|| {
                     VMError::GenericError(format!("array.len: dangling handle {handle}"))
@@ -6891,7 +6869,7 @@ fn register_numeric_i64(vm: &mut GenericVM) {
             // otherwise), which `pop_array_ref`'s own unconditional
             // null-check below already gives for free, matching
             // `array.get`/`array.set`/`array.len`'s identical behavior.
-            0x10 => {
+            GcOpcode::ArrayFill => {
                 let n = pop_wasm(vm)?.as_i32().map_err(VMError::from)? as u32 as usize;
                 // W35 slice 2 (security review): see struct.new's (0x00)
                 // identical comment -- `gc_heap` persists across calls,
@@ -6949,7 +6927,7 @@ fn register_numeric_i64(vm: &mut GenericVM) {
             // read, and the destination mutable borrow/write only
             // happens after the source range is already proven in-bounds
             // and fully copied out).
-            0x11 => {
+            GcOpcode::ArrayCopy => {
                 let n = pop_wasm(vm)?.as_i32().map_err(VMError::from)? as u32 as usize;
                 let s = pop_wasm(vm)?.as_i32().map_err(VMError::from)? as u32 as usize;
                 let src_handle = pop_array_ref(vm, "array.copy")?;
@@ -7015,7 +6993,7 @@ fn register_numeric_i64(vm: &mut GenericVM) {
             // so a trap on either check leaves the array completely
             // unmodified, matching every other bulk operation in this
             // codebase.
-            0x12 => {
+            GcOpcode::ArrayInitData => {
                 let n = pop_wasm(vm)?.as_i32().map_err(VMError::from)? as u32 as usize;
                 let s = pop_wasm(vm)?.as_i32().map_err(VMError::from)? as u32 as usize;
                 let d = pop_wasm(vm)?.as_i32().map_err(VMError::from)? as u32 as usize;
@@ -7085,7 +7063,7 @@ fn register_numeric_i64(vm: &mut GenericVM) {
             // before the FINAL mutable borrow that actually writes
             // `elements[d..d+n]` -- so a trap on either check leaves the
             // array completely unmodified.
-            0x13 => {
+            GcOpcode::ArrayInitElem => {
                 let n = pop_wasm(vm)?.as_i32().map_err(VMError::from)? as u32 as usize;
                 let s = pop_wasm(vm)?.as_i32().map_err(VMError::from)? as u32 as usize;
                 let d = pop_wasm(vm)?.as_i32().map_err(VMError::from)? as u32 as usize;
@@ -7136,14 +7114,14 @@ fn register_numeric_i64(vm: &mut GenericVM) {
             // but testing it against an ABSTRACT tag needs its own check,
             // `i31_matches_abstract_heap_type`, since `i31`/`eq`/`any` DO
             // match a live i31 value.
-            0x14 | 0x15 => {
-                let nullable = op.sub == 0x15;
+            GcOpcode::RefTest | GcOpcode::RefTestNull => {
+                let nullable = kind == GcOpcode::RefTestNull;
                 let value = pop_wasm(vm)?;
                 let matches = value_matches_reftype(ctx, gc_heap_type(&op)?, nullable, &value);
                 push_wasm(vm, WasmValue::I32(if matches { 1 } else { 0 }));
             }
-            0x16 | 0x17 => {
-                let nullable = op.sub == 0x17;
+            GcOpcode::RefCast | GcOpcode::RefCastNull => {
+                let nullable = kind == GcOpcode::RefCastNull;
                 let value = pop_wasm(vm)?;
                 let matches = value_matches_reftype(ctx, gc_heap_type(&op)?, nullable, &value);
                 if !matches {
@@ -7197,11 +7175,11 @@ fn register_numeric_i64(vm: &mut GenericVM) {
             // with no special-cased null branch needed, verified by this
             // slice's own direct unit tests (`br_on_cast`/`br_on_cast_fail`
             // against a literal null operand, `null2` true vs. false).
-            0x18 | 0x19 => {
+            GcOpcode::BrOnCast | GcOpcode::BrOnCastFail => {
                 let null2 = op.flags & 0b10 != 0;
                 let value = peek_wasm(vm)?;
                 let matches = value_matches_reftype(ctx, gc_heap_type(&op)?, null2, &value);
-                let take_branch = if op.sub == 0x18 { matches } else { !matches };
+                let take_branch = if kind == GcOpcode::BrOnCast { matches } else { !matches };
                 if take_branch {
                     let label_index = op.field_idx as usize;
                     execute_branch(vm, ctx, label_index)?;
@@ -7243,7 +7221,7 @@ fn register_numeric_i64(vm: &mut GenericVM) {
             // round trip through BOTH conversions unwraps back to the
             // exact original value instead of nesting a second box,
             // preserving identity exactly as the spec requires.
-            0x1A => {
+            GcOpcode::AnyConvertExtern => {
                 let value = pop_wasm(vm)?;
                 let converted = match value {
                     WasmValue::Ref(None) => WasmValue::Ref(None),
@@ -7279,7 +7257,7 @@ fn register_numeric_i64(vm: &mut GenericVM) {
                 };
                 push_wasm(vm, converted);
             }
-            0x1B => {
+            GcOpcode::ExternConvertAny => {
                 let value = pop_wasm(vm)?;
                 let converted = match value {
                     WasmValue::Ref(None) => WasmValue::Ref(None),
@@ -7311,12 +7289,6 @@ fn register_numeric_i64(vm: &mut GenericVM) {
                 };
                 push_wasm(vm, converted);
             }
-
-            other => {
-                return Err(VMError::GenericError(format!(
-                    "unsupported WasmGC opcode 0xFB 0x{other:02X}"
-                )));
-            }
         }
         vm.advance_pc();
         Ok(None)
@@ -7347,43 +7319,48 @@ fn register_numeric_i64(vm: &mut GenericVM) {
     // checking is needed here (contrast the TRAPPING `trunc_f32_s`/etc.
     // handlers just above, at 0xA8-0xB1, which explicitly reject NaN/
     // overflow because THEY must trap, not saturate).
-    vm.register_context_opcode(0xFC, |vm, instr, _code, ctx| {
+    vm.register_context_opcode(MISC_PREFIX, |vm, instr, _code, ctx| {
         let ctx = get_ctx(ctx);
         let (sub, data_idx, aux) = unpack_bulk_memory_operand(instr);
-        match sub {
-            0x00 => {
+        let Some(kind) = MiscOp::from_sub_opcode(u32::from(sub)) else {
+            return Err(VMError::GenericError(format!(
+                "unsupported bulk-memory opcode 0xFC 0x{sub:02X}"
+            )));
+        };
+        match kind {
+            MiscOp::I32TruncSatF32S => {
                 let a = pop_wasm(vm)?.as_f32().map_err(VMError::from)?;
                 push_wasm(vm, WasmValue::I32(a as i32));
             }
-            0x01 => {
+            MiscOp::I32TruncSatF32U => {
                 let a = pop_wasm(vm)?.as_f32().map_err(VMError::from)?;
                 push_wasm(vm, WasmValue::I32(a as u32 as i32));
             }
-            0x02 => {
+            MiscOp::I32TruncSatF64S => {
                 let a = pop_wasm(vm)?.as_f64().map_err(VMError::from)?;
                 push_wasm(vm, WasmValue::I32(a as i32));
             }
-            0x03 => {
+            MiscOp::I32TruncSatF64U => {
                 let a = pop_wasm(vm)?.as_f64().map_err(VMError::from)?;
                 push_wasm(vm, WasmValue::I32(a as u32 as i32));
             }
-            0x04 => {
+            MiscOp::I64TruncSatF32S => {
                 let a = pop_wasm(vm)?.as_f32().map_err(VMError::from)?;
                 push_wasm(vm, WasmValue::I64(a as i64));
             }
-            0x05 => {
+            MiscOp::I64TruncSatF32U => {
                 let a = pop_wasm(vm)?.as_f32().map_err(VMError::from)?;
                 push_wasm(vm, WasmValue::I64(a as u64 as i64));
             }
-            0x06 => {
+            MiscOp::I64TruncSatF64S => {
                 let a = pop_wasm(vm)?.as_f64().map_err(VMError::from)?;
                 push_wasm(vm, WasmValue::I64(a as i64));
             }
-            0x07 => {
+            MiscOp::I64TruncSatF64U => {
                 let a = pop_wasm(vm)?.as_f64().map_err(VMError::from)?;
                 push_wasm(vm, WasmValue::I64(a as u64 as i64));
             }
-            0x08 => {
+            MiscOp::MemoryInit => {
                 // `memory.init` (task #95): stack (bottom -> top) is
                 // `[dest, src, size]`, same pop order as memory.copy --
                 // but here `src`/`size` index into the DATA SEGMENT named
@@ -7455,7 +7432,7 @@ fn register_numeric_i64(vm: &mut GenericVM) {
                     }
                 }
             }
-            0x09 => {
+            MiscOp::DataDrop => {
                 // `data.drop` (task #95): no stack operands at all -- just
                 // marks the segment permanently dropped. Bounds-checking
                 // `data_idx` here is defensive only (a validated module's
@@ -7470,7 +7447,7 @@ fn register_numeric_i64(vm: &mut GenericVM) {
                 }
                 ctx.dropped_data_segments[idx] = true;
             }
-            0x0A => {
+            MiscOp::MemoryCopy => {
                 // `as u32 as usize` (never a bare `as usize`): a negative i32 must
                 // truncate to its 32-bit value, NOT sign-extend to a huge usize — the
                 // same guard every other memory op applies via `effective_addr`.
@@ -7520,7 +7497,7 @@ fn register_numeric_i64(vm: &mut GenericVM) {
                     LinearMemory::copy_between(dst_ptr, src_ptr, dest, src, n).map_err(VMError::from)?;
                 }
             }
-            0x0B => {
+            MiscOp::MemoryFill => {
                 // `memory.fill` (task #94): stack (bottom -> top) is
                 // `[dest, value, size]` -- pop size, then value, then
                 // dest, matching `wasm-validator`'s `type_check.rs` pop
@@ -7543,7 +7520,7 @@ fn register_numeric_i64(vm: &mut GenericVM) {
                 let dest = pop_bulk_memory_operand(vm, is64)?;
                 get_memory_at(ctx, memidx)?.fill(dest, value, n).map_err(VMError::from)?;
             }
-            0x0C => {
+            MiscOp::TableInit => {
                 // `table.init` (task #97): stack (bottom -> top) is
                 // `[dest, src, len]`, same pop order as `memory.init`
                 // (task #95). `dest` indexes into the TARGET table
@@ -7634,7 +7611,7 @@ fn register_numeric_i64(vm: &mut GenericVM) {
                     }
                 }
             }
-            0x0D => {
+            MiscOp::ElemDrop => {
                 // `elem.drop` (task #97): no stack operands at all --
                 // just marks the segment permanently dropped, same shape
                 // `data.drop`'s own handler uses (task #95).
@@ -7644,7 +7621,7 @@ fn register_numeric_i64(vm: &mut GenericVM) {
                 }
                 ctx.dropped_elements[elem_idx] = true;
             }
-            0x0E => {
+            MiscOp::TableCopy => {
                 // `table.copy` (task #97): stack (bottom -> top) is
                 // `[dest, src, len]`, same pop order as `memory.copy`/
                 // `table.fill`. `dest` indexes into the DESTINATION
@@ -7699,7 +7676,7 @@ fn register_numeric_i64(vm: &mut GenericVM) {
                     Table::copy_between(dst_ptr, src_ptr, dest, src, len).map_err(VMError::from)?;
                 }
             }
-            0x0F => {
+            MiscOp::TableGrow => {
                 // `table.grow` (task #98): stack (bottom -> top) is
                 // `[init, delta]` -- pop delta (i32), then init (a
                 // reference value, funcref or externref depending on the
@@ -7757,7 +7734,7 @@ fn register_numeric_i64(vm: &mut GenericVM) {
                     push_table_result(vm, is64, old_size);
                 }
             }
-            0x10 => {
+            MiscOp::TableSize => {
                 // `table.size` (task #98): no stack operands, pushes the
                 // table's current size -- `i64` for an `is64` table (W26),
                 // `i32` otherwise.
@@ -7766,7 +7743,7 @@ fn register_numeric_i64(vm: &mut GenericVM) {
                 let size = table.size() as i32;
                 push_table_result(vm, is64, size);
             }
-            0x11 => {
+            MiscOp::TableFill => {
                 // `table.fill` (task #98): stack (bottom -> top) is
                 // `[dest, value, len]` -- pop len, then value, then dest,
                 // matching `wasm-validator`'s pop order for this
@@ -7790,11 +7767,6 @@ fn register_numeric_i64(vm: &mut GenericVM) {
                 let dest = pop_table_operand(vm, is64)?;
                 let table = get_table(ctx, target_idx)?;
                 table.fill(dest, value, len).map_err(VMError::from)?;
-            }
-            other => {
-                return Err(VMError::GenericError(format!(
-                    "unsupported bulk-memory opcode 0xFC 0x{other:02X}"
-                )));
             }
         }
         vm.advance_pc();
@@ -16002,14 +15974,14 @@ mod tests {
         // sub-opcode, not two single-byte instructions.
         let body = FunctionBody {
             locals: vec![],
-            code: vec![0xFB, 0x1C, 0xFB, 0x1D, 0x0B], // i31.new, i31.get_s, end
+            code: vec![0xFB, GcOpcode::RefI31.sub_opcode(), 0xFB, GcOpcode::I31GetS.sub_opcode(), 0x0B], // i31.new, i31.get_s, end
         };
         let instrs = decode_function_body(&body).expect("readable blocktypes");
         assert_eq!(instrs.len(), 3, "0xFB-prefixed pairs must collapse to one instr each");
         assert_eq!(instrs[0].opcode, 0xFB);
-        assert!(matches!(instrs[0].operand, DecodedOperand::Gc { sub: 0x1C, .. }));
+        assert!(matches!(instrs[0].operand, DecodedOperand::Gc { sub, .. } if sub == GcOpcode::RefI31.sub_opcode()));
         assert_eq!(instrs[1].opcode, 0xFB);
-        assert!(matches!(instrs[1].operand, DecodedOperand::Gc { sub: 0x1D, .. }));
+        assert!(matches!(instrs[1].operand, DecodedOperand::Gc { sub, .. } if sub == GcOpcode::I31GetS.sub_opcode()));
         assert_eq!(instrs[2].opcode, 0x0B, "end");
     }
 
@@ -16020,7 +15992,7 @@ mod tests {
         let func_type = FuncType { params: vec![], results: vec![ValueType::I32] };
         let body = FunctionBody {
             locals: vec![],
-            code: vec![0x41, 0x2A, 0xFB, 0x1C, 0xFB, 0x1D, 0x0B],
+            code: vec![0x41, 0x2A, 0xFB, GcOpcode::RefI31.sub_opcode(), 0xFB, GcOpcode::I31GetS.sub_opcode(), 0x0B],
         };
         let mut engine = WasmExecutionEngine::new(WasmEngineConfig {
             memories: Vec::new(),
@@ -16043,7 +16015,7 @@ mod tests {
         let func_type = FuncType { params: vec![ValueType::I32], results: vec![ValueType::I32] };
         let body = FunctionBody {
             locals: vec![],
-            code: vec![0x20, 0x00, 0xFB, 0x1C, 0xFB, unbox_sub, 0x0B], // local.get 0; ref.i31; <unbox>; end
+            code: vec![0x20, 0x00, 0xFB, GcOpcode::RefI31.sub_opcode(), 0xFB, unbox_sub, 0x0B], // local.get 0; ref.i31; <unbox>; end
         };
         let mut engine = WasmExecutionEngine::new(WasmEngineConfig {
             memories: Vec::new(),
@@ -16061,14 +16033,14 @@ mod tests {
     fn test_i31_get_u_masks_to_31_bits() {
         // Real `i31.wast` vectors -- verified against the pinned-SHA
         // upstream file, not invented.
-        assert_eq!(run_i31_unbox(0, 0x1E), WasmValue::I32(0));
-        assert_eq!(run_i31_unbox(100, 0x1E), WasmValue::I32(100));
-        assert_eq!(run_i31_unbox(-1, 0x1E), WasmValue::I32(0x7fff_ffffu32 as i32));
-        assert_eq!(run_i31_unbox(0x3fff_ffff, 0x1E), WasmValue::I32(0x3fff_ffff));
-        assert_eq!(run_i31_unbox(0x4000_0000, 0x1E), WasmValue::I32(0x4000_0000));
-        assert_eq!(run_i31_unbox(0x7fff_ffff, 0x1E), WasmValue::I32(0x7fff_ffff));
-        assert_eq!(run_i31_unbox(0xaaaa_aaaau32 as i32, 0x1E), WasmValue::I32(0x2aaa_aaaa));
-        assert_eq!(run_i31_unbox(0xcaaa_aaaau32 as i32, 0x1E), WasmValue::I32(0x4aaa_aaaa));
+        assert_eq!(run_i31_unbox(0, GcOpcode::I31GetU.sub_opcode()), WasmValue::I32(0));
+        assert_eq!(run_i31_unbox(100, GcOpcode::I31GetU.sub_opcode()), WasmValue::I32(100));
+        assert_eq!(run_i31_unbox(-1, GcOpcode::I31GetU.sub_opcode()), WasmValue::I32(0x7fff_ffffu32 as i32));
+        assert_eq!(run_i31_unbox(0x3fff_ffff, GcOpcode::I31GetU.sub_opcode()), WasmValue::I32(0x3fff_ffff));
+        assert_eq!(run_i31_unbox(0x4000_0000, GcOpcode::I31GetU.sub_opcode()), WasmValue::I32(0x4000_0000));
+        assert_eq!(run_i31_unbox(0x7fff_ffff, GcOpcode::I31GetU.sub_opcode()), WasmValue::I32(0x7fff_ffff));
+        assert_eq!(run_i31_unbox(0xaaaa_aaaau32 as i32, GcOpcode::I31GetU.sub_opcode()), WasmValue::I32(0x2aaa_aaaa));
+        assert_eq!(run_i31_unbox(0xcaaa_aaaau32 as i32, GcOpcode::I31GetU.sub_opcode()), WasmValue::I32(0x4aaa_aaaa));
     }
 
     #[test]
@@ -16076,14 +16048,14 @@ mod tests {
         // Same real `i31.wast` vectors, signed side -- `get_s(0x7fff_ffff)`
         // must be -1, the case a pure stack-identity pass-through (this
         // repo's pre-W20 behavior) gets wrong.
-        assert_eq!(run_i31_unbox(0, 0x1D), WasmValue::I32(0));
-        assert_eq!(run_i31_unbox(100, 0x1D), WasmValue::I32(100));
-        assert_eq!(run_i31_unbox(-1, 0x1D), WasmValue::I32(-1));
-        assert_eq!(run_i31_unbox(0x3fff_ffff, 0x1D), WasmValue::I32(0x3fff_ffff));
-        assert_eq!(run_i31_unbox(0x4000_0000, 0x1D), WasmValue::I32(-0x4000_0000));
-        assert_eq!(run_i31_unbox(0x7fff_ffff, 0x1D), WasmValue::I32(-1));
-        assert_eq!(run_i31_unbox(0xaaaa_aaaau32 as i32, 0x1D), WasmValue::I32(0x2aaa_aaaa));
-        assert_eq!(run_i31_unbox(0xcaaa_aaaau32 as i32, 0x1D), WasmValue::I32(0xcaaa_aaaau32 as i32));
+        assert_eq!(run_i31_unbox(0, GcOpcode::I31GetS.sub_opcode()), WasmValue::I32(0));
+        assert_eq!(run_i31_unbox(100, GcOpcode::I31GetS.sub_opcode()), WasmValue::I32(100));
+        assert_eq!(run_i31_unbox(-1, GcOpcode::I31GetS.sub_opcode()), WasmValue::I32(-1));
+        assert_eq!(run_i31_unbox(0x3fff_ffff, GcOpcode::I31GetS.sub_opcode()), WasmValue::I32(0x3fff_ffff));
+        assert_eq!(run_i31_unbox(0x4000_0000, GcOpcode::I31GetS.sub_opcode()), WasmValue::I32(-0x4000_0000));
+        assert_eq!(run_i31_unbox(0x7fff_ffff, GcOpcode::I31GetS.sub_opcode()), WasmValue::I32(-1));
+        assert_eq!(run_i31_unbox(0xaaaa_aaaau32 as i32, GcOpcode::I31GetS.sub_opcode()), WasmValue::I32(0x2aaa_aaaa));
+        assert_eq!(run_i31_unbox(0xcaaa_aaaau32 as i32, GcOpcode::I31GetS.sub_opcode()), WasmValue::I32(0xcaaa_aaaau32 as i32));
     }
 
     #[test]
@@ -16093,7 +16065,7 @@ mod tests {
         // masked i32 payload on the stack, no unbox opcode needed to see
         // the mask took effect).
         let func_type = FuncType { params: vec![ValueType::I32], results: vec![ValueType::I32] };
-        let body = FunctionBody { locals: vec![], code: vec![0x20, 0x00, 0xFB, 0x1C, 0x0B] };
+        let body = FunctionBody { locals: vec![], code: vec![0x20, 0x00, 0xFB, GcOpcode::RefI31.sub_opcode(), 0x0B] };
         let mut engine = WasmExecutionEngine::new(WasmEngineConfig {
             memories: Vec::new(),
             tables: vec![],
@@ -16112,7 +16084,7 @@ mod tests {
         // `ref.null i31` (0xD0 0x6C) then unbox -- both directions must
         // trap cleanly, never panic or silently misinterpret the null
         // sentinel as a payload.
-        for unbox_sub in [0x1D_u8, 0x1E_u8] {
+        for unbox_sub in [GcOpcode::I31GetS.sub_opcode(), GcOpcode::I31GetU.sub_opcode()] {
             let func_type = FuncType { params: vec![], results: vec![ValueType::I32] };
             let body = FunctionBody { locals: vec![], code: vec![0xD0, 0x6C, 0xFB, unbox_sub, 0x0B] };
             let mut engine = WasmExecutionEngine::new(WasmEngineConfig {
@@ -16134,14 +16106,14 @@ mod tests {
         // evaluator's own separate `ref.i31` support (needed by
         // `i31.wast`'s global initializers), masked the same way the main
         // interpreter's `0xFB 0x1C` handler is.
-        let expr = vec![0x41, 0x7F, 0xFB, 0x1C, 0x0B]; // i32.const -1 (sLEB 0x7F); ref.i31; end
+        let expr = vec![0x41, 0x7F, 0xFB, GcOpcode::RefI31.sub_opcode(), 0x0B]; // i32.const -1 (sLEB 0x7F); ref.i31; end
         let result = evaluate_const_expr(&expr, &[], &mut Vec::new()).unwrap();
         assert_eq!(result, WasmValue::I32(0x7fff_ffff));
     }
 
     #[test]
     fn test_evaluate_const_expr_rejects_unknown_gc_sub_opcode() {
-        let expr = vec![0x41, 0x00, 0xFB, 0x00, 0x0B]; // i32.const 0; struct.new (illegal here); end
+        let expr = vec![0x41, 0x00, 0xFB, GcOpcode::StructNew.sub_opcode(), 0x0B]; // i32.const 0; struct.new (illegal here); end
         assert!(evaluate_const_expr(&expr, &[], &mut Vec::new()).is_err());
     }
 
@@ -16788,9 +16760,9 @@ mod tests {
         let body = FunctionBody {
             locals: vec![],
             code: vec![
-                0xFB, 0x00, 0x00, // struct.new 0
-                0xFB, 0x02, 0x00, 0x01, // struct.get 0 1
-                0xFB, 0x04, 0x00, 0x01, // struct.set 0 1
+                0xFB, GcOpcode::StructNew.sub_opcode(), 0x00, // struct.new 0
+                0xFB, GcOpcode::StructGet.sub_opcode(), 0x00, 0x01, // struct.get 0 1
+                0xFB, GcOpcode::StructSet.sub_opcode(), 0x00, 0x01, // struct.set 0 1
                 0x0B, // end
             ],
         };
@@ -16798,15 +16770,15 @@ mod tests {
         assert_eq!(instrs.len(), 4, "three GC ops + end");
         assert!(matches!(
             instrs[0].operand,
-            DecodedOperand::Gc { sub: 0x00, type_idx: 0, .. }
+            DecodedOperand::Gc { sub, type_idx: 0, .. } if sub == GcOpcode::StructNew.sub_opcode()
         ));
         assert!(matches!(
             instrs[1].operand,
-            DecodedOperand::Gc { sub: 0x02, type_idx: 0, field_idx: 1, .. }
+            DecodedOperand::Gc { sub, type_idx: 0, field_idx: 1, .. } if sub == GcOpcode::StructGet.sub_opcode()
         ));
         assert!(matches!(
             instrs[2].operand,
-            DecodedOperand::Gc { sub: 0x04, type_idx: 0, field_idx: 1, .. }
+            DecodedOperand::Gc { sub, type_idx: 0, field_idx: 1, .. } if sub == GcOpcode::StructSet.sub_opcode()
         ));
         assert_eq!(instrs[3].opcode, 0x0B);
     }
@@ -16832,11 +16804,11 @@ mod tests {
         //   struct.get 0 0            ; read car  → i31ref
         //   i31.get_s                 ; unbox     → 7
         let code = vec![
-            0x41, 0x07, 0xFB, 0x1C, // i32.const 7 ; i31.new
-            0x41, 0x09, 0xFB, 0x1C, // i32.const 9 ; i31.new
-            0xFB, 0x00, 0x00, // struct.new 0
-            0xFB, 0x02, 0x00, 0x00, // struct.get 0 0  (car)
-            0xFB, 0x1D, // i31.get_s
+            0x41, 0x07, 0xFB, GcOpcode::RefI31.sub_opcode(), // i32.const 7 ; i31.new
+            0x41, 0x09, 0xFB, GcOpcode::RefI31.sub_opcode(), // i32.const 9 ; i31.new
+            0xFB, GcOpcode::StructNew.sub_opcode(), 0x00, // struct.new 0
+            0xFB, GcOpcode::StructGet.sub_opcode(), 0x00, 0x00, // struct.get 0 0  (car)
+            0xFB, GcOpcode::I31GetS.sub_opcode(), // i31.get_s
             0x0B, // end
         ];
         let mut engine = gc_engine(code, vec![ValueType::I32], vec![2]);
@@ -16848,11 +16820,11 @@ mod tests {
     fn test_cdr_reads_second_field() {
         // (CDR (CONS 7 9)) → 9 — confirms field ordering (field 1 = cdr).
         let code = vec![
-            0x41, 0x07, 0xFB, 0x1C, // box 7
-            0x41, 0x09, 0xFB, 0x1C, // box 9
-            0xFB, 0x00, 0x00, // struct.new 0
-            0xFB, 0x02, 0x00, 0x01, // struct.get 0 1  (cdr)
-            0xFB, 0x1D, // i31.get_s
+            0x41, 0x07, 0xFB, GcOpcode::RefI31.sub_opcode(), // box 7
+            0x41, 0x09, 0xFB, GcOpcode::RefI31.sub_opcode(), // box 9
+            0xFB, GcOpcode::StructNew.sub_opcode(), 0x00, // struct.new 0
+            0xFB, GcOpcode::StructGet.sub_opcode(), 0x00, 0x01, // struct.get 0 1  (cdr)
+            0xFB, GcOpcode::I31GetS.sub_opcode(), // i31.get_s
             0x0B,
         ];
         let mut engine = gc_engine(code, vec![ValueType::I32], vec![2]);
@@ -16869,16 +16841,16 @@ mod tests {
         // Code: box7, box9, struct.new0 -> local.set 0 ; local.get0, box42,
         //       struct.set 0 0 ; local.get0, struct.get 0 0, i31.get_s.
         let code = vec![
-            0x41, 0x07, 0xFB, 0x1C, // box 7
-            0x41, 0x09, 0xFB, 0x1C, // box 9
-            0xFB, 0x00, 0x00, // struct.new 0
+            0x41, 0x07, 0xFB, GcOpcode::RefI31.sub_opcode(), // box 7
+            0x41, 0x09, 0xFB, GcOpcode::RefI31.sub_opcode(), // box 9
+            0xFB, GcOpcode::StructNew.sub_opcode(), 0x00, // struct.new 0
             0x21, 0x00, // local.set 0 (the ref)
             0x20, 0x00, // local.get 0
-            0x41, 0x2A, 0xFB, 0x1C, // box 42
-            0xFB, 0x04, 0x00, 0x00, // struct.set 0 0  (car := 42)
+            0x41, 0x2A, 0xFB, GcOpcode::RefI31.sub_opcode(), // box 42
+            0xFB, GcOpcode::StructSet.sub_opcode(), 0x00, 0x00, // struct.set 0 0  (car := 42)
             0x20, 0x00, // local.get 0
-            0xFB, 0x02, 0x00, 0x00, // struct.get 0 0  (car)
-            0xFB, 0x1D, // i31.get_s
+            0xFB, GcOpcode::StructGet.sub_opcode(), 0x00, 0x00, // struct.get 0 0  (car)
+            0xFB, GcOpcode::I31GetS.sub_opcode(), // i31.get_s
             0x0B,
         ];
         // One anyref local to hold the cons ref.
@@ -16906,9 +16878,9 @@ mod tests {
 
         // ref.is_null(struct.new 0)        → 0  (a cons is not null)
         let code_cons = vec![
-            0x41, 0x01, 0xFB, 0x1C, // box 1
-            0x41, 0x02, 0xFB, 0x1C, // box 2
-            0xFB, 0x00, 0x00, // struct.new 0
+            0x41, 0x01, 0xFB, GcOpcode::RefI31.sub_opcode(), // box 1
+            0x41, 0x02, 0xFB, GcOpcode::RefI31.sub_opcode(), // box 2
+            0xFB, GcOpcode::StructNew.sub_opcode(), 0x00, // struct.new 0
             0xD1, // ref.is_null
             0x0B,
         ];
@@ -16923,8 +16895,8 @@ mod tests {
 
         // pair?(atom 5) → 0  — a boxed integer is not a cons.
         let atom = vec![
-            0x41, 0x05, 0xFB, 0x1C, // i32.const 5 ; i31.new
-            0xFB, 0x14, 0x00, // ref.test $LispyPair
+            0x41, 0x05, 0xFB, GcOpcode::RefI31.sub_opcode(), // i32.const 5 ; i31.new
+            0xFB, GcOpcode::RefTest.sub_opcode(), 0x00, // ref.test $LispyPair
             0x0B,
         ];
         let mut e = gc_engine(atom, vec![ValueType::I32], vec![2]);
@@ -16932,10 +16904,10 @@ mod tests {
 
         // pair?(cons 1 2) → 1  — a struct ref IS a cons.
         let cons = vec![
-            0x41, 0x01, 0xFB, 0x1C, // box 1
-            0x41, 0x02, 0xFB, 0x1C, // box 2
-            0xFB, 0x00, 0x00, // struct.new $LispyPair
-            0xFB, 0x14, 0x00, // ref.test $LispyPair
+            0x41, 0x01, 0xFB, GcOpcode::RefI31.sub_opcode(), // box 1
+            0x41, 0x02, 0xFB, GcOpcode::RefI31.sub_opcode(), // box 2
+            0xFB, GcOpcode::StructNew.sub_opcode(), 0x00, // struct.new $LispyPair
+            0xFB, GcOpcode::RefTest.sub_opcode(), 0x00, // ref.test $LispyPair
             0x0B,
         ];
         let mut e = gc_engine(cons, vec![ValueType::I32], vec![2]);
@@ -16944,7 +16916,7 @@ mod tests {
         // pair?(nil) → 0  — the null reference is not a cons.
         let nil = vec![
             0xD0, 0x71, // ref.null
-            0xFB, 0x14, 0x00, // ref.test $LispyPair (non-null)
+            0xFB, GcOpcode::RefTest.sub_opcode(), 0x00, // ref.test $LispyPair (non-null)
             0x0B,
         ];
         let mut e = gc_engine(nil, vec![ValueType::I32], vec![2]);
@@ -16956,7 +16928,7 @@ mod tests {
         // The nullable `ref.test null` (0x15) additionally matches the null ref.
         let nil = vec![
             0xD0, 0x71, // ref.null
-            0xFB, 0x15, 0x00, // ref.test null $LispyPair
+            0xFB, GcOpcode::RefTestNull.sub_opcode(), 0x00, // ref.test null $LispyPair
             0x0B,
         ];
         let mut e = gc_engine(nil, vec![ValueType::I32], vec![2]);
@@ -16968,7 +16940,7 @@ mod tests {
         // (CAR nil) — struct.get on ref.null must be a clean Err, not a panic.
         let code = vec![
             0xD0, 0x71, // ref.null
-            0xFB, 0x02, 0x00, 0x00, // struct.get 0 0
+            0xFB, GcOpcode::StructGet.sub_opcode(), 0x00, 0x00, // struct.get 0 0
             0x0B,
         ];
         let mut engine = gc_engine(code, vec![ValueType::I32], vec![2]);
@@ -16979,7 +16951,7 @@ mod tests {
     fn test_struct_new_without_registered_arity_traps() {
         // struct.new with no field-count table registered must trap cleanly
         // (no panic, no silent 0-field object).
-        let code = vec![0xFB, 0x00, 0x00, 0x0B];
+        let code = vec![0xFB, GcOpcode::StructNew.sub_opcode(), 0x00, 0x0B];
         let mut engine = gc_engine(code, vec![], vec![]); // empty arity table
         assert!(engine.call_function(0, &[]).is_err());
     }
@@ -16988,10 +16960,10 @@ mod tests {
     fn test_struct_get_out_of_range_field_traps() {
         // struct.get with a field index past the end traps cleanly.
         let code = vec![
-            0x41, 0x07, 0xFB, 0x1C, // box 7
-            0x41, 0x09, 0xFB, 0x1C, // box 9
-            0xFB, 0x00, 0x00, // struct.new 0  (2 fields)
-            0xFB, 0x02, 0x00, 0x05, // struct.get 0 5  (out of range)
+            0x41, 0x07, 0xFB, GcOpcode::RefI31.sub_opcode(), // box 7
+            0x41, 0x09, 0xFB, GcOpcode::RefI31.sub_opcode(), // box 9
+            0xFB, GcOpcode::StructNew.sub_opcode(), 0x00, // struct.new 0  (2 fields)
+            0xFB, GcOpcode::StructGet.sub_opcode(), 0x00, 0x05, // struct.get 0 5  (out of range)
             0x0B,
         ];
         let mut engine = gc_engine(code, vec![ValueType::I32], vec![2]);
@@ -17019,7 +16991,7 @@ mod tests {
         let body = FunctionBody {
             locals: vec![ValueType::Anyref],
             code: vec![
-                0xFB, 0x00, 0x00, // struct.new 0 (0 fields -- pops nothing)
+                0xFB, GcOpcode::StructNew.sub_opcode(), 0x00, // struct.new 0 (0 fields -- pops nothing)
                 0x21, 0x00, // local.set 0
                 0x20, 0x00, // local.get 0
                 0x20, 0x00, // local.get 0
@@ -17049,8 +17021,8 @@ mod tests {
         // would get WRONG if `ref.eq` naively reused that stub instead of
         // real handle equality.
         let code = vec![
-            0xFB, 0x00, 0x00, // struct.new 0 (object A, 0 fields)
-            0xFB, 0x00, 0x00, // struct.new 0 (object B, same type, different instance)
+            0xFB, GcOpcode::StructNew.sub_opcode(), 0x00, // struct.new 0 (object A, 0 fields)
+            0xFB, GcOpcode::StructNew.sub_opcode(), 0x00, // struct.new 0 (object B, same type, different instance)
             0xD3, // ref.eq
             0x0B,
         ];
@@ -17061,8 +17033,8 @@ mod tests {
     #[test]
     fn test_ref_eq_equal_i31_payloads_is_true() {
         let code = vec![
-            0x41, 7, 0xFB, 0x1C, // i32.const 7; ref.i31
-            0x41, 7, 0xFB, 0x1C, // i32.const 7; ref.i31
+            0x41, 7, 0xFB, GcOpcode::RefI31.sub_opcode(), // i32.const 7; ref.i31
+            0x41, 7, 0xFB, GcOpcode::RefI31.sub_opcode(), // i32.const 7; ref.i31
             0xD3, // ref.eq
             0x0B,
         ];
@@ -17073,8 +17045,8 @@ mod tests {
     #[test]
     fn test_ref_eq_different_i31_payloads_is_false() {
         let code = vec![
-            0x41, 7, 0xFB, 0x1C, // i32.const 7; ref.i31
-            0x41, 8, 0xFB, 0x1C, // i32.const 8; ref.i31
+            0x41, 7, 0xFB, GcOpcode::RefI31.sub_opcode(), // i32.const 7; ref.i31
+            0x41, 8, 0xFB, GcOpcode::RefI31.sub_opcode(), // i32.const 8; ref.i31
             0xD3, // ref.eq
             0x0B,
         ];
@@ -17101,7 +17073,7 @@ mod tests {
     fn test_ref_eq_null_vs_non_null_is_false() {
         let code = vec![
             0xD0, 0x70, // ref.null func
-            0xFB, 0x00, 0x00, // struct.new 0 (a real, non-null object, 0 fields)
+            0xFB, GcOpcode::StructNew.sub_opcode(), 0x00, // struct.new 0 (a real, non-null object, 0 fields)
             0xD3, // ref.eq
             0x0B,
         ];
@@ -17120,8 +17092,8 @@ mod tests {
         // defensive, correct `false`, never panic, when it happens to see
         // one of each.
         let code = vec![
-            0x41, 7, 0xFB, 0x1C, // i32.const 7; ref.i31 -- an I32(7) payload
-            0xFB, 0x00, 0x00, // struct.new 0 -- a Ref(Some(handle)), 0 fields
+            0x41, 7, 0xFB, GcOpcode::RefI31.sub_opcode(), // i32.const 7; ref.i31 -- an I32(7) payload
+            0xFB, GcOpcode::StructNew.sub_opcode(), 0x00, // struct.new 0 -- a Ref(Some(handle)), 0 fields
             0xD3, // ref.eq
             0x0B,
         ];
@@ -17151,8 +17123,8 @@ mod tests {
         // Two struct types: $t0 (base, 0 fields), $t1 = sub $t0 (1 field).
         // A live $t1 instance IS a $t0 -- `ref.test (ref $t0)` on it must be 1.
         let code = vec![
-            0xFB, 0x01, 0x01, // struct.new_default $t1 (type_idx 1)
-            0xFB, 0x14, 0x00, // ref.test (ref $t0) [type_idx 0, non-null]
+            0xFB, GcOpcode::StructNewDefault.sub_opcode(), 0x01, // struct.new_default $t1 (type_idx 1)
+            0xFB, GcOpcode::RefTest.sub_opcode(), 0x00, // ref.test (ref $t0) [type_idx 0, non-null]
             0x0B,
         ];
         let mut engine = gc_engine_with_storage(code, vec![ValueType::I32], vec![0, 1], vec![vec![], vec![StorageType::Val(ValueType::I32)]]);
@@ -17173,8 +17145,8 @@ mod tests {
         // rather than "any struct matches any struct type" (this crate's
         // pre-W39 stub behavior for the struct/array path).
         let code = vec![
-            0xFB, 0x01, 0x00, // struct.new_default $t0 (type_idx 0)
-            0xFB, 0x14, 0x01, // ref.test (ref $t1) [type_idx 1, non-null]
+            0xFB, GcOpcode::StructNewDefault.sub_opcode(), 0x00, // struct.new_default $t0 (type_idx 0)
+            0xFB, GcOpcode::RefTest.sub_opcode(), 0x01, // ref.test (ref $t1) [type_idx 1, non-null]
             0x0B,
         ];
         let mut engine = gc_engine_with_storage(code, vec![ValueType::I32], vec![0, 1], vec![vec![], vec![StorageType::Val(ValueType::I32)]]);
@@ -17192,8 +17164,8 @@ mod tests {
         // Same mismatch as the test above, but through `ref.cast` (0x16):
         // a real "cast failure" trap, not just a `0` on the stack.
         let code = vec![
-            0xFB, 0x01, 0x00, // struct.new_default $t0
-            0xFB, 0x16, 0x01, // ref.cast (ref $t1) -- must trap
+            0xFB, GcOpcode::StructNewDefault.sub_opcode(), 0x00, // struct.new_default $t0
+            0xFB, GcOpcode::RefCast.sub_opcode(), 0x01, // ref.cast (ref $t1) -- must trap
             0x0B,
         ];
         let mut engine = gc_engine_with_storage(code, vec![ValueType::Anyref], vec![0, 1], vec![vec![], vec![StorageType::Val(ValueType::I32)]]);
@@ -17212,8 +17184,8 @@ mod tests {
         // The success direction: casting a $t1 instance to $t0 must NOT
         // trap, and must push the SAME reference back unchanged.
         let code = vec![
-            0xFB, 0x01, 0x01, // struct.new_default $t1
-            0xFB, 0x16, 0x00, // ref.cast (ref $t0) -- must succeed
+            0xFB, GcOpcode::StructNewDefault.sub_opcode(), 0x01, // struct.new_default $t1
+            0xFB, GcOpcode::RefCast.sub_opcode(), 0x00, // ref.cast (ref $t0) -- must succeed
             0x0B,
         ];
         let mut engine = gc_engine_with_storage(code, vec![ValueType::Anyref], vec![0, 1], vec![vec![], vec![StorageType::Val(ValueType::I32)]]);
@@ -17233,8 +17205,8 @@ mod tests {
         // of i32), $t1 = sub $t0. A live $t1 array tests true against $t0;
         // a live $t0 array tests false against $t1.
         let matches_code = vec![
-            0xFB, 0x08, 0x01, 0x00, // array.new_fixed $t1, 0 elements
-            0xFB, 0x14, 0x00, // ref.test (ref $t0)
+            0xFB, GcOpcode::ArrayNewFixed.sub_opcode(), 0x01, 0x00, // array.new_fixed $t1, 0 elements
+            0xFB, GcOpcode::RefTest.sub_opcode(), 0x00, // ref.test (ref $t0)
             0x0B,
         ];
         let mut m_engine = array_engine(matches_code, vec![ValueType::I32], vec![Some(StorageType::Val(ValueType::I32)), Some(StorageType::Val(ValueType::I32))]);
@@ -17246,8 +17218,8 @@ mod tests {
         assert_eq!(m_engine.call_function(0, &[]).unwrap(), vec![WasmValue::I32(1)], "a $t1 array must test true against its own supertype $t0");
 
         let mismatches_code = vec![
-            0xFB, 0x08, 0x00, 0x00, // array.new_fixed $t0, 0 elements
-            0xFB, 0x14, 0x01, // ref.test (ref $t1)
+            0xFB, GcOpcode::ArrayNewFixed.sub_opcode(), 0x00, 0x00, // array.new_fixed $t0, 0 elements
+            0xFB, GcOpcode::RefTest.sub_opcode(), 0x01, // ref.test (ref $t1)
             0x0B,
         ];
         let mut nm_engine = array_engine(mismatches_code, vec![ValueType::I32], vec![Some(StorageType::Val(ValueType::I32)), Some(StorageType::Val(ValueType::I32))]);
@@ -17275,8 +17247,8 @@ mod tests {
         // storage` here name index 0 as the ONLY struct despite `types`
         // itself having TWO entries (mimicking the dummy-slot inflation).
         let code = vec![
-            0xFB, 0x01, 0x00, // struct.new_default 0 (the ONLY struct type)
-            0xFB, 0x14, 0x00, // ref.test (ref $t0) -- must dispatch to the STRUCT path
+            0xFB, GcOpcode::StructNewDefault.sub_opcode(), 0x00, // struct.new_default 0 (the ONLY struct type)
+            0xFB, GcOpcode::RefTest.sub_opcode(), 0x00, // ref.test (ref $t0) -- must dispatch to the STRUCT path
             0x0B,
         ];
         let func_type = FuncType { params: vec![], results: vec![ValueType::I32] };
@@ -17314,16 +17286,16 @@ mod tests {
         // A bare abstract heap-type atom (`i31ref`, tag byte 0x6C) as the
         // type immediate: matches a live i31 value, not a struct.
         let i31_code = vec![
-            0x41, 5, 0xFB, 0x1C, // i32.const 5; ref.i31
-            0xFB, 0x15, 0x6C, // ref.test null i31ref
+            0x41, 5, 0xFB, GcOpcode::RefI31.sub_opcode(), // i32.const 5; ref.i31
+            0xFB, GcOpcode::RefTestNull.sub_opcode(), 0x6C, // ref.test null i31ref
             0x0B,
         ];
         let mut i31_engine = gc_engine(i31_code, vec![ValueType::I32], vec![0]);
         assert_eq!(i31_engine.call_function(0, &[]).unwrap(), vec![WasmValue::I32(1)], "i31ref must match a live i31 value");
 
         let struct_code = vec![
-            0xFB, 0x00, 0x00, // struct.new 0 (0 fields)
-            0xFB, 0x15, 0x6C, // ref.test null i31ref
+            0xFB, GcOpcode::StructNew.sub_opcode(), 0x00, // struct.new 0 (0 fields)
+            0xFB, GcOpcode::RefTestNull.sub_opcode(), 0x6C, // ref.test null i31ref
             0x0B,
         ];
         let mut struct_engine = gc_engine(struct_code, vec![ValueType::I32], vec![0]);
@@ -17361,8 +17333,8 @@ mod tests {
         // (not just "didn't crash").
         let code = vec![
             0x02, 0x6E, // block $l (result anyref)
-            0x41, 7, 0xFB, 0x1C, // i32.const 7; ref.i31 -> I32(7), an i31 value
-            0xFB, 0x18, 0x01, 0x00, 0x6E, 0x6C, // br_on_cast 0, flags=null1 (anyref is nullable), depth=0, ht1=any, ht2=i31
+            0x41, 7, 0xFB, GcOpcode::RefI31.sub_opcode(), // i32.const 7; ref.i31 -> I32(7), an i31 value
+            0xFB, GcOpcode::BrOnCast.sub_opcode(), 0x01, 0x00, 0x6E, 0x6C, // br_on_cast 0, flags=null1 (anyref is nullable), depth=0, ht1=any, ht2=i31
             // Fallthrough-only poison (must NOT execute if the branch is correctly taken):
             0x1A, 0x41, 50, // drop; i32.const 50
             0x0B, // end block
@@ -17384,8 +17356,8 @@ mod tests {
         // `drop` + a sentinel).
         let code = vec![
             0x02, 0x6E, // block $l (result anyref)
-            0x41, 42, 0xFB, 0x1C, // i32.const 42; ref.i31 -> I32(42)
-            0xFB, 0x18, 0x01, 0x00, 0x6E, 0x6B, // br_on_cast 0 anyref (ref struct) -- must NOT match
+            0x41, 42, 0xFB, GcOpcode::RefI31.sub_opcode(), // i32.const 42; ref.i31 -> I32(42)
+            0xFB, GcOpcode::BrOnCast.sub_opcode(), 0x01, 0x00, 0x6E, 0x6B, // br_on_cast 0 anyref (ref struct) -- must NOT match
             0x1A, 0x41, 50, // drop; i32.const 50 -- reached only on fallthrough
             0x0B,
             0x0B,
@@ -17406,8 +17378,8 @@ mod tests {
         // just above.
         let code = vec![
             0x02, 0x6E,
-            0x41, 7, 0xFB, 0x1C, // I32(7), an i31 value
-            0xFB, 0x19, 0x01, 0x00, 0x6E, 0x6C, // br_on_cast_fail 0 anyref (ref i31) -- matches, so must NOT branch
+            0x41, 7, 0xFB, GcOpcode::RefI31.sub_opcode(), // I32(7), an i31 value
+            0xFB, GcOpcode::BrOnCastFail.sub_opcode(), 0x01, 0x00, 0x6E, 0x6C, // br_on_cast_fail 0 anyref (ref i31) -- matches, so must NOT branch
             0x1A, 0x41, 50,
             0x0B,
             0x0B,
@@ -17427,8 +17399,8 @@ mod tests {
         // original i31 payload unchanged.
         let code = vec![
             0x02, 0x6E,
-            0x41, 42, 0xFB, 0x1C, // I32(42), an i31 value
-            0xFB, 0x19, 0x01, 0x00, 0x6E, 0x6B, // br_on_cast_fail 0 anyref (ref struct) -- does not match, so must branch
+            0x41, 42, 0xFB, GcOpcode::RefI31.sub_opcode(), // I32(42), an i31 value
+            0xFB, GcOpcode::BrOnCastFail.sub_opcode(), 0x01, 0x00, 0x6E, 0x6B, // br_on_cast_fail 0 anyref (ref struct) -- does not match, so must branch
             0x1A, 0x41, 50,
             0x0B,
             0x0B,
@@ -17457,7 +17429,7 @@ mod tests {
         let code = vec![
             0x02, 0x6E,
             0xD0, 0x6E, // ref.null any -> Ref(None)
-            0xFB, 0x18, 0x03, 0x00, 0x6E, 0x6B, // flags = null1|null2 (0b11); ht1=any, ht2=struct (nullable)
+            0xFB, GcOpcode::BrOnCast.sub_opcode(), 0x03, 0x00, 0x6E, 0x6B, // flags = null1|null2 (0b11); ht1=any, ht2=struct (nullable)
             0x1A, 0x41, 50,
             0x0B,
             0x0B,
@@ -17477,7 +17449,7 @@ mod tests {
         let code = vec![
             0x02, 0x6E,
             0xD0, 0x6E, // ref.null any -> Ref(None)
-            0xFB, 0x18, 0x01, 0x00, 0x6E, 0x6B, // flags = null1 only (0b01); ht2=struct (NON-nullable)
+            0xFB, GcOpcode::BrOnCast.sub_opcode(), 0x01, 0x00, 0x6E, 0x6B, // flags = null1 only (0b01); ht2=struct (NON-nullable)
             0x1A, 0x41, 50,
             0x0B,
             0x0B,
@@ -17500,7 +17472,7 @@ mod tests {
         let code = vec![
             0x02, 0x6E,
             0xD0, 0x6E,
-            0xFB, 0x19, 0x03, 0x00, 0x6E, 0x6B, // flags = null1|null2; ht2=struct (nullable)
+            0xFB, GcOpcode::BrOnCastFail.sub_opcode(), 0x03, 0x00, 0x6E, 0x6B, // flags = null1|null2; ht2=struct (nullable)
             0x1A, 0x41, 50,
             0x0B,
             0x0B,
@@ -17521,7 +17493,7 @@ mod tests {
         let code = vec![
             0x02, 0x6E,
             0xD0, 0x6E,
-            0xFB, 0x19, 0x01, 0x00, 0x6E, 0x6B, // flags = null1 only; ht2=struct (NON-nullable)
+            0xFB, GcOpcode::BrOnCastFail.sub_opcode(), 0x01, 0x00, 0x6E, 0x6B, // flags = null1 only; ht2=struct (NON-nullable)
             0x1A, 0x41, 50,
             0x0B,
             0x0B,
@@ -17551,8 +17523,8 @@ mod tests {
         let body = FunctionBody {
             locals: vec![],
             code: vec![
-                0xFB, 0x18, 0x03, 0x00, 0x6E, 0x6B, // br_on_cast 0, flags=3, ht1=any, ht2=struct
-                0xFB, 0x1C, // ref.i31 -- must decode as its OWN instruction, not swallowed
+                0xFB, GcOpcode::BrOnCast.sub_opcode(), 0x03, 0x00, 0x6E, 0x6B, // br_on_cast 0, flags=3, ht1=any, ht2=struct
+                0xFB, GcOpcode::RefI31.sub_opcode(), // ref.i31 -- must decode as its OWN instruction, not swallowed
                 0x0B,
             ],
         };
@@ -17562,21 +17534,20 @@ mod tests {
         assert!(
             matches!(
                 instrs[0].operand,
-                DecodedOperand::Gc {
-                    sub: 0x18,
+                DecodedOperand::Gc { sub,
                     type_idx: 0,
                     field_idx: 0,
                     extra: 0,
                     flags: 0x03,
                     source_heap_type: Some(HeapType::Abstract(AbstractHeapType::Any)),
                     heap_type: Some(HeapType::Abstract(AbstractHeapType::Struct)),
-                }
+                } if sub == GcOpcode::BrOnCast.sub_opcode()
             ),
             "br_on_cast's own four immediates must decode to (ht1=any, labelidx=0, ht2=struct, flags=3), got {:?}",
             instrs[0].operand
         );
         assert_eq!(instrs[1].opcode, 0xFB);
-        assert!(matches!(instrs[1].operand, DecodedOperand::Gc { sub: 0x1C, .. }), "the very next instruction must decode as ref.i31, not be corrupted by a br_on_cast byte-count desync");
+        assert!(matches!(instrs[1].operand, DecodedOperand::Gc { sub, .. } if sub == GcOpcode::RefI31.sub_opcode()), "the very next instruction must decode as ref.i31, not be corrupted by a br_on_cast byte-count desync");
         assert_eq!(instrs[2].opcode, 0x0B);
     }
 
@@ -17585,16 +17556,16 @@ mod tests {
         // The mirror image: `structref` (tag byte 0x6B) matches a live
         // struct, not an i31.
         let struct_code = vec![
-            0xFB, 0x00, 0x00, // struct.new 0
-            0xFB, 0x15, 0x6B, // ref.test null structref
+            0xFB, GcOpcode::StructNew.sub_opcode(), 0x00, // struct.new 0
+            0xFB, GcOpcode::RefTestNull.sub_opcode(), 0x6B, // ref.test null structref
             0x0B,
         ];
         let mut struct_engine = gc_engine(struct_code, vec![ValueType::I32], vec![0]);
         assert_eq!(struct_engine.call_function(0, &[]).unwrap(), vec![WasmValue::I32(1)], "structref must match a live struct object");
 
         let i31_code = vec![
-            0x41, 5, 0xFB, 0x1C, // i32.const 5; ref.i31
-            0xFB, 0x15, 0x6B, // ref.test null structref
+            0x41, 5, 0xFB, GcOpcode::RefI31.sub_opcode(), // i32.const 5; ref.i31
+            0xFB, GcOpcode::RefTestNull.sub_opcode(), 0x6B, // ref.test null structref
             0x0B,
         ];
         let mut i31_engine = gc_engine(i31_code, vec![ValueType::I32], vec![0]);
@@ -17606,16 +17577,16 @@ mod tests {
         // `anyref` (tag byte 0x6E), the top of the hierarchy: matches
         // EVERY value struct/array/i31 can produce.
         let i31_code = vec![
-            0x41, 5, 0xFB, 0x1C, // i32.const 5; ref.i31
-            0xFB, 0x15, 0x6E, // ref.test null anyref
+            0x41, 5, 0xFB, GcOpcode::RefI31.sub_opcode(), // i32.const 5; ref.i31
+            0xFB, GcOpcode::RefTestNull.sub_opcode(), 0x6E, // ref.test null anyref
             0x0B,
         ];
         let mut i31_engine = gc_engine(i31_code, vec![ValueType::I32], vec![0]);
         assert_eq!(i31_engine.call_function(0, &[]).unwrap(), vec![WasmValue::I32(1)], "anyref must match a live i31 value");
 
         let struct_code = vec![
-            0xFB, 0x00, 0x00, // struct.new 0
-            0xFB, 0x15, 0x6E, // ref.test null anyref
+            0xFB, GcOpcode::StructNew.sub_opcode(), 0x00, // struct.new 0
+            0xFB, GcOpcode::RefTestNull.sub_opcode(), 0x6E, // ref.test null anyref
             0x0B,
         ];
         let mut struct_engine = gc_engine(struct_code, vec![ValueType::I32], vec![0]);
@@ -17627,8 +17598,8 @@ mod tests {
         // `ref.cast` against an abstract heap-type atom must trap the same
         // "cast failure" way the concrete-type path already does.
         let code = vec![
-            0xFB, 0x00, 0x00, // struct.new 0
-            0xFB, 0x16, 0x6C, // ref.cast i31ref (non-null) -- must trap
+            0xFB, GcOpcode::StructNew.sub_opcode(), 0x00, // struct.new 0
+            0xFB, GcOpcode::RefCast.sub_opcode(), 0x6C, // ref.cast i31ref (non-null) -- must trap
             0x0B,
         ];
         let mut engine = gc_engine(code, vec![ValueType::Anyref], vec![0]);
@@ -17659,10 +17630,10 @@ mod tests {
         let func_type = FuncType { params: vec![ValueType::Externref], results: vec![ValueType::I32] };
         let code = vec![
             0x20, 0x00, // local.get 0 ($x, externref)
-            0xFB, 0x1A, // any.convert_extern
+            0xFB, GcOpcode::AnyConvertExtern.sub_opcode(), // any.convert_extern
             0x21, 0x01, // local.set 1
-            0x20, 0x01, 0xFB, 0x15, 0x6E, // local.get 1; ref.test null anyref
-            0x20, 0x01, 0xFB, 0x15, 0x6D, // local.get 1; ref.test null eqref
+            0x20, 0x01, 0xFB, GcOpcode::RefTestNull.sub_opcode(), 0x6E, // local.get 1; ref.test null anyref
+            0x20, 0x01, 0xFB, GcOpcode::RefTestNull.sub_opcode(), 0x6D, // local.get 1; ref.test null eqref
             0x6A, // i32.add
             0x0B,
         ];
@@ -17687,7 +17658,7 @@ mod tests {
         // null converts to null unchanged, no allocation at all.
         let code = vec![
             0xD0, 0x6F, // ref.null extern
-            0xFB, 0x1A, // any.convert_extern
+            0xFB, GcOpcode::AnyConvertExtern.sub_opcode(), // any.convert_extern
             0xD1, // ref.is_null
             0x0B,
         ];
@@ -17705,11 +17676,11 @@ mod tests {
         // the conversion genuinely changes the value's runtime SHAPE
         // (boxing it as `GcObject::AnyOrigin`), not just its static type.
         let code = vec![
-            0x41, 5, 0xFB, 0x1C, // i32.const 5; ref.i31
-            0xFB, 0x1B, // extern.convert_any
+            0x41, 5, 0xFB, GcOpcode::RefI31.sub_opcode(), // i32.const 5; ref.i31
+            0xFB, GcOpcode::ExternConvertAny.sub_opcode(), // extern.convert_any
             0x21, 0x00, // local.set 0
-            0x20, 0x00, 0xFB, 0x15, 0x6F, // local.get 0; ref.test null externref
-            0x20, 0x00, 0xFB, 0x15, 0x6E, // local.get 0; ref.test null anyref
+            0x20, 0x00, 0xFB, GcOpcode::RefTestNull.sub_opcode(), 0x6F, // local.get 0; ref.test null externref
+            0x20, 0x00, 0xFB, GcOpcode::RefTestNull.sub_opcode(), 0x6E, // local.get 0; ref.test null anyref
             0x6A, // i32.add
             0x0B,
         ];
@@ -17737,11 +17708,11 @@ mod tests {
         // `ref_matches_abstract_heap_type`'s own `Struct`/`Eq`/`Any` arms
         // for a value that WOULD otherwise read as a genuine struct.
         let code = vec![
-            0xFB, 0x00, 0x00, // struct.new 0 (0 fields)
-            0xFB, 0x1B, // extern.convert_any
+            0xFB, GcOpcode::StructNew.sub_opcode(), 0x00, // struct.new 0 (0 fields)
+            0xFB, GcOpcode::ExternConvertAny.sub_opcode(), // extern.convert_any
             0x21, 0x00, // local.set 0
-            0x20, 0x00, 0xFB, 0x15, 0x6F, // local.get 0; ref.test null externref
-            0x20, 0x00, 0xFB, 0x15, 0x6B, // local.get 0; ref.test null structref
+            0x20, 0x00, 0xFB, GcOpcode::RefTestNull.sub_opcode(), 0x6F, // local.get 0; ref.test null externref
+            0x20, 0x00, 0xFB, GcOpcode::RefTestNull.sub_opcode(), 0x6B, // local.get 0; ref.test null structref
             0x6A, // i32.add
             0x0B,
         ];
@@ -17767,7 +17738,7 @@ mod tests {
     fn test_extern_convert_any_null_stays_null() {
         let code = vec![
             0xD0, 0x71, // ref.null (anyref)
-            0xFB, 0x1B, // extern.convert_any
+            0xFB, GcOpcode::ExternConvertAny.sub_opcode(), // extern.convert_any
             0xD1, // ref.is_null
             0x0B,
         ];
@@ -17787,8 +17758,8 @@ mod tests {
         let func_type = FuncType { params: vec![ValueType::Externref], results: vec![ValueType::Externref] };
         let code = vec![
             0x20, 0x00, // local.get 0 ($x)
-            0xFB, 0x1A, // any.convert_extern
-            0xFB, 0x1B, // extern.convert_any
+            0xFB, GcOpcode::AnyConvertExtern.sub_opcode(), // any.convert_extern
+            0xFB, GcOpcode::ExternConvertAny.sub_opcode(), // extern.convert_any
             0x0B,
         ];
         let body = FunctionBody { locals: vec![], code };
@@ -17812,10 +17783,10 @@ mod tests {
         // live struct handle, proving the round trip doesn't just work
         // for the simpler i31/null cases.
         let code = vec![
-            0xFB, 0x00, 0x00, // struct.new 0 (0 fields) -- some handle h
-            0xFB, 0x1B, // extern.convert_any
-            0xFB, 0x1A, // any.convert_extern
-            0xFB, 0x14, 0x00, // ref.test $LispyPair (type 0) -- must still be 1
+            0xFB, GcOpcode::StructNew.sub_opcode(), 0x00, // struct.new 0 (0 fields) -- some handle h
+            0xFB, GcOpcode::ExternConvertAny.sub_opcode(), // extern.convert_any
+            0xFB, GcOpcode::AnyConvertExtern.sub_opcode(), // any.convert_extern
+            0xFB, GcOpcode::RefTest.sub_opcode(), 0x00, // ref.test $LispyPair (type 0) -- must still be 1
             0x0B,
         ];
         let mut engine = gc_engine(code, vec![ValueType::I32], vec![0]);
@@ -17850,8 +17821,8 @@ mod tests {
         // TYPE-correct zeros (F32(0.0)/I32(0)/F64(0.0)), never a blind
         // I32(0) for every slot.
         let code = vec![
-            0xFB, 0x01, 0x00, // struct.new_default 0
-            0xFB, 0x02, 0x00, 0x00, // struct.get 0 0 (f32 field)
+            0xFB, GcOpcode::StructNewDefault.sub_opcode(), 0x00, // struct.new_default 0
+            0xFB, GcOpcode::StructGet.sub_opcode(), 0x00, 0x00, // struct.get 0 0 (f32 field)
             0x0B,
         ];
         let storage = vec![vec![StorageType::Val(ValueType::F32), StorageType::Val(ValueType::I32), StorageType::Val(ValueType::F64)]];
@@ -17869,14 +17840,14 @@ mod tests {
         // local to read the same struct twice in one raw bytecode body.
         let get_s_code = vec![
             0x41, 254, 0x01, // i32.const 254
-            0xFB, 0x00, 0x00, // struct.new 0
-            0xFB, 0x03, 0x00, 0x00, // struct.get_s 0 0
+            0xFB, GcOpcode::StructNew.sub_opcode(), 0x00, // struct.new 0
+            0xFB, GcOpcode::StructGetS.sub_opcode(), 0x00, 0x00, // struct.get_s 0 0
             0x0B,
         ];
         let get_u_code = vec![
             0x41, 254, 0x01, // i32.const 254
-            0xFB, 0x00, 0x00, // struct.new 0
-            0xFB, 0x05, 0x00, 0x00, // struct.get_u 0 0
+            0xFB, GcOpcode::StructNew.sub_opcode(), 0x00, // struct.new 0
+            0xFB, GcOpcode::StructGetU.sub_opcode(), 0x00, 0x00, // struct.get_u 0 0
             0x0B,
         ];
         let storage = vec![vec![StorageType::I8]];
@@ -17893,14 +17864,14 @@ mod tests {
         // struct.wast's own get_packed_g1_3 case exactly.
         let get_s_code = vec![
             0x41, 0xFF, 0xFF, 0x03, // i32.const 65535 (unsigned LEB128)
-            0xFB, 0x00, 0x00, // struct.new 0
-            0xFB, 0x03, 0x00, 0x00, // struct.get_s 0 0
+            0xFB, GcOpcode::StructNew.sub_opcode(), 0x00, // struct.new 0
+            0xFB, GcOpcode::StructGetS.sub_opcode(), 0x00, 0x00, // struct.get_s 0 0
             0x0B,
         ];
         let get_u_code = vec![
             0x41, 0xFF, 0xFF, 0x03, // i32.const 65535
-            0xFB, 0x00, 0x00, // struct.new 0
-            0xFB, 0x05, 0x00, 0x00, // struct.get_u 0 0
+            0xFB, GcOpcode::StructNew.sub_opcode(), 0x00, // struct.new 0
+            0xFB, GcOpcode::StructGetU.sub_opcode(), 0x00, 0x00, // struct.get_u 0 0
             0x0B,
         ];
         let storage = vec![vec![StorageType::I16]];
@@ -17941,7 +17912,7 @@ mod tests {
         let code = vec![
             0x41, 7, // i32.const 7 (element value)
             0x41, 3, // i32.const 3 (length)
-            0xFB, 0x06, 0x00, // array.new 0
+            0xFB, GcOpcode::ArrayNew.sub_opcode(), 0x00, // array.new 0
             0x0B,
         ];
         let mut engine = array_engine(code, vec![ValueType::Anyref], vec![Some(StorageType::Val(ValueType::I32))]);
@@ -17954,8 +17925,8 @@ mod tests {
         use wasm_types::StorageType;
         let code = vec![
             0x41, 5, // i32.const 5 (length)
-            0xFB, 0x07, 0x00, // array.new_default 0
-            0xFB, 0x0F, // array.len (no type immediate)
+            0xFB, GcOpcode::ArrayNewDefault.sub_opcode(), 0x00, // array.new_default 0
+            0xFB, GcOpcode::ArrayLen.sub_opcode(), // array.len (no type immediate)
             0x0B,
         ];
         let mut engine = array_engine(code, vec![ValueType::I32], vec![Some(StorageType::Val(ValueType::F32))]);
@@ -17970,9 +17941,9 @@ mod tests {
         let code = vec![
             0x41, 10, // i32.const 10
             0x41, 20, // i32.const 20
-            0xFB, 0x08, 0x00, 0x02, // array.new_fixed 0, count=2
+            0xFB, GcOpcode::ArrayNewFixed.sub_opcode(), 0x00, 0x02, // array.new_fixed 0, count=2
             0x41, 0, // i32.const 0 (index)
-            0xFB, 0x0B, 0x00, // array.get 0
+            0xFB, GcOpcode::ArrayGet.sub_opcode(), 0x00, // array.get 0
             0x0B,
         ];
         let mut engine = array_engine(code, vec![ValueType::I32], vec![Some(StorageType::Val(ValueType::I32))]);
@@ -17989,15 +17960,15 @@ mod tests {
         // than via `array_engine` (which hardcodes zero locals).
         let code = vec![
             0x41, 3, // length 3
-            0xFB, 0x07, 0x00, // array.new_default 0
+            0xFB, GcOpcode::ArrayNewDefault.sub_opcode(), 0x00, // array.new_default 0
             0x21, 0x00, // local.set 0 (stash the arrayref)
             0x20, 0x00, // local.get 0
             0x41, 1, // index 1
             0x41, 0xE3, 0x00, // i32.const 99 (sLEB128: 99 needs 2 bytes since it's past the single-byte -64..63 range)
-            0xFB, 0x0E, 0x00, // array.set 0  (pops value, index, ref -- [ref, index, value] order)
+            0xFB, GcOpcode::ArraySet.sub_opcode(), 0x00, // array.set 0  (pops value, index, ref -- [ref, index, value] order)
             0x20, 0x00, // local.get 0
             0x41, 1, // index 1
-            0xFB, 0x0B, 0x00, // array.get 0
+            0xFB, GcOpcode::ArrayGet.sub_opcode(), 0x00, // array.get 0
             0x0B,
         ];
         let func_type = FuncType { params: vec![], results: vec![ValueType::I32] };
@@ -18020,9 +17991,9 @@ mod tests {
         use wasm_types::StorageType;
         let code = vec![
             0x41, 3, // length 3
-            0xFB, 0x07, 0x00, // array.new_default 0
+            0xFB, GcOpcode::ArrayNewDefault.sub_opcode(), 0x00, // array.new_default 0
             0x41, 10, // index 10 (out of range)
-            0xFB, 0x0B, 0x00, // array.get 0
+            0xFB, GcOpcode::ArrayGet.sub_opcode(), 0x00, // array.get 0
             0x0B,
         ];
         let mut engine = array_engine(code, vec![ValueType::I32], vec![Some(StorageType::Val(ValueType::I32))]);
@@ -18034,7 +18005,7 @@ mod tests {
         let code = vec![
             0xD0, 0x71, // ref.null
             0x41, 0, // index 0
-            0xFB, 0x0B, 0x00, // array.get 0
+            0xFB, GcOpcode::ArrayGet.sub_opcode(), 0x00, // array.get 0
             0x0B,
         ];
         let mut engine = array_engine(code, vec![ValueType::I32], vec![]);
@@ -18047,17 +18018,17 @@ mod tests {
         let get_s_code = vec![
             0x41, 254, 0x01, // i32.const 254
             0x41, 1, // length 1
-            0xFB, 0x06, 0x00, // array.new 0
+            0xFB, GcOpcode::ArrayNew.sub_opcode(), 0x00, // array.new 0
             0x41, 0, // index 0
-            0xFB, 0x0C, 0x00, // array.get_s 0
+            0xFB, GcOpcode::ArrayGetS.sub_opcode(), 0x00, // array.get_s 0
             0x0B,
         ];
         let get_u_code = vec![
             0x41, 254, 0x01, // i32.const 254
             0x41, 1, // length 1
-            0xFB, 0x06, 0x00, // array.new 0
+            0xFB, GcOpcode::ArrayNew.sub_opcode(), 0x00, // array.new 0
             0x41, 0, // index 0
-            0xFB, 0x0D, 0x00, // array.get_u 0
+            0xFB, GcOpcode::ArrayGetU.sub_opcode(), 0x00, // array.get_u 0
             0x0B,
         ];
         let mut s_engine = array_engine(get_s_code, vec![ValueType::I32], vec![Some(StorageType::I8)]);
@@ -18072,7 +18043,7 @@ mod tests {
         // wasm-validator would let through -- confirms the RUNTIME guard is
         // real defense-in-depth, not just a validator-side check.
         let code = vec![
-            0xFB, 0x08, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0x0F, // array.new_fixed 0, count=u32::MAX
+            0xFB, GcOpcode::ArrayNewFixed.sub_opcode(), 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0x0F, // array.new_fixed 0, count=u32::MAX
             0x0B,
         ];
         let mut engine = array_engine(code, vec![ValueType::Anyref], vec![]);
@@ -18088,7 +18059,7 @@ mod tests {
         let code = vec![
             0x41, 0, // element value
             0x41, 0xFF, 0xFF, 0xFF, 0xFF, 0x0F, // i32.const -1 (as u32: 0xFFFFFFFF)
-            0xFB, 0x06, 0x00, // array.new 0
+            0xFB, GcOpcode::ArrayNew.sub_opcode(), 0x00, // array.new 0
             0x0B,
         ];
         let mut engine = array_engine(code, vec![ValueType::Anyref], vec![Some(wasm_types::StorageType::Val(ValueType::I32))]);
@@ -18128,16 +18099,16 @@ mod tests {
         // (offset=1) (value=99) (count=2) -- fills indices [1, 3) only.
         let code = vec![
             0x41, 5, // length 5
-            0xFB, 0x07, 0x00, // array.new_default 0
+            0xFB, GcOpcode::ArrayNewDefault.sub_opcode(), 0x00, // array.new_default 0
             0x21, 0x00, // local.set 0
             0x20, 0x00, // local.get 0 (arrayref)
             0x41, 1, // offset 1
             0x41, 0xE3, 0x00, // value 99 (sLEB128, 2 bytes)
             0x41, 2, // count 2
-            0xFB, 0x10, 0x00, // array.fill 0
+            0xFB, GcOpcode::ArrayFill.sub_opcode(), 0x00, // array.fill 0
             0x20, 0x00, // local.get 0
             0x41, 1, // index 1 (inside the filled range)
-            0xFB, 0x0B, 0x00, // array.get 0
+            0xFB, GcOpcode::ArrayGet.sub_opcode(), 0x00, // array.get 0
             0x0B,
         ];
         let mut engine = array_engine_with_locals(code, vec![ValueType::I32], vec![ValueType::Anyref], vec![Some(StorageType::Val(ValueType::I32))]);
@@ -18152,16 +18123,16 @@ mod tests {
         // default zero value.
         let code = vec![
             0x41, 5, // length 5
-            0xFB, 0x07, 0x00, // array.new_default 0
+            0xFB, GcOpcode::ArrayNewDefault.sub_opcode(), 0x00, // array.new_default 0
             0x21, 0x00, // local.set 0
             0x20, 0x00, // local.get 0
             0x41, 1, // offset 1
             0x41, 0xE3, 0x00, // value 99
             0x41, 2, // count 2
-            0xFB, 0x10, 0x00, // array.fill 0
+            0xFB, GcOpcode::ArrayFill.sub_opcode(), 0x00, // array.fill 0
             0x20, 0x00, // local.get 0
             0x41, 3, // index 3 (outside the filled range)
-            0xFB, 0x0B, 0x00, // array.get 0
+            0xFB, GcOpcode::ArrayGet.sub_opcode(), 0x00, // array.get 0
             0x0B,
         ];
         let mut engine = array_engine_with_locals(code, vec![ValueType::I32], vec![ValueType::Anyref], vec![Some(StorageType::Val(ValueType::I32))]);
@@ -18176,13 +18147,13 @@ mod tests {
         // op's own handler doc comment).
         let code = vec![
             0x41, 5, // length 5
-            0xFB, 0x07, 0x00, // array.new_default 0
+            0xFB, GcOpcode::ArrayNewDefault.sub_opcode(), 0x00, // array.new_default 0
             0x21, 0x00, // local.set 0
             0x20, 0x00, // local.get 0
             0x41, 4, // offset 4
             0x41, 1, // value 1
             0x41, 2, // count 2 (4 + 2 = 6 > length 5)
-            0xFB, 0x10, 0x00, // array.fill 0
+            0xFB, GcOpcode::ArrayFill.sub_opcode(), 0x00, // array.fill 0
             0x0B,
         ];
         let mut engine = array_engine_with_locals(code, vec![], vec![ValueType::Anyref], vec![Some(StorageType::Val(ValueType::I32))]);
@@ -18200,13 +18171,13 @@ mod tests {
         // wrapped-around in-bounds-looking offset.
         let code = vec![
             0x41, 3, // length 3
-            0xFB, 0x07, 0x00, // array.new_default 0
+            0xFB, GcOpcode::ArrayNewDefault.sub_opcode(), 0x00, // array.new_default 0
             0x21, 0x00, // local.set 0
             0x20, 0x00, // local.get 0
             0x41, 0xFF, 0xFF, 0xFF, 0xFF, 0x07, // offset = i32::MAX (0x7FFFFFFF)
             0x41, 1, // value 1
             0x41, 10, // count 10
-            0xFB, 0x10, 0x00, // array.fill 0
+            0xFB, GcOpcode::ArrayFill.sub_opcode(), 0x00, // array.fill 0
             0x0B,
         ];
         let mut engine = array_engine_with_locals(code, vec![], vec![ValueType::Anyref], vec![Some(StorageType::Val(ValueType::I32))]);
@@ -18225,7 +18196,7 @@ mod tests {
             0x41, 0, // offset 0
             0x41, 0, // value 0
             0x41, 0, // count 0
-            0xFB, 0x10, 0x00, // array.fill 0
+            0xFB, GcOpcode::ArrayFill.sub_opcode(), 0x00, // array.fill 0
             0x0B,
         ];
         let mut engine = array_engine(code, vec![], vec![]);
@@ -18255,25 +18226,25 @@ mod tests {
         // copies indices [0,2) from local0 into local1.
         let code = vec![
             0x41, 3, // length 3
-            0xFB, 0x07, 0x00, // array.new_default 0
+            0xFB, GcOpcode::ArrayNewDefault.sub_opcode(), 0x00, // array.new_default 0
             0x21, 0x00, // local.set 0
             0x20, 0x00, // local.get 0
             0x41, 0, // offset 0
             0x41, 7, // value 7
             0x41, 3, // count 3
-            0xFB, 0x10, 0x00, // array.fill 0 (local0 = [7, 7, 7])
+            0xFB, GcOpcode::ArrayFill.sub_opcode(), 0x00, // array.fill 0 (local0 = [7, 7, 7])
             0x41, 3, // length 3
-            0xFB, 0x07, 0x01, // array.new_default 1 (local1 = [0, 0, 0])
+            0xFB, GcOpcode::ArrayNewDefault.sub_opcode(), 0x01, // array.new_default 1 (local1 = [0, 0, 0])
             0x21, 0x01, // local.set 1
             0x20, 0x01, // local.get 1 (dest ref)
             0x41, 0, // d = 0
             0x20, 0x00, // local.get 0 (src ref)
             0x41, 0, // s = 0
             0x41, 2, // n = 2
-            0xFB, 0x11, 0x01, 0x00, // array.copy dest_type=1 src_type=0
+            0xFB, GcOpcode::ArrayCopy.sub_opcode(), 0x01, 0x00, // array.copy dest_type=1 src_type=0
             0x20, 0x01, // local.get 1
             0x41, 0, // index 0
-            0xFB, 0x0B, 0x01, // array.get 1
+            0xFB, GcOpcode::ArrayGet.sub_opcode(), 0x01, // array.get 1
             0x0B,
         ];
         let mut engine = array_copy_engine(code, vec![ValueType::I32]);
@@ -18284,25 +18255,25 @@ mod tests {
     fn test_array_copy_leaves_indices_outside_the_copied_range_untouched() {
         let code = vec![
             0x41, 3, // length 3
-            0xFB, 0x07, 0x00, // array.new_default 0
+            0xFB, GcOpcode::ArrayNewDefault.sub_opcode(), 0x00, // array.new_default 0
             0x21, 0x00, // local.set 0
             0x20, 0x00, // local.get 0
             0x41, 0, // offset 0
             0x41, 7, // value 7
             0x41, 3, // count 3
-            0xFB, 0x10, 0x00, // array.fill 0 (local0 = [7, 7, 7])
+            0xFB, GcOpcode::ArrayFill.sub_opcode(), 0x00, // array.fill 0 (local0 = [7, 7, 7])
             0x41, 3, // length 3
-            0xFB, 0x07, 0x01, // array.new_default 1 (local1 = [0, 0, 0])
+            0xFB, GcOpcode::ArrayNewDefault.sub_opcode(), 0x01, // array.new_default 1 (local1 = [0, 0, 0])
             0x21, 0x01, // local.set 1
             0x20, 0x01, // local.get 1 (dest)
             0x41, 0, // d = 0
             0x20, 0x00, // local.get 0 (src)
             0x41, 0, // s = 0
             0x41, 2, // n = 2 (copies index 0,1 only -- index 2 stays untouched)
-            0xFB, 0x11, 0x01, 0x00, // array.copy dest_type=1 src_type=0
+            0xFB, GcOpcode::ArrayCopy.sub_opcode(), 0x01, 0x00, // array.copy dest_type=1 src_type=0
             0x20, 0x01, // local.get 1
             0x41, 2, // index 2
-            0xFB, 0x0B, 0x01, // array.get 1
+            0xFB, GcOpcode::ArrayGet.sub_opcode(), 0x01, // array.get 1
             0x0B,
         ];
         let mut engine = array_copy_engine(code, vec![ValueType::I32]);
@@ -18314,16 +18285,16 @@ mod tests {
         // src length 3, s=2, n=2 -> 2+2=4 > 3, must trap on the SOURCE
         // bounds check.
         let code = vec![
-            0x41, 3, 0xFB, 0x07, 0x00, // array.new_default 0 -> local 0 (src)
+            0x41, 3, 0xFB, GcOpcode::ArrayNewDefault.sub_opcode(), 0x00, // array.new_default 0 -> local 0 (src)
             0x21, 0x00,
-            0x41, 3, 0xFB, 0x07, 0x01, // array.new_default 1 -> local 1 (dest)
+            0x41, 3, 0xFB, GcOpcode::ArrayNewDefault.sub_opcode(), 0x01, // array.new_default 1 -> local 1 (dest)
             0x21, 0x01,
             0x20, 0x01, // dest ref
             0x41, 0, // d = 0
             0x20, 0x00, // src ref
             0x41, 2, // s = 2
             0x41, 2, // n = 2 (2+2=4 > src length 3)
-            0xFB, 0x11, 0x01, 0x00, // array.copy dest=1 src=0
+            0xFB, GcOpcode::ArrayCopy.sub_opcode(), 0x01, 0x00, // array.copy dest=1 src=0
             0x0B,
         ];
         let mut engine = array_copy_engine(code, vec![]);
@@ -18337,16 +18308,16 @@ mod tests {
         // is fully in-bounds, so this specifically exercises the second
         // (destination) `checked_add` check, not the first.
         let code = vec![
-            0x41, 3, 0xFB, 0x07, 0x00, // array.new_default 0 -> local 0 (src)
+            0x41, 3, 0xFB, GcOpcode::ArrayNewDefault.sub_opcode(), 0x00, // array.new_default 0 -> local 0 (src)
             0x21, 0x00,
-            0x41, 3, 0xFB, 0x07, 0x01, // array.new_default 1 -> local 1 (dest)
+            0x41, 3, 0xFB, GcOpcode::ArrayNewDefault.sub_opcode(), 0x01, // array.new_default 1 -> local 1 (dest)
             0x21, 0x01,
             0x20, 0x01, // dest ref
             0x41, 2, // d = 2
             0x20, 0x00, // src ref
             0x41, 0, // s = 0
             0x41, 2, // n = 2 (2+2=4 > dest length 3)
-            0xFB, 0x11, 0x01, 0x00, // array.copy dest=1 src=0
+            0xFB, GcOpcode::ArrayCopy.sub_opcode(), 0x01, 0x00, // array.copy dest=1 src=0
             0x0B,
         ];
         let mut engine = array_copy_engine(code, vec![]);
@@ -18358,14 +18329,14 @@ mod tests {
         // Real corpus precedent (`array_copy.wast`'s own "array_copy-
         // null-left" case): traps unconditionally, even with n=0.
         let code = vec![
-            0x41, 3, 0xFB, 0x07, 0x00, // array.new_default 0 -> src
+            0x41, 3, 0xFB, GcOpcode::ArrayNewDefault.sub_opcode(), 0x00, // array.new_default 0 -> src
             0x21, 0x00,
             0xD0, 0x71, // ref.null (dest)
             0x41, 0, // d = 0
             0x20, 0x00, // src ref
             0x41, 0, // s = 0
             0x41, 0, // n = 0
-            0xFB, 0x11, 0x00, 0x00, // array.copy dest=0 src=0
+            0xFB, GcOpcode::ArrayCopy.sub_opcode(), 0x00, 0x00, // array.copy dest=0 src=0
             0x0B,
         ];
         let mut engine = array_copy_engine(code, vec![]);
@@ -18377,14 +18348,14 @@ mod tests {
         // Real corpus precedent (`array_copy.wast`'s own "array_copy-
         // null-right" case): traps unconditionally, even with n=0.
         let code = vec![
-            0x41, 3, 0xFB, 0x07, 0x00, // array.new_default 0 -> dest
+            0x41, 3, 0xFB, GcOpcode::ArrayNewDefault.sub_opcode(), 0x00, // array.new_default 0 -> dest
             0x21, 0x00,
             0x20, 0x00, // dest ref
             0x41, 0, // d = 0
             0xD0, 0x71, // ref.null (src)
             0x41, 0, // s = 0
             0x41, 0, // n = 0
-            0xFB, 0x11, 0x00, 0x00, // array.copy dest=0 src=0
+            0xFB, GcOpcode::ArrayCopy.sub_opcode(), 0x00, 0x00, // array.copy dest=0 src=0
             0x0B,
         ];
         let mut engine = array_copy_engine(code, vec![]);
@@ -18410,7 +18381,7 @@ mod tests {
         // (`test_array_new_fixed_pops_exactly_n_elements_in_order`).
         let code = vec![
             0x41, 0, 0x41, 1, 0x41, 2, 0x41, 3, 0x41, 4, // pushed 0,1,2,3,4 -> index0=0 .. index4=4
-            0xFB, 0x08, 0x00, 0x05, // array.new_fixed 0, count=5
+            0xFB, GcOpcode::ArrayNewFixed.sub_opcode(), 0x00, 0x05, // array.new_fixed 0, count=5
             0x21, 0x00, // local.set 0
             // array.copy 0 0 (self): dest=local0 d=1, src=local0 s=0, n=4
             // -- shifts [0,1,2,3] into slots [1,2,3,4]: [0,0,1,2,3].
@@ -18419,14 +18390,14 @@ mod tests {
             0x20, 0x00, // src ref
             0x41, 0, // s = 0
             0x41, 4, // n = 4
-            0xFB, 0x11, 0x00, 0x00, // array.copy dest=0 src=0
+            0xFB, GcOpcode::ArrayCopy.sub_opcode(), 0x00, 0x00, // array.copy dest=0 src=0
             // index 4 must be 3 (the OLD value at index 3, shifted right
             // by one) -- a byte-at-a-time forward copy without a buffer
             // would have already overwritten index 3 with index 2's
             // value by the time index 4 is written, corrupting this to 2.
             0x20, 0x00,
             0x41, 4,
-            0xFB, 0x0B, 0x00, // array.get 0
+            0xFB, GcOpcode::ArrayGet.sub_opcode(), 0x00, // array.get 0
             0x0B,
         ];
         let mut engine = array_engine_with_locals(code, vec![ValueType::I32], vec![ValueType::Anyref], vec![Some(wasm_types::StorageType::Val(ValueType::I32))]);
@@ -18441,20 +18412,20 @@ mod tests {
         // [1,2,3,4,4].
         let code = vec![
             0x41, 0, 0x41, 1, 0x41, 2, 0x41, 3, 0x41, 4, // index0=0 .. index4=4
-            0xFB, 0x08, 0x00, 0x05, // array.new_fixed 0, count=5
+            0xFB, GcOpcode::ArrayNewFixed.sub_opcode(), 0x00, 0x05, // array.new_fixed 0, count=5
             0x21, 0x00, // local.set 0
             0x20, 0x00, // dest ref
             0x41, 0, // d = 0
             0x20, 0x00, // src ref
             0x41, 1, // s = 1
             0x41, 4, // n = 4
-            0xFB, 0x11, 0x00, 0x00, // array.copy dest=0 src=0
+            0xFB, GcOpcode::ArrayCopy.sub_opcode(), 0x00, 0x00, // array.copy dest=0 src=0
             // index 0 must be 1 (the OLD value at index 1) -- a
             // backward-only copy loop that overwrites low indices before
             // reading them would already have clobbered this.
             0x20, 0x00,
             0x41, 0,
-            0xFB, 0x0B, 0x00,
+            0xFB, GcOpcode::ArrayGet.sub_opcode(), 0x00,
             0x0B,
         ];
         let mut engine = array_engine_with_locals(code, vec![ValueType::I32], vec![ValueType::Anyref], vec![Some(wasm_types::StorageType::Val(ValueType::I32))]);
@@ -18483,14 +18454,14 @@ mod tests {
         let code = vec![
             0x41, 1, // s = 1
             0x41, 2, // n = 2
-            0xFB, 0x09, 0x00, 0x00, // array.new_data type=0 data=0
+            0xFB, GcOpcode::ArrayNewData.sub_opcode(), 0x00, 0x00, // array.new_data type=0 data=0
             0x21, 0x00, // local.set 0
             0x20, 0x00, // local.get 0
             0x41, 0, // index 0
-            0xFB, 0x0D, 0x00, // array.get_u 0
+            0xFB, GcOpcode::ArrayGetU.sub_opcode(), 0x00, // array.get_u 0
             0x20, 0x00, // local.get 0
             0x41, 1, // index 1
-            0xFB, 0x0D, 0x00, // array.get_u 0
+            0xFB, GcOpcode::ArrayGetU.sub_opcode(), 0x00, // array.get_u 0
             0x0B,
         ];
         let mut engine = array_engine_with_locals(code, vec![ValueType::I32, ValueType::I32], vec![ValueType::Anyref], vec![Some(StorageType::I8)]);
@@ -18508,11 +18479,11 @@ mod tests {
         let code = vec![
             0x41, 0, // s = 0
             0x41, 1, // n = 1
-            0xFB, 0x09, 0x00, 0x00, // array.new_data type=0 data=0
+            0xFB, GcOpcode::ArrayNewData.sub_opcode(), 0x00, 0x00, // array.new_data type=0 data=0
             0x21, 0x00, // local.set 0
             0x20, 0x00, // local.get 0
             0x41, 0, // index 0
-            0xFB, 0x0B, 0x00, // array.get 0
+            0xFB, GcOpcode::ArrayGet.sub_opcode(), 0x00, // array.get 0
             0x0B,
         ];
         let mut engine = array_engine_with_locals(code, vec![ValueType::I32], vec![ValueType::Anyref], vec![Some(StorageType::Val(ValueType::I32))]);
@@ -18529,11 +18500,11 @@ mod tests {
         let code = vec![
             0x41, 0, // s = 0
             0x41, 1, // n = 1
-            0xFB, 0x09, 0x00, 0x00, // array.new_data type=0 data=0
+            0xFB, GcOpcode::ArrayNewData.sub_opcode(), 0x00, 0x00, // array.new_data type=0 data=0
             0x21, 0x00, // local.set 0
             0x20, 0x00, // local.get 0
             0x41, 0, // index 0
-            0xFB, 0x0B, 0x00, // array.get 0
+            0xFB, GcOpcode::ArrayGet.sub_opcode(), 0x00, // array.get 0
             0x0B,
         ];
         let mut engine = array_engine_with_locals(code, vec![ValueType::I64], vec![ValueType::Anyref], vec![Some(StorageType::Val(ValueType::I64))]);
@@ -18552,7 +18523,7 @@ mod tests {
         let code = vec![
             0x41, 0, // s = 0
             0x41, 2, // n = 2
-            0xFB, 0x09, 0x00, 0x00, // array.new_data type=0 data=0
+            0xFB, GcOpcode::ArrayNewData.sub_opcode(), 0x00, 0x00, // array.new_data type=0 data=0
             0x0B,
         ];
         let mut engine = array_engine(code, vec![], vec![Some(StorageType::Val(ValueType::I32))]);
@@ -18571,7 +18542,7 @@ mod tests {
         let code = vec![
             0x41, 0, // s = 0
             0x41, 0, // n = 0
-            0xFB, 0x09, 0x00, 0x05, // array.new_data type=0 data=5 (out of range)
+            0xFB, GcOpcode::ArrayNewData.sub_opcode(), 0x00, 0x05, // array.new_data type=0 data=5 (out of range)
             0x0B,
         ];
         let mut engine = array_engine(code, vec![], vec![Some(wasm_types::StorageType::Val(ValueType::I32))]);
@@ -18588,30 +18559,30 @@ mod tests {
         // [99, 1, 2, 99]: indices 0 and 3 must stay the pre-fill sentinel.
         let code = vec![
             0x41, 4, // length 4
-            0xFB, 0x07, 0x00, // array.new_default 0
+            0xFB, GcOpcode::ArrayNewDefault.sub_opcode(), 0x00, // array.new_default 0
             0x21, 0x00, // local.set 0 (stash arrayref)
             0x20, 0x00, // local.get 0
             0x41, 0, // offset 0
             0x41, 0xE3, 0x00, // i32.const 99 (sLEB128: 2 bytes, 99 is past the single-byte -64..63 range)
             0x41, 4, // count 4
-            0xFB, 0x10, 0x00, // array.fill 0 -> [99, 99, 99, 99]
+            0xFB, GcOpcode::ArrayFill.sub_opcode(), 0x00, // array.fill 0 -> [99, 99, 99, 99]
             0x20, 0x00, // local.get 0 (arrayref)
             0x41, 1, // d = 1
             0x41, 0, // s = 0
             0x41, 2, // n = 2
-            0xFB, 0x12, 0x00, 0x00, // array.init_data type=0 data=0
+            0xFB, GcOpcode::ArrayInitData.sub_opcode(), 0x00, 0x00, // array.init_data type=0 data=0
             0x20, 0x00, // local.get 0
             0x41, 0, // index 0
-            0xFB, 0x0B, 0x00, // array.get 0
+            0xFB, GcOpcode::ArrayGet.sub_opcode(), 0x00, // array.get 0
             0x20, 0x00, // local.get 0
             0x41, 1, // index 1
-            0xFB, 0x0B, 0x00, // array.get 0
+            0xFB, GcOpcode::ArrayGet.sub_opcode(), 0x00, // array.get 0
             0x20, 0x00, // local.get 0
             0x41, 2, // index 2
-            0xFB, 0x0B, 0x00, // array.get 0
+            0xFB, GcOpcode::ArrayGet.sub_opcode(), 0x00, // array.get 0
             0x20, 0x00, // local.get 0
             0x41, 3, // index 3
-            0xFB, 0x0B, 0x00, // array.get 0
+            0xFB, GcOpcode::ArrayGet.sub_opcode(), 0x00, // array.get 0
             0x0B,
         ];
         let mut engine = array_engine_with_locals(
@@ -18636,13 +18607,13 @@ mod tests {
         // a runtime TRAP, distinct from a validation error.
         let code = vec![
             0x41, 3, // length 3
-            0xFB, 0x07, 0x00, // array.new_default 0
+            0xFB, GcOpcode::ArrayNewDefault.sub_opcode(), 0x00, // array.new_default 0
             0x21, 0x00,
             0x20, 0x00, // arrayref
             0x41, 0, // d = 0
             0x41, 0, // s = 0
             0x41, 2, // n = 2
-            0xFB, 0x12, 0x00, 0x00, // array.init_data type=0 data=0
+            0xFB, GcOpcode::ArrayInitData.sub_opcode(), 0x00, 0x00, // array.init_data type=0 data=0
             0x0B,
         ];
         let mut engine = array_engine_with_locals(code, vec![], vec![ValueType::Anyref], vec![Some(StorageType::Val(ValueType::I32))]);
@@ -18660,13 +18631,13 @@ mod tests {
         // out-of-range destination traps regardless of segment size.
         let code = vec![
             0x41, 2, // length 2
-            0xFB, 0x07, 0x00, // array.new_default 0
+            0xFB, GcOpcode::ArrayNewDefault.sub_opcode(), 0x00, // array.new_default 0
             0x21, 0x00,
             0x20, 0x00, // arrayref
             0x41, 1, // d = 1
             0x41, 0, // s = 0
             0x41, 2, // n = 2 (1+2=3 > array length 2)
-            0xFB, 0x12, 0x00, 0x00, // array.init_data type=0 data=0
+            0xFB, GcOpcode::ArrayInitData.sub_opcode(), 0x00, 0x00, // array.init_data type=0 data=0
             0x0B,
         ];
         let mut engine = array_engine_with_locals(code, vec![], vec![ValueType::Anyref], vec![Some(wasm_types::StorageType::I8)]);
@@ -18684,7 +18655,7 @@ mod tests {
             0x41, 0, // d = 0
             0x41, 0, // s = 0
             0x41, 0, // n = 0
-            0xFB, 0x12, 0x00, 0x00, // array.init_data type=0 data=0
+            0xFB, GcOpcode::ArrayInitData.sub_opcode(), 0x00, 0x00, // array.init_data type=0 data=0
             0x0B,
         ];
         let mut engine = array_engine(code, vec![], vec![Some(wasm_types::StorageType::Val(ValueType::I32))]);
@@ -18704,13 +18675,13 @@ mod tests {
         // still succeeds regardless (any offset `<= 0` trivially fits).
         let code = vec![
             0x41, 2, // length 2
-            0xFB, 0x07, 0x00, // array.new_default 0
+            0xFB, GcOpcode::ArrayNewDefault.sub_opcode(), 0x00, // array.new_default 0
             0x21, 0x00,
             0x20, 0x00, // arrayref
             0x41, 0, // d = 0
             0x41, 0, // s = 0
             0x41, 0, // n = 0
-            0xFB, 0x12, 0x00, 0x00, // array.init_data type=0 data=0
+            0xFB, GcOpcode::ArrayInitData.sub_opcode(), 0x00, 0x00, // array.init_data type=0 data=0
             0x0B,
         ];
         let mut engine = array_engine_with_locals(code, vec![], vec![ValueType::Anyref], vec![Some(StorageType::Val(ValueType::I32))]);
@@ -18728,13 +18699,13 @@ mod tests {
         // reused verbatim here.
         let code = vec![
             0x41, 2, // length 2
-            0xFB, 0x07, 0x00, // array.new_default 0
+            0xFB, GcOpcode::ArrayNewDefault.sub_opcode(), 0x00, // array.new_default 0
             0x21, 0x00,
             0x20, 0x00, // arrayref
             0x41, 0, // d = 0
             0x41, 0, // s = 0
             0x41, 1, // n = 1
-            0xFB, 0x12, 0x00, 0x00, // array.init_data type=0 data=0
+            0xFB, GcOpcode::ArrayInitData.sub_opcode(), 0x00, 0x00, // array.init_data type=0 data=0
             0x0B,
         ];
         let mut engine = array_engine_with_locals(code, vec![], vec![ValueType::Anyref], vec![Some(StorageType::Val(ValueType::I32))]);
@@ -18769,14 +18740,14 @@ mod tests {
         let code = vec![
             0x41, 0, // s = 0
             0x41, 2, // n = 2
-            0xFB, 0x0A, 0x00, 0x00, // array.new_elem type=0 elem=0
+            0xFB, GcOpcode::ArrayNewElem.sub_opcode(), 0x00, 0x00, // array.new_elem type=0 elem=0
             0x21, 0x00, // local.set 0 (stash arrayref)
             0x20, 0x00,
             0x41, 0, // index 0
-            0xFB, 0x0B, 0x00, // array.get 0
+            0xFB, GcOpcode::ArrayGet.sub_opcode(), 0x00, // array.get 0
             0x20, 0x00,
             0x41, 1, // index 1
-            0xFB, 0x0B, 0x00, // array.get 0
+            0xFB, GcOpcode::ArrayGet.sub_opcode(), 0x00, // array.get 0
             0x0B,
         ];
         let mut engine = array_engine_with_locals(code, vec![ValueType::Anyref, ValueType::Anyref], vec![ValueType::Anyref], vec![Some(wasm_types::StorageType::Val(ValueType::Funcref))]);
@@ -18792,7 +18763,7 @@ mod tests {
         let code = vec![
             0x41, 0, // s = 0
             0x41, 3, // n = 3
-            0xFB, 0x0A, 0x00, 0x00, // array.new_elem type=0 elem=0
+            0xFB, GcOpcode::ArrayNewElem.sub_opcode(), 0x00, 0x00, // array.new_elem type=0 elem=0
             0x0B,
         ];
         let mut engine = array_engine(code, vec![], vec![Some(wasm_types::StorageType::Val(ValueType::Funcref))]);
@@ -18815,7 +18786,7 @@ mod tests {
         let code = vec![
             0x41, 0, // s = 0
             0x41, 0xFF, 0xFF, 0xFF, 0xFF, 0x0F, // n = u32::MAX
-            0xFB, 0x0A, 0x00, 0x00, // array.new_elem type=0 elem=0
+            0xFB, GcOpcode::ArrayNewElem.sub_opcode(), 0x00, 0x00, // array.new_elem type=0 elem=0
             0x0B,
         ];
         let mut engine = array_engine(code, vec![], vec![Some(wasm_types::StorageType::Val(ValueType::Funcref))]);
@@ -18833,7 +18804,7 @@ mod tests {
         let code = vec![
             0x41, 0, // s = 0
             0x41, 0, // n = 0
-            0xFB, 0x0A, 0x00, 0x05, // array.new_elem type=0 elem=5 (out of range)
+            0xFB, GcOpcode::ArrayNewElem.sub_opcode(), 0x00, 0x05, // array.new_elem type=0 elem=5 (out of range)
             0x0B,
         ];
         let mut engine = array_engine(code, vec![], vec![Some(wasm_types::StorageType::Val(ValueType::Funcref))]);
@@ -18850,25 +18821,25 @@ mod tests {
         // identical "leaving other elements untouched" test shape above.
         let code = vec![
             0x41, 4, // length 4
-            0xFB, 0x07, 0x00, // array.new_default 0
+            0xFB, GcOpcode::ArrayNewDefault.sub_opcode(), 0x00, // array.new_default 0
             0x21, 0x00, // local.set 0 (stash arrayref)
             0x20, 0x00, // arrayref
             0x41, 1, // d = 1
             0x41, 0, // s = 0
             0x41, 2, // n = 2
-            0xFB, 0x13, 0x00, 0x00, // array.init_elem type=0 elem=0
+            0xFB, GcOpcode::ArrayInitElem.sub_opcode(), 0x00, 0x00, // array.init_elem type=0 elem=0
             0x20, 0x00,
             0x41, 0, // index 0
-            0xFB, 0x0B, 0x00,
+            0xFB, GcOpcode::ArrayGet.sub_opcode(), 0x00,
             0x20, 0x00,
             0x41, 1, // index 1
-            0xFB, 0x0B, 0x00,
+            0xFB, GcOpcode::ArrayGet.sub_opcode(), 0x00,
             0x20, 0x00,
             0x41, 2, // index 2
-            0xFB, 0x0B, 0x00,
+            0xFB, GcOpcode::ArrayGet.sub_opcode(), 0x00,
             0x20, 0x00,
             0x41, 3, // index 3
-            0xFB, 0x0B, 0x00,
+            0xFB, GcOpcode::ArrayGet.sub_opcode(), 0x00,
             0x0B,
         ];
         let mut engine = array_engine_with_locals(
@@ -18894,7 +18865,7 @@ mod tests {
             0x41, 0, // d = 0
             0x41, 0, // s = 0
             0x41, 0, // n = 0
-            0xFB, 0x13, 0x00, 0x00, // array.init_elem type=0 elem=0
+            0xFB, GcOpcode::ArrayInitElem.sub_opcode(), 0x00, 0x00, // array.init_elem type=0 elem=0
             0x0B,
         ];
         let mut engine = array_engine(code, vec![], vec![Some(wasm_types::StorageType::Val(ValueType::Funcref))]);
@@ -18910,13 +18881,13 @@ mod tests {
         // `n=0` still succeeds regardless, but `n>0` traps.
         let zero_code = vec![
             0x41, 2, // length 2
-            0xFB, 0x07, 0x00, // array.new_default 0
+            0xFB, GcOpcode::ArrayNewDefault.sub_opcode(), 0x00, // array.new_default 0
             0x21, 0x00,
             0x20, 0x00,
             0x41, 0, // d = 0
             0x41, 0, // s = 0
             0x41, 0, // n = 0
-            0xFB, 0x13, 0x00, 0x00, // array.init_elem type=0 elem=0
+            0xFB, GcOpcode::ArrayInitElem.sub_opcode(), 0x00, 0x00, // array.init_elem type=0 elem=0
             0x0B,
         ];
         let mut zero_engine = array_engine_with_locals(zero_code, vec![], vec![ValueType::Anyref], vec![Some(wasm_types::StorageType::Val(ValueType::Funcref))]);
@@ -18926,13 +18897,13 @@ mod tests {
 
         let nonzero_code = vec![
             0x41, 2, // length 2
-            0xFB, 0x07, 0x00, // array.new_default 0
+            0xFB, GcOpcode::ArrayNewDefault.sub_opcode(), 0x00, // array.new_default 0
             0x21, 0x00,
             0x20, 0x00,
             0x41, 0, // d = 0
             0x41, 0, // s = 0
             0x41, 1, // n = 1
-            0xFB, 0x13, 0x00, 0x00, // array.init_elem type=0 elem=0
+            0xFB, GcOpcode::ArrayInitElem.sub_opcode(), 0x00, 0x00, // array.init_elem type=0 elem=0
             0x0B,
         ];
         let mut nonzero_engine = array_engine_with_locals(nonzero_code, vec![], vec![ValueType::Anyref], vec![Some(wasm_types::StorageType::Val(ValueType::Funcref))]);
@@ -18964,7 +18935,7 @@ mod tests {
         // kept (local 1) = struct.new(box(999))
         code.push(0x41);
         code.extend(wasm_leb128::encode_signed(999));
-        code.extend([0xFB, 0x00, 0x00]); // struct.new 0
+        code.extend([0xFB, GcOpcode::StructNew.sub_opcode(), 0x00]); // struct.new 0
         code.extend([0x21, 0x01]); // local.set 1
 
         // i (local 0) = 0
@@ -18976,7 +18947,7 @@ mod tests {
             // garbage (local 2) = struct.new(box(i)) -- overwritten every
             // iteration, so the previous garbage object loses its only root.
             code.extend([0x20, 0x00]); // local.get 0
-            code.extend([0xFB, 0x00, 0x00]); // struct.new 0
+            code.extend([0xFB, GcOpcode::StructNew.sub_opcode(), 0x00]); // struct.new 0
             code.extend([0x21, 0x02]); // local.set 2
 
             // i = i + 1
@@ -18994,7 +18965,7 @@ mod tests {
 
         // return kept.field0
         code.extend([0x20, 0x01]); // local.get 1
-        code.extend([0xFB, 0x02, 0x00, 0x00]); // struct.get 0 0
+        code.extend([0xFB, GcOpcode::StructGet.sub_opcode(), 0x00, 0x00]); // struct.get 0 0
         code.push(0x0B); // end (function)
 
         let func_type = FuncType { params: vec![], results: vec![ValueType::I32] };
@@ -20046,7 +20017,7 @@ mod tests {
             0x41, 0x00, // i32.const 0 (dest)
             0x41, 0x07, // i32.const 7 (value)
             0x41, 0x04, // i32.const 4 (len)
-            0xFC, 0x0B, 0x01, // memory.fill memidx=1
+            0xFC, MiscOp::MemoryFill.sub_opcode(), 0x01, // memory.fill memidx=1
             0x0B, // end
         ];
         let func_type = FuncType { params: vec![], results: vec![] };
@@ -20080,7 +20051,7 @@ mod tests {
             0x41, 0x00, // i32.const 0 (dest, in memory 1)
             0x41, 0x00, // i32.const 0 (src, in memory 0)
             0x41, 0x04, // i32.const 4 (len)
-            0xFC, 0x0A, 0x01, 0x00, // memory.copy dst_memidx=1 src_memidx=0
+            0xFC, MiscOp::MemoryCopy.sub_opcode(), 0x01, 0x00, // memory.copy dst_memidx=1 src_memidx=0
             0x0B, // end
         ];
         let func_type = FuncType { params: vec![], results: vec![] };
@@ -20113,7 +20084,7 @@ mod tests {
             0x41, 0x00, // i32.const 0 (dest)
             0x41, 0x00, // i32.const 0 (src)
             0x41, 0x02, // i32.const 2 (len)
-            0xFC, 0x08, 0x00, 0x01, // memory.init data_idx=0 memidx=1
+            0xFC, MiscOp::MemoryInit.sub_opcode(), 0x00, 0x01, // memory.init data_idx=0 memidx=1
             0x0B, // end
         ];
         let func_type = FuncType { params: vec![], results: vec![] };
@@ -25961,50 +25932,50 @@ mod tests {
 
     #[test]
     fn test_i32_trunc_sat_f32_s_ordinary_value() {
-        let mut eng = make_trunc_sat_engine(0x00, ValueType::F32, ValueType::I32);
+        let mut eng = make_trunc_sat_engine(MiscOp::I32TruncSatF32S.sub_opcode(), ValueType::F32, ValueType::I32);
         assert_eq!(eng.call_function(0, &[WasmValue::F32(-2.9)]).unwrap(), vec![WasmValue::I32(-2)]);
     }
 
     #[test]
     fn test_i32_trunc_sat_f32_s_nan_saturates_to_zero_not_trap() {
         // The whole point of trunc_sat vs. trunc: NaN must NOT trap.
-        let mut eng = make_trunc_sat_engine(0x00, ValueType::F32, ValueType::I32);
+        let mut eng = make_trunc_sat_engine(MiscOp::I32TruncSatF32S.sub_opcode(), ValueType::F32, ValueType::I32);
         assert_eq!(eng.call_function(0, &[WasmValue::F32(f32::NAN)]).unwrap(), vec![WasmValue::I32(0)]);
     }
 
     #[test]
     fn test_i32_trunc_sat_f32_s_overflow_saturates_to_i32_max() {
-        let mut eng = make_trunc_sat_engine(0x00, ValueType::F32, ValueType::I32);
+        let mut eng = make_trunc_sat_engine(MiscOp::I32TruncSatF32S.sub_opcode(), ValueType::F32, ValueType::I32);
         assert_eq!(eng.call_function(0, &[WasmValue::F32(1e10)]).unwrap(), vec![WasmValue::I32(i32::MAX)]);
     }
 
     #[test]
     fn test_i32_trunc_sat_f32_s_underflow_saturates_to_i32_min() {
-        let mut eng = make_trunc_sat_engine(0x00, ValueType::F32, ValueType::I32);
+        let mut eng = make_trunc_sat_engine(MiscOp::I32TruncSatF32S.sub_opcode(), ValueType::F32, ValueType::I32);
         assert_eq!(eng.call_function(0, &[WasmValue::F32(-1e10)]).unwrap(), vec![WasmValue::I32(i32::MIN)]);
     }
 
     #[test]
     fn test_i32_trunc_sat_f32_u_negative_saturates_to_zero() {
-        let mut eng = make_trunc_sat_engine(0x01, ValueType::F32, ValueType::I32);
+        let mut eng = make_trunc_sat_engine(MiscOp::I32TruncSatF32U.sub_opcode(), ValueType::F32, ValueType::I32);
         assert_eq!(eng.call_function(0, &[WasmValue::F32(-5.0)]).unwrap(), vec![WasmValue::I32(0)]);
     }
 
     #[test]
     fn test_i32_trunc_sat_f64_u_overflow_saturates_to_u32_max() {
-        let mut eng = make_trunc_sat_engine(0x03, ValueType::F64, ValueType::I32);
+        let mut eng = make_trunc_sat_engine(MiscOp::I32TruncSatF64U.sub_opcode(), ValueType::F64, ValueType::I32);
         assert_eq!(eng.call_function(0, &[WasmValue::F64(1e20)]).unwrap(), vec![WasmValue::I32(-1)]); // 0xFFFFFFFF
     }
 
     #[test]
     fn test_i64_trunc_sat_f64_s_nan_saturates_to_zero() {
-        let mut eng = make_trunc_sat_engine(0x06, ValueType::F64, ValueType::I64);
+        let mut eng = make_trunc_sat_engine(MiscOp::I64TruncSatF64S.sub_opcode(), ValueType::F64, ValueType::I64);
         assert_eq!(eng.call_function(0, &[WasmValue::F64(f64::NAN)]).unwrap(), vec![WasmValue::I64(0)]);
     }
 
     #[test]
     fn test_i64_trunc_sat_f64_u_overflow_saturates_to_u64_max() {
-        let mut eng = make_trunc_sat_engine(0x07, ValueType::F64, ValueType::I64);
+        let mut eng = make_trunc_sat_engine(MiscOp::I64TruncSatF64U.sub_opcode(), ValueType::F64, ValueType::I64);
         assert_eq!(eng.call_function(0, &[WasmValue::F64(1e30)]).unwrap(), vec![WasmValue::I64(-1)]); // 0xFFFFFFFFFFFFFFFF
     }
 
@@ -26643,12 +26614,12 @@ mod tests {
         // `memory.copy` = 0xFC 0x0A 0x00 0x00 (sub-opcode + dst/src memory indices).
         // The decoder must fold all four bytes into ONE instruction carrying the
         // sub-opcode, not mis-read the trailing 0x00s as separate `unreachable`s.
-        let body = FunctionBody { locals: vec![], code: vec![0xFC, 0x0A, 0x00, 0x00, 0x0B] };
+        let body = FunctionBody { locals: vec![], code: vec![0xFC, MiscOp::MemoryCopy.sub_opcode(), 0x00, 0x00, 0x0B] };
         let instrs = decode_function_body(&body).expect("readable blocktypes");
         assert_eq!(instrs.len(), 2, "memory.copy (4 bytes) + end → 2 instrs: {instrs:?}");
         assert_eq!(instrs[0].opcode, 0xFC);
         assert!(
-            matches!(instrs[0].operand, DecodedOperand::BulkMemory { sub: 0x0A, data_idx: 0, .. }),
+            matches!(instrs[0].operand, DecodedOperand::BulkMemory { sub, data_idx: 0, .. } if sub == MiscOp::MemoryCopy.sub_opcode()),
             "sub-opcode 0x0A must be carried in the operand: {:?}",
             instrs[0].operand
         );
@@ -26686,12 +26657,12 @@ mod tests {
     #[test]
     fn memory_fill_decodes_as_one_0xfc_instruction() {
         // `memory.fill` = 0xFC 0x0B 0x00 (sub-opcode + memory index), task #94.
-        let body = FunctionBody { locals: vec![], code: vec![0xFC, 0x0B, 0x00, 0x0B] };
+        let body = FunctionBody { locals: vec![], code: vec![0xFC, MiscOp::MemoryFill.sub_opcode(), 0x00, 0x0B] };
         let instrs = decode_function_body(&body).expect("readable blocktypes");
         assert_eq!(instrs.len(), 2, "memory.fill (3 bytes) + end → 2 instrs: {instrs:?}");
         assert_eq!(instrs[0].opcode, 0xFC);
         assert!(
-            matches!(instrs[0].operand, DecodedOperand::BulkMemory { sub: 0x0B, data_idx: 0, .. }),
+            matches!(instrs[0].operand, DecodedOperand::BulkMemory { sub, data_idx: 0, .. } if sub == MiscOp::MemoryFill.sub_opcode()),
             "sub-opcode 0x0B must be carried in the operand: {:?}",
             instrs[0].operand
         );
@@ -26723,12 +26694,12 @@ mod tests {
         // #95. data_idx=2 here (not 0) specifically to prove the decoder
         // reads a REAL immediate, not a hardcoded placeholder like memory.
         // copy/fill's discarded memory-index bytes.
-        let body = FunctionBody { locals: vec![], code: vec![0xFC, 0x08, 0x02, 0x00, 0x0B] };
+        let body = FunctionBody { locals: vec![], code: vec![0xFC, MiscOp::MemoryInit.sub_opcode(), 0x02, 0x00, 0x0B] };
         let instrs = decode_function_body(&body).expect("readable blocktypes");
         assert_eq!(instrs.len(), 2, "memory.init (4 bytes) + end -> 2 instrs: {instrs:?}");
         assert_eq!(instrs[0].opcode, 0xFC);
         assert!(
-            matches!(instrs[0].operand, DecodedOperand::BulkMemory { sub: 0x08, data_idx: 2, .. }),
+            matches!(instrs[0].operand, DecodedOperand::BulkMemory { sub, data_idx: 2, .. } if sub == MiscOp::MemoryInit.sub_opcode()),
             "sub-opcode 0x08 and data_idx=2 must be carried in the operand: {:?}",
             instrs[0].operand
         );
@@ -26739,12 +26710,12 @@ mod tests {
         // `data.drop` = 0xFC 0x09 <data_idx:u32leb>, task #95 -- no
         // trailing memory-index byte at all (unlike memory.init), since
         // data.drop has no memory concept.
-        let body = FunctionBody { locals: vec![], code: vec![0xFC, 0x09, 0x01, 0x0B] };
+        let body = FunctionBody { locals: vec![], code: vec![0xFC, MiscOp::DataDrop.sub_opcode(), 0x01, 0x0B] };
         let instrs = decode_function_body(&body).expect("readable blocktypes");
         assert_eq!(instrs.len(), 2, "data.drop (3 bytes) + end -> 2 instrs: {instrs:?}");
         assert_eq!(instrs[0].opcode, 0xFC);
         assert!(
-            matches!(instrs[0].operand, DecodedOperand::BulkMemory { sub: 0x09, data_idx: 1, .. }),
+            matches!(instrs[0].operand, DecodedOperand::BulkMemory { sub, data_idx: 1, .. } if sub == MiscOp::DataDrop.sub_opcode()),
             "sub-opcode 0x09 and data_idx=1 must be carried in the operand: {:?}",
             instrs[0].operand
         );
@@ -26758,7 +26729,7 @@ mod tests {
         // init's own `data_idx` decode -- reusing the same `data_idx`
         // operand slot for a different index space (see `BulkMemory`'s
         // own doc comment).
-        for (sub, opcode_name) in [(0x0Fu8, "table.grow"), (0x10, "table.size"), (0x11, "table.fill")] {
+        for (sub, opcode_name) in [(MiscOp::TableGrow.sub_opcode(), "table.grow"), (MiscOp::TableSize.sub_opcode(), "table.size"), (MiscOp::TableFill.sub_opcode(), "table.fill")] {
             let body = FunctionBody { locals: vec![], code: vec![0xFC, sub, 0x01, 0x0B] };
             let instrs = decode_function_body(&body).expect("readable blocktypes");
             assert_eq!(instrs.len(), 2, "{opcode_name} (3 bytes) + end -> 2 instrs: {instrs:?}");
@@ -26777,7 +26748,7 @@ mod tests {
         // table 0's (proving the real decoded table_idx is honored, not
         // hardcoded to 0 the way `get_memory`'s single-memory helper is).
         let func_type = FuncType { params: vec![], results: vec![ValueType::I32] };
-        let body = FunctionBody { locals: vec![], code: vec![0xFC, 0x10, 0x01, 0x0B] }; // table.size 1
+        let body = FunctionBody { locals: vec![], code: vec![0xFC, MiscOp::TableSize.sub_opcode(), 0x01, 0x0B] }; // table.size 1
         let mut engine = WasmExecutionEngine::new(WasmEngineConfig {
             memories: Vec::new(),
             tables: vec![Table::new(3, None), Table::new(7, None)],
@@ -26800,7 +26771,7 @@ mod tests {
             code: vec![
                 0xD0, 0x70, // ref.null func
                 0x41, 0x02, // i32.const 2 (delta)
-                0xFC, 0x0F, 0x00, // table.grow 0
+                0xFC, MiscOp::TableGrow.sub_opcode(), 0x00, // table.grow 0
                 0x0B,
             ],
         };
@@ -26827,7 +26798,7 @@ mod tests {
             code: vec![
                 0xD0, 0x70, // ref.null func
                 0x41, 0x01, // i32.const 1 (delta)
-                0xFC, 0x0F, 0x00, // table.grow 0
+                0xFC, MiscOp::TableGrow.sub_opcode(), 0x00, // table.grow 0
                 0x0B,
             ],
         };
@@ -26862,7 +26833,7 @@ mod tests {
             code: vec![
                 0xD0, 0x70, // ref.null func
                 0x41, 0x01, // i32.const 1 (delta)
-                0xFC, 0x0F, 0x01, // table.grow 1
+                0xFC, MiscOp::TableGrow.sub_opcode(), 0x01, // table.grow 1
                 0x0B,
             ],
         };
@@ -26890,7 +26861,7 @@ mod tests {
                 0x41, 0x01, // i32.const 1 (dest)
                 0xD0, 0x70, // ref.null func (value)
                 0x41, 0x02, // i32.const 2 (len)
-                0xFC, 0x11, 0x00, // table.fill 0
+                0xFC, MiscOp::TableFill.sub_opcode(), 0x00, // table.fill 0
                 0x0B,
             ],
         };
@@ -26913,7 +26884,7 @@ mod tests {
                 0x41, 0x04, // i32.const 4 (dest)
                 0xD0, 0x70, // ref.null func (value)
                 0x41, 0x03, // i32.const 3 (len)
-                0xFC, 0x11, 0x00, // table.fill 0
+                0xFC, MiscOp::TableFill.sub_opcode(), 0x00, // table.fill 0
                 0x0B,
             ],
         };
@@ -26941,7 +26912,7 @@ mod tests {
                 0x20, 0x00, // local.get 0 (dest)
                 0x20, 0x01, // local.get 1 (src)
                 0x20, 0x02, // local.get 2 (len)
-                0xFC, 0x08, 0x00, 0x00, // memory.init 0 (memidx 0)
+                0xFC, MiscOp::MemoryInit.sub_opcode(), 0x00, 0x00, // memory.init 0 (memidx 0)
                 0x0B, // end
             ],
         };
@@ -26980,12 +26951,12 @@ mod tests {
                 0x41, 0x00, // i32.const 0 (dest)
                 0x41, 0x00, // i32.const 0 (src)
                 0x41, 0x03, // i32.const 3 (len)
-                0xFC, 0x0C, 0x00, 0x00, // table.init elem_idx=0 table_idx=0
+                0xFC, MiscOp::TableInit.sub_opcode(), 0x00, 0x00, // table.init elem_idx=0 table_idx=0
                 0x41, 0x00, // i32.const 0 (dest)
                 0x41, 0x00, // i32.const 0 (src)
                 0x41, 0x03, // i32.const 3 (len)
-                0xFC, 0x0E, 0x01, 0x00, // table.copy dst_table=1 src_table=0
-                0xFC, 0x0D, 0x00, // elem.drop 0
+                0xFC, MiscOp::TableCopy.sub_opcode(), 0x01, 0x00, // table.copy dst_table=1 src_table=0
+                0xFC, MiscOp::ElemDrop.sub_opcode(), 0x00, // elem.drop 0
                 0x0B,
             ],
         };
@@ -27018,7 +26989,7 @@ mod tests {
             locals: vec![],
             code: vec![
                 0x41, 0x00, 0x41, 0x00, 0x41, 0x01, // dest=0 src=0 len=1
-                0xFC, 0x0C, 0x00, 0x00, // table.init elem_idx=0 table_idx=0
+                0xFC, MiscOp::TableInit.sub_opcode(), 0x00, 0x00, // table.init elem_idx=0 table_idx=0
                 0x0B,
             ],
         };
@@ -27039,7 +27010,7 @@ mod tests {
             locals: vec![],
             code: vec![
                 0x41, 0x00, 0x41, 0x00, 0x41, 0x00, // dest=0 src=0 len=0
-                0xFC, 0x0C, 0x00, 0x00,
+                0xFC, MiscOp::TableInit.sub_opcode(), 0x00, 0x00,
                 0x0B,
             ],
         };
@@ -27068,7 +27039,7 @@ mod tests {
             locals: vec![],
             code: vec![
                 0x41, 0x00, 0x41, 0x00, 0x41, 0x00, // dest=0 src=0 len=0
-                0xFC, 0x0C, 0x05, 0x00, // table.init elem_idx=5 (out of range) table_idx=0
+                0xFC, MiscOp::TableInit.sub_opcode(), 0x05, 0x00, // table.init elem_idx=5 (out of range) table_idx=0
                 0x0B,
             ],
         };
@@ -27160,8 +27131,8 @@ mod tests {
             code: vec![
                 0xD0, 0x70, // ref.null func
                 0x42, 0x02, // i64.const 2 (delta)
-                0xFC, 0x0F, 0x00, // table.grow 0
-                0xFC, 0x10, 0x00, // table.size 0
+                0xFC, MiscOp::TableGrow.sub_opcode(), 0x00, // table.grow 0
+                0xFC, MiscOp::TableSize.sub_opcode(), 0x00, // table.size 0
                 0x0B,
             ],
         };
@@ -27186,7 +27157,7 @@ mod tests {
                 0x42, 0x01, // i64.const 1 (dest)
                 0xD0, 0x70, // ref.null func (value)
                 0x42, 0x02, // i64.const 2 (len)
-                0xFC, 0x11, 0x00, // table.fill 0
+                0xFC, MiscOp::TableFill.sub_opcode(), 0x00, // table.fill 0
                 0x0B,
             ],
         };
@@ -27215,7 +27186,7 @@ mod tests {
                 0x41, 0x00, // i32.const 0 (dest, table 0 is32)
                 0x42, 0x00, // i64.const 0 (src, table 1 is64)
                 0x41, 0x02, // i32.const 2 (len, mixed -> i32)
-                0xFC, 0x0E, 0x00, 0x01, // table.copy dst_table=0 src_table=1
+                0xFC, MiscOp::TableCopy.sub_opcode(), 0x00, 0x01, // table.copy dst_table=0 src_table=1
                 0x0B,
             ],
         };
@@ -27250,7 +27221,7 @@ mod tests {
                 0x42, 0x01, // i64.const 1 (dest)
                 0x41, 0x00, // i32.const 0 (src, segment offset -- always i32)
                 0x41, 0x02, // i32.const 2 (len -- always i32)
-                0xFC, 0x0C, 0x00, 0x00, // table.init elem_idx=0 table_idx=0
+                0xFC, MiscOp::TableInit.sub_opcode(), 0x00, 0x00, // table.init elem_idx=0 table_idx=0
                 0x0B,
             ],
         };
@@ -27308,7 +27279,7 @@ mod tests {
             0x42, 0x01, // i64.const 1
             0x41, 0xFF, 0x01, // i32.const 0xff
             0x42, 0x03, // i64.const 3
-            0xFC, 0x0B, 0x00, // memory.fill 0
+            0xFC, MiscOp::MemoryFill.sub_opcode(), 0x00, // memory.fill 0
             0x0B,
         ];
         let func_type = FuncType { params: vec![], results: vec![] };
@@ -27342,7 +27313,7 @@ mod tests {
             0x42, 0x00, // i64.const 0 (dest)
             0x41, 0x00, // i32.const 0 (value)
             0x42, 0x7F, // i64.const -1 (len)
-            0xFC, 0x0B, 0x00, // memory.fill 0
+            0xFC, MiscOp::MemoryFill.sub_opcode(), 0x00, // memory.fill 0
             0x0B,
         ];
         let func_type = FuncType { params: vec![], results: vec![] };
@@ -27377,7 +27348,7 @@ mod tests {
                 0x42, 0x0A, // i64.const 10 (dest)
                 0x42, 0x00, // i64.const 0 (src)
                 0x42, 0x01, // i64.const 1 (len)
-                0xFC, 0x0A, 0x00, 0x00, // memory.copy 0 0
+                0xFC, MiscOp::MemoryCopy.sub_opcode(), 0x00, 0x00, // memory.copy 0 0
                 0x42, 0x0A, // i64.const 10 (load addr)
                 0x2D, 0x00, 0x00, // i32.load8_u align=0 offset=0
                 0x0B,
@@ -27409,7 +27380,7 @@ mod tests {
                 0x42, 0x01, // i64.const 1 (dest)
                 0x41, 0x00, // i32.const 0 (src, segment offset -- always i32)
                 0x41, 0x02, // i32.const 2 (len -- always i32)
-                0xFC, 0x08, 0x00, 0x00, // memory.init data_idx=0 memidx=0
+                0xFC, MiscOp::MemoryInit.sub_opcode(), 0x00, 0x00, // memory.init data_idx=0 memidx=0
                 0x42, 0x01, // i64.const 1 (load addr)
                 0x2D, 0x00, 0x00, // i32.load8_u align=0 offset=0
                 0x0B,
@@ -27438,7 +27409,7 @@ mod tests {
         };
         let body = FunctionBody {
             locals: vec![],
-            code: vec![0x20, 0x00, 0x20, 0x01, 0x20, 0x02, 0xFC, 0x08, 0x00, 0x00, 0x0B],
+            code: vec![0x20, 0x00, 0x20, 0x01, 0x20, 0x02, 0xFC, MiscOp::MemoryInit.sub_opcode(), 0x00, 0x00, 0x0B],
         };
         let mut engine = WasmExecutionEngine::new(WasmEngineConfig {
             memories: vec![LinearMemory::new(1, None)],
@@ -27488,7 +27459,7 @@ mod tests {
         // data_idx = 5, but no data segments registered at all.
         let body = FunctionBody {
             locals: vec![],
-            code: vec![0x20, 0x00, 0x20, 0x01, 0x20, 0x02, 0xFC, 0x08, 0x05, 0x00, 0x0B],
+            code: vec![0x20, 0x00, 0x20, 0x01, 0x20, 0x02, 0xFC, MiscOp::MemoryInit.sub_opcode(), 0x05, 0x00, 0x0B],
         };
         let mut engine = WasmExecutionEngine::new(WasmEngineConfig {
             memories: vec![LinearMemory::new(1, None)],

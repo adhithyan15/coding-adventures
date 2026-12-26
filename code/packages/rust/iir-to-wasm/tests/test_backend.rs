@@ -15,6 +15,7 @@
 //! 5. Specific opcodes appear in the code bytes for known operations.
 //! 6. Error variants are reported correctly.
 
+use wasm_opcodes::GcOp;
 use interpreter_ir::{IIRFunction, IIRInstr, IIRModule, Operand};
 use iir_to_wasm::{encode_module, lower_iir_to_wasm, validate_for_wasm, IIRWasmConfig, IIRWasmError};
 use wasm_types::{ExternalKind, ImportTypeInfo, ValueType};
@@ -1181,7 +1182,7 @@ fn gc_field_load_car_emits_struct_get() {
     let wm = lower_iir_to_wasm(&m, &IIRWasmConfig::default()).unwrap();
     let code = &wm.code[0].code;
     // struct.get prefix = 0xFB 0x02
-    assert!(code.windows(2).any(|w| w == [0xFB, 0x02]),
+    assert!(code.windows(2).any(|w| w == [0xFB, GcOp::StructGet as u8]),
         "field_load should emit struct.get (0xFB 0x02); code: {:?}", code);
 }
 
@@ -1200,13 +1201,13 @@ fn gc_field_load_cdr_emits_struct_get() {
     let wm = lower_iir_to_wasm(&m, &IIRWasmConfig::default()).unwrap();
     let code = &wm.code[0].code;
     // struct.get prefix = 0xFB 0x02 then type_idx LEB then field=1
-    assert!(code.windows(2).any(|w| w == [0xFB, 0x02]),
+    assert!(code.windows(2).any(|w| w == [0xFB, GcOp::StructGet as u8]),
         "field_load (cdr) should emit struct.get (0xFB 0x02); code: {:?}", code);
     // The field index 1 should appear somewhere after the 0xFB 0x02 prefix.
     assert!(code.contains(&0x01), "field index 1 should be present; code: {:?}", code);
 }
 
-// Test 11.4 — field_store emits struct.set prefix (0xFB 0x04)
+// Test 11.4 — field_store emits struct.set prefix (0xFB 0x05)
 #[test]
 fn gc_field_store_emits_struct_set() {
     let m = module_one("set_car", vec![("p", "ref<LispyPair>"), ("v", "ref<LispyPair>")], "void", vec![
@@ -1221,8 +1222,8 @@ fn gc_field_store_emits_struct_set() {
     let wm = lower_iir_to_wasm(&m, &IIRWasmConfig::default()).unwrap();
     let code = &wm.code[0].code;
     // struct.set prefix = 0xFB 0x04
-    assert!(code.windows(2).any(|w| w == [0xFB, 0x04]),
-        "field_store should emit struct.set (0xFB 0x04); code: {:?}", code);
+    assert!(code.windows(2).any(|w| w == [0xFB, GcOp::StructSet as u8]),
+        "field_store should emit struct.set (0xFB 0x05); code: {:?}", code);
 }
 
 // Test 11.5 — is_null emits ref.is_null (0xD1)
@@ -1352,9 +1353,9 @@ fn gc_field_load_and_store_in_same_function() {
     assert!(result.is_ok(), "field_load + field_store should succeed; err: {:?}", result);
     let wm = result.unwrap();
     let code = &wm.code[0].code;
-    // Both struct.get (0xFB 0x02) and struct.set (0xFB 0x04) should appear.
-    assert!(code.windows(2).any(|w| w == [0xFB, 0x02]), "struct.get not found");
-    assert!(code.windows(2).any(|w| w == [0xFB, 0x04]), "struct.set not found");
+    // Both struct.get (0xFB 0x02) and struct.set (0xFB 0x05) should appear.
+    assert!(code.windows(2).any(|w| w == [0xFB, GcOp::StructGet as u8]), "struct.get not found");
+    assert!(code.windows(2).any(|w| w == [0xFB, GcOp::StructSet as u8]), "struct.set not found");
 }
 
 // Test 11.12 — full GC pipeline encodes to valid WASM bytes
@@ -1912,11 +1913,11 @@ fn box_unbox_round_trip_lowers_and_emits_i31_opcodes() {
     // are now accepted (no longer in UNSUPPORTED_OPS).
     let bytes = lower_and_encode(&m);
     assert!(
-        contains_subseq(&bytes, &[0xFB, 0x1C]),
+        contains_subseq(&bytes, &[0xFB, GcOp::RefI31 as u8]),
         "box must emit ref.i31 (0xFB 0x1C)",
     );
     assert!(
-        contains_subseq(&bytes, &[0xFB, 0x1D]),
+        contains_subseq(&bytes, &[0xFB, GcOp::I31GetS as u8]),
         "unbox must emit i31.get_s (0xFB 0x1D)",
     );
 }

@@ -6,6 +6,7 @@ description = "Encode WebAssembly 1.0 modules into raw .wasm bytes"
 
 [dependencies]
 wasm-leb128 = { path = "../wasm-leb128" }
+wasm-opcodes = { path = "../wasm-opcodes" }
 wasm-types = { path = "../wasm-types" }
 
 [dev-dependencies]

@@ -56,7 +56,7 @@
 use std::rc::Rc;
 
 use wasm_leb128::{decode_signed, decode_signed_bounded, decode_unsigned, decode_unsigned_bounded};
-use wasm_opcodes::get_opcode;
+use wasm_opcodes::{get_opcode, GcOp, MiscOp, GC_PREFIX, MISC_PREFIX};
 use wasm_types::{
     AbstractHeapType, ArrayType, CanonicalGroup, CompositeKind, FieldType, FuncType, FunctionBody, GlobalType, HeapType, RefType,
     StorageType, StructType, TypeKind, ValueType, WasmModule, nominal_subtype_chain,
@@ -1438,18 +1438,19 @@ fn const_expr_type(expr: &[u8], ctx: &ModuleContext, global_limit: Option<u32>) 
             // doesn't parse either instruction at all yet (see that crate's
             // own `encode_gc_struct_array_instr` doc comment), so a global
             // using one fails to PARSE long before reaching this checker.
-            0xFB => {
+            GC_PREFIX => {
                 let sub = *expr
                     .get(offset)
                     .ok_or_else(|| ValidationError::Other("truncated WasmGC opcode in constant expression".to_string()))?;
                 offset += 1;
-                match sub {
-                    0x1C => {
+                let kind = GcOp::from_sub_opcode(u32::from(sub));
+                match kind {
+                    Some(GcOp::RefI31) => {
                         let v = pop_const(&mut stack)?;
                         check_const_operand(v, ValueType::I32, ctx.module)?;
                         stack.push(AbstractHeapType::I31.non_null_value_type());
                     }
-                    0x00 | 0x01 => {
+                    Some(GcOp::StructNew) | Some(GcOp::StructNewDefault) => {
                         // struct.new / struct.new_default <type_idx>.
                         let (type_idx, size) = decode_unsigned_bounded(expr, offset, 32)
                             .map_err(|e| ValidationError::Other(format!("struct.new: {e}")))?;
@@ -1459,10 +1460,10 @@ fn const_expr_type(expr: &[u8], ctx: &ModuleContext, global_limit: Option<u32>) 
                             .module
                             .struct_type_at(type_idx)
                             .ok_or_else(|| ValidationError::TypeIndexOutOfBounds(format!("struct.new references struct type index {type_idx}, but no such struct type exists")))?;
-                        if sub == 0x01 {
+                        if kind == Some(GcOp::StructNewDefault) {
                             require_defaultable_fields(st, type_idx)?;
                         }
-                        if sub == 0x00 {
+                        if kind == Some(GcOp::StructNew) {
                             // struct.new: pop one const operand per declared
                             // field, in REVERSE (last field on top).
                             for field in st.fields.iter().rev() {
@@ -1472,7 +1473,7 @@ fn const_expr_type(expr: &[u8], ctx: &ModuleContext, global_limit: Option<u32>) 
                         }
                         stack.push(ValueType::NonNullStructRef(type_idx));
                     }
-                    0x06 | 0x07 => {
+                    Some(GcOp::ArrayNew) | Some(GcOp::ArrayNewDefault) => {
                         // array.new / array.new_default <type_idx>: pop
                         // [elem_value?, i32 length].
                         let (type_idx, size) = decode_unsigned_bounded(expr, offset, 32)
@@ -1482,7 +1483,7 @@ fn const_expr_type(expr: &[u8], ctx: &ModuleContext, global_limit: Option<u32>) 
                         let elem_ty = array_element_field(ctx.module, type_idx)?.storage.widened_type();
                         let len = pop_const(&mut stack)?;
                         check_const_operand(len, ValueType::I32, ctx.module)?;
-                        if sub == 0x06 {
+                        if kind == Some(GcOp::ArrayNew) {
                             let v = pop_const(&mut stack)?;
                             check_const_operand(v, elem_ty, ctx.module)?;
                         } else if !is_defaultable(elem_ty) {
@@ -1490,7 +1491,7 @@ fn const_expr_type(expr: &[u8], ctx: &ModuleContext, global_limit: Option<u32>) 
                         }
                         stack.push(ValueType::NonNullArrayRef(type_idx));
                     }
-                    0x08 => {
+                    Some(GcOp::ArrayNewFixed) => {
                         // array.new_fixed <type_idx> <count>: pop `count`
                         // const operands. Same `MAX_ARRAY_NEW_FIXED_COUNT`
                         // DoS guard as the function-body checker's own
@@ -1781,7 +1782,7 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
 
         match byte {
             // ── `0xFC`-prefixed saturating conversions and bulk memory ──
-            0xFC => {
+            MISC_PREFIX => {
                 // Real corpus bug (`binary-leb128.wast`'s "i64_trunc_sat_
                 // f64_u with 6 bytes" `assert_malformed` case, W-addendum
                 // 2026-09-01 pass): the sub-opcode is a `u32` LEB128 per
@@ -1796,24 +1797,17 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                 let (sub, size) = decode_unsigned_bounded(code, offset, 32)
                     .map_err(|e| ValidationError::Other(format!("bad 0xFC sub-opcode: {e}")))?;
                 offset += size;
-                match sub {
-                    0x00..=0x07 => {
-                        let name = [
-                            "i32.trunc_sat_f32_s",
-                            "i32.trunc_sat_f32_u",
-                            "i32.trunc_sat_f64_s",
-                            "i32.trunc_sat_f64_u",
-                            "i64.trunc_sat_f32_s",
-                            "i64.trunc_sat_f32_u",
-                            "i64.trunc_sat_f64_s",
-                            "i64.trunc_sat_f64_u",
-                        ][sub as usize];
-                        let (input, output) = conversion_types(name)
+                let Some(kind) = u32::try_from(sub).ok().and_then(MiscOp::from_sub_opcode) else {
+                    err!("unsupported 0xFC sub-opcode {sub:#x}")
+                };
+                match kind {
+                    MiscOp::I32TruncSatF32S | MiscOp::I32TruncSatF32U | MiscOp::I32TruncSatF64S | MiscOp::I32TruncSatF64U | MiscOp::I64TruncSatF32S | MiscOp::I64TruncSatF32U | MiscOp::I64TruncSatF64S | MiscOp::I64TruncSatF64U => {
+                        let (input, output) = conversion_types(kind.name())
                             .expect("trunc_sat names are all in conversion_types");
                         pop_expect(&mut stack, frame!(), input, ctx.module)?;
                         push_val(&mut stack, output);
                     }
-                    0x08 => {
+                    MiscOp::MemoryInit => {
                         // `memory.init` (task #95): pops the same [dest,
                         // src, length] shape as memory.copy, but its
                         // `data_idx` immediate must reference a REAL data
@@ -1869,7 +1863,7 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                         pop_expect(&mut stack, frame!(), ValueType::I32, ctx.module)?; // source (segment-side, always i32)
                         pop_expect(&mut stack, frame!(), dest_type, ctx.module)?; // destination
                     }
-                    0x09 => {
+                    MiscOp::DataDrop => {
                         // `data.drop` (task #95): no stack operands, no
                         // memory requirement at all (a module with zero
                         // memories can still declare and drop a passive
@@ -1890,7 +1884,7 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                             err!("data.drop references out-of-bounds data segment index {data_idx}");
                         }
                     }
-                    0x0A => {
+                    MiscOp::MemoryCopy => {
                         if !ctx.has_memory {
                             err!("memory.copy requires a declared memory");
                         }
@@ -1933,7 +1927,7 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                         pop_expect(&mut stack, frame!(), src_type, ctx.module)?; // source
                         pop_expect(&mut stack, frame!(), dst_type, ctx.module)?; // destination
                     }
-                    0x0B => {
+                    MiscOp::MemoryFill => {
                         if !ctx.has_memory {
                             err!("memory.fill requires a declared memory");
                         }
@@ -1955,7 +1949,7 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                         pop_expect(&mut stack, frame!(), ValueType::I32, ctx.module)?; // byte value
                         pop_expect(&mut stack, frame!(), idx_type, ctx.module)?; // destination
                     }
-                    0x0F => {
+                    MiscOp::TableGrow => {
                         // `table.grow` (task #98): pops `[init, delta]`
                         // (init: the REFERENCED table's own element type,
                         // delta: i32/i64 per that table's own `is64` --
@@ -1977,7 +1971,7 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                         pop_expect(&mut stack, frame!(), elem_type, ctx.module)?; // init value
                         push_val(&mut stack, idx_type);
                     }
-                    0x10 => {
+                    MiscOp::TableSize => {
                         // `table.size` (task #98): no stack operands,
                         // pushes the table's size -- i64 for an `is64`
                         // table (W26), i32 otherwise. Only the
@@ -1991,7 +1985,7 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                         let idx_type = if ctx.table_is64.get(table_idx as usize).copied().unwrap_or(false) { ValueType::I64 } else { ValueType::I32 };
                         push_val(&mut stack, idx_type);
                     }
-                    0x11 => {
+                    MiscOp::TableFill => {
                         // `table.fill` (task #98): pops `[dest, value,
                         // len]` (dest/len: i32/i64 per that table's own
                         // `is64` -- W26, value: the REFERENCED table's own
@@ -2008,7 +2002,7 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                         pop_expect(&mut stack, frame!(), elem_type, ctx.module)?; // value
                         pop_expect(&mut stack, frame!(), idx_type, ctx.module)?; // destination
                     }
-                    0x0C => {
+                    MiscOp::TableInit => {
                         // `table.init` (task #97): pops `[dest, src, len]`,
                         // no push. Binary immediate order is `elemidx`
                         // THEN `tableidx` (opposite of the text form's
@@ -2045,7 +2039,7 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                         pop_expect(&mut stack, frame!(), ValueType::I32, ctx.module)?; // source (segment-side, always i32)
                         pop_expect(&mut stack, frame!(), dest_type, ctx.module)?; // destination
                     }
-                    0x0D => {
+                    MiscOp::ElemDrop => {
                         // `elem.drop` (task #97): no stack operands, no
                         // table requirement at all (a module with zero
                         // tables can still declare and drop a passive elem
@@ -2057,7 +2051,7 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                             err!("elem.drop references out-of-bounds element segment index {elem_idx}");
                         }
                     }
-                    0x0E => {
+                    MiscOp::TableCopy => {
                         // `table.copy` (task #97): pops `[dest, src, len]`,
                         // no push. Text and binary immediate orders MATCH
                         // here (dst-then-src both times, unlike table.init
@@ -2107,27 +2101,31 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                         pop_expect(&mut stack, frame!(), src_type, ctx.module)?; // source
                         pop_expect(&mut stack, frame!(), dst_type, ctx.module)?; // destination
                     }
-                    other => err!("unsupported 0xFC sub-opcode {other:#x}"),
                 }
             }
 
             // ── `0xFB`-prefixed WasmGC opcodes ──────────────────────────────
             //
             // Every instruction pops and pushes the types the specification
-            // gives it. The sub-opcode numbers and byte layout mirror
-            // wasm-execution's `decode_function_body` (which, unlike the
-            // specification, numbers `struct.set` 4 and `struct.get_u` 5).
-            0xFB => {
-                let sub = *code.get(offset).ok_or_else(|| ValidationError::Other(format!("function #{func_idx}: truncated 0xFB opcode")))?;
-                offset += 1;
-                match sub {
-                    0x00 | 0x01 => {
+            // gives it. The sub-opcode is a LEB128 `u32`; which instruction it
+            // names comes from `wasm_opcodes::GC_OPS`, the table the writers
+            // and wasm-execution's decoder use too. The match has no `_` arm,
+            // so an instruction added to the table must be typed here.
+            GC_PREFIX => {
+                let (sub, size) = decode_unsigned_bounded(code, offset, 32)
+                    .map_err(|e| ValidationError::Other(format!("function #{func_idx}: truncated or bad 0xFB sub-opcode: {e}")))?;
+                offset += size;
+                let Some(kind) = u32::try_from(sub).ok().and_then(GcOp::from_sub_opcode) else {
+                    err!("unsupported 0xFB sub-opcode {sub:#x}")
+                };
+                match kind {
+                    GcOp::StructNew | GcOp::StructNewDefault => {
                         // struct.new t : [field*] -> [(ref t)]
                         // struct.new_default t : [] -> [(ref t)]
                         let (type_idx, size) = decode_idx(code, offset)?;
                         offset += size;
                         let st = struct_at(ctx.module, type_idx)?;
-                        if sub == 0x00 {
+                        if kind == GcOp::StructNew {
                             for field in st.fields.iter().rev() {
                                 pop_expect(&mut stack, frame!(), field.storage.widened_type(), ctx.module)?;
                             }
@@ -2136,18 +2134,18 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                         }
                         push_val(&mut stack, ValueType::NonNullStructRef(type_idx));
                     }
-                    0x02 | 0x03 | 0x05 => {
+                    GcOp::StructGet | GcOp::StructGetS | GcOp::StructGetU => {
                         // struct.get[_s|_u] t i : [(ref null t)] -> [field]
                         // `_s`/`_u` exist exactly for the packed fields.
                         let (type_idx, sz1) = decode_idx(code, offset)?;
                         let (field_idx, sz2) = decode_idx(code, offset + sz1)?;
                         offset += sz1 + sz2;
                         let storage = struct_field(ctx.module, type_idx, field_idx)?.storage;
-                        require_packedness(storage, sub != 0x02, "struct.get")?;
+                        require_packedness(storage, kind != GcOp::StructGet, "struct.get")?;
                         pop_expect(&mut stack, frame!(), ValueType::StructRef(type_idx), ctx.module)?;
                         push_val(&mut stack, storage.widened_type());
                     }
-                    0x04 => {
+                    GcOp::StructSet => {
                         // struct.set t i : [(ref null t) field] -> [], mutable
                         let (type_idx, sz1) = decode_idx(code, offset)?;
                         let (field_idx, sz2) = decode_idx(code, offset + sz1)?;
@@ -2159,21 +2157,21 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                         pop_expect(&mut stack, frame!(), field.storage.widened_type(), ctx.module)?;
                         pop_expect(&mut stack, frame!(), ValueType::StructRef(type_idx), ctx.module)?;
                     }
-                    0x06 | 0x07 => {
+                    GcOp::ArrayNew | GcOp::ArrayNewDefault => {
                         // array.new t : [elem i32] -> [(ref t)]
                         // array.new_default t : [i32] -> [(ref t)]
                         let (type_idx, size) = decode_idx(code, offset)?;
                         offset += size;
                         let elem = array_element_field(ctx.module, type_idx)?.storage.widened_type();
                         pop_expect(&mut stack, frame!(), ValueType::I32, ctx.module)?; // length
-                        if sub == 0x06 {
+                        if kind == GcOp::ArrayNew {
                             pop_expect(&mut stack, frame!(), elem, ctx.module)?;
                         } else if !is_defaultable(elem) {
                             err!("array.new_default: array type {type_idx} has no default value");
                         }
                         push_val(&mut stack, ValueType::NonNullArrayRef(type_idx));
                     }
-                    0x08 => {
+                    GcOp::ArrayNewFixed => {
                         // array.new_fixed t n : [elem^n] -> [(ref t)]
                         //
                         // `n` is bounded before the loop: in unreachable code
@@ -2191,7 +2189,7 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                         }
                         push_val(&mut stack, ValueType::NonNullArrayRef(type_idx));
                     }
-                    0x09 => {
+                    GcOp::ArrayNewData => {
                         // array.new_data t d : [i32 i32] -> [(ref t)]
                         // Data segments hold bytes, so no reference elements.
                         let (type_idx, sz1) = decode_idx(code, offset)?;
@@ -2208,7 +2206,7 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                         pop_expect(&mut stack, frame!(), ValueType::I32, ctx.module)?; // s
                         push_val(&mut stack, ValueType::NonNullArrayRef(type_idx));
                     }
-                    0x0A => {
+                    GcOp::ArrayNewElem => {
                         // array.new_elem t e : [i32 i32] -> [(ref t)]
                         // The segment's reference type must match the element.
                         let (type_idx, sz1) = decode_idx(code, offset)?;
@@ -2229,17 +2227,17 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                         pop_expect(&mut stack, frame!(), ValueType::I32, ctx.module)?; // s
                         push_val(&mut stack, ValueType::NonNullArrayRef(type_idx));
                     }
-                    0x0B..=0x0D => {
+                    GcOp::ArrayGet | GcOp::ArrayGetS | GcOp::ArrayGetU => {
                         // array.get[_s|_u] t : [(ref null t) i32] -> [elem]
                         let (type_idx, size) = decode_idx(code, offset)?;
                         offset += size;
                         let storage = array_element_field(ctx.module, type_idx)?.storage;
-                        require_packedness(storage, sub != 0x0B, "array.get")?;
+                        require_packedness(storage, kind != GcOp::ArrayGet, "array.get")?;
                         pop_expect(&mut stack, frame!(), ValueType::I32, ctx.module)?; // index
                         pop_expect(&mut stack, frame!(), ValueType::ArrayRef(type_idx), ctx.module)?;
                         push_val(&mut stack, storage.widened_type());
                     }
-                    0x0E => {
+                    GcOp::ArraySet => {
                         // array.set t : [(ref null t) i32 elem] -> [], mutable
                         let (type_idx, size) = decode_idx(code, offset)?;
                         offset += size;
@@ -2251,12 +2249,12 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                         pop_expect(&mut stack, frame!(), ValueType::I32, ctx.module)?; // index
                         pop_expect(&mut stack, frame!(), ValueType::ArrayRef(type_idx), ctx.module)?;
                     }
-                    0x0F => {
+                    GcOp::ArrayLen => {
                         // array.len : [(ref null array)] -> [i32]
                         pop_expect(&mut stack, frame!(), ValueType::ArrayRefAny, ctx.module)?;
                         push_val(&mut stack, ValueType::I32);
                     }
-                    0x10 => {
+                    GcOp::ArrayFill => {
                         // array.fill t : [(ref null t) i32 elem i32] -> []
                         let (type_idx, size) = decode_idx(code, offset)?;
                         offset += size;
@@ -2269,7 +2267,7 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                         pop_expect(&mut stack, frame!(), ValueType::I32, ctx.module)?; // offset
                         pop_expect(&mut stack, frame!(), ValueType::ArrayRef(type_idx), ctx.module)?;
                     }
-                    0x11 => {
+                    GcOp::ArrayCopy => {
                         // array.copy d s : [(ref null d) i32 (ref null s) i32 i32] -> []
                         // The destination is mutable and the source's storage
                         // type matches its storage type.
@@ -2290,7 +2288,7 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                         pop_expect(&mut stack, frame!(), ValueType::I32, ctx.module)?; // d
                         pop_expect(&mut stack, frame!(), ValueType::ArrayRef(dest_idx), ctx.module)?;
                     }
-                    0x12 => {
+                    GcOp::ArrayInitData => {
                         // array.init_data t d : [(ref null t) i32 i32 i32] -> []
                         let (type_idx, sz1) = decode_idx(code, offset)?;
                         let (data_idx, sz2) = decode_idx(code, offset + sz1)?;
@@ -2310,7 +2308,7 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                         pop_expect(&mut stack, frame!(), ValueType::I32, ctx.module)?; // d
                         pop_expect(&mut stack, frame!(), ValueType::ArrayRef(type_idx), ctx.module)?;
                     }
-                    0x13 => {
+                    GcOp::ArrayInitElem => {
                         // array.init_elem t e : [(ref null t) i32 i32 i32] -> []
                         let (type_idx, sz1) = decode_idx(code, offset)?;
                         let (elem_idx, sz2) = decode_idx(code, offset + sz1)?;
@@ -2335,7 +2333,7 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                         pop_expect(&mut stack, frame!(), ValueType::I32, ctx.module)?; // d
                         pop_expect(&mut stack, frame!(), ValueType::ArrayRef(type_idx), ctx.module)?;
                     }
-                    0x14..=0x17 => {
+                    GcOp::RefTest | GcOp::RefTestNull | GcOp::RefCast | GcOp::RefCastNull => {
                         // ref.test (ref null? ht) : [top] -> [i32]
                         // ref.cast (ref null? ht) : [top] -> [(ref null? ht)]
                         // where `top` is the nullable top of ht's hierarchy.
@@ -2344,14 +2342,14 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                         check_heap_type(ctx.module, heap, "ref.test/ref.cast")?;
                         let top = top_of(heap, ctx.module)?;
                         pop_expect(&mut stack, frame!(), top, ctx.module)?;
-                        if sub <= 0x15 {
+                        if matches!(kind, GcOp::RefTest | GcOp::RefTestNull) {
                             push_val(&mut stack, ValueType::I32);
                         } else {
-                            let target = RefType { nullable: sub == 0x17, heap };
+                            let target = RefType { nullable: kind == GcOp::RefCastNull, heap };
                             push_val(&mut stack, value_of(target, ctx.module));
                         }
                     }
-                    0x18 | 0x19 => {
+                    GcOp::BrOnCast | GcOp::BrOnCastFail => {
                         // br_on_cast / br_on_cast_fail flags label ht1 ht2
                         //
                         //   rt1 = (ref null? ht1)   what comes in    (flags bit 0)
@@ -2379,7 +2377,7 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                             err!("br_on_cast: type mismatch, the target type is not a subtype of the source type");
                         }
                         let difference = RefType { nullable: rt1.nullable && !rt2.nullable, heap: ht1 };
-                        let (sent, kept) = if sub == 0x18 { (rt2, difference) } else { (difference, rt2) };
+                        let (sent, kept) = if kind == GcOp::BrOnCast { (rt2, difference) } else { (difference, rt2) };
                         let target = resolve_label_target(control_stack.len(), depth)
                             .ok_or_else(|| ValidationError::Other(format!("function #{func_idx}: br_on_cast/br_on_cast_fail target {depth} out of range")))?;
                         let mut types = label_types(&control_stack[target]).to_vec();
@@ -2393,12 +2391,12 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                         push_vals(&mut stack, &types);
                         push_val(&mut stack, value_of(kept, ctx.module));
                     }
-                    0x1A | 0x1B => {
+                    GcOp::AnyConvertExtern | GcOp::ExternConvertAny => {
                         // any.convert_extern : [(ref null? extern)] -> [(ref null? any)]
                         // extern.convert_any : the mirror image. Nullability
                         // is preserved. From `Bot` the non-null result is the
                         // most specific choice.
-                        let (from, to) = if sub == 0x1A {
+                        let (from, to) = if kind == GcOp::AnyConvertExtern {
                             (ValueType::Externref, AbstractHeapType::Any)
                         } else {
                             (ValueType::Anyref, AbstractHeapType::Extern)
@@ -2408,17 +2406,16 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                         let nullable = matches!(operand, StackType::Known(t) if is_defaultable(t));
                         push_val(&mut stack, value_of(RefType { nullable, heap: HeapType::Abstract(to) }, ctx.module));
                     }
-                    0x1C => {
+                    GcOp::RefI31 => {
                         // ref.i31 : [i32] -> [(ref i31)]
                         pop_expect(&mut stack, frame!(), ValueType::I32, ctx.module)?;
                         push_val(&mut stack, AbstractHeapType::I31.non_null_value_type());
                     }
-                    0x1D | 0x1E => {
+                    GcOp::I31GetS | GcOp::I31GetU => {
                         // i31.get_s / i31.get_u : [(ref null i31)] -> [i32]
                         pop_expect(&mut stack, frame!(), ValueType::I31ref, ctx.module)?;
                         push_val(&mut stack, ValueType::I32);
                     }
-                    other => err!("unsupported 0xFB sub-opcode {other:#x}"),
                 }
             }
             0xD0 => {

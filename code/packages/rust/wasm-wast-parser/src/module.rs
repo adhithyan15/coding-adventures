@@ -31,6 +31,7 @@ use crate::numeric::{parse_f32_bits, parse_f64_bits, parse_i16, parse_i32, parse
 use crate::sexpr::{expect_get, parse_source, SExpr};
 use crate::WastParseError;
 use std::collections::HashMap;
+use wasm_opcodes::{GcOp, MiscOp};
 use wasm_types::{
     AbstractHeapType, HeapType,
     ArrayType, DataSegment, Element, Export, ExternalKind, FieldType, FuncType, FunctionBody,
@@ -2987,28 +2988,19 @@ fn encode_one_inner(exprs: &[SExpr], i: usize, icx: &mut InstrCtx, out: &mut Vec
     }
 }
 
+/// The `0xFC` instruction for one of the "non-trapping float-to-int
+/// conversions" (`trunc_sat`), or `None` for any other name.
+///
+/// They are exactly the family's members with no immediate; every bulk memory
+/// and table instruction carries one.
+fn trunc_sat_op(name: &str) -> Option<MiscOp> {
+    MiscOp::from_name(name).filter(|op| op.immediates().is_empty())
+}
+
 /// Encode a flat (bare-atom) instruction's opcode plus however many of
 /// `following` it needs as immediates — never operands, which flat form
 /// never carries at this position (see [`encode_instr_list`]'s doc
 /// comment). Returns how many elements of `following` were consumed.
-/// The `0xFC` sub-opcode for one of the "non-trapping float-to-int
-/// conversions" proposal's 8 `trunc_sat` instructions, or `None` for any
-/// other name. Order matches the spec's own table exactly: `i32` before
-/// `i64`, `f32` before `f64`, `_s` before `_u`.
-fn trunc_sat_sub_opcode(name: &str) -> Option<u8> {
-    match name {
-        "i32.trunc_sat_f32_s" => Some(0x00),
-        "i32.trunc_sat_f32_u" => Some(0x01),
-        "i32.trunc_sat_f64_s" => Some(0x02),
-        "i32.trunc_sat_f64_u" => Some(0x03),
-        "i64.trunc_sat_f32_s" => Some(0x04),
-        "i64.trunc_sat_f32_u" => Some(0x05),
-        "i64.trunc_sat_f64_s" => Some(0x06),
-        "i64.trunc_sat_f64_u" => Some(0x07),
-        _ => None,
-    }
-}
-
 fn encode_stream_instr(
     name: &str,
     following: &[SExpr],
@@ -3016,17 +3008,12 @@ fn encode_stream_instr(
     icx: &mut InstrCtx,
     out: &mut Vec<u8>,
 ) -> Result<usize, WastParseError> {
-    // `i32/i64.trunc_sat_f32/f64_s/u` -- the "non-trapping float-to-int
-    // conversions" proposal's 8 opcodes, encoded as the two-byte `0xFC
-    // <sub-opcode>` prefix form (see this crate's own module doc comment
-    // for why `wasm_opcodes` deliberately doesn't model 0xFC opcodes: they
-    // don't fit its single-byte `OpcodeInfo` table). Intercepted before the
-    // `get_opcode_by_name` lookup below, which would otherwise reject them
-    // as unknown. No immediates beyond the sub-opcode byte itself, so this
-    // mirrors the default (no-immediate) arm at the bottom of this match.
-    if let Some(sub) = trunc_sat_sub_opcode(name) {
-        out.push(0xFC);
-        out.push(sub);
+    // `i32/i64.trunc_sat_f32/f64_s/u`, two bytes from `wasm_opcodes::MiscOp`.
+    // Intercepted before the `get_opcode_by_name` lookup below, which holds
+    // only single-byte instructions and would reject them as unknown. No
+    // immediates, so nothing following is consumed.
+    if let Some(op) = trunc_sat_op(name) {
+        out.extend(op.bytes());
         return Ok(0);
     }
     // `memory.copy` / `memory.fill` (bulk-memory proposal, task #94): same
@@ -3040,15 +3027,13 @@ fn encode_stream_instr(
     // `"memory.size" | "memory.grow"` arm below -- this always emits
     // index 0x00, not a real lookup.
     if name == "memory.copy" {
-        out.push(0xFC);
-        out.push(0x0A);
+        out.extend(MiscOp::MemoryCopy.bytes());
         out.push(0x00); // destination memory index
         out.push(0x00); // source memory index
         return Ok(0);
     }
     if name == "memory.fill" {
-        out.push(0xFC);
-        out.push(0x0B);
+        out.extend(MiscOp::MemoryFill.bytes());
         out.push(0x00); // memory index
         return Ok(0);
     }
@@ -3063,16 +3048,14 @@ fn encode_stream_instr(
     // yet); `data.drop` has no memory concept at all, so no such byte.
     if name == "memory.init" {
         let idx = resolve_idx(&icx.module.data_names, following.first().ok_or(WastParseError::UnexpectedEof)?, "data")?;
-        out.push(0xFC);
-        out.push(0x08);
+        out.extend(MiscOp::MemoryInit.bytes());
         out.extend(wasm_leb128::encode_unsigned(idx as u64));
         out.push(0x00); // memory index
         return Ok(1);
     }
     if name == "data.drop" {
         let idx = resolve_idx(&icx.module.data_names, following.first().ok_or(WastParseError::UnexpectedEof)?, "data")?;
-        out.push(0xFC);
-        out.push(0x09);
+        out.extend(MiscOp::DataDrop.bytes());
         out.extend(wasm_leb128::encode_unsigned(idx as u64));
         return Ok(1);
     }
@@ -3085,20 +3068,17 @@ fn encode_stream_instr(
     // resolve a real leading `$t` table index (table_size.wast/
     // table_fill.wast only ever use folded syntax).
     if name == "table.grow" {
-        out.push(0xFC);
-        out.push(0x0F);
+        out.extend(MiscOp::TableGrow.bytes());
         out.extend(wasm_leb128::encode_unsigned(0));
         return Ok(0);
     }
     if name == "table.size" {
-        out.push(0xFC);
-        out.push(0x10);
+        out.extend(MiscOp::TableSize.bytes());
         out.extend(wasm_leb128::encode_unsigned(0));
         return Ok(0);
     }
     if name == "table.fill" {
-        out.push(0xFC);
-        out.push(0x11);
+        out.extend(MiscOp::TableFill.bytes());
         out.extend(wasm_leb128::encode_unsigned(0));
         return Ok(0);
     }
@@ -3127,23 +3107,20 @@ fn encode_stream_instr(
     // `data.drop`.
     if name == "table.init" {
         let idx = resolve_idx(&icx.module.elem_names, following.first().ok_or(WastParseError::UnexpectedEof)?, "elem")?;
-        out.push(0xFC);
-        out.push(0x0C);
+        out.extend(MiscOp::TableInit.bytes());
         out.extend(wasm_leb128::encode_unsigned(idx as u64));
         out.push(0x00); // table index
         return Ok(1);
     }
     if name == "table.copy" {
-        out.push(0xFC);
-        out.push(0x0E);
+        out.extend(MiscOp::TableCopy.bytes());
         out.push(0x00); // destination table index
         out.push(0x00); // source table index
         return Ok(0);
     }
     if name == "elem.drop" {
         let idx = resolve_idx(&icx.module.elem_names, following.first().ok_or(WastParseError::UnexpectedEof)?, "elem")?;
-        out.push(0xFC);
-        out.push(0x0D);
+        out.extend(MiscOp::ElemDrop.bytes());
         out.extend(wasm_leb128::encode_unsigned(idx as u64));
         return Ok(1);
     }
@@ -3178,51 +3155,43 @@ fn encode_stream_instr(
     }
     // `ref.i31` / `i31.get_s` / `i31.get_u` (WasmGC's `0xFB`-prefixed i31
     // family, W20): like `ref.null`/`ref.is_null` above, none of these are
-    // registered in `wasm_opcodes::OPCODES` (a two-byte prefix encoding
-    // this crate's own single-byte opcode table doesn't model), so all
+    // in `wasm_opcodes::OPCODES` (they are `GcOp`s, prefixed), so all
     // three are intercepted here before the `get_opcode_by_name` lookup.
     // Each takes exactly one stack operand (already on the stack by the
     // time this flat/stream instruction runs) and no immediate at all.
     if name == "ref.i31" {
-        out.push(0xFB);
-        out.push(0x1C);
+        out.extend(GcOp::RefI31.bytes());
         return Ok(0);
     }
     if name == "i31.get_s" {
-        out.push(0xFB);
-        out.push(0x1D);
+        out.extend(GcOp::I31GetS.bytes());
         return Ok(0);
     }
     if name == "i31.get_u" {
-        out.push(0xFB);
-        out.push(0x1E);
+        out.extend(GcOp::I31GetU.bytes());
         return Ok(0);
     }
     // `any.convert_extern` / `extern.convert_any` (W39 slice 3: `code/
     // specs/W39-wasm-gc-ref-eq-cast-br-on-cast.md`) -- the externref <->
-    // anyref bridge. Like `ref.i31`/`i31.get_s`/`i31.get_u` above, neither
-    // is registered in `wasm_opcodes::OPCODES` (a two-byte `0xFB`-prefixed
-    // encoding this crate's own single-byte opcode table doesn't model),
-    // so both are intercepted here before the `get_opcode_by_name`
+    // anyref bridge. Like `ref.i31`/`i31.get_s`/`i31.get_u` above, both
+    // are prefixed `GcOp`s, so both are intercepted here before the `get_opcode_by_name`
     // lookup. Each takes exactly one stack operand (already on the stack
     // by the time this flat/stream instruction runs) and no immediate at
     // all -- see the folded-form encoder's own doc comment (below, in
     // this file's other instruction-encoding function) for the real
     // spec's identity-preserving semantics.
     if name == "any.convert_extern" {
-        out.push(0xFB);
-        out.push(0x1A);
+        out.extend(GcOp::AnyConvertExtern.bytes());
         return Ok(0);
     }
     if name == "extern.convert_any" {
-        out.push(0xFB);
-        out.push(0x1B);
+        out.extend(GcOp::ExternConvertAny.bytes());
         return Ok(0);
     }
     // Atomic memory operations (`0xFE`-prefixed, threads proposal --
     // WASM18): like `ref.null`/`ref.is_null` above, these aren't in
     // `wasm_opcodes::OPCODES` (a two-byte prefix encoding, same reason
-    // 0xFB/0xFC aren't either) -- `wasm_opcodes::ATOMIC_OPS` is the real
+    // 0xFB/0xFC have their own tables) -- `wasm_opcodes::ATOMIC_OPS` is the real
     // lookup table. `atomic.fence` takes no immediate at all; every other
     // atomic op takes the identical `memarg` (align + offset) shape the
     // 20 existing MVP load/store instructions already use, just under
@@ -4186,8 +4155,7 @@ fn encode_table_grow_flat(args: &[SExpr], icx: &mut InstrCtx, out: &mut Vec<u8>)
         _ => (0, args),
     };
     encode_instr_list(operands, icx, out)?;
-    out.push(0xFC);
-    out.push(0x0F);
+    out.extend(MiscOp::TableGrow.bytes());
     out.extend(wasm_leb128::encode_unsigned(table_idx as u64));
     Ok(())
 }
@@ -4201,8 +4169,7 @@ fn encode_table_size_flat(args: &[SExpr], icx: &mut InstrCtx, out: &mut Vec<u8>)
         Some(expr @ SExpr::Atom(..)) => resolve_idx(&icx.module.table_names, expr, "table")?,
         _ => 0,
     };
-    out.push(0xFC);
-    out.push(0x10);
+    out.extend(MiscOp::TableSize.bytes());
     out.extend(wasm_leb128::encode_unsigned(table_idx as u64));
     Ok(())
 }
@@ -4217,8 +4184,7 @@ fn encode_table_fill_flat(args: &[SExpr], icx: &mut InstrCtx, out: &mut Vec<u8>)
         _ => (0, args),
     };
     encode_instr_list(operands, icx, out)?;
-    out.push(0xFC);
-    out.push(0x11);
+    out.extend(MiscOp::TableFill.bytes());
     out.extend(wasm_leb128::encode_unsigned(table_idx as u64));
     Ok(())
 }
@@ -4273,8 +4239,7 @@ fn encode_table_init_flat(args: &[SExpr], icx: &mut InstrCtx, out: &mut Vec<u8>)
         (0, elem_idx, &args[1..])
     };
     encode_instr_list(operands, icx, out)?;
-    out.push(0xFC);
-    out.push(0x0C);
+    out.extend(MiscOp::TableInit.bytes());
     out.extend(wasm_leb128::encode_unsigned(elem_idx as u64));
     out.extend(wasm_leb128::encode_unsigned(table_idx as u64));
     Ok(())
@@ -4314,8 +4279,7 @@ fn encode_table_copy_flat(args: &[SExpr], icx: &mut InstrCtx, out: &mut Vec<u8>)
         _ => (0, 0, args),
     };
     encode_instr_list(operands, icx, out)?;
-    out.push(0xFC);
-    out.push(0x0E);
+    out.extend(MiscOp::TableCopy.bytes());
     out.extend(wasm_leb128::encode_unsigned(dst_table_idx as u64));
     out.extend(wasm_leb128::encode_unsigned(src_table_idx as u64));
     Ok(())
@@ -4328,8 +4292,7 @@ fn encode_table_copy_flat(args: &[SExpr], icx: &mut InstrCtx, out: &mut Vec<u8>)
 #[inline(never)]
 fn encode_elem_drop_flat(args: &[SExpr], icx: &mut InstrCtx, out: &mut Vec<u8>) -> Result<(), WastParseError> {
     let elem_idx = resolve_idx(&icx.module.elem_names, expect_get(args, 0)?, "elem")?;
-    out.push(0xFC);
-    out.push(0x0D);
+    out.extend(MiscOp::ElemDrop.bytes());
     out.extend(wasm_leb128::encode_unsigned(elem_idx as u64));
     Ok(())
 }
@@ -4358,70 +4321,12 @@ fn encode_elem_drop_flat(args: &[SExpr], icx: &mut InstrCtx, out: &mut Vec<u8>) 
 /// `out`); `Ok(false)` if `name` isn't recognized here at all, so the
 /// caller's own dispatch continues.
 ///
-/// ## Sub-opcode numbering: intentionally NOT byte-identical to the real
-/// GC proposal's own table
+/// ## Sub-opcode numbering
 ///
-/// `struct.new` (`0x00`)/`struct.get` (`0x02`)/`struct.set` (`0x04`)
-/// already had REAL runtime semantics in `wasm-execution` before this
-/// slice (the McCarthy Lisp/LANG77 backend's own binary-format-only GC
-/// support, see `wasm-execution::gc`'s module doc comment) -- but the
-/// real spec's own numbering places `struct.get_u` at `0x04` and
-/// `struct.set` at `0x05`, one slot later than this repo's pre-existing,
-/// already-shipped `struct.set = 0x04`. Renumbering `struct.set` to
-/// match the spec would silently reinterpret every byte sequence
-/// `iir-to-wasm`'s `wasm-module-encoder::GcInstruction::StructSet`
-/// already emits (LANG77's own cons-cell mutation) as `struct.get_u`
-/// instead -- a real, silent behavior change to a shipped feature this
-/// slice's own scope has no business touching. Instead, `struct.get_s`/
-/// `struct.get_u` claim the two sub-opcode bytes (`0x03`/`0x05`) this
-/// repo's OWN pre-existing scheme left unused, preserving
-/// `struct.new`/`struct.get`/`struct.set`'s bytes byte-for-byte. Array
-/// sub-opcodes (`0x06`-`0x0F`) had no pre-existing use in this repo at
-/// all, so they DO match the real spec's own numbering exactly -- there
-/// was nothing to preserve compatibility with.
+/// Every instruction here is prefixed with `0xFB`; its sub-opcode comes from
+/// `wasm_opcodes::GcOp`, the table the validator, the executor and the other
+/// writers share. No number is typed in this function.
 ///
-/// ```text
-///   sub   instruction          repo-internal, this slice   real GC spec
-///   0x00  struct.new           (pre-existing, unchanged)   0x00 (matches)
-///   0x01  struct.new_default   NEW                         0x01 (matches)
-///   0x02  struct.get           (pre-existing, unchanged)   0x02 (matches)
-///   0x03  struct.get_s         NEW                         0x03 (matches)
-///   0x04  struct.set           (pre-existing, unchanged)   0x04 is get_u in spec
-///   0x05  struct.get_u         NEW                         0x05 is set in spec
-///   0x06  array.new            NEW                         0x06 (matches)
-///   0x07  array.new_default    NEW                         0x07 (matches)
-///   0x08  array.new_fixed      NEW                         0x08 (matches)
-///   0x0B  array.get            NEW                         0x0B (matches)
-///   0x0C  array.get_s          NEW                         0x0C (matches)
-///   0x0D  array.get_u          NEW                         0x0D (matches)
-///   0x0E  array.set            NEW                         0x0E (matches)
-///   0x0F  array.len            NEW                         0x0F (matches)
-///   0x09  array.new_data       NEW (W38 slice 3)           0x09 (matches)
-///   0x0A  array.new_elem       NEW (W38 slice 5)           0x0A (matches)
-///   0x10  array.fill           NEW (W38 slice 2)           0x10 (matches)
-///   0x11  array.copy           NEW (W38 slice 2)           0x11 (matches)
-///   0x12  array.init_data      NEW (W38 slice 3)           0x12 (matches)
-///   0x13  array.init_elem      NEW (W38 slice 5)           0x13 (matches)
-/// ```
-///
-/// `0x10`/`0x11` (W38 slice 2: `code/specs/
-/// W38-wasm-gc-array-bulk-ops.md`) sit immediately after `array.len`
-/// (`0x0F`) -- real, spec-text-fetched sub-opcode values, cross-checked
-/// against the real GC proposal's own binary grammar page independently
-/// of any single automated fetch (see that spec's own "Real spec text"
-/// section for the corroboration method). `0x09`/`0x0A` fill the two
-/// remaining gaps in the `0x06`-`0x0F` array-allocation block
-/// (immediately after `array.new_fixed`, `0x08`); `0x12`/`0x13` (W38
-/// slices 3/5) sit immediately after `array.copy` (`0x11`) and before
-/// `ref.test`/`ref.test null` (`0x14`/`0x15`) -- all real, spec-text-
-/// fetched values, same corroboration method as `0x10`/`0x11`.
-///
-/// This is safe PURELY because this repo's `0xFB`-prefixed bytecode never
-/// round-trips through anything OUTSIDE this crate's own text parser +
-/// `wasm-execution`'s own decoder (the WASM conformance pipeline never
-/// encodes to real binary for a plain `(module ...)` script directive --
-/// see `wasm-conformance`'s own pipeline doc comment) -- there is no
-/// external tool this byte-level deviation could ever desync from.
 /// `array.new_elem`/`array.init_elem` (W38 slice 5) are the ELEMENT-
 /// segment-sourced pair, built on slice 4's `Element::item_exprs`/
 /// `WasmExecutionContext::element_values` three-layer fix (Correction 2) --
@@ -4516,8 +4421,8 @@ fn encode_struct_new(name: &str, args: &[SExpr], icx: &mut InstrCtx, out: &mut V
     let ty_expr = args.first().ok_or(WastParseError::UnexpectedEof)?;
     let type_idx = resolve_idx(&icx.module.type_names, ty_expr, "type")?;
     encode_instr_list(&args[1..], icx, out)?;
-    out.push(0xFB);
-    out.push(if name == "struct.new" { 0x00 } else { 0x01 });
+    let op = if name == "struct.new" { GcOp::StructNew } else { GcOp::StructNewDefault };
+    out.extend(op.bytes());
     out.extend(wasm_leb128::encode_unsigned(type_idx as u64));
     Ok(())
 }
@@ -4549,13 +4454,13 @@ fn encode_struct_get_set(name: &str, args: &[SExpr], icx: &mut InstrCtx, out: &m
         }
     };
     encode_instr_list(&args[2..], icx, out)?;
-    out.push(0xFB);
-    out.push(match name {
-        "struct.get" => 0x02,
-        "struct.get_s" => 0x03,
-        "struct.get_u" => 0x05,
-        _ => 0x04, // struct.set
-    });
+    let op = match name {
+        "struct.get" => GcOp::StructGet,
+        "struct.get_s" => GcOp::StructGetS,
+        "struct.get_u" => GcOp::StructGetU,
+        _ => GcOp::StructSet,
+    };
+    out.extend(op.bytes());
     out.extend(wasm_leb128::encode_unsigned(type_idx as u64));
     out.extend(wasm_leb128::encode_unsigned(field_idx as u64));
     Ok(())
@@ -4567,8 +4472,8 @@ fn encode_array_new(name: &str, args: &[SExpr], icx: &mut InstrCtx, out: &mut Ve
     let ty_expr = args.first().ok_or(WastParseError::UnexpectedEof)?;
     let type_idx = resolve_idx(&icx.module.type_names, ty_expr, "type")?;
     encode_instr_list(&args[1..], icx, out)?;
-    out.push(0xFB);
-    out.push(if name == "array.new" { 0x06 } else { 0x07 });
+    let op = if name == "array.new" { GcOp::ArrayNew } else { GcOp::ArrayNewDefault };
+    out.extend(op.bytes());
     out.extend(wasm_leb128::encode_unsigned(type_idx as u64));
     Ok(())
 }
@@ -4590,8 +4495,7 @@ fn encode_array_new_fixed(args: &[SExpr], icx: &mut InstrCtx, out: &mut Vec<u8>)
         .and_then(|s| s.parse().ok())
         .ok_or_else(|| WastParseError::UnexpectedToken { pos: count_expr.pos(), found: "".to_string(), expected: "a literal element count" })?;
     encode_instr_list(&args[2..], icx, out)?;
-    out.push(0xFB);
-    out.push(0x08);
+    out.extend(GcOp::ArrayNewFixed.bytes());
     out.extend(wasm_leb128::encode_unsigned(type_idx as u64));
     out.extend(wasm_leb128::encode_unsigned(count as u64));
     Ok(())
@@ -4604,13 +4508,13 @@ fn encode_array_get_set(name: &str, args: &[SExpr], icx: &mut InstrCtx, out: &mu
     let ty_expr = args.first().ok_or(WastParseError::UnexpectedEof)?;
     let type_idx = resolve_idx(&icx.module.type_names, ty_expr, "type")?;
     encode_instr_list(&args[1..], icx, out)?;
-    out.push(0xFB);
-    out.push(match name {
-        "array.get" => 0x0B,
-        "array.get_s" => 0x0C,
-        "array.get_u" => 0x0D,
-        _ => 0x0E, // array.set
-    });
+    let op = match name {
+        "array.get" => GcOp::ArrayGet,
+        "array.get_s" => GcOp::ArrayGetS,
+        "array.get_u" => GcOp::ArrayGetU,
+        _ => GcOp::ArraySet,
+    };
+    out.extend(op.bytes());
     out.extend(wasm_leb128::encode_unsigned(type_idx as u64));
     Ok(())
 }
@@ -4623,8 +4527,7 @@ fn encode_array_get_set(name: &str, args: &[SExpr], icx: &mut InstrCtx, out: &mu
 /// concrete one).
 fn encode_array_len(args: &[SExpr], icx: &mut InstrCtx, out: &mut Vec<u8>) -> Result<(), WastParseError> {
     encode_instr_list(args, icx, out)?;
-    out.push(0xFB);
-    out.push(0x0F);
+    out.extend(GcOp::ArrayLen.bytes());
     Ok(())
 }
 
@@ -4644,8 +4547,7 @@ fn encode_array_fill(args: &[SExpr], icx: &mut InstrCtx, out: &mut Vec<u8>) -> R
     let ty_expr = args.first().ok_or(WastParseError::UnexpectedEof)?;
     let type_idx = resolve_idx(&icx.module.type_names, ty_expr, "type")?;
     encode_instr_list(&args[1..], icx, out)?;
-    out.push(0xFB);
-    out.push(0x10);
+    out.extend(GcOp::ArrayFill.bytes());
     out.extend(wasm_leb128::encode_unsigned(type_idx as u64));
     Ok(())
 }
@@ -4671,8 +4573,7 @@ fn encode_array_copy(args: &[SExpr], icx: &mut InstrCtx, out: &mut Vec<u8>) -> R
     let src_expr = args.get(1).ok_or(WastParseError::UnexpectedEof)?;
     let src_idx = resolve_idx(&icx.module.type_names, src_expr, "type")?;
     encode_instr_list(&args[2..], icx, out)?;
-    out.push(0xFB);
-    out.push(0x11);
+    out.extend(GcOp::ArrayCopy.bytes());
     out.extend(wasm_leb128::encode_unsigned(dest_idx as u64));
     out.extend(wasm_leb128::encode_unsigned(src_idx as u64));
     Ok(())
@@ -4761,13 +4662,13 @@ fn encode_array_segment_sourced(name: &str, args: &[SExpr], icx: &mut InstrCtx, 
         resolve_idx(&icx.module.elem_names, segment_expr, "elem")?
     };
     encode_instr_list(&args[2..], icx, out)?;
-    out.push(0xFB);
-    out.push(match name {
-        "array.new_data" => 0x09,
-        "array.new_elem" => 0x0A,
-        "array.init_elem" => 0x13,
-        _ => 0x12, // "array.init_data"
-    });
+    let op = match name {
+        "array.new_data" => GcOp::ArrayNewData,
+        "array.new_elem" => GcOp::ArrayNewElem,
+        "array.init_elem" => GcOp::ArrayInitElem,
+        _ => GcOp::ArrayInitData,
+    };
+    out.extend(op.bytes());
     out.extend(wasm_leb128::encode_unsigned(type_idx as u64));
     out.extend(wasm_leb128::encode_unsigned(segment_idx as u64));
     Ok(())
@@ -4901,10 +4802,9 @@ fn encode_flat_instr(
     // intercepted here too, before the `get_opcode_by_name` lookup. Its one
     // folded operand recurses through `encode_instr_list` exactly like the
     // default (no-immediate) arm below, just emitting two opcode bytes.
-    if let Some(sub) = trunc_sat_sub_opcode(name) {
+    if let Some(op) = trunc_sat_op(name) {
         encode_instr_list(args, icx, out)?;
-        out.push(0xFC);
-        out.push(sub);
+        out.extend(op.bytes());
         return Ok(());
     }
     // `memory.copy` / `memory.fill` (task #94): see the matching comment in
@@ -4915,8 +4815,7 @@ fn encode_flat_instr(
     // byte(s).
     if name == "memory.copy" {
         encode_instr_list(args, icx, out)?;
-        out.push(0xFC);
-        out.push(0x0A);
+        out.extend(MiscOp::MemoryCopy.bytes());
         out.push(0x00); // destination memory index
         out.push(0x00); // source memory index
         return Ok(());
@@ -4928,8 +4827,7 @@ fn encode_flat_instr(
         // same helper.
         let (memidx, _has_memidx, rest) = resolve_leading_memidx_token(args, icx)?;
         encode_instr_list(rest, icx, out)?;
-        out.push(0xFC);
-        out.push(0x0B);
+        out.extend(MiscOp::MemoryFill.bytes());
         out.extend(wasm_leb128::encode_unsigned(memidx as u64));
         return Ok(());
     }
@@ -4957,8 +4855,7 @@ fn encode_flat_instr(
         };
         encode_instr_list(rest, icx, out)?;
         let idx = resolve_idx(&icx.module.data_names, idx_expr, "data")?;
-        out.push(0xFC);
-        out.push(0x08);
+        out.extend(MiscOp::MemoryInit.bytes());
         out.extend(wasm_leb128::encode_unsigned(idx as u64));
         out.extend(wasm_leb128::encode_unsigned(memidx as u64));
         return Ok(());
@@ -4966,8 +4863,7 @@ fn encode_flat_instr(
     if name == "data.drop" {
         let idx_expr = args.first().ok_or(WastParseError::UnexpectedEof)?;
         let idx = resolve_idx(&icx.module.data_names, idx_expr, "data")?;
-        out.push(0xFC);
-        out.push(0x09);
+        out.extend(MiscOp::DataDrop.bytes());
         out.extend(wasm_leb128::encode_unsigned(idx as u64));
         return Ok(());
     }
@@ -5050,20 +4946,17 @@ fn encode_flat_instr(
     // above) and no immediate.
     if name == "ref.i31" {
         encode_instr_list(args, icx, out)?;
-        out.push(0xFB);
-        out.push(0x1C);
+        out.extend(GcOp::RefI31.bytes());
         return Ok(());
     }
     if name == "i31.get_s" {
         encode_instr_list(args, icx, out)?;
-        out.push(0xFB);
-        out.push(0x1D);
+        out.extend(GcOp::I31GetS.bytes());
         return Ok(());
     }
     if name == "i31.get_u" {
         encode_instr_list(args, icx, out)?;
-        out.push(0xFB);
-        out.push(0x1E);
+        out.extend(GcOp::I31GetU.bytes());
         return Ok(());
     }
     // `any.convert_extern` / `extern.convert_any` (GC proposal, W39 slice
@@ -5087,14 +4980,12 @@ fn encode_flat_instr(
     // `i31.get_s`/`i31.get_u` above) and no immediate at all.
     if name == "any.convert_extern" {
         encode_instr_list(args, icx, out)?;
-        out.push(0xFB);
-        out.push(0x1A);
+        out.extend(GcOp::AnyConvertExtern.bytes());
         return Ok(());
     }
     if name == "extern.convert_any" {
         encode_instr_list(args, icx, out)?;
-        out.push(0xFB);
-        out.push(0x1B);
+        out.extend(GcOp::ExternConvertAny.bytes());
         return Ok(());
     }
     // `ref.test` / `ref.cast` (GC proposal, W33 second slice item 4: `code/
@@ -5147,13 +5038,8 @@ fn encode_flat_instr(
         let ty_expr = args.first().ok_or(WastParseError::UnexpectedEof)?;
         let (immediate, nullable) = parse_gc_reftype_immediate(ty_expr, icx)?;
         encode_instr_list(&args[1..], icx, out)?;
-        out.push(0xFB);
-        out.push(match (name, nullable) {
-            ("ref.test", false) => 0x14,
-            ("ref.test", true) => 0x15,
-            ("ref.cast", false) => 0x16,
-            (_, _) => 0x17, // "ref.cast", nullable
-        });
+        let op = if name == "ref.test" { GcOp::RefTest } else { GcOp::RefCast };
+        out.extend(if nullable { op.nullable() } else { op }.bytes());
         out.extend(immediate);
         return Ok(());
     }
@@ -5192,8 +5078,8 @@ fn encode_flat_instr(
         let (ht2, null2) = parse_gc_reftype_immediate(rt2_expr, icx)?;
         let value_args = if args.len() > 3 { &args[3..] } else { &[] };
         encode_instr_list(value_args, icx, out)?;
-        out.push(0xFB);
-        out.push(if name == "br_on_cast" { 0x18 } else { 0x19 });
+        let op = if name == "br_on_cast" { GcOp::BrOnCast } else { GcOp::BrOnCastFail };
+        out.extend(op.bytes());
         let flags: u8 = (null1 as u8) | ((null2 as u8) << 1);
         out.push(flags);
         let depth = icx.resolve_label(label_expr)?;
@@ -6661,7 +6547,7 @@ mod tests {
         // (task #94) must still encode its memory-index byte as 0.
         let m = parse_module(r#"(module (memory 1) (func (memory.fill (i32.const 0) (i32.const 7) (i32.const 4))))"#).unwrap();
         // i32.const 0; i32.const 7; i32.const 4; memory.fill memidx=0; end
-        assert_eq!(code_of(&m, 0), &[0x41, 0x00, 0x41, 0x07, 0x41, 0x04, 0xFC, 0x0B, 0x00, 0x0B]);
+        assert_eq!(code_of(&m, 0), &[0x41, 0x00, 0x41, 0x07, 0x41, 0x04, 0xFC, MiscOp::MemoryFill as u8, 0x00, 0x0B]);
     }
 
     #[test]
@@ -6677,7 +6563,7 @@ mod tests {
         )
         .unwrap();
         // i32.const 0; i32.const 7; i32.const 4; memory.fill memidx=1; end
-        assert_eq!(code_of(&m, 0), &[0x41, 0x00, 0x41, 0x07, 0x41, 0x04, 0xFC, 0x0B, 0x01, 0x0B]);
+        assert_eq!(code_of(&m, 0), &[0x41, 0x00, 0x41, 0x07, 0x41, 0x04, 0xFC, MiscOp::MemoryFill as u8, 0x01, 0x0B]);
     }
 
     #[test]
@@ -6691,7 +6577,7 @@ mod tests {
         )
         .unwrap();
         // i32.const 0; i32.const 0; i32.const 2; memory.init dataidx=0 memidx=0; end
-        assert_eq!(code_of(&m, 0), &[0x41, 0x00, 0x41, 0x00, 0x41, 0x02, 0xFC, 0x08, 0x00, 0x00, 0x0B]);
+        assert_eq!(code_of(&m, 0), &[0x41, 0x00, 0x41, 0x00, 0x41, 0x02, 0xFC, MiscOp::MemoryInit as u8, 0x00, 0x00, 0x0B]);
     }
 
     #[test]
@@ -6710,7 +6596,7 @@ mod tests {
         )
         .unwrap();
         // i32.const 0; i32.const 0; i32.const 2; memory.init dataidx=0 memidx=1; end
-        assert_eq!(code_of(&m, 0), &[0x41, 0x00, 0x41, 0x00, 0x41, 0x02, 0xFC, 0x08, 0x00, 0x01, 0x0B]);
+        assert_eq!(code_of(&m, 0), &[0x41, 0x00, 0x41, 0x00, 0x41, 0x02, 0xFC, MiscOp::MemoryInit as u8, 0x00, 0x01, 0x0B]);
     }
 
     #[test]
@@ -7176,10 +7062,10 @@ mod tests {
         // this crate's `desugar`-adjacent interception in `encode_stream_instr`/
         // `encode_flat_instr` must emit the real `0xFC <sub>` bytes.
         let flat = parse_module("(module (func (param f32) (result i32) local.get 0 i32.trunc_sat_f32_s))").unwrap();
-        assert_eq!(code_of(&flat, 0), &[0x20, 0x00, 0xFC, 0x00, 0x0B]);
+        assert_eq!(code_of(&flat, 0), &[0x20, 0x00, 0xFC, MiscOp::I32TruncSatF32S as u8, 0x0B]);
 
         let folded = parse_module("(module (func (param f64) (result i64) (i64.trunc_sat_f64_u (local.get 0))))").unwrap();
-        assert_eq!(code_of(&folded, 0), &[0x20, 0x00, 0xFC, 0x07, 0x0B]);
+        assert_eq!(code_of(&folded, 0), &[0x20, 0x00, 0xFC, MiscOp::I64TruncSatF64U as u8, 0x0B]);
     }
 
     #[test]
@@ -7194,7 +7080,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             code_of(&flat, 0),
-            &[0x41, 0x00, 0x41, 0x01, 0x41, 0x02, 0xFC, 0x0A, 0x00, 0x00, 0x0B]
+            &[0x41, 0x00, 0x41, 0x01, 0x41, 0x02, 0xFC, MiscOp::MemoryCopy as u8, 0x00, 0x00, 0x0B]
         );
 
         let folded = parse_module(
@@ -7203,7 +7089,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             code_of(&folded, 0),
-            &[0x41, 0x00, 0x41, 0x01, 0x41, 0x02, 0xFC, 0x0A, 0x00, 0x00, 0x0B]
+            &[0x41, 0x00, 0x41, 0x01, 0x41, 0x02, 0xFC, MiscOp::MemoryCopy as u8, 0x00, 0x00, 0x0B]
         );
 
         let flat_fill = parse_module(
@@ -7212,7 +7098,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             code_of(&flat_fill, 0),
-            &[0x41, 0x00, 0x41, 0xAA, 0x01, 0x41, 0x05, 0xFC, 0x0B, 0x00, 0x0B]
+            &[0x41, 0x00, 0x41, 0xAA, 0x01, 0x41, 0x05, 0xFC, MiscOp::MemoryFill as u8, 0x00, 0x0B]
         );
 
         let folded_fill = parse_module(
@@ -7221,7 +7107,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             code_of(&folded_fill, 0),
-            &[0x41, 0x00, 0x41, 0xAA, 0x01, 0x41, 0x05, 0xFC, 0x0B, 0x00, 0x0B]
+            &[0x41, 0x00, 0x41, 0xAA, 0x01, 0x41, 0x05, 0xFC, MiscOp::MemoryFill as u8, 0x00, 0x0B]
         );
     }
 
@@ -7239,7 +7125,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             code_of(&flat, 0),
-            &[0x41, 0x00, 0x41, 0x00, 0x41, 0x02, 0xFC, 0x08, 0x00, 0x00, 0x0B]
+            &[0x41, 0x00, 0x41, 0x00, 0x41, 0x02, 0xFC, MiscOp::MemoryInit as u8, 0x00, 0x00, 0x0B]
         );
 
         let folded = parse_module(
@@ -7248,14 +7134,14 @@ mod tests {
         .unwrap();
         assert_eq!(
             code_of(&folded, 0),
-            &[0x41, 0x00, 0x41, 0x00, 0x41, 0x02, 0xFC, 0x08, 0x00, 0x00, 0x0B]
+            &[0x41, 0x00, 0x41, 0x00, 0x41, 0x02, 0xFC, MiscOp::MemoryInit as u8, 0x00, 0x00, 0x0B]
         );
 
         let flat_drop = parse_module(r#"(module (data $d "hi") (func data.drop $d))"#).unwrap();
-        assert_eq!(code_of(&flat_drop, 0), &[0xFC, 0x09, 0x00, 0x0B]);
+        assert_eq!(code_of(&flat_drop, 0), &[0xFC, MiscOp::DataDrop as u8, 0x00, 0x0B]);
 
         let folded_drop = parse_module(r#"(module (data $d "hi") (func (data.drop $d)))"#).unwrap();
-        assert_eq!(code_of(&folded_drop, 0), &[0xFC, 0x09, 0x00, 0x0B]);
+        assert_eq!(code_of(&folded_drop, 0), &[0xFC, MiscOp::DataDrop as u8, 0x00, 0x0B]);
     }
 
     /// Task #97: an ACTIVE element segment with an explicit table and a
@@ -7361,7 +7247,7 @@ mod tests {
                 0x41, 0x01, // i32.const 1 (dest)
                 0x41, 0x00, // i32.const 0 (src)
                 0x41, 0x04, // i32.const 4 (len)
-                0xFC, 0x0C, 0x00, 0x00, // table.init elemidx=0 tableidx=0
+                0xFC, MiscOp::TableInit as u8, 0x00, 0x00, // table.init elemidx=0 tableidx=0
                 0x0B,
             ]
         );
@@ -7378,7 +7264,7 @@ mod tests {
                 0x41, 20, // i32.const 20 (dest)
                 0x41, 15, // i32.const 15 (src)
                 0x41, 5, // i32.const 5 (len)
-                0xFC, 0x0E, 0x01, 0x00, // table.copy dst=1 src=0
+                0xFC, MiscOp::TableCopy as u8, 0x01, 0x00, // table.copy dst=1 src=0
                 0x0B,
             ]
         );
@@ -7387,7 +7273,7 @@ mod tests {
             r#"(module (func) (elem $e (i32.const 0) func 0) (func (elem.drop $e)))"#,
         )
         .unwrap();
-        assert_eq!(code_of(&drop, 1), &[0xFC, 0x0D, 0x00, 0x0B]);
+        assert_eq!(code_of(&drop, 1), &[0xFC, MiscOp::ElemDrop as u8, 0x00, 0x0B]);
     }
 
     /// W36 ("Correction to Addendum 2"): `table.copy` with ZERO leading
@@ -7414,7 +7300,7 @@ mod tests {
                 0x20, 0x00, // local.get $a
                 0x20, 0x01, // local.get $b
                 0x20, 0x02, // local.get $c
-                0xFC, 0x0E, 0x00, 0x00, // table.copy dst=0 src=0
+                0xFC, MiscOp::TableCopy as u8, 0x00, 0x00, // table.copy dst=0 src=0
                 0x0B,
             ]
         );
@@ -7437,7 +7323,7 @@ mod tests {
                 0x41, 20, // i32.const 20 (dest)
                 0x41, 15, // i32.const 15 (src)
                 0x41, 5, // i32.const 5 (len)
-                0xFC, 0x0E, 0x01, 0x00, // table.copy dst=1 src=0
+                0xFC, MiscOp::TableCopy as u8, 0x01, 0x00, // table.copy dst=1 src=0
                 0x0B,
             ]
         );
@@ -7468,7 +7354,7 @@ mod tests {
                 0x41, 0x01, // i32.const 1 (dest)
                 0x41, 0x00, // i32.const 0 (src)
                 0x41, 0x04, // i32.const 4 (len)
-                0xFC, 0x0C, 0x00, 0x00, // table.init elemidx=0 tableidx=0
+                0xFC, MiscOp::TableInit as u8, 0x00, 0x00, // table.init elemidx=0 tableidx=0
                 0x0B,
             ]
         );
@@ -7491,7 +7377,7 @@ mod tests {
                 0x41, 0x01, // i32.const 1 (dest)
                 0x41, 0x00, // i32.const 0 (src)
                 0x41, 0x04, // i32.const 4 (len)
-                0xFC, 0x0C, 0x00, 0x00, // table.init elemidx=0 tableidx=0
+                0xFC, MiscOp::TableInit as u8, 0x00, 0x00, // table.init elemidx=0 tableidx=0
                 0x0B,
             ]
         );
@@ -7503,13 +7389,13 @@ mod tests {
     #[test]
     fn table_size_folded_form_resolves_a_named_table_index_or_defaults_to_zero() {
         let default_idx = parse_module(r#"(module (table $t 1 funcref) (func (result i32) (table.size)))"#).unwrap();
-        assert_eq!(code_of(&default_idx, 0), &[0xFC, 0x10, 0x00, 0x0B]);
+        assert_eq!(code_of(&default_idx, 0), &[0xFC, MiscOp::TableSize as u8, 0x00, 0x0B]);
 
         let explicit_idx = parse_module(
             r#"(module (table $t0 1 funcref) (table $t1 1 funcref) (func (result i32) (table.size $t1)))"#,
         )
         .unwrap();
-        assert_eq!(code_of(&explicit_idx, 0), &[0xFC, 0x10, 0x01, 0x0B]);
+        assert_eq!(code_of(&explicit_idx, 0), &[0xFC, MiscOp::TableSize as u8, 0x01, 0x0B]);
     }
 
     /// Task #98: `table.grow`'s folded form encodes its two operands
@@ -7524,7 +7410,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             code_of(&m, 0),
-            &[0xD0, 0x70, /* ref.null func */ 0x41, 0x02, /* i32.const 2 */ 0xFC, 0x0F, 0x01, 0x0B]
+            &[0xD0, 0x70, /* ref.null func */ 0x41, 0x02, /* i32.const 2 */ 0xFC, MiscOp::TableGrow as u8, 0x01, 0x0B]
         );
     }
 
@@ -7544,7 +7430,7 @@ mod tests {
                 0x41, 0x01, // i32.const 1
                 0xD0, 0x70, // ref.null func
                 0x41, 0x02, // i32.const 2
-                0xFC, 0x11, 0x00, 0x0B
+                0xFC, MiscOp::TableFill as u8, 0x00, 0x0B
             ]
         );
     }
@@ -7556,25 +7442,25 @@ mod tests {
     #[test]
     fn table_grow_size_fill_flat_form_always_defaults_to_table_zero() {
         let m = parse_module(r#"(module (table $t 1 funcref) (func (result i32) table.size))"#).unwrap();
-        assert_eq!(code_of(&m, 0), &[0xFC, 0x10, 0x00, 0x0B]);
+        assert_eq!(code_of(&m, 0), &[0xFC, MiscOp::TableSize as u8, 0x00, 0x0B]);
     }
 
     #[test]
     fn all_eight_trunc_sat_names_map_to_the_spec_assigned_sub_opcode() {
         let expected = [
-            ("i32.trunc_sat_f32_s", 0x00u8),
-            ("i32.trunc_sat_f32_u", 0x01),
-            ("i32.trunc_sat_f64_s", 0x02),
-            ("i32.trunc_sat_f64_u", 0x03),
-            ("i64.trunc_sat_f32_s", 0x04),
-            ("i64.trunc_sat_f32_u", 0x05),
-            ("i64.trunc_sat_f64_s", 0x06),
-            ("i64.trunc_sat_f64_u", 0x07),
+            ("i32.trunc_sat_f32_s", MiscOp::I32TruncSatF32S),
+            ("i32.trunc_sat_f32_u", MiscOp::I32TruncSatF32U),
+            ("i32.trunc_sat_f64_s", MiscOp::I32TruncSatF64S),
+            ("i32.trunc_sat_f64_u", MiscOp::I32TruncSatF64U),
+            ("i64.trunc_sat_f32_s", MiscOp::I64TruncSatF32S),
+            ("i64.trunc_sat_f32_u", MiscOp::I64TruncSatF32U),
+            ("i64.trunc_sat_f64_s", MiscOp::I64TruncSatF64S),
+            ("i64.trunc_sat_f64_u", MiscOp::I64TruncSatF64U),
         ];
-        for (name, sub) in expected {
-            assert_eq!(trunc_sat_sub_opcode(name), Some(sub), "{name}");
+        for (name, op) in expected {
+            assert_eq!(trunc_sat_op(name), Some(op), "{name}");
         }
-        assert_eq!(trunc_sat_sub_opcode("i32.trunc_f32_s"), None, "the TRAPPING variant must not match");
+        assert_eq!(trunc_sat_op("i32.trunc_f32_s"), None, "the TRAPPING variant must not match");
     }
 
     #[test]
@@ -8780,10 +8666,10 @@ mod tests {
                )"#,
         )
         .unwrap();
-        assert_eq!(code_of(&m, 0), &[0xFB, 0x01, 0x00, 0x0B], "struct.new_default $vec (type 0)");
+        assert_eq!(code_of(&m, 0), &[0xFB, GcOp::StructNewDefault as u8, 0x00, 0x0B], "struct.new_default $vec (type 0)");
         assert_eq!(
             code_of(&m, 1),
-            &[0x43, 0, 0, 128, 63, 0x43, 0, 0, 0, 64, 0x43, 0, 0, 64, 64, 0xFB, 0x00, 0x00, 0x0B],
+            &[0x43, 0, 0, 128, 63, 0x43, 0, 0, 0, 64, 0x43, 0, 0, 64, 64, 0xFB, GcOp::StructNew as u8, 0x00, 0x0B],
             "operands pushed before struct.new's own opcode+type-index"
         );
     }
@@ -8801,11 +8687,11 @@ mod tests {
                )"#,
         )
         .unwrap();
-        assert_eq!(code_of(&m, 0), &[0x20, 0x00, 0xFB, 0x02, 0x00, 0x00, 0x0B], "struct.get by numeric type+field");
-        assert_eq!(code_of(&m, 1), &[0x20, 0x00, 0xFB, 0x02, 0x00, 0x01, 0x0B], "struct.get by $name resolves 'y' to field 1");
-        assert_eq!(code_of(&m, 2), &[0x20, 0x00, 0xFB, 0x03, 0x00, 0x00, 0x0B], "struct.get_s -> sub-opcode 0x03");
-        assert_eq!(code_of(&m, 3), &[0x20, 0x00, 0xFB, 0x05, 0x00, 0x00, 0x0B], "struct.get_u -> sub-opcode 0x05 (this repo's own numbering, see the encoder's doc comment)");
-        assert_eq!(code_of(&m, 4), &[0x20, 0x00, 0x20, 0x01, 0xFB, 0x04, 0x00, 0x01, 0x0B], "struct.set stays at its pre-existing 0x04, unchanged");
+        assert_eq!(code_of(&m, 0), &[0x20, 0x00, 0xFB, GcOp::StructGet as u8, 0x00, 0x00, 0x0B], "struct.get by numeric type+field");
+        assert_eq!(code_of(&m, 1), &[0x20, 0x00, 0xFB, GcOp::StructGet as u8, 0x00, 0x01, 0x0B], "struct.get by $name resolves 'y' to field 1");
+        assert_eq!(code_of(&m, 2), &[0x20, 0x00, 0xFB, GcOp::StructGetS as u8, 0x00, 0x00, 0x0B], "struct.get_s");
+        assert_eq!(code_of(&m, 3), &[0x20, 0x00, 0xFB, GcOp::StructGetU as u8, 0x00, 0x00, 0x0B], "struct.get_u");
+        assert_eq!(code_of(&m, 4), &[0x20, 0x00, 0x20, 0x01, 0xFB, GcOp::StructSet as u8, 0x00, 0x01, 0x0B], "struct.set");
     }
 
     #[test]
@@ -8833,13 +8719,13 @@ mod tests {
         .unwrap();
         assert_eq!(
             code_of(&m, 0),
-            &[0x43, 0, 0, 128, 63, 0x41, 3, 0xFB, 0x06, 0x00, 0x0B],
+            &[0x43, 0, 0, 128, 63, 0x41, 3, 0xFB, GcOp::ArrayNew as u8, 0x00, 0x0B],
             "array.new: value then length, then 0xFB 0x06 <type_idx>"
         );
-        assert_eq!(code_of(&m, 1), &[0x41, 3, 0xFB, 0x07, 0x00, 0x0B], "array.new_default: length, then 0xFB 0x07 <type_idx>");
+        assert_eq!(code_of(&m, 1), &[0x41, 3, 0xFB, GcOp::ArrayNewDefault as u8, 0x00, 0x0B], "array.new_default: length, then 0xFB 0x07 <type_idx>");
         assert_eq!(
             code_of(&m, 2),
-            &[0x43, 0, 0, 128, 63, 0x43, 0, 0, 0, 64, 0xFB, 0x08, 0x00, 0x02, 0x0B],
+            &[0x43, 0, 0, 128, 63, 0x43, 0, 0, 0, 64, 0xFB, GcOp::ArrayNewFixed as u8, 0x00, 0x02, 0x0B],
             "array.new_fixed: N operands, then 0xFB 0x08 <type_idx> <count>"
         );
     }
@@ -8859,11 +8745,11 @@ mod tests {
                )"#,
         )
         .unwrap();
-        assert_eq!(code_of(&m, 0), &[0x20, 0x00, 0x20, 0x01, 0xFB, 0x0B, 0x00, 0x0B], "array.get");
-        assert_eq!(code_of(&m, 1), &[0x20, 0x00, 0x20, 0x01, 0xFB, 0x0C, 0x01, 0x0B], "array.get_s (type 1 = $bvec)");
-        assert_eq!(code_of(&m, 2), &[0x20, 0x00, 0x20, 0x01, 0xFB, 0x0D, 0x01, 0x0B], "array.get_u");
-        assert_eq!(code_of(&m, 3), &[0x20, 0x00, 0x20, 0x01, 0x20, 0x02, 0xFB, 0x0E, 0x02, 0x0B], "array.set (type 2 = $mvec)");
-        assert_eq!(code_of(&m, 4), &[0x20, 0x00, 0xFB, 0x0F, 0x0B], "array.len takes NO type immediate");
+        assert_eq!(code_of(&m, 0), &[0x20, 0x00, 0x20, 0x01, 0xFB, GcOp::ArrayGet as u8, 0x00, 0x0B], "array.get");
+        assert_eq!(code_of(&m, 1), &[0x20, 0x00, 0x20, 0x01, 0xFB, GcOp::ArrayGetS as u8, 0x01, 0x0B], "array.get_s (type 1 = $bvec)");
+        assert_eq!(code_of(&m, 2), &[0x20, 0x00, 0x20, 0x01, 0xFB, GcOp::ArrayGetU as u8, 0x01, 0x0B], "array.get_u");
+        assert_eq!(code_of(&m, 3), &[0x20, 0x00, 0x20, 0x01, 0x20, 0x02, 0xFB, GcOp::ArraySet as u8, 0x02, 0x0B], "array.set (type 2 = $mvec)");
+        assert_eq!(code_of(&m, 4), &[0x20, 0x00, 0xFB, GcOp::ArrayLen as u8, 0x0B], "array.len takes NO type immediate");
     }
 
     /// W38 slice 2 (`code/specs/W38-wasm-gc-array-bulk-ops.md`): mirrors
@@ -8884,12 +8770,12 @@ mod tests {
         .unwrap();
         assert_eq!(
             code_of(&m, 0),
-            &[0x20, 0x00, 0x20, 0x01, 0x20, 0x02, 0x20, 0x03, 0xFB, 0x10, 0x00, 0x0B],
+            &[0x20, 0x00, 0x20, 0x01, 0x20, 0x02, 0x20, 0x03, 0xFB, GcOp::ArrayFill as u8, 0x00, 0x0B],
             "array.fill: arrayref, offset, value, count, then 0xFB 0x10 <type_idx>"
         );
         assert_eq!(
             code_of(&m, 1),
-            &[0x20, 0x00, 0x20, 0x01, 0x20, 0x02, 0x20, 0x03, 0x20, 0x04, 0xFB, 0x11, 0x00, 0x01, 0x0B],
+            &[0x20, 0x00, 0x20, 0x01, 0x20, 0x02, 0x20, 0x03, 0x20, 0x04, 0xFB, GcOp::ArrayCopy as u8, 0x00, 0x01, 0x0B],
             "array.copy: dest_ref, d, src_ref, s, n, then 0xFB 0x11 <dest_type_idx> <src_type_idx>"
         );
     }
@@ -8911,12 +8797,12 @@ mod tests {
         .unwrap();
         assert_eq!(
             code_of(&m, 0),
-            &[0x20, 0x00, 0x20, 0x01, 0xFB, 0x09, 0x00, 0x00, 0x0B],
+            &[0x20, 0x00, 0x20, 0x01, 0xFB, GcOp::ArrayNewData as u8, 0x00, 0x00, 0x0B],
             "array.new_data: s, n, then 0xFB 0x09 <type_idx> <data_idx>"
         );
         assert_eq!(
             code_of(&m, 1),
-            &[0x20, 0x00, 0x20, 0x01, 0x20, 0x02, 0x20, 0x03, 0xFB, 0x12, 0x00, 0x00, 0x0B],
+            &[0x20, 0x00, 0x20, 0x01, 0x20, 0x02, 0x20, 0x03, 0xFB, GcOp::ArrayInitData as u8, 0x00, 0x00, 0x0B],
             "array.init_data: arrayref, d, s, n, then 0xFB 0x12 <type_idx> <data_idx>"
         );
     }
@@ -9147,10 +9033,10 @@ mod tests {
                (func (param i32) (result i32) local.get 0 ref.i31 i31.get_u))",
         )
         .unwrap();
-        assert_eq!(code_of(&folded, 0), &[0x20, 0x00, 0xFB, 0x1C, 0xFB, 0x1D, 0x0B]);
-        assert_eq!(code_of(&folded, 1), &[0x20, 0x00, 0xFB, 0x1C, 0xFB, 0x1E, 0x0B]);
-        assert_eq!(code_of(&flat, 0), &[0x20, 0x00, 0xFB, 0x1C, 0xFB, 0x1D, 0x0B]);
-        assert_eq!(code_of(&flat, 1), &[0x20, 0x00, 0xFB, 0x1C, 0xFB, 0x1E, 0x0B]);
+        assert_eq!(code_of(&folded, 0), &[0x20, 0x00, 0xFB, GcOp::RefI31 as u8, 0xFB, GcOp::I31GetS as u8, 0x0B]);
+        assert_eq!(code_of(&folded, 1), &[0x20, 0x00, 0xFB, GcOp::RefI31 as u8, 0xFB, GcOp::I31GetU as u8, 0x0B]);
+        assert_eq!(code_of(&flat, 0), &[0x20, 0x00, 0xFB, GcOp::RefI31 as u8, 0xFB, GcOp::I31GetS as u8, 0x0B]);
+        assert_eq!(code_of(&flat, 1), &[0x20, 0x00, 0xFB, GcOp::RefI31 as u8, 0xFB, GcOp::I31GetU as u8, 0x0B]);
     }
 
     #[test]
@@ -9177,7 +9063,7 @@ mod tests {
     fn ref_null_i31_encodes_heap_type_byte_0x6c() {
         let m = parse_module("(module (func (result i32) (i31.get_u (ref.null i31))))").unwrap();
         // ref.null (0xD0) heap_type=0x6C (i31); i31.get_u (0xFB 0x1E); end.
-        assert_eq!(code_of(&m, 0), &[0xD0, 0x6C, 0xFB, 0x1E, 0x0B]);
+        assert_eq!(code_of(&m, 0), &[0xD0, 0x6C, 0xFB, GcOp::I31GetU as u8, 0x0B]);
     }
 
     // ── W21 (exceptions proposal): tag / throw / try_table ──────────────

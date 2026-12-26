@@ -31,6 +31,7 @@
 use std::fmt;
 
 use wasm_leb128::encode_unsigned;
+use wasm_opcodes::GcOp;
 use wasm_types::{
     CustomSection, DataSegment, Element, Export, ExternalKind, FieldType, FuncType, FunctionBody,
     Global, GlobalType, Import, ImportTypeInfo, Limits, MemoryType, StructType, TableType,
@@ -651,14 +652,14 @@ fn encode_field_type(ft: &FieldType) -> Vec<u8> {
 ///
 /// let mut code: Vec<u8> = Vec::new();
 /// encode_gc_instruction(&mut code, &GcInstruction::StructNew(0));
-/// // code is now [0xFB, 0x00, 0x00]
+/// // code is now GcOp::StructNew.bytes(), then the type index 0
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GcInstruction {
     /// `struct.new $type_idx` — allocate a new struct, filling fields from
     /// the stack in declaration order (field 0 is deepest, last field on top).
     ///
-    /// Encoding: `0xFB 0x00 <type_idx: LEB128>`
+    /// Encoding: `0xFB <sub-opcode> <type_idx: LEB128>`
     ///
     /// Stack effect: `[field_0_type, ..., field_n_type] → [(ref $T)]`
     ///
@@ -673,7 +674,7 @@ pub enum GcInstruction {
     /// `struct.get $type $field_idx` — load the value of field `field_idx`
     /// from a struct reference.
     ///
-    /// Encoding: `0xFB 0x02 <type_idx: LEB128> <field_idx: LEB128>`
+    /// Encoding: `0xFB <sub-opcode> <type_idx: LEB128> <field_idx: LEB128>`
     ///
     /// Stack effect: `[(ref null $T)] → [field_type]`
     ///
@@ -683,7 +684,7 @@ pub enum GcInstruction {
     /// `struct.set $type $field_idx` — store a value into field `field_idx`
     /// of a struct reference (field must be mutable).
     ///
-    /// Encoding: `0xFB 0x04 <type_idx: LEB128> <field_idx: LEB128>`
+    /// Encoding: `0xFB <sub-opcode> <type_idx: LEB128> <field_idx: LEB128>`
     ///
     /// Stack effect: `[(ref null $T), field_type] → []`
     StructSet(u32, u32),
@@ -714,7 +715,7 @@ pub enum GcInstruction {
 
     /// `i31.new` — box an `i32` value as an `i31ref` (GC integer reference).
     ///
-    /// Encoding: `0xFB 0x1C`
+    /// Encoding: `0xFB <sub-opcode>`
     ///
     /// Stack effect: `[i32] → [i31ref]`
     ///
@@ -725,7 +726,7 @@ pub enum GcInstruction {
 
     /// `i31.get_s` — unbox an `i31ref` to a sign-extended `i32`.
     ///
-    /// Encoding: `0xFB 0x1D`
+    /// Encoding: `0xFB <sub-opcode>`
     ///
     /// Stack effect: `[i31ref] → [i32]`
     I31GetS,
@@ -733,7 +734,7 @@ pub enum GcInstruction {
     /// `ref.test (ref $t)` — test whether a reference is an instance of the
     /// (non-null) concrete type `$t`, pushing an `i32` boolean.
     ///
-    /// Encoding: `0xFB 0x14 <heaptype: s33>`
+    /// Encoding: `0xFB <sub-opcode> <heaptype: s33>`
     ///
     /// Stack effect: `[anyref] → [i32]`
     ///
@@ -745,7 +746,7 @@ pub enum GcInstruction {
     /// `ref.test (ref null $t)` — the **nullable** variant: like [`Self::RefTest`]
     /// but the null reference also matches.
     ///
-    /// Encoding: `0xFB 0x15 <heaptype: s33>`
+    /// Encoding: `0xFB <sub-opcode> <heaptype: s33>`
     ///
     /// Stack effect: `[anyref] → [i32]`
     RefTestNull(u32),
@@ -753,7 +754,7 @@ pub enum GcInstruction {
     /// `ref.cast (ref null ht)` — narrow a reference to the heap type `ht`,
     /// trapping if it is an instance of something else. Null passes.
     ///
-    /// Encoding: `0xFB 0x17 <heaptype: s33>`
+    /// Encoding: `0xFB <sub-opcode> <heaptype: s33>`
     ///
     /// Stack effect: `[(ref null top)] → [(ref null ht)]`, where `top` is the
     /// top of `ht`'s hierarchy (`any` for the GC types).
@@ -765,7 +766,7 @@ pub enum GcInstruction {
 
     /// `any.convert_extern` — convert an `externref` to `anyref`.
     ///
-    /// Encoding: `0xFB 0x1A`
+    /// Encoding: `0xFB <sub-opcode>`
     ///
     /// Used to bring JavaScript objects through the `externref`/`anyref`
     /// boundary when interoperating with the host.
@@ -785,7 +786,8 @@ pub enum GcInstruction {
 ///
 /// let mut code = Vec::new();
 /// encode_gc_instruction(&mut code, &GcInstruction::StructNew(0));
-/// assert_eq!(code, vec![0xFB, 0x00, 0x00]);
+/// let [prefix, sub] = wasm_opcodes::GcOp::StructNew.bytes();
+/// assert_eq!(code, vec![prefix, sub, 0x00]);
 ///
 /// code.clear();
 /// encode_gc_instruction(&mut code, &GcInstruction::RefNull);
@@ -799,36 +801,27 @@ pub fn encode_gc_instruction(code: &mut Vec<u8>, instr: &GcInstruction) {
     match instr {
         // ── struct.new $type_idx ─────────────────────────────────────────────
         //
-        // 0xFB 0x00 <type_idx: LEB128>
-        //
         // Pops all fields from the stack in declaration order (field 0 deepest,
         // last field on top) and constructs a new struct on the GC heap.
         GcInstruction::StructNew(type_idx) => {
-            code.push(0xFB);
-            code.push(0x00);
+            code.extend(GcOp::StructNew.bytes());
             code.extend(encode_unsigned(*type_idx as u64));
         }
 
         // ── struct.get $type $field ──────────────────────────────────────────
         //
-        // 0xFB 0x02 <type_idx: LEB128> <field_idx: LEB128>
-        //
         // Pops a struct reference, pushes the value of field `field_idx`.
         GcInstruction::StructGet(type_idx, field_idx) => {
-            code.push(0xFB);
-            code.push(0x02);
+            code.extend(GcOp::StructGet.bytes());
             code.extend(encode_unsigned(*type_idx as u64));
             code.extend(encode_unsigned(*field_idx as u64));
         }
 
         // ── struct.set $type $field ──────────────────────────────────────────
         //
-        // 0xFB 0x04 <type_idx: LEB128> <field_idx: LEB128>
-        //
         // Pops a value and a struct reference, stores value at field `field_idx`.
         GcInstruction::StructSet(type_idx, field_idx) => {
-            code.push(0xFB);
-            code.push(0x04);
+            code.extend(GcOp::StructSet.bytes());
             code.extend(encode_unsigned(*type_idx as u64));
             code.extend(encode_unsigned(*field_idx as u64));
         }
@@ -856,63 +849,45 @@ pub fn encode_gc_instruction(code: &mut Vec<u8>, instr: &GcInstruction) {
 
         // ── i31.new ──────────────────────────────────────────────────────────
         //
-        // 0xFB 0x1C
-        //
         // Box an i32 as an i31ref (no allocation).
         GcInstruction::I31New => {
-            code.push(0xFB);
-            code.push(0x1C);
+            code.extend(GcOp::RefI31.bytes());
         }
 
         // ── ref.cast null ht ─────────────────────────────────────────────────
-        //
-        // 0xFB 0x17 <heaptype>
         GcInstruction::RefCastNull(heap) => {
-            code.push(0xFB);
-            code.push(0x17);
+            code.extend(GcOp::RefCastNull.bytes());
             code.extend(heap.encode());
         }
 
         // ── i31.get_s ────────────────────────────────────────────────────────
         //
-        // 0xFB 0x1D
-        //
         // Unbox an i31ref to a sign-extended i32.
         GcInstruction::I31GetS => {
-            code.push(0xFB);
-            code.push(0x1D);
+            code.extend(GcOp::I31GetS.bytes());
         }
 
         // ── ref.test (ref $t) ────────────────────────────────────────────────
         //
-        // 0xFB 0x14 <heaptype: s33>
-        //
         // Test whether a reference is a (non-null) instance of concrete type $t.
         GcInstruction::RefTest(type_idx) => {
-            code.push(0xFB);
-            code.push(0x14);
+            code.extend(GcOp::RefTest.bytes());
             code.extend(HeapType::Concrete(*type_idx).encode());
         }
 
         // ── ref.test (ref null $t) ───────────────────────────────────────────
         //
-        // 0xFB 0x15 <heaptype: s33>
-        //
         // As above, but the null reference also matches.
         GcInstruction::RefTestNull(type_idx) => {
-            code.push(0xFB);
-            code.push(0x15);
+            code.extend(GcOp::RefTestNull.bytes());
             code.extend(HeapType::Concrete(*type_idx).encode());
         }
 
         // ── any.convert_extern ───────────────────────────────────────────────
         //
-        // 0xFB 0x1A
-        //
         // Convert an externref (host object) to anyref (GC-managed).
         GcInstruction::AnyConvertExtern => {
-            code.push(0xFB);
-            code.push(0x1A);
+            code.extend(GcOp::AnyConvertExtern.bytes());
         }
     }
 }
@@ -949,7 +924,7 @@ mod tests {
         let mut code = Vec::new();
         encode_gc_instruction(&mut code, &GcInstruction::RefTest(64));
         encode_gc_instruction(&mut code, &GcInstruction::RefTestNull(110));
-        assert_eq!(code, vec![0xFB, 0x14, 0xC0, 0x00, 0xFB, 0x15, 0xEE, 0x00]);
+        assert_eq!(code, vec![0xFB, GcOp::RefTest as u8, 0xC0, 0x00, 0xFB, GcOp::RefTestNull as u8, 0xEE, 0x00]);
     }
 
     #[test]
@@ -1222,8 +1197,7 @@ mod tests {
     fn encode_gc_struct_new_type_0() {
         let mut code = Vec::new();
         encode_gc_instruction(&mut code, &GcInstruction::StructNew(0));
-        // 0xFB 0x00 + LEB128(0) = [0xFB, 0x00, 0x00]
-        assert_eq!(code, vec![0xFB, 0x00, 0x00]);
+        assert_eq!(code, vec![0xFB, GcOp::StructNew as u8, 0x00]);
     }
 
     // GC Test 1b: ref.test / ref.test null (LANG77 L3b-3a-4)
@@ -1231,12 +1205,11 @@ mod tests {
     fn encode_gc_ref_test() {
         let mut code = Vec::new();
         encode_gc_instruction(&mut code, &GcInstruction::RefTest(1));
-        // 0xFB 0x14 + LEB128(1)
-        assert_eq!(code, vec![0xFB, 0x14, 0x01]);
+        assert_eq!(code, vec![0xFB, GcOp::RefTest as u8, 0x01]);
 
         let mut code = Vec::new();
         encode_gc_instruction(&mut code, &GcInstruction::RefTestNull(1));
-        assert_eq!(code, vec![0xFB, 0x15, 0x01]);
+        assert_eq!(code, vec![0xFB, GcOp::RefTestNull as u8, 0x01]);
     }
 
     // GC Test 2: struct.get type=0, field=0
@@ -1244,8 +1217,7 @@ mod tests {
     fn encode_gc_struct_get_0_0() {
         let mut code = Vec::new();
         encode_gc_instruction(&mut code, &GcInstruction::StructGet(0, 0));
-        // 0xFB 0x02 + LEB128(0) + LEB128(0) = [0xFB, 0x02, 0x00, 0x00]
-        assert_eq!(code, vec![0xFB, 0x02, 0x00, 0x00]);
+        assert_eq!(code, vec![0xFB, GcOp::StructGet as u8, 0x00, 0x00]);
     }
 
     // GC Test 3: struct.get type=0, field=1 (cdr / tail)
@@ -1253,8 +1225,7 @@ mod tests {
     fn encode_gc_struct_get_0_1() {
         let mut code = Vec::new();
         encode_gc_instruction(&mut code, &GcInstruction::StructGet(0, 1));
-        // [0xFB, 0x02, 0x00, 0x01]
-        assert_eq!(code, vec![0xFB, 0x02, 0x00, 0x01]);
+        assert_eq!(code, vec![0xFB, GcOp::StructGet as u8, 0x00, 0x01]);
     }
 
     // GC Test 4: struct.set type=0, field=0
@@ -1262,8 +1233,7 @@ mod tests {
     fn encode_gc_struct_set_0_0() {
         let mut code = Vec::new();
         encode_gc_instruction(&mut code, &GcInstruction::StructSet(0, 0));
-        // 0xFB 0x04 + LEB128(0) + LEB128(0) = [0xFB, 0x04, 0x00, 0x00]
-        assert_eq!(code, vec![0xFB, 0x04, 0x00, 0x00]);
+        assert_eq!(code, vec![0xFB, GcOp::StructSet as u8, 0x00, 0x00]);
     }
 
     // GC Test 5: ref.null none
@@ -1289,8 +1259,7 @@ mod tests {
     fn encode_gc_i31_new() {
         let mut code = Vec::new();
         encode_gc_instruction(&mut code, &GcInstruction::I31New);
-        // 0xFB 0x1C
-        assert_eq!(code, vec![0xFB, 0x1C]);
+        assert_eq!(code, vec![0xFB, GcOp::RefI31 as u8]);
     }
 
     // GC Test 8: i31.get_s
@@ -1298,8 +1267,7 @@ mod tests {
     fn encode_gc_i31_get_s() {
         let mut code = Vec::new();
         encode_gc_instruction(&mut code, &GcInstruction::I31GetS);
-        // 0xFB 0x1D
-        assert_eq!(code, vec![0xFB, 0x1D]);
+        assert_eq!(code, vec![0xFB, GcOp::I31GetS as u8]);
     }
 
     // GC Test 9: any.convert_extern
@@ -1307,8 +1275,7 @@ mod tests {
     fn encode_gc_any_convert_extern() {
         let mut code = Vec::new();
         encode_gc_instruction(&mut code, &GcInstruction::AnyConvertExtern);
-        // 0xFB 0x1A
-        assert_eq!(code, vec![0xFB, 0x1A]);
+        assert_eq!(code, vec![0xFB, GcOp::AnyConvertExtern as u8]);
     }
 
     // GC Test 10: struct.new with larger type index
@@ -1316,8 +1283,7 @@ mod tests {
     fn encode_gc_struct_new_type_5() {
         let mut code = Vec::new();
         encode_gc_instruction(&mut code, &GcInstruction::StructNew(5));
-        // 0xFB 0x00 + LEB128(5)
-        assert_eq!(code, vec![0xFB, 0x00, 0x05]);
+        assert_eq!(code, vec![0xFB, GcOp::StructNew as u8, 0x05]);
     }
 
     // GC Test 11: WasmModule with struct_types encodes a type section

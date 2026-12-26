@@ -139,6 +139,7 @@ use std::collections::{HashMap, HashSet};
 
 use interpreter_ir::{IIRFunction, IIRInstr, IIRModule, Operand};
 use wasm_module_encoder::{GcInstruction, encode_gc_instruction};
+use wasm_opcodes::MiscOp;
 use wasm_types::{
     AbstractHeapType, HeapType,
     DataSegment, ExternalKind, Export, FieldType, FuncType, FunctionBody, Global, GlobalType,
@@ -634,7 +635,7 @@ fn encode_i32_add() -> Vec<u8> {
     vec![0x6Au8]
 }
 
-/// Emit `memory.copy` (bulk-memory `0xFC 0x0A`) — copy a run of bytes within the
+/// Emit `memory.copy` (bulk memory, [`MiscOp::MemoryCopy`]) — copy a run of bytes within the
 /// single linear memory. Pops `size`, then `src`, then `dest` (so the stack, bottom
 /// → top, is `[dest, src, size]`), and copies `size` bytes from `src` to `dest`,
 /// overlap-safe. The two trailing `0x00` bytes are the destination and source
@@ -644,9 +645,10 @@ fn encode_i32_add() -> Vec<u8> {
 /// bump-allocated `[i32 len][bytes]` block. The `wasm-execution` interpreter decodes
 /// the `0xFC` prefix and executes this via `LinearMemory::copy`.
 ///
-/// Result encoding: `[0xFC, 0x0A, 0x00, 0x00]`.
+/// Result encoding: the two opcode bytes, then `0x00 0x00`.
 fn encode_memory_copy() -> Vec<u8> {
-    vec![0xFCu8, 0x0Au8, 0x00u8, 0x00u8]
+    let [prefix, sub] = MiscOp::MemoryCopy.bytes();
+    vec![prefix, sub, 0x00, 0x00]
 }
 
 fn encode_i64_global_init(value: i64) -> Vec<u8> {

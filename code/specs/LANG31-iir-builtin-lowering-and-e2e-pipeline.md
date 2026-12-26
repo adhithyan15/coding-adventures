@@ -577,11 +577,13 @@ ref.is_null       : 0xD1
 i31.new           : 0xFB 0x1C
 struct.new $T     : 0xFB 0x00 <typeindex:u32>
 struct.get $T $F  : 0xFB 0x02 <typeindex:u32> <fieldidx:u32>
-struct.set $T $F  : 0xFB 0x04 <typeindex:u32> <fieldidx:u32>
+struct.set $T $F  : 0xFB 0x05 <typeindex:u32> <fieldidx:u32>
 any.convert_extern: 0xFB 0x1A  (for externref ↔ anyref conversion if needed)
 ```
 
-The `iir-to-wasm` lowering will define helper constants for these byte sequences.
+The numbers come from `wasm-opcodes` (`GcOp`, the one table every writer and
+reader shares). This spec first gave `struct.set` as `0xFB 0x04`, which the GC
+proposal assigns to `struct.get_u`; corrected under #23711.
 
 **`alloc ref<LispyPair>` + 2 `field_store` → `struct.new`:**
 

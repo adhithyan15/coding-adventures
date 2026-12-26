@@ -13,6 +13,7 @@ interpreter-ir      = { path = "../interpreter-ir" }
 wasm-types          = { path = "../wasm-types" }
 wasm-module-encoder = { path = "../wasm-module-encoder" }
 wasm-leb128         = { path = "../wasm-leb128" }
+wasm-opcodes        = { path = "../wasm-opcodes" }
 codegen-core        = { path = "../codegen-core" }
 
 [dev-dependencies]

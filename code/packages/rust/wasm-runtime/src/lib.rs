@@ -3854,6 +3854,7 @@ impl Default for WasmRuntime {
 
 #[cfg(test)]
 mod tests {
+    use wasm_opcodes::GcOp;
     use super::*;
     use wasm_types::*;
 
@@ -4315,12 +4316,12 @@ mod tests {
         // Code section (id=10): the (CAR (CONS 7 9)) body.
         let body = vec![
             0x00, // 0 local declarations
-            0x41, 0x07, 0xFB, 0x1C, // i32.const 7 ; ref.i31  (box 7)
-            0x41, 0x09, 0xFB, 0x1C, // i32.const 9 ; ref.i31  (box 9)
-            0xFB, 0x00, 0x01, // struct.new $LispyPair (type 1)
-            0xFB, 0x02, 0x01, 0x00, // struct.get $LispyPair 0  (car)
-            0xFB, 0x17, 0x6C, // ref.cast null i31 (a field is anyref)
-            0xFB, 0x1D, // i31.get_s  (unbox)
+            0x41, 0x07, 0xFB, GcOp::RefI31 as u8, // i32.const 7 ; ref.i31  (box 7)
+            0x41, 0x09, 0xFB, GcOp::RefI31 as u8, // i32.const 9 ; ref.i31  (box 9)
+            0xFB, GcOp::StructNew as u8, 0x01, // struct.new $LispyPair (type 1)
+            0xFB, GcOp::StructGet as u8, 0x01, 0x00, // struct.get $LispyPair 0  (car)
+            0xFB, GcOp::RefCastNull as u8, 0x6C, // ref.cast null i31 (a field is anyref)
+            0xFB, GcOp::I31GetS as u8, // i31.get_s  (unbox)
             0x0B, // end
         ];
         let code_section = {

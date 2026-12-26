@@ -219,6 +219,10 @@ gaps in the repo's own pre-existing table**, and neither gap falls in the
 `0x04`/`0x05` range affected by this repo's own struct.get_u/struct.set
 deviation, so no analogous deviation risk applies here.
 
+**Superseded (#23711):** that deviation was a defect (real engines rejected the
+emitted `struct.set`). `0x04` is now `struct.get_u` and `0x05` is `struct.set`,
+and all numbers come from `wasm-opcodes`' `GcOp` table.
+
 ### Text-format grammar (fetched from `/text/instructions.html`, cross-checked against every module in the pinned corpus that uses each instruction — every real corpus call site matches this grammar exactly, no repo-specific deviation observed):
 
 ```text

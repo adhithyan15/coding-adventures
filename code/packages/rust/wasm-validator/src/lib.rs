@@ -805,6 +805,7 @@ pub fn validate(module: &WasmModule) -> Result<ValidatedModule, ValidationError>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use wasm_opcodes::MiscOp;
     use wasm_types::*;
 
     #[test]
@@ -1015,7 +1016,7 @@ mod tests {
                 locals: vec![],
                 code: vec![
                     0x20, 0x00, // local.get 0
-                    0xFC, 0x07, // i64.trunc_sat_f64_u (sub-opcode 7), minimal
+                    0xFC, MiscOp::I64TruncSatF64U as u8, // i64.trunc_sat_f64_u (sub-opcode 7), minimal
                     0x0B, // end
                 ],
             }],
@@ -1045,7 +1046,7 @@ mod tests {
                     0x41, 0x00, // i32.const 0 (dest)
                     0x41, 0x00, // i32.const 0 (src)
                     0x41, 0x00, // i32.const 0 (len)
-                    0xFC, 0x08, 0x00, 0x00, // memory.init 0 0
+                    0xFC, MiscOp::MemoryInit as u8, 0x00, 0x00, // memory.init 0 0
                     0x0B, // end
                 ],
             }],
@@ -1068,7 +1069,7 @@ mod tests {
             data: vec![DataSegment { memory_index: 0, offset_expr: vec![0x41, 0x00, 0x0B], data: vec![], is_passive: false }],
             code: vec![FunctionBody {
                 locals: vec![],
-                code: vec![0x41, 0x00, 0x41, 0x00, 0x41, 0x00, 0xFC, 0x08, 0x00, 0x00, 0x0B],
+                code: vec![0x41, 0x00, 0x41, 0x00, 0x41, 0x00, 0xFC, MiscOp::MemoryInit as u8, 0x00, 0x00, 0x0B],
             }],
             missing_data_count_section: false,
             ..Default::default()
@@ -1084,7 +1085,7 @@ mod tests {
             types: vec![FuncType { params: vec![], results: vec![] }],
             functions: vec![0],
             data: vec![DataSegment { memory_index: 0, offset_expr: vec![], data: vec![], is_passive: true }],
-            code: vec![FunctionBody { locals: vec![], code: vec![0xFC, 0x09, 0x00, 0x0B] }],
+            code: vec![FunctionBody { locals: vec![], code: vec![0xFC, MiscOp::DataDrop as u8, 0x00, 0x0B] }],
             missing_data_count_section: true,
             ..Default::default()
         };
