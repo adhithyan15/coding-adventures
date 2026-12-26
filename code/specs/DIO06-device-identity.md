@@ -132,8 +132,11 @@ and an identity's make, model and command sets) is withheld when it:
    (`MFG`, `MANUFACTURER`, `MDL`, `MODEL`, `CMD`, `COMMAND SET`, `CLS`,
    `CLASS`) or a description key (`DES`, `DESCRIPTION`, `CID`,
    `COMPATIBLEID`), in case it is a serial spelled another way;
-3. has a word (run of letters and digits) with 6 digits in a row, or with 5
-   digits in 8 or more characters;
+3. is shaped like a serial: its letters and digits, taken as one string with
+   everything else skipped (spaces, punctuation, combining marks, variation
+   selectors, zero-width characters), have 6 digits in a row, or 5 digits in 8
+   or more characters. Only an ASCII letter ends a run of digits. A command
+   list is judged one comma-separated command at a time;
 4. is in the last pair of a truncated text.
 
 `fields` keeps values of name keys only; all others read `<redacted>`. A value
@@ -146,8 +149,8 @@ Unknown values are not remembered between one ID and the next.
 
 This is deliberately eager: a product name shaped like a serial is lost, and a
 driver then matches on USB numbers. **What remains:** a serial under no serial
-or unknown key and not shaped as in rule 3 (short, mostly letters, or digits
-split into short groups), a copy from the middle of a serial, and a copy in
+or unknown key and not shaped as in rule 3 (short, mostly letters, or split by
+the commas of a command list), a copy from the middle of a serial, and a copy in
 lookalike characters that are not made plain (other scripts' letters or digits,
 compatibility forms outside the list above) can stay in typed text. It is never formatted; a caller that stores or sends typed text
 must treat it as private.
@@ -160,8 +163,11 @@ pub fn admit_name(device_id: Option<&[u8]>, text: &str) -> Option<BoundedText>;
 
 For a caller that holds a device's own strings and its raw `GET_DEVICE_ID`
 answer. It withholds what `apply_device_id` withholds, plus serial-shaped words
-when there is no ID. The answer need not parse; a leading byte below `0x20` is
-read as the length header, and a last pair that no `;` closes as possibly cut.
+when there is no ID. The answer need not parse. A leading byte below `0x20` is
+a length header. Any other answer that does not start with a name, description
+or serial key is read both as text and as a header (8192 bytes or more
+announced). A last pair that no `;` closes is possibly cut, and so is the last
+pair when the header's length does not match what arrived.
 "Invisible direction characters" includes U+034F, U+206A to U+206F and U+3164.
 
 ## Fingerprint
