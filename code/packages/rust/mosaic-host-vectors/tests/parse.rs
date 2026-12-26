@@ -79,7 +79,13 @@ fn every_closed_vocabulary_round_trips_and_is_case_sensitive() {
             }
         };
     }
-    check!(Profile, 19);
+    check!(Profile, 17);
+    // UI96 section 6.2, name for name and in its order.
+    let spec = "android-phone android-tablet ios-phone ipados macos windows linux-qt \
+                flutter-android-phone flutter-ios-phone flutter-macos flutter-windows \
+                flutter-linux web-desktop web-mobile native-linux native-macos native-windows";
+    let listed: Vec<&str> = Profile::ALL.iter().map(|p| p.text()).collect();
+    assert_eq!(listed, spec.split_whitespace().collect::<Vec<_>>());
     check!(Role, 21);
     check!(State, 12);
     check!(Action, 11);
