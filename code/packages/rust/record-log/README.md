@@ -37,6 +37,11 @@ When `append` answers `Full`, call `compact` with a `SnapshotSource` that yields
 the live state. Choose `reserve_segments` at least as large as the number of
 segments that state needs.
 
+`Tail::Torn` is repeated by every `open` until a record has been appended after
+the discard, so a user that answers it with a hold cannot lose the warning to a
+second crash (`tests/torn_warning.rs`). A compaction writes records too, so such
+a user appends its hold before anything else.
+
 ## The store seam
 
 A crate built on the log takes `RecordSource` / `RecordStore`, not `Log<M>`.

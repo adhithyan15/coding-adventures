@@ -59,7 +59,8 @@ pub struct Recovery {
 pub enum Tail {
     /// Nothing was half done.
     Clean,
-    /// An interrupted last write was discarded.
+    /// An interrupted last write was discarded, and no record has been
+    /// appended since. Every `open` repeats this until one has.
     Torn,
     /// An interrupted compaction was discarded; the old state stands.
     AbandonedSnapshot,
@@ -264,7 +265,11 @@ impl<M: LogMedium> Log<M> {
         }
         let records = replay(&mut reader, &analysis.kept, visit)?;
         let log = Self::assemble(medium, limits, layout, policy, &analysis, appendable)?;
-        let tail = if analysis.abandoned_snapshot {
+        // An unanswered discard outranks an abandoned snapshot: reporting the
+        // latter would let a guarding user append without its hold.
+        let tail = if analysis.unanswered_discard {
+            Tail::Torn
+        } else if analysis.abandoned_snapshot {
             Tail::AbandonedSnapshot
         } else if analysis.torn {
             Tail::Torn

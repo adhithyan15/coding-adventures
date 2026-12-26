@@ -44,8 +44,11 @@ pub(crate) struct Analysis {
     pub kept: Vec<Segment>,
     /// Segments to erase, in this order.
     pub erase: Vec<u16>,
-    /// The segment that was not erased past its last record, if it is newest.
+    /// Something was half written: a last record or a segment header.
     pub torn: bool,
+    /// The kept log still shows a discarded write that no later record has
+    /// followed, so the warning must be repeated (see [`discard_on_show`]).
+    pub unanswered_discard: bool,
     pub abandoned_snapshot: bool,
     pub discarded_bytes: u64,
     pub last_lsn: u64,
@@ -165,6 +168,38 @@ fn has_snapshot_end<M: LogMedium>(
             return Ok(true);
         }
         at += size;
+    }
+    Ok(false)
+}
+
+/// Does the kept log still hold the bytes of a discarded write, with no
+/// record after them?
+///
+/// A user that guards an irreversible effect answers [`Tail::Torn`] by
+/// appending a hold. Until that record is durable the warning must survive any
+/// further crash, so it is derived from the medium, not remembered:
+///
+/// ```text
+///   [ hdr r r ~~junk ] [ hdr          ]     header written, crash before the
+///          seg N         seg N+1            record: N+1 is empty, N still
+///                                           shows the discard  -> Torn
+///   [ hdr r r ~~junk ] [ hdr hold     ]     the hold is durable  -> Clean
+/// ```
+///
+/// Walk back from the newest segment while segments hold no record.
+///
+/// [`Tail::Torn`]: crate::Tail::Torn
+fn discard_on_show<M: LogMedium>(
+    reader: &mut Reader<'_, M>,
+    kept: &[Segment],
+) -> Result<bool, LogError<M::Error>> {
+    for segment in kept.iter().rev() {
+        if reader.used_end(segment.index, segment.end)?.is_some() {
+            return Ok(true);
+        }
+        if segment.end > reader.layout.first {
+            break;
+        }
     }
     Ok(false)
 }
@@ -362,6 +397,8 @@ pub(crate) fn analyze<M: LogMedium>(
             out.close_snapshot = true;
         }
     }
+
+    out.unanswered_discard = discard_on_show(reader, &out.kept)?;
 
     // Newest first: first whatever follows the log, then whatever precedes it.
     for i in (0..segments.len()).rev() {
