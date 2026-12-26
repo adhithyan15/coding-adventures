@@ -42,7 +42,7 @@ The owner's direction, 2026-12-26, in order:
 | | directed-graph | state-machine | cli-builder | test-bootstrap |
 |---|---|---|---|---|
 | Warrant contract | `contracts/directed-graph` | `contracts/state-machine` | `contracts/cli-builder` | `specs/test-bootstrap.warrant` |
-| Contract defects found | 12, all fixed (#22602) | 8 wrong answers fixed (#22669); limits and escaping (#22696); L3, L6, L8–L11, L13, U7 open | 14 of 20 fixed, S1–S6 fixed (#22692); D7, D11, D12, D15, D18, D19 open; #22691, #22976 | — |
+| Contract defects found | 12, all fixed (#22602); S1–S15 open (no limits, names unchecked, insertion order, no `find_cycle`, names in errors) | 8 wrong answers fixed (#22669); limits and escaping (#22696); L3, L6, L8–L11, L13, U7 open | 14 of 20 fixed, S1–S6 fixed (#22692); D7, D11, D12, D15, D18, D19 open; #22691, #22976 | — |
 | Tests (all pass) | 295 | 316 | 701 | 350, 3 skipped, 1 todo |
 | Lines / branches, every source file gated at 95/95 | 100 / 100 | 100 / 100 | 99.91 / 99.09 | 26 files, each ≥ 95 |
 | Hostile-input tests | yes | yes | yes | yes |
