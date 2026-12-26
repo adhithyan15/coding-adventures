@@ -167,9 +167,9 @@ registry lacks are proposed as additions to it (§7.4), so there is one list.
 | **20/1284/1286** Input Validation, Quantity, Syntax | public fields and arguments are input too | zero, maximum and inconsistent arguments: `data.len() != w*h*4`, zero dimensions, `NaN` viewport, limits of 0 and `usize::MAX` | P: every public constructor and function is total over its argument types; R: are any invariant-bearing fields `pub`? |
 | **400/770** Resource Consumption without limits | every size the input states is a request for memory or time | the largest input that fits each limit, and one unit more, for bytes, items, depth and work | limits value (§5); A: peak heap ≤ the declared bound; boundary tests |
 | **789/1325** Allocation with Excessive Size; sequential allocation | a few header bytes can ask for gigabytes; many small allocations add up | declared size far larger than the data present; a count field of 2^32-1; a million tiny items | check before allocate; `try_reserve` for size-derived buffers; A |
-| **834/835** Excessive Iteration, Infinite Loop | a loop whose progress depends on input | zero-length blocks, self-referencing offsets, a state that consumes nothing, a redirect or import cycle | every loop either consumes input or spends a counted budget; F: steps ≤ f(input length, limits) |
+| **834/835** Excessive Iteration, Infinite Loop | a loop whose progress depends on input | zero-length blocks, self-referencing offsets, a state that consumes nothing, a redirect or import cycle | every loop either consumes input or spends a counted budget; steps counted by a work meter (§4.7); F: steps ≤ f(input length, limits) |
 | **674** Uncontrolled Recursion | stack overflow is an abort, and cannot be caught | nesting at depth limit-1, limit, limit+1, and 1,000,000, for every nestable construct | explicit depth limit or iteration; test on the smallest stack the port supports (wasm, 64 KiB thread) |
-| **407** Algorithmic Complexity | quadratic work on linear input is a cheap attack | inputs of size n and 2n for the known bad shape; assert a counted-steps ratio ≤ 2.5, not wall time | step counter exposed through the limits/budget; P over sizes |
+| **407** Algorithmic Complexity | quadratic work on linear input is a cheap attack | inputs of size n and 2n for the known bad shape; assert a counted-steps ratio ≤ 2.5, not wall time | injected work meter (§4.7); P over sizes |
 | **252/392** Unchecked Return Value, Missing Report | `let _ =` and `Err(_) => break` turn damage into a silent success | truncate or corrupt at every position; the result must be an error or carry a damage report, never clean `Ok` | lints `let_underscore_must_use`, `unused_must_use`; F: truncation is never a clean success |
 | **209/532** Sensitive Information in errors and logs | errors travel to pages, logs and bug reports | put a marker secret in every input that may carry one (URL userinfo, cookie, header, file path); assert no error `Display`/`Debug` contains it | R: does any error hold input bytes? lengths and offsets are preferred |
 | **1104/1357/1395** Third-party components | Spec 13 Layer 0: what ships to customers is repo-owned | in a scratch copy, add a registry dependency to the shipped closure; S-DEP must fail. Add the same crate as a dev-dependency only; S-DEP must pass (both controls run in the checker's own tests, not per package) | S-DEP |
@@ -309,7 +309,23 @@ and a reviewer's judgement is not a reason.
 | `forbid-unsafe` | checker: `#![forbid(unsafe_code)]` in every crate root of the package, and CAP002 clean |
 | `capabilities-empty` | checker: `"capabilities": []` and S-CAP clean (closes path, command, temp-file and environment classes) |
 | `no-capability:<category>` | checker: no declared capability of that category |
-| `no-dependency:<crate>` | checker: the crate is absent from the shipped closure of §3.9 (for example no regex or grammar engine) |
+| `no-dependency:<family>` | checker: no crate of the named family (below) is in the shipped closure of §3.9, read from `cargo metadata` |
+
+A **family** is a named list of crate names and name patterns, kept in one data
+file next to the checker (to be built, proposed as
+`code/scripts/venture_crate_families.json`). A capability usually arrives in
+more than one crate, so naming a single crate would miss the others: excluding
+`tls-platform` alone would not notice a `tls13-*` crate entering the build.
+For example:
+
+| family | members |
+|---|---|
+| `tls` | `tls-platform`, `tls13-*`, `rustls`, `openssl`, `native-tls` |
+| `regex` | `regex`, `regex-automata`, `fancy-regex`, and the repository's own regex crates |
+
+The check has a negative control: in a scratch copy, adding a member of the
+family to the shipped closure must make the checker reject the exclusion. An
+unknown family name is an error, not an empty family.
 
 A row that none of these closes stays open until it has an exploit test. Adding
 a reason is a change to this spec and to the checker, with a negative control
@@ -522,6 +538,25 @@ through test inputs; none through the environment.
 - A test never reads a seed, an iteration count or anything else from the
   process environment.
 
+### 4.7 Work meters for CWE-407 and CWE-834
+
+A test of a work bound needs a **step counter**. Wall time is noisy, and an
+allocation count misses a loop that does not allocate. A library that loops
+over input therefore exposes a **work meter** for its tests to read:
+
+- it is **injected** through a parameter, with a production default that does
+  nothing observable; it is never a global, a thread-local or a static
+  (rules 16 and 20);
+- it is test-only in its use, not hidden: an ordinary option on the public API,
+  not a `#[cfg(test)]` back door (§2.1);
+- it is charged once per unit of the loop whose growth is in question (byte
+  consumed, backtrack, rescan, pass).
+
+The exploit test asserts the bound on the counted steps. Its `unguarded-twin`
+control counts the twin's steps the same way and shows that they **exceed the
+bound**. Where a budget already counts the same steps (§5.2), the budget is the
+meter.
+
 ## 5. Pure packages
 
 A decoder has no collaborator to fail. The standard still applies, as follows.
@@ -607,7 +642,7 @@ stem (`css-parser-wasm` for the wasm crate).
     { "id": 248, "status": "discharged", "control": "none",
       "control_reason": "the attack is every prefix and mutation; there is no single guard to remove" },
     { "id": 416, "status": "excluded", "reason": "forbid-unsafe" },
-    { "id": 1333, "status": "excluded", "reason": "no-dependency:<the regex or grammar engine crate>" }
+    { "id": 1333, "status": "excluded", "reason": "no-dependency:regex" }
   ],
   "collaborators": [],
   "expects": []
@@ -744,7 +779,7 @@ The tables are a work list, not the definition of completeness: §6.2 is.
 | 436 | `cwe_436_matches_independent_decoders` | rename from `interop.rs` |
 | 674 | `cwe_674_a_million_blocks_use_constant_stack` | **new**: no recursion, shown on a small stack |
 | 209 | `cwe_209_errors_hold_no_input_bytes` | **new**, with a marker secret |
-| 1333, memory | excluded | `no-dependency` (no regex or grammar engine); `forbid-unsafe` |
+| 1333, memory | excluded | `no-dependency:regex`; `forbid-unsafe` |
 
 Also now: a missing `required_capabilities.json` (`[]`); a `DecodeLimits`
 value in place of the constant-only `MAX_PIXELS`, with a maximum input size;
@@ -773,7 +808,7 @@ Eleven tests already carry CWE names in the form `cwe129_…`; rename to
 | 409 | `cwe_409_output_never_exceeds_the_declared_frame` | **new** |
 | 674 | `cwe_674_a_very_long_marker_chain_uses_constant_stack` | **new**: no recursion, shown on a small stack |
 | 209 | `cwe_209_errors_hold_no_input_bytes` | **new**, with a marker secret |
-| 1333, memory | excluded | `no-dependency` (no regex or grammar engine); `forbid-unsafe` |
+| 1333, memory | excluded | `no-dependency:regex`; `forbid-unsafe` |
 
 Also now: `fuzz_decode.rs` reads `JPEG_FUZZ_ITERS` and `JPEG_FUZZ_SEED` from
 the environment; move them to a `harness = false` target with arguments
@@ -802,7 +837,7 @@ operation; a transport that returns too much.
 | 20/1284 | `cwe_1284_limits_and_timeouts_are_validated` | rename `configuration_limits_are_exact` |
 | 248, 190, 197 | from the mutated-response fuzz and limit tests | rename |
 | 250 | `cwe_250_injected_entry_points_use_no_ambient_authority` | **new**: recording fakes see every operation; S-CAP |
-| 295, 326, 327 | excluded | `no-dependency:<the TLS crate>`: there is no TLS in this crate's closure |
+| 295, 326, 327 | excluded | `no-dependency:tls`: no TLS crate is in this crate's shipped closure |
 | 208, 330, 350 | **open** | no §3.8 reason covers them (no secret is compared, no randomness is used, and resolution happens inside the injected connector): each needs an exploit test, or a spec change adding a machine-checked reason |
 
 Faults still to add now: a **seeded jitter clock** (stall, huge jump,
