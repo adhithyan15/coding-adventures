@@ -10,7 +10,7 @@ use alloc::vec::Vec;
 use core::fmt;
 use core::net::{Ipv4Addr, Ipv6Addr};
 
-use device_identity::{admit_name, MAX_TEXT_BYTES};
+use device_identity::{admit_name, plain_form, MAX_TEXT_BYTES};
 
 use mono_clock::Wait;
 
@@ -124,14 +124,11 @@ fn host_may_be_shown(host: &str) -> bool {
 
 /// Twelve hex digits in a row, `-`, `_` and `.` aside, spell a MAC address,
 /// which names one unit as a serial does (`BRWAABBCCDDEEFF`, `aa-bb-..`).
-/// Full-width forms count as the plain ones.
+/// Compatibility forms (full-width, circled, mathematical and so on) count as
+/// the plain ones, by device-identity's folding.
 fn spells_hardware_address(host: &str) -> bool {
     let mut run = 0_usize;
-    host.chars().any(|c| {
-        let plain = match u32::from(c) {
-            code @ 0xff01..=0xff5e => char::from_u32(code.saturating_sub(0xfee0)).unwrap_or(c),
-            _ => c,
-        };
+    plain_form(host).chars().any(|plain| {
         if plain.is_ascii_hexdigit() {
             run = run.saturating_add(1);
         } else if !"-_.".contains(plain) {

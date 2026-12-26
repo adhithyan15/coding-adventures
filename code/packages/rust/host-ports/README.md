@@ -58,7 +58,9 @@ URL but `scheme://host[:port]` (`<url>` when even that is unclear, and `<host>`
 for a host name that device-identity would withhold, which covers each label:
 printers often name themselves after their serials; also for twelve hex digits
 in a row, a MAC address, and for IPv6 addresses built from one, link-local
-among them; other IP addresses stay; a port that is not a `u16` makes it `<url>`), and shows the bytes of port writes, reads and the journal
+among them, compatibility forms of the digits counting as plain ones; other IP
+addresses stay. **Limit:** half a MAC, as in a name like `NPI1A2B3C`, is not
+recognised; a port that is not a `u16` makes it `<url>`), and shows the bytes of port writes, reads and the journal
 only as counts.
 
 ## Deadlines and lapsed calls

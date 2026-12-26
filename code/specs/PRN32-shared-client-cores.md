@@ -263,7 +263,8 @@ and the status reply a `StatusBytes` (both bounded and hidden from `Debug`).
 identify the unit, by the device-identity check (DIO06), with or without a
 device ID, and neither is returned when the two read as one would be withheld.
 `Debug` of an HTTP request shows `scheme://host[:port]` at most, with `<host>`
-for a host name that the check would withhold or that spells a MAC address,
+for a host name that the check would withhold or that spells a MAC address
+(after DIO06's folding; half a MAC is not recognised),
 and for an IPv6 address built from one (link-local); other IP addresses stay.
 A port that is not a `u16` makes the URL unshown.
 `expose_with_serial()` is the one escape hatch to raw bytes,

@@ -27,6 +27,9 @@ fn a_serial_shaped_host_is_not_shown() {
         ("https://[fe80::1%25ZQXJ48213977]:1/", "<url>"),
         ("https://[fe80::1%25482139]:1/", "https://<host>:1"),
         ("https://[482139]/", "https://<host>"),
+        // A zone on an address that is otherwise shown.
+        ("https://[2001:db8::1%25ZQXJ48213977]/", "<url>"),
+        ("https://[2001:db8::1%25482139]/", "https://<host>"),
         ("https://482139772001:9/", "https://<host>:9"),
         ("ZQXJ48213977://h.test/", "<url>"),
     ] {
@@ -36,8 +39,9 @@ fn a_serial_shaped_host_is_not_shown() {
             assert!(!text.contains(part), "{url}: {text}");
         }
     }
-    // A label too long to be checked whole is not shown.
-    let long = format!("https://{}ZQXJ48213977/", "a".repeat(128));
+    // A label too long to be checked whole is not shown. (`x` is no hex
+    // digit, so this is not taken for a hardware address.)
+    let long = format!("https://{}ZQXJ48213977/", "x".repeat(128));
     assert!(shown(&long).contains("url: \"https://<host>\""));
 }
 
@@ -130,6 +134,9 @@ fn a_hardware_address_in_a_host_is_not_shown() {
         "https://aa_bb_cc_dd_ee_ff:631/",
         "https://aabb.ccdd.eeff:631/",
         "https://ＡＡＢＢＣＣＤＤＥＥＦＦ.local:631/",
+        "https://ⒶⒶⒷⒷⒸⒸⒹⒹⒺⒺⒻⒻ.local:631/",
+        "https://𝐀𝐀𝐁𝐁𝐂𝐂𝐃𝐃𝐄𝐄𝐅𝐅.local:631/",
+        "https://ᴬᴬᴮᴮᶜᶜᴰᴰᴱᴱᶠᶠ.local:631/",
         "https://[fe80::0211:22ff:fe33:4455]:631/",
         "https://[febf::1]:631/",
         "https://[fe80::1%251]:631/",
