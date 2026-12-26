@@ -306,6 +306,8 @@ pub struct FakeAddress<C> {
     pub busy: u32,
     /// Starting and reading fail.
     pub broken: bool,
+    /// Reads still to fail, once each.
+    pub read_errors: u32,
     /// `release` fails and the address stays.
     pub release_fails: bool,
     /// Steps started so far, by stage.
@@ -322,6 +324,7 @@ impl<C: MonoClock> FakeAddress<C> {
             delay: Duration::from_millis(10),
             busy: 0,
             broken: false,
+            read_errors: 0,
             release_fails: false,
             started: [0; 6],
         }
@@ -374,6 +377,10 @@ impl<C: MonoClock> AddressPort for FakeAddress<C> {
 
     fn next_event(&mut self, _wait: Wait) -> Result<Option<AddressEvent>, PortError> {
         if self.broken {
+            return Err(PortError::Failed);
+        }
+        if self.read_errors > 0 {
+            self.read_errors -= 1;
             return Err(PortError::Failed);
         }
         Ok(self.pending.take(self.clock.now()))

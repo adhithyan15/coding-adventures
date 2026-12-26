@@ -441,6 +441,22 @@ fn p41_recheck_never_passes_a_failed_check() {
     holds_and_kills(prop, on(|f| f.recheck_skips_probes = true));
 }
 
+/// PRV-P41: an unreadable stack never rechecks as `Ok`.
+#[test]
+fn p41_a_read_error_is_not_silence() {
+    holds_and_kills(
+        |&c| {
+            let (mut join, clock) = healthy();
+            join.begin(&wanted(), Checks::NONE).expect("accepted");
+            run(&mut join, &clock, 100 + c % 1_000);
+            join.address().read_errors = 1;
+            join.recheck().expect("joined");
+            !run(&mut join, &clock, 1_000).contains(&JoinEvent::Rechecked(Ok(())))
+        },
+        on(|f| f.drain_error_is_silence = true),
+    );
+}
+
 /// NJ-P11: scanning does not put off a waiting restore.
 #[test]
 fn nj11_scans_leave_the_back_off_alone() {
@@ -549,6 +565,7 @@ fn operate(join: &mut Join, clock: &SimClock, r: &mut SplitMix64) -> Option<bool
         }
         18 => join.address().broken = r.next_u64().is_multiple_of(4),
         19 => clock.advance(Duration::from_millis(r.next_u64() % 40_000)),
+        25 => join.address().read_errors = 1,
         20 => join.station().leave_fails = r.next_u64().is_multiple_of(3),
         21 => join.address().release_fails = r.next_u64().is_multiple_of(3),
         22..=24 => {

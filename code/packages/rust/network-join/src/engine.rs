@@ -855,11 +855,17 @@ impl<S: StationPort, A: AddressPort, C: MonoClock> NetworkJoin for Joiner<S, A, 
         // Answers already waiting are to earlier questions and do not count;
         // a regression among them does.
         for _ in 0..DRAIN {
-            let Ok(Some(event)) = self.address.next_event(Wait::NoWait) else {
-                break;
-            };
-            if let AddressEvent::Regressed(_) = event {
-                self.on_address(event);
+            match self.address.next_event(Wait::NoWait) {
+                Ok(Some(event @ AddressEvent::Regressed(_))) => self.on_address(event),
+                Ok(Some(_)) => {}
+                Ok(None) => break,
+                // A stack that cannot be read may be hiding a regression.
+                Err(_) => {
+                    if !flawed!(drain_error_is_silence) {
+                        self.end(ErrorCode::Internal, Confidence::Reported);
+                    }
+                    break;
+                }
             }
         }
         if !matches!(self.phase, Phase::Joining(a) if a.recheck) {

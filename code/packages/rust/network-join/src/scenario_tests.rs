@@ -1187,3 +1187,18 @@ fn a_refusal_that_cannot_keep_things_says_so() {
     join.replace_station(fresh);
     assert_eq!(run(&mut join, &clock, 6_000), [JoinEvent::Restored]);
 }
+
+/// The stack fails to be read once, just as a recheck looks for regressions.
+#[test]
+fn a_read_error_fails_the_recheck() {
+    let (mut join, clock) = healthy();
+    joins(&mut join, &clock);
+    join.address().read_errors = 1;
+    join.recheck().unwrap();
+    let said = run(&mut join, &clock, 1_000);
+    assert_eq!(
+        rechecks(&said),
+        [Err((ErrorCode::Internal, Stage::Address))]
+    );
+    joins(&mut join, &clock);
+}

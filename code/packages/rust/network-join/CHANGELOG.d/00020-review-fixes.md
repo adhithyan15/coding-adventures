@@ -9,3 +9,4 @@
 - `recheck` and `Rechecked` test a joined network again before a commit.
 - A refused request leaves a waiting restore and a running join as they were.
 - A scan no longer restarts a waiting restore's back-off.
+- An address port that cannot be read fails a recheck instead of passing it.

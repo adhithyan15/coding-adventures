@@ -52,6 +52,8 @@ pub(crate) struct Flaws {
     pub(crate) recheck_skips_probes: bool,
     /// NJ-P12.
     pub(crate) abandons_before_refusing: bool,
+    /// PRV-P41.
+    pub(crate) drain_error_is_silence: bool,
     /// NJ-P11.
     pub(crate) scan_restarts_backoff: bool,
 }
