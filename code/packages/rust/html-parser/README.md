@@ -110,6 +110,33 @@ The current parser surface includes:
   elements, and landmark-like regions such as `main`, `nav`, `aside`,
   `header`, and `footer`
 
+## Limits
+
+Markup is hostile input, so one parse is bounded by `HtmlParseOptions::limits`
+(see BR03 §7):
+
+| limit | default | past it |
+|---|---|---|
+| `max_input_bytes`, decoded UTF-8 | 64 MiB | `ParseError::InputTooLarge` |
+| `max_tree_depth`, at most 512 | 512 | deeper elements become siblings |
+| `max_diagnostics` | 4,096 | counted in `diagnostics_dropped` |
+
+```rust
+use coding_adventures_html_parser::{
+    parse_html_with_diagnostics_and_options, HtmlParseOptions, HtmlParserLimits,
+};
+
+let options = HtmlParseOptions {
+    limits: HtmlParserLimits {
+        max_input_bytes: 1 << 20,
+        ..HtmlParserLimits::default()
+    },
+    ..HtmlParseOptions::default()
+};
+let output = parse_html_with_diagnostics_and_options("<p>Hi", options).unwrap();
+assert_eq!(output.diagnostics_dropped, 0);
+```
+
 ## Browser-Readiness Completion Boundary
 
 The browser-readiness pass is complete when `BrowserDocument` exposes stable,

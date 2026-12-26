@@ -110,7 +110,10 @@ impl OpenElementStack {
             let mut links = Vec::with_capacity(self.paths.len());
             let mut previous: &[usize] = &[];
             for path in &self.paths {
-                links.push(path.split_last().is_some_and(|(_, parent)| parent == previous));
+                links.push(
+                    path.split_last()
+                        .is_some_and(|(_, parent)| parent == previous),
+                );
                 previous = path;
             }
             links

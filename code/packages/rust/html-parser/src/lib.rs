@@ -5,25 +5,40 @@
 //! pretending HTML is context-free. Future batches can add the full WHATWG
 //! insertion-mode machinery on top of this DOM target.
 
+#![forbid(unsafe_code)]
 // The WHATWG tree-construction algorithm threads a lot of parser state through
 // its helpers; several fns legitimately take many parameters mirroring the spec.
 // Refactoring their signatures would obscure the correspondence to the standard,
 // so allow the too_many_arguments lint crate-wide.
 #![allow(clippy::too_many_arguments)]
 
+mod depth;
+mod diagnostics;
+mod limits;
 mod open_stack;
 #[cfg(test)]
 mod scaling_tests;
 
-use open_stack::OpenElementStack;
+pub use limits::{
+    HtmlParserLimits, DEFAULT_MAX_DIAGNOSTICS, DEFAULT_MAX_INPUT_BYTES, MAX_TREE_DEPTH,
+};
+
 use coding_adventures_html_lexer::{
     apply_html_lex_context, create_html_lexer_with_context, Attribute as LexerAttribute,
     Diagnostic, DoctypeSeed, HtmlLexContext, HtmlLexer, HtmlScriptingMode, HtmlTokenizerState,
-    Token, TokenizerError,
+    Token, TokenizerError, TokenizerLimits,
 };
 pub use coding_adventures_html_lexer::{PositionedToken, SourcePosition};
+use diagnostics::Diagnostics;
 use dom_core::{Attribute, Document, DocumentType, Element, Node};
+use open_stack::OpenElementStack;
 use std::fmt;
+use std::rc::Rc;
+
+/// Most formatting elements reconstructed at once. Real pages use a handful;
+/// the specification's "Noah's Ark" clause keeps three identical ones, but
+/// does not limit how many differ.
+const MAX_PENDING_FORMATTING: usize = 64;
 
 const FRAGMENT_CONTEXT_MARKER: &str = "data-venture-fragment-context";
 
@@ -34,6 +49,8 @@ pub struct HtmlParseOptions {
     pub initial_tokenizer_context: HtmlInitialTokenizerContext,
     pub fragment_document_mode: HtmlDocumentMode,
     pub fragment_has_form_ancestor: bool,
+    /// Bounds on input size, tree depth and stored diagnostics.
+    pub limits: HtmlParserLimits,
 }
 
 impl Default for HtmlParseOptions {
@@ -49,6 +66,7 @@ impl Default for HtmlParseOptions {
             initial_tokenizer_context: HtmlInitialTokenizerContext::Data,
             fragment_document_mode: HtmlDocumentMode::Quirks,
             fragment_has_form_ancestor: false,
+            limits: HtmlParserLimits::default(),
         }
     }
 }
@@ -598,6 +616,10 @@ pub struct ParseOutput {
     pub document: Document,
     pub lexer_diagnostics: Vec<Diagnostic>,
     pub parser_diagnostics: Vec<ParserDiagnostic>,
+    /// Lexer diagnostics raised past [`HtmlParserLimits::max_diagnostics`].
+    pub lexer_diagnostics_dropped: usize,
+    /// Parser diagnostics raised past [`HtmlParserLimits::max_diagnostics`].
+    pub diagnostics_dropped: usize,
 }
 
 /// Parser result for body-fragment parsing.
@@ -606,6 +628,10 @@ pub struct FragmentOutput {
     pub nodes: Vec<Node>,
     pub lexer_diagnostics: Vec<Diagnostic>,
     pub parser_diagnostics: Vec<ParserDiagnostic>,
+    /// Lexer diagnostics raised past [`HtmlParserLimits::max_diagnostics`].
+    pub lexer_diagnostics_dropped: usize,
+    /// Parser diagnostics raised past [`HtmlParserLimits::max_diagnostics`].
+    pub diagnostics_dropped: usize,
 }
 
 /// Tree-construction diagnostic emitted by this parser layer.
@@ -636,12 +662,25 @@ impl ParserDiagnostic {
 #[derive(Debug)]
 pub enum ParseError {
     Lexer(TokenizerError),
+    /// The source is longer than [`HtmlParserLimits::max_input_bytes`]. None
+    /// of it was parsed.
+    InputTooLarge {
+        bytes: usize,
+        max_input_bytes: usize,
+    },
 }
 
 impl fmt::Display for ParseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Lexer(error) => write!(f, "HTML lexer error: {error}"),
+            Self::InputTooLarge {
+                bytes,
+                max_input_bytes,
+            } => write!(
+                f,
+                "HTML source of {bytes} bytes exceeds the limit of {max_input_bytes}"
+            ),
         }
     }
 }
@@ -652,6 +691,31 @@ impl From<TokenizerError> for ParseError {
     fn from(error: TokenizerError) -> Self {
         Self::Lexer(error)
     }
+}
+
+/// Refuse an over-long source before spending anything on it.
+fn check_input_size(source: &str, options: HtmlParseOptions) -> Result<(), ParseError> {
+    let max_input_bytes = options.limits.max_input_bytes;
+    if source.len() > max_input_bytes {
+        return Err(ParseError::InputTooLarge {
+            bytes: source.len(),
+            max_input_bytes,
+        });
+    }
+    Ok(())
+}
+
+/// A tokenizer in `context` bounded by the parser's limits.
+fn limited_lexer(
+    context: &HtmlLexContext,
+    options: HtmlParseOptions,
+) -> Result<HtmlLexer, ParseError> {
+    Ok(
+        create_html_lexer_with_context(context)?.with_limits(TokenizerLimits {
+            max_input_bytes: options.limits.max_input_bytes,
+            max_diagnostics: options.limits.max_diagnostics,
+        }),
+    )
 }
 
 /// Parse a complete HTML string into a DOM document.
@@ -821,8 +885,8 @@ pub fn parse_html_with_diagnostics_and_options(
     source: &str,
     options: HtmlParseOptions,
 ) -> Result<ParseOutput, ParseError> {
-    let mut lexer =
-        create_html_lexer_with_context(&options.initial_tokenizer_context.lex_context())?;
+    check_input_size(source, options)?;
+    let mut lexer = limited_lexer(&options.initial_tokenizer_context.lex_context(), options)?;
     let mut parser = HtmlParser::with_options(options);
 
     for ch in source.chars() {
@@ -839,12 +903,15 @@ pub fn parse_html_with_diagnostics_and_options(
     });
 
     let lexer_diagnostics = parser.reconcile_cdata_lexer_diagnostics(lexer.diagnostics());
+    let lexer_diagnostics_dropped = lexer.diagnostics_dropped();
     let document = parser.finish_document();
 
     Ok(ParseOutput {
         document,
         lexer_diagnostics,
-        parser_diagnostics: parser.diagnostics,
+        diagnostics_dropped: parser.diagnostics.dropped(),
+        parser_diagnostics: parser.diagnostics.into_vec(),
+        lexer_diagnostics_dropped,
     })
 }
 
@@ -853,8 +920,8 @@ pub fn parse_html_fragment_with_diagnostics_and_options(
     source: &str,
     options: HtmlParseOptions,
 ) -> Result<FragmentOutput, ParseError> {
-    let mut lexer =
-        create_html_lexer_with_context(&options.initial_tokenizer_context.lex_context())?;
+    check_input_size(source, options)?;
+    let mut lexer = limited_lexer(&options.initial_tokenizer_context.lex_context(), options)?;
     let mut parser = HtmlParser::with_body_fragment_options(options);
 
     for ch in source.chars() {
@@ -871,12 +938,15 @@ pub fn parse_html_fragment_with_diagnostics_and_options(
     });
 
     let lexer_diagnostics = parser.reconcile_cdata_lexer_diagnostics(lexer.diagnostics());
+    let lexer_diagnostics_dropped = lexer.diagnostics_dropped();
     let document = parser.finish_document();
 
     Ok(FragmentOutput {
         nodes: body_fragment_nodes(document),
         lexer_diagnostics,
-        parser_diagnostics: parser.diagnostics,
+        diagnostics_dropped: parser.diagnostics.dropped(),
+        parser_diagnostics: parser.diagnostics.into_vec(),
+        lexer_diagnostics_dropped,
     })
 }
 
@@ -916,9 +986,10 @@ fn parse_html_fragment_for_context_parts_with_diagnostics_and_options(
     context_attributes: &[Attribute],
     options: HtmlParseOptions,
 ) -> Result<FragmentOutput, ParseError> {
+    check_input_size(source, options)?;
     let lex_context = fragment_initial_lex_context(context_element, options)
         .unwrap_or_else(|| options.initial_tokenizer_context.lex_context());
-    let mut lexer = create_html_lexer_with_context(&lex_context)?;
+    let mut lexer = limited_lexer(&lex_context, options)?;
     let mut parser = HtmlParser::with_fragment_context_attributes_options(
         options,
         context_element,
@@ -939,13 +1010,16 @@ fn parse_html_fragment_for_context_parts_with_diagnostics_and_options(
     });
 
     let lexer_diagnostics = parser.reconcile_cdata_lexer_diagnostics(lexer.diagnostics());
+    let lexer_diagnostics_dropped = lexer.diagnostics_dropped();
     let html_fragment_tail_misc = std::mem::take(&mut parser.html_fragment_tail_misc);
     let document = parser.finish_document();
 
     Ok(FragmentOutput {
         nodes: marked_fragment_context_nodes(document, html_fragment_tail_misc),
         lexer_diagnostics,
-        parser_diagnostics: parser.diagnostics,
+        diagnostics_dropped: parser.diagnostics.dropped(),
+        parser_diagnostics: parser.diagnostics.into_vec(),
+        lexer_diagnostics_dropped,
     })
 }
 
@@ -4089,7 +4163,10 @@ pub struct BrowserTableStructureDescriptor {
 }
 
 impl BrowserDocument {
+    /// Summarize `document`. Elements deeper than [`MAX_TREE_DEPTH`] are read
+    /// as siblings, so a tree of any depth is safe to pass.
     pub fn from_document(document: &Document) -> Self {
+        let document = &*depth::bounded_document(document);
         let html = find_first_element_in_nodes(&document.children, "html");
         let head = find_first_element_in_nodes(&document.children, "head");
         // Early CERN HTML used <HEADER> for metadata; the tree builder places
@@ -4164,7 +4241,6 @@ impl BrowserDocument {
             &mut summary,
             &labels,
             &id_texts,
-            &[],
             body_children,
         );
         summary.script_execution_descriptors =
@@ -4238,12 +4314,14 @@ impl BrowserDocument {
 
 impl BrowserContentTree {
     pub fn from_document(document: &Document) -> Self {
+        let document = &*depth::bounded_document(document);
         let base_href = browser_authored_base_href(document);
         let base_target = browser_authored_base_target(document);
         Self::from_document_with_base(document, base_href, base_target)
     }
 
     pub fn from_document_with_document_url(document: &Document, document_url: &str) -> Self {
+        let document = &*depth::bounded_document(document);
         let base_href = browser_effective_base_href(document, document_url);
         let base_target = browser_authored_base_target(document);
         Self::from_document_with_base(document, base_href.as_deref(), base_target)
@@ -4262,6 +4340,7 @@ impl BrowserContentTree {
     }
 
     pub fn from_nodes(nodes: &[Node]) -> Self {
+        let nodes = &*depth::bounded_nodes(nodes);
         Self::from_nodes_with_base(nodes, None, None)
     }
 
@@ -4310,7 +4389,29 @@ impl BrowserRenderTree {
 }
 
 impl BrowserRenderNode {
+    /// Convert a content node and everything under it. The walk uses a heap
+    /// stack: the content tree is the caller's, and may be any depth.
     pub fn from_content_node(content_node: &BrowserContentNode) -> Self {
+        let mut current = Self::shallow_from_content_node(content_node);
+        let mut children = content_node.children.iter();
+        let mut ancestors = Vec::new();
+        loop {
+            if let Some(child) = children.next() {
+                ancestors.push((current, children));
+                current = Self::shallow_from_content_node(child);
+                children = child.children.iter();
+            } else if let Some((mut parent, rest)) = ancestors.pop() {
+                parent.children.push(current);
+                current = parent;
+                children = rest;
+            } else {
+                return current;
+            }
+        }
+    }
+
+    /// One node without its children.
+    fn shallow_from_content_node(content_node: &BrowserContentNode) -> Self {
         Self {
             display: browser_render_display(&content_node.role).to_string(),
             role: content_node.role.clone(),
@@ -4498,11 +4599,7 @@ impl BrowserRenderNode {
             heading_level: content_node.heading_level,
             section_kind: content_node.section_kind.clone(),
             landmark_kind: content_node.landmark_kind.clone(),
-            children: content_node
-                .children
-                .iter()
-                .map(Self::from_content_node)
-                .collect(),
+            children: Vec::with_capacity(content_node.children.len()),
         }
     }
 }
@@ -4561,7 +4658,9 @@ pub struct HtmlParser {
     anchors_below_closed_formatting_markers: Vec<Vec<usize>>,
     stack_displaced_formatting_paths: Vec<Vec<usize>>,
     prunable_empty_reconstructed_formatting_paths: Vec<Vec<usize>>,
-    diagnostics: Vec<ParserDiagnostic>,
+    diagnostics: Diagnostics,
+    /// Whether the depth limit has been reported.
+    depth_limit_reported: bool,
     options: HtmlParseOptions,
     is_fragment: bool,
     initial_insertion_mode: bool,
@@ -4596,7 +4695,8 @@ impl Default for HtmlParser {
             anchors_below_closed_formatting_markers: Vec::new(),
             stack_displaced_formatting_paths: Vec::new(),
             prunable_empty_reconstructed_formatting_paths: Vec::new(),
-            diagnostics: Vec::new(),
+            diagnostics: Diagnostics::default(),
+            depth_limit_reported: false,
             options: HtmlParseOptions::default(),
             is_fragment: false,
             initial_insertion_mode: true,
@@ -4632,6 +4732,7 @@ impl HtmlParser {
         Self {
             options,
             initial_insertion_mode,
+            diagnostics: Diagnostics::new(options.limits.max_diagnostics),
             ..Self::default()
         }
     }
@@ -4662,7 +4763,8 @@ impl HtmlParser {
             anchors_below_closed_formatting_markers: Vec::new(),
             stack_displaced_formatting_paths: Vec::new(),
             prunable_empty_reconstructed_formatting_paths: Vec::new(),
-            diagnostics: Vec::new(),
+            diagnostics: Diagnostics::new(options.limits.max_diagnostics),
+            depth_limit_reported: false,
             options,
             is_fragment: true,
             initial_insertion_mode: false,
@@ -4712,7 +4814,8 @@ impl HtmlParser {
             anchors_below_closed_formatting_markers: Vec::new(),
             stack_displaced_formatting_paths: Vec::new(),
             prunable_empty_reconstructed_formatting_paths: Vec::new(),
-            diagnostics: Vec::new(),
+            diagnostics: Diagnostics::new(options.limits.max_diagnostics),
+            depth_limit_reported: false,
             options,
             is_fragment: true,
             initial_insertion_mode: false,
@@ -4757,8 +4860,14 @@ impl HtmlParser {
         self.finish_document()
     }
 
+    /// The first [`HtmlParserLimits::max_diagnostics`] diagnostics.
     pub fn diagnostics(&self) -> &[ParserDiagnostic] {
         &self.diagnostics
+    }
+
+    /// How many further diagnostics were raised and not stored.
+    pub fn diagnostics_dropped(&self) -> usize {
+        self.diagnostics.dropped()
     }
 
     fn current_element_is_marked_fragment_context(&self, name: &str) -> bool {
@@ -4878,10 +4987,17 @@ impl HtmlParser {
     }
 
     fn finish_document(&mut self) -> Document {
-        normalize_document_shell(std::mem::take(&mut self.document), self.options.scripting)
+        // Callers that drive the parser token by token may never send `Eof`.
+        self.bound_tree();
+        let mut document =
+            normalize_document_shell(std::mem::take(&mut self.document), self.options.scripting);
+        // The shell can add `html` and `body` above what was there.
+        depth::flatten(&mut document.children, self.options.limits.tree_depth());
+        document
     }
 
     fn process_token(&mut self, token: Token) {
+        self.bound_pending_formatting();
         self.process_initial_insertion_mode(&token);
         if self.process_document_tail_mode(&token) {
             return;
@@ -4898,6 +5014,9 @@ impl HtmlParser {
                         self_closing,
                     } => {
                         let is_frameset = name == "frameset";
+                        // A new element may go at most one level below the
+                        // current one, so make room for it first.
+                        self.close_elements_at_depth(self.options.limits.tree_depth());
                         self.append_start_tag(name, attributes, self_closing);
                         if is_frameset && !self.frameset_inserted {
                             self.frameset_inserted = self.has_open_html_element("frameset");
@@ -4942,6 +5061,8 @@ impl HtmlParser {
                         }));
                     }
                     Token::Eof => {
+                        // Before the end-of-input repairs, which recurse.
+                        self.bound_tree();
                         if !self.is_fragment && self.has_open_html_element("frameset") {
                             self.diagnostics.push(
                                 ParserDiagnostic::new(
@@ -5024,6 +5145,63 @@ impl HtmlParser {
                 }
             }
         }
+    }
+
+    /// Pop open elements until fewer than `depth` are open and the current one
+    /// is shallower than `depth`. What would have nested inside a popped
+    /// element becomes its sibling.
+    ///
+    /// This bounds the *stack*, which bounds the work each token costs. The
+    /// *tree* is bounded again in [`Self::bound_tree`], since formatting
+    /// reconstruction and the adoption agency also add levels.
+    fn close_elements_at_depth(&mut self, depth: usize) {
+        let mut popped = false;
+        while (self.open_elements.len() >= depth || self.current_parent_path().len() >= depth)
+            && !self.open_elements.is_empty()
+        {
+            self.open_elements.pop();
+            popped = true;
+        }
+        if popped {
+            self.report_depth_limit();
+        }
+    }
+
+    /// Flatten whatever part of the tree is deeper than the limit.
+    fn bound_tree(&mut self) {
+        if depth::flatten(
+            &mut self.document.children,
+            self.options.limits.tree_depth(),
+        ) {
+            // Every path into the old tree is now stale.
+            self.open_elements.clear();
+            self.report_depth_limit();
+        }
+    }
+
+    fn report_depth_limit(&mut self) {
+        if !self.depth_limit_reported {
+            self.depth_limit_reported = true;
+            self.diagnostics.push(
+                ParserDiagnostic::new(
+                    "tree-depth-limit",
+                    "elements past the depth limit were placed as siblings",
+                )
+                .at_emission(self.current_token_emission_position),
+            );
+        }
+    }
+
+    /// Formatting elements waiting to be reconstructed are reopened together,
+    /// each inside the last, and again after every block that closes them. An
+    /// unbounded list therefore costs `entries × blocks` elements from
+    /// `entries + blocks` tags (CWE-776). Keep the innermost ones.
+    fn bound_pending_formatting(&mut self) {
+        let excess = self
+            .pending_formatting_reconstruction
+            .len()
+            .saturating_sub(MAX_PENDING_FORMATTING);
+        self.pending_formatting_reconstruction.drain(..excess);
     }
 
     fn process_positioned_token(&mut self, token: PositionedToken) {
@@ -14466,355 +14644,373 @@ fn is_void_element(name: &str) -> bool {
     )
 }
 
+/// Record what each element under `nodes` contributes, in document order.
+///
+/// The walk keeps its own stack of sibling lists: the per-element work uses
+/// enough native stack that recursing 512 levels would not fit a small thread.
 fn collect_browser_facts(
     nodes: &[Node],
     summary: &mut BrowserDocument,
     labels: &[(String, String)],
     id_texts: &[(String, String)],
-    picture_sources: &[BrowserImageSource],
     body_root: &[Node],
 ) {
-    let mut pending_picture_sources = Vec::new();
-    for node in nodes {
-        let Node::Element(element) = node else {
-            continue;
-        };
+    let mut stack = vec![(nodes.iter(), Vec::new())];
+    while let Some((siblings, pending_picture_sources)) = stack.last_mut() {
+        match siblings.next() {
+            None => {
+                stack.pop();
+            }
+            Some(Node::Element(element)) => {
+                collect_element_browser_facts(
+                    element,
+                    pending_picture_sources,
+                    summary,
+                    labels,
+                    id_texts,
+                    body_root,
+                );
+                // An `<img>` uses up the sources before it.
+                if element.name == "img" {
+                    pending_picture_sources.clear();
+                }
+                stack.push((element.children.iter(), Vec::new()));
+            }
+            Some(_) => {}
+        }
+    }
+}
 
-        collect_anchor_target(element, summary);
-        collect_body_resource(element, summary);
-        if let Some(descriptor) =
-            browser_loading_hint_descriptor(element, summary.base_href.as_deref())
-        {
-            summary.loading_hint_descriptors.push(descriptor);
-        }
-        if let Some(descriptor) =
-            browser_fetch_policy_descriptor(element, summary.base_href.as_deref())
-        {
-            summary.fetch_policy_descriptors.push(descriptor);
-        }
-        if let Some(context) = browser_embedded_context(element, summary.base_href.as_deref()) {
-            summary.embedded_contexts.push(context);
-        }
-        if let Some(interactive) = browser_interactive_element(element, labels, id_texts) {
-            summary.interactive_elements.push(interactive);
-        }
-        if let Some(descriptor) = browser_event_handler_descriptor(element, "element") {
-            summary.event_handler_descriptors.push(descriptor);
-        }
-        if let Some(disclosure) = browser_disclosure_element(element, id_texts) {
-            summary.disclosures.push(disclosure);
-        }
-        if let Some(text_semantic) =
-            browser_text_semantic_element(element, summary.base_href.as_deref())
-        {
-            summary.text_semantics.push(text_semantic);
-        }
-        if let Some(descriptor) = browser_text_flow_descriptor(
-            summary.text_flow_descriptors.len() + 1,
+/// Record what one element of the body contributes. `pending_picture_sources`
+/// holds the `<source>`s seen so far among its siblings, for a following `<img>`.
+fn collect_element_browser_facts(
+    element: &Element,
+    pending_picture_sources: &mut Vec<BrowserImageSource>,
+    summary: &mut BrowserDocument,
+    labels: &[(String, String)],
+    id_texts: &[(String, String)],
+    body_root: &[Node],
+) {
+    collect_anchor_target(element, summary);
+    collect_body_resource(element, summary);
+    if let Some(descriptor) = browser_loading_hint_descriptor(element, summary.base_href.as_deref())
+    {
+        summary.loading_hint_descriptors.push(descriptor);
+    }
+    if let Some(descriptor) = browser_fetch_policy_descriptor(element, summary.base_href.as_deref())
+    {
+        summary.fetch_policy_descriptors.push(descriptor);
+    }
+    if let Some(context) = browser_embedded_context(element, summary.base_href.as_deref()) {
+        summary.embedded_contexts.push(context);
+    }
+    if let Some(interactive) = browser_interactive_element(element, labels, id_texts) {
+        summary.interactive_elements.push(interactive);
+    }
+    if let Some(descriptor) = browser_event_handler_descriptor(element, "element") {
+        summary.event_handler_descriptors.push(descriptor);
+    }
+    if let Some(disclosure) = browser_disclosure_element(element, id_texts) {
+        summary.disclosures.push(disclosure);
+    }
+    if let Some(text_semantic) =
+        browser_text_semantic_element(element, summary.base_href.as_deref())
+    {
+        summary.text_semantics.push(text_semantic);
+    }
+    if let Some(descriptor) = browser_text_flow_descriptor(
+        summary.text_flow_descriptors.len() + 1,
+        element,
+        summary.base_href.as_deref(),
+    ) {
+        summary.text_flow_descriptors.push(descriptor);
+    }
+    if let Some(navigation_group) = browser_navigation_group_element(element, id_texts) {
+        summary.navigation_groups.push(navigation_group);
+    }
+    if let Some(section_landmark) = browser_section_landmark_element(element, id_texts) {
+        summary.section_landmarks.push(section_landmark);
+    }
+    if let Some(command_element) = browser_command_element(
+        element,
+        labels,
+        id_texts,
+        summary.base_href.as_deref(),
+        summary.base_target.as_deref(),
+    ) {
+        summary.command_elements.push(command_element);
+    }
+    if let Some(popover) = browser_popover_element(element, labels, id_texts, body_root) {
+        summary.popovers.push(popover);
+    }
+    if let Some(aria_collection) = browser_aria_collection_element(element, id_texts) {
+        summary.aria_collections.push(aria_collection);
+    }
+    if let Some(aria_range) = browser_aria_range_element(element, id_texts) {
+        summary.aria_ranges.push(aria_range);
+    }
+    if let Some(aria_live_region) = browser_aria_live_region_element(element, id_texts) {
+        summary.aria_live_regions.push(aria_live_region);
+    }
+    if let Some(aria_name) = browser_aria_name_descriptor(element, id_texts) {
+        summary.aria_name_descriptors.push(aria_name);
+    }
+    if let Some(aria_description) = browser_aria_description_descriptor(element, id_texts) {
+        summary.aria_description_descriptors.push(aria_description);
+    }
+    if let Some(aria_relation) = browser_aria_relation_descriptor(element, id_texts) {
+        summary.aria_relation_descriptors.push(aria_relation);
+    }
+    if let Some(target) = browser_component_hydration_target(element) {
+        summary.component_hydration_targets.push(target);
+    }
+    if let Some(descriptor) = browser_component_hydration_descriptor(element) {
+        summary.component_hydration_descriptors.push(descriptor);
+    }
+    if let Some(descriptor) = browser_slot_descriptor(element) {
+        summary.slot_descriptors.push(descriptor);
+    }
+    if let Some(descriptor) = browser_custom_element_descriptor(element) {
+        summary.custom_element_descriptors.push(descriptor);
+    }
+    if let Some(descriptor) = browser_canvas_descriptor(element) {
+        summary.canvas_descriptors.push(descriptor);
+    }
+    if let Some(descriptor) = browser_data_attribute_descriptor(element) {
+        summary.data_attribute_descriptors.push(descriptor);
+    }
+    if let Some(descriptor) = browser_global_state_descriptor(element) {
+        summary.global_state_descriptors.push(descriptor);
+    }
+    if element.name == "template" {
+        summary
+            .template_descriptors
+            .push(browser_template_descriptor(element));
+        summary.templates.push(browser_template(element));
+    }
+    if browser_item_scope(element) {
+        let structured_item =
+            browser_structured_item(element, summary.base_href.as_deref(), body_root);
+        summary
+            .structured_data_descriptors
+            .push(browser_structured_data_descriptor(
+                &structured_item,
+                body_root,
+            ));
+        summary.structured_items.push(structured_item);
+    }
+
+    if is_browser_document_link(element) {
+        if let Some(descriptor) = browser_navigation_target_descriptor(
             element,
-            summary.base_href.as_deref(),
-        ) {
-            summary.text_flow_descriptors.push(descriptor);
-        }
-        if let Some(navigation_group) = browser_navigation_group_element(element, id_texts) {
-            summary.navigation_groups.push(navigation_group);
-        }
-        if let Some(section_landmark) = browser_section_landmark_element(element, id_texts) {
-            summary.section_landmarks.push(section_landmark);
-        }
-        if let Some(command_element) = browser_command_element(
-            element,
-            labels,
-            id_texts,
             summary.base_href.as_deref(),
             summary.base_target.as_deref(),
         ) {
-            summary.command_elements.push(command_element);
+            summary.navigation_target_descriptors.push(descriptor);
         }
-        if let Some(popover) = browser_popover_element(element, labels, id_texts, body_root) {
-            summary.popovers.push(popover);
+        summary.links.push(browser_link(
+            element,
+            summary.base_href.as_deref(),
+            summary.base_target.as_deref(),
+        ));
+    }
+
+    match element.name.as_str() {
+        "source" => pending_picture_sources.push(browser_image_source_element(
+            element,
+            summary.base_href.as_deref(),
+        )),
+        "img" => summary.images.push(browser_image_element(
+            element,
+            summary.base_href.as_deref(),
+            pending_picture_sources,
+        )),
+        "map" => summary.image_maps.push(browser_image_map_element(
+            element,
+            summary.base_href.as_deref(),
+            summary.base_target.as_deref(),
+        )),
+        "audio" | "video" => summary
+            .media
+            .push(browser_media_element(element, summary.base_href.as_deref())),
+        "script" => summary.scripts.push(browser_script_element(
+            element,
+            summary.base_href.as_deref(),
+        )),
+        "style" => summary
+            .stylesheets
+            .push(browser_style_element(element, summary.base_href.as_deref())),
+        "form" => {
+            let form = browser_form(
+                body_root,
+                element,
+                labels,
+                id_texts,
+                summary.base_href.as_deref(),
+                summary.base_target.as_deref(),
+            );
+            summary
+                .form_policy_descriptors
+                .push(browser_form_policy_descriptor(&form));
+            summary.forms.push(form);
         }
-        if let Some(aria_collection) = browser_aria_collection_element(element, id_texts) {
-            summary.aria_collections.push(aria_collection);
+        "table" => {
+            let table_index = summary.tables.len() + 1;
+            let table = BrowserTable {
+                caption: find_first_element_in_nodes(&element.children, "caption")
+                    .map(element_text),
+                row_count: browser_table_rows(element).len(),
+                column_count: browser_table_column_count(element),
+                column_hint_count: browser_table_column_hint_count(element),
+                cell_count: browser_table_cell_count(element),
+                header_cell_count: browser_table_header_cell_count(element),
+            };
+            let table_cells = browser_table_cells(element, table_index, id_texts);
+            summary
+                .table_structure_descriptors
+                .push(browser_table_structure_descriptor(
+                    element,
+                    table_index,
+                    &table,
+                    &table_cells,
+                ));
+            summary.table_cells.extend(table_cells);
+            summary.tables.push(BrowserTable {
+                caption: table.caption,
+                row_count: table.row_count,
+                column_count: table.column_count,
+                column_hint_count: table.column_hint_count,
+                cell_count: table.cell_count,
+                header_cell_count: table.header_cell_count,
+            });
         }
-        if let Some(aria_range) = browser_aria_range_element(element, id_texts) {
-            summary.aria_ranges.push(aria_range);
+        name if heading_level(name).is_some() => summary.headings.push(BrowserHeading {
+            level: heading_level(name).expect("heading level was checked above"),
+            text: visible_text_for_nodes(&element.children),
+        }),
+        _ => {}
+    }
+}
+
+fn collect_head_browser_facts(nodes: &[Node], summary: &mut BrowserDocument) {
+    let mut stack = vec![nodes.iter()];
+    while let Some(siblings) = stack.last_mut() {
+        match siblings.next() {
+            None => {
+                stack.pop();
+            }
+            Some(Node::Element(element)) => {
+                collect_element_head_browser_facts(element, summary);
+                stack.push(element.children.iter());
+            }
+            Some(_) => {}
         }
-        if let Some(aria_live_region) = browser_aria_live_region_element(element, id_texts) {
-            summary.aria_live_regions.push(aria_live_region);
+    }
+}
+
+/// Record what one element of the head contributes.
+fn collect_element_head_browser_facts(element: &Element, summary: &mut BrowserDocument) {
+    if let Some(descriptor) = browser_loading_hint_descriptor(element, summary.base_href.as_deref())
+    {
+        summary.loading_hint_descriptors.push(descriptor);
+    }
+    if let Some(descriptor) = browser_fetch_policy_descriptor(element, summary.base_href.as_deref())
+    {
+        summary.fetch_policy_descriptors.push(descriptor);
+    }
+    if let Some(descriptor) = browser_slot_descriptor(element) {
+        summary.slot_descriptors.push(descriptor);
+    }
+    if let Some(descriptor) = browser_custom_element_descriptor(element) {
+        summary.custom_element_descriptors.push(descriptor);
+    }
+    if let Some(descriptor) = browser_canvas_descriptor(element) {
+        summary.canvas_descriptors.push(descriptor);
+    }
+
+    match element.name.as_str() {
+        "meta" => summary.metas.push(BrowserMeta {
+            name: element.attribute("name").map(ToOwned::to_owned),
+            http_equiv: element.attribute("http-equiv").map(ToOwned::to_owned),
+            property: element.attribute("property").map(ToOwned::to_owned),
+            charset: element.attribute("charset").map(ToOwned::to_owned),
+            content: element.attribute("content").map(ToOwned::to_owned),
+        }),
+        "link" => {
+            if let Some(href) = element.attribute("href") {
+                summary.resources.push(browser_link_resource(
+                    element,
+                    href,
+                    summary.base_href.as_deref(),
+                ));
+                if browser_link_is_stylesheet(element) {
+                    summary
+                        .stylesheets
+                        .push(browser_style_element(element, summary.base_href.as_deref()));
+                }
+            }
         }
-        if let Some(aria_name) = browser_aria_name_descriptor(element, id_texts) {
-            summary.aria_name_descriptors.push(aria_name);
+        "script" => {
+            if let Some(src) = element.attribute("src") {
+                summary.resources.push(BrowserResource {
+                    kind: "script".to_string(),
+                    url: src.to_string(),
+                    resolved_url: resolve_browser_url(src, summary.base_href.as_deref()),
+                    rel: None,
+                    rel_tokens: Vec::new(),
+                    as_hint: None,
+                    type_hint: element.attribute("type").map(ToOwned::to_owned),
+                    media: None,
+                    title: None,
+                    sizes: None,
+                    hreflang: None,
+                    color: None,
+                    width: None,
+                    height: None,
+                    integrity: element.attribute("integrity").map(ToOwned::to_owned),
+                    crossorigin: element.attribute("crossorigin").map(ToOwned::to_owned),
+                    nonce: element.attribute("nonce").map(ToOwned::to_owned),
+                    referrerpolicy: element.attribute("referrerpolicy").map(ToOwned::to_owned),
+                    fetchpriority: element.attribute("fetchpriority").map(ToOwned::to_owned),
+                    csp: None,
+                    blocking: element.attribute("blocking").map(ToOwned::to_owned),
+                    blocking_tokens: browser_blocking_tokens(element),
+                    browsing_context_name: None,
+                    loading: None,
+                    sandbox: Vec::new(),
+                    allow: None,
+                    allowfullscreen: false,
+                    srcdoc: None,
+                    credentialless: false,
+                    imagesrcset: None,
+                    resolved_imagesrcset: None,
+                    imagesizes: None,
+                    track_kind: None,
+                    srclang: None,
+                    track_label: None,
+                    default_track: false,
+                    async_script: element.attribute("async").is_some(),
+                    defer_script: element.attribute("defer").is_some(),
+                });
+            }
+            summary.scripts.push(browser_script_element(
+                element,
+                summary.base_href.as_deref(),
+            ));
         }
-        if let Some(aria_description) = browser_aria_description_descriptor(element, id_texts) {
-            summary.aria_description_descriptors.push(aria_description);
-        }
-        if let Some(aria_relation) = browser_aria_relation_descriptor(element, id_texts) {
-            summary.aria_relation_descriptors.push(aria_relation);
-        }
-        if let Some(target) = browser_component_hydration_target(element) {
-            summary.component_hydration_targets.push(target);
-        }
-        if let Some(descriptor) = browser_component_hydration_descriptor(element) {
-            summary.component_hydration_descriptors.push(descriptor);
-        }
-        if let Some(descriptor) = browser_slot_descriptor(element) {
-            summary.slot_descriptors.push(descriptor);
-        }
-        if let Some(descriptor) = browser_custom_element_descriptor(element) {
-            summary.custom_element_descriptors.push(descriptor);
-        }
-        if let Some(descriptor) = browser_canvas_descriptor(element) {
-            summary.canvas_descriptors.push(descriptor);
-        }
-        if let Some(descriptor) = browser_data_attribute_descriptor(element) {
-            summary.data_attribute_descriptors.push(descriptor);
-        }
-        if let Some(descriptor) = browser_global_state_descriptor(element) {
-            summary.global_state_descriptors.push(descriptor);
-        }
-        if element.name == "template" {
+        "style" => summary
+            .stylesheets
+            .push(browser_style_element(element, summary.base_href.as_deref())),
+        "template" => {
             summary
                 .template_descriptors
                 .push(browser_template_descriptor(element));
             summary.templates.push(browser_template(element));
         }
-        if browser_item_scope(element) {
-            let structured_item =
-                browser_structured_item(element, summary.base_href.as_deref(), body_root);
-            summary
-                .structured_data_descriptors
-                .push(browser_structured_data_descriptor(
-                    &structured_item,
-                    body_root,
-                ));
-            summary.structured_items.push(structured_item);
-        }
-
-        if is_browser_document_link(element) {
-            if let Some(descriptor) = browser_navigation_target_descriptor(
-                element,
-                summary.base_href.as_deref(),
-                summary.base_target.as_deref(),
-            ) {
-                summary.navigation_target_descriptors.push(descriptor);
-            }
-            summary.links.push(browser_link(
-                element,
-                summary.base_href.as_deref(),
-                summary.base_target.as_deref(),
-            ));
-        }
-
-        match element.name.as_str() {
-            "picture" => {
-                collect_browser_facts(&element.children, summary, labels, id_texts, &[], body_root);
-                continue;
-            }
-            "source" if picture_sources.is_empty() => pending_picture_sources.push(
-                browser_image_source_element(element, summary.base_href.as_deref()),
-            ),
-            "source" => {}
-            "img" => summary.images.push(browser_image_element(
-                element,
-                summary.base_href.as_deref(),
-                if picture_sources.is_empty() {
-                    &pending_picture_sources
-                } else {
-                    picture_sources
-                },
-            )),
-            "map" => summary.image_maps.push(browser_image_map_element(
-                element,
-                summary.base_href.as_deref(),
-                summary.base_target.as_deref(),
-            )),
-            "audio" | "video" => summary
-                .media
-                .push(browser_media_element(element, summary.base_href.as_deref())),
-            "script" => summary.scripts.push(browser_script_element(
-                element,
-                summary.base_href.as_deref(),
-            )),
-            "style" => summary
-                .stylesheets
-                .push(browser_style_element(element, summary.base_href.as_deref())),
-            "form" => {
-                let form = browser_form(
-                    body_root,
-                    element,
-                    labels,
-                    id_texts,
-                    summary.base_href.as_deref(),
-                    summary.base_target.as_deref(),
-                );
-                summary
-                    .form_policy_descriptors
-                    .push(browser_form_policy_descriptor(&form));
-                summary.forms.push(form);
-            }
-            "table" => {
-                let table_index = summary.tables.len() + 1;
-                let table = BrowserTable {
-                    caption: find_first_element_in_nodes(&element.children, "caption")
-                        .map(element_text),
-                    row_count: browser_table_rows(element).len(),
-                    column_count: browser_table_column_count(element),
-                    column_hint_count: browser_table_column_hint_count(element),
-                    cell_count: browser_table_cell_count(element),
-                    header_cell_count: browser_table_header_cell_count(element),
-                };
-                let table_cells = browser_table_cells(element, table_index, id_texts);
-                summary
-                    .table_structure_descriptors
-                    .push(browser_table_structure_descriptor(
-                        element,
-                        table_index,
-                        &table,
-                        &table_cells,
-                    ));
-                summary.table_cells.extend(table_cells);
-                summary.tables.push(BrowserTable {
-                    caption: table.caption,
-                    row_count: table.row_count,
-                    column_count: table.column_count,
-                    column_hint_count: table.column_hint_count,
-                    cell_count: table.cell_count,
-                    header_cell_count: table.header_cell_count,
-                });
-            }
-            name if heading_level(name).is_some() => summary.headings.push(BrowserHeading {
-                level: heading_level(name).expect("heading level was checked above"),
-                text: visible_text_for_nodes(&element.children),
-            }),
-            _ => {}
-        }
-
-        collect_browser_facts(
-            &element.children,
-            summary,
-            labels,
-            id_texts,
-            picture_sources,
-            body_root,
-        );
-        if element.name == "img" {
-            pending_picture_sources.clear();
-        }
+        _ => {}
     }
-}
 
-fn collect_head_browser_facts(nodes: &[Node], summary: &mut BrowserDocument) {
-    for node in nodes {
-        let Node::Element(element) = node else {
-            continue;
-        };
-
-        if let Some(descriptor) =
-            browser_loading_hint_descriptor(element, summary.base_href.as_deref())
-        {
-            summary.loading_hint_descriptors.push(descriptor);
-        }
-        if let Some(descriptor) =
-            browser_fetch_policy_descriptor(element, summary.base_href.as_deref())
-        {
-            summary.fetch_policy_descriptors.push(descriptor);
-        }
-        if let Some(descriptor) = browser_slot_descriptor(element) {
-            summary.slot_descriptors.push(descriptor);
-        }
-        if let Some(descriptor) = browser_custom_element_descriptor(element) {
-            summary.custom_element_descriptors.push(descriptor);
-        }
-        if let Some(descriptor) = browser_canvas_descriptor(element) {
-            summary.canvas_descriptors.push(descriptor);
-        }
-
-        match element.name.as_str() {
-            "meta" => summary.metas.push(BrowserMeta {
-                name: element.attribute("name").map(ToOwned::to_owned),
-                http_equiv: element.attribute("http-equiv").map(ToOwned::to_owned),
-                property: element.attribute("property").map(ToOwned::to_owned),
-                charset: element.attribute("charset").map(ToOwned::to_owned),
-                content: element.attribute("content").map(ToOwned::to_owned),
-            }),
-            "link" => {
-                if let Some(href) = element.attribute("href") {
-                    summary.resources.push(browser_link_resource(
-                        element,
-                        href,
-                        summary.base_href.as_deref(),
-                    ));
-                    if browser_link_is_stylesheet(element) {
-                        summary
-                            .stylesheets
-                            .push(browser_style_element(element, summary.base_href.as_deref()));
-                    }
-                }
-            }
-            "script" => {
-                if let Some(src) = element.attribute("src") {
-                    summary.resources.push(BrowserResource {
-                        kind: "script".to_string(),
-                        url: src.to_string(),
-                        resolved_url: resolve_browser_url(src, summary.base_href.as_deref()),
-                        rel: None,
-                        rel_tokens: Vec::new(),
-                        as_hint: None,
-                        type_hint: element.attribute("type").map(ToOwned::to_owned),
-                        media: None,
-                        title: None,
-                        sizes: None,
-                        hreflang: None,
-                        color: None,
-                        width: None,
-                        height: None,
-                        integrity: element.attribute("integrity").map(ToOwned::to_owned),
-                        crossorigin: element.attribute("crossorigin").map(ToOwned::to_owned),
-                        nonce: element.attribute("nonce").map(ToOwned::to_owned),
-                        referrerpolicy: element.attribute("referrerpolicy").map(ToOwned::to_owned),
-                        fetchpriority: element.attribute("fetchpriority").map(ToOwned::to_owned),
-                        csp: None,
-                        blocking: element.attribute("blocking").map(ToOwned::to_owned),
-                        blocking_tokens: browser_blocking_tokens(element),
-                        browsing_context_name: None,
-                        loading: None,
-                        sandbox: Vec::new(),
-                        allow: None,
-                        allowfullscreen: false,
-                        srcdoc: None,
-                        credentialless: false,
-                        imagesrcset: None,
-                        resolved_imagesrcset: None,
-                        imagesizes: None,
-                        track_kind: None,
-                        srclang: None,
-                        track_label: None,
-                        default_track: false,
-                        async_script: element.attribute("async").is_some(),
-                        defer_script: element.attribute("defer").is_some(),
-                    });
-                }
-                summary.scripts.push(browser_script_element(
-                    element,
-                    summary.base_href.as_deref(),
-                ));
-            }
-            "style" => summary
-                .stylesheets
-                .push(browser_style_element(element, summary.base_href.as_deref())),
-            "template" => {
-                summary
-                    .template_descriptors
-                    .push(browser_template_descriptor(element));
-                summary.templates.push(browser_template(element));
-            }
-            _ => {}
-        }
-
-        collect_document_metadata(element, summary);
-        collect_head_browser_facts(&element.children, summary);
-    }
+    collect_document_metadata(element, summary);
 }
 
 fn collect_document_metadata(element: &Element, summary: &mut BrowserDocument) {
@@ -17581,6 +17777,293 @@ fn browser_link_resource(
     }
 }
 
+/// The content node for a run of text, or `None` when nothing is left of it.
+fn browser_content_node_for_text(
+    data: &str,
+    preserve_whitespace: bool,
+) -> Option<BrowserContentNode> {
+    let text = if preserve_whitespace {
+        data.to_string()
+    } else {
+        collapse_html_text_node_whitespace(data)
+    };
+    if text.is_empty() {
+        return None;
+    }
+    Some(BrowserContentNode {
+        role: "text".to_string(),
+        authored_role: None,
+        name: None,
+        anchor_name: None,
+        id: None,
+        classes: Vec::new(),
+        style: None,
+        title: None,
+        lang: None,
+        dir: None,
+        text: Some(text),
+        href: None,
+        resolved_href: None,
+        target: None,
+        effective_target: None,
+        rel: None,
+        rel_tokens: Vec::new(),
+        download: None,
+        ping: Vec::new(),
+        resolved_ping: Vec::new(),
+        attributionsrc: Vec::new(),
+        resolved_attributionsrc: Vec::new(),
+        hreflang: None,
+        src: None,
+        resolved_src: None,
+        alt: None,
+        resource_kind: None,
+        slot: None,
+        slot_name: None,
+        custom_element: false,
+        custom_element_name: None,
+        custom_element_is: None,
+        canvas_fallback_text: None,
+        width: None,
+        height: None,
+        type_hint: None,
+        image_map_name: None,
+        image_map_shape: None,
+        image_map_coords: None,
+        usemap: None,
+        srcset: None,
+        resolved_srcset: None,
+        sizes: None,
+        track_kind: None,
+        srclang: None,
+        track_label: None,
+        default_track: false,
+        media: None,
+        poster: None,
+        resolved_poster: None,
+        preload: None,
+        controls: false,
+        autoplay: false,
+        loop_media: false,
+        muted: false,
+        playsinline: false,
+        browsing_context_name: None,
+        loading: None,
+        sandbox: Vec::new(),
+        allow: None,
+        allowfullscreen: false,
+        referrerpolicy: None,
+        srcdoc: None,
+        credentialless: false,
+        control_type: None,
+        form_owner: None,
+        label_for: None,
+        labels: Vec::new(),
+        accessible_name: None,
+        accessible_description: None,
+        aria_label: None,
+        aria_labelledby: Vec::new(),
+        aria_describedby: Vec::new(),
+        aria_controls: Vec::new(),
+        aria_owns: Vec::new(),
+        aria_activedescendant: None,
+        aria_current: None,
+        aria_expanded: None,
+        aria_haspopup: None,
+        aria_modal: None,
+        aria_pressed: None,
+        aria_selected: None,
+        aria_invalid: None,
+        aria_live: None,
+        aria_busy: None,
+        aria_disabled: None,
+        aria_required: None,
+        aria_hidden: false,
+        hidden: false,
+        inert: false,
+        open: false,
+        tabindex: None,
+        accesskey: Vec::new(),
+        event_handlers: Vec::new(),
+        focusable: None,
+        contenteditable: None,
+        editing_mode: None,
+        draggable: None,
+        draggable_state: None,
+        spellcheck: None,
+        translate: None,
+        popover: None,
+        popover_target: None,
+        popover_target_action: None,
+        command: None,
+        command_for: None,
+        placeholder: None,
+        autocomplete: None,
+        autocapitalize: None,
+        enterkeyhint: None,
+        dirname: None,
+        accept: None,
+        capture: None,
+        inputmode: None,
+        pattern: None,
+        min: None,
+        max: None,
+        low: None,
+        high: None,
+        optimum: None,
+        step: None,
+        minlength: None,
+        maxlength: None,
+        size: None,
+        rows: None,
+        cols: None,
+        control_name: None,
+        list: None,
+        datalist_options: Vec::new(),
+        output_for: Vec::new(),
+        form_action: None,
+        resolved_form_action: None,
+        form_enctype: None,
+        form_method: None,
+        form_target: None,
+        form_novalidate: false,
+        value: None,
+        autofocus: false,
+        control_focused: false,
+        disabled: false,
+        required: false,
+        readonly: false,
+        checked: false,
+        selected: false,
+        multiple: false,
+        options: Vec::new(),
+        table_section_kind: None,
+        colspan: None,
+        rowspan: None,
+        span: None,
+        scope: None,
+        headers: Vec::new(),
+        abbr: None,
+        text_flow: if preserve_whitespace {
+            Some("preformatted".to_string())
+        } else {
+            None
+        },
+        list_kind: None,
+        list_start: None,
+        list_marker_type: None,
+        list_reversed: false,
+        list_item_value: None,
+        description_list_kind: None,
+        term_kind: None,
+        quote_cite: None,
+        resolved_quote_cite: None,
+        data_value: None,
+        datetime: None,
+        edit_cite: None,
+        resolved_edit_cite: None,
+        edit_datetime: None,
+        item_scope: false,
+        item_type: Vec::new(),
+        item_id: None,
+        resolved_item_id: None,
+        item_ref: Vec::new(),
+        itemprop: Vec::new(),
+        item_value: None,
+        item_value_url: None,
+        resolved_item_value_url: None,
+        ruby_kind: None,
+        bidi_kind: None,
+        break_kind: None,
+        grouping_kind: None,
+        disclosure_kind: None,
+        heading_level: None,
+        section_kind: None,
+        landmark_kind: None,
+        children: Vec::new(),
+    })
+}
+
+/// What an element's place in the tree passes down to its content node.
+#[derive(Clone, Default)]
+struct ContentContext {
+    /// The text of the nearest enclosing `<label>`.
+    label_text: Option<Rc<str>>,
+    preserve_whitespace: bool,
+    disabled_fieldset_ancestor: bool,
+}
+
+/// One element whose content node is waiting for its children.
+struct ContentFrame<'a> {
+    element: &'a Element,
+    role: &'static str,
+    /// What this element was given by its parent.
+    context: ContentContext,
+    /// What it gives its children.
+    child_context: ContentContext,
+    /// Under a disabled `<fieldset>`, its first legend stays enabled.
+    disables: bool,
+    first_legend: Option<*const Element>,
+    pending: std::slice::Iter<'a, Node>,
+    children: Vec<BrowserContentNode>,
+}
+
+impl<'a> ContentFrame<'a> {
+    /// `None` for an element that produces no content, nor anything under it.
+    fn open(element: &'a Element, context: ContentContext) -> Option<Self> {
+        if is_browser_invisible_element(&element.name) {
+            return None;
+        }
+        let role = browser_content_role(&element.name)?;
+        let own_label_text = (element.name == "label")
+            .then(|| visible_text_for_nodes(&element.children))
+            .filter(|text| !text.is_empty());
+        let disables = element.name == "fieldset" && element.attribute("disabled").is_some();
+        let child_context = ContentContext {
+            label_text: own_label_text
+                .map(Rc::from)
+                .or_else(|| context.label_text.clone()),
+            preserve_whitespace: context.preserve_whitespace
+                || browser_preserves_text_whitespace(&element.name),
+            disabled_fieldset_ancestor: context.disabled_fieldset_ancestor || disables,
+        };
+        let pending = if should_collect_browser_content_children(&element.name) {
+            element.children.iter()
+        } else {
+            [].iter()
+        };
+        Some(Self {
+            element,
+            role,
+            child_context,
+            disables,
+            first_legend: disables
+                .then(|| first_direct_child_named(element, "legend"))
+                .flatten(),
+            context,
+            pending,
+            children: Vec::new(),
+        })
+    }
+
+    fn context_for(&self, child: &Element) -> ContentContext {
+        let mut context = self.child_context.clone();
+        if self.disables
+            && self
+                .first_legend
+                .is_some_and(|legend| std::ptr::eq(legend, child))
+        {
+            context.disabled_fieldset_ancestor = self.context.disabled_fieldset_ancestor;
+        }
+        context
+    }
+}
+
+/// Append the content nodes for `nodes` and everything under them.
+///
+/// The walk keeps its own stack. Recursing here took tens of kilobytes of
+/// native stack per level in a debug build, so about sixty nested `<div>`s
+/// overflowed a 2 MiB thread and aborted the process (issue #23705).
 fn collect_browser_content_nodes(
     nodes: &[Node],
     output: &mut Vec<BrowserContentNode>,
@@ -17589,240 +18072,53 @@ fn collect_browser_content_nodes(
     labels: &[(String, String)],
     id_texts: &[(String, String)],
 ) {
-    collect_browser_content_nodes_with_mode(
-        nodes, output, base_href, base_target, labels, id_texts, None, false, false,
-    );
-}
-
-fn collect_browser_content_nodes_with_mode(
-    nodes: &[Node],
-    output: &mut Vec<BrowserContentNode>,
-    base_href: Option<&str>,
-    base_target: Option<&str>,
-    labels: &[(String, String)],
-    id_texts: &[(String, String)],
-    current_label_text: Option<&str>,
-    preserve_whitespace: bool,
-    disabled_fieldset_ancestor: bool,
-) {
-    for node in nodes {
+    let mut roots = nodes.iter();
+    let mut stack: Vec<ContentFrame<'_>> = Vec::new();
+    loop {
+        let node = match stack.last_mut() {
+            Some(frame) => frame.pending.next(),
+            None => roots.next(),
+        };
         match node {
-            Node::Text(value) => {
-                let text = if preserve_whitespace {
-                    value.data.clone()
-                } else {
-                    collapse_html_text_node_whitespace(&value.data)
-                };
-                if !text.is_empty() {
-                    output.push(BrowserContentNode {
-                        role: "text".to_string(),
-                        authored_role: None,
-                        name: None,
-                        anchor_name: None,
-                        id: None,
-                        classes: Vec::new(),
-                        style: None,
-                        title: None,
-                        lang: None,
-                        dir: None,
-                        text: Some(text),
-                        href: None,
-                        resolved_href: None,
-                        target: None,
-                        effective_target: None,
-                        rel: None,
-                        rel_tokens: Vec::new(),
-                        download: None,
-                        ping: Vec::new(),
-                        resolved_ping: Vec::new(),
-                        attributionsrc: Vec::new(),
-                        resolved_attributionsrc: Vec::new(),
-                        hreflang: None,
-                        src: None,
-                        resolved_src: None,
-                        alt: None,
-                        resource_kind: None,
-                        slot: None,
-                        slot_name: None,
-                        custom_element: false,
-                        custom_element_name: None,
-                        custom_element_is: None,
-                        canvas_fallback_text: None,
-                        width: None,
-                        height: None,
-                        type_hint: None,
-                        image_map_name: None,
-                        image_map_shape: None,
-                        image_map_coords: None,
-                        usemap: None,
-                        srcset: None,
-                        resolved_srcset: None,
-                        sizes: None,
-                        track_kind: None,
-                        srclang: None,
-                        track_label: None,
-                        default_track: false,
-                        media: None,
-                        poster: None,
-                        resolved_poster: None,
-                        preload: None,
-                        controls: false,
-                        autoplay: false,
-                        loop_media: false,
-                        muted: false,
-                        playsinline: false,
-                        browsing_context_name: None,
-                        loading: None,
-                        sandbox: Vec::new(),
-                        allow: None,
-                        allowfullscreen: false,
-                        referrerpolicy: None,
-                        srcdoc: None,
-                        credentialless: false,
-                        control_type: None,
-                        form_owner: None,
-                        label_for: None,
-                        labels: Vec::new(),
-                        accessible_name: None,
-                        accessible_description: None,
-                        aria_label: None,
-                        aria_labelledby: Vec::new(),
-                        aria_describedby: Vec::new(),
-                        aria_controls: Vec::new(),
-                        aria_owns: Vec::new(),
-                        aria_activedescendant: None,
-                        aria_current: None,
-                        aria_expanded: None,
-                        aria_haspopup: None,
-                        aria_modal: None,
-                        aria_pressed: None,
-                        aria_selected: None,
-                        aria_invalid: None,
-                        aria_live: None,
-                        aria_busy: None,
-                        aria_disabled: None,
-                        aria_required: None,
-                        aria_hidden: false,
-                        hidden: false,
-                        inert: false,
-                        open: false,
-                        tabindex: None,
-                        accesskey: Vec::new(),
-                        event_handlers: Vec::new(),
-                        focusable: None,
-                        contenteditable: None,
-                        editing_mode: None,
-                        draggable: None,
-                        draggable_state: None,
-                        spellcheck: None,
-                        translate: None,
-                        popover: None,
-                        popover_target: None,
-                        popover_target_action: None,
-                        command: None,
-                        command_for: None,
-                        placeholder: None,
-                        autocomplete: None,
-                        autocapitalize: None,
-                        enterkeyhint: None,
-                        dirname: None,
-                        accept: None,
-                        capture: None,
-                        inputmode: None,
-                        pattern: None,
-                        min: None,
-                        max: None,
-                        low: None,
-                        high: None,
-                        optimum: None,
-                        step: None,
-                        minlength: None,
-                        maxlength: None,
-                        size: None,
-                        rows: None,
-                        cols: None,
-                        control_name: None,
-                        list: None,
-                        datalist_options: Vec::new(),
-                        output_for: Vec::new(),
-                        form_action: None,
-                        resolved_form_action: None,
-                        form_enctype: None,
-                        form_method: None,
-                        form_target: None,
-                        form_novalidate: false,
-                        value: None,
-                        autofocus: false,
-                        control_focused: false,
-                        disabled: false,
-                        required: false,
-                        readonly: false,
-                        checked: false,
-                        selected: false,
-                        multiple: false,
-                        options: Vec::new(),
-                        table_section_kind: None,
-                        colspan: None,
-                        rowspan: None,
-                        span: None,
-                        scope: None,
-                        headers: Vec::new(),
-                        abbr: None,
-                        text_flow: if preserve_whitespace {
-                            Some("preformatted".to_string())
-                        } else {
-                            None
-                        },
-                        list_kind: None,
-                        list_start: None,
-                        list_marker_type: None,
-                        list_reversed: false,
-                        list_item_value: None,
-                        description_list_kind: None,
-                        term_kind: None,
-                        quote_cite: None,
-                        resolved_quote_cite: None,
-                        data_value: None,
-                        datetime: None,
-                        edit_cite: None,
-                        resolved_edit_cite: None,
-                        edit_datetime: None,
-                        item_scope: false,
-                        item_type: Vec::new(),
-                        item_id: None,
-                        resolved_item_id: None,
-                        item_ref: Vec::new(),
-                        itemprop: Vec::new(),
-                        item_value: None,
-                        item_value_url: None,
-                        resolved_item_value_url: None,
-                        ruby_kind: None,
-                        bidi_kind: None,
-                        break_kind: None,
-                        grouping_kind: None,
-                        disclosure_kind: None,
-                        heading_level: None,
-                        section_kind: None,
-                        landmark_kind: None,
-                        children: Vec::new(),
-                    });
+            Some(Node::Text(value)) => {
+                let preserve_whitespace = stack
+                    .last()
+                    .is_some_and(|frame| frame.child_context.preserve_whitespace);
+                if let Some(text) = browser_content_node_for_text(&value.data, preserve_whitespace)
+                {
+                    match stack.last_mut() {
+                        Some(frame) => frame.children.push(text),
+                        None => output.push(text),
+                    }
                 }
             }
-            Node::Element(element) => {
-                if let Some(content_node) = browser_content_node_for_element(
-                    element,
+            Some(Node::Element(element)) => {
+                let context = stack
+                    .last()
+                    .map(|frame| frame.context_for(element))
+                    .unwrap_or_default();
+                stack.extend(ContentFrame::open(element, context));
+            }
+            Some(Node::DocumentType(_) | Node::Comment(_) | Node::ProcessingInstruction(_)) => {}
+            None => {
+                let Some(frame) = stack.pop() else {
+                    return;
+                };
+                let content_node = browser_content_node_for_element(
+                    frame.element,
+                    frame.role,
+                    frame.children,
                     base_href,
                     base_target,
                     labels,
                     id_texts,
-                    current_label_text,
-                    preserve_whitespace,
-                    disabled_fieldset_ancestor,
-                ) {
-                    output.push(content_node);
+                    &frame.context,
+                );
+                match stack.last_mut() {
+                    Some(parent) => parent.children.extend(content_node),
+                    None => output.extend(content_node),
                 }
             }
-            Node::DocumentType(_) | Node::Comment(_) | Node::ProcessingInstruction(_) => {}
         }
     }
 }
@@ -17837,57 +18133,21 @@ fn attach_content_datalist_options(content: &mut [BrowserContentNode], body_root
     }
 }
 
+/// The content node for `element`, whose children are already converted.
+#[allow(clippy::too_many_arguments)]
 fn browser_content_node_for_element(
     element: &Element,
+    role: &'static str,
+    children: Vec<BrowserContentNode>,
     base_href: Option<&str>,
     base_target: Option<&str>,
     labels: &[(String, String)],
     id_texts: &[(String, String)],
-    current_label_text: Option<&str>,
-    preserve_whitespace: bool,
-    disabled_fieldset_ancestor: bool,
+    context: &ContentContext,
 ) -> Option<BrowserContentNode> {
-    if is_browser_invisible_element(&element.name) {
-        return None;
-    }
-
-    let role = browser_content_role(&element.name)?;
-    let mut children = Vec::new();
-    let element_label_text = (element.name == "label")
-        .then(|| visible_text_for_nodes(&element.children))
-        .filter(|text| !text.is_empty());
-    let child_label_text = element_label_text.as_deref().or(current_label_text);
-    if should_collect_browser_content_children(&element.name) {
-        let disabled_fieldset =
-            element.name == "fieldset" && element.attribute("disabled").is_some();
-        let first_legend = disabled_fieldset
-            .then(|| first_direct_child_named(element, "legend"))
-            .flatten();
-        for child in &element.children {
-            let child_disabled_fieldset_ancestor = match child {
-                Node::Element(child_element)
-                    if disabled_fieldset
-                        && first_legend.is_some_and(|legend| {
-                            std::ptr::eq(legend, child_element as *const Element)
-                        }) =>
-                {
-                    disabled_fieldset_ancestor
-                }
-                _ => disabled_fieldset_ancestor || disabled_fieldset,
-            };
-            collect_browser_content_nodes_with_mode(
-                std::slice::from_ref(child),
-                &mut children,
-                base_href,
-                base_target,
-                labels,
-                id_texts,
-                child_label_text,
-                preserve_whitespace || browser_preserves_text_whitespace(&element.name),
-                child_disabled_fieldset_ancestor,
-            );
-        }
-    }
+    let current_label_text = context.label_text.as_deref();
+    let preserve_whitespace = context.preserve_whitespace;
+    let disabled_fieldset_ancestor = context.disabled_fieldset_ancestor;
 
     let text = browser_content_text(element, role);
     if role == "inline"

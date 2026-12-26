@@ -20,7 +20,12 @@ fn assert_growth(small: &str, large: &str, percent: usize) {
     );
 }
 
-/// Each tag looks through every open element, as the
+#[test]
+fn cwe_407_twice_the_nesting_past_the_depth_limit_costs_about_twice_as_much() {
+    assert_growth(&"<div>".repeat(2000), &"<div>".repeat(4000), 250);
+}
+
+/// Below the limit each tag looks through every open element, as the
 /// specification's scope checks require: quadratic. Reaching each of those
 /// elements from the root again made it cubic (issue #23705).
 #[test]

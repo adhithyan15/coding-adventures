@@ -1,0 +1,26 @@
+{
+  "schema": "venture-hardening-v1",
+  "package": "rust/html-parser",
+  "kinds": ["decoder"],
+  "limits_type": "HtmlParserLimits",
+  "limits_note": "max_input_bytes 64 MiB of decoded UTF-8 (source.len()); a lossy decode can triple invalid input, so a body under the fetch limit can be refused. max_tree_depth 512, clamped to 8..=512: walks over the tree recurse. max_diagnostics 4096 for the lexer and for the parser. At most 64 pending formatting elements are reconstructed. The limits bound recursion and the stored diagnostics; they do not bound the DOM, the summaries or queued tokens below a multiple of the input. Not yet bounded: comment runs before the first element are quadratic (each comment scans the document's children), and attribute-heavy open elements are re-read on every token.",
+  "api_shape": "one-shot",
+  "aggregate_budget": "caller",
+  "coverage_note": "This declares only the classes with an exploit test today. The rest of the BR10 decoder profile, the fault plans, and the no-panic and numeric lint sets are not yet done for this crate.",
+  "cwe": [
+    { "id": 20, "status": "discharged", "control": "reference-succeeds" },
+    { "id": 131, "status": "discharged", "control": "none",
+      "control_reason": "the check is the length of the decoded str; the test shows the tripling that makes it differ from the raw length" },
+    { "id": 400, "status": "discharged", "control": "unguarded-twin" },
+    { "id": 407, "status": "discharged", "control": "none",
+      "control_reason": "the guards are data-structure choices; the guard-deletion check removes each and the growth ratio test fails" },
+    { "id": 416, "status": "excluded", "reason": "forbid-unsafe" },
+    { "id": 674, "status": "discharged", "control": "none",
+      "control_reason": "the unguarded form aborts the process; the guard-deletion check shows it" },
+    { "id": 770, "status": "discharged", "control": "reference-succeeds" },
+    { "id": 776, "status": "discharged", "control": "none",
+      "control_reason": "the guard-deletion check removes the pending-formatting ceiling and the element count test fails" }
+  ],
+  "collaborators": [],
+  "expects": []
+}
