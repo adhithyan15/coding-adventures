@@ -484,3 +484,26 @@ fn x_a_hostile_file_name_cannot_forge_a_line() {
         "{line}"
     );
 }
+
+/// A member read spelt as an index.
+#[test]
+fn x_a_layout_indexing_with_a_string() {
+    for new in [
+        "( bodies[i][\"lenght\"] )",
+        "( bodies[\"lenght\"] )",
+        "( bodies[((\"lenght\"))] )",
+    ] {
+        let mut files = common::accordion();
+        assert!(files.sources.mll.1.contains("( bodies[i] )"));
+        files.sources.mll.1 = files.sources.mll.1.replacen("( bodies[i] )", new, 1);
+        let found = mosaic_warrant_gate::check_component(&files);
+        assert!(
+            found
+                .iter()
+                .any(|d| d.code == mosaic_warrant_gate::Code::C101
+                    && d.message.contains("indexes with the string")),
+            "{new}: {}",
+            common::report(&found)
+        );
+    }
+}

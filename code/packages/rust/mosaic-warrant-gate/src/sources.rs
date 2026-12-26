@@ -171,6 +171,9 @@ fn check_references(path: &str, text: &str, declared: &Declared) -> Result<(), V
 enum Kind {
     Name,
     Dot,
+    Text,
+    OpenBracket,
+    OpenParen,
     Other,
 }
 
@@ -210,13 +213,22 @@ fn unbound_in_expressions(
             continue;
         };
         let mut after_dot = false;
+        // Just inside a `[`, parentheses aside: a string there is a member
+        // read spelt as an index.
+        let mut in_index = false;
         for (word, kind) in &tokens {
             let word = word.as_str();
             // Operators share the plain token type, hence the first letter.
             let is_name = *kind == Kind::Name
                 && word.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_');
-            if after_dot {
-                members.insert(word.to_string());
+            if in_index && *kind == Kind::Text {
+                members.insert(format!(
+                    "an expression indexes with the string `{word}`; no slot or binding has members"
+                ));
+            } else if after_dot {
+                members.insert(format!(
+                    "an expression reads a member `.{word}`; no slot or binding has members"
+                ));
             } else if is_name
                 && !matches!(word, "true" | "false")
                 && !is_slot(word)
@@ -225,6 +237,7 @@ fn unbound_in_expressions(
                 out.insert(word.to_string());
             }
             after_dot = *kind == Kind::Dot;
+            in_index = *kind == Kind::OpenBracket || (in_index && *kind == Kind::OpenParen);
         }
     }
     let depth = bound.len();
@@ -342,9 +355,9 @@ pub fn extract(sources: &Sources) -> Result<Declared, Vec<Diagnostic>> {
     check_references(mll_path, mll_text, &out)?;
     let mut unbound = BTreeSet::new();
     let slots: Vec<&str> = out.slots.iter().map(|(n, _)| n.as_str()).collect();
-    // What a plain name and a dot lex as, asked of the lexer itself (once:
+    // What names, punctuation and strings lex as, asked of the lexer itself (once:
     // building a lexer is the costly part).
-    let probe = moslayout_compiler::tokenize("a.b")
+    let probe = moslayout_compiler::tokenize("a.b[\"x\"](")
         .map_err(|e| fail(mll_path, e.message))?
         .into_iter()
         .map(|t| (t.type_, t.type_name))
@@ -362,6 +375,12 @@ pub fn extract(sources: &Sources) -> Result<Declared, Vec<Diagnostic>> {
                     };
                     let kind = if is(1) && t.value == "." {
                         Kind::Dot
+                    } else if is(3) && t.value == "[" {
+                        Kind::OpenBracket
+                    } else if is(6) && t.value == "(" {
+                        Kind::OpenParen
+                    } else if is(4) {
+                        Kind::Text
                     } else if is(0) {
                         Kind::Name
                     } else {
@@ -395,13 +414,11 @@ pub fn extract(sources: &Sources) -> Result<Declared, Vec<Diagnostic>> {
                 )
             })
             .collect();
-        problems.extend(members.iter().map(|name| {
-            Diagnostic::file(
-                Code::C101,
-                mll_path,
-                &format!("an expression reads a member `.{name}`; no slot or binding has members"),
-            )
-        }));
+        problems.extend(
+            members
+                .iter()
+                .map(|message| Diagnostic::file(Code::C101, mll_path, message)),
+        );
         return Err(problems);
     }
     out.rosters.insert("mosaic.tag".to_string(), tags);

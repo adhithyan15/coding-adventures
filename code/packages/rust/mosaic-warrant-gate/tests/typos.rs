@@ -354,6 +354,31 @@ fn one_of_each_kind(
         .collect()
 }
 
+/// Where a layout indexes a name (`bodies[i]`), read a member off it spelt as
+/// an index: `bodies[i]["x"]` and `bodies["x"]`. The span replaced is the
+/// whole indexed expression.
+fn index_edits(
+    sources: &Sources,
+    places: &[(File, usize, String)],
+) -> Vec<(File, usize, String, String)> {
+    let mut out = Vec::new();
+    for (file, at, name) in places {
+        let rest = &sources.mll.1[if matches!(file, File::Mll) {
+            at + name.len()..
+        } else {
+            continue;
+        }];
+        let Some(end) = rest.starts_with('[').then(|| rest.find(']')).flatten() else {
+            continue;
+        };
+        let whole = format!("{name}{}", &rest[..=end]);
+        for edited in [format!("{whole}[\"x\"]"), format!("{name}[\"x\"]")] {
+            out.push((File::Mll, *at, whole.clone(), edited));
+        }
+    }
+    out
+}
+
 fn source_side(files: &ComponentFiles, pick: Pick, sliced: bool) -> Tally {
     let declared = extract(&files.sources).expect("pilot sources");
     let known: BTreeSet<String> = declared
@@ -367,6 +392,7 @@ fn source_side(files: &ComponentFiles, pick: Pick, sliced: bool) -> Tally {
     if sliced {
         places = one_of_each_kind(&files.sources, places);
     }
+    work.extend(index_edits(&files.sources, &places));
     for (n, (file, at, name)) in places.into_iter().enumerate() {
         for edited in pick(&name, n) {
             work.push((file, at, name.clone(), edited));
@@ -438,6 +464,10 @@ fn a_slice_of_typos_in_source_names_is_refused() {
 /// reads as an expression once a `.` lands in them (`slot: lab.el`).
 #[test]
 fn the_slice_reaches_every_place_that_once_let_a_typo_through() {
+    let files = common::accordion();
+    let declared = extract(&files.sources).expect("pilot sources");
+    let found = one_of_each_kind(&files.sources, source_names(&files.sources, &declared));
+    assert!(!index_edits(&files.sources, &found).is_empty());
     for (files, names) in [
         (common::button(), &["label", "disabled", "onClick"][..]),
         (common::accordion(), &["bodies"][..]),
