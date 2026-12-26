@@ -21,6 +21,13 @@ wav_bytes = to_wav_bytes(pcm)
 print(wav_bytes[:4])  # b"RIFF"
 ```
 
+## Injected ports
+
+The defaults use the real filesystem and the standard-library serializer. A
+caller may pass its own `fs` (any `WavFileSystem`) to `validate_wav_path`,
+`write_wav` and `read_wav`, or `encode` to `to_wav_bytes`. `max_wav_bytes` can
+only lower the built-in `MAX_WAV_BYTES` ceiling.
+
 ## Development
 
 ```bash

@@ -11,9 +11,11 @@ import math
 import os
 import stat
 import wave
+from collections.abc import Callable
 from io import BytesIO
 from os import PathLike
 from pathlib import Path
+from typing import BinaryIO, Protocol
 
 from oscillator import (
     MAX_DURATION_SECONDS,
@@ -79,24 +81,109 @@ def check_wav_size_bounds(size: int) -> bool:
     return 44 <= size <= MAX_WAV_BYTES
 
 
-def _is_symlink_or_junction(path: Path) -> bool:
-    if path.is_symlink():
-        return True
-    isjunction = getattr(os.path, "isjunction", None)
-    return bool(isjunction is not None and isjunction(path))
+# ---------------------------------------------------------------------------
+# The injected host ports
+# ---------------------------------------------------------------------------
+#
+# The sink needs five filesystem operations: "is this a link?", and open,
+# fstat, wrap-in-a-file-object and close on a descriptor.  They are named in one
+# narrow interface so that a caller (or a test) can supply its own, and nobody
+# ever has to reach into ``os`` or ``pathlib`` to change what they do.  The
+# host implementation below is what a caller gets when it passes nothing.
 
 
-def _check_no_symlinks(target_path: Path) -> None:
+class WavFileSystem(Protocol):
+    """The filesystem operations ``validate_wav_path`` / read / write use."""
+
+    def is_link(self, path: Path) -> bool: ...
+    def open(self, path: Path, flags: int, mode: int = 0o777) -> int: ...
+    def fstat(self, fd: int) -> os.stat_result: ...
+    def fdopen(self, fd: int, mode: str) -> BinaryIO: ...
+    def close(self, fd: int) -> None: ...
+
+
+class HostWavFileSystem:
+    """``WavFileSystem`` backed by the real operating system.
+
+    ``isjunction`` is the Windows junction predicate.  It defaults to
+    ``os.path.isjunction`` where this Python has it; passing one lets the
+    junction rule be exercised on any platform.
+    """
+
+    def __init__(self, isjunction: Callable[[Path], bool] | None = None) -> None:
+        self._isjunction = (
+            isjunction
+            if isjunction is not None
+            else getattr(os.path, "isjunction", None)
+        )
+
+    def is_link(self, path: Path) -> bool:
+        if path.is_symlink():
+            return True
+        return bool(self._isjunction is not None and self._isjunction(path))
+
+    def open(self, path: Path, flags: int, mode: int = 0o777) -> int:
+        return os.open(path, flags, mode)
+
+    def fstat(self, fd: int) -> os.stat_result:
+        return os.fstat(fd)
+
+    def fdopen(self, fd: int, mode: str) -> BinaryIO:
+        return os.fdopen(fd, mode)
+
+    def close(self, fd: int) -> None:
+        os.close(fd)
+
+
+# A serializer turns (channels, sample width, frame rate, PCM frames) into a
+# RIFF/WAVE container.
+RiffEncoder = Callable[[int, int, int, bytes], bytes]
+
+
+def _encode_riff(
+    channel_count: int, sample_width: int, sample_rate: int, frames: bytes
+) -> bytes:
+    """The standard-library serializer: PCM frames in, WAV bytes out."""
+    output = BytesIO()
+    with wave.open(output, "wb") as wav_file:
+        wav_file.setnchannels(channel_count)
+        wav_file.setsampwidth(sample_width)
+        wav_file.setframerate(sample_rate)
+        wav_file.writeframes(frames)
+    return output.getvalue()
+
+
+def _wav_byte_limit(max_wav_bytes: int | None) -> int:
+    """Resolve a caller's byte limit.  It may only *tighten* ``MAX_WAV_BYTES``.
+
+    ====================  ==========================
+    ``max_wav_bytes``     effective limit
+    ====================  ==========================
+    ``None``              ``MAX_WAV_BYTES``
+    positive int          ``min(MAX_WAV_BYTES, it)``
+    ``<= 0``, bool, other ``ValueError``
+    ====================  ==========================
+    """
+    if max_wav_bytes is None:
+        return MAX_WAV_BYTES
+    if type(max_wav_bytes) is not int or max_wav_bytes <= 0:
+        raise ValueError(
+            f"max_wav_bytes must be a positive int, got {_safe_repr(max_wav_bytes)}"
+        )
+    return min(MAX_WAV_BYTES, max_wav_bytes)
+
+
+def _check_no_symlinks(target_path: Path, fs: WavFileSystem) -> None:
     """Verify that neither target nor any ancestor is a symlink or junction."""
     anchored = Path(os.path.abspath(target_path))
-    if _is_symlink_or_junction(anchored):
+    if fs.is_link(anchored):
         raise ValueError(f"Path '{target_path}' is a symlink or junction")
 
     curr = anchored.parent
     visited: set[Path] = set()
     while curr != curr.parent and curr not in visited:
         visited.add(curr)
-        if _is_symlink_or_junction(curr):
+        if fs.is_link(curr):
             raise ValueError(f"Path ancestor '{curr}' is a symlink or junction")
         curr = curr.parent
 
@@ -105,6 +192,8 @@ def validate_wav_path(
     path: OutputPath,
     base_dir: Path | str | None = None,
     must_exist: bool = False,
+    *,
+    fs: WavFileSystem | None = None,
 ) -> Path:
     """Validate output/input path for WAV files (CWE-22 defense).
 
@@ -120,7 +209,11 @@ def validate_wav_path(
     - If must_exist is True, target must exist and be a regular file.
     - If must_exist is False and target exists, target must be a regular file
       and never a symlink (prevent overwriting symlinks).
+
+    ``fs`` supplies the link check; it defaults to the host filesystem.
     """
+    if fs is None:
+        fs = HostWavFileSystem()
     if isinstance(path, bool) or not isinstance(path, (str, PathLike)):
         raise TypeError(f"path must be a str or PathLike, got {type(path).__name__}")
 
@@ -183,10 +276,10 @@ def validate_wav_path(
             raise ValueError(f"base_dir '{base_dir}' does not exist")
         if not base_raw.is_dir():
             raise ValueError(f"base_dir '{base_dir}' is not a directory")
-        _check_no_symlinks(base_raw)
+        _check_no_symlinks(base_raw, fs)
         base_path = base_raw.resolve()
 
-        _check_no_symlinks(p)
+        _check_no_symlinks(p, fs)
         resolved_target = p.resolve()
         try:
             resolved_target.relative_to(base_path)
@@ -195,7 +288,7 @@ def validate_wav_path(
                 f"Path '{path}' escapes base directory '{base_dir}'"
             ) from err
     else:
-        _check_no_symlinks(p)
+        _check_no_symlinks(p, fs)
 
     if must_exist:
         if not p.exists():
@@ -212,8 +305,20 @@ def validate_wav_path(
     return p
 
 
-def to_wav_bytes(pcm_buffer: PCMBuffer) -> bytes:
-    """Write a mono signed-16-bit PCM buffer into a deterministic WAV container."""
+def to_wav_bytes(
+    pcm_buffer: PCMBuffer,
+    *,
+    max_wav_bytes: int | None = None,
+    encode: RiffEncoder | None = None,
+) -> bytes:
+    """Write a mono signed-16-bit PCM buffer into a deterministic WAV container.
+
+    ``max_wav_bytes`` may lower (never raise) ``MAX_WAV_BYTES``.  ``encode`` is
+    the container serializer; its output is checked against the same limit.
+    """
+    limit = _wav_byte_limit(max_wav_bytes)
+    if encode is None:
+        encode = _encode_riff
     if not isinstance(pcm_buffer, PCMBuffer):
         raise ValueError("pcm_buffer must be a PCMBuffer")
 
@@ -290,24 +395,16 @@ def to_wav_bytes(pcm_buffer: PCMBuffer) -> bytes:
 
     payload_size = sample_count * sample_width
     total_wav_size = calc_total_wav_bytes(payload_size)
-    if not check_wav_size_bounds(total_wav_size):
+    if not check_wav_size_bounds(total_wav_size) or total_wav_size > limit:
         raise ValueError(
-            f"total WAV bytes {total_wav_size} exceeds MAX_WAV_BYTES ({MAX_WAV_BYTES})"
+            f"total WAV bytes {total_wav_size} exceeds MAX_WAV_BYTES ({limit})"
         )
 
     raw_frames = pcm_buffer.to_little_endian_bytes()
-    output = BytesIO()
-    with wave.open(output, "wb") as wav_file:
-        wav_file.setnchannels(channel_count)
-        wav_file.setsampwidth(sample_width)
-        wav_file.setframerate(sample_rate)
-        wav_file.writeframes(raw_frames)
-
-    result = output.getvalue()
-    if len(result) > MAX_WAV_BYTES:
+    result = encode(channel_count, sample_width, sample_rate, raw_frames)
+    if len(result) > limit:
         raise ValueError(
-            f"serialized WAV size ({len(result)}) exceeds "
-            f"MAX_WAV_BYTES ({MAX_WAV_BYTES})"
+            f"serialized WAV size ({len(result)}) exceeds MAX_WAV_BYTES ({limit})"
         )
     return result
 
@@ -316,10 +413,17 @@ def write_wav(
     path: OutputPath,
     pcm_buffer: PCMBuffer,
     base_dir: Path | str | None = None,
+    *,
+    fs: WavFileSystem | None = None,
+    max_wav_bytes: int | None = None,
 ) -> Path:
     """Write a WAV file safely and return the exact ``Path`` object used."""
-    validated_path = validate_wav_path(path, base_dir=base_dir, must_exist=False)
-    wav_bytes = to_wav_bytes(pcm_buffer)
+    if fs is None:
+        fs = HostWavFileSystem()
+    validated_path = validate_wav_path(
+        path, base_dir=base_dir, must_exist=False, fs=fs
+    )
+    wav_bytes = to_wav_bytes(pcm_buffer, max_wav_bytes=max_wav_bytes)
 
     flags = (
         os.O_WRONLY
@@ -328,17 +432,17 @@ def write_wav(
         | getattr(os, "O_NOFOLLOW", 0)
         | getattr(os, "O_BINARY", 0)
     )
-    fd = os.open(validated_path, flags, 0o644)
+    fd = fs.open(validated_path, flags, 0o644)
     try:
-        st = os.fstat(fd)
+        st = fs.fstat(fd)
         if not stat.S_ISREG(st.st_mode):
             raise ValueError(f"WAV target '{path}' is not a regular file")
-        with os.fdopen(fd, "wb") as f:
+        with fs.fdopen(fd, "wb") as f:
             fd = -1
             f.write(wav_bytes)
     finally:
         if fd >= 0:
-            os.close(fd)
+            fs.close(fd)
 
     return validated_path
 
@@ -346,14 +450,20 @@ def write_wav(
 def read_wav(
     path: OutputPath,
     base_dir: Path | str | None = None,
+    *,
+    fs: WavFileSystem | None = None,
+    max_wav_bytes: int | None = None,
 ) -> PCMBuffer:
     """Read a WAV file safely and parse it into a PCMBuffer."""
-    validated_path = validate_wav_path(path, base_dir=base_dir, must_exist=True)
+    limit = _wav_byte_limit(max_wav_bytes)
+    if fs is None:
+        fs = HostWavFileSystem()
+    validated_path = validate_wav_path(path, base_dir=base_dir, must_exist=True, fs=fs)
 
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
-    fd = os.open(validated_path, flags)
+    fd = fs.open(validated_path, flags)
     try:
-        st = os.fstat(fd)
+        st = fs.fstat(fd)
         if not stat.S_ISREG(st.st_mode):
             raise ValueError(f"WAV path '{path}' is not a regular file")
         if st.st_size < 44:
@@ -361,19 +471,19 @@ def read_wav(
                 f"WAV file size ({st.st_size} bytes) is smaller than "
                 "RIFF header (44 bytes)"
             )
-        if st.st_size > MAX_WAV_BYTES:
+        if st.st_size > limit:
             raise ValueError(
                 f"WAV file size ({st.st_size} bytes) exceeds "
-                f"MAX_WAV_BYTES ({MAX_WAV_BYTES})"
+                f"MAX_WAV_BYTES ({limit})"
             )
-        with os.fdopen(fd, "rb") as f:
+        with fs.fdopen(fd, "rb") as f:
             fd = -1
-            wav_bytes = f.read(MAX_WAV_BYTES + 1)
-        if len(wav_bytes) > MAX_WAV_BYTES:
+            wav_bytes = f.read(limit + 1)
+        if len(wav_bytes) > limit:
             raise ValueError(
-                f"Read bytes ({len(wav_bytes)}) exceed MAX_WAV_BYTES ({MAX_WAV_BYTES})"
+                f"Read bytes ({len(wav_bytes)}) exceed MAX_WAV_BYTES ({limit})"
             )
         return from_wav_bytes(wav_bytes)
     finally:
         if fd >= 0:
-            os.close(fd)
+            fs.close(fd)

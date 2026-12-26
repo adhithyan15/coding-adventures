@@ -8,13 +8,13 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from unittest.mock import patch
 
 from _harness import raises, wrap_test
 from coding_adventures_test_bootstrap import Suite
 from pcm_audio import MAX_WAV_BYTES, PCMBuffer, PCMFormat
 
 from wav_sink import (
+    HostWavFileSystem,
     calc_total_wav_bytes,
     check_wav_size_bounds,
     read_wav,
@@ -29,6 +29,19 @@ class _BytesPathLike:
 
     def __fspath__(self) -> bytes:
         return b"bad.wav"
+
+
+class _BoolSampleWidth(PCMFormat):
+    """A hostile format whose sample width is a ``bool``."""
+
+    @property
+    def sample_width_bytes(self) -> int:
+        return True
+
+
+class _EverythingIsALink(HostWavFileSystem):
+    def is_link(self, path: Path) -> bool:
+        return True
 
 
 class TestCwe20AndCwe190Validation:
@@ -48,13 +61,8 @@ class TestCwe20AndCwe190Validation:
         with raises(TypeError, match="bit_depth"):
             to_wav_bytes(PCMBuffer((0,), fmt_w))
 
-        fmt_sw = PCMFormat(sample_rate_hz=8.0)
-        with (
-            patch.object(
-                type(fmt_sw), "sample_width_bytes", property(lambda _self: True)
-            ),
-            raises(TypeError, match="sample_width_bytes"),
-        ):
+        fmt_sw = _BoolSampleWidth(sample_rate_hz=8.0)
+        with raises(TypeError, match="sample_width_bytes"):
             to_wav_bytes(PCMBuffer((0,), fmt_sw))
 
         fmt_ir = PCMFormat(sample_rate_hz=8.0)
@@ -161,11 +169,8 @@ class TestCwe22PathAndSymlinkSafety:
 
             f = tmp_path / "sym.wav"
             f.touch()
-            with (
-                patch.object(Path, "is_symlink", return_value=True),
-                raises(ValueError, match="is a symlink"),
-            ):
-                write_wav(f, pcm)
+            with raises(ValueError, match="is a symlink"):
+                write_wav(f, pcm, fs=_EverythingIsALink())
 
     def test_rejects_ntfs_junction_and_relative_ancestor_symlink(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -175,25 +180,18 @@ class TestCwe22PathAndSymlinkSafety:
             sub.mkdir()
             target_in_sub = sub / "out.wav"
 
-            # Mocked junction check (cross-platform coverage)
-            def mock_isjunction(p: object) -> bool:
-                return Path(str(p)) == sub
+            # Injected junction predicate (cross-platform coverage)
+            junctions = HostWavFileSystem(isjunction=lambda p: Path(str(p)) == sub)
 
-            with (
-                patch.object(os.path, "isjunction", mock_isjunction, create=True),
-                raises(ValueError, match="symlink or junction"),
-            ):
-                validate_wav_path(target_in_sub)
+            with raises(ValueError, match="symlink or junction"):
+                validate_wav_path(target_in_sub, fs=junctions)
 
             # Relative path must anchor via abspath and catch CWD/ancestor symlink/junction
             orig_cwd = os.getcwd()
             try:
                 os.chdir(sub)
-                with (
-                    patch.object(os.path, "isjunction", mock_isjunction, create=True),
-                    raises(ValueError, match="ancestor .* symlink or junction"),
-                ):
-                    validate_wav_path("relative.wav")
+                with raises(ValueError, match="ancestor .* symlink or junction"):
+                    validate_wav_path("relative.wav", fs=junctions)
             finally:
                 os.chdir(orig_cwd)
 

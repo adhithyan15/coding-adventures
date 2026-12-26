@@ -8,7 +8,6 @@ import tempfile
 import wave
 from io import BytesIO
 from pathlib import Path
-from unittest.mock import patch
 
 from _harness import raises
 from pcm_audio import (
@@ -21,6 +20,7 @@ from pcm_audio import (
 )
 
 from wav_sink import (
+    HostWavFileSystem,
     __version__,
     calc_total_wav_bytes,
     check_wav_size_bounds,
@@ -51,6 +51,36 @@ class SplitMix64:
     def next_float(self, min_val: float, max_val: float) -> float:
         raw = self.next_u64() / float(0xFFFFFFFFFFFFFFFF)
         return min_val + raw * (max_val - min_val)
+
+
+class _FakeLinks(HostWavFileSystem):
+    """The host filesystem, except that exactly the listed paths are links."""
+
+    def __init__(self, *links: Path) -> None:
+        super().__init__()
+        self._links = links
+
+    def is_link(self, path: Path) -> bool:
+        return path in self._links
+
+
+class _FakeStat(HostWavFileSystem):
+    """The host filesystem, except that ``fstat`` reports a chosen result."""
+
+    def __init__(self, st_mode: int, st_size: int = 100) -> None:
+        super().__init__()
+        self._result = os.stat_result((st_mode, 0, 0, 1, 0, 0, st_size, 0, 0, 0))
+
+    def fstat(self, fd: int) -> os.stat_result:
+        return self._result
+
+
+class _GrowingFile(HostWavFileSystem):
+    """A file that yields more bytes than ``fstat`` promised (TOCTOU growth)."""
+
+    def fdopen(self, fd: int, mode: str) -> BytesIO:
+        self.close(fd)
+        return BytesIO(b"x" * 100)
 
 
 def test_version_exists() -> None:
@@ -159,11 +189,8 @@ def test_validate_wav_path_symlinks() -> None:
         f = tmp_path / "test.wav"
         f.touch()
 
-        with (
-            patch.object(Path, "is_symlink", return_value=True),
-            raises(ValueError, match="is a symlink"),
-        ):
-            validate_wav_path(f)
+        with raises(ValueError, match="is a symlink"):
+            validate_wav_path(f, fs=_FakeLinks(f))
 
         # Ancestor is symlink
         parent_dir = tmp_path / "sub"
@@ -171,27 +198,17 @@ def test_validate_wav_path_symlinks() -> None:
         target_in_sub = parent_dir / "test.wav"
         target_in_sub.touch()
 
-        def mock_is_symlink(self: Path) -> bool:
-            return self == parent_dir
-
-        with (
-            patch.object(Path, "is_symlink", mock_is_symlink),
-            raises(ValueError, match="ancestor .* is a symlink"),
-        ):
-            validate_wav_path(target_in_sub)
+        with raises(ValueError, match="ancestor .* is a symlink"):
+            validate_wav_path(target_in_sub, fs=_FakeLinks(parent_dir))
 
         # Base dir itself is symlink
         base_dir = tmp_path / "base"
         base_dir.mkdir()
 
-        def mock_base_symlink(self: Path) -> bool:
-            return self == base_dir
-
-        with (
-            patch.object(Path, "is_symlink", mock_base_symlink),
-            raises(ValueError, match="is a symlink"),
-        ):
-            validate_wav_path(base_dir / "test.wav", base_dir=base_dir)
+        with raises(ValueError, match="is a symlink"):
+            validate_wav_path(
+                base_dir / "test.wav", base_dir=base_dir, fs=_FakeLinks(base_dir)
+            )
 
 
 def test_validate_wav_path_existence() -> None:
@@ -313,46 +330,29 @@ def test_to_wav_bytes_unbounded_limits() -> None:
     with raises(ValueError, match="exceeds MAX_DURATION_SECONDS"):
         to_wav_bytes(buf_long)
 
-    # Exceed MAX_WAV_BYTES check
+    # Exceed the byte limit before serialization: one sample is a 46-byte WAV.
     buf_size = PCMBuffer((0,), fmt)
-    with (
-        patch("wav_sink.wav_sink.check_wav_size_bounds", return_value=False),
-        raises(ValueError, match="exceeds MAX_WAV_BYTES"),
-    ):
-        to_wav_bytes(buf_size)
+    with raises(ValueError, match="total WAV bytes 46 exceeds MAX_WAV_BYTES"):
+        to_wav_bytes(buf_size, max_wav_bytes=45)
+    assert len(to_wav_bytes(buf_size, max_wav_bytes=46)) == 46
 
-    # Serialized WAV size exceeds MAX_WAV_BYTES
-    buf_ser = PCMBuffer((0,), fmt)
+    # A serializer that returns more than the limit is caught afterwards
+    with raises(ValueError, match="serialized WAV size .* exceeds MAX_WAV_BYTES"):
+        to_wav_bytes(buf_size, max_wav_bytes=46, encode=lambda *_: b"x" * 47)
 
-    class FakeWave:
-        def __enter__(self) -> FakeWave:
-            return self
 
-        def __exit__(self, *args: object) -> None:
-            pass
-
-        def setnchannels(self, n: int) -> None:
-            pass
-
-        def setsampwidth(self, w: int) -> None:
-            pass
-
-        def setframerate(self, r: int) -> None:
-            pass
-
-        def writeframes(self, f: bytes) -> None:
-            pass
-
-    class FakeBytesIO(BytesIO):
-        def getvalue(self) -> bytes:
-            return b"x" * (MAX_WAV_BYTES + 10)
-
-    with (
-        patch("wav_sink.wav_sink.BytesIO", FakeBytesIO),
-        patch("wav_sink.wav_sink.wave.open", return_value=FakeWave()),
-        raises(ValueError, match="serialized WAV size .* exceeds MAX_WAV_BYTES"),
-    ):
-        to_wav_bytes(buf_ser)
+def test_max_wav_bytes_only_tightens() -> None:
+    pcm = PCMBuffer((0,), PCMFormat(sample_rate_hz=8.0))
+    for bad in (0, -1, True, 1.5, "46"):
+        with raises(ValueError, match="max_wav_bytes must be a positive int"):
+            to_wav_bytes(pcm, max_wav_bytes=bad)  # type: ignore[arg-type]
+    # Asking for more than the built-in ceiling does not raise the ceiling.
+    with raises(ValueError, match=f"MAX_WAV_BYTES .{MAX_WAV_BYTES}."):
+        to_wav_bytes(
+            pcm,
+            max_wav_bytes=MAX_WAV_BYTES * 2,
+            encode=lambda *_: b"x" * (MAX_WAV_BYTES + 1),
+        )
 
 
 def test_write_and_read_wav_roundtrip() -> None:
@@ -376,14 +376,8 @@ def test_write_wav_rejects_non_regular_file() -> None:
     with tempfile.TemporaryDirectory() as tmp_dir:
         wav_path = Path(tmp_dir).resolve() / "test_non_reg.wav"
 
-        class MockNonRegStat:
-            st_mode = stat.S_IFDIR
-
-        with (
-            patch("os.fstat", return_value=MockNonRegStat()),
-            raises(ValueError, match="not a regular file"),
-        ):
-            write_wav(wav_path, pcm)
+        with raises(ValueError, match="not a regular file"):
+            write_wav(wav_path, pcm, fs=_FakeStat(stat.S_IFDIR))
 
 
 def test_read_wav_rejects_non_regular_file() -> None:
@@ -391,14 +385,8 @@ def test_read_wav_rejects_non_regular_file() -> None:
         wav_path = Path(tmp_dir).resolve() / "test_read_non_reg.wav"
         wav_path.touch()
 
-        class MockNonRegStat:
-            st_mode = stat.S_IFDIR
-
-        with (
-            patch("os.fstat", return_value=MockNonRegStat()),
-            raises(ValueError, match="not a regular file"),
-        ):
-            read_wav(wav_path)
+        with raises(ValueError, match="not a regular file"):
+            read_wav(wav_path, fs=_FakeStat(stat.S_IFDIR))
 
 
 def test_read_wav_hostile_file_sizes() -> None:
@@ -412,15 +400,8 @@ def test_read_wav_hostile_file_sizes() -> None:
         oversized_wav = tmp_path / "large.wav"
         oversized_wav.touch()
 
-        class MockStat:
-            st_size = MAX_WAV_BYTES + 100
-            st_mode = stat.S_IFREG
-
-        with (
-            patch("os.fstat", return_value=MockStat()),
-            raises(ValueError, match="exceeds MAX_WAV_BYTES"),
-        ):
-            read_wav(oversized_wav)
+        with raises(ValueError, match="exceeds MAX_WAV_BYTES"):
+            read_wav(oversized_wav, fs=_FakeStat(stat.S_IFREG, MAX_WAV_BYTES + 100))
 
 
 def test_read_wav_rejects_payload_overflow() -> None:
@@ -428,24 +409,8 @@ def test_read_wav_rejects_payload_overflow() -> None:
         wav_path = Path(tmp_dir).resolve() / "overflow.wav"
         wav_path.write_bytes(b"x" * 50)
 
-        class MockFile:
-            def __init__(self, fd: int) -> None:
-                self._fd = fd
-
-            def __enter__(self) -> MockFile:
-                return self
-
-            def __exit__(self, *args: object) -> None:
-                os.close(self._fd)
-
-            def read(self, n: int) -> bytes:
-                return b"x" * (MAX_WAV_BYTES + 10)
-
-        with (
-            patch("os.fdopen", side_effect=lambda fd, *_a, **_kw: MockFile(fd)),
-            raises(ValueError, match="exceed MAX_WAV_BYTES"),
-        ):
-            read_wav(wav_path)
+        with raises(ValueError, match="Read bytes .* exceed MAX_WAV_BYTES"):
+            read_wav(wav_path, fs=_GrowingFile(), max_wav_bytes=64)
 
 
 def test_splitmix64_pbt_roundtrip() -> None:
