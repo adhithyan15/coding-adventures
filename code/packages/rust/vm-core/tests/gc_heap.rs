@@ -697,7 +697,7 @@ fn gc_field_ops_accept_a_host_supplied_base_heap_ref() {
     assert_eq!(probe_load(&mut vm, base, 2).unwrap(), Some(Value::HeapRef(HeapRef::new(other))));
     // Bounds still apply at a genuine base: word 4 of a 32-byte object is out.
     let err = probe_load(&mut vm, base, 4).unwrap_err().to_string();
-    assert!(err.contains("out of bounds"), "a real base keeps the size check: {err}");
+    assert!(err.contains("Trap.Bounds"), "a real base keeps the size check: {err}");
 }
 
 /// A `HeapRef` into the middle of a block traps on load. Before #18471 both
