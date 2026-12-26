@@ -285,6 +285,11 @@ Loop:
   prev_code = code
 ```
 
+A code is read only when all of its bits are present. The bits left over at
+the end of the data are ignored, never padded into a code, so a truncated
+stream cannot yield pixels that are not in the file. A stream that stops
+without EOI is still accepted if it has filled the image.
+
 A CLEAR may follow a CLEAR (at the start of the stream or later). It resets the
 already empty table and outputs nothing; Pillow and giflib accept such streams.
 The first code that is not CLEAR or EOI must be a literal.
@@ -408,32 +413,34 @@ Phase 2 (future): add `decode_gif_animated()` returning `Vec<(PixelContainer, Du
 ## 11. API
 
 ```rust
-/// Image codec implementing `paint_instructions::ImageCodec`.
+pub const MAX_PIXELS: usize = 4096 * 4096;   // frame and canvas
+pub const MAX_DIMENSION: u32 = 65535;        // GIF's 16-bit sides
+
+/// A static GIF87a, or GIF89a when a pixel has alpha < 128.
+pub fn encode_gif(pixels: &PixelContainer) -> Result<Vec<u8>, GifEncodeError>;
+
+/// The first (only) frame, composed onto the canvas, as RGBA8.
+pub fn decode_gif(bytes: &[u8]) -> Result<PixelContainer, GifDecodeError>;
+
+/// `ImageCodec` has no encode error channel and a `String` decode error:
+/// a refused image encodes to an empty `Vec` (no file, never a damaged one)
+/// and decode errors are the `Display` text.
 pub struct GifCodec;
-
-impl ImageCodec for GifCodec {
-    fn mime_type(&self) -> &'static str { "image/gif" }
-    fn encode(&self, pixels: &PixelContainer) -> Vec<u8> { encode_gif(pixels) }
-    fn decode(&self, bytes: &[u8]) -> Result<PixelContainer, String> { decode_gif(bytes) }
-}
-
-/// Encode a PixelContainer as a static GIF87a file.
-///
-/// The encoder quantizes the RGBA input to a 256-color palette (median cut or
-/// simple histogram) and writes a single-frame non-interlaced GIF87a.
-/// If the input has fully transparent pixels, a GIF89a Graphic Control
-/// Extension is emitted with the transparent color index.
-///
-/// Output: a complete GIF byte stream starting with "GIF87a" or "GIF89a".
-pub fn encode_gif(pixels: &PixelContainer) -> Vec<u8>;
-
-/// Decode a GIF87a or GIF89a byte stream into a PixelContainer.
-///
-/// Returns the first (or only) frame as an RGBA8 image.
-/// Transparent pixels (via GCE) are given alpha = 0.
-/// Returns Err for animated GIFs, malformed data, or invalid LZW codes.
-pub fn decode_gif(bytes: &[u8]) -> Result<PixelContainer, String>;
 ```
+
+### 11.0 Canvas and strictness
+
+* The canvas is `max(screen, left + width)` by `max(screen, top + height)`,
+  as browsers and Pillow do. Pixels outside the frame are transparent.
+  Both the frame and the canvas are limited to `MAX_PIXELS`, checked before
+  any allocation.
+* A frame with width or height 0 is refused (Pillow 13.0.0 and giflib 5.2.2
+  refuse it too).
+* A palette index past the color table is refused, unless it is the
+  transparent index (its color is never seen). Some decoders paint such a
+  pixel black; we do not invent colors.
+* A Graphic Control Extension is exactly one 4-byte block and a terminator
+  (§8.1).
 
 ### 11.1 Encoder algorithm (Phase 1)
 
@@ -446,22 +453,42 @@ For the encoder, a simple palette quantization is acceptable in Phase 1:
    approach is acceptable; quality can be improved later.
 4. Find the smallest `lzw_minimum_code_size` such that `2^n >= palette_size`
    (minimum 2).
-5. Map each pixel to its closest palette index.
+5. Map each transparent pixel to the reserved transparent slot, and each
+   opaque pixel to its closest **opaque** palette entry (never that slot).
 6. Write GIF header, LSD, GCT, optional GCE (if any fully transparent pixel),
    Image Descriptor, LZW data, Trailer.
 
 ### 11.2 Error cases
 
-| Condition | Error message |
-|-----------|---------------|
-| Not a GIF (`!= "GIF"`) | `"GIF: not a GIF file"` |
-| Invalid version | `"GIF: unknown version (expected 87a or 89a)"` |
-| Truncated header/LSD | `"GIF: truncated header"` |
-| No image in file | `"GIF: no image found"` |
-| Animated GIF | `"GIF: animated GIF not supported"` |
-| LZW decode error | `"GIF: LZW error: <details>"` |
-| Invalid sub-block | `"GIF: invalid sub-block"` |
-| Image exceeds canvas | `"GIF: image data exceeds canvas bounds"` |
+`encode_gif`, checked in this order:
+
+| `GifEncodeError` | Condition |
+|------------------|-----------|
+| `ZeroDimension` | width or height is 0 |
+| `DimensionTooLarge` | width or height over 65535 |
+| `TooManyPixels` | over `MAX_PIXELS` |
+| `DataLength` | `data.len() != width * height * 4` |
+
+`decode_gif`:
+
+| `GifDecodeError` | Condition |
+|------------------|-----------|
+| `TooShort` | fewer than 6 bytes |
+| `NotGif` / `UnknownVersion` | bad signature or version |
+| `TruncatedHeader` | Logical Screen Descriptor cut off |
+| `UnexpectedEnd` | a table, block or sub-block runs past the data, or no trailer |
+| `GraphicControl` | malformed Graphic Control Extension |
+| `Animated` | a second image |
+| `ZeroDimension` | frame with no pixels |
+| `TooManyPixels` | frame or canvas over `MAX_PIXELS` |
+| `NoColorTable` | neither local nor global table |
+| `ColorIndex` | index past the table (not transparent) |
+| `ShortImage` | data ends before the image is full |
+| `Lzw` | invalid code size, first code or code, or too many pixels |
+| `UnknownBlock` | introducer other than `0x21`, `0x2C`, `0x3B` |
+| `NoImage` | trailer before any image |
+
+The formal contract is [image-codec-gif.warrant](image-codec-gif.warrant).
 
 ---
 
@@ -472,11 +499,11 @@ image-codec-gif/
   Cargo.toml      (deps: pixel-container, paint-instructions; no lzw dep — GIF LZW inline)
   BUILD
   README.md
-  CHANGELOG.md
+  CHANGELOG.d/
   src/
     lib.rs          GifCodec, encode_gif, decode_gif, VERSION
     lzw.rs          GIF-variant LZW encoder + decoder (NOT the generic CMP03 crate)
-    palette.rs      Palette quantization (exact match + median-cut fallback)
+    error.rs        GifEncodeError, GifDecodeError, LzwError
     decoder.rs      GIF file parser: header, LSD, GCT, blocks, extensions, image data
     encoder.rs      GIF file writer: header, LSD, GCT, GCE (if transparent), image data
 ```
