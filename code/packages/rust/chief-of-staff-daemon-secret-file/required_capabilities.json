@@ -10,6 +10,12 @@
       "justification": "Loads bounded private material only after rejecting linked objects, foreign ownership, and broad access controls; also opens configured public material (trusted keys, daemon config) that no other user can change."
     },
     {
+      "category": "fs",
+      "action": "read",
+      "target": "owner and mode of each directory from / to a configured operator-owned path",
+      "justification": "Refuses a path that another user could change, before a caller reads or creates the entry in the checked parent directory."
+    },
+    {
       "category": "ffi",
       "action": "call",
       "target": "libc openat/fstat/geteuid and Windows file/token/security APIs",

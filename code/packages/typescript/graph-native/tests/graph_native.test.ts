@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   bfs,
   connectedComponents,
@@ -134,4 +134,29 @@ describe("graph-native mutations", () => {
     graph.removeNode("B");
     expect(graph.hasNode("B")).toBe(false);
   });
+});
+
+// Every algorithm is also exported as a free function and as a method.  The
+// blocks above call the free functions for most of them; this one pins the
+// methods, the two remaining free functions and the string form.
+describe("graph-native method and function forms", () => {
+  for (const repr of representations) {
+    it(`agrees between methods and free functions for ${repr}`, () => {
+      const graph = makeGraph(repr);
+
+      expect(graph.bfs("London")).toEqual(bfs(graph, "London"));
+      expect(graph.dfs("London")).toEqual(dfs(graph, "London"));
+      expect(graph.isConnected()).toBe(true);
+      expect(graph.hasCycle()).toBe(hasCycle(graph));
+      expect(graph.shortestPath("Paris", "Brussels")).toEqual(
+        shortestPath(graph, "Paris", "Brussels")
+      );
+      expect(graph.connectedComponents()).toHaveLength(1);
+      expect(graph.minimumSpanningTree().size).toBe(4);
+      expect(graph.toString()).toContain("Graph");
+      expect(graph.nodes()).toEqual(
+        new Set(["London", "Paris", "Amsterdam", "Berlin", "Brussels"])
+      );
+    });
+  }
 });
