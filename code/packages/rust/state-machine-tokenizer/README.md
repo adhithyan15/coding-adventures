@@ -180,7 +180,12 @@ the contract is in
 [`state-machine-tokenizer.warrant`](../../../specs/state-machine-tokenizer.warrant).
 
 `tests/differential_test.rs` compares the runtime with the previous one, kept
-verbatim in `tests/reference/`, on random machines.
+verbatim in `tests/reference/`, on random machines. It runs fixed seeds in every
+test run, and any others on request:
+
+```sh
+cargo test --release -p state-machine-tokenizer --test explore -- --from 1000 --count 50
+```
 
 ## Development
 

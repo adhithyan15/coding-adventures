@@ -1,7 +1,7 @@
 //! Machines and inputs shared by the tokenizer's tests.
 
 // Each test binary uses its own part of this module.
-#![allow(dead_code)]
+#![allow(dead_code, clippy::integer_division_remainder_used)]
 
 use std::collections::HashSet;
 
@@ -198,6 +198,27 @@ impl state_machine_tokenizer::WorkMeter for Work {
     fn charge(&mut self, units: usize) {
         self.0 = self.0.saturating_add(units);
     }
+}
+
+/// A machine that copies all input into the temporary buffer and, at the end,
+/// runs `at_end` on it.
+pub fn buffer_machine(at_end: &[&str]) -> EffectfulStateMachine {
+    let mut effects = at_end.to_vec();
+    effects.extend(["flush_text", "emit(EOF)"]);
+    EffectfulStateMachine::new(
+        set(&["data", "done"]),
+        set(&[]),
+        vec![
+            EffectfulTransition::new("data", EffectfulMatcher::Any, "data")
+                .with_effects(&["append_temporary_buffer(current)"]),
+            EffectfulTransition::new("data", EffectfulMatcher::End, "done")
+                .with_effects(&effects)
+                .consuming(false),
+        ],
+        "data".to_string(),
+        set(&["done"]),
+    )
+    .unwrap()
 }
 
 /// A small markup tokenizer in the shape of the HTML one: text, start tags

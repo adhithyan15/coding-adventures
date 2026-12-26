@@ -11,6 +11,7 @@
     clippy::cast_possible_truncation,
     clippy::expect_used,
     clippy::indexing_slicing,
+    clippy::integer_division_remainder_used,
     clippy::let_underscore_must_use,
     clippy::panic,
     clippy::string_slice,
@@ -23,7 +24,9 @@ use std::collections::HashSet;
 
 use state_machine::{EffectfulMatcher, EffectfulStateMachine, EffectfulTransition};
 use state_machine_tokenizer::{Attribute, StartTagSeed, Token, Tokenizer, TokenizerError};
-use support::{hostile_inputs, markup_machine, random_machine, Rng, Work, INPUT_CHARS};
+use support::{
+    buffer_machine, hostile_inputs, markup_machine, random_machine, Rng, Work, INPUT_CHARS,
+};
 
 fn lex<M: state_machine_tokenizer::WorkMeter>(
     mut tokenizer: Tokenizer<M>,
@@ -36,27 +39,6 @@ fn lex<M: state_machine_tokenizer::WorkMeter>(
 
 fn set(values: &[&str]) -> HashSet<String> {
     values.iter().map(|value| value.to_string()).collect()
-}
-
-/// A machine that copies all input into the temporary buffer and, at the end,
-/// runs `at_end` on it.
-fn buffer_machine(at_end: &[&str]) -> EffectfulStateMachine {
-    let mut effects = at_end.to_vec();
-    effects.extend(["flush_text", "emit(EOF)"]);
-    EffectfulStateMachine::new(
-        set(&["data", "done"]),
-        set(&[]),
-        vec![
-            EffectfulTransition::new("data", EffectfulMatcher::Any, "data")
-                .with_effects(&["append_temporary_buffer(current)"]),
-            EffectfulTransition::new("data", EffectfulMatcher::End, "done")
-                .with_effects(&effects)
-                .consuming(false),
-        ],
-        "data".to_string(),
-        set(&["done"]),
-    )
-    .unwrap()
 }
 
 /// CWE-770: a trace grows by an entry per character, so a page could set the

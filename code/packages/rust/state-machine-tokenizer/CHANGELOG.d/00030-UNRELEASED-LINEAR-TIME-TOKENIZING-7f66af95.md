@@ -19,6 +19,8 @@
   `Tokenizer` is now generic over the meter, with `NoMeter` as the default.
 - BR10 no-panic and numeric lint sets, `#![forbid(unsafe_code)]`, `cwe_`
   exploit tests and `code/specs/state-machine-tokenizer.hardening.json`.
+- `WorkMeter` fault tests, and an `explore` differential target that takes
+  seeds on its command line.
 
 ### Fixed
 

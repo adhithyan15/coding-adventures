@@ -7,6 +7,11 @@ description = "Tokenizer profile runtime on top of effectful state machines"
 [dependencies]
 state-machine = { path = "../state-machine" }
 
+# Takes its seeds on the command line, so it has its own `main`.
+[[test]]
+name = "explore"
+harness = false
+
 # BR10 §3.9: the static sets. `unsafe_code` is "deny" rather than "forbid"
 # only so that the allocator test binary (tests/cwe_memory_test.rs) can allow
 # it; the library root forbids it.
@@ -36,3 +41,4 @@ cast_possible_wrap = "deny"
 cast_sign_loss = "deny"
 cast_precision_loss = "deny"
 float_cmp = "deny"
+integer_division_remainder_used = "deny"

@@ -10,6 +10,7 @@
     clippy::cast_possible_truncation,
     clippy::expect_used,
     clippy::indexing_slicing,
+    clippy::integer_division_remainder_used,
     clippy::let_underscore_must_use,
     clippy::panic,
     clippy::string_slice,
