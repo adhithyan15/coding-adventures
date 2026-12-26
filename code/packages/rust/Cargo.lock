@@ -8714,6 +8714,10 @@ dependencies = [
 name = "image-codec-jpeg"
 version = "0.1.0"
 dependencies = [
+ "bit-blaster",
+ "cdcl-sat",
+ "coding_adventures_test_bootstrap",
+ "drat-check",
  "dsp-dct",
  "pixel-container",
 ]

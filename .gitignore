@@ -282,6 +282,7 @@ build_output.txt
 /code/packages/rust/stream-reactor/CHANGELOG.md
 /code/packages/rust/tls-platform/CHANGELOG.md
 /code/packages/rust/transport-platform/CHANGELOG.md
+/code/packages/rust/image-codec-jpeg/CHANGELOG.md
 /code/packages/rust/vault-leases/CHANGELOG.md
 /code/packages/rust/vault-sealed-store/CHANGELOG.md
 /code/packages/typescript/chief-of-staff-channel-crypto/CHANGELOG.md

@@ -550,6 +550,12 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     entryShape: "bullet",
   },
   {
+    // Sharded so concurrent JPEG codec fixes add separate files (#23124).
+    path: "code/packages/rust/image-codec-jpeg/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
     // 2 bullet entries under 2 `##` version headings. Sharded before BR04
     // (#22450) adds its audit and hardening entries: BR04 queues several
     // dom-core bricks that would otherwise all append under `## Unreleased`.
