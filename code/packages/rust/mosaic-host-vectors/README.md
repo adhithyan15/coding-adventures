@@ -1,0 +1,150 @@
+# mosaic-host-vectors
+
+Shared test vectors for Mosaic hosts
+([UI96](../../../specs/UI96-fake-platforms-and-host-ports.md) section 10,
+brick 1): the vector format, a bounded parser, the runner, and the first three
+vectors.
+
+A vector is data. The same file is meant to be run by the Rust simulator, by a
+fake written in each target language, and against real devices, so that a fake
+and the thing it imitates answer the same question.
+
+## Where it fits
+
+```text
+  vectors/*.json ──parse──▶ Vector ──run(drivers, clock)──▶ Report
+                                          ▲
+              tests/counter.rs (core driver for the real counter app)
+```
+
+The library depends on one in-repo crate, `coding_adventures_bounded_json`.
+Its tests also use the conformance app, its runtime and `test-bootstrap`. It opens no
+files and reads no clock: the caller passes bytes, drivers and a `Clock`.
+
+## The format
+
+JSON, read by the repository's own bounded parser.
+
+```json
+{
+  "schema": 1,
+  "vector": "counter_increments",
+  "profiles": ["all"],
+  "fixture": { "app": "mosaic-app-conformance/counter",
+               "state": { "platform": "linux", "protocolVersion": 2 } },
+  "steps": [ { "event": { "name": "increment", "payload": { "amount": 3 } } } ],
+  "expect": {
+    "dispatched": [ { "name": "increment", "payload": { "amount": 3 } } ],
+    "portCalls": [],
+    "props": { "count": 3, "platform": "linux",
+               "status": "dispatched", "awaitedEffects": 0 }
+  },
+  "realizable": true,
+  "drive": "both",
+  "origin": "profile"
+}
+```
+
+| field | rules |
+|---|---|
+| `schema` | `1`; any other number is `UnknownVersion` |
+| `vector` | `[a-z][a-z0-9_]*`, at most 64 |
+| `profiles` | `["all"]`, or names from UI96 section 6.2 (`flutter-<platform>` for Flutter) |
+| `fixture` | `{app, state}` or `{component, props}` |
+| `steps` | each has one key: `event` {name, payload?}, `act` {role, name, action, value?}, `advance` {millis}, `back` {}, `lifecycle` (a transition name). Environment changes and fault-plan entries are not in the format yet |
+| `expect.dispatched`, `expect.portCalls` | required, exact and in order |
+| `expect.props` | optional, the whole object |
+| `expect.tree` | optional: `{present: {role, name?, value?, states?}}` (an exact node; an omitted field means the node has none) or `{absent: {role, name?}}` |
+| `realizable` | boolean |
+| `drive` | `input`, `agent` or `both` (default) |
+| `origin` | `profile` or `escape #<issue>` |
+
+Unknown fields, unknown words and duplicate keys are errors.
+
+## Running vectors
+
+```rust
+use mosaic_host_vectors::corpus::COUNTER;
+use mosaic_host_vectors::parse::parse;
+use mosaic_host_vectors::run::{run, Clock, Drivers, NotLive, RunLimits, Status};
+use mosaic_host_vectors::schema::Profile;
+
+struct Stopped;
+impl Clock for Stopped {
+    fn now_millis(&self) -> u64 { 0 }
+}
+
+let vector = parse(COUNTER[0].1.as_bytes()).unwrap();
+let report = run(&vector, Profile::NativeLinux, Drivers::default(), &Stopped,
+                 RunLimits::default());
+assert_eq!(report.status, Status::NotLive(NotLive::NoDriver));
+```
+
+There are three modes:
+
+| mode | applies steps by | actor | steps |
+|---|---|---|---|
+| `core` | handing them to the app core (app fixtures only) | `Core` | event, advance, lifecycle |
+| `input` | simulated pointer and keys | `Person` | act, back, advance, lifecycle |
+| `agent` | the agent surface | `Agent` | act, back, advance, lifecycle |
+
+A vector passes only if every mode it needs ran and agreed. A missing or stub
+driver, or a step the mode cannot apply, gives `NotLive`, never `Pass`.
+
+Today the counter vectors **pass in `core` mode only**. Input waits for the
+kit (UI96 brick 7) and agent for the agent surface (brick 8), so both report
+`NotLive` and so does each vector overall. See `tests/counter.rs`.
+
+## Weakness matrix (UI96 rule F13)
+
+| CWE | Where | Defence | Test (in `tests/`) | Negative control: remove this and the test fails |
+|---|---|---|---|---|
+| 20, 1284 improper input | every field | schema version, closed vocabularies, spelling rules, unknown and duplicate keys refused | `parse.rs`: `a_typo_in_any_word_or_name_is_refused`, `unknown_missing_duplicate_and_mistyped_fields_are_refused`, `contradictions_are_refused` | the unknown-field check; the duplicate-key check |
+| 400, 770 exhaustion | file, strings, lists | 64 KiB, 1024, 64 | `parse.rs`: `each_budget_holds_at_its_boundary`; `budgets.rs` | each budget comparison |
+| 400, 770 exhaustion | a driver's report | record, node, value and string budgets | `run.rs`: `an_oversized_observation_is_refused_before_it_is_compared` | `within_budget` |
+| 674 recursion | a driver's deeply nested value | refused, then dropped without recursion | `run.rs`: `a_very_deep_value_is_refused_and_dropped_on_a_small_stack` | `dismantle` in `screen` (the test binary overflows its stack) |
+| 674 recursion | nested JSON | depth 16 before any recursion of ours | `parse.rs` budgets; `budgets.rs`: `worst_case_inputs_are_refused_on_a_small_stack` (128 KiB) | the depth limit |
+| 834 unbounded loop | a driver that never finishes | time budget and poll cap | `run.rs`: `slow_hung_and_frozen_drivers_time_out_on_the_injected_clock` | the timeout; the poll cap (the test then hangs) |
+| 190, 197 integers | `advance`, `escape #n`, time | checked conversions, ranges, saturating subtraction | `parse.rs`: `numbers_are_range_checked_and_never_wrap` | |
+| 117, 150, 532 echo | errors and reports | errors carry a closed kind and a path of our own words; reports escape the name; `DriveError` carries no text | `parse.rs`: `errors_never_repeat_the_input`; `run.rs`: `reports_are_bounded_and_escaped` | quoting the unknown key in the path |
+| 248, 129 panics | parser and runner | total; driver panics caught | `fuzz.rs`; `run.rs`: `a_panicking_driver_is_a_failure_and_the_other_mode_still_runs` | `catch_unwind` |
+| 346, 290 actor spoofing | dispatched events | the actor must match the mode; the driver's mode must match its slot | `run.rs`: `a_wrong_actor_is_caught`, `a_driver_in_the_wrong_slot_is_refused_and_never_started` | either check |
+| 359 sensitive data | tree expectations | a `sensitive` node may not carry a value | `parse.rs`: `contradictions_are_refused` | the check |
+| 22, 59 paths | not applicable | no file is opened; the corpus is `include_str!`; `fixture.app` is compared, never used as a path | | |
+| 74, 79, 94 injection into code | not applicable | nothing is emitted as code or markup | | |
+| 250, 269, 732 authority | not applicable | no capabilities declared; drivers and clock are passed in | | |
+
+## Fault plan (rule F14)
+
+| Fault | Outcome |
+|---|---|
+| truncated file (every prefix), non-UTF-8, BOM, trailing data, oversized | typed `ParseError` |
+| hostile text in keys and values | refused, or kept as data; never echoed |
+| no driver, stub driver, unsupported fixture, unlisted profile | `NotLive` |
+| driver slow, pending for ever, clock frozen or backwards | `Fail(TimedOut)` |
+| driver panics | `Fail(Panicked)`, the other mode still runs |
+| driver refuses or breaks | `Fail(Refused)` or `Fail(Broke)` with the step |
+| driver claims the wrong mode or actor, reports too much | `Fail` |
+| the input and agent modes disagree | `Fail(ModesDisagree)` |
+| unknown or missing schema version | typed `ParseError` |
+| driver reports a value nested 200,000 deep, on time or late | `Fail`, no stack overflow |
+| transcript differs (events, port calls, props, tree) | `Fail` naming the first differing index |
+| a host that loses events | `Fail` (negative control in `tests/counter.rs`) |
+
+## Known gaps
+
+- A driver call that **blocks** cannot be preempted in-process.
+- A driver that reports exactly what was expected without doing anything cannot
+  be detected here. Real drivers need their own negative controls.
+- A caught driver panic still prints its message through the panic hook.
+- Input and agent runs are **not live** for every vector so far.
+- Accessibility and agent parity are **shaped** here (equal input and agent slots,
+  semantic targets, closed roles and actions) but not exercised: there is no
+  `Kit`, semantic tree or agent surface yet.
+- Line coverage is not measured or gated.
+
+## Tests
+
+```bash
+cargo test -p mosaic-host-vectors
+```

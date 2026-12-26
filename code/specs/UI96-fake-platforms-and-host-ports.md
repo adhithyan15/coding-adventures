@@ -1277,6 +1277,35 @@ vector dialog_closes_on_back
 | `drive` | how the steps are applied: `input`, `agent`, or `both` (the default). With `both`, the two runs must give the same result (§5.7) |
 | `origin` | why the vector exists. An escape's issue number, when it came from one (§11.2) |
 
+**The file format (brick 1).** A vector is one JSON object, read by the
+repository's bounded JSON parser, with the fields above plus `schema`, the
+format version (`1`; any other number is refused), and `vector`, the name.
+`mosaic-host-vectors` documents each field and its limits. Choices the table
+above leaves open, made narrowly:
+
+- A step is an object with one key: `event` (to an app core), `act` (role,
+  name and semantic action; never a coordinate), `advance`, `back` or
+  `lifecycle`. Environment changes and fault-plan entries are refused until the
+  bricks that own their vocabularies (3 and 4) add them.
+- `expect` has `dispatched` and `portCalls` (required, exact, ordered), and
+  optionally `props` and `tree`. `props` is the app core's whole props object,
+  compared exactly, because an app core has no tree. `tree` asserts that an
+  exact node is `present`, or that one is `absent`.
+- Profile names are those of §6.2, whose line reads "`macos`, `windows`,
+  `linux-qt`, `flutter-<each of those>`, `web-desktop`,". So there is one
+  `flutter-` name for each platform profile named before it, and no other.
+- **`core` mode.** An app-core fixture is also run by handing its events
+  straight to the core. This is not input and not an agent (rule F11), never
+  replaces either, and is not a value of `drive`. An `event` step can only run
+  in `core` mode; `act` and `back` can only run through input or the agent.
+- A required mode that did not run makes the whole vector `not-live`. Every
+  dispatched event must carry the actor of the mode that drove it.
+
+**Brick 1's exit.** The three counter vectors pass in `core` mode. Input and
+agent are reported `not-live`, so no vector passes overall, until the kit
+(brick 7) and the agent surface (brick 8) exist. §15's "can be driven by input
+or by agent" is met by the format and the runner, not yet by a driver.
+
 ### 10.2 Who runs it
 
 | Runner | Runs | Vectors |

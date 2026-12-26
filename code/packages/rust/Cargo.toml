@@ -723,6 +723,7 @@ members = [
     "mosaic-emit-swiftui",
     "mosaic-emit-webcomponent",
     "mosaic-emit-xaml",
+    "mosaic-host-vectors",
     "mosaic-lexer",
     "mosaic-package-artifact-builder",
     "mosaic-package-manifest",
