@@ -100,11 +100,13 @@ fn forbidden(c: char) -> bool {
         || matches!(
             c,
             '\u{ad}'
+                | '\u{34f}'
                 | '\u{61c}'
                 | '\u{180e}'
                 | '\u{200b}'..='\u{200f}'
                 | '\u{2028}'..='\u{202e}'
-                | '\u{2060}'..='\u{2069}'
+                | '\u{2060}'..='\u{206f}'
+                | '\u{3164}'
                 | '\u{feff}'
                 | '\u{fff9}'..='\u{fffb}'
                 | '\u{e0000}'..='\u{e007f}'
@@ -301,6 +303,30 @@ impl Withheld {
         }
     }
 
+    /// Also withholds what `other` withholds.
+    fn merge(&mut self, other: Withheld) {
+        self.serials.merge(other.serials);
+        for tail in other.tails {
+            self.all |= !keep(&mut self.tails, tail);
+        }
+        for value in other.unknown {
+            self.all |= !keep(&mut self.unknown, value);
+        }
+        self.all |= other.all;
+    }
+
+    /// The serial keys alone, of bytes that may or may not start with a
+    /// length header: an extra reading can only hide more.
+    fn serial_keys(&mut self, received: &[u8]) {
+        self.serials.merge(Serials::from_id_text(received, false));
+        for part in String::from_utf8_lossy(received).split(';') {
+            match part.split_once(':') {
+                Some((key, value)) if usb_wire::is_serial_key(&fold(key)) => self.serial(value),
+                _ => {}
+            }
+        }
+    }
+
     fn withholds(&self, text: &str) -> bool {
         let text = fold(text);
         let form = canonical(&text);
@@ -319,6 +345,52 @@ impl Withheld {
         let text = BoundedText::cut(text);
         (!text.as_str().is_empty() && !self.withholds(text.as_str())).then_some(text)
     }
+}
+
+/// The pair at the end of `text` that no `;` closes: it may be half of what
+/// was sent.
+fn unterminated(text: &[u8]) -> Option<(String, String)> {
+    let text = String::from_utf8_lossy(text);
+    let (key, value) = text.rsplit(';').next()?.split_once(':')?;
+    Some((key.to_string(), value.trim_end_matches('\0').to_string()))
+}
+
+/// A device's own words, made to fit, if they may be shown as the name of a
+/// kind of device: `None` if they may identify the unit, or nothing is left.
+/// This is the check [`DeviceIdentity::apply_device_id`] applies to names, for
+/// a caller that holds raw descriptor strings.
+///
+/// `device_id` is the `GET_DEVICE_ID` answer, with or without its two length
+/// bytes, if the device gave one. It need not parse: an answer the parser
+/// refuses still hides its serial. A last pair that no `;` closes is taken as
+/// possibly cut. Without an ID, words shaped like a serial are still refused.
+///
+/// What it cannot do: recognise a short or word-like serial that the ID does
+/// not put under any key.
+pub fn admit_name(device_id: Option<&[u8]>, text: &str) -> Option<BoundedText> {
+    let mut withheld = Withheld::default();
+    if let Some(bytes) = device_id {
+        // A length header starts with a byte no text ID starts with.
+        let framed = bytes.first().is_some_and(|&b| b < 0x20);
+        let (parsed, body) = match framed {
+            true => (
+                parse_device_id_response(bytes),
+                bytes.get(2..).unwrap_or_default(),
+            ),
+            false => (parse_device_id(bytes), bytes),
+        };
+        if let Ok(id) = parsed {
+            withheld.merge(id.withheld);
+        }
+        withheld.merge(Withheld::in_text(
+            body,
+            &Serials::default(),
+            unterminated(body).as_ref(),
+        ));
+        withheld.serial_keys(bytes);
+        withheld.serial_keys(bytes.get(2..).unwrap_or_default());
+    }
+    withheld.admit(text)
 }
 
 /// UTF-8 of at most [`MAX_TEXT_BYTES`] bytes with no control or invisible
