@@ -215,7 +215,7 @@ flag that fits it, or is refused.
 
 An `fs` target may not be `/` or a bare `~`, may not have an empty, `.` or `..`
 component, may not contain a wildcard, and may not be at or below `/proc`,
-`/sys`, `/dev` or macOS's `/.vol`, compared without regard to ASCII case. An
+`/sys`, `/dev` or macOS's `/.vol`, `/.nofollow` or `/.resolve`, compared without regard to ASCII case. An
 absolute `proc:exec` target is refused there too. The parser cannot detect that an absolute path such as
 `/home/alice` is a home directory. A `proc:exec` target is printable ASCII,
 may not contain a wildcard, `..` or whitespace, and is not a relative path. No
@@ -223,7 +223,7 @@ target may hold a comma, a backslash, a control character, a line separator or a
 default-ignorable (invisible) character.
 
 The title, the description and each justification may not hold a control
-character, a bidi embedding, override or isolate, U+200B, U+2060, U+FEFF or a
+character, a bidi mark, embedding, override or isolate, U+200B, U+2060, U+FEFF or a
 tag character; emoji joiners and variation selectors stay legal there. A
 justification needs at least 10 characters that are visible and not whitespace.
 
@@ -234,7 +234,8 @@ Deno does not expand `~`. A launcher that wants to grant it must:
   from a value the agent or skill can set;
 - then re-validate the result: refuse a comma in the expanded path, which would
   split Deno's list, and refuse a home of `/`, which would grant the whole disk;
-- re-run the `/proc`, `/sys`, `/dev` and `/.vol` refusal and the
+- re-run the `/proc`, `/sys`, `/dev`, `/.vol`, `/.nofollow` and `/.resolve`
+  refusal and the
   write-over-program check (below) on the expanded paths, because
   `fs:write:~/bin` with `proc:exec:/home/alice/bin/tool` passes the parser.
 

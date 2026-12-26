@@ -29,15 +29,15 @@ Each target names one thing:
 
 | Capability | Target | Flag |
 |---|---|---|
-| `fs:read`, `fs:write` | an absolute path or a `~/` path; no `.`, `..` or empty component, no wildcard, nothing at or below `/proc`, `/sys`, `/dev` or `/.vol` (in any ASCII case) | `--allow-read`, `--allow-write`; a `~/` path gets no flag |
-| `proc:exec` | a program name or an absolute path, printable ASCII; no wildcard, `..` or whitespace; no absolute path at or below `/proc`, `/sys`, `/dev` or `/.vol` | `--allow-run` |
+| `fs:read`, `fs:write` | an absolute path or a `~/` path; no `.`, `..` or empty component, no wildcard, nothing at or below `/proc`, `/sys`, `/dev`, `/.vol`, `/.nofollow` or `/.resolve` (in any ASCII case) | `--allow-read`, `--allow-write`; a `~/` path gets no flag |
+| `proc:exec` | a program name or an absolute path, printable ASCII; no wildcard, `..` or whitespace; no absolute path at or below `/proc`, `/sys`, `/dev`, `/.vol`, `/.nofollow` or `/.resolve` | `--allow-run` |
 | `env:read` | one variable name, `[A-Za-z_][A-Za-z0-9_]*`, not starting `LD_` or `DYLD_` | `--allow-env` |
 
 No target may hold a comma, a backslash, a control character, a line separator
 or a default-ignorable (invisible) character.
 
 The title, the description and each justification may not hold a control
-character, a bidi embedding, override or isolate, U+200B, U+2060, U+FEFF or a
+character, a bidi mark, embedding, override or isolate, U+200B, U+2060, U+FEFF or a
 tag character. Emoji joiners and variation selectors stay legal there. A
 justification needs at least 10 characters that are visible and not whitespace.
 
@@ -59,7 +59,7 @@ it must require a non-empty absolute operator home and expand `~` from it, never
 from a value the agent or skill can set. It must then re-validate the result:
 refuse a comma in the expanded path, which would split Deno's list; refuse a
 home of `/`, which would grant the whole disk; and re-run the `/proc`, `/sys`,
-`/dev`, `/.vol` and write-over-program checks, because `fs:write:~/bin` with
+`/dev`, `/.vol`, `/.nofollow`, `/.resolve` and write-over-program checks, because `fs:write:~/bin` with
 `proc:exec:/home/alice/bin/tool` passes the parser.
 
 `--allow-run` lets the skill choose the child's arguments, working directory and

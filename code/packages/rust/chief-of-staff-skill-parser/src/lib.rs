@@ -33,8 +33,8 @@ pub struct ParsedSkill {
     /// 2. then re-validate the result: refuse a comma in the expanded path,
     ///    which would split Deno's list, and refuse a home of `/`, which would
     ///    grant the whole disk;
-    /// 3. re-run the `/proc`, `/sys`, `/dev` and `/.vol` refusal on each
-    ///    expanded path;
+    /// 3. re-run the `/proc`, `/sys`, `/dev`, `/.vol`, `/.nofollow` and
+    ///    `/.resolve` refusal on each expanded path;
     /// 4. re-run the write-over-program check, including its ASCII
     ///    case-insensitive comparison and its refusal of non-ASCII write paths.
     ///    The parser cannot see that `fs:write:~/bin` holds
@@ -67,8 +67,8 @@ pub enum SkillParseError {
     /// More than one non-empty H1 title was present.
     MultipleTitles,
     /// The H1 title holds a control character, or a character that hides or
-    /// reorders text: a bidi embedding, override or isolate, U+200B, U+2060,
-    /// U+FEFF or a tag character.
+    /// reorders text: a bidi mark, embedding, override or isolate, U+200B,
+    /// U+2060, U+FEFF or a tag character.
     InvalidTitle,
     /// The inferred or explicit agent identifier is invalid.
     InvalidAgent,
@@ -966,14 +966,16 @@ fn is_invisible(character: char) -> bool {
 ///
 /// This set is narrower than [`is_invisible`] on purpose. Prose may join emoji
 /// with U+200D and select their style with a variation selector, so those stay
-/// legal. What is refused can reorder a sentence (bidi embeddings, overrides
-/// and isolates), hide inside a word (U+200B, U+2060, U+FEFF), carry text that
+/// legal. What is refused can reorder a sentence (bidi marks, embeddings,
+/// overrides and isolates), hide inside a word (U+200B, U+2060, U+FEFF), carry text that
 /// is never drawn (tags), or is a control character.
 fn is_deceptive_in_prose(character: char) -> bool {
     character.is_control()
         || matches!(
             character,
-            '\u{202a}'..='\u{202e}'
+            '\u{61c}'
+                | '\u{200e}'..='\u{200f}'
+                | '\u{202a}'..='\u{202e}'
                 | '\u{2066}'..='\u{2069}'
                 | '\u{200b}'
                 | '\u{2060}'
@@ -998,16 +1000,17 @@ fn plain_components(path: &str) -> bool {
 }
 
 /// Whether an absolute path (given without its leading `/`) is at or below a
-/// kernel or device interface: `/proc`, `/sys`, `/dev`, or macOS's `/.vol`,
-/// which names any file by volume and inode number. These are not ordinary
-/// files: through them a process reaches the whole disk (`/proc/self/root`),
-/// other processes and raw devices.
+/// kernel or device interface, or an alias prefix: `/proc`, `/sys`, `/dev`, or
+/// macOS's `/.vol` (any file by volume and inode number), `/.nofollow` and
+/// `/.resolve` (another spelling of any path). These are not ordinary files:
+/// through them a process reaches the whole disk (`/proc/self/root`), other
+/// processes and raw devices.
 ///
 /// ASCII case is ignored, because a case-insensitive filesystem opens `/DEV`
 /// as `/dev`.
 fn is_system_path(path: &str) -> bool {
     let first = path.split('/').next().unwrap_or_default();
-    ["proc", "sys", "dev", ".vol"]
+    ["proc", "sys", "dev", ".vol", ".nofollow", ".resolve"]
         .iter()
         .any(|name| first.eq_ignore_ascii_case(name))
 }
@@ -1789,6 +1792,29 @@ mod tests {
             flags_for("proc:exec:/srv/dev/run"),
             ["--allow-run=/srv/dev/run"]
         );
+    }
+
+    #[test]
+    fn a_macos_alias_prefix_is_refused() {
+        for path in ["/.nofollow/srv/tools/run", "/.RESOLVE/1/2"] {
+            assert_invalid_target("fs:read", path);
+            assert_invalid_target("fs:write", path);
+            assert_invalid_target("proc:exec", path);
+        }
+    }
+
+    #[test]
+    fn a_bidi_mark_is_refused_in_prose() {
+        for mark in ['\u{200e}', '\u{200f}', '\u{61c}'] {
+            let bullet = format!("- `fs:read:/srv | Reads the{mark}shared notes.`\n");
+            assert!(
+                matches!(
+                    parse_skill(&skill_with_capabilities(&bullet)),
+                    Err(SkillParseError::InvalidCapability(_))
+                ),
+                "{mark:?}"
+            );
+        }
     }
 
     #[test]
