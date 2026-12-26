@@ -268,6 +268,7 @@ jobs:
               'code/packages/rust/jit-loader-macos/CHANGELOG.d/*.md'
               'code/packages/rust/twig-aot/CHANGELOG.d/*.md'
               'code/packages/rust/wasm-types/CHANGELOG.d/*.md'
+              'code/packages/rust/wasm-opcodes/CHANGELOG.d/*.md'
               'code/packages/rust/wasm-execution/CHANGELOG.d/*.md'
               'code/packages/rust/wasm-runtime/CHANGELOG.d/*.md'
               'code/packages/rust/html-lexer/CHANGELOG.d/*.md'
@@ -483,6 +484,7 @@ jobs:
             code/packages/rust/jit-loader-macos/CHANGELOG.md \
             code/packages/rust/twig-aot/CHANGELOG.md \
             code/packages/rust/wasm-types/CHANGELOG.md \
+            code/packages/rust/wasm-opcodes/CHANGELOG.md \
             code/packages/rust/wasm-execution/CHANGELOG.md \
             code/packages/rust/wasm-runtime/CHANGELOG.md \
             code/packages/rust/html-lexer/CHANGELOG.md \
