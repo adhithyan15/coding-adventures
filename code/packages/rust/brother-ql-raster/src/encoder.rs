@@ -33,6 +33,9 @@ pub(crate) struct Layout {
     pub high_quality: bool,
 }
 
+/// The zero bytes every job begins with.
+pub(crate) const INVALIDATE: usize = 400;
+
 /// The encoder of one accepted job.
 pub struct QlEncoder {
     layout: Layout,
@@ -179,9 +182,10 @@ impl QlEncoder {
             match self.stage {
                 Stage::Preamble => {
                     // 400 zero bytes end any half-sent job; then ESC @.
-                    out[len..len + 400].fill(0);
-                    out[len + 400..len + 402].copy_from_slice(&[0x1B, 0x40]);
-                    len += 402;
+                    out[len..len + INVALIDATE].fill(0);
+                    len += INVALIDATE;
+                    out[len..len + 2].copy_from_slice(&[0x1B, 0x40]);
+                    len += 2;
                     self.stage = Stage::Header;
                 }
                 // A header is only ever written first in a chunk, or right

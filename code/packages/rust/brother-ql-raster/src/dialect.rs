@@ -17,7 +17,7 @@ use printer_model::{
     Severity, StatusModel,
 };
 
-use crate::encoder::{padded, Layout, QlEncoder};
+use crate::encoder::{padded, Layout, QlEncoder, INVALIDATE};
 use crate::status::{to_printer_status, MediaKind, Notification, Phase, QlStatus, StatusKind};
 use crate::{parse_status, DPI, LINE_BYTES, MODEL_QL800, STATUS_BYTES, WIDTHS};
 
@@ -53,9 +53,12 @@ fn length(lines: u32) -> Hmm {
 fn roll(width_mm: u8, model: &ModelLimits) -> Option<(Media, u16, u16)> {
     let &(_, _, print_pins, right_pins) = WIDTHS.iter().find(|w| w.0 == width_mm)?;
     let tape = model.tape(width_mm)?;
-    // One raster line here is 90 bytes: a model with another head is not this
-    // printer.
-    let agrees = model.is_consistent()
+    // One raster line here is 90 bytes, after a preamble of 400: a model with
+    // another head, or that wants another preamble, is not this printer.
+    let preamble = u32::try_from(INVALIDATE)
+        .is_ok_and(|n| (model.min_invalidate..=model.max_invalidate).contains(&n));
+    let agrees = preamble
+        && model.is_consistent()
         && usize::from(model.line_bytes) == LINE_BYTES
         && (tape.print_pins, tape.right_pins) == (print_pins, right_pins);
     agrees.then(|| {

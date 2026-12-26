@@ -132,6 +132,16 @@ fn an_odd_model_is_refused_and_the_page_cap_holds() {
             tapes: &[],
             ..sound
         },
+        // A preamble this encoder does not write.
+        ModelLimits {
+            min_invalidate: 500,
+            ..sound
+        },
+        ModelLimits {
+            min_invalidate: 0,
+            max_invalidate: 399,
+            ..sound
+        },
         // Pins that are not where this encoder puts them.
         ModelLimits {
             tapes: &[Tape {
