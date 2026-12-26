@@ -69,15 +69,18 @@ BC05. **The one exception: security vulnerabilities.** It covers two cases:
 - a bug that could be exploited in something live: a released package, a deployed page, or the repository's own workflows and their secrets;
 - a credential or personal data already in the repository's history.
 
-**Unreleased code.** The owner ruled on 2026-12-26, for work that is not yet released: "Nothing is released. So, you can put the full things on the Github Issues for now". So an exploitable bug in code that no released package, deployed page or live workflow contains is filed as a public issue with full details, after BC06's secret check. Before filing one, check that the affected path is not built by a `deploy-*`, `publish*` or `release-*` workflow and is not under `.github/`. If it is, or if you cannot tell, it is the first case: use an advisory and ask the owner. The second case (a leaked credential or personal data) is private whether or not anything is released.
+**Unreleased code.** The owner ruled on 2026-12-26, for work that is not yet released: "Nothing is released. So, you can put the full things on the Github Issues for now". So an exploitable bug in code that no released package, deployed page or live workflow contains is filed as a public issue with full details, after BC06's secret check. Before filing one, check that the affected path is not built by a `deploy-*`, `publish*` or `release-*` workflow and is not under `.github/`. If it is, or if you cannot tell, it is the first case: file it privately and ask the owner. The second case (a leaked credential or personal data) is private whether or not anything is released.
 
 **Exploitable** means an attacker who controls input to a published package, a deployed page or the repository's CI can run code, read or write data outside their authority, obtain a secret, or bypass a capability check. A crash, hang or wrong result in a library on malformed input is a public bug.
 
-For these:
-- Do not file a public issue. Open a draft repository security advisory (`gh api -X POST repos/adhithyan15/coding-adventures/security-advisories`).
-- Tell the owner in the session, not on GitHub.
-- Until the owner says otherwise, push no branch, commit message, claim or comment that describes it. The claim and progress notes go in the advisory.
-- If you are unsure whether a bug is exploitable, or whether the affected code is live, treat it as both and ask the owner.
+For these, the owner's ruling of 2026-12-26 applies: "You can use the Github Issues of that private github repo for security issues".
+- File an issue in the private repository `adhithyan15/coding-adventures-security`, never in this one. A cloud session first attaches it with `add_repo`. That repository's `README.md` gives the issue template, labels and fix procedure.
+- §3–§6 apply there unchanged: the search, the BC06 format, and the claim, renewal, release and takeover comments all live on the private issue.
+- Tell the owner in the session as well.
+- Copy nothing from a private issue into this repository: no issue, PR, comment, commit message, branch name or changelog shard that describes the bug. A public reference gives only the bare number, `adhithyan15/coding-adventures-security#<n>`.
+- A pushed branch is public at once. So a fix stays local, stored as `git format-patch` output in the private repository for durability, until the owner approves pushing it here.
+- Never write a secret's value anywhere, the private issue included.
+- If you are unsure whether a bug is exploitable, or whether the affected code is live, treat it as both and file it privately.
 
 All other bugs, including hardening that closes no exploitable path, go to public issues.
 
@@ -410,7 +413,7 @@ The backlog manager of a project may do the same sweep over its project's issues
 | Two bugs wrongly merged as one | BC12 forces a root-cause check. If a fix leaves the second repro failing, split it out under BC11. |
 | A bug is never filed | BC01–BC04. A review that finds an unfiled bug reports that as a finding. |
 | A repro leaks a secret or path | BC06: the secret check applies before posting. |
-| An exploitable bug in live code leaks through its fix | BC05: it is handled in an advisory, and nothing is pushed until the owner says so. |
+| An exploitable bug in live code leaks through its fix | BC05: it is handled in the private repository, and nothing is pushed until the owner says so. |
 | A merged branch is left behind, or an unmerged one is deleted | BC32: four conditions, own branches only, the tip recorded on GitHub, and an atomic lease-checked delete; cloud sessions post `delete-eligible v1` and the executor rebuilds the command. |
 | Unreviewed code is pushed | BC27, BC28, BC31. Any reviewer that notices reports it as a finding. |
 
