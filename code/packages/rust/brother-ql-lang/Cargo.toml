@@ -1,0 +1,12 @@
+[package]
+name = "brother-ql-lang"
+version = "0.1.0"
+edition = "2021"
+description = "schema"
+license = "MIT"
+
+[dependencies]
+command-stream = { path = "../command-stream" }
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }

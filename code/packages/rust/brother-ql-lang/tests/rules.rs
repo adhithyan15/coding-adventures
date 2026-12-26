@@ -1,0 +1,290 @@
+//! One negative fixture per rule, each one edit away from the good job, and
+//! the fault matrix: every fault is followed by a clean job on the same
+//! validator.
+
+mod common;
+
+use brother_ql_lang::validator::*;
+use brother_ql_lang::{table, Expectations, QlValidator};
+use command_stream::validate::{JobValidator, RuleId, ValidationError};
+use command_stream::ErrorKind;
+use common::*;
+
+fn good() -> Vec<u8> {
+    job(1, 150)
+}
+
+fn set(mut bytes: Vec<u8>, at: usize, value: u8) -> Vec<u8> {
+    bytes[at] = value;
+    bytes
+}
+
+fn splice(mut bytes: Vec<u8>, at: usize, extra: &[u8]) -> Vec<u8> {
+    bytes.splice(at..at, extra.iter().copied());
+    bytes
+}
+
+fn cut(mut bytes: Vec<u8>, from: usize, to: usize) -> Vec<u8> {
+    bytes.drain(from..to);
+    bytes
+}
+
+/// Name, job, expectations, the rule that must fire.
+type Case = (&'static str, Vec<u8>, Expectations, RuleId);
+
+fn cases() -> Vec<Case> {
+    let two = job(2, 150);
+    let pages = Expectations {
+        pages: 2,
+        ..HARDWARE
+    };
+    // Offset of the first page's final byte in the two-page job.
+    let first_end = AT_LINES + 150 * 93;
+    let h = HARDWARE;
+    vec![
+        ("399 zeros", cut(good(), 0, 1), h, V1),
+        ("no initialize", cut(good(), AT_INIT, AT_INIT + 2), h, V1),
+        ("no preamble", cut(good(), 0, AT_SWITCH), h, V1),
+        ("empty", Vec::new(), h, V1),
+        ("count one more", set(good(), AT_INFO + 7, 151), h, V2),
+        (
+            "a line dropped",
+            cut(good(), AT_LINES, AT_LINES + 93),
+            h,
+            V2,
+        ),
+        ("pin 0 black", set(good(), AT_LINES + 3, 0x80), h, V3),
+        ("pin 708 black", set(good(), AT_LINES + 3 + 88, 0x08), h, V3),
+        (
+            "89-byte line",
+            cut(set(good(), AT_LINES + 2, 89), AT_LINES + 3, AT_LINES + 4),
+            h,
+            V3,
+        ),
+        ("149 lines", job(1, 149), h, V4),
+        (
+            "11812 lines",
+            set(set(good(), AT_INFO + 7, 0x24), AT_INFO + 8, 0x2E),
+            h,
+            V4,
+        ),
+        ("die-cut type", set(good(), AT_INFO + 4, 0x0B), h, V5),
+        ("length set", set(good(), AT_INFO + 6, 29), h, V5),
+        ("other width", set(good(), AT_INFO + 5, 29), h, V5),
+        (
+            "unknown width",
+            set(good(), AT_INFO + 5, 63),
+            Expectations { loaded: None, ..h },
+            V5,
+        ),
+        ("first page says later", set(good(), AT_INFO + 11, 1), h, V6),
+        (
+            "second page says first",
+            set(two.clone(), first_end + 1 + 4 + 11, 0),
+            pages,
+            V6,
+        ),
+        (
+            "1A between pages",
+            set(two.clone(), first_end, 0x1A),
+            pages,
+            V8,
+        ),
+        ("0C at the end", set(good(), good().len() - 1, 0x0C), h, V8),
+        (
+            "bytes after 1A",
+            splice(good(), good().len(), &[0x0C]),
+            h,
+            V7,
+        ),
+        ("noise after 1A", splice(good(), good().len(), b"q"), h, V7),
+        ("ends after 0C", two[..=first_end].to_vec(), pages, V7),
+        ("one page expected two", good(), pages, V8),
+        ("two pages expected one", two.clone(), h, V8),
+        ("margin 34", set(good(), AT_MARGIN + 3, 34), h, V9),
+        (
+            "margin 1501",
+            set(set(good(), AT_MARGIN + 3, 0xDD), AT_MARGIN + 4, 0x05),
+            h,
+            V9,
+        ),
+        (
+            "cut-every without auto cut",
+            set(good(), AT_VARIOUS + 3, 0),
+            h,
+            V9,
+        ),
+        (
+            "compression",
+            splice(good(), AT_LINES, &[0x4D, 0x00]),
+            h,
+            V10,
+        ),
+        ("zero line", splice(good(), AT_LINES, b"Z"), h, V10),
+        (
+            "notify mode",
+            splice(good(), AT_SWITCH, &[0x1B, 0x69, 0x21, 0x01]),
+            h,
+            V10,
+        ),
+        (
+            "status request",
+            splice(good(), AT_SWITCH, &[0x1B, 0x69, 0x53]),
+            h,
+            V10,
+        ),
+        ("stray byte", splice(good(), AT_LINES, b"q"), h, V11),
+        (
+            "lines before info",
+            cut(good(), AT_INFO, AT_VARIOUS),
+            h,
+            ORDER_RULE,
+        ),
+        (
+            "settings reordered",
+            set(good(), AT_MARGIN + 2, b'M'),
+            h,
+            RuleId::PARSE,
+        ),
+        (
+            "truncated",
+            good()[..good().len() - 40].to_vec(),
+            h,
+            RuleId::PARSE,
+        ),
+        (
+            "oversized line length",
+            set(good(), AT_LINES + 2, 0xFF),
+            h,
+            V3,
+        ),
+        ("mode 2", set(good(), AT_SWITCH + 3, 2), h, RuleId::PARSE),
+        (
+            "reserved not zero",
+            set(good(), AT_INFO + 12, 1),
+            h,
+            RuleId::PARSE,
+        ),
+    ]
+}
+
+#[test]
+fn every_rule_fires_and_the_validator_recovers() {
+    for (name, bytes, expect, rule) in cases() {
+        let mut failures: Vec<ValidationError> = Vec::new();
+        for chunk in [1, 93, usize::MAX] {
+            match validate(expect, &bytes, chunk) {
+                Ok(s) => panic!("{name} accepted: {s:?}"),
+                Err(e) => failures.push(e),
+            }
+        }
+        // An "oversized line" reads into the next line; which rule sees it
+        // first is fixed, whatever the chunking.
+        assert!(
+            failures.windows(2).all(|w| w[0] == w[1]),
+            "{name}: {failures:?}"
+        );
+        assert_eq!(failures[0].rule, rule, "{name}: {:?}", failures[0]);
+
+        // Recovery on the same instance.
+        let mut v = QlValidator::new(expect);
+        let first = v.push(&bytes).and_then(|()| v.finish()).unwrap_err();
+        assert_eq!(v.push(b"\0").unwrap_err(), first, "{name}: not sticky");
+        assert_eq!(v.finish().unwrap_err(), first);
+        v.reset();
+        let clean = job(expect.pages, 150);
+        v.push(&clean)
+            .unwrap_or_else(|e| panic!("{name}: recovery {e:?}"));
+        assert_eq!(v.finish().unwrap().pages, expect.pages);
+    }
+}
+
+#[test]
+fn a_finished_validator_needs_a_reset() {
+    let mut v = QlValidator::new(HARDWARE);
+    v.push(&good()).unwrap();
+    v.finish().unwrap();
+    assert_eq!(v.push(b"\0").unwrap_err().cause, Some(ErrorKind::Failed));
+}
+
+/// The page is refused when it passes the limit, not only at its end.
+#[test]
+fn a_page_that_never_ends_stops_at_the_line_limit() {
+    let mut v = QlValidator::new(HARDWARE);
+    let head = job(1, 150)[..AT_LINES].to_vec();
+    v.push(&set(set(head, AT_INFO + 7, 0x23), AT_INFO + 8, 0x2E))
+        .unwrap();
+    let mut sent = 0u64;
+    let error = loop {
+        sent += 1;
+        if let Err(e) = v.push(&line()) {
+            break e;
+        }
+    };
+    assert_eq!((error.rule, sent), (V4, MAX_LINES + 1));
+}
+
+/// The print area is exact for every tape width and every pin.
+#[test]
+fn print_area_exhaustively() {
+    for width in 0..=255u8 {
+        for pin in 0..720u16 {
+            let mut line = [0u8; table::LINE_BYTES];
+            line[usize::from(pin / 8)] = 0x80 >> (pin % 8);
+            let expected = table::media_pins(width)
+                .is_some_and(|(right, print)| pin >= right && pin < right + print);
+            assert_eq!(inside_print_area(&line, width), expected, "{width} {pin}");
+        }
+    }
+}
+
+/// QL-V5: the loaded media type is checked, not only its width. Die-cut labels
+/// as wide as the declared continuous tape are refused.
+#[test]
+fn die_cut_media_of_the_right_width_is_refused() {
+    let good = job(1, 150);
+    for media in 0..=255u8 {
+        let expect = Expectations {
+            loaded: Some(Loaded {
+                media,
+                width_mm: 62,
+            }),
+            ..HARDWARE
+        };
+        let got = validate(expect, &good, usize::MAX);
+        if matches!(media, 0x0A | 0x4A) {
+            assert!(got.is_ok(), "{media:#x}");
+        } else {
+            assert_eq!(got.unwrap_err().rule, V5, "{media:#x}");
+        }
+    }
+    // Straight from a status reply.
+    let mut reply = [0u8; 32];
+    reply[..3].copy_from_slice(&[0x80, 0x20, 0x42]);
+    reply[10] = 62;
+    reply[11] = 0x0B;
+    let status = brother_ql_lang::parse_status(&reply).unwrap();
+    let expect = Expectations {
+        loaded: Some(Loaded::from_status(&status)),
+        ..HARDWARE
+    };
+    assert_eq!(validate(expect, &good, usize::MAX).unwrap_err().rule, V5);
+}
+
+/// A job for no pages is not satisfied by one page.
+#[test]
+fn a_page_when_none_is_expected_is_refused() {
+    let expect = Expectations {
+        pages: 0,
+        ..HARDWARE
+    };
+    let got = validate(expect, &job(1, 150), usize::MAX);
+    assert_eq!(got.unwrap_err().rule, V8);
+}
+
+#[test]
+fn continuous_tape_is_media_type_0a() {
+    let width = std::hint::black_box(62);
+    let loaded = Loaded::continuous(width);
+    assert_eq!((loaded.media, loaded.width_mm), (0x0A, 62));
+}
