@@ -595,6 +595,56 @@ failure mode to design against.
 Once an ecosystem reaches zero, its Dependabot entry should be deleted from
 `.github/dependabot.yml` rather than left configured against nothing.
 
+## Reviewed test-only exceptions
+
+The set may only shrink, with one narrow exception: a dependency that exists to
+check our code and never ships. Today only Cargo accepts these.
+
+**What qualifies.** The repository owner has approved the name, and every use
+of it is test-only. It is recorded in the allowlist file, next to the names:
+
+```json
+"test_only_exceptions": {
+  "regex-syntax": {
+    "reason": "why we need it",
+    "approved_by": "repository owner",
+    "scope": "test-only"
+  }
+}
+```
+
+Adding an entry needs the owner's explicit review in the PR. The checker cannot
+know who typed `approved_by`; it makes the claim visible, the review makes it
+true.
+
+**How the checker enforces it** (`third_party_dependency_policy.py`):
+
+- Against `--base-ref`, the allowlist may gain only names that have an entry.
+- An entry has exactly `reason`, `approved_by` and `scope`, all non-empty, with
+  `scope` equal to `test-only`. Its name must be on the allowlist. Anything
+  else fails, as does an unknown top-level key.
+- An entry may be removed only together with its name. Otherwise a test-only
+  crate would quietly become an ordinary approved one.
+- On every run, a declaration of an excepted name must be in
+  `dev-dependencies`, or in a crate with a literal `publish = false` that no
+  publishable crate reaches through normal or build path dependencies.
+  Build-dependencies of such an unpublished crate count as allowed, like its
+  normal dependencies. Dev-dependency edges do not count as reaching a crate,
+  because they are not part of what a dependent ships.
+- What would blind that check also fails: an excepted name in
+  `[workspace.dependencies]`, `[patch]` or `[replace]`, a tracked
+  `.cargo/config` that redirects sources, and the legacy `dev_dependencies` /
+  `build_dependencies` spellings.
+
+`publish = false` means "not published to a registry", not "never run by a
+user". A program that ships as a binary can also carry it, so review must still
+ask whether the crate using an excepted name is really a test harness.
+
+**Approved.** For SafeX v1 (PR #22667) the owner approved two names:
+`regex-automata` (the benchmark baseline in `safex-bench`) and `regex-syntax`
+(a test oracle in `safex-lang`, also usable by `safex-bench` for
+literal-prefix extraction).
+
 ## Decisions required
 
 These cannot be resolved from inside this spec.

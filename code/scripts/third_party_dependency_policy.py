@@ -26,6 +26,12 @@ NPM_DEPENDENCY_TABLES = (
     "peerDependencies",
     "optionalDependencies",
 )
+# B06 "Reviewed test-only exceptions": the only way an allowlist may grow.
+TEST_ONLY_FIELD = "test_only_exceptions"
+TEST_ONLY_ENTRY_KEYS = frozenset({"reason", "approved_by", "scope"})
+ALLOWLIST_KEYS = frozenset(
+    {"schema_version", "ecosystem", "allowed_dependency_names", TEST_ONLY_FIELD}
+)
 DEFAULT_ALLOWLISTS = {
     "cargo": Path("code/specs/data/third-party-dependencies/rust-allowlist.json"),
     "npm": Path("code/specs/data/third-party-dependencies/npm-allowlist.json"),
@@ -963,28 +969,25 @@ def third_party_name(
     return package
 
 
-def manifest_dependency_names(
-    path: Path,
-    repository_root: Path | None = None,
-    tracked_manifests: set[Path] | None = None,
-) -> set[str]:
-    """Parse one Cargo manifest and return its third-party package names."""
+def cargo_manifest_document(
+    path: Path, repository_root: Path | None = None
+) -> Mapping[str, Any]:
+    """Parse one Cargo manifest, reading the git index if it is not checked out."""
 
     try:
         if path.is_file():
             with path.open("rb") as manifest:
-                document = tomllib.load(manifest)
-        elif repository_root is not None:
-            relative_path = path.relative_to(repository_root).as_posix()
-            result = subprocess.run(
-                ["git", "show", f":{relative_path}"],
-                cwd=repository_root,
-                check=True,
-                capture_output=True,
-            )
-            document = tomllib.loads(result.stdout.decode("utf-8"))
-        else:
+                return tomllib.load(manifest)
+        if repository_root is None:
             raise FileNotFoundError(path)
+        relative_path = path.relative_to(repository_root).as_posix()
+        result = subprocess.run(
+            ["git", "show", f":{relative_path}"],
+            cwd=repository_root,
+            check=True,
+            capture_output=True,
+        )
+        return tomllib.loads(result.stdout.decode("utf-8"))
     except (
         OSError,
         UnicodeDecodeError,
@@ -993,6 +996,15 @@ def manifest_dependency_names(
     ) as error:
         raise PolicyError(f"cannot parse {path}: {error}") from error
 
+
+def manifest_dependency_names(
+    path: Path,
+    repository_root: Path | None = None,
+    tracked_manifests: set[Path] | None = None,
+) -> set[str]:
+    """Parse one Cargo manifest and return its third-party package names."""
+
+    document = cargo_manifest_document(path, repository_root)
     names: set[str] = set()
     for table in dependency_tables(document):
         for alias, declaration in table.items():
@@ -1022,6 +1034,215 @@ def build_inventory(root: Path, manifests: Iterable[Path]) -> dict[str, list[str
         for name in manifest_dependency_names(manifest, root, tracked_manifests):
             inventory.setdefault(name, []).append(display_path)
     return {name: sorted(paths) for name, paths in sorted(inventory.items())}
+
+
+def cargo_scoped_tables(
+    document: Mapping[str, Any],
+) -> Iterable[tuple[str, Mapping[str, Any]]]:
+    """Yield (table label, table) for every package-level dependency table.
+
+    Cargo also reads the old underscore spellings ``dev_dependencies`` and
+    ``build_dependencies``. The inventory does not, so the scope check refuses
+    them rather than let a declaration hide there.
+    """
+
+    scopes: list[tuple[str, Mapping[str, Any]]] = [("", document)]
+    targets = document.get("target")
+    if isinstance(targets, Mapping):
+        scopes.extend(
+            (f"target.{key}.", value)
+            for key, value in targets.items()
+            if isinstance(value, Mapping)
+        )
+    for prefix, scope in scopes:
+        for legacy in ("dev_dependencies", "build_dependencies"):
+            if legacy in scope:
+                raise PolicyError(
+                    f"uses the legacy table {prefix}{legacy}; spell it with a "
+                    "hyphen so test-only scope can be verified"
+                )
+        for table_name in DEPENDENCY_TABLES:
+            table = scope.get(table_name)
+            if isinstance(table, Mapping):
+                yield f"{prefix}{table_name}", table
+
+
+def cargo_redirections(root: Path) -> list[str]:
+    """Return tracked Cargo config files that can redirect where a crate is from."""
+
+    result = subprocess.run(
+        [
+            "git",
+            "ls-files",
+            "-z",
+            "--",
+            ":(glob)**/.cargo/config",
+            ":(glob)**/.cargo/config.toml",
+        ],
+        cwd=root,
+        check=True,
+        capture_output=True,
+    )
+    found = []
+    for raw_path in result.stdout.split(b"\0"):
+        if not raw_path:
+            continue
+        display = raw_path.decode("utf-8", errors="surrogateescape")
+        document = cargo_manifest_document(root / display, root)
+        if any(key in document for key in ("patch", "paths", "source", "include")):
+            found.append(display)
+    return found
+
+
+def cargo_test_only_violations(
+    root: Path, manifests: Iterable[Path], names: Iterable[str]
+) -> list[str]:
+    """Check that every use of an excepted crate is test-only.
+
+    A declaration of an excepted name is test-only when it sits
+
+    ======================  ===================  =========================
+    declaring crate         dev-dependencies     dependencies / build-deps
+    ======================  ===================  =========================
+    publishable             allowed              refused
+    publish = false, and
+    no publishable crate    allowed              allowed
+    reaches it
+    publish = false, but
+    a publishable crate     allowed              refused
+    reaches it
+    ======================  ===================  =========================
+
+    "Publishable" means anything but a literal ``publish = false``. "Reaches"
+    follows normal and build path edges (optional and per-target ones too),
+    because those are what a dependent compiles into what it ships.
+    Dev-dependency edges do not carry a crate into a shipped artifact.
+    Anything that would make this graph unreliable is itself a violation.
+    """
+
+    excepted = set(names)
+    if not excepted:
+        return []
+    violations = [
+        f"{display}: redirects crate sources, so test-only scope cannot be verified"
+        for display in cargo_redirections(root)
+    ]
+    documents = {
+        manifest.resolve(): cargo_manifest_document(manifest, root)
+        for manifest in manifests
+    }
+
+    def display(path: Path) -> str:
+        return path.relative_to(root.resolve()).as_posix()
+
+    def path_target(base: Path, declaration: Any) -> Path | None:
+        if not isinstance(declaration, Mapping):
+            return None
+        relative = declaration.get("path")
+        if not isinstance(relative, str):
+            return None
+        target = (base.parent / relative / "Cargo.toml").resolve()
+        return target if target in documents else None
+
+    # `foo = { workspace = true }` inherits from a [workspace.dependencies]
+    # table. Rather than work out which workspace governs which member, take
+    # the union over every workspace that declares the alias: extra edges can
+    # only make the check stricter.
+    inherited: dict[str, set[Path]] = {}
+    for path, document in documents.items():
+        for key in ("patch", "replace"):
+            if key in document:
+                violations.append(
+                    f"{display(path)}: [{key}] redirects crate sources, so "
+                    "test-only scope cannot be verified"
+                )
+        workspace = document.get("workspace")
+        table = (
+            workspace.get("dependencies") if isinstance(workspace, Mapping) else None
+        )
+        if not isinstance(table, Mapping):
+            continue
+        for alias, declaration in table.items():
+            # An excepted name may not be shared through a workspace: the
+            # members that inherit it would not name it themselves.
+            name = third_party_name(
+                alias,
+                declaration,
+                manifest_path=path,
+                repository_root=root,
+                tracked_manifests=set(documents),
+            )
+            if name in excepted:
+                violations.append(
+                    f"{display(path)}: declares test-only crate {name} in "
+                    "[workspace.dependencies]; declare it in the crate that tests"
+                )
+            target = path_target(path, declaration)
+            if target is not None:
+                inherited.setdefault(alias, set()).add(target)
+
+    edges: dict[Path, set[Path]] = {}
+    uses: list[tuple[Path, str, str]] = []
+    for path, document in documents.items():
+        try:
+            tables = list(cargo_scoped_tables(document))
+        except PolicyError as error:
+            violations.append(f"{display(path)}: {error}")
+            continue
+        for label, table in tables:
+            if label.rsplit(".", 1)[-1] == "dev-dependencies":
+                continue
+            for alias, declaration in table.items():
+                target = path_target(path, declaration)
+                if target is not None:
+                    edges.setdefault(path, set()).add(target)
+                if (
+                    isinstance(declaration, Mapping)
+                    and declaration.get("workspace") is True
+                ):
+                    edges.setdefault(path, set()).update(inherited.get(alias, ()))
+                name = third_party_name(
+                    alias,
+                    declaration,
+                    manifest_path=path,
+                    repository_root=root,
+                    tracked_manifests=set(documents),
+                )
+                if name in excepted:
+                    uses.append((path, label, name))
+
+    def publishable(path: Path) -> bool:
+        package = documents[path].get("package")
+        return not (isinstance(package, Mapping) and package.get("publish") is False)
+
+    # Breadth-first from every publishable crate, remembering who reached whom.
+    reached_from = {path: path for path in documents if publishable(path)}
+    frontier = sorted(reached_from)
+    while frontier:
+        source = frontier.pop(0)
+        for target in sorted(edges.get(source, ())):
+            if target not in reached_from:
+                reached_from[target] = reached_from[source]
+                frontier.append(target)
+
+    for path, label, name in uses:
+        origin = reached_from.get(path)
+        if origin is None:
+            continue
+        why = (
+            "which is publishable"
+            if origin == path
+            else f"which publishable crate {display(origin)} depends on"
+        )
+        violations.append(
+            f"{display(path)}: takes test-only crate {name} in [{label}], {why}"
+        )
+    return sorted(set(violations))
+
+
+# Ecosystems that accept test-only exceptions, each with the function that
+# proves an excepted name never ships. An ecosystem without one accepts none.
+TEST_ONLY_CHECKERS = {"cargo": (git_cargo_manifests, cargo_test_only_violations)}
 
 
 def build_npm_inventory(root: Path, manifests: Iterable[Path]) -> dict[str, list[str]]:
@@ -3411,8 +3632,46 @@ def validate_allowlist(
     return names
 
 
-def load_allowlist(path: Path, ecosystem: str = "cargo") -> list[str]:
-    """Load and structurally validate the checked dependency-name allowlist."""
+def validate_exceptions(
+    document: Mapping[str, Any], label: str, ecosystem: str = "cargo"
+) -> dict[str, Mapping[str, str]]:
+    """Validate the test-only exceptions of a structurally valid allowlist."""
+
+    if TEST_ONLY_FIELD not in document:
+        return {}
+    if ecosystem not in TEST_ONLY_CHECKERS:
+        raise PolicyError(f"{label}: {ecosystem} does not accept {TEST_ONLY_FIELD}")
+    exceptions = document[TEST_ONLY_FIELD]
+    if not isinstance(exceptions, Mapping):
+        raise PolicyError(f"{label} {TEST_ONLY_FIELD} must be an object")
+    for name, entry in exceptions.items():
+        where = f"{label} {TEST_ONLY_FIELD}[{name!r}]"
+        if not isinstance(entry, Mapping) or set(entry) != TEST_ONLY_ENTRY_KEYS:
+            raise PolicyError(
+                f"{where} must have exactly the keys "
+                f"{', '.join(sorted(TEST_ONLY_ENTRY_KEYS))}"
+            )
+        if not all(isinstance(value, str) and value.strip() for value in entry.values()):
+            raise PolicyError(f"{where} values must be non-empty strings")
+        if entry["scope"] != "test-only":
+            raise PolicyError(f'{where} scope must be "test-only"')
+        if name not in document["allowed_dependency_names"]:
+            raise PolicyError(f"{where} is not in allowed_dependency_names")
+    return dict(exceptions)
+
+
+def validate_allowlist_keys(
+    document: Mapping[str, Any], label: str, ecosystem: str
+) -> None:
+    """Refuse unread fields in an ecosystem that has exceptions to protect."""
+
+    unknown = set(document) - ALLOWLIST_KEYS
+    if ecosystem in TEST_ONLY_CHECKERS and unknown:
+        raise PolicyError(f"{label} has unknown keys: {', '.join(sorted(unknown))}")
+
+
+def load_allowlist_document(path: Path) -> Any:
+    """Read an allowlist JSON file, rejecting duplicate keys."""
 
     try:
         document = json.loads(
@@ -3421,12 +3680,16 @@ def load_allowlist(path: Path, ecosystem: str = "cargo") -> list[str]:
         )
     except (OSError, json.JSONDecodeError) as error:
         raise PolicyError(f"cannot read {path}: {error}") from error
-    return validate_allowlist(document, str(path), ecosystem)
+    return document
 
 
-def load_base_allowlist(
-    root: Path, ref: str, path: Path, ecosystem: str = "cargo"
-) -> list[str] | None:
+def load_allowlist(path: Path, ecosystem: str = "cargo") -> list[str]:
+    """Load and structurally validate the checked dependency-name allowlist."""
+
+    return validate_allowlist(load_allowlist_document(path), str(path), ecosystem)
+
+
+def load_base_document(root: Path, ref: str, path: Path) -> Any:
     """Load the allowlist at a trusted Git ref, if that ref predates the gate."""
 
     revision = subprocess.run(
@@ -3461,6 +3724,17 @@ def load_base_allowlist(
         )
     except json.JSONDecodeError as error:
         raise PolicyError(f"cannot read {ref}:{path}: {error}") from error
+    return document
+
+
+def load_base_allowlist(
+    root: Path, ref: str, path: Path, ecosystem: str = "cargo"
+) -> list[str] | None:
+    """Load the dependency names allowed at a trusted Git ref."""
+
+    document = load_base_document(root, ref, path)
+    if document is None:
+        return None
     return validate_allowlist(document, f"{ref}:{path}", ecosystem)
 
 
@@ -3480,6 +3754,8 @@ def render_failure(
     stale: list[str],
     allowlist_growth: list[str],
     ecosystem: str = "cargo",
+    dropped_exceptions: Iterable[str] = (),
+    scope_violations: Iterable[str] = (),
 ) -> str:
     lines = [f"{ecosystem} third-party dependency policy failed."]
     if unknown:
@@ -3492,6 +3768,15 @@ def render_failure(
     if allowlist_growth:
         lines.append("The approved dependency set may only shrink:")
         lines.extend(f"  {name}" for name in allowlist_growth)
+    if dropped_exceptions:
+        lines.append(
+            "A test-only exception may be removed only together with its "
+            "allowlist name:"
+        )
+        lines.extend(f"  {name}" for name in dropped_exceptions)
+    if scope_violations:
+        lines.append("Test-only exceptions are used outside test-only scope:")
+        lines.extend(f"  {violation}" for violation in scope_violations)
     return "\n".join(lines)
 
 
@@ -3606,7 +3891,14 @@ def main(argv: list[str] | None = None) -> int:
 
     allowlist_path = args.allowlist or root / DEFAULT_ALLOWLISTS[args.ecosystem]
     try:
-        allowed_names = load_allowlist(allowlist_path, args.ecosystem)
+        document = load_allowlist_document(allowlist_path)
+        allowed_names = validate_allowlist(
+            document, str(allowlist_path), args.ecosystem
+        )
+        validate_allowlist_keys(document, str(allowlist_path), args.ecosystem)
+        exceptions = validate_exceptions(
+            document, str(allowlist_path), args.ecosystem
+        )
         unknown, stale = policy_differences(inventory, allowed_names)
         baseline = None
         if args.base_ref:
@@ -3616,21 +3908,48 @@ def main(argv: list[str] | None = None) -> int:
                 raise PolicyError(
                     "the allowlist must be inside the repository when --base-ref is used"
                 ) from error
-            baseline = load_base_allowlist(
-                root, args.base_ref, baseline_path, args.ecosystem
-            )
-    except PolicyError as error:
+            base_document = load_base_document(root, args.base_ref, baseline_path)
+            if base_document is not None:
+                label = f"{args.base_ref}:{baseline_path}"
+                baseline = (
+                    validate_allowlist(base_document, label, args.ecosystem),
+                    validate_exceptions(base_document, label, args.ecosystem),
+                )
+        scope_violations: list[str] = []
+        if exceptions:
+            list_manifests, find_violations = TEST_ONLY_CHECKERS[args.ecosystem]
+            scope_violations = find_violations(root, list_manifests(root), exceptions)
+    except (PolicyError, subprocess.CalledProcessError) as error:
         print(error, file=sys.stderr)
         return 1
-    allowlist_growth = (
-        sorted(set(allowed_names) - set(baseline)) if baseline is not None else []
-    )
-    if unknown or stale or allowlist_growth:
+    allowlist_growth: list[str] = []
+    dropped_exceptions: list[str] = []
+    if baseline is not None:
+        baseline_names, baseline_exceptions = baseline
+        # Growth is allowed only for a name that carries an exception; a name
+        # that once carried one may not stay behind without it.
+        allowlist_growth = sorted(
+            set(allowed_names) - set(baseline_names) - set(exceptions)
+        )
+        dropped_exceptions = sorted(
+            (set(baseline_exceptions) & set(allowed_names)) - set(exceptions)
+        )
+    if unknown or stale or allowlist_growth or dropped_exceptions or scope_violations:
         print(
-            render_failure(inventory, unknown, stale, allowlist_growth, args.ecosystem),
+            render_failure(
+                inventory,
+                unknown,
+                stale,
+                allowlist_growth,
+                args.ecosystem,
+                dropped_exceptions,
+                scope_violations,
+            ),
             file=sys.stderr,
         )
         return 1
+    for name in sorted(exceptions):
+        print(f"{args.ecosystem} test-only exception verified: {name}")
     print(
         f"{args.ecosystem} dependency inventory matches "
         f"{len(allowed_names)} approved names "
