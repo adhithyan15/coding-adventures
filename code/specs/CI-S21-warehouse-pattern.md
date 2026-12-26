@@ -117,8 +117,11 @@ fails on:
 
 * a `push` trigger that matches any branch other than `main` (no `branches`
   filter, another branch or pattern, or `branches-ignore`); a `push` filtered
-  only by tags is allowed;
+  only by `tags` or `tags-ignore`, each a non-empty string or list of strings,
+  is allowed;
 * a `create` trigger, which fires when a branch is first pushed;
+* a trigger, branch or tag entry that is not a string, or a document with both
+  an `"on"` key and a `true` key;
 * a workflow it cannot read or parse, or finding no workflows at all.
 
 Changing this invariant means changing this spec first.
@@ -183,6 +186,9 @@ could not find out. **Not knowing means closed.**
 
 * The gate is **open** when fewer than 50 runs are queued (`--max-queued`
   changes the limit) **and** there is no backpressure.
+* A response that is not shaped like a run listing (a missing, negative or
+  non-integer total, runs that are not a list, a run with a field of the wrong
+  type) closes the gate.
 * Runs queued for more than 24 hours are **ghosts**. They never drain, so they
   are not counted.
 * **Backpressure** closes the gate even under the limit. The gauge reports it
