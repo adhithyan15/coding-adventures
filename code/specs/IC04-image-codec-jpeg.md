@@ -611,6 +611,9 @@ both tables (distinguished by length). Store both tables indexed by `table_id`.
 
 ### Step 4 — Parse SOF0
 
+The frame size is checked against the limits here (see "Decoder Limits and
+Hostile Input").
+
 Find `FF C0`. Extract:
 
 ```
@@ -811,13 +814,75 @@ pub fn decode_jpeg(bytes: &[u8]) -> Result<PixelContainer, String> {
     JpegCodec::new(75).decode(bytes)
 }
 
+/// Resource limits a caller places on decoding untrusted bytes.
+pub struct DecodeLimits {
+    /// Largest `width * height` a frame may declare.
+    /// `Default` is 4096 * 4096, the same cap the GIF decoder (IC07) uses.
+    pub max_pixels: usize,
+}
+
+/// Like `decode_jpeg`, with the caller's limits instead of the defaults.
+pub fn decode_jpeg_with_limits(
+    bytes: &[u8],
+    limits: &DecodeLimits,
+) -> Result<PixelContainer, String>;
+
 /// Library version.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 ```
 
 ---
 
+## Decoder Limits and Hostile Input
+
+The decoder is fed bytes from the network, so every number in the file is a
+claim made by a stranger. The rules below hold in debug and release builds:
+for every byte string, decoding returns `Ok` or `Err`. It never panics and
+never asks for memory out of proportion to the limits.
+
+### Frame size
+
+The pixel cap is checked while SOF0 is parsed, **before any buffer is sized
+from the frame dimensions**:
+
+1. `width != 0` and `height != 0`;
+2. `width * height <= DecodeLimits::max_pixels` (default `4096 * 4096`);
+3. the RGBA buffer `width * height * 4` and the plane padded to whole blocks,
+   `ceil(width/8)*8 * ceil(height/8)*8`, are computed with checked arithmetic;
+   overflow is an error even if a caller raised `max_pixels` very high.
+
+A scan (SOS) with no accepted SOF0 before it is an error. With the default cap
+the decoder's largest buffers are the RGBA output (64 MiB) and three `f32`
+sample planes (just over 192 MiB, because of block padding).
+
+### Values taken from the file
+
+| Field | Accepted | Otherwise |
+|-------|----------|-----------|
+| SOF0 quantization table id | 0 to 3, and defined by a DQT | error (CWE-129) |
+| DQT table id | 0 to 3 | error |
+| DHT class / id | 0 or 1 / 0 or 1 | error |
+| DHT code-length counts | a prefix code must exist: at no length may more codes be needed than are still free (Kraft inequality) | error |
+| DHT DC symbol (difference category) | 0 to 11 (T.81 Table F.1) | error |
+| DHT AC symbol (low nibble, amplitude size) | 0 to 10 (T.81 Table F.2) | error |
+| DC predictor `prev + diff` | fits in 16 bits, signed | error (CWE-190) |
+
+The amplitude conversion itself is total: it is defined for categories 0 to 15
+with `raw < 2^category` and rejects everything else.
+
+Over-subscribed Huffman counts, out-of-range categories and predictor overflow
+cannot come from a conforming 8-bit baseline encoder, so rejecting them loses
+no valid file.
+
+Not covered by these rules: a scan that ends early is still decoded leniently,
+with the missing blocks left as zero samples.
+
+---
+
 ## Error Cases
+
+Error messages are descriptive text for people, not a stable interface; the
+quoted strings below show intent, and callers should test only for `Err`.
 
 | Condition | Error message |
 |-----------|---------------|
@@ -828,6 +893,12 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 | Entropy decode references a DQT table not in the file | `"JPEG decode: quantization table N not found"` |
 | Entropy decode references a DHT table not in the file | `"JPEG decode: Huffman table class C id N not found"` |
 | SOF0 declares width or height of 0 | `"JPEG decode: zero width or height"` |
+| SOF0 declares more pixels than `max_pixels` | `"JPEG: image dimensions W×H exceed the N pixel limit"` |
+| Frame buffer sizes overflow | `"JPEG: frame size overflows"` |
+| Quantization table id above 3 | `"SOF0: invalid quantization table ID N"` |
+| Huffman counts are over-subscribed | `"DHT: over-subscribed Huffman code lengths"` |
+| Huffman symbol category out of range | `"DHT: DC/AC category N out of range"` |
+| DC predictor leaves the 16-bit range | `"JPEG: DC predictor overflow"` |
 | `quality == 0` passed to `JpegCodec::new` | `"JPEG encode: quality must be 1–100"` |
 
 ---
