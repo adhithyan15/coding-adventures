@@ -4,8 +4,8 @@ yaml_version: 6
 
 project:
   title: "Ingot-4: a 4-bit CPU built from gate-level netlists"
-  author: "OWNER-TODO: author name"
-  discord: "OWNER-TODO: discord handle (may be empty)"
+  author: "Adhithya Rajasekaran"
+  discord: ""
   description: "A 4-bit CPU in the Intel 4004 subset that Nib compiles to, built from gate-level netlists. The program ROM is external: the chip outputs the program counter and reads the instruction byte."
   language: "Verilog"
   # Slow on purpose: the board's microcontroller must read uo_out and present
@@ -17,14 +17,13 @@ project:
   # the hardening run reports the real area.  OWNER-TODO: set the real size.
   tiles: "1x1"
 
-  # OWNER-TODO: the name must start with tt_um_ and should be unique; if
-  # tt_um_ingot4 is taken rename it here, in src/ and in test/Makefile's
-  # sources together.
-  top_module: "tt_um_ingot4"
+  # The name carries the owner's GitHub username, so a clash is very unlikely;
+  # it has not been checked against the Tiny Tapeout registry.
+  top_module: "tt_um_adhithyan15_ingot4"
 
   source_files:
     - "ingot4_top_w8.v"
-    - "tt_um_ingot4.v"
+    - "tt_um_adhithyan15_ingot4.v"
 
 pinout:
   # Inputs
