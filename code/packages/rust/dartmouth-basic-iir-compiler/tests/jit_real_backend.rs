@@ -63,7 +63,6 @@ fn run_with_real_jit(source: &str) -> String {
     let output: Arc<Mutex<Vec<i64>>> = Arc::new(Mutex::new(Vec::new()));
     let input: Arc<Mutex<VecDeque<i64>>> = Arc::new(Mutex::new(VecDeque::new()));
     let steps: Arc<Mutex<u64>> = Arc::new(Mutex::new(0));
-    let error: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
 
     // BA2: BASIC `PRINT` now renders characters through the universal `putchar`
     // builtin (digits via the synthetic recursive `__basic_print_int` helper,
@@ -117,18 +116,15 @@ fn run_with_real_jit(source: &str) -> String {
         Arc::clone(&output),
         Arc::clone(&input),
         Arc::clone(&steps),
-        Arc::clone(&error),
+        Arc::new(Mutex::new(None)),
         None,
         None,
     );
     let mut jit = JITCore::new(&mut vm, Box::new(backend));
-    jit.execute_with_jit(&mut vm, &mut module, "main", &[])
-        .expect("JIT execution must succeed");
-
-    // Surface any JIT-side error so test failures are diagnostic.
-    if let Some(msg) = error.lock().unwrap().clone() {
-        panic!("BasicCirJit reported runtime error: {msg}");
-    }
+    // A failure in compiled code arrives here as `Err`: `JITCore` drains
+    // the backend's error slot after every run.
+    let result = jit.execute_with_jit(&mut vm, &mut module, "main", &[]);
+    assert!(result.is_ok(), "JIT execution must succeed: {result:?}");
 
     // Bind the cloned bytes to a local first so the `MutexGuard` temporary is
     // dropped here (before `chars` goes out of scope at the closing brace) —
