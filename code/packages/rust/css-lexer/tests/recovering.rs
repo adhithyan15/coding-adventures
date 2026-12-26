@@ -153,3 +153,11 @@ fn cwe_407_failed_scans_are_not_repeated() {
         assert!(start.elapsed().as_secs() < 60, "{:?}", &source[..12]);
     }
 }
+
+/// The `tokenize_css_recovering` examples of `code/specs/css-lexer.warrant`.
+#[test]
+fn the_warrant_examples_hold() {
+    for source in ["$", "\"a", "\\", "url(a(b)"] {
+        assert_eq!(lex(source).len(), 2, "{source:?}");
+    }
+}

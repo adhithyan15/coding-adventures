@@ -3,8 +3,12 @@
 -- code/grammars/css/css.grammar). Lexing is code/specs/css-lexer.warrant.
 --
 -- `parse_css` returns how many compound selectors and declarations the tree
--- holds. Error behaviour: ANY error refuses the WHOLE stylesheet. There is no
--- per-rule recovery (issue #23091) and nothing is truncated.
+-- holds. Error behaviour of `parse_css`: ANY error refuses the WHOLE
+-- stylesheet, and nothing is truncated.
+--
+-- `recover_css` is `parse_css_recovering`: CSS Syntax error recovery. It
+-- returns how many top-level rules were kept and how many constructs were
+-- dropped; only a size limit (or a refused allocation) is an error.
 --
 -- Recorded, not faked:
 --   * the depth limit counts grammar rules (128), so it is not a predicate on
@@ -19,6 +23,7 @@ warrant css_parser v1
   error CssParseError = REFUSED_BY_LEXER | SYNTAX | TOO_DEEP
 
   record Summary(compounds: Nat, declarations: Nat)
+  record Recovered(rules: Nat, dropped: Nat)
 
   op parse_css(source: Bytes) -> Result<Summary, CssParseError>
 
@@ -26,6 +31,8 @@ warrant css_parser v1
   -- operation with the defaults: 2097152 bytes and 262144 tokens. The depth
   -- limit is not an option.
   op parse_css_with_options(source: Bytes, max_source_bytes: Nat, max_tokens: Nat) -> Result<Summary, CssParseError>
+
+  op recover_css(source: Bytes) -> Result<Recovered, CssParseError>
 
   assume platform:
     none
@@ -48,6 +55,14 @@ warrant css_parser v1
   input parse_css_with_options.source:
     hostile
     rejects len(source) > max_source_bytes with CssParseError.REFUSED_BY_LEXER
+    ensures no_panic, terminates
+
+  labels recover_css:
+    source public
+
+  input recover_css.source:
+    hostile
+    rejects len(source) > 2097152 with CssParseError.REFUSED_BY_LEXER
     ensures no_panic, terminates
 
   bound parse_css:
@@ -83,6 +98,23 @@ warrant css_parser v1
   example unlexable_text:
     parse_css(b"617b7d24") == Err(CssParseError.REFUSED_BY_LEXER)
 
+  example recovery_of_an_empty_stylesheet:
+    recover_css(b"") == Ok(Recovered(0, 0))
+  example recovery_drops_an_empty_value:
+    recover_css(b"617b623a7d") == Ok(Recovered(1, 1))
+  example recovery_keeps_both_rules:
+    recover_css(b"617b623a637d617b3a7d") == Ok(Recovered(2, 1))
+  example recovery_closes_a_block:
+    recover_css(b"617b623a63") == Ok(Recovered(1, 0))
+  example recovery_drops_an_unmatched_brace:
+    recover_css(b"617b7d7d") == Ok(Recovered(1, 1))
+  example recovery_drops_unlexable_text:
+    recover_css(b"617b7d24") == Ok(Recovered(1, 1))
+
+  claim recovery_refuses_no_text:
+    forall source: Bytes. recover_css(source) != Err(CssParseError.SYNTAX) and recover_css(source) != Err(CssParseError.TOO_DEEP)
+  claim recovery_counts_only_what_has_bytes:
+    forall source: Bytes. match recover_css(source) with Ok(r) -> (match r with Recovered(rules, dropped) -> rules <= len(source) and dropped <= len(source)) | Err(e) -> true
   claim oversized_source_is_refused:
     forall source: Bytes | len(source) > 2097152. parse_css(source) == Err(CssParseError.REFUSED_BY_LEXER)
   claim every_counted_item_has_its_own_bytes:

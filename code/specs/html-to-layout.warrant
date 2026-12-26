@@ -8,7 +8,9 @@
 --
 -- The rule for over-large input is the CSS one: a number is clamped, a
 -- construct that is too complex is invalid (it matches nothing and applies
--- nothing), and a whole input that is too big is refused with an error.
+-- nothing), and a whole input that is too big is refused with an error. Text
+-- is never an error: a declaration, rule or at-rule the parser does not accept
+-- is dropped alone (css-parser.warrant, `recover_css`).
 --
 -- Recorded, not faked:
 --   * the render tree and the layout tree are not expressible here, so the

@@ -437,3 +437,20 @@ fn cwe_776_nothing_is_parsed_more_than_once() {
         assert!(sheet.dropped.len() <= source.len(), "{:?}", &source[..8]);
     }
 }
+
+/// The `recover_css` examples of `code/specs/css-parser.warrant`.
+#[test]
+fn the_warrant_examples_hold() {
+    for (source, kept, dropped) in [
+        ("", 0, 0),
+        ("a{b:}", 1, 1),
+        ("a{b:c}a{:}", 2, 1),
+        ("a{b:c", 1, 0),
+        ("a{}}", 1, 1),
+        ("a{}$", 1, 1),
+    ] {
+        let sheet = parse(source);
+        let found = (sheet.stylesheet.children.len(), sheet.dropped.len());
+        assert_eq!(found, (kept, dropped), "{source:?}");
+    }
+}

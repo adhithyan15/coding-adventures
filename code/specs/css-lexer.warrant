@@ -2,6 +2,10 @@
 -- rust/css-lexer `try_tokenize_css` (code/specs/16-css-parser.md, "Lexing
 -- Untrusted Input"; CSS Syntax Level 3 for numbers and escapes).
 --
+-- `tokenize_css_recovering` is `try_tokenize_css_recovering_with_options` with
+-- the default limits: CSS Syntax's tokenizer, which only a size limit stops.
+-- No step bound is claimed for it beyond termination.
+--
 -- `tokenize_css` returns the number of tokens, not counting end of input.
 -- The Rust function takes text; bytes are what the text holds, and a caller
 -- that decodes the network bytes lossily does so before this contract.
@@ -27,6 +31,8 @@ warrant css_lexer v1
   -- limit is not an option.
   op tokenize_css_with_options(source: Bytes, max_source_bytes: Nat, max_tokens: Nat) -> Result<Nat, CssLexError>
 
+  op tokenize_css_recovering(source: Bytes) -> Result<Nat, CssLexError>
+
   assume platform:
     none
   assume environment:
@@ -48,6 +54,14 @@ warrant css_lexer v1
   input tokenize_css_with_options.source:
     hostile
     rejects len(source) > max_source_bytes with CssLexError.SOURCE_TOO_LARGE
+    ensures no_panic, terminates
+
+  labels tokenize_css_recovering:
+    source public
+
+  input tokenize_css_recovering.source:
+    hostile
+    rejects len(source) > 2097152 with CssLexError.SOURCE_TOO_LARGE
     ensures no_panic, terminates
 
   bound tokenize_css:
@@ -81,6 +95,17 @@ warrant css_lexer v1
   example backslash_at_end_is_refused:
     tokenize_css(b"5c") == Err(CssLexError.UNEXPECTED_TEXT)
 
+  example stray_dollar_is_a_delim:
+    tokenize_css_recovering(b"24") == Ok(1)
+  example unterminated_string_is_a_bad_string:
+    tokenize_css_recovering(b"2261") == Ok(1)
+  example backslash_at_end_is_a_delim:
+    tokenize_css_recovering(b"5c") == Ok(1)
+  example bad_url_is_one_token:
+    tokenize_css_recovering(b"75726c2861286229") == Ok(1)
+
+  claim recovering_never_refuses_text:
+    forall source: Bytes. tokenize_css_recovering(source) != Err(CssLexError.UNEXPECTED_TEXT)
   claim oversized_source_is_refused:
     forall source: Bytes | len(source) > 2097152. tokenize_css(source) == Err(CssLexError.SOURCE_TOO_LARGE)
   claim accepted_sources_are_within_the_token_limit:
