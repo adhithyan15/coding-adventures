@@ -728,6 +728,22 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
       entryShape: "bullet",
     }),
   ),
+  // The LANG108 core I/O prelude adds an entry to each of these.
+  {
+    path: "code/packages/rust/iir-builtin-lowering/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/ge225-backend/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/cir-to-compiler-ir/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
   // LANG83 A3 (the host byte ops) adds an entry to each of these Rust package
   // changelogs, so each is sharded first. Every one is newest-first `##`
   // sections.

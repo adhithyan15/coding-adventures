@@ -1,0 +1,6 @@
+## Unreleased — the list and closure passes refuse an impostor helper
+
+- New module `helper_names`, which exports `HelperNameError`. `lower_list_ops` and `lower_closures_to_heap` used to add their helper only "if no function of that name exists". A module that already held some *other* function named `__dyn_list_length` (… `_ref`, `_append`, `_reverse`, `_assoc`) or `__dyn_call_closure` kept it, and every `length` / closure call was rewritten to call it. Both passes now claim their helper's name before rewriting anything. A different function under the name is a `HelperNameError` and the module is left unchanged. The pass's own helper, identical instruction for instruction, is still accepted, so a lowered module lowers again. This follows `lisp_semantics`' `ReservedNameError` rule.
+- **Signature change:** `lower_list_ops`, `lower_closures_to_heap`, `lower_heap_builtins` and `lower_heap_builtins_runtime` return `Result<(), HelperNameError>`. `lower_builtins` reports the error as the new `BuiltinLoweringError::HelperName` variant and skips its later phases.
+- Tests: `helper_names` unit tests; `list_ops` `an_impostor_helper_is_refused_not_called` (all five helpers) and `the_real_helper_and_an_unused_name_are_accepted`; `closure_heap` `an_impostor_dispatcher_is_refused`. Existing tests unwrap the new `Result`.
+

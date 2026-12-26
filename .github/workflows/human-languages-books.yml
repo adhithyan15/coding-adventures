@@ -159,6 +159,9 @@ jobs:
               'code/packages/rust/iir-to-beam/CHANGELOG.d/*.md'
               'code/packages/rust/riscv-backend/CHANGELOG.d/*.md'
               'code/packages/rust/twig-aot/CHANGELOG.d/*.md'
+              'code/packages/rust/iir-builtin-lowering/CHANGELOG.d/*.md'
+              'code/packages/rust/ge225-backend/CHANGELOG.d/*.md'
+              'code/packages/rust/cir-to-compiler-ir/CHANGELOG.d/*.md'
               'code/packages/rust/algol-iir-compiler/CHANGELOG.d/*.md'
               'code/specs/data/adj-facts-stdlib/CHANGELOG.d/*.md'
               'code/specs/data/medical-shorthand/CHANGELOG.d/*.md'
@@ -375,6 +378,9 @@ jobs:
             code/packages/rust/iir-to-beam/CHANGELOG.md \
             code/packages/rust/riscv-backend/CHANGELOG.md \
             code/packages/rust/twig-aot/CHANGELOG.md \
+            code/packages/rust/iir-builtin-lowering/CHANGELOG.md \
+            code/packages/rust/ge225-backend/CHANGELOG.md \
+            code/packages/rust/cir-to-compiler-ir/CHANGELOG.md \
             code/packages/rust/algol-iir-compiler/CHANGELOG.md \
             code/specs/data/adj-facts-stdlib/CHANGELOG.md \
             code/specs/data/medical-shorthand/CHANGELOG.md \
