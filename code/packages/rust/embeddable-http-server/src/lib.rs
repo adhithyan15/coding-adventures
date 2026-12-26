@@ -435,8 +435,9 @@ fn check_framing(head: &[u8], parsed: &RequestHead) -> Result<(), HttpServerErro
     if !is_unambiguous(head) {
         return Err(HttpServerError::AmbiguousHead);
     }
-    let version = (parsed.version.major, parsed.version.minor);
-    if version != (1, 0) && version != (1, 1) {
+    // As written: the parser also reads `HTTP/01.+1` as 1.1.
+    let line = head.split(|&b| b == b'\r').next().unwrap_or_default();
+    if !line.ends_with(b" HTTP/1.0") && !line.ends_with(b" HTTP/1.1") {
         return Err(HttpServerError::UnsupportedVersion);
     }
     let values = |name: &'static str| {
@@ -1791,6 +1792,22 @@ mod policy_tests {
         assert!(reply.starts_with("HTTP/1.1 403 Forbidden"), "{reply}");
         assert!(!reply.contains("100 Continue"));
         assert_eq!(seen, 0);
+    }
+
+    #[test]
+    fn strict_framing_takes_only_the_two_versions_as_written() {
+        let ask = |version: &str| {
+            run(strict(), &[&format!("GET / {version}\r\nHost: a\r\n\r\n")]).0
+        };
+        for version in ["HTTP/1.0", "HTTP/1.1"] {
+            assert!(ask(version).starts_with("HTTP/1.1 200 "), "{version}");
+        }
+        for version in ["HTTP/01.1", "HTTP/1.01", "HTTP/+1.1", "HTTP/1.+1"] {
+            assert!(
+                ask(version).ends_with("only HTTP/1.0 and HTTP/1.1"),
+                "{version}"
+            );
+        }
     }
 
     #[test]

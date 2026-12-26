@@ -144,7 +144,13 @@ impl Eq for StreamReactorOptions {}
 /// `request_deadline` counts from accept until the handler asks for the
 /// connection to close, so it suits one-request-per-connection protocols: it
 /// defeats a client that sends its request a byte at a time, which no
-/// idle timeout does. Leave it `None` for long-lived connections.
+/// idle timeout does. Leave it `None` for long-lived connections. When it is
+/// set and `write_deadline` is not, it bounds queued output too: otherwise a
+/// client that asks and never reads keeps its place for ever.
+///
+/// The per-peer cap counts one exact IP address. An IPv6 client usually holds
+/// a whole /64 and can use a new address for each connection, so against such
+/// a client only `max_connections` holds.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ConnectionPolicy {
     /// Open connections one peer IP address may hold.
@@ -160,10 +166,19 @@ pub struct ConnectionPolicy {
     pub peer_full_reply: Vec<u8>,
 }
 
-/// How soon to try again after a failed `accept`. Readiness is reported once
-/// (edge-triggered) on some platforms, so the connection still waiting would
-/// otherwise be left there until another one arrived.
+/// The first and the longest pause after a failed `accept`. Each failure in a
+/// row doubles it: 10, 20, 40 ... 640 ms, then a second.
 const ACCEPT_RETRY_PAUSE: Duration = Duration::from_millis(10);
+const ACCEPT_RETRY_PAUSE_MAX: Duration = Duration::from_secs(1);
+
+/// Failures in a row, about a minute of them, after which a listener with no
+/// connection left to free anything up is given up on.
+const ACCEPT_GIVE_UP: u32 = 64;
+
+fn accept_pause(failures: u32) -> Duration {
+    let doublings = failures.saturating_sub(1).min(16);
+    (ACCEPT_RETRY_PAUSE * (1 << doublings)).min(ACCEPT_RETRY_PAUSE_MAX)
+}
 
 #[derive(Clone)]
 pub struct StopHandle(Arc<AtomicBool>);
@@ -330,7 +345,11 @@ pub struct StreamReactor<P, S = ()> {
     stream_options: StreamOptions,
     policy: ConnectionPolicy,
     /// The last `accept` failed: try again without waiting to be told.
-    accept_again: bool,
+    /// When to try `accept` again after it failed. Until then the listener
+    /// is not watched, so a platform that keeps reporting it cannot spin us.
+    accept_retry_at: Option<Instant>,
+    /// Failed `accept` calls since the last one that worked.
+    accept_failures: u32,
     state_init: StateInit<S>,
     handler: StatefulHandler<S>,
     on_close: CloseHandler<S>,
@@ -426,7 +445,8 @@ impl<P: TransportPlatform, S: Send + 'static> StreamReactor<P, S> {
             accept_connections: options.accept_connections,
             stream_options: options.stream,
             policy: ConnectionPolicy::default(),
-            accept_again: false,
+            accept_retry_at: None,
+            accept_failures: 0,
             state_init: Arc::new(init),
             handler: Arc::new(handler),
             on_close: Arc::new(on_close),
@@ -469,10 +489,11 @@ impl<P: TransportPlatform, S: Send + 'static> StreamReactor<P, S> {
         let mut events = Vec::new();
         while !self.stop_flag.load(Ordering::SeqCst) {
             self.drain_mailbox()?;
-            let wait = if self.accept_again {
-                self.poll_timeout.min(ACCEPT_RETRY_PAUSE)
-            } else {
-                self.poll_timeout
+            let wait = match self.accept_retry_at {
+                Some(at) => self
+                    .poll_timeout
+                    .min(at.saturating_duration_since(Instant::now())),
+                None => self.poll_timeout,
             };
             match self.platform.poll(Some(wait), &mut events) {
                 Ok(()) => {}
@@ -482,7 +503,9 @@ impl<P: TransportPlatform, S: Send + 'static> StreamReactor<P, S> {
             for event in &events {
                 match event {
                     PlatformEvent::ListenerAcceptReady { listener }
-                        if *listener == self.listener && self.accept_connections =>
+                        if *listener == self.listener
+                            && self.accept_connections
+                            && self.accept_retry_at.is_none() =>
                     {
                         self.accept_ready()?;
                     }
@@ -514,8 +537,11 @@ impl<P: TransportPlatform, S: Send + 'static> StreamReactor<P, S> {
                 }
             }
             self.drain_mailbox()?;
-            if self.accept_again {
-                self.accept_again = false;
+            // Readiness is reported once (edge-triggered) on some platforms,
+            // so ask again rather than wait to be told.
+            if self.accept_retry_at.is_some_and(|at| Instant::now() >= at) {
+                self.accept_retry_at = None;
+                self.platform.set_listener_interest(self.listener, true)?;
                 self.accept_ready()?;
             }
             self.enforce_deadlines()?;
@@ -528,14 +554,33 @@ impl<P: TransportPlatform, S: Send + 'static> StreamReactor<P, S> {
             // A failed accept (the peer already reset, no descriptors left) is
             // about one connection, not about the server: keep serving.
             let accepted = match self.platform.accept(self.listener) {
-                Ok(Some(accepted)) => accepted,
-                Ok(None) => return Ok(()),
+                Ok(Some(accepted)) => {
+                    self.accept_failures = 0;
+                    accepted
+                }
+                Ok(None) => {
+                    self.accept_failures = 0;
+                    return Ok(());
+                }
                 // `Interrupted` (EINTR) means a signal cut the system call short
                 // before it took a connection off the backlog, so nothing is
                 // lost by asking again at once.
                 Err(PlatformError::Interrupted) => continue,
-                Err(_) => {
-                    self.accept_again = true;
+                // The listener itself is gone: no later call can work.
+                Err(
+                    error @ (PlatformError::InvalidResource
+                    | PlatformError::ResourceClosed
+                    | PlatformError::Unsupported(_)),
+                ) => return Err(error),
+                Err(error) => {
+                    self.accept_failures = self.accept_failures.saturating_add(1);
+                    // While connections are open, closing one may free what
+                    // is short (descriptors), so they are never abandoned.
+                    if self.accept_failures >= ACCEPT_GIVE_UP && self.connections.is_empty() {
+                        return Err(error);
+                    }
+                    self.platform.set_listener_interest(self.listener, false)?;
+                    self.accept_retry_at = Some(Instant::now() + accept_pause(self.accept_failures));
                     return Ok(());
                 }
             };
@@ -578,7 +623,7 @@ impl<P: TransportPlatform, S: Send + 'static> StreamReactor<P, S> {
     /// `poll_timeout`.
     fn enforce_deadlines(&mut self) -> Result<(), PlatformError> {
         let request = self.policy.request_deadline;
-        let write = self.policy.write_deadline;
+        let write = self.policy.write_deadline.or(request);
         if request.is_none() && write.is_none() {
             return Ok(());
         }
@@ -2021,6 +2066,21 @@ mod policy_tests {
     }
 
     #[test]
+    fn a_request_deadline_alone_also_drops_a_reader_that_takes_nothing() {
+        let policy = ConnectionPolicy {
+            request_deadline: Some(Duration::from_millis(300)),
+            ..ConnectionPolicy::default()
+        };
+        let (address, stop, thread, _) = serve("127.0.0.1:0", policy);
+        let mut stuck = connect(address);
+        stuck.write_all(b"big").expect("write");
+        std::thread::sleep(Duration::from_millis(1000));
+        assert!(all(stuck).len() < 4 * 1024 * 1024, "kept for a silent reader");
+        stop.stop();
+        thread.join().expect("server");
+    }
+
+    #[test]
     fn one_peer_and_all_peers_are_capped_with_a_reply() {
         let policy = ConnectionPolicy {
             max_connections_per_peer: Some(2),
@@ -2084,6 +2144,7 @@ mod accept_fault_tests {
     struct Flaky {
         real: Real,
         failures: usize,
+        attempts: Arc<std::sync::atomic::AtomicUsize>,
     }
 
     // The receiver is passed in so that the macro body can name it.
@@ -2099,6 +2160,7 @@ mod accept_fault_tests {
             &mut self,
             listener: ListenerId,
         ) -> Result<Option<AcceptedStream>, PlatformError> {
+            self.attempts.fetch_add(1, Ordering::SeqCst);
             if self.failures > 0 {
                 self.failures -= 1;
                 return Err(PlatformError::Io("too many open files".into()));
@@ -2134,6 +2196,7 @@ mod accept_fault_tests {
         let platform = Flaky {
             real: Real::new().expect("platform"),
             failures: 5,
+            attempts: Arc::default(),
         };
         let mut reactor = StreamReactor::bind(
             platform,
@@ -2156,11 +2219,36 @@ mod accept_fault_tests {
         stop.stop();
         thread.join().expect("thread").expect("serve ran on");
     }
+
+    /// Retrying a failing `accept` at a fixed short pause is a busy loop for
+    /// as long as the failure lasts.
+    #[test]
+    fn a_lasting_accept_failure_is_retried_ever_more_slowly() {
+        let attempts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let platform = Flaky {
+            real: Real::new().expect("platform"),
+            failures: usize::MAX,
+            attempts: Arc::clone(&attempts),
+        };
+        let mut reactor = StreamReactor::bind(
+            platform,
+            BindAddress::Ip("127.0.0.1:0".parse().expect("address")),
+            StreamReactorOptions::default(),
+            |_, _| StreamHandlerResult::default(),
+        )
+        .expect("bind");
+        let address = reactor.local_addr();
+        let stop = reactor.stop_handle();
+        let thread = std::thread::spawn(move || reactor.serve());
+        let _client = TcpStream::connect(address).expect("connect");
+        std::thread::sleep(Duration::from_millis(700));
+        stop.stop();
+        thread.join().expect("thread").expect("still trying");
+        let tried = attempts.load(Ordering::SeqCst);
+        assert!((3..=10).contains(&tried), "{tried} attempts");
+    }
 }
 
-/// Signals are awkward to aim at one system call, so these tests inject a
-/// platform whose `accept`, `read` and `write` follow a script instead. That
-/// needs no sockets, so they run on every operating system.
 #[cfg(test)]
 mod interrupted_call_tests {
     use super::*;
@@ -2375,7 +2463,33 @@ mod interrupted_call_tests {
         let mut reactor = echo_reactor(platform);
 
         assert_eq!(reactor.accept_ready(), Ok(()));
-        assert!(reactor.accept_again);
+        assert!(reactor.accept_retry_at.is_some());
+    }
+
+    #[test]
+    fn a_listener_that_never_works_again_is_reported() {
+        let mut platform = ScriptedPlatform::default();
+        for _ in 0..ACCEPT_GIVE_UP {
+            platform
+                .accepts
+                .push_back(Err(PlatformError::PermissionDenied));
+        }
+        let mut reactor = echo_reactor(platform);
+        for _ in 1..ACCEPT_GIVE_UP {
+            assert_eq!(reactor.accept_ready(), Ok(()));
+        }
+        assert_eq!(reactor.accept_ready(), Err(PlatformError::PermissionDenied));
+
+        let mut platform = ScriptedPlatform::default();
+        platform
+            .accepts
+            .push_back(Err(PlatformError::ResourceClosed));
+        let mut reactor = echo_reactor(platform);
+        assert_eq!(reactor.accept_ready(), Err(PlatformError::ResourceClosed));
+
+        assert_eq!(accept_pause(1), ACCEPT_RETRY_PAUSE);
+        assert_eq!(accept_pause(3), ACCEPT_RETRY_PAUSE * 4);
+        assert_eq!(accept_pause(u32::MAX), ACCEPT_RETRY_PAUSE_MAX);
     }
 
     #[test]
