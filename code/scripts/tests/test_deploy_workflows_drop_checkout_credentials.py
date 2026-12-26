@@ -368,7 +368,7 @@ def trigger_problems(triggers: object) -> list[str]:
 def publish_problems(publish: dict) -> list[str]:
     """Why ``publish`` is not: refuse a re-run, download, hand to peaceiris."""
     problems = key_problems("`publish`", publish, JOB_KEYS | {"if", "concurrency"})
-    if publish.get("concurrency") != PUBLISH_CONCURRENCY:
+    if not exactly(publish.get("concurrency"), PUBLISH_CONCURRENCY):
         problems.append(f"`publish` must set `concurrency` to {PUBLISH_CONCURRENCY}")
     if publish.get("if") != PUBLISH_IF:
         problems.append(f"`publish` must have exactly `if: {PUBLISH_IF}`")
@@ -424,6 +424,67 @@ class UniqueKeyLoader(yaml.SafeLoader):
         return super().construct_mapping(node, deep)
 
 
+def _yaml_12_bool(loader: UniqueKeyLoader, node: yaml.ScalarNode) -> object:
+    """``off`` and ``no`` are words to GitHub (YAML 1.2), not ``False``.
+
+    ``on`` and ``yes`` are left alone: PyYAML reads them as ``True``, which the
+    ``on:`` key and the repeated-key check below rely on.  Neither can pass for
+    ``False``.
+    """
+    if node.value.lower() in ("off", "no"):
+        return node.value
+    return loader.construct_yaml_bool(node)
+
+
+UniqueKeyLoader.add_constructor("tag:yaml.org,2002:bool", _yaml_12_bool)
+
+
+def exactly(actual: object, expected: dict) -> bool:
+    """Equal *and* of the same types: Python says ``0 == False``, GitHub not."""
+    return actual == expected and all(
+        type(actual[key]) is type(value) for key, value in expected.items()
+    )
+
+
+# The one lock of the gh-pages branch.  Group names ignore case.
+LOCK = "gh-pages-deployment"
+
+
+def lock_problems(file_name: str, document: dict) -> list[str]:
+    """Why a workflow's concurrency blocks could upset other workflows.
+
+    Holding the lock without ``queue: max``, or cancelling what runs, would
+    drop another app's publish; borrowing another app's ``deploy-`` group
+    would do the same to that app.
+    """
+    blocks = [("the workflow", document.get("concurrency"))]
+    blocks += [
+        (f"`{name}`", job.get("concurrency"))
+        for name, job in (document.get("jobs") or {}).items()
+    ]
+    stem = Path(file_name).stem
+    problems = []
+    for where, block in blocks:
+        if block is None:
+            continue
+        if not isinstance(block, dict):
+            block = {"group": block}
+        group = str(block.get("group", "")).lower()
+        if group == LOCK:
+            if block.get("queue") != "max":
+                problems.append(f"{where} takes `{LOCK}` without `queue: max`")
+            if block.get("cancel-in-progress") is not False:
+                problems.append(
+                    f"{where} takes `{LOCK}` without `cancel-in-progress: false`"
+                )
+        own = stem.startswith("deploy-") and (
+            group == stem or group.startswith(stem + "-${{")
+        )
+        if group.startswith("deploy-") and not own:
+            problems.append(f"{where} uses `{group}`, another workflow's group")
+    return problems
+
+
 def other_job_problems(name: str, job: dict) -> list[str]:
     """Why a job besides the three is not a small, read-only one."""
     problems = key_problems(f"`{name}`", job, JOB_KEYS)
@@ -470,7 +531,7 @@ def split_problems(text: str, workflow_path: str) -> list[str]:
     problems += key_problems("the workflow", document, WORKFLOW_KEYS)
     problems += trigger_problems(document.get(True))
     expected = workflow_concurrency(workflow_path)
-    if document.get("concurrency") != expected:
+    if not exactly(document.get("concurrency"), expected):
         problems.append(f"`concurrency` must be exactly {expected}")
     for name, job in jobs.items():
         minutes = TIMEOUTS.get(name, OTHER_JOB_TIMEOUT)
@@ -867,6 +928,53 @@ class DeployWorkflowsDropCheckoutCredentialsTests(unittest.TestCase):
         ):
             with self.subTest(case=label):
                 self.assert_reported("`publish` must set `concurrency`", block, new)
+
+    def test_cancel_in_progress_must_be_the_boolean_false(self) -> None:
+        workflow = "concurrency:\n  group: deploy-code39\n  cancel-in-progress: false\n"
+        publish = (
+            "      group: gh-pages-deployment\n      cancel-in-progress: false\n"
+        )
+        for value in ("0", "off", "no", "'false'", "null"):
+            for block, reason in (
+                (workflow, "`concurrency` must be exactly"),
+                (publish, "`publish` must set `concurrency`"),
+            ):
+                with self.subTest(value=value, reason=reason):
+                    self.assert_reported(
+                        reason, block, block.replace("false", value))
+
+    def test_every_workflow_respects_the_shared_lock(self) -> None:
+        holders = 0
+        for path in workflow_files():
+            text = path.read_text(encoding="utf-8")
+            holders += LOCK in text
+            with self.subTest(workflow=path.name):
+                document = yaml.load(text, Loader=UniqueKeyLoader)
+                self.assertEqual(lock_problems(path.name, document), [])
+        # Guards the test itself against passing over nothing.
+        self.assertGreaterEqual(holders, 10)
+
+    def test_the_lock_rule_notices_a_bad_writer(self) -> None:
+        good = {"group": "GH-Pages-Deployment", "cancel-in-progress": False,
+                "queue": "max"}
+        unqueued = {k: v for k, v in good.items() if k != "queue"}
+        cases = (
+            ("without `queue: max`", {"concurrency": unqueued}),
+            ("without `queue: max`", {"jobs": {"w": {"concurrency": unqueued}}}),
+            ("without `queue: max`", {"concurrency": "gh-pages-deployment"}),
+            ("cancel-in-progress", {"concurrency": {**good, "cancel-in-progress": True}}),
+            ("cancel-in-progress", {"concurrency": {**good, "cancel-in-progress": 0}}),
+            ("another workflow's", {"concurrency": {"group": "deploy-code39"}}),
+            ("another workflow's", {"jobs": {"w": {"concurrency": "Deploy-x"}}}),
+        )
+        for reason, document in cases:
+            with self.subTest(document=document):
+                problems = " ".join(lock_problems("retire.yml", document))
+                self.assertIn(reason, problems)
+        self.assertEqual(lock_problems("retire.yml", {"concurrency": good}), [])
+        own = {"concurrency": "deploy-docs-${{ github.ref }}"}
+        self.assertEqual(lock_problems("deploy-docs.yml", own), [])
+        self.assertNotEqual(lock_problems("deploy-blog.yml", own), [])
 
     def test_reports_concurrency_on_any_other_job(self) -> None:
         self.assert_reported(

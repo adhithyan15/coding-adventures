@@ -278,13 +278,14 @@ in progress, the queued job or workflow will be `pending`"
 (`data/reusables/actions/actions-group-concurrency.md`), and names are case
 insensitive. So the split publishes and the other writers take turns.
 
-The costs, which the scenarios record:
+The cost, which the scenarios record:
 
 - An exempt workflow holds the lock for its whole run, build included. A slow
   or starved exempt build delays every split publish.
-- `retire-language-ladder` joins the group without `queue: max`. When it starts
-  it replaces whatever is pending, which may be a split publish (by the
-  documented default; not simulated).
+
+The deploy checker holds every workflow to this: whoever takes the lock sets
+`queue: max` and `cancel-in-progress: false`, and no workflow uses another's
+`deploy-` group.
 
 ### Rollout: drain the old queue first
 
@@ -294,6 +295,10 @@ not guaranteed", and a newer run that published first would be overwritten by
 the old one. So the change lands only when
 `python3 code/scripts/deploy_queue_drained.py <owner>/<repo>` exits 0. It reads
 the API through `gh`; anything it cannot read counts as not drained.
+
+The pull request must **not** use auto-merge. Update `main`, run
+`python3 code/scripts/deploy_queue_drained.py adhithyan15/coding-adventures`
+immediately before merging by hand, and merge nothing else in between.
 
 A newer run of an app replaces its pending run even when the newer one is a
 branch dispatch or a re-run, which publishes nothing. The pushed commit then

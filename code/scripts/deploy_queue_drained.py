@@ -21,16 +21,21 @@ The API cannot list the members of a concurrency group, so this asks, for every
 workflow file here that names a gh-pages group, how many of its runs are in
 each unfinished state.  Runs of files that no longer exist are not seen.
 
-Exit status: 0 drained, 1 runs outstanding, 2 cannot tell.  A query that fails
-or answers oddly is "cannot tell", never "drained".
+Usage: ``deploy_queue_drained.py <owner>/<repo>``
 
-``gh`` is reached through an injected function (``get``), so the tests use a
-fake and only :func:`main` starts a process.
+Exit status: 0 drained, 1 runs outstanding, 2 cannot tell.  A query that fails
+or answers oddly is "cannot tell", never "drained".  There is no ``--help``:
+a command that exits 0 without asking would read as "drained", so it is a usage
+error and exits 2.
+
+The process runner is injected (``run``), and ``subprocess.run`` is chosen only
+at the :func:`main` boundary, so the tests never start a process.
 """
 
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import re
 import subprocess
@@ -47,6 +52,8 @@ REPOSITORY = re.compile(r"[A-Za-z0-9-]+/(?!\.+$)[A-Za-z0-9_.-]+")
 
 #: Performs one GitHub API GET and returns the decoded JSON.
 Get = Callable[[str], object]
+#: Starts a process, with the signature of ``subprocess.run``.
+Run = Callable[..., "subprocess.CompletedProcess[str]"]
 
 
 class CannotTell(Exception):
@@ -81,10 +88,10 @@ def outstanding(get: Get, repository: str, files: list[str]) -> list[tuple]:
     return found
 
 
-def gh_get(path: str) -> object:
+def gh_get(path: str, run: Run) -> object:
     """The real client: ``gh api``, which only reads with ``--method GET``."""
     try:
-        done = subprocess.run(
+        done = run(
             ["gh", "api", "--method", "GET", path],
             capture_output=True, text=True, timeout=60, check=True,
         )
@@ -93,9 +100,15 @@ def gh_get(path: str) -> object:
         raise CannotTell(f"`gh api {path}` failed: {type(error).__name__}") from error
 
 
-def main(argv: list[str] | None = None, get: Get = gh_get, root: Path = ROOT) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
-    parser.add_argument("repository", help="owner/name")
+def main(
+    argv: list[str] | None = None,
+    get: Get | None = None,
+    root: Path = ROOT,
+    run: Run = subprocess.run,
+) -> int:
+    get = get or functools.partial(gh_get, run=run)
+    parser = argparse.ArgumentParser(add_help=False, usage="%(prog)s owner/repo")
+    parser.add_argument("repository")
     arguments = parser.parse_args(argv)
     workflows = {
         path.name: path.read_text(encoding="utf-8")

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -13,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from deploy_queue_drained import (
     UNFINISHED,
     CannotTell,
+    gh_get,
     main,
     outstanding,
     writers,
@@ -89,6 +92,56 @@ class DrainGateTests(unittest.TestCase):
                 self.assertRaises(CannotTell),
             ):
                 outstanding(FakeClient(), repository, files)
+
+
+class FakeRunner:
+    """Stands in for ``subprocess.run``."""
+
+    def __init__(self, stdout='{"total_count": 0}', status=0):
+        self.stdout = stdout
+        self.status = status
+        self.calls: list[tuple[list[str], dict]] = []
+
+    def __call__(self, argv, **options):
+        self.calls.append((argv, options))
+        if self.status and options.get("check"):
+            raise subprocess.CalledProcessError(self.status, argv)
+        return subprocess.CompletedProcess(argv, self.status, self.stdout, "")
+
+
+def run_with(runner: FakeRunner, argv=(REPOSITORY,)) -> int:
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+        return main(list(argv), run=runner)
+
+
+class RealClientTests(unittest.TestCase):
+    def test_gh_is_asked_to_read_only(self) -> None:
+        runner = FakeRunner(json.dumps({"total_count": 2}))
+        self.assertEqual(gh_get("repos/o/n/x", run=runner), {"total_count": 2})
+        argv, options = runner.calls[0]
+        self.assertEqual(argv, ["gh", "api", "--method", "GET", "repos/o/n/x"])
+        self.assertNotIn("shell", options)
+        self.assertTrue(options["check"])
+        self.assertEqual(options["timeout"], 60)
+
+    def test_a_clean_answer_through_the_runner_is_drained(self) -> None:
+        self.assertEqual(run_with(FakeRunner()), 0)
+
+    def test_a_non_zero_exit_cannot_tell(self) -> None:
+        self.assertEqual(run_with(FakeRunner(status=1)), 2)
+
+    def test_bad_json_cannot_tell(self) -> None:
+        self.assertEqual(run_with(FakeRunner("<html>")), 2)
+
+    def test_help_does_not_read_as_drained(self) -> None:
+        for flag in ("--help", "-h"):
+            with self.subTest(flag=flag):
+                runner = FakeRunner()
+                with self.assertRaises(SystemExit) as stopped:
+                    run_with(runner, [flag])
+                self.assertEqual(stopped.exception.code, 2)
+                self.assertEqual(runner.calls, [])
 
 
 if __name__ == "__main__":
