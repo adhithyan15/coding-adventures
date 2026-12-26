@@ -590,6 +590,10 @@ narrowest reading:
 | Literal slot names (brick 7) | `NameSlot::declare` takes any `&'static str` and `Debug` prints it, so generated code declares slots with literals only, never with run-time data |
 | Keep error detail inside (brick 8) | `TextError::Forbidden { at }` says where a character was, and is not relayed to an agent |
 | Own the tree (brick 8) | `AgentNode` fields are public and it is a copy. The surface holds the tree privately, and each transport escapes `ViewText::Shown` |
+| Bind approvals to descriptions (brick 8) | `relate(.., DescribedBy, ..)` and removing a description target do not restamp the described element, so an approval binds to the `described_by` id set as well as the element's id |
+| Refuse the unnamed at dispatch (brick 8) | a `Dangling` element lists no actions, but the tree performs none either way. Dispatch refuses an action on a `Dangling` name itself |
+| Views are output only (brick 8) | `ViewText` and `AgentNode` can be built by anyone, so neither is ever accepted as input |
+| Strip before naming (brick 7) | some honest platform strings are refused by design (the crate README lists them). A sanctioned stripping helper belongs to the kit, so hosts do not each write one |
 
 ### 5.2 Nothing is built without semantics
 

@@ -88,6 +88,22 @@ Narrowing the joiners or selectors to particular scripts would refuse honest
 names. A surface that shows names to an agent must treat them as untrusted
 data whatever this rule accepts.
 
+**Refused by design: strip these before naming.** Some honest strings are
+refused, so a host that takes text from a platform or a file has to remove the
+character or choose another label:
+
+| In the source string | Refused because |
+|---|---|
+| subdivision flags (England, Scotland, Wales) | they are spelt with tag characters |
+| Mongolian vowel separator (MVS, U+180E) | it is a format character |
+| ZWSP as a line-break hint in Khmer, Thai or Japanese | it is a format character |
+| soft hyphen | it is a format character |
+| LRM and RLM around mixed-direction text | they are bidirectional marks |
+| a space followed by a dependent vowel, to show the vowel alone | the space leads, and a mark is nothing on its own |
+
+A sanctioned stripping helper is a brick 7 item. Do not write a looser check in
+its place.
+
 Strings from a bundled translation catalog are not literals. Brick 7 needs a
 route of their own for them (for example a `Bundled` provenance); they must not
 be laundered into `authored`.
