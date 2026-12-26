@@ -21,14 +21,23 @@ The design has been reviewed; the review's decisions are folded in below.
 |---|---|
 | CI-S18 and the split shape on `main` | not merged |
 | full history in the CI job that runs the checker | **already met**: the checker runs in job `contracts` of `ci.yml` ("Repo-wide metadata contracts"), whose checkout sets `fetch-depth: 0` with `filter: blob:none`. It must stay so. |
-| `CODEOWNERS` lines (below), in their own small pull request | not done |
+| `CODEOWNERS` lines (below), in their own small pull request | not merged |
+| a `main` ruleset requiring code-owner review, confirmed active by the owner | UNVERIFIED |
+| the adapter accepts the optional `sourceSha` key (section 2) | not done |
 | a required CI job for the differential test (section 2) | not done; needs a `ci.yml` change |
 
-The lines to add to `.github/CODEOWNERS`:
+### The trust boundary
+
+The boundary is **code-owner review** of the files that decide who can publish
+and what checks them. Nothing the pull request runs on itself is a boundary. The
+lines in `.github/CODEOWNERS`:
 
 ```
-/.github/workflows/deploy-*.yml @adhithyan15
-/.github/actions/ @adhithyan15
+/.github/ @adhithyan15
+/code/scripts/portfolio_checks.py @adhithyan15
+/code/scripts/portfolio_checks.d/ @adhithyan15
+/code/scripts/tests/forme_publish/ @adhithyan15
+/code/specs/CI-S19-forme-checked-publisher.md @adhithyan15
 /code/scripts/tests/test_deploy_workflows_drop_checkout_credentials.py @adhithyan15
 /code/scripts/tests/test_deploy_workflow_simulation.py @adhithyan15
 /code/scripts/portfolio_checks.d/deploy-workflow-simulation.json @adhithyan15
@@ -36,8 +45,14 @@ The lines to add to `.github/CODEOWNERS`:
 /code/packages/python/github-actions-simulator/ @adhithyan15
 ```
 
-The existing file's comment says a `main` ruleset requiring code-owner review is
-what gives these lines force. Whether that ruleset is active is UNVERIFIED.
+`/.github/` covers every workflow, including `ci.yml`, and the action. The plan
+entry point is `code/scripts/tests/forme_publish/plan.mjs`, so the
+`forme_publish/` line covers it.
+
+**Until the `CODEOWNERS` change has merged and the owner has confirmed that the
+ruleset requiring code-owner review is active, this boundary is not in force.**
+Anyone who can merge to `main` can then change the workflows, the pin and the
+checker together.
 
 ## The problem
 
@@ -94,7 +109,7 @@ git fetch --depth=1 --filter=blob:none \
 ```
 
 anonymously, the same read path as the publisher. It is given no way to push:
-the entry point lives in `code/scripts/`, and the action itself has no dry-run
+the entry point is `code/scripts/tests/forme_publish/plan.mjs`, and the action itself has no dry-run
 input. It performs every check of section 2 that precedes the push and prints
 the planned additions, changes and deletions. It does not use the REST API, so
 the 60-requests-an-hour anonymous limit does not apply; what limits GitHub puts
@@ -204,7 +219,9 @@ can contain its own id.
   src/*.js            hand-written JavaScript, committed as it runs
   src/site-table.js   the frozen site table
   README.md
+  package.json        {"type": "module"}, no dependencies
 code/scripts/tests/forme_publish/     tests (node:test, Node built-ins only)
+  plan.mjs            the write-free plan entry point
 ```
 
 The action imports only Node built-ins and runs the `git` program on the runner.
@@ -215,6 +232,24 @@ and are run by CI from the pull request's own tree, without a token.
 `git` and the filesystem are passed into the core as arguments (injected), so
 tests substitute fakes without patching anything (CI-S16). `main.js` is the only
 file that reads the environment and builds the real ones.
+
+### Content rules for the action directory
+
+The checker applies these to the directory **both at the pinned commit and at
+`HEAD`**, listing it with `git ls-tree -r -z`:
+
+| rule | negative test in the plan |
+|---|---|
+| every entry is a `100644` blob | an executable file, a symbolic link, a submodule |
+| `action.yml` has `using: node24`, `main: src/main.js`, and no `pre`, `post` or `pre-if` | one case for each |
+| no `action.yaml` and no Dockerfile | one case for each |
+| its own `package.json`, with `"type": "module"` and no dependencies of any kind | missing file, other type, a dependency |
+| every import is `node:*`, or relative and resolving inside the directory | a bare package name, a path that leaves the directory |
+| no `require`, `createRequire`, dynamic `import()`, `eval` or `Function` | one case for each |
+
+The last two are text checks on the source. They stop accidents and lazy
+shortcuts; they are not a sandbox, and code review is still what establishes
+what the action does.
 
 ### Inputs and fixed values
 
@@ -239,15 +274,17 @@ not from *creating* a file anywhere unclaimed. A compromised build could
 otherwise add `engram/index.html`. The table limits each owner to the paths its
 current record uses (read from `gh-pages` at `ff24614e038`):
 
-| owner | workflow | allowed output paths | files recorded then |
-|---|---|---|---|
-| `landing` | `deploy-root.yml` | `index.html`, `assets/**` | 2 |
-| `blog` | `deploy-blog.yml` | `blog/**`, `terminal/**` | 96 |
-| `products` | `deploy-products.yml` | `products/**`, `factory/**`, `about/**` | 2346 |
+| owner | workflow | allowed output paths | required index page | files recorded then |
+|---|---|---|---|---|
+| `landing` | `deploy-root.yml` | `index.html`, `assets/**` | `index.html` | 2 |
+| `blog` | `deploy-blog.yml` | `blog/**`, `terminal/**` | `blog/index.html` | 96 |
+| `products` | `deploy-products.yml` | `products/**`, `factory/**`, `about/**` | `products/index.html` | 2346 |
 
 Adding a route therefore takes an action change and then a pin bump. A manifest
-path outside its row fails the run before the target is read. The table limits
-desired paths only; deletion is governed by the ownership record, as before.
+path outside its row fails the run before the target is read. **So does any path
+in this owner's previous record that is outside its row**: the run fails closed
+instead of deleting it. A manifest must also be non-empty and contain the
+owner's index page, so an empty or truncated build cannot delete a site.
 
 Whatever the table allows, a segment equal to `.git` in any letter case is
 refused, in desired paths and in records. A `.github` segment or a `.nojekyll`
@@ -290,6 +327,7 @@ Everything in the input directory is untrusted. Before any network access:
    and one size per digest.
 5. `content/` holds exactly the set of `<base64url digest>.bin` names the
    manifest refers to, each with the declared size and SHA-256.
+6. The manifest has at least one file and contains the owner's index page.
 
 Bytes are written to Git from the buffer whose hash was just checked
 (`git hash-object -w --stdin --no-filters`); a file is not reopened between check
@@ -303,14 +341,38 @@ commit `63013c184aeec76f09bde2c35987726f7b8a6d20`. The publisher restates them
 in plain JavaScript; where this list and that code differ, the code is right and this
 list is a bug.
 
-**The record** is `.forme/deployments/<owner>.json`, serialized exactly as
-today (same key order, paths sorted the same way, one trailing newline), so
-existing records stay valid and no migration of their format is needed:
+**The record** is `.forme/deployments/<owner>.json`, serialized as today (same
+key order, paths sorted the same way, one trailing newline) with one added key,
+`sourceSha`, after `destination`:
 
 ```
-{"version":1,"owner":o,"destination":d,
+{"version":1,"owner":o,"destination":d,"sourceSha":40-hex,
  "files":{path:{"sha256":base64,"gitBlobSha":hex},...}}
 ```
+
+`sourceSha` is the `GITHUB_SHA` whose build was published. It is optional when
+reading, so existing records stay valid.
+
+**The adapter must accept it first.** `parseOwnership` in the adapter rejects
+unexpected keys, and it reads every owner's record on every run. One record with
+`sourceSha` would make every unconverted Forme deploy fail. So an adapter change
+that accepts the optional key, and ignores it, merges before the publisher ever
+writes. The adapter still writes records without it.
+
+### Publishing only forward
+
+Two controls stop an older build replacing a newer one.
+
+1. Each `deploy-<site>.yml` keeps a workflow concurrency group per site and per
+   ref, `forme-<owner>-${{ github.ref }}` with `cancel-in-progress: false`, and
+   the checker requires it.
+2. If this owner's record has a `sourceSha`, the run's `GITHUB_SHA` must be that
+   commit or a descendant of it. In a second bare repository the action fetches
+   `main`'s commits without trees (`git fetch --filter=tree:0`, full history)
+   and asks `git merge-base --is-ancestor`. If it cannot tell (the fetch fails,
+   either commit is missing) it **fails closed**. It is checked again on every
+   retry. The write-free plan on a pull request skips this and says so, since a
+   merge commit is not on `main`.
 
 **Reading a base state** (the head of `gh-pages`):
 
@@ -341,8 +403,11 @@ owner's record. Every other entry keeps its mode and blob (some unowned files on
 `gh-pages` are `100755` today).
 
 **Unchanged.** If this owner's record already equals the desired one
-(destination, and every file's digest and blob id), the run succeeds without a
-commit.
+(destination, `sourceSha`, and every file's digest and blob id), the run
+succeeds without a commit. When only `sourceSha` differs, the publisher commits
+the record alone. Otherwise the record would fall behind `main`, and a build
+between the recorded commit and the newest one would be accepted. The adapter
+would have made no commit here.
 
 **A missing record** means this owner previously published nothing, as in the
 adapter. It can then only create new paths.
@@ -361,7 +426,7 @@ no symbolic link in it can be followed.
 
 ```
 fetch --depth=1 --filter=blob:none   head of gh-pages
-ls-tree -r                           target tree and record blob ids
+ls-tree -r -z                        target tree and record blob ids
 cat-file                             record blobs only
 hash-object -w                       verified site files and the new record
 read-tree / update-index             in a private index; mode 0 deletes
@@ -390,8 +455,11 @@ Rules for running `git`:
   `GIT_CONFIG_COUNT`/`KEY`/`VALUE` variables: never in an argument, a URL or a
   file. The encoded header is registered with `::add-mask::`. Only the `git`
   children that talk to the network get it.
-- Text from `git`, the artifact or the branch is stripped of control characters
-  and of leading `::` before it is logged.
+- Text from `git`, the artifact or the branch is untrusted when logged. It is
+  printed only between `::stop-commands::<token>` and `::<token>::`, where the
+  token is random for the run. It is also stripped of control characters, `::`
+  is neutralised where it starts a line after trimming white space, and `##[` is
+  neutralised anywhere.
 
 ### Failures and retries
 
@@ -427,8 +495,9 @@ In the repository, run without network or token:
 
 **The differential test is a required CI gate.** On generated states the two
 implementations must accept or refuse alike and produce the same tree and record
-bytes; the intended differences (site table, reserved names, tree modes, no
-bootstrap) are listed in the test and nowhere else. The job runs whenever
+bytes; the intended differences (site table, previous paths outside the row,
+empty or index-less manifest, reserved names, tree modes, `sourceSha` and its
+ancestry rule, no bootstrap) are listed in the test and nowhere else. The job runs whenever
 `.github/actions/forme-publish/**`, its tests,
 `forme-deploy-runner-core/**` or `forme-deploy-runner-github-pages-adapter/**`
 changes, and `ci-gate` depends on it. A change to the adapter's behaviour
@@ -442,33 +511,42 @@ in a separate, pin-only pull request**, and the checker enforces this:
 
 1. A pull request changes the action and its tests. No pin changes.
 2. After it merges, a second pull request changes only the 40-character value in
-   one or more `uses:` lines, and no other line of any file. It names the old
-   and new commits and links the diff of `.github/actions/forme-publish`
-   between them.
+   the `uses:` lines, in every workflow that calls the action, and no other line
+   of any file. It names the old and new commits and links the diff of
+   `.github/actions/forme-publish` between them.
 
 Checker rules:
 
 - The reference is exactly
   `adhithyan15/coding-adventures/.github/actions/forme-publish@<40 lowercase
-  hex>`. Tags, branches, short ids and `./` paths are refused.
-- The commit is an ancestor of `origin/main`
-  (`git merge-base --is-ancestor`) and `git ls-tree` finds
-  `.github/actions/forme-publish/action.yml` in it. A clone too shallow to
-  decide **fails**; the `contracts` job already fetches full history.
-  Reachability matters because GitHub resolves a commit id through the
-  repository's fork network, so an id can name code that was never merged.
-- Against the merge base with `origin/main`: if the value of an existing pin
-  differs, every changed line in the whole diff must be such a pin value.
-  Otherwise the check fails.
-- A pull request that introduces a first call (a workflow conversion) may not
-  change the action directory.
+  hex>`. Tags, branches, short ids and `./` paths are refused. `uses:` values are
+  **matched case-insensitively** when the checker looks for calls, since GitHub
+  resolves owner and repository names without regard to case; a call that
+  differs in case is found, and then refused.
+- The commit is on `git rev-list --first-parent origin/main`, not merely an
+  ancestor of it, so a commit from inside a merged branch cannot be pinned. A
+  clone too shallow to decide **fails**; the `contracts` job already fetches full
+  history. This also covers fork commits, which GitHub would resolve through the
+  repository's fork network.
+- A new pin is a descendant of the old one. A pin never goes back.
+- **All calling workflows use the same pin.**
+- The current pin is the latest value any of these workflows had on `main`, even
+  if no workflow calls the action now. So removing a call and adding it again
+  with another value is still a pin change.
+- Against the merge base with `origin/main`: if a pin differs from the current
+  pin, every changed line in the whole diff must be such a pin value. Otherwise
+  the check fails.
+- A pull request that introduces a first call (a workflow conversion) uses the
+  current pin, if there is one, and may not change the action directory.
+- The action directory passes the content rules of section 2 at the pin and at
+  `HEAD`.
 
 The commit to pin is the one that is on `main` after merging, which differs from
 the branch commit when a pull request is squashed.
 
 The checker runs from the pull request's own tree, so it catches mistakes, not
-an author who also edits the checker. Code-owner review of `.github/` and of the
-checker (the prerequisite above) is the boundary.
+an author who also edits the checker. Code-owner review (the trust boundary
+above) is the boundary.
 
 ## 4. Pull request validation
 
@@ -512,12 +590,24 @@ A second allowed publish shape, selected by the `publish` job's third step. The
 - the only secret in the workflow is the publish step's `env.GITHUB_TOKEN`;
   `build` and `verify-live` have none;
 - the pin rules of section 3;
+- the workflow concurrency group of "Publishing only forward";
+- the split shape's strict allowlists of workflow keys and job keys are kept,
+  and extended only by what this shape needs (`schedule`, the `build` output,
+  `verify-live`);
 - the `timeout-minutes` value fixed in migration step 1; `schedule` allowed only
   for `deploy-products.yml`; `verify-live` allowed as the one job after
   `publish`;
 - the action counts as a publisher everywhere the checker asks "does this step
   publish" or "is this workflow covered", so it cannot be used outside this
   shape.
+
+**Reviewed writer list.** Independently of shape, any workflow that has
+`contents: write` (including `permissions: write-all`), or that runs `git push`,
+must be named in `code/specs/data/deploy-split/writers.json`. A new writer fails
+the checker until the list is changed, which needs code-owner review. The list
+starts with what `main` has, `retire-language-ladder.yml` and the release
+workflows included. It is a check on declared text: a workflow with no
+`permissions` block, or a push made by a script, is not detected.
 
 Each rule gets a test that breaks it and expects a failure.
 
@@ -554,15 +644,17 @@ covered by the tests of section 2.
 
 Each step is its own pull request, and each leaves every site deployable.
 
-1. **Publisher, plan entry point and tests**, with the differential gate.
-   Nothing calls the action. Run the plan against the live `gh-pages` for all
+1. **Publisher, plan entry point and tests**, with the differential gate and
+   the adapter change that accepts `sourceSha`. Nothing calls the action. Run the plan against the live `gh-pages` for all
    three owners and compare with `npm run deploy:dry-run`. **Measure the publish
    time** on an `ubuntu-latest` runner: the whole run for the real products
    input, pushing to a local bare repository seeded from `gh-pages`. Set `<T>`
    to about three times that, in this spec and the checker. The measurement
    leaves out the push to GitHub, so compare again after step 4.
 2. **Checker and simulator** for the second shape, plus the pin rules.
-3. **`landing`**: split the workflow, add `forme-landing-pr.yml`, pin the commit
+3. **`landing`**, the first real site. **Hard precondition:** the `CODEOWNERS`
+   change has merged and the owner has confirmed that the ruleset requiring
+   code-owner review is active. Then split the workflow, add `forme-landing-pr.yml`, pin the commit
    from step 1. It has two files and a hashed asset name, so a change to the
    page exercises stale deletion at the smallest size. After the first deploy
    check the commit on `gh-pages` (only `index.html`, `assets/**` and
@@ -578,8 +670,15 @@ reads them as they are.
 
 **Rollback** in the mixed period is reverting that site's workflow pull request.
 That restores the old write-job shape, in which repository code can reach the
-write token, and needs its exemption entry back. Records written by either
-publisher are readable by the other.
+write token, and needs its exemption entry back. The adapter reads records with
+`sourceSha` once it has the change from step 1, and writes them without it, so
+the forward-only check starts again at the next publish by the action.
+
+**Old runs.** GitHub allows a run to be re-run for 30 days, with the workflow of
+that run. Re-running a run from before the conversion therefore uses the old
+write-job shape. If its commit also predates the adapter change, its adapter
+rejects a record that has `sourceSha` and fails closed, but its code has already
+held the token. The exposure ends 30 days after the last pre-conversion run.
 
 **Mixed period.** Converted and unconverted workflows share the
 `gh-pages-deployment` group, so they take turns. Writers outside the group are
@@ -590,11 +689,20 @@ handled by the non-forced push.
 Trusted: GitHub, the runner image (including `node` and `git`), the pinned
 actions, reviewers, and the content the `main` build produces.
 
+**The token is visible to every action in the publish job**, not only to the
+step that is given it: an action can read `github.token`. `download-artifact`
+runs there too. Trusting both pinned actions with the write token is an
+assumption of this design.
+
 | threat | CWE | control |
 |---|---|---|
-| repository or dependency code obtains the write token | CWE-829, CWE-250 | publish job runs none of it; token in one step |
-| a pull request changes the publisher and uses it at once | CWE-829 | full-commit pin reachable from `main`; pin-only change |
-| a pinned id that resolves to fork code | CWE-494 | ancestor check |
+| repository or dependency code obtains the write token | CWE-829, CWE-250 | publish job runs none of it |
+| a pull request changes the publisher and uses it at once | CWE-829 | first-parent commit pin; pin-only change; content rules |
+| a pinned id that resolves to fork or branch code, or an old flawed publisher | CWE-494 | first-parent check; pins only move forward |
+| a weakened checker, workflow or action is merged unseen | CWE-693 | code-owner review, once in force |
+| another workflow is given write access | CWE-250 | reviewed writer list |
+| an older build replaces a newer one | CWE-362 | workflow concurrency; `sourceSha` ancestry, fail closed |
+| an empty or broken build deletes a site | CWE-20 | non-empty manifest with the index page |
 | artifact path escapes the deploy root | CWE-22 | portable-path rules, site table, no checkout of the target |
 | links in the artifact or branch | CWE-59 | `lstat`, `O_NOFOLLOW`, link count 1; the branch is never materialised |
 | file swapped between check and use | CWE-367 | hash and write the same buffer |
@@ -607,7 +715,7 @@ actions, reviewers, and the content the `main` build produces.
 | resource exhaustion | CWE-400, CWE-770 | FM08 limits, checked before reading content; job timeout |
 | option or command injection into `git` | CWE-88, CWE-78 | argument arrays, constants, NUL-separated input |
 | token in logs, arguments or files | CWE-532, CWE-214 | environment configuration, mask, filtered output |
-| forged log commands | CWE-117 | filtered output |
+| forged log commands | CWE-117 | `stop-commands` around untrusted text, plus filtering |
 | one site overwrites or deletes another's files | CWE-863, CWE-284 | ownership records, site table |
 | lost update between publishers | CWE-362 | non-forced push, replan, job group |
 | push outcome unknown | CWE-754 | confirm by reading, else red |
@@ -626,7 +734,9 @@ actions, reviewers, and the content the `main` build produces.
   `contents: write`. Nothing here changes that; branch rules on `gh-pages` or a
   protected environment would, and are separate work.
 - `queue: max` holds 100 waiting publishes, and GitHub does not guarantee their
-  order, so an older build can publish after a newer one (I3, not proved).
+  order. An older build that arrives after a newer one is refused and goes red.
+  This holds only while the record carries `sourceSha`, and it assumes `main`'s
+  history is not rewritten.
 - Another writer changing an owned file makes every Forme deploy fail until it
   is repaired. That is intended.
 - **History growth.** Every publish adds a commit to `gh-pages`, in this
@@ -649,6 +759,10 @@ site table. Not verified: where the action writes `.nojekyll`, and that no
 publish directory contains a `.forme` directory (it would land under
 `destination_dir`, not at the root). `keep_files` preserves files; it does not
 stop a writer replacing a file of the same name inside its own destination.
+
+`retire-language-ladder.yml` also writes: it clones `gh-pages` at depth 1, runs
+`git rm -r language-ladder`, commits and pushes without force, in the
+`gh-pages-deployment` group. It touches nothing in the site table or `.forme/`.
 
 ## 8. Runbook: repairing an ownership record
 
@@ -673,5 +787,8 @@ credentials. No workflow does it.
    `forme deploy --bootstrap-ownership` with `--dry-run`, then without. The
    second command records ownership and then publishes the given build.
 7. Run the publisher's plan for all three owners; all must pass.
-8. Re-enable the workflows and start a new run (`workflow_dispatch` or a new
+8. **A run refused because `sourceSha` is not an ancestor of its commit** is
+   normally correct: run the newest commit. If `main`'s history was rewritten,
+   remove the `sourceSha` key from the record in an ordinary reviewed commit.
+9. Re-enable the workflows and start a new run (`workflow_dispatch` or a new
    commit). Re-runs are refused.
