@@ -437,15 +437,21 @@ fn standard_error_is_collected_bounded_and_never_stalls_the_program() {
 
 /// Only the constant arguments of a tool are passed on: an option taken from a
 /// file or a user cannot ride along.
+///
+/// The program named must be one that *would* start, on every platform, or the
+/// refusals below prove nothing: a path such as `/bin/true` is not absolute on
+/// Windows, so it is refused there whatever the arguments are. Our own binary
+/// runs everywhere, and the first call shows that it does.
 #[test]
 fn cwe_88_the_runner_refuses_any_argument_list_but_the_tools_own() {
     let runner = SystemRunner::new(ToolPaths {
-        djpeg: Some("/bin/true".to_string()),
+        djpeg: Some(BINARY.to_string()),
         giftext: None,
         giftopnm: None,
-        pngtopam: Some("/bin/true".to_string()),
+        pngtopam: None,
     });
-    let mut bad = request(Tool::Djpeg, 30_000, 64);
+    let mut bad = request(Tool::Djpeg, 30_000, 4096);
+    assert!(runner.run(&bad).is_ok());
     bad.args = &["-outfile", "/tmp/x"];
     assert_eq!(runner.run(&bad), Err(RunError::Spawn));
     bad.args = &[];

@@ -453,11 +453,19 @@ fn cwe_426_a_tool_named_by_a_relative_path_is_not_run() {
     assert!(!marker.exists());
 }
 
-/// A "decoder" that prints its environment: the program to run, the arguments
-/// to give it, and the variables that program creates for itself.
+/// A "decoder" that prints its environment: the program to run, and the
+/// variables its interpreter creates for itself.
+///
+/// The printer has to be a **program that ignores its arguments**, not a
+/// command line. The runner passes on only the tool's own constant argument
+/// list (CWE-88) and reports anything else as `RunError::Spawn` before it
+/// starts a child. This test once ran `cmd.exe /C set` on Windows; when that
+/// argument check arrived, the Windows half failed with `Spawn` while the Unix
+/// half, which already passed `Tool::Djpeg.args()`, stayed green. So each
+/// platform now writes a script holding the command and runs it with exactly
+/// the arguments `djpeg` would get.
 struct Printer {
     program: String,
-    args: &'static [&'static str],
     own: &'static [&'static str],
 }
 
@@ -466,20 +474,21 @@ struct Printer {
 fn environment_printer(dir: &std::path::Path) -> Printer {
     Printer {
         program: script(dir, "env", "exec /usr/bin/env"),
-        args: Tool::Djpeg.args(),
         own: &["PWD", "SHLVL", "_"],
     }
 }
 
-/// `cmd.exe /C set`, found through our own `SystemRoot` and named absolutely.
-/// Given an empty environment, `cmd` sets the three names itself.
+/// A batch file running `set`. Windows cannot execute a batch file directly:
+/// the standard library sees the `.cmd` suffix and starts `cmd.exe` from the
+/// system directory, without searching `PATH`, so the runner's empty
+/// environment is enough (not even `SystemRoot` is passed). Given an empty
+/// environment, `cmd` sets the three names itself.
 #[cfg(not(unix))]
-fn environment_printer(_: &std::path::Path) -> Printer {
-    let root = std::env::var_os("SystemRoot").unwrap();
-    let cmd = std::path::Path::new(&root).join("System32").join("cmd.exe");
+fn environment_printer(dir: &std::path::Path) -> Printer {
+    let path = dir.join("env.cmd");
+    std::fs::write(&path, "@echo off\r\nset\r\n").unwrap();
     Printer {
-        program: cmd.to_string_lossy().into_owned(),
-        args: &["/C", "set"],
+        program: path.to_string_lossy().into_owned(),
         own: &["COMSPEC", "PATHEXT", "PROMPT"],
     }
 }
@@ -493,21 +502,23 @@ fn cwe_426_a_tool_inherits_none_of_our_environment() {
         assert!(std::env::var_os(sentinel).is_some(), "{sentinel}");
     }
     let printer = environment_printer(&scratch("cwe426env"));
-    let asked = ProcessRequest {
-        args: printer.args,
-        ..request()
-    };
-    let output = run_retrying(&runner_for(&printer.program), &asked).unwrap();
-    // It ran to the end, so an empty list below means an empty environment.
+    let output = run_script(&runner_for(&printer.program)).unwrap();
     assert_eq!(output.status, Some(0));
     let text = String::from_utf8(output.stdout).unwrap();
-    let inherited: Vec<&str> = text
-        .lines()
-        .filter(|line| {
-            let name = line.split('=').next().unwrap_or_default();
-            !printer.own.iter().any(|own| name.eq_ignore_ascii_case(own))
-        })
-        .collect();
+    let name_of = |line: &str| line.split('=').next().unwrap_or_default().to_string();
+    let is_own = |line: &&str| {
+        let name = name_of(line);
+        printer.own.iter().any(|own| name.eq_ignore_ascii_case(own))
+    };
+    // Positive control: the interpreter's first own variable is in the output,
+    // so the printer really did list an environment. Without this, a printer
+    // that printed nothing would pass the check below.
+    assert!(
+        text.lines()
+            .any(|line| name_of(line).eq_ignore_ascii_case(printer.own[0])),
+        "{text:?}"
+    );
+    let inherited: Vec<&str> = text.lines().filter(|line| !is_own(line)).collect();
     assert!(inherited.is_empty(), "{inherited:?}");
 }
 
