@@ -2304,6 +2304,7 @@ name = "chief-of-staff-daemon-credential"
 version = "0.1.0"
 dependencies = [
  "chief-of-staff-daemon-policy",
+ "chief-of-staff-daemon-secret-file",
  "coding_adventures_zeroize",
  "libc",
  "windows-sys 0.52.0",
@@ -8960,6 +8961,7 @@ dependencies = [
  "gate-netlist-format",
  "hardware-vm",
  "hnl-bricks-comb",
+ "hnl-bricks-io",
  "hnl-bricks-mem",
  "hnl-builder",
  "hw-proof",
@@ -10915,6 +10917,7 @@ dependencies = [
 name = "mosaic-package-manifest"
 version = "0.1.0"
 dependencies = [
+ "coding_adventures_test_bootstrap",
  "mosaic-app-runtime",
  "regex",
  "regex-engine",
@@ -16416,6 +16419,7 @@ dependencies = [
  "iir-refinement-pass",
  "interpreter-ir",
  "jit-core",
+ "jit-loader-macos",
  "libc",
  "tempfile",
  "twig-ir-compiler",

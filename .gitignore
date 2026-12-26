@@ -176,6 +176,7 @@ build_output.txt
 /code/packages/rust/lang-aot/CHANGELOG.md
 /code/packages/rust/algol-iir-compiler/CHANGELOG.md
 /code/specs/data/adj-facts-stdlib/CHANGELOG.md
+/code/specs/data/medical-shorthand/CHANGELOG.md
 /code/packages/rust/mermaid-parser/CHANGELOG.md
 /code/packages/rust/wasm-conformance/CHANGELOG.md
 /code/packages/rust/diagram-ir/CHANGELOG.md
@@ -192,6 +193,7 @@ build_output.txt
 /code/packages/rust/mosaic-app-bindings/CHANGELOG.md
 /code/packages/rust/mosaic-package-resolver/CHANGELOG.md
 /code/packages/rust/mosaic-package-manifest/CHANGELOG.md
+/code/packages/rust/mosaic-compile/CHANGELOG.md
 /code/packages/rust/moslayout-compiler/CHANGELOG.md
 /code/packages/rust/html-parser/CHANGELOG.md
 /code/programs/mosaic/engram-app/CHANGELOG.md
@@ -288,6 +290,8 @@ build_output.txt
 /code/packages/typescript/chief-of-staff-channel-store/CHANGELOG.md
 /code/packages/typescript/chief-of-staff-sdk/CHANGELOG.md
 /code/packages/typescript/forme-plugin-host/CHANGELOG.md
+/code/packages/rust/jit-loader-macos/CHANGELOG.md
+/code/packages/rust/twig-aot/CHANGELOG.md
 # The monorepo changelog. `CHANGELOG.d/_meta.md` at the repository root is now
 # its entry point, the same rule the repo standard already applies to packages.
 /CHANGELOG.md
@@ -368,5 +372,6 @@ code/sites/data/open-prs.json
 
 # D21l byte-preserving changelog shards and optional local views.
 /code/packages/typescript/capability-ts-generator/CHANGELOG.md
+/code/programs/typescript/web-app-scaffold-generator/CHANGELOG.md
 /code/programs/dotnet/build-tool-csharp/CHANGELOG.md
 /code/programs/swift/build-tool/CHANGELOG.md

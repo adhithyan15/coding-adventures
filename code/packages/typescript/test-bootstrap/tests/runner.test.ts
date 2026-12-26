@@ -4,7 +4,7 @@
  */
 import { describe, it } from "node:test";
 import { expect } from "../dist/matchers.js";
-import { createRunner, type HostDefiner, type TestHost } from "../dist/runner.js";
+import { createRunner, DESCRIBE_THREW, type HostDefiner, type TestHost } from "../dist/runner.js";
 
 function fake(): { host: TestHost; log: string[] } {
   const log: string[] = [];
@@ -74,5 +74,46 @@ describe("createRunner asks only the injected host", () => {
     runner.afterEach(count);
     expect(calls).toBe(4);
     expect(log).toEqual(["before undefined", 'after {"timeout":2}', "beforeEach undefined", "afterEach undefined"]);
+  });
+});
+
+describe("a describe body that throws", () => {
+  it("registers a failing test in its suite, for every variant", async () => {
+    const tests: [string, unknown, () => void][] = [];
+    const { host } = fake();
+    const bodies: unknown[] = [];
+    host.it = Object.assign(
+      (name: string, options?: unknown, body?: unknown) => void tests.push([name, options, body as () => void]),
+      { skip: host.it.skip, only: host.it.only, todo: host.it.todo },
+    );
+    host.describe = Object.assign(
+      (_: string, __?: unknown, body?: unknown) => void bodies.push((body as () => unknown)()),
+      { skip: host.describe.skip, only: host.describe.only, todo: host.describe.todo },
+    );
+    const runner = createRunner(host);
+    const broken = new Error("broken fixture");
+    const boom = (): never => {
+      throw broken;
+    };
+    runner.describe("sync", boom);
+    runner.describe("async", async () => boom());
+    runner.describe.each([1])("row %d", boom);
+    runner.describe("string", () => {
+      throw "not an error";
+    });
+    runner.describe("fine", () => {});
+    runner.describe("fine, async", async () => {});
+    await Promise.all(bodies);
+    expect(tests.map(([name, options]) => [name, options])).toEqual(Array(4).fill([DESCRIBE_THREW, { only: true }]));
+    const raised = tests.map(([, , body]) => {
+      try {
+        body();
+      } catch (error) {
+        return error;
+      }
+      return "passed";
+    }) as Error[];
+    expect(raised.filter((error) => error === broken).length).toBe(3);
+    expect(raised.map((error) => error.cause).filter(Boolean)).toEqual(["not an error"]);
   });
 });
