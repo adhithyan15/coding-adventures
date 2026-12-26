@@ -1129,7 +1129,7 @@ fn generated_content_scanner_copes_with_stray_text() {
     assert_eq!(parse(&["'open"]), text("open"));
     assert_eq!(parse(&["'a\\'b' * "]), text("a'b"));
     assert_eq!(parse(&["'a\\"]), text("a\\"));
-    assert_eq!(parse(&["attr (", ")"]), Some(vec![ContentPart::Attribute(String::new())]));
+    assert_eq!(parse(&["attr (", ")"]), None);
     assert_eq!(parse(&["attr", "x"]), None);
     assert_eq!(parse(&["wat(", "x", ")"]), None);
     // A quoted parenthesis does not close the function.
