@@ -101,7 +101,10 @@ What remains, stated plainly:
 - **The owner's accounts.** Whoever holds the owner's GitHub and npm accounts and hardware keys can
   publish anything. That is protected by the account-security steps (security keys, no SMS, a
   separate login address), not by this spec.
-- **Inlining duplicates code.** Fixing a bug in `directed-graph` means a new import in every release
+- **An implementation fix re-releases few repositories.** Libraries inline contracts, never
+  implementations (VER31d §3.1), so fixing `directed-graph-adjacency-implementation` re-releases
+  that repository and the `*-composition` repositories that wire it in, and no library.
+- **Inlining duplicates code.** A change to `directed-graph-contracts` means a new import in every release
   repository that inlines it. That cost is the price of I5 and is accepted.
 
 ## 5. Order of work (nothing here runs before the owner says so)
