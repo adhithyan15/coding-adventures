@@ -46,7 +46,8 @@ pub struct SubscriptionOptions {
 ///   A's id (0, gen 1) no longer matches; B's is (0, gen 2)
 /// ```
 ///
-/// An id belongs to the hub that issued it; it means nothing to another hub.
+/// An id belongs to the hub that issued it. Do not show it to another hub: ids
+/// carry no mark of their issuer, so there it may name a stranger.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct SubId {
     index: u16,
@@ -113,6 +114,76 @@ struct Sub<E> {
     missed: u64,
 }
 
+impl<E: Clone> Sub<E> {
+    /// Gives this subscriber event `seq`, returning the old event it pushed
+    /// out, if any. The copy is made before anything changes, so a `clone`
+    /// that panics leaves the ring and the counter as they were.
+    fn offer(&mut self, seq: u64, event: &E) -> Option<(u64, E)> {
+        let full = self.ring.len() >= self.capacity;
+        match self.overflow {
+            // Once something newer has been refused, keep refusing until the
+            // reader has been told: a later event slipped in behind the gap
+            // would put the note in the wrong place.
+            Overflow::DropNewest if full || self.missed > 0 => {
+                self.missed = self.missed.saturating_add(1);
+                None
+            }
+            Overflow::DropOldest if full => {
+                let copy = event.clone();
+                let oldest = self.ring.pop_front();
+                self.missed = self.missed.saturating_add(1);
+                self.ring.push_back((seq, copy));
+                oldest
+            }
+            _ => {
+                self.ring.push_back((seq, event.clone()));
+                None
+            }
+        }
+    }
+}
+
+impl<E> Sub<E> {
+    /// Records that the publication now under way will never reach this ring,
+    /// keeping the note exactly at the gap.
+    ///
+    /// `DropNewest` notes a gap behind the waiting events, which is where this
+    /// one is. `DropOldest` can only note a gap in front of them, so the
+    /// waiting events are given up too and counted with it.
+    fn lose_current(&mut self) {
+        let mut lost = 1;
+        if self.overflow == Overflow::DropOldest {
+            lost += self.ring.len() as u64;
+        }
+        self.missed = self.missed.saturating_add(lost);
+        if self.overflow == Overflow::DropOldest {
+            self.ring.clear();
+        }
+    }
+}
+
+/// One publication's walk over the slots.
+///
+/// The event's `clone` and `drop` are not the hub's code and may panic. If one
+/// does, the walk is abandoned half way, and this value's destructor (run as
+/// the panic unwinds) tells every subscriber not yet served that it missed the
+/// event. Without it they would skip a number with no `Lagged`. After a
+/// complete walk there is nobody left and it does nothing.
+struct Round<'a, E> {
+    slots: &'a mut [Slot<E>],
+    reached: usize,
+}
+
+impl<E> Drop for Round<'_, E> {
+    fn drop(&mut self) {
+        for slot in self.slots.iter_mut().skip(self.reached) {
+            if let Some(sub) = &mut slot.sub {
+                sub.lose_current();
+            }
+        }
+    }
+}
+
 struct Slot<E> {
     generation: u64,
     sub: Option<Sub<E>>,
@@ -120,9 +191,13 @@ struct Slot<E> {
 
 /// A bounded publish/subscribe hub. See the crate documentation.
 ///
-/// Cloning the event is the only code a `publish` runs that is not the hub's
-/// own; `E::clone` must not panic (a panic would leave later subscribers
-/// without that event and without a `Lagged` for it).
+/// The only code a `publish` runs that is not the hub's own is the source and
+/// the event's `clone` and `drop`. A panic in any of them reaches the caller,
+/// and no subscriber loses an event without a `Lagged` for it: a source panic
+/// publishes nothing, and a `clone` or `drop` panic turns the event into an
+/// announced loss for every subscriber not yet served (`DropOldest` ones also
+/// give up what was waiting). A second panic from an event's destructor while
+/// those are being given up aborts, as any panic during unwinding does.
 pub struct Hub<E: Clone, Q: SeqSource = Counter> {
     limits: HubLimits,
     source: Q,
@@ -200,7 +275,8 @@ impl<E: Clone, Q: SeqSource> Hub<E, Q> {
     }
 
     /// Gives every subscriber a copy of `event` and returns its sequence
-    /// number. Never blocks, never fails and never calls subscriber code.
+    /// number. Never blocks, never fails and never calls subscriber code (see
+    /// the type's notes on an event whose `clone` or `drop` panics).
     ///
     /// Sequence numbers are `u64`: at a thousand million events a second they
     /// last more than five centuries, so wrapping is not handled.
@@ -219,22 +295,15 @@ impl<E: Clone, Q: SeqSource> Hub<E, Q> {
             floor
         };
         self.last_seq = seq;
-        for sub in self.slots.iter_mut().filter_map(|s| s.sub.as_mut()) {
-            let full = sub.ring.len() >= sub.capacity;
-            match sub.overflow {
-                // Once something newer has been refused, keep refusing until
-                // the reader has been told: a later event slipped in behind
-                // the gap would put the note in the wrong place.
-                Overflow::DropNewest if full || sub.missed > 0 => {
-                    sub.missed = sub.missed.saturating_add(1);
-                }
-                Overflow::DropOldest if full => {
-                    sub.ring.pop_front();
-                    sub.missed = sub.missed.saturating_add(1);
-                    sub.ring.push_back((seq, event.clone()));
-                }
-                _ => sub.ring.push_back((seq, event.clone())),
-            }
+        let mut round = Round {
+            slots: &mut self.slots,
+            reached: 0,
+        };
+        while let Some(slot) = round.slots.get_mut(round.reached) {
+            let discarded = slot.sub.as_mut().and_then(|sub| sub.offer(seq, &event));
+            // Served before the discarded event's destructor runs.
+            round.reached += 1;
+            drop(discarded);
         }
         seq
     }

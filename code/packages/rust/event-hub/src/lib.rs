@@ -23,9 +23,10 @@
 //!   DropNewest reads:    1  2  3  Lagged{2}     keep the oldest
 //! ```
 //!
-//! So a subscriber that counts can always say which sequence number comes
-//! next: after an event it is that number plus one, and after `Lagged` it has
-//! moved on by exactly `missed`.
+//! So with the default numbering a subscriber that counts can always say which
+//! sequence number comes next: after an event it is that number plus one, and
+//! after `Lagged` it has moved on by exactly `missed`. (An injected
+//! [`SeqSource`] may leave holes; those are numbering, not loss.)
 //!
 //! ## Catching up: events are changes, state is remembered
 //!

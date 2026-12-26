@@ -62,9 +62,15 @@ impl<S: Clone> Retained<S> {
   subscriber subscribes first, then reads `Retained`, then ignores events whose
   `seq` is not greater than the snapshot's. The publisher publishes and then
   sets the retained state with that `seq`.
-- **Ids and numbers.** An id means nothing to another hub. `seq` is a `u64`
-  and is not expected to wrap (it saturates). `E::clone` must not panic, or
-  later subscribers would miss that event without a `Lagged`.
+- **Ids and numbers.** An id is for the hub that issued it only: it carries no
+  mark of its issuer, so another hub may take it for one of its own. `seq` is a
+  `u64` and is not expected to wrap (it saturates).
+- **Panics.** `E::clone` and `E`'s destructor should not panic. If one does,
+  the panic reaches the publisher, and every subscriber not yet served is told
+  it missed the event: nothing is lost silently. `DropNewest` counts it behind
+  the waiting events; `DropOldest` can only note a gap in front, so its waiting
+  events are given up and counted too. A panicking `SeqSource` publishes
+  nothing.
 - **Injected numbering.** The hub uses `source.next_seq(last)` only if it is at
   least `last + 1` and at most `MAX_SEQ_PROPOSAL` (`2^63`). Otherwise it uses
   `last + 1` and adds one to `source_faults()`. So a source that repeats or goes
@@ -104,7 +110,8 @@ mid-stream, subscribing late.
 
 Fault matrix: each `FaultySeqSource` fault, and the subscriber behaviours never
 polling, a partial drain after a burst, unsubscribing mid-stream, subscribing
-late, one subscriber too many, and a ring that cannot be allocated. Each is
+late, one subscriber too many, a ring that cannot be allocated, and a panic in
+the event's `clone`, its destructor or the source. Each is
 followed by a check that the same hub works.
 
 Mutants live in the tests only (a wrapper around the public API per bug); the

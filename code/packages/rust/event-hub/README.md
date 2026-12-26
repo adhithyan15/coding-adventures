@@ -38,11 +38,15 @@ assert_eq!(hub.poll(sub), None);
 - To catch up: subscribe first, then read `Retained`, then skip events the
   snapshot covers. Do the same again after `Lagged`.
 - The publisher publishes first, then calls `Retained::set` with that number.
-- `E::clone` must not panic.
+- `E::clone` and `E`'s destructor should not panic. If one does, the panic
+  reaches the publisher and subscribers not yet served are told (`Lagged`);
+  `DropOldest` ones also lose what was waiting.
 - A hole in `seq` without `Lagged` is numbering (an injected source), not loss.
 - `source_faults()` above zero means the injected source gave an answer the hub
   refused; watch it if you inject a source.
-- Nothing is durable. An id means nothing to another hub.
+- Nothing is durable.
+- Use an id only with the hub that issued it: ids carry no mark of their
+  issuer, so another hub may take it for one of its own.
 - Sharing between threads is the consumer's lock.
 
 ## Properties
@@ -85,6 +89,8 @@ do, plus running out of places or memory. `tests/fault_matrix.rs` and
 | subscribes late | no history | gets the next event |
 | one subscriber too many | `TooManySubscribers` | succeeds after an unsubscribe |
 | ring cannot be allocated | `Allocation`, no slot used | repeated calls answer the same |
+| event `clone` or destructor panics | panic reaches the publisher; unserved subscribers get `Lagged` (`tests/panic_faults.rs`) | next event reaches all |
+| sequence source panics | nothing published, no number used | next publication normal |
 | sequence source repeats, goes back or answers 0 | the number is one above the last | next publication normal |
 | sequence source jumps ahead, up to `MAX_SEQ_PROPOSAL` (`2^63`) | the hole is kept; no `Lagged`, nothing lost | counting goes on from there |
 | sequence source answers above the ceiling (`u64::MAX`, a huge jump) | refused: the number is one above the last; `source_faults()` rises | next publication normal |
