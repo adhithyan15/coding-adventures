@@ -609,8 +609,8 @@ pub fn from_pipeline(
     // 1. Sanity check: the three IRs must agree on the component name.
     if interface.component != layout.component_name {
         return Err(PipelineEmitError::ComponentNameMismatch {
-            mosmodel: interface.component.clone(),
-            moslayout: layout.component_name.clone(),
+            mosmodel: moslayout_compiler::echo_component_name(&interface.component),
+            moslayout: moslayout_compiler::echo_component_name(&layout.component_name),
         });
     }
     // The style IR's name is allowed to differ when the style targets a
