@@ -209,9 +209,10 @@ pub trait StreamDialect {
     /// Whether a "completed" report counts only after the device reported,
     /// for this job, that it began to print ([`Verdict::Busy`]). A second
     /// guard against believing an earlier job's completion.
-    fn completion_needs_busy(&self) -> bool {
-        false
-    }
+    ///
+    /// Required, like [`Report::model`]: a default of `false` would fail open.
+    /// Say `false` only for a printer that never reports being busy.
+    fn completion_needs_busy(&self) -> bool;
     fn capabilities(&self, id: &DeviceIdentity) -> PrinterCapabilities;
     fn status_model(&self, id: &DeviceIdentity) -> StatusModel;
 
@@ -248,6 +249,66 @@ pub trait StreamDialect {
         ticket: &JobTicket,
     ) -> Expectations;
 }
+
+/// [`StreamDialect::completion_needs_busy`] has no default: a dialect that
+/// forgot it would let an earlier job's "completed" confirm this one. This
+/// compiles:
+///
+/// ```
+/// # use printer_dialect::*;
+/// # use printer_model::*;
+/// struct D;
+/// struct E;
+/// # impl JobEncoder for E {
+/// #     fn next(&mut self, _: &mut dyn DeviceJob, _: &mut [u8]) -> Result<Emit, EncodeError> {
+/// #         Ok(Emit::Done)
+/// #     }
+/// # }
+/// impl StreamDialect for D {
+///     type Frame = ();
+///     type Encoder = E;
+///     fn completion_needs_busy(&self) -> bool { true }
+/// #   fn name(&self) -> &'static str { "d" }
+/// #   fn capabilities(&self, _: &DeviceIdentity) -> PrinterCapabilities { unimplemented!() }
+/// #   fn status_model(&self, _: &DeviceIdentity) -> StatusModel { unimplemented!() }
+/// #   fn connect_bytes(&self, _: &DeviceIdentity) -> &[u8] { &[] }
+/// #   fn status_request(&mut self, _: &DeviceIdentity, _: JobPhase, _: &mut [u8]) -> Option<usize> { None }
+/// #   fn reset_framing(&mut self) {}
+/// #   fn frame_status(&mut self, _: &[u8]) -> Framed<()> { unimplemented!() }
+/// #   fn interpret(&mut self, _: &(), _: JobPhase) -> Report { unimplemented!() }
+/// #   fn begin_job(&mut self, _: &JobHeader<'_>, _: &ResolvedMedia, _: &JobTicket) -> Result<E, DialectError> { unimplemented!() }
+/// #   fn expectations(&self, _: &JobHeader<'_>, _: &ResolvedMedia, _: &JobTicket) -> Expectations { unimplemented!() }
+/// }
+/// ```
+///
+/// The same without that one method does not:
+///
+/// ```compile_fail,E0046
+/// # use printer_dialect::*;
+/// # use printer_model::*;
+/// struct D;
+/// struct E;
+/// # impl JobEncoder for E {
+/// #     fn next(&mut self, _: &mut dyn DeviceJob, _: &mut [u8]) -> Result<Emit, EncodeError> {
+/// #         Ok(Emit::Done)
+/// #     }
+/// # }
+/// impl StreamDialect for D {
+///     type Frame = ();
+///     type Encoder = E;
+/// #   fn name(&self) -> &'static str { "d" }
+/// #   fn capabilities(&self, _: &DeviceIdentity) -> PrinterCapabilities { unimplemented!() }
+/// #   fn status_model(&self, _: &DeviceIdentity) -> StatusModel { unimplemented!() }
+/// #   fn connect_bytes(&self, _: &DeviceIdentity) -> &[u8] { &[] }
+/// #   fn status_request(&mut self, _: &DeviceIdentity, _: JobPhase, _: &mut [u8]) -> Option<usize> { None }
+/// #   fn reset_framing(&mut self) {}
+/// #   fn frame_status(&mut self, _: &[u8]) -> Framed<()> { unimplemented!() }
+/// #   fn interpret(&mut self, _: &(), _: JobPhase) -> Report { unimplemented!() }
+/// #   fn begin_job(&mut self, _: &JobHeader<'_>, _: &ResolvedMedia, _: &JobTicket) -> Result<E, DialectError> { unimplemented!() }
+/// #   fn expectations(&self, _: &JobHeader<'_>, _: &ResolvedMedia, _: &JobTicket) -> Expectations { unimplemented!() }
+/// }
+/// ```
+pub struct CompletionNeedsBusyIsRequired;
 
 /// Compiles and runs the README's example with the documentation tests.
 #[cfg(doctest)]

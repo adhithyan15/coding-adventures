@@ -8,8 +8,7 @@ use printer_dialect::testing::{drain_encoder, frame_all};
 use printer_dialect::*;
 use printer_model::{
     BoundedText, ByteSource, DeviceAddress, DeviceIdentity, DeviceJob, DeviceState, DocumentFormat,
-    JobSourceError, JobTag, JobTicket, PageData, PrinterCapabilities, ReasonKind, Severity,
-    StatusModel,
+    JobSourceError, JobTag, JobTicket, PageData, ReasonKind, Severity,
 };
 
 fn identity() -> DeviceIdentity {
@@ -264,64 +263,4 @@ fn a_page_that_turns_into_encoded_bytes_is_refused() {
         e.next(&mut job, &mut [0; 512]),
         Err(EncodeError::SpecChanged)
     );
-}
-
-/// A dialect that says nothing about busy reports does not require one.
-#[test]
-fn completion_needs_no_busy_report_unless_the_dialect_says_so() {
-    struct Plain;
-    struct Never;
-    impl JobEncoder for Never {
-        fn next(&mut self, _: &mut dyn DeviceJob, _: &mut [u8]) -> Result<Emit, EncodeError> {
-            Ok(Emit::Done)
-        }
-    }
-    impl StreamDialect for Plain {
-        type Frame = ();
-        type Encoder = Never;
-        fn name(&self) -> &'static str {
-            "plain"
-        }
-        fn capabilities(&self, _: &DeviceIdentity) -> PrinterCapabilities {
-            unimplemented!()
-        }
-        fn status_model(&self, _: &DeviceIdentity) -> StatusModel {
-            unimplemented!()
-        }
-        fn connect_bytes(&self, _: &DeviceIdentity) -> &[u8] {
-            &[]
-        }
-        fn status_request(
-            &mut self,
-            _: &DeviceIdentity,
-            _: JobPhase,
-            _: &mut [u8],
-        ) -> Option<usize> {
-            None
-        }
-        fn reset_framing(&mut self) {}
-        fn frame_status(&mut self, _: &[u8]) -> Framed<()> {
-            unimplemented!()
-        }
-        fn interpret(&mut self, _: &(), _: JobPhase) -> Report {
-            unimplemented!()
-        }
-        fn begin_job(
-            &mut self,
-            _: &JobHeader<'_>,
-            _: &ResolvedMedia,
-            _: &JobTicket,
-        ) -> Result<Never, DialectError> {
-            unimplemented!()
-        }
-        fn expectations(
-            &self,
-            _: &JobHeader<'_>,
-            _: &ResolvedMedia,
-            _: &JobTicket,
-        ) -> Expectations {
-            unimplemented!()
-        }
-    }
-    assert!(!Plain.completion_needs_busy());
 }

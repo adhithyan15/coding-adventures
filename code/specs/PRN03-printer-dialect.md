@@ -77,8 +77,8 @@ pub trait StreamDialect {
 
     fn name(&self) -> &'static str;
     /// A "completed" report counts only after the device reported, for this
-    /// job, that it began to print (`Verdict::Busy`). Default: `false`.
-    fn completion_needs_busy(&self) -> bool { false }
+    /// job, that it began to print (`Verdict::Busy`). Required: no default.
+    fn completion_needs_busy(&self) -> bool;
     fn capabilities(&self, id: &DeviceIdentity) -> PrinterCapabilities;
     fn status_model(&self, id: &DeviceIdentity) -> StatusModel;
 
@@ -132,6 +132,10 @@ pub enum EncodeError { Source(JobSourceError), SpecChanged, BufferTooSmall }
 `expectations`, `Expectations`, `ValidatorFactory`, `InvalidEncoding` and the
 `command-stream` dependency were added while the session (PRN05) and the gate
 (PRN26) were built. The listing above is what is implemented.
+
+`completion_needs_busy` first had a default of `false`. That failed open: a
+dialect that forgot it would let an earlier job's "completed" confirm the next
+one. Every dialect now has to say.
 
 A symbology is not part of this contract in this effort: barcodes arrive as
 rows like everything else (PRN10). Device-rendered barcodes are
