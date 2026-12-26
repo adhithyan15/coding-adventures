@@ -1455,29 +1455,14 @@ fn concretize_scalar_any_for_jvm(module: &mut IIRModule) {
     // pushes the argument and consumes the result at the callee's *declared*
     // width, so if the two functions disagree the emitted bytecode is invalid.
     //
-    // Concretely (LANG-FULL BA5 — Dartmouth BASIC `DEF FN`): a program like
-    // `DEF FNS(X) = X * X : PRINT FNS(7)` lowers to a printing `main` plus a
-    // non-printing helper `FNS`. `main` keeps the wide i64 model (its
-    // `print_i64` needs a `long` — see the per-function note below), but if we
-    // narrowed `FNS` to `(I)I` independently, `main` would `invokestatic` it
-    // with a `long` argument and `lstore` an `int` result → real `java` rejects
-    // it (`VerifyError`) and the program prints nothing. So: if **any** function
-    // in the module prints, the whole scalar module stays at i64, keeping every
-    // cross-function call signature consistent. (A module with no printing
-    // function — Nib/Twig/ALGOL, which return an exit code — concretizes to i32
-    // uniformly, exactly as before; this changes only printing/input modules.)
+    // Concretely: if **any** function in the module needs the wide i64 model,
+    // the whole scalar module stays at i64, keeping every cross-function call
+    // signature consistent — `main` would otherwise `invokestatic` a narrowed
+    // helper with a `long` argument and real `java` would reject the class.
     //
-    // `input_i64` (BASIC `INPUT X`) also forces the wide i64 model: the host's
-    // `readLong()J` returns a JVM `long`, so the receiving slot must be `Long`
-    // (two slots wide). Concretizing `"i64"` → `"i32"` would give the slot type
-    // `Int`, but `lstore` would tag it as `Long` in the verifier's type state →
-    // `VerifyError: type mismatch` when the subsequent `iload` reads an `Int`
-    // slot that the verifier sees as `Long`. (BA-JVM-INPUT)
-    //
-    // LANG83 PR1b: `write_i64` is a wide builtin like `print_i64`, and the
-    // `i64_div_floor` / `i64_mod_floor` ops are *defined* on i64 (their
-    // `MIN / -1` edge is an i64 fact) — narrowing a module that uses them to
-    // i32 would change their semantics, so they keep the module wide too.
+    // LANG83 PR1b: the `i64_div_floor` / `i64_mod_floor` ops are *defined* on
+    // i64 (their `MIN / -1` edge is an i64 fact) — narrowing a module that uses
+    // them to i32 would change their semantics, so they keep the module wide.
     //
     // LANG83 PR4: the same holds for the overflow-checked `i64_*_ovf` ops,
     // whose trap fires at the i64 bounds. Rather than extend a hand-kept list
@@ -1489,21 +1474,19 @@ fn concretize_scalar_any_for_jvm(module: &mut IIRModule) {
     // reals, and real modules keep their declared widths (see
     // `module_uses_real_values` below) — but that check reads type hints,
     // and an `f64` literal propagated straight into the op leaves none.
-    const WIDE_I64_BUILTINS: &[&str] = &["print_i64", "write_i64", "input_i64", "input_more"];
+    //
+    // No I/O builtin appears here (LANG108): `prepare_module` has already
+    // lowered them to calls of i64 prelude functions.
     let is_wide_i64_op = |op: &str| {
         interpreter_ir::op_registry::lookup(op).is_some_and(|spec| {
             spec.kind == interpreter_ir::op_registry::OpKind::Op
                 && (spec.operand_types.contains(&"i64") || spec.operand_types.contains(&"f64"))
         })
     };
-    let module_prints = module.functions.iter().any(|f| {
-        f.instructions.iter().any(|i| {
-            is_wide_i64_op(&i.op)
-                || (i.op == "call_builtin"
-                    && matches!(i.srcs.first(),
-                        Some(interpreter_ir::Operand::Var(n)) if WIDE_I64_BUILTINS.contains(&n.as_str())))
-        })
-    });
+    let module_has_wide_i64_op = module
+        .functions
+        .iter()
+        .any(|f| f.instructions.iter().any(|i| is_wide_i64_op(&i.op)));
     // Narrowing an explicit i64 constant that does not fit in i32 is a semantic
     // change, even when the module does not use a wide host builtin. COBOL's
     // fixed-point lowering is the first frontend to make this observable: a
@@ -1512,7 +1495,7 @@ fn concretize_scalar_any_for_jvm(module: &mut IIRModule) {
     // made real Java print 000000 instead of 000533.
     //
     // Keep the decision module-wide for the same call-signature reason as
-    // `module_prints`: callers and callees must agree on one scalar width.
+    // `module_has_wide_i64_op`: callers and callees must agree on one scalar width.
     let module_has_wide_i64_constant = module.functions.iter().any(|func| {
         func.instructions.iter().any(|instr| {
             instr.type_hint == "i64"
@@ -1554,30 +1537,11 @@ fn concretize_scalar_any_for_jvm(module: &mut IIRModule) {
         if module_uses_lisp {
             continue; // uniform-Object value model — JVM W3b+.
         }
-        // A function that prints (Dartmouth BASIC's `PRINT`) or reads input
-        // (Dartmouth BASIC's `INPUT`) needs the **wide** i64 value model:
-        //   • `print_i64` lowers to `lload val; invokestatic
-        //     env/BasicRuntime.println(J)V`, i.e. the value is loaded as a `long`.
-        //   • `input_i64` lowers to `invokestatic env/BasicRuntime.readLong()J;
-        //     lstore dest`, i.e. the return value is stored as a `long`.
-        // If we concretized either to `i32`, slot types would mismatch — a real
-        // `java` rejects it with `VerifyError: Accessing value from uninitialized
-        // register pair` / `type mismatch`. So, exactly like the lisp/heap functions
-        // above, we leave any function using a wide builtin at its native i64 width.
-        // (Concretization exists only because the in-repo `jvm-simulator` is a 32-bit
-        // machine; BASIC runs on real `java`, where `long` is fine.)
-        let uses_wide_builtin = func.instructions.iter().any(|i| {
-            i.op == "call_builtin"
-                && matches!(i.srcs.first(),
-                    Some(interpreter_ir::Operand::Var(n)) if WIDE_I64_BUILTINS.contains(&n.as_str()))
-        });
-        if uses_wide_builtin || module_prints || module_has_wide_i64_constant || module_uses_real_values {
-            // Wide i64 value model: this function uses a wide builtin directly
-            // or shares a module with one, or the module contains an explicit
-            // i64 constant that cannot be represented by i32, or uses mixed
-            // real/integer values outside the integer-only simulator. Keep i64
-            // to preserve values and stay call-signature-consistent with its
-            // callers/callees.
+        // A module with a wide op, a wide constant or real values keeps the
+        // **wide** i64 value model, to preserve values and stay
+        // call-signature-consistent across callers and callees. (Concretization
+        // exists only because the in-repo `jvm-simulator` is a 32-bit machine.)
+        if module_has_wide_i64_op || module_has_wide_i64_constant || module_uses_real_values {
             continue;
         }
         let to_i32 = |t: &str| is_narrowable_dynamic(t) || t == "i64";

@@ -2456,8 +2456,10 @@ fn run_vm(module: IIRModule) -> RunResult {
 }
 
 /// The wall-clock limit of one run: a broken end-of-input loop must fail the
-/// test, not hang CI.
-const WATCHDOG: std::time::Duration = std::time::Duration::from_secs(30);
+/// test, not hang CI. The float tables print thousands of bytes, one host call
+/// each (LANG108), through the in-process Wasm interpreter in a debug build;
+/// with the other cases running beside it that has taken over 30 seconds.
+const WATCHDOG: std::time::Duration = std::time::Duration::from_secs(120);
 
 /// The most instructions a corpus program may execute on the VM.
 const VM_BUDGET: u64 = 50_000_000;
