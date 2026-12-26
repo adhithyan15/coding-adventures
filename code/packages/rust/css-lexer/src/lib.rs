@@ -79,7 +79,7 @@ const UNIT_ESCAPE_BRANCH: &str = r"|\\(?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F]
 /// The token grammar, without the branches that cannot match `source`.
 ///
 /// Those branches are expensive to compile (each needs a Unicode automaton, in
-/// six patterns), and every lexer compiles its patterns anew. A `style`
+/// seven patterns), and every lexer compiles its patterns anew. A `style`
 /// attribute is lexed once per styled element, and almost all of them are plain
 /// ASCII with no backslash, where removing the branches cannot change a single
 /// token.
@@ -209,7 +209,7 @@ mod tests {
             .zip(&narrow.definitions)
             .filter(|(a, b)| a.pattern != b.pattern)
             .count();
-        assert_eq!(changed, 6);
+        assert_eq!(changed, 7);
         for definition in &narrow.definitions {
             assert!(!definition.pattern.contains(r"\x7F"), "{}", definition.name);
             assert!(!definition.pattern.contains(r"(?:\r\n"), "{}", definition.name);

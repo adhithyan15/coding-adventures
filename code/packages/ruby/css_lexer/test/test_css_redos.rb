@@ -10,7 +10,7 @@ require "coding_adventures_css_lexer"
 # every combination (16 s for ten escapes).
 class TestCssRedos < Minitest::Test
   # The patterns that contain the escape alternative.
-  ESCAPED = %w[DIMENSION HASH AT_KEYWORD FUNCTION CUSTOM_PROPERTY IDENT].freeze
+  ESCAPED = %w[SCIENTIFIC_DIMENSION DIMENSION HASH AT_KEYWORD FUNCTION CUSTOM_PROPERTY IDENT].freeze
 
   # Independent of timing: Ruby reports whether it can match in linear time.
   # Bounded repetition such as {1,6} defeats that, so the grammar spells the
@@ -35,6 +35,25 @@ class TestCssRedos < Minitest::Test
         end
       end
     end
+  end
+
+  # The number patterns too: a digit run must split only one way.
+  def test_number_patterns_are_linear_time
+    skip "Regexp.linear_time? needs Ruby 3.2" unless Regexp.respond_to?(:linear_time?)
+    numbers = CodingAdventures::CssLexer.token_grammar.definitions
+      .select { |d| d.name.end_with?("DIMENSION", "PERCENTAGE", "NUMBER") }
+    assert_equal 6, numbers.size
+    numbers.each do |definition|
+      assert Regexp.linear_time?(Regexp.new(definition.pattern)), definition.name
+    end
+  end
+
+  # Issue #23336: an exponent belongs to its number.
+  def test_exponent_numbers_are_one_token
+    ["1e3", "1E-5", "-2.5e+3", ".5e3", "1e3px", "1e300%", "1e", "1ex"].each do |source|
+      assert_equal [source, ""], CodingAdventures::CssLexer.tokenize(source).map(&:value)
+    end
+    assert_equal ["1e", "+", ""], CodingAdventures::CssLexer.tokenize("1e+").map(&:value)
   end
 
   def test_hex_escapes_keep_their_meaning

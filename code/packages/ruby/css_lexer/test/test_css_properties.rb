@@ -10,7 +10,7 @@ class TestCssProperties < Minitest::Test
   LexerError = CodingAdventures::Lexer::LexerError
 
   TOKENS = [
-    "a", "é", "md\\:flex", "-webkit-x", "--x", "10px", "50%", "1.5", "#fff", "@media", "rgb(",
+    "a", "é", "md\\:flex", "-webkit-x", "--x", "10px", "50%", "1.5e3", "2E-4px", "1e2%", "#fff", "@media", "rgb(",
     "url(a.png)", "\"s t\"", "'q'", "U+0025-00FF", "<!--", "-->", "::", "~=", "|=", "^=", "$=",
     "*=", "{", "}", "(", ")", "[", "]", ";", ":", ",", ".", "+", ">", "~", "*", "|", "!", "/",
     "=", "&"

@@ -114,6 +114,15 @@ numbers count from the character after the removed mark.
 
 Space, tab, carriage return, line feed and **form feed** separate tokens.
 
+### Numbers
+
+A number is `-? (digits ("." digits)? | "." digits) ([eE] [+-]? digits)?`,
+after CSS Syntax Level 3, "consume a number". `%` makes it a PERCENTAGE and a
+unit a DIMENSION. The exponent belongs to the number whenever a digit follows
+the `e` (after an optional sign): `1e3` is one NUMBER, `1e3px` one DIMENSION,
+while `1e`, `1em` and `1ex` are dimensions and `1e+` is `1e` followed by `+`.
+A leading `+` is still a separate PLUS token.
+
 ### Identifiers and escapes
 
 After CSS Syntax Level 3 section 4:
