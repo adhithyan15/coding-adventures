@@ -508,7 +508,7 @@ pub enum ValueType {
     /// reftype-constructor byte, same `0x64` `NonNullArrayAny` already
     /// uses, followed by `any`'s own single-byte abstract heap-type tag —
     /// `Anyref`'s own `0x6E` — exactly mirroring `NonNullArrayAny`'s
-    /// `[0x64, 0x66]` shape one hierarchy over).
+    /// `[0x64, 0x6A]` shape one hierarchy over).
     NonNullAnyref,
 }
 
