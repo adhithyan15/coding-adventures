@@ -5,7 +5,7 @@
 | Crates | `command-stream`; one `*-lang` crate per language family |
 | Layer | L4 side modules: used by drivers, fakes and tools; see [Where it sits](#where-it-sits) |
 | Parent | [PRN00](PRN00-composable-print-stack.md). Uses [PRN01](PRN01-print-raster-and-paint-vm-raster.md) rasters, DIO00 `fault-plan` |
-| Status | Specification only. Per-language status in [the table](#languages) |
+| Status | `command-stream` and `brother-ql-lang` built; the rest specified only. Per-language status in [the table](#languages) |
 | `no_std` | `command-stream`, `brother-ql-lang`, `esc-pos-lang`: `no_std + alloc`. Text languages: see [the toolchain limit](#what-the-toolchain-can-and-cannot-do) |
 
 ## Why
@@ -295,8 +295,18 @@ endian. `00` outside a command is an invalidate run.
 | RasterLine | `67 00` | n; `LenFrom(n)` |
 | Print / PrintFeed | `0C` / `1A` | class `End` |
 
-**AST**: `Job { preamble, pages: [Page { settings, info, lines, end }] }`,
-streamed as nodes; a page is not collected by the parser.
+**AST**: `Job { invalidate, pages: [Page { info, various, cut_every, expanded,
+margin, lines }] }`. It holds only what a job may choose: the line count, page
+number, mode switch and `0C`/`1A` are derived by the writer, so a tree cannot
+contradict itself. The validator streams and never builds it; `Job::parse` does,
+under the same rules (without the page count and loaded tape, which only the
+application knows), and `Job::write` returns only bytes `Job::parse` accepts.
+
+**Model limits**: line bytes, line count range, margin range, invalidate length
+and the tape table are a `ModelLimits` value the caller passes in
+(`Expectations.model`, `Job::parse`, `Job::write`, `QlDecoder::new`). The numbers
+in the table below are the QL-800's. Limits that contradict themselves are
+refused (`QL-MODEL`).
 
 **Order**: `Invalidate → Initialize → (SwitchMode 01 → PrintInfo → VariousMode →
 CutEvery? → ExpandedMode → Margin → RasterLine+ → (Print | PrintFeed))+`.
@@ -582,6 +592,12 @@ rejected job reaches the link.
 | LG-P3 | every encoder output for a valid job passes strict validation | validator and encoder disagree on padding |
 | LG-P4 | every single-edit corruption of the fixed fixtures that changes a checked quantity is rejected | a rule compares a value with itself |
 | LG-P5 | a failed validator stays failed until reset | next push succeeds |
+
+`brother-ql-lang` adds QL-P8 (a decoded page holds no more lines than it
+declared; mutant: stores extra lines), QL-P9 (the injected model decides;
+mutant: a built-in one) and QL-P10 (status error bytes keep their places;
+mutant: swapped). QL-P1 and QL-P2 (PRN04) are tested there for the decoding
+half; LG-P3 needs an encoder and belongs to the encoder's crate.
 
 ## Tests, fuzz, proofs, coverage
 

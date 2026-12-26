@@ -75,11 +75,29 @@ pub enum DecodeError {
 | Above | Built |
 |---|---|
 | its own status parser | `parse_status` delegates the bytes to `brother-ql-lang` (one parser of untrusted replies) and names the fields; `StatusError` is `Length` or `BadHeader` |
-| `QlDecoder` | **not built**: `brother-ql-lang`'s table and validator read jobs; the property tests carry their own literal decoder. A simulated printer should use `brother-ql-lang` |
+| `QlDecoder` in `brother-ql-raster` | built in `brother-ql-lang`, with the differences in "The decoder as built" below |
 | `Ql800 { feed_margin_dots, compression }` | plus private reply state (cooling, query sent); start from `Ql800::default()` |
 | — | `Report::model` is `Expected` only for model code `0x38`; any other is `Other` |
 | — | `QlGate`, the `ValidatorFactory` of PRN26; `idle_status(width)`, the observed reply, for fakes |
 | `frame_status` buffering | the dialect keeps no bytes: `consumed == 0` asks the engine to keep them |
+
+### The decoder as built (2026-12-26)
+
+In `brother-ql-lang`, differing from the sketch above:
+
+| Above | Built |
+|---|---|
+| `QlDecoder::new()` | `new(ModelLimits)`: every per-model number is passed in |
+| — | `finish()` refuses a half command or half page; `reset()`; a failed decoder stays failed |
+| `enum DecodeError` | `DecodeError { at, kind: DecodeErrorKind }`, with `rule()` giving the PRN26 rule id |
+| nine kinds | plus `OutOfOrder`, `Truncated`, `TooLarge`, `BadModel` |
+| `DecodedPage { raster: Raster, media_width_mm, .. }` | the lines as the head received them, plus `line_bytes`, `tape`; `dot(x, y)` and `to_mono1()` give the un-mirrored page. No `print-raster` dependency: an adapter builds a `Raster` from `to_mono1` |
+
+It takes what a printer takes: many jobs, status requests between pages, and
+`1B 40` dropping a half page. A line past the declared count is refused before
+it is stored. It does not require the invalidate run or check page numbering,
+`0C`/`1A` against a page count, or cut-every against auto cut; those are the
+job validator's rules.
 
 ## Model table (§2.3, Appendix A, and observation)
 
