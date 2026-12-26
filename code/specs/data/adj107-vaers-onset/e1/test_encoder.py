@@ -303,12 +303,13 @@ def test_a_paused_and_resumed_run_equals_an_unbroken_one(bench):
     whole, parts = (json.loads((bench.tmp / r / "run.json").read_text()) for r in ("whole", "parts"))
     assert whole["checkpoints"] == parts["checkpoints"] and whole["batches_sha256"] == parts["batches_sha256"]
     assert parts["resumes"] == len(codes) - 1
-    assert len(list((bench.tmp / "parts").glob("state-*"))) == 1
+    assert not list((bench.tmp / "parts").glob("state-*"))        # a finished run keeps no training state
     assert bench.train("parts", "--seed", 0, "--lr", "2e-5") == 0      # complete: nothing to do
 
 
 def test_resume_refuses_another_run_or_a_changed_state(bench):
     assert bench.train("r", "--seed", 0, "--lr", "2e-5", "--max-minutes", 2, clock=ticking()) == EA.PAUSED
+    assert len(list((bench.tmp / "r").glob("state-*"))) == 1
     with pytest.raises(FZ.Refused, match="another run"):
         bench.train("r", "--seed", 0, "--lr", "3e-5")
     next((bench.tmp / "r").glob("state-*")).write_text("changed")

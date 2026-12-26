@@ -380,16 +380,21 @@ def cmd_train(a, *, pins: P.Pins = P.PRODUCTION, make=torch_backend, clock=time.
         next_batch()
     FZ.need(rec["batches_sha256"] in (None, manifest.hexdigest()), "the redrawn batches differ from those trained on")
 
-    def checkpoint_state():
-        state = run / f"state-{rec['step']}.safetensors"
-        backend.save_state(state)
-        rec.update(state_sha256=file_sha(state), batches_sha256=manifest.hexdigest(),
+    def record(state: Path | None) -> None:
+        """Write the run record, then drop every other state file (and any half-written one):
+        each is about 1.8 GB, and a finished run keeps none."""
+        rec.update(state_sha256=None if state is None else file_sha(state), batches_sha256=manifest.hexdigest(),
                    wall_s=used[0] + time.time() - t0, cpu_s=used[1] + time.process_time() - c0,
                    peak_rss_bytes=max(rec["peak_rss_bytes"], peak_rss()))
         write_json(state_file, rec)
-        for old in run.glob("state-*.safetensors"):
+        for old in run.glob("state-*.safetensors*"):
             if old != state:
                 old.unlink()
+
+    def checkpoint_state() -> None:
+        state = run / f"state-{rec['step']}.safetensors"
+        backend.save_state(state)
+        record(state)
 
     write_json(state_file, rec)
     while rec["step"] < STEPS:
@@ -413,7 +418,7 @@ def cmd_train(a, *, pins: P.Pins = P.PRODUCTION, make=torch_backend, clock=time.
                 print(f"paused at step {n}; run the same command again")
                 return PAUSED
     rec["done"] = True
-    checkpoint_state()
+    record(None)
     print(json.dumps(dict(seed=a.seed, lr=lr, checkpoints=rec["checkpoints"]), indent=1))
     return 0
 
