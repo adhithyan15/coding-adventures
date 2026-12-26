@@ -711,6 +711,22 @@ host — via the same `x86_64-backend` and `elf_object` / `pe_object` /
 No backend changes needed — every frontend gets x86-64 Linux, x86-64
 Windows, and ARM64 macOS for free.
 
+## Reading the matrix's JIT column
+
+Both tiers print the same thing, so a right answer does not show that compiled
+code produced it. `lang_matrix` reads `JITCore::report()` for every Jit cell
+and labels it (#21482, #22950):
+
+| label | meaning |
+|---|---|
+| `compiled` | every function entered ran compiled: a pass of the JIT |
+| `partial-jit` | some entries ran compiled, some interpreted |
+| `interpreted` | nothing ran compiled: the cell checked the interpreter |
+
+A fallback does not fail the sweep. The `matrix_every_proven_cell_agrees` run
+prints one `jit-column:` line per cell that fell back, then a count per
+language.
+
 ## Ruby (LANG84 phase 5a)
 
 `--lang ruby` (or `rb`, or a `.rb` file) compiles Ruby's `rb-int-puts`
