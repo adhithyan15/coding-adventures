@@ -3055,6 +3055,19 @@ fn main() { out(1, VALUE); }\n",
         release: None,
         case: None,
     },
+    // ALGOL 60 — a printed product above 2^31 from operands that are not.
+    // Nothing in the source says "64 bits": the only evidence is the i64
+    // signature of the prelude function `print` lowers to. The JVM path used
+    // to narrow the whole module to `int` and print 1410065408.
+    Prog {
+        lang: Language::Algol60,
+        ext: "alg",
+        src: "begin integer a; a := 100000; print(a * a) end",
+        expect: Expect::Stdout("10000000000"),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit],
+        release: None,
+        case: None,
+    },
     // ALGOL 60 — boolean output branches on the typed value and prints one of
     // two shared string literals, avoiding an untyped bool-to-integer coercion.
     Prog {

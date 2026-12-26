@@ -353,9 +353,10 @@ pub fn validate_for_wasm(module: &IIRModule) -> Vec<String> {
             //
             // `call_builtin` is conditionally accepted: the builtin name
             // (carried in `srcs[0]` as `Operand::Var`) must be in
-            // [`CALL_BUILTIN_SUPPORTED_NAMES`].  This lets Brainfuck's
-            // `putchar` / `getchar` flow through while still rejecting
-            // unknown / unsafe builtins.
+            // [`CALL_BUILTIN_SUPPORTED_NAMES`].  No I/O builtin is on it:
+            // `putchar`, `getchar` and the other rich forms are lowered to
+            // core prelude calls before this backend runs (LANG108), so one
+            // that arrives here is refused like any unknown builtin.
             if instr.op == "str_const" {
                 // Any bytes (LANG83 PR5b), from a `Str` or a raw-byte `Bytes`
                 // literal: lower.rs copies them into a data segment verbatim,
