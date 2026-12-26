@@ -4921,35 +4921,44 @@ func TestWarrantLayoutFixtureSelectsBothFrontEnds(t *testing.T) {
 }
 
 // TestMosaicPilotContractInputsSelectTheContractGate: a change to a pilot
-// contract or to a piloted component re-runs the gate, and every declared path
-// is a real file.
+// contract or to a piloted component re-runs the gate, and a change to ci.yml
+// runs this package, which pins the gate's step there.
 func TestMosaicPilotContractInputsSelectTheContractGate(t *testing.T) {
 	root := toolchainFixtureRepoRoot(t)
 	packages, err := discovery.DiscoverPackages(filepath.Join(root, "code"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	paths := mosaicPilotContractInputPaths()
-	if len(paths) != 19 {
-		t.Fatalf("expected the manifest and six files for each of three pilots, got %d", len(paths))
+	const src = "code/packages/mosaic/mosaic-pkg-toolkit/src/"
+	inputs := []string{
+		"code/packages/mosaic/mosaic-pkg-toolkit/mosaic-package.toml",
+		"code/specs/contracts/mosaic-pilot-button/mosaic-pilot-button.warrant",
+		"code/specs/contracts/mosaic-pilot-new/anything",
+		src + "Button.mil",
+		src + "SegmentedControl.dark.msl",
+		src + "Accordion.high-contrast.msl",
+		src + "Accordion.hostile.json",
 	}
-	for _, path := range paths {
-		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(path))); err != nil {
-			t.Errorf("declared input does not exist: %v", err)
-		}
+	for _, path := range inputs {
 		got, err := repositoryInputConsumersForChange([]string{path}, packages, "all")
 		if err != nil || !got["rust/mosaic-warrant-gate"] {
 			t.Errorf("%s: gate not selected, err %v", path, err)
 		}
 	}
 	for _, path := range []string{
-		"code/packages/mosaic/mosaic-pkg-toolkit/src/Card.mil",
-		"code/specs/contracts/mosaic-pilot-button/README.md",
+		src + "ButtonGroup.mil",
+		src + "Card.mil",
+		"code/specs/contracts/mosaic-component-pilots/README.md",
 	} {
 		if isMosaicPilotContractInput(path) {
 			t.Errorf("%s must not be an input", path)
 		}
 	}
+	got, err := repositoryInputConsumersForChange([]string{".github/workflows/ci.yml"}, packages, "all")
+	if err != nil || !got["go/programs/build-tool"] || got["rust/mosaic-warrant-gate"] {
+		t.Errorf("ci.yml selected %v, err %v", got, err)
+	}
+	t.Logf("ci.yml selects %v", got)
 }
 
 // TestCIReconcilesComponentContractsOnFullMainBuilds pins the UI95 7.2 step:
@@ -4968,8 +4977,8 @@ func TestCIReconcilesComponentContractsOnFullMainBuilds(t *testing.T) {
 	step, _, _ = strings.Cut(step, "\n      - name: ")
 	cargo := "--locked --manifest-path code/packages/rust/Cargo.toml -p mosaic-warrant-gate -- --reconcile ."
 	for _, want := range []string{
-		"        if: needs.detect.outputs.full_build == 'true' && github.ref == 'refs/heads/main' && matrix.os == 'ubuntu-latest' && matrix.shard_index == 0\n",
-		"        timeout-minutes: 10\n",
+		"        if: ${{ !cancelled() && needs.detect.outputs.full_build == 'true' && github.ref == 'refs/heads/main' && matrix.os == 'ubuntu-latest' && matrix.shard_index == 0 }}\n",
+		"        timeout-minutes: 20\n",
 		"cargo run " + cargo + "\n",
 		"cargo test --locked --release --manifest-path code/packages/rust/Cargo.toml -p mosaic-warrant-gate -- --ignored",
 	} {
