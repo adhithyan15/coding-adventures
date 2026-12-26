@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -10,6 +11,7 @@ import time
 import unittest
 from collections.abc import Mapping
 from pathlib import Path
+from typing import ClassVar
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS_DIR))
@@ -120,6 +122,404 @@ libc = "0.2"
 
             self.assertEqual(manifests, [path])
             self.assertEqual(inventory, {"serde": ["nested/Cargo.toml"]})
+
+
+class CargoTestOnlyExceptionTests(unittest.TestCase):
+    """B06 "Reviewed test-only exceptions", end to end through ``main``."""
+
+    ALLOWLIST = "rust-allowlist.json"
+    ENTRY: ClassVar[dict[str, object]] = {
+        "reason": "test oracle",
+        "approved_by": "repository owner",
+        "scope": "test-only",
+        "allowed_in": {
+            "library/Cargo.toml": ["dev", "normal", "build"],
+            "harness/Cargo.toml": ["dev", "normal", "build"],
+        },
+    }
+    HARNESS = '[package]\nname = "harness"\npublish = false\n'
+    LIBRARY = '[package]\nname = "library"\n'
+    USES = '[dependencies]\noracle = "1"\n'
+
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name).resolve()
+        self.git("init", "-q")
+        self.write("library/Cargo.toml", self.LIBRARY)
+        self.write("harness/Cargo.toml", self.HARNESS)
+        self.write_allowlist([])
+        self.commit()
+
+    def git(self, *arguments: str) -> None:
+        subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+            + ["-c", "commit.gpgsign=false", *arguments],
+            cwd=self.root,
+            check=True,
+            capture_output=True,
+        )
+
+    def write(self, relative: str, text: str) -> None:
+        path = self.root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def write_allowlist(
+        self,
+        names: list[str],
+        exceptions: object = None,
+        **extra: object,
+    ) -> None:
+        document: dict[str, object] = {
+            "schema_version": 1,
+            "ecosystem": "cargo",
+            "allowed_dependency_names": names,
+            **extra,
+        }
+        if exceptions is not None:
+            document["test_only_exceptions"] = exceptions
+        self.write(self.ALLOWLIST, json.dumps(document))
+
+    def commit(self) -> None:
+        self.git("add", "-A")
+        self.git("commit", "-qm", "fixture")
+
+    def check(self) -> tuple[int, str]:
+        self.git("add", "-A")
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+            status = policy.main(
+                ["check", "--root", str(self.root), "--base-ref", "HEAD"]
+                + ["--allowlist", str(self.root / self.ALLOWLIST)]
+            )
+        return status, output.getvalue()
+
+    def approve(self) -> None:
+        self.write_allowlist(["oracle"], {"oracle": self.ENTRY})
+
+    def assert_passes(self) -> None:
+        status, output = self.check()
+        self.assertEqual(status, 0, output)
+
+    def assert_fails(self, *fragments: str) -> None:
+        status, output = self.check()
+        self.assertEqual(status, 1, output)
+        for fragment in fragments:
+            self.assertIn(fragment, output)
+
+    def test_dev_dependency_of_a_publishable_crate_passes(self) -> None:
+        self.approve()
+        self.write(
+            "library/Cargo.toml",
+            self.LIBRARY + '[dev-dependencies]\noracle = "1"\n'
+            "[target.'cfg(unix)'.dev-dependencies]\noracle = \"1\"\n",
+        )
+        self.assert_passes()
+
+    def test_any_table_of_an_unreached_unpublished_crate_passes(self) -> None:
+        self.approve()
+        self.write(
+            "harness/Cargo.toml",
+            self.HARNESS + self.USES + '[build-dependencies]\noracle = "1"\n',
+        )
+        self.assert_passes()
+
+    def test_normal_build_target_and_renamed_uses_by_a_library_fail(self) -> None:
+        self.approve()
+        for table, declaration in (
+            ("dependencies", 'oracle = "1"'),
+            ("build-dependencies", 'oracle = "1"'),
+            ("target.'cfg(unix)'.dependencies", 'oracle = "1"'),
+            ("dependencies", 'alias = { package = "oracle", version = "1" }'),
+            ("dependencies", 'oracle = { version = "1", optional = true }'),
+        ):
+            with self.subTest(table=table, declaration=declaration):
+                self.write(
+                    "library/Cargo.toml",
+                    f"{self.LIBRARY}[{table}]\n{declaration}\n",
+                )
+                self.assert_fails(
+                    "library/Cargo.toml: takes test-only crate oracle",
+                    "which ships",
+                )
+
+    def test_publish_must_be_literally_false(self) -> None:
+        self.approve()
+        for publish in ("", "publish = true\n", "publish = []\n",
+                        "publish.workspace = true\n"):
+            with self.subTest(publish=publish):
+                self.write("library/Cargo.toml", self.LIBRARY + publish + self.USES)
+                self.assert_fails("which ships")
+
+    def test_publishable_crate_reaching_through_path_dependencies_fails(self) -> None:
+        self.write("middle/Cargo.toml", self.HARNESS)
+        allowed_in = {
+            "harness/Cargo.toml": ["normal"],
+            "middle/Cargo.toml": ["normal"],
+        }
+        self.write_allowlist(
+            ["oracle"], {"oracle": {**self.ENTRY, "allowed_in": allowed_in}}
+        )
+        self.write("harness/Cargo.toml", self.HARNESS + self.USES)
+        self.write(
+            "middle/Cargo.toml",
+            '[package]\nname = "middle"\npublish = false\n'
+            '[dependencies]\nharness = { path = "../harness" }\n',
+        )
+        self.assert_passes()
+        for table in ("dependencies", "build-dependencies",
+                      "target.'cfg(unix)'.dependencies"):
+            with self.subTest(table=table):
+                self.write(
+                    "library/Cargo.toml",
+                    f'{self.LIBRARY}[{table}]\nmiddle = {{ path = "../middle" }}\n',
+                )
+                self.assert_fails(
+                    "harness/Cargo.toml: takes test-only crate oracle",
+                    "shipping crate library/Cargo.toml depends on",
+                )
+
+    def test_a_dev_dependency_edge_does_not_reach_a_crate(self) -> None:
+        self.approve()
+        self.write("harness/Cargo.toml", self.HARNESS + self.USES)
+        self.write(
+            "library/Cargo.toml",
+            self.LIBRARY + '[dev-dependencies]\nharness = { path = "../harness" }\n',
+        )
+        self.assert_passes()
+
+    def test_workspace_inherited_path_edge_is_followed(self) -> None:
+        self.approve()
+        self.write("harness/Cargo.toml", self.HARNESS + self.USES)
+        self.write(
+            "Cargo.toml",
+            '[workspace]\n[workspace.dependencies]\nharness = { path = "harness" }\n',
+        )
+        self.write(
+            "library/Cargo.toml",
+            self.LIBRARY + "[dependencies]\nharness = { workspace = true }\n",
+        )
+        self.assert_fails("shipping crate library/Cargo.toml depends on")
+
+    def test_blinding_constructs_fail(self) -> None:
+        self.approve()
+        self.write("library/Cargo.toml",
+                   self.LIBRARY + '[dev-dependencies]\noracle = "1"\n')
+        self.assert_passes()
+        for relative, text, message in (
+            ("Cargo.toml", '[workspace.dependencies]\noracle = "1"\n',
+             "in [workspace.dependencies]"),
+            ("Cargo.toml", '[patch.crates-io]\noracle = { path = "library" }\n',
+             "[patch] redirects"),
+            ("Cargo.toml", '[replace]\n', "[replace] redirects"),
+            (".cargo/config.toml", 'paths = ["library"]\n', "redirects crate sources"),
+            ("old/Cargo.toml", self.LIBRARY + '[build_dependencies]\noracle = "1"\n',
+             "legacy table build_dependencies"),
+        ):
+            with self.subTest(message=message):
+                self.write(relative, text)
+                self.assert_fails(message)
+                (self.root / relative).unlink()
+
+    def test_unpublished_native_libraries_ship(self) -> None:
+        self.approve()
+        for kind in ("cdylib", "dylib", "staticlib"):
+            with self.subTest(kind=kind):
+                self.write(
+                    "harness/Cargo.toml",
+                    f'{self.HARNESS}[lib]\ncrate-type = ["{kind}"]\n{self.USES}',
+                )
+                self.assert_fails("which ships")
+
+    def test_an_excepted_name_must_come_from_the_registry(self) -> None:
+        self.approve()
+        self.write("shim/Cargo.toml", '[package]\nname = "oracle"\npublish = false\n')
+        for source in (
+            'path = "../shim", version = "1"',
+            'git = "https://example.invalid/oracle"',
+            'version = "1", registry = "other"',
+            'version = "1", registry-index = "https://example.invalid/index"',
+        ):
+            for table in ("dependencies", "dev-dependencies"):
+                with self.subTest(source=source, table=table):
+                    self.write(
+                        "harness/Cargo.toml",
+                        f'{self.HARNESS}[{table}]\noracle = {{ {source} }}\n',
+                    )
+                    self.assert_fails("must come from crates.io")
+
+    def test_any_tracked_symlink_fails(self) -> None:
+        self.approve()
+        self.write("harness/Cargo.toml", self.HARNESS + self.USES)
+        self.assert_passes()
+        (self.root / "link").symlink_to("harness", target_is_directory=True)
+        self.assert_fails("link: tracked symlink")
+
+    def test_a_path_through_a_link_outside_the_repository_fails(self) -> None:
+        self.approve()
+        self.write("harness/Cargo.toml", self.HARNESS + self.USES)
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        base = Path(outside.name).resolve()
+        (base / "real" / "deeper").mkdir(parents=True)
+        (base / "link").symlink_to("real/deeper", target_is_directory=True)
+        # Textually `link/..` is `base`; followed, it is `base/real`. So Cargo
+        # sees the harness in the repository and resolve() sees nothing.
+        climb = os.path.relpath(self.root, base)
+        self.write(
+            "library/Cargo.toml",
+            f'{self.LIBRARY}[dependencies]\n'
+            f'harness = {{ path = "{base}/link/../{climb}/harness" }}\n',
+        )
+        self.assert_fails("goes through a symlink")
+
+    def grant(self, allowed_in: object) -> None:
+        self.write_allowlist(
+            ["oracle"], {"oracle": {**self.ENTRY, "allowed_in": allowed_in}}
+        )
+
+    def test_a_use_outside_allowed_in_fails(self) -> None:
+        self.grant({"harness/Cargo.toml": ["normal"]})
+        self.write("harness/Cargo.toml", self.HARNESS + self.USES)
+        self.assert_passes()
+        # Negative control: an otherwise test-only use in a crate not listed.
+        for table in ("dependencies", "dev-dependencies"):
+            with self.subTest(table=table):
+                self.write(
+                    "other/Cargo.toml",
+                    f'{self.HARNESS}[{table}]\noracle = "1"\n',
+                )
+                self.assert_fails(
+                    f"other/Cargo.toml: takes test-only crate oracle in [{table}]",
+                    "allowed_in does not grant",
+                )
+
+    def test_dependents_of_a_harness_need_their_own_grant(self) -> None:
+        self.grant({"harness/Cargo.toml": ["normal"]})
+        self.write("harness/Cargo.toml", self.HARNESS + self.USES)
+        edge = '[dependencies]\n{} = {{ path = "../{}" }}\n'
+        self.write("tool/Cargo.toml", self.HARNESS + edge.format("h", "harness"))
+        self.write("outer/Cargo.toml", self.HARNESS + edge.format("t", "tool"))
+        self.assert_fails(
+            "tool/Cargo.toml: links test-only crate oracle through harness",
+            "outer/Cargo.toml: links test-only crate oracle through tool",
+        )
+        self.grant(
+            {
+                "harness/Cargo.toml": ["normal"],
+                "tool/Cargo.toml": ["normal"],
+                "outer/Cargo.toml": ["normal"],
+            }
+        )
+        self.assert_passes()
+
+    def test_a_dev_edge_into_a_harness_needs_no_grant(self) -> None:
+        self.grant({"harness/Cargo.toml": ["normal"]})
+        self.write("harness/Cargo.toml", self.HARNESS + self.USES)
+        self.write(
+            "library/Cargo.toml",
+            self.LIBRARY + '[dev-dependencies]\nh = { path = "../harness" }\n',
+        )
+        self.assert_passes()
+
+    def test_allowed_in_grants_one_kind_of_table(self) -> None:
+        self.grant({"library/Cargo.toml": ["dev"]})
+        self.write(
+            "library/Cargo.toml",
+            self.LIBRARY + '[dev-dependencies]\noracle = "1"\n',
+        )
+        self.assert_passes()
+        for table in ("dependencies", "build-dependencies",
+                      "target.'cfg(unix)'.dependencies"):
+            with self.subTest(table=table):
+                self.write(
+                    "library/Cargo.toml", f'{self.LIBRARY}[{table}]\noracle = "1"\n'
+                )
+                self.assert_fails("allowed_in does not grant")
+        self.grant({"harness/Cargo.toml": ["normal"]})
+        (self.root / "library" / "Cargo.toml").write_text(self.LIBRARY, "utf-8")
+        self.write(
+            "harness/Cargo.toml", self.HARNESS + '[dev-dependencies]\noracle = "1"\n'
+        )
+        self.assert_fails("in [dev-dependencies], which its allowed_in")
+
+    def test_allowed_in_never_lets_a_crate_ship_it(self) -> None:
+        self.grant({"library/Cargo.toml": ["normal"]})
+        self.write("library/Cargo.toml", self.LIBRARY + self.USES)
+        self.assert_fails("which ships")
+
+    def test_allowed_in_must_name_tracked_crates(self) -> None:
+        self.write("virtual/Cargo.toml", "[workspace]\n")
+        for listed in ("absent/Cargo.toml", "harness", "virtual/Cargo.toml"):
+            with self.subTest(listed=listed):
+                self.grant({listed: ["dev"]})
+                self.assert_fails("which is not a tracked crate manifest")
+
+    def test_unapproved_growth_still_fails(self) -> None:
+        self.write("library/Cargo.toml",
+                   self.LIBRARY + '[dev-dependencies]\noracle = "1"\nother = "1"\n')
+        self.write_allowlist(["oracle", "other"], {"oracle": self.ENTRY})
+        self.assert_fails("may only shrink:\n  other")
+        self.write_allowlist(["oracle", "other"])
+        self.assert_fails("may only shrink:\n  oracle\n  other")
+
+    def test_malformed_exceptions_fail_closed(self) -> None:
+        self.write("harness/Cargo.toml", self.HARNESS + self.USES)
+        without_reason = {k: v for k, v in self.ENTRY.items() if k != "reason"}
+        for exceptions in (
+            [],
+            "oracle",
+            {"oracle": "yes"},
+            {"oracle": without_reason},
+            {"oracle": {**self.ENTRY, "extra": "x"}},
+            {"oracle": {**self.ENTRY, "reason": "  "}},
+            {"oracle": {**self.ENTRY, "approved_by": 1}},
+            {"oracle": {**self.ENTRY, "scope": "runtime"}},
+            {"oracle": {k: v for k, v in self.ENTRY.items() if k != "allowed_in"}},
+            *(
+                {"oracle": {**self.ENTRY, "allowed_in": allowed_in}}
+                for allowed_in in (
+                    {},
+                    [],
+                    ["harness/Cargo.toml"],
+                    {"harness/Cargo.toml": []},
+                    {"harness/Cargo.toml": "dev"},
+                    {"harness/Cargo.toml": ["test"]},
+                    {"harness/Cargo.toml": [1]},
+                    {"harness/Cargo.toml": [["dev"]]},
+                    {"harness/Cargo.toml": ["dev", "dev"]},
+                )
+            ),
+            {"oracle": self.ENTRY, "absent": self.ENTRY},
+        ):
+            with self.subTest(exceptions=exceptions):
+                self.write_allowlist(["oracle"], exceptions)
+                self.assert_fails("test_only_exceptions")
+
+    def test_unread_top_level_keys_fail(self) -> None:
+        self.write_allowlist([], approval_reasons={})
+        self.assert_fails("unknown keys: approval_reasons")
+
+    def test_an_exception_cannot_be_dropped_while_its_name_stays(self) -> None:
+        self.approve()
+        self.write("harness/Cargo.toml", self.HARNESS + self.USES)
+        self.commit()
+        self.assert_passes()
+        self.write_allowlist(["oracle"])
+        self.assert_fails("only together with its allowlist name:\n  oracle")
+
+    def test_shrinking_passes(self) -> None:
+        self.approve()
+        self.write("harness/Cargo.toml", self.HARNESS + self.USES)
+        self.commit()
+        (self.root / "harness" / "Cargo.toml").unlink()
+        self.write_allowlist([])
+        self.assert_passes()
+
+    def test_other_ecosystems_do_not_accept_exceptions(self) -> None:
+        with self.assertRaisesRegex(policy.PolicyError, "npm does not accept"):
+            policy.validate_exceptions({"test_only_exceptions": {}}, "x", "npm")
 
 
 class NpmManifestTests(unittest.TestCase):

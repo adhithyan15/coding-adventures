@@ -595,6 +595,76 @@ failure mode to design against.
 Once an ecosystem reaches zero, its Dependabot entry should be deleted from
 `.github/dependabot.yml` rather than left configured against nothing.
 
+## Reviewed test-only exceptions
+
+The set may only shrink, with one narrow exception: a dependency that exists to
+check our code and never ships. Today only Cargo accepts these.
+
+**What qualifies.** The repository owner has approved the name, and every use
+of it is test-only. It is recorded in the allowlist file, next to the names:
+
+```json
+"test_only_exceptions": {
+  "regex-syntax": {
+    "reason": "why we need it",
+    "approved_by": "repository owner",
+    "scope": "test-only",
+    "allowed_in": {
+      "code/packages/rust/safex-lang/Cargo.toml": ["dev"]
+    }
+  }
+}
+```
+
+Adding an entry needs the owner's explicit review in the PR. The checker cannot
+know who typed `approved_by`; it makes the claim visible, the review makes it
+true.
+
+**How the checker enforces it** (`third_party_dependency_policy.py`):
+
+- Against `--base-ref`, the allowlist may gain only names that have an entry.
+- An entry has exactly `reason`, `approved_by`, `scope` and `allowed_in`. The
+  first three are non-empty strings, with `scope` equal to `test-only`. Its name must be on the allowlist. Anything
+  else fails, as does an unknown top-level key.
+- An entry may be removed only together with its name. Otherwise a test-only
+  crate would quietly become an ordinary approved one.
+- `allowed_in` maps a crate's manifest path to the tables it may use: `dev`,
+  `normal`, `build`. It must be non-empty and every path must be a tracked
+  crate. A declaration of an excepted name anywhere else, or in a table not
+  granted, fails. Paths, not crate names, because a name can be reused.
+  So does a normal or build path dependency, direct or transitive, on a crate
+  that uses an excepted name outside its tests, unless the dependent has a
+  `normal` or `build` grant of its own.
+  Widening `allowed_in` widens the exception and needs the same owner review
+  as a new entry; the checker does not compare it with the base ref.
+- A grant is necessary, never sufficient. On every run, a declaration of an excepted name must be in
+  `dev-dependencies`, or in a crate that does not ship and that no shipping
+  crate reaches through normal or build path dependencies. A crate ships unless
+  it has a literal `publish = false` and builds no `cdylib`, `dylib` or
+  `staticlib`
+  (our language bindings are unpublished, and very much shipped).
+  Build-dependencies of such an unpublished crate count as allowed, like its
+  normal dependencies. Dev-dependency edges do not count as reaching a crate,
+  because they are not part of what a dependent ships.
+- An excepted name must be a plain crates.io dependency, in every table. Only
+  `version`, `features`, `default-features`, `optional` and `package` may
+  appear; any other key could put other code under an approved name.
+- What would blind that check also fails: any tracked symlink (Cargo and the
+  checker could disagree about where a path leads), an excepted name in
+  `[workspace.dependencies]`, `[patch]` or `[replace]`, a tracked
+  `.cargo/config` that redirects sources, and the legacy `dev_dependencies` /
+  `build_dependencies` spellings.
+
+`publish = false` means "not published to a registry", not "never run by a
+user". A program that ships as a binary can also carry it, which is why
+`allowed_in` names the harnesses one by one.
+
+**Approved.** For SafeX v1 (PR #22667) the owner approved two names:
+`regex-automata` (the benchmark baseline, a normal dependency of
+`safex-bench`) and `regex-syntax` (a dev-dependency of `safex-lang` as a test
+oracle; `safex-bench` may also take it as a normal dependency, for
+literal-prefix extraction).
+
 ## Decisions required
 
 These cannot be resolved from inside this spec.

@@ -75,8 +75,29 @@
     "zeroize",
     "zstd"
   ],
-  "approval_reasons": {
-    "regex-automata": "Benchmark baseline (PikeVM and lazy DFA) in safex-bench, an unpublished harness.",
-    "regex-syntax": "Dev-dependency of safex-lang: its tests use it as an oracle for the generated Unicode tables and the grammar's token patterns."
+  "test_only_exceptions": {
+    "regex-automata": {
+      "reason": "Benchmark baseline (PikeVM and lazy DFA) in safex-bench, an unpublished harness.",
+      "approved_by": "repository owner",
+      "scope": "test-only",
+      "allowed_in": {
+        "code/packages/rust/safex-bench/Cargo.toml": [
+          "normal"
+        ]
+      }
+    },
+    "regex-syntax": {
+      "reason": "Test oracle: safex-lang's tests check the generated Unicode tables and the grammar's token patterns against it. Also usable for literal-prefix extraction in safex-bench, an unpublished harness.",
+      "approved_by": "repository owner",
+      "scope": "test-only",
+      "allowed_in": {
+        "code/packages/rust/safex-lang/Cargo.toml": [
+          "dev"
+        ],
+        "code/packages/rust/safex-bench/Cargo.toml": [
+          "normal"
+        ]
+      }
+    }
   }
 }
