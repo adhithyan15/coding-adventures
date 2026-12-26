@@ -169,6 +169,8 @@ jobs:
       needs_mosaic_qt_runtime: ${{ steps.mosaic-qt-runtime.outputs.required }}
       needs_mosaic_flutter_runtime: ${{ steps.mosaic-flutter-runtime.outputs.required }}
       needs_mosaic_compose_runtime: ${{ steps.mosaic-compose-runtime.outputs.required }}
+      mosaic_capability_mode: ${{ steps.mosaic-capability.outputs.mode }}
+      mosaic_capability_crates: ${{ steps.mosaic-capability.outputs.crates }}
       diff_base: ${{ steps.diff-base.outputs.base }}
       is_main: ${{ steps.detect-main.outputs.is_main }}
       full_build: ${{ steps.detect-main.outputs.full_build }}
@@ -658,6 +660,31 @@ jobs:
             build-plan.json \
             --repo-root . \
             --diff-base "${{ steps.diff-base.outputs.base }}" >> "$GITHUB_OUTPUT"
+
+      # CI-S18: which crates the capability gate must look at, taken from the
+      # changed files. A full build of main reconciles all of them. No cargo
+      # here.
+      - name: Select Mosaic capability checks
+        id: mosaic-capability
+        shell: bash
+        env:
+          DIFF_BASE: ${{ steps.diff-base.outputs.base }}
+          RECONCILE: ${{ steps.detect-main.outputs.full_build == 'true' && steps.detect-main.outputs.is_main == 'true' }}
+        run: |
+          set -euo pipefail
+          extra=()
+          if [ "$RECONCILE" = "true" ]; then extra=(--reconcile); fi
+          verdict="$(python3 -I code/scripts/mosaic_capability_policy.py select \
+            --diff-base="$DIFF_BASE" "${extra[@]}")"
+          # A missing verdict would skip the gate and read as green, and an
+          # extra line would override one already written. Exactly two lines.
+          mapfile -t lines <<< "$verdict"
+          mode_line='^mode=(none|crates|setcheck|full|reconcile)$'
+          crates_line='^crates=[A-Za-z0-9_./ -]*$'
+          test "${#lines[@]}" -eq 2
+          [[ "${lines[0]}" =~ $mode_line ]]
+          [[ "${lines[1]}" =~ $crates_line ]]
+          printf '%s\n' "${lines[@]}" >> "$GITHUB_OUTPUT"
 
       - name: Detect Mosaic Compose runtime acceptance
         id: mosaic-compose-runtime
@@ -1453,6 +1480,35 @@ jobs:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           TREE_REV: ${{ github.sha }}
         run: python3 code/scripts/vos_results_guard.py --base "$PR_BASE_SHA" --head "$PR_HEAD_SHA" --tree-rev "$TREE_REV"
+
+      # CI-S18 (#22274): runs only for affected Mosaic crates, or on a full
+      # build of main. Otherwise it shows as skipped, which is not a pass; the
+      # selector in `detect` prints why.
+      - name: Mosaic capability gate
+        if: needs.detect.outputs.mosaic_capability_mode != 'none'
+        env:
+          MODE: ${{ needs.detect.outputs.mosaic_capability_mode }}
+          CRATES: ${{ needs.detect.outputs.mosaic_capability_crates }}
+        run: |
+          set -euo pipefail
+          gate=code/scripts/mosaic_capability_policy.py
+          case "$MODE" in
+            crates)
+              # One argument: the gate splits it, so the shell never does.
+              python3 -I "$gate" check --crates="$CRATES" --base-ref origin/main ;;
+            setcheck)
+              # cargo recomputes the set; only what disagrees is analysed.
+              python3 -I "$gate" check --setcheck --crates="$CRATES" --base-ref origin/main ;;
+            full)
+              python3 -I "$gate" check --base-ref origin/main
+              python3 -I -m unittest discover -s code/scripts/tests -p 'test_mosaic_capability_policy.py' ;;
+            reconcile)
+              python3 -I "$gate" check --reconcile
+              python3 -I -m unittest discover -s code/scripts/tests -p 'test_mosaic_capability_policy.py' ;;
+            *)
+              echo "::error::the Mosaic capability selector gave no verdict ('$MODE')"
+              exit 1 ;;
+          esac
 
       - name: Verify repo-wide metadata contracts
         run: |

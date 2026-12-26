@@ -1,0 +1,7 @@
+{
+  "findings": {
+    "CAP001:thread:spawn:*": 9
+  },
+  "capabilities": [],
+  "exceptions": []
+}

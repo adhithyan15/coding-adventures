@@ -172,6 +172,28 @@ fn package_names_are_validated() {
     }
 }
 
+/// A Rust crate under `code/packages/wasm/` is `wasm/<name>` in the schema and
+/// in its manifest.  Refusing it meant those manifests never loaded (#22274).
+#[test]
+fn wasm_wrapper_package_names_load() {
+    for good in ["wasm/mosaic-lexer", "wasm/a_b1"] {
+        let json = with_tail(&format!(r#""version": 1, "package": "{good}""#));
+        assert_eq!(load(&json).unwrap().package, good);
+    }
+    for bad in [
+        "wasm/",
+        "wasm",
+        "Wasm/x",
+        "wasm/Foo",
+        "wasm/a/b",
+        "wasm/rust/x",
+        "rustwasm/x",
+    ] {
+        let json = with_tail(&format!(r#""version": 1, "package": "{bad}""#));
+        assert!(load(&json).is_err(), "package '{bad}' must be rejected");
+    }
+}
+
 fn cap(c: &str, a: &str, t: &str, j: &str) -> String {
     format!(
         r#"{{"version": 1, "package": "rust/x", "justification": "Valid justification text.",

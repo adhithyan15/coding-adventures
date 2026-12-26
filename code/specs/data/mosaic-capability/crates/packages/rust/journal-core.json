@@ -1,0 +1,7 @@
+{
+  "findings": {
+    "CAP003:#[$..]": 1
+  },
+  "capabilities": [],
+  "exceptions": []
+}

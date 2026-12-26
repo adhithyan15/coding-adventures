@@ -1,0 +1,9 @@
+{
+  "findings": {
+    "CAP003:$..::..": 15,
+    "CAP003:$kw ..": 4,
+    "CAP003:$t ident / $a $b": 2
+  },
+  "capabilities": [],
+  "exceptions": []
+}
