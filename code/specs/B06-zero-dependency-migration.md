@@ -482,6 +482,144 @@ the thinner bindings; `wgpu` and `rusqlite` cannot reasonably be hand-rolled.
 **Recommendation: accept these**, and record them in an explicit allowlist so
 they are a deliberate exception rather than drift.
 
+## What the gate blocks: only what ships (revised 2026-12-26)
+
+The repository owner changed the rule. In their words:
+
+> "You should update the dependency check from blocking all dependencies to
+> dependencies that have to ship to customers. Test only dependencies
+> especially reference dependencies should be totally fine."
+
+A **reference dependency** is an independent, widely used implementation that
+our tests compare ours against (differential testing): a reference image
+decoder next to our JPEG decoder, a reference compressor next to our own. It
+is the cheapest way to find the bugs our own tests share assumptions with, and
+it never reaches a customer. The old gate made adding one as hard as adding a
+runtime dependency. It no longer does.
+
+The rule:
+
+1. A third-party name is **shipping** if *any* declaration of it, anywhere in
+   the repository, is not positively recognised as test scope. Shipping names
+   must be on the allowlist, which is still shrink-only.
+2. A name is **test-only** if *every* declaration of it is positively
+   recognised as test scope. Test-only names need no allowlist entry and no
+   owner review.
+3. Unrecognised means shipping. A syntax, table or configuration the checker
+   does not understand is never a reason to exempt.
+4. An allowlist entry is stale only when its name is declared nowhere at all.
+
+This does not change the measured fact above that test tooling is where the
+advisories came from. Lockfiles stay pinned, pin and lock checks and advisory
+alerts apply to test-only dependencies exactly as before, and B06b's ratchet
+on legacy JavaScript test tooling is untouched.
+
+### What counts as test scope
+
+| Ecosystem | Test scope (exempt) | Ships (gated) |
+|---|---|---|
+| Cargo | `[dev-dependencies]` (also target-scoped); every table of a marker crate | `[dependencies]` including optional ones, `[build-dependencies]`, `[workspace.dependencies]`, and their target-scoped forms |
+| npm | `devDependencies` that pass the leak checks below | `dependencies`, `peerDependencies`, `optionalDependencies`, anything named in `bundleDependencies`/`bundledDependencies`, a `devDependencies` name that fails a leak check |
+| Python | `dependency-groups` and `optional-dependencies` named `dev`, `test`, `tests` or `testing` | `project.dependencies`, `build-system.requires`, every other extra and group, a test group that a shipping group or requirement pulls in |
+| Ruby | `add_development_dependency` in a gemspec | `add_dependency`, `add_runtime_dependency`, every `gem` line in a `Gemfile` |
+| Elixir | a dependency with `only:` naming only `:test` and/or `:dev` | everything else |
+| Maven/Gradle | `testImplementation`, `testCompileOnly`, `testRuntimeOnly`, `testAnnotationProcessor` | every other configuration, plugins, the Gradle distribution, unused catalog entries |
+| Go | none: `go.mod` does not separate test requirements and the checker does not parse Go imports | every `require` |
+| npm, Python, Go and Elixir *tool* installs | none: a command line does not say whether a tool writes into an artifact | every installed tool |
+
+`build-dependencies` and `build-system.requires` ship: they run while the
+artifact is built and can write anything into it.
+
+### Guards against smuggling a runtime dependency
+
+**Cargo marker crate.** A crate that exists only to test others, such as an
+adapter around a reference implementation, needs its *normal* dependencies
+exempted. It declares both:
+
+```toml
+[package]
+publish = false
+
+[package.metadata.coding-adventures]
+ships = false
+```
+
+The checker verifies the claim and fails the build if any of these is false:
+
+- `publish = false` is literally present, and `ships` is a boolean;
+- the crate is not under `code/programs/`, builds no binary (`[[bin]]`,
+  `src/main.rs`, `src/bin/`) and no `proc-macro`, `cdylib`, `staticlib` or
+  `dylib`, so nothing but Cargo can consume it;
+- no crate without the marker reaches it by a `path` through a
+  `[dependencies]`, `[build-dependencies]` or `[workspace.dependencies]` table,
+  optional and feature-gated edges included (`[dev-dependencies]` edges are the
+  intended use);
+- no `[patch]` or `[replace]` entry points at it, and no tracked Cargo config
+  file contains `paths`, `patch` or `source` while a marker crate exists.
+
+Registry requirements cannot reach a marker crate, because it is never
+published. A git or registry requirement with its name is an ordinary
+third-party name and is gated. The deprecated `dev_dependencies` and
+`build_dependencies` spellings, which the gate did not read before, are now
+read.
+
+Declare a test-only dependency directly. One declared in
+`[workspace.dependencies]` is gated.
+
+**npm.** `devDependencies` also holds build tools and bundled libraries, which
+do ship. A dev name is gated, not exempt, if:
+
+- any tracked non-test source file anywhere in the repository quotes it (or a
+  subpath) as an import specifier; or
+- a package script other than a test or coverage script mentions its name or
+  one of the binaries its lockfile says it provides; or
+- a package that declares it has non-test source importing from a `test`,
+  `tests` or `__tests__` directory.
+
+Test files are those under `test/`, `tests/` or `__tests__/`, or named
+`*.test.*`, `*.spec.*`, `vitest.config.*`, `jest.config.*` or
+`playwright.config.*`.
+
+**Python.** An extra requested by a shipping requirement on an in-repository
+project (`coding-adventures-x[test]`) makes that project's extra ship. So does
+`include-group` from a group that is not a test group.
+
+**Maven.** A script that could widen a test classpath into a shipped one
+(`sourceSets`, `extendsFrom`, `configurations`, or a `Classpath` reference)
+gets no exemption.
+
+### Test-only dependencies are still recorded
+
+Exempt does not mean invisible. Each test-only name that is not on the
+allowlist has one record file,
+`code/specs/data/third-party-dependencies/test-only/<ecosystem>/<slug>.json`
+(`/` and `:` in the name become `__`):
+
+```json
+{
+  "schema_version": 1,
+  "ecosystem": "cargo",
+  "name": "image",
+  "version": "0.25.5",
+  "source": "https://crates.io/crates/image",
+  "license": "MIT OR Apache-2.0"
+}
+```
+
+The checker requires the record, requires every field to be non-empty, and
+rejects a record whose name is no longer test-only. It does not verify the
+licence or compare the version with a lockfile; those fields are for readers
+and reviewers. One file per name keeps concurrent changes from conflicting.
+The `inventory` command lists test-only names separately.
+
+### Known limits
+
+The gate reads manifests and quoted import specifiers. It does not detect a
+computed import (`require("a" + "b")`), a release script that copies files out
+of `node_modules`, a Python application bundled together with its installed dev
+group, or a third-party crate's own transitive dependencies (which it never
+listed). Reviewers own those.
+
 ## Sequencing
 
 **Phase 0 — Freeze.** Before removing anything, stop the set from growing. Add
@@ -535,7 +673,8 @@ reviewable:
   are parsed without executing Gradle; dynamic coordinates are rejected and
   in-repo `com.codingadventures` builds are local (B06a slice 1).
 
-Each slice rejects both additions and stale allowlist entries. The second rule
+Each slice rejects both additions of shipping names and stale allowlist
+entries (see "What the gate blocks: only what ships"). The second rule
 turns "may only shrink" into an executable guarantee: when the final use of a
 dependency disappears, its name must leave the allowlist in the same change.
 The lockfile-link rule recognizes only the recorded local source edge; it does
@@ -582,7 +721,7 @@ be written once and applied to every ecosystem:
 ```
 for each manifest in the repo:
     declared = third-party dependency names in that manifest
-    unknown  = declared - ALLOWLIST
+    unknown  = declared - TEST_ONLY - ALLOWLIST
     if unknown: fail, naming the manifest and the dependency
 ```
 
