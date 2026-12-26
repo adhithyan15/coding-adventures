@@ -541,6 +541,13 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     newestFirst: true,
   },
   {
+    // One released `## [0.1.0]` section. Sharded before adding the
+    // allocation-budget entry (UI92 T0).
+    path: "code/packages/rust/mosaic-lexer/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
     // 196 top-level bullets; the last 8 commits each insert one at line 8,
     // under `## Unreleased` and above the frozen `### Added` / `### Fixed`
     // groups. 15 touches.
