@@ -18,3 +18,4 @@
 ### Removed
 
 - A first-byte table in the LZW decoder that was written and never read.
+
