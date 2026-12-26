@@ -7,3 +7,4 @@
 - A blank letter cannot start or end a name.
 - `cargo check` reports an invalid authored literal.
 - `rename` refuses a container or decorative image with `TreeError::NoName`.
+- `BUILD` runs the capability analyzer before the tests.
