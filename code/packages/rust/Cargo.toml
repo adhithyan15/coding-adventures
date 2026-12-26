@@ -315,6 +315,7 @@ members = [
     "json-value",
     "jvm-class-file",
     "jvm-simulator",
+    "llvm-ir-machine",
     "lexer",
     "source-preprocessor",
     "language-core",

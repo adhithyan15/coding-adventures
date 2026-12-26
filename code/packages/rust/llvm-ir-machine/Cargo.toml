@@ -1,0 +1,15 @@
+[package]
+name = "llvm-ir-machine"
+version = "0.1.0"
+edition = "2021"
+description = "Strict in-repo machine for the textual LLVM IR the LLVM back end ships: parser, checker, interpreter (LANG110)"
+
+# Deliberately empty (LANG110 SM20): the machine shares no code with the back
+# end it checks.
+[dependencies]
+
+# Test-only (tests/independence.rs lists them): the counting allocator behind
+# tests/memory.rs, and the hash behind tests/shim_digest.rs.
+[dev-dependencies]
+coding_adventures_sha256 = { path = "../sha256" }
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
