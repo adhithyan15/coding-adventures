@@ -1272,12 +1272,19 @@ needed from Ingot-80 on, **not** by the first MCUs.
   as the netlist's reference does at those events, and is equivalent to it in Yosys; its gold
   model is derived from the netlist, so it is evidence about the writer, not about intent.
   Neither is a receipt row.
-* **Assumption ids** (no new id is proposed): `gate.sequential.ideal-dff`;
+* **Assumption ids** (`gate.sequential.ideal-dff` is in the signed catalogue; every other id
+  here is only **proposed**, in `ingot4-ids.proposed.json`): `gate.sequential.ideal-dff`;
   `gate.cdc.async-input-synchronised`, which carries the **metastability margin** of a release that
   is not timed to the clock (its proposed statement names `input-sync` only; widening that text to
   `reset-sync` is left to the owner's review of the proposed ids);
   `gate.reset.async-controls-state-independent`; `gate.reset.single-clock` (the `reset` row).
-  Metastability is assumed, never claimed.
+  Metastability is assumed, never claimed.  `gate.reset.recovery-removal-met` carries the
+  **recovery and removal times** of the reset pins.  It was added after the branch's security
+  review: B9 first said that nothing was claimed about them and named no id.
+* **One definition per module name.**  `reset_sync_module` reuses an existing `reset_sync_s<n>`
+  only if its body is equal to the one the brick builds; otherwise the builder records
+  `BuildError::ModuleExists`.  This needs the accessor `NetlistBuilder::module` in
+  `hnl-builder`.  Also added after the security review.
 * **Structural check.** `brick-proofs` `kit::check_reset_synchroniser` runs inside `prove`:
   exactly `stages` flops, each `DFF_R` on `clk` with reset `rst_in` (assert reaches every flop);
   `rst_in` read by the reset pins only; first `D` is 1, each later `D` is the previous `Q`, each
