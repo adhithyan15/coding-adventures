@@ -86,11 +86,12 @@ println!("{}", out.part_map_json);
   `ErrorKind::InvalidPrimitiveUsage`, reported once per prop with its count
   (UI29 §3.1, #22424).
 
-### `echo_component_name`
+### `echo_mismatched_names`
 
-A component name made safe to repeat in an error message: control, format and
-quote characters are escaped, and it is cut after `ECHOED_NAME_CHARS` (80)
-characters with `…`. The backend emitters use it for their
+The two names of a component-name mismatch, made safe to repeat in an error:
+non-ASCII, control, quote and backslash characters are escaped, each name is cut
+after `ECHOED_NAME_CHARS` (80) characters with `…(+N chars)`, and two names that
+differ never echo alike. The backend emitters use it for their
 `ComponentNameMismatch` errors.
 
 ## Running tests

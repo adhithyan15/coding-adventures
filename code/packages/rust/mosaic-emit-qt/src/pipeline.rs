@@ -4475,9 +4475,13 @@ fn emit_root(
     // specific layout variant (UI23 §4); we therefore only validate
     // interface vs. layout here.
     if interface.component != layout.component_name {
+        let (mosmodel, moslayout) = moslayout_compiler::echo_mismatched_names(
+            &interface.component,
+            &layout.component_name,
+        );
         return Err(PipelineEmitError::ComponentNameMismatch {
-            mosmodel: moslayout_compiler::echo_component_name(&interface.component),
-            moslayout: moslayout_compiler::echo_component_name(&layout.component_name),
+            mosmodel,
+            moslayout,
         });
     }
 

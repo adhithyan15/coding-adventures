@@ -909,10 +909,12 @@ pub fn render_scene_from_pipeline_with_slot_values(
     height: f64,
 ) -> Result<PaintScene, String> {
     if interface.component != layout.component_name {
+        let (mosmodel, moslayout) = moslayout_compiler::echo_mismatched_names(
+            &interface.component,
+            &layout.component_name,
+        );
         return Err(format!(
-            "component name mismatch: mosmodel says '{}', moslayout says '{}'",
-            moslayout_compiler::echo_component_name(&interface.component),
-            moslayout_compiler::echo_component_name(&layout.component_name)
+            "component name mismatch: mosmodel says '{mosmodel}', moslayout says '{moslayout}'"
         ));
     }
 

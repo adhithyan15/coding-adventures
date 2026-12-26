@@ -515,9 +515,13 @@ pub fn from_pipeline(
     //    `component_name` is allowed to differ when the style targets a
     //    specific layout variant (UI23 §4).
     if interface.component != layout.component_name {
+        let (mosmodel, moslayout) = moslayout_compiler::echo_mismatched_names(
+            &interface.component,
+            &layout.component_name,
+        );
         return Err(PipelineEmitError::ComponentNameMismatch {
-            mosmodel: moslayout_compiler::echo_component_name(&interface.component),
-            moslayout: moslayout_compiler::echo_component_name(&layout.component_name),
+            mosmodel,
+            moslayout,
         });
     }
     // 1a. The layout choices a project shell switches between (UI48
@@ -849,9 +853,13 @@ pub fn from_pipeline_variant(
     options: &EmitOptions,
 ) -> Result<XamlEmitResult, PipelineEmitError> {
     if interface.component != layout.component_name {
+        let (mosmodel, moslayout) = moslayout_compiler::echo_mismatched_names(
+            &interface.component,
+            &layout.component_name,
+        );
         return Err(PipelineEmitError::ComponentNameMismatch {
-            mosmodel: moslayout_compiler::echo_component_name(&interface.component),
-            moslayout: moslayout_compiler::echo_component_name(&layout.component_name),
+            mosmodel,
+            moslayout,
         });
     }
     let component = &interface.component;

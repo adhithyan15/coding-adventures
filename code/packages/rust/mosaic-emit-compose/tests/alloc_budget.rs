@@ -65,7 +65,7 @@ fn a_name_mismatch_is_refused_without_emitting() {
         output,
         Err(PipelineEmitError::ComponentNameMismatch { .. })
     ));
-    // Measured 16 bytes on Linux x86-64, rustc 1.100.
+    // Measured 9 bytes on Linux x86-64, rustc 1.100.
     assert!(bytes <= 64, "{bytes} bytes");
 }
 
