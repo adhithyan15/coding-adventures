@@ -380,8 +380,8 @@ impl Vector {
     /// | `event`                  | `Core`                                  |
     /// | neither (or none at all) | `Ui` for a component, `Core` for an app |
     ///
-    /// The parser refuses a vector with both kinds; one built by hand counts as
-    /// `Ui`, and its event steps then keep it from passing.
+    /// The parser refuses a vector with both kinds. One built in code counts as
+    /// `Ui` here, and the runner refuses it as `NotLive(MixedClasses)`.
     pub fn class(&self) -> Class {
         let has = |wanted: fn(&Step) -> bool| self.steps.iter().any(wanted);
         if has(Step::needs_ui) {
@@ -391,6 +391,14 @@ impl Vector {
         } else {
             Class::Ui
         }
+    }
+
+    /// The index of the first step that makes this vector a mixture of the two
+    /// kinds, if it is one. The parser and the runner both use this check.
+    pub(crate) fn mixed_at(&self) -> Option<usize> {
+        let core = self.steps.iter().position(Step::needs_core)?;
+        let ui = self.steps.iter().position(Step::needs_ui)?;
+        Some(core.max(ui))
     }
 
     /// Whether this vector must be run in `mode`.

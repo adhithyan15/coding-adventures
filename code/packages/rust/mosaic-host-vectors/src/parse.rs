@@ -369,13 +369,6 @@ fn vector(value: &JsonValue) -> Result<Vector, ParseError> {
             return fail(&format!("$.steps[{index}]"), ErrorKind::Contradiction);
         }
     }
-    if let (Some(event), Some(ui)) = (
-        steps.iter().position(Step::needs_core),
-        steps.iter().position(Step::needs_ui),
-    ) {
-        let second = event.max(ui);
-        return fail(&format!("$.steps[{second}]"), ErrorKind::MixedClasses);
-    }
     let vector = Vector {
         name: top.name("vector", vector_name)?,
         profiles: profiles(top.list("profiles", MAX_ITEMS)?)?,
@@ -386,6 +379,9 @@ fn vector(value: &JsonValue) -> Result<Vector, ParseError> {
         drive,
         origin: origin(top.string("origin")?)?,
     };
+    if let Some(second) = vector.mixed_at() {
+        return fail(&format!("$.steps[{second}]"), ErrorKind::MixedClasses);
+    }
     // `drive` chooses between input and the agent, so on a core vector it
     // could only be read as coverage the vector does not give.
     if vector.class() == Class::Core && vector.drive != Drive::Both {

@@ -1297,7 +1297,8 @@ above leaves open, made narrowly:
   a **UI vector**: it requires input and agent, and `core` is not run. A vector
   whose steps include `event` is a **core vector**: it requires `core` only,
   which hands events straight to the app core. Mixing the two kinds is refused
-  when the file is parsed. A vector with only `advance` or `lifecycle` steps,
+  when the file is parsed, and a runner given such a vector built in code reports
+  it `not-live` without calling a driver. A vector with only `advance` or `lifecycle` steps,
   or none, is a UI vector for a component fixture and a core vector for an app.
 - `core` is not input and not an agent (rule F11) and is not a value of
   `drive`; a core vector may not set `drive` to `input` or `agent`. Every

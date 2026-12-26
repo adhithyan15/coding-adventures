@@ -369,7 +369,7 @@
 //!         NotLive::NoDriver => {}
 //!         NotLive::Unavailable => {}
 //!         NotLive::Unsupported => {}
-//!         NotLive::StepNotInMode => {}
+//!         NotLive::MixedClasses => {}
 //!     }
 //! }
 //! ```
@@ -382,7 +382,7 @@
 //!         NotLive::NoDriver => {}
 //!         NotLive::Unavailable => {}
 //!         NotLive::Unsupported => {}
-//!         NotLive::StepNotInMode => {}
+//!         NotLive::MixedClasses => {}
 //!         _ => {}
 //!     }
 //! }

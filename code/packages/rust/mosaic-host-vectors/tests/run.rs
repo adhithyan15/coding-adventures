@@ -508,21 +508,31 @@ fn a_core_vector_needs_the_core_only_and_says_it_is_core() {
 }
 
 #[test]
-fn a_hand_built_mixture_never_passes() {
-    let mut vector = parse(APP.as_bytes()).unwrap();
-    vector.steps.push(Step::Back);
-    let (report, starts) = three(&vector, |_| {});
-    assert_eq!(report.class, Class::Ui);
-    let not_live = Status::NotLive(NotLive::StepNotInMode);
-    assert_eq!(report.status, not_live);
-    assert_eq!(starts, [0, 0, 0]);
-    // Nor does `core` do a UI step.
-    vector.steps = vec![Step::Back];
-    vector.fixture = Fixture::App {
-        app: "a".into(),
-        state: json("{}"),
-    };
-    assert!(!vector.requires(DriveMode::Core));
+fn a_hand_built_mixture_is_refused_by_name_and_no_driver_is_started() {
+    // The parser refuses this file, so only code can build it.
+    let event = parse(APP.as_bytes()).unwrap().steps[0].clone();
+    let act = full()
+        .steps
+        .into_iter()
+        .find(|s| matches!(s, Step::Act { .. }))
+        .unwrap();
+    for steps in [
+        vec![event.clone(), Step::Back],
+        vec![Step::Back, event.clone()],
+        vec![event.clone(), act],
+    ] {
+        let mut vector = parse(APP.as_bytes()).unwrap();
+        vector.steps = steps;
+        let (report, starts) = three(&vector, |_| {});
+        let mixed = Status::NotLive(NotLive::MixedClasses);
+        assert_eq!(report.status, mixed);
+        assert_eq!((report.input, report.agent), (Some(mixed), Some(mixed)));
+        assert_eq!(report.standing(), Standing::NotLive);
+        assert_eq!(starts, [0, 0, 0]);
+        // A profile the vector does not name does not hide the mistake.
+        vector.profiles = Profiles::Only(vec![Profile::Macos]);
+        assert_eq!(three(&vector, |_| {}).0.status, mixed);
+    }
 }
 
 #[test]

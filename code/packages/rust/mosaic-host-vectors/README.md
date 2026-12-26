@@ -97,7 +97,8 @@ A vector with both `event` and `act`/`back` is refused (`MixedClasses`).
 | `agent` | the agent surface | `Agent` |
 
 A vector passes only if every mode it needs ran and agreed. A missing or stub
-driver, or a step the mode cannot apply, gives `NotLive`, never `Pass`.
+driver gives `NotLive`, never `Pass`. A `Vector` built in code that mixes the
+two kinds of step is `NotLive(MixedClasses)` and no driver is called.
 
 `Report.class` says which kind passed. **A core pass is never input or agent
 coverage.** Rank results with `Report::standing()`, which reads
