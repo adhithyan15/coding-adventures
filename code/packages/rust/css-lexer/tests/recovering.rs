@@ -31,7 +31,7 @@ fn odd(source: &str) -> Vec<(String, String)> {
 
 #[test]
 fn a_code_point_no_token_matches_is_a_delim() {
-    for stray in ["$", "`", "<", "?", "^", "#", "@", "\u{0}", "\u{7f}"] {
+    for stray in ["$", "`", "%", "?", "^", "#", "@", "\u{0}", "\u{7f}"] {
         let source = format!("a{stray} b");
         assert_eq!(odd(&source), [(DELIM.into(), stray.into())], "{stray:?}");
         assert!(try_tokenize_css(&source).is_err(), "{stray:?}");

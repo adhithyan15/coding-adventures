@@ -3866,7 +3866,16 @@ fn collect_direct_declarations(node: &GrammarASTNode, declarations: &mut Vec<Dec
     if node.rule_name == "declaration" {
         let property = descendant_named_node(node, "property")
             .and_then(|property| descendant_tokens(property).first().map(|name| property_name(name)));
-        let value = descendant_named_node(node, "value_list").map(descendant_css_value_tokens);
+        // Only a custom property may be declared empty, and empty is a value:
+        // `var(--x)` then stands for nothing instead of taking its fallback.
+        let value = descendant_named_node(node, "value_list")
+            .map(descendant_css_value_tokens)
+            .or_else(|| {
+                property
+                    .as_deref()
+                    .is_some_and(|property| property.starts_with("--"))
+                    .then(Vec::new)
+            });
         let value = value.filter(|value| value.len() <= MAX_VALUE_TOKENS);
         if let (Some(property), Some(value)) = (property, value) {
             declarations.push(Declaration {

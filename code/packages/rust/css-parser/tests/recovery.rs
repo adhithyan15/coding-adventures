@@ -74,15 +74,15 @@ fn a_bad_construct_is_dropped_alone() {
         ("a{--x:{y:z};e:f}", "a{e:f}"),
         // Nested rules and at-rules.
         ("a{% {x:y} e:f}", "a{e:f}"),
-        ("a{@media <{x:y} e:f}", "a{e:f}"),
-        ("a{@media <;e:f}", "a{e:f}"),
+        ("a{@media ^{x:y} e:f}", "a{e:f}"),
+        ("a{@media ^;e:f}", "a{e:f}"),
         // Rules.
         ("% {x:y}", ""),
         ("a..b{x:y}", ""),
         ("a,{x:y}", ""),
         ("{x:y}", ""),
-        ("@media <{a{b:c}}", ""),
-        ("@import <;", ""),
+        ("@media ^{a{b:c}}", ""),
+        ("@import ^;", ""),
     ] {
         let source = format!("{broken}p{{c:d}}");
         let sheet = parse(&source);
@@ -144,7 +144,7 @@ fn html_comment_delimiters_are_skipped_between_rules() {
 
 #[test]
 fn dropped_constructs_are_reported_by_kind_and_place() {
-    let sheet = parse("a{\n b:$;}\n% {}\n@media <{}");
+    let sheet = parse("a{\n b:$;}\n% {}\n@media ^{}");
     let found: Vec<_> = sheet
         .dropped
         .iter()
@@ -394,6 +394,8 @@ fn cwe_674_hostile_nesting_is_dropped_on_a_one_mebibyte_stack() {
                 ("@media{", "a{c:d}", "}"),
                 ("a{w:", "1", "}"),
                 ("a{w:f(", "1", ")}"),
+                ("a{w:calc((", "1", "))"),
+                ("::a(", "a", ")"),
                 ("a{w:", "1", ""),
                 (":not(", "a", ")"),
                 ("@supports (", "a:1", ")"),

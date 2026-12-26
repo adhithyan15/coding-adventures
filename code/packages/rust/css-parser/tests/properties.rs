@@ -273,17 +273,19 @@ fn cwe_400_over_limit_stylesheets_are_refused_whole() {
 /// counts grammar rules, so each shape gets its own number of levels.
 #[test]
 fn cwe_674_the_depth_limit_is_exact_for_every_shape() {
-    let shapes: [(&str, &str, &str, &str, usize); 5] = [
+    let shapes: [(&str, &str, &str, &str, usize); 6] = [
         ("", ".a{", "color:red", "}", 24),
         ("", "@media{", "a{color:red}", "}", 29),
         ("@supports ", "(", "a:1", ")", 41),
         ("a{width:", "calc(", "1", ")", 58),
         ("", ":not(", "a", ")", 60),
+        ("a{width:calc(", "(", "1", ")", 57),
     ];
     for (prefix, open, middle, close, limit) in shapes {
         for levels in [limit - 1, limit, limit + 1] {
             let suffix = match prefix {
                 "a{width:" => "}",
+                "a{width:calc(" => ")}",
                 "@supports " => "{a{color:red}}",
                 _ if open == ":not(" => "{color:red}",
                 _ => "",

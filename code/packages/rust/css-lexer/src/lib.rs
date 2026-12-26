@@ -382,6 +382,7 @@ mod tests {
         "FUNCTION",
         "CDO",
         "CDC",
+        "LESS",
         "UNICODE_RANGE",
         "CUSTOM_PROPERTY",
         "IDENT",

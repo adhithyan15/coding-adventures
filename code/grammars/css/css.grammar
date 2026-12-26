@@ -66,7 +66,7 @@ at_prelude_token = IDENT | STRING | NUMBER | DIMENSION | PERCENTAGE
                  | function_in_prelude | paren_block
                  | COLON | COMMA | SLASH | DOT | STAR | PLUS | MINUS
                  | GREATER | TILDE | PIPE | EQUALS | AMPERSAND
-                 | CDO | CDC ;
+                 | LESS | URL_TOKEN | CDO | CDC ;
 
 # Functions and parenthesized groups in preludes can contain nested tokens.
 function_in_prelude = FUNCTION at_prelude_tokens RPAREN ;
@@ -105,7 +105,14 @@ selector_list = complex_selector { COMMA complex_selector } ;
 # combinator optional between compound selectors. It cannot see the space
 # itself, so `.a .b` matches as ONE compound here; the Rust parser splits
 # compounds at source gaps after parsing (specs/16-css-parser.md).
-complex_selector = compound_selector { [ combinator ] compound_selector } ;
+#
+# A percentage is a selector only inside @keyframes (`0%`, `50%, 75%`). The
+# grammar does not know which at-rule it is in, so it stands alone here, where
+# no selector matcher can read it as part of an element selector.
+complex_selector = compound_selector { [ combinator ] compound_selector }
+                 | keyframe_selector ;
+
+keyframe_selector = PERCENTAGE ;
 
 # Combinators express relationships between elements:
 #   >  child combinator         (div > p)
@@ -185,12 +192,16 @@ pseudo_class_args = { pseudo_class_arg } ;
 
 pseudo_class_arg = IDENT | NUMBER | DIMENSION | STRING | HASH
                  | PLUS | COMMA | DOT | STAR | COLON | AMPERSAND
+                 | EQUALS | TILDE_EQUALS | PIPE_EQUALS | CARET_EQUALS
+                 | DOLLAR_EQUALS | STAR_EQUALS | GREATER | TILDE | PIPE
                  | FUNCTION pseudo_class_args RPAREN
                  | LBRACKET pseudo_class_args RBRACKET ;
 
 # Pseudo-elements create virtual elements:
 #   ::before  ::after  ::first-line  ::first-letter  ::placeholder
-pseudo_element = COLON_COLON IDENT ;
+#   ::part(name)  ::slotted(.x)  ::picker(select)
+pseudo_element = COLON_COLON FUNCTION pseudo_class_args RPAREN
+               | COLON_COLON IDENT ;
 
 # ============================================================================
 # Declaration Block
@@ -240,7 +251,11 @@ declaration_or_nested = declaration | qualified_rule ;
 # ends here without consuming the brace. Without one of the two, `a: b c: d`
 # would silently parse as something it is not.
 
-declaration = property COLON value_list [ priority ] ( SEMICOLON | &RBRACE ) ;
+#
+# A custom property may be empty (`--x:;`): that sets it to nothing, which is
+# not the same as not setting it. No other property may.
+declaration = property COLON value_list [ priority ] ( SEMICOLON | &RBRACE )
+            | &CUSTOM_PROPERTY property COLON [ priority ] ( SEMICOLON | &RBRACE ) ;
 
 property = IDENT | CUSTOM_PROPERTY ;
 
@@ -285,4 +300,6 @@ function_args = { function_arg } ;
 
 function_arg = DIMENSION | PERCENTAGE | NUMBER | STRING | IDENT | HASH
              | CUSTOM_PROPERTY | COMMA | SLASH | PLUS | MINUS | STAR
-             | FUNCTION function_args RPAREN ;
+             | LESS | GREATER | URL_TOKEN
+             | FUNCTION function_args RPAREN
+             | LPAREN function_args RPAREN ;

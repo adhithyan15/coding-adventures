@@ -215,6 +215,9 @@ FUNCTION = /-?(?:[a-zA-Z_]|[^\x00-\x7F]|\\(?:[0-9a-fA-F](?:(?:[0-9a-fA-F](?:[0-9
 CDO = "<!--"
 CDC = "-->"
 
+# A lone `<` appears in media ranges (`width < 40em`) and `type(<number>)`.
+LESS = "<"
+
 # ============================================================================
 # Identifiers
 # ============================================================================
@@ -225,7 +228,8 @@ CDC = "-->"
 #   - Custom properties (CSS variables): --main-color, --bg
 #
 # CUSTOM_PROPERTY must come before IDENT because -- is a valid IDENT prefix
-# but --variable-name is a custom property, not a regular identifier.
+# but --variable-name is a custom property, not a regular identifier. After
+# `--` any name characters may follow, digits first included (`--00-l`).
 
 # ============================================================================
 # Unicode Range
@@ -242,7 +246,7 @@ CDC = "-->"
 
 UNICODE_RANGE = /[Uu]\+[0-9a-fA-F?]{1,6}(-[0-9a-fA-F]{1,6})?/
 
-CUSTOM_PROPERTY = /--(?:[a-zA-Z_]|[^\x00-\x7F]|\\(?:[0-9a-fA-F](?:(?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F])?)?)?)?)?(?:\r\n|[ \t\r\n\f]))?|[^0-9a-fA-F\n\r\f]))(?:[a-zA-Z0-9_-]|[^\x00-\x7F]|\\(?:[0-9a-fA-F](?:(?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F])?)?)?)?)?(?:\r\n|[ \t\r\n\f]))?|[^0-9a-fA-F\n\r\f]))*/
+CUSTOM_PROPERTY = /--(?:[a-zA-Z0-9_-]|[^\x00-\x7F]|\\(?:[0-9a-fA-F](?:(?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F])?)?)?)?)?(?:\r\n|[ \t\r\n\f]))?|[^0-9a-fA-F\n\r\f]))+/
 IDENT           = /-?(?:[a-zA-Z_]|[^\x00-\x7F]|\\(?:[0-9a-fA-F](?:(?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F])?)?)?)?)?(?:\r\n|[ \t\r\n\f]))?|[^0-9a-fA-F\n\r\f]))(?:[a-zA-Z0-9_-]|[^\x00-\x7F]|\\(?:[0-9a-fA-F](?:(?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F])?)?)?)?)?(?:\r\n|[ \t\r\n\f]))?|[^0-9a-fA-F\n\r\f]))*/
 
 # ============================================================================

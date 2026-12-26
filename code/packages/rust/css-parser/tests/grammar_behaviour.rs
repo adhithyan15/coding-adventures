@@ -129,7 +129,7 @@ fn malformed_blocks_are_still_errors() {
         "a{b:c !important d}",
         ";a{b:c}",
         "a{b:c};",
-        "a{width:calc((1px))}",
+        "a{width:(1px)}",
     ] {
         assert!(parse(source).is_err(), "{source:?} parsed");
     }
@@ -182,5 +182,94 @@ fn split_compounds_report_their_own_positions() {
 fn a_doubled_semicolon_is_accepted() {
     for source in ["p{color:red;;}", "* {color:red;;}", "* {color:red; ;}"] {
         assert_eq!(declarations(source), ["color:red"], "{source:?}");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Constructs that real frameworks write (issue #23270). Each used to refuse
+// the whole stylesheet; a following rule must parse with it.
+// ---------------------------------------------------------------------------
+
+fn accepted(source: &str) {
+    let source = format!("{source}p{{color:red}}");
+    let found = declarations(&source);
+    assert_eq!(found.last().map(String::as_str), Some("color:red"), "{source:?}");
+}
+
+#[test]
+fn attribute_matchers_and_combinators_in_pseudo_class_arguments() {
+    for source in [
+        "p:not([type=date]){}",
+        ".s[size]:not([size=\"1\"]){}",
+        "a:not([a~=b]):not([a|=b]):not([a^=b]):not([a$=b]):not([a*=b]){}",
+        "a:has(>b){}",
+        "a:has(~b){}",
+        "a:not(ns|b){}",
+    ] {
+        accepted(source);
+    }
+}
+
+#[test]
+fn functional_pseudo_elements() {
+    for source in ["a::part(x){}", "a::slotted(.b){}", "select::picker(select){}"] {
+        accepted(source);
+    }
+}
+
+#[test]
+fn percentage_keyframe_selectors_stand_alone() {
+    for source in [
+        "@keyframes k{0%{c:d}100%{c:d}}",
+        "@keyframes k{from,50.5%,to{c:d}}",
+        "@-webkit-keyframes k{0%,100%{c:d}}",
+    ] {
+        accepted(source);
+    }
+    for source in ["a 50%{}", "50% a{}", "50%.b{}", "a>50%{}"] {
+        assert!(parse(source).is_err(), "{source:?} parsed");
+    }
+}
+
+#[test]
+fn parentheses_and_url_inside_a_function() {
+    for source in [
+        "a{w:calc((100% - 2px) / 2)}",
+        "a{w:calc(-1 * (var(--x)))}",
+        "a{w:calc((1px + (2px)) * 2)}",
+        "a{m:image-set(url(a.png) 1x)}",
+        "a{r:attr(width type(<number>))}",
+    ] {
+        accepted(source);
+    }
+}
+
+#[test]
+fn custom_properties_may_be_empty_or_numbered() {
+    for source in [
+        "a{--x:;}",
+        "a{--x: ;}",
+        "a{--x:}",
+        "a{--x:!important}",
+        "a{--00-l:var(--y);c:hsl(var(--00-l))}",
+        "a{-->x:1}",
+    ] {
+        let source = source.replace("-->x", "---x");
+        accepted(&source);
+    }
+    for source in ["a{x:;}", "a{x:}", "a{x:!important}"] {
+        assert!(parse(source).is_err(), "{source:?} parsed");
+    }
+}
+
+#[test]
+fn preludes_hold_urls_and_ranges() {
+    for source in [
+        "@import url(a.css);",
+        "@import url(https://fonts.example/css?family=A:400,700&display=swap);",
+        "@media (width<48rem){}",
+        "@media (0px<=width<240px){}",
+    ] {
+        accepted(source);
     }
 }

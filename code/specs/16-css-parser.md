@@ -176,6 +176,25 @@ stray `` ` `` or `$`, `#{`) is returned as an error:
 - `try_tokenize_css(source) -> Result<Vec<Token>, LexerError>`
 - `try_create_css_parser(source) -> Result<GrammarParser, LexerError>`
 
+### Constructs real frameworks write
+
+These are in `css.grammar` and `css.tokens` (issue #23270), chosen by how often
+their absence dropped a construct in 809 stylesheets from npm:
+
+| construct | example |
+|---|---|
+| attribute matchers, `>`, `~`, `\|` in pseudo-class arguments | `:not([type=date])`, `:has(>a)` |
+| functional pseudo-elements | `::part(x)` |
+| a percentage as a whole selector, for `@keyframes` | `0%, 50% {}` |
+| parentheses, `url()`, `<` and `>` inside a function | `calc((1px + 2px) * 2)` |
+| an empty custom property | `--x:;` |
+| custom property names starting with a digit | `--00-l` |
+| `url()` and `<` in an at-rule prelude | `@import url(a.css);`, `(width<48rem)` |
+
+The grammar does not know which at-rule a block belongs to, so it accepts a
+percentage selector anywhere; it is never part of a larger selector, and a
+selector matcher must not match it. `<` is its own token, `LESS`.
+
 ### Error recovery (Rust)
 
 `parse_css_recovering` follows CSS Syntax Level 3, "consume a list of rules"

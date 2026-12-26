@@ -51,6 +51,8 @@ pub use recover::{Dropped, DroppedKind, RecoveredStylesheet};
 /// 4. **Nested `:not()` pseudo-class arguments**, `:not(:not(:not(...)))`
 ///    — `pseudo_class_args -> pseudo_class_arg -> FUNCTION
 ///    pseudo_class_args RPAREN -> …`. Safe at **248**, crashes at **249**.
+///    Parentheses in a value, `calc((((...))))`, are the same cycle through
+///    `function_arg -> LPAREN function_args RPAREN`.
 /// 5. **Nested `@media` at-rule blocks**, `@media{@media{@media{...}}}` —
 ///    `at_rule -> block -> block_contents -> block_item -> at_rule -> …`
 ///    — the **binding** shape. Safe at **247**, crashes at **248**.
