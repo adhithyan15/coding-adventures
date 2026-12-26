@@ -201,8 +201,9 @@ The gate refuses, and no publish job runs, when:
    registry query in `gate`, that (a) it exists at a satisfying version,
    (b) the registry's **owner or publisher identity equals the one committed in
    the first-party name map** (`code/assumptions/first-party-names.json`: lane,
-   registry, name, expected owner or trusted-publisher identity; changes need
-   CODEOWNERS review, VER31 `:639-643`), and (c) the **published digest equals
+   registry, name, expected owner or trusted-publisher identity, and, per
+   [VER31f](VER31f-inlined-first-party-dependencies.md) §4.1, the `path` of the
+   package's source; changes need CODEOWNERS review, VER31 `:639-643`), and (c) the **published digest equals
    the digest in our own release record** (the earlier release's `gate.json`).
    A name missing from the map, an owner mismatch or a digest mismatch is a
    refusal.
