@@ -1,8 +1,8 @@
 [package]
 name = "hnl-bricks-io"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
-description = "Timing and peripheral brick family for the HNL netlist builder (ING05): port-latch, input-sync and gpio (B4), reset-sync (B9) and vga-timing (B14)."
+description = "Timing and peripheral brick family for the HNL netlist builder (ING05): port-latch, input-sync and gpio (B4), reset-sync (B9), timer and clock-enable-div (B6) and vga-timing (B14)."
 license = "MIT"
 readme = "README.md"
 

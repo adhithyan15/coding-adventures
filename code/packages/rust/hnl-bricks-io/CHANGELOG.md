@@ -1,5 +1,14 @@
 # Changelog: `hnl-bricks-io`
 
+## 0.4.0
+
+- ING05 slice B6 (#21582): `timer`, `timer_module`, `timer_inst`, `TimerCfg`, `TimerIn`, `TimerOut`,
+  `TIMER_MAX_CNT_W`, `TIMER_MAX_PRE_W`: a prescaled counter with compare, reload mode and a sticky
+  flag (set wins over clear, a write wins over the count).  It instantiates `port-latch` and the
+  `up_counter` of `hnl-bricks-mem`.
+- `clock_enable_div`, `clock_enable_div_module`, `clock_enable_div_inst`, `ClockEnableDivCfg`,
+  `CLOCK_DIV_MAX_W`: one pulse every `div` clocks, `div = 0` never.
+
 ## 0.3.0
 
 - ING05 slice B9 (#21584): `reset_sync`, `reset_sync_module`, `reset_sync_inst`, `ResetSyncCfg`,

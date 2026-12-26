@@ -3,7 +3,8 @@
 The timing and peripheral brick family for [`hnl-builder`](../hnl-builder) (ING05, see
 `code/specs/ING05-ingot-brick-kit-v1.md`): **`vga-timing`** (slice B14), the line and frame
 counters of a VGA signal, the port bricks of slice B4, **`port-latch`**, **`input-sync`** and
-**`gpio`**, and the reset synchroniser of slice B9, **`reset-sync`**.
+**`gpio`**, the reset synchroniser of slice B9, **`reset-sync`**, and the two timing bricks of slice
+B6, **`timer`** and **`clock-enable-div`**.
 
 | block | what it is |
 |---|---|
@@ -12,6 +13,24 @@ counters of a VGA signal, the port bricks of slice B4, **`port-latch`**, **`inpu
 | `input_sync*` (`InputSyncCfg`) | two flops per pin: `clk rst pin_in -> q`, two clocks late |
 | `gpio*` (`GpioCfg`, `GpioIn`, `GpioOut`) | OUT / DIR / IN register map over the two above |
 | `reset_sync*` (`ResetSyncCfg`) | `clk rst_in -> rst_out`: asserted at once, released after `stages` edges |
+| `timer*` (`TimerCfg`, `TimerIn`, `TimerOut`) | prescaled counter, compare, reload mode, sticky flag |
+| `clock_enable_div*` (`ClockEnableDivCfg`) | `clk rst div -> tick`: one pulse every `div` clocks |
+
+### Timer
+
+`clk rst en wr_ctl ctl_d wr_cnt wdata cmp clear_flag -> cnt overflow match flag`.  `cnt_w` 1 to 16,
+`pre_w` 0 to 16 (one tick per `2^pre_w` running clocks).  `wr_ctl` loads the control register (bit 0
+enable, bit 1 reload mode); the timer runs while `en` and the enable bit are both 1.  `overflow` and
+`match` are one-clock strobes; `flag` is sticky until `clear_flag`, and an event in the same clock
+as `clear_flag` wins.  A counter write wins over the count and raises no event.  In reload mode the
+period is `(cmp + 1) * 2^pre_w` clocks.  `compare = false` removes `cmp` and `match`; `reload`
+needs `compare`.
+
+### Clock-enable divider
+
+`tick` is high for one clock in every `div`; `div = 0` never pulses, `div = 1` pulses every clock.
+`div` may change at any clock: the pulse is given as soon as `count + 1 >= div`.  Use `tick` as a
+clock **enable**, not as a clock.
 
 ### Reset synchroniser
 
@@ -57,7 +76,8 @@ gate-netlist-format <- hnl-builder <- hnl-bricks-comb <- hnl-bricks-mem <- hnl-b
 ```
 
 It depends on `hnl-builder`, `hnl-bricks-comb` (the incrementer and the constant compare) and
-`hnl-bricks-mem` (the `register` in `port-latch`).  The proofs live elsewhere: `brick-proofs` (each
+`hnl-bricks-mem` (the `register` in `port-latch`,
+the `up_counter` in `timer`).  The proofs live elsewhere: `brick-proofs` (each
 brick's contract and receipt) and the
 independent models in `brick-models`.  This crate never depends on either.
 
