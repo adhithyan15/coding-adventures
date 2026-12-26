@@ -34,7 +34,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: gh-pages-deployment
@@ -42,41 +42,72 @@ concurrency:
   queue: max
 
 jobs:
-  build-and-deploy:
+  build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "20.20.2"
 
       - name: Install dependencies (packages)
         run: |
-          (cd code/packages/typescript/transistors && npm install)
-          (cd code/packages/typescript/logic-gates && npm install)
-          (cd code/packages/typescript/pixel-container && npm install)
-          (cd code/packages/typescript/paint-instructions && npm install)
-          (cd code/packages/typescript/paint-vm && npm install)
-          (cd code/packages/typescript/paint-vm-canvas && npm install)
-          (cd code/packages/typescript/ui-components && npm install)
-          (cd code/packages/typescript/arithmetic && npm install)
-          (cd code/packages/typescript/intel4004-gatelevel && npm install)
+          (cd code/packages/typescript/transistors && npm ci --ignore-scripts)
+          (cd code/packages/typescript/logic-gates && npm ci --ignore-scripts)
+          (cd code/packages/typescript/pixel-container && npm ci --ignore-scripts)
+          (cd code/packages/typescript/paint-instructions && npm ci --ignore-scripts)
+          (cd code/packages/typescript/paint-vm && npm ci --ignore-scripts)
+          (cd code/packages/typescript/paint-vm-canvas && npm ci --ignore-scripts)
+          (cd code/packages/typescript/ui-components && npm ci --ignore-scripts)
+          (cd code/packages/typescript/arithmetic && npm ci --ignore-scripts)
+          (cd code/packages/typescript/intel4004-gatelevel && npm ci --ignore-scripts)
 
       - name: Install dependencies (app)
-        run: (cd code/programs/typescript/arithmetic-visualizer && npm install)
+        run: (cd code/programs/typescript/arithmetic-visualizer && npm ci --ignore-scripts)
 
       - name: Build
         run: (cd code/programs/typescript/arithmetic-visualizer && npm run build)
+
+      # Fails on an inline or injected <style>, or a shipped Lattice compiler.
+      - name: Check the built output
+        run: |
+          cd code/programs/typescript/arithmetic-visualizer
+          node ../../../packages/typescript/vite-plugin-lattice/check-dist-cli.mjs dist
+
+      - name: Upload the built site
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site
+          path: code/programs/typescript/arithmetic-visualizer/dist
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  # Holds the write token, so it runs nothing from this repository: no
+  # checkout and no install, only the built files and the publish action.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download the built site
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: site
+          path: site
 
       - name: Deploy to GitHub Pages (arithmetic/ subdirectory)
         uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4.1.0
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: code/programs/typescript/arithmetic-visualizer/dist
+          publish_dir: site
           destination_dir: arithmetic
           keep_files: true
