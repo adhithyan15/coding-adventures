@@ -7284,6 +7284,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "gallery-corpus"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+]
+
+[[package]]
 name = "game-anim-tick"
 version = "0.1.0"
 dependencies = [
@@ -8812,6 +8819,24 @@ dependencies = [
  "matrix-ir",
  "matrix-metal",
  "matrix-runtime",
+ "pixel-container",
+]
+
+[[package]]
+name = "image-oracle"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "gallery-corpus",
+ "pixel-container",
+]
+
+[[package]]
+name = "image-oracle-process"
+version = "0.1.0"
+dependencies = [
+ "gallery-corpus",
+ "image-oracle",
  "pixel-container",
 ]
 

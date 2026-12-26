@@ -1,0 +1,44 @@
+{
+  "schema": "venture-hardening-v1",
+  "package": "rust/gallery-corpus",
+  "kinds": [
+    "decoder"
+  ],
+  "limits_type": "ManifestLimits",
+  "api_shape": "whole-buffer",
+  "aggregate_budget": "caller",
+  "cwe": [
+    {"id": 20, "status": "discharged", "control": "reference-succeeds"},
+    {"id": 22, "status": "discharged", "control": "unguarded-twin"},
+    {"id": 129, "status": "discharged", "control": "reference-succeeds"},
+    {"id": 130, "status": "excluded", "reason": "reviewed: the manifest and sources are delimiter-framed and no input declares a length"},
+    {"id": 131, "status": "excluded", "reason": "reviewed: the hand assembler grows vectors and computes no buffer size or index from input"},
+    {"id": 172, "status": "discharged", "control": "reference-succeeds"},
+    {"id": 190, "status": "discharged", "control": "unguarded-twin"},
+    {"id": 197, "status": "discharged", "control": "unguarded-twin"},
+    {"id": 209, "status": "discharged", "control": "none", "control_reason": "every column is replaced by a marker in turn; no guard exists to remove"},
+    {"id": 248, "status": "discharged", "control": "none", "control_reason": "the attack is every prefix and mutation; there is no single guard to remove"},
+    {"id": 250, "status": "excluded", "reason": "capabilities-empty"},
+    {"id": 252, "status": "discharged", "control": "reference-succeeds"},
+    {"id": 354, "status": "discharged", "control": "unguarded-twin"},
+    {"id": 369, "status": "discharged", "control": "unguarded-twin"},
+    {"id": 400, "status": "discharged", "control": "limit-exceeded"},
+    {"id": 407, "status": "excluded", "reason": "reviewed: ids are kept in BTreeSet and BTreeMap, so no line is compared with every earlier line"},
+    {"id": 409, "status": "excluded", "reason": "no-dependency:zip"},
+    {"id": 416, "status": "excluded", "reason": "forbid-unsafe"},
+    {"id": 436, "status": "discharged", "control": "reference-succeeds"},
+    {"id": 674, "status": "discharged", "control": "none", "control_reason": "there is no recursion to remove; the test runs the long shape on a 64 KiB stack"},
+    {"id": 682, "status": "excluded", "reason": "reviewed: the crate does integer arithmetic only and has no floating point value anywhere"},
+    {"id": 776, "status": "excluded", "reason": "reviewed: the crate reads no XML or SVG and expands no entity or reference of any kind"},
+    {"id": 789, "status": "discharged", "control": "limit-exceeded"},
+    {"id": 834, "status": "discharged", "control": "none", "control_reason": "linearity is asserted on the output size and on completion"},
+    {"id": 1104, "status": "excluded", "reason": "reviewed: Cargo.toml names only path crates of this repository and no registry dependency"},
+    {"id": 1287, "status": "discharged", "control": "reference-succeeds"},
+    {"id": 1333, "status": "excluded", "reason": "no-dependency:regex"},
+    {"id": 1335, "status": "discharged", "control": "reference-succeeds"}
+  ],
+  "collaborators": [
+    {"trait": "ByteStore", "kind": "storage", "enumerated": true, "seeded": true, "lies": true}
+  ],
+  "expects": []
+}

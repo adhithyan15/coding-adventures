@@ -1,0 +1,43 @@
+-- IC19 -- reference decoders run as external programs: rust/image-oracle-process.
+--
+-- CWE classes and their exploit tests: image-oracle-process.hardening.json.
+-- Operation: `reference` with the default ToolLimits.
+-- No evidence bindings: this document is parsed and type-checked, and
+-- rust/image-oracle-process/tests/warrant_claims.rs states each row below by
+-- hand.  No Warrant harness has run it against the code.
+-- Recorded, not faked: the case is here its declared width and height; what a
+-- call within the limits returns depends on the injected runner, so no row
+-- claims it.
+warrant image_oracle_process v1
+  error ReferenceError = SIZE | UNAVAILABLE
+
+  model pixels(w: U32, h: U32) -> Int = to_nat(w) * to_nat(h)
+
+  op reference(input: Bytes, width: U32, height: U32) -> Result<Bool, ReferenceError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels reference:
+    input public
+    width public
+    height public
+
+  input reference.input:
+    hostile
+    rejects len(input) > 16777216 with ReferenceError.SIZE
+    ensures no_panic, terminates
+
+  input reference.width:
+    hostile
+    rejects len(input) <= 16777216 and pixels(width, height) > 16777216 with ReferenceError.SIZE
+    ensures no_panic, terminates
+
+  input reference.height:
+    hostile
+    ensures no_panic, terminates
+
+  example too_many_pixels:
+    reference(b"", 65535u32, 65535u32) == Err(ReferenceError.SIZE)
