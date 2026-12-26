@@ -107,14 +107,49 @@ impl fmt::Display for TextError {
 
 impl std::error::Error for TextError {}
 
-/// Characters no name may hold. `const` so that [`authored_name!`](crate::authored_name)
-/// can check at compile time with the very same rule.
+/// Characters no name may hold: controls, line and paragraph separators,
+/// noncharacters, and every format character (Unicode Cf) except the two
+/// joiners, which [`check_name`] places. `const` so that
+/// [`authored_name!`](crate::authored_name) can check at compile time with the
+/// very same rule.
+///
+/// Some format characters are visible signs: the Arabic number signs U+0600 to
+/// U+0605, U+06DD, U+08E2, U+0890 and U+0891, the Syriac mark U+070F and the
+/// Kaithi number signs U+110BD and U+110CD. They are refused with the rest, so
+/// a name in those scripts that uses one is refused too.
 const fn is_forbidden(c: u32) -> bool {
     matches!(
         c,
-        0x00..=0x1F | 0x7F..=0x9F | 0x061C | 0x200E..=0x200F | 0x2028..=0x202E | 0x2066..=0x206F | 0xFDD0..=0xFDEF | 0xFFF9..=0xFFFB
+        0x00..=0x1F
+            | 0x7F..=0x9F
+            | 0xAD
+            | 0x600..=0x605
+            | 0x61C
+            | 0x6DD
+            | 0x70F
+            | 0x890..=0x891
+            | 0x8E2
+            | 0x180E
+            | 0x200B
+            | 0x200E..=0x200F
+            | 0x2028..=0x202E
+            | 0x2060..=0x2064
+            | 0x2066..=0x206F
+            | 0xFDD0..=0xFDEF
+            | 0xFEFF
+            | 0xFFF9..=0xFFFB
+            | 0x110BD
+            | 0x110CD
+            | 0x13430..=0x1343F
+            | 0x1BCA0..=0x1BCA3
+            | 0x1D173..=0x1D17A
             | 0xE0000..=0xE007F
     ) || (c & 0xFFFE) == 0xFFFE
+}
+
+/// ZWNJ and ZWJ.
+const fn is_joiner(c: u32) -> bool {
+    matches!(c, 0x200C..=0x200D)
 }
 
 /// A combining mark. It decorates a letter and is nothing on its own.
@@ -134,41 +169,48 @@ const fn is_mark(c: u32) -> bool {
     false
 }
 
-/// Characters that show or say nothing: white space, the default-ignorables,
-/// format controls, blank glyphs and private use.
+/// Characters that show or say nothing, though they are not forbidden: white
+/// space, the joiners, other default-ignorables, blank glyphs and private use.
 const fn is_invisible(c: u32) -> bool {
     matches!(
         c,
         0x20 | 0xA0
-            | 0xAD
             | 0x34F
             | 0x115F..=0x1160
             | 0x1680
             | 0x17B4..=0x17B5
-            | 0x180B..=0x180F
-            | 0x2000..=0x200D
+            | 0x180B..=0x180D
+            | 0x180F
+            | 0x2000..=0x200A
+            | 0x200C..=0x200D
             | 0x202F
-            | 0x205F..=0x2065
+            | 0x205F
+            | 0x2065
             | 0x2800
             | 0x3000
             | 0x3164
             | 0xFE00..=0xFE0F
-            | 0xFEFF
             | 0xFFA0
             | 0xFFF0..=0xFFF8
             | 0xE000..=0xF8FF
-            | 0xF0000..=0x10FFFF
-            | 0x13430..=0x1343F
             | 0x16FE4
             | 0x1D159
-            | 0x1BCA0..=0x1BCA3
-            | 0x1D173..=0x1D17A
             | 0xE0000..=0xE0FFF
+            | 0xF0000..=0x10FFFF
     )
 }
 
 /// The name rule, written over bytes so it can run in a `const` context.
 /// The input is a `str`, so the UTF-8 decoding below is always well formed.
+///
+/// A joiner needs a visible character on each side. A combining mark or
+/// variation selector belongs to the character before it, so it is stepped
+/// over when looking for that character:
+///
+/// ```text
+///   mi <ZWNJ> khaham       heart <VS16> <ZWJ> fire      allowed
+///   <ZWJ> ab    ab <ZWJ>   a <ZWJ><ZWJ> b               refused
+/// ```
 const fn check_name(text: &str) -> Result<(), TextError> {
     let bytes = text.as_bytes();
     if bytes.is_empty() {
@@ -181,6 +223,11 @@ const fn check_name(text: &str) -> Result<(), TextError> {
     }
     let mut at = 0;
     let mut visible = false;
+    // Whether the last character that was not a mark can be seen; where an
+    // unanswered joiner stands; and where the first misplaced one stood.
+    let mut after_visible = false;
+    let mut waiting: Option<usize> = None;
+    let mut stray: Option<usize> = None;
     while at < bytes.len() {
         let lead = bytes[at] as u32;
         let (width, mut c) = match lead {
@@ -197,15 +244,31 @@ const fn check_name(text: &str) -> Result<(), TextError> {
         if is_forbidden(c) {
             return Err(TextError::Forbidden { at });
         }
-        if !is_invisible(c) && !is_mark(c) {
-            visible = true;
+        if !is_mark(c) {
+            let seen = !is_invisible(c);
+            visible = visible || seen;
+            if let Some(joiner) = waiting {
+                if !seen && stray.is_none() {
+                    stray = Some(joiner);
+                }
+                waiting = None;
+            }
+            if is_joiner(c) {
+                if !after_visible && stray.is_none() {
+                    stray = Some(at);
+                }
+                waiting = Some(at);
+            }
+            after_visible = seen;
         }
         at += width;
     }
-    if visible {
-        Ok(())
-    } else {
-        Err(TextError::Invisible)
+    if !visible {
+        return Err(TextError::Invisible);
+    }
+    match (stray, waiting) {
+        (Some(at), _) | (None, Some(at)) => Err(TextError::Forbidden { at }),
+        (None, None) => Ok(()),
     }
 }
 
@@ -431,7 +494,8 @@ mod tests {
             buffer.clear();
             buffer.push('a');
             buffer.push(c);
-            let expected = if is_forbidden(code) {
+            // A joiner at the end has nothing on its far side.
+            let expected = if is_forbidden(code) || is_joiner(code) {
                 Err(TextError::Forbidden { at: 1 })
             } else {
                 Ok(())
