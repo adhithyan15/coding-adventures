@@ -226,8 +226,8 @@ it; `scan_text` applies the same patterns to text about to be published.
 ```bash
 # helpers: they set `hit` in the calling subshell, or end it with 2
 look() {   # grep: 0 is a hit, 1 is clean, anything else is an error
-  LC_ALL=C grep -a "$@"
-  case $? in 0) hit=1 ;; 1) ;; *) exit 2 ;; esac
+  rc=0; LC_ALL=C grep -a "$@" || rc=$?   # safe under the caller's `set -e`
+  case $rc in 0) hit=1 ;; 1) ;; *) exit 2 ;; esac
 }
 tokens() {   # token formats, case as issued
   look -E 'A[KS]IA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{20}|github_pat_[A-Za-z0-9_]{20}' "$@"
@@ -241,11 +241,12 @@ secrets() {   # tokens, assignments to suspicious names, personal data
   look -Ei "aws_secret_access_ke[y]|(password|passwd|secret|token|api_?key)$q?[[:space:]]*[:=][[:space:]]*$q?[A-Za-z0-9/+_.=-]{6,}" "$@"
   look -Ei "(secret|password|token|access_?key)[A-Za-z0-9_]*$q?[[:space:]]*[:=][[:space:]]*$q[^\"']{12,}$q" "$@"
   # your own address, and paths from a person's or a session's machine
-  me=$(git config user.email)
+  me=$(git config user.email) || me=
   case $me in ''|*noreply*) ;; *) look -F -- "$me" "$@" ;; esac
   look -E '/Users/[A-Za-z]|/home/[a-z]|/tmp/claude[-]|[A-Z]:\\Users\\' "$@"
 }
 scan_text() (   # usage: scan_text <file>...; 0 = clean, 1 = hit, 2 = could not look
+  declare -F look tokens secrets >/dev/null || exit 2   # a missing helper finds nothing
   [ $# -gt 0 ] || exit 2
   hit=0
   secrets "$@"
@@ -253,6 +254,7 @@ scan_text() (   # usage: scan_text <file>...; 0 = clean, 1 = hit, 2 = could not 
 )
 
 scan() (   # usage: scan [commit]; 0 = clean, 1 = hit, 2 = could not look
+  declare -F look tokens secrets >/dev/null || exit 2
   export GIT_NO_REPLACE_OBJECTS=1   # read what would be sent, not a replacement
   t=$(mktemp -d) || exit 2
   trap 'rm -rf "$t"' EXIT
@@ -270,12 +272,12 @@ scan() (   # usage: scan [commit]; 0 = clean, 1 = hit, 2 = could not look
   # an author or committer address that is not a no-reply one
   look -vE '^$|@users\.noreply\.github\.com$|^noreply@(github|anthropic)\.com$' "$t/mail"
   # added lines and commit messages only
-  LC_ALL=C grep -aE '^([ +]?\+|    )' "$t/log" > "$t/added"; [ $? -le 1 ] || exit 2
+  rc=0; LC_ALL=C grep -aE '^([ +]?\+|    )' "$t/log" > "$t/added" || rc=$?; [ $rc -le 1 ] || exit 2
   tokens "$t/names" "$t/who"
   secrets "$t/added"
   if command -v gitleaks >/dev/null; then
-    gitleaks detect --redact --no-banner --exit-code 3 --log-opts="$range"
-    case $? in 0) ;; 3) hit=1 ;; *) exit 2 ;; esac
+    rc=0; gitleaks detect --redact --no-banner --exit-code 3 --log-opts="$range" || rc=$?
+    case $rc in 0) ;; 3) hit=1 ;; *) exit 2 ;; esac
   fi
   exit $hit
 )
@@ -297,12 +299,17 @@ never overridden.
 
 On a real hit, rebuild the net result on a new, never-pushed branch from a
 published base, remove the secret there, and review and scan again. A real
-credential is also reported to the owner for rotation.
+credential is also reported to the owner for rotation. **The new commit keeps
+any `Warehouse-Private: yes` trailer the old branch had.**
 
 ```bash
+private=$(git log -i -E --grep='^[[:space:]]*Warehouse-Private:' --format=%H origin/main..<old branch>) &&
 git switch --no-track -c <new branch> origin/<parent branch, or main> &&
-git merge --squash <old branch> &&       # then remove anything the net diff still holds
-git commit                               # with this branch's trailers
+git merge --squash <old branch>
+# remove anything the net diff still holds, then:
+git commit -m "<subject>" -m "<body>" -m "$(
+  printf 'Warehouse-Branch: %s\nWarehouse-Parent: %s' "<new branch>" "<parent>@<sha>"
+  [ -z "$private" ] || printf '\nWarehouse-Private: yes')"
 ```
 
 ### The trigger check
@@ -373,8 +380,8 @@ push_reviewed() (   # usage: push_reviewed warehouse|release <reviewed sha>
   case $b in *[!A-Za-z0-9/._-]*) die "branch name is not plain" ;; esac
   head=$(git rev-parse --verify HEAD) || die "no HEAD"
   [ "$head" = "$reviewed" ] || die "HEAD is not the reviewed commit; review again"
-  scan "$reviewed"   # also refreshes origin/main
-  case $? in
+  rc=0; scan "$reviewed" || rc=$?   # also refreshes origin/main
+  case $rc in
     0) ;;
     1) [ "${WPUSH_HITS_READ:-}" = "$reviewed" ] || die "scan hit" ;;
     *) die "the scan could not look" ;;
@@ -398,8 +405,8 @@ private_free() (   # usage: private_free <commit>; 0 = nothing marked private
   [ -z "$hits" ] || { echo "private commits: $hits" >&2; exit 1; }
   marked=$(git notes --ref=warehouse-private list) || exit 2
   for c in $(printf '%s\n' "$marked" | awk '{ print $2 }'); do
-    git merge-base --is-ancestor "$c" "$1"
-    case $? in 1) ;; 0) echo "holds private item $c" >&2; exit 1 ;; *) exit 2 ;; esac
+    rc=0; git merge-base --is-ancestor "$c" "$1" || rc=$?
+    case $rc in 1) ;; 0) echo "holds private item $c" >&2; exit 1 ;; *) exit 2 ;; esac
   done
 )
 wpush() { push_reviewed warehouse "$@"; }          # usage: wpush <reviewed sha>
@@ -682,9 +689,10 @@ preflight() (   # usage: preflight <reviewed sha> <PR title> <PR body file> ["#1
   [ -z "$gone" ] || die "removes or renames shards that are on main: $gone"
 
   # closing keywords close issues on merge: only the ones you named
+  rc=0
   refs=$(printf '%s\n' "$title" "$own" "$(cat "$file")" |
-    grep -oiE '\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\b:? *(([a-z0-9_.-]+/[a-z0-9_.-]+)?#[0-9]+|GH-[0-9]+|https://github\.com/[^ ]+/issues/[0-9]+)')
-  [ $? -le 1 ] || die "closing-keyword scan failed"
+    grep -oiE '\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\b:? *(([a-z0-9_.-]+/[a-z0-9_.-]+)?#[0-9]+|GH-[0-9]+|https://github\.com/[^ ]+/issues/[0-9]+)') || rc=$?
+  [ $rc -le 1 ] || die "closing-keyword scan failed"
   for x in $(printf '%s\n' "$refs" | sed -E 's/^[A-Za-z]+:? *//; s/^[Gg][Hh]-/#/'); do
     [[ $closes == *" $x "* ]] || die "text would close $x, which you did not name"
   done
@@ -906,7 +914,9 @@ reap() (   # usage: reap <PR number> <branch> <worktree>, from the main checkout
   [ "$(git -C "$wt" symbolic-ref --short HEAD)" = "$b" ] || die "$wt does not hold $b"
   # `worktree remove` deletes ignored files too
   s=$(git -C "$wt" status --porcelain --ignored --untracked-files=normal) || die "git status failed"
-  left=$(printf '%s' "$s" | grep -vE '^!! (.*/)?(target|node_modules|__pycache__)/$')
+  rc=0
+  left=$(printf '%s' "$s" | grep -vE '^!! (.*/)?(target|node_modules|__pycache__)/$') || rc=$?
+  [ $rc -le 1 ] || die "cannot filter the status of $wt"
   [ -z "$left" ] || die "$wt holds: $left"
   git worktree remove "$wt" || die "could not remove $wt"
   git worktree prune
