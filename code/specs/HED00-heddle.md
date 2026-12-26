@@ -33,8 +33,9 @@ there are. A **launch** runs the kernel once for every point of a grid, and the
 launch is where the parallelism comes from. This style is called SPMD (single
 program, multiple data). For a pixel kernel the grid is the screen and the
 result is a colour. Ingot-G1 runs four points at a time with one instruction
-stream, and the compiler turns `if` into masks. Later rungs add loops, grids,
-divergence, memory and barriers, one idea at a time.
+stream, and the compiler turns `if` into masks. The next GPU after G1 is a
+**SIMT compute core** (future, no chip spec yet). The levels that target it add
+real loops, grids, divergence and memory, and later groups and barriers.
 
 ```text
    source.heddle --parse--> AST --check--> typed AST ----> reference interpreter
@@ -83,40 +84,43 @@ Words used later, defined once:
 | oracle | a second, independently written way to compute the right answer, used to judge the compiler |
 | IIR | the repository's interpreter IR, the one compiler route (LANG01, LANG106) |
 
-**Rule of independence (levels 0 to 2).** A kernel's result at a point depends
-only on that point's inputs (and, from level 2, on global memory it is allowed
+**Rule of independence (levels 0 and 1).** A kernel's result at a point depends
+only on that point's inputs (and, from level 1, on global memory it is allowed
 to read). The order in which points run is unspecified.
 
 ## 2. The levels
 
-The ladder is pure pixel function, then loops, then grids and threads, then
-shared memory and barriers, then matrix operations. Each level is tied to the
-hardware rung that needs it (owner decision, 2026-12-25).
+The ladder is pure pixel function, then real loops, grids, divergence and
+memory, then shared memory and barriers, then matrix operations. Each level is
+tied to the hardware that needs it (owner decision, 2026-12-25; the step after
+level 0 was settled on 2026-12-26, O5 in section 8).
 
 | Level | New idea | Target | Hardware it needs |
 |---|---|---|---|
-| **L0** | pure pixel function; `if` as masks | Ingot-G1 | exists in GPU00: the mask, `CMPEQ`/`CMPLT`, `MSET`/`MNOT`, `RDS`, `OUT` |
-| **L1** | bounded loops with uniform trip counts | G1 for literal bounds (by unrolling), then a loop rung chip | (proposal) a larger instruction store, a shared loop counter and a backward jump taken by all lanes together, **and more time per group** (below) |
-| **L2** | kernels with ids over a grid; divergence with reconvergence; global memory | SIMT compute core | (proposal) external RAM, load/store, a program counter and a mask stack of fixed depth, a per-lane trap |
-| **L3** | groups, shared memory, barriers | SIMT compute core with scratchpad and several warps per group | (proposal) per-group on-chip memory, a warp scheduler, a barrier counter |
+| **L0** | pure pixel function; `if` as masks. Slice H10 adds small literal loops, unrolled by the compiler | Ingot-G1 | exists in GPU00: the mask, `CMPEQ`/`CMPLT`, `MSET`/`MNOT`, `RDS`, `OUT` |
+| **L1** (future) | real loops; kernels with ids over a grid; divergence with reconvergence; global memory | SIMT compute core | (proposal) external RAM, load/store, a program counter and a mask (divergence) stack of fixed depth, a per-lane trap |
+| **L2** (future) | groups, shared memory, barriers | SIMT compute core with scratchpad and several warps per group | (proposal) per-group on-chip memory, a warp scheduler, a barrier counter |
 | **T** (later) | tensor operators | matrix unit (#21938, #22973) | a systolic multiply-accumulate array and its sequencer |
+
+**No chip sits between G1 and the SIMT core** (owner decision, 2026-12-26). G1
+takes only loops that the compiler can unroll away within its 16 instructions.
+A loop that has to survive into the hardware, divergence and memory all wait
+for the SIMT core.
 
 **Time is a budget too.** G1 has 16 instructions partly because the shader is
 read from a 16-byte ROM, and also because a group has exactly 16 clocks before
-the beam needs its pixels (GPU00 section 4.2). A loop rung chip must therefore
-bound *trip count x body length* against the clocks available per group, or
-stop racing the beam and buffer its pixels.
+the beam needs its pixels (GPU00 section 4.2). Unrolled loops spend the same
+budget as any other code.
 
-**Naming.** The loop rung chip and the SIMT compute core have no chip spec
-today. ING01 section 2.3 gives the name "Ingot-G2" to the **SIMT compute core**.
-Whether a loop-only chip sits between G1 and that core, and what it would be
-called, is **open question O5**. If the answer is yes, ING01 needs an amendment.
-The L1 to L3 and T rows state requirements for future specs, not designs.
+**Naming.** The SIMT compute core has no chip spec today. ING01 section 2.3
+gives it the name "Ingot-G2". The L1, L2 and T rows state requirements for
+future specs, not designs.
 
 ## 3. Level 0
 
-Level 0 is straight-line code per pixel: no loops, and `if`/`else` compiled to
-masked moves.
+Level 0 compiles to straight-line code per pixel: `if`/`else` becomes masked
+moves, and there are no jumps. Until slice H10 the source has no loops at all;
+H10 adds only literal loops that are unrolled away (section 3.5).
 
 ### 3.1 Examples
 
@@ -182,8 +186,8 @@ the comparisons bind **more loosely** than `& ^ |`, as in Rust and unlike C:
 `1 + 2 << 3` means `(1 + 2) << 3`, which is 24.
 
 **Keywords.** Level 0 uses `kernel let if else return rgb colour u8 bool`.
-These are **reserved now** for the later levels, so that a level 0 program
-cannot use them as names and be broken later: `for in while uniform varying
+These are **reserved now** for slice H10 and the later levels, so that an
+early program cannot use them as names and be broken later: `for in while uniform varying
 lane id extent barrier shared global launch mut u32`. Using one is refused with
 `heddle.E07-level`.
 
@@ -260,6 +264,26 @@ with no splitting into several passes):
 - The allocator is **deterministic** and its search is **bounded** by a fixed
   step count (never a clock). The same source therefore always gives the same
   bytes, or the same refusal.
+
+### 3.5 Literal loops (planned, slice H10)
+
+**Not part of the grammar or rules above.** H10 starts with a revision of this
+spec; until then `for` is refused with `heddle.E07-level`. The form is
+illustrative:
+
+```text
+for i in 0..4 { c = c + x; }
+```
+
+- Bounds are literals. Loops whose count is known only at run time wait for the
+  SIMT core (section 5.1).
+- Meaning: the unrolled program. Termination is therefore syntactic.
+- On G1 the unrolled code faces the same 16-instruction budget, so only small
+  loops fit. Going over is the usual typed budget refusal (E20).
+- **Open (for the H10 revision): who unrolls.** The level 0 profile (section
+  4.2) requires an acyclic graph. So either the front end unrolls before
+  emitting IIR, or an IIR-to-IIR pass does, or a wider profile lets loops reach
+  the back end, which unrolls them.
 
 ## 4. The IIR side
 
@@ -507,30 +531,14 @@ Written by hand, not compiler output (Appendix A, case A):
 
 ## 5. Higher levels
 
-**Everything in this section is an illustration, not a decision.** The syntax,
-the op names, the `Kernel` feature tag, `u32` ids and the integer widths show
-what a level might look like. Each level needs its own revision of this spec,
-and a chip spec for its hardware, before any code.
+**Everything in this section is an illustration, not a decision**, and all of
+it is **future**. The one thing decided is where it runs: the SIMT compute
+core, the next GPU after G1 (O5, section 8). The syntax, the op names, the
+`Kernel` feature tag, `u32` ids and the integer widths show what a level might
+look like. A future SIMT-core chip spec defines the hardware, and each level
+needs its own revision of this spec, before any code.
 
-### 5.1 L1: bounded loops
-
-```text
-for i in 0..4 { c = c + x; }
-```
-
-- Bounds are literals, or `uniform` parameters with a declared maximum. A trip
-  count that depends on a varying value is refused.
-- Meaning: the unrolled program. Termination is therefore syntactic.
-- On G1: literal loops are unrolled and then face the same 16-instruction
-  budget.
-- On a loop rung chip: one shared counter. All lanes loop together, so there is
-  no divergence. The time budget of section 2 applies.
-- **Open (for the L1 revision): who unrolls.** The level 0 profile requires an
-  acyclic graph. So either the front end unrolls before emitting IIR, or an
-  IIR-to-IIR pass does, or a wider profile lets loops reach the back end. A
-  target with a real backward jump needs the loop to survive.
-
-### 5.2 L2: grids and divergence
+### 5.1 L1: the SIMT core (real loops, divergence, memory)
 
 ```text
 kernel add(out: global mut [u8], a: global [u8], b: global [u8]) {
@@ -540,10 +548,12 @@ kernel add(out: global mut [u8], a: global [u8], b: global [u8]) {
 // host: launch add over (1024)
 ```
 
+- Real loops: the loop survives into the hardware as a backward jump, and the
+  trip count may be known only at run time.
 - `id(d)`, `extent(d)` for `d` in 0..2. The grid replaces `x, y, frame`.
 - `if` and loops may diverge. Lanes reconverge at the immediate post-dominator.
-  The hardware keeps a stack of (mask, resume address) of a fixed depth; deeper
-  nesting is refused at compile time.
+  The hardware keeps a divergence stack of (mask, resume address) of a fixed
+  depth; deeper nesting is refused at compile time.
 - Buffers are bounds-checked in the reference semantics; out of range is a typed
   trap. No pointer arithmetic. Two points writing one location, or one writing
   what another reads, is a **race**, which the reference interpreter detects and
@@ -555,22 +565,23 @@ kernel add(out: global mut [u8], a: global [u8], b: global [u8]) {
 - **Open:** what a *target* does on a race and on an out-of-bounds access (the
   hardware cannot detect a race for free), and the termination rule for loops
   whose trip count varies between lanes.
-- **Verification.** The exhaustive comparison of section 6 ends at L1. From L2
-  the inputs include memory, so L2 needs its own verification plan.
+- **Verification.** The exhaustive comparison of section 6 ends at level 0
+  (including H10's literal loops). From L1 the inputs include memory, so L1
+  needs its own verification plan.
 
-### 5.3 L3: groups, shared memory, barriers
+### 5.2 L2: groups, shared memory, barriers
 
 - `group_id`, `local_id`, `shared` arrays of fixed size, `barrier()`.
-- `barrier()` must be reached by every lane of the group or by none; at L3 it is
+- `barrier()` must be reached by every lane of the group or by none; at L2 it is
   refused inside varying control flow (a syntactic rule: simple and teachable).
 - Meaning: run each lane of a group up to the next barrier, in any order; then
   all continue. A program with no races gives the same result for every order.
 - With one warp per group, lanes move in lock-step and `barrier()` does
-  nothing. L3 is only worth building on hardware with **several warps per
+  nothing. L2 is only worth building on hardware with **several warps per
   group**.
 - IIR: something like `smem_load`, `smem_store`, `group_barrier`.
 
-### 5.4 T: tensor operators
+### 5.3 T: tensor operators
 
 `dot`, `matmul`, element-wise maps and reductions over fixed shapes, with
 integer semantics stated exactly (for example int8 by int8 into an int32
@@ -673,7 +684,7 @@ Rust only, one PR each. H0 to H5 do not touch IIR.
 | H7 | IIR pixel-kernel profile into `lanegraph` | goldens written as **hand-built `IIRModule`s** compile to images equal to the closed forms on all inputs; every non-profile module is refused with a typed error | H3b; #22812 |
 | H8 | `lang-aot` target `ingot-g1` and CLI | source file in, per-compile-checked image out, or a typed refusal; capability-limited | H4, H6, H7 |
 | H9 | Frame and netlist comparison | pixel-exact at frames 0, 1, 255 | H8, #22970, #21669, #21674 |
-| H10 | L1 literal loops (spec revision, then unrolling) | loop programs match the oracle; budget refusals typed | H8 |
+| H10 | Level 0 literal loops (section 3.5: spec revision, then unrolling) | loop programs match the oracle; budget refusals typed | H8 |
 
 Cost rule for H3a and H3b: random-graph tests run in release, or on a reduced
 input domain; the full 2^24 comparison is kept for the goldens.
@@ -684,12 +695,14 @@ op names before they are implemented. `verify()` refuses ops the registry does
 not list; if #22812 lands before the wrap rows, H7 declares those ops to it as
 extension ops, and removes the declaration when they are registered.
 
-Later, specs only: the loop rung chip (L1 uniform loops, pending O5); the SIMT
-core and kernel reference semantics (L2, L3); tensor operators (inside #22973).
+Later, specs only: the SIMT core (the next GPU after G1) and the kernel
+reference semantics (L1, L2); tensor operators (inside #22973).
 
 ## 8. Decisions and open questions
 
-### 8.1 Decided by the owner, 2026-12-25 (recorded on #22971 and #22579)
+### 8.1 Decided by the owner
+
+Decided 2026-12-25 (recorded on #22971 and #22579):
 
 | # | Question | Decision |
 |---|---|---|
@@ -700,15 +713,22 @@ core and kernel reference semantics (L2, L3); tensor operators (inside #22973).
 | O6 | A shader over 16 instructions | **Hard refusal**, no multi-pass |
 
 Also decided: level 0 targets Ingot-G1 with straight-line code, `if`/`else` as
-masked moves and no loops; the higher levels follow the ladder of section 2.
+masked moves and no loops in the hardware code; the higher levels follow the
+ladder of section 2.
+
+Decided 2026-12-26:
+
+| # | Question | Decision |
+|---|---|---|
+| O5 | Does a loop-only chip sit between G1 and the SIMT core? | **No.** The next GPU after G1 is the **SIMT compute core**. G1 accepts only small literal loops that the compiler can unroll within the 16-instruction budget (slice H10); real loops, divergence and memory wait for the SIMT core. ING01 needs no amendment for this |
 
 ### 8.2 Open
 
 | # | Question | When it must be answered |
 |---|---|---|
-| **O5** | Does a loop-only chip sit between G1 and the SIMT core, and what is it called? (If yes, ING01 section 2.3 needs an amendment) | before any loop rung chip spec |
-| - | Who unrolls literal loops (section 5.1) | the L1 revision |
-| - | What a target does on a race and on an out-of-bounds access (section 5.2) | the L2 revision |
+| O5 | *Resolved 2026-12-26:* no loop-only chip (section 8.1) | - |
+| - | Who unrolls literal loops (section 3.5) | the H10 revision |
+| - | What a target does on a race and on an out-of-bounds access (section 5.1) | the L1 revision |
 
 ## 9. Non-goals
 
