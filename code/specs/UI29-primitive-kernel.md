@@ -295,7 +295,9 @@ and its value silently dropped.
 **Node tags.** A tag is one of the kernel tags below; a package reference
 `pkg::P::C` (the package resolver finds it, UI34); or the name of a
 component exported by the layout's own package (UI34 §5). Anything else is
-`UnknownPrimitive`. A layout compiled on its own has no sibling components.
+`UnknownPrimitive`. **The kernel wins:** a bare tag that is a kernel name is
+the primitive even when the package exports a component of that name, which
+is then mounted only as `pkg::P::Name`. A layout compiled on its own has no sibling components.
 
 **Props of a kernel tag.** A prop is accepted on a tag if it is in the
 tag's row, or:
@@ -303,13 +305,16 @@ tag's row, or:
 - the tag is not `For`, `If` or `Else`, and the prop is one of the *bound
   style* props of UI36 (`width`, `height`, `min-width`, `max-width`,
   `min-height`, `max-height`, `background`) or a UI28-1 state predicate
-  `state-when-<state>` (`<state>` not empty; it is matched against the
-  `.msl` state blocks, not here);
+  `state-when-<state>` (`<state>` not empty). The node must have a part name,
+  and the part's `.msl` must declare `state <state>`; the package artifact
+  builder checks the second after dependency layouts and styles are merged,
+  and skips a build with no styled part at all;
 - the node is a generic container (`Box`, `Row`, `Column`, `Stack`, `Text`,
-  `Image`, `Spacer`, `Divider`, `Icon`, `Scroll`, `HostScroll`) with an emit
-  reference whose `.mil` emit declares parameters, and the prop is named
-  after one of them (UI37). With no interface descriptor the parameters are
-  unknown, so any prop is accepted on such a node.
+  `Image`, `Spacer`, `Divider`, `Icon`, `Scroll`, `HostScroll`), its first
+  `onClick` or `onTap` is an `emit:` whose `.mil` emit declares parameters,
+  and the prop is named after one of them and is not itself an `emit:`
+  (UI37). With no interface descriptor the parameters are unknown, so any
+  prop that is not an `emit:` is accepted on such a node.
 
 The table is the roster. `moslayout-compiler` holds the same data in
 `NODE_ROSTER`, and its `roster_spec` test fails when the two differ.
@@ -324,8 +329,8 @@ The table is the roster. `moslayout-compiler` holds the same data in
 | `Spacer` | `onClick` `onTap` `a11y-hidden` `a11y-role` |
 | `Divider` | `onClick` `onTap` `a11y-hidden` `a11y-role` |
 | `Scroll` | `onClick` `onTap` `a11y-hidden` `a11y-role` |
-| `Text` | `content` `slot` `font-size` `a11y-label` `a11y-hidden` `a11y-role` `table-cell-role` `onClick` `onTap` |
-| `Image` | `source` `src` `slot` `onClick` `onTap` `a11y-hidden` `a11y-role` |
+| `Text` | `content` `font-size` `a11y-label` `a11y-hidden` `a11y-role` `table-cell-role` `onClick` `onTap` |
+| `Image` | `source` `onClick` `onTap` `a11y-hidden` `a11y-role` |
 | `Icon` | `glyph` `source` `name` `aria-label` `content-description` `onClick` `onTap` `a11y-hidden` `a11y-role` |
 | `Path` | `kind` `cx` `cy` `r` `x1` `y1` `x2` `y2` |
 | `For` | `each` `as` `index` |
@@ -357,18 +362,19 @@ The table is the roster. `moslayout-compiler` holds the same data in
 <!-- roster:end -->
 
 `Input` is the older spelling of `HostInput`, which every backend still
-lowers. A row lists what at least one emitter reads. Props an earlier spec names
+lowers. A row lists what at least one emitter reads (a backend may still
+ignore one). Props an earlier spec names
 that no emitter reads are **not** in the roster, so writing one is an
 error instead of a silent drop: UI14's `direction`, `align`, `justify`,
 `wrap`, `grow`, `shrink`, `clip`, `focusable` and `connects` on layout
 containers; UI31's `edit-row`, `edit-col`, `sticky-header`, `total-height`,
 `onNavigate` and `onCellEdit` on `HostTable`; UI39's `start-angle` and
 `end-angle` (no backend draws `arc`). Each returns with its first lowering.
-Two entries are still read by no emitter: the `slot:` shorthand on `Text`
-and `Image` (write `content:` / `source:`), and every prop of `HostSwitch`,
-whose UI38 contract is registered ahead of its lowering (the whole node is
-reported unimplemented, so nothing is dropped unnoticed). `Scroll` has no
-props of its own.
+The one exception is `HostSwitch`, whose UI38 props are registered ahead of
+its lowering (the whole node is reported unimplemented, so nothing is
+dropped unnoticed). `slot:` on `Text` or `Image` and `src:` on `Image` are
+refused with "write `content:`" or "write `source:`". `Scroll` has no props
+of its own.
 
 **Component call sites.** The props of a `pkg::P::C` (or sibling) node must
 each be a slot or an emit of `C`'s `.mil`, in its declared spelling. The
