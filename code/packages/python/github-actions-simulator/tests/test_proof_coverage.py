@@ -244,3 +244,42 @@ def test_a_guard_after_the_check_is_fine():
     guard = 'run: echo "no" && exit 1'
     workflow = load_workflow(pipeline(job("build", [BUILD, CHECK, guard, UPLOAD])))
     assert workflow.unresolved == ()
+
+
+@pytest.mark.parametrize(
+    ("path", "touches"),
+    [
+        (f"{_APP}/dist", True),
+        (f"./{_APP}/dist/", True),
+        (f"{_APP}/dist/assets", True),
+        (_APP, True),
+        (".", True),
+        ("../elsewhere", True),
+        ("site", False),
+        (f"{_APP}/distant", False),
+    ],
+)
+def test_a_download_after_the_check_must_not_reach_dist(path, touches):
+    """The reviewer's case: an unchecked build is pulled over the checked one."""
+    raw = [UPLOAD[0], UPLOAD[1].replace("name: site", "name: raw")]
+    pull = [DOWNLOAD[0], f"with: {{name: raw, path: {path}}}"]
+    text = pipeline(
+        job("unchecked", [BUILD, raw]),
+        job("build", [BUILD, CHECK, pull, UPLOAD], needs=["unchecked"]),
+    )
+    workflow = load_workflow(text)
+    assert any("download after the check" in n for n in workflow.unresolved) is touches
+    proof = prove(workflow, "I1", SOLVER)
+    simulator = Simulator(
+        ScriptedExecutor(),
+        VirtualClock(),
+        ArtifactStore(),
+        GhPagesRemote(),
+        ConcurrencyController(),
+    )
+    simulator.submit(RunRequest("r", workflow))
+    verdict = verdicts(simulator.run())["I1"]
+    if touches:
+        assert proof.status == verdict == "unresolved"
+    else:
+        assert workflow.unresolved == ()

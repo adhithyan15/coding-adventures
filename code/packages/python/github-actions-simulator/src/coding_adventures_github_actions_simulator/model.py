@@ -15,6 +15,7 @@ becomes UNRESOLVED.
 
 from __future__ import annotations
 
+import posixpath
 import re
 from dataclasses import dataclass
 
@@ -424,6 +425,18 @@ def _step(
     )
 
 
+def _may_touch(target: str, directory: str) -> bool:
+    """Whether writing into ``target`` can change what is in ``directory``.
+
+    True for the directory itself, a parent (``.`` is the parent of all), a
+    child, and any path we cannot place inside the workspace.
+    """
+    path = posixpath.normpath(target or ".")
+    if path == "." or path.startswith(("/", "~", "..")):
+        return True
+    return f"{directory}/".startswith(f"{path}/") or path.startswith(f"{directory}/")
+
+
 def _unchecked_output(steps: tuple[Step, ...]) -> list[str]:
     """Ways a job could publish something `check-dist` never looked at.
 
@@ -448,7 +461,10 @@ def _unchecked_output(steps: tuple[Step, ...]) -> list[str]:
         if step.kind == "upload" and step.input("path") != dist:
             problems.append("an upload that is not exactly the built app's `dist`")
         if step.kind == "download":
-            downloaded.add(step.input("path", "."))
+            target = step.input("path", ".")
+            downloaded.add(target)
+            if checked and dist and _may_touch(target, dist):
+                problems.append("a download after the check can change its `dist`")
         if step.kind == "publish":
             directory = step.input("publish_dir", "public")
             if directory != dist and directory not in downloaded:

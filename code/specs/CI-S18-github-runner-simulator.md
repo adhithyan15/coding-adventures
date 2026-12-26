@@ -229,6 +229,8 @@ prover and in the simulator's verdicts, when a job
 - runs any script after the check other than a recognised guard, including a
   package build;
 - builds or checks more than one app; or
+- downloads an artifact after the check into that `dist`, a parent or a child
+  of it, or a path outside the workspace;
 - publishes something that is neither that `dist` nor a downloaded directory.
 
 What a proof still assumes, and nothing here checks: the build writes only its
