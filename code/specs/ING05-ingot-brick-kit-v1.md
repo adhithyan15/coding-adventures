@@ -1391,6 +1391,44 @@ slaves' netlists (`step` claim under reset, `checked`); twin exhaustive.
 *Sabotage:* a slave that registers `rdata` (violates the combinational rule); a
 slave whose `rdata` depends on a strobe it drives. *Consumers:* 4X, 4M.
 
+**As built (B-cbus, #23301): `cbus4`.** Decisions the card above left open, and what it could not
+mean as written.
+
+* **Crate.** New crate `hnl-bricks-bus` (3.1), depending on `hnl-builder` and `hnl-flat` only
+  (the structural checks read a flat netlist).  `port-decoder` and the rest of 3.1's list are not
+  in it yet.
+* **The monitor is a netlist brick**, `cbus4_mon_b<banks>_d<data_w>`, params `banks` (1 to 4,
+  the width of `cm_ram`) and `data_w` (1 to 4; `src` is twice it).  Registered: real
+  `banks=4;data_w=4`, the bus of ING04 5.2; twin `banks=2;data_w=1`.  Interface: every signal of
+  5.2 plus `clk rst`, outputs `bad[6]` (this clock) and `seen[6]` (sticky, one clock late).
+* **Rules** (bit 0 first), with `read = exec & !src_strobe & ((cm_ram != 0 & opa in
+  {8,9,B,C,D,E,F}) | (cm_rom & opa = A))`: `rdata != 0` outside a read; `cm_rom` during `SRC`; no
+  `cm_ram` during `SRC`; a strobe or command line with `exec = 0`; `cm_rom` with `cm_ram`; an
+  `opa` outside the class of its command line.  The last two are read off 5.2's signal table and
+  the step model 3.1, not stated as numbered rules in 5.2.  The read set is that of the step
+  model 4.2.  `src` and `wdata` are observed and unread (rule 7: unqualified data is free).
+* **Claim.** `reset`, `miter` (`checked`) on both sets, `exhaustive` on the twin only (the real
+  set has 27 free input and 6 state bits).  **Divergence from the card:** the card's "the monitor
+  as a `Pred` over the slaves' netlists (`step` claim under reset)" needs the slaves, which are
+  B11; this slice's claim is that the monitor netlist implements the rules.  B11 owes the claim
+  over `rom-port-chip` and `ram-reg-chip`.
+* **The card's shape rules are two structural checks**, not netlist rows (`tested`):
+  `check_cbus4_slave` (a slave drives no master signal; every `rdata` bit depends
+  combinationally on `exec`, `opa` and a command line, and on `src_strobe` if on `cm_ram`) and
+  `check_cbus4_master` (5.2 rule 2: no master output or `rom_addr` in the cone of `rdata`).
+  There is no master netlist yet, so the latter is exercised on small shapes only.
+* **Replay and planted slaves** (`tested`, `hnl-bricks-bus`): four programs run on
+  `intel4004-simulator`, the bus traffic derived per 5.2 and the step model, don't-care fields
+  filled with changing values (`opa` walks all sixteen during `SRC`), answered by the simulator
+  and by netlist slaves.  Rejected: the card's two (registered `rdata`; a slave that drives
+  `cm_rom` and answers on it) by the monitor and the shape check; `opa` decoded during `SRC` and
+  driving when not addressed, also by both.
+* **Limit.** A monitor cannot see a slave's state.  A slave that answers for every bank, or
+  writes wrongly without driving, breaks no rule; only the comparison with the oracle finds it
+  (kept visible by a test).  B11's "select sabotage rejected" must therefore use the oracle.
+* **Votes.** The real instance is voted (`hnl-verilog-votes`, design `cbus4_mon_b4_d4`);
+  `conform` row 8 stays `pending (K5)`.
+
 **`rom-port-chip` (4001-like).** *Params:* contents (`rom-image` blob, or a `rom-cut`
 at `addr_w=8, data_w=8`), `port_mode` (`in`, `out`, `bidir`). *Contract:* behind
 `cbus4`, answers the addressed ROM byte and exposes a 4-bit I/O port with `WRR`
@@ -1674,7 +1712,7 @@ dummy bricks in two branches and merges them without conflict.
 | **B9** | **`reset-sync`** (and the two-valued assumption text) | **Sonnet** | S: 400 | K3, B4 | Structural check (assert reaches every flop, only release registered); assumption ids cited; asynchronous-release sabotage rejected |
 | **B8** | **`edge-detect`, `uart-tx`, `uart-rx`** with the closed-form waveform oracle and the second receiver model | Sonnet | L: 1,500 | B6, B7 | Part 1 `step` claims; part 2 exhaustive over all 256 bytes at two bit times; part 3 pin simulation and loopback `tested`; no `bounded(N)` anywhere; the mid-tick start-edge sabotage rejected |
 | **B10** | **`bcd-adjust`, `onehot-encode`, `pc-counter`** (promotion of `pc` regenerates `ingot4` receipts, reviewed) | Haiku (`pc-counter` Sonnet-reviewed) | M: 700 | K3 | Each exhaustive or SAT as 4.1; simulator DAA vectors replay; `check-cpu` green after the `pc` promotion |
-| **B-cbus** | **`cbus4`** monitor and claim (signals from ING04 section 5.2) | Sonnet | M: 700 | K3, ING04 merged | Monitor accepts the simulator's replay and rejects both planted slaves |
+| **B-cbus** | **`cbus4`** monitor and claim (signals from ING04 section 5.2) (issue #23301; **implemented**, see "As built (B-cbus)" in 4.3) | Sonnet | M: 700 | K3, ING04 merged | Monitor accepts the simulator's replay and rejects both planted slaves |
 | **B11** | **`rom-port-chip`, `ram-reg-chip`**, monolithic, `contains` recorded | Sonnet | L: 1,600 across 2 PRs | B2, B3, B4, B5, B-cbus | `intel4004-simulator` ROM, RAM and port replay through the `cbus4` monitor; select sabotage rejected; `cells` and state bits within limits (320 bits) |
 | **B12** | **Ingot-8 kit set** (4.4) | Sonnet | XL: 3,500 across 3 PRs | K4, B1a, B3 | As ING01 3.7 |
 | **B13** | **`debounce`, `pwm`, `spi-master`, `watchdog`** | Haiku | M: 1,000 | B6, B7 | Directed vectors; key-sequence and glitch sabotage rejected |
