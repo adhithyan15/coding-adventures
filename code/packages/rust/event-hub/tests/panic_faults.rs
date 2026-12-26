@@ -187,3 +187,19 @@ fn a_panicking_source_publishes_nothing() {
     assert_eq!(hub.poll(id), Some(Delivery::Event { seq: 2, event: 3 }));
     assert_eq!(hub.poll(id), None);
 }
+
+/// The abandoned walk also crosses places nobody holds.
+#[test]
+fn a_panic_with_a_vacant_place_still_tells_the_rest() {
+    for overflow in OVERFLOWS {
+        let (mut hub, ids, clones, drops) = setup(overflow, 1);
+        hub.unsubscribe(ids[1]);
+        clones.arm(1);
+        publish_expecting_panic(&mut hub, &clones, &drops);
+        for id in [ids[0], ids[2]] {
+            accounted(&mut hub, id, &format!("{overflow:?}"));
+        }
+        assert!(hub.poll(ids[1]).is_none());
+        recovers(&mut hub, &[ids[0], ids[2]], &clones, &drops);
+    }
+}
