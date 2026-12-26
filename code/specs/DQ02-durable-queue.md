@@ -111,6 +111,10 @@ pub struct ClaimToken { pub id: MessageId, pub subscription: SubscriptionId, pub
 pub enum Claim { Message(Claimed), Empty, NoneEligible { scan_limited: bool }, AtCapacity }
 ```
 
+A policy that panics while the queue indexes a change leaves the queue
+poisoned (reopen). `stuck(topic, name)` names a message whose re-ranking never
+finished (DQ03 offers it last).
+
 Order within a topic is the injected DQ03 policy's: priority, then publish
 order (or whatever the policy says). The consumer never learns why. `Empty`
 means nothing is waiting to be offered (a held delivery is not);

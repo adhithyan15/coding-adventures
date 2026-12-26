@@ -15,6 +15,9 @@ confirmation**, or says the outcome is **in doubt** and waits for a decision.
 - `publish` once per key and fingerprint; priority then publish order, or any
   `schedule-policy` order (`DueWindow` for deadlines).
 - `subscribe`, `claim_next`, `renew`, `ack`, `release`, `unhold`, `complete`.
+- `stuck`: a message the ordering policy could not re-rank (offered last).
+  `claim_next` answers `NoneEligible { scan_limited }` when the policy's
+  scan bound was reached.
 - A fence on every lease that only rises; a late `ack` is `StaleClaim`.
 - Latest wins by compact key, and one message per key out at a time.
 - Expiry, maximum attempts with backoff, dead letters with `replay` and
@@ -63,6 +66,7 @@ The crate documentation in `src/lib.rs` has a runnable example.
 | log full when the torn hold is due | hold written by compaction | held | `tests/recovery_holds.rs` |
 | second power cut during recovery | open fails | the same | `tests/fault_matrix.rs` |
 | flipped bit, running or at rest | typed damage error, or only the very last record lost | a state it had, held if a record was lost, or refusal | `tests/fault_matrix.rs` |
+| ordering policy panics while indexing | panic reaches the caller, queue poisoned | message offered | `tests/policy_faults.rs` |
 | failed `payload` read | error, not poisoned | unchanged | `tests/store_faults.rs` |
 | store refuses, loses a reply, fails to compact | error, poisoned | before or after | `tests/store_faults.rs` |
 | fault while claiming the owner tag | error | tag wholly there or not | `tests/owner.rs` |

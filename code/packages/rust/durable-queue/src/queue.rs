@@ -352,10 +352,15 @@ impl<S: RecordStore> Queue<S> {
             self.poisoned = true;
             QueueError::BadRecord
         })?;
-        for id in core::mem::take(&mut self.state.touched) {
-            self.reindex(id)?;
-        }
-        Ok(())
+        // Indexing calls the injected ordering policy. Should it panic, the
+        // index is left half built, so the queue stays poisoned: a message
+        // must never go quietly missing from it.
+        self.poisoned = true;
+        let indexed = core::mem::take(&mut self.state.touched)
+            .into_iter()
+            .try_for_each(|id| self.reindex(id));
+        self.poisoned = false;
+        indexed
     }
 
     /// Checks, then commits.
@@ -1230,6 +1235,16 @@ impl<S: RecordStore> Queue<S> {
     }
 
     // ── Looking ─────────────────────────────────────────────────────────────
+
+    /// The lowest id on this subscription whose place the ordering policy
+    /// could not finish working out (it kept failing). The message is not
+    /// lost: it is offered after everything else. Somebody should look at the
+    /// policy.
+    pub fn stuck(&self, topic: &TopicId, name: &SubscriptionId) -> Option<MessageId> {
+        self.indexes
+            .get(&(topic.clone(), name.clone()))
+            .and_then(ReadyIndex::stuck)
+    }
 
     /// Reads the payload of a live message from the medium into `out`. A read
     /// failure does not poison the queue.
