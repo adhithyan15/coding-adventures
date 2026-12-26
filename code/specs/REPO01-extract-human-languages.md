@@ -393,8 +393,8 @@ widens, so `main` in the new repository is rebuilt on top of each new
 | Stage | Paths | Status |
 |---|---|---|
 | 1. TeX sources | `code/learning/human-languages/*.tex` (every `.tex` file has only ever lived there) | Done 2026-12-26: 12,452 files, 1,290 commits, tree identical to `main` at `2dbdc523d6`. Does not compile. |
-| 2. What the books need to compile | the rest of `code/learning/human-languages/` (fonts, figures, `_shared/`, data), the book scripts, `human-language-data`, `script-ductus`, and the sibling packages | Not started. Ends when every book compiles in the new repository. |
-| 3. Everything else in "Moves to the new repository" | specs, lessons, `language-ladder`, workflows | Not started. |
+| 2. What the books need to compile | the rest of `code/learning/human-languages/` (fonts, figures, `_shared/`, data), the book scripts, `human-language-data`, `script-ductus`, and the sibling packages | Done 2026-12-26: 315,614 files, 2,305 commits, tree identical to `main` at `2dbdc523d6`. All 23 books compile there under `check-book-compile.sh --strict`. |
+| 3. Everything else in "Moves to the new repository" | specs, lessons, `language-ladder` (with its history as `script-writing-visualizer`), `retire-language-ladder.yml` | Done 2026-12-26: 316,208 files, 2,367 commits, tree identical to `main` at `1e4dc8a153`. Nothing the books compile from changed since stage 2. |
 
 Decisions made at stage 1 that later stages keep:
 
@@ -409,6 +409,36 @@ Decisions made at stage 1 that later stages keep:
   publishes in the new repository until it is ported deliberately.
 - **Verification.** `git ls-tree -r` of the imported paths at both `main`s
   must be identical (paths, modes and blob IDs).
+
+Found at stage 2:
+
+- **The books need Ubuntu 26.04 with TeX Live 2025.** That is what CI's
+  `ubuntu-latest` runs. TeX Live 2023, on Ubuntu 24.04, fails in fontspec on
+  the books' font set-up (`The font "lmmonolt10-bold.otf" cannot be found`).
+  When the books workflow is ported (Phase 2), it must not pin an older
+  runner image.
+- **The compile sandbox needs user namespaces.** `book_native_sandbox.py`
+  runs XeLaTeX and rsvg-convert inside bubblewrap with a fresh `/proc`. A
+  `chroot` cannot do that. A runner, or a local root for another Ubuntu
+  release, must be entered in a way that keeps user namespaces and the real
+  `/proc` visible.
+- **Stage 2 also copies the sibling packages and `tsconfig.base.json`.**
+  `human-language-data` builds against `test-bootstrap`, `pixel-container`,
+  `paint-instructions`, `paint-vm` and `paint-vm-svg` through `file:`
+  dependencies. They are copies, not the published packages Phase 1b
+  validates, and are replaced by those packages before cutover.
+
+Found at stage 3:
+
+- **`language-ladder` was renamed.** It was `script-writing-visualizer`
+  until coding-adventures#8882, so stage 3 imports both paths. The rename
+  check (`git log -M --diff-filter=R` over the whole history, with
+  `diff.renameLimit` raised so detection is exhaustive) found no other
+  imported path with an earlier name.
+- **Lessons are chosen by subject, not by keyword.** 206 lessons mention the
+  curriculum; the 125 imported are those only about it. The other 81 teach
+  something general and stay here (see "Stays here"). No lesson added after
+  the list was made is curriculum-only.
 
 ### Initial import, with history
 
@@ -603,6 +633,7 @@ Evidence:
    deployed. Moving it keeps its history next to the data. Leaving it out
    makes the new repository smaller. Recommendation: move it, and delete it
    there later if it is not revived.
+   Copied at stage 3 on that recommendation. It can still be deleted there.
 4. Should `tsconfig.base.json` be copied into the new repository
    (recommended) or published?
 5. ~~F8 and first-party dependencies.~~ Decided: inline at publish time

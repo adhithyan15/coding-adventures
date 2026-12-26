@@ -153,6 +153,10 @@ func isCommit(s string) bool {
 // there is not followed, and then created anew.  A process that outlives this
 // one can still write to it afterwards (KILN22 section 9.1).
 func writeSummary(name, text string) error {
+	// os.Remove takes an empty directory too, which is not this file.
+	if info, err := os.Lstat(name); err == nil && info.IsDir() {
+		return errors.New("--summary names a directory")
+	}
 	if err := os.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}

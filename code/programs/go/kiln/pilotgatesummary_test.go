@@ -103,3 +103,17 @@ func TestCWE117_ABuildLineCannotForgeOrHideTheSummary(t *testing.T) {
 		}
 	}
 }
+
+// CWE-59: removing the summary's path must not take a directory with it.
+func TestWriteSummaryRefusesADirectory(t *testing.T) {
+	name := filepath.Join(t.TempDir(), "summary")
+	if err := os.Mkdir(name, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeSummary(name, "text"); err == nil {
+		t.Fatal("wrote")
+	}
+	if info, err := os.Lstat(name); err != nil || !info.IsDir() {
+		t.Fatal("the directory is gone:", err)
+	}
+}
