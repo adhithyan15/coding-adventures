@@ -12,3 +12,6 @@ path = "src/lib.rs"
 interpreter-ir = { path = "../interpreter-ir" }
 ir-to-beam     = { path = "../ir-to-beam" }
 codegen-core   = { path = "../codegen-core" }
+
+[dev-dependencies]
+iir-builtin-lowering = { path = "../iir-builtin-lowering" }

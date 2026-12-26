@@ -103,22 +103,21 @@ use interpreter_ir::{IIRModule, Operand};
 //                     call_ext erlang:apply/3.
 
 /// Every `call_builtin` name the BEAM backend lowers: the McCarthy W10 predicates
-/// (`pair?`/`equal?`/`not` → `is_nonempty_list`/`is_eq_exact` 0/1 synthesis),
-/// integer output (`print_i64`), byte I/O (`putchar`/`getchar`) and the BEAM07
-/// host-input builtins. Check 6b rejects any other name — so that validation
-/// stays in sync with the lowering arm, since `IIRBeamCodeGenerator::generate`
-/// assumes a validated module never reaches an unsupported op — and the LANG83
-/// `op_support` table is checked against this list, so the validator, the
-/// lowering and the declaration cannot drift apart.
+/// (`pair?`/`equal?`/`not` → `is_nonempty_list`/`is_eq_exact` 0/1 synthesis).
+/// I/O builtins are not among them (LANG108): `lower_core_io` rewrites them
+/// into core operations before a module reaches this backend. Check 6b rejects
+/// any other name — so that validation stays in sync with the lowering arm,
+/// since `IIRBeamCodeGenerator::generate` assumes a validated module never
+/// reaches an unsupported op — and the LANG83 `op_support` table is checked
+/// against this list, so the validator, the lowering and the declaration cannot
+/// drift apart.
 pub(crate) const CALL_BUILTIN_SUPPORTED_NAMES: &[&str] = &[
-    "pair?", "equal?", "not", "print_i64", "putchar", "getchar", "input_more", "input_i64",
-    "input_str",
-    // LANG83 PR1b: `io:format("~w", [X])` — `print_i64` without the newline.
-    // (LANG83 PR6a's `write_f64_py` / `write_f64_js` were removed in PR7e.)
-    "write_i64",
+    "pair?", "equal?", "not",
 ];
 
 const UNSUPPORTED_OPS: &[&str] = &[
+    // LANG108: the output opcode is lowered to core ops before any backend.
+    "print_str",
     // "call_builtin"  — McCarthy W10: conditionally supported (see Check 6b /
     //   CALL_BUILTIN_SUPPORTED_NAMES). Handled below, not via this blanket list.
     "io_in",
@@ -472,12 +471,6 @@ pub fn validate_for_beam(module: &IIRModule) -> Vec<String> {
             // representation), and `:ets` holds arbitrary terms natively,
             // so no new representation is needed — confirmed on real `erl`,
             // see `code/specs/BEAM06-string-array-representation.md`.
-            // BEAM07: `call_builtin "input_str"` has type_hint "str" — BASIC
-            // string `INPUT A$` reads a whole line as a runtime string, the
-            // same "str" type_hint every other string-producing op here
-            // carries. Check 6b below further restricts `call_builtin` to
-            // its known builtin-name set; this check only decides whether
-            // the OP is allowed to carry a "str" type_hint at all.
             if instr.type_hint == "str"
                 && !matches!(
                     instr.op.as_str(),
@@ -665,15 +658,6 @@ pub fn validate_for_beam(module: &IIRModule) -> Vec<String> {
                         func.name
                     ));
                 }
-                "print_str"
-                    if !matches!(instr.srcs.as_slice(), [Operand::Var(_)])
-                        || instr.type_hint != "void" =>
-                {
-                    errors.push(format!(
-                        "InvalidString: function {:?}, print_str requires one string variable and void type",
-                        func.name
-                    ));
-                }
                 _ => {}
             }
 
@@ -690,17 +674,13 @@ pub fn validate_for_beam(module: &IIRModule) -> Vec<String> {
                 ));
             }
 
-            // ── Check 6b: call_builtin — predicates and integer output ───
+            // ── Check 6b: call_builtin — the McCarthy predicates only ────
             //
-            // `call_builtin` supports the McCarthy predicates, print_i64,
-            // putchar, and (BEAM07) the host-input builtins `input_more`/
-            // `input_i64`/`input_str` (BASIC `INPUT` and FlowMatic
-            // `READ-ITEM`'s EOF peek — see `lower.rs`'s "BEAM07: host-input
-            // atoms and imports" comment); any other builtin name has no
-            // BEAM lowering. We reject it here (not just at lowering) so
-            // that a validated module is always lowerable — `generate()`
-            // panics on a lowering error, assuming validation already
-            // screened the module.
+            // Any other builtin name, including every I/O builtin that was not
+            // lowered first (LANG108), has no BEAM lowering. We reject it here
+            // (not just at lowering) so that a validated module is always
+            // lowerable — `generate()` panics on a lowering error, assuming
+            // validation already screened the module.
             if instr.op == "call_builtin" {
                 let supported = matches!(
                     instr.srcs.first(),
@@ -709,8 +689,8 @@ pub fn validate_for_beam(module: &IIRModule) -> Vec<String> {
                 if !supported {
                     errors.push(format!(
                         "UnsupportedOp: function {:?}, call_builtin {:?} is not in the \
-                         BEAM builtin set (pair?/equal?/not/print_i64/putchar/getchar/\
-                         input_more/input_i64/input_str)",
+                         BEAM builtin set (pair?/equal?/not); I/O builtins must be \
+                         lowered first (LANG108)",
                         func.name, instr.srcs.first()
                     ));
                 }
@@ -901,8 +881,6 @@ mod tests {
                 vec![Operand::Var("word".into()), Operand::Var("z".into()), Operand::Var("two".into())],
                 "str",
             ),
-            IIRInstr::new("print_str", None, vec![Operand::Var("word".into())], "void"),
-            IIRInstr::new("print_str", None, vec![Operand::Var("head".into())], "void"),
             IIRInstr::new("ret_void", None, vec![], "void"),
         ]));
         assert!(errs.is_empty(), "unexpected errors: {errs:?}");

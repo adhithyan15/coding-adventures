@@ -1,5 +1,4 @@
-//! LANG83 PR1b on the BEAM backend: `i64_div_floor`, `i64_mod_floor`, `trap`,
-//! `write_i64` — and the PR4 overflow-checked `i64_add_ovf`, `i64_sub_ovf`,
+//! LANG83 PR1b on the BEAM backend: `i64_div_floor`, `i64_mod_floor`, `trap` — and the PR4 overflow-checked `i64_add_ovf`, `i64_sub_ovf`,
 //! `i64_mul_ovf`, `i64_neg_ovf`, whose bignum-then-range-check sequence runs
 //! on the same model (`gc_bif2` over `*` added) — and, at the very end, the
 //! `Trap.ConvRange` range check after a `real_to_int_*` narrowing.
@@ -29,8 +28,6 @@ const OP_IS_EQ_EXACT: u8 = 43;
 const OP_JUMP: u8 = 61;
 const OP_MOVE: u8 = 64;
 const OP_GC_BIF2: u8 = 125;
-const OP_TEST_HEAP: u8 = 16;
-const OP_PUT_LIST: u8 = 69;
 
 fn v(n: &str) -> Operand {
     Operand::Var(n.into())
@@ -332,32 +329,6 @@ fn trap_raises_the_kind_atom() {
         str_max_bytes: None,
     };
     assert!(lower_iir_to_beam(&bad, &IIRBeamConfig::new("lang83")).is_err());
-}
-
-#[test]
-fn write_i64_formats_without_a_newline_through_the_io_server() {
-    let m = lower(
-        "main",
-        vec![],
-        "i64",
-        vec![
-            IIRInstr::new("const", Some("n".into()), vec![Operand::Int(-5)], "i64"),
-            IIRInstr::new("call_builtin", None, vec![v("write_i64"), v("n")], "void"),
-            IIRInstr::new("ret", None, vec![v("n")], "i64"),
-        ],
-    );
-    let code = &m.instructions;
-    let call = code.iter().position(|i| i.opcode == OP_CALL_EXT).expect("call_ext");
-    assert_eq!(import(&m, code[call].operands[1].value), "io:format/2");
-    // test_heap 6 for [X] ++ "~w"; then the format string is built "~", "w".
-    let heap = code.iter().position(|i| i.opcode == OP_TEST_HEAP).expect("test_heap");
-    assert_eq!(code[heap].operands[0].value, 6);
-    let chars: Vec<u64> = code[heap..call]
-        .iter()
-        .filter(|i| i.opcode == OP_PUT_LIST && i.operands[0].tag == BEAMTag::I)
-        .map(|i| i.operands[0].value)
-        .collect();
-    assert_eq!(chars, [u64::from(b'w'), u64::from(b'~')], "\"~w\" — no ~n");
 }
 
 /// Security review (LANG83 PR1b, LOW): the floor expansion's scratch register

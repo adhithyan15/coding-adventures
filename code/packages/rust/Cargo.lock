@@ -8609,6 +8609,7 @@ name = "iir-to-beam"
 version = "0.24.0"
 dependencies = [
  "codegen-core",
+ "iir-builtin-lowering",
  "interpreter-ir",
  "ir-to-beam",
 ]
