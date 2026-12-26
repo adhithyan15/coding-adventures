@@ -3,15 +3,16 @@
 //! Durable publish/subscribe (spec `code/specs/DQ02-durable-queue.md`).
 //!
 //! A publisher puts an opaque payload on an opaque **topic**; every
-//! **subscription** of that topic is offered it under a lease, again and again
-//! until it is acknowledged, dead-lettered or withdrawn. **The guarantee is at
-//! least once.** The queue does not know what a message means, who publishes
+//! **subscription** of that topic is offered it under a lease until it is
+//! acknowledged, dead-lettered or withdrawn. A lease that ends without an
+//! answer is **held** until somebody releases it, unless the topic opts in to
+//! at-least-once redelivery ([`LapsePolicy`]). The queue does not know what a message means, who publishes
 //! or reads it, or what happened because of it.
 //!
 //! ```text
 //!  publish ──▶ Waiting ──claim_next──▶ Leased ──ack──▶ Acked
 //!                ▲                       │  └─ack (key held)─▶ Owned ──complete──▶ Acked
-//!                └──release, expiry, reopen
+//!                └──release, expiry, reopen (held unless the topic redelivers)
 //!  Waiting ──newer sequence──▶ Superseded
 //!  Waiting ──expired, too many attempts──▶ Dead ──replay / discard
 //! ```
