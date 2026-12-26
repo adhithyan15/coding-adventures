@@ -144,6 +144,30 @@ export class NestingTooDeepError extends Error {
 }
 
 /**
+ * The most instructions one render may dispatch: 2^20.
+ *
+ * The depth limit alone does not bound the work. A scene is a tree when it
+ * comes from JSON, but an object graph built in code (or rebuilt by
+ * `structuredClone`) can share a child: a group whose `children` are
+ * `[g, g]`, where `g`'s children are `[h, h]`, and so on. Only k levels deep,
+ * it draws 2^k leaves. At k = 60 that is a hang that no depth check notices.
+ * Counting dispatches catches it. A million instructions is far beyond any
+ * figure this repository draws, and is still only about a second of work.
+ */
+export const MAX_DISPATCHES = 1 << 20;
+
+/**
+ * Thrown when one render would dispatch more than `MAX_DISPATCHES`
+ * instructions, or one deepEqual would visit more than its node budget.
+ */
+export class SceneTooLargeError extends Error {
+  constructor(what: string, limit: number) {
+    super(`scene is too large: ${what} more than ${limit} times`);
+    this.name = "SceneTooLargeError";
+  }
+}
+
+/**
  * Thrown when execute() or patch() is called with a null/undefined context.
  */
 export class NullContextError extends Error {
@@ -231,6 +255,13 @@ export class PaintVM<TContext> {
   // handler throws, so one refused scene cannot poison the next render.
   private depth = 0;
 
+  // How many more instructions this render may dispatch. A render is one
+  // execute(), or one dispatch() called from outside any render (depth 0);
+  // each starts a fresh budget of MAX_DISPATCHES. `inExecute` tells the two
+  // apart, so the top-level instructions of one execute() share one budget.
+  private remaining = MAX_DISPATCHES;
+  private inExecute = false;
+
   // The backend's clear function: wipe the surface to the background colour.
   // Called by execute() before dispatching any instructions.
   private readonly clearFn: (
@@ -316,6 +347,9 @@ export class PaintVM<TContext> {
       throw new UnknownInstructionError(instruction.kind);
     }
     if (this.depth >= MAX_NESTING_DEPTH) throw new NestingTooDeepError(MAX_NESTING_DEPTH);
+    if (this.depth === 0 && !this.inExecute) this.remaining = MAX_DISPATCHES;
+    if (this.remaining <= 0) throw new SceneTooLargeError("dispatches an instruction", MAX_DISPATCHES);
+    this.remaining--;
     this.depth++;
     try {
       handler(instruction, context, this);
@@ -340,8 +374,19 @@ export class PaintVM<TContext> {
   execute(scene: PaintScene, context: TContext): void {
     if (context == null) throw new NullContextError();
     this.clearFn(context, scene.background, scene.width, scene.height);
-    for (const instruction of scene.instructions) {
-      this.dispatch(instruction, context);
+    // A nested execute() (a handler rendering a sub-scene) shares the
+    // enclosing render's budget; only the outermost one starts a new budget.
+    const outermost = !this.inExecute;
+    if (outermost) {
+      this.remaining = MAX_DISPATCHES;
+      this.inExecute = true;
+    }
+    try {
+      for (const instruction of scene.instructions) {
+        this.dispatch(instruction, context);
+      }
+    } finally {
+      if (outermost) this.inExecute = false;
     }
   }
 
@@ -517,8 +562,16 @@ export class PaintVM<TContext> {
  * PixelContainer, it is considered a changed instruction.
  */
 export function deepEqual(a: unknown, b: unknown): boolean {
-  return deepEqualAt(a, b, 0);
+  return deepEqualAt(a, b, 0, { remaining: DEEP_EQUAL_MAX_VISITS });
 }
+
+/**
+ * The most value pairs one deepEqual call compares: 2^22. Like
+ * MAX_DISPATCHES, this bounds the work for object graphs that share
+ * children, where the depth limit does not: two separately built graphs of
+ * shared children k levels deep compare 2^k leaves.
+ */
+const DEEP_EQUAL_MAX_VISITS = 1 << 22;
 
 /**
  * Each instruction level of a scene is two levels of JavaScript value (the
@@ -529,9 +582,10 @@ export function deepEqual(a: unknown, b: unknown): boolean {
  */
 const DEEP_EQUAL_MAX_DEPTH = MAX_NESTING_DEPTH * 2 + 16;
 
-function deepEqualAt(a: unknown, b: unknown, depth: number): boolean {
+function deepEqualAt(a: unknown, b: unknown, depth: number, budget: { remaining: number }): boolean {
   if (a === b) return true;
   if (depth > DEEP_EQUAL_MAX_DEPTH) throw new NestingTooDeepError(MAX_NESTING_DEPTH);
+  if (--budget.remaining < 0) throw new SceneTooLargeError("compares a value", DEEP_EQUAL_MAX_VISITS);
   if (a == null || b == null) return false;
   if (typeof a !== typeof b) return false;
 
@@ -543,7 +597,7 @@ function deepEqualAt(a: unknown, b: unknown, depth: number): boolean {
   if (Array.isArray(a) && Array.isArray(b)) {
     if (a.length !== b.length) return false;
     for (let i = 0; i < a.length; i++) {
-      if (!deepEqualAt(a[i], b[i], depth + 1)) return false;
+      if (!deepEqualAt(a[i], b[i], depth + 1, budget)) return false;
     }
     return true;
   }
@@ -556,7 +610,7 @@ function deepEqualAt(a: unknown, b: unknown, depth: number): boolean {
   if (aKeys.length !== bKeys.length) return false;
   for (const key of aKeys) {
     if (!Object.prototype.hasOwnProperty.call(bObj, key)) return false;
-    if (!deepEqualAt(aObj[key], bObj[key], depth + 1)) return false;
+    if (!deepEqualAt(aObj[key], bObj[key], depth + 1, budget)) return false;
   }
   return true;
 }

@@ -194,6 +194,31 @@ function strokeFillAttrs(kind: string, opts: {
 }
 
 /**
+ * The shape a layer or clip id must have: a letter or underscore, then
+ * letters, digits, `_`, `.` or `-`.
+ *
+ * These ids are not only attributes. They are spliced into a reference,
+ * `filter="url(#filter-<id>)"` or `clip-path="url(#clip-<id>)"`, and inside
+ * `url(...)` escaping for XML is not enough: an id of
+ * `a) url(https://example.com/f.svg#x` stays well-formed XML yet adds a second,
+ * external filter to the list, and `a) ` breaks the clip so the content draws
+ * unclipped. Requiring this shape closes both. It also keeps explicit ids
+ * apart from generated ones, which are `filter-0`, `clip-1` and so on: a
+ * generated suffix starts with a digit, an explicit one never does, so
+ * `id: "1"` can no longer collide with the second anonymous layer.
+ */
+const REFERENCE_ID = /^[A-Za-z_][A-Za-z0-9_.-]*$/;
+
+function referenceId(prefix: string, id: string, field: string): string {
+  if (!REFERENCE_ID.test(id)) {
+    throw new RangeError(
+      `PaintVM SVG: ${field} must start with a letter or "_" and contain only letters, digits, "_", "." and "-"`,
+    );
+  }
+  return `${prefix}-${id}`;
+}
+
+/**
  * Common id attribute — only emitted when the instruction has an id.
  */
 function idAttr(kind: string, id?: string): string {
@@ -678,7 +703,7 @@ function handleLayer(
   vm: PaintVM<SvgContext>,
 ): void {
   const filterId = instr.id
-    ? `filter-${instr.id}`
+    ? referenceId("filter", instr.id, "layer.id")
     : `filter-${ctx.filterCounter++}`;
 
   const filterStr = buildSvgFilter(filterId, instr.filters);
@@ -719,7 +744,7 @@ function handleClip(
   ctx: SvgContext,
   vm: PaintVM<SvgContext>,
 ): void {
-  const clipId = instr.id ? `clip-${instr.id}` : `clip-${ctx.clipCounter++}`;
+  const clipId = instr.id ? referenceId("clip", instr.id, "clip.id") : `clip-${ctx.clipCounter++}`;
   const shape = instr.path
     ? `<path d="${escAttr(commandsToPathData(instr.path, "clip.path"), "clip.path")}"/>`
     : `<rect x="${safeNum(instr.x, "clip.x")}" y="${safeNum(instr.y, "clip.y")}" width="${safeNum(instr.width, "clip.width")}" height="${safeNum(instr.height, "clip.height")}"/>`;
@@ -945,8 +970,11 @@ export function assembleSvg(scene: PaintScene, ctx: SvgContext, accessibility: S
     `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid meet">`,
   );
 
-  // Keep native <title>/<desc> text inside the SVG root. No ID references are
-  // needed, so independent SVGs can also be embedded inline without colliding.
+  // Keep native <title>/<desc> text inside the SVG root; they need no id
+  // references. Note that <defs> ids (filter-0, clip-0, ...) restart at 0 in
+  // every render, so two SVGs that both use filters or clips WILL collide if
+  // inlined into one HTML document. Give such layers and clips explicit,
+  // page-unique ids, or embed the SVGs as images.
   if (accessibility.title !== undefined && accessibility.title.trim() !== "") {
     parts.push(`<title>${escText(accessibility.title, "accessibility.title")}</title>`);
   }

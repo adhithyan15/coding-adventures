@@ -19,6 +19,7 @@
 
 import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
+  paintClip,
   paintGroup,
   paintLayer,
   paintRect,
@@ -113,8 +114,74 @@ describe("every typed scene renders well-formed XML or is refused deliberately",
       const budget = 4096 + 64 * JSON.stringify(scene, (_k, v) => (ArrayBuffer.isView(v) ? [] : v)).length;
       expect(outcome.svg.length <= budget).toBe(true);
     }
+
     // The property is vacuous if every scene is refused.
     expect(rendered > CASES / 10).toBe(true);
+  });
+
+  it(`in ${2 * CASES} scenes, every filter and clip-path is one url(#id) to an id the SVG defines`, () => {
+    // What XML escaping cannot guarantee: these attributes are CSS-like
+    // values, and an id spliced into url(...) could close it and add more.
+    const rng = new Rng(0x1d5);
+    let references = 0;
+    // Half are fully generated scenes; half are aimed at this property: a
+    // filtered layer around a clip, each with no id, a well-formed id, or a
+    // generated (often hostile) one.
+    const ID_START = "abcXYZ_";
+    const ID_REST = "abcXYZ_09.-";
+    const maybeId = (): { id?: string } => {
+      const roll = rng.below(3);
+      if (roll === 0) return {};
+      if (roll === 1) return { id: value(rng, 2) };
+      let id = ID_START[rng.below(ID_START.length)]!;
+      for (let n = rng.below(6); n > 0; n--) id += ID_REST[rng.below(ID_REST.length)]!;
+      return { id };
+    };
+    for (let index = 0; index < 2 * CASES; index++) {
+      const base = typedScene(rng);
+      const scene =
+        index % 2 === 0
+          ? base
+          : paintScene(base.width, base.height, base.background, [
+              paintLayer([paintClip(0, 0, 5, 5, [paintRect(0, 0, 1, 1)], maybeId())], {
+                ...maybeId(),
+                filters: [{ kind: "blur", radius: 1 }],
+              }),
+            ]);
+      const outcome = render(scene);
+      if ("refused" in outcome) continue;
+      const all = [...elements(parseXml(outcome.svg))];
+      const defined = new Set(all.map((element) => element.attributes.get("id")).filter((id) => id !== undefined));
+      for (const element of all) {
+        for (const name of ["filter", "clip-path"]) {
+          const reference = element.attributes.get(name);
+          if (reference === undefined) continue;
+          references++;
+          const match = /^url\(#([A-Za-z0-9_.-]+)\)$/.exec(reference);
+          if (!match) throw new Error(`seed 0x1d5 case ${index}: ${name}="${reference}" is not a single url(#id)`);
+          if (!defined.has(match[1]!)) throw new Error(`seed 0x1d5 case ${index}: ${name} refers to undefined #${match[1]}`);
+        }
+      }
+    }
+    // Vacuous if no scene ever used a filter or a clip.
+    expect(references > CASES / 2).toBe(true);
+  });
+
+  it("a layer or clip id that could break out of url(...) or collide is refused by name", () => {
+    const blur = [{ kind: "blur" as const, radius: 2 }];
+    for (const id of ["a) url(https://example.com/f.svg#x", "a) ", "1", "0", "-x", "x y", "x\"y", "é"]) {
+      const layer = render(paintScene(10, 10, "#fff", [paintLayer([], { id, filters: blur })]));
+      expect("refused" in layer && /layer\.id must start with a letter/.test(layer.refused.message)).toBe(true);
+      const clip = render(paintScene(10, 10, "#fff", [paintClip(0, 0, 1, 1, [], { id })]));
+      expect("refused" in clip && /clip\.id must start with a letter/.test(clip.refused.message)).toBe(true);
+    }
+    for (const id of ["a", "_", "glow", "fig-3.layer_2", "Z9"]) {
+      const outcome = render(paintScene(10, 10, "#fff", [paintLayer([], { id, filters: blur }), paintLayer([], { filters: blur })]));
+      if ("refused" in outcome) throw new Error(`refused ${id}: ${outcome.refused.message}`);
+      expect(outcome.svg).toContain(`filter="url(#filter-${id})"`);
+      // The anonymous layer gets a generated id that cannot equal the explicit one.
+      expect(outcome.svg).toContain('filter="url(#filter-0)"');
+    }
   });
 });
 

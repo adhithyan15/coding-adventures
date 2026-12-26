@@ -43,8 +43,9 @@ const [r, g, b, a] = pixelAt(c, 1, 1); // [255, 0, 0, 255]
 |--------|-------------|
 | `PixelContainer` | Interface: `{ width, height, data: Uint8Array }` |
 | `ImageCodec` | Interface: `{ mimeType, encode, decode }` |
-| `createPixelContainer(w, h)` | Factory — zeroed RGBA8 buffer; `RangeError` unless both are non-negative integers and `w * h <= MAX_PIXELS` |
+| `createPixelContainer(w, h)` | Factory — zeroed RGBA8 buffer; `RangeError` unless both are non-negative integers, each side is at most `MAX_SIDE`, and `w * h <= MAX_PIXELS` |
 | `MAX_PIXELS` | 2^26 (8192 x 8192, 256 MiB of RGBA8), the largest image the factory allocates |
+| `MAX_SIDE` | 2^26, the longest either side may be, so even a zero-area image keeps row and column loops bounded |
 | `pixelAt(c, x, y)` | Read pixel → `[r, g, b, a]`; `[0,0,0,0]` if (x, y) names no pixel |
 | `setPixel(c, x, y, r, g, b, a)` | Write pixel; no-op if (x, y) names no pixel |
 | `fillPixels(c, r, g, b, a)` | Flood fill entire buffer |

@@ -61,6 +61,7 @@ vm.execute(scene, canvas.getContext("2d")!);
 | `ExportNotSupportedError` | `export()` called on a backend with no pixel readback |
 | `NullContextError` | `execute()` or `patch()` called with null context |
 | `NestingTooDeepError` | containers nest more than `MAX_NESTING_DEPTH` (256) levels deep, or a scene contains itself |
+| `SceneTooLargeError` | one render dispatches more than `MAX_DISPATCHES` (2^20) instructions, or one `deepEqual()` compares more than 2^22 values |
 
 All errors indicate programming bugs, not runtime data errors. Do not catch and ignore them.
 
@@ -71,6 +72,14 @@ engine's own "Maximum call stack size exceeded". `dispatch()` now counts its
 depth and refuses past the limit, and restores the count even when a handler
 throws, so one refused scene never affects the next. `deepEqual()`, which
 `patch()` uses, is bounded the same way.
+
+`SceneTooLargeError` exists because depth alone does not bound the work. A
+scene parsed from JSON is a tree, but an object graph built in code can share a
+child: a group whose children are `[g, g]`, where `g`'s are `[h, h]`, and so on.
+Sixty levels of that is 2^60 leaves, which no depth check notices. So each
+render (one `execute()`, or one `dispatch()` called from outside any render)
+may dispatch at most `MAX_DISPATCHES` instructions. A nested `execute()` shares
+its enclosing render's budget. `deepEqual()` has a budget of its own.
 
 ## Opt-in graceful degradation
 

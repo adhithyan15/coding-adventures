@@ -18,7 +18,7 @@
  */
 
 import { describe, expect, it } from "@coding-adventures/test-bootstrap";
-import { MAX_PIXELS, createPixelContainer, fillPixels, pixelAt, setPixel, type PixelContainer } from "../src/index.js";
+import { MAX_PIXELS, MAX_SIDE, createPixelContainer, fillPixels, pixelAt, setPixel, type PixelContainer } from "../src/index.js";
 
 class Rng {
   private state: number;
@@ -128,6 +128,13 @@ describe("createPixelContainer refuses dimensions that describe no image", () =>
     const bad = [[-1, 1], [1, -1], [1.5, 2], [2, 0.5], [Number.NaN, 1], [1, Number.POSITIVE_INFINITY], [MAX_PIXELS + 1, 1], [100_000, 100_000]];
     for (const [w, h] of bad) {
       expect(() => createPixelContainer(w!, h!)).toThrow(RangeError);
+    }
+  });
+  it("a zero-area image still has each side capped, so row and column loops stay bounded", () => {
+    expect(createPixelContainer(0, MAX_SIDE).data.length).toBe(0);
+    expect(createPixelContainer(MAX_SIDE, 0).data.length).toBe(0);
+    for (const [w, h] of [[0, MAX_SIDE + 1], [MAX_SIDE + 1, 0], [0, Number.MAX_SAFE_INTEGER]] as const) {
+      expect(() => createPixelContainer(w, h)).toThrow(RangeError);
     }
   });
 });

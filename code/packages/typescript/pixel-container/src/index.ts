@@ -82,6 +82,44 @@ export interface ImageCodec {
 }
 
 // ============================================================================
+// Limits and addressing
+// ============================================================================
+
+/**
+ * The largest image, in pixels, `createPixelContainer` will allocate:
+ * 2^26, which is 8192 x 8192, or 256 MiB of RGBA8. Big enough for any figure
+ * or page this repository renders, small enough that one bad request cannot
+ * take a process's memory with it.
+ */
+export const MAX_PIXELS = 1 << 26;
+
+/**
+ * The longest a single side may be. A zero-area image passes the pixel cap
+ * whatever its other side is, so 0 x 2^53 would allocate nothing yet tell
+ * every row-by-row consumer to loop 2^53 times. Capping each side at
+ * MAX_PIXELS too keeps any loop over rows or columns bounded.
+ */
+export const MAX_SIDE = MAX_PIXELS;
+
+/**
+ * The byte offset of pixel (x, y), or -1 if (x, y) names no pixel.
+ *
+ * "Names a pixel" means both coordinates are whole numbers inside the image
+ * AND the pixel's four bytes are inside the buffer. The integer check
+ * matters: with x = 0.5 the offset would be 2, and the "pixel" read would be
+ * the blue and alpha of one pixel followed by the red and green of the next.
+ * NaN fails every comparison, so without it NaN passed the bounds check too.
+ * The buffer check matters because PixelContainer is an interface, and a
+ * hand-built one can claim more pixels than its buffer holds.
+ */
+function offsetOf(c: PixelContainer, x: number, y: number): number {
+  if (!Number.isInteger(x) || !Number.isInteger(y)) return -1;
+  if (x < 0 || x >= c.width || y < 0 || y >= c.height) return -1;
+  const i = (y * c.width + x) * 4;
+  return i + 4 <= c.data.length ? i : -1;
+}
+
+// ============================================================================
 // createPixelContainer — factory
 // ============================================================================
 
@@ -106,6 +144,11 @@ export function createPixelContainer(width: number, height: number): PixelContai
     if (!Number.isSafeInteger(value) || value < 0) {
       throw new RangeError(`pixel-container: ${name} must be a non-negative integer, got ${value}`);
     }
+  }
+  if (width > MAX_SIDE || height > MAX_SIDE) {
+    throw new RangeError(
+      `pixel-container: ${width} x ${height} has a side longer than MAX_SIDE (${MAX_SIDE})`,
+    );
   }
   if (width * height > MAX_PIXELS) {
     throw new RangeError(
@@ -135,32 +178,6 @@ export function createPixelContainer(width: number, height: number): PixelContai
  *   pixelAt(c, 1, 2);  // → [200, 100, 50, 255]
  *   pixelAt(c, 99, 0); // → [0, 0, 0, 0]  (out of bounds)
  */
-/**
- * The largest image, in pixels, `createPixelContainer` will allocate:
- * 2^26, which is 8192 x 8192, or 256 MiB of RGBA8. Big enough for any figure
- * or page this repository renders, small enough that one bad request cannot
- * take a process's memory with it.
- */
-export const MAX_PIXELS = 1 << 26;
-
-/**
- * The byte offset of pixel (x, y), or -1 if (x, y) names no pixel.
- *
- * "Names a pixel" means both coordinates are whole numbers inside the image
- * AND the pixel's four bytes are inside the buffer. The integer check
- * matters: with x = 0.5 the offset would be 2, and the "pixel" read would be
- * the blue and alpha of one pixel followed by the red and green of the next.
- * NaN fails every comparison, so without it NaN passed the bounds check too.
- * The buffer check matters because PixelContainer is an interface, and a
- * hand-built one can claim more pixels than its buffer holds.
- */
-function offsetOf(c: PixelContainer, x: number, y: number): number {
-  if (!Number.isInteger(x) || !Number.isInteger(y)) return -1;
-  if (x < 0 || x >= c.width || y < 0 || y >= c.height) return -1;
-  const i = (y * c.width + x) * 4;
-  return i + 4 <= c.data.length ? i : -1;
-}
-
 export function pixelAt(
   c: PixelContainer,
   x: number,
@@ -181,7 +198,8 @@ export function pixelAt(
  * No-op for out-of-bounds coordinates.
  *
  * Values are expected in [0, 255]. They are written as-is into the Uint8Array,
- * which automatically clamps them to [0, 255] on write.
+ * which does NOT clamp: it truncates toward zero, then wraps modulo 256, so
+ * 256 is stored as 0 and -1 as 255. Clamp before calling if that matters.
  *
  * Example:
  *   setPixel(c, 2, 3, 255, 128, 0, 255); // orange at (2, 3)
