@@ -325,6 +325,29 @@ describe("diff output format", { timeout: 60_000 }, () => {
     expect(result.out).toBe("3c3\n< old\n---\n> new\n");
   });
 
+  it("-c is context with three lines of context", () => {
+    twoFiles();
+
+    const result = run("diff", ["-c", "a", "b"]);
+
+    expect(result.code).toBe(1);
+    expect(result.out).toContain("*** a\n--- b\n***************\n");
+    expect(result.out).toContain("  1\n  2\n! old\n  4\n");
+  });
+
+  it("-C NUM and --context=NUM give NUM lines of context", () => {
+    twoFiles();
+
+    for (const args of [["-C", "1"], ["--context=1"]]) {
+      const result = run("diff", [...args, "a", "b"]);
+
+      expect(result.code).toBe(1);
+      expect(result.out).toContain(
+        "*** 2,4 ****\n  2\n! old\n  4\n--- 2,4 ----\n  2\n! new\n  4\n",
+      );
+    }
+  });
+
   it("-u is unified with three lines of context", () => {
     twoFiles();
 

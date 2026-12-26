@@ -897,9 +897,11 @@ function main(): void {
   const given = givenFlags(result);
   let format: "normal" | "unified" | "context" = "normal";
   if (given.has("unified_default") || given.has("unified")) format = "unified";
-  else if (given.has("context_format")) format = "context";
+  else if (given.has("context_default") || given.has("context_format")) {
+    format = "context";
+  }
 
-  // -u means three lines; -U NUM, which may be 0, says how many.
+  // -u and -c mean three lines; -U NUM and -C NUM, which may be 0, say how many.
   const contextLines = (
     format === "context" ? flags.context_format : flags.unified
   ) as number;
