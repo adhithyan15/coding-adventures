@@ -85,12 +85,12 @@ wasm-module-parser ← parses .wasm binary files (uses all three above)
 
 This table is linked by the code that writes Wasm and by the code that runs it,
 so a wrong entry is wrong on both sides and round-trip tests stay green.
-`tests/spec_transcription.rs` holds a second copy of the single-byte, atomic
-(`0xFE`) and vector (`0xFD`) tables, typed by hand from the WebAssembly
-specification and its proposals, and compares the two in both directions. It
-also lists what the specification defines and this crate lacks (`ref.null`,
-`ref.is_null`, the typed-reference branches, the `0xFB` and `0xFC` groups, four
-relaxed-SIMD truncations).
+`tests/spec_transcription.rs` holds a second copy of the single-byte, GC
+(`0xFB`), miscellaneous (`0xFC`), vector (`0xFD`) and atomic (`0xFE`) tables,
+typed by hand from the WebAssembly specification and its proposals, and
+compares the two in both directions. It also lists what the specification
+defines and this crate lacks (`ref.null`, `ref.is_null`, the typed-reference
+branches, four relaxed-SIMD truncations).
 
 When you add an instruction, add its row from the specification, not from
 `src/lib.rs` (LANG110 SM20a).
@@ -114,4 +114,16 @@ bash BUILD
 WASM 1.0 MVP defines exactly **172** instructions. The byte range 0x00–0xBF
 contains gaps (e.g. 0x06–0x0A, 0x12–0x1F, 0x25–0x27) that are
 reserved/unassigned. The "~183" figure sometimes cited includes post-MVP
-proposals (SIMD, bulk-memory, threads) that use a 0xFC prefix encoding.
+proposals (SIMD, bulk-memory, threads) that use prefixed encodings.
+
+## Prefixed instructions
+
+`GcOp` (prefix `0xFB`) and `MiscOp` (prefix `0xFC`) name each instruction once.
+Writers call `op.bytes()`, readers call `from_sub_opcode` and match without a
+`_` arm, so no other crate types a sub-opcode.
+
+```rust
+use wasm_opcodes::GcOp;
+assert_eq!(GcOp::StructSet.bytes(), [0xFB, 0x05]);
+assert_eq!(GcOp::from_sub_opcode(0x04), Some(GcOp::StructGetU));
+```
