@@ -2133,13 +2133,26 @@ vacuous or ambiguous, the note says which reading is implemented.
    **Update (2026-12-26).** The generator now emits `take`, `drop`, `slice`, `replicate` and
    `to_bytes`; `range`, `to_list` and the five D2 names are still W0701. The last two were added
    for the UI95 pilot contracts, whose hostile-input models state limit values with them.
-   Generated code checks the element cap (65,536) and the data budget (64 MiB) on each
-   `replicate`/`to_bytes` call before allocating, and a refusal fails the case. It does not yet
-   keep the cumulative work and data meters of the ground evaluator (slice S2b, 8.1).
-   Until S2b, the generated check is per call, so under nesting it is strictly weaker than the
-   ground evaluator: it admits `replicate(replicate(7u8, 65536), 31)`, which ground refuses. An error
-   value in generated code keeps only its case name, so its type name is charged at the
-   128-byte identifier cap: never less than the ground evaluator charges.
+   **Metering in documents that build (2026-12-26).** A document whose harness calls
+   `replicate` or `to_bytes` is generated under the meter of 2.7: every expression node, model
+   call, list literal, tuple, constructor, `match` pattern, `take`, `drop`, `slice`, `concat`,
+   `replicate` and `to_bytes` charges work, depth, data and the ground evaluator's host
+   read-copy bound, in its order. One meter covers an example, one claim instance (admission
+   included), one table row, one `bound` expression, one monitor row or one refinement. The
+   meter is a value passed by reference; there is no global meter. Exhaustion panics with the
+   typed payload `ModelBudgetExhausted` and writes `model-budget-exhausted: <budget>` to
+   stderr. `tests/wxd_build_evidence.rs` holds agreement with the ground evaluator: verdict,
+   reason, value, and the work and data charged.
+   What this does **not** yet do (the rest of slice S2b, 8.1; issue #23588):
+   * a document that builds nothing with those two forms is not metered, so a `take`, `drop`,
+     `slice`, `concat` or list-literal document keeps the unmetered harness;
+   * a monitor row and a `bound` expression have meters of their own, not the claim
+     instance's;
+   * an operation's result is host data and is charged nothing;
+   * the TAP line carries the suite runner's ordinary failure, not the note
+     `model-budget-exhausted`;
+   * an error value keeps only its case name, so where two `error` types share a case name
+     the longer type name is charged (never less than the ground evaluator).
 10. **Corpus (4.9).** The corpus compiler of VER04i (`warrant-corpus-v1`, WD-003) is the v0
     `ct_compare` profile and refuses every v1-only form, so there is no v1 corpus to extend.
     This slice provides the descriptor 4.9 requires as a function (`inout_descriptor`: the
