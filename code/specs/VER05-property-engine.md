@@ -205,7 +205,9 @@ from a caller. A run that passed before draws the same cases and still passes.)
   spent. The witness is recognised by its `Debug` form, which need not be
   injective, so at most `max_shrink_steps + 1` such answers are given free.
   `0` means the shrinker is not called. The reported step
-  count never exceeds the budget.
+  count never exceeds the budget. Once the budget is spent the witness is not
+  known to be minimal: the message names it `best=`, not `minimal=`, and says
+  that shrinking was cut.
 - **`property-timeout`.** `check_property_with` gives the property a
   cooperative `Budget` (steps and, with an injected clock, a deadline; same
   semantics as VER06 §10.2). An evaluation that trips it fails with
@@ -268,9 +270,10 @@ The tests are `code/packages/rust/test-bootstrap/tests/pbt_properties.rs`
 2. The reported minimal witness is **re-verified**: the engine calls the
    property on the shrinker's result and reports it only if the property still
    fails. If the shrinker returns a passing value, panics, or hits a property
-   that panics on smaller input, the engine reports the *original* falsifying
-   candidate with zero shrink steps. The verdict is `property-counterexample`
-   in every case; the witness is always a real counterexample.
+   that panics on smaller input, the engine reports the last candidate it
+   accepted (re-verified), or the *original* with zero shrink steps if it
+   accepted none. The verdict is `property-counterexample` in every case; the
+   witness is always a real counterexample.
 3. A generator error is `property-exhausted`; a panic in the property is
    `property-panic`; any falsification is `property-counterexample`. No path
    returns `Pass` other than "every case evaluated and held".

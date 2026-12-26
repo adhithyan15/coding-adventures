@@ -181,8 +181,8 @@ fn falsified_with(max_shrink_steps: usize) -> String {
 
 #[test]
 fn max_shrink_steps_is_honoured() {
-    assert!(falsified_with(0).contains("initial=55, minimal=55 after 0 shrink steps"));
-    assert!(falsified_with(1).contains("minimal=54 after 1 shrink steps"));
+    assert!(falsified_with(0).contains("initial=55, best=55 after 0 shrink steps"));
+    assert!(falsified_with(1).contains("best=54 after 1 shrink steps"));
     assert!(falsified_with(1000).contains("minimal=51 after 4 shrink steps"));
 }
 
@@ -191,8 +191,8 @@ fn max_shrink_steps_is_honoured() {
 #[test]
 fn check_property_honours_max_shrink_steps() {
     for (budget, expected) in [
-        (0, "initial=55, minimal=55 after 0 shrink steps"),
-        (1, "minimal=54 after 1 shrink steps"),
+        (0, "initial=55, best=55 after 0 shrink steps"),
+        (1, "best=54 after 1 shrink steps"),
         (1000, "minimal=51 after 4 shrink steps"),
     ] {
         let (_, message) = failure(check_property(
@@ -320,7 +320,7 @@ fn a_spent_budget_keeps_progress_when_a_shrinker_restarts_on_the_witness() {
         },
     ));
     assert!(
-        message.contains("minimal=(1, 40) after 1 shrink steps"),
+        message.contains("best=(1, 40) after 1 shrink steps"),
         "{message}"
     );
 }
@@ -389,7 +389,13 @@ fn property_check_property_never_exceeds_its_shrink_budget() {
                     .unwrap_or(rest.len());
                 rest[..end].parse().expect("number")
             };
-            number("after ") <= budget as i128 && (51..=start).contains(&number("minimal="))
+            let steps = number("after ");
+            // `minimal=` is claimed exactly when the budget was not spent.
+            let spent = steps >= budget as i128;
+            let witness = number(if spent { "best=" } else { "minimal=" });
+            steps <= budget as i128
+                && spent != message.contains("minimal=")
+                && (51..=start).contains(&witness)
         },
         |c, _| (c, 0),
     );
@@ -454,4 +460,72 @@ fn every_ending_has_its_own_verdict_in_both_modes() {
             assert_eq!(found, expected, "{ending:?} is_ci={is_ci}: {verdict:?}");
         }
     }
+}
+
+/// A shrinker that restarts more often than the free re-asks allow ends in its
+/// own assertion. The engine still holds the last candidate it accepted.
+#[test]
+fn fault_running_out_of_free_re_asks_keeps_the_last_accepted_candidate() {
+    let (_, message) = failure(check_property_with(
+        1,
+        &options(0, 1),
+        Limits::default(),
+        |_| Ok(40i128),
+        |_, _| false,
+        |mut value, holds| {
+            let mut steps = 0;
+            for _ in 0..10 {
+                let (next, n) = shrink_int(value, 1, 0, 100, |v| holds(&v), 100);
+                value = next;
+                steps += n;
+            }
+            (value, steps)
+        },
+    ));
+    assert!(message.contains("best=1 after 1 shrink steps"), "{message}");
+}
+
+/// The same fallback for a shrinker that panics, or returns a passing value,
+/// after it has had a candidate accepted.
+#[test]
+fn fault_a_broken_shrinker_keeps_the_last_accepted_candidate() {
+    for panics in [true, false] {
+        let (_, message) = failure(check_property_with(
+            1,
+            &options(0, 100),
+            Limits::default(),
+            |_| Ok(40i128),
+            |&v, _| v == 0,
+            |_, holds| {
+                assert!(!holds(&7));
+                assert!(!panics, "shrinker fault");
+                (0, 3)
+            },
+        ));
+        assert!(
+            message.contains("minimal=7 after 1 shrink steps"),
+            "{panics}: {message}"
+        );
+    }
+}
+
+/// CI mode says a shrink was cut too, and still prints no value.
+#[test]
+fn ci_mode_says_when_shrinking_was_cut() {
+    let ci = |budget| {
+        let opts = PbtOptions {
+            is_ci: true,
+            ..options(0, budget)
+        };
+        failure(check_property(
+            42,
+            &opts,
+            |rng| Ok(gen_bounded_int(rng, 0, 200)),
+            |&v| v <= 50,
+            shrink,
+        ))
+        .1
+    };
+    assert!(ci(1).contains("cut at the budget"), "{}", ci(1));
+    assert!(!ci(1000).contains("cut at the budget"), "{}", ci(1000));
 }

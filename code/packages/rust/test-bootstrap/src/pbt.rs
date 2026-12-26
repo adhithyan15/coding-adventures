@@ -666,7 +666,11 @@ where
         // The property failed: execute integrated shrinking. Only the same
         // kind of failure counts, so a counterexample is never traded for a
         // timeout or the reverse.
-        let (shrunk, steps) = shrink_bounded(
+        let Shrunk {
+            value: shrunk,
+            steps,
+            cut,
+        } = shrink_bounded(
             &candidate,
             options.max_shrink_steps,
             &|value| evaluate(value),
@@ -682,17 +686,32 @@ where
             // Privacy-preserving mode: redact raw values, emit digest (VER05 §5.2)
             let repro_str = format!("iter:{iteration};steps:{steps};shrunk:{shrunk:?}");
             let digest = fnv1a64(repro_str.as_bytes());
+            let note = if cut {
+                ", shrinking cut at the budget"
+            } else {
+                ""
+            };
             Verdict::fail(
                 failure_id,
                 format!(
-                    "{what} after {iteration} iterations (shrunk in {steps} steps, repro-fnv: {digest:016x})"
+                    "{what} after {iteration} iterations (shrunk in {steps} steps{note}, repro-fnv: {digest:016x})"
                 ),
             )
         } else {
+            // A witness found on a spent budget is only the best so far.
+            // Calling it minimal would send its reader after the wrong input.
+            let (label, note) = if cut {
+                (
+                    "best",
+                    " (shrinking was cut at the max_shrink_steps budget, so a smaller input may fail)",
+                )
+            } else {
+                ("minimal", "")
+            };
             Verdict::fail(
                 failure_id,
                 format!(
-                    "{what} at iteration {iteration}: initial={candidate:?}, minimal={shrunk:?} after {steps} shrink steps"
+                    "{what} at iteration {iteration}: initial={candidate:?}, {label}={shrunk:?} after {steps} shrink steps{note}"
                 ),
             )
         };
@@ -710,26 +729,43 @@ enum Evaluation {
     TimedOut,
 }
 
+/// What shrinking arrived at.
+struct Shrunk<T> {
+    /// The smallest verified counterexample found.
+    value: T,
+    /// Accepted candidates that led to it, at most the budget.
+    steps: usize,
+    /// The budget was spent, so `value` is not known to be minimal.
+    cut: bool,
+}
+
 /// Run a caller's shrinker inside `max_steps`.
 ///
 /// The shrinker is caller-supplied and untrusted: it may ignore any budget,
 /// panic (the property can panic on a smaller input) or return a value that no
 /// longer fails. So the budget is enforced on the one thing it cannot bypass,
 /// the predicate: once `max_steps` candidates have been accepted, the rest are
-/// answered "passes". The witness is then verified, falling back to the
-/// original candidate (unshrunk, zero steps).
+/// answered "passes". The result is then verified. A shrinker that panicked,
+/// or returned a value that no longer fails, gives way to the last candidate
+/// the engine accepted (verified again), and failing that to the original
+/// (unshrunk, zero steps).
 fn shrink_bounded<T: Clone + std::fmt::Debug, S>(
     candidate: &T,
     max_steps: usize,
     evaluate: &dyn Fn(&T) -> Evaluation,
     failure: Evaluation,
     shrink: &S,
-) -> (T, usize)
+) -> Shrunk<T>
 where
     S: Fn(T, &dyn Fn(&T) -> bool) -> (T, usize),
 {
+    let unshrunk = |cut| Shrunk {
+        value: candidate.clone(),
+        steps: 0,
+        cut,
+    };
     if max_steps == 0 {
-        return (candidate.clone(), 0);
+        return unshrunk(true);
     }
     let accepted = std::cell::Cell::new(0usize);
     // The witness is the last candidate accepted, starting with the original.
@@ -745,6 +781,8 @@ where
     let witness = std::cell::RefCell::new(format!("{candidate:?}"));
     let reasks = std::cell::Cell::new(0usize);
     let max_reasks = max_steps.saturating_add(1);
+    // The witness itself, kept in case the shrinker does not hand one back.
+    let last = std::cell::RefCell::new(candidate.clone());
     let still_fails = |value: &T| evaluate(value) == failure;
     // A property that panics on a smaller input ends shrinking and the
     // original is reported (VER05 §7.1). `resume_unwind` does not run the
@@ -769,15 +807,31 @@ where
         }
         accepted.set(accepted.get() + 1);
         witness.replace(text);
+        last.replace(value.clone());
         false
     };
-    match catch_unwind(AssertUnwindSafe(|| shrink(candidate.clone(), &holds))) {
-        Ok((value, steps)) if still_fails(&value) => (value, steps.min(max_steps)),
-        Ok(_) => (candidate.clone(), 0),
-        Err(payload) => {
-            drop_contained(payload);
-            (candidate.clone(), 0)
+    let returned = catch_unwind(AssertUnwindSafe(|| shrink(candidate.clone(), &holds)));
+    let cut = accepted.get() >= max_steps;
+    match returned {
+        Ok((value, steps)) if still_fails(&value) => {
+            return Shrunk {
+                value,
+                steps: steps.min(max_steps),
+                cut,
+            };
         }
+        Ok(_) => {}
+        Err(payload) => drop_contained(payload),
+    }
+    let value = last.borrow().clone();
+    if accepted.get() > 0 && still_fails(&value) {
+        Shrunk {
+            value,
+            steps: accepted.get(),
+            cut,
+        }
+    } else {
+        unshrunk(cut)
     }
 }
 
