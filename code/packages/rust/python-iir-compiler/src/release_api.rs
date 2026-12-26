@@ -57,10 +57,11 @@ const MIN_MAIN_INSTRUCTIONS_PER_FLOAT_PRINT: u64 = 4;
 /// largest module the instruction limit admits could need,
 ///
 /// ```text
-///   MAX_IIR_INSTRUCTIONS × (1 + 1,024 / 4)       = 257,000,000
+///   MAX_IIR_INSTRUCTIONS × (1 + 1,024 + 1,024 / 4)  = 1,281,000,000
 /// ```
 ///
-/// since a float print costs `main` at least
+/// one step for each instruction, an output form's allowance for each, and
+/// the float allowance, since a float print costs `main` at least
 /// [`MIN_MAIN_INSTRUCTIONS_PER_FLOAT_PRINT`] instructions. A module only
 /// gets this much when its own size says it needs it.
 const MAX_VM_STEPS: u64 = MAX_IIR_INSTRUCTIONS as u64
@@ -92,8 +93,8 @@ fn output_forms(main: &interpreter_ir::IIRFunction) -> u64 {
 ///
 /// That bound is exact enough to stop a hand-built looping module in a few
 /// steps (`label L; jmp L` gets its own length plus one), where the flat
-/// ceiling [`MAX_VM_STEPS`] would let it spin for 257 million (about 26 s in
-/// a release build, minutes in a debug one; security review of PR7c-py).
+/// ceiling [`MAX_VM_STEPS`] would let it spin for 1.28 billion (minutes even in
+/// a release build; security review of PR7c-py).
 /// The flat 1,000,000 that preceded PR7c-py refused valid programs: the
 /// 2,048-line, 64 KiB `print(-1.2345678901234567e-308)` program, which the
 /// default frontend budgets accept, needs about 1.4 million steps.
