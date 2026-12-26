@@ -33,16 +33,16 @@ afterEach(() => {
 
 /** Run a tool as a user would: `tool arg1 arg2 ...` inside `tmp`. */
 function run(tool: string, args: string[], overrides: NodeJS.ProcessEnv = {}) {
-  // A tool does not run `main` when VITEST is set, so the child's copy of the
-  // environment leaves it out. This process's environment is not touched.
-  const { VITEST: _vitest, ...env } = process.env;
+  // The child inherits this environment, VITEST and all: a tool decides
+  // whether to run from its command line. This process's environment is not
+  // touched.
   const script = fileURLToPath(new URL(`../src/${tool}.ts`, import.meta.url));
   const child = spawnSync(
     process.execPath,
     ["--import", TSX, script, ...args],
     {
       cwd: tmp,
-      env: { ...env, ...overrides },
+      env: { ...process.env, ...overrides },
       encoding: "utf-8",
       timeout: 30_000,
       maxBuffer: 16 * 1024 * 1024,

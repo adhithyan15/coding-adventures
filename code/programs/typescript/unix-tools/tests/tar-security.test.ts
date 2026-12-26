@@ -381,12 +381,12 @@ describe("CWE-460: a filesystem conflict is not all-or-nothing", () => {
 describe("CWE-20: the tar command acts on exactly what it was given", () => {
   const packageDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-  /** Run the real program. VITEST is blanked so that its `main()` runs. */
+  /** Run the real program. */
   function tar(...args: string[]): string {
     return execFileSync(
       process.execPath,
       [path.join(packageDir, "node_modules/tsx/dist/cli.mjs"), path.join(packageDir, "src/tar.ts"), ...args],
-      { env: { ...process.env, VITEST: "" }, encoding: "utf-8", stdio: "pipe", timeout: 20_000 },
+      { encoding: "utf-8", stdio: "pipe", timeout: 20_000 },
     );
   }
 

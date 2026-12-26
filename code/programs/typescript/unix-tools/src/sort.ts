@@ -56,6 +56,7 @@ import { fileURLToPath } from "node:url";
 // ---------------------------------------------------------------------------
 
 import { Parser, operands } from "./unix-parser.js";
+import { isEntry } from "./node-io.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -521,6 +522,8 @@ function main(): void {
 // Run the program.
 // ---------------------------------------------------------------------------
 
-if (!process.env.VITEST) {
+// Only when this file is the program: decided by the command line, never by
+// the environment (see `isEntry`).
+if (isEntry(import.meta.url, process.argv[1])) {
   main();
 }

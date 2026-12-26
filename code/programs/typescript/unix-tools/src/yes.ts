@@ -42,6 +42,7 @@ import { fileURLToPath } from "node:url";
 // ---------------------------------------------------------------------------
 
 import { Parser, operands } from "./unix-parser.js";
+import { isEntry } from "./node-io.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -177,10 +178,8 @@ function main(): void {
 // ---------------------------------------------------------------------------
 // Run the program.
 // ---------------------------------------------------------------------------
-// We guard the main() call so that this module can be imported for testing
-// without triggering the infinite output loop. The `VITEST` environment
-// variable is set automatically by vitest when running tests.
-
-if (!process.env.VITEST) {
+// Only when this file is the program: decided by the command line, never by
+// the environment (see `isEntry`).
+if (isEntry(import.meta.url, process.argv[1])) {
   main();
 }
