@@ -293,9 +293,14 @@ impl PrintDevice for ScriptedDevice {
 
     fn reconcile(&mut self, _tag: &JobTag, _wait: Wait) -> Result<Reconcile, DeviceError> {
         self.calls.push(Call::Reconcile);
-        self.reconciles
+        let answer = self
+            .reconciles
             .pop_front()
-            .unwrap_or(Ok(Reconcile::Unknown))
+            .unwrap_or(Ok(Reconcile::Unknown));
+        if let Ok(Reconcile::Finished(JobOutcome::InDoubt(_))) = answer {
+            self.in_doubt = true;
+        }
+        answer
     }
 
     fn cancel(&mut self) -> Result<CancelOutcome, DeviceError> {

@@ -476,3 +476,17 @@ fn a_page_failure_after_any_step_or_page_is_in_doubt() {
         assert!(d.needs_acknowledgement());
     }
 }
+
+/// Learning through `reconcile` that a job is in doubt latches the device too.
+#[test]
+fn a_reconciled_doubt_latches() {
+    let mut d = device();
+    d.answer_reconcile(Ok(Reconcile::Finished(JobOutcome::InDoubt(
+        Doubt::Deadline,
+    ))));
+    let tag = JobTag::new("t").unwrap();
+    d.reconcile(&tag, Wait::NoWait).unwrap();
+    assert!(d.needs_acknowledgement());
+    d.acknowledge_in_doubt();
+    prints(&mut d, &mut job());
+}
