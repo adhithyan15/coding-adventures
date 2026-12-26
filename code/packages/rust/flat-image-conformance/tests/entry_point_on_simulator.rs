@@ -330,10 +330,10 @@ fn run_rv32i_counter(source: &str) -> (riscv_simulator::RiscVSimulator, Vec<u32>
     (sim, history)
 }
 
-/// The halt is the stub's `ecall`, the last stub word.
+/// The halt is the stub's `ecall`, before the closing self-loop.
 fn assert_halted_in_the_stub(sim: &riscv_simulator::RiscVSimulator) {
     assert!(sim.halted, "returning from main stops the CPU");
-    assert_eq!(sim.pc as usize, riscv_backend::ENTRY_STUB_BYTES - 4);
+    assert_eq!(sim.pc as usize, riscv_backend::ENTRY_STUB_BYTES - 8);
 }
 
 /// Returning from `main` halts; it does not restart `main` (#23054).

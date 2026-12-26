@@ -19,11 +19,11 @@ the target's simulator and expects `main`'s value. GE-225 is checked for layout
 only, because its simulator cannot run the encoder's output.
 
 It is a separate crate so that a simulator change re-runs this suite alone, not
-all of `lang-aot`'s tests.
+all of `lang-aot`'s tests. `lang-aot` changes still run it, as a dependent.
 
 RV32I is linked differently: byte 0 is a stub that calls `main` and halts. Its
 tests load the image with no `run_binary` return trampoline, and count the
-writes to a global. `lang-aot` changes still run it, as a dependent.
+writes to a global.
 
 ## Usage
 

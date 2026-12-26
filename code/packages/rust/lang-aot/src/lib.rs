@@ -1993,8 +1993,11 @@ pub fn compile_file_to_wasm(
 ///
 /// Byte 0 is an entry stub that calls `main` and, when it returns, halts with
 /// `ecall` (`a7 = 0`); `main` follows it.  See
-/// `riscv_backend::compile_module`.  That halt is `riscv-simulator`'s
-/// convention (`mtvec = 0`); hardware and `qemu-riscv32` trap on `ecall`.
+/// `riscv_backend::compile_module`.  The image halts only in
+/// `riscv-simulator`.  On bare metal with `mtvec = 0` the `ecall` traps to
+/// address 0, which is the stub, and since `sp` is now non-zero it calls
+/// `main` again.  Where the `ecall` returns (Linux user-mode rules, as in
+/// `qemu-riscv32`), the stub spins in a self-loop after it.
 ///
 /// # Wire format
 ///

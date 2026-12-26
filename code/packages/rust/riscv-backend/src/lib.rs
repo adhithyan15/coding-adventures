@@ -36,7 +36,7 @@ const MEMORY_BOUNDS_EXIT_CODE: i32 = 2;
 const RESET_STACK_TOP_UPPER: u32 = (DEFAULT_MEMORY_SIZE >> 12) as u32;
 /// Size of [`entry_stub`], and therefore the entry function's byte offset in
 /// every image [`compile_module`] produces.
-pub const ENTRY_STUB_BYTES: usize = 5 * 4;
+pub const ENTRY_STUB_BYTES: usize = 6 * 4;
 const ARG_REGISTERS: [u32; 8] = [10, 11, 12, 13, 14, 15, 16, 17];
 const A1: u32 = 11;
 const A2: u32 = 12;
@@ -196,7 +196,7 @@ pub fn compile(ctx: &FunctionContext<'_>, cir: &[CIRInstr]) -> Result<Vec<u8>, B
     Ok(assemble(&lowerer.words))
 }
 
-/// The two words that stop the in-tree simulator.
+/// The three words that stop a program: clear `a7`, `ecall`, spin.
 ///
 /// `riscv-simulator` defines halt as `ecall` while `mtvec` is zero.  `a7`
 /// selects a host service there, and `0` is not a service, so clearing it
@@ -204,12 +204,19 @@ pub fn compile(ctx: &FunctionContext<'_>, cir: &[CIRInstr]) -> Result<Vec<u8>, B
 /// Without the clear, a `main` whose last service was, say, "write byte"
 /// would perform it again instead of stopping.
 ///
-/// This is the simulator's contract.  Real hardware and `qemu-riscv32` trap
-/// on `ecall` and give `a7 = 0` their own meaning.
-fn halt_words() -> [u32; 2] {
+/// The simulator never runs the third word, `jal x0, 0` (jump to itself).  It
+/// is for an environment where the `ecall` RETURNS, as under Linux user-mode
+/// syscall rules: without it execution would fall into whatever follows,
+/// `main`, with `ra` still pointing back here, and loop through it.
+///
+/// Only `riscv-simulator` really halts.  On bare metal with `mtvec = 0` the
+/// `ecall` traps to address 0, which is [`entry_stub`]; `sp` is non-zero by
+/// then, so the stub calls `main` AGAIN.  The self-loop cannot prevent that.
+fn halt_words() -> [u32; 3] {
     [
         encode_addi(HOST_ECALL_SERVICE_REGISTER as u32, X0_ZERO, 0),
         encode_ecall(),
+        encode_jal(X0_ZERO, 0),
     ]
 }
 
@@ -224,10 +231,11 @@ fn halt_words() -> [u32; 2] {
 /// ```text
 ///   0x00  bne  sp, x0, +8     keep a stack the loader already set up
 ///   0x04  lui  sp, 0x10       otherwise sp = 64 KiB (reset leaves it 0)
-///   0x08  jal  ra, main       ra = 0x0C, main is at 0x14
+///   0x08  jal  ra, main       ra = 0x0C, main is at 0x18
 ///   0x0c  addi a7, x0, 0  ┐   main returns here
-///   0x10  ecall           ┘   halt
-///   0x14  main: ...           entry function, then every other function
+///   0x10  ecall           │   halt
+///   0x14  jal  x0, 0      ┘   spin if the ecall ever returns
+///   0x18  main: ...           entry function, then every other function
 /// ```
 ///
 /// Why a stub rather than lowering the entry's `ret` as a halt: the entry may
@@ -240,7 +248,7 @@ fn halt_words() -> [u32; 2] {
 /// RAM reaches 64 KiB, the size [`run_binary`] already uses; a loader with a
 /// different map sets `sp` first and the stub leaves it alone.
 fn entry_stub() -> [u32; ENTRY_STUB_BYTES / 4] {
-    let [clear_service, ecall] = halt_words();
+    let [clear_service, ecall, spin] = halt_words();
     // `jal` is PC-relative: from 0x08 to the first byte after the stub.
     let to_entry = (ENTRY_STUB_BYTES - 8) as i32;
     [
@@ -249,6 +257,7 @@ fn entry_stub() -> [u32; ENTRY_STUB_BYTES / 4] {
         encode_jal(X1_RA, to_entry),
         clear_service,
         ecall,
+        spin,
     ]
 }
 

@@ -1012,8 +1012,8 @@ fn basic_fractional_real_arithmetic_executes_in_the_riscv_simulator() {
 
 // Phase 7 of the historical-arch backend migration: a Twig `42`
 // program that the v0.1.0 `riscv-backend` minimal-viable scope DOES
-// cover.  Pins the exact 32-byte sequence (8 RV32I words flattened
-// little-endian: the 5-word entry stub, then `main`) and matches the architectural pattern the
+// cover.  Pins the exact 36-byte sequence (9 RV32I words flattened
+// little-endian: the 6-word entry stub, then `main`) and matches the architectural pattern the
 // Intel 8008, ARMv7, Intel 4004, and GE-225 Twig-42 e2e tests follow.
 //
 // CIR:
@@ -1023,9 +1023,10 @@ fn basic_fractional_real_arithmetic_executes_in_the_riscv_simulator() {
 // Lowered RV32I (the stub halts the program when `main` returns, #23054):
 //   bne  x2, x0, +8      ; 0x0001_1463   (keep a loader's stack)
 //   lui  x2, 0x10        ; 0x0001_0137   (else sp = 64 KiB)
-//   jal  x1, +12         ; 0x00C0_00EF   (call main at 0x14)
+//   jal  x1, +16         ; 0x0100_00EF   (call main at 0x18)
 //   addi a7, x0, 0       ; 0x0000_0893
 //   ecall                ; 0x0000_0073   (halt)
+//   jal  x0, 0           ; 0x0000_006F   (spin if the ecall returns)
 // main:
 //   addi t0, x0, 42      ; 0x02A0_0293
 //   addi a0, t0, 0       ; 0x0002_8513   (mv a0, t0)
@@ -1034,9 +1035,10 @@ fn basic_fractional_real_arithmetic_executes_in_the_riscv_simulator() {
 // Little-endian on disk:
 //   [0x63, 0x14, 0x01, 0x00,
 //    0x37, 0x01, 0x01, 0x00,
-//    0xEF, 0x00, 0xC0, 0x00,
+//    0xEF, 0x00, 0x00, 0x01,
 //    0x93, 0x08, 0x00, 0x00,
 //    0x73, 0x00, 0x00, 0x00,
+//    0x6F, 0x00, 0x00, 0x00,
 //    0x93, 0x02, 0xA0, 0x02,
 //    0x13, 0x85, 0x02, 0x00,
 //    0x67, 0x80, 0x00, 0x00]
@@ -1056,9 +1058,10 @@ fn end_to_end_twig_42_emits_riscv32_bin_via_lang_aot() {
         vec![
             0x63, 0x14, 0x01, 0x00, // bne  x2, x0, +8
             0x37, 0x01, 0x01, 0x00, // lui  x2, 0x10
-            0xEF, 0x00, 0xC0, 0x00, // jal  x1, +12   (main)
+            0xEF, 0x00, 0x00, 0x01, // jal  x1, +16   (main)
             0x93, 0x08, 0x00, 0x00, // addi a7, x0, 0
             0x73, 0x00, 0x00, 0x00, // ecall          (halt)
+            0x6F, 0x00, 0x00, 0x00, // jal  x0, 0     (spin)
             0x93, 0x02, 0xA0, 0x02, // addi t0, x0, 42
             0x13, 0x85, 0x02, 0x00, // addi a0, t0, 0  (mv a0, t0)
             0x67, 0x80, 0x00, 0x00, // jalr x0, x1, 0  (ret)

@@ -2841,3 +2841,46 @@ fn the_entry_stub_keeps_a_loaders_stack_pointer() {
         assert_eq!(simulator.regs.read(2), after, "sp on entry: {before:#x}");
     }
 }
+
+/// The stub ends in `jal x0, 0`, so an `ecall` that returns (Linux user-mode
+/// rules) spins there instead of falling into `main` and running it again.
+#[test]
+fn the_entry_stub_ends_in_a_self_loop() {
+    let cir = [ci("ret_void", None, vec![], "void")];
+    let functions = [ModuleFunction {
+        context: FunctionContext {
+            name: "main",
+            params: &[],
+            return_type: "void",
+        },
+        cir: &cir,
+    }];
+    let image = compile_module(&functions, Some("main")).expect("module linking");
+    let words: Vec<u32> = image[..riscv_backend::ENTRY_STUB_BYTES]
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|word| u32::from_le_bytes(*word))
+        .collect();
+    assert_eq!(
+        words,
+        [
+            0x0001_1463, // bne  sp, x0, +8
+            0x0001_0137, // lui  sp, 0x10
+            0x0100_00EF, // jal  ra, +16   (main at 0x18)
+            0x0000_0893, // addi a7, x0, 0
+            0x0000_0073, // ecall
+            0x0000_006F, // jal  x0, 0     (self-loop, last)
+        ]
+    );
+
+    // Step over the halting `ecall` as Linux would, by resuming after it.
+    let mut simulator = riscv_simulator::RiscVSimulator::new(65536);
+    simulator.load_program(&image);
+    assert!(simulator.run_loaded_with_limit(16).halted);
+    simulator.halted = false;
+    simulator.pc += 4;
+    let after = simulator.run_loaded_with_limit(16);
+    assert!(!after.halted);
+    assert_eq!(after.pc as usize, riscv_backend::ENTRY_STUB_BYTES - 4);
+}
