@@ -565,6 +565,12 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     entryShape: "bullet",
   },
   {
+    // Two `##` version sections, newest first; see SMALL_DOCUMENT_FLOORS.
+    path: "code/packages/rust/image-codec-gif/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
     // 19 `###` entries under `## Unreleased`; the last 8 commits each insert
     // a `###` entry at line 5. 17 touches.
     path: "code/programs/mosaic/engram-app/CHANGELOG.md",
@@ -662,6 +668,7 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
       ["code/packages/ruby/chief-of-staff-channel-store/CHANGELOG.md", false],
       ["code/packages/rust/capability-os-sandbox/CHANGELOG.md", true],
       ["code/packages/rust/capability-runtime-conformance/CHANGELOG.md", true],
+      ["code/packages/rust/http1-client/CHANGELOG.md", true],
       ["code/packages/rust/chief-of-staff-agent-broker/CHANGELOG.md", true],
       ["code/packages/rust/chief-of-staff-agent-discovery/CHANGELOG.md", true],
       ["code/packages/rust/chief-of-staff-agent-manifest/CHANGELOG.md", true],
