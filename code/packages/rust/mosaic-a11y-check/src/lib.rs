@@ -38,5 +38,5 @@ mod reader;
 mod visible;
 
 pub use check::{check, Finding, Problem};
-pub use reader::{lines, transcript, Utterance};
+pub use reader::{lines, transcript, Utterance, MAX_SUFFIX_BYTES};
 pub use visible::{expected_focus_order, visible};

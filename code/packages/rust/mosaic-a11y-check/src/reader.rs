@@ -30,6 +30,11 @@ use mosaic_semantics::{Checked, NodeId, Role, SemanticTree};
 
 use crate::visible::visible;
 
+/// The most the reader adds after a name, in bytes: the longest role words and
+/// every state at once. A line is never longer than a name plus this. A test
+/// walks every role and state to hold the number exact.
+pub const MAX_SUFFIX_BYTES: usize = 92;
+
 /// What is said about one element.
 ///
 /// `Debug` never prints the line, which can hold a user's text.
@@ -118,6 +123,9 @@ fn utterance(tree: &SemanticTree, id: NodeId) -> Option<Utterance> {
 }
 
 /// The whole screen, in reading order.
+///
+/// This reads **every** name, user and remote text included, with no grant and
+/// no filter. It must never be served through the agent surface.
 pub fn transcript(tree: &SemanticTree) -> Vec<Utterance> {
     visible(tree)
         .into_iter()
@@ -125,7 +133,8 @@ pub fn transcript(tree: &SemanticTree) -> Vec<Utterance> {
         .collect()
 }
 
-/// The sentences alone.
+/// The sentences alone. As with [`transcript`], never serve these through the
+/// agent surface.
 pub fn lines(tree: &SemanticTree) -> Vec<String> {
     transcript(tree).into_iter().map(|u| u.line).collect()
 }

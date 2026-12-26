@@ -48,6 +48,13 @@ reduced motion, per-platform role mapping tables (brick A4), values in the
 transcript, and `labelled-by` pointing at a hidden element (the hidden label
 still names, as on the web). The transcript is not a parsable format.
 
+## Limits
+
+- `transcript` and `lines` read every name, user and remote text included, so
+  their output must never be served through the agent surface.
+- The role and action pairing check covers `invoke` only in version 0.
+- A transcript line is at most a name plus `MAX_SUFFIX_BYTES` (92) long.
+
 ## Weakness matrix (UI96 F13)
 
 Each negative control was run: the check was removed and the named test failed.

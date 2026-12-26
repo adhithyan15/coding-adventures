@@ -54,8 +54,8 @@ JSON, read by the repository's own bounded parser.
 | `steps` | each has one key: `event` {name, payload?}, `act` {role, name, action, value?}, `advance` {millis}, `back` {}, `lifecycle` (a transition name). Environment changes and fault-plan entries are not in the format yet |
 | `expect.dispatched`, `expect.portCalls` | required, exact and in order |
 | `expect.props` | optional, the whole object |
-| `expect.transcript` | optional: the reader transcript (UI96 section 5.7), exact and in order; each line passes the name rule |
-| `expect`, as a whole | needs something positive: `props`, a `present` node, a transcript line, or a dispatched event or port call. `absent` alone is refused |
+| `expect.transcript` | optional: the reader transcript (UI96 section 5.7), exact and in order; each line passes the name rule's characters, with its own cap (1024 bytes of name and 92 of role and states) |
+| `expect`, as a whole | needs something positive: `props`, a `present` node, a transcript line, or a dispatched event or port call. `absent` alone is refused, and so is a UI vector whose only positive one is a transcript (`TranscriptOnly`): a line does not prove a role |
 | `expect.tree` | optional: `{present: {role, name?, value?, states?}}` (an exact node; an omitted field means the node has none) or `{absent: {role, name?}}` |
 | `realizable` | boolean |
 | `drive` | `input`, `agent` or `both` (default). UI vectors only: a core vector may not narrow it |
@@ -119,8 +119,9 @@ none of them passes overall yet.
 | CWE | Where | Defence | Test (in `tests/`) | Negative control: remove this and the test fails |
 |---|---|---|---|---|
 | 451, 1007, 176 deceptive or unseeable names | `act`, `present`, `absent` and `transcript` strings | `mosaic_semantics::check_accessible_name`, the semantic tree's own rule (its README lists what it refuses) | `parse.rs`: `an_accessible_name_can_be_seen_and_cannot_reorder_text`, `a_joiner_needs_a_visible_character_before_it`, `a_vector_name_is_judged_by_the_semantic_tree_rule` | accept any name in `accessible_name` |
+| 290 text passed off as a control | a transcript as the only proof | UI vectors need something besides a transcript | `parse.rs`: `a_transcript_alone_is_not_enough_for_a_ui_vector` | remove the refusal |
 | 20, 1284 improper input | every field | schema version, closed vocabularies, spelling rules, unknown and duplicate keys refused | `parse.rs`: `a_typo_in_any_word_or_name_is_refused`, `unknown_missing_duplicate_and_mistyped_fields_are_refused`, `contradictions_are_refused` | the unknown-field check; the duplicate-key check |
-| 400, 770 exhaustion | file, strings, lists | 64 KiB, 1024, 64 | `parse.rs`: `each_budget_holds_at_its_boundary`; `budgets.rs` | each budget comparison |
+| 400, 770 exhaustion | file, strings, lists | 64 KiB, 1024 (a transcript line 1116), 64 | `parse.rs`: `each_budget_holds_at_its_boundary`; `budgets.rs` | each budget comparison |
 | 400, 770 exhaustion | a driver's report | record, node, value and string budgets | `run.rs`: `an_oversized_observation_is_refused_before_it_is_compared` | `within_budget` |
 | 674 recursion | a driver's deeply nested value | refused, then dropped without recursion | `run.rs`: `a_very_deep_value_is_refused_and_dropped_on_a_small_stack` | `dismantle` in `screen` (the test binary overflows its stack) |
 | 674 recursion | nested JSON | depth 16 before any recursion of ours | `parse.rs` budgets; `budgets.rs`: `worst_case_inputs_are_refused_on_a_small_stack` (128 KiB) | the depth limit |

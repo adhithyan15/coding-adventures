@@ -12,6 +12,9 @@
   "expect": {
     "dispatched": [ { "name": "onSave" } ],
     "portCalls": [],
+    "tree": [
+      { "present": { "role": "button", "name": "Save" } }
+    ],
     "transcript": [ "Save, button" ]
   },
   "realizable": true,
