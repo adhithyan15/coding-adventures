@@ -9,7 +9,7 @@ fn main() -> ExitCode {
     // An argument that is not UTF-8 is a usage error, not a panic.
     let args: Result<Vec<String>, _> = std::env::args_os()
         .skip(1)
-        .map(std::ffi::OsString::into_string)
+        .map(|argument| argument.into_string())
         .collect();
     match args {
         Ok(args) => ExitCode::from(run(&args, &SystemHost, &mut std::io::stdout())),

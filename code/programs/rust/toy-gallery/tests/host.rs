@@ -27,7 +27,10 @@ use image_oracle_process::{ProcessRequest, ProcessRunner, RunError, Tool};
 use support::scratch;
 use toy_gallery::app::{Clock, GalleryStore};
 use toy_gallery::cli::{Host, ToolPaths};
-use toy_gallery::host::{DirStore, SystemHost, SystemRunner};
+use toy_gallery::host::{
+    collect, open_for_read, read_capped, read_regular_with, settle, wait_for, DirStore, SystemHost,
+    SystemRunner,
+};
 
 const BINARY: &str = env!("CARGO_BIN_EXE_toy-gallery");
 
@@ -218,4 +221,179 @@ mod unix {
             Err(RunError::Timeout)
         );
     }
+}
+
+/// Yields `left` bytes and counts how many were taken.
+struct Counted<'a> {
+    left: usize,
+    taken: &'a std::cell::Cell<usize>,
+}
+
+impl std::io::Read for Counted<'_> {
+    fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+        let n = into.len().min(self.left);
+        into[..n].fill(b'x');
+        self.left -= n;
+        self.taken.set(self.taken.get() + n);
+        Ok(n)
+    }
+}
+
+#[test]
+fn collecting_output_stops_at_the_limit_instead_of_buffering_everything() {
+    let taken = std::cell::Cell::new(0);
+    let flood = Counted {
+        left: 1 << 22,
+        taken: &taken,
+    };
+    let bytes = read_capped(flood, 1000).unwrap();
+    assert_eq!((bytes.len(), taken.get()), (1001, 1001));
+}
+
+#[cfg(unix)]
+mod pipes {
+    use super::*;
+
+    fn fifo(label: &str) -> std::path::PathBuf {
+        let path = scratch(label).join("fifo");
+        let made = std::process::Command::new("/usr/bin/mkfifo")
+            .arg(&path)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        path
+    }
+
+    /// Fails, instead of hanging the suite, if `work` blocks.
+    fn promptly<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+        let (send, receive) = std::sync::mpsc::channel();
+        std::thread::spawn(move || send.send(work()).is_ok());
+        receive
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("blocked on a pipe")
+    }
+
+    #[test]
+    fn a_pipe_swapped_in_after_the_check_does_not_block_the_open() {
+        let pipe = fifo("fifo-open");
+        let opened = promptly(move || open_for_read(&pipe).is_ok());
+        assert!(opened);
+        let pipe = fifo("fifo-swap");
+        let checked = scratch("fifo-checked").join("file");
+        std::fs::write(&checked, b"ok").unwrap();
+        let read = promptly(move || {
+            read_regular_with(&checked, 9, &|_: &std::path::Path| open_for_read(&pipe))
+        });
+        assert_eq!(read, Err(StoreError::BadName));
+    }
+
+    #[test]
+    fn a_timeout_kills_what_the_tool_started_as_well() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = scratch("group");
+        let pid_file = dir.join("pid");
+        let path = dir.join("fork");
+        // The script exits at once; its child keeps standard output open.
+        let body = format!(
+            "#!/bin/sh\n/bin/sleep 30 &\necho $! > {}\nexit 0\n",
+            pid_file.display()
+        );
+        std::fs::write(&path, body).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let runner = SystemRunner::new(ToolPaths {
+            djpeg: Some(path.to_string_lossy().into_owned()),
+            giftext: None,
+            giftopnm: None,
+        });
+        let mut result = runner.run(&request(Tool::Djpeg, 1000, 9));
+        // "Text file busy" from a neighbouring test's fork: start it again.
+        for _ in 0..100 {
+            if result != Err(RunError::Spawn) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            result = runner.run(&request(Tool::Djpeg, 1000, 9));
+        }
+        assert_eq!(result, Err(RunError::Timeout));
+        let pid = std::fs::read_to_string(&pid_file).unwrap();
+        let stat = format!("/proc/{}/stat", pid.trim());
+        // Gone, or dead and waiting to be reaped.
+        let alive = || std::fs::read_to_string(&stat).is_ok_and(|s| !s.contains(") Z"));
+        let mut tries = 0;
+        while alive() && tries < 500 {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            tries += 1;
+        }
+        assert!(!alive(), "the grandchild survived");
+    }
+}
+
+/// Fails on the first read, or on the first read after `good` bytes.
+struct Broken {
+    good: usize,
+}
+
+impl std::io::Read for Broken {
+    fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+        if self.good == 0 {
+            return Err(std::io::Error::other("injected"));
+        }
+        let n = into.len().min(self.good);
+        into[..n].fill(b'x');
+        self.good -= n;
+        Ok(n)
+    }
+}
+
+#[test]
+fn a_pipe_that_fails_is_reported_while_reading_or_draining() {
+    // Fails inside the capped read, then only once the cap has been passed.
+    for good in [0, 100] {
+        assert!(collect(Broken { good }, 10).is_err(), "{good}");
+    }
+    assert_eq!(collect(&b"abcdef"[..], 3).unwrap(), b"abcd");
+}
+
+#[test]
+fn every_way_a_wait_can_end() {
+    assert_eq!(wait_for(|| Ok(Some(7)), || true), Ok(7));
+    let mut polls = 0;
+    let finished = wait_for(
+        || {
+            polls += 1;
+            Ok((polls == 3).then_some(polls))
+        },
+        || false,
+    );
+    assert_eq!(finished, Ok(3));
+    assert_eq!(wait_for(|| Ok(None::<()>), || true), Err(RunError::Timeout));
+    let failing = || Err::<Option<()>, _>(std::io::Error::other("injected"));
+    assert_eq!(wait_for(failing, || false), Err(RunError::Io));
+}
+
+#[test]
+fn a_run_is_only_good_if_the_program_and_its_output_both_are() {
+    use std::sync::mpsc::RecvTimeoutError;
+    let done = || Ok(1);
+    assert_eq!(settle(done(), Ok(Ok(vec![2]))), Ok((1, vec![2])));
+    assert_eq!(
+        settle::<u8>(Err(RunError::Io), Ok(Ok(Vec::new()))),
+        Err(RunError::Io)
+    );
+    for lost in [RecvTimeoutError::Timeout, RecvTimeoutError::Disconnected] {
+        assert_eq!(settle(done(), Err(lost)), Err(RunError::Timeout));
+    }
+    let failed = Ok(Err(std::io::Error::other("injected")));
+    assert_eq!(settle(done(), failed), Err(RunError::Io));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_file_name_that_is_not_utf8_is_not_one_of_ours() {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = scratch("nonutf8");
+    let odd = std::ffi::OsStr::from_bytes(b"\xff.post");
+    std::fs::write(dir.join(odd), b"").unwrap();
+    std::fs::write(dir.join("ours.post"), b"").unwrap();
+    assert_eq!(DirStore::new(&dir).list(9).unwrap(), ["ours.post"]);
 }

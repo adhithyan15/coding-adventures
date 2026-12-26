@@ -19,10 +19,19 @@ known list and on any listed row that no longer fails.
 
 ## known.tsv only shrinks
 
-Each row is a failure of today's decoders, with a link to the pull request
-that fixes it. Whoever merges that fix deletes the rows in the same change (the
+Each row is `case, check, verdict, detail, link`: a failure of today's
+decoders, how bad it is, and the pull request that fixes it. Numbers in the
+detail are ceilings and any other text must match, so a worse or different
+failure in the same place still fails the run. Whoever merges that fix deletes the rows in the same change (the
 stale-row rule makes CI insist) and switches `src/codecs.rs` to the decoder's
 damage-reporting entry point.
+
+## Running decoder programs
+
+Tools must be named by absolute path. They get an empty environment, their own
+process group (killed on timeout) and a bounded output. The gallery directory
+is assumed not to be written by a hostile local process while a command runs;
+see IC19, "What P0 built differently".
 
 ## Contracts
 

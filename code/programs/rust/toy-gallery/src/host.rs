@@ -2,10 +2,10 @@
 //! that touches ambient authority, and only `main.rs` constructs it.
 
 use std::fs;
-use std::io::{Read, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::mpsc;
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use gallery_corpus::{check_name, ByteStore, StoreError};
@@ -22,30 +22,76 @@ fn store_error(error: &std::io::Error) -> StoreError {
     }
 }
 
-/// Reads a **regular file**, at most `max_len` bytes.
+/// Reads at most `max_len + 1` bytes: enough to know the input is too long,
+/// without buffering the rest of it.
+pub fn read_capped(reader: impl Read, max_len: usize) -> io::Result<Vec<u8>> {
+    let limit = u64::try_from(max_len).unwrap_or(u64::MAX).saturating_add(1);
+    let mut bytes = Vec::new();
+    reader.take(limit).read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+/// `O_NONBLOCK`, so that opening a pipe returns at once. The standard library
+/// does not name it, and this repository's programs may not link `libc`.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+const O_NONBLOCK: i32 = 0o4000;
+#[cfg(all(unix, not(any(target_os = "linux", target_os = "android"))))]
+const O_NONBLOCK: i32 = 0x4;
+
+/// Opens for reading without ever blocking on a pipe or device that was
+/// swapped in after the caller looked.
+pub fn open_for_read(path: &Path) -> io::Result<fs::File> {
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(O_NONBLOCK);
+    }
+    options.open(path)
+}
+
+/// Reads a **regular file**, at most `max_len` bytes, opening it with `open`
+/// (production code passes [`open_for_read`]).
 ///
-/// The check before opening refuses links, pipes and devices (opening a pipe
-/// would block for ever). On Unix the opened handle is then compared with what
-/// was checked, so swapping the file for a link in between is refused too.
-fn read_regular(path: &Path, max_len: usize) -> Result<Vec<u8>, StoreError> {
+/// The check before opening refuses links, pipes and devices. On Unix the
+/// opened handle is then compared with what was checked, so swapping the file
+/// for a link in between is refused too.
+pub fn read_regular_with(
+    path: &Path,
+    max_len: usize,
+    open: &dyn Fn(&Path) -> io::Result<fs::File>,
+) -> Result<Vec<u8>, StoreError> {
     let before = fs::symlink_metadata(path).map_err(|e| store_error(&e))?;
     if !before.file_type().is_file() {
         return Err(StoreError::BadName);
     }
-    let file = fs::File::open(path).map_err(|e| store_error(&e))?;
+    let file = open(path).map_err(|e| store_error(&e))?;
     let opened = file.metadata().map_err(|e| store_error(&e))?;
     if !same_file(&before, &opened) {
         return Err(StoreError::BadName);
     }
-    let limit = u64::try_from(max_len).unwrap_or(u64::MAX).saturating_add(1);
-    let mut bytes = Vec::new();
-    file.take(limit)
-        .read_to_end(&mut bytes)
-        .map_err(|e| store_error(&e))?;
+    let bytes = read_capped(file, max_len).map_err(|e| store_error(&e))?;
     if bytes.len() > max_len {
         return Err(StoreError::TooLarge { limit: max_len });
     }
     Ok(bytes)
+}
+
+fn read_regular(path: &Path, max_len: usize) -> Result<Vec<u8>, StoreError> {
+    read_regular_with(path, max_len, &open_for_read)
+}
+
+/// Writes a file that must not exist yet. `create_new` fails on any file or
+/// link already there, including one planted a moment ago, so nothing is
+/// written through it.
+pub fn create_exclusive(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()
 }
 
 #[cfg(unix)]
@@ -61,6 +107,13 @@ fn same_file(_: &fs::Metadata, b: &fs::Metadata) -> bool {
 
 /// One directory as a store. Names cannot leave it, neither by `..` (refused
 /// by [`check_name`]) nor through a linked subdirectory.
+///
+/// **Residual race.** The standard library cannot open relative to a directory
+/// handle, and this program may not use `unsafe` or `libc`, so the parent is
+/// checked by path and then used by path. Someone who can already write inside
+/// the gallery directory could swap a subdirectory for a link in between. The
+/// program itself writes no subdirectories; do not point it at a directory
+/// that other users can write.
 #[derive(Clone, Debug)]
 pub struct DirStore {
     root: PathBuf,
@@ -102,14 +155,7 @@ impl GalleryStore for DirStore {
         if fs::symlink_metadata(&temporary).is_ok() {
             fs::remove_file(&temporary).map_err(|e| store_error(&e))?;
         }
-        fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temporary)
-            .and_then(|mut file| {
-                file.write_all(bytes)?;
-                file.sync_all()
-            })
+        create_exclusive(&temporary, bytes)
             .and_then(|()| fs::rename(&temporary, &path))
             .map_err(|e| store_error(&e))
     }
@@ -135,6 +181,53 @@ impl GalleryStore for DirStore {
         names.sort();
         Ok(names)
     }
+}
+
+/// Waits for a child by polling it: `poll` asks whether it has finished and
+/// `expired` whether there is any time left. Both are passed in, so a failing
+/// wait can be tested without a failing operating system.
+pub fn wait_for<S>(
+    mut poll: impl FnMut() -> io::Result<Option<S>>,
+    expired: impl Fn() -> bool,
+) -> Result<S, RunError> {
+    loop {
+        match poll() {
+            Ok(Some(status)) => return Ok(status),
+            Ok(None) if !expired() => std::thread::sleep(Duration::from_millis(1)),
+            Ok(None) => return Err(RunError::Timeout),
+            Err(_) => return Err(RunError::Io),
+        }
+    }
+}
+
+/// Puts the two halves of a run together.
+///
+/// | program            | its output             | result  |
+/// |--------------------|------------------------|---------|
+/// | did not finish     | anything               | its error |
+/// | finished           | not closed in time     | Timeout |
+/// | finished           | could not be read      | Io      |
+/// | finished           | read                   | both    |
+///
+/// No output in time means something still holds the pipe, even if the
+/// program itself has exited.
+pub fn settle<S>(
+    status: Result<S, RunError>,
+    collected: Result<io::Result<Vec<u8>>, RecvTimeoutError>,
+) -> Result<(S, Vec<u8>), RunError> {
+    let status = status?;
+    let stdout = collected
+        .map_err(|_| RunError::Timeout)?
+        .map_err(|_| RunError::Io)?;
+    Ok((status, stdout))
+}
+
+/// Reads at most `max_len + 1` bytes and then discards the rest, so that the
+/// writer can finish.
+pub fn collect(mut reader: impl Read, max_len: usize) -> io::Result<Vec<u8>> {
+    let bytes = read_capped(&mut reader, max_len)?;
+    io::copy(&mut reader, &mut io::sink())?;
+    Ok(bytes)
 }
 
 /// Runs the decoders named on the command line. No shell, no search path, an
@@ -166,55 +259,44 @@ impl ProcessRunner for SystemRunner {
             .ok_or(RunError::Spawn)?;
         let started = Instant::now();
         let deadline = Duration::from_millis(request.deadline_ms);
-        let mut child = Command::new(program)
+        let mut command = Command::new(program);
+        command
             .args(request.args)
             .env_clear()
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|_| RunError::Spawn)?;
-        if let Some(mut stdin) = child.stdin.take() {
+            .stderr(Stdio::null());
+        // Its own process group, so that whatever it starts can be stopped
+        // with it.
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            command.process_group(0);
+        }
+        let mut child = command.spawn().map_err(|_| RunError::Spawn)?;
+        // Both pipes were asked for above, so each `Option` holds one.
+        child.stdin.take().into_iter().for_each(|mut stdin| {
             let input = request.stdin.to_vec();
             // A program that stops reading early closes the pipe; its exit
             // status says what happened, so the write result is not needed.
             std::thread::spawn(move || stdin.write_all(&input).is_ok());
-        }
+        });
         let (send, receive) = mpsc::channel();
-        if let Some(mut stdout) = child.stdout.take() {
-            let limit = u64::try_from(request.max_stdout)
-                .unwrap_or(u64::MAX)
-                .saturating_add(1);
-            std::thread::spawn(move || {
-                let mut bytes = Vec::new();
-                let read = stdout.by_ref().take(limit).read_to_end(&mut bytes);
-                // Drain the rest so the program can finish.
-                let drained = std::io::copy(&mut stdout, &mut std::io::sink());
-                send.send(read.and(drained).map(|_| bytes)).is_ok()
-            });
-        }
+        child.stdout.take().into_iter().for_each(|stdout| {
+            let (send, max) = (send.clone(), request.max_stdout);
+            std::thread::spawn(move || send.send(collect(stdout, max)).is_ok());
+        });
+        drop(send);
         let collected = receive.recv_timeout(deadline);
-        let status = loop {
-            match child.try_wait() {
-                Ok(Some(status)) => break Ok(status),
-                Ok(None) if started.elapsed() < deadline => {
-                    std::thread::sleep(Duration::from_millis(1));
-                }
-                Ok(None) => break Err(RunError::Timeout),
-                Err(_) => break Err(RunError::Io),
-            }
-        };
-        let status = match status {
-            Ok(status) => status,
+        let status = wait_for(|| child.try_wait(), || started.elapsed() >= deadline);
+        let outcome = settle(status, collected);
+        let (status, stdout) = match outcome {
+            Ok(done) => done,
             Err(error) => {
-                // Best effort: the run has already failed.
-                let _stopped = child.kill().and_then(|()| child.wait()).is_ok();
+                stop(&mut child);
                 return Err(error);
             }
         };
-        let stdout = collected
-            .map_err(|_| RunError::Timeout)?
-            .map_err(|_| RunError::Io)?;
         if stdout.len() > request.max_stdout {
             return Err(RunError::OutputTooLarge);
         }
@@ -223,6 +305,23 @@ impl ProcessRunner for SystemRunner {
             stdout,
         })
     }
+}
+
+/// Kills the program and everything in its process group. Best effort: the run
+/// has already failed. The standard library cannot signal a group, so the
+/// system's `kill` does it.
+fn stop(child: &mut Child) {
+    #[cfg(unix)]
+    {
+        let group = format!("-{}", child.id());
+        let _signalled = Command::new("/bin/kill")
+            .args(["-KILL", "--", &group])
+            .env_clear()
+            .stderr(Stdio::null())
+            .status()
+            .is_ok();
+    }
+    let _stopped = child.kill().and_then(|()| child.wait()).is_ok();
 }
 
 /// The host of the real program.

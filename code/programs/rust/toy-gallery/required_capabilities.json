@@ -37,7 +37,7 @@
       "category": "proc",
       "action": "exec",
       "target": "*",
-      "justification": "check runs the djpeg, giftext and giftopnm given by absolute path, only when asked."
+      "justification": "check runs the djpeg, giftext and giftopnm given by absolute path, only when asked; on a timeout /bin/kill stops their process group."
     },
     {
       "category": "time",
@@ -50,6 +50,24 @@
       "action": "write",
       "target": "*",
       "justification": "Prints results."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "argv",
+      "justification": "Reads the command-line arguments. No environment variable is read."
+    },
+    {
+      "category": "thread",
+      "action": "spawn",
+      "target": "*",
+      "justification": "Two short-lived threads feed a reference decoder its input and collect its output."
+    },
+    {
+      "category": "time",
+      "action": "sleep",
+      "target": "*",
+      "justification": "Waits for a reference decoder, up to its deadline."
     }
   ],
   "justification": "The composition root binds the file system, processes, the clock and standard output; its libraries receive traits."
