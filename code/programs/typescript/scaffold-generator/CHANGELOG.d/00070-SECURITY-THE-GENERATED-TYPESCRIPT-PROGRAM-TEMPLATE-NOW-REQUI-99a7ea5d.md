@@ -4,4 +4,5 @@
   findings. Programs generated earlier are not rewritten.
   The template also overrides the `minimatch` that `@electron/universal` pins
   (GHSA-c859-jr93-m5j4), and bounds the `tar` override to `^8.0.4` so it
-  cannot resolve to a later major.
+  cannot resolve to a later major. The nested `minimatch` override keeps
+  `@electron/asar` and `dir-compare` on `minimatch` 3, whose API they need.

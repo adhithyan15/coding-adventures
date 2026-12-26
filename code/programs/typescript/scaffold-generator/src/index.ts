@@ -1317,7 +1317,13 @@ ${depsJSON}
     "semver@~7.7.3": "^7.8.6",
     "tar": "^8.0.4",
     "@electron/universal": {
-      "minimatch": "^11.0.9"
+      "minimatch": "^11.0.9",
+      "@electron/asar": {
+        "minimatch": "^3.1.5"
+      },
+      "dir-compare": {
+        "minimatch": "^3.1.5"
+      }
     }
   },
   "build": {
