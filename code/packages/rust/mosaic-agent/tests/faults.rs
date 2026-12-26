@@ -73,7 +73,8 @@ fn a_broken_clock_means_nothing_happens_and_says_so() {
     assert!(records
         .iter()
         .all(|r| r.outcome == Recorded::ClockFailed && r.at_millis.is_none()));
-    assert_eq!(records.len(), 2);
+    // The second failure of one outage is counted, not written.
+    assert_eq!(records.len(), 1);
     audit.fail_write.set(true);
     assert_eq!(ui.act(&mut one, save, Invoke), Err(ActFault::Clock));
     // Nothing was spent while the clock was down.
@@ -164,4 +165,103 @@ fn an_empty_tree_and_debug_output() {
     }
     assert!(!GrantError::EmptyWindow.to_string().is_empty());
     assert!(!GrantError::BudgetTooLarge.to_string().is_empty());
+}
+
+fn suppressed(audit: &Audit) -> Vec<u32> {
+    audit
+        .records
+        .borrow()
+        .iter()
+        .map(|r| r.suppressed)
+        .collect()
+}
+
+/// Review L3: a flood cannot write without limit. The first refusal of each
+/// kind in a window is recorded and the rest are counted.
+#[test]
+fn a_flood_leaves_a_bounded_number_of_records() {
+    let (host, save) = one_button();
+    let (mut ui, clock, audit) = surface(host);
+    let mut spec = full();
+    spec.budget.acts = 2;
+    spec.budget.snapshots = 1;
+    spec.budget.window_millis = 100;
+    let mut slow = grant(spec);
+    for _ in 0..2 {
+        ui.act(&mut slow, save, Invoke).unwrap();
+    }
+    assert!(ui.snapshot(&mut slow).is_ok());
+    for _ in 0..5_000 {
+        assert_eq!(
+            ui.act(&mut slow, save, Invoke),
+            Ok(ActOutcome::BudgetExceeded)
+        );
+        assert_eq!(ui.snapshot(&mut slow), Err(SnapshotRefusal::BudgetExceeded));
+    }
+    // Three admitted, and one refusal of each kind. The second refusal to be
+    // recorded carried the count so far: none.
+    assert_eq!(suppressed(&audit), [0; 5]);
+    // The next record says what was left out.
+    clock.now.set(101);
+    assert_eq!(ui.act(&mut slow, save, Invoke), Ok(ActOutcome::Done));
+    assert_eq!(suppressed(&audit)[5], 9_998);
+    // And the count starts again; so does recording, a window later.
+    ui.act(&mut slow, save, Invoke).unwrap();
+    for _ in 0..3 {
+        ui.act(&mut slow, save, Invoke).unwrap();
+    }
+    assert_eq!(audit.records.borrow().len(), 8);
+    assert_eq!(suppressed(&audit)[6..], [0, 0]);
+}
+
+/// A broken clock is recorded once until it reads again.
+#[test]
+fn a_broken_clock_is_recorded_once() {
+    let (host, save) = one_button();
+    let (mut ui, clock, audit) = surface(host);
+    let mut all = grant(full());
+    for round in 0..2 {
+        clock.broken.set(true);
+        for _ in 0..100 {
+            assert_eq!(ui.act(&mut all, save, Invoke), Err(ActFault::Clock));
+            assert_eq!(ui.snapshot(&mut all), Err(SnapshotRefusal::Clock));
+        }
+        clock.broken.set(false);
+        assert_eq!(ui.act(&mut all, save, Invoke), Ok(ActOutcome::Done));
+        assert_eq!(audit.records.borrow().len(), 2 * (round + 1));
+        assert_eq!(suppressed(&audit)[2 * round + 1], 199);
+    }
+}
+
+/// A refusal is only folded away once one like it is really in the log.
+#[test]
+fn nothing_is_folded_into_a_record_that_was_not_written() {
+    let (host, save) = one_button();
+    let (mut ui, clock, audit) = surface(host);
+    let mut spec = full();
+    spec.budget.acts = 0;
+    let mut none = grant(spec);
+    audit.fail_write.set(true);
+    for _ in 0..3 {
+        assert_eq!(ui.act(&mut none, save, Invoke), Err(ActFault::Unrecorded));
+    }
+    audit.fail_write.set(false);
+    assert_eq!(
+        ui.act(&mut none, save, Invoke),
+        Ok(ActOutcome::BudgetExceeded)
+    );
+    assert_eq!(
+        ui.act(&mut none, save, Invoke),
+        Ok(ActOutcome::BudgetExceeded)
+    );
+    // A count survives a failed write and is reported once.
+    audit.fail_write.set(true);
+    clock.now.set(2_000);
+    assert_eq!(ui.act(&mut none, save, Invoke), Err(ActFault::Unrecorded));
+    audit.fail_write.set(false);
+    assert_eq!(
+        ui.act(&mut none, save, Invoke),
+        Ok(ActOutcome::BudgetExceeded)
+    );
+    assert_eq!(suppressed(&audit), [0, 1]);
 }

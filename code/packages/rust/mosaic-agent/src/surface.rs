@@ -35,8 +35,8 @@ use mosaic_semantics::{
     ActionKind, AgentNode, Node, NodeId, RiskClass, Role, SemanticTree, ViewText, ViewValue,
 };
 
-use crate::audit::{AuditRecord, AuditSink, Recorded, Request, RequestedBy};
-use crate::grant::{Grant, GrantSpec};
+use crate::audit::{AuditFault, AuditRecord, AuditSink, Recorded, Request, RequestedBy};
+use crate::grant::{Grant, GrantSpec, Repeat};
 use crate::host::{AgentClock, AgentHost, AgentStamp};
 
 /// The answer to a request to act. Closed, and carries no text.
@@ -280,7 +280,22 @@ impl<H: AgentHost, C: AgentClock, L: AuditSink> AgentSurface<H, C, L> {
     /// The time now, never earlier than any `grant` has been used at.
     fn now(&mut self, grant: &mut Grant) -> Option<u64> {
         let now = self.clock.now_millis().ok()?;
+        grant.clock_read();
         Some(grant.advance(now))
+    }
+
+    /// Write `record`, reporting with it what has been folded away. `kind` is
+    /// set when the record is itself a refusal that later repeats fold into.
+    fn commit(
+        &mut self,
+        grant: &mut Grant,
+        mut record: AuditRecord,
+        kind: Option<Repeat>,
+    ) -> Result<(), AuditFault> {
+        record.suppressed = grant.suppressed();
+        self.audit.write(&record)?;
+        grant.written(record.suppressed, kind);
+        Ok(())
     }
 
     /// A record with everything but the answer. `None` when the sequence is
@@ -296,6 +311,7 @@ impl<H: AgentHost, C: AgentClock, L: AuditSink> AgentSurface<H, C, L> {
             risk: None,
             outcome: Recorded::Started,
             at_millis: at,
+            suppressed: 0,
         })
     }
 
@@ -360,16 +376,24 @@ impl<H: AgentHost, C: AgentClock, L: AuditSink> AgentSurface<H, C, L> {
     ) -> Result<ActOutcome, ActFault> {
         let now = self.now(grant);
         let request = Request::Act { target, action };
-        let mut record = self
-            .record(grant, request, now)
-            .ok_or(ActFault::Unrecorded)?;
         let Some(now) = now else {
-            record.outcome = Recorded::ClockFailed;
             // Nothing happens either way, so a failed write changes nothing.
-            let _ = self.audit.write(&record);
+            if !grant.fold(Repeat::Clock) {
+                if let Some(mut record) = self.record(grant, request, None) {
+                    record.outcome = Recorded::ClockFailed;
+                    let _ = self.commit(grant, record, Some(Repeat::Clock));
+                }
+            }
             return Err(ActFault::Clock);
         };
-        let judged = if grant.admit_act(now) {
+        let admitted = grant.admit_act(now);
+        if !admitted && grant.fold(Repeat::Act) {
+            return Ok(ActOutcome::BudgetExceeded);
+        }
+        let mut record = self
+            .record(grant, request, Some(now))
+            .ok_or(ActFault::Unrecorded)?;
+        let judged = if admitted {
             self.judge(grant.spec(), target, action, now)
         } else {
             Judged::refused(ActOutcome::BudgetExceeded)
@@ -380,14 +404,14 @@ impl<H: AgentHost, C: AgentClock, L: AuditSink> AgentSurface<H, C, L> {
             Ok(plan) => plan,
             Err(outcome) => {
                 record.outcome = Recorded::Outcome(outcome);
-                return match self.audit.write(&record) {
+                let kind = (!admitted).then_some(Repeat::Act);
+                return match self.commit(grant, record, kind) {
                     Ok(()) => Ok(outcome),
                     Err(_) => Err(ActFault::Unrecorded),
                 };
             }
         };
-        self.audit
-            .write(&record)
+        self.commit(grant, record, None)
             .map_err(|_| ActFault::Unrecorded)?;
         let actor = Actor::Agent(AgentStamp::new(grant.spec().id));
         let performed = match plan {
@@ -481,14 +505,22 @@ impl<H: AgentHost, C: AgentClock, L: AuditSink> AgentSurface<H, C, L> {
     /// would say it.
     pub fn snapshot(&mut self, grant: &mut Grant) -> Result<Snapshot, SnapshotRefusal> {
         let now = self.now(grant);
-        let mut record = self
-            .record(grant, Request::Snapshot, now)
-            .ok_or(SnapshotRefusal::Unrecorded)?;
         let result = match now {
             None => Err(SnapshotRefusal::Clock),
             Some(now) if grant.admit_snapshot(now) => self.view(grant.spec(), now),
             Some(_) => Err(SnapshotRefusal::BudgetExceeded),
         };
+        let kind = match result {
+            Err(SnapshotRefusal::Clock) => Some(Repeat::Clock),
+            Err(SnapshotRefusal::BudgetExceeded) => Some(Repeat::Snapshot),
+            _ => None,
+        };
+        if kind.is_some_and(|kind| grant.fold(kind)) {
+            return result;
+        }
+        let mut record = self
+            .record(grant, Request::Snapshot, now)
+            .ok_or(SnapshotRefusal::Unrecorded)?;
         record.outcome = match &result {
             Ok(snapshot) => {
                 Recorded::Served(u32::try_from(snapshot.nodes.len()).unwrap_or(u32::MAX))
@@ -496,7 +528,7 @@ impl<H: AgentHost, C: AgentClock, L: AuditSink> AgentSurface<H, C, L> {
             Err(SnapshotRefusal::Clock) => Recorded::ClockFailed,
             Err(refusal) => Recorded::Refused(*refusal),
         };
-        match self.audit.write(&record) {
+        match self.commit(grant, record, kind) {
             Ok(()) => result,
             Err(_) => Err(SnapshotRefusal::Unrecorded),
         }

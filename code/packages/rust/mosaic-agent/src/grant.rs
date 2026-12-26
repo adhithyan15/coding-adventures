@@ -142,6 +142,34 @@ impl Window {
     }
 }
 
+/// Which kind of refusal can repeat without end, and so is folded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Repeat {
+    /// An act past the budget.
+    Act,
+    /// A snapshot past the budget.
+    Snapshot,
+    /// A request while the clock cannot be read.
+    Clock,
+}
+
+/// What has been left out of the log.
+///
+/// A refusal of each [`Repeat`] kind is recorded once per budget window (for
+/// the clock, once per outage). Repeats are only counted, and the count goes
+/// out with the next record that is written.
+#[derive(Debug, Default)]
+struct Folded {
+    /// When an act refusal was last written.
+    act: Option<u64>,
+    /// When a snapshot refusal was last written.
+    snapshot: Option<u64>,
+    /// Whether this clock outage has been written.
+    clock: bool,
+    /// Requests counted and not yet reported.
+    count: u32,
+}
+
 /// An issued grant: sealed authority and the budget already spent.
 ///
 /// ```compile_fail,E0599
@@ -166,6 +194,7 @@ pub struct Grant {
     /// by it, so neither a clock wound back nor a second surface with a slower
     /// clock renews anything.
     latest: u64,
+    folded: Folded,
 }
 
 impl Grant {
@@ -182,12 +211,54 @@ impl Grant {
             acts: Window::default(),
             snapshots: Window::default(),
             latest: 0,
+            folded: Folded::default(),
         })
     }
 
     /// What was granted, to read.
     pub fn spec(&self) -> &GrantSpec {
         &self.spec
+    }
+
+    /// Refused requests not yet reported in any record. A composition root
+    /// reads it when it drops a grant, so that a flood that simply stopped is
+    /// still known about.
+    pub fn suppressed(&self) -> u32 {
+        self.folded.count
+    }
+
+    /// `true`, having counted it, when a refusal like this one is already in
+    /// the log and this one is not to be written.
+    pub(crate) fn fold(&mut self, kind: Repeat) -> bool {
+        let recent = |at: Option<u64>| {
+            at.is_some_and(|at| self.latest.saturating_sub(at) < self.spec.budget.window_millis)
+        };
+        let folded = match kind {
+            Repeat::Act => recent(self.folded.act),
+            Repeat::Snapshot => recent(self.folded.snapshot),
+            Repeat::Clock => self.folded.clock,
+        };
+        if folded {
+            self.folded.count = self.folded.count.saturating_add(1);
+        }
+        folded
+    }
+
+    /// A record was written that reported `count` folded requests, and was
+    /// itself the refusal `kind`, if it was one.
+    pub(crate) fn written(&mut self, count: u32, kind: Option<Repeat>) {
+        self.folded.count = self.folded.count.saturating_sub(count);
+        match kind {
+            Some(Repeat::Act) => self.folded.act = Some(self.latest),
+            Some(Repeat::Snapshot) => self.folded.snapshot = Some(self.latest),
+            Some(Repeat::Clock) => self.folded.clock = true,
+            None => {}
+        }
+    }
+
+    /// The clock reads again: the next failure is news.
+    pub(crate) fn clock_read(&mut self) {
+        self.folded.clock = false;
     }
 
     /// `now`, or the latest time seen if that is later.
@@ -205,5 +276,28 @@ impl Grant {
         let budget = self.spec.budget;
         self.snapshots
             .admit(now, budget.snapshots, budget.window_millis)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The count stops at the top rather than wrapping to a small number.
+    #[test]
+    fn the_folded_count_saturates() {
+        let budget = Budget {
+            acts: 0,
+            snapshots: 0,
+            window_millis: 1,
+            max_snapshot_nodes: 0,
+            max_snapshot_text_bytes: 0,
+        };
+        let mut grant = Grant::issue(GrantSpec::read_only(GrantId(1), 1, 1, budget)).unwrap();
+        grant.written(0, Some(Repeat::Clock));
+        grant.folded.count = u32::MAX - 1;
+        assert!(grant.fold(Repeat::Clock));
+        assert!(grant.fold(Repeat::Clock));
+        assert_eq!(grant.suppressed(), u32::MAX);
     }
 }

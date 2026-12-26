@@ -37,6 +37,9 @@ use crate::kit::{Mounted, RecordClock};
 /// The surface a vector runs through.
 type Surface<C, S, K, L> = AgentSurface<Mounted<C, S>, K, Tee<L>>;
 
+/// More answers than any vector has steps.
+const MAX_STEPS: u32 = 1024;
+
 /// The injected audit sink, with a copy of each answer it accepted. A vector's
 /// outcomes are read from here: from what was **recorded**, not from what
 /// `act` returned to this driver.
@@ -49,6 +52,12 @@ struct Tee<L> {
 impl<L: AuditSink> AuditSink for Tee<L> {
     fn write(&mut self, record: &AuditRecord) -> Result<(), AuditFault> {
         self.inner.write(record)?;
+        // Refusals folded away before this record. In a vector's run they are
+        // all requests to act: it takes one snapshot, at the end.
+        for _ in 0..record.suppressed.min(MAX_STEPS) {
+            let refused = Recorded::Outcome(ActOutcome::BudgetExceeded);
+            self.answers.push((0, refused));
+        }
         if matches!(record.request, Request::Act { .. }) {
             self.answers.push((record.seq, record.outcome));
         }

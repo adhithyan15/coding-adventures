@@ -240,7 +240,9 @@ fn a_hidden_labels_text_is_not_served() {
         let tray = host.group(root);
         let secret = host.add(tray, Node::button(authored_name!("Draft: fire Bob")));
         let shown_one = host.button(root, Node::button(Name::labelled_by(secret)), "x");
-        host.set(if hide_the_parent { tray } else { secret }, |s| s.hidden = true);
+        host.set(if hide_the_parent { tray } else { secret }, |s| {
+            s.hidden = true
+        });
         let (mut ui, _, _) = surface(host);
         let mut all = grant(full());
         let name = |ui: &mut Surface, all: &mut Grant| {
@@ -259,9 +261,6 @@ fn a_hidden_labels_text_is_not_served() {
             .set(if hide_the_parent { tray } else { secret }, |s| {
                 s.hidden = false
             });
-        assert_eq!(
-            shown(&name(&mut ui, &mut all)),
-            Some("Draft: fire Bob")
-        );
+        assert_eq!(shown(&name(&mut ui, &mut all)), Some("Draft: fire Bob"));
     }
 }
