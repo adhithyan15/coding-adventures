@@ -15,3 +15,5 @@
   and the legacy L0 harness compiler in `src/codegen.rs` still
   emits a silent hook in its generated `main`; its entry stays
   tracked for a separate L0 change.
+- Harnesses added after this change was written (`d202a`, three `d202b`, and
+  `adjudication-audit-trail`) are regenerated so they no longer carry the hook.
