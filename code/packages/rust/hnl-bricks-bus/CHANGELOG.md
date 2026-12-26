@@ -1,5 +1,12 @@
 # Changelog: `hnl-bricks-bus`
 
+## Unreleased (B5, #21581)
+
+- `port-decoder` and `mmio-decoder`: `DecoderCfg`, `addr_decoder`, `addr_decoder_module`,
+  `addr_decoder_inst`, with typed `DecoderError` refusals (overlap, misalignment, out of range,
+  ill-numbered `select`) and the table digest in the module name.
+- New dependency: the in-repository `coding_adventures_sha256`.
+
 ## 0.1.0
 
 - New crate (ING05 slice B-cbus, #23301).

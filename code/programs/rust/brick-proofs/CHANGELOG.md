@@ -1,5 +1,11 @@
 # Changelog: `brick-proofs`
 
+## Unreleased (B5, #21581)
+
+- Bricks `port-decoder` (real `addr_w=8`, twin `addr_w=3`) and `mmio-decoder` (real `addr_w=16`,
+  twin `addr_w=4`), each with three claims (total and exact, disjoint, `hit == OR(sel)`),
+  contracts, receipts and lock rows.
+
 ## Unreleased (B-cbus, #23301)
 
 - Brick `cbus4` (the `cbus4` protocol monitor: real `banks=4;data_w=4`, twin `banks=2;data_w=1`)

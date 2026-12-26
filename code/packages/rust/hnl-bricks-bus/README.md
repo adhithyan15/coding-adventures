@@ -3,13 +3,40 @@
 The bus brick family for [`hnl-builder`](../hnl-builder) (ING05, see
 `code/specs/ING05-ingot-brick-kit-v1.md`).  So far (slice B-cbus, #23301) it holds the **`cbus4`
 protocol monitor**: a referee for the small bus between the Ingot-4X core and its memory and
-port bricks.  The signals are owned by ING04 section 5.2; this crate only checks them.
+port bricks.  The signals are owned by ING04 section 5.2; this crate only checks them.  Slice B5
+(#21581) added the **address decoders** `port-decoder` and `mmio-decoder`.
 
 | item | what it is |
 |---|---|
 | `cbus4_monitor*` (`Cbus4Cfg`, `Cbus4Sigs`, `Cbus4Buses`, `Cbus4Out`) | the monitor netlist, inline, module and instance forms |
 | `check_cbus4_slave` | structural check of a slave netlist |
 | `check_cbus4_master` | structural check of a master netlist (ING04 5.2: no output depends on `rdata` within a clock) |
+
+## The address decoders
+
+```rust
+use hnl_bricks_bus::{addr_decoder_module, DecodeEntry, DecoderCfg, DecoderKind};
+use hnl_builder::NetlistBuilder;
+
+let cfg = DecoderCfg {
+    kind: DecoderKind::Mmio,
+    addr_w: 16,
+    table: vec![
+        DecodeEntry { base: 0x0000, size: 0x8000, select: 0 }, // ROM
+        DecodeEntry { base: 0x8000, size: 0x2000, select: 1 }, // RAM
+    ],
+};
+let mut b = NetlistBuilder::new("top");
+let name = addr_decoder_module(&mut b, &cfg); // mmio_decoder_a16_n2_<12 hex>
+# let _ = name;
+# b.finish().expect("builds");
+```
+
+Ports: `addr[addr_w]`, `en` in; `sel[n]`, `hit` out.  `sel[i]` is the line of the record whose
+`select` is `i`.  Every range is `2^k` addresses starting at a multiple of its size; a
+`port-decoder` record is exactly one port.  A bad table is a `DecoderError` and no gate is made.
+The claims are in `brick-proofs` (`contracts/port-decoder.md`, `contracts/mmio-decoder.md`):
+`checked` and `exhaustive` for the registered tables only, at most 64 lines.
 
 ## The bus in one picture
 

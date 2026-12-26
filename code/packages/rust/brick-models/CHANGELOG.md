@@ -1,5 +1,10 @@
 # Changelog: `brick-models`
 
+## Unreleased (B5, #21581)
+
+- `table_decode` (three property forms, four wrong variants, a sorted-interval `native`), listed by
+  `port_decoder` and `mmio_decoder`.
+
 ## Unreleased (B-cbus, #23301)
 
 - `cbus4` (`MonitorModel`, six wrong variants, `MonitorRst`, `native`).

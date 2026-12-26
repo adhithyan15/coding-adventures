@@ -27,6 +27,9 @@ src/models/mod.rs            generated index, one `pub mod` per file (merge=unio
 src/models/cbus4.rs          MonitorModel { p, fault }, native(p), MonitorRst, FILES
 src/models/clock_enable_div.rs  DivModel, native(p), DivOracle, closed_tick, DivRst, DivInRange, FILES
 src/models/gpio.rs           GpioModel { p, fault }, native(p), PortFile, GpioRst, FILES
+src/models/mmio_decoder.rs   re-export of table_decode for mmio-decoder, FILES
+src/models/port_decoder.rs   re-export of table_decode for port-decoder, FILES
+src/models/table_decode.rs   DecodeTable, DecodeModel { table, property, fault }, native(table), FILES
 src/models/input_sync.rs     SyncModel { p, fault }, native(p), delayed (closed form), SyncRst, FILES
 src/models/port_latch.rs     LatchModel { p, fault }, native(p), LatchCell, LatchRst, FILES
 src/models/read_reg.rs       ReadRegModel { p, fault }, native(p), ReadRegCell, ReadRegRst, FILES

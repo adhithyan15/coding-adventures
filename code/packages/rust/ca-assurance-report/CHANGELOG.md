@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Every property of a comb brick is required (ING05 B5, #21581).** A comb brick claim now requires every `<P>/.../miter` and `<P>/.../exhaustive` row, so a
+  second property of one module (`<P>/disjoint/miter`, ING05 B5) is inside `requires` and
+  `claim-sha`.
+
 - **Proposal count after ING05 B9 (#21584).** `test_hardware.rs` now expects 14 proposed ids:
   `gate.reset.recovery-removal-met` (floor, bucket `a`) was added to
   `code/assumptions/ingot4-ids.proposed.json`. Test only.

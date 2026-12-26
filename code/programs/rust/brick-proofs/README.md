@@ -20,6 +20,16 @@ The `intel4004-simulator` `WRR`/`RDR`/`WMP` replay is a test (`tests/test_ports_
 The `input-sync` miter is trivial after structural hashing (the model and the netlist are the same
 delay line), so its evidence rests on the enumeration against the plain-integer form.
 
+## The address decoders (B5)
+
+| brick | real | twin | claims | model sabotage |
+|---|---|---|---|---|
+| `port-decoder` | `addr_w=8`, 6 ports | `addr_w=3`, 3 ports | exact, `disjoint`, `hit`; each `miter` and `exhaustive` | range end short, enable ignored, `hit` misses a line, shared decode |
+| `mmio-decoder` | `addr_w=16`, 5 ranges | `addr_w=4`, 3 ranges | the same | the same |
+
+Every address is enumerated in all four sets.  The `disjoint` and `hit` claims are equivalences
+with a model that has the property by construction.  No Verilog vote yet.
+
 ## The reset synchroniser (B9)
 
 | brick | real | twin | rows | model sabotage |
