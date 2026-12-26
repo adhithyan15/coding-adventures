@@ -311,6 +311,7 @@ fn pm_p4_replaying_differences_rebuilds_the_status() {
     fn gen(rng: &mut SplitMix64) -> Vec<PrinterStatus> {
         (0..2 + rng.bounded(6)).map(|_| status(rng)).collect()
     }
+    #[allow(clippy::ptr_arg)] // the case type of `holds_and_kills`
     fn prop(sequence: &Vec<PrinterStatus>) -> bool {
         let mut seen = sequence[0].clone();
         sequence.windows(2).all(|pair| {
