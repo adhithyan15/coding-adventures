@@ -2053,7 +2053,7 @@ does not give the read back.
 
 **Arms.** Each arm sees only row ids and shown narratives. There is **no runner for E or
 F yet**: a freeze that pins either is refused. So E1's test run waits for E's code, or for
-19.13's "cannot finish".
+19.13's "cannot finish". (E's runner was added later, 19.18.)
 
 **Choices 19 left open.**
 
@@ -2151,3 +2151,50 @@ Each model card's licence was read before the download.
 * **For the freeze (19.9):** each LLM arm is
   `{"status": "pinned", "gguf_sha256": <the digest above>}`, and `label_gate` holds
   the sheet, ids and verdicts digests and the counts of `audit_round1.json`.
+
+### 19.18 The E arm's code (25 December 2026, before any arm is scored)
+
+Code in `e1/encoder_arm.py` (everything that needs no model) and `e1/encoder_torch.py` (the
+only file that imports torch). No bar, criterion, model, budget or hyperparameter of 19.13
+changes. No E run has started, and nothing has been scored.
+
+**Running it.** `probe` (speed, memory and bit-exact resumption on random token ids),
+`train`, `tag`, `select`, `collect`. `train` has no option for steps, batch, checkpoints or
+threads; seeds 1 and 2 take their rate from the seed-0 selection, not from an argument.
+`train`, `tag` and `select` read `reports.jsonl` by its pinned digest and name one split,
+train or dev. A test row is dropped as soon as its split is seen. Only the evaluator reads
+test.
+
+**Chunks (not in 19.13).** A cloud background command has a time limit, so a run can stop
+after `--max-minutes`, save its weights and optimiser state, and continue with the same
+command. Batches are redrawn from the seed, so the continued run trains on the same batches;
+`probe` checks on the real libraries that a continued run gives the same weights as an
+unbroken one, and no run is started if it does not. The number of continuations is
+recorded. A continuation on another machine or with other versions is refused.
+
+**Choices 19.13 left open.**
+
+- Whitespace is ASCII whitespace. The tokenizer is read with the `tokenizers` library from
+  `tokenizer.json`, with truncation and padding off.
+- The neg mask is computed on the whole narrative, as arm A's is; tokens exist only for the
+  shown text. A pos row is pooled only if its label ends inside the shown text.
+- The "3 from all pooled rows" are uniform over the pos, neg and bg rows laid end to end.
+  Draw order: pos, neg, any.
+- Each checkpoint is the encoder, the head transform and the new layer as one safetensors
+  file. The dev tags hold candidates per row and stay private.
+
+**The evaluator.** E now has a runner, so a freeze may pin it. Its entry is
+`{"status": "pinned", "seeds": {"0": {file, file_sha256, lr, checkpoint, tau}, "1": ..,
+"2": ..}}`, which `collect` writes; `lr` must be one value across the seeds. Each seed is an
+arm (`E/s0`..`E/s2`); criterion 5 and the 19.8 sample (seed 0) already expect those names.
+The preflight checks the encoder files and each checkpoint digest and runs one made-up
+sentence before the test split is claimed. Both new files are pinned by the freeze as
+evaluator files. This replaces "no runner for E" in 19.16.
+
+**Not settled here.**
+
+- The evaluator needs torch to score a pinned E, and torch is approved for the cloud
+  environment only. Where the single test run happens has to be decided before the freeze.
+- The cloud VM offered has fewer cores than the 8 threads of 19.13. The setting is kept.
+- The real backend refuses to load unless `HF_HUB_OFFLINE=1` and `TRANSFORMERS_OFFLINE=1`
+  are set in the shell; the evaluator's shell needs them too.

@@ -12,9 +12,9 @@ pairs and nothing else -- no label, no NUMDAYS, no split -- so no arm can see an
     load()       -> brings it back for the arm's turn
     run(rows)    -> {row id: {"answer": [lo, hi] | None, "why": str, "cites": [...], ...}}
 
-Runners exist for A+ (frozen, retrained and per-seed), A0 and B1/B2. M needs no narrative.
-**E (the encoder) and F (the frontier model) have no runner yet**: a freeze that pins either
-is refused here, before anything is read.
+Runners exist for A+ (frozen, retrained and per-seed), E (per seed), A0 and B1/B2. M needs
+no narrative. **F (the frontier model) has no runner yet**: a freeze that pins it is refused
+here, before anything is read.
 """
 
 from __future__ import annotations
@@ -24,6 +24,8 @@ import time
 from pathlib import Path
 
 import e1_freeze as FZ
+import e1_pins as P
+import encoder_arm as EA
 import evaluate as EV
 import llm_arm as LA
 import onset as G
@@ -87,6 +89,46 @@ class APlus:
         tau = self.entry["tau"]
         return all(EV.canon(dict(self.decide(shown, first[rid]["cands"], tau, fresh=True), cands=first[rid]["cands"]))
                    == EV.canon(first[rid]) for rid, shown in rows)
+
+
+class Encoder(APlus):
+    """E (19.13), one seed: A+ with the pretrained encoder scoring the candidates in place of
+    the byte tagger. The decision, the date fallback, the clash rule and the replay are A+'s.
+
+    ``make`` builds the model behind ``encoder_arm.Backend``; the real one needs torch."""
+
+    def __init__(self, entry: dict, weights_dir: Path, seed: int, encoder_dir: Path, files: dict, make):
+        super().__init__(entry, weights_dir)
+        self.seed, self.encoder_dir, self.files, self.make = seed, Path(encoder_dir), files, make
+        self.backend = None
+
+    def load(self) -> None:
+        if self.backend is not None:
+            return
+        FZ.verify_encoder_files(self.encoder_dir, self.files)
+        FZ.need(not self.path.is_symlink(), f"checkpoint {self.path.name} is a symlink")
+        FZ.check_digest(self.path, self.entry["file_sha256"], f"checkpoint {self.path.name}")
+        backend = self.make(self.encoder_dir, self.seed)
+        backend.load_weights(self.path)
+        self.backend = backend
+
+    def release(self) -> None:
+        self.backend = None
+        gc.collect()
+
+    def preflight(self) -> None:
+        import dates as D
+
+        self.D = D
+        try:
+            self.load()
+            self.param_count = self.backend.param_count()
+            self.run([("0#1", SYNTHETIC)])
+        except (ImportError, OSError, RuntimeError, ValueError, KeyError, AttributeError) as e:
+            raise FZ.Refused(f"arm E cannot run ({type(e).__name__}: {e})") from None
+
+    def candidates(self, shown: str) -> list[dict]:
+        return EA.candidates(self.backend, shown)
 
 
 class A0:
@@ -186,8 +228,9 @@ class LLM:
         return out
 
 
-def build_runners(arms: dict, weights_dir: Path, models_dir: Path) -> dict:
-    """name -> runner for every pinned arm but M; A+2018 becomes one runner per seed."""
+def build_runners(arms: dict, weights_dir: Path, models_dir: Path, *, encoder_dir: Path | None = None,
+                  encoder_files: dict = P.ENCODER_FILES, make_encoder=EA.torch_backend) -> dict:
+    """name -> runner for every pinned arm but M; A+2018 and E become one runner per seed."""
     runners = {}
     for name, e in arms.items():
         if e["status"] != "pinned" or name == "M":
@@ -197,6 +240,10 @@ def build_runners(arms: dict, weights_dir: Path, models_dir: Path) -> dict:
         elif name == "A+2018":
             for s in FZ.SEEDS:
                 runners[f"A+2018/s{s}"] = APlus(e["seeds"][s], weights_dir)
+        elif name == "E":
+            FZ.need(encoder_dir is not None, "arm E needs the encoder directory")
+            for s in FZ.SEEDS:
+                runners[f"E/s{s}"] = Encoder(e["seeds"][s], weights_dir, int(s), encoder_dir, encoder_files, make_encoder)
         elif name == "A0":
             runners[name] = A0()
         elif name in FZ.LLM_ARMS:

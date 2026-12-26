@@ -173,8 +173,8 @@ class World:
         doc["verdicts"] = {str(i): v for i, v in enumerate(verdicts, 1)}
         p.write_text(json.dumps(doc))
 
-    def factory(self, arms, weights_dir, models_dir):
-        real = AR.build_runners(arms, weights_dir, models_dir)
+    def factory(self, arms, weights_dir, models_dir, **encoder):
+        real = AR.build_runners(arms, weights_dir, models_dir, **encoder)
         for name in FZ.LLM_ARMS:
             real[name] = self.llms[name] = FakeLLM()
         return real
@@ -263,8 +263,8 @@ def test_a_crash_after_the_claim_still_uses_the_read(world):
             self.load()
             self.run([("0#1", "2 days after")])
 
-    def factory(*a):
-        r = world.factory(*a)
+    def factory(*a, **kw):
+        r = world.factory(*a, **kw)
         r["B1"] = Boom()
         return r
 
@@ -276,8 +276,8 @@ def test_a_crash_after_the_claim_still_uses_the_read(world):
 
 
 def test_a_failed_preflight_does_not_use_the_read(world):
-    def factory(*a):
-        r = world.factory(*a)
+    def factory(*a, **kw):
+        r = world.factory(*a, **kw)
 
         def fail():
             raise FZ.Refused("llama_cpp is not installed")
@@ -443,9 +443,9 @@ def test_bad_arms(world, change, match):
     assert not world.where.marker.exists()
 
 
-def test_a_pinned_encoder_is_refused_until_it_has_a_runner(world):
+def test_a_pinned_encoder_needs_three_seeds_and_its_files(world):
     world.freeze["arms"]["E"] = dict(status="pinned", seeds={})
-    world.refused("encoder directory missing")
+    world.refused("needs seeds 0, 1 and 2")
 
 
 def test_a_plus_frozen_not_scored_is_never_met(world):
@@ -661,8 +661,8 @@ def test_pins_match_the_committed_files_and_readme():
     readme = (ROOT / "README.md").read_text()
     for name, (size, digest) in P.ENCODER_FILES.items():
         assert f"| `{name}` | {size:,} | `{digest}` |" in readme
-    assert all(f.startswith("e1_") and (HERE / f).is_file() for f in P.EVALUATOR_FILES)
-    assert sorted(P.EVALUATOR_FILES) == sorted(x.name for x in HERE.glob("e1_*.py"))
+    assert all((HERE / f).is_file() for f in P.EVALUATOR_FILES)
+    assert sorted(P.EVALUATOR_FILES) == sorted(x.name for x in [*HERE.glob("e1_*.py"), *HERE.glob("encoder_*.py")])
 
 
 def test_a0_runner_matches_the_grammar():

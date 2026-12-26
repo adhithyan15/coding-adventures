@@ -52,7 +52,7 @@ CODE_SHA256 = {
 #: The evaluator's own files. Their digests cannot be constants (a file cannot hold its own
 #: hash), so the freeze record holds them and the evaluator compares.
 EVALUATOR_FILES = ("e1_pins.py", "e1_freeze.py", "e1_arms.py", "e1_score.py", "e1_adjudicate.py",
-                   "e1_audit.py", "e1_run.py")
+                   "e1_audit.py", "e1_run.py", "encoder_arm.py", "encoder_torch.py")
 
 # 19.13: the encoder's files at the pinned revision (name -> (bytes, sha256)).
 ENCODER_FILES = {
@@ -83,6 +83,8 @@ class Pins:
     counts: dict = field(default_factory=dict)
     #: results/2019/dev_aplus.json, A+ on dev: (phrase abstain rate, phrase wrong rate)
     dev_2019_bar: tuple = (0.0, 0.0)
+    #: the encoder's files (19.13); only the tests pass others
+    encoder_files: dict = field(default_factory=lambda: dict(ENCODER_FILES))
 
 
 PRODUCTION = Pins(

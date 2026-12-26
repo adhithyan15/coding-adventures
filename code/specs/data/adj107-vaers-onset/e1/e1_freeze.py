@@ -63,6 +63,10 @@ MAY_SKIP = {"A+frozen": "not_scored", "E": "cannot_finish", "F": "not_scored"}
 LLM_ARMS = {"B1": "qwen", "B2": "phi"}
 SEEDS = ("0", "1", "2")
 WEIGHT_KEYS = {"file", "file_sha256", "weights_sha256", "variant", "checkpoint", "tau"}
+ENCODER_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]*\.safetensors")
+ENCODER_KEYS = {"file", "file_sha256", "lr", "checkpoint", "tau"}
+ENCODER_LRS = (2e-5, 3e-5, 5e-5)             # 19.13
+ENCODER_CKPTS = (500, 1000, 2000)
 FROZEN_SETTING = ("v1", 1000, 0.05)          # 16.6
 GATE_N = 200
 GATE_BOUND = 0.85                            # 4.4
@@ -265,6 +269,23 @@ def _weights_entry(e: dict, what: str) -> None:
          and e["tau"] in EV.TAUS15, f"{what}: setting is not one of the 48 of 16.3")
 
 
+def _encoder_arm(e: dict) -> None:
+    """19.13: three seeds at one learning rate, each with its own checkpoint and tau."""
+    need(set(e) == {"status", "seeds"} and isinstance(e["seeds"], dict) and set(e["seeds"]) == set(SEEDS),
+         "arm E: needs seeds 0, 1 and 2")
+    for s, w in e["seeds"].items():
+        what = f"arm E seed {s}"
+        need(isinstance(w, dict) and set(w) == ENCODER_KEYS, f"{what}: need exactly {sorted(ENCODER_KEYS)}")
+        need(isinstance(w["file"], str) and ENCODER_NAME.fullmatch(w["file"]) is not None,
+             f"{what}: file must be a bare .safetensors name")
+        need(isinstance(w["file_sha256"], str) and HEX64.fullmatch(w["file_sha256"]) is not None,
+             f"{what}: file_sha256 must be sha256 hex")
+        need(type(w["lr"]) is float and w["lr"] in ENCODER_LRS and type(w["checkpoint"]) is int
+             and w["checkpoint"] in ENCODER_CKPTS and w["tau"] in EV.TAUS15, f"{what}: setting is not in 19.13's budget")
+    need(len({w["lr"] for w in e["seeds"].values()}) == 1, "arm E: the three seeds must share one learning rate")
+    need(len({w["file_sha256"] for w in e["seeds"].values()}) == len(SEEDS), "arm E: two seeds have the same weights")
+
+
 def check_arms(fz: dict, pins: P.Pins) -> dict:
     """Every arm has a digest or a stated, permitted reason (19.15)."""
     arms = fz["arms"]
@@ -301,7 +322,9 @@ def check_arms(fz: dict, pins: P.Pins) -> dict:
                  f"arm {name}: the GGUF digest must be the pinned one (12.4)")
         elif name in ("A0", "M"):
             need(e == {"status": "pinned"}, f"arm {name}: takes no settings")
-        else:       # E, F: a pinned entry needs a runner, which e1_arms checks
+        elif name == "E":
+            _encoder_arm(e)
+        else:       # F: a pinned entry needs a runner, which e1_arms checks
             need(len(e) > 1, f"arm {name}: a pinned entry must record what is pinned")
     if "A+2019-retrained" in arms:
         need(arms["A+frozen"]["status"] == "not_scored", "A+2019-retrained is scored only in place of A+frozen (19.15)")

@@ -149,7 +149,7 @@ def check_counts(test: list[dict], excluded: set[str], all_ids: set[str], pins: 
 def environment() -> dict:
     """The interpreter and library versions of the run, recorded because the freeze pins none."""
     out = {"python": platform.python_version(), "platform": platform.platform()}
-    for name in ("jax", "numpy", "llama-cpp-python"):
+    for name in ("jax", "numpy", "llama-cpp-python", "torch", "transformers", "tokenizers", "safetensors"):
         try:
             out[name] = metadata.version(name)
         except metadata.PackageNotFoundError:
@@ -182,8 +182,9 @@ def evaluate_e1(inputs: Inputs, *, pins: P.Pins = P.PRODUCTION, where: Paths = P
 
     # ---- 2. preflight -------------------------------------------------------------------
     if arms["E"]["status"] == "pinned":
-        FZ.verify_encoder_files(where.encoder)
-    runners = runners_factory(arms, inputs.weights_dir, inputs.models_dir)
+        FZ.verify_encoder_files(where.encoder, pins.encoder_files)
+    runners = runners_factory(arms, inputs.weights_dir, inputs.models_dir, encoder_dir=where.encoder,
+                              encoder_files=pins.encoder_files)
     for runner in runners.values():
         runner.preflight()
         runner.release()
