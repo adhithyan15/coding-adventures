@@ -326,6 +326,12 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     newestFirst: true,
   },
   {
+    // Sharded with the #23050 loop-cap fix.
+    path: "code/packages/rust/dartmouth-basic-iir-compiler/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
     // Sharded with the #22950 data-pointer fix.
     path: "code/packages/rust/brainfuck-iir-compiler/CHANGELOG.md",
     headingLevel: 2,

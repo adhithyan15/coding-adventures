@@ -178,6 +178,7 @@ build_output.txt
 /code/packages/rust/vm-core/CHANGELOG.md
 /code/packages/rust/jit-core/CHANGELOG.md
 /code/packages/rust/brainfuck-iir-compiler/CHANGELOG.md
+/code/packages/rust/dartmouth-basic-iir-compiler/CHANGELOG.md
 /code/specs/data/adj-facts-stdlib/CHANGELOG.md
 /code/packages/rust/mermaid-parser/CHANGELOG.md
 /code/packages/rust/wasm-conformance/CHANGELOG.md
