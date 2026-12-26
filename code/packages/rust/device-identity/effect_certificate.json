@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/device-identity",
-  "source_digest": "91950f70153841eff5a9ff30c1c2fee17d8da57dfda3efa5a53a3dd06621214e",
+  "source_digest": "e09646033e783eca0149b27cbf7fd3f9eae0216d3ef81f9ab298e3e721fe63b8",
   "manifest_digest": "c7e2e2a05bc1f3790345a17bc727074b2a5e333fc4a2bdbaff9de1960cbd1337",
   "declared_effects": [],
   "entry_points": [

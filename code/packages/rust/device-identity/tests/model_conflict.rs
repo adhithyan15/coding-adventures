@@ -105,3 +105,28 @@ fn a_cut_second_model_conflicts_only_if_it_cannot_be_the_first() {
     let id = parse_truncated_device_id(b"MDL:QL-80").unwrap();
     assert!(id.model_key.is_none() && !id.model_conflict());
 }
+
+/// An empty value names nothing, so it must not stand in front of one that
+/// does.
+#[test]
+fn an_empty_model_value_does_not_hide_a_later_one() {
+    for text in [
+        "MDL:;MDL:QL-810W;",
+        "MDL:;MODEL:QL-810W;",
+        "MDL: ;MDL:QL-810W;",
+        "MDL:QL-810W;MDL:;",
+        "MODEL:QL-810W;MDL:;",
+        "MDL:QL-810W;MDL: ;",
+        "MODEL:;MDL:QL-810W;",
+    ] {
+        let id = parse_device_id(text.as_bytes()).unwrap();
+        assert!(!id.model_conflict(), "{text}");
+        assert_eq!(id.model.as_deref(), Some("QL-810W"), "{text}");
+        let device = applied(&id);
+        assert!(device.model_matches("QL-810W"), "{text}");
+        assert!(!device.model_matches("QL-800"), "{text}");
+    }
+    // Nothing named at all: no model and no key.
+    let id = parse_device_id(b"MDL:;MODEL: ;").unwrap();
+    assert!(id.model.is_none() && id.model_key.is_none());
+}

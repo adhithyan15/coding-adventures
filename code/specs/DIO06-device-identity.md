@@ -168,7 +168,8 @@ which compares (ignoring ASCII case and outer spaces) with the `ModelKey` made
 from the ID's model pair, shown or not; a cut pair makes none. A `ModelKey` has
 no accessor and prints `<redacted>`. `model` / `shown_model()` is for a person.
 
-**Disagreeing models.** Every `MDL` and `MODEL` pair is read. If two non-empty
+**Disagreeing models.** Every `MDL` and `MODEL` pair is read. An empty value
+names nothing: the model is taken from the first non-empty one. If two non-empty
 values differ (ignoring ASCII case and outer spaces), the ID names no model:
 `model` is absent, the key is conflicting (`is_conflicting()`, matching nothing)
 and `model_conflict()` is true on the ID and, after `apply_device_id`, on the
