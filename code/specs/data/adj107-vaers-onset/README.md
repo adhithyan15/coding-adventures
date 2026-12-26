@@ -1501,6 +1501,9 @@ on 2018: until that commit existed, nothing below had been run on 2018 data.
 - **Cross-year duplicates (19.3 item 2): done** (19.14). The owner supplied the
   2019 zip, which matches the manifest. The primary test population is the 2018
   test bucket without the excluded rows.
+- **Label gate (19.3 item 3): passed** (19.17). 184 clean, 13 partial and 3 wrong
+  of 200; the lower Wilson bound is 0.874.
+- **B1 and B2: set up, not run** (19.17).
 
 ### 19.0 Why, and what is fixed
 
@@ -2084,3 +2087,67 @@ machine or `HOME` with a fresh checkout has no record until the committed marker
 frozen `builder/audit.py sample` as 19.15 fixes it. The 200-item sheet, its ids and an
 empty verdicts file are kept locally. Nothing has been judged. 19.3 says Claude audits, as
 in 2019; the sheet holds narrative excerpts, so that needs the owner's go-ahead.
+
+### 19.17 The label audit, and the setup of B1 and B2 (25 December 2026, before any arm is scored)
+
+No bar, criterion, prompt, model or code of an arm changes.
+
+**Label audit (19.3 item 3).** The owner approved a Claude worker reading the
+sample. It judged all 200 items with the three verdicts of 4.4, from the 19.16
+sheet alone: the excerpt with the marked span, the label's interval, `NUMDAYS`,
+the phrase family and the two report flags. So it was **not blind to `NUMDAYS`**,
+the field each label was verified against. It looked at no model output, score
+or test row. Committed: `results/2018/audit_round1.json` (counts and digests).
+
+| Clean / partial / wrong | Wilson 95% on clean | Gate (lower >= 0.85) |
+|---|---|---|
+| 184 / 13 / 3 | 0.874 to 0.950 | **pass** |
+
+* **One AI reviewer.** 4.4 asks for no second rating of this sample, so there is
+  no agreement figure. The second rating of 19.8 is of the test run's wrong
+  answers and is still to come.
+* **The convention the pass rests on.** A symptom given at an interval from
+  vaccination, with no other event that the interval evidently times (a later
+  symptom, a call, a visit, a recovery), was counted as stating its onset, even
+  where the excerpt does not say that the symptom began then. 4.4 does not say
+  whether that is enough.
+* **How firm it is: not very.** The gate passes with 180 clean or more and fails
+  with 179, a margin of four. The auditor noted six clean items that could be
+  argued partial, and that list is not complete: a later review of the commit
+  found at least four more of the same shape. Some of these are worded as a
+  report by the patient or employee, where the interval could be timing the
+  report. **Under a strict reading, that the excerpt must say the symptom began
+  at the interval, at least ten of the 184 would be partial and the gate would
+  fail.** The verdicts were not changed after the count was seen. A second rating
+  by a person would test the convention; it would be reported beside the gate,
+  not replace it. The auditor's six and the item categories are noted beside the
+  sheet, outside the repository.
+
+**B1 and B2 (12.4).** Approved by the owner. The files are the ones `arms/llm_arm.py`
+already pins, taken from the repository revisions that ADJ105 and ADJ106 used.
+Each model card's licence was read before the download.
+
+| Arm | Repository at revision | File | Bytes | sha256 | Licence |
+|---|---|---|---:|---|---|
+| B1 | `Qwen/Qwen3-8B-GGUF` at `7c41481f57cb95916b40956ab2f0b139b296d974` | `Qwen3-8B-Q4_K_M.gguf` | 5,027,783,488 | `d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785` | Apache-2.0 |
+| B2 | `unsloth/Phi-4-mini-instruct-GGUF` at `78eb92a46fc37e6b524df991ed9aca9bc6aa7b80` | `Phi-4-mini-instruct-Q4_K_M.gguf` | 2,491,874,272 | `88c00229914083cd112853aab84ed51b87bdf6b9ce42f532d8c85c7c63b1730a` | MIT |
+
+* The files are in `~/src/medical-data/weights/qwen3-8b/` and `.../phi-4-mini/`,
+  never committed. The evaluator takes one `--models-dir`, so
+  `~/src/medical-data/weights/llm/` holds a hard link to each.
+* **Runtime:** llama-cpp-python 0.3.16, the version ADJ105 and ADJ106 used, from
+  the sdist with sha256
+  `34ed0f9bd9431af045bb63d9324ae620ad0536653740e9bb163a2e1fcb973be6`, in the
+  private virtual environment (Python 3.12.7, macOS arm64).
+* **Divergence in the build.** 6.1 says CPU only. On Apple machines this sdist's
+  `CMakeLists.txt` forces Metal on, whatever `CMAKE_ARGS` says, so two lines of it
+  (`GGML_METAL` and `GGML_METAL_EMBED_LIBRARY`) were set to `OFF` in the unpacked
+  copy before building. The installed library reports no GPU offload.
+* The platform differs from the 2019 runs (Linux, x86), so completions are not
+  expected to match theirs byte for byte.
+* **Smoke load.** The evaluator's own preflight loaded each file, checked its
+  digest and ran one made-up sentence through the frozen prompt and the
+  log-probability recorder. No VAERS text was used and nothing was scored.
+* **For the freeze (19.9):** each LLM arm is
+  `{"status": "pinned", "gguf_sha256": <the digest above>}`, and `label_gate` holds
+  the sheet, ids and verdicts digests and the counts of `audit_round1.json`.

@@ -1,0 +1,46 @@
+{
+ "round": 1,
+ "reviewer": "Claude (sample review; README 4.4, 19.3)",
+ "seed": "adj107-audit-v1",
+ "pool": "2018 train onset_interval labels",
+ "reports_sha256": "d00f87ed1983f2d9ad38bed062cc70e84f695ac54aec5ec75c784c2a5e40c4ff",
+ "filter": "v2",
+ "grammar": "G2",
+ "n": 200,
+ "clean": 184,
+ "partial": 13,
+ "wrong": 3,
+ "clean_wilson95": [
+  0.874,
+  0.9502
+ ],
+ "gate_lower_bound_ge_0.85": true,
+ "by_family_partial": {
+  "days": 2,
+  "relative_day": 1,
+  "sub_day": 9,
+  "weeks": 1,
+  "within": 0
+ },
+ "by_family_wrong": {
+  "days": 0,
+  "relative_day": 0,
+  "sub_day": 2,
+  "weeks": 0,
+  "within": 1
+ },
+ "partial_categories": {
+  "observation_or_call_time": 5,
+  "observation_or_presentation_time": 3,
+  "persistence_or_peak_severity": 1,
+  "recurrence_or_progression": 3,
+  "truncated_compound_interval": 1
+ },
+ "wrong_categories": {
+  "felt_fine_read_as_onset": 2,
+  "recovery_read_as_onset": 1
+ },
+ "sheet_sha256": "4354b7178938ab0c63c802dff754a78c3c86feb7d760b2eb26c40301bc8ec6df",
+ "ids_sha256": "8f7efd6e66cdc6b6ca49ae48edc2d074bde493e7c1365e8d45c9c9d00ced8d2a",
+ "verdicts_sha256": "f82bd7ade6eebb55c0aac48afccf770bf242c614673483b3829b6f4a10f2cb8a"
+}

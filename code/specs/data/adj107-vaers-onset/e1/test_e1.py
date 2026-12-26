@@ -724,3 +724,18 @@ def test_an_llm_row_keeps_what_recomputes_its_confidence(tmp_path):
     got = arm.run([("1#1", "Rash 1 day after.")])["1#1"]
     assert got["steps"] == steps and got["finish_reason"] == "stop"
     assert S.llm_confidence(got["raw"], got["steps"]) == got["confidence"]
+
+
+def test_committed_label_audit_passes_the_gate_and_names_the_pinned_reports():
+    """results/2018/audit_round1.json holds counts and digests only. Its counts add up, its
+    interval and pass flag are what 4.4 computes from them, and it judged the pinned reports."""
+    doc = json.loads((FZ.ROOT / "results" / "2018" / "audit_round1.json").read_text(encoding="utf-8"))
+    assert doc["n"] == FZ.GATE_N == sum(doc[k] for k in FZ.VERDICTS)
+    lo, hi = FZ.audit.wilson(doc["clean"], doc["n"])
+    assert doc["clean_wilson95"] == [round(lo, 4), round(hi, 4)]
+    assert lo >= FZ.GATE_BOUND
+    assert doc["gate_lower_bound_ge_0.85"] is True
+    assert doc["reports_sha256"] == P.PRODUCTION.reports_sha256
+    for verdict in ("partial", "wrong"):
+        assert sum(doc[f"by_family_{verdict}"].values()) == doc[verdict]
+        assert sum(doc[f"{verdict}_categories"].values()) == doc[verdict]
