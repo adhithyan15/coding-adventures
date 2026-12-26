@@ -58,12 +58,14 @@ included, to 300 seconds. Every setting has an accepted range that
 CWE classes, exploit tests and fault injection:
 [`http1-client.hardening.json`](../../../specs/http1-client.hardening.json).
 
-The head is read as browsers read it: LF line ends, folded lines and white
-space before a colon are accepted, each with one meaning (see NET05). A CR
-that does not end a line reads as a space, and a header line without a colon
-or a name is skipped. Chunked bodies are not decoded, so a
+The head is read as Chromium reads it: a bare CR ends a header line, folded
+lines and white space before a colon are accepted, up to 4 bytes of blank lines
+may precede the status line, and header bytes are ISO-8859-1 (NUL reads as a
+space). Differing `Location` headers are refused. NET05 has the parity table,
+including where this client differs. Chunked bodies are not decoded, so a
 response with both `Content-Length` and `Transfer-Encoding`, or with another
-coding and no length, is refused too.
+coding and no length, is refused too. A host that is not visible ASCII is never
+connected to.
 
 ## Capabilities
 
