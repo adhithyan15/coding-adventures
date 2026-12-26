@@ -588,6 +588,7 @@ fn the_diagnostic_codes_and_the_lane_sentence_print() {
         (DiagnosticCode::W0814, "W0814"),
         (DiagnosticCode::W0815, "W0815"),
         (DiagnosticCode::W0816, "W0816"),
+        (DiagnosticCode::W0817, "W0817"),
         (DiagnosticCode::W0810, "W0810"),
     ] {
         assert_eq!(c.to_string(), t);
@@ -642,7 +643,7 @@ fn an_unchecked_machine_is_never_evaluated_to_a_pass() {
                     .expect_err("an unchecked declaration is not a passing document");
                 assert_eq!(e.code.to_string(), want.to_string(), "{which}: {e}");
                 assert!(matches!(e.kind, CodegenErrorKind::MachineNotChecked(_)));
-                assert!(e.to_string().contains("slice 4"), "{e}");
+                assert!(e.to_string().contains(&want.to_string()), "{e}");
                 // The evaluator itself is closed too, on every call.
                 if example {
                     let Declaration::Example(x) = &file.declarations[0] else {

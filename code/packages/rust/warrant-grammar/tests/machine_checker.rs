@@ -773,9 +773,7 @@ fn no_model_body_is_evaluated_by_the_checker() {
 }
 
 #[test]
-fn set_is_checked_but_not_evaluated_before_slice_4() {
-    // The evaluator reads `set` in slice 4; until then a document that evaluates it
-    // is refused, never quietly passed.
+fn set_is_checked_and_evaluated() {
     let hw = "warrant t v1 profile hardware
   record Acc(acc: Bits<4>, cy: Bool)
   example e:
@@ -783,7 +781,7 @@ fn set_is_checked_but_not_evaluated_before_slice_4() {
 ";
     assert!(with_file(hw, |f| check_hardware(f).is_ok()).unwrap());
     let r = with_file(hw, |f| run_hardware_examples(f, CodegenLimits::default())).unwrap();
-    assert!(r.is_err(), "{r:?}");
+    assert_eq!(r.unwrap(), vec![("e".to_string(), true)]);
 }
 
 // ── 6. what is handed on to the later slices ────────────────────────────────

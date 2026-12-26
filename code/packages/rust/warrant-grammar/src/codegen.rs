@@ -9,11 +9,14 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::path::Path;
+use std::sync::Arc;
 
 use crate::binding::BindingManifest;
 use crate::bits;
 use crate::checker::{CheckedWarrantModule, V1_FUNCTIONS};
 use crate::fixed::{self, FixedTy};
+
+mod machine_eval;
 use crate::parser::{
     refuse_in_lane, BinaryOp, Expression, Lane, LaneRefusal, Literal, MatchArm, ModelDecl, Pattern,
     ProjKey, UnaryOp, Version, WarrantFile, Width,
@@ -64,10 +67,12 @@ pub enum DiagnosticCode {
     W0809,
     /// W0814: a `machine` or `refines` declaration outside `profile machine` (VER04y 6).
     W0814,
-    /// W0815: a `machine` declaration no checker has read yet (VER04y slice 2, fail closed).
+    /// W0815: a `machine` declaration the checker refuses (VER04y 4.3).
     W0815,
-    /// W0816: a `refines` declaration no checker has read yet (VER04y slice 2, fail closed).
+    /// W0816: a `refines` declaration the checker refuses (VER04y 5.4).
     W0816,
+    /// W0817: a type a machine uses is not a hardware value (VER04y 3.2).
+    W0817,
 }
 
 impl fmt::Display for DiagnosticCode {
@@ -92,6 +97,7 @@ impl fmt::Display for DiagnosticCode {
             Self::W0814 => write!(f, "W0814"),
             Self::W0815 => write!(f, "W0815"),
             Self::W0816 => write!(f, "W0816"),
+            Self::W0817 => write!(f, "W0817"),
         }
     }
 }
@@ -125,10 +131,11 @@ pub enum CodegenErrorKind {
     /// W0809 for a gated profile other than `hardware`: today `profile machine`
     /// (VER04y 2), whose sentence names `machine`.
     UnsupportedLaneFor(Lane, crate::parser::Profile),
-    /// A `machine` or `refines` declaration reached the evaluator, which does not run
-    /// them until VER04y slice 4 (the checker reads them since slice 3): W0815 or
-    /// W0816 under `profile machine`, W0814 in any other profile.  Fail closed:
-    /// nothing in such a document is run.
+    /// A document with a `machine` or `refines` declaration that may not be run: the
+    /// declaration is outside `profile machine` (W0814), or the document does not pass
+    /// [`crate::checker::check_hardware`] (W0815, W0816, W0817, or W0702 for any
+    /// other checker code, which the text names).  Fail closed: nothing in such a
+    /// document is run.
     MachineNotChecked(String),
 }
 
@@ -808,10 +815,16 @@ pub struct Evaluator<'a> {
     /// [`Evaluator::new`]: every fallible call returns W0809 before doing any work
     /// (VER04w 9.1).  `None` for every other document and for `new_hardware`.
     refusal: Option<LaneRefusal>,
-    /// VER04y slice 2, fail closed: set when the document holds a `machine` or
-    /// `refines` declaration, which nothing evaluates until slice 4.  Every fallible
-    /// call returns it, so an unchecked claim can never be reported as passing.
-    unchecked: Option<CodegenError>,
+    /// A `machine` or `refines` declaration outside `profile machine` (only a
+    /// hand-built AST has one): W0814 from every fallible call.
+    misplaced: Option<CodegenError>,
+    /// The document, when it declares a `machine` or a `refines`: nothing in such
+    /// a document runs until it has passed the checker ([`Evaluator::gate`]).
+    /// `None` for every other document, which is evaluated unchecked as before.
+    machine_doc: Option<&'a WarrantFile<'a>>,
+    /// VER04y 4: the checker's verdict on the document, computed at most once, on
+    /// the first call that needs it.  `Arc` keeps the evaluator `Send`.
+    machines: Option<Result<Arc<machine_eval::Machines>, CodegenError>>,
     /// The gated profile (`hardware` or `machine`) of the document, whichever entry built the evaluator
     /// (including `new_hardware`).  Nothing in the profile contributes evidence
     /// (VER04w 10), so [`extract_example_case`] refuses when this is set.
@@ -875,7 +888,13 @@ impl<'a> Evaluator<'a> {
             ctors,
             adts,
             refusal,
-            unchecked: unchecked_machine_refusal(file),
+            misplaced: misplaced_machine_refusal(file),
+            machine_doc: file
+                .declarations
+                .iter()
+                .any(is_machine_declaration)
+                .then_some(file),
+            machines: None,
             hardware: file.profile.is_hardware_family().then_some(file.profile),
         }
     }
@@ -1104,13 +1123,8 @@ impl<'a> Evaluator<'a> {
         expr: &Expression<'a>,
         env: &HashMap<&'a str, EvalValue>,
     ) -> Result<EvalValue, CodegenError> {
-        // The lane gate: first, before any work is charged (VER04w 9.1).
-        if let Some(refusal) = self.refusal {
-            return Err(refusal.into());
-        }
-        if let Some(unchecked) = &self.unchecked {
-            return Err(unchecked.clone());
-        }
+        // The gates: first, before any work is charged (VER04w 9.1).
+        self.gate()?;
         if self.depth == 0 {
             self.read_copy = 0;
         }
@@ -1496,6 +1510,12 @@ impl<'a> Evaluator<'a> {
         let mut evaled_args = Vec::with_capacity(args.len());
         for a in args {
             evaled_args.push(self.eval(a, env)?);
+        }
+
+        // VER04y 3.5: `set<f>(r, e)`, a built-in of the two hardware profiles only.
+        // Elsewhere `set` is an ordinary model name and falls through.
+        if self.hardware.is_some() && name == "set" {
+            return self.eval_set(widths, evaled_args, span);
         }
 
         // VER04w slice 4: the `Bits<N>` forms.  `bits to_bits extract zext sext` exist
@@ -2872,10 +2892,8 @@ pub fn run_hardware_examples(
     limits: CodegenLimits,
 ) -> Result<Vec<(String, bool)>, CodegenError> {
     let mut evaluator = Evaluator::new_hardware(file, limits);
-    // A document with no example would never reach `eval`; refuse it here too.
-    if let Some(unchecked) = &evaluator.unchecked {
-        return Err(unchecked.clone());
-    }
+    // A document with no example would never reach `eval`; gate it here too.
+    evaluator.gate()?;
     let env = HashMap::new();
     let mut outcomes = Vec::new();
     for decl in &file.declarations {
@@ -2893,26 +2911,29 @@ pub fn run_hardware_examples(
     Ok(outcomes)
 }
 
-/// The fail-closed refusal for a document holding an unchecked `machine` or
-/// `refines` declaration (VER04y slice 2), or `None` when it holds neither.
-fn unchecked_machine_refusal(file: &WarrantFile<'_>) -> Option<CodegenError> {
+/// Is this one of the two declarations of `profile machine`?
+fn is_machine_declaration(d: &crate::parser::Declaration<'_>) -> bool {
+    use crate::parser::Declaration;
+    matches!(d, Declaration::Machine(_) | Declaration::Refines(_))
+}
+
+/// W0814 for a document holding a `machine` or `refines` declaration outside
+/// `profile machine`, or `None`.  The parser already refuses such text, so only a
+/// hand-built AST reaches this.
+fn misplaced_machine_refusal(file: &WarrantFile<'_>) -> Option<CodegenError> {
     use crate::parser::{Declaration, Profile};
+    if file.profile == Profile::Machine {
+        return None;
+    }
     let (which, span) = file.declarations.iter().find_map(|d| match d {
         Declaration::Machine(m) => Some(("machine", m.span)),
         Declaration::Refines(r) => Some(("refines", r.span)),
         _ => None,
     })?;
-    let code = if file.profile != Profile::Machine {
-        DiagnosticCode::W0814
-    } else if which == "machine" {
-        DiagnosticCode::W0815
-    } else {
-        DiagnosticCode::W0816
-    };
     Some(CodegenError {
-        code,
+        code: DiagnosticCode::W0814,
         kind: CodegenErrorKind::MachineNotChecked(format!(
-            "`{which}` declarations are checked but not yet evaluated (VER04y slice 4)"
+            "`{which}` declarations need `profile machine`"
         )),
         span,
     })
@@ -4471,7 +4492,9 @@ mod read_copy_guard_tests {
             ctors: HashMap::new(),
             adts: HashMap::new(),
             refusal: None,
-            unchecked: None,
+            misplaced: None,
+            machine_doc: None,
+            machines: None,
             hardware: None,
         };
         let span = (0, 0);
