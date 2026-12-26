@@ -34,6 +34,9 @@
  * | `maxMutationObservers` | 1,000 | observed nodes on one tree, which changes below them look at | 407, 770 |
  * | `maxMutationRecords` | 100,000 | unread records, the nodes they list and all below a removed one | 400, 770 |
  * | `maxMutationRecordBytes` | 16 MiB | old values and removed text kept by those records | 400, 770 |
+ * | `maxNodesWhileRecordsWait` | 200,000 | nodes made while any record is unread, which it may keep alive | 400, 770 |
+ * | `maxBytesWhileRecordsWait` | 32 MiB | text and attribute bytes added in that time | 400, 770 |
+ * | `maxObservedTargets` | 1,000 | nodes one observer holds on to; can be lowered, not raised | 400, 770 |
  * | `maxMutationDeliveryChain` | 1,000 | callbacks that change what they observe, for ever | 835 |
  * | `maxAnimationFrames` | 1,000 | frames requested and never run | 400, 770 |
  *
@@ -74,6 +77,9 @@ export const DEFAULT_DOM_ENV_BUDGET: DomEnvBudget = Object.freeze({
   maxMarkupFormReferences: 1000,
   maxMutationObservers: 1000,
   maxMutationRecords: 100_000,
+  maxNodesWhileRecordsWait: 200_000,
+  maxBytesWhileRecordsWait: 32 * 1024 * 1024,
+  maxObservedTargets: 1000,
   maxMutationRecordBytes: 16 * 1024 * 1024,
   maxMutationDeliveryChain: 1000,
   maxAnimationFrames: 1000,
@@ -106,6 +112,9 @@ export interface DomEnvBudget {
   readonly maxMarkupFormReferences: number;
   readonly maxMutationObservers: number;
   readonly maxMutationRecords: number;
+  readonly maxNodesWhileRecordsWait: number;
+  readonly maxBytesWhileRecordsWait: number;
+  readonly maxObservedTargets: number;
   readonly maxMutationRecordBytes: number;
   readonly maxMutationDeliveryChain: number;
   readonly maxAnimationFrames: number;
@@ -130,6 +139,10 @@ export function createDomEnvBudget(overrides: Partial<DomEnvBudget> = {}): DomEn
     const value = (overrides as Record<string, unknown>)[key];
     if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1) {
       throw new TypeError(`budget limit ${key} must be a positive safe integer`);
+    }
+    // What one observer holds is a ceiling, not a setting.
+    if (key === "maxObservedTargets" && value > DEFAULT_DOM_ENV_BUDGET.maxObservedTargets) {
+      throw new TypeError("budget limit maxObservedTargets can only be lowered");
     }
     result[key] = value;
   }

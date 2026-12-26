@@ -304,3 +304,190 @@ describe("INFO: observed pairs are counted by tree", () => {
     document.documentElement.appendChild(div);
   });
 });
+
+describe("LOW-A, CWE-770: what waiting records keep alive is bounded", () => {
+  const limitOf = (loop: () => void): string => (thrownBy(loop) as DomBudgetError)?.limit;
+
+  it("counts what is grown after a subtree has left", () => {
+    const { window, body, document } = made({ budget: { maxNodesWhileRecordsWait: 50 } });
+    collect(window, body);
+    const gone = body.appendChild(document.createElement("div"));
+    body.removeChild(gone);
+    let grown = 0;
+    expect(limitOf(() => {
+      for (; grown < 1000; grown++) gone.appendChild(document.createElement("i"));
+    })).toBe("maxNodesWhileRecordsWait");
+    expect(grown).toBe(50);
+  });
+
+  it("counts trees kept through a record's target and siblings", () => {
+    const { window, body } = made({ budget: { maxNodesWhileRecordsWait: 2000 } });
+    collect(window, body);
+    const markup = "<b><i></i></b>".repeat(100);
+    let rounds = 0;
+    expect(limitOf(() => {
+      for (; rounds < 1000; rounds++) {
+        body.innerHTML = markup;
+        body.firstChild.setAttribute("lang", "x");
+        // Its record lists one node; the whole old tree hangs off `target`.
+        body.removeChild(body.lastChild);
+      }
+    })).toBe("maxNodesWhileRecordsWait");
+    expect(rounds < 20).toBe(true);
+  });
+
+  it("counts strings added to what a record may keep", () => {
+    const { window, body, document } = made({ budget: { maxBytesWhileRecordsWait: 1000 } });
+    collect(window, body);
+    const gone = body.appendChild(document.createElement("div"));
+    body.removeChild(gone);
+    expect(limitOf(() => {
+      for (let i = 0; i < 100; i++) gone.setAttribute(`data-${i}`, "x".repeat(100));
+    })).toBe("maxBytesWhileRecordsWait");
+    // Refused before the change.
+    expect(gone.attributes.length).toBe(9);
+  });
+
+  it("forgets the count once no record waits", () => {
+    const { window, body, document } = made({ budget: { maxNodesWhileRecordsWait: 3 } });
+    const seen = collect(window, body);
+    for (let round = 0; round < 10; round++) {
+      body.setAttribute("lang", `${round}`);
+      for (let i = 0; i < 3; i++) document.createElement("i");
+      expect(() => document.createElement("i")).toThrow("maxNodesWhileRecordsWait");
+      seen.observer.takeRecords();
+      for (let i = 0; i < 10; i++) document.createElement("i");
+    }
+    body.setAttribute("lang", "x");
+    resetDocument(document);
+    for (let i = 0; i < 10; i++) document.createElement("i");
+  });
+});
+
+describe("LOW-B, CWE-770: one observer holds a bounded number of targets", () => {
+  it("is refused past the limit, renewals and disconnect aside", () => {
+    const { window, document } = made({ budget: { maxObservedTargets: 3 } });
+    const observer = new window.MutationObserver(() => {});
+    const targets = [1, 2, 3, 4].map(() => document.createElement("div"));
+    for (const target of targets.slice(0, 3)) observer.observe(target, ALL);
+    observer.observe(targets[0], ALL);
+    expect(() => observer.observe(targets[3], ALL)).toThrow("maxObservedTargets");
+    targets[3].setAttribute("lang", "x");
+    expect(observer.takeRecords()).toEqual([]);
+    observer.disconnect();
+    observer.observe(targets[3], ALL);
+  });
+
+  it("can be lowered and not raised", () => {
+    expect(() => made({ budget: { maxObservedTargets: 1001 } })).toThrow("can only be lowered");
+    made({ budget: { maxObservedTargets: 1000 } });
+  });
+
+  it("starts again after a reset", () => {
+    const { window, document, body } = made({ budget: { maxObservedTargets: 1 } });
+    const observer = new window.MutationObserver(() => {});
+    observer.observe(body, ALL);
+    resetDocument(document);
+    observer.observe(document.head, ALL);
+  });
+});
+
+describe("LOW-C: what a reset left behind is not counted", () => {
+  it("frees a detached tree's places when it is observed again", () => {
+    const { window, document, body } = made({ budget: { maxMutationObservers: 1 } });
+    const div = document.createElement("div");
+    const inner = div.appendChild(document.createElement("p"));
+    collect(window, inner);
+    resetDocument(document);
+    const after = collect(window, div);
+    div.setAttribute("lang", "x");
+    expect(after.observer.takeRecords().length).toBe(1);
+    expect(() => collect(window, inner)).toThrow("maxMutationObservers");
+    body.appendChild(document.createElement("i"));
+  });
+
+  it("frees them when the tree moves into another", () => {
+    const { window, document, body } = made({ budget: { maxMutationObservers: 1 } });
+    const div = document.createElement("div");
+    collect(window, div);
+    resetDocument(document);
+    collect(window, body);
+    body.appendChild(div);
+    expect(div.parentNode).toBe(body);
+  });
+});
+
+describe("LOW-D, CWE-835: a reset inside a callback does not restart the chain", () => {
+  it("is still cut off", () => {
+    const { window, scheduler, errors, body, document } = made({ budget: { maxMutationDeliveryChain: 5 } });
+    let turns = 0;
+    const observer = new window.MutationObserver(() => {
+      resetDocument(document);
+      observer.observe(body, ALL);
+      body.setAttribute("lang", `${++turns}`);
+    });
+    observer.observe(body, ALL);
+    body.setAttribute("lang", "go");
+    for (let i = 0; i < 100 && scheduler.run() > 0; i++);
+    expect([turns, (errors[0] as DomBudgetError | undefined)?.limit]).toEqual([5, "maxMutationDeliveryChain"]);
+  });
+});
+
+describe("LOW-A to LOW-D: what a reset does clear", () => {
+  it("starts the count of what was made again", () => {
+    const { window, body, document } = made({ budget: { maxNodesWhileRecordsWait: 3 } });
+    collect(window, body);
+    body.setAttribute("lang", "a");
+    for (let i = 0; i < 3; i++) document.createElement("i");
+    resetDocument(document);
+    collect(window, body);
+    body.setAttribute("lang", "b");
+    for (let i = 0; i < 3; i++) document.createElement("i");
+    expect(() => document.createElement("i")).toThrow("maxNodesWhileRecordsWait");
+  });
+
+  it("frees a root's left-over places when a watched tree joins it", () => {
+    const { window, document } = made({ budget: { maxMutationObservers: 1 } });
+    const root = document.createElement("div");
+    collect(window, root);
+    resetDocument(document);
+    const child = document.createElement("p");
+    collect(window, child);
+    root.appendChild(child);
+    expect(child.parentNode).toBe(root);
+  });
+
+  it("restarts the chain when no callback is running", () => {
+    const { window, scheduler, errors, body, document } = made({ budget: { maxMutationDeliveryChain: 5 } });
+    let turns = 0;
+    const observer = new window.MutationObserver(() => {
+      if (++turns === 3) {
+        // Queued ahead of the delivery the change below asks for.
+        scheduler.microtask(() => {
+          resetDocument(document);
+          observer.observe(body, ALL);
+          body.setAttribute("lang", "after");
+        });
+      }
+      body.setAttribute("lang", `${turns}`);
+    });
+    observer.observe(body, ALL);
+    body.setAttribute("lang", "go");
+    for (let i = 0; i < 100 && scheduler.run() > 0; i++);
+    expect([turns, (errors[0] as DomBudgetError | undefined)?.limit]).toEqual([8, "maxMutationDeliveryChain"]);
+  });
+});
+
+describe("LOW-A: a change made in two parts is refused whole", () => {
+  it("leaves an input's type and value as they were", () => {
+    const { window, body, document } = made({ budget: { maxBytesWhileRecordsWait: 8 } });
+    const input = body.appendChild(document.createElement("input"));
+    input.type = "text";
+    input.value = "x".repeat(30);
+    collect(window, body);
+    body.setAttribute("lang", "a");
+    // Room for the new `type`, and not for the value moved into an attribute too.
+    expect(() => input.setAttribute("type", "hidden")).toThrow("maxBytesWhileRecordsWait");
+    expect([input.getAttribute("type"), input.getAttribute("value"), input.value.length]).toEqual(["text", null, 30]);
+  });
+});

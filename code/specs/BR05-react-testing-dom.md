@@ -100,7 +100,7 @@ Each is a property the package must keep, with a test (§8).
 | No cookies, no storage, no origin state | `dom-env` adds no `document.cookie`, cookie jar, storage API or cross-run state. Any Web Storage a newer Node provides remains reachable, including as `window.*`. | 668 |
 | No general HTML parser | Only the strict-subset fragment parser of §6.4 for `innerHTML`. It refuses `<script>`, `on*` attributes and `javascript:` URLs. | 79, 83, 116, 20 |
 | No layout, no CSS engine | No geometry, cascade or stylesheet parsing, so there is no CSS parser to attack. Geometry reads return zeros. | 400 |
-| Bounded everything | A frozen `DomEnvBudget`: depth, node count (the nodes in any one tree, attached or detached), attributes per element, attribute and text bytes (per item, and a total for any one tree), name bytes and one `textContent` result, markup bytes, listeners per target, dispatch nesting, selector length and matching steps, queued mutation records. Exceeding one throws `DomBudgetError` naming the limit. Nothing is truncated silently. No recursion on tree depth, no regex on input. | 400, 674, 770, 835, 1333 |
+| Bounded everything | A frozen `DomEnvBudget`: depth, node count (the nodes in any one tree, attached or detached), attributes per element, attribute and text bytes (per item, and a total for any one tree), name bytes and one `textContent` result, markup bytes, listeners per target, dispatch nesting, selector length and matching steps, queued mutation records and what may be made while they wait, the nodes one observer holds. Exceeding one throws `DomBudgetError` naming the limit. Nothing is truncated silently. No recursion on tree depth, no regex on input. | 400, 674, 770, 835, 1333 |
 | No prototype pollution | Stores keyed by untrusted names are `Map`s or null-prototype objects. Exported classes, prototypes and tables are frozen. | 1321 |
 
 Element and attribute names that could read as markup are refused (quotes,
@@ -1054,21 +1054,37 @@ stands, and the next change asks again.
   it lists, and every node below a removed one. `maxMutationRecordBytes`,
   16 MiB: old values, and the text and attributes of removed subtrees. The two
   queue limits refuse a change to a watched node **before** it is made, and one
-  change may pass them by what it records itself. A subtree is measured when it
-  is removed; what is added to it afterwards is not counted.
+  change may pass them by what it records itself. A removed subtree is measured
+  when it is removed.
+- **What waiting records keep alive** is more than they list: `target` and the
+  siblings reach whole trees, which can be grown after they leave. So while any
+  record waits, `maxNodesWhileRecordsWait`, 200,000, bounds the nodes made, and
+  `maxBytesWhileRecordsWait`, 32 MiB, the text, attribute and value bytes added,
+  anywhere in the environment. What records retain is therefore at most what
+  existed when the first was queued plus those two. Both refuse before the
+  change and are counted again from zero once no record waits. Expando
+  properties and listeners are not counted.
+- `maxObservedTargets`, 1,000, is the most nodes one observer holds. It may be
+  lowered, not raised.
 - `maxMutationDeliveryChain`, 1,000 deliveries each caused by the one before
   (CWE-835). Past it, the records of observers whose callbacks fed the chain
   are dropped and a `DomBudgetError` is reported; the others are still told. At
   twice the limit, which takes a new observer at every turn, all are dropped.
+  An observer is blamed for the rest of the chain once it has recorded a change
+  from its callback, even if it has since stopped.
 - **A committed change always has its record**, and no caller's code runs in
   the middle of one: a scheduler failure is reported after the change is whole,
-  with the reporter unable to change anything.
+  with the reporter unable to change anything. Recording throws no budget
+  error, since every limit is checked before. A `reportError` or `meter` that
+  itself throws still propagates to the caller.
 - `reportError` defaults to a rejected promise nobody handles. That deferral is
   deliberate: it is the language's way to throw later, and `node:test` fails on
   it. It takes no host capability and is not the observer queue.
 - **`resetDocument`** (§7.4) also forgets every observation and queued record,
   on detached trees too, and withdraws pending frames. `maxWorkPerTask` does
-  not stop it half way.
+  not stop it half way. Observations from before a reset are not counted
+  against `maxMutationObservers`. A reset called from a delivery callback does
+  not restart the delivery chain or its blame.
 
 **Window extras.**
 

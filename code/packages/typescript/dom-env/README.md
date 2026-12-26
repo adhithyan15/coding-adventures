@@ -125,7 +125,9 @@ The rest is inert: no media query matches, a canvas has no context, geometry
 is zero and `navigator` has no clipboard. A component that needs any of these
 takes it as a parameter.
 
-Observer queues are bounded, counting what removed subtrees keep alive. A
+Observer queues are bounded, and so is what may be created while a record is
+unread, because a record can keep whole trees alive. A test that observes and
+never takes its records meets `maxNodesWhileRecordsWait`. A
 chain of callbacks that keep changing what they watch is cut at
 `maxMutationDeliveryChain`, dropping the records of those that fed it.
 `resetDocument` forgets observations, records and pending frames.

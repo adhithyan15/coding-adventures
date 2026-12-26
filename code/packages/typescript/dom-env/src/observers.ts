@@ -17,6 +17,8 @@
  * | `maxMutationObservers` | observed (observer, node) pairs on one tree, which changes look at | 407, 770 |
  * | `maxMutationRecords` | waiting records, the nodes they list, and all below a removed one | 400, 770 |
  * | `maxMutationRecordBytes` | old values and removed subtrees' bytes those records keep | 400, 770 |
+ * | `maxNodesWhileRecordsWait`, `maxBytesWhileRecordsWait` | what is made while records wait | 400, 770 |
+ * | `maxObservedTargets` | nodes one observer holds | 400, 770 |
  * | `maxMutationDeliveryChain` | callbacks that change what they observe, for ever | 835 |
  *
  * The queue limits are checked **before** a change, so a refused change leaves
@@ -28,7 +30,7 @@
 import { DomBudgetError, DomError, DomRefusedError } from "./errors.js";
 import { makeLive } from "./lists.js";
 import { utf8LengthUpTo, withinBytes } from "./names.js";
-import { following, NodeList, parentOf, setWatchers, watchedIn, watchersOf, weightOf } from "./node.js";
+import { following, NodeList, parentOf, rootOf, setWatchers, watchedIn, watchersOf, weightOf } from "./node.js";
 import type { Node } from "./node.js";
 import type { Realm } from "./realm.js";
 import { realmOf } from "./target.js";
@@ -115,6 +117,11 @@ export class MutationHub {
   /** What the queued records cost. */
   #units = 0;
   #bytes = 0;
+  /** Nodes and bytes made since records began to wait (see {@link allocate}). */
+  #madeNodes = 0;
+  #madeBytes = 0;
+  /** True while callbacks are being run. */
+  #delivering = false;
   /** Observers with records, in the order they got their first. */
   readonly #pending = new Set<MutationObserver>();
   /** The job asked for and not yet run; only it may deliver. */
@@ -262,6 +269,7 @@ export class MutationHub {
       const long = this.#chain >= maxMutationDeliveryChain;
       const endless = this.#chain >= 2 * maxMutationDeliveryChain;
       let dropped = false;
+      this.#delivering = true;
       for (const observer of observers) {
         const records = this.release(observer);
         if (records.length === 0) continue; // taken, disconnected or reset
@@ -277,6 +285,7 @@ export class MutationHub {
         }
         if (this.#recorded !== before) this.#looping.add(observer);
       }
+      this.#delivering = false;
       if (dropped) {
         this.#realm.deliver(new DomBudgetError("maxMutationDeliveryChain", maxMutationDeliveryChain));
       }
@@ -288,6 +297,49 @@ export class MutationHub {
     });
   }
 
+  /**
+   * Count what is made while records wait, before it is made.
+   *
+   * A record keeps alive every tree it points into, through `target`, a
+   * sibling or a removed node, and such a tree can be grown after it was
+   * measured. Rather than follow each one, this bounds all of it: what the
+   * waiting records keep is at most what existed when the first of them was
+   * queued, plus what is made here afterwards, which is limited (CWE-770).
+   * Strings and nodes are what is counted; expandos a caller hangs on a node
+   * are not.
+   */
+  allocate(nodes: number, bytes: number): void {
+    if (this.#units === 0) return;
+    this.roomToMake(nodes, bytes);
+    this.#madeNodes += nodes;
+    this.#madeBytes += bytes;
+  }
+
+  /** Refuse here what {@link allocate} would refuse, for a caller about to make a change in parts. */
+  roomToMake(nodes: number, bytes: number): void {
+    if (this.#units === 0) return;
+    const { maxNodesWhileRecordsWait, maxBytesWhileRecordsWait } = this.#realm.budget;
+    if (this.#madeNodes + nodes > maxNodesWhileRecordsWait) {
+      throw new DomBudgetError("maxNodesWhileRecordsWait", maxNodesWhileRecordsWait);
+    }
+    if (this.#madeBytes + bytes > maxBytesWhileRecordsWait) {
+      throw new DomBudgetError("maxBytesWhileRecordsWait", maxBytesWhileRecordsWait);
+    }
+  }
+
+  /** Take the watchers a reset left behind off `root` and all below it. */
+  prune(root: Node): void {
+    let visited = 0;
+    for (let node: Node | null = root; node !== null; node = following(node, root)) {
+      visited++;
+      const watchers = watchersOf(node);
+      if (watchers === null || watchers === undefined) continue;
+      const live = watchers.filter((watcher) => watcher.epoch === this.#epoch);
+      if (live.length < watchers.length) setWatchers(node, live.length === 0 ? null : live);
+    }
+    this.#realm.work(visited);
+  }
+
   /** Empty an observer's queue and give back what it cost. */
   release(observer: MutationObserver): MutationRecord[] {
     const records: MutationRecord[] = [];
@@ -297,6 +349,8 @@ export class MutationHub {
       this.#bytes -= bytes;
       records.push(record);
     }
+    // Nothing waits, so nothing is kept alive.
+    if (this.#units === 0) this.#madeNodes = this.#madeBytes = 0;
     return records;
   }
 
@@ -306,12 +360,17 @@ export class MutationHub {
    * dropped takes its observations with it.
    */
   admit(target: Node, observer: MutationObserver, options: Options): void {
-    const others = (watchersOf(target) ?? []).filter((watcher) => watcher.observer !== observer);
     const { maxMutationObservers } = this.#realm.budget;
-    const renewed = others.length < (watchersOf(target)?.length ?? 0);
+    // Those from before a reset are not observations, and are not counted.
+    const live = (): readonly Watcher[] => (watchersOf(target) ?? []).filter((watcher) => watcher.epoch === this.#epoch);
+    const renewed = live().some((watcher) => watcher.observer === observer);
     if (!renewed && watchedIn(target) >= maxMutationObservers) {
-      throw new DomBudgetError("maxMutationObservers", maxMutationObservers);
+      this.prune(rootOf(target));
+      if (watchedIn(target) >= maxMutationObservers) {
+        throw new DomBudgetError("maxMutationObservers", maxMutationObservers);
+      }
     }
+    const others = live().filter((watcher) => watcher.observer !== observer);
     this.#observing = true;
     setWatchers(target, [...others, Object.freeze({ observer, options, epoch: this.#epoch })]);
   }
@@ -337,11 +396,16 @@ export class MutationHub {
     }
     for (const observer of this.#pending) queueOf(observer).length = 0;
     this.#pending.clear();
-    this.#looping.clear();
+    // A callback may reset: its chain is still being counted, or a callback
+    // could reset for ever and never reach the limit.
+    if (!this.#delivering) {
+      this.#chain = 0;
+      this.#looping.clear();
+    }
     this.#epoch++;
     this.#observing = false;
     this.#owed = null;
-    this.#units = this.#bytes = this.#chain = 0;
+    this.#units = this.#bytes = this.#madeNodes = this.#madeBytes = 0;
   }
 }
 
@@ -426,6 +490,10 @@ export class MutationObserver {
     const read = readOptions(options, realm);
     // Since a reset, what was observed before it is gone.
     if (this.#hub !== null && this.#epoch !== this.#hub.epoch) this.#forget();
+    const { maxObservedTargets } = realm.budget;
+    if (!this.#targets.has(target) && this.#targets.size >= maxObservedTargets) {
+      throw new DomBudgetError("maxObservedTargets", maxObservedTargets);
+    }
     realm.mutations.admit(target, this, read);
     this.#hub = realm.mutations;
     this.#epoch = realm.mutations.epoch;

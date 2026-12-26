@@ -250,6 +250,7 @@ export class Node extends EventTarget {
     charge = (node, delta) => {
       node.#realm.refuseWhileMetering();
       roomFor(node, delta);
+      if (delta > 0) node.#realm.mutations.allocate(0, delta);
       node.#own += delta;
       for (let at: Node | null = node; at !== null; at = at.#parent) at.#bytes += delta;
     };
@@ -327,6 +328,8 @@ export class Node extends EventTarget {
   /** `document` is `null` for the document itself. */
   constructor(key: typeof CONSTRUCT, type: NodeType, document: Node | null, realm: Realm) {
     super(key, realm, undefined, tallyListeners);
+    // The document is made before there can be anything to keep.
+    if (document !== null) realm.mutations.allocate(1, 0);
     this.#type = type;
     this.#document = document ?? this;
     this.#realm = realm;
@@ -552,6 +555,11 @@ export class Node extends EventTarget {
       const { maxTreeBytes } = this.#budget;
       if (root.#bytes + child.#bytes > maxTreeBytes) throw new DomBudgetError("maxTreeBytes", maxTreeBytes);
       const { maxMutationObservers } = this.#budget;
+      if (root.#watching + child.#watching > maxMutationObservers) {
+        // Some may be left over from before a reset.
+        this.#realm.mutations.prune(root);
+        this.#realm.mutations.prune(child);
+      }
       if (root.#watching + child.#watching > maxMutationObservers) {
         throw new DomBudgetError("maxMutationObservers", maxMutationObservers);
       }

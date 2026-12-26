@@ -196,6 +196,10 @@ export class HTMLInputElement extends HTMLElement {
         if (old === null) attributes = before === null ? 2 : 1;
       }
       roomFor(input, Math.max(typed, typed + moved));
+      // What waiting records count is what is added, part by part: a value that
+      // moves into the attribute is new there, whatever is freed beside it.
+      const added = mode === "value" ? moved : moved + size(value);
+      realmOf(input).mutations.roomToMake(0, Math.max(typed, 0) + Math.max(added, 0));
       const { maxAttributesPerElement } = budget;
       if (attributes > 0 && attributeCount(input) + attributes > maxAttributesPerElement) {
         throw new DomBudgetError("maxAttributesPerElement", maxAttributesPerElement);
