@@ -1430,7 +1430,7 @@ impl Compiler {
     /// every adjust in a function shares [`BCD_TEN`] and [`BCD_OVER`]: `bcd`
     /// adds cost two names per function on top of what binary adds cost.
     /// (The two are deliberately not merged: a comparison that writes over
-    /// its own operand is miscompiled by the BEAM backend.)
+    /// its own operand is miscompiled by the BEAM backend, #23512.)
     fn emit_decimal_add(&mut self, a: String, b: String, out: &mut Vec<IIRInstr>) -> String {
         let dest = self.fresh_var();
         self.emit_to(
