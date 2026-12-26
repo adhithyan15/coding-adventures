@@ -296,48 +296,44 @@ impl CIRInstr {
     /// Return `true` if this instruction has no observable side effects
     /// (i.e. it is safe to remove if the result is unused).
     ///
-    /// Used by the dead-code elimination pass.  A safe pruning heuristic:
-    /// any instruction whose `op` does NOT appear in the side-effect set.
+    /// Used by the dead-code elimination pass.  "Observable" includes failing:
+    /// an instruction the interpreter can trap or raise on must be kept even
+    /// when nothing reads its result, because `JITCore` optimises *before* the
+    /// backend compiles.  A deleted `load_mem 70000` would never reach the
+    /// backend that has to refuse it, and the compiled function would return
+    /// normally where the interpreter raises `Trap.Bounds`.
     ///
-    /// # Security note
+    /// So this is an **allow-list**: only the ops below, whose `vm-core`
+    /// handlers cannot fail whatever values their operands hold, are pure.
+    /// Anything else, including an op added later, is kept.
     ///
-    /// Typed return mnemonics (`ret_u8`, `ret_i32`, `ret_f64`, …) and typed
-    /// branch mnemonics (`br_false_bool`, `br_true_bool`) are always impure
-    /// even though they do not appear verbatim in the match arm list.  The
-    /// prefix check below guards against future DCE passes that might tighten
-    /// the no-dest rule and accidentally eliminate typed returns.
+    /// | pure | why it cannot fail |
+    /// |------|--------------------|
+    /// | `const`, `const_*`, `mov`, `mov_*` | copies a value |
+    /// | `cmp_eq*`, `cmp_ne*` | any two values compare |
+    /// | `shl*`, `shr*` | a non-integer operand reads as 0, the shift is clamped |
+    /// | `cast` | a non-integer source reads as 0 |
+    ///
+    /// Everything else can fail, for example:
+    ///
+    /// | op | failure |
+    /// |----|---------|
+    /// | `load_mem`, `load_byte`, `array_get`, `field_load`, `str_index` | out of range, wrong type |
+    /// | `load_reg`, `array_len`, `str_len`, `unbox` | wrong type, bad handle |
+    /// | `alloc*`, `str_concat` | `Trap.Bounds`, `Trap.Overflow`, heap limit |
+    /// | `div`, `mod`, `i64_div_floor`, `i64_*_ovf` | division by zero, overflow |
+    /// | `int_to_real`, `real_to_int_*`, `f64_*` | wrong type, `Trap.ConvRange` |
+    /// | `add`, `sub`, `mul`, `neg`, `and`, `or`, `xor`, `not`, `cmp_lt` … `cmp_ge` | wrong type |
+    ///
+    /// The one failure the pure ops share with every instruction, reading a
+    /// register that was never written, only happens in a malformed function
+    /// and is not preserved.
     pub fn is_pure(&self) -> bool {
         let op = self.op.as_str();
-        // All return instructions — bare `ret`, `ret_void`, and typed `ret_*` —
-        // have observable effects (they terminate the function).
-        if op.starts_with("ret") {
-            return false;
-        }
-        // Typed conditional branches (br_false_bool, br_true_bool, …) have
-        // observable control-flow effects.
-        if op.starts_with("br_") {
-            return false;
-        }
-        !matches!(
-            op,
-            "call_runtime" | "call" | "call_builtin"
-            | "io_out" | "store_mem" | "store_reg"
-            | "type_assert"
-            | "jmp" | "jmp_if_true" | "jmp_if_false"
-            | "label"
-            // LANG83 PR1b: a trap is observable, and a floor divide may trap
-            // (`Trap.DivZero` / `Trap.Overflow`), so dead-code elimination must
-            // keep it even when its quotient is never read.
-            | "trap" | "i64_div_floor" | "i64_mod_floor"
-            // LANG83 PR4: the overflow-checked ops trap `Trap.Overflow`, so an
-            // unused checked add is still observable and must survive DCE.
-            | "i64_add_ovf" | "i64_sub_ovf" | "i64_mul_ovf" | "i64_neg_ovf"
-            // LANG83 PR5a: an out-of-range `str_index` / `str_slice` traps
-            // `Trap.Bounds`, and a `str_concat` past the string ceiling traps
-            // `Trap.Overflow`. The read is observable through its trap even
-            // when its result is never used, so DCE must keep it.
-            | "str_index" | "str_slice" | "str_concat"
-        )
+        matches!(op, "const" | "mov" | "cast" | "shl" | "shr" | "cmp_eq" | "cmp_ne")
+            || ["const_", "mov_", "shl_", "shr_", "cmp_eq_", "cmp_ne_"]
+                .iter()
+                .any(|prefix| op.starts_with(prefix))
     }
 }
 
@@ -406,9 +402,27 @@ mod tests {
     }
 
     #[test]
-    fn is_pure_arithmetic() {
-        let add = CIRInstr::new("add_u8", Some("v0"), vec![], "u8");
-        assert!(add.is_pure());
+    fn is_pure_ops_that_cannot_fail() {
+        for op in &["const", "const_u8", "mov", "mov_i64", "cast", "shl_u4", "shr_i64",
+                    "cmp_eq_i64", "cmp_ne_bool"] {
+            let i = CIRInstr::new(*op, Some("v0"), vec![], "i64");
+            assert!(i.is_pure(), "expected pure: {op}");
+        }
+    }
+
+    #[test]
+    fn is_pure_rejects_every_op_that_can_fail() {
+        for op in &["load_mem", "load_reg", "load_byte", "array_get", "array_len",
+                    "field_load", "gc_field_load", "str_len", "str_eq", "str_cmp",
+                    "alloc", "alloc_bytes", "alloc_array", "unbox",
+                    "div_i64", "mod_i64", "add_u8", "sub_i64", "mul_i64", "neg_i64",
+                    "and_i64", "or_i64", "xor_i64", "not_i64", "cmp_lt_i64",
+                    "int_to_real", "real_to_int_trunc", "real_to_int_floor",
+                    "f64_add", "f64_sqrt", "br_true_bool", "ret_i64",
+                    "an_op_added_later"] {
+            let i = CIRInstr::new(*op, Some("v0"), vec![], "i64");
+            assert!(!i.is_pure(), "expected impure: {op}");
+        }
     }
 
     #[test]

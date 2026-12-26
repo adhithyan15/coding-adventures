@@ -101,3 +101,132 @@ fn a_store_in_one_function_is_read_by_the_next_on_both_tiers() {
         function("main", main),
     ]);
 }
+
+// ---------------------------------------------------------------------------
+// Dead instructions that fail
+// ---------------------------------------------------------------------------
+//
+// `JITCore` runs dead-code elimination before the backend sees a function.  An
+// instruction whose result nothing reads must still fail on the compiled tier
+// if it fails interpreted.  Each program below is
+//
+//     main() = f()
+//     f()    = %a = const <operand>; %dead = <op> %a, ...; ret 0
+
+/// The result, or the error's text, so two tiers can be compared.
+fn outcome(r: Result<Option<Value>, impl std::fmt::Debug>) -> Result<Option<Value>, String> {
+    r.map_err(|e| format!("{e:?}"))
+}
+
+/// `f` holds one dead `op` over `operands`, bound to `%a0`, `%a1`, ….
+fn assert_dead_op_fails_on_both_tiers(op: &str, operands: &[(Operand, &str)], ty: &str) {
+    let mut body = Vec::new();
+    let mut srcs = Vec::new();
+    for (i, (literal, literal_ty)) in operands.iter().enumerate() {
+        let name = format!("a{i}");
+        body.push(ins("const", Some(&name), std::slice::from_ref(literal), literal_ty));
+        srcs.push(var(&name));
+    }
+    body.push(ins(op, Some("dead"), &srcs, ty));
+    body.push(ins("const", Some("zero"), &[Operand::Int(0)], "i64"));
+    body.push(ins("ret", None, &[var("zero")], "i64"));
+    let main = vec![
+        ins("call", Some("r"), &[var("f")], "i64"),
+        ins("ret", None, &[var("r")], "i64"),
+    ];
+    let mut module = IIRModule::new("tiers", "test");
+    module.add_or_replace(function("f", body));
+    module.add_or_replace(function("main", main));
+
+    let interpreted = outcome(VMCore::new().execute(&mut module.clone(), "main", &[]));
+
+    let mut vm = VMCore::new();
+    let backend = GenericCirJit::new().with_linear_memory(FLAT_MEMORY_BYTES as usize);
+    let mut jit = JITCore::new(&mut vm, Box::new(backend));
+    let jitted = outcome(jit.execute_with_jit(&mut vm, &mut module, "main", &[]));
+
+    assert!(interpreted.is_err(), "{op}: interpreter returned {interpreted:?}");
+    assert_eq!(jitted, interpreted, "{op}");
+}
+
+fn int(n: i64) -> (Operand, &'static str) {
+    (Operand::Int(n), "i64")
+}
+
+fn boolean() -> (Operand, &'static str) {
+    (Operand::Bool(true), "bool")
+}
+
+fn float(x: f64) -> (Operand, &'static str) {
+    (Operand::Float(x), "f64")
+}
+
+#[test]
+fn a_dead_load_mem_past_the_end_traps_on_both_tiers() {
+    assert_dead_op_fails_on_both_tiers("load_mem", &[int(70_000)], "i64");
+}
+
+#[test]
+fn a_dead_load_mem_at_a_negative_address_traps_on_both_tiers() {
+    assert_dead_op_fails_on_both_tiers("load_mem", &[int(-1)], "i64");
+}
+
+#[test]
+fn a_dead_load_mem_at_a_bool_address_fails_on_both_tiers() {
+    assert_dead_op_fails_on_both_tiers("load_mem", &[boolean()], "i64");
+}
+
+#[test]
+fn a_dead_load_mem_at_a_float_address_fails_on_both_tiers() {
+    assert_dead_op_fails_on_both_tiers("load_mem", &[float(1.5)], "i64");
+}
+
+#[test]
+fn a_dead_load_reg_out_of_range_fails_on_both_tiers() {
+    assert_dead_op_fails_on_both_tiers("load_reg", &[int(-1)], "i64");
+}
+
+#[test]
+fn a_dead_load_reg_with_a_bool_index_fails_on_both_tiers() {
+    assert_dead_op_fails_on_both_tiers("load_reg", &[boolean()], "i64");
+}
+
+#[test]
+fn a_dead_load_byte_of_a_bad_handle_fails_on_both_tiers() {
+    assert_dead_op_fails_on_both_tiers("load_byte", &[int(999), int(0)], "i64");
+}
+
+#[test]
+fn a_dead_array_get_of_a_bad_handle_fails_on_both_tiers() {
+    assert_dead_op_fails_on_both_tiers("array_get", &[int(999), int(0)], "i64");
+}
+
+#[test]
+fn a_dead_field_load_of_a_non_reference_fails_on_both_tiers() {
+    assert_dead_op_fails_on_both_tiers("field_load", &[int(1), int(0)], "i64");
+}
+
+#[test]
+fn a_dead_division_by_zero_fails_on_both_tiers() {
+    assert_dead_op_fails_on_both_tiers("div", &[int(1), int(0)], "i64");
+}
+
+#[test]
+fn a_dead_remainder_by_zero_fails_on_both_tiers() {
+    assert_dead_op_fails_on_both_tiers("mod", &[int(1), int(0)], "i64");
+}
+
+#[test]
+fn a_dead_narrowing_out_of_range_traps_on_both_tiers() {
+    assert_dead_op_fails_on_both_tiers("real_to_int_trunc", &[float(1e300)], "i64");
+}
+
+#[test]
+fn a_dead_int_to_real_of_a_float_fails_on_both_tiers() {
+    assert_dead_op_fails_on_both_tiers("int_to_real", &[float(1.5)], "f64");
+}
+
+#[test]
+fn a_dead_bitwise_and_of_floats_fails_on_both_tiers() {
+    assert_dead_op_fails_on_both_tiers("and", &[float(1.5), float(2.5)], "i64");
+}
