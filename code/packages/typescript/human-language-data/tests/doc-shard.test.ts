@@ -148,8 +148,11 @@ const MIN_SHARDABLE_ENTRIES = 10;
 const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   // Four measured version sections; preserve this per-path history floor.
   "code/packages/typescript/capability-ts-generator/CHANGELOG.md": 3,
+  "code/programs/typescript/web-app-scaffold-generator/CHANGELOG.md": 4,
   // Sharded so concurrent TLS changes stop sharing one append point (#22149).
   "code/packages/rust/tls-platform/CHANGELOG.md": 4,
+  // Three version sections; sharded before the #22843 change.
+  "code/packages/rust/jit-loader-macos/CHANGELOG.md": 2,
   "code/sites/landing-page/CHANGELOG.md": 5,
   "code/sites/blog/CHANGELOG.md": 5,
   "code/packages/go/storage-lsm-run-store/CHANGELOG.md": 4,
@@ -201,6 +204,8 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   "code/packages/rust/chief-of-staff-windows-sandbox/CHANGELOG.md": 5,
   // Sharded so concurrent EINTR and backend changes add separate files (#22661).
   "code/packages/rust/native-event-core/CHANGELOG.md": 5,
+  // Sharded so concurrent HTTP client fixes add separate files (#23170).
+  "code/packages/rust/http1-client/CHANGELOG.md": 5,
   // Sharded so concurrent smart-home command-path changes add separate files (#22674).
   "code/packages/rust/smart-home-automation-runtime/CHANGELOG.md": 0,
   "code/packages/typescript/chief-of-staff-channel-epoch-activation/CHANGELOG.md": 6,
