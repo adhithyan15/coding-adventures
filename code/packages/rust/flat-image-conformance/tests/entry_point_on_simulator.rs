@@ -266,12 +266,101 @@ fn ibm704_starts_in_main() {
     assert_eq!(state.accumulator_magnitude, 42);
 }
 
-/// RISC-V already linked the entry function first; this keeps it so.
+/// Load an RV32I image at address 0 and run it with nothing else set up: no
+/// return trampoline, every register zero.  `riscv_backend::run_binary` is
+/// deliberately not used here, because the trampoline it appends is what hid
+/// #23054.
+fn load_rv32i(bytes: &[u8]) -> riscv_simulator::RiscVSimulator {
+    let mut sim = riscv_simulator::RiscVSimulator::new(65536);
+    sim.load_program(bytes);
+    sim
+}
+
+/// RV32I calls `main` from a stub at byte 0, so `main` is the first function
+/// after the stub and execution still reaches it first.
 #[test]
 fn rv32i_starts_in_main() {
+    let stub = riscv_backend::ENTRY_STUB_BYTES;
+    let main_alone = image("42", compile_file_to_riscv32_bin);
     let bytes = image(TWO_FUNCTIONS, compile_file_to_riscv32_bin);
-    let result = riscv_backend::run_binary(&bytes, &[]).expect("runs");
-    assert_eq!(result.return_value, 42);
+    assert!(bytes.len() > main_alone.len(), "the helper is still emitted");
+    assert_eq!(&bytes[..main_alone.len()], &main_alone[..], "stub, then main");
+    assert!(main_alone.len() > stub);
+
+    let mut sim = load_rv32i(&bytes);
+    assert!(sim.run_loaded_with_limit(64).halted);
+    assert_eq!(sim.regs.read(10), 42);
+}
+
+/// Run a Nib program with one `static counter: u8 = 0` as a plain image and
+/// return the simulator plus every value the counter's memory word took.
+///
+/// The back end appends module globals after the code, one 8-byte slot each,
+/// so the only global is the last 8 bytes of the image.  Watching that word
+/// after every instruction counts the writes even if the program never stops:
+///
+/// ```text
+///   main halts:     0 -> 1                       history [1]
+///   main restarts:  0 -> 1 -> 0 -> 1 -> ...      history [1, 0, 1, ...]
+///                        (the static is re-seeded on every run)
+/// ```
+fn run_rv32i_counter(source: &str) -> (riscv_simulator::RiscVSimulator, Vec<u32>) {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let src = dir.path().join("p.nib");
+    let out = dir.path().join("p.bin");
+    std::fs::write(&src, source).expect("write source");
+    compile_file_to_riscv32_bin(&src, &out, Language::Nib).expect("lowering");
+    let bytes = std::fs::read(&out).expect("read image");
+
+    let counter = bytes.len() - 8;
+    let mut sim = load_rv32i(&bytes);
+    let mut history = Vec::new();
+    let mut last = sim.mem.read_word(counter);
+    for _ in 0..256 {
+        if sim.halted {
+            break;
+        }
+        sim.step();
+        let now = sim.mem.read_word(counter);
+        if now != last {
+            history.push(now);
+            last = now;
+        }
+    }
+    (sim, history)
+}
+
+/// The halt is the stub's `ecall`, the last stub word.
+fn assert_halted_in_the_stub(sim: &riscv_simulator::RiscVSimulator) {
+    assert!(sim.halted, "returning from main stops the CPU");
+    assert_eq!(sim.pc as usize, riscv_backend::ENTRY_STUB_BYTES - 4);
+}
+
+/// Returning from `main` halts; it does not restart `main` (#23054).
+#[test]
+fn rv32i_return_from_main_halts_after_one_memory_write() {
+    let (sim, history) = run_rv32i_counter(
+        "static counter: u8 = 0; \
+         fn main() -> u8 { counter = counter + 1; return counter; }\n",
+    );
+    assert_eq!(history, [1], "memory is written exactly once");
+    assert_halted_in_the_stub(&sim);
+    assert_eq!(sim.regs.read(10), 1);
+}
+
+/// A helper still returns to its caller with a real `ret`: `main` goes on
+/// after the call, adds 40, and only its own return ends the program.  `main`
+/// saves `ra` on the stack here, so this also needs the stub's `sp`.
+#[test]
+fn rv32i_helper_returns_to_main_and_main_halts() {
+    let (sim, history) = run_rv32i_counter(
+        "static counter: u8 = 0; \
+         fn bump() -> u8 { counter = counter + 1; return counter; } \
+         fn main() -> u8 { return 40 + bump(); }\n",
+    );
+    assert_eq!(history, [1], "memory is written exactly once");
+    assert_halted_in_the_stub(&sim);
+    assert_eq!(sim.regs.read(10), 41);
 }
 
 /// `ge225-simulator` cannot run `ge225-encoder` output (a recorded gap in

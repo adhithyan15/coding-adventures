@@ -2811,3 +2811,33 @@ fn compares_two_spilled_wide_pairs_under_mixed_width_pressure() {
     ];
     assert_eq!(compile_and_run(&cir), 1);
 }
+
+// ── The entry stub (#23054) ─────────────────────────────────────────────────
+
+/// The stub only supplies a stack when nothing else did: reset leaves `sp` at
+/// 0, but a loader with its own memory map sets `sp` before jumping to 0.
+#[test]
+fn the_entry_stub_keeps_a_loaders_stack_pointer() {
+    let image = compile_module(&[], None).expect("an empty module links");
+    let mut empty = riscv_simulator::RiscVSimulator::new(64);
+    empty.load_program(&image);
+    assert!(empty.run_loaded_with_limit(8).halted, "no functions: a bare halt");
+
+    let cir = [ci("ret_void", None, vec![], "void")];
+    let functions = [ModuleFunction {
+        context: FunctionContext {
+            name: "main",
+            params: &[],
+            return_type: "void",
+        },
+        cir: &cir,
+    }];
+    let image = compile_module(&functions, Some("main")).expect("module linking");
+    for (before, after) in [(0_u32, 0x1_0000_u32), (0x4000, 0x4000)] {
+        let mut simulator = riscv_simulator::RiscVSimulator::new(65536);
+        simulator.load_program(&image);
+        simulator.regs.write(2, before);
+        assert!(simulator.run_loaded_with_limit(16).halted);
+        assert_eq!(simulator.regs.read(2), after, "sp on entry: {before:#x}");
+    }
+}

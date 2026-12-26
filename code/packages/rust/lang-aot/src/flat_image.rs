@@ -24,7 +24,9 @@
 //!
 //! None of these back ends lowers a cross-function `call` yet, so reordering
 //! cannot break a call target.  RV32I does, and links its own module
-//! (`riscv_backend::compile_module`, entry first), so it is not listed here.
+//! (`riscv_backend::compile_module`), so it is not listed here.  It needs real
+//! returns for its helpers, so byte 0 there is a stub that calls `main` and
+//! halts, with `main` next (#23054).
 
 use std::collections::HashMap;
 

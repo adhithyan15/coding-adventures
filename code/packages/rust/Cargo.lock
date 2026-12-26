@@ -7103,6 +7103,7 @@ dependencies = [
  "mips-r2000-simulator",
  "mos6502-simulator",
  "riscv-backend",
+ "riscv-simulator",
  "sparc-v8-simulator",
  "tempfile",
  "z80-simulator",
