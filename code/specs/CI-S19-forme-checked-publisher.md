@@ -601,13 +601,33 @@ A second allowed publish shape, selected by the `publish` job's third step. The
   publish" or "is this workflow covered", so it cannot be used outside this
   shape.
 
-**Reviewed writer list.** Independently of shape, any workflow that has
-`contents: write` (including `permissions: write-all`), or that runs `git push`,
-must be named in `code/specs/data/deploy-split/writers.json`. A new writer fails
-the checker until the list is changed, which needs code-owner review. The list
-starts with what `main` has, `retire-language-ladder.yml` and the release
-workflows included. It is a check on declared text: a workflow with no
-`permissions` block, or a push made by a script, is not detected.
+**Reviewed writer list.** Independently of shape, and failing closed:
+
+- A workflow **not** named in `code/specs/data/deploy-split/writers.json` must
+  show that it cannot write. Either it declares `permissions` at workflow level
+  with no write scope and no job widens it, or every one of its jobs declares
+  its own read-only `permissions`. It also does not run `git push`.
+- A workflow or job with **no `permissions` block** counts as a potential
+  writer: it inherits the repository default, which may be write. `write-all`,
+  any scope set to `write`, and a value the checker cannot read count too.
+- Such a workflow fails the checker until it is made read-only or added to the
+  list, which needs code-owner review.
+
+The list starts with what `main` has at the time,
+`retire-language-ladder.yml` and the release workflows included. When this was
+written, 37 of 60 workflows had a write scope or a `git push`, and none of the
+others lacked a `permissions` block.
+
+Planned negative tests, each for a workflow that is not on the list and must
+fail: no `permissions` anywhere; one job with no block and no workflow-level
+block; read-only at workflow level with one job widening it to
+`contents: write`; `permissions: write-all`; and a `git push` step under
+read-only permissions.
+
+**Residual risk:** a push made from a script, or through an API call or another
+credential, is not visible in the workflow text. Only owner review of
+`/.github/` catches it, and a script outside `/.github/` can change without
+that review.
 
 Each rule gets a test that breaks it and expects a failure.
 
@@ -700,7 +720,7 @@ assumption of this design.
 | a pull request changes the publisher and uses it at once | CWE-829 | first-parent commit pin; pin-only change; content rules |
 | a pinned id that resolves to fork or branch code, or an old flawed publisher | CWE-494 | first-parent check; pins only move forward |
 | a weakened checker, workflow or action is merged unseen | CWE-693 | code-owner review, once in force |
-| another workflow is given write access | CWE-250 | reviewed writer list |
+| another workflow is given write access, explicitly or by default | CWE-250, CWE-276 | reviewed writer list, fail closed |
 | an older build replaces a newer one | CWE-362 | workflow concurrency; `sourceSha` ancestry, fail closed |
 | an empty or broken build deletes a site | CWE-20 | non-empty manifest with the index page |
 | artifact path escapes the deploy root | CWE-22 | portable-path rules, site table, no checkout of the target |
@@ -730,6 +750,9 @@ assumption of this design.
 - A mistake in the publisher that passes review is pinned until it is fixed and
   the pin moved.
 - Anyone who can merge a change to `.github/` can point the job elsewhere.
+- A push made by a script that a listed or read-only-looking workflow runs is
+  caught only by owner review of `/.github/`, not by the writer list. That
+  review sees the workflow, not a later change to a script outside `/.github/`.
 - A branch pushed to this repository can carry its own workflow asking for
   `contents: write`. Nothing here changes that; branch rules on `gh-pages` or a
   protected environment would, and are separate work.
