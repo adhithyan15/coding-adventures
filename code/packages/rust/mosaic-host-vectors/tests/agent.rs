@@ -240,3 +240,29 @@ fn every_agent_vector_parses() {
         assert_eq!(parse(source.as_bytes()).unwrap().name, name);
     }
 }
+
+/// What a driver is handed never says how the step should end.
+#[test]
+fn a_driver_is_not_told_the_expected_outcome() {
+    let vector = parse(BASE.as_bytes()).unwrap();
+    for mode in [DriveMode::Input, DriveMode::Agent] {
+        let clock = FakeClock::default();
+        let mut driver = FakeDriver::new(mode, faithful(&vector, mode), &clock);
+        let mut drivers = Drivers::default();
+        match mode {
+            DriveMode::Input => drivers.input = Some(&mut driver),
+            _ => drivers.agent = Some(&mut driver),
+        }
+        let limits = RunLimits::default();
+        run(&vector, Profile::WebDesktop, drivers, &clock, limits);
+        assert_eq!(driver.performed.len(), vector.steps.len());
+        assert_eq!(driver.performed[0], vector.steps[0]);
+        assert!(matches!(
+            driver.performed[1],
+            Step::Act {
+                outcome: StepOutcome::Done,
+                ..
+            }
+        ));
+    }
+}
