@@ -1,0 +1,30 @@
+[package]
+name = "ingot4-warrant"
+version = "0.1.0"
+edition = "2021"
+description = "The Ingot-4 ISA written as a Warrant machine (VER04y profile machine), with a SAT miter (DRAT and LRAT certificates) against the Rust ingot4-isa model for every instruction class and sabotage controls that replay; gen writes the committed receipt, check regenerates it byte for byte"
+license = "MIT"
+readme = "README.md"
+publish = false
+
+[lib]
+name = "ingot4_warrant"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ingot4-warrant"
+path = "src/main.rs"
+
+# A standalone cargo root, like the other programs under code/programs/rust: every
+# dependency is an in-repository path crate, no third-party crate.
+[workspace]
+
+[dependencies]
+bit-blaster = { path = "../../../packages/rust/bit-blaster" }
+cdcl-sat = { path = "../../../packages/rust/cdcl-sat" }
+coding_adventures_sha256 = { path = "../../../packages/rust/sha256" }
+coding_adventures_warrant_grammar = { path = "../../../packages/rust/warrant-grammar" }
+warrant-bitblast = { path = "../../../packages/rust/warrant-bitblast" }
+hw-proof = { path = "../../../packages/rust/hw-proof" }
+ingot4-isa = { path = "../../../packages/rust/ingot4-isa" }
+cpu-lockstep = { path = "../../../packages/rust/cpu-lockstep", default-features = false }

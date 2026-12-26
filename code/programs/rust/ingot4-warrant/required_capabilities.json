@@ -1,0 +1,56 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/ingot4-warrant",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "*",
+      "justification": "check reads the one receipt the caller names (default receipts/isa-equiv.txt): a regular file, never a symlink, at most 64 KiB, no .. in the path."
+    },
+    {
+      "category": "fs",
+      "action": "list",
+      "target": "*",
+      "justification": "The analyzer reports symlink_metadata as list; check calls it on the receipt before opening it. Nothing is enumerated."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "*",
+      "justification": "gen creates a new temporary file (create_new) beside the receipt."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "*",
+      "justification": "gen writes the temporary file and renames it over the receipt. check writes nothing."
+    },
+    {
+      "category": "fs",
+      "action": "delete",
+      "target": "*",
+      "justification": "gen removes only its own temporary file when the write or the rename fails."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "*",
+      "justification": "Reads the command-line arguments (the verb and --receipt); no environment variable is read."
+    },
+    {
+      "category": "stdout",
+      "action": "write",
+      "target": "*",
+      "justification": "Prints the receipt to standard output and a failure to standard error."
+    },
+    {
+      "category": "proc",
+      "action": "exec",
+      "target": "*",
+      "justification": "Reported by the analyzer for std::process::ExitCode and std::process::id (the temporary file name); the program spawns no process."
+    }
+  ],
+  "justification": "A host gen/check program: it parses the Warrant document compiled into it, solves and checks certificates in memory, and reads or writes one receipt. No network, no subprocess."
+}

@@ -1,0 +1,197 @@
+warrant ingot4_isa v1 profile machine
+  -- The Ingot-4 instruction set as a Warrant machine (VER04y 11.2; PF46 sections 4.2, 4.3, 5).
+  --
+  --   step : (state, b1, b2, test) -> state        b1 = ROM[pc], b2 = ROM[pc + 1]
+  --
+  -- One model per next-state field.  Each takes PLAIN Bool / Bits values, never the record:
+  -- the bit-blaster on main lowers only Bool and Bits, so the record is taken apart and put
+  -- back together in one place, `isa_step`, which holds nothing but wiring (projections,
+  -- calls and bits<N>(k) constants).  See the crate README, "What is read how".
+  --
+  -- The architectural width is used throughout: PC and stack slots are 12 bits.
+  model Pc = Bits<12>
+  model Nib = Bits<4>
+
+  record IsaState(pc: Bits<12>, acc: Bits<4>, cy: Bool, r0: Bits<4>, r1: Bits<4>, r2: Bits<4>, r3: Bits<4>, r4: Bits<4>, r5: Bits<4>, r6: Bits<4>, r7: Bits<4>, r8: Bits<4>, r9: Bits<4>, r10: Bits<4>, r11: Bits<4>, r12: Bits<4>, r13: Bits<4>, r14: Bits<4>, r15: Bits<4>, stack0: Bits<12>, stack1: Bits<12>, stack2: Bits<12>, sp: Bits<2>, halted: Bool)
+  record IsaIn(b1: Bits<8>, b2: Bits<8>, test: Bool)
+
+  -- ---------------------------------------------------------------- decode -----
+  --   b1 = [ hi | lo ]     hi = opcode row, lo = register, immediate or condition
+  model hi(b1: Bits<8>) -> Nib = extract<7,4>(b1)
+  model lo(b1: Bits<8>) -> Nib = extract<3,0>(b1)
+
+  -- the F row: F0 CLB, F1 CLC, F2 IAC, F3 CMC, F4 CMA, F5 RAL, F6 RAR, F7 TCC, F9 TCS
+  model is_hlt(b1: Bits<8>) -> Bool = b1 == bits<8>(1)
+  model is_jcn(b1: Bits<8>) -> Bool = hi(b1) == bits<4>(1)
+  model is_fim(b1: Bits<8>) -> Bool = hi(b1) == bits<4>(2) and not bit(b1, 0)
+  model is_jun(b1: Bits<8>) -> Bool = hi(b1) == bits<4>(4)
+  model is_jms(b1: Bits<8>) -> Bool = hi(b1) == bits<4>(5)
+  model is_add(b1: Bits<8>) -> Bool = hi(b1) == bits<4>(8)
+  model is_sub(b1: Bits<8>) -> Bool = hi(b1) == bits<4>(9)
+  model is_ld(b1: Bits<8>) -> Bool = hi(b1) == bits<4>(10)
+  model is_xch(b1: Bits<8>) -> Bool = hi(b1) == bits<4>(11)
+  model is_bbl(b1: Bits<8>) -> Bool = hi(b1) == bits<4>(12)
+  model is_ldm(b1: Bits<8>) -> Bool = hi(b1) == bits<4>(13)
+
+  -- length(b1) = 2 for JCN, FIM Pp, JUN and JMS; every other byte, defined or not, is 1.
+  model two_byte(b1: Bits<8>) -> Bool = is_jcn(b1) or is_fim(b1) or is_jun(b1) or is_jms(b1)
+
+  -- ---------------------------------------------------------------- reading ----
+  -- R[n], as a binary tree on the bits of n.
+  model pick4(a: Nib, b: Nib, c: Nib, d: Nib, n: Nib) -> Nib = (
+    if bit(n, 1) then (if bit(n, 0) then d else c) else (if bit(n, 0) then b else a))
+  model reg_read(r0: Nib, r1: Nib, r2: Nib, r3: Nib, r4: Nib, r5: Nib, r6: Nib, r7: Nib, r8: Nib, r9: Nib, r10: Nib, r11: Nib, r12: Nib, r13: Nib, r14: Nib, r15: Nib, n: Nib) -> Nib = (
+    if bit(n, 3)
+    then (if bit(n, 2) then pick4(r12, r13, r14, r15, n) else pick4(r8, r9, r10, r11, n))
+    else (if bit(n, 2) then pick4(r4, r5, r6, r7, n) else pick4(r0, r1, r2, r3, n)))
+
+  -- The stack (PF46 section 5 and 6.4).  sp is the NEXT-WRITE slot; sp = 3 indexes like 2.
+  --   push v : stack[sp] <- v ; sp <- (sp + 1) mod 3        (JMS)
+  --   pop    : sp <- (sp - 1) mod 3 ; top = stack[sp]       (BBL)
+  model clamp(sp: Bits<2>) -> Bits<2> = if sp == bits<2>(3) then bits<2>(2) else sp
+  model top_index(sp: Bits<2>) -> Bits<2> = (
+    if clamp(sp) == bits<2>(0) then bits<2>(2) else clamp(sp) - bits<2>(1))
+  model stack_top(sp: Bits<2>, s0: Pc, s1: Pc, s2: Pc) -> Pc = (
+    if top_index(sp) == bits<2>(0) then s0 else if top_index(sp) == bits<2>(1) then s1 else s2)
+
+  -- ---------------------------------------------------------------- ACC, CY ----
+  -- ADD:  {CY, ACC} <- ACC + Rn + CY
+  -- SUB:  {CY, ACC} <- ACC + ~Rn + ~CY          (CY = 1 after SUB means no borrow)
+  -- 5 bits hold 15 + 15 + 1 = 31, so bit 4 IS the carry out.
+  model add5(acc: Nib, rn: Nib, cy: Bool) -> Bits<5> = (
+    zext<5>(acc) + zext<5>(rn) + (if cy then bits<5>(1) else bits<5>(0)))
+  model sub5(acc: Nib, rn: Nib, cy: Bool) -> Bits<5> = (
+    zext<5>(acc) + zext<5>(bit_not(rn)) + (if cy then bits<5>(0) else bits<5>(1)))
+
+  model carry_nib(cy: Bool) -> Nib = if cy then bits<4>(1) else bits<4>(0)
+
+  model f_acc(n: Nib, acc: Nib, cy: Bool) -> Nib = (
+    if n == bits<4>(0) then bits<4>(0)
+    else if n == bits<4>(2) then acc + bits<4>(1)
+    else if n == bits<4>(4) then bit_not(acc)
+    else if n == bits<4>(5) then concat(extract<2,0>(acc), extract<0,0>(carry_nib(cy)))
+    else if n == bits<4>(6) then concat(extract<0,0>(carry_nib(cy)), extract<3,1>(acc))
+    else if n == bits<4>(7) then carry_nib(cy)
+    else if n == bits<4>(9) then bits<4>(9) + carry_nib(cy)
+    else acc)
+
+  model isa_acc(halted: Bool, b1: Bits<8>, acc: Nib, cy: Bool, rn: Nib) -> Nib = (
+    if halted then acc
+    else if is_ldm(b1) or is_bbl(b1) then lo(b1)
+    else if is_ld(b1) or is_xch(b1) then rn
+    else if is_add(b1) then extract<3,0>(add5(acc, rn, cy))
+    else if is_sub(b1) then extract<3,0>(sub5(acc, rn, cy))
+    else if hi(b1) == bits<4>(15) then f_acc(lo(b1), acc, cy)
+    else acc)
+
+  -- CLB, CLC, TCC and TCS clear CY; CMC complements it; RAL/RAR rotate through it.
+  model f_cy(n: Nib, acc: Nib, cy: Bool) -> Bool = (
+    if n == bits<4>(0) or n == bits<4>(1) or n == bits<4>(7) or n == bits<4>(9) then false
+    else if n == bits<4>(2) then acc == bits<4>(15)
+    else if n == bits<4>(3) then not cy
+    else if n == bits<4>(5) then bit(acc, 3)
+    else if n == bits<4>(6) then bit(acc, 0)
+    else cy)
+
+  model isa_cy(halted: Bool, b1: Bits<8>, acc: Nib, cy: Bool, rn: Nib) -> Bool = (
+    if halted then cy
+    else if is_add(b1) then bit(add5(acc, rn, cy), 4)
+    else if is_sub(b1) then bit(sub5(acc, rn, cy), 4)
+    else if hi(b1) == bits<4>(15) then f_cy(lo(b1), acc, cy)
+    else cy)
+
+  -- ---------------------------------------------------------------- registers --
+  --   XCH Rn : Rn <- ACC                       (the old ACC; the new ACC is Rn, above)
+  --   FIM Pp : R[2p] <- b2[7:4],  R[2p+1] <- b2[3:0]
+  -- `n` is this register's number.
+  model isa_reg(halted: Bool, b1: Bits<8>, b2: Bits<8>, acc: Nib, old: Nib, n: Nib) -> Nib = (
+    if halted then old
+    else if is_xch(b1) and lo(b1) == n then acc
+    else if is_fim(b1) and extract<3,1>(b1) == extract<3,1>(n)
+      then (if bit(n, 0) then extract<3,0>(b2) else extract<7,4>(b2))
+    else old)
+
+  -- ---------------------------------------------------------------- the stack --
+  -- JMS pushes pc + 2, the address after its operand byte.  `n` is this slot's number.
+  model isa_slot(halted: Bool, b1: Bits<8>, sp: Bits<2>, pc: Pc, old: Pc, n: Bits<2>) -> Pc = (
+    if not halted and is_jms(b1) and clamp(sp) == n then pc + bits<12>(2) else old)
+
+  model isa_sp(halted: Bool, b1: Bits<8>, sp: Bits<2>) -> Bits<2> = (
+    if halted then sp
+    else if is_jms(b1) then (if clamp(sp) == bits<2>(2) then bits<2>(0) else clamp(sp) + bits<2>(1))
+    else if is_bbl(b1) then (if sp == bits<2>(0) then bits<2>(2) else sp - bits<2>(1))
+    else sp)
+
+  -- ---------------------------------------------------------------- the PC -----
+  -- JCN c, a8: the tests selected by c2 c1 c0 are ORed, then inverted when c3 is set.
+  model jcn_any(b1: Bits<8>, acc: Nib, cy: Bool, test: Bool) -> Bool = (
+    (bit(b1, 2) and acc == bits<4>(0)) or (bit(b1, 1) and cy) or (bit(b1, 0) and test))
+  model jcn_taken(b1: Bits<8>, acc: Nib, cy: Bool, test: Bool) -> Bool = (
+    if bit(b1, 3) then not jcn_any(b1, acc, cy, test) else jcn_any(b1, acc, cy, test))
+
+  -- The page of a taken JCN is the page of the NEXT instruction, pc + 2.
+  model jcn_target(pc: Pc, b2: Bits<8>) -> Pc = concat(extract<11,8>(pc + bits<12>(2)), b2)
+  model jump_target(b1: Bits<8>, b2: Bits<8>) -> Pc = concat(lo(b1), b2)
+
+  model isa_pc(halted: Bool, b1: Bits<8>, b2: Bits<8>, test: Bool, pc: Pc, acc: Nib, cy: Bool, top: Pc) -> Pc = (
+    if halted then pc
+    else if is_jcn(b1) and jcn_taken(b1, acc, cy, test) then jcn_target(pc, b2)
+    else if is_jun(b1) or is_jms(b1) then jump_target(b1, b2)
+    else if is_bbl(b1) then top
+    else if two_byte(b1) then pc + bits<12>(2)
+    else pc + bits<12>(1))
+
+  -- ---------------------------------------------------------------- the rest ---
+  model isa_halted(halted: Bool, b1: Bits<8>) -> Bool = halted or is_hlt(b1)
+
+  -- How many ROM bytes the instruction used, and how many clocks it takes (a halted machine
+  -- reads nothing but still ticks one idle clock).  done1: it retires on clock 1.
+  model isa_consumed(halted: Bool, b1: Bits<8>) -> Bits<2> = (
+    if halted then bits<2>(0) else if two_byte(b1) then bits<2>(2) else bits<2>(1))
+  model isa_clocks(halted: Bool, b1: Bits<8>) -> Bits<2> = (
+    if halted then bits<2>(1) else if two_byte(b1) then bits<2>(2) else bits<2>(1))
+  model isa_done1(halted: Bool, b1: Bits<8>) -> Bool = halted or not two_byte(b1)
+
+  -- The ROM address of clock 2 (clock 1 is pc itself).
+  model isa_fetch2(halted: Bool, pc: Pc) -> Pc = if halted then pc else pc + bits<12>(1)
+
+  -- ---------------------------------------------------------------- the step ---
+  -- Wiring only.
+  model isa_step(s: IsaState, e: IsaIn) -> IsaState = (
+    IsaState(
+      isa_pc(s.halted, e.b1, e.b2, e.test, s.pc, s.acc, s.cy, stack_top(s.sp, s.stack0, s.stack1, s.stack2)),
+      isa_acc(s.halted, e.b1, s.acc, s.cy, reg_read(s.r0, s.r1, s.r2, s.r3, s.r4, s.r5, s.r6, s.r7, s.r8, s.r9, s.r10, s.r11, s.r12, s.r13, s.r14, s.r15, lo(e.b1))),
+      isa_cy(s.halted, e.b1, s.acc, s.cy, reg_read(s.r0, s.r1, s.r2, s.r3, s.r4, s.r5, s.r6, s.r7, s.r8, s.r9, s.r10, s.r11, s.r12, s.r13, s.r14, s.r15, lo(e.b1))),
+      isa_reg(s.halted, e.b1, e.b2, s.acc, s.r0, bits<4>(0)),
+      isa_reg(s.halted, e.b1, e.b2, s.acc, s.r1, bits<4>(1)),
+      isa_reg(s.halted, e.b1, e.b2, s.acc, s.r2, bits<4>(2)),
+      isa_reg(s.halted, e.b1, e.b2, s.acc, s.r3, bits<4>(3)),
+      isa_reg(s.halted, e.b1, e.b2, s.acc, s.r4, bits<4>(4)),
+      isa_reg(s.halted, e.b1, e.b2, s.acc, s.r5, bits<4>(5)),
+      isa_reg(s.halted, e.b1, e.b2, s.acc, s.r6, bits<4>(6)),
+      isa_reg(s.halted, e.b1, e.b2, s.acc, s.r7, bits<4>(7)),
+      isa_reg(s.halted, e.b1, e.b2, s.acc, s.r8, bits<4>(8)),
+      isa_reg(s.halted, e.b1, e.b2, s.acc, s.r9, bits<4>(9)),
+      isa_reg(s.halted, e.b1, e.b2, s.acc, s.r10, bits<4>(10)),
+      isa_reg(s.halted, e.b1, e.b2, s.acc, s.r11, bits<4>(11)),
+      isa_reg(s.halted, e.b1, e.b2, s.acc, s.r12, bits<4>(12)),
+      isa_reg(s.halted, e.b1, e.b2, s.acc, s.r13, bits<4>(13)),
+      isa_reg(s.halted, e.b1, e.b2, s.acc, s.r14, bits<4>(14)),
+      isa_reg(s.halted, e.b1, e.b2, s.acc, s.r15, bits<4>(15)),
+      isa_slot(s.halted, e.b1, s.sp, s.pc, s.stack0, bits<2>(0)),
+      isa_slot(s.halted, e.b1, s.sp, s.pc, s.stack1, bits<2>(1)),
+      isa_slot(s.halted, e.b1, s.sp, s.pc, s.stack2, bits<2>(2)),
+      isa_sp(s.halted, e.b1, s.sp),
+      isa_halted(s.halted, e.b1)))
+
+  -- Reset: every field zero (PF46 section 5).  inv: the stack pointer is never 3.
+  model isa_init(s: IsaState) -> Bool = (
+    s == IsaState(bits<12>(0), bits<4>(0), false, bits<4>(0), bits<4>(0), bits<4>(0), bits<4>(0), bits<4>(0), bits<4>(0), bits<4>(0), bits<4>(0), bits<4>(0), bits<4>(0), bits<4>(0), bits<4>(0), bits<4>(0), bits<4>(0), bits<4>(0), bits<4>(0), bits<12>(0), bits<12>(0), bits<12>(0), bits<2>(0), false))
+  model isa_inv(s: IsaState) -> Bool = s.sp != bits<2>(3)
+
+  machine Ingot4Isa:
+    state IsaState
+    inputs IsaIn
+    init isa_init
+    step isa_step
+    inv isa_inv

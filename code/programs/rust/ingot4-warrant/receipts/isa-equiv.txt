@@ -1,0 +1,34 @@
+ingot4-warrant-receipt v1
+document-sha256 e8b7bbc9da6cfc1fd9217c7b3f7425522ead579c2e0119d79b4b778a752bdd87
+width 12
+row step/ALL rung=checked vars=2847 clauses=8130 conflicts=1205 check-work=5797498 certificate=66de1ff0443b9493349de9ca1ffb6c94eb133ffb24b5e18c9a42574474d55cf0
+row step/NOP rung=checked vars=2851 clauses=8144 conflicts=174 check-work=2054688 certificate=b848108f555ba9415b1ef2da792c49fc1544c1fc2c9b89e2bce789d07f7138c5
+row step/HLT rung=checked vars=2846 clauses=8129 conflicts=174 check-work=2015545 certificate=26da23b60530cd4da92b2808e329c203ce4d084b0d11eda003d1c4044f3db2ed
+row step/JCN rung=checked vars=2926 clauses=8369 conflicts=235 check-work=368406 certificate=7e520cd43b3754d5c4337176ef0445093fcf099c2c123c35d0d538c365d2fac0
+row step/FIM rung=checked vars=2886 clauses=8249 conflicts=335 check-work=876475 certificate=04bea8c1641380a7b5cce989540895cd341203037da4256463c539421d636740
+row step/JUN rung=checked vars=2924 clauses=8363 conflicts=199 check-work=368122 certificate=0be1d0b8d90b804d1bbf3e3af65a8c63760a7ff1e32550a60dfd376b79c761ca
+row step/JMS rung=checked vars=2926 clauses=8369 conflicts=189 check-work=304508 certificate=7c203de84879020aded239c546884b59014d1893495c825ae1e072fc1c9a26c1
+row step/ADD rung=checked vars=2923 clauses=8360 conflicts=189 check-work=270637 certificate=28553709290a00abc1eefba0bc587ddad9e0e937158fd2d9b54c8dbb20233495
+row step/SUB rung=checked vars=2926 clauses=8369 conflicts=189 check-work=276526 certificate=e36fe36d8ba30a15345243a4bb41151748fa15a9ac3d33ec93d87f828e3a78a8
+row step/LD rung=checked vars=2925 clauses=8366 conflicts=189 check-work=259700 certificate=b7fb93d2cd49fbd22e1384afea84d8b967da0869368e80071643701daa1f64c2
+row step/XCH rung=checked vars=2926 clauses=8369 conflicts=437 check-work=1932099 certificate=c2173c9dcc904240136c188556b3ee4605044545d13df7826307f8647e2b9cea
+row step/BBL rung=checked vars=2924 clauses=8363 conflicts=249 check-work=580524 certificate=c628bb0ca8737dfe8e482c5ce441f5b4ad1e063016b3aec82ad9d2e777630240
+row step/LDM rung=checked vars=2926 clauses=8369 conflicts=189 check-work=298400 certificate=3c9ec7c42792569d0048b2419c27422e3840053695a4d71d05ec8530b5a4a71b
+row step/CLB rung=checked vars=2851 clauses=8144 conflicts=164 check-work=2396396 certificate=392bbb95bbaa1adc68ecac561d4f6c1f08a246eb8b6a67e28eb015fe6dbc0a0e
+row step/CLC rung=checked vars=2851 clauses=8144 conflicts=177 check-work=2086486 certificate=e5a67c3cdbbbb29cac21b00eb4b24baa12a33ca60dbfefcb175ddb58c538b6d0
+row step/IAC rung=checked vars=2851 clauses=8144 conflicts=175 check-work=2030489 certificate=831fadd71cd63ef7b4960b77f5654381ff3e7f875204a5b849eb893dedb01337
+row step/CMC rung=checked vars=2851 clauses=8144 conflicts=181 check-work=2084942 certificate=df9bf334a4ea544456dd67d53504d7b883d98aece680280b6036d229383ca568
+row step/CMA rung=checked vars=2851 clauses=8144 conflicts=173 check-work=2017115 certificate=766cbc3a17f8cc1b1ed65211525f87e49e562bd32f72e22feac3bfc234b94610
+row step/RAL rung=checked vars=2851 clauses=8144 conflicts=178 check-work=2129275 certificate=4b339416dafe5f43b2cdfac97c7288f664d088dcd436805acc533a505a2368d5
+row step/RAR rung=checked vars=2851 clauses=8144 conflicts=175 check-work=2108047 certificate=ed150469c6f9c55f3d2e398eaee79dc7848d2e3edaf034daeb0dd07f7025c3be
+row step/TCC rung=checked vars=2851 clauses=8144 conflicts=166 check-work=2316773 certificate=ec7582312260eb3acf8939db19bff2b664958d5004971198ddc07c4924eb7e9c
+row step/TCS rung=checked vars=2851 clauses=8144 conflicts=171 check-work=2262580 certificate=984fa47f3a85a1cb1c14aa3907ff8f87ee86d32f0a8c1c619bd2385e303ab687
+row step/UNDEFINED rung=checked vars=3179 clauses=9128 conflicts=292 check-work=1049624 certificate=5bf316aa0e5f6df10b7b1b4310afda893abfb0c17fa4f5c7444cfdd6b3812712
+row step/HALTED rung=checked vars=2846 clauses=8129 conflicts=180 check-work=541557 certificate=84085057cefeb93df1d39f3f1cdf7c4aa716a09b07e982753e6d3f5548940edd
+control add-ignores-carry result=sat replayed=evaluator+rust differs=acc
+control jms-pushes-pc-plus-1 result=sat replayed=evaluator+rust differs=stack0
+control jcn-page-of-current result=sat replayed=evaluator+rust differs=pc
+control hlt-not-sticky result=sat replayed=evaluator+rust differs=halted
+control halted-acc-not-gated result=sat replayed=evaluator+rust differs=acc
+control stack-wiring-swapped result=sat replayed=evaluator+rust differs=stack0
+end rows=24 controls=6
