@@ -387,6 +387,33 @@ applies `step` once per input, used by the lock-step test of section 13 (it is
 an API, not a language construct). Work and depth are charged as for any model
 call (`CodegenLimits`, `codegen.rs:128`).
 
+**As built (slice 4).** The signature is
+`run_machine(&mut self, machine: &str, state: &EvalValue, inputs: &[EvalValue])
+-> Result<Vec<EvalValue>, CodegenError>`: the machine is named, and the result is
+the state after each step (`inputs.len()` of them; `state` is not repeated). Four
+points that this section did not fix:
+
+1. **A second entry, `machine_init_holds(machine, state) -> bool`.** `init` is a
+   predicate (4.2), so there is no initial state to start from; a caller that
+   means to start from `init` asks. `run_machine` does not require it, so that a
+   lock-step run can start at any state.
+2. **A document that declares a `machine` or `refines` is checked before anything
+   in it is evaluated** (`check_hardware`, default limits, once per evaluator); a
+   document that fails gives the checker's code (W0815, W0816, W0817, W0602, else
+   W0702) from every call. A document with neither is evaluated unchecked, as
+   before. `refines` claims are not run by the evaluator.
+3. **The caller's values are untrusted.** The state and every input are checked
+   against the declared types, at one work unit per node, before the first step
+   (W0702, naming the leaf); a trace longer than `max_work` is W0703 at once.
+4. **One run is one evaluation.** The meters are reset on entry and cover the
+   whole trace. The host copy meter is applied per step (64 MiB), over the run
+   (1 GiB), and to the returned states (64 MiB), each W0703. A step costs what the
+   expression `step(s, e)` costs.
+
+`set<f>` is charged as building the same aggregate is (one work unit plus one per
+component, and its data). `CheckedMachine` gained `records`, the field types of
+the records its state and inputs mention.
+
 ## 4. The `machine` declaration
 
 ### 4.1 Syntax

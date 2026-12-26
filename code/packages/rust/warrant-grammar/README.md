@@ -672,11 +672,10 @@ or `refines` outside `profile machine` and the two words used as names inside it
 
 The gate is the hardware gate, extended: `Profile::is_hardware_family()` covers both
 profiles, the `_hardware` entries read `file.profile` (no parameter), and every other
-entry refuses with the `W0809` sentence naming the `machine` profile. Slice 2 is the
-parser only: `check_hardware` refuses a document that holds a machine or refines
-(fail closed, `W0815` / `W0816`) until slice 3 gives them their rules; so do
-`Evaluator::new_hardware` and `run_hardware_examples`, and `validate_realizations`
-refuses an offered machine module with `W0809` (lane `realizes-binding`). A model
+entry refuses with the `W0809` sentence naming the `machine` profile.
+`validate_realizations` refuses an offered machine module with `W0809` (lane
+`realizes-binding`). The checker's rules (slice 3) and the evaluator's (slice 4) are
+below. A model
 body that spans lines is wrapped in parentheses, which is how the spec's worked
 examples are written. Fixtures:
 `code/specs/fixtures/warrant-profile-machine-v1/`, driven by `tests/profile_machine.rs`
@@ -731,9 +730,31 @@ lowering depth), as `BlastCode`, because the diagnostic enums here are per phase
 
 `profile machine` documents are checked: `check_hardware(&file)` validates flat-able state,
 input and output types (`W0817`), the rows of every `machine` (`W0815`) and `refines`
-(`W0816`), the wiring-only `abs` expression and its coverage, and types the `set(agg, key, v)`
-builtin. Nothing is evaluated. The results are in `CheckedWarrantModule::machines` and
+(`W0816`), the wiring-only `abs` expression and its coverage, and types the `set<f>(agg, v)`
+builtin. The checker evaluates nothing. The results are in `CheckedWarrantModule::machines` and
 `refinements` (flat leaf layout, `abs_map`). Limits are `MachineLimits`; use
 `check_hardware_with_machine_limits(&file, CheckerLimits::default(), limits)` to change them
 (state bits 256 up to 1024, io bits 64 up to 128, steps 4 up to 8). The cases live in
 `code/specs/fixtures/warrant-profile-machine-check-v1/`.
+
+### Running a `machine` (VER04y slice 4)
+
+`Evaluator::new_hardware` evaluates `profile machine` documents. `set<f>(r, e)` returns `r`
+(a record or tuple) with field or component `f` replaced, and `==` on records and tuples is
+structural. Two entry points run a machine:
+
+```rust
+let mut ev = Evaluator::new_hardware(&file, CodegenLimits::default());
+assert!(ev.machine_init_holds("AccCarry", &state)?);
+// The state after each step, one per input.
+let states = ev.run_machine("AccCarry", &state, &inputs)?;
+```
+
+`init` is a predicate, so the caller names the starting state; `run_machine` does not require
+it to satisfy `init`. A document that declares a `machine` or `refines` is checked
+(`check_hardware`, default limits) once per evaluator, and nothing in it is evaluated if it
+does not check. A state or input that is not a value of the declared type is refused
+(`W0702`) before any step runs. One call is one evaluation: `CodegenLimits` bound work and
+depth over the whole trace, the data meter bounds what is built, and the returned states are
+bounded at 64 MiB (`W0703`). Run a longer trace in several calls. The evaluator does not run
+`refines` claims; that is slice 6b.
