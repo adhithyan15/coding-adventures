@@ -1,13 +1,14 @@
 """Unit tests and negative controls for the sharded-changelog check (CI-S20).
 
 Everything runs against in-memory fakes: a repository is a dict of paths, and
-the git adapter is fed canned command output. No test starts git or writes a
-file.
+the git adapter is fed canned command output. No test starts git. Only the
+tests of the guarded writer touch the file system, in a temporary directory.
 """
 
 from __future__ import annotations
 
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -66,7 +67,8 @@ class FakeRepo:
     def blobs(self, oids):
         return {oid: self.store[oid] for oid in oids}
 
-    def merge_base(self, ref: str) -> str:
+    def merge_base(self, ref: str, rev: str | None) -> str:
+        self.merge_base_rev = rev
         if ref != "main":
             raise core.PolicyError("cannot resolve")
         return "base"
@@ -264,7 +266,7 @@ class MainTests(unittest.TestCase):
         code = policy.main(
             argv,
             repo=FakeRepo(tree, base),
-            write=written.__setitem__,
+            write=lambda root, path, text: written.__setitem__(root / path, text),
             info=out.append,
             problem=err.append,
         )
@@ -350,10 +352,110 @@ class GitAdapterTests(unittest.TestCase):
 
     def test_merge_base_and_option_like_refs(self) -> None:
         repo = self.repo({"rev-parse": b"c0\n", "merge-base": b"b0\n"})
-        self.assertEqual(repo.merge_base("origin/main"), "b0")
+        self.assertEqual(repo.merge_base("origin/main", None), "b0")
         for ref in ("", "--upload-pack=x"):
             with self.assertRaisesRegex(core.PolicyError, "invalid ref"):
-                repo.merge_base(ref)
+                repo.merge_base(ref, None)
+
+    def test_merge_base_uses_the_checked_rev(self) -> None:
+        for rev, head in ((None, "HEAD^{commit}"), ("topic", "topic^{commit}")):
+            repo = self.repo({"rev-parse": b"c0\n", "merge-base": b"b0\n"})
+            repo.merge_base("main", rev)
+            self.assertEqual(self.calls[0], ["rev-parse", "--verify", head])
+
+
+class HardeningTests(unittest.TestCase):
+    def test_monolith_in_any_letter_case(self) -> None:
+        for name in ("changelog.md", "ChangeLog.MD"):
+            tree = clean_tree()
+            tree[f"code/packages/go/case/{name}"] = "x"
+            self.assertEqual(len(findings(tree)), 1, name)
+        tree = clean_tree()
+        tree["code/packages/go/case/changelog.md.txt"] = "x"
+        self.assertEqual(findings(tree), [])
+
+    def test_case_variant_of_meta_is_a_missing_meta(self) -> None:
+        tree = clean_tree()
+        tree[f"{PKG}/CHANGELOG.d/_META.md"] = tree.pop(f"{PKG}/CHANGELOG.d/_meta.md")
+        found = findings(tree)
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("no _meta.md", found[0])
+
+    def test_bad_shard_names(self) -> None:
+        for name, wanted in [
+            ("00030-a\nb.md", "control character"),
+            ("00030-a\r.md", "control character"),
+            ("a\x7f.json", "control character"),
+            ("00030-a.MD", "lowercase .md"),
+            ("00030-a.Md", "lowercase .md"),
+        ]:
+            tree = clean_tree()
+            tree[f"{PKG}/CHANGELOG.d/{name}"] = "x"
+            found = findings(tree)
+            self.assertEqual(len(found), 1, (name, found))
+            self.assertIn(wanted, found[0])
+        tree = clean_tree()
+        tree[f"{PKG}/CHANGELOG.d/00030-fine name.md"] = "x"
+        self.assertEqual(findings(tree), [])
+
+    def test_rank_needs_a_full_match(self) -> None:
+        self.assertEqual(core.repeated_ranks(["00010-a.md", "00010-b.md\n"]), {})
+        self.assertIn("00010", core.repeated_ranks(["00010-a.md", "00010-b.md"]))
+
+    def test_checked_rev_reaches_the_merge_base(self) -> None:
+        repo = FakeRepo(clean_tree())
+        repo.trees["topic"] = repo.trees[None]
+        core.check(repo, rev="topic", base_ref="main")
+        self.assertEqual(repo.merge_base_rev, "topic")
+        core.check(repo, base_ref="main")
+        self.assertIsNone(repo.merge_base_rev)
+
+    def test_baseline_refuses_unlistable_paths(self) -> None:
+        for bad in ("code/a\nb", "code/a\rb", "code/a\u2028b", "code/a\udcff"):
+            with self.assertRaisesRegex(core.PolicyError, "rename it"):
+                core.format_baseline(core.MONOLITHS_BASELINE, [bad])
+        self.assertIn(
+            "code/a b\n",
+            core.format_baseline(core.MONOLITHS_BASELINE, ["code/a b"]),
+        )
+
+    def test_printed_lines_hold_no_raw_control_characters(self) -> None:
+        tree = clean_tree()
+        tree["code/packages/go/x\n::error::y/CHANGELOG.md"] = "x"
+        err: list[str] = []
+        policy.main(["check"], repo=FakeRepo(tree), problem=err.append)
+        self.assertIn("x\\n::error::y", err[0])
+        self.assertFalse(any("\n" in line for line in err))
+        self.assertEqual(core.printable("a b/é"), "a b/é")
+
+
+class WriterTests(unittest.TestCase):
+    """``write_text`` against a real temporary directory."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name) / "repo"
+        self.outside = Path(tmp.name) / "outside"
+        self.root.mkdir()
+        self.outside.mkdir()
+
+    def test_writes_a_plain_path(self) -> None:
+        policy.write_text(self.root, "code/a/b.txt", "x\n")
+        self.assertEqual((self.root / "code/a/b.txt").read_text(), "x\n")
+
+    def test_refuses_a_linked_target_or_parent(self) -> None:
+        (self.root / "linked").symlink_to(self.outside, target_is_directory=True)
+        (self.root / "file").symlink_to(self.outside / "f")
+        for relative in ("linked/b.txt", "file"):
+            with self.assertRaisesRegex(core.PolicyError, "through the link"):
+                policy.write_text(self.root, relative, "x")
+        self.assertEqual(list(self.outside.iterdir()), [])
+
+    def test_refuses_to_leave_the_root(self) -> None:
+        with self.assertRaisesRegex(core.PolicyError, "outside the repository"):
+            policy.write_text(self.root, "../outside/b.txt", "x")
+        self.assertEqual(list(self.outside.iterdir()), [])
 
 
 if __name__ == "__main__":

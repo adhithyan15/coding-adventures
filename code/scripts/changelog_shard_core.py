@@ -63,7 +63,12 @@ PACKAGE_ROOTS = ("code/packages/", "code/programs/")
 #: Git modes of a regular file; 120000 is a symlink, 160000 a submodule.
 REGULAR_MODES = frozenset({"100644", "100755"})
 
-RANK_RE = re.compile(r"^([0-9]{5})-.+\.md$")
+RANK_RE = re.compile(r"([0-9]{5})-.+\.md")  # used with fullmatch
+#: C0 controls and DEL. A file name may hold them; a shard name may not.
+CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
+#: What may not reach a log raw: controls, line separators, and the lone
+#: surrogates that stand for undecodable bytes in a path.
+UNPRINTABLE_RE = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029\ud800-\udfff]")
 #: The lines git writes around a conflict. ``=======`` is left out because it
 #: is also a valid Markdown heading underline.
 CONFLICT_RE = re.compile(r"^(<{7}|>{7}) ", re.MULTILINE)
@@ -107,8 +112,8 @@ class Repo(Protocol):
     def blobs(self, oids: Sequence[str]) -> Mapping[str, bytes]:
         """The contents of the named blobs."""
 
-    def merge_base(self, ref: str) -> str:
-        """The merge base of ``ref`` and HEAD; PolicyError if there is none."""
+    def merge_base(self, ref: str, rev: str | None) -> str:
+        """The merge base of ``ref`` and ``rev`` (None: HEAD), or PolicyError."""
 
 
 @dataclass(frozen=True)
@@ -150,7 +155,10 @@ def survey(entries: Iterable[Entry]) -> Tree:
             # A file, link or submodule that is itself *named* CHANGELOG.d
             # leaves an empty relative name; it is reported as not a directory.
             shard_dirs.setdefault(directory, {})["/".join(parts[cut:])] = entry
-        elif parts[-1] == MONOLITH and entry.path.startswith(PACKAGE_ROOTS):
+        # Any letter case: on a case-blind file system it is the same file.
+        elif parts[-1].lower() == MONOLITH.lower() and entry.path.startswith(
+            PACKAGE_ROOTS
+        ):
             changelogs.add("/".join(parts[:-1]))
     sharded = {d.rsplit("/", 1)[0] for d in shard_dirs}
     return Tree(shard_dirs, changelogs - sharded, by_path)
@@ -161,7 +169,7 @@ def repeated_ranks(names: Iterable[str]) -> dict[str, list[str]]:
 
     ranks: dict[str, list[str]] = {}
     for name in names:
-        match = RANK_RE.match(name)
+        match = RANK_RE.fullmatch(name)
         if match and "/" not in name:
             ranks.setdefault(match.group(1), []).append(name)
     return {r: sorted(n) for r, n in sorted(ranks.items()) if len(n) > 1}
@@ -179,6 +187,10 @@ def shape_findings(directory: str, files: Mapping[str, Entry]) -> list[str]:
             "(and move any CHANGELOG.md beside it into shards)"
         )
     for name, entry in sorted(files.items()):
+        if CONTROL_RE.search(name):
+            findings.append(f"R1 {directory}/{name}: control character in the name")
+        if name.lower().endswith(".md") and not name.endswith(".md"):
+            findings.append(f"R1 {directory}/{name}: the suffix must be lowercase .md")
         if "/" in name:
             findings.append(f"R1 {directory}/{name}: shards may not be nested")
         elif entry.stage:
@@ -218,7 +230,20 @@ def parse_baseline(data: bytes, where: str) -> set[str]:
 
 
 def format_baseline(path: str, lines: Iterable[str]) -> str:
-    return HEADERS[path] + "".join(f"{x}\n" for x in sorted(set(lines)))
+    ordered = sorted(set(lines))
+    for line in ordered:
+        # Such a path would split into other lines, or not encode at all.
+        if UNPRINTABLE_RE.search(line):
+            raise PolicyError(f"cannot list {line!r} in {path}: rename it")
+    return HEADERS[path] + "".join(f"{x}\n" for x in ordered)
+
+
+def printable(text: str) -> str:
+    """``text`` on one line, with anything unprintable shown as an escape."""
+
+    return UNPRINTABLE_RE.sub(
+        lambda m: m.group().encode("unicode_escape").decode("ascii"), text
+    )
 
 
 def stale_warnings(
@@ -351,7 +376,7 @@ def check(repo: Repo, rev: str | None = None, base_ref: str | None = None) -> Re
 
     notes: list[str] = []
     if base_ref is not None:
-        base_tree = survey(repo.entries(repo.merge_base(base_ref)))
+        base_tree = survey(repo.entries(repo.merge_base(base_ref, rev)))
         for path, current in listed.items():
             base = baseline_from(repo, base_tree, path)
             if base is None:

@@ -102,21 +102,32 @@ class GitRepo:
             at = end + 1 + size + 1
         return found
 
-    def merge_base(self, ref: str) -> str:
-        out = self._run(["merge-base", self._commit(ref), "HEAD"], b"")
+    def merge_base(self, ref: str, rev: str | None) -> str:
+        head = self._commit("HEAD" if rev is None else rev)
+        out = self._run(["merge-base", self._commit(ref), head], b"")
         return out.decode("ascii").strip()
 
 
-def write_text(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(text.encode("utf-8"))
+def write_text(root: Path, relative: str, text: str) -> None:
+    """Write ``root/relative``, never through a link or out of ``root``."""
+
+    target = root / relative
+    step = root
+    for part in Path(relative).parts:
+        step = step / part
+        if step.is_symlink():
+            raise core.PolicyError(f"refusing to write through the link {step}")
+    if not target.resolve().is_relative_to(root.resolve()):
+        raise core.PolicyError(f"refusing to write outside the repository: {target}")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(text.encode("utf-8"))
 
 
 def main(
     argv: list[str] | None = None,
     *,
     repo: core.Repo | None = None,
-    write: Callable[[Path, str], None] = write_text,
+    write: Callable[[Path, str, str], None] = write_text,
     info: Callable[[str], None] = print,
     problem: Callable[[str], None] = lambda line: print(line, file=sys.stderr),
 ) -> int:
@@ -126,6 +137,14 @@ def main(
     parser.add_argument("--rev", help="check this commit instead of the index")
     parser.add_argument("--base-ref", help="fail if a baseline grew since REF")
     args = parser.parse_args(argv)
+
+    # Paths come from the tree being checked, so no line is printed raw.
+    def say(line: str) -> None:
+        info(core.printable(line))
+
+    def complain(line: str) -> None:
+        problem(core.printable(line))
+
     if repo is None:
         repo = GitRepo(git_runner(args.root))
     try:
@@ -137,27 +156,27 @@ def main(
             )
             made = make(repo, args.rev)
             for path, text in made.items():
-                write(args.root / path, text)
-                info(f"wrote {path}; review the diff: a baseline may only shrink")
+                write(args.root, path, text)
+                say(f"wrote {path}; review the diff: a baseline may only shrink")
             if not made:
-                info("CI-S20: no stale entries")
+                say("CI-S20: no stale entries")
             return 0
         result = core.check(repo, args.rev, args.base_ref)
     except core.PolicyError as error:
-        problem(f"CI-S20: {error}")
+        complain(f"CI-S20: {error}")
         return 2
     for note in result.notes:
-        info(f"CI-S20 note: {note}")
+        say(f"CI-S20 note: {note}")
     for warning in result.warnings:
-        info(f"CI-S20 WARNING: {warning}")
+        say(f"CI-S20 WARNING: {warning}")
     for finding in result.findings:
-        problem(finding)
+        complain(finding)
     if result.findings:
-        problem(
+        complain(
             f"CI-S20: {len(result.findings)} finding(s); see code/specs/CI-S20-*.md"
         )
         return 1
-    info(
+    say(
         f"CI-S20: no new violations. {result.shard_dirs} CHANGELOG.d directories, "
         f"{result.repeated} with baselined repeated ranks, "
         f"{result.monoliths} baselined monolithic changelogs."

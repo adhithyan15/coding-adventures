@@ -25,7 +25,8 @@ This spec adds one repository-wide check. It does not replace
 - **Rank**: the five digits that start a shard name of the form
   `NNNNN-<anything>.md`. A shard without them has no rank.
 - **Package directory**: any directory under `code/packages/` or
-  `code/programs/` that holds a `CHANGELOG.md` or a `CHANGELOG.d`.
+  `code/programs/` that holds a `CHANGELOG.md` (in any letter case) or a
+  `CHANGELOG.d`.
 - **Stale entry**: a baseline line that the tree no longer needs.
 
 The check reads git's records (the index, or a commit), not the file system, so
@@ -44,7 +45,11 @@ No baseline. Each shard directory must:
 2. hold only regular files: no symbolic link, submodule, sub-directory or
    unresolved merge stage;
 3. parse: every shard is valid UTF-8, holds no NUL byte and no merge-conflict
-   marker line (`<<<<<<< ` or `>>>>>>> `).
+   marker line (`<<<<<<< ` or `>>>>>>> `);
+4. use plain names: no control character (C0 or DEL) in any name, and the
+   suffix of a Markdown shard is lowercase `.md`.
+
+`_meta.md` is matched exactly, so `_META.md` alone is a missing `_meta.md`.
 
 "Parse" deliberately stops there. Shard names and heading levels differ across
 the repository; only the documents in `DOC_SHARD_PLANS` have a declared shape.
@@ -58,7 +63,8 @@ repeated rank. A directory not on the list must not repeat a rank.
 
 `monolithic-baseline.txt` lists the package directories that already had a
 `CHANGELOG.md` and no `CHANGELOG.d`. A package directory in that state that is
-not listed fails.
+not listed fails. `changelog.md` and other letter cases count as
+`CHANGELOG.md`.
 
 The Go scaffold generator creates new packages already sharded: `_meta.md`
 plus one first shard.
@@ -71,9 +77,13 @@ empty shard that is not listed fails: its entry was never written.
 ### R5: baselines only shrink
 
 With `--base-ref REF`, every baseline is compared with the file at the merge
-base of `REF` and `HEAD`. Any line added since then fails, even when the tree
+base of `REF` and the commit being checked (`--rev`, or `HEAD` when checking
+the index). Any line added since then fails, even when the tree
 would satisfy it. A base without the file (the change that introduces the
 check) is reported and skipped. A base ref that cannot be resolved is an error.
+
+Follow-up: once this check is on main, a baseline missing at the merge base
+should become an error instead of a note.
 
 ### Stale entries warn
 
@@ -96,7 +106,9 @@ python3 code/scripts/changelog_shard_policy.py write   # regenerate the baseline
 
 `check` reads the index, so `git add` new shards and baseline edits first. It
 exits 0 when there is no new violation (warnings included), 1 on findings and 2
-when it cannot tell. `prune` never adds a line. CI runs `check` from
+when it cannot tell. `prune` never adds a line. `prune` and `write` refuse to
+write through a symbolic link or outside the repository, or to record a path
+holding a control character. Printed lines show control characters as `\xNN`. CI runs `check` from
 `code/scripts/portfolio_checks.d/changelog-shards.json` with
 `--base-ref origin/main`.
 
