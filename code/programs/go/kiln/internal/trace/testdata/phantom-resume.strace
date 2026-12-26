@@ -1,0 +1,28 @@
+5186  execve("/usr/bin/kiln", ["kiln", "sandbox-exec"], 0x0 /* 1 vars */) = 0
+5186  unshare(CLONE_NEWUSER) = 0
+5186  clone(child_stack=NULL, flags=CLONE_NEWPID|SIGCHLD) = 5188
+5188  unshare(CLONE_NEWNS) = 0
+5188  mount("none", "/", NULL, MS_REC|MS_PRIVATE, NULL) = 0
+5188  pivot_root(".", ".") = 0
+5188  chdir("/start") = 0
+5188  prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) = 0
+5188  seccomp(SECCOMP_SET_MODE_FILTER, 0, 0x1) = 0
+5188  execve("/usr/bin/kiln", ["kiln", "sandbox-init"], 0x0 /* 1 vars */) = 0
+5188  clone(child_stack=0x7f0000001000, flags=CLONE_VM|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM, parent_tid=[2 /* 5204 in strace's PID NS */], tls=0x1) = 2 /* 5204 in strace's PID NS */
+5188  clone(child_stack=0x7f0000001000, flags=CLONE_VM|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM, parent_tid=[3 /* 5205 in strace's PID NS */], tls=0x1) = 3 /* 5205 in strace's PID NS */
+5188  clone(child_stack=0x7f0000001000, flags=CLONE_VM|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM, parent_tid=[4 /* 5207 in strace's PID NS */], tls=0x1) = 4 /* 5207 in strace's PID NS */
+5188  clone(child_stack=0x7f0000001000, flags=CLONE_VM|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM, parent_tid=[5 /* 5208 in strace's PID NS */], tls=0x1) = 5 /* 5208 in strace's PID NS */
+5188  clone(child_stack=0x7f0000001000, flags=CLONE_VM|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM, parent_tid=[6 /* 5209 in strace's PID NS */], tls=0x1) = 6 /* 5209 in strace's PID NS */
+5188  execve("/usr/bin/true", ["true"], 0x1aead0b76700 /* 6 vars */ <unfinished ...>
+5205  execve("/usr/bin/true", ["true"], 0x1aead0b76700 /* 6 vars */ <unfinished ...>
+5204  execve("/usr/bin/true", ["true"], 0x1aead0b76700 /* 6 vars */ <unfinished ...>
+5205  <... execve resumed>)             = ?
+5209  +++ exited with 0 +++
+5208  +++ exited with 0 +++
+5207  +++ exited with 0 +++
+5205  +++ exited with 0 +++
+5204  +++ exited with 0 +++
+5188  <... execve resumed>)             = 0
+5188  +++ exited with 0 +++
+5186  wait4(5188, [{WIFEXITED(s) && WEXITSTATUS(s) == 0}], 0, NULL) = 5188
+5186  +++ exited with 0 +++

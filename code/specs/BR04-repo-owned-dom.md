@@ -394,6 +394,18 @@ environment is swapped.
 Until each wave moves, an interim brick upgrades their `jsdom` to a version on
 a fixed `parse5`.
 
+**Amended 2026-12-25 for React packages.** The paragraph above holds for code
+we write. React DOM and Testing Library read ambient globals and cannot take a
+port, so for their tests the environment *is* swapped: see the note below.
+
+### 9.4 Relationship to the React-testing DOM
+
+[BR05](BR05-react-testing-dom.md) specifies `dom-env`, a repo-owned
+environment for testing React apps. `DomPort` remains the contract for our own
+code. `dom-env` neither implements `DomPort` nor shares a tree with its fakes,
+whose refusals it could not keep, and it does not replace the generated
+TypeScript stack of §9.1.
+
 ## 10. Threat model
 
 **Assets.** The integrity of what a user sees and does in a Mosaic UI and in
