@@ -339,6 +339,16 @@ loop's body, and every scope inside the loop held every binder: P
 binders over N nodes cost O(P × N). With the rule, a scope holds at most
 two names per enclosing loop.
 
+The two names of one loop must also differ **as emitters bind them**
+(camelCase-first-lower, §3.4). Both become parameters of one function, so
+`as: note-type , index: noteType` would emit `(noteType, noteType) => …`,
+a syntax error in JavaScript that the author only sees at the consumer's
+build. `as: row , index: row`, `as: row , index: Row` and
+`as: a-b , index: aB` are the same mistake. The analyzer refuses each with
+`InvalidPrimitiveUsage`, naming both names as written and the one name they
+bind. Names in different loops are unaffected: an inner loop may bind a name
+its outer loop holds.
+
 ### 3.2 `If (when: <expr>) { <then> } Else { <else>? }`
 
 Conditional render. As with `For`, the `when:` binding sits inside
