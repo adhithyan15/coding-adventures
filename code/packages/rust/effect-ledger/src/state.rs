@@ -26,7 +26,7 @@
 use alloc::collections::{BTreeMap, VecDeque};
 use alloc::vec::Vec;
 
-use idempotency_store::{Begin as KeyBegin, Key, Note, Op, Outcome, Retention, Table};
+use idempotency_store::{Begin as KeyBegin, HoldCause, Key, Note, Op, Outcome, Retention, Table};
 use mono_clock::Wait;
 
 use crate::record::{state_byte, state_of, Decided, EntryRec, How, Record, Summary, MESSAGE_KEYS};
@@ -48,6 +48,8 @@ pub(crate) struct Switches {
     pub not_started_never_dies: bool,
     pub rearmed_unresolvable: bool,
     pub no_commit: bool,
+    pub ignore_loss: bool,
+    pub hold_in_memory: bool,
 }
 
 impl Switches {
@@ -64,6 +66,8 @@ impl Switches {
         not_started_never_dies: false,
         rearmed_unresolvable: false,
         no_commit: false,
+        ignore_loss: false,
+        hold_in_memory: false,
     };
 }
 
@@ -129,6 +133,9 @@ pub(crate) struct State {
     /// Confirmation event keys.
     pub events: Table,
     pub epoch: u64,
+    /// Which losses nobody has accounted for yet.
+    pub held_torn: bool,
+    pub held_salvaged: bool,
     history_cap: usize,
     pub switches: Switches,
 }
@@ -160,8 +167,19 @@ impl State {
             keys: Table::new(retention),
             events: Table::new(retention),
             epoch: 0,
+            held_torn: false,
+            held_salvaged: false,
             history_cap: usize::from(history),
             switches,
+        }
+    }
+
+    /// The worst loss still held.
+    pub(crate) fn held(&self) -> Option<HoldCause> {
+        if self.held_salvaged {
+            Some(HoldCause::Salvaged)
+        } else {
+            self.held_torn.then_some(HoldCause::Torn)
         }
     }
 
@@ -277,6 +295,7 @@ impl State {
                 need(!self.table(*table).contains(key))
             }
             Record::History(s) => need(s.state.is_terminal()),
+            Record::Hold { .. } => Ok(()),
             Record::BeganCommit { message, attempt } => need(
                 self.entries
                     .get(message)
@@ -404,6 +423,23 @@ impl State {
             }
             Record::History(s) => self.remember(s),
             Record::BeganCommit { .. } | Record::ResolvedCommit { .. } => {}
+            Record::Hold { cause, set, epoch } => {
+                self.epoch = self.epoch.max(epoch);
+                match cause {
+                    HoldCause::Torn => self.held_torn = set,
+                    HoldCause::Salvaged => self.held_salvaged = set,
+                }
+                if set {
+                    // Whatever was lost may have been about any of these.
+                    for e in self.entries.values_mut() {
+                        if matches!(e.rec.state, Began | Rearmed) {
+                            e.rec.state = InDoubt;
+                            e.rec.confirm_by = None;
+                            e.deadline = None;
+                        }
+                    }
+                }
+            }
         }
         Ok(())
     }

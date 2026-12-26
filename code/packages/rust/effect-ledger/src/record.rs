@@ -7,7 +7,7 @@
 
 use alloc::vec::Vec;
 
-use idempotency_store::{decode_op, encode_op, Fingerprint, Key, Op, Outcome};
+use idempotency_store::{decode_op, encode_op, Fingerprint, HoldCause, Key, Op, Outcome};
 
 use crate::types::{ConfirmKind, EntryState, Scope, Source, WallSecs};
 
@@ -17,6 +17,8 @@ const VERSION: u8 = 1;
 pub(crate) const MESSAGE_KEYS: u8 = 0;
 /// The table of confirmation event keys.
 pub(crate) const EVENT_KEYS: u8 = 1;
+/// The encoded length of a hold.
+pub(crate) const HOLD: usize = 12;
 
 /// How an attempt ended. `Failed` records the decision already taken, so that
 /// replay does not depend on `max_attempts`.
@@ -115,6 +117,14 @@ pub(crate) enum Record {
     History(Summary),
     /// Changes nothing. Follows `Began` in an append of its own, so that
     /// `Began` is never the last record when its token is handed out.
+    /// Records may have been lost. Taking a hold puts every `Began` and
+    /// `Rearmed` entry in doubt; `epoch` raises the ledger's run number past
+    /// any that a lost record could have carried. Also in a snapshot.
+    Hold {
+        cause: HoldCause,
+        set: bool,
+        epoch: u64,
+    },
     BeganCommit {
         message: Key,
         attempt: u8,
@@ -338,6 +348,15 @@ impl Record {
                 w.u8(10);
                 w.u8(*table);
                 encode_op(op, w.0);
+            }
+            Record::Hold { cause, set, epoch } => {
+                w.u8(12);
+                w.u8(match cause {
+                    HoldCause::Torn => 1,
+                    HoldCause::Salvaged => 2,
+                });
+                w.u8(u8::from(*set));
+                w.u64(*epoch);
             }
             Record::BeganCommit { message, attempt } => {
                 w.u8(13);
@@ -573,6 +592,15 @@ impl<'a> Reader<'a> {
                 reason: self.outcome()?,
                 meta: self.medium()?,
             }),
+            12 => Record::Hold {
+                cause: match self.u8()? {
+                    1 => HoldCause::Torn,
+                    2 => HoldCause::Salvaged,
+                    _ => return Err(DecodeError::Bad),
+                },
+                set: self.flag()?,
+                epoch: self.u64()?,
+            },
             13 => Record::BeganCommit {
                 message: self.key()?,
                 attempt: self.u8()?,

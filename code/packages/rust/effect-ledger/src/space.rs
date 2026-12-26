@@ -12,7 +12,7 @@
 
 use record_log::Geometry;
 
-use crate::record::{worst_history, META, WORST_KEY};
+use crate::record::{worst_history, HOLD, META, WORST_KEY};
 
 /// Header size and record overhead of the `record-log` format (DQ00).
 const HEADER: u64 = 32;
@@ -72,6 +72,7 @@ impl Packer {
     pub(crate) fn finish(mut self, history: u16, max_meta: u16, keys: u32) -> u64 {
         self.add_many(worst_history(usize::from(max_meta)), u64::from(history));
         self.add_many(WORST_KEY, 2 * u64::from(keys));
+        self.add_many(HOLD, 2);
         self.add(0);
         self.segments
     }

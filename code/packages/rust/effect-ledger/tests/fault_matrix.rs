@@ -20,7 +20,7 @@ use record_log::{
     FaultyMedium, LogError, LogMedium, MediumEffect, MediumError, MediumOp, MemoryMedium,
 };
 
-use effect_ledger::{EntryView, LedgerError, Token};
+use effect_ledger::{EntryView, HoldCause, LedgerError, Token};
 
 /// Runs the whole script fault-free and says how often each call is made.
 fn calls() -> [u32; 4] {
@@ -218,6 +218,12 @@ fn second_crash_during_recovery() {
                     // Reopened once by the failed attempt or not at all.
                     let mut reopened: Vec<Model> = candidates.clone();
                     reopened.extend(candidates.iter().map(Model::reopened));
+                    // Or the failed attempt got as far as taking the hold.
+                    reopened.extend(
+                        candidates
+                            .iter()
+                            .map(|c| c.reopened().lost(HoldCause::Torn)),
+                    );
                     recover(&Public, &medium.reboot(), &reopened).expect("recovers");
                 }
             }
@@ -281,23 +287,24 @@ fn flip(op: MediumOp, skip: u32, offset: u32, tally: &mut Flips) -> bool {
     'lives: loop {
         clocks.mono.set(model.mono);
         clocks.wall.set(model.clock.then_some(model.wall));
-        let mut q = match Public.open(&mut medium, LIMITS, config(), clocks.clone()) {
-            Ok((q, _)) => q,
+        let (mut q, found) = match Public.open(&mut medium, LIMITS, config(), clocks.clone()) {
+            Ok(opened) => opened,
             Err(e) => {
                 assert!(is_damage(&e), "{e:?}");
                 detected = true;
                 break;
             }
         };
-        model = model.reopened();
-        if shows(&mut q, &model) != Ok(true) {
+        // A flip in the last record reads as a torn tail, and is held.
+        model = model.recovered(&found);
+        if q.held() != model.held || shows(&mut q, &model) != Ok(true) {
             // The one thing a flip can cost without a word: the very last
             // record, which cannot be told from a torn write (DQ00).
             let dropped = history
                 .iter()
                 .rev()
                 .take(3)
-                .any(|m| shows(&mut q, &m.reopened()) == Ok(true));
+                .any(|m| shows(&mut q, &m.recovered(&found)) == Ok(true));
             assert!(dropped, "{op:?} {skip} {offset}: a state that never was");
             break;
         }
@@ -345,11 +352,11 @@ fn flip(op: MediumOp, skip: u32, offset: u32, tally: &mut Flips) -> bool {
             assert!(is_damage(&e), "{e:?}");
             detected = true;
         }
-        Ok((mut q, _)) => {
+        Ok((mut q, found)) => {
             let real = history
                 .iter()
                 .rev()
-                .any(|m| shows(&mut q, &m.reopened()) == Ok(true));
+                .any(|m| shows(&mut q, &m.recovered(&found)) == Ok(true));
             assert!(real, "{op:?} {skip} {offset}: a state that never was");
         }
     }
@@ -394,12 +401,13 @@ fn bit_flip_at_rest_in_every_byte() {
         *model
     };
     let last = finished(&mut medium, &script);
-    // The script ends with a submit: one record. Only it may be dropped.
+    // The script ends with a submit. Only its last record, the commit, may be
+    // dropped, or the whole submit if that was damaged with it.
     let without_last = finished(
         &mut MemoryMedium::new(GEOMETRY),
         &script[..script.len() - 1],
     );
-    let states = [last.reopened(), without_last.reopened()];
+    let states = [last, without_last];
     let geometry = medium.geometry();
     let (mut refused, mut tried) = (0, 0);
     for segment in 0..geometry.segments {
@@ -412,15 +420,17 @@ fn bit_flip_at_rest_in_every_byte() {
             let mut damaged = medium.clone();
             damaged.flip_bit(segment, offset, (offset % 8) as u8);
             let clocks = Clocks::default();
-            clocks.wall.set(Some(last.wall));
+            clocks.wall.set(Some(states[0].wall));
             tried += 1;
             match Public.open(&mut damaged, LIMITS, config(), clocks) {
                 Err(e) => {
                     assert!(is_damage(&e), "{e:?}");
                     refused += 1;
                 }
-                Ok((mut q, _)) => assert!(
-                    states.iter().any(|m| shows(&mut q, m) == Ok(true)),
+                Ok((mut q, found)) => assert!(
+                    states
+                        .iter()
+                        .any(|m| shows(&mut q, &m.recovered(&found)) == Ok(true)),
                     "{segment}:{offset}"
                 ),
             }

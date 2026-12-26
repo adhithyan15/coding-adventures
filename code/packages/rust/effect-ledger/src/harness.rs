@@ -24,7 +24,7 @@ use effect_ledger::*;
 use fault_plan::FaultPlan;
 use record_log::{
     FaultyMedium, Geometry, Log, LogError, LogLimits, LogMedium, MediumEffect, MediumOp,
-    MemoryMedium, RecordStore,
+    MemoryMedium, RecordStore, Tail,
 };
 
 pub const GEOMETRY: Geometry = Geometry {
@@ -216,6 +216,7 @@ pub enum Answer {
     Blocked(u8),
     NotBeginnable(EntryState),
     Conflict,
+    Held,
     Ok,
     State(EntryState),
     Resolved(Resolved),
@@ -308,6 +309,7 @@ pub struct Model {
     pub wall: u64,
     pub clock: bool,
     pub mono: u64,
+    pub held: Option<HoldCause>,
     completions: u64,
     /// `(epoch, message, attempt)`, in the order the driver got them.
     tokens: Vec<(u64, u8, u8)>,
@@ -324,6 +326,7 @@ impl Default for Model {
             wall: 1_000,
             clock: true,
             mono: 0,
+            held: None,
             completions: 0,
             tokens: Vec::new(),
         }
@@ -381,6 +384,33 @@ impl Model {
             e.deadline = None;
         }
         m
+    }
+
+    /// What a torn or salvaged open does on top.
+    pub fn lost(mut self, cause: HoldCause) -> Model {
+        for e in self.entries.values_mut() {
+            if matches!(e.state, EntryState::Began | EntryState::Rearmed) {
+                e.state = EntryState::InDoubt;
+                e.confirm_by = None;
+                e.deadline = None;
+            }
+        }
+        if self.held != Some(HoldCause::Salvaged) {
+            self.held = Some(cause);
+        }
+        self
+    }
+
+    /// `reopened`, plus whatever `found` says was lost.
+    pub fn recovered(&self, found: &Reopened) -> Model {
+        let m = self.reopened();
+        if found.recovery.salvaged {
+            m.lost(HoldCause::Salvaged)
+        } else if found.recovery.tail == Tail::Torn {
+            m.lost(HoldCause::Torn)
+        } else {
+            m
+        }
     }
 
     fn live(&self, k: u8) -> Result<&MEntry, Answer> {
@@ -501,12 +531,14 @@ impl Model {
                         }
                         InDoubt => Delivered::InDoubt,
                         Awaiting => Delivered::Awaiting,
+                        _ if self.held.is_some() => Delivered::Held,
                         _ => Delivered::Begin {
                             attempt: e.attempt + 1,
                         },
                     },
                     None => match self.keys.get(&k).and_then(|x| x.done) {
                         Some((state, ..)) => Delivered::Ended(state),
+                        None if self.held.is_some() => Delivered::Held,
                         None => Delivered::Begin { attempt: 1 },
                     },
                 };
@@ -521,6 +553,9 @@ impl Model {
                 confirm,
                 rev,
             } => {
+                if self.held.is_some() {
+                    return Ok(Answer::Held);
+                }
                 let attempt = match self.entries.get(&k) {
                     Some(e) if e.fp != fp => return Ok(Answer::Conflict),
                     Some(e) if e.state != Rearmed => return Ok(Answer::NotBeginnable(e.state)),
@@ -750,6 +785,7 @@ where
                 Begun::Blocked { by } => Answer::Blocked(by.as_bytes()[1]),
                 Begun::NotBeginnable(s) => Answer::NotBeginnable(s),
                 Begun::Conflict => Answer::Conflict,
+                Begun::Held => Answer::Held,
             })
         }
         Act::Renew { t } => answer(q.renew(&token(t, tokens)?), |()| Answer::Ok),
@@ -976,17 +1012,19 @@ where
             clocks.wall.set(model.wall_now());
         };
         set(&model);
-        let after_open = model.reopened();
         let opened = opener.open(&mut *medium, LIMITS, config(), clocks.clone());
-        let mut q = match opened {
-            Ok((q, _)) => q,
+        let (mut q, found) = match opened {
+            Ok(opened) => opened,
             Err(LedgerError::Log(e)) => {
                 invariants.medium_error = Some(format!("{e:?}"));
                 return End::Interrupted(vec![model]);
             }
             Err(_) => return End::Wrong("open refused a ledger it wrote"),
         };
-        model = after_open;
+        model = model.recovered(&found);
+        if q.held() != model.held {
+            return End::Wrong("hold after open differs");
+        }
         match shows(&mut q, &model) {
             Ok(true) => {}
             Ok(false) => return End::Wrong("state after open differs"),
@@ -1042,6 +1080,7 @@ where
 }
 
 /// Reopens what a crash left and finds the candidate it shows, keys included.
+/// Returns that state as the next process will find it, hold and all.
 pub fn recover<O: Opener>(
     opener: &O,
     medium: &MemoryMedium,
@@ -1054,13 +1093,17 @@ pub fn recover<O: Opener>(
         clocks
     };
     for candidate in candidates {
-        let expected = candidate.reopened();
+        let clocked = candidate.reopened();
         let mut copy = medium.clone();
-        let (mut q, _) = opener
-            .open(&mut copy, LIMITS, config(), clocks_for(&expected))
+        let (mut q, found) = opener
+            .open(&mut copy, LIMITS, config(), clocks_for(&clocked))
             .map_err(|_| "open failed after a crash")?;
-        if shows(&mut q, &expected) == Ok(true) && remembers(&mut q, &expected) {
-            return Ok(candidate.clone());
+        let expected = candidate.recovered(&found);
+        if q.held() == expected.held
+            && shows(&mut q, &expected) == Ok(true)
+            && remembers(&mut q, &expected)
+        {
+            return Ok(expected);
         }
     }
     Err("recovered state is neither before nor after")

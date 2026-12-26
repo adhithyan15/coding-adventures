@@ -18,11 +18,11 @@
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 
-use idempotency_store::{Begin as KeyBegin, Key, Op};
+use idempotency_store::{Begin as KeyBegin, HoldCause, Key, Op};
 use mono_clock::{MonoClock, Ticks, Wait};
 use record_log::{
     Entry, Geometry, Log, LogError, LogLimits, LogMedium, LogSource, Position, RecordReader,
-    RecordSource, RecordStore, Recovery, SnapshotSource,
+    RecordSource, RecordStore, Recovery, SnapshotSource, Tail,
 };
 
 use crate::record::{
@@ -73,6 +73,9 @@ fn damage<E>(error: LogError<E>) -> LedgerError<E> {
         other => LedgerError::Log(other),
     }
 }
+
+/// How far a lossy open moves the run number.
+const LOSS_STRIDE: u64 = 1 << 32;
 
 /// What `open` answers.
 type Opened<S> =
@@ -161,7 +164,9 @@ impl<S: RecordStore> Ledger<S> {
                 Err(DecodeError::Bad) => return failure = Some(LedgerError::BadRecord),
             };
             let two_record_mutant = switches.split_key || switches.split_event;
-            let placed_well = record.is_snapshot() == in_snapshot
+            // A hold is written when it is taken and again in every snapshot.
+            let placed_well = matches!(record, Record::Hold { .. })
+                || record.is_snapshot() == in_snapshot
                 || (two_record_mutant && matches!(record, Record::Key { .. }));
             if !placed_well || state.apply(record).is_err() {
                 failure = Some(LedgerError::BadRecord);
@@ -183,16 +188,84 @@ impl<S: RecordStore> Ledger<S> {
             state,
             poisoned: false,
         };
+        // A torn open may have lost one record and a salvaged one any number.
+        // A salvage is the worse of the two and covers a tear after it.
+        let lost = match () {
+            _ if ledger.state.switches.ignore_loss => None,
+            _ if recovery.salvaged => Some(HoldCause::Salvaged),
+            _ => (recovery.tail == Tail::Torn).then_some(HoldCause::Torn),
+        };
         let in_doubt = ledger
             .state
             .entries
             .values()
-            .filter(|e| e.rec.state == EntryState::Began)
+            .filter(|e| match e.rec.state {
+                EntryState::Began => true,
+                EntryState::Rearmed => lost.is_some(),
+                _ => false,
+            })
             .map(|e| e.rec.begin.message.clone())
             .collect();
+        // The hold is the first append: it ends the log's own warning. It
+        // moves the run number past any that lost records could have used, so
+        // that a token from before can never match an attempt made after.
+        if let Some(cause) = lost {
+            let epoch = ledger.state.epoch.saturating_add(LOSS_STRIDE);
+            ledger.hold(cause, epoch)?;
+        }
         let epoch = ledger.state.epoch.checked_add(1).ok_or(LedgerError::Full)?;
         ledger.commit(Record::Open { epoch })?;
         Ok((ledger, Reopened { in_doubt, recovery }))
+    }
+
+    // ── Holds ───────────────────────────────────────────────────────────────
+
+    /// Takes a hold, durably.
+    fn hold(&mut self, cause: HoldCause, epoch: u64) -> Result<(), S> {
+        let record = Record::Hold {
+            cause,
+            set: true,
+            epoch,
+        };
+        // In memory first: if the log is full, the compaction that makes room
+        // writes a snapshot, and that snapshot must already carry the hold.
+        self.state.apply(record.clone()).map_err(refusal)?;
+        if self.state.switches.hold_in_memory {
+            return Ok(());
+        }
+        self.commit(record)
+    }
+
+    /// Why records may be missing, the worst cause first; `None` if nothing is
+    /// held.
+    pub fn held(&self) -> Option<HoldCause> {
+        self.state.held()
+    }
+
+    /// A person has checked what a torn write may have cost. A salvage hold
+    /// stays. **Never call this from a retry loop.**
+    pub fn clear_torn_hold(&mut self) -> Result<(), S> {
+        self.release(HoldCause::Torn, self.state.held_torn)
+    }
+
+    /// A person has checked everything a salvage may have cut. A torn hold
+    /// stays. **Never call this from a retry loop.**
+    pub fn clear_salvage_hold(&mut self) -> Result<(), S> {
+        self.release(HoldCause::Salvaged, self.state.held_salvaged)
+    }
+
+    fn release(&mut self, cause: HoldCause, held: bool) -> Result<(), S> {
+        self.usable()?;
+        if !held {
+            return Ok(());
+        }
+        let epoch = self.state.epoch;
+        // Unlike `hold`, nothing changes in memory until the log has it.
+        self.commit(Record::Hold {
+            cause,
+            set: false,
+            epoch,
+        })
     }
 
     // ── Plumbing ────────────────────────────────────────────────────────────
@@ -276,6 +349,11 @@ impl<S: RecordStore> Ledger<S> {
     /// durably: whoever began it is not the one asking now.
     pub fn delivered(&mut self, message: &Key) -> Result<Delivered, S> {
         self.usable()?;
+        let held = self.state.held().is_some();
+        let may_begin = |attempt| match held {
+            true => Delivered::Held,
+            false => Delivered::Begin { attempt },
+        };
         if let Some(entry) = self.state.entries.get(message) {
             return Ok(match entry.rec.state {
                 EntryState::Began => {
@@ -286,17 +364,15 @@ impl<S: RecordStore> Ledger<S> {
                 }
                 EntryState::InDoubt => Delivered::InDoubt,
                 EntryState::Awaiting => Delivered::Awaiting,
-                state => Delivered::Begin {
-                    attempt: match state {
-                        EntryState::Rearmed => entry.rec.begin.attempt.saturating_add(1),
-                        _ => 1,
-                    },
-                },
+                state => may_begin(match state {
+                    EntryState::Rearmed => entry.rec.begin.attempt.saturating_add(1),
+                    _ => 1,
+                }),
             });
         }
         match self.state.keys.completed(message) {
             Some(state) => Ok(Delivered::Ended(state)),
-            None => Ok(Delivered::Begin { attempt: 1 }),
+            None => Ok(may_begin(1)),
         }
     }
 
@@ -306,6 +382,9 @@ impl<S: RecordStore> Ledger<S> {
         self.usable()?;
         if b.meta.len() > usize::from(self.config.max_meta) {
             return Err(LedgerError::TooLarge);
+        }
+        if self.state.held().is_some() {
+            return Ok(Begun::Held);
         }
         let attempt = match self.state.entries.get(&b.message) {
             Some(e) => {
@@ -634,6 +713,16 @@ impl<S: RecordStore> Ledger<S> {
     fn compact_now(&mut self) -> Result<(), S> {
         let mut plan = Vec::new();
         plan.push(Step::Meta);
+        // Holds go before the entries: replaying one here must not move an
+        // entry that was re-armed since it was taken.
+        for (cause, held) in [
+            (HoldCause::Torn, self.state.held_torn),
+            (HoldCause::Salvaged, self.state.held_salvaged),
+        ] {
+            if held {
+                plan.push(Step::Hold(cause));
+            }
+        }
         plan.extend(self.state.entries.keys().cloned().map(Step::Entry));
         plan.extend((0..self.state.history.len()).map(Step::History));
         for (table, held) in [
@@ -709,6 +798,7 @@ impl Completed for idempotency_store::Table {
 /// One record of a snapshot, to be produced.
 enum Step {
     Meta,
+    Hold(HoldCause),
     Entry(Key),
     History(usize),
     Key(u8, Op),
@@ -732,6 +822,11 @@ impl<E, I: Iterator<Item = Step>> SnapshotSource<E> for Snapshot<'_, I> {
         let damaged = LogError::BadPosition;
         let record = match step {
             Step::Meta => Record::Meta {
+                epoch: self.state.epoch,
+            },
+            Step::Hold(cause) => Record::Hold {
+                cause,
+                set: true,
                 epoch: self.state.epoch,
             },
             Step::Entry(message) => {

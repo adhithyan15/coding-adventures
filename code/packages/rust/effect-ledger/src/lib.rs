@@ -89,7 +89,7 @@ pub use crate::types::*;
 
 // The vocabulary of the crates this one is built from, so that a consumer
 // needs only one import list.
-pub use idempotency_store::{Fingerprint, Key, Outcome, Retention};
+pub use idempotency_store::{Fingerprint, HoldCause, Key, Outcome, Retention};
 pub use mono_clock::Ticks;
 
 /// Compiles and runs the README's example with the documentation tests.

@@ -60,6 +60,11 @@ fn longest() -> Vec<Record> {
     };
     vec![
         Record::Open { epoch: 3 },
+        Record::Hold {
+            cause: idempotency_store::HoldCause::Salvaged,
+            set: true,
+            epoch: u64::MAX,
+        },
         Record::BeganCommit {
             message: key.clone(),
             attempt: u8::MAX,

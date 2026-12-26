@@ -271,9 +271,9 @@ fn damage_is_detected(switches: Switches, script: &[Act], at: (u16, u32, u8)) ->
     let opened = Mutant(switches).open(&mut medium, LIMITS, config(), clocks);
     match opened {
         Err(_) => true,
-        Ok((mut q, _)) => [*model, *before]
+        Ok((mut q, found)) => [*model, *before]
             .iter()
-            .any(|m| shows(&mut q, &m.reopened()) == Ok(true)),
+            .any(|m| shows(&mut q, &m.recovered(&found)) == Ok(true)),
     }
 }
 
@@ -299,7 +299,11 @@ fn dq_q6_damage_is_detected_not_applied() {
     };
     assert_eq!(q6(Switches::SOUND), Verdict::Pass);
     // Mutant: a damaged log is salvaged silently.
-    assert_ne!(q6(with(|s| s.salvage = true)), Verdict::Pass);
+    let silent = with(|s| {
+        s.salvage = true;
+        s.ignore_loss = true;
+    });
+    assert_ne!(q6(silent), Verdict::Pass);
 }
 
 // ── Properties without crashes ──────────────────────────────────────────────
@@ -352,7 +356,7 @@ fn survives_losing_the_last_record(switches: Switches, decide: bool) -> bool {
     medium.flip_bit(0, at as u32, 0);
     let clocks = Clocks::default();
     clocks.wall.set(Some(1_000));
-    let Ok((mut q, _)) = Mutant(switches).open(&mut medium, LIMITS, config(), clocks) else {
+    let Ok((q, _)) = Mutant(switches).open(&mut medium, LIMITS, config(), clocks) else {
         return true;
     };
     let still = q.get(&key(0)).map(|v| v.state);
@@ -370,4 +374,37 @@ fn dq_q21_losing_the_last_record_never_lets_an_attempt_run_again() {
         let mutant = with(|s| s.no_commit = true);
         assert!(!survives_losing_the_last_record(mutant, decide));
     }
+}
+
+// ── DQ-Q20: the hold ────────────────────────────────────────────────────────
+
+/// Salvages a damaged log, opens, then opens again: is it still held?
+fn held_after_a_second_open(switches: Switches) -> bool {
+    let mut medium = MemoryMedium::new(GEOMETRY);
+    let script = vec![begin(0, 0), ended(0), begin(1, 1)];
+    run(
+        &Mutant(switches),
+        &mut medium,
+        Model::default(),
+        &script,
+        &mut Invariants::default(),
+    );
+    let used = medium.segment(0).iter().rposition(|&b| b != 0xFF).unwrap();
+    medium.flip_bit(0, (used / 2) as u32, 0);
+    record_log::Log::open_salvage(&mut medium, LIMITS, &mut |_, _| {}).unwrap();
+    (0..2).all(|_| {
+        let clocks = Clocks::default();
+        clocks.wall.set(Some(1_000));
+        let (q, _) = Mutant(switches)
+            .open(&mut medium, LIMITS, config(), clocks)
+            .unwrap();
+        q.held() == Some(crate::HoldCause::Salvaged)
+    })
+}
+
+#[test]
+fn dq_q20_a_hold_lasts_until_a_person_clears_it() {
+    assert!(held_after_a_second_open(Switches::SOUND));
+    // Mutant: the hold is kept only in memory.
+    assert!(!held_after_a_second_open(with(|s| s.hold_in_memory = true)));
 }

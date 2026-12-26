@@ -157,6 +157,9 @@ pub enum Delivered {
     Awaiting,
     /// Already over: acknowledge the delivery and drop it.
     Ended(EntryState),
+    /// Records may have been lost, so an attempt cannot be told from a new
+    /// one. Nothing begins until a person clears the hold.
+    Held,
 }
 
 /// The answer to `begin`.
@@ -173,6 +176,8 @@ pub enum Begun {
     NotBeginnable(EntryState),
     /// The message is in use with another fingerprint.
     Conflict,
+    /// Records may have been lost; see [`crate::Ledger::held`].
+    Held,
 }
 
 /// The right to report on one attempt.
