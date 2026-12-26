@@ -1,0 +1,44 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "typescript/doc-shard",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "the Markdown documents registered in DOC_SHARD_PLANS, and the entries of each one's sibling .d/ directory",
+      "justification": "Reads a document to shard it, reads its shard entries to rebuild or check it, and reads an optional local rendered view to report it stale."
+    },
+    {
+      "category": "fs",
+      "action": "list",
+      "target": "the .d/ directory beside each document registered in DOC_SHARD_PLANS",
+      "justification": "Lists the shard directory without following links, so a linked, malformed or ignored entry is refused or reported instead of silently skipped."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "the .d/ directory and its shard entries beside a registered document, and that document's local rendered view",
+      "justification": "--shard creates the shard directory and each shard exclusively (fails if present, never follows a link); --unshard creates an absent local rendered view the same way."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "the local rendered view of a registered document, when it already exists as a real file",
+      "justification": "--unshard refreshes an existing local rendered view after checking it is a real file, because truncation follows a final link."
+    },
+    {
+      "category": "fs",
+      "action": "delete",
+      "target": "the entries of the .d/ directory beside a registered document",
+      "justification": "--shard removes the shards a document no longer produces before writing its new ones, so --check cannot find stale entries."
+    },
+    {
+      "category": "stdout",
+      "action": "write",
+      "target": "stdout and stderr, from the CLI only",
+      "justification": "The CLI reports what it sharded or rebuilt on stdout and every failed check on stderr. The library writes nothing; runDocShardCli takes its two output sinks as parameters."
+    }
+  ],
+  "justification": "Keeps registered Markdown documents as one file per entry. The library ACCEPTS these capabilities as an injected `DocShardFiles` port and never imports node:fs; it has no default backend. The real binding is a separate module (`./node` subpath, `nodeDocShardFiles`) that only the CLI (`./cli` subpath, the application boundary) wires, and the CLI narrows it per document with `scopeForPlan` to that document's file, its .d/ directory and the entries directly inside it, plus canonicalising the repository root and the document's parent. Documents are chosen only from the fixed DOC_SHARD_PLANS table, never from an argument. GENERATION GAP: the port is a hand-written interim bridge shaped after the D21 fs actions (read, list, create, write, delete); no-follow metadata (lstat), realpath and exclusive no-follow create are recorded taxonomy gaps. Replace it with the D21a generated fs capability when available. It performs no network, environment, clock, randomness, shell or subprocess access apart from the CLI reading its process arguments and writing standard output and error at its boundary."
+}

@@ -2717,13 +2717,6 @@
       "reference": "unfiled"
     },
     {
-      "key": "code/packages/typescript/human-language-data/tests/doc-shard.test.ts::JS3",
-      "count": 1,
-      "category": "tracked-follow-up",
-      "reason": "JS3 seed (CI-S16 phase 1): whole-module or global mocking API; inject the collaborator and pass a fake or spy (R2).",
-      "reference": "unfiled"
-    },
-    {
       "key": "code/packages/typescript/human-language-data/tests/figure-cli.test.ts::JS3",
       "count": 4,
       "category": "tracked-follow-up",

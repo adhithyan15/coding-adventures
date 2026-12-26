@@ -89,7 +89,7 @@ These came from the repository owner and are not open:
 
 | Item | Why |
 |---|---|
-| `doc-shard-cli` and its library | Repository-wide infrastructure: 34 of the 42 documents in `DOC_SHARD_PLANS` are outside the curriculum, and CLAUDE.md rule 12 tells every contributor to use it. Becomes its own package (Phase 1a). |
+| `doc-shard-cli` and its library | Repository-wide infrastructure: 120 of the 171 documents in `DOC_SHARD_PLANS` are outside the curriculum (34 of 42 when this was written; the table grew to 171 by 1a), and CLAUDE.md rule 12 tells every contributor to use it. Becomes its own package (Phase 1a). |
 | `paint-instructions`, `paint-vm`, `paint-vm-svg`, `pixel-container`, `test-bootstrap` | General packages the curriculum depends on. `paint-vm-svg` (with the other three inlined) and `test-bootstrap` are published from here, only after the Phase 1b validation campaign and the release gate. |
 | `_fonts/NotoSansTamil-Static.ttf`, `_fonts/NotoSansJP-Subset.ttf` and their OFL licence | Test inputs for `rust/font-subset`, `rust/pdf` and `rust/glyph-parser`. Move to a neutral fixtures path (Phase 1c). |
 | Releases of the books already published here (92) | Releases are immutable history. The new repository links to them. |
@@ -149,32 +149,123 @@ curriculum keeps working here throughout.
 
 ### 1a. `doc-shard` becomes its own package
 
-- Create `code/packages/typescript/doc-shard/` with `doc-shard.ts`,
-  `doc-shard-cli.ts`, `doc-shard-legacy.ts` and only the parts of
-  `constants.ts` and `manifest-path.ts` they use. Bring `doc-shard.test.ts`,
-  `shard-cli.test.ts` and any other test that exercises only this code.
-  Package name `@coding-adventures/doc-shard`, with `BUILD`, `BUILD_windows`,
-  `README.md`, sharded `CHANGELOG.d/`, and a `required_capabilities.json`
-  (it reads and writes repository files).
-- Literate-programming and capability rules apply (CLAUDE.md rules 14, 17):
-  the CLI is the application boundary that injects file access. The library
-  takes it as a parameter.
-- `DOC_SHARD_PLANS` moves with it, including the eight curriculum plans for
-  now. They are removed in Phase 4.
-- `human-language-data` and `script-ductus` depend on `doc-shard` through a
-  `file:` link, like any other sibling. `human-language-data` keeps
-  re-exporting what its own code imports, so its public API does not change.
-- `ci.yml` "Verify sharded documents rebuild" builds and runs the new
-  package.
-- Move the `doc_shard_globs` and `tracked_doc_monoliths` guards out of the
-  books workflow into an ungated job in `ci.yml`. `doc-shard.test.ts` keeps
-  pinning both lists against `DOC_SHARD_PLANS`, now at their new location.
-- Update CLAUDE.md rule 12, the `.gitignore` comment, and add one lesson
-  recording the move.
+1a is a move, not a copy. Two copies of `DOC_SHARD_PLANS` would drift,
+because new packages register their changelogs in it often, and a
+differential test between two drifting lists measures the drift, not the
+code. So the old copy is deleted in the same pull request that creates the
+package, and the comparison between old and new is made once, in that pull
+request, on every registered document (see Evidence).
 
-Evidence: the shard check passes from the new package; deleting one shard of a
-non-curriculum document fails the moved guard (negative control); a PR that
-touches no curriculum path still runs the guard.
+It lands as two pull requests.
+
+**1a-i. Create the package and switch every caller to it.**
+
+- Create `code/packages/typescript/doc-shard/`, package
+  `@coding-adventures/doc-shard`, with `BUILD`, `BUILD_windows`,
+  `README.md`, sharded `CHANGELOG.d/` and `required_capabilities.json`. Bring
+  `doc-shard.ts`, `doc-shard-cli.ts`, `doc-shard-legacy.ts`,
+  `DOC_SHARD_PLANS`, the backlog-id helpers, and the two helpers they use
+  from `constants.ts` (`reportableFilename`, `stripControlCharacters`) and
+  `manifest-path.ts` (`assertRelativeManifestPath`). The curriculum keeps its
+  own copies of those helpers, which its other code uses.
+- **File access is injected** (CLAUDE.md rules 16-19). The library takes a
+  `DocShardFiles` port as a parameter and never imports `node:fs`. The port
+  is a hand-written interim bridge, because the TypeScript capability
+  generator (D21a) does not yet emit write, list, create or delete
+  interfaces. Each method names the D21 `fs` action it maps to, and the ones
+  with no action (no-follow `lstat`, `realpath`, exclusive create) are
+  recorded as generation gaps, as `forme-deploy-runner-fs-adapter` does. The
+  only module that imports `node:fs` is `src/node-files.ts`, exported as the
+  `./node` subpath. The CLI is the application boundary that passes it in.
+  Standard streams and `process.argv` are also passed in, so the CLI
+  function itself is testable without touching the process.
+- **Tests use `@coding-adventures/test-bootstrap`**, not vitest: no new
+  manifest may declare vitest (`vitest_legacy_policy.py`). The existing
+  `doc-shard.test.ts` and its CLI tests move with the code. They bind the
+  real port once at the top of the file, and a recording fake port checks
+  that nothing outside the document's own path and `.d/` directory is
+  touched. The monkey-patching allowlist entry for the old test file is
+  removed, and the new file has no findings.
+- `human-language-data` depends on `doc-shard` through `file:`. Its
+  `src/doc-shard-cli.ts` becomes a thin wrapper that keeps the three names
+  its corpus tests import (`DOC_SHARD_PLANS`, `defaultRepoRoot`,
+  `unshardDocContents(root, plan)`) and binds the real port. Its
+  `shard:docs`, `unshard:docs`, `check:doc-shards` and `backlog:id` scripts
+  run the new package's CLI. `script-ductus`'s scripts, `ci.yml` "Verify
+  sharded documents rebuild", `verify-human-languages.sh` and the
+  `.gitignore` comment point at the new package.
+- The package registers itself with the repository: build-tool
+  `sync-boundary`, the TypeScript portability census, and the
+  `human-language-corpus` gate in `ci-gates.json` (its tests read the
+  curriculum's 51 registered documents).
+
+**1a-ii. Move the guards.** Move the `doc_shard_globs` and
+`tracked_doc_monoliths` guards out of the books workflow into an ungated job
+in `ci.yml`. `doc-shard.test.ts` keeps pinning both lists against
+`DOC_SHARD_PLANS`, now at their new location. Update CLAUDE.md rule 12 and
+add one lesson recording the move.
+
+Evidence:
+
+- 1a-i: for every registered document, the old and new CLIs give identical
+  `--check` results and identical `--unshard` output, byte for byte, and
+  `--shard` writes the same files. The comparison is run against the
+  pre-move commit and recorded in the pull request.
+- 1a-i: the package's own tests pass on Linux, macOS and Windows, and the
+  shard check passes from the new package in CI.
+- 1a-ii: deleting one shard of a non-curriculum document fails the moved
+  guard (negative control), and a PR that touches no curriculum path still
+  runs the guard.
+
+**Found at 1a-i.** The old-vs-new comparison ran against the pre-move CLI
+built from `human-language-data` at `1e4dc8a153`, placed at the same depth so
+it found the same repository root. All 195 cases matched in exit code,
+standard output and error message (stack frames differ only in file paths and
+line numbers):
+
+- `--check` of everything and of each of the 171 documents, an unregistered
+  path, a `../` path, no arguments and an unknown flag.
+- `--unshard` of each document: the same 171 files, byte for byte.
+- `--shard` of each rendered document: the same outcome and the same
+  resulting `.d/` tree (by a digest over names and bytes) for all 171.
+- `--backlog-id` for five subjects, including an empty one and a non-ASCII
+  one.
+- Twelve faults injected into the checkout: a stale rendered view, a
+  malformed name, a wrong digest, a second section in one shard, a
+  symbolically linked shard, a `.d/` that is itself a link, a missing
+  `_meta.md`, an empty shard, a non-Markdown file, a wrong backlog id, a
+  repeated rank and a subdirectory.
+
+What it showed beyond equality, all of it true of the old code too:
+
+- `--unshard` then `--shard` is not the identity for 90 of the 171
+  documents. A fresh shard numbers entries in steps of ten, so hand-picked
+  ranks are renamed. No shard body changes, and every one of the 90 renders
+  back to the same bytes. 78 are an exact identity, and the 3 with
+  grandfathered legacy fragments refuse to reshard, by design.
+- A subdirectory inside a `.d/` is ignored silently; `--check` exits 0. A
+  stray non-Markdown file is reported. 1b decides whether a subdirectory
+  should be refused too.
+- A repeated rank passes, and should: two branches may add the same rank,
+  and the slug and digest keep the names distinct.
+- Malformed shards are reported by an uncaught exception, with Node's source
+  excerpt and stack, not a one-line message. The exit code (1) is right. 1b
+  should make the CLI print the message alone.
+
+**Done at 1a-ii.** Rather than moving the two hand-kept lists, the guard step
+in `ci.yml`'s contracts job (no `if:`) reads them from
+`doc-shard-cli --list append-only-globs` and `--list render-targets`, which
+derive them from `DOC_SHARD_PLANS`. Before the books workflow's copies were
+deleted, the derived lists were compared with them: identical, 147 globs and
+171 paths. Exercised with git plumbing, without touching the working tree:
+a clean pull request passes; one deleting an append-only shard fails and names
+it; one deleting a mutable planning owner passes, as it should; a tracked root
+`CHANGELOG.md` fails; and an empty list fails instead of passing vacuously.
+Moving the guard also showed that three registered documents had no
+`.gitignore` line (`storage-leveldb-read-write`, `storage-lsm-run-store`,
+`dom-core`). They have one now, and every plan is pinned with
+`git check-ignore`. CLAUDE.md rule 12 names the package. One lesson records
+why the lists are generated.
 
 ### 1b. Validate exhaustively, then publish through the release gate
 
@@ -231,12 +322,13 @@ just not released on their own unless someone needs them directly.
 and turns headings into file names, so it is an untrusted-input surface that
 writes files:
 
-- *Corpus round trip.* For every document in `DOC_SHARD_PLANS` (42 today),
+- *Corpus round trip.* For every document in `DOC_SHARD_PLANS` (171 at 1a),
   sharding then rendering reproduces the document byte for byte, and
-  `--unshard` then `--shard` is the identity.
-- *Differential.* While the old in-package copy still exists in the
-  curriculum package, both copies produce identical output on all 42
-  documents and on the generated inputs below.
+  `--unshard` then `--shard` keeps every shard body and renders back to the
+  same bytes (it may rename hand-picked ranks; see "Found at 1a-i").
+- *Differential.* The old in-package copy is deleted at 1a-i, so this is the
+  one-time comparison made there on every registered document, repeated for
+  the generated inputs below against the pre-move commit's code.
 - *Property tests* over generated documents: headings at every level, fenced
   and indented code containing `#`, front matter, CRLF and mixed line
   endings, BOM, trailing whitespace and missing final newline, combining
@@ -248,7 +340,7 @@ writes files:
   space, and must never exceed the file-name length limit. Two headings must
   never map to names that collide on a case-insensitive file system.
 - *Negative controls* for every check the CLI makes: a deleted shard, a
-  repeated rank, a re-tracked aggregate, a stale aggregate, a wrong heading
+  malformed or misdigested name, a re-tracked aggregate, a stale aggregate, a wrong heading
   level, and a shard that does not start with its declared heading. Each
   must fail, and the test proves it does.
 - *Capabilities* (CLAUDE.md rules 17-19). The library takes file access as an
@@ -393,8 +485,8 @@ widens, so `main` in the new repository is rebuilt on top of each new
 | Stage | Paths | Status |
 |---|---|---|
 | 1. TeX sources | `code/learning/human-languages/*.tex` (every `.tex` file has only ever lived there) | Done 2026-12-26: 12,452 files, 1,290 commits, tree identical to `main` at `2dbdc523d6`. Does not compile. |
-| 2. What the books need to compile | the rest of `code/learning/human-languages/` (fonts, figures, `_shared/`, data), the book scripts, `human-language-data`, `script-ductus`, and the sibling packages | Not started. Ends when every book compiles in the new repository. |
-| 3. Everything else in "Moves to the new repository" | specs, lessons, `language-ladder`, workflows | Not started. |
+| 2. What the books need to compile | the rest of `code/learning/human-languages/` (fonts, figures, `_shared/`, data), the book scripts, `human-language-data`, `script-ductus`, and the sibling packages | Done 2026-12-26: 315,614 files, 2,305 commits, tree identical to `main` at `2dbdc523d6`. All 23 books compile there under `check-book-compile.sh --strict`. |
+| 3. Everything else in "Moves to the new repository" | specs, lessons, `language-ladder` (with its history as `script-writing-visualizer`), `retire-language-ladder.yml` | Done 2026-12-26: 316,208 files, 2,367 commits, tree identical to `main` at `1e4dc8a153`. Nothing the books compile from changed since stage 2. |
 
 Decisions made at stage 1 that later stages keep:
 
@@ -409,6 +501,36 @@ Decisions made at stage 1 that later stages keep:
   publishes in the new repository until it is ported deliberately.
 - **Verification.** `git ls-tree -r` of the imported paths at both `main`s
   must be identical (paths, modes and blob IDs).
+
+Found at stage 2:
+
+- **The books need Ubuntu 26.04 with TeX Live 2025.** That is what CI's
+  `ubuntu-latest` runs. TeX Live 2023, on Ubuntu 24.04, fails in fontspec on
+  the books' font set-up (`The font "lmmonolt10-bold.otf" cannot be found`).
+  When the books workflow is ported (Phase 2), it must not pin an older
+  runner image.
+- **The compile sandbox needs user namespaces.** `book_native_sandbox.py`
+  runs XeLaTeX and rsvg-convert inside bubblewrap with a fresh `/proc`. A
+  `chroot` cannot do that. A runner, or a local root for another Ubuntu
+  release, must be entered in a way that keeps user namespaces and the real
+  `/proc` visible.
+- **Stage 2 also copies the sibling packages and `tsconfig.base.json`.**
+  `human-language-data` builds against `test-bootstrap`, `pixel-container`,
+  `paint-instructions`, `paint-vm` and `paint-vm-svg` through `file:`
+  dependencies. They are copies, not the published packages Phase 1b
+  validates, and are replaced by those packages before cutover.
+
+Found at stage 3:
+
+- **`language-ladder` was renamed.** It was `script-writing-visualizer`
+  until coding-adventures#8882, so stage 3 imports both paths. The rename
+  check (`git log -M --diff-filter=R` over the whole history, with
+  `diff.renameLimit` raised so detection is exhaustive) found no other
+  imported path with an earlier name.
+- **Lessons are chosen by subject, not by keyword.** 206 lessons mention the
+  curriculum; the 125 imported are those only about it. The other 81 teach
+  something general and stay here (see "Stays here"). No lesson added after
+  the list was made is curriculum-only.
 
 ### Initial import, with history
 
@@ -529,7 +651,9 @@ Delete:
 - `.github/workflows/human-languages-books.yml`,
   `human-languages-books-macos.yml`, `human-language-data-macos-full.yml`,
   `retire-language-ladder.yml` (its one-off job already ran).
-- The curriculum entries in `DOC_SHARD_PLANS` (eight) and the matching guard
+- The curriculum entries in `DOC_SHARD_PLANS` (51 at 1a: the 48 under
+  `code/learning/human-languages/` plus the `human-language-data`,
+  `script-ductus` and `language-ladder` changelogs) and the matching guard
   globs and `.gitignore` lines.
 - `ci.yml`: `LEAN_SPARSE_PATTERNS` and every use of it; the
   `run_human_language_corpus` output; the mojibake step for the corpus; the
@@ -603,6 +727,7 @@ Evidence:
    deployed. Moving it keeps its history next to the data. Leaving it out
    makes the new repository smaller. Recommendation: move it, and delete it
    there later if it is not revived.
+   Copied at stage 3 on that recommendation. It can still be deleted there.
 4. Should `tsconfig.base.json` be copied into the new repository
    (recommended) or published?
 5. ~~F8 and first-party dependencies.~~ Decided: inline at publish time

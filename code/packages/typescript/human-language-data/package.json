@@ -30,10 +30,10 @@
     "shard": "node dist/shard-cli.js --shard",
     "unshard": "node dist/shard-cli.js --unshard",
     "check:shards": "node dist/shard-cli.js --check",
-    "shard:docs": "node dist/doc-shard-cli.js --shard",
-    "unshard:docs": "node dist/doc-shard-cli.js --unshard",
-    "check:doc-shards": "node dist/doc-shard-cli.js --check",
-    "backlog:id": "node dist/doc-shard-cli.js --backlog-id",
+    "shard:docs": "node ../doc-shard/dist/cli.js --shard",
+    "unshard:docs": "node ../doc-shard/dist/cli.js --unshard",
+    "check:doc-shards": "node ../doc-shard/dist/cli.js --check",
+    "backlog:id": "node ../doc-shard/dist/cli.js --backlog-id",
     "generate:script-owner-evidence": "node dist/script-owner-evidence-cli.js --write",
     "generate:root-slug-splits": "node dist/root-slug-splits-cli.js --write",
     "check:script-owner-evidence": "node dist/script-owner-evidence-cli.js --check",
@@ -51,6 +51,7 @@
   "license": "MIT",
   "author": "Adhithya Rajasekaran",
   "dependencies": {
+    "@coding-adventures/doc-shard": "file:../doc-shard",
     "@coding-adventures/paint-instructions": "file:../paint-instructions",
     "@coding-adventures/paint-vm-svg": "file:../paint-vm-svg"
   },

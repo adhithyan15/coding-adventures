@@ -678,6 +678,7 @@
       "scope": "step",
       "description": "Build jobs check out without the ~740 MB human-languages corpus; this gate restores it when a package that reads the corpus is built. Full builds always restore it.",
       "packages": [
+        "typescript/doc-shard",
         "typescript/human-language-data",
         "typescript/programs/language-ladder",
         "typescript/script-ductus"

@@ -46,7 +46,8 @@
     append to a shared CHANGELOG.md, because a single append point makes every
     concurrent PR conflict. New packages start sharded. Before adding an entry
     to a package that still has a monolithic CHANGELOG.md, shard it first with
-    the repository's `doc-shard-cli` (byte-exact, its own commit), and do not
+    the repository's `doc-shard-cli` (`code/packages/typescript/doc-shard`:
+    `npm run shard:docs -- <path>`; byte-exact, its own commit), and do not
     commit the rendered CHANGELOG.md view. Pick a shard's rank at push time
     and check for repeated ranks after a rebase. See the
     [changelog sharding lesson](lessons.d/a-package-changelog-must-be-sharded-into-changelog-d-before-you-add.md).

@@ -33,6 +33,7 @@ function fixture(): { root: string; packageDir: string; bin: string; marker: str
   const packages = join(root, "packages");
   const packageDir = join(packages, "human-language-data");
   for (const name of [
+    "doc-shard",
     "pixel-container",
     "paint-instructions",
     "paint-vm",

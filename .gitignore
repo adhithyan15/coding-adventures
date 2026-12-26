@@ -120,7 +120,7 @@ build_output.txt
 # recreates the merge hot spots that sharding exists to remove.
 #
 # This list must hold one line per entry in `DOC_SHARD_PLANS`
-# (code/packages/typescript/human-language-data/src/doc-shard-cli.ts). An
+# (code/packages/typescript/doc-shard/src/plans.ts). An
 # untracked-but-unignored aggregate is not safe merely because it is currently
 # absent: `git add -A` puts it straight back, and the hot spot returns with it.
 /code/learning/human-languages/BACKLOG.md
@@ -291,6 +291,11 @@ build_output.txt
 /code/packages/typescript/forme-plugin-host/CHANGELOG.md
 /code/packages/rust/jit-loader-macos/CHANGELOG.md
 /code/packages/rust/twig-aot/CHANGELOG.md
+# These three had plans but no line here (found at REPO01 1a-ii, now pinned by
+# doc-shard.test.ts through `git check-ignore`, which also sees nested files).
+/code/packages/go/storage-leveldb-read-write/CHANGELOG.md
+/code/packages/go/storage-lsm-run-store/CHANGELOG.md
+/code/packages/rust/dom-core/CHANGELOG.md
 # The monorepo changelog. `CHANGELOG.d/_meta.md` at the repository root is now
 # its entry point, the same rule the repo standard already applies to packages.
 /CHANGELOG.md

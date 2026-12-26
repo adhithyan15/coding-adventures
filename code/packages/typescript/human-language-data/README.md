@@ -161,7 +161,10 @@ only its inventory owner, declaration, and evidence file; whole-script digests
 and shared expected-count tables are no longer part of normal authoring.
 
 Shared Markdown documents use `<document>.d/` and one strict, locale-free
-filename grammar. `_meta.md` is the only metadata shard. Every section shard is
+filename grammar. The tool that enforces it is now its own package,
+[`@coding-adventures/doc-shard`](../doc-shard/README.md) (REPO01 1a); this
+package's `shard:docs`, `unshard:docs`, `check:doc-shards` and `backlog:id`
+scripts run its CLI. `_meta.md` is the only metadata shard. Every section shard is
 `RRRRR-SLUG-dddddddd.md`: a positive five-digit rank, one or more uppercase
 ASCII letter/digit slug components separated by single hyphens, and the first
 eight lowercase hexadecimal digits of SHA-256 over the raw heading line. Two
@@ -179,7 +182,7 @@ instead of a track-wide aggregate.
 
 Eighty-five append-only history fragments predate that grammar. Their exact
 document path, basename, and full-content SHA-256 are pinned in
-`src/doc-shard-legacy.ts`; they render in place exactly once. The compatibility
+`../doc-shard/src/legacy.ts`; they render in place exactly once. The compatibility
 set is closed: an unknown legacy-shaped addition or any edit to a grandfathered
 body fails the check. Do not rename or reshard those files. Append a strict
 rank/slug/digest fragment instead.

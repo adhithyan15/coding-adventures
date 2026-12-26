@@ -26,7 +26,7 @@ sha256(subject.normalize("NFC").trim()).hex.slice(0, 8)
 
 where `subject` is everything after the em-dash separator ` — `, backticks and
 punctuation included. `backlogIdForSubject()` in
-`code/packages/typescript/human-language-data/src/doc-shard-cli.ts` is the
+`code/packages/typescript/doc-shard/src/backlog.ts` is the
 definition; the check recomputes it and compares, so a hand-invented suffix
 fails with `backlog id 'X' must be 'Y' for subject '...'`.
 
