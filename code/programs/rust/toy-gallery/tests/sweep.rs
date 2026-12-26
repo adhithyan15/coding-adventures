@@ -114,7 +114,7 @@ fn loose_files_archives_and_twins_are_checked_and_counted() {
     assert!(passed, "{out}");
     // a, b (with its twin check), one member of each archive.
     assert!(
-        out.ends_with("files=4 ignored=3 checks=13 unexpected=0 known=0 unread=0 missing=0 stale=0 result=pass\n"),
+        out.ends_with("files=4 ignored=3 checks=13 unexpected=0 known=0 rejected=0 unread=0 missing=0 stale=0 result=pass\n"),
         "{out}"
     );
     assert!(out.contains("gif.frames=1\t4\tcorpus other"), "{out}");
@@ -201,13 +201,23 @@ impl Setup {
 /// large members are only counted.
 #[test]
 fn a_picture_in_an_archive_over_the_limit_fails_the_run() {
-    let files: &[(&str, &[u8])] = &[("A.GIF", &[7; 500]), ("notes.psd", &[7; 500])];
+    // Too large to inflate, so the name is all there is to go by. Every
+    // spelling a picture is commonly saved under must count, in any case.
+    let pictures = ["a.jpg", "b.JPEG", "c.jpe", "d.JFIF", "e.GIF", "f.png"];
+    for name in pictures {
+        let files: &[(&str, &[u8])] = &[(name, &[7; 500])];
+        let mut setup = Setup::new(&[("c/z.zip", zip_of(files))]);
+        setup.limits.max_input_bytes = 10;
+        let (passed, out) = setup.run("c/z.zip\n");
+        assert!(!passed && out.contains("unread=1"), "{name}: {out}");
+        assert!(out.contains("larger than the input limit\tFAIL"), "{out}");
+    }
+    let files: &[(&str, &[u8])] = &[("notes.psd", &[7; 500]), ("jpe", &[7; 500])];
     let mut setup = Setup::new(&[("c/z.zip", zip_of(files))]);
     setup.limits.max_input_bytes = 10;
-    let (passed, out) = setup.run("c/z.zip\n");
-    assert!(!passed && out.contains("files=0 ignored=1"), "{out}");
-    assert!(out.contains("unread=1"), "{out}");
-    assert!(out.contains("larger than the input limit\tFAIL"), "{out}");
+    let (_, out) = setup.run("c/z.zip\n");
+    assert!(out.contains("files=0 ignored=2"), "{out}");
+    assert!(out.contains("unread=0"), "{out}");
 }
 
 #[test]
@@ -472,7 +482,8 @@ fn a_fetched_file_the_reference_calls_damaged_is_not_a_broken_reference() {
     let setup = Setup::new(&[("c/a.gif", gif(2, 2, 200))]);
     let damaged = Fixed::new(|| Err(image_oracle::Refusal::new("damaged")));
     for (codec, passes, expected) in [
-        (&damaged, true, "unexpected=0"),
+        // Passing, but counted.
+        (&damaged, true, "unexpected=0 known=0 rejected=1 "),
         (
             &setup.codec,
             false,

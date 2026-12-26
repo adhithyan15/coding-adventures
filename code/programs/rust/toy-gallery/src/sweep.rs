@@ -19,6 +19,11 @@
 //! names the file. Lines hold names, digests, sizes, keys and verdicts, never
 //! file content, because some corpora may not be redistributed.
 //!
+//! A `rejected` verdict (damaged or over-limit input, refused or flagged) is a
+//! pass, and prints no line of its own. The summary counts them, so that a
+//! decoder which starts refusing sound files of unknown validity changes a
+//! number somebody can see.
+//!
 //! A run also counts the structures it saw. With `--require` it fails when a
 //! listed structure was in none of the files, so a corpus that quietly stops
 //! holding, say, progressive JPEGs cannot keep passing.
@@ -30,7 +35,9 @@ use coding_adventures_sha256::sha256_hex;
 use gallery_corpus::archive::{for_each_window_member, for_each_zip_member, ArchiveLimits, Member};
 use gallery_corpus::structure::{inspect, Structure};
 use gallery_corpus::{read_bounded, ByteStore, Manifest, ManifestLimits, MemoryStore, Validity};
-use image_oracle::{check_case, CheckKind, CodecUnderTest, KnownList, ReferenceDecoder, RunLimits};
+use image_oracle::{
+    check_case, CheckKind, CodecUnderTest, KnownList, ReferenceDecoder, RunLimits, Verdict,
+};
 
 /// Maximums of one sweep.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -115,10 +122,11 @@ pub fn case_id(name: &str) -> String {
     format!("{tail}_{}", digest.get(..8).unwrap_or_default())
 }
 
-/// Whether a name ends like a picture of a format the sweep reads.
+/// Whether a name ends like a picture of a format the sweep reads. `.jpe` and
+/// `.jfif` are older spellings of `.jpg`.
 fn picture_name(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
-    [".jpg", ".jpeg", ".gif", ".png"]
+    [".jpg", ".jpeg", ".jpe", ".jfif", ".gif", ".png"]
         .iter()
         .any(|suffix| lower.ends_with(suffix))
 }
@@ -130,6 +138,7 @@ struct Totals {
     checks: usize,
     unexpected: usize,
     known: usize,
+    rejected: usize,
     broken: usize,
     failed: BTreeSet<(String, CheckKind)>,
     // key -> (files, corpora)
@@ -234,6 +243,9 @@ impl Sweep<'_> {
         for outcome in outcomes {
             totals.checks = totals.checks.saturating_add(1);
             if !outcome.verdict.is_failure() {
+                if outcome.verdict == Verdict::Rejected {
+                    totals.rejected = totals.rejected.saturating_add(1);
+                }
                 continue;
             }
             totals.failed.insert((outcome.case.clone(), outcome.check));
@@ -405,12 +417,13 @@ impl Sweep<'_> {
             && stale == 0;
         writeln!(
             out,
-            "files={} ignored={} checks={} unexpected={} known={} unread={} missing={missing} stale={stale} result={}",
+            "files={} ignored={} checks={} unexpected={} known={} rejected={} unread={} missing={missing} stale={stale} result={}",
             totals.files,
             totals.ignored,
             totals.checks,
             totals.unexpected,
             totals.known,
+            totals.rejected,
             totals.broken,
             if passed { "pass" } else { "FAIL" }
         )?;

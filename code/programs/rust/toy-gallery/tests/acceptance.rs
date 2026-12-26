@@ -90,9 +90,5 @@ fn the_committed_corpus_is_clean_and_dropping_the_damage_flag_is_not() {
     assert!(failed
         .iter()
         .all(|&(_, check, verdict)| check == CheckKind::Prefix && verdict == Verdict::FalseAccept));
-    assert!(failed.contains(&(
-        "jpeg-444-r0-33x29",
-        CheckKind::Prefix,
-        Verdict::FalseAccept
-    )));
+    assert!(failed.contains(&("jpeg-444-r0-33x29", CheckKind::Prefix, Verdict::FalseAccept)));
 }
