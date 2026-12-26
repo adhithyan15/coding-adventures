@@ -79,7 +79,7 @@ Typed text (never formatted output) can still hold a serial number that is
 under no serial or unknown key and is short or mostly letters, or (in a command
 list) split by commas; a copy from the middle of a serial; or a copy in
 lookalike characters other than full-width, mathematical, superscript,
-subscript, segmented and enclosed forms. Without an ID, a serial written in
+subscript (letters and digits), segmented and enclosed forms. Without an ID, a serial written in
 other numerals (CJK `四八二`, for one) or all letters is not recognised. Treat typed text as private.
 
 An identity is a **claim** by the device. Do not authorize anything by it.

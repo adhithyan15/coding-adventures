@@ -123,9 +123,11 @@ its product name, so redaction must not rely on the key.
 only counts, presence, USB vendor and product numbers, the port and the mode.
 
 **Canonical form** is letters and digits only, upper case, with full-width,
-mathematical, superscript, subscript, segmented and enclosed (circled,
+mathematical, superscript and subscript (letters and digits, and the ordinal
+signs), segmented and enclosed (circled,
 parenthesized, squared, dingbat) letters and digits made plain first (an
-enclosed two-digit number stays one numeric character). Punctuation is never made plain: pairs are separated
+enclosed two-digit number stays one numeric character). `plain_form(text)`
+gives a caller the same folding. Punctuation is never made plain: pairs are separated
 only by the ASCII `:` and `;` of the text as sent. A serial key is one
 whose canonical form contains `SERIAL` or is `SN`, `SER`, `SERN`, `SERNUM`,
 `SERNO`, `CSN` or `USN`. The first non-empty value under one goes into `serial`
