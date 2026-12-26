@@ -1,0 +1,14 @@
+[package]
+name = "mosaic-a11y-check"
+version = "0.1.0"
+edition = "2021"
+description = "Accessibility checker v0 and reader transcript over the Mosaic semantic tree (UI96 section 5.7)"
+license = "MIT"
+
+# It reads the tree and nothing else.
+[dependencies]
+mosaic-semantics = { path = "../mosaic-semantics" }
+
+[dev-dependencies]
+# In-repo property, fuzz and allocation harness (no third-party code).
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }

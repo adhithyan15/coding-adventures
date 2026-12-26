@@ -258,6 +258,7 @@ members = [
     "mosaic-ios-project",
     "mosaic-semantics",
     "mosaic-kit",
+    "mosaic-a11y-check",
     "html-lexer",
     "html-parser",
     "html-tree-builder",

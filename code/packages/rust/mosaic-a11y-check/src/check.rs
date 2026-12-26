@@ -1,0 +1,174 @@
+//! # The checker, version 0 (UI96 section 15, brick 7)
+//!
+//! | Problem | Meaning |
+//! |---|---|
+//! | [`Problem::Unnamed`] | an element that can be operated, or an image that carries meaning, with no name, or whose `labelled-by` target is gone |
+//! | [`Problem::RoleActionMismatch`] | offers `invoke` on a role that is not invoked |
+//! | [`Problem::NotInvokable`] | a button or link that offers no `invoke` |
+//! | [`Problem::NotFocusable`] | an enabled, operable element that does not offer `focus` |
+//! | [`Problem::MissingFromFocusOrder`] | should be reached by Tab and is not |
+//! | [`Problem::ExtraInFocusOrder`] | reached by Tab and should not be: hidden, disabled, gone or not focusable |
+//! | [`Problem::RepeatedInFocusOrder`] | reached twice in one cycle |
+//! | [`Problem::WrongFocusOrder`] | the right elements, in the wrong order |
+//! | [`Problem::FocusOrderTooLong`] | more entries than the tree has nodes |
+//!
+//! The roles themselves cannot be invalid: they are a closed enum. What can be
+//! wrong is a role that says one thing while the actions say another.
+//!
+//! ## Why the focus order is an argument
+//!
+//! The checker works out the expected order itself and compares it with the
+//! order the host reports. If it computed both, it would be checking itself.
+//!
+//! ## Not in version 0
+//!
+//! Keyboard traps and modals, live regions, contrast, text scale, motion and
+//! per-platform role mappings (brick A4).
+
+use std::collections::BTreeSet;
+
+use mosaic_semantics::{ActionKind, Node, NodeId, Role, SemanticTree};
+
+use crate::visible::{expected_focus_order, visible};
+
+/// What is wrong. Closed, and carries no text from the tree.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Problem {
+    /// No accessible name.
+    Unnamed,
+    /// The role and the actions disagree.
+    RoleActionMismatch,
+    /// A button or link that cannot be pressed.
+    NotInvokable,
+    /// Operable, and not focusable.
+    NotFocusable,
+    /// Not reached by Tab.
+    MissingFromFocusOrder,
+    /// Reached by Tab, and must not be.
+    ExtraInFocusOrder,
+    /// Reached more than once.
+    RepeatedInFocusOrder,
+    /// Out of order.
+    WrongFocusOrder,
+    /// The reported order is longer than the tree.
+    FocusOrderTooLong,
+}
+
+/// One problem and the element it is about. `FocusOrderTooLong` is about no
+/// element in particular, so `id` is `None` there and only there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Finding {
+    /// The element.
+    pub id: Option<NodeId>,
+    /// What is wrong.
+    pub problem: Problem,
+}
+
+/// Roles a person operates, so each must have a name.
+fn is_interactive(role: Role) -> bool {
+    matches!(
+        role,
+        Role::Button
+            | Role::Link
+            | Role::TextField
+            | Role::Checkbox
+            | Role::Radio
+            | Role::Switch
+            | Role::Slider
+    )
+}
+
+/// Actions that change something or start something. `focus` and
+/// `scroll-into-view` only move attention.
+fn is_operable(node: &Node) -> bool {
+    node.actions()
+        .any(|(kind, _)| !matches!(kind, ActionKind::Focus | ActionKind::ScrollIntoView))
+}
+
+fn check_node(tree: &SemanticTree, id: NodeId, node: &Node, out: &mut Vec<Finding>) {
+    let mut report = |problem| {
+        out.push(Finding {
+            id: Some(id),
+            problem,
+        })
+    };
+    let role = node.role();
+    let needs_name =
+        is_interactive(role) || is_operable(node) || matches!(role, Role::Image | Role::Dialog);
+    // A dangling or unnamed label resolves to an error; a nameless container
+    // to `None`.
+    if needs_name && !matches!(tree.resolve_name(id), Ok(Some(_))) {
+        report(Problem::Unnamed);
+    }
+    let invokable = matches!(role, Role::Button | Role::Link);
+    let offers_invoke = node.risk(ActionKind::Invoke).is_some();
+    if offers_invoke && !invokable {
+        report(Problem::RoleActionMismatch);
+    }
+    if invokable && !offers_invoke {
+        report(Problem::NotInvokable);
+    }
+    let operable = is_operable(node) || is_interactive(role);
+    if operable && !node.states().disabled && node.risk(ActionKind::Focus).is_none() {
+        report(Problem::NotFocusable);
+    }
+}
+
+/// Compare the order a host walks with the order it should walk.
+fn check_order(tree: &SemanticTree, observed: &[NodeId], out: &mut Vec<Finding>) {
+    // Bounds the work and the report however long the slice is (CWE-770).
+    if observed.len() > tree.len() {
+        out.push(Finding {
+            id: None,
+            problem: Problem::FocusOrderTooLong,
+        });
+        return;
+    }
+    let expected = expected_focus_order(tree);
+    let wanted: BTreeSet<NodeId> = expected.iter().copied().collect();
+    let mut seen = BTreeSet::new();
+    let mut report = |id, problem| {
+        out.push(Finding {
+            id: Some(id),
+            problem,
+        })
+    };
+    let mut clean = true;
+    for &id in observed {
+        if !seen.insert(id) {
+            report(id, Problem::RepeatedInFocusOrder);
+            clean = false;
+        } else if !wanted.contains(&id) {
+            report(id, Problem::ExtraInFocusOrder);
+            clean = false;
+        }
+    }
+    for &id in &expected {
+        if !seen.contains(&id) {
+            report(id, Problem::MissingFromFocusOrder);
+            clean = false;
+        }
+    }
+    // Same members, once each: any difference left is the order.
+    if clean {
+        if let Some((&id, _)) = observed.iter().zip(&expected).find(|(a, b)| a != b) {
+            report(id, Problem::WrongFocusOrder);
+        }
+    }
+}
+
+/// Every problem found: first element by element in reading order, then in the
+/// focus order. An empty list means version 0 found nothing, not that the
+/// screen is accessible.
+///
+/// `focus_order` is one full Tab cycle as the host walks it.
+pub fn check(tree: &SemanticTree, focus_order: &[NodeId]) -> Vec<Finding> {
+    let mut out = Vec::new();
+    for id in visible(tree) {
+        if let Ok(node) = tree.get(id) {
+            check_node(tree, id, node, &mut out);
+        }
+    }
+    check_order(tree, focus_order, &mut out);
+    out
+}
