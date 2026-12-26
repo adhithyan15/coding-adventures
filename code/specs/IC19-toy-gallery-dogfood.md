@@ -47,7 +47,10 @@ against, which the table above describes. The adapters use those entry points.
 The JPEG adapter reports either warning (`truncated`, `corrupt`) as damage; the
 GIF decoder has no damage report, it decodes or refuses. Both adapters pass the
 gallery's own pixel limit to the decoder, so a sweep that admits large
-photographs is not refused by the decoder's smaller default.
+photographs is not refused by the decoder's smaller default; they hold that
+limit to 64 million pixels (2^26) whatever a caller asks for. `ingest` refuses
+a damaged file outright: there is no posting it with a warning, as a browser
+would show it.
 
 **No EXIF orientation anywhere.** The JPEG README says so. Tracked as #23339.
 

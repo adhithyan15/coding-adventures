@@ -499,9 +499,10 @@ fn environment_printer(dir: &std::path::Path) -> Printer {
 
 /// `cmd.exe /D /C set`, found through our own `SystemRoot` and named
 /// absolutely; `/D` keeps a registry `AutoRun` command out of it. Given an
-/// empty environment, `cmd` sets three variables itself. Their **values** are
-/// checked too: an inherited `PATHEXT` (which a machine sets to a longer list)
-/// or `PROMPT` has a name `cmd` also uses.
+/// empty environment, `cmd` sets three variables itself, and their values are
+/// checked. Only `PATHEXT`'s value tells an inherited one apart (a machine sets
+/// a longer list); an inherited `PROMPT` or `COMSPEC` looks like `cmd`'s own.
+/// Inheriting the whole environment is still caught, through `PATH` and `TEMP`.
 #[cfg(not(unix))]
 fn environment_printer(_: &std::path::Path) -> Printer {
     let root = std::env::var_os("SystemRoot").unwrap();

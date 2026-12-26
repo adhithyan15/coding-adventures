@@ -21,15 +21,27 @@ use pixel_container::PixelContainer;
 
 use crate::probe::declared_pixels;
 
+/// The most pixels an adapter admits, whatever its caller asks for: 64 million,
+/// which is what a sweep uses. A header is a few bytes and can claim 65535 x
+/// 65535; a decoder told to allow that allocates 17 GiB and the process is
+/// killed (CWE-789).
+pub const MAX_ADAPTER_PIXELS: u64 = 1 << 26;
+
+/// The caller's limit, never over [`MAX_ADAPTER_PIXELS`]. The one place that is
+/// decided, for the header check and for the decoders alike.
+fn held(max_pixels: u64) -> u64 {
+    max_pixels.min(MAX_ADAPTER_PIXELS)
+}
+
 /// Refuses, before `decode` runs, a file that declares more than
-/// `max_pixels`.
+/// `max_pixels`, as [`held`].
 fn decode_with(
     format: Format,
     max_pixels: u64,
     bytes: &[u8],
     decode: impl FnOnce(&[u8]) -> Result<Decoded, String>,
 ) -> Result<Decoded, Refusal> {
-    if declared_pixels(format, bytes) > max_pixels {
+    if declared_pixels(format, bytes) > held(max_pixels) {
         return Err(Refusal::new("declared size over the gallery limit"));
     }
     decode(bytes).map_err(|message| Refusal::new(&message))
@@ -43,16 +55,16 @@ fn clean(image: PixelContainer) -> Decoded {
     }
 }
 
-/// A pixel limit as the codecs count it. A limit too large for this machine's
-/// `usize` is no tighter than the largest one.
+/// The held limit as the codecs count it.
 fn pixel_limit(max_pixels: u64) -> usize {
-    usize::try_from(max_pixels).unwrap_or(usize::MAX)
+    usize::try_from(held(max_pixels)).unwrap_or(usize::MAX)
 }
 
 /// `image-codec-jpeg`.
 #[derive(Clone, Copy, Debug)]
 pub struct Jpeg {
-    /// Refuse, before decoding, a file that declares more pixels.
+    /// Refuse, before decoding, a file that declares more pixels. Values over
+    /// [`MAX_ADAPTER_PIXELS`] count as that.
     pub max_pixels: u64,
 }
 
@@ -80,7 +92,8 @@ impl CodecUnderTest for Jpeg {
 /// `image-codec-gif`.
 #[derive(Clone, Copy, Debug)]
 pub struct Gif {
-    /// Refuse, before decoding, a file that declares more pixels.
+    /// Refuse, before decoding, a file that declares more pixels. Values over
+    /// [`MAX_ADAPTER_PIXELS`] count as that.
     pub max_pixels: u64,
 }
 
@@ -105,7 +118,8 @@ impl CodecUnderTest for Gif {
 /// The `png` crate.
 #[derive(Clone, Copy, Debug)]
 pub struct Png {
-    /// Refuse, before decoding, a file that declares more pixels.
+    /// Refuse, before decoding, a file that declares more pixels. Values over
+    /// [`MAX_ADAPTER_PIXELS`] count as that.
     pub max_pixels: u64,
 }
 
