@@ -284,6 +284,19 @@ mod tests {
         assert_eq!(count("call_builtin", 9), None);
     }
 
+    /// [`reads`] is a hand-written copy of what vm-core's handlers do. An op
+    /// added there with no row here fails this test, instead of compiling as
+    /// `UnsupportedOp` until someone notices.
+    #[test]
+    fn every_interpreter_op_has_a_row() {
+        let missing: Vec<&str> = vm_core::dispatch::STANDARD_OPCODES
+            .iter()
+            .copied()
+            .filter(|op| reads(op).is_none())
+            .collect();
+        assert!(missing.is_empty(), "no operand table row for {missing:?}");
+    }
+
     #[test]
     fn an_unlisted_op_or_position_takes_no_string() {
         assert_eq!(at("no_such_op", vec![var(), Operand::Int(1)]), None);

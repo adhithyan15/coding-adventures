@@ -118,12 +118,75 @@ pub struct DispatchCtx<'a> {
     pub tracer: Option<&'a mut Vec<crate::trace::VMTrace>>,
 }
 
-/// A compiled JIT handler: resolved arguments in, the function's result out.
+/// What `call` tells a compiled handler about the call it is about to make.
 ///
-/// The handler is **fallible**.  A compiled function can fail exactly the way
-/// an interpreted one can — a LANG83 `trap`, an `i64_div_floor` overflow, a
+/// A handler is registered under a function **name**, but a name is not a
+/// function: the next module `execute` is given may define another function of
+/// that name, and the VM's mode and limits may have changed since the handler
+/// was compiled.  Everything it needs to decide that is here, so that it can
+/// decline (return `Ok(None)`) and let the interpreter run the call.
+///
+/// `#[non_exhaustive]`, so only vm-core can build one.  A language
+/// [`OpcodeHandler`] is handed the [`JitHandlerMap`] but has no `JitCall` to
+/// pass a handler, so it cannot run compiled code behind `call`'s checks:
+///
+/// ```compile_fail,E0639
+/// use vm_core::dispatch::JitCall;
+///
+/// fn forge<'a>(callee: &'a interpreter_ir::IIRFunction) -> JitCall<'a> {
+///     JitCall {
+///         callee,
+///         args: &[],
+///         has_dest: false,
+///         u8_wrap: false,
+///         bounded_instructions: false,
+///         max_frames: 1,
+///         max_register_slots: 1,
+///         max_memory_entries: 1,
+///         max_gc_heap_bytes: 1,
+///     }
+/// }
+/// ```
+#[non_exhaustive]
+pub struct JitCall<'a> {
+    /// The callee **as the executing module defines it**.
+    pub callee: &'a interpreter_ir::function::IIRFunction,
+    /// The resolved argument values, as many as the `call` passes.
+    pub args: &'a [Value],
+    /// Does the `call` name a destination?  An interpreted callee that ends
+    /// in `ret_void` leaves it unwritten; a handler's result is written to it.
+    pub has_dest: bool,
+    /// The VM's `u8_wrap` mode.
+    pub u8_wrap: bool,
+    /// Is `max_instructions` set on the VM?
+    pub bounded_instructions: bool,
+    /// `VMCore::max_frames`.
+    pub max_frames: usize,
+    /// `VMCore::max_register_slots`.
+    pub max_register_slots: usize,
+    /// `VMCore::max_memory_entries`.
+    pub max_memory_entries: usize,
+    /// `VMCore::max_gc_heap_bytes`.
+    pub max_gc_heap_bytes: usize,
+}
+
+/// A compiled JIT handler: the call in, the function's result out.
+///
+/// ```text
+///  Ok(Some(v))  the compiled code ran; v is the result
+///  Ok(None)     declined, nothing ran: the interpreter runs the call
+///  Err(e)       the compiled code ran and failed: the program stops
+/// ```
+///
+/// A handler declines when its code would not behave as the interpreter
+/// would for *this* call (an argument of an undeclared kind, another function
+/// of the same name, a limit it does not enforce).  It must decide that before
+/// any side effect.
+///
+/// The handler is also **fallible**.  A compiled function can fail exactly the
+/// way an interpreted one can — a LANG83 `trap`, an `i64_div_floor` overflow, a
 /// divide-by-zero, a malformed binary — and the failure must stop the whole
-/// program, not just the callee.  Returning `Result` lets [`handle_call`]
+/// program, not just the callee.  Returning `Result` lets `handle_call`
 /// propagate the error with `?`, so the interpreted caller of a JIT-compiled
 /// function stops at the same instruction it would have stopped at had the
 /// callee been interpreted.
@@ -131,7 +194,7 @@ pub struct DispatchCtx<'a> {
 /// ```text
 ///  interpreted caller          JIT handler
 ///  ------------------          -----------
-///  call f a b      ──args──▶   backend.run(...)
+///  call f a b      ──call──▶   backend.run(...)
 ///                  ◀─Err────   trap: Trap.Overflow
 ///  (stops here: the error propagates out of execute — the next
 ///   instruction never runs)
@@ -140,7 +203,8 @@ pub struct DispatchCtx<'a> {
 /// An earlier design returned a plain `Value` and left the error in a side
 /// slot that nobody on the call path read: the caller got `Value::Null` and
 /// kept running ("fail open").  The `Result` makes that impossible to forget.
-pub type JitHandler = Box<dyn Fn(&[Value]) -> Result<Value, VMError> + Send + Sync>;
+pub type JitHandler =
+    Box<dyn Fn(&JitCall<'_>) -> Result<Option<Value>, VMError> + Send + Sync>;
 
 /// Registry mapping a function name to its compiled JIT handler.
 ///
@@ -150,8 +214,9 @@ pub type JitHandlerMap = HashMap<String, JitHandler>;
 
 /// Signature for a language-specific opcode extension handler.
 ///
-/// `jit_handlers` is passed separately so the handler can look up compiled
-/// functions without borrowing through `DispatchCtx`.
+/// `jit_handlers` is passed separately so the handler can see which functions
+/// are compiled without borrowing through `DispatchCtx`.  It cannot *run* one:
+/// that takes a [`JitCall`], which only `call` builds.
 pub type OpcodeHandler = Box<
     dyn Fn(
             &mut DispatchCtx<'_>,
@@ -1990,9 +2055,21 @@ fn bounds_checked<'c>(arr: &'c [Value], idx: i64, op: &str) -> Result<&'c Value,
 
 /// Handle a `call fn_name arg1 arg2 …` instruction.
 ///
-/// JIT handlers in the `jit_handlers` map take priority over interpreted
-/// execution.  The `jit_handlers` map is passed as a separate reference so
-/// we can call the handler while also mutating `ctx`.
+/// A JIT handler in `jit_handlers` takes priority over interpreted execution,
+/// unless it declines.  Swapping the engine must be unobservable, so the
+/// handler is consulted only after every check an interpreted `call` makes
+/// before the callee's first instruction:
+///
+/// ```text
+///   1. the callee is defined by the executing module    UnknownOpcode
+///   2. there is room for one more frame                 FrameOverflow
+///   3. the caller has a register for the result         RegisterLimit / Budget
+///   4. the callee's registers fit the budget            else: no handler
+///   5. the handler accepts this call                    else: interpret
+/// ```
+///
+/// The `jit_handlers` map is passed as a separate reference so we can call the
+/// handler while also mutating `ctx`.
 fn handle_call(
     ctx: &mut DispatchCtx,
     jit_handlers: &JitHandlerMap,
@@ -2013,23 +2090,8 @@ fn handle_call(
         (fn_name, args, dest_name)
     }; // frame borrow released here
 
-    // Step 2: JIT handler takes priority.
-    if let Some(handler) = jit_handlers.get(&fn_name) {
-        // jit_handlers borrow is a SEPARATE reference — no conflict with ctx.
-        //
-        // The handler is fallible: a compiled callee that traps (or divides by
-        // zero, or runs out of fuel) returns `Err`, and `?` stops the caller
-        // right here — the destination is never assigned and the caller's next
-        // instruction never runs.  This is the fail-closed contract.
-        *ctx.metrics_jit_hits += 1;
-        let result = handler(&args)?;
-        if let Some(dest) = &dest_name {
-            ctx.frames.last_mut().unwrap().assign(dest, result.clone())?;
-        }
-        return Ok(Some(result));
-    }
-
-    // Step 3: Interpreter path.
+    // Step 2: The callee must exist and have a frame to run in, whichever
+    // engine runs it.
     let callee_idx = ctx.module_fns.iter().position(|f| f.name == fn_name)
         .ok_or_else(|| VMError::UnknownOpcode(format!("function {fn_name:?}")))?;
 
@@ -2037,7 +2099,7 @@ fn handle_call(
         return Err(VMError::FrameOverflow { depth: ctx.max_frames, callee: fn_name.clone() });
     }
 
-    // Step 4: Determine the return-value register slot in the CALLER frame.
+    // Step 3: Determine the return-value register slot in the CALLER frame.
     // We need to look up / allocate it in the caller frame before pushing
     // the callee frame.  `register_index` applies the frame register limit
     // and the register-slot budget, the same as `assign` — this slot is a
@@ -2048,6 +2110,47 @@ fn handle_call(
         Some(dest_name) => Some(ctx.frames.last_mut().unwrap().register_index(dest_name)?),
         None => None,
     };
+    let slots_below = ctx.frames.last().map_or(0, VMFrame::stack_slots);
+
+    // Step 4: A JIT handler takes priority.  Compiled code pushes no frame and
+    // spends none of the register-slot budget, so it is consulted only while
+    // the budget has room for everything the interpreted callee could name
+    // (parameters plus one per instruction, at most a full frame).  Closer to
+    // the budget than that, the interpreter runs the call and decides.
+    if let Some(handler) = jit_handlers.get(&fn_name) {
+        // jit_handlers borrow is a SEPARATE reference — no conflict with ctx.
+        let callee = &ctx.module_fns[callee_idx];
+        let could_use = callee.params.len()
+            .saturating_add(callee.instructions.len())
+            .min(VMFrame::MAX_FRAME_REGISTERS);
+        if could_use <= ctx.max_register_slots.saturating_sub(slots_below) {
+            // The handler is fallible: a compiled callee that traps (or divides
+            // by zero, or runs out of fuel) returns `Err`, and `?` stops the
+            // caller right here — the destination is never assigned and the
+            // caller's next instruction never runs.  This is the fail-closed
+            // contract.  A run that failed still counts as a hit.
+            let outcome = handler(&JitCall {
+                callee,
+                args: &args,
+                has_dest: ret_dest.is_some(),
+                u8_wrap: ctx.u8_wrap,
+                bounded_instructions: ctx.max_instructions.is_some(),
+                max_frames: ctx.max_frames,
+                max_register_slots: ctx.max_register_slots,
+                max_memory_entries: ctx.max_memory_entries,
+                max_gc_heap_bytes: ctx.max_gc_heap_bytes,
+            });
+            if !matches!(outcome, Ok(None)) {
+                *ctx.metrics_jit_hits += 1;
+            }
+            if let Some(result) = outcome? {
+                if let Some(dest_idx) = ret_dest {
+                    ctx.frames.last_mut().unwrap().store_index(dest_idx, result.clone())?;
+                }
+                return Ok(Some(result));
+            }
+        }
+    }
 
     // Step 5: Build and push the callee frame.  `for_call` gives every
     // parameter its own slot (or refuses a function with more parameters than
@@ -2058,7 +2161,6 @@ fn handle_call(
     //
     //   slots_below(callee) = caller.stack_slots()   (caller and everything beneath)
     //   callee may hold     ≤ max_register_slots − slots_below(callee)
-    let slots_below = ctx.frames.last().map_or(0, VMFrame::stack_slots);
     let callee = &ctx.module_fns[callee_idx];
     let n_params = callee.params.len();
     let mut callee_frame =
@@ -2463,113 +2565,130 @@ fn handle_f64_tan(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Valu
 
 type StdHandlerFn = fn(&mut DispatchCtx<'_>, &IIRInstr) -> Result<Option<Value>, VMError>;
 
-pub(crate) fn lookup_standard(op: &str) -> Option<StdHandlerFn> {
-    match op {
-        "const"        => Some(handle_const),
-        "mov"          => Some(handle_mov),
-        "add"          => Some(handle_add),
-        "sub"          => Some(handle_sub),
-        "mul"          => Some(handle_mul),
-        "div"          => Some(handle_div),
-        "mod"          => Some(handle_mod),
-        "neg"          => Some(handle_neg),
-        "i64_div_floor" => Some(handle_i64_div_floor),
-        "i64_mod_floor" => Some(handle_i64_mod_floor),
-        "i64_add_ovf"  => Some(handle_i64_add_ovf),
-        "i64_sub_ovf"  => Some(handle_i64_sub_ovf),
-        "i64_mul_ovf"  => Some(handle_i64_mul_ovf),
-        "i64_neg_ovf"  => Some(handle_i64_neg_ovf),
-        "trap"         => Some(handle_trap),
-        "and"          => Some(handle_and),
-        "or"           => Some(handle_or),
-        "xor"          => Some(handle_xor),
-        "not"          => Some(handle_not),
-        "shl"          => Some(handle_shl),
-        "shr"          => Some(handle_shr),
-        "cmp_eq"       => Some(handle_cmp_eq),
-        "cmp_ne"       => Some(handle_cmp_ne),
-        "cmp_lt"       => Some(handle_cmp_lt),
-        "cmp_le"       => Some(handle_cmp_le),
-        "cmp_gt"       => Some(handle_cmp_gt),
-        "cmp_ge"       => Some(handle_cmp_ge),
-        "label"        => Some(handle_label),
-        "jmp"          => Some(handle_jmp),
-        "jmp_if_true"  => Some(handle_jmp_if_true),
-        "jmp_if_false" => Some(handle_jmp_if_false),
-        "ret"          => Some(handle_ret),
-        "ret_void"     => Some(handle_ret_void),
-        "load_reg"     => Some(handle_load_reg),
-        "store_reg"    => Some(handle_store_reg),
-        "load_mem"     => Some(handle_load_mem),
-        "store_mem"    => Some(handle_store_mem),
-        "alloc_bytes"  => Some(handle_alloc_bytes),
-        "load_byte"    => Some(handle_load_byte),
-        "store_byte"   => Some(handle_store_byte),
-        "global_load"  => Some(handle_global_load),
-        "global_store" => Some(handle_global_store),
-        "str_const"    => Some(handle_str_const),
-        "str_len"      => Some(handle_str_len),
-        "str_index"    => Some(handle_str_index),
-        "str_concat"   => Some(handle_str_concat),
-        "str_slice"    => Some(handle_str_slice),
-        "str_eq"       => Some(handle_str_eq),
-        "str_cmp"      => Some(handle_str_cmp),
-        "print_str"    => Some(handle_print_str),
-        "alloc_array"  => Some(handle_alloc_array),
-        "array_len"    => Some(handle_array_len),
-        "array_get"    => Some(handle_array_get),
-        "array_set"    => Some(handle_array_set),
-        // E6d heap objects (records/unions/closures) — a cons cell is a 2-word
-        // object on the shared, real FlatHeap collector (see the module
-        // comment above handle_gc_alloc); `field_*` share `gc_field_*`'s
-        // handle+index model verbatim.
-        "alloc"        => Some(handle_gc_alloc),
-        "field_store"  => Some(handle_gc_field_store),
-        "field_load"   => Some(handle_gc_field_load),
-        "is_null"      => Some(handle_is_null),
-        // Direct GC-op aliases (`gc_alloc`/`gc_field_load`/`gc_field_store`
-        // are the same handlers `alloc`/`field_store`/`field_load` route to
-        // above; kept as distinct opcode strings for IIR that wants to name
-        // the GC ops explicitly, e.g. hand-built test/smoke-test modules).
-        "gc_alloc"        => Some(handle_gc_alloc),
-        "gc_field_load"   => Some(handle_gc_field_load),
-        "gc_field_store"  => Some(handle_gc_field_store),
-        "safepoint"       => Some(handle_safepoint),
-        "gc_collect"      => Some(handle_gc_collect),
-        // Dynamic-value box/unbox are the identity on the VM (a `Value` is already
-        // the dynamic value); union `match` emits `box` on tags/fields.
-        "box"          => Some(handle_box),
-        "unbox"        => Some(handle_box),
-        "call_builtin" => Some(handle_call_builtin),
-        "io_in"        => Some(handle_io_in),
-        "io_out"       => Some(handle_io_out),
-        "cast"         => Some(handle_cast),
-        "type_assert"  => Some(handle_type_assert),
-        "int_to_real"       => Some(handle_int_to_real),
-        "real_to_int_trunc" => Some(handle_real_to_int_trunc),
-        "real_to_int_floor" => Some(handle_real_to_int_floor),
-        "f64_sqrt"          => Some(handle_f64_sqrt),
-        "f64_sin"           => Some(handle_f64_sin),
-        "f64_cos"           => Some(handle_f64_cos),
-        "f64_ln"            => Some(handle_f64_ln),
-        "f64_exp"           => Some(handle_f64_exp),
-        "f64_atan"          => Some(handle_f64_atan),
-        "f64_tan"           => Some(handle_f64_tan),
-        "f64_pow"           => Some(handle_f64_pow),
-        // LANG83 PR6c.
-        "f64_add"           => Some(handle_f64_add),
-        "f64_sub"           => Some(handle_f64_sub),
-        "f64_mul"           => Some(handle_f64_mul),
-        "f64_div"           => Some(handle_f64_div),
-        "f64_neg"           => Some(handle_f64_neg),
-        "f64_signbit"       => Some(handle_f64_signbit),
-        // LANG83 PR7b.
-        "f64_class"         => Some(handle_f64_class),
-        "f64_digits"        => Some(handle_f64_digits),
-        "f64_exp10"         => Some(handle_f64_exp10),
-        // `call` is handled specially (needs jit_handlers) — see dispatch loop.
-        _              => None,
-    }
+/// Define [`lookup_standard`] and [`STANDARD_OPCODES`] from one table, so the
+/// list an engine checks itself against cannot drift from what dispatches.
+macro_rules! standard_opcodes {
+    ($($op:literal => $handler:ident,)+) => {
+        /// Every op the interpreter runs without a language registering it:
+        /// the standard table, and `call`, which the dispatch loop handles.
+        ///
+        /// A JIT that runs instructions itself checks its own table against
+        /// this one, so that a new op is not silently misread.
+        pub const STANDARD_OPCODES: &[&str] = &["call", $($op),+];
+
+        pub(crate) fn lookup_standard(op: &str) -> Option<StdHandlerFn> {
+            match op {
+                $($op => Some($handler),)+
+                // `call` is handled specially (needs jit_handlers) — see dispatch loop.
+                _ => None,
+            }
+        }
+    };
+}
+
+standard_opcodes! {
+    "const"              => handle_const,
+    "mov"                => handle_mov,
+    "add"                => handle_add,
+    "sub"                => handle_sub,
+    "mul"                => handle_mul,
+    "div"                => handle_div,
+    "mod"                => handle_mod,
+    "neg"                => handle_neg,
+    "i64_div_floor"      => handle_i64_div_floor,
+    "i64_mod_floor"      => handle_i64_mod_floor,
+    "i64_add_ovf"        => handle_i64_add_ovf,
+    "i64_sub_ovf"        => handle_i64_sub_ovf,
+    "i64_mul_ovf"        => handle_i64_mul_ovf,
+    "i64_neg_ovf"        => handle_i64_neg_ovf,
+    "trap"               => handle_trap,
+    "and"                => handle_and,
+    "or"                 => handle_or,
+    "xor"                => handle_xor,
+    "not"                => handle_not,
+    "shl"                => handle_shl,
+    "shr"                => handle_shr,
+    "cmp_eq"             => handle_cmp_eq,
+    "cmp_ne"             => handle_cmp_ne,
+    "cmp_lt"             => handle_cmp_lt,
+    "cmp_le"             => handle_cmp_le,
+    "cmp_gt"             => handle_cmp_gt,
+    "cmp_ge"             => handle_cmp_ge,
+    "label"              => handle_label,
+    "jmp"                => handle_jmp,
+    "jmp_if_true"        => handle_jmp_if_true,
+    "jmp_if_false"       => handle_jmp_if_false,
+    "ret"                => handle_ret,
+    "ret_void"           => handle_ret_void,
+    "load_reg"           => handle_load_reg,
+    "store_reg"          => handle_store_reg,
+    "load_mem"           => handle_load_mem,
+    "store_mem"          => handle_store_mem,
+    "alloc_bytes"        => handle_alloc_bytes,
+    "load_byte"          => handle_load_byte,
+    "store_byte"         => handle_store_byte,
+    "global_load"        => handle_global_load,
+    "global_store"       => handle_global_store,
+    "str_const"          => handle_str_const,
+    "str_len"            => handle_str_len,
+    "str_index"          => handle_str_index,
+    "str_concat"         => handle_str_concat,
+    "str_slice"          => handle_str_slice,
+    "str_eq"             => handle_str_eq,
+    "str_cmp"            => handle_str_cmp,
+    "print_str"          => handle_print_str,
+    "alloc_array"        => handle_alloc_array,
+    "array_len"          => handle_array_len,
+    "array_get"          => handle_array_get,
+    "array_set"          => handle_array_set,
+    // E6d heap objects (records/unions/closures) — a cons cell is a 2-word
+    // object on the shared, real FlatHeap collector (see the module
+    // comment above handle_gc_alloc); `field_*` share `gc_field_*`'s
+    // handle+index model verbatim.
+    "alloc"              => handle_gc_alloc,
+    "field_store"        => handle_gc_field_store,
+    "field_load"         => handle_gc_field_load,
+    "is_null"            => handle_is_null,
+    // Direct GC-op aliases (`gc_alloc`/`gc_field_load`/`gc_field_store`
+    // are the same handlers `alloc`/`field_store`/`field_load` route to
+    // above; kept as distinct opcode strings for IIR that wants to name
+    // the GC ops explicitly, e.g. hand-built test/smoke-test modules).
+    "gc_alloc"           => handle_gc_alloc,
+    "gc_field_load"      => handle_gc_field_load,
+    "gc_field_store"     => handle_gc_field_store,
+    "safepoint"          => handle_safepoint,
+    "gc_collect"         => handle_gc_collect,
+    // Dynamic-value box/unbox are the identity on the VM (a `Value` is already
+    // the dynamic value); union `match` emits `box` on tags/fields.
+    "box"                => handle_box,
+    "unbox"              => handle_box,
+    "call_builtin"       => handle_call_builtin,
+    "io_in"              => handle_io_in,
+    "io_out"             => handle_io_out,
+    "cast"               => handle_cast,
+    "type_assert"        => handle_type_assert,
+    "int_to_real"        => handle_int_to_real,
+    "real_to_int_trunc"  => handle_real_to_int_trunc,
+    "real_to_int_floor"  => handle_real_to_int_floor,
+    "f64_sqrt"           => handle_f64_sqrt,
+    "f64_sin"            => handle_f64_sin,
+    "f64_cos"            => handle_f64_cos,
+    "f64_ln"             => handle_f64_ln,
+    "f64_exp"            => handle_f64_exp,
+    "f64_atan"           => handle_f64_atan,
+    "f64_tan"            => handle_f64_tan,
+    "f64_pow"            => handle_f64_pow,
+    // LANG83 PR6c.
+    "f64_add"            => handle_f64_add,
+    "f64_sub"            => handle_f64_sub,
+    "f64_mul"            => handle_f64_mul,
+    "f64_div"            => handle_f64_div,
+    "f64_neg"            => handle_f64_neg,
+    "f64_signbit"        => handle_f64_signbit,
+    // LANG83 PR7b.
+    "f64_class"          => handle_f64_class,
+    "f64_digits"         => handle_f64_digits,
+    "f64_exp10"          => handle_f64_exp10,
 }
 
 // ---------------------------------------------------------------------------

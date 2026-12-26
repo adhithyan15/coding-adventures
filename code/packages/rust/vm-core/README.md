@@ -281,16 +281,33 @@ it run past the object's end (issue #18471).
 ## JIT integration
 
 ```rust
-vm.register_jit_handler("hot_fn", |args| {
+vm.register_jit_handler("hot_fn", |call| {
+    // Decline what this code was not written for: the call is interpreted.
+    let [Value::Int(n)] = call.args else { return Ok(None) };
     // Native Rust — bypasses the interpreter entirely.
-    Ok(Value::Int(args[0].as_i64().unwrap_or(0) * 2))
+    Ok(Some(Value::Int(n * 2)))
 });
 ```
 
-The handler is called before the interpreter path whenever `call hot_fn …`
-appears.  Unregister with `vm.unregister_jit_handler("hot_fn")`.
+The handler is offered each `call hot_fn …` before the interpreter path.
+Unregister with `vm.unregister_jit_handler("hot_fn")`.
 
-Handlers are **fallible** (`Fn(&[Value]) -> Result<Value, VMError>`): a handler
+A handler is `Fn(&JitCall) -> Result<Option<Value>, VMError>`. `JitCall` holds
+the arguments, the callee as the **executing module** defines it, whether the
+call has a destination, and the VM's mode and limits. `Ok(None)` declines:
+nothing has run, the interpreter takes the call, and it is not counted in
+`metrics_jit_hits`. A handler is keyed by name only, so it must check that
+`call.callee` is the function it was compiled from.
+
+Before a handler is consulted, `call` makes the checks an interpreted call
+makes: the module defines the callee (`UnknownOpcode`), there is room for one
+more frame (`FrameOverflow`), and the caller has a register for the result.
+Where the register-slot budget has no room for the callee's registers, the
+handler is not consulted. `register_opcode` removes every handler. A language
+opcode handler is given the handler map but cannot run a handler: `JitCall` is
+`#[non_exhaustive]`, so only vm-core builds one.
+
+Handlers are **fallible**: a handler
 that returns `Err` — e.g. `VMError::Trap { kind }` for a compiled LANG83 trap —
 stops the calling program right at the `call`, exactly as the same failure in
 interpreted code would.  The caller's destination is never assigned and no

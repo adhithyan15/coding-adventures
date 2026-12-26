@@ -1165,9 +1165,15 @@ fn every_rewritten_builtin_name_is_refused() {
     assert_eq!(report.tier(), ExecutionTier::Interpreted);
 }
 
-/// A call the specialiser leaves a call still compiles.
+/// A call the specialiser leaves a call still compiles. The builtin is one the
+/// embedder gives to both engines.
 #[test]
 fn a_builtin_left_as_a_call_still_compiles() {
+    fn with_noop() -> VMCore {
+        let mut vm = VMCore::new();
+        vm.builtins_mut().register("noop", |_| Ok(Value::Null));
+        vm
+    }
     let mut f = IIRFunction::new(
         "main",
         vec![],
@@ -1179,12 +1185,14 @@ fn a_builtin_left_as_a_call_still_compiles() {
     );
     f.type_status = FunctionTypeStatus::FullyTyped;
     let mut module = module_of(vec![f]);
+    let interpreted = ending(with_noop().execute(&mut module.clone(), "main", &[]));
     let backend = GenericCirJit::new();
     backend.register_builtin("noop", |_| Value::Null);
-    let mut vm = VMCore::new();
+    let mut vm = with_noop();
     let mut jit = JITCore::new(&mut vm, Box::new(backend));
-    let result = jit.execute_with_jit(&mut vm, &mut module, "main", &[]);
-    assert_eq!(ending(result), "Ok(Some(Null))");
+    let compiled = ending(jit.execute_with_jit(&mut vm, &mut module, "main", &[]));
+    assert_eq!(interpreted, "Ok(Some(Null))");
+    assert_eq!(compiled, interpreted);
     assert_eq!(jit.report().tier(), ExecutionTier::Compiled);
 }
 
@@ -1402,4 +1410,354 @@ fn a_function_with_many_variables_still_compiles() {
     assert_eq!(interpreted, "Ok(Some(Int(1499)))");
     assert_eq!(compiled, interpreted);
     assert_eq!(report.tier(), ExecutionTier::Compiled, "{report:?}");
+}
+
+// ---------------------------------------------------------------------------
+// A compiled callee, reached by `call`
+// ---------------------------------------------------------------------------
+
+/// A `FullyTyped` function of `i64` result.
+fn typed(name: &str, params: &[(&str, &str)], body: Vec<IIRInstr>) -> IIRFunction {
+    let params = params.iter().map(|(n, t)| (n.to_string(), t.to_string())).collect();
+    let mut f = IIRFunction::new(name, params, "i64", body);
+    f.type_status = FunctionTypeStatus::FullyTyped;
+    f
+}
+
+/// `work(x: ty) -> ty = x`.
+fn identity(ty: &str) -> IIRFunction {
+    let mut f = typed("work", &[("x", ty)], vec![ins("ret", None, vec![v("x")], ty)]);
+    f.return_type = ty.into();
+    f
+}
+
+/// `main() = work(args…)`. A `call` is not compiled, so `main` is interpreted.
+fn calls_work(args: Vec<Operand>) -> IIRFunction {
+    let mut srcs = vec![v("work")];
+    srcs.extend(args);
+    typed_main(vec![ins("call", Some("r"), srcs, "i64"), ret_of(v("r"))])
+}
+
+fn run(vm: &mut VMCore, module: &IIRModule) -> String {
+    ending(vm.execute(&mut module.clone(), "main", &[]))
+}
+
+/// The module interpreted on a VM set up by `setup`.
+fn interpreted(setup: fn(&mut VMCore), module: &IIRModule) -> String {
+    let mut vm = VMCore::new();
+    setup(&mut vm);
+    run(&mut vm, module)
+}
+
+/// Compile `module` on a new VM by running it, then check it really compiled
+/// `work`.
+fn compiled_work(module: &IIRModule) -> (VMCore, JITCore) {
+    let (mut vm, mut jit) = engine();
+    let _ = jit.execute_with_jit(&mut vm, &mut module.clone(), "main", &[]);
+    assert!(jit.is_compiled("work"), "{:?}", jit.report());
+    (vm, jit)
+}
+
+fn compiled_entries(jit: &JITCore) -> u64 {
+    jit.report().function("work").unwrap().compiled_entries
+}
+
+/// Arguments the callee's signature does not declare: the interpreter takes
+/// them, so the handler declines and it does.
+#[test]
+fn a_callee_with_arguments_it_does_not_declare_runs_interpreted() {
+    let cases: [(&str, Vec<Operand>, &str); 5] = [
+        ("i64", vec![Operand::Bool(true)], "Ok(Some(Bool(true)))"),
+        ("i64", vec![Operand::Float(1.5)], "Ok(Some(Float(1.5)))"),
+        ("bool", vec![Operand::Int(3)], "Ok(Some(Int(3)))"),
+        ("i64", vec![], "Ok(Some(Null))"),
+        ("i64", vec![Operand::Int(1), Operand::Int(2)], "Ok(Some(Int(1)))"),
+    ];
+    for (ty, args, expected) in cases {
+        let module = module_of(vec![identity(ty), calls_work(args)]);
+        assert_eq!(interpreted(|_| {}, &module), expected);
+        let (mut vm, mut jit) = engine();
+        let first = jit.execute_with_jit(&mut vm, &mut module.clone(), "main", &[]);
+        assert_eq!(ending(first), expected);
+        assert!(jit.is_compiled("work"), "{:?}", jit.report());
+        assert_eq!(run(&mut vm, &module), expected);
+        assert_eq!(compiled_entries(&jit), 0, "{ty}");
+        assert_eq!(vm.metrics_jit_hits(), 0, "{ty}");
+    }
+}
+
+#[test]
+fn a_callee_with_declared_arguments_runs_compiled() {
+    for (ty, arg) in [("i64", Operand::Int(-5)), ("bool", Operand::Bool(true)),
+        ("f64", Operand::Float(2.5)), ("u8", Operand::Int(300))]
+    {
+        let module = module_of(vec![identity(ty), calls_work(vec![arg])]);
+        let (mut vm, jit) = compiled_work(&module);
+        let before = compiled_entries(&jit);
+        assert_eq!(run(&mut vm, &module), interpreted(|_| {}, &module), "{ty}");
+        assert_eq!(compiled_entries(&jit), before + 1, "{ty}");
+    }
+}
+
+/// `work(x) = x + 1`.
+fn increment() -> IIRFunction {
+    typed(
+        "work",
+        &[("x", "i64")],
+        vec![
+            int("one", 1),
+            ins("add", Some("r"), vec![v("x"), v("one")], "i64"),
+            ret_of(v("r")),
+        ],
+    )
+}
+
+fn increment_module() -> IIRModule {
+    module_of(vec![increment(), calls_work(vec![Operand::Int(1)])])
+}
+
+/// `VMCore::register_opcode` itself withdraws compiled code: `VMCore::execute`
+/// never passes through `JITCore`.
+#[test]
+fn a_handler_registered_after_compiling_withdraws_the_code_from_the_vm() {
+    let module = increment_module();
+    let (mut vm, jit) = compiled_work(&module);
+    override_add(&mut vm);
+    let before = compiled_entries(&jit);
+    assert_eq!(run(&mut vm, &module), interpreted(override_add, &module));
+    assert_eq!(run(&mut vm, &module), "Ok(Some(Int(99)))");
+    assert_eq!(compiled_entries(&jit), before);
+}
+
+/// The handlers removed with it that are still right come back on the next
+/// run through `JITCore`.
+#[test]
+fn code_that_does_not_use_the_new_opcode_is_registered_again() {
+    let mut module = increment_module();
+    let (mut vm, mut jit) = compiled_work(&module);
+    vm.register_opcode("my.op", Box::new(|_, _, _| Ok(None)));
+    let before = compiled_entries(&jit);
+    let result = jit.execute_with_jit(&mut vm, &mut module, "main", &[]);
+    assert_eq!(result.unwrap(), Some(Value::Int(2)));
+    assert_eq!(compiled_entries(&jit), before + 1);
+}
+
+/// A module that does not define `work` does not get the compiled one, as a
+/// callee or as the entry.
+#[test]
+fn code_compiled_from_another_module_does_not_supply_a_missing_function() {
+    let (mut vm, mut jit) = compiled_work(&increment_module());
+    let mut without = module_of(vec![calls_work(vec![Operand::Int(1)])]);
+    let expected = interpreted(|_| {}, &without);
+    assert_eq!(expected, "Err(UnknownOpcode(\"function \\\"work\\\"\"))");
+    assert_eq!(run(&mut vm, &without), expected);
+    let through_jit = jit.execute_with_jit(&mut vm, &mut without, "main", &[]);
+    assert_eq!(ending(through_jit), expected);
+
+    let entry = ending(VMCore::new().execute(&mut without.clone(), "work", &[Value::Int(1)]));
+    assert!(entry.starts_with("Err(UnknownOpcode"), "{entry}");
+    for result in [
+        jit.execute(&mut vm, &mut without, "work", &[Value::Int(1)]),
+        jit.execute_with_jit(&mut vm, &mut without, "work", &[Value::Int(1)]),
+    ] {
+        assert_eq!(ending(result), entry);
+    }
+}
+
+/// A module with its own `work` gets its own, run directly on the VM.
+#[test]
+fn code_compiled_from_another_function_does_not_answer_for_this_one() {
+    let (mut vm, jit) = compiled_work(&increment_module());
+    let other = module_of(vec![identity("i64"), calls_work(vec![Operand::Int(1)])]);
+    let before = compiled_entries(&jit);
+    assert_eq!(run(&mut vm, &other), interpreted(|_| {}, &other));
+    assert_eq!(run(&mut vm, &other), "Ok(Some(Int(1)))");
+    assert_eq!(compiled_entries(&jit), before);
+}
+
+/// `main` calls `rec(depth)`, which calls itself down to 0 and then `work`:
+/// `depth + 2` frames are live when `work` is called.
+fn deep(depth: i64) -> IIRModule {
+    let rec = typed(
+        "rec",
+        &[("n", "i64")],
+        vec![
+            int("zero", 0),
+            int("one", 1),
+            ins("cmp_eq", Some("leaf"), vec![v("n"), v("zero")], "bool"),
+            ins("jmp_if_false", None, vec![v("leaf"), v("down")], "void"),
+            ins("call", Some("r"), vec![v("work"), v("n")], "i64"),
+            ret_of(v("r")),
+            ins("label", None, vec![v("down")], "void"),
+            ins("sub", Some("m"), vec![v("n"), v("one")], "i64"),
+            ins("call", Some("r"), vec![v("rec"), v("m")], "i64"),
+            ret_of(v("r")),
+        ],
+    );
+    let main = typed_main(vec![
+        ins("call", Some("r"), vec![v("rec"), Operand::Int(depth)], "i64"),
+        ret_of(v("r")),
+    ]);
+    module_of(vec![increment(), rec, main])
+}
+
+/// Recursion reaches the frame limit at the same call, though the last callee
+/// is compiled and pushes no frame. The limits are the VM's defaults, so
+/// nothing else keeps it interpreted.
+#[test]
+fn a_compiled_callee_counts_against_the_frame_limit() {
+    let max = VMCore::new().max_frames as i64;
+    for (depth, overflows) in [(max - 3, false), (max - 2, true)] {
+        let module = deep(depth);
+        let expected = interpreted(|_| {}, &module);
+        assert_eq!(expected.contains("FrameOverflow"), overflows, "{expected}");
+        let (mut vm, mut jit) = engine();
+        let result = jit.execute_with_jit(&mut vm, &mut module.clone(), "main", &[]);
+        assert_eq!(ending(result), expected);
+        assert!(jit.is_compiled("work"));
+        assert_eq!(run(&mut vm, &module), expected);
+    }
+}
+
+/// A limit or mode set after compiling, on a VM then driven directly.
+#[test]
+fn a_callee_does_not_escape_a_limit_or_mode_set_after_compiling() {
+    let set: [fn(&mut VMCore); 6] = [
+        |vm| vm.max_instructions = Some(3),
+        |vm| vm.max_frames = 1,
+        |vm| vm.max_register_slots = 2,
+        |vm| vm.max_memory_entries = 1,
+        |vm| vm.max_gc_heap_bytes = 1,
+        |vm| vm.u8_wrap = true,
+    ];
+    let module = module_of(vec![increment(), calls_work(vec![Operand::Int(255)])]);
+    for (case, tighten) in set.into_iter().enumerate() {
+        let (mut vm, jit) = compiled_work(&module);
+        tighten(&mut vm);
+        let before = compiled_entries(&jit);
+        // The reference VM has run the module once too: the instruction limit
+        // in the error counts what the VM had already dispatched.
+        let mut reference = VMCore::new();
+        run(&mut reference, &module);
+        reference.reset_metrics();
+        vm.reset_metrics();
+        tighten(&mut reference);
+        assert_eq!(run(&mut vm, &module), run(&mut reference, &module), "case {case}");
+        assert_eq!(compiled_entries(&jit), before, "case {case}");
+    }
+}
+
+/// An interpreted `ret_void` leaves the call's destination as it was; a
+/// compiled one returns `Null`, which would be written over it.
+#[test]
+fn a_void_callee_does_not_overwrite_the_callers_variable() {
+    let mut work = typed("work", &[], vec![ins("ret_void", None, vec![], "void")]);
+    work.return_type = "void".into();
+    for (body, expected) in [
+        (vec![int("r", 7)], "Ok(Some(Int(7)))"),
+        // A `call` allocates its destination, so a fresh one reads as `Null`.
+        (vec![], "Ok(Some(Null))"),
+    ] {
+        let mut body = body;
+        body.extend([ins("call", Some("r"), vec![v("work")], "i64"), ret_of(v("r"))]);
+        let module = module_of(vec![work.clone(), typed_main(body)]);
+        assert_eq!(interpreted(|_| {}, &module), expected);
+        let (mut vm, mut jit) = engine();
+        let result = jit.execute_with_jit(&mut vm, &mut module.clone(), "main", &[]);
+        assert_eq!(ending(result), expected);
+        assert!(jit.is_compiled("work"), "{:?}", jit.report());
+        assert_eq!(run(&mut vm, &module), expected);
+    }
+    // With no destination the compiled code runs.
+    let module = module_of(vec![
+        work,
+        typed_main(vec![
+            ins("call", None, vec![v("work")], "void"),
+            ret_of(Operand::Int(0)),
+        ]),
+    ]);
+    let (mut vm, jit) = compiled_work(&module);
+    let before = compiled_entries(&jit);
+    assert_eq!(run(&mut vm, &module), interpreted(|_| {}, &module));
+    assert_eq!(compiled_entries(&jit), before + 1);
+}
+
+// ---------------------------------------------------------------------------
+// Reads that a loop can reach before the write
+// ---------------------------------------------------------------------------
+
+fn undefined_x() -> RefusalReason {
+    RefusalReason::MayReadUndefined { name: "x".into() }
+}
+
+fn taking_c(body: Vec<IIRInstr>) -> IIRFunction {
+    typed("main", &[("c", "bool")], body)
+}
+
+/// The loop may run no times, leaving `x` unwritten.
+#[test]
+fn a_variable_written_only_in_a_loop_body_may_be_undefined_after_it() {
+    let f = taking_c(vec![
+        ins("label", None, vec![v("top")], "void"),
+        ins("jmp_if_false", None, vec![v("c"), v("end")], "void"),
+        int("x", 1),
+        ins("jmp", None, vec![v("end")], "void"),
+        ins("jmp", None, vec![v("top")], "void"),
+        ins("label", None, vec![v("end")], "void"),
+        ret_of(v("x")),
+    ]);
+    assert_refused(f, &[Value::Bool(false)], "Err(UndefinedVariable(\"x\"))", undefined_x());
+}
+
+/// The only unwritten path to the read ends in a back-edge to it.
+#[test]
+fn a_read_reached_only_by_a_back_edge_may_be_undefined() {
+    let f = taking_c(vec![
+        ins("jmp", None, vec![v("middle")], "void"),
+        ins("label", None, vec![v("top")], "void"),
+        ret_of(v("x")),
+        ins("label", None, vec![v("middle")], "void"),
+        ins("jmp_if_false", None, vec![v("c"), v("top")], "void"),
+        int("x", 1),
+        ins("jmp", None, vec![v("top")], "void"),
+    ]);
+    assert_refused(f, &[Value::Bool(false)], "Err(UndefinedVariable(\"x\"))", undefined_x());
+}
+
+/// Written inside a loop and read later in the same pass: every path to the
+/// read writes first, back-edge included.
+#[test]
+fn a_variable_written_in_a_loop_before_it_is_read_still_compiles() {
+    let f = typed_main(vec![
+        int("i", 0),
+        int("n", 3),
+        int("one", 1),
+        ins("label", None, vec![v("top")], "void"),
+        ins("add", Some("x"), vec![v("i"), v("one")], "i64"),
+        ins("add", Some("i"), vec![v("x"), Operand::Int(0)], "i64"),
+        ins("cmp_lt", Some("more"), vec![v("i"), v("n")], "bool"),
+        ins("jmp_if_true", None, vec![v("more"), v("top")], "void"),
+        ret_of(v("x")),
+    ]);
+    let (interpreted, compiled, report) = both(VMCore::new, f, &[]);
+    assert_eq!(interpreted, "Ok(Some(Int(3)))");
+    assert_eq!(compiled, interpreted);
+    assert_eq!(report.tier(), ExecutionTier::Compiled, "{report:?}");
+}
+
+/// Past 2^26 of names to follow times instructions, the check is not made and
+/// the function is not compiled. The label ends the straight-line prefix, so
+/// all 6000 names are to be followed, over 12002 instructions.
+#[test]
+fn a_function_too_large_to_check_for_undefined_reads_is_not_compiled() {
+    let mut body = vec![ins("label", None, vec![v("top")], "void")];
+    for n in 0..6000 {
+        body.push(int(&format!("v{n}"), 1));
+        body.push(ins("add", Some("t"), vec![v(&format!("v{n}")), Operand::Int(0)], "i64"));
+    }
+    body.push(ret_of(v("t")));
+    let f = typed_main(body);
+    let want = ending(VMCore::new().execute(&mut module_of(vec![f.clone()]), "main", &[]));
+    assert_eq!(want, "Ok(Some(Int(1)))");
+    assert_eq!(jit_accepts(f), (false, Some(RefusalReason::RegisterLimit)));
 }

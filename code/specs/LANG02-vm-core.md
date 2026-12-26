@@ -356,6 +356,49 @@ Python callable.  This is the seam through which BASIC's `PRINT`, Lua's
 
 ---
 
+## JIT handlers (Rust)
+
+An engine that compiles a function registers a handler under its name, and
+`call` offers the call to it. Swapping the engine must be unobservable
+(#22950), so both sides of the contract check.
+
+```rust
+pub type JitHandler =
+    Box<dyn Fn(&JitCall<'_>) -> Result<Option<Value>, VMError> + Send + Sync>;
+```
+
+| return | meaning |
+|---|---|
+| `Ok(Some(v))` | the compiled code ran; `v` is written to the destination |
+| `Ok(None)` | declined before any side effect; the call is interpreted |
+| `Err(e)` | the compiled code failed; the program stops at the `call` |
+
+`JitCall` holds the arguments, the callee as the **executing module** defines
+it, whether the call names a destination, `u8_wrap`, whether
+`max_instructions` is set, and the depth, register, memory and heap limits. A
+handler is keyed by name only: it must decline unless `callee` is the function
+it was compiled from, and decline anything its code does not enforce or accept.
+
+`call` consults a handler only after the module is found to define the callee
+(else `UnknownOpcode`), the frame limit leaves room (else `FrameOverflow`),
+the caller's result register is reserved, and the register-slot budget has room
+for everything the callee could name (else the call is interpreted).
+`metrics_jit_hits` counts accepted calls, including failed ones.
+
+`register_opcode` removes **every** JIT handler: compiled code carries the
+meaning its ops had when compiled. A language `OpcodeHandler` receives the
+handler map but cannot run a handler, because `JitCall` is `#[non_exhaustive]`
+and only vm-core builds one.
+
+*Divergence, #22950:* the Rust handler used to be
+`Fn(&[Value]) -> Result<Value, VMError>`, was run for any module's `call` of
+that name, skipped the frame limit, and survived `register_opcode`.
+
+`STANDARD_OPCODES` lists every op run without a registered handler; a JIT
+checks its own operand table against it.
+
+---
+
 ## Shadow frames (for JIT deopt)
 
 When `jit-core` compiles a function, the interpreter's frame for that function

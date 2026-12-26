@@ -329,10 +329,21 @@ The Rust `jit-core` differs from the sketch above in two ways.
   compiled (`BuiltinLoweringMismatch { name }`): the typed op masks widths,
   accepts other operand types and exists under names the VM has no builtin for.
 - **Language opcodes.** A function using an op the VM has a registered handler
-  for (`VMCore::register_opcode`) is not compiled (`LanguageOpcode { op }`),
-  and code compiled before the handler was registered is withdrawn at the next
-  run through `JITCore`. An op the interpreter has no handler for at all is
-  `UnsupportedOp`.
+  for (`VMCore::register_opcode`) is not compiled (`LanguageOpcode { op }`).
+  `register_opcode` itself removes every JIT handler, so code compiled earlier
+  cannot run through a direct `VMCore::execute` either. The next run through
+  `JITCore` drops the cached code that uses the op and registers the rest
+  again. An op the interpreter has no handler for at all is `UnsupportedOp`.
+- **Compiled callees.** A JIT handler checks each `call` for itself, because
+  the VM may be driven without `JITCore`. It declines, and the call is
+  interpreted, unless: the executing module's callee is the function it was
+  compiled from; there is one argument per parameter, each of the declared
+  kind; the VM's limits are a new VM's and `u8_wrap` is off or honoured; and,
+  if the callee has a `ret_void`, the call has no destination (an interpreted
+  `ret_void` leaves it unwritten, a compiled one would write `Null`). vm-core
+  checks that the callee exists and the frame limit before asking (LANG02,
+  "JIT handlers"). The compiled entry likewise runs only for a module that
+  defines it.
 - **Optimiser.** `JITCore` removes only dead constants and moves, because any
   other dead instruction may fail in the interpreter, and it folds a literal
   shift only for a non-negative value and an amount in 0..=63, outside which the
@@ -404,7 +415,8 @@ zero, a malformed binary, fuel exhaustion), the failure propagates out of the
 would. In Python an exception raised by `backend.run` does this naturally. The
 Rust implementation's `Backend::run` returns a plain `Value`, so a failing
 backend records the error on the side; the Rust handler type is therefore
-`Fn(&[Value]) -> Result<Value, VMError>`, and `jit-core` calls
+`Fn(&JitCall) -> Result<Option<Value>, VMError>` (`Ok(None)` declines the call;
+see LANG02, "JIT handlers"), and `jit-core` calls
 `Backend::take_error()` after every run and returns `Err` when it is set.
 (**Divergence, LANG83 PR1b security review:** the Rust handler used to return a
 bare `Value`, so an interpreted caller of a trapping JIT function received
