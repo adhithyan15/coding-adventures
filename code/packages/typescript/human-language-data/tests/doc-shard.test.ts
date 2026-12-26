@@ -147,6 +147,7 @@ const MIN_SHARDABLE_ENTRIES = 10;
  * Spec: code/specs/site-changelog-sharding.md ("Below the usual floor").
  */
 const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
+  "code/packages/rust/mosaic-emit-paint/CHANGELOG.md": 1,
   // Four measured version sections; preserve this per-path history floor.
   "code/packages/typescript/capability-ts-generator/CHANGELOG.md": 3,
   "code/programs/typescript/web-app-scaffold-generator/CHANGELOG.md": 4,
