@@ -132,14 +132,14 @@
     {
       "category": "fs",
       "action": "create",
-      "target": "fresh directories under one private OS temp directory",
-      "justification": "The pilot stages each action's declared inputs there, through os.Root, without overwriting."
+      "target": "fresh directories under one private OS temp directory, and the kiln-build-* temp directory of kiln pilot gate",
+      "justification": "The pilot stages each action's declared inputs there, through os.Root, without overwriting. The gate makes a kiln-build-* directory for what each package's BUILD lines report."
     },
     {
       "category": "fs",
       "action": "delete",
-      "target": "the pilot's own private temp directory",
-      "justification": "It is removed when the run ends."
+      "target": "the pilot's own private temp directory, and the kiln-build-* temp directory of kiln pilot gate",
+      "justification": "Each is removed, with what is in it, when its run ends."
     },
     {
       "category": "fs",
@@ -168,7 +168,7 @@
     {
       "category": "fs",
       "action": "read",
-      "target": "the report and coverage files in the pilot gate's own private temp directory",
+      "target": "the report and coverage files in the pilot gate's own private kiln-build-* temp directory",
       "justification": "What a BUILD line's test runner wrote, opened without following a link and only if it is a regular file."
     },
     {
@@ -212,6 +212,18 @@
       "action": "delete",
       "target": "the .kiln-report-* temporary file beside the --report path of kiln pilot run and kiln pilot gate",
       "justification": "It is removed only when writing or renaming it failed. No other file is matched or removed."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "the --summary path of kiln pilot gate",
+      "justification": "The file is created anew, exclusively, after its removal, so that it holds the gate's text and nothing else."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "the --engine-output path of kiln pilot gate",
+      "justification": "The engine_changed output is appended there, and the file is created if the CI service has not made it."
     },
     {
       "category": "proc",
