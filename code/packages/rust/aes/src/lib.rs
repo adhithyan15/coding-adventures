@@ -73,7 +73,7 @@
 #![cfg_attr(all(not(test), not(feature = "std")), no_std)]
 #![deny(unsafe_code)]
 // Without the default `std` feature the crate is `no_std` and offers only
-// [`aes128_encrypt_block_fixed`]: the table-based, all-key-size interface needs
+// [`aes128_encrypt_block_fixed`] and [`aes128_decrypt_block_fixed`]: the table-based, all-key-size interface needs
 // `std` for its lazily built tables.
 
 use coding_adventures_zeroize::Zeroizing;
@@ -531,14 +531,13 @@ fn gf256_mul_fixed(mut left: u8, mut right: u8) -> u8 {
     product
 }
 
-/// Compute the AES S-box without indexing a table.
+/// The inverse in AES's field, without indexing a table.
 ///
 /// In a field of 256 elements, every non-zero `x` has inverse `x^254`. The
 /// fixed square-and-multiply chain below also maps zero to zero, matching the
-/// FIPS convention. The affine transform is the same rotation/XOR circuit used
-/// by the educational table builder.
+/// FIPS convention.
 #[inline(always)]
-fn sbox_fixed(value: u8) -> u8 {
+fn gf256_inverse_fixed(value: u8) -> u8 {
     let x2 = gf256_mul_fixed(value, value);
     let x4 = gf256_mul_fixed(x2, x2);
     let x8 = gf256_mul_fixed(x4, x4);
@@ -552,8 +551,23 @@ fn sbox_fixed(value: u8) -> u8 {
     let x30 = gf256_mul_fixed(x14, x16);
     let x62 = gf256_mul_fixed(x30, x32);
     let x126 = gf256_mul_fixed(x62, x64);
-    let inverse = gf256_mul_fixed(x126, x128);
-    affine_transform(inverse)
+    gf256_mul_fixed(x126, x128)
+}
+
+/// Compute the AES S-box without indexing a table: the field inverse, then the
+/// affine transform, the same rotation/XOR circuit the educational table
+/// builder uses.
+#[inline(always)]
+fn sbox_fixed(value: u8) -> u8 {
+    affine_transform(gf256_inverse_fixed(value))
+}
+
+/// The inverse S-box, the same two steps undone in the other order: first the
+/// inverse affine transform of FIPS 197 section 5.3.2,
+/// `rotl(v,1) ^ rotl(v,3) ^ rotl(v,6) ^ 0x05`, then the field inverse.
+#[inline(always)]
+fn inv_sbox_fixed(value: u8) -> u8 {
+    gf256_inverse_fixed(value.rotate_left(1) ^ value.rotate_left(3) ^ value.rotate_left(6) ^ 0x05)
 }
 
 /// Double one byte in AES's field without branching on its high bit.
@@ -567,6 +581,10 @@ fn xtime_fixed(value: u8) -> u8 {
 /// `generated` and its divisibility test are public key-size bookkeeping. The
 /// only secret transform is `sbox_fixed`, whose instruction and address pattern
 /// is independent of the byte value.
+///
+/// Always inlined: the optimized-IR gate admits no helper call inside an
+/// audited boundary, and two boundaries share this function.
+#[inline(always)]
 fn expand_aes128_key_fixed(key: &[u8; 16], expanded: &mut [u8; 176], temp: &mut [u8; 4]) {
     expanded[..16].copy_from_slice(key);
     let mut generated = 16usize;
@@ -690,6 +708,101 @@ pub fn aes128_encrypt_block_fixed(plaintext: &[u8; 16], key: &[u8; 16], output: 
     output.copy_from_slice(&state[..]);
 }
 
+#[inline(always)]
+fn inv_sub_bytes_fixed(state: &mut [u8; 16]) {
+    for byte in state.iter_mut() {
+        *byte = inv_sbox_fixed(*byte);
+    }
+}
+
+/// [`shift_rows_fixed`] undone: each row rotates the other way.
+#[inline(always)]
+fn inv_shift_rows_fixed(state: &mut [u8; 16], scratch: &mut [u8; 16]) {
+    scratch.copy_from_slice(state);
+
+    state[5] = scratch[1];
+    state[9] = scratch[5];
+    state[13] = scratch[9];
+    state[1] = scratch[13];
+
+    state[10] = scratch[2];
+    state[14] = scratch[6];
+    state[2] = scratch[10];
+    state[6] = scratch[14];
+
+    state[15] = scratch[3];
+    state[3] = scratch[7];
+    state[7] = scratch[11];
+    state[11] = scratch[15];
+}
+
+/// Apply the inverse MixColumns matrix, whose entries are 14, 11, 13 and 9.
+///
+/// Each product is built from three doublings `2b`, `4b`, `8b`:
+/// `9b = 8b ^ b`, `11b = 8b ^ 2b ^ b`, `13b = 8b ^ 4b ^ b`,
+/// `14b = 8b ^ 4b ^ 2b`.
+#[inline(always)]
+fn inv_mix_columns_fixed(state: &mut [u8; 16], column: &mut [u8; 4]) {
+    for start in (0..16).step_by(4) {
+        column.copy_from_slice(&state[start..start + 4]);
+        for row in 0..4 {
+            let mut mixed = 0u8;
+            for offset in 0..4 {
+                let b = column[(row + offset) % 4];
+                let b2 = xtime_fixed(b);
+                let b4 = xtime_fixed(b2);
+                let b8 = xtime_fixed(b4);
+                // The coefficient depends on the position, which is public.
+                mixed ^= match offset {
+                    0 => b8 ^ b4 ^ b2,
+                    1 => b8 ^ b2 ^ b,
+                    2 => b8 ^ b4 ^ b,
+                    _ => b8 ^ b,
+                };
+            }
+            state[start + row] = mixed;
+        }
+    }
+}
+
+/// Decrypt exactly one block with AES-128, the inverse of
+/// [`aes128_encrypt_block_fixed`] with the same boundary: a 16-byte key, one
+/// block, caller-owned output, no allocation, no secret-indexed table, and
+/// every copied secret wiped on return and on panic.
+///
+/// It decrypts one block only and authenticates nothing: whoever calls it must
+/// check integrity themselves (key wrap does).
+// Keep one stable Rust-ABI symbol for the optimized-IR security gate. This is
+// not a promised C ABI.
+#[allow(unsafe_code)]
+#[unsafe(export_name = "coding_adventures_aes128_decrypt_fixed_ir_audit")]
+#[inline(never)]
+pub fn aes128_decrypt_block_fixed(ciphertext: &[u8; 16], key: &[u8; 16], output: &mut [u8; 16]) {
+    let mut expanded = Zeroizing::new([0u8; 176]);
+    let mut state = Zeroizing::new([0u8; 16]);
+    let mut key_temp = Zeroizing::new([0u8; 4]);
+    let mut row_scratch = Zeroizing::new([0u8; 16]);
+    let mut column = Zeroizing::new([0u8; 4]);
+
+    state.copy_from_slice(ciphertext);
+    expand_aes128_key_fixed(key, &mut expanded, &mut key_temp);
+    add_round_key_fixed(&mut state, &expanded[160..176]);
+
+    // FIPS 197 section 5.3: the round keys in reverse.
+    for round in (1..10).rev() {
+        inv_shift_rows_fixed(&mut state, &mut row_scratch);
+        inv_sub_bytes_fixed(&mut state);
+        let start = round * 16;
+        add_round_key_fixed(&mut state, &expanded[start..start + 16]);
+        inv_mix_columns_fixed(&mut state, &mut column);
+    }
+
+    inv_shift_rows_fixed(&mut state, &mut row_scratch);
+    inv_sub_bytes_fixed(&mut state);
+    add_round_key_fixed(&mut state, &expanded[..16]);
+    output.copy_from_slice(&state[..]);
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Core block cipher
 // ─────────────────────────────────────────────────────────────────────────────
@@ -788,12 +901,23 @@ pub fn decrypt_block(block: &[u8; 16], key: &[u8]) -> Result<[u8; 16], String> {
 /// `cargo test --no-default-features` checks it too.
 #[cfg(test)]
 mod fixed_known_answers {
-    use super::aes128_encrypt_block_fixed;
+    use super::{aes128_decrypt_block_fixed, aes128_encrypt_block_fixed, sbox_fixed};
 
     fn check(key: u128, plain: u128, cipher: u128) {
         let mut out = [0u8; 16];
         aes128_encrypt_block_fixed(&plain.to_be_bytes(), &key.to_be_bytes(), &mut out);
         assert_eq!(out, cipher.to_be_bytes());
+        let mut back = [0u8; 16];
+        aes128_decrypt_block_fixed(&out, &key.to_be_bytes(), &mut back);
+        assert_eq!(back, plain.to_be_bytes());
+    }
+
+    /// The two fixed S-boxes undo each other on every byte.
+    #[test]
+    fn inverse_sbox_undoes_the_sbox() {
+        for value in 0..=255u8 {
+            assert_eq!(super::inv_sbox_fixed(sbox_fixed(value)), value);
+        }
     }
 
     #[test]
@@ -866,6 +990,26 @@ mod tests {
             encrypt_block(&plain, &key).unwrap(),
             h16("69c4e0d86a7b0430d8cdb78070b4c55a")
         );
+    }
+
+    /// The fixed inverse cipher against the table-based one, which shares no
+    /// code with it.
+    #[test]
+    fn aes128_fixed_decrypt_matches_legacy_across_varied_inputs() {
+        let mut x = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut next = || {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x as u8
+        };
+        for _ in 0..10_000 {
+            let key: [u8; 16] = std::array::from_fn(|_| next());
+            let block: [u8; 16] = std::array::from_fn(|_| next());
+            let mut fixed = [0u8; 16];
+            aes128_decrypt_block_fixed(&block, &key, &mut fixed);
+            assert_eq!(fixed, decrypt_block(&block, &key).unwrap());
+        }
     }
 
     #[test]

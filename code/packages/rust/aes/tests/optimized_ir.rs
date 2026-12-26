@@ -13,7 +13,17 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const AUDIT_SYMBOL: &str = "coding_adventures_aes128_encrypt_fixed_ir_audit";
+/// Each audited boundary with the name of its input block.
+const BOUNDARIES: [(&str, &str); 2] = [
+    (
+        "coding_adventures_aes128_encrypt_fixed_ir_audit",
+        "%plaintext",
+    ),
+    (
+        "coding_adventures_aes128_decrypt_fixed_ir_audit",
+        "%ciphertext",
+    ),
+];
 
 /// Finds the optimized LLVM IR file Cargo emitted for the library under test.
 ///
@@ -91,10 +101,17 @@ fn optimized_aes128_boundary_is_fixed_memory_table_free_and_scrubbed() {
     let ir = fs::read_to_string(ir_path).expect("optimized LLVM IR must be readable");
     fs::remove_dir_all(&target_dir).expect("temporary codegen directory must be removable");
 
-    let boundary = exported_function_body(&ir, AUDIT_SYMBOL);
+    for (symbol, input) in BOUNDARIES {
+        audit_boundary(&ir, symbol, input);
+    }
+}
+
+/// Every check, on one exported boundary.
+fn audit_boundary(ir: &str, symbol: &str, input: &str) {
+    let boundary = exported_function_body(ir, symbol);
 
     assert!(
-        boundary.starts_with(&format!("define void @{AUDIT_SYMBOL}(")),
+        boundary.starts_with(&format!("define void @{symbol}(")),
         "fixed AES must return through caller-owned output, not an ABI payload"
     );
     assert!(
@@ -128,6 +145,14 @@ fn optimized_aes128_boundary_is_fixed_memory_table_free_and_scrubbed() {
         );
     }
 
+    assert!(
+        boundary
+            .lines()
+            .next()
+            .is_some_and(|signature| signature.contains(input)),
+        "{symbol} must borrow its input block"
+    );
+
     let owners = [
         ("%column", 4),
         ("%row_scratch", 16),
@@ -160,7 +185,7 @@ fn exported_function_body<'a>(ir: &'a str, symbol: &str) -> &'a str {
 /// owner.
 fn assert_public_control_and_addresses(function: &str, owners: &[(&str, usize)]) {
     let definitions = ssa_definitions(function);
-    let secret_memory: HashSet<String> = ["%plaintext", "%key"]
+    let secret_memory: HashSet<String> = ["%plaintext", "%ciphertext", "%key"]
         .into_iter()
         .chain(owners.iter().map(|(owner, _)| *owner))
         .map(str::to_owned)

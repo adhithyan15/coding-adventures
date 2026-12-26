@@ -96,6 +96,9 @@ let mut ciphertext = [0u8; 16];
 aes128_encrypt_block_fixed(&plaintext, &key, &mut ciphertext);
 ```
 
+`aes128_decrypt_block_fixed` is the inverse cipher with the same boundary (key
+wrap needs it); the same optimized-IR test checks both.
+
 This function encrypts one block only. It is not AES-GCM, does not authenticate
 data or manage nonces, and does not provide TLS or HTTPS. Fixed-memory AES-192
 and AES-256 are also outside this boundary.
@@ -103,8 +106,8 @@ and AES-256 are also outside this boundary.
 ## Features
 
 `std` is on by default and gives everything above. Without it the crate is
-`no_std` and offers only `aes128_encrypt_block_fixed`; the `gf256` dependency
-is not built.
+`no_std` and offers only `aes128_encrypt_block_fixed` and
+`aes128_decrypt_block_fixed`; the `gf256` dependency is not built.
 
 ```toml
 coding_adventures_aes = { path = "../aes", default-features = false }
