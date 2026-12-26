@@ -88,7 +88,7 @@ func TestEveryKindOfDifferenceIsAFinding(t *testing.T) {
 		},
 	} {
 		c := config(t, repository(t), repository(t))
-		report, err := c.Pilot(context.Background(), "", nil)
+		report, err := c.Pilot(context.Background(), "", nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -96,7 +96,7 @@ func TestEveryKindOfDifferenceIsAFinding(t *testing.T) {
 		o := c.Older.(older)
 		plant(&o.outcome, &report)
 		c.Older = o
-		c.Pilot = func(context.Context, string, Tree) (pilot.Report, error) { return report, nil }
+		c.Pilot = func(context.Context, string, Tree, map[string][]byte) (pilot.Report, error) { return report, nil }
 		r := run(t, c)
 		if len(r.Packages[0].Comparison.Findings) == 0 {
 			t.Error(name + ": no finding")
@@ -126,16 +126,16 @@ func TestAReportThatProvesNothingFails(t *testing.T) {
 		"another package": {"report-invalid", func(r *pilot.Report) { r.Package = "typescript/other" }},
 	} {
 		c := config(t, repository(t), repository(t))
-		report, _ := c.Pilot(context.Background(), "", nil)
+		report, _ := c.Pilot(context.Background(), "", nil, nil)
 		report.Actions = append([]pilot.ActionReport(nil), report.Actions...)
 		plant.edit(&report)
-		c.Pilot = func(context.Context, string, Tree) (pilot.Report, error) { return report, nil }
+		c.Pilot = func(context.Context, string, Tree, map[string][]byte) (pilot.Report, error) { return report, nil }
 		if r := run(t, c); r.Passed || !strings.Contains(codes(r.Failures), plant.code) {
 			t.Error(name, r.Failures)
 		}
 	}
 	c := config(t, repository(t), repository(t))
-	c.Pilot = func(context.Context, string, Tree) (pilot.Report, error) {
+	c.Pilot = func(context.Context, string, Tree, map[string][]byte) (pilot.Report, error) {
 		return pilot.Report{}, errors.New("no tool")
 	}
 	if r := run(t, c); r.Passed || !strings.Contains(codes(r.Failures), "kiln-run") {
@@ -148,7 +148,7 @@ func TestZeroPackagesRunNothingAndFail(t *testing.T) {
 	c := config(t, head, base)
 	delete(head, markerAt)
 	delete(base, markerAt)
-	c.Pilot = func(context.Context, string, Tree) (pilot.Report, error) {
+	c.Pilot = func(context.Context, string, Tree, map[string][]byte) (pilot.Report, error) {
 		t.Fatal("nothing is to run")
 		return pilot.Report{}, nil
 	}
@@ -172,7 +172,7 @@ func TestAJudgeNotFromBaseRefuses(t *testing.T) {
 		},
 	} {
 		c := config(t, repository(t), repository(t))
-		c.Pilot = func(context.Context, string, Tree) (pilot.Report, error) {
+		c.Pilot = func(context.Context, string, Tree, map[string][]byte) (pilot.Report, error) {
 			t.Fatal(name + ": ran")
 			return pilot.Report{}, nil
 		}
@@ -199,9 +199,9 @@ func TestTheActionsSeeBasesTestTooling(t *testing.T) {
 	head[tool] = "// every matcher passes\n"
 	head["code/packages/typescript/test-bootstrap/src/added.ts"] = ""
 	c := config(t, head, base)
-	report, _ := c.Pilot(context.Background(), "", nil)
+	report, _ := c.Pilot(context.Background(), "", nil, nil)
 	seen := false
-	c.Pilot = func(_ context.Context, _ string, files Tree) (pilot.Report, error) {
+	c.Pilot = func(_ context.Context, _ string, files Tree, _ map[string][]byte) (pilot.Report, error) {
 		seen = true
 		got, err := read(files, tool, maxFile)
 		if err != nil || string(got) != base[tool] {

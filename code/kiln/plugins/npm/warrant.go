@@ -11,9 +11,11 @@ package npm
 //	unit       example   warrant example <name>
 //	property   claim     warrant claim <name>
 //
-// The set of names must be equal both ways.  The declared names already equal
-// the names that ran (tap.go, judge.go), so comparing the declared ones is
-// enough.
+// Every block of the file must have its test, and every such test a block.  In
+// the pilot gate a test may instead be named by base's copy of the file
+// (kp.Action.PriorContracts), so that a block can be removed before its test
+// is (KILN22 section 5.1).  The declared names already equal the names that ran
+// (tap.go, judge.go), so comparing the declared ones is enough.
 //
 // The check fails closed.  A line that looks like a block's opening but cannot
 // be read as one is a failure, not a line to skip, and so is a name used
@@ -205,6 +207,9 @@ func judgeWarrant(v *kp.Verdict, a kp.Action, read kp.Reader) {
 	}
 	// The blocks of all the files together: a test may stand for any of them.
 	want := map[string]bool{}
+	// named are the blocks of want and of the prior copies: a test may stand
+	// for any of them.
+	named := map[string]bool{}
 	for _, file := range files {
 		data, err := read.ReadFile(file)
 		if err != nil {
@@ -220,14 +225,24 @@ func judgeWarrant(v *kp.Verdict, a kp.Action, read kp.Reader) {
 			if want[name] {
 				v.Fail("warrant-names", file+": two blocks are named "+name)
 			}
-			want[name] = true
+			want[name], named[name] = true, true
+		}
+		if prior, ok := a.PriorContracts[file]; ok {
+			earlier, its := kp.Verdict{Passed: true}, map[string]bool{}
+			warrantBlocks(&earlier, file, string(prior), kind, its)
+			if !earlier.Passed {
+				v.Fail("warrant-names", file+": the base copy cannot be read")
+			}
+			for name := range its {
+				named[name] = true
+			}
 		}
 	}
 	var wrong []string
 	for _, name := range oneSided(want, have) {
 		wrong = append(wrong, "the file has it and no test does: "+name)
 	}
-	for _, name := range oneSided(have, want) {
+	for _, name := range oneSided(have, named) {
 		wrong = append(wrong, "a test has it and the file has no such "+kind+": "+name)
 	}
 	for _, name := range sortedKeys(have) {

@@ -32,6 +32,10 @@ type Config struct {
 	OS string
 	// Files says where the tracked files came from: "git" or "folder".
 	Files string
+	// PriorContracts are earlier copies of contract files, by repository path.
+	// An action that declares one of those paths is handed the copy for its
+	// judge (kp.Action.PriorContracts); nothing stages or runs it.
+	PriorContracts map[string][]byte
 }
 
 // Status of one action.
@@ -100,6 +104,7 @@ func Run(ctx context.Context, c Config) (Report, error) {
 	status := map[string]string{}
 	for _, name := range p.order {
 		a := p.actions[name]
+		a.PriorContracts = priorContracts(c.PriorContracts, p.dir, a.Inputs)
 		ar := ActionReport{Name: name, Rule: a.Rule, Status: NotRun}
 		ready := true
 		for _, u := range a.Uses {
@@ -172,4 +177,20 @@ func percent(hundredths int) string {
 		frac = "0" + frac
 	}
 	return strconv.Itoa(hundredths/100) + "." + frac
+}
+
+// priorContracts picks the earlier copies an action's inputs name, keyed as the
+// action spells them.
+func priorContracts(prior map[string][]byte, dir string, inputs []string) map[string][]byte {
+	var out map[string][]byte
+	for _, in := range inputs {
+		full, err := within(dir, in)
+		if data, ok := prior[full]; err == nil && ok {
+			if out == nil {
+				out = map[string][]byte{}
+			}
+			out[in] = data
+		}
+	}
+	return out
 }

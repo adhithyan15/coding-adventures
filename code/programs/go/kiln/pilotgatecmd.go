@@ -219,10 +219,10 @@ func runGate(args []string, stdout, stderr io.Writer, host gateHost) int {
 		return fail(err)
 	}
 	defer func() { _ = trees.Close() }()
-	config.Pilot = func(ctx context.Context, pkg string, files pilotgate.Tree) (pilot.Report, error) {
+	config.Pilot = func(ctx context.Context, pkg string, files pilotgate.Tree, prior map[string][]byte) (pilot.Report, error) {
 		return pilot.Run(ctx, pilot.Config{
 			Package: pkg, Packs: host.packs, Entries: files, Texts: files, Trees: trees, Runner: host.runner,
-			Report: out, Getenv: os.Getenv, OS: runtime.GOOS, Files: "git",
+			Report: out, Getenv: os.Getenv, OS: runtime.GOOS, Files: "git", PriorContracts: prior,
 		})
 	}
 	if host.pilot != nil {

@@ -244,3 +244,37 @@ func TestCoversContract(t *testing.T) {
 		}
 	}
 }
+
+// A block is removed in two steps: the contract first, while base's copy still
+// names the test, and the test once neither copy does (KILN22 section 5.1).
+func TestATestMayBeNamedByTheBaseCopy(t *testing.T) {
+	const both = "warrant x v1\n  example one:\n    true\n  example two:\n    true\n"
+	const without = "warrant x v1\n  example one:\n    true\n"
+	const renamed = "warrant x v1\n  example one:\n    true\n  example three:\n    true\n"
+	one, two, three := "warrant example one", "warrant example two", "warrant example three"
+	judged := func(head, base string, tests ...string) kp.Verdict {
+		v := kp.Verdict{Passed: true}
+		host := fakeHost{files: map[string]string{"../x.warrant": head}}
+		judgeWarrant(&v, kp.Action{Name: "unit", Inputs: []string{"../x.warrant"}, Tests: tests,
+			PriorContracts: map[string][]byte{"../x.warrant": []byte(base)}}, host)
+		return v
+	}
+	for label, v := range map[string]kp.Verdict{
+		"step 1: the block goes, its test stays": judged(without, both, one, two),
+		"step 2: the test goes":                  judged(without, without, one),
+		"rename 1: the new block and its test":   judged(both+"  example three:\n    true\n", both, one, two, three),
+		"rename 2: the old block goes":           judged(renamed, both+"  example three:\n    true\n", one, two, three),
+		"rename 3: the old test goes":            judged(renamed, renamed, one, three),
+	} {
+		if !v.Passed {
+			t.Error(label, v.Failures)
+		}
+	}
+	// Named by neither copy, which is also where the tree stands between the
+	// two steps.
+	refused(t, judged(without, without, one, two), "warrant-names")
+	// Head's blocks are still required whatever base holds.
+	refused(t, judged(both, without, one), "warrant-names")
+	// A base copy that cannot be read is not ignored.
+	refused(t, judged(without, "example two:\n", one), "warrant-names")
+}

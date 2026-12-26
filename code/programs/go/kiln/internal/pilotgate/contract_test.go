@@ -1,6 +1,7 @@
 package pilotgate
 
 import (
+	"context"
 	"errors"
 	"io"
 	"path"
@@ -8,7 +9,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/adhithyan15/coding-adventures/code/kiln/plugins/npm"
 	kp "github.com/adhithyan15/coding-adventures/code/packages/go/kiln-plugin"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/kiln/internal/pilot"
 )
 
 const (
@@ -232,5 +235,123 @@ func TestCWE22_AnyOtherPathUnderContractsIsRefused(t *testing.T) {
 		if (len(v.Failures) > 0) != c.refused {
 			t.Error(label, v.Failures)
 		}
+	}
+}
+
+// judged is what validation says of the change, and then what the real pack's
+// name check says of each action that declares the contract, with the head's
+// copy to read and base's handed over as the gate hands it over.
+func judged(t *testing.T, head, base tree) []kp.Failure {
+	t.Helper()
+	out := validate(t, head, base).Failures
+	got, err := inspect(input(nil, nil).Packs, head, "typescript/lz77")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prior := basePrior(base, "typescript/lz77")[contractFile]
+	if string(prior) != base[contractFile] {
+		t.Fatal("the run is not handed base's copy")
+	}
+	verdict, err := npm.New().Judge(kp.Action{Name: "unit", Rule: got.Declared["unit"].Rule, Tests: got.Declared["unit"].Tests,
+		Inputs: []string{declaredAs}, PriorContracts: map[string][]byte{declaredAs: prior}},
+		kp.TestRunResult{}, contractOnly{head}, contractOnly{head})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The rest of the judge has no run to look at here; only the names matter.
+	for _, f := range verdict.Failures {
+		if f.Code == "warrant-names" {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// contractOnly serves the head's contract to the judge.
+type contractOnly struct{ head tree }
+
+func (c contractOnly) ReadFile(name string) ([]byte, error) {
+	if name != declaredAs {
+		return nil, errors.New("not the contract")
+	}
+	return []byte(c.head[contractFile]), nil
+}
+
+func (contractOnly) Glob(string) ([]string, error) { return nil, nil }
+
+func (contractOnly) List(string) ([]kp.Entry, error) { return nil, nil }
+
+// Removing a block takes two changes: the contract, then the test.  Each
+// passes on its own, and one change doing both is refused (KILN22 section 5.1).
+func TestABlockIsRemovedInTwoSteps(t *testing.T) {
+	start := contracted(t, twoExamples, "one", "two")
+
+	contractOnlyChange := start.clone()
+	contractOnlyChange[contractFile] = oneExample
+	if f := judged(t, contractOnlyChange, start); len(f) != 0 {
+		t.Fatal("step 1:", f)
+	}
+	testsAfter := contractOnlyChange.clone()
+	dropTest(t, testsAfter, "two")
+	if f := judged(t, testsAfter, contractOnlyChange); len(f) != 0 {
+		t.Fatal("step 2:", f)
+	}
+	// Both at once: base's copy still requires the old name.
+	both := start.clone()
+	both[contractFile] = oneExample
+	dropTest(t, both, "two")
+	if got := codes(judged(t, both, start)); !strings.Contains(got, "contract-untested") {
+		t.Error("one change removed a block and its test:", got)
+	}
+	// What the two steps cost: once step 1 is on base, neither copy names the
+	// test still there, so a change that touches neither is refused until step
+	// 2 lands.
+	if got := codes(judged(t, contractOnlyChange.clone(), contractOnlyChange)); got != "warrant-names" {
+		t.Error("between the steps:", got)
+	}
+}
+
+// A rename is the new block with its test, then the two-step removal of the old.
+func TestABlockIsRenamedByAddingThenRemoving(t *testing.T) {
+	const added = twoExamples + "  example three:\n    f(3) == 3\n"
+	const renamed = oneExample + "  example three:\n    f(3) == 3\n"
+	start := contracted(t, twoExamples, "one", "two")
+
+	add := start.clone()
+	add[contractFile] = added
+	redeclare(t, add, "unit", func(value map[string]any) {
+		value["tests"] = append(value["tests"].([]any), "contract > warrant example three")
+	})
+	drop := add.clone()
+	drop[contractFile] = renamed
+	tidy := drop.clone()
+	dropTest(t, tidy, "two")
+	for i, step := range [][2]tree{{add, start}, {drop, add}, {tidy, drop}} {
+		if f := judged(t, step[0], step[1]); len(f) != 0 {
+			t.Error("step", i+1, f)
+		}
+	}
+}
+
+// The gate hands the run base's copy, not head's.
+func TestTheGateHandsTheRunBasesCopy(t *testing.T) {
+	base := contracted(t, twoExamples, "one", "two")
+	head := base.clone()
+	head[contractFile] = oneExample
+	c := config(t, head, base)
+	report, err := c.Pilot(context.Background(), "", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var handed map[string][]byte
+	c.Pilot = func(_ context.Context, _ string, _ Tree, prior map[string][]byte) (pilot.Report, error) {
+		handed = prior
+		return report, nil
+	}
+	if _, err := Run(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	if string(handed[contractFile]) != twoExamples || len(handed) != 1 {
+		t.Fatal(handed)
 	}
 }
