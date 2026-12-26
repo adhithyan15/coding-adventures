@@ -89,7 +89,7 @@ fn an_irreversible_action_needs_a_grant_that_says_so() {
 }
 
 #[test]
-fn a_mutating_action_above_a_safe_ceiling_is_out_of_the_grant() {
+fn a_mutating_action_above_a_safe_ceiling_needs_confirmation() {
     let mut host = Host::new(1, Limits::default());
     let root = host.root();
     let node =
@@ -100,7 +100,7 @@ fn a_mutating_action_above_a_safe_ceiling_is_out_of_the_grant() {
     spec.max_risk = RiskClass::Safe;
     assert_eq!(
         ui.act(&mut grant(spec.clone()), draft, Invoke),
-        Ok(ActOutcome::OutOfGrant)
+        Ok(ActOutcome::NeedsConfirmation)
     );
     spec.max_risk = RiskClass::Mutating;
     assert_eq!(
@@ -387,10 +387,9 @@ fn focus_needs_the_authority_to_activate_the_target() {
     }
 }
 
-/// Every action that could be the activation counts, at the riskiest of them,
-/// and an element with none needs only `focus`.
+/// A declared mutating press is judged at that class.
 #[test]
-fn focus_is_judged_by_the_riskiest_activation() {
+fn focus_is_judged_by_every_activation() {
     let mut host = Host::new(1, Limits::default());
     let root = host.root();
     let node =
@@ -449,4 +448,81 @@ fn a_modal_outside_the_subtree_is_not_named() {
     ui.host_mut().tree.remove(outside).unwrap();
     dialog(&mut ui, mine);
     assert_eq!(ui.act(&mut narrow, go, Invoke), Ok(ActOutcome::Blocked));
+}
+
+/// Re-review INFO-3: focus needs **every** activation action the element
+/// offers, and `act` answers for each in the same words: not named is
+/// `OutOfGrant`, above the ceiling is `NeedsConfirmation`.
+#[test]
+fn every_activation_counts_and_answers_alike() {
+    let mut host = Host::new(1, Limits::default());
+    let root = host.root();
+    let node = Node::button(authored_name!("Mixed"))
+        .with_declared_action(Invoke, RiskClass::Safe)
+        .with_declared_action(ActionKind::Toggle, RiskClass::Mutating);
+    let mixed = host.button(root, node, "onMixed");
+    let (mut ui, _, _) = surface(host);
+    let spec = |actions: &[ActionKind], max_risk| {
+        let mut spec = full();
+        spec.actions = actions.to_vec();
+        spec.max_risk = max_risk;
+        spec
+    };
+    use ActionKind::Toggle;
+    let cases = [
+        // Naming only the riskiest leaves what Enter does unnamed.
+        (
+            vec![Focus, Toggle],
+            RiskClass::Mutating,
+            ActOutcome::OutOfGrant,
+        ),
+        (
+            vec![Focus, Invoke],
+            RiskClass::Mutating,
+            ActOutcome::OutOfGrant,
+        ),
+        (
+            vec![Focus, Invoke, Toggle],
+            RiskClass::Safe,
+            ActOutcome::NeedsConfirmation,
+        ),
+        (
+            vec![Focus, Invoke, Toggle],
+            RiskClass::Mutating,
+            ActOutcome::Done,
+        ),
+    ];
+    for (actions, ceiling, want) in cases {
+        let mut held = grant(spec(&actions, ceiling));
+        let offered: Vec<ActionKind> = ui
+            .snapshot(&mut held)
+            .unwrap()
+            .nodes
+            .iter()
+            .find(|n| n.id == mixed)
+            .unwrap()
+            .actions
+            .iter()
+            .map(|a| a.0)
+            .collect();
+        // Offered exactly when the grant can focus it.
+        assert_eq!(
+            offered.contains(&Focus),
+            want == ActOutcome::Done,
+            "{actions:?}"
+        );
+        assert_eq!(ui.act(&mut held, mixed, Focus), Ok(want), "{actions:?}");
+    }
+    // `act` itself: a mutating action above the ceiling.
+    let node =
+        Node::button(authored_name!("Draft")).with_declared_action(Invoke, RiskClass::Mutating);
+    let draft = ui.host_mut().button(root, node, "onDraft");
+    let mut safe = grant(spec(&[Focus, Invoke], RiskClass::Safe));
+    for action in [Invoke, Focus] {
+        assert_eq!(
+            ui.act(&mut safe, draft, action),
+            Ok(ActOutcome::NeedsConfirmation),
+            "{action:?}"
+        );
+    }
 }

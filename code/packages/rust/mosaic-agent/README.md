@@ -43,9 +43,9 @@ See the crate documentation for a full example.
 | Answer | When |
 |---|---|
 | `BudgetExceeded` | the grant's window is full; refused and allowed requests both fill it, budget refusals do not |
-| `OutOfGrant` | expired, another window, action not granted, not offered, not performed by v0, no event bound, or a `Mutating` action above the ceiling |
+| `OutOfGrant` | expired, another window, action not granted, not offered, not performed by v0, or no event bound |
 | `Stale` | removed, renamed, replaced, hidden, forged, foreign, or outside the grant's subtree: one answer for all. Also a modal **outside** a subtree grant |
-| `NeedsConfirmation` | an `Irreversible` action above the ceiling. Nothing is dispatched |
+| `NeedsConfirmation` | an action, `Mutating` or `Irreversible`, above the ceiling. Nothing is dispatched |
 | `RefusedDisabled`, `Blocked` | from `mosaic_kit::eligibility`, read at the time of the act |
 
 A `HostButton`'s `invoke` declares no risk class, so it is `Irreversible`, and
@@ -55,9 +55,10 @@ a grant must say `max_risk: Irreversible` to press one.
 
 Focus decides what a person's next Enter or Space does. So:
 
-- `focus` is refused unless the grant covers the target's riskiest activation
-  action (`OutOfGrant` when it does not name it, `NeedsConfirmation` above its
-  risk ceiling).
+- `focus` is refused unless the grant covers **every** activation action the
+  target offers: `OutOfGrant` when one is not named, `NeedsConfirmation` when
+  one is above the risk ceiling. `act` answers the same way, and a snapshot
+  offers focus only where it would be allowed.
 - `AgentHost::focus` is told the actor. A host marks agent-placed focus and
   dispatches the person's next key activation as `Actor::PersonAtAgentFocus`.
   Tab and other relative navigation keep the mark; only absolute placement by

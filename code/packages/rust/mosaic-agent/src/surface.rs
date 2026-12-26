@@ -50,7 +50,7 @@ pub enum ActOutcome {
     Stale,
     /// Something else on the screen prevents it: a modal, or a lost name.
     Blocked,
-    /// The action cannot be undone and this grant may not take it alone.
+    /// The action is riskier than this grant may take without a person.
     NeedsConfirmation,
     /// The grant does not cover it, or the element does not offer it.
     OutOfGrant,
@@ -208,8 +208,8 @@ fn performs(action: ActionKind) -> bool {
 /// Why `spec` does not cover activating `node` with a key, if it does not.
 ///
 /// Anything an element offers besides focus and scrolling may be what a key
-/// does to it, so the grant must cover the riskiest of those: name it, and
-/// reach its class.
+/// does to it, and the surface cannot know which. So the grant must name
+/// **every** one of them and reach the class of every one.
 fn press_refusal(node: &Node, spec: &GrantSpec) -> Option<ActOutcome> {
     let activations = || {
         ActionKind::ALL
@@ -217,11 +217,9 @@ fn press_refusal(node: &Node, spec: &GrantSpec) -> Option<ActOutcome> {
             .filter(|&&a| !matches!(a, ActionKind::Focus | ActionKind::ScrollIntoView))
             .filter_map(|&a| node.risk(a).map(|risk| (a, risk)))
     };
-    let riskiest = activations().map(|(_, risk)| risk).max()?;
-    let named = activations().all(|(a, risk)| risk < riskiest || spec.actions.contains(&a));
-    if !named {
+    if activations().any(|(a, _)| !spec.actions.contains(&a)) {
         Some(ActOutcome::OutOfGrant)
-    } else if riskiest > spec.max_risk {
+    } else if activations().any(|(_, risk)| risk > spec.max_risk) {
         Some(ActOutcome::NeedsConfirmation)
     } else {
         None
@@ -346,11 +344,7 @@ impl<H: AgentHost, C: AgentClock, L: AuditSink> AgentSurface<H, C, L> {
             return judged(Err(ActOutcome::OutOfGrant));
         }
         if class > spec.max_risk {
-            return judged(Err(if class == RiskClass::Irreversible {
-                ActOutcome::NeedsConfirmation
-            } else {
-                ActOutcome::OutOfGrant
-            }));
+            return judged(Err(ActOutcome::NeedsConfirmation));
         }
         // Focus decides what a person's next Enter does. Without authority to
         // do that itself, an agent may not aim it.
@@ -495,15 +489,16 @@ impl<H: AgentHost, C: AgentClock, L: AuditSink> AgentSurface<H, C, L> {
             if eligible == Ok(Err(Ineligible::Disabled)) {
                 node.states.disabled = true;
             }
-            // A focus that would be refused as out of the grant is not offered.
-            let unaimable = tree.get(id).ok().and_then(|n| press_refusal(n, spec))
-                == Some(ActOutcome::OutOfGrant);
-            node.actions.retain(|&(action, risk)| {
+            // A focus the grant does not cover is not offered.
+            let unaimable = tree
+                .get(id)
+                .ok()
+                .is_some_and(|n| press_refusal(n, spec).is_some());
+            node.actions.retain(|&(action, _)| {
                 eligible == Ok(Ok(()))
                     && !(action == ActionKind::Focus && unaimable)
                     && performs(action)
                     && spec.actions.contains(&action)
-                    && (risk <= spec.max_risk || risk == RiskClass::Irreversible)
             });
             bytes = bytes.saturating_add(shown_bytes(&node));
             if bytes > spec.budget.max_snapshot_text_bytes {

@@ -98,10 +98,10 @@ fn only_what_may_be_asked_for_is_offered() {
         let node = view.nodes.iter().find(|n| n.id == id).unwrap();
         node.actions.iter().map(|a| a.0).collect::<Vec<_>>()
     };
-    // Irreversible stays listed: asking for it gets `NeedsConfirmation`.
-    assert_eq!(actions(save), [ActionKind::Invoke, ActionKind::Focus]);
-    // Mutating above the ceiling would be `OutOfGrant`.
-    assert_eq!(actions(draft), [ActionKind::Focus]);
+    // Above the ceiling an action stays listed, since asking for it gets
+    // `NeedsConfirmation`; focus, which would aim it, is not offered.
+    assert_eq!(actions(save), [ActionKind::Invoke]);
+    assert_eq!(actions(draft), [ActionKind::Invoke]);
 }
 
 #[test]

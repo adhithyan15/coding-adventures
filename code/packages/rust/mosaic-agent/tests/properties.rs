@@ -46,11 +46,7 @@ fn model(host: &Host, spec: &GrantSpec, target: NodeId, action: ActionKind) -> A
         return ActOutcome::OutOfGrant;
     }
     if risk > spec.max_risk {
-        return if risk == RiskClass::Irreversible {
-            ActOutcome::NeedsConfirmation
-        } else {
-            ActOutcome::OutOfGrant
-        };
+        return ActOutcome::NeedsConfirmation;
     }
     if action == ActionKind::Focus {
         let presses: Vec<_> = ActionKind::ALL
@@ -58,16 +54,11 @@ fn model(host: &Host, spec: &GrantSpec, target: NodeId, action: ActionKind) -> A
             .filter(|&&a| !matches!(a, ActionKind::Focus | ActionKind::ScrollIntoView))
             .filter_map(|&a| node.risk(a).map(|r| (a, r)))
             .collect();
-        if let Some(top) = presses.iter().map(|p| p.1).max() {
-            if presses
-                .iter()
-                .any(|&(a, r)| r == top && !spec.actions.contains(&a))
-            {
-                return ActOutcome::OutOfGrant;
-            }
-            if top > spec.max_risk {
-                return ActOutcome::NeedsConfirmation;
-            }
+        if presses.iter().any(|p| !spec.actions.contains(&p.0)) {
+            return ActOutcome::OutOfGrant;
+        }
+        if presses.iter().any(|p| p.1 > spec.max_risk) {
+            return ActOutcome::NeedsConfirmation;
         }
     }
     if any(&|s| s.disabled) {
@@ -133,6 +124,10 @@ fn holds(program: &[u8]) -> bool {
     let mild = Node::button(authored_name!("Mild"))
         .with_declared_action(ActionKind::Invoke, RiskClass::Mutating);
     held.push(host.button(pane, mild, "c"));
+    let both = Node::button(authored_name!("Both"))
+        .with_declared_action(ActionKind::Invoke, RiskClass::Safe)
+        .with_declared_action(ActionKind::Toggle, RiskClass::Mutating);
+    held.push(host.button(pane, both, "d"));
 
     let mut spec = full();
     spec.budget.acts = ACTS as u32;
@@ -146,6 +141,9 @@ fn holds(program: &[u8]) -> bool {
     }
     if flavour & 4 != 0 {
         spec.actions = vec![ActionKind::Invoke];
+    }
+    if flavour & 8 != 0 {
+        spec.actions = vec![ActionKind::Focus, ActionKind::Toggle];
     }
     let mut allowed = grant(spec.clone());
     let (mut ui, clock, audit) = surface(host);
