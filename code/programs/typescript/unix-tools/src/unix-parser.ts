@@ -50,8 +50,7 @@ export class Parser extends CliBuilderParser {
 //
 // `parse()` returns one of three things: help text, a version string, or a
 // real invocation with flags and positional operands. A tool deals with the
-// first two and then reads the third through the two functions below, never by
-// naming the fields itself.
+// first two and then reads the third through the functions below, never by naming the fields itself.
 //
 // That rule exists because twelve tools once read `result.args`. The field is
 // called `arguments`, so each of them silently ignored every file it was given
@@ -90,4 +89,14 @@ export function operands(result: Parsed): Readonly<Record<string, unknown>> {
  */
 export function flagValues(result: Parsed): Readonly<Record<string, any>> {
   return invocation(result).flags;
+}
+
+/**
+ * The ids of the flags that were typed, as opposed to filled in by a default.
+ *
+ * `flagValues()` cannot tell the two apart: a flag with a default in the spec
+ * has a value either way.
+ */
+export function givenFlags(result: Parsed): ReadonlySet<string> {
+  return new Set(invocation(result).explicitFlags);
 }

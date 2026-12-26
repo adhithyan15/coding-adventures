@@ -277,6 +277,44 @@ describe("xargs passes input to the command, never to a shell", { timeout: 60_00
   });
 });
 
+describe("diff output format", { timeout: 60_000 }, () => {
+  /** Two files of five lines that differ in the middle one. */
+  function twoFiles(): void {
+    file("a", "1\n2\nold\n4\n5\n");
+    file("b", "1\n2\nnew\n4\n5\n");
+  }
+
+  it("is normal when no format is asked for", () => {
+    twoFiles();
+
+    const result = run("diff", ["a", "b"]);
+
+    expect(result.code).toBe(1);
+    expect(result.out).toBe("3c3\n< old\n---\n> new\n");
+  });
+
+  it("-u is unified with three lines of context", () => {
+    twoFiles();
+
+    const result = run("diff", ["-u", "a", "b"]);
+
+    expect(result.code).toBe(1);
+    expect(result.out).toContain("--- a\n+++ b\n@@ ");
+    expect(result.out).toContain("\n 1\n 2\n-old\n+new\n 4\n");
+  });
+
+  it("-U NUM is unified with NUM lines of context", () => {
+    twoFiles();
+
+    for (const args of [["-U", "1"], ["--unified=1"]]) {
+      const result = run("diff", [...args, "a", "b"]);
+
+      expect(result.code).toBe(1);
+      expect(result.out).toContain("@@ -2,3 +2,3 @@\n 2\n-old\n+new\n 4\n");
+    }
+  });
+});
+
 describe("operands are read in one place", () => {
   it("no tool names the parse result's operand field itself", () => {
     // The mistake behind #23043 was spelling that field at each use. Tools
