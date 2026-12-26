@@ -180,13 +180,16 @@ fn a_sensitive_value_never_shows() {
             Some(Value::Number(number)),
             Some(Value::Toggle(Checked::On)),
         ];
-        let observe = |value: Option<Value>, checked: Option<Checked>| {
+        let observe = |value: Option<Value>, checked: Option<Checked>, flag: Option<bool>| {
             let mut node = Node::named(Role::TextField, authored_name!("Password")).sensitive();
             if let Some(value) = value {
                 node = node.with_value(value);
             }
             node = node.with_states(States {
                 checked,
+                selected: flag,
+                expanded: flag,
+                invalid: flag == Some(true),
                 ..States::default()
             });
             let mut tree = SemanticTree::default();
@@ -202,10 +205,12 @@ fn a_sensitive_value_never_shows() {
             let printed = format!("{:?} {:?} {views:?}", tree.get(id).unwrap(), tree);
             (views, printed)
         };
-        let baseline = observe(None, None);
+        let baseline = observe(None, None, None);
         values.into_iter().all(|value| {
-            let seen = observe(value.clone(), Some(Checked::Mixed));
-            seen.0 == baseline.0 && seen.1 == baseline.1
+            [false, true].into_iter().all(|flag| {
+                let seen = observe(value.clone(), Some(Checked::Mixed), Some(flag));
+                seen.0 == baseline.0 && seen.1 == baseline.1
+            })
         })
     });
 }

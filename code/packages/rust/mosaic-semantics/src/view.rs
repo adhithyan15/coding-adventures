@@ -17,8 +17,9 @@
 //!
 //! ## Sensitive nodes
 //!
-//! The value and the check mark are **absent**, under every grant: a sensitive
-//! node with a value looks exactly like one without.
+//! The value and every state that can follow from it (`checked`, `selected`,
+//! `expanded`, `invalid`) are **absent**, under every grant: a sensitive node
+//! with a value looks exactly like one without.
 //!
 //! Window and subtree scope, budgets and the audit record belong to the agent
 //! surface (UI96 brick 8), which is built on this view.
@@ -157,7 +158,8 @@ pub struct AgentNode {
     pub description: Option<ViewText>,
     /// The value. Always `None` when `sensitive`.
     pub value: Option<ViewValue>,
-    /// The states. `checked` is always `None` when `sensitive`.
+    /// The states. When `sensitive`, `checked`, `selected` and `expanded`
+    /// are `None` and `invalid` is `false`.
     pub states: States,
     /// Whether the value is a secret. An agent may be allowed to set it.
     pub sensitive: bool,
@@ -211,7 +213,7 @@ impl SemanticTree {
         };
         let mut states = node.states();
         if sensitive {
-            states.checked = None;
+            states = states.redacted();
         }
         Ok(AgentNode {
             id,
