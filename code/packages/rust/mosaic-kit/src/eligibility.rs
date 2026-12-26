@@ -62,30 +62,55 @@ pub fn is_presented(tree: &SemanticTree, id: NodeId) -> Result<bool, TreeError> 
 
 /// The modal that currently contains interaction, if one is presented.
 fn modal(tree: &SemanticTree) -> Option<NodeId> {
-    // Most screens have none: look for one first, without the walk upwards.
+    // `is_modal` is asked first: most screens have none, and the walk upwards
+    // is then never made.
     tree.preorder().into_iter().rev().find(|&id| {
         tree.get(id).is_ok_and(|node| node.is_modal()) && is_presented(tree, id) == Ok(true)
     })
 }
 
-/// `Ok(Ok(()))` when `id` may be operated now, `Ok(Err(why))` when it may not,
-/// and the tree's error when `id` is not a live element.
-pub fn eligibility(tree: &SemanticTree, id: NodeId) -> Result<Result<(), Ineligible>, TreeError> {
-    let node = tree.get(id)?;
-    if !is_presented(tree, id)? {
-        return Ok(Err(Ineligible::Hidden));
-    }
-    let disabled = |id| tree.get(id).is_ok_and(|node| node.states().disabled);
-    if any_around(tree, id, disabled)? {
-        return Ok(Err(Ineligible::Disabled));
-    }
-    if node.name().is_some() && !matches!(tree.resolve_name(id), Ok(Some(_))) {
-        return Ok(Err(Ineligible::Unnamed));
-    }
-    if let Some(modal) = modal(tree) {
-        if !any_around(tree, id, |at| at == modal)? {
-            return Ok(Err(Ineligible::Blocked));
+/// The rule, ready to be asked about many elements of one tree: the modal is
+/// found once, so checking every element costs no more than the tree's size
+/// times its depth.
+pub struct Eligibility<'t> {
+    tree: &'t SemanticTree,
+    modal: Option<NodeId>,
+}
+
+impl<'t> Eligibility<'t> {
+    /// Look at `tree` as it is now.
+    pub fn of(tree: &'t SemanticTree) -> Eligibility<'t> {
+        Eligibility {
+            tree,
+            modal: modal(tree),
         }
     }
-    Ok(Ok(()))
+
+    /// `Ok(Ok(()))` when `id` may be operated now, `Ok(Err(why))` when it may
+    /// not, and the tree's error when `id` is not a live element.
+    pub fn check(&self, id: NodeId) -> Result<Result<(), Ineligible>, TreeError> {
+        let tree = self.tree;
+        let node = tree.get(id)?;
+        if !is_presented(tree, id)? {
+            return Ok(Err(Ineligible::Hidden));
+        }
+        let disabled = |id| tree.get(id).is_ok_and(|node| node.states().disabled);
+        if any_around(tree, id, disabled)? {
+            return Ok(Err(Ineligible::Disabled));
+        }
+        if node.name().is_some() && !matches!(tree.resolve_name(id), Ok(Some(_))) {
+            return Ok(Err(Ineligible::Unnamed));
+        }
+        if let Some(modal) = self.modal {
+            if !any_around(tree, id, |at| at == modal)? {
+                return Ok(Err(Ineligible::Blocked));
+            }
+        }
+        Ok(Ok(()))
+    }
+}
+
+/// [`Eligibility::check`] for one element.
+pub fn eligibility(tree: &SemanticTree, id: NodeId) -> Result<Result<(), Ineligible>, TreeError> {
+    Eligibility::of(tree).check(id)
 }

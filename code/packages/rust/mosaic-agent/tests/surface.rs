@@ -1,0 +1,346 @@
+//! `act`: each refusal with its reason, each next to the request that
+//! succeeds when only that one thing is changed.
+
+mod common;
+
+use common::*;
+use mosaic_agent::*;
+use mosaic_kit::authored_name;
+use mosaic_semantics::{ActionKind, Limits, Name, Node, NodeId, RiskClass, Role};
+
+use ActionKind::{Focus, Invoke};
+
+#[test]
+fn a_granted_invoke_dispatches_once_as_the_agent() {
+    let (host, save) = one_button();
+    let (mut ui, _, audit) = surface(host);
+    let mut all = grant(full());
+    assert_eq!(ui.act(&mut all, save, Invoke), Ok(ActOutcome::Done));
+    assert_eq!(ui.host().sent, [(save, "onSave".to_owned(), Some(7))]);
+    let record = audit.records.borrow()[0];
+    assert_eq!(
+        record,
+        AuditRecord {
+            seq: 1,
+            actor: RequestedBy::Agent,
+            grant: GrantId(7),
+            request: Request::Act {
+                target: save,
+                action: Invoke
+            },
+            role: Some(Role::Button),
+            risk: Some(RiskClass::Irreversible),
+            outcome: Recorded::Outcome(ActOutcome::Done),
+            at_millis: Some(1),
+        }
+    );
+}
+
+#[test]
+fn a_granted_focus_moves_focus_and_dispatches_nothing() {
+    let (host, save) = one_button();
+    let (mut ui, _, audit) = surface(host);
+    assert_eq!(
+        ui.act(&mut grant(full()), save, Focus),
+        Ok(ActOutcome::Done)
+    );
+    assert_eq!(ui.host().focused, [save]);
+    assert!(ui.host().sent.is_empty());
+    assert_eq!(audit.records.borrow()[0].risk, Some(RiskClass::Safe));
+}
+
+/// The request succeeds under `control` and is answered `want` under `spec`,
+/// with nothing done and one record of the refusal.
+fn refused(spec: GrantSpec, action: ActionKind, want: ActOutcome) {
+    let (host, save) = one_button();
+    let (mut ui, _, audit) = surface(host);
+    assert_eq!(ui.act(&mut grant(spec), save, action), Ok(want));
+    assert!(ui.host().sent.is_empty() && ui.host().focused.is_empty());
+    assert_eq!(audit.outcomes(), [Recorded::Outcome(want)]);
+    // The control: the full grant does the very same thing.
+    assert_eq!(
+        ui.act(&mut grant(full()), save, action),
+        Ok(ActOutcome::Done)
+    );
+}
+
+#[test]
+fn an_action_outside_the_grant_is_refused() {
+    let mut spec = full();
+    spec.actions = vec![Focus];
+    refused(spec, Invoke, ActOutcome::OutOfGrant);
+    let mut spec = full();
+    spec.actions = vec![Invoke];
+    refused(spec, Focus, ActOutcome::OutOfGrant);
+    let mut spec = full();
+    spec.actions = Vec::new();
+    refused(spec, Invoke, ActOutcome::OutOfGrant);
+}
+
+#[test]
+fn an_irreversible_action_needs_a_grant_that_says_so() {
+    for ceiling in [RiskClass::Safe, RiskClass::Mutating] {
+        let mut spec = full();
+        spec.max_risk = ceiling;
+        refused(spec, Invoke, ActOutcome::NeedsConfirmation);
+    }
+}
+
+#[test]
+fn a_mutating_action_above_a_safe_ceiling_is_out_of_the_grant() {
+    let mut host = Host::new(1, Limits::default());
+    let root = host.root();
+    let node =
+        Node::button(authored_name!("Draft")).with_declared_action(Invoke, RiskClass::Mutating);
+    let draft = host.button(root, node, "onDraft");
+    let (mut ui, _, _) = surface(host);
+    let mut spec = full();
+    spec.max_risk = RiskClass::Safe;
+    assert_eq!(
+        ui.act(&mut grant(spec.clone()), draft, Invoke),
+        Ok(ActOutcome::OutOfGrant)
+    );
+    spec.max_risk = RiskClass::Mutating;
+    assert_eq!(
+        ui.act(&mut grant(spec), draft, Invoke),
+        Ok(ActOutcome::Done)
+    );
+}
+
+#[test]
+fn an_action_the_element_does_not_offer_or_the_surface_does_not_perform() {
+    let (host, save) = one_button();
+    let (mut ui, _, _) = surface(host);
+    let mut spec = full();
+    spec.actions = ActionKind::ALL.to_vec();
+    let mut all = grant(spec);
+    for &action in ActionKind::ALL {
+        let want = match action {
+            Invoke | Focus => ActOutcome::Done,
+            // A button offers scroll-into-view, and nothing performs it yet.
+            _ => ActOutcome::OutOfGrant,
+        };
+        assert_eq!(ui.act(&mut all, save, action), Ok(want), "{action:?}");
+    }
+}
+
+#[test]
+fn an_element_with_no_event_cannot_be_invoked() {
+    let (mut host, save) = one_button();
+    host.events.clear();
+    let (mut ui, _, _) = surface(host);
+    let mut all = grant(full());
+    assert_eq!(ui.act(&mut all, save, Invoke), Ok(ActOutcome::OutOfGrant));
+    assert_eq!(ui.act(&mut all, save, Focus), Ok(ActOutcome::Done));
+}
+
+#[test]
+fn a_disabled_element_is_refused_and_read_at_the_time_of_the_act() {
+    let (host, save) = one_button();
+    let (mut ui, _, _) = surface(host);
+    let mut all = grant(full());
+    // The reference is taken while the button is enabled. Disabling gives no
+    // new generation, so only a re-check can catch it.
+    let held = ui.snapshot(&mut all).unwrap().nodes[1].id;
+    assert_eq!(held, save);
+    ui.host_mut().set(save, |s| s.disabled = true);
+    for action in [Invoke, Focus] {
+        assert_eq!(
+            ui.act(&mut all, held, action),
+            Ok(ActOutcome::RefusedDisabled)
+        );
+    }
+    assert!(ui.host().sent.is_empty() && ui.host().focused.is_empty());
+    ui.host_mut().set(save, |s| s.disabled = false);
+    assert_eq!(ui.act(&mut all, held, Invoke), Ok(ActOutcome::Done));
+}
+
+/// Every way a reference can fail to name an element of the grant's tree has
+/// one answer.
+#[test]
+fn every_bad_reference_reads_the_same() {
+    let (mut host, save) = one_button();
+    let root = host.root();
+    let gone = host.button(root, Node::button(authored_name!("Gone")), "onGone");
+    let hidden = host.button(root, Node::button(authored_name!("Hidden")), "onHidden");
+    let renamed = host.button(root, Node::button(authored_name!("Old")), "onOld");
+    let boxed = host.group(root);
+    let inside = host.button(boxed, Node::button(authored_name!("In")), "onIn");
+    host.tree.remove(gone).unwrap();
+    host.set(boxed, |s| s.hidden = true);
+    host.set(hidden, |s| s.hidden = true);
+    host.tree.rename(renamed, authored_name!("New")).unwrap();
+    let (mut ui, _, audit) = surface(host);
+    let mut all = grant(full());
+    let (tag, slot, generation) = save.parts();
+    let bad = [
+        gone,
+        hidden,
+        inside,
+        renamed,
+        NodeId::from_parts(tag + 1, slot, generation),
+        NodeId::from_parts(tag, u32::MAX, generation),
+        NodeId::from_parts(tag, slot, generation + 1),
+        NodeId::from_parts(u32::MAX, u32::MAX, u32::MAX),
+    ];
+    for target in bad {
+        // The same answer whatever is asked, granted or not.
+        for &action in ActionKind::ALL {
+            assert_eq!(
+                ui.act(&mut all, target, action),
+                Ok(ActOutcome::Stale),
+                "{target:?} {action:?}"
+            );
+        }
+    }
+    assert!(audit
+        .records
+        .borrow()
+        .iter()
+        .all(|r| r.role.is_none() && r.risk.is_none()));
+    assert!(ui.host().sent.is_empty() && ui.host().focused.is_empty());
+    assert_eq!(ui.act(&mut all, save, Invoke), Ok(ActOutcome::Done));
+}
+
+#[test]
+fn outside_the_subtree_is_not_in_the_agents_tree() {
+    let (mut host, save) = one_button();
+    let root = host.root();
+    let pane = host.group(root);
+    let inside = host.button(pane, Node::button(authored_name!("In")), "onIn");
+    let (mut ui, _, _) = surface(host);
+    let mut spec = full();
+    spec.subtree = Some(pane);
+    let mut narrow = grant(spec);
+    assert_eq!(ui.act(&mut narrow, save, Invoke), Ok(ActOutcome::Stale));
+    assert_eq!(ui.act(&mut narrow, root, Focus), Ok(ActOutcome::Stale));
+    assert_eq!(ui.act(&mut narrow, inside, Invoke), Ok(ActOutcome::Done));
+    // The subtree's root is removed: nothing is left in it.
+    ui.host_mut().tree.remove(pane).unwrap();
+    assert_eq!(ui.act(&mut narrow, inside, Invoke), Ok(ActOutcome::Stale));
+    assert_eq!(ui.act(&mut narrow, save, Invoke), Ok(ActOutcome::Stale));
+}
+
+#[test]
+fn another_window_or_an_expired_grant_gets_nothing() {
+    let mut spec = full();
+    spec.window = 2;
+    refused(spec, Invoke, ActOutcome::OutOfGrant);
+    let mut spec = full();
+    spec.expires_at_millis = 1; // the clock reads 1
+    refused(spec, Invoke, ActOutcome::OutOfGrant);
+}
+
+#[test]
+fn an_expired_grant_is_not_revived_by_the_clock_going_back() {
+    let (host, save) = one_button();
+    let (mut ui, clock, _) = surface(host);
+    let mut spec = full();
+    spec.expires_at_millis = 100;
+    let mut short = grant(spec);
+    clock.now.set(99);
+    assert_eq!(ui.act(&mut short, save, Invoke), Ok(ActOutcome::Done));
+    clock.now.set(100);
+    assert_eq!(ui.act(&mut short, save, Invoke), Ok(ActOutcome::OutOfGrant));
+    clock.now.set(0);
+    assert_eq!(ui.act(&mut short, save, Invoke), Ok(ActOutcome::OutOfGrant));
+}
+
+#[test]
+fn behind_a_modal_and_a_lost_name_are_blocked() {
+    let (mut host, save) = one_button();
+    let root = host.root();
+    let label = host.add(root, Node::button(authored_name!("Label")));
+    let lost = host.button(root, Node::button(Name::labelled_by(label)), "onLost");
+    host.tree.remove(label).unwrap();
+    let (mut ui, _, _) = surface(host);
+    let mut all = grant(full());
+    assert_eq!(ui.act(&mut all, lost, Invoke), Ok(ActOutcome::Blocked));
+    let dialog = ui.host_mut().add(
+        root,
+        Node::named(Role::Dialog, authored_name!("Sure?")).modal(),
+    );
+    let yes = ui
+        .host_mut()
+        .button(dialog, Node::button(authored_name!("Yes")), "onYes");
+    assert_eq!(ui.act(&mut all, save, Invoke), Ok(ActOutcome::Blocked));
+    assert_eq!(ui.act(&mut all, save, Focus), Ok(ActOutcome::Blocked));
+    assert_eq!(ui.act(&mut all, yes, Invoke), Ok(ActOutcome::Done));
+    ui.host_mut().tree.remove(dialog).unwrap();
+    assert_eq!(ui.act(&mut all, save, Invoke), Ok(ActOutcome::Done));
+}
+
+#[test]
+fn a_flood_is_refused_and_the_window_slides() {
+    let (host, save) = one_button();
+    let (mut ui, clock, audit) = surface(host);
+    let mut spec = full();
+    spec.budget.acts = 2;
+    spec.budget.window_millis = 100;
+    let mut slow = grant(spec);
+    let mut at = |ui: &mut Surface, millis| {
+        clock.now.set(millis);
+        ui.act(&mut slow, save, Invoke).unwrap()
+    };
+    assert_eq!(at(&mut ui, 50), ActOutcome::Done);
+    assert_eq!(at(&mut ui, 90), ActOutcome::Done);
+    for _ in 0..1000 {
+        assert_eq!(at(&mut ui, 90), ActOutcome::BudgetExceeded);
+    }
+    // No burst across an edge: the first slot frees 100 after it was taken.
+    assert_eq!(at(&mut ui, 149), ActOutcome::BudgetExceeded);
+    assert_eq!(at(&mut ui, 150), ActOutcome::Done);
+    assert_eq!(at(&mut ui, 150), ActOutcome::BudgetExceeded);
+    // A clock wound back refills nothing.
+    assert_eq!(at(&mut ui, 0), ActOutcome::BudgetExceeded);
+    assert_eq!(ui.host().sent.len(), 3);
+    assert_eq!(audit.records.borrow().len(), 1006);
+}
+
+#[test]
+fn refused_requests_cost_budget_too() {
+    let (host, save) = one_button();
+    let (mut ui, _, _) = surface(host);
+    let mut spec = full();
+    spec.budget.acts = 3;
+    let mut slow = grant(spec);
+    for slot in 0..3 {
+        let probe = NodeId::from_parts(1, 500 + slot, 0);
+        assert_eq!(ui.act(&mut slow, probe, Invoke), Ok(ActOutcome::Stale));
+    }
+    assert_eq!(
+        ui.act(&mut slow, save, Invoke),
+        Ok(ActOutcome::BudgetExceeded)
+    );
+}
+
+#[test]
+fn a_bound_port_asks_under_its_grant_only() {
+    let (host, save) = one_button();
+    let (mut ui, _, _) = surface(host);
+    let mut all = grant(full());
+    let port: &mut dyn AgentPort = &mut ui.bind(&mut all);
+    assert_eq!(port.snapshot().unwrap().nodes.len(), 2);
+    assert_eq!(port.act(save, Invoke), Ok(ActOutcome::Done));
+}
+
+#[test]
+fn a_grant_that_could_not_limit_is_not_issued() {
+    let mut spec = full();
+    spec.budget.window_millis = 0;
+    assert_eq!(Grant::issue(spec).unwrap_err(), GrantError::EmptyWindow);
+    for field in 0..2 {
+        let mut spec = full();
+        if field == 0 {
+            spec.budget.acts = MAX_BUDGET + 1;
+        } else {
+            spec.budget.snapshots = MAX_BUDGET + 1;
+        }
+        assert_eq!(Grant::issue(spec).unwrap_err(), GrantError::BudgetTooLarge);
+    }
+    assert!(Grant::issue(full()).is_ok());
+    let least = GrantSpec::read_only(GrantId(1), 1, 1, budget());
+    assert!(least.actions.is_empty() && least.max_risk == RiskClass::Safe);
+    assert!(!least.text.allows(mosaic_semantics::Provenance::User));
+    assert!(!least.text.allows(mosaic_semantics::Provenance::Remote));
+}
