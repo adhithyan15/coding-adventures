@@ -6,5 +6,8 @@
   reached without `..` or a symlink.
 - **Security:** the server started during `vite build` sets `hmr: false` and
   `ws: false`, so a build no longer opens a WebSocket port.
+- The capability manifest now declares the read of the changed `.lattice` file
+  and describes the in-process build server.
 - Corrected the docs: production builds inject a `<style>` element from
   JavaScript and do not emit a `.css` file.
+
