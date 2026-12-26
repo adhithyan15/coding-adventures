@@ -101,15 +101,18 @@ refused (20 is what the smallest Bluetooth LE attribute MTU leaves).
 |---|---|---|
 | serial | each datagram, followed by its CRC-32 (IEEE 802.3 polynomial), is COBS encoded and ended by `0x00`; at most 512 payload bytes | bytes that do not decode (boot logs, noise) are discarded up to the next `0x00`; the receive buffer is fixed; a bad CRC drops the datagram and counts it |
 | BLE GATT | installer writes a request characteristic; device notifies a response characteristic; one datagram per write or notification | runs over the RAD00 GATT server and central, or an OS backend; no pairing required; a notify before subscribe is lost and recovered by retransmission |
-| SoftAP HTTP | `POST /prv/v1`, `application/octet-stream`; the request body is one datagram (at most 1,400 bytes); the response body is zero or one datagram | no other path, no redirects, no forms; an empty body polls for more response datagrams; one link per accepted client, identified by a random token in a request header |
+| SoftAP HTTP | `POST /prv/v1`, `application/octet-stream`; the request body is one datagram (at most 1,400 bytes); the response body is zero or one datagram | no other path, no redirects, no forms; an empty body polls for more response datagrams; one link per accepted client, identified by a token in a request header. The **device** issues the token (at least 128 bits from `Entropy`) in the response to the first request that has none. The token is not a security control: it only separates links, and the record layer protects the content |
 
 The temporary access point may be open. If it has a passphrase, that passphrase
 is **not** the setup secret: link privacy is extra, never relied on.
 
 **Choice and fallback.** A device may listen on several transports at once and
 starts the access point when BLE is absent or fails to start. An installer
-prefers serial, then BLE, then SoftAP. Only one session is open at a time; a
-second `Hello` on any transport gets `Busy` and does not disturb the first. A
+prefers serial, then BLE, then SoftAP. Only one session exists at a time. A
+`Hello` alone does not take it: up to **two** links may be negotiating, and the
+first to send a valid `ShareP`, once its attempt is charged, takes the session.
+From then on the other link, and any new one, is answered `Busy` without
+disturbing the holder. A
 session never moves between transports: reconnecting means a new handshake, then
 `GetStatus` by transaction id. Falling back never changes versions, suites or
 attempt limits.
@@ -147,6 +150,7 @@ There are no unsolicited messages: progress is polled.
   response and is **not processed again**.
 - A request with a `msg_seq` older than the last, or with the last `msg_seq` but
   different bytes, is dropped and counted as a bad record (`ReplayDetected`).
+  Bad records are counted and do not end the session (section 6.3).
 - "Last request" advances only for a request that was **accepted** (a valid
   handshake message or a record that opened), so a forged datagram cannot move
   it.
@@ -218,7 +222,13 @@ arbitrary bytes and are never interpreted as text by the protocol.
 `security` is `Open = 0`, `Wpa2Personal = 1`, `Wpa3Personal = 2`. It is the
 **minimum** the device may join with. `Open` requires an empty passphrase; the
 others require 8 to 63 printable ASCII bytes, or for WPA2 exactly 64 hexadecimal
-digits. `phase` is `Unknown, Staged, Trying, AwaitingCommit, Committed,
+digits.
+
+**Padding.** `SetCredentials` carries one more field, tag `0x80`, whose value is
+zero bytes, sized so that the whole plaintext (type and body) is **192 bytes**
+whatever the SSID and passphrase lengths. The longest fields need 134 bytes, so
+the padding always fits. The device rejects a `SetCredentials` of any other
+length, or with a non-zero padding byte, as `Malformed`. `phase` is `Unknown, Staged, Trying, AwaitingCommit, Committed,
 RolledBack`. `required checks` bits are `Gateway`, `Dns` and `Reachability`;
 association, key handshake and an address are always required.
 
@@ -236,7 +246,8 @@ v1 is version `1` and suite `1`:
 
 The device picks the highest version and suite both sides list. The installer
 checks that the choice is in its own list **and** is the highest common one given
-the device's lists. Each side has a built-in floor and refuses anything below it
+the device's lists. It also refuses a `HelloReply` whose code class differs from
+that of the code it was given (16 symbols: class 1; 8 symbols: class 2). Each side has a built-in floor and refuses anything below it
 (`UnsupportedVersion`, `UnsupportedSuite`). The installer accepts 1,000 to
 100,000 iterations and refuses anything else before computing.
 
@@ -264,6 +275,19 @@ Context    = lv("PRV00-v1") || lv(TransportId as one byte)
 canonical code text of section 11. Messages are the whole reassembled bytes,
 type included. The transcript `TT`, `K_main`, both confirmation keys, `confirmP`,
 `confirmV` and `K_shared` are **exactly** RFC 9383 sections 3.3 and 3.4.
+
+**To verify against the RFC 9383 text and vectors in #23385.** The details below
+were not checked against the RFC text itself, so none is relied on until then:
+
+| Detail | What this spec assumes |
+|---|---|
+| `M` and `N` | the RFC's P-256 point bytes |
+| `K_main` | `Hash(TT)` |
+| confirmation keys | `ConfirmationKeys` derived from `K_main` by HKDF: its total length and how it splits into the two keys |
+| labels | the HKDF `info` strings for the confirmation keys and `K_shared` |
+| MAC inputs | `confirmP` is over `shareV`, `confirmV` is over `shareP` |
+| lengths | `lv` prefixes are 8 bytes, little-endian |
+| scalars | the range of `x` and `y`, and the reduction giving `w0` and `w1` |
 
 Because `Context` covers both hellos and the transport, stripping a suite,
 changing a version, altering a parameter or relaying between transports makes
@@ -306,8 +330,11 @@ installer's sealed requests start at counter **1** and rise by exactly 1 per new
 record; each response carries the counter of its request. So neither key ever
 seals two different plaintexts under one counter. The receiver opens the record first
 and advances its counter only after the tag verifies. A record with a bad tag,
-wrong session id or unexpected counter is dropped and counted, changing nothing;
-**eight** of them end the session. Identical retransmissions are handled by
+wrong session id or unexpected counter is dropped and counted, changing nothing.
+It **never ends the session**, whatever the number: anyone who can reach the link
+could otherwise end another person's session. A dropped record does not refresh
+the idle timer, so the 2 minute idle limit, the 15 minute total and the request
+cap bound a flood. Identical retransmissions are handled by
 section 5.2 before this layer and never open a record twice.
 
 Keys, `x`, `y`, `w1` and `K_shared` are zeroized when the session or handshake
@@ -335,6 +362,10 @@ replying. So the attempt is charged **before** `ShareV` leaves:
 2. if that fails, answer `StorageFailed` and send nothing else;
 3. only then compute and send `ShareV`;
 4. when `ConfirmP` verifies, write `failed = 0`.
+
+If that last write fails, the session still opens (the installer has proved the
+secret), and the count stays conservative: the stored value and the window's
+count of 3 both keep the charge.
 
 **Delay.** When arming finds `failed` at 3 or more, the window begins with a
 delay of `min(2^(failed-2), 3600)` seconds, and its 10 minutes start when that
@@ -371,18 +402,20 @@ join in progress.
 |---|---|---|---|
 | Closed | arming (section 7) | Armed | starts listening and advertising; starts the delay if one is due |
 | Closed | `Hello` | Closed | `Refuse(NotArmed)` |
-| Armed | `Hello` with a common version and suite | Negotiating | chooses session id and nonce |
-| Negotiating | `ShareP` while the delay runs | Armed | `Refuse(RateLimited)`; nothing charged |
-| Negotiating | valid `ShareP`, delay over, attempt charged | Confirming | sends `ShareV` |
+| Armed, Negotiating | `Hello` with a common version and suite, fewer than two links negotiating | Negotiating | chooses session id and nonce for that link |
+| Negotiating | `Hello` on a third link | Negotiating | `Refuse(Busy)` to that link |
+| Negotiating | `ShareP` while the delay runs | Armed for that link | `Refuse(RateLimited)`; nothing charged |
+| Negotiating | the first valid `ShareP`, delay over, attempt charged | Confirming | that link takes the session; sends `ShareV`; the other link is answered `Busy` |
+| Negotiating | invalid share, any other message, or 30 s | Armed for that link | that link's handshake state zeroized |
 | Confirming | `ConfirmP` verifies | Open | refunds, sends `Info` |
 | Confirming | wrong tag, other message, 30 s | Armed | `Refuse(AuthFailed)` or nothing; keys zeroized |
-| Negotiating, Confirming, Open | another link's `Hello` | unchanged | `Refuse(Busy)` to that link |
+| Confirming, Open | another link's `Hello` or `ShareP` | unchanged | `Refuse(Busy)` to that link |
 | Open | `Close`, link loss, limits | Armed (Closed if the window expired) | keys zeroized |
-| any but Closed | delay and window have both run, with no open session | Closed | stops advertising |
+| any but Closed | delay and window have both run, with no open session, and no txn `Trying`, `AwaitingCommit` or ended less than 2 minutes ago | Closed | stops advertising |
 | Armed | third charged attempt of this window not refunded | Closed | |
 
 An unauthenticated link that sends nothing for 30 s is closed; at most two are
-held. An open session outlives the window that admitted it, up to its own limits.
+held. An open session outlives the window that admitted it, up to its own limits. `Negotiating` is held per link; the other states belong to the one session.
 
 ### 8.2 Device: network
 
@@ -401,9 +434,12 @@ held. An open session outlives the window that admitted it, up to its own limits
 | Trying, AwaitingCommit | another txn | unchanged | `Error(Busy)` |
 | Trying | all required checks pass | AwaitingCommit | starts the 120 s commit fail-safe |
 | Trying | a required stage fails or times out | RollingBack | keeps the typed reason |
-| AwaitingCommit | `Commit` | Committing | writes the store |
+| AwaitingCommit | `LinkLost` from the network, or a required check regresses | RollingBack | keeps the typed reason |
+| AwaitingCommit | `Commit`, and association and the required checks still pass | Committing | writes the store |
+| AwaitingCommit | `Commit`, and the re-check fails | RollingBack | nothing written |
 | Committing | store verified | Idle (committed) | `Committed`; keeps `txn id` in the record |
-| Committing | store failed | RollingBack | `StorageFailed` |
+| Committing | store failed; the new slot is erased and the old record verified current | RollingBack | `StorageFailed` |
+| Committing | store failed and that cannot be verified | Idle (storage fault) | phase `Unknown`, error `StorageCorrupt`; restores the old network it holds; refuses `SetCredentials` until a physical reset |
 | Staged, Trying, AwaitingCommit | `Abort`, or fail-safe expires | RollingBack | |
 | RollingBack | old network restored, or none existed | Idle | `RolledBack(reason)` |
 | RollingBack | old network unreachable | Idle | `RolledBack(reason)`, warning `RestoreFailed`; old credentials kept and retried |
@@ -415,8 +451,9 @@ answers `Error(AlreadyCommitted)`. Losing the installer's session discards a
 any state before the store write completes starts with the last committed
 credentials, or none.
 
-After a commit the window stays open for 2 minutes so the installer can reconnect
-and ask.
+While a txn is `Trying` or `AwaitingCommit`, and for 2 minutes after it ends
+(committed or rolled back), the window stays open, so the installer can reconnect
+and ask. The attempt limits of section 7 still apply.
 
 ### 8.3 Installer
 
@@ -439,7 +476,9 @@ An `InDoubt` operation is resolved only by a new session and `GetStatus(txn)`:
 `Committed`, `AwaitingCommit` (the caller may commit or abort), `Trying`, or
 `Unknown`. `Unknown` means the device neither holds that txn nor will commit it:
 it was never committed, or a later commit replaced it. The outcome is
-`Failed(NotCurrent)`. The machine never re-applies or re-commits on its own.
+`Failed(NotCurrent)`. The one exception is `Unknown` with error
+`StorageCorrupt`: the device cannot say which record it holds, and the outcome
+stays `InDoubt(txn)`. The machine never re-applies or re-commits on its own.
 
 ### 8.4 Timeouts
 
@@ -460,6 +499,12 @@ All on the injected monotonic clock. Each wait is also bounded by a count.
 
 A clock that jumps forward only makes things expire early: the window closes,
 the trial rolls back. Nothing is ever extended. No tick value is persisted.
+
+A clock that **stops** would stop every limit. If it has not advanced across
+1,000 consecutive polls, the device reports `ClockFault`: the window closes, a
+trial is rolled back and handshakes are refused. When the clock advances again a
+new arming is needed. The host paces its polls (`Pacer`), so that 1,000 polls
+span far more than one tick.
 
 ## 9. `NetworkJoin`
 
@@ -543,7 +588,10 @@ format step, or a physical reset at first use. Neither a blank store nor an
 interrupted format bricks the device, because the physical reset formats it
 again. `Unformatted` and `Corrupt` are reported, never guessed at.
 
-`Full` and write errors are typed; the previous record stays current. Payloads
+`Full` and write errors are typed; the previous record stays current. On **any**
+commit failure the store erases the slot that write targeted, and no other, and
+verifies that the old record is current. If it cannot, it does not claim either
+outcome: the status is `Unknown` with `StorageCorrupt`. Payloads
 are bounded (512 bytes), zeroized in memory, and never printed.
 
 Encryption at rest and protection against restoring an old flash image are not
@@ -587,7 +635,7 @@ No error carries an SSID, passphrase, code, key or received bytes.
 |---|---|
 | protocol | `UnsupportedVersion, UnsupportedSuite, Malformed, TooLarge, NotArmed, Busy, RateLimited, AuthFailed, ReplayDetected, SessionExpired, Conflict, NotReady, AlreadyCommitted, NotCurrent` |
 | network | `NetworkNotFound, WrongCredentials, SecurityModeUnsupported, ApRejected, ApCapacity, WeakSignal, AddressTimeout, AddressRefused, AddressConflict, NoGateway, DnsFailed, Unreachable, LinkLost` |
-| platform | `StorageFailed, StorageCorrupt, StorageFull, RadioFault, EntropyFailed, Internal` |
+| platform | `StorageFailed, StorageCorrupt, StorageFull, RadioFault, EntropyFailed, ClockFault, Internal` |
 | flow | `Cancelled, Timeout(stage)` |
 | warnings | `NoInternet, CaptivePortalSuspected, WeakSignal, RestoreFailed` |
 
@@ -601,10 +649,11 @@ reachability: networks with no internet are legitimate.
 | message | 2,048 bytes |
 | reassembly buffers per link | 1 |
 | unauthenticated links held | 2 |
-| sessions | 1 |
+| sessions | 1 (taken at a charged `ShareP`) |
+| links negotiating | 2 |
 | scan entries kept / per page | 64 / 16 |
 | requests per session | 10,000 |
-| dropped-record count before session end | 8 |
+| dropped records | counted (saturating); never end a session |
 | trace entries | bounded ring; never secrets |
 
 ## 14. Fault matrix
@@ -627,7 +676,7 @@ Each row is tested twice with fakes: **handling** while the fault is on, and
 | PF-T8 | payload size 20; payload size changing mid-session | correct fragments, or link refused below 20 | completes |
 | PF-T9 | serial garbage, missing delimiter, endless frame | discarded to next delimiter; fixed buffer | next frame decodes |
 | PF-T10 | SoftAP client drops while the device joins | join continues; report kept | client returns, handshakes, `GetStatus` |
-| PF-T11 | notify before subscribe; stale or second central | lost datagram retransmitted; second gets `Busy` | first unaffected |
+| PF-T11 | notify before subscribe; stale or second central | lost datagram retransmitted; once a session is taken, the second gets `Busy` | first unaffected |
 
 ### 14.2 Records and encoding
 
@@ -637,7 +686,7 @@ Each row is tested twice with fakes: **handling** while the fault is on, and
 | PF-R2 | replay a record from an earlier session | tag or session id fails | session continues |
 | PF-R3 | reflect a record back to its sender | wrong direction key; dropped | continues |
 | PF-R4 | skip or repeat a counter with new bytes | dropped as `ReplayDetected`; no state change | next good request works |
-| PF-R5 | 8 bad records | session ends, keys zeroized | new handshake works |
+| PF-R5 | 1,000 bad records, alone and between good ones | each dropped and counted; session and keys intact; idle timer not refreshed | the next good request works |
 | PF-R6 | unknown critical tag, bad order, wrong size, trailing byte, oversize | `Malformed` or `TooLarge`; no state change | a good message works |
 | PF-R7 | unknown optional tag | skipped, still authenticated | completes |
 
@@ -663,11 +712,12 @@ Each row is tested twice with fakes: **handling** while the fault is on, and
 |---|---|---|---|
 | PF-M1 | every request in every state | table of section 8, else typed error | state unchanged, continue |
 | PF-M2 | `Apply` twice; `Commit` twice; lost response of each | one join, one commit | status agrees |
-| PF-M3 | second installer at every state | `Busy` | it succeeds after the first ends |
+| PF-M3 | second installer at every state | both may negotiate; after the first charged `ShareP`, `Busy` | it succeeds after the first ends |
 | PF-M4 | cancel at each step | `Cancelled` or `InDoubt`, one outcome | old or new configuration, then a new run works |
 | PF-M5 | no `Commit` | rolled back at 120 s | new txn works |
 | PF-M6 | session lost in `AwaitingCommit` | fail-safe keeps running | reconnect and commit in time, or rolled back |
 | PF-M7 | session lost, or no `Apply` for 120 s, in `Staged`; a second txn; `Scan` while staged | candidate zeroized; replaced; `Error(Busy)` | a new `SetCredentials` is applied |
+| PF-M8 | network link lost, or a required check regresses, in `AwaitingCommit`, also just as `Commit` arrives | rolled back; nothing written | retry works |
 
 ### 14.5 Air, radio and access point (RAD01 or scripted `NetworkJoin`)
 
@@ -695,14 +745,15 @@ Each row is tested twice with fakes: **handling** while the fault is on, and
 |---|---|---|---|
 | PF-S1 | power cut at every write and erase step of commit | old or new configuration, never a mix, never none when one existed | boots and joins |
 | PF-S2 | power cut at every step of a reset of a healthy store | old current or empty; older credentials never return | reset again completes |
-| PF-S3 | write failure; store full; read-back mismatch | `StorageFailed`; old record current | retry after clearing works |
+| PF-S3 | write failure; store full; read-back mismatch; `sync` fails | `StorageFailed`; new slot erased; old record verified current | retry after clearing works |
 | PF-S4 | corrupt one slot; corrupt all slots; a slot that fails to read | another valid slot is used; `StorageCorrupt` only when none is valid | physical reset (format), then provisioning works |
 | PF-S5 | reset of the device in every machine state | last committed or none; no live keys or codes | provisioning restarts |
 | PF-S6 | blank store; power cut at every step of a factory format or of a first-use physical reset | `Unformatted` or `Corrupt`; handshakes refused; never read as empty or as `failed = 0` | repeat the factory format or the physical reset, then provisioning works |
 | PF-S7 | weak new slot (reads back, later reads differently), with a power cut at every scrub step | one of the two newest valid records always survives | boots and joins; the next write uses a third slot |
 | PF-S8 | erasing an old slot fails after the new record verified | the write is committed and the fault reported | a later write erases before programming |
+| PF-S9 | a commit fails and the erase or the check of the old record fails too | phase `Unknown`, `StorageCorrupt`; installer `InDoubt` | physical reset, then provisioning works |
 | PF-C1 | clock jumps forward at every wait | early expiry, rollback, window closed | new run works |
-| PF-C2 | clock stops | count bounds still end every retry loop | clock resumes, works |
+| PF-C2 | clock stops | after 1,000 polls `ClockFault`: window closed, trial rolled back, handshakes refused; every retry loop also ends by count | clock resumes, arm again, works |
 | PF-C3 | entropy fails or repeats | no session id, share or code is produced; `EntropyFailed` | healthy source after reopen works |
 
 ### 14.8 Setup payload
@@ -724,6 +775,7 @@ Each is a test with a `cfg(test)` mutant in the crate that must make it fail.
 | PRV-P5 | a request is processed at most once | reprocesses a retransmission |
 | PRV-P6 | retransmitted bytes are identical | reseals on retry |
 | PRV-P7 | SPAKE2+ matches the RFC 9383 test vectors | swaps `M` and `N` |
+| PRV-P7b | published PRV00 vectors, from code text through `K_shared`, `k_i2d`, `k_d2i` and the first record, match, and are cross-checked against an independent implementation | an `idProver` or a `Context` field changed on both sides |
 | PRV-P8 | invalid and reflected shares never reach key derivation | curve check skipped |
 | PRV-P9 | equal keys only with the same secret, hellos and transport | transport left out of `Context` |
 | PRV-P10 | the chosen version and suite is the highest common one and at or above the floor | installer skips the check |
@@ -734,7 +786,7 @@ Each is a test with a `cfg(test)` mutant in the crate that must make it fail.
 | PRV-P15 | each (key, nonce) seals one plaintext | installer requests start at counter 0 while `Info` also uses it on the device key, or a response is resealed |
 | PRV-P16 | a replayed, reflected or altered record changes nothing | counter advanced before the tag check; one key for both directions |
 | PRV-P17 | keys and code buffers are zeroized on every exit | kept on the error path |
-| PRV-P18 | at most one session; others are refused without disturbing it | second `Hello` replaces the first |
+| PRV-P18 | at most one session, taken by the first valid and charged `ShareP`; others are refused without disturbing it | a `Hello` alone takes it; a second `ShareP` replaces the first |
 | PRV-P19 | nothing heard on a transport opens a window | `Hello` arms a provisioned device |
 | PRV-P20 | at most one commit per txn; `Apply` is idempotent | rejoins on duplicate `Apply` |
 | PRV-P21 | no candidate is persisted before `Commit`, and no operating system or vendor driver persists any credential | store written at `Apply`; the system profile is saved |
@@ -755,6 +807,10 @@ Each is a test with a `cfg(test)` mutant in the crate that must make it fail.
 | PRV-P36 | unformatted or corrupt attempts storage refuses handshakes and never reads as `failed = 0` | blank attempts read as zero |
 | PRV-P37 | a staged candidate is zeroized when its session ends or after 120 s | candidate kept across sessions |
 | PRV-P38 | a write or scrub erases neither of the two newest valid records, and open never erases the only other valid record | the other slot erased first |
+| PRV-P39 | every `SetCredentials` plaintext is 192 bytes, independent of the SSID and passphrase lengths | padding omitted or computed from the passphrase alone |
+| PRV-P40 | after a failed commit the old record is verified current, or the outcome is `Unknown` and `InDoubt`, never `RolledBack` | failure reported as rolled back without reading back |
+| PRV-P41 | nothing is committed unless association and the required checks pass at the time of `Commit` | `Commit` writes without re-checking |
+| PRV-P42 | a clock that does not advance across 1,000 polls closes the window and rolls back a trial | the stall counter never fires or is reset by traffic |
 
 Exhaustive checks: the machine tables over all (state, event) pairs; the
 check-symbol property over all single and double errors; power cuts over every
@@ -764,12 +820,12 @@ store step. Fuzz: datagrams, messages, each body, the QR and code parsers.
 
 | Issue | Brick | Sections | `required_capabilities` |
 |---|---|---|---|
-| [#23383](https://github.com/adhithyan15/coding-adventures/issues/23383) | `provision-codec` | 5.1, 5.3 to 5.5, 12; PRV-P1 to P4 | `[]` |
+| [#23383](https://github.com/adhithyan15/coding-adventures/issues/23383) | `provision-codec` | 5.1, 5.3 to 5.5, 12; PRV-P1 to P4, P39 | `[]` |
 | [#23384](https://github.com/adhithyan15/coding-adventures/issues/23384) | `p256-group` | 6.2 (point and scalar rules), constant time | `[]` |
-| [#23385](https://github.com/adhithyan15/coding-adventures/issues/23385) | `spake2plus` | 6.1, 6.2; P7, P8 | `[]` (randomness is injected) |
+| [#23385](https://github.com/adhithyan15/coding-adventures/issues/23385) | `spake2plus` | 6.1, 6.2; P7, P7b, P8 | `[]` (randomness is injected) |
 | [#23386](https://github.com/adhithyan15/coding-adventures/issues/23386) | `provision-session` | 5.2, 6, 7; P5, P6, P9 to P19, P35 | `[]` |
-| [#23387](https://github.com/adhithyan15/coding-adventures/issues/23387) | `provision-machine` | 8, 12; P20 to P24, P29, P30, P37 | `[]` |
-| [#23388](https://github.com/adhithyan15/coding-adventures/issues/23388) | `credential-store` | 10; P25 to P27, P36, P38 | core `[]`; a flash or file adapter: read and write of exactly its region |
+| [#23387](https://github.com/adhithyan15/coding-adventures/issues/23387) | `provision-machine` | 8, 12; P20 to P24, P29, P30, P37, P41, P42 | `[]` |
+| [#23388](https://github.com/adhithyan15/coding-adventures/issues/23388) | `credential-store` | 10; P25 to P27, P36, P38, P40 | core `[]`; a flash or file adapter: read and write of exactly its region |
 | [#23389](https://github.com/adhithyan15/coding-adventures/issues/23389) | `network-join` | 9; P28; PF-N, PF-I | port and fake `[]`; a real adapter: the one radio or network service it is given |
 | [#23390](https://github.com/adhithyan15/coding-adventures/issues/23390) | `provision-serial` | 4 (serial); PF-T9 | framing `[]`; adapter: the one serial port |
 | [#23391](https://github.com/adhithyan15/coding-adventures/issues/23391) | `provision-ble` | 4 (BLE); PF-T8, T11 | mapping `[]`; adapter: the one controller (the taxonomy gap of RAD00 section 9 applies) |
