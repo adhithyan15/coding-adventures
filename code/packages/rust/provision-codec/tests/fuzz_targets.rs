@@ -225,11 +225,24 @@ fn envelopes_and_fragments_have_one_encoding() {
 }
 
 /// Messages cut up, shuffled, repeated, damaged and mixed: the reassembler
-/// never panics, and whatever it gives out for an undamaged run is the
-/// message that was sent.
+/// never panics, and an undamaged run that starts with nothing held gives out
+/// only the message that was sent.
+///
+/// The limit: fragments carry no authentication. A damaged one can leave a
+/// partial message with the `msg_seq` and `count` of a later real message, and
+/// its bytes then join the real parts into something nobody sent. The
+/// reassembler cannot tell; the AEAD refuses the result. So each undamaged run
+/// here begins after `clear`.
 #[test]
 fn reassembly_under_loss_reordering_and_damage() {
-    let mut r = SplitMix64::new(0x5_1000);
+    // The default seed, and two that gave out a joined message before `clear`.
+    for seed in [0x5_1000, 65, 290] {
+        reassembly_run(seed);
+    }
+}
+
+fn reassembly_run(seed: u64) {
+    let mut r = SplitMix64::new(seed);
     let mut whole = Reassembler::new();
     let (mut now, mut delivered, mut sent_datagrams) = (0u64, 0u32, 0u32);
     for seq in 0..8_000u16 {
@@ -248,6 +261,9 @@ fn reassembly_under_loss_reordering_and_damage() {
             parts.swap(i, below(&mut r, i as u64 + 1));
         }
         let damaged = below(&mut r, 3) == 0;
+        if !damaged {
+            whole.clear();
+        }
         for part in parts {
             sent_datagrams += 1;
             let part = match damaged {
@@ -260,12 +276,12 @@ fn reassembly_under_loss_reordering_and_damage() {
                 if let Ok(Some(got)) = whole.push(&part, now) {
                     delivered += 1;
                     if !damaged {
-                        assert_eq!(got, message, "message {seq}");
+                        assert_eq!(got, message, "seed {seed}, message {seq}");
                     }
                 }
             }
         }
     }
-    assert!(sent_datagrams >= 10_000, "{sent_datagrams}");
-    assert!(delivered >= 1_500, "{delivered}");
+    assert!(sent_datagrams >= 10_000, "seed {seed}: {sent_datagrams}");
+    assert!(delivered >= 1_500, "seed {seed}: {delivered}");
 }
