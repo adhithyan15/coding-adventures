@@ -69,6 +69,10 @@ package root, the cache directory and the five Python scripts.
 The three missing deadlines are a real weakness (CWE-400). The port makes them
 visible; changing the values is a separate, reviewed behaviour change.
 
+All five also start `python3` or `python` by bare name and inherit this
+process's environment and working directory, so `PATH`, `PYTHON*` and the
+current directory decide what runs. Section 4.1 removes that ambient input.
+
 ### 2.2 What the tests patch today
 
 | Technique | Uses | Replaces | Becomes |
@@ -158,26 +162,68 @@ The smallest useful authority is not "run a command". It is "run one of these
 five readers", so the port cannot express anything else. Which interpreter and
 which script file is the adapter's business.
 
-The port is closed, and the adapter holds these rules:
+The port is closed:
 
 * there are exactly five readers, the members of `OwnerReader`, and each maps to
   one script path that is a constant in the adapter;
-* there is no free-form argv: the only argument is that script path;
-* no interpreter path comes from input. The adapter picks `python3` or
-  `python` from the platform, and nothing else;
+* there is no free-form argv, and no interpreter path comes from input;
 * request data reaches the script only on stdin;
 * a value outside the union (a cast, or plain JavaScript) is refused at run
-  time, with a negative control.
+  time, with a negative control;
+* `OwnerReader` is **shrink-only**: a test pins the five readers, and adding one
+  fails it.
 
-This is a recorded exception to D21a §5.7, which grants no interpreter.
-Replacing the readers is tracked in #23053.
+This is a recorded exception to [D21a §5.7](D21a-typescript-capability-lane.md#57-proc-and-net),
+which grants no interpreter. It ends when #23053 closes; the spawner port and
+every `proc` capability are deleted then.
+
+**How the adapter starts a child.** The adapter resolves the interpreter once,
+at construction, to an absolute path, never searching the working directory or
+a relative `PATH` entry. It spawns with `shell: false`, argv exactly
+`['-E', '-s', '-B', '-X', 'utf8', <script>]`, `cwd` set to the constant scripts
+directory, and an env built from a named allow-list (empty on POSIX; only what
+Windows needs to start a process) with no `PYTHON*` and no inherited `PATH`.
+`nodeReaders` takes `spawn`, `spawnSync`, `platform` and the interpreter lookup
+as parameters, and contract tests assert the exact argv, env, cwd and `shell`,
+each with a negative control. Any residual dependence on `PATH` at construction
+is recorded as a gap.
+
+* **Recorded gap:** the lookup at construction still reads the absolute entries
+  of the inherited `PATH`, so whoever controls `PATH` then chooses the
+  interpreter.
+* `-I` must **not** be used. On Python 3.11 and later it implies `-P`, which
+  drops the script's directory from `sys.path` and breaks
+  `import sharded_ledger`. Checked on 3.13 with all five scripts: with
+  `-E -s -B -X utf8` and an empty environment the import works, and with `-I`
+  all five raise `ModuleNotFoundError`. The import works because Python puts the
+  script's own directory on `sys.path`, not because of `cwd`.
+* `-X utf8` is new behaviour on Windows. A1 tests non-ASCII input and output
+  there.
+
+**Which data a reader is pointed at.** The adapter is bound to one curriculum
+root at construction and resolves it to an absolute path then (the child's
+`cwd` is no longer ours, so a relative root would change meaning).
+`runReader` and `send` take a typed request per reader with no `root` field;
+the adapter adds the root and serialises the JSON.
+
+**The child still has the user's ambient authority.** The port limits which
+program runs, not what that program can read or write.
 
 ```ts
 export type OwnerReader =
   | "modality" | "curriculum-membership" | "generated-hash"
   | "book-generation" | "mock-evidence";
 
-export interface ReaderLimits { maxOutputBytes: number; timeoutMs?: number }
+// One request type per reader, mirroring what its script reads; never a root.
+export interface ReaderRequests {
+  "modality": { language: string; names: readonly string[] };
+  "curriculum-membership": { tasks: readonly { language: string; names: readonly string[] }[] };
+  "generated-hash": { tasks: readonly { kind: string; language: string }[] };
+  "book-generation": Record<string, never>;
+  "mock-evidence": { track: string; paths: readonly string[]; ledgers: readonly string[] };
+}
+
+export interface ReaderLimits { maxOutputBytes?: number; timeoutMs?: number } // may only lower
 
 export type ReaderOutcome =
   | { kind: "exited"; code: number | null; stdout: Uint8Array } // null = killed by signal
@@ -186,23 +232,38 @@ export type ReaderOutcome =
   | { kind: "timed-out" };
 
 export interface SyncReaderSpawner {
-  runReader(reader: OwnerReader, input: string, limits: ReaderLimits): ReaderOutcome;
+  runReader<R extends OwnerReader>(
+    reader: R, request: ReaderRequests[R], limits?: ReaderLimits): ReaderOutcome;
 }
 
-export interface ReaderChild {
-  send(input: string): void;                      // write and close stdin
+export interface ReaderChild<R extends OwnerReader> {
+  send(request: ReaderRequests[R]): void;         // write and close stdin
   onStdout(listener: (chunk: Uint8Array) => void): void;
   onError(listener: (cause: Error) => void): void;
   onClose(listener: (code: number | null) => void): void;
   kill(signal: "SIGKILL" | "SIGTERM"): void;
 }
-export interface AsyncReaderSpawner { spawnReader(reader: OwnerReader): ReaderChild }
+export interface AsyncReaderSpawner {
+  spawnReader<R extends OwnerReader>(reader: R): ReaderChild<R>;
+}
 ```
 
-* The adapter drains stderr and never exposes it, which keeps today's rule that
-  Python exception text is not logged.
-* `mock-evidence` parses a structured diagnostic from stdout when the exit code
-  is non-zero, so `exited` always carries stdout.
+**Limits and failure.** Per-reader output caps and deadlines are the table in
+§2.1; a caller can lower but not raise them. In the sync path the adapter
+enforces both, with `killSignal: 'SIGKILL'`. In the async path the core enforces
+both and tests them. The only success is `exited` with `code === 0` and a
+response that passes exact-shape validation; every other outcome, including
+`code: null`, throws and yields no partial data. Stderr is bounded or discarded
+and never appears in a message or `cause`.
+
+* The three readers with no deadline in §2.1 keep none until the deadline PR of
+  section 8.
+* Tests assert the exact `timeout`, `maxBuffer` and `killSignal` options passed
+  to the injected `spawnSync`, including that `timeout` is absent where the
+  table has no deadline.
+* `mock-evidence` reads a structured diagnostic from stdout when the exit code
+  is non-zero, to name an allow-listed path and error kind in the thrown error.
+  It still throws and returns no data.
 * The async port stays event-shaped because the tested property is ordering:
   "do not settle before `close`". A promise-returning port would move that
   logic into the adapter, out of reach of unit tests.
@@ -222,7 +283,9 @@ The wall-clock reads in tests that bound elapsed time (`Date.now`,
 
 ### 4.3 Filesystem
 
-Split by action, so a reader is never handed a writer.
+Split by action, so a reader is never handed a writer. The interfaces below are
+the most a port offers; **each core declares only the methods it calls**, using
+`Pick<...>`.
 
 ```ts
 export type FsErrorKind =
@@ -246,12 +309,22 @@ export interface AsyncReadFs { readText(path: string): Promise<string> }
 export interface WriteFs {
   writeText(path: string, text: string, options?: { exclusive: boolean }): void;
   makeDir(path: string, options?: { recursive: boolean }): void;
-  rename(from: string, to: string): void;
   removeFile(path: string): void;
-  removeTree(path: string): void;
-  makeTempDir(prefix: string): string;
 }
+// Separate, and given only to the staged installers.
+export interface RenameFs { rename(from: string, to: string): void }
+export interface TreeRemoveFs { removeTree(path: string): void }
+export interface TempDirFs { makeTempDir(prefix: string): string }
 ```
+
+`nodeReadFs` and `nodeWriteFs` (and the three staged-install adapters) are bound
+at construction to explicit roots or exact files. Each operation rejects a path
+that falls outside them once the parent's real path is resolved. `removeTree`
+accepts only a directory this adapter staged, or a listed target: a `.d` ledger
+directory, or the modality owner directory `core/lesson-modality` and its
+`.backup` (which the installer removes and which do not end in `.d`; a backup
+left by an earlier run was not staged by this adapter). **This is a path check,
+not a sandbox.**
 
 * There is no `exists`. The 31 `existsSync` calls become a pure helper
   `statOrUndefined(fs, path)` that treats only `NotFound` and `NotDirectory`
@@ -261,7 +334,11 @@ export interface WriteFs {
 * `code` keeps the errno string so that current messages do not change.
 * `lesson-cache.ts` needs descriptor operations (`O_NOFOLLOW`, `fstat`,
   exclusive create). It already has a seam, `CachePlatform`. Extend that seam
-  to cover its remaining `fs` calls instead of widening `ReadFs`.
+  to cover its remaining `fs` calls instead of widening `ReadFs`. The seam keeps
+  `O_NOFOLLOW`, the owner and mode checks by `fstat`, exclusive create, and the
+  digest check before `v8.deserialize`. Each gets a fault test.
+* **Accepted gap:** `readText` and `readBytes` are unbounded, as the calls they
+  replace are.
 
 ### 4.4 Output
 
@@ -271,25 +348,53 @@ export interface Reporter { out(text: string): void; err(text: string): void }
 
 Text is written exactly as given, with no added newline, because several CLIs
 emit byte-exact documents. `assessment-artifact-cli.ts` already takes `out` and
-`err` like this. CLI cores **return** an exit code; only the entry assigns
-`process.exitCode` and reads `process.argv`.
+`err` like this. CLI cores **return** an exit code; only the entry sets it and
+reads the arguments, both through `src/host/`.
 
 ## 5. Assembly
 
-Concrete adapters are built in exactly two places:
+Concrete adapters live in one directory and are chosen in one kind of file:
 
-1. `src/host/node.ts`: the only module that imports `node:fs`,
-   `node:child_process`, timers or `process`. It exports
-   `nodeReadFs()`, `nodeWriteFs()`, `nodeReaders()` and so on, one capability
-   each. There is no `nodeEverything()` bag.
-2. Each `*-cli.ts` main guard: it picks the adapters that command needs and
-   passes them to the core. A `--check` command gets no `WriteFs`.
+1. `src/host/`: the only code that imports `node:fs`, `node:child_process` or
+   timers, or uses `process`. `node.ts` exports `nodeReadFs()`, `nodeWriteFs()`,
+   `nodeReaders()` and so on, one capability each; a small `process.ts` gives
+   entries their arguments, exit code and main-module test. There is no
+   `nodeEverything()` bag.
+2. Each entry file (`*-cli.ts`, and `cli.ts`): its main guard picks the
+   adapters that command needs and passes them to the core. A `--check` command
+   gets no `WriteFs`.
+
+**Cores take roots and platform facts as required parameters.** Only entry
+files and `src/host/` derive them (from `import.meta.url` or `process`). The
+script paths are correct today with four `../` from `src/`; an adapter in
+`src/host/` is one level deeper and needs five.
 
 Library cores take ports as required parameters, with no native default. The
 difficulty is size: 373 test and case files import `loader`, and `language-ladder`
 and `script-ductus` import `loader`, `shard`, `generated-hash-shards` and
 `curriculum-membership-shards` from source. So the cores become factories
 (`createLoader(ports)` and the like), and one temporary facade bridges callers.
+
+### 5.0 The import check
+
+A repository-wide check, with a negative control for each rule. It fails if any
+of these happens:
+
+* (a) a `src/` file outside `src/host/` imports `node:fs` (including
+  `fs/promises`), `node:child_process` or timers, or uses `process`;
+* (b) a `src/` file that is not an entry (`*-cli.ts`, `cli.ts`) and is not in
+  `src/host/` imports `src/host/`, or a file outside this package imports any
+  `src/host/` module other than the facade;
+* (c) a file outside this package imports the facade, unless it is a program or
+  build plugin on a shrink-only list.
+
+It covers static, dynamic, re-export and relative-path imports. This package's
+own tests may import `src/host/`.
+
+The check lands in A0, when most of `src/` still breaks rule (a). A0 therefore
+records each current violator on a shrink-only gap list, which must be empty by
+the end of A6. `lesson-cache.ts` and `narration-cache.ts` are listed as gaps
+until A4.
 
 ### 5.1 The temporary facade (a rule-17 migration gap)
 
@@ -300,26 +405,35 @@ forbids. It is allowed only as a migration step, under these conditions.
 * It is **one module**, `src/host/facade.ts`, at the application boundary. No
   library module imports it, and `index.ts` does not re-export it. A test
   checks both.
+* **Each entry binds one core function directly to the narrowest adapter.**
+  Rebinding an entry to a wider adapter needs a change to this spec. Where a
+  function takes a root argument, the entry builds the adapter for that root
+  on each call.
 * Every name it binds is on a **shrink-only list**,
-  `tests/support/facade-names.json`. Two checks hold it, as the Vitest ratchet
-  does (B06b, "The per-manifest ratchet"):
+  `tests/support/facade-names.json`. **The first A5 PR seeds the complete name
+  list** (names whose module is not converted yet are plain re-exports until it
+  is), and later A5 parts add no names. Two checks hold the list, as the Vitest
+  ratchet does (B06b, "The per-manifest ratchet"):
   * **In CI, against the base ref (the gate).** A check run with
     `--base-ref origin/main` reads the list as the base has it and fails if the
     current list, or the facade's exports, hold a name the base list does not.
-    Nothing in the pull request can widen that set: the in-test pin and the list
-    can both be edited, the base ref cannot. It is skipped only while the base
-    has no list, which is how the A5 PR that creates the facade passes. A base
-    ref that cannot be read is a failure, not a skip. Once the base has a list,
-    deleting and recreating it does not reset the check.
+    Editing the list and the in-test pin cannot widen that set.
+    * The skip applies only if the list has **never** existed in the base
+      history (`git log <base> -- <list>` is empty). A shallow or unreadable
+      history fails, so the job needs a full-history checkout.
+    * If the list existed and is now absent, the allowed set is empty.
+    * After A9, the check also fails if `src/host/facade.ts` exists.
+    * Once the checker has merged, the workflow runs the base ref's copy of it.
   * **In the tests (local early warning).** The facade's exports must equal the
     list, and the list must be a subset of the names seeded when the facade is
     created, pinned in the test itself.
 
   Removing a name passes both; adding one fails.
-* **Negative control for the CI gate:** a unit test gives the check a base list,
-  then adds a name to the list, the facade and the pinned seed together, and
-  requires the check to fail. A second control for the in-test pin adds a name
-  to the list and facade only.
+* **Negative controls for the CI gate:** unit tests give the check a base list,
+  then add a name to the list, the facade and the pinned seed together, and
+  require failure; and cover a shallow history, a deleted list with a
+  reintroduced name, and a facade present after A9. A further control for the
+  in-test pin adds a name to the list and facade only.
 * **Removing it is the exit criterion of Phase A.** Phase A is not done while
   `src/host/facade.ts` or the list exists.
 
@@ -329,11 +443,16 @@ CI workflows and `script-ductus` depend on them.
 ## 6. `required_capabilities.json`
 
 The current manifest is wrong: it says no process access is needed, and the
-package runs Python. It also omits several writers. **Slice A0 corrects it to
-declare what the code already does.** That makes the declaration match reality
-and grants no new authority. The A0 PR body calls the change out for the owner;
-it does not wait for approval, because it is reversible (owner's standing
-order). The additions:
+package runs Python. It also omits several writers. **A0 declares what the code
+already does. Because it adds capabilities, it follows Spec 13's approval rule:
+it does not merge without the owner's signed approval. The coordinator will
+request it when A0 is ready.**
+
+Paths are relative to the package root. The current entries write
+`../../learning/...`, which is one level short from there; A0 rewrites them as
+`../../../learning/...`. The additions, with `S` standing for
+`../../../learning/human-languages/data/scripts` (the manifest spells each path
+out):
 
 | category | action | target | why |
 |---|---|---|---|
@@ -344,20 +463,30 @@ order). The additions:
 | `time` | `read` | `*` | orphaned cache temp age (test-only) |
 | `rand` | `read` | `*` | cache temp names (test-only) |
 | `stdout` | `write` | `*` | CLI output |
-| `fs` | `read` | `../../learning/human-languages/data/scripts/*_owner_read.py`, `*_evidence_read.py` | already inside the read grant; listed for the launcher |
+| `fs` | `read` | `S/modality_owner_read.py` | reader script |
+| `fs` | `read` | `S/curriculum_membership_owner_read.py` | reader script |
+| `fs` | `read` | `S/generated_hash_owner_read.py` | reader script |
+| `fs` | `read` | `S/book_generation_owner_read.py` | reader script |
+| `fs` | `read` | `S/mock_evidence_read.py` | reader script |
+| `fs` | `read` | `S/sharded_ledger.py` | the only non-standard-library import of all five |
 
-and the writes made by `shard-cli`, `doc-shard-cli`, `assessment-artifact-cli`,
-`spanish-a1-mock-audit-cli`, `root-slug-splits-cli` and the script-owner
-evidence generator. A0 enumerates each target from the code's own path
-constants and scopes it narrowly, file by file or directory by directory as the
-code really writes, including the `create` and `delete` actions that staging
-and renaming need. `doc-shard-cli` writes outside the curriculum tree
-(changelog shard directories), so its targets are listed exactly. The manifest's
-`justification` text, which denies process access, is corrected too.
+Writes come from `shard-cli`, `doc-shard-cli`, `assessment-artifact-cli`,
+`spanish-a1-mock-audit-cli`, `root-slug-splits-cli`, the script-owner evidence
+generator and the existing generators. A0 enumerates each from the code's own
+path constants, including the `create` and `delete` actions that staging and
+renaming need. **Every write target names a file or a `<dir>.d/*` pattern; no
+`**` over the curriculum root**, which also replaces today's
+`**/book/chapters/*.tex`. Some outputs are sets of files in directories not
+named `.d` (narration scripts, book chapters, figures, staging and backup
+directories). Listing thousands of files is not workable, so each such directory
+is named individually with a one-level pattern (for example
+`<language>/narration/*.txt`). `doc-shard-cli` writes outside the curriculum
+tree (changelog shard directories), so its targets are listed exactly. The
+manifest's `justification` text, which denies process access, is corrected too.
 
 D21a §5.7 says interpreters have **no** program profile and cannot be granted in
 the TypeScript lane. These five Python readers are a recorded exception behind
-the closed port of section 4.1. Replacing them is tracked in #23053.
+the closed port of section 4.1, ending with #23053.
 
 ## 7. Fault fakes and CWE suites
 
@@ -379,7 +508,11 @@ must fail.
 | read fs | `PermissionDenied`, `Busy`, `Io` | fails closed, never "not sharded" | 755, 636 |
 | read fs | symlink or junction component | refused | 59 |
 | read fs | `..` or absolute owner name | refused | 22 |
-| read fs | swap between `lstat` and read | refused, or the anchored reader is used | 367 |
+| read fs / write fs | swap between check and use | where the code uses an anchored reader today, it still does (test asserts the reader is called and `readText` is not); every other check-then-use site is listed as an accepted residual race, since a path-based port cannot close it | 367 |
+| write fs | symlink or junction at the target or at any ancestor | refused before any write, mkdir, rename or remove, and the tree outside stays byte-identical | 59 |
+| write fs | `..`, absolute, drive or UNC names from argv or registry data | refused | 22 |
+| write fs | link planted between the check and the write | the exclusive create fails closed | 367 |
+| cache seam | link at an entry, wrong owner or mode, existing temp name, bad digest | a miss or refusal; nothing is deserialised | 59, 732, 502 |
 | write fs | failure at each step of staged install | previous output intact, staging removed | 459, 460 |
 | write fs | exclusive create on an existing name | refused | 367 |
 | clock | jump forward past the orphan age | a live writer's temp may be swept; its write reports `not-written`, never corrupt | 367 |
@@ -397,12 +530,14 @@ must fail.
 * Add a `CHANGELOG.d` shard.
 * Vitest stays the runner until the last step, so there is one coverage gate
   throughout.
+* A6 moves every existing containment guard into the core unchanged and ports
+  its test first.
 
 ### Phase A: introduce ports, still on Vitest
 
 | Slice | Source | Tests changed |
 |---|---|---|
-| A0 ports, node adapters, fakes, manifest | new `src/ports.ts`, `src/host/node.ts`, `required_capabilities.json` | new `tests/support/fakes/*`, adapter contract tests |
+| A0 ports, node adapters, fakes, manifest | new `src/ports.ts`, `src/host/`, the import check of section 5.0 with its gap list, `required_capabilities.json` (merges only with the owner's signed approval) | new `tests/support/fakes/*`, adapter contract tests |
 | A1 readers, scheduler | `modality-owner-read`, `mock-evidence-read`, `curriculum-membership-shards`, `generated-hash-shards`, `book-generation-shards`, `mock-assessment`, `mock-book-prerequisites` | `modality-owner-read`, `mock-assessment`, `curriculum-membership-shards`, `generated-hash-shards`, `grouped-shards`, `modality-manifest` |
 | A2 reporter, generators | `book-cli`, `figure-cli`, `narration-cli`, `modality-cli`, `assessment-artifact-cli` | `book-cli`, `figure-cli`, `narration-cli`, `modality-manifest`, `assessment-artifacts`, `assessment-prerequisites` |
 | A3 reporter, other CLIs | `cli`, `shard-cli`, `doc-shard-cli`, `track-progress-cli`, `plan-cli`, `report-cli`, `gentle-ramp-cli`, `gentle-ramp-snapshot-cli`, `reading-reach-cli`, `mock-stem-coverage-cli`, `root-slug-splits-cli`, `script-owner-evidence-cli`, `spanish-a1-mock-audit-cli` | `cli`, `chapters-shards`, `track-progress`, `plan-cli`, `gentle-ramp`, `gentle-ramp-retirement`, `shard-cli` |
@@ -413,6 +548,11 @@ must fail.
 
 | A8 facade removal, programs | the CLI entries compose their own ports; `language-ladder` and `script-ductus` compose theirs | their ledger-plugin and filmstrip tests |
 | A9 facade removal, tests | delete `src/host/facade.ts` and the list | test and case files import a test composition module, `tests/support/corpus.ts`, that builds the cores from ports; one PR per file group, using the B1 to B12 lists below |
+
+**Open before A8:** rule (b) of section 5.0 stops `language-ladder` and
+`script-ductus` from importing the node adapters in `src/host/`. After the
+facade goes they must supply their own adapters, or rule (b) must name an
+export for them. Their tests also need a place on rule (c)'s list until then.
 
 `tests/support/corpus.ts` is the test suite's own application boundary: it
 imports the cores and passes them node adapters. It is test code, never shipped
@@ -429,7 +569,7 @@ tests from signature changes: they only repoint their imports to it, in A5.
 `curriculum-membership`, `generated-hash` and `mock-evidence` get timeouts in
 their own PR, after A1. Each value is 5 times the runtime measured on Linux,
 macOS and Windows (the slowest of the three), and the PR records the
-measurements.
+measurements. Until it has its own issue, that PR is tracked on #23053.
 
 ### Phase B: point imports at a local harness, still on Vitest
 
@@ -526,12 +666,20 @@ delete `vitest.config.ts` and
 `code/specs/data/vitest-legacy/code__packages__typescript__human-language-data.json`.
 `npm run validate` names `vitest` too.
 
-Node's coverage report lists only files that were loaded. The swap therefore
-needs a check that every `src/*.ts` file (other than `index.ts`, excluded
-today) appears in the report, or the 85% line gate becomes weaker than now.
+Node's coverage report lists only files that were loaded, so the swap needs a
+coverage gate of its own:
 
-**Phase C exit criterion:** the coverage gate lists every `src` file, and a
-negative control proves that a file which was never loaded fails the gate.
+* walk `src/**/*.ts` recursively, with named exclusions only (`src/index.ts`,
+  excluded today, and type-only modules such as `ports.ts`, which are erased and
+  never load; each is named, and checked to hold no runtime code);
+* fail if any file is missing from the report;
+* set `--test-coverage-lines=85`;
+* fail unless the counts of executed test files and test cases are at least the
+  Vitest counts recorded on the same commit.
+
+**Phase C exit criteria:** the coverage gate lists every `src` file, and
+negative controls prove that it fails for an unloaded file in a subdirectory,
+for coverage below the threshold, and for a dropped test file.
 
 ## 9. Risks
 
@@ -553,7 +701,7 @@ negative control proves that a file which was never loaded fails the gate.
 | Q1 | D21a cannot grant an interpreter. Keep the Python readers? | Keep them, as a recorded exception to D21a §5.7, behind a closed port with exactly five readers, each with a fixed script path. No free-form argv, no interpreter path from input. Replacement: #23053. Section 4.1. |
 | Q2 | Allow a temporary facade binding the node adapters to today's names? | Yes, with conditions: one module at the application boundary, never library code; every bound name on a shrink-only list that a test checks; recorded as a rule-17 migration gap; removing it is the exit criterion of Phase A. The list is also checked against the base ref in CI, with the in-test pin kept as an early warning. Section 5.1. |
 | Q3 | Synchronous ports now, or async? | Synchronous now. Async is a later change tied to D21a. Section 4. |
-| Q4 | Who approves the manifest additions? | A0 corrects `required_capabilities.json` to declare what the code already does, with narrow write targets. The A0 PR body calls it out; it does not wait for approval. Section 6. |
+| Q4 | Who approves the manifest additions? | A0 declares what the code already does. Because it adds capabilities, it follows Spec 13's approval rule: it does not merge without the owner's signed approval. The coordinator will request it when A0 is ready. This replaces an earlier decision that A0 would not wait. Section 6. |
 | Q5 | Deadlines for the three readers without one? | Yes, in a separate behaviour-change PR after A1, from measured runtimes on all three OSes with a 5 times margin. Section 8. |
 | Q6 | Harness shim, or one import swap? | Harness. It may only re-export; it must not patch or wrap globals. Section 8, Phase B. |
 

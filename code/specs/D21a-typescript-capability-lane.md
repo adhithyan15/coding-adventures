@@ -693,7 +693,10 @@ export interface NetStream { read(max: number): Promise<Uint8Array | null>; writ
   the profile and refuses everything else with `PermissionDenied`.
   **Interpreters and shells have no profile and cannot be granted** in the TS
   lane. A package that needs one stays outside the lane (with a documented
-  exception), it is not given a nominal handle.
+  exception), it is not given a nominal handle. Recorded exception:
+  `human-language-data`'s five fixed Python readers
+  ([HLD01 §4.1](HLD01-human-language-data-host-ports.md#41-processspawner)),
+  until #23053 closes.
 * **Program resolution happens once, at bind time.** The profile names the
   program; the bind resolves it to a canonical absolute path from the
   profile's pinned location, records its identity (`dev`,`ino`, optionally a
