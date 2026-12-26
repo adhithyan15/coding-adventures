@@ -17,11 +17,16 @@ import check_release_workflow_actions as policy
 ROOT = policy.ROOT
 WORKFLOW = yaml.safe_load((ROOT / ".github/workflows/publish.yml").read_text("utf-8"))
 
-#: Commands that run package code, a build backend or a resolver.
+#: Commands that run package code, a build backend or a resolver. A blocklist,
+#: so it catches the usual mistakes, not every possible one.
 BUILDS = re.compile(
-    r"-m build\b|\bgem (build|install)\b|\bmaturin\b|\bnpm (run|pack|ci|install)\b|"
-    r"\bnpx\b|\bbundle\b|\bcargo (build|test|run|install|tarpaulin|clippy)\b|"
-    r"\bpip3? install\b|\buv\b|\bmake\b|/BUILD\b"
+    r"-m (build|pip)\b|\bsetup\.py\b|\bpip3? (install|wheel)\b|\b(pipx|uvx?|yarn|pnpm)\b|"
+    r"\bgem (build|install|exec)\b|\b(bundle|rake|make|cmake|gradle|mvn|maturin|rustc)\b|"
+    r"\bnpm (run|run-script|pack|ci|install|i|exec|x|test|start|rebuild)\b|\bnpx\b|"
+    r"\bcargo(\s+\+\S+)?\s+(build|b|test|t|run|r|check|c|install|bench|doc|rustc|"
+    r"tarpaulin|clippy)\b|\brustup run\b|\bgo (build|run|generate)\b|"
+    r"\b(ba)?sh\s+(-c\b|\S+\.sh\b)|(^|[;&|(]\s*)(source|\.)\s|/BUILD\b",
+    re.MULTILINE,
 )
 
 
@@ -51,7 +56,7 @@ def problems(job: dict) -> list[str]:
             found.append(f"build or install command in {step.get('name')!r}")
         for line in joined.splitlines():
             if (
-                re.search(r"\bcargo (package|publish)\b", line)
+                re.search(r"\bcargo(\s+\+\S+)?\s+(package|publish)\b", line)
                 and "--no-verify" not in line
                 and not line.lstrip().startswith("#")
                 and "echo " not in line
@@ -110,11 +115,38 @@ class CredentialJobTests(unittest.TestCase):
             {"run": "gem build *.gemspec"},
             {"run": "pip install twine"},
             {"run": "cargo publish -p x"},
+            {"run": "cargo +stable publish -p x"},
+            {"run": "cargo +1.100.0 build"},
+            {"run": "python3 setup.py sdist"},
+            {"run": "python3 -I -m pip download x"},
+            {"run": "npm exec thing"},
+            {"run": "npm x thing"},
+            {"run": "pip3 wheel ."},
+            {"run": "cd x && make"},
+            {"run": "bash build.sh"},
+            {"run": "sh -c \"$line\""},
+            {"run": "source ./env"},
             {"run": "echo ${{ github.ref }}"},
             {"uses": "pypa/gh-action-pypi-publish@x"},
         ):
             with self.subTest(step=step):
                 self.assertNotEqual(problems({"steps": [step]}), [])
+
+    def test_the_ruby_push_names_its_host(self) -> None:
+        runs = [str(s.get("run", "")) for s in self.jobs["publish-ruby"]["steps"]]
+        pushes = [line for r in runs for line in r.splitlines() if "gem push" in line
+                  and not line.lstrip().startswith("#")]
+        self.assertEqual(len(pushes), 1)
+        self.assertIn("gem push --host https://rubygems.org ", pushes[0])
+
+    def test_cargo_config_is_checked_before_cargo_runs(self) -> None:
+        runs = [str(s.get("run", "")) for s in self.jobs["publish-crates"]["steps"]]
+        check = next(i for i, r in enumerate(runs) if "release_cargo_config.py" in r)
+        package = next(i for i, r in enumerate(runs) if "cargo package" in r)
+        publish = next(i for i, r in enumerate(runs) if "publish_crates.py" in r)
+        self.assertLess(check, package)
+        self.assertLess(package, publish)
+        self.assertIn("env -u ACTIONS_ID_TOKEN_REQUEST_URL", runs[package])
 
     def test_rustup_toolchains_are_the_pinned_one(self) -> None:
         pinned = tomllib.loads((ROOT / "mise.toml").read_text("utf-8"))["tools"]["rust"]

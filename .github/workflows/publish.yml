@@ -25,9 +25,10 @@
 #                uploaded and record its sha256 manifest.
 #   publish-*    environment `release` (the owner approves in the web UI).
 #                These hold the credential, so they build nothing, use only
-#                GitHub's own actions and install nothing (except a
-#                checksum-pinned npm). Python and Ruby publish jobs check the
-#                artifact against the manifest first (see
+#                GitHub's own actions and install no packages. They do fetch
+#                two tools: a checksum-pinned npm (publish-npm) and the pinned
+#                Rust toolchain via rustup (publish-crates). Python and Ruby
+#                publish jobs check the artifact against the manifest first (see
 #                code/scripts/release_artifact_manifest.py for what that does
 #                and does not protect against).
 #
@@ -710,26 +711,12 @@ jobs:
           name: judged-release
           path: ${{ runner.temp }}/judged
 
+      # Before any cargo command: only the one known configuration may exist
+      # (release_cargo_config.py says why this is an allowlist).
       - name: Refuse cargo configuration that could act while a token is held
         env:
           PKG_DIR: ${{ needs.parse-tag.outputs.pkg_dir }}
-        run: |
-          set -euo pipefail
-          # cargo reads .cargo/config{,.toml} in every directory from the
-          # package up to the root. A credential provider, proxy, CA, source
-          # replacement, alias or env table there could run code or redirect
-          # the token. The repository's real configs only set a Windows linker.
-          DIR="$PKG_DIR"
-          while :; do
-            for f in "$DIR/.cargo/config" "$DIR/.cargo/config.toml"; do
-              if [ -e "$f" ] && grep -Eiq 'credential|proxy|cainfo|^\s*\[(http|net|source|registr|alias|env)|^\s*(http|net|source|registr|alias|env)\.' "$f"; then
-                echo "::error::$f configures something cargo could use while holding the token; refusing."
-                exit 1
-              fi
-            done
-            [ "$DIR" = "." ] && break
-            DIR=$(dirname "$DIR")
-          done
+        run: python3 -I code/scripts/release_cargo_config.py --package-dir "$PKG_DIR"
 
       - name: Stop if this is the crate's first version (VER31 9.3)
         env:
@@ -746,6 +733,11 @@ jobs:
             echo "::error::crates.io answered HTTP $CODE"
             exit 1
           fi
+          # A newline here would add variables to every later step.
+          if ! [[ "$NAME" =~ ^[A-Za-z][A-Za-z0-9_-]*$ ]]; then
+            echo "::error::unexpected crate name"
+            exit 1
+          fi
           echo "CRATE=$NAME" >> "$GITHUB_ENV"
 
       - name: Re-package without building and compare with the judged .crate
@@ -756,7 +748,9 @@ jobs:
         run: |
           set -euo pipefail
           WANT=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["artifact"]["sha256"])' "$RUNNER_TEMP/judged/gate.json")
-          (cd "$PKG_DIR" && cargo package -p "$CRATE" --no-verify)
+          # Packaging needs no credential, so it gets no way to mint one.
+          (cd "$PKG_DIR" && env -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_ID_TOKEN_REQUEST_TOKEN \
+            -u ACTIONS_RUNTIME_TOKEN cargo package -p "$CRATE" --no-verify)
           GOT=$(sha256sum "code/packages/rust/target/package/${CRATE}-${VERSION}.crate" | cut -d' ' -f1)
           if [ "$WANT" != "$GOT" ]; then
             echo "::error::cargo package is not reproducible here ($GOT vs judged $WANT); refusing to publish."
@@ -1182,4 +1176,6 @@ jobs:
           GEM_HOST_API_KEY: ${{ secrets.RUBYGEMS_API_KEY }}
         run: |
           set -euo pipefail
-          gem push "$RUNNER_TEMP"/release/dist/*.gem
+          # --host: without it, the gem's own metadata chooses where the key
+          # is sent.
+          gem push --host https://rubygems.org "$RUNNER_TEMP"/release/dist/*.gem
