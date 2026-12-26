@@ -168,6 +168,11 @@ Which Chief of Staff crates run the Rust analyzer in their build (#22142):
 Chief of Staff crates do not run it yet, so nothing checks their manifests
 against their source. This build-time check is not the sign-time gate.
 
+That build step has two blind spots. The analyzer skips the crate's root
+`tests/`, `benches/` and `examples/` folders. And a PASS does not cover
+dependencies: authority reached through one only produces a warning, and the
+step still succeeds (VER08a G-1).
+
 Two problems compound this and are not solvable by better parsing: the analyzer
 must cover the **whole third-party dependency closure**, not just the agent's
 own files, and **compiled native code is invisible to source analysis**.
