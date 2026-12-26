@@ -57,6 +57,10 @@ What stays rejected is direction (1) proper: a *shared* helper library, and
 helpers that stand in for an operation a backend should lower. See "PR7 —
 language neutrality".
 
+**Amended by A3 (2026-12-26).** For language-neutral builtins the rejection of
+a shared helper library is reversed: they are defined once, in IIR, and back ends
+run a small core. See "Amendment A3".
+
 The consequence that makes this tractable is a *contract*: one registry that
 names every standard operation, and one declaration per backend saying what it
 does with each name. Adding an operation to the registry fails CI in every
@@ -898,6 +902,199 @@ Each has a default, which stands unless the owner or review overrides it.
    `deprecated`.
 3. **Flat memory size.** Default: 65,536. A front end with a shorter tape
    checks its own bound.
+
+## Amendment A3 (2026-12-26, owner decision): host calls, the core prelude and intrinsics
+
+The owner decided on 2026-12-26 that back ends are dumb: they run a small,
+precise IIR core, fast, and they carry no language feature and no builtin. Rich
+behaviour is lowered above them by one shared, language-blind layer. The rules
+of that shape are [LANG108](LANG108-iir-universal-target.md) §17 (DE, CL, IN and
+MG rules). This amendment says what it means for the registry. No code has
+landed for it.
+
+The reason is evidence. Almost every cross-engine divergence found so far is in
+a builtin or a special-case op, not in core arithmetic or control flow: the
+input builtins disagree on end of input, parsing, overflow, line limits and peek
+(#23334); `getchar` is not registered, so `verify` rejects Brainfuck `,`
+(#23327); the CLR decoded its input as UTF-8 (#23323); and each builtin is
+written again in about ten places.
+
+**What this supersedes.** "Why this exists" rejected a shared library of IIR
+helper functions, and PR7 kept that rejection ("What stays rejected is direction
+(1) proper"). Both are reversed for **language-neutral** builtins only: they
+become functions of one shared **core prelude**. PR7's rule for a language's own
+behaviour is unchanged: it is code that language's compiler or prelude writes.
+
+### Three classes of registry row
+
+`OpSpec` gains `tier`:
+
+| Tier | Meaning | May reach a back end | Lowered by |
+| --- | --- | --- | --- |
+| `core` | one bit-exact meaning, traps included | yes | every back end, or a typed refusal |
+| `host` | a call that leaves the program | yes | every back end that has the facility, or a typed refusal |
+| `rich` | a form front ends may emit | no | the shared lowering layer |
+
+| Tier | Rows today |
+| --- | --- |
+| `core` | every `Op` row except `print_str` and the port ops, including the A1 and A2 rows and `trap`; the `dyn_*` rows; the control-flow and call ops of LANG107 §2.4 |
+| `host` | `host_read_byte`, `host_write_byte` (new, below); `io_in`, `io_out` (A2) |
+| `rich` | `putchar`, `write_i64`, `print_i64`, `print_str`; `getchar`, `input_more`, `input_i64`, `input_str` (registered by this amendment) |
+
+Lowered-only `core` rows (LANG108 §6.5) keep that restriction. The `dyn_*` rows
+stay `core` although they are spelled as builtins: they are neutral value and
+heap primitives, and their runtime is a shared crate, not part of any one engine
+(LANG108 DE06). `i64_to_str` (PR5c, not registered) lands as a `rich` row.
+
+### Host calls are ops
+
+The two byte calls are **ops** (`instr.op`), not registered builtins with a
+"host" class, for three reasons.
+
+1. The contract is then checkable by mnemonic. `call_builtin` is an open string
+   namespace, which is where the drift came from. After lowering, a module needs
+   it only for `core` rows.
+2. A registered op cannot be shadowed. An extension op may not take a registry
+   name (LANG107 §2.4), but a VM's builtin table accepts an embedder's
+   registration under any name, which is how a language-specific host behaviour
+   gets in unnoticed.
+3. Analyses see the effect without decoding a call (the "Op versus Builtin"
+   table).
+
+| Name | Operand codes | `dest` | `may_trap` | `can_trap` | `has_effect` | `feature` |
+| --- | --- | --- | --- | --- | --- | --- |
+| `host_read_byte` | none | Required | none | false | true | `Core` |
+| `host_write_byte` | `v` | Forbidden | Type, Overflow | true | true | `Core` |
+
+Both are `stable` once landed, with `since` set to the registry version that
+adds them.
+
+**`dest <- host_read_byte`.** Takes the next byte of the program's input stream.
+
+- The result is the byte unchanged, `0..=255`, or `-1` at end of input. No
+  decoding, no newline translation, no text mode.
+- The type hint MUST be `i64`. Any other hint is a verify error, so `-1` can
+  never trap under the narrow-range rule.
+- End of input is **sticky**: after the first `-1`, every later read in the run
+  yields `-1`, even if a terminal could supply more.
+- The call blocks until a byte or end of input is known. It never yields
+  "nothing yet".
+- Output the program wrote before the call MUST reach the host's sink before the
+  call can block.
+- How far the engine reads ahead from the underlying stream is unspecified.
+
+**`host_write_byte v`.** Appends one byte to the program's output stream, the
+ordered stream of §5.
+
+- `v` is an integer in `0..=255`, written unchanged.
+- A non-integer traps `Trap.Type`. An integer outside the range traps
+  `Trap.Overflow`: truncation is never implicit. A form that truncates says so
+  in IIR (`and v, 255`).
+- Buffering is unspecified, but all written bytes MUST reach the sink before a
+  read that blocks, before a trap is reported and before the run ends.
+
+**Failures.** End of input is a value, not a failure. Every other failure ends
+the run with a typed host error, not a trap; a program cannot catch it, and the
+op has no result.
+
+| `HostError` code | When |
+| --- | --- |
+| `ReadFailed` | the input stream reports an error other than end of input |
+| `WriteFailed` | a write or flush fails: closed pipe, full disk, short write that cannot be completed |
+| `Denied` | the host was not granted the capability the call needs |
+
+Through `IirEngine` this is `EngineError::Host` with the code and location
+(LANG107 §3.2). A compiled artifact writes `host: <code>` to stderr and exits
+non-zero; it MUST NOT report success after a failed flush, or die silently on
+`SIGPIPE`. There is no stderr byte call yet; one is added by amendment when a
+front end needs it.
+
+**Capabilities.** Reading input and writing output are separate capabilities
+(Spec 13, CLAUDE.md rules 16 to 19). A module's needs follow from the host ops it
+holds. No engine or runtime acquires a stream by default. Clock and file calls
+are later amendments, each behind its own capability.
+
+**Ports.** `io_in` and `io_out` keep their A2 meaning and are reclassed `host`.
+They are not streams and do no printing.
+
+### Rich rows become core prelude functions
+
+A front end keeps emitting these names. The shared lowering layer rewrites each
+one into a `call` of a core prelude function, written once in portable IIR from
+`core` and `host` rows only. That definition is the meaning of the name.
+
+| Rich form | Core prelude function | Meaning |
+| --- | --- | --- |
+| `putchar v` | `__prelude_putchar` | `host_write_byte (v and 255)` |
+| `write_i64 v` | `__prelude_write_i64` | the decimal text of `v`: `-` for a negative value, no leading zeros, `MIN` exact; no newline |
+| `print_i64 v` | `__prelude_print_i64` | `write_i64 v`, then byte 10 |
+| `print_str s` | `__prelude_print_str` | each byte of `s` in order; no newline |
+| `dest <- getchar` | `__prelude_next_byte` | the next unconsumed byte, or `-1` |
+| `dest <- input_more` | `__prelude_input_more` | `1` if an unconsumed byte exists, else `0`; consumes nothing |
+| `dest <- input_i64` | `__prelude_input_i64` | one line parsed as an `i64` (below) |
+| `dest <- input_str` | `__prelude_input_str` | one line as a `str` (below) |
+
+**One input position.** `input_more` needs a byte of lookahead, so the prelude
+keeps at most one peeked byte in a global, and every input form, including a
+`host_read_byte` a front end wrote itself, is lowered through
+`__prelude_next_byte` in a module that uses `input_more`. No byte is skipped or
+read twice when the forms are mixed.
+
+**Lines.** A line is the bytes up to the next byte 10, which is consumed and not
+part of the line. End of input also ends a line. No other byte is special: CR
+and NUL are data.
+
+**`input_i64`.** The line MUST match: optional spaces or tabs, an optional `+`
+or `-`, one or more digits `0` to `9`, optional spaces or tabs, an optional CR.
+
+- A value outside `i64` traps `Trap.Overflow`.
+- Any other line, an empty line, and end of input with no bytes trap
+  `Trap.ConvRange`. `Trap.ConvRange` therefore also means "this input has no
+  value of the target type". No new kind is added.
+- The result is never a silent `0`. A language that wants `0`, or a re-prompt,
+  reads a string and parses it in its own code.
+- A leading run of zeros or blanks of any length is accepted, and the parse uses
+  bounded memory.
+
+**`input_str`.** The result is the line's bytes. At end of input with no bytes it
+is `""`; `input_more` tells the two apart. A line longer than the module's string
+ceiling (PR5, "Bounds, traps and the ceiling") traps `Trap.Overflow`.
+
+**A new core op.** `dest <- str_from_bytes buf, n` yields a `str` of the first
+`n` bytes of byte buffer `buf`. It traps `Trap.Null`, `Trap.Type`, `Trap.Bounds`
+unless `0 <= n <= len`, and `Trap.Overflow` above the string ceiling. Without it
+`input_str` cannot be written in IIR: a `str_const` literal is UTF-8 and cannot
+spell an arbitrary byte.
+
+**Reserved names.** Names beginning `__prelude_` belong to the core prelude. A
+front end that defines or calls one is rejected.
+
+### Intrinsics at the registry level
+
+A back end MAY run a native sequence in place of one core prelude function. It
+declares each one beside its `OP_SUPPORT`:
+
+```rust
+pub struct Intrinsic {
+    pub function: &'static str,        // a core prelude function
+    pub definition: Digest,            // the canonical digest it was proven against
+    pub proof: &'static str,           // the differential test that proves it
+}
+pub const INTRINSICS: &[Intrinsic];
+```
+
+A registry test MUST reject an entry that names no core prelude function, whose
+digest is not the shipped definition's, or whose proof test does not exist. A
+rich row never appears in `OP_SUPPORT`, and `check_op_support_table` ranges over
+`core` and `host` rows. The equivalence rule itself is LANG108 §17 (IN rules).
+
+### Changes this requires elsewhere
+
+| Document | Change |
+| --- | --- |
+| LANG83 | `tier` on `OpSpec`; rows for `host_read_byte`, `host_write_byte`, `str_from_bytes`, `getchar`, `input_more`, `input_i64`, `input_str`; `print_str` and the output builtins become `rich`; conformance cases for every row; `Trap.ConvRange` 'Raised by' gains `input_i64` |
+| LANG107 | §2.11: a `Core` stage; §3.2: `Host::read_input` becomes `read_byte() -> Result<Option<u8>, HostError>`, and `IirEngine::run` takes `&VerifiedModule<Core>`; `HostError` codes above |
+| LANG108 | §17 |
 
 ## PR plan
 
