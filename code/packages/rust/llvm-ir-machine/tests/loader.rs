@@ -4,7 +4,7 @@
 mod common;
 
 use common::*;
-use llvm_ir_machine::{load, load_with_limits, LoadCode, LoadError, LoadLimits};
+use llvm_ir_machine::{load, load_with_limits, LoadCode, LoadError, LoadLimits, Outcome};
 
 fn body(b: &str) -> String {
     main_with("", b)
@@ -50,8 +50,27 @@ fn names() {
 #[test]
 fn block_structure() {
     rejects(&body("  %x = add i64 1, 1"), LoadCode::Terminator);
-    rejects(&body("  ret i64 0\n  ret i64 1"), LoadCode::Terminator);
     rejects(&body("  br label %a\na:\nb:\n  ret i64 0"), LoadCode::Terminator);
+}
+
+/// LLVM starts a new, implicitly numbered block at an instruction that follows
+/// a terminator with no label between, and `clang` accepts it. The Nib front
+/// end's `return` in both arms of a test writes exactly that.
+#[test]
+fn an_instruction_after_a_terminator_starts_an_unlabelled_block() {
+    let dead = body("  ret i64 0\n  ret i64 1");
+    assert_eq!(common::run(&dead).report.outcome, Outcome::Returned(0));
+    // That block must end in a terminator like any other,
+    rejects(&body("  ret i64 0\n  %x = add i64 1, 1"), LoadCode::Terminator);
+    // is type checked though nothing reaches it,
+    rejects(&body("  ret i64 0\n  ret i8 1"), LoadCode::Type);
+    // and is a predecessor no `phi` can name.
+    rejects(
+        &body("e:\n  br label %j\n  br label %j\nj:\n  %x = phi i64 [ 1, %e ]\n  ret i64 %x"),
+        LoadCode::Phi,
+    );
+    // Beside written numbers it would need LLVM's numbering rules.
+    unmodelled(&body("  %7 = add i64 1, 1\n  ret i64 0\n  ret i64 1"));
 }
 
 /// The entry block may be labelled, so a `phi` can name it, but nothing may

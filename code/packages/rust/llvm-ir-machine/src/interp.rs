@@ -516,6 +516,12 @@ impl Machine<'_, '_> {
                     if self.frames.is_empty() {
                         return match v {
                             Some(V::Int(w) | V::F(w)) => Ok(w),
+                            // A `void @main` run as a process: the exit
+                            // status is whatever its caller finds in the
+                            // return register, so there is no answer to give.
+                            None if self.module.functions[done.function].name == "main" => {
+                                Err(UbKind::NoExitStatus.into())
+                            }
                             None => Ok(0),
                             // An address or an aggregate is not an exit word.
                             Some(_) => Err(Stop::Unmodelled("an entry point returning a pointer or an aggregate".into())),

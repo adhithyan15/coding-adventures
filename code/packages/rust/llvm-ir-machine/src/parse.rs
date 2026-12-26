@@ -502,6 +502,8 @@ struct Body<'m> {
     labels: HashMap<String, u32>,
     blocks: Vec<Block>,
     defined: Vec<bool>,
+    /// Some block has no label.
+    unlabelled: bool,
     max_values: usize,
     max_blocks: usize,
 }
@@ -533,6 +535,17 @@ impl Body<'_> {
         self.blocks.push(Block { label, insts: Vec::new() });
         self.defined.push(false);
         Ok(b)
+    }
+
+    /// The block that a terminator not followed by a label opens.
+    fn unlabelled_block(&mut self, line: u32) -> Result<usize, LoadError> {
+        if self.blocks.len() >= self.max_blocks {
+            return Err(LoadError::Limit { what: "blocks in a function", line });
+        }
+        self.blocks.push(Block::default());
+        self.defined.push(true);
+        self.unlabelled = true;
+        Ok(self.blocks.len() - 1)
     }
 
     fn label_ref(&mut self, cur: &mut Cur<'_>) -> Result<u32, LoadError> {
@@ -852,6 +865,7 @@ fn parse_body(
         // Block 0 is the entry, unnamed unless the body starts with a label.
         blocks: vec![Block::default()],
         defined: vec![true],
+        unlabelled: false,
         max_values: 1 << 16,
         max_blocks: 1 << 13,
     };
@@ -915,10 +929,24 @@ fn parse_body(
                 }
                 (None, _) => None,
             };
+            // LLVM: a block need not be labelled, and a terminator ends it.
+            // So an instruction after one starts the next, implicitly
+            // numbered block (LangRef, "Functions"). No text can name it
+            // here, so nothing branches to it.
+            if b.blocks[here].insts.last().is_some_and(|last| last.op.is_terminator()) {
+                here = b.unlabelled_block(line)?;
+            }
             b.blocks[here].insts.push(Inst { dst, op, line });
             Ok(())
         })();
         step.map_err(with_name)?;
+    }
+    // An unlabelled block takes the next number of the unnamed values, so
+    // beside written numbers it would need LLVM's numbering rules.
+    let numbered = |n: &String| n.bytes().all(|c| c.is_ascii_digit()) && !n.is_empty();
+    if b.unlabelled && (b.labels.keys().any(numbered) || b.values.keys().any(numbered)) {
+        let what = "an unlabelled block in a function with numbered names".to_string();
+        return Err(LoadError::Unmodelled { what, line: line0 });
     }
     // LLVM keeps values and labels in one namespace.
     if b.labels.keys().any(|l| b.values.contains_key(l)) {

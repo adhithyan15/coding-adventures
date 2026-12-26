@@ -219,3 +219,12 @@ fn printf_reads_the_width_it_names() {
     }
     returns(top, "  %r = call i32 (ptr, ...) @printf(ptr @f, i64 1)\n  ret i64 0", 0);
 }
+
+/// A `void @main` leaves the process's exit status to whatever is in the
+/// return register, so the machine does not answer 0 for it. Another `void`
+/// entry is a plain function call.
+#[test]
+fn a_void_main_has_no_exit_status() {
+    let text = module("define void @main() {\n  ret void\n}\n");
+    assert_eq!(run(&text).report.outcome, Outcome::Ub(UbKind::NoExitStatus));
+}
