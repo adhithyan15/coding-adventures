@@ -19,6 +19,7 @@
 //! | Refusal | jobs the printer cannot do are refused before a byte |
 //! | Gate | the second opinion accepts the encoder and refuses damage |
 //! | Source | a page that changes after acceptance stops the encoder |
+//! | DI-P6 | a failed encoder stays failed, a finished one stays finished |
 //!
 //! Each dialect's tests also wrap it in deliberately broken versions and
 //! assert which check rejects each (the negative controls).
@@ -53,6 +54,7 @@ pub enum Check {
     Refusal,
     Gate,
     Source,
+    DiP6,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -213,11 +215,18 @@ impl<D: StreamDialect, V: ValidatorFactory> Fixture<D, V> {
                     ends.push((all.len(), boundary));
                 }
                 Emit::Done => {
+                    for _ in 0..2 {
+                        ensure(
+                            encoder.next(&mut job, &mut out) == Ok(Emit::Done),
+                            Check::DiP6,
+                            "a finished encoder wrote again",
+                        )?;
+                    }
                     return Ok(Encoded {
                         bytes: all,
                         ends,
                         expect,
-                    })
+                    });
                 }
             }
         }
@@ -498,7 +507,14 @@ impl<D: StreamDialect, V: ValidatorFactory> Fixture<D, V> {
         let mut out = vec![0; MIN_CHUNK];
         for _ in 0..100_000 {
             match encoder.next(&mut job, &mut out) {
-                Err(EncodeError::SpecChanged | EncodeError::Source(_)) => return Ok(()),
+                Err(EncodeError::SpecChanged | EncodeError::Source(_)) => {
+                    // The same encoder with a sound job must not carry on.
+                    return ensure(
+                        encoder.next(&mut self.job(), &mut out).is_err(),
+                        Check::DiP6,
+                        "a failed encoder carried on",
+                    );
+                }
                 Ok(Emit::Bytes { .. }) => {}
                 _ => break,
             }

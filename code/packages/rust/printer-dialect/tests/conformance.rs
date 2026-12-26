@@ -130,6 +130,8 @@ const MISCOUNTS_COPIES: u8 = 14;
 const BELIEVES_TRUNCATED: u8 = 15;
 const DENIES_COMPLETION: u8 = 16;
 const REFUSES_OWN_MODEL: u8 = 17;
+const RESUMES_AFTER_ERROR: u8 = 18;
+const WRITES_AFTER_DONE: u8 = 19;
 
 /// The toy dialect with one thing wrong.
 struct Broken<const FLAW: u8>(ToyDialect);
@@ -142,6 +144,8 @@ struct BrokenEncoder<const FLAW: u8> {
     inner: ToyEncoder,
     /// A byte held back, to cut a command in two without losing it.
     held: Option<u8>,
+    failed: bool,
+    done: bool,
 }
 
 impl<const FLAW: u8> JobEncoder for BrokenEncoder<FLAW> {
@@ -153,8 +157,20 @@ impl<const FLAW: u8> JobEncoder for BrokenEncoder<FLAW> {
                 boundary: Boundary::Command,
             });
         }
+        if FLAW == RESUMES_AFTER_ERROR && self.failed {
+            return Ok(Emit::Done);
+        }
+        if FLAW == WRITES_AFTER_DONE && self.done {
+            out[0] = 0;
+            return Ok(Emit::Bytes {
+                len: 1,
+                boundary: Boundary::Command,
+            });
+        }
         let size = out.len();
         let mut got = self.inner.next(job, out);
+        self.failed |= got.is_err();
+        self.done |= got == Ok(Emit::Done);
         match FLAW {
             IGNORES_CHANGE if got.is_err() => return Ok(Emit::Done),
             CHUNK_DEPENDENT => {
@@ -274,7 +290,12 @@ impl<const FLAW: u8> StreamDialect for Broken<FLAW> {
             }
             (_, inner) => inner?,
         };
-        Ok(BrokenEncoder { inner, held: None })
+        Ok(BrokenEncoder {
+            inner,
+            held: None,
+            failed: false,
+            done: false,
+        })
     }
     fn expectations(
         &self,
@@ -316,6 +337,8 @@ fn every_broken_dialect_is_rejected_by_its_check() {
         (rejected::<ACCEPTS_ANYTHING>(), Check::Refusal),
         (rejected::<MISCOUNTS_COPIES>(), Check::Gate),
         (rejected::<IGNORES_CHANGE>(), Check::Source),
+        (rejected::<RESUMES_AFTER_ERROR>(), Check::DiP6),
+        (rejected::<WRITES_AFTER_DONE>(), Check::DiP6),
     ];
     for (i, (got, want)) in got.into_iter().enumerate() {
         assert_eq!(got, want, "control {i}");

@@ -303,3 +303,21 @@ fn fuzz_replies_and_jobs() {
     assert_eq!(report.iterations, 10_000);
     assert!(report.is_clean(), "ooms={}", report.ooms);
 }
+
+/// DI-P6: an encoder that failed stays failed, even with a sound job, so
+/// nothing can quietly carry on with a gap in the bytes; one that finished
+/// stays finished.
+#[test]
+fn a_failed_encoder_stays_failed_and_a_finished_one_stays_finished() {
+    let mut d = ToyDialect::default();
+    let mut j = job();
+    let (mut e, _) = begin(&mut d, &j, &JobTicket::default()).unwrap();
+    let mut out = [0; 512];
+    j.fail_opening(0, printer_model::testing::JobFault::OpenFails);
+    let first = e.next(&mut j, &mut out).unwrap_err();
+    assert_eq!(e.next(&mut job(), &mut out), Err(first));
+    let mut j = job();
+    let (mut e, _) = begin(&mut d, &j, &JobTicket::default()).unwrap();
+    drain_encoder(&mut e, &mut j, &[512]).unwrap();
+    assert_eq!(e.next(&mut j, &mut out), Ok(Emit::Done));
+}

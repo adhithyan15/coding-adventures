@@ -60,18 +60,24 @@ impl<D> FaultyDialect<D> {
 
 pub struct FaultyEncoder<E> {
     inner: E,
+    failed: Option<EncodeError>,
     plan: alloc::rc::Rc<core::cell::RefCell<FaultPlan<DialectOp, DialectEffect>>>,
 }
 
 impl<E: JobEncoder> JobEncoder for FaultyEncoder<E> {
     fn next(&mut self, job: &mut dyn DeviceJob, out: &mut [u8]) -> Result<Emit, EncodeError> {
+        // An injected failure sticks, as a real one must (DI-P6).
+        if let Some(error) = self.failed {
+            return Err(error);
+        }
         let effect = self.plan.borrow_mut().next(DialectOp::Encode);
-        match effect {
-            Some(DialectEffect::Source) => {
-                return Err(EncodeError::Source(JobSourceError::Unavailable))
-            }
-            Some(DialectEffect::SpecChanged) => return Err(EncodeError::SpecChanged),
-            _ => {}
+        self.failed = match effect {
+            Some(DialectEffect::Source) => Some(EncodeError::Source(JobSourceError::Unavailable)),
+            Some(DialectEffect::SpecChanged) => Some(EncodeError::SpecChanged),
+            _ => None,
+        };
+        if let Some(error) = self.failed {
+            return Err(error);
         }
         let mut emit = self.inner.next(job, out)?;
         if let Emit::Bytes { len, .. } = &mut emit {
@@ -129,6 +135,7 @@ impl<D: StreamDialect> StreamDialect for FaultyDialect<D> {
     ) -> Result<Self::Encoder, DialectError> {
         Ok(FaultyEncoder {
             inner: self.inner.begin_job(header, media, ticket)?,
+            failed: None,
             plan: self.plan.clone(),
         })
     }

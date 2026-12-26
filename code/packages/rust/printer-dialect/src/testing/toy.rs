@@ -395,6 +395,7 @@ impl StreamDialect for ToyDialect {
             copy: 0,
             line: 0,
             source: None,
+            failed: None,
         })
     }
 
@@ -431,6 +432,9 @@ pub struct ToyEncoder {
     copy: u16,
     line: u32,
     source: Option<Box<dyn RowSource>>,
+    /// DI-P6: the first failure, repeated for ever after. A call that failed
+    /// half way has already moved past rows nobody received.
+    failed: Option<EncodeError>,
 }
 
 fn put(out: &mut [u8], at: &mut usize, op: u8, payload: &[u8]) {
@@ -442,9 +446,19 @@ fn put(out: &mut [u8], at: &mut usize, op: u8, payload: &[u8]) {
 
 impl JobEncoder for ToyEncoder {
     fn next(&mut self, job: &mut dyn DeviceJob, out: &mut [u8]) -> Result<Emit, EncodeError> {
+        // A caller's mistake: nothing has moved, so it does not stick.
         if out.len() < MIN_CHUNK {
             return Err(EncodeError::BufferTooSmall);
         }
+        if let Some(error) = self.failed {
+            return Err(error);
+        }
+        self.write(job, out).inspect_err(|&e| self.failed = Some(e))
+    }
+}
+
+impl ToyEncoder {
+    fn write(&mut self, job: &mut dyn DeviceJob, out: &mut [u8]) -> Result<Emit, EncodeError> {
         let mut len = 0;
         let mut boundary = Boundary::Command;
         // The largest command is a row of 40 bytes plus 4.

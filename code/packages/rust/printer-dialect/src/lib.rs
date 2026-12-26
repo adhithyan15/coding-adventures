@@ -147,6 +147,10 @@ pub enum EncodeError {
 pub trait JobEncoder {
     /// Writes the next piece of the job into `out` (at least [`MIN_CHUNK`]),
     /// pulling rows from `job` as needed. Never buffers a whole job.
+    ///
+    /// DI-P6: after any error but [`EncodeError::BufferTooSmall`] every later
+    /// call fails, and after [`Emit::Done`] every later call says `Done`. An
+    /// encoder never resumes past a gap and never writes a job twice.
     fn next(&mut self, job: &mut dyn DeviceJob, out: &mut [u8]) -> Result<Emit, EncodeError>;
 }
 
