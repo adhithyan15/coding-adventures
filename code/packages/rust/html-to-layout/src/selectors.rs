@@ -3,17 +3,10 @@
 //!
 //! # The descendant combinator is whitespace
 //!
-//! The shared CSS grammar skips whitespace, so it cannot tell `.a.b` (one
-//! element with two classes) from `.a .b` (a `.b` inside a `.a`): both arrive as
-//! one `compound_selector` with two parts. Every token does carry its line and
-//! column, so [`SourceMap`] looks back at the text between two parts and starts
-//! a new compound when there is whitespace in it.
-//!
-//! ```text
-//! .a.b     [ . a ][ . b ]     nothing between   -> one compound
-//! .a .b    [ . a ] [ . b ]    a space between   -> `.a` , descendant , `.b`
-//! .a/**/.b [ . a ][ . b ]     only a comment    -> one compound
-//! ```
+//! The lexer skips whitespace, so `css-parser` splits compound selectors where
+//! the source had a gap. Here every `compound_selector` node is one compound,
+//! and two that follow each other with no `>` between them are a descendant
+//! step.
 //!
 //! # Specificity
 //!
@@ -24,7 +17,7 @@
 
 use coding_adventures_css_lexer::decode_css_escapes;
 use coding_adventures_html_parser::BrowserRenderNode;
-use lexer::token::Token;
+use lexer::token::{Token, TOKEN_PRECEDED_BY_SPACE};
 use parser::grammar_parser::{ASTNodeOrToken, GrammarASTNode};
 
 use crate::budget::WorkBudget;
@@ -57,60 +50,6 @@ impl Specificity {
             classes: self.classes.saturating_add(other.classes),
             types: self.types.saturating_add(other.types),
         }
-    }
-}
-
-/// The text a stylesheet was lexed from, addressable by token position.
-pub(crate) struct SourceMap<'a> {
-    text: &'a str,
-    /// Byte offset of every character, so `(line, column)` is O(1).
-    chars: Vec<usize>,
-    /// Character index at which each line starts.
-    lines: Vec<usize>,
-}
-
-impl<'a> SourceMap<'a> {
-    pub(crate) fn new(source: &'a str) -> Self {
-        // The lexer drops one byte order mark before it counts columns.
-        let text = source.strip_prefix('\u{feff}').unwrap_or(source);
-        let mut chars = Vec::with_capacity(text.len());
-        let mut lines = vec![0];
-        for (offset, character) in text.char_indices() {
-            chars.push(offset);
-            if character == '\n' {
-                lines.push(chars.len());
-            }
-        }
-        chars.push(text.len());
-        Self { text, chars, lines }
-    }
-
-    fn offset(&self, token: &Token) -> Option<usize> {
-        let line = self.lines.get(token.line.checked_sub(1)?)?;
-        self.chars
-            .get(line.checked_add(token.column.checked_sub(1)?)?)
-            .copied()
-    }
-
-    /// Whether there is whitespace, outside comments, between the end of
-    /// `before` and the start of `after`. `before` must not be a string token,
-    /// whose value is shorter than its source.
-    pub(crate) fn space_between(&self, before: &Token, after: &Token) -> bool {
-        let gap = self
-            .offset(before)
-            .map(|start| start + before.value.len())
-            .zip(self.offset(after))
-            .and_then(|(start, end)| self.text.get(start..end));
-        let Some(mut gap) = gap else {
-            return false;
-        };
-        while !gap.is_empty() {
-            let Some(comment) = gap.strip_prefix("/*") else {
-                return true;
-            };
-            gap = comment.split_once("*/").map_or("", |(_, rest)| rest);
-        }
-        false
     }
 }
 
@@ -178,13 +117,11 @@ enum LinkState {
 /// Read one `complex_selector`. `None` means the selector is invalid or names
 /// something this crate does not support, so it must never match: unlike a
 /// forgiven declaration, a forgiven selector part would widen the match.
-pub(crate) fn parse_selector(node: &GrammarASTNode, source: &SourceMap<'_>) -> Option<Selector> {
+pub(crate) fn parse_selector(node: &GrammarASTNode) -> Option<Selector> {
     let mut builder = Builder {
-        source,
         compounds: Vec::new(),
         relations: Vec::new(),
         current: CompoundSelector::default(),
-        previous: None,
         pending: None,
         parts: 0,
         specificity: Specificity::default(),
@@ -192,6 +129,7 @@ pub(crate) fn parse_selector(node: &GrammarASTNode, source: &SourceMap<'_>) -> O
     for child in child_nodes(node) {
         match child.rule_name.as_str() {
             "compound_selector" => {
+                builder.start_compound(first_token(child)?)?;
                 for part in child_nodes(child) {
                     builder.add(part)?;
                 }
@@ -207,47 +145,45 @@ pub(crate) fn parse_selector(node: &GrammarASTNode, source: &SourceMap<'_>) -> O
     builder.finish()
 }
 
-struct Builder<'s, 'a> {
-    source: &'s SourceMap<'a>,
+struct Builder {
     compounds: Vec<CompoundSelector>,
     relations: Vec<SelectorRelation>,
     current: CompoundSelector,
-    /// Last token of the previous part.
-    previous: Option<&'s Token>,
-    /// A combinator seen since the previous part.
+    /// A combinator seen since the previous compound.
     pending: Option<SelectorRelation>,
     parts: usize,
     specificity: Specificity,
 }
 
-impl<'s> Builder<'s, '_> {
-    fn add(&mut self, part: &'s GrammarASTNode) -> Option<()> {
+impl Builder {
+    /// Close the current compound, if it holds anything, before the next one.
+    fn start_compound(&mut self, first: &Token) -> Option<()> {
+        if self.parts == 0 {
+            return Some(());
+        }
+        // Two compounds need something between them. The grammar also reads
+        // `div/**/p` as two, which CSS does not.
+        let spaced = first.flags.unwrap_or(0) & TOKEN_PRECEDED_BY_SPACE != 0;
+        if self.pending.is_none() && !spaced {
+            return None;
+        }
+        // A pseudo-element ends its selector.
+        if self.current.pseudo_element.is_some() {
+            return None;
+        }
+        self.compounds.push(std::mem::take(&mut self.current));
+        self.relations
+            .push(self.pending.take().unwrap_or(SelectorRelation::Descendant));
+        (self.compounds.len() < MAX_SELECTOR_COMPOUNDS).then_some(())
+    }
+
+    fn add(&mut self, part: &GrammarASTNode) -> Option<()> {
         let mut tokens = Vec::new();
         collect(part, &mut tokens);
-        let (first, last) = (*tokens.first()?, *tokens.last()?);
         self.parts += 1;
         if self.parts > MAX_SELECTOR_PARTS {
             return None;
         }
-        if let Some(previous) = self.previous {
-            let relation = self.pending.take().or_else(|| {
-                self.source
-                    .space_between(previous, first)
-                    .then_some(SelectorRelation::Descendant)
-            });
-            if let Some(relation) = relation {
-                // A pseudo-element ends its selector.
-                if self.current.pseudo_element.is_some() {
-                    return None;
-                }
-                self.compounds.push(std::mem::take(&mut self.current));
-                self.relations.push(relation);
-                if self.compounds.len() >= MAX_SELECTOR_COMPOUNDS {
-                    return None;
-                }
-            }
-        }
-        self.previous = Some(last);
         self.simple(part, &tokens)
     }
 
@@ -263,7 +199,7 @@ impl<'s> Builder<'s, '_> {
         if matches!(
             node.rule_name.as_str(),
             "class_selector" | "pseudo_class" | "pseudo_element"
-        ) && self.source.space_between(tokens.first()?, tokens.get(1)?)
+        ) && tokens.get(1)?.flags.unwrap_or(0) & TOKEN_PRECEDED_BY_SPACE != 0
         {
             return None;
         }
@@ -324,7 +260,7 @@ impl<'s> Builder<'s, '_> {
     }
 
     fn finish(mut self) -> Option<Selector> {
-        self.previous?;
+        (self.parts > 0).then_some(())?;
         self.compounds.push(self.current);
         Some(Selector {
             compounds: self.compounds,

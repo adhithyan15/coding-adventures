@@ -59,7 +59,7 @@ use parser::grammar_parser::{ASTNodeOrToken, GrammarASTNode};
 
 use grid::{apply_grid_line, clamp_placement};
 use limits::*;
-use selectors::{parse_selector, NodePosition, PseudoElement, Selector, SourceMap, Specificity};
+use selectors::{parse_selector, NodePosition, PseudoElement, Selector, Specificity};
 use values::{inline_declaration_list, media_query_list_applies, number, resolve_css_value};
 
 pub const VERSION: &str = "0.7.0";
@@ -115,7 +115,7 @@ impl HtmlAuthorStylesheet {
                 message: error.to_string(),
             })?;
         let mut rules = Vec::new();
-        collect_style_rules(&ast, &[], &SourceMap::new(source), &mut rules);
+        collect_style_rules(&ast, &[], &mut rules);
         if rules.len() > MAX_STYLE_RULES {
             return Err(limit_error("style rules", MAX_STYLE_RULES));
         }
@@ -3389,12 +3389,11 @@ fn apply_flex_shorthand(
 fn collect_style_rules(
     node: &GrammarASTNode,
     media: &[Vec<String>],
-    source: &SourceMap<'_>,
     rules: &mut Vec<StyleRule>,
 ) {
     match node.rule_name.as_str() {
         "qualified_rule" => {
-            if let Some(mut rule) = parse_style_rule(node, source) {
+            if let Some(mut rule) = parse_style_rule(node) {
                 rule.media = media.to_vec();
                 rules.push(rule);
             }
@@ -3415,7 +3414,7 @@ fn collect_style_rules(
                 nested_media.push(prelude);
                 for child in child_nodes(node) {
                     if child.rule_name == "block" {
-                        collect_style_rules(child, &nested_media, source, rules);
+                        collect_style_rules(child, &nested_media, rules);
                     }
                 }
             }
@@ -3424,7 +3423,7 @@ fn collect_style_rules(
         _ => {}
     }
     for child in child_nodes(node) {
-        collect_style_rules(child, media, source, rules);
+        collect_style_rules(child, media, rules);
     }
 }
 
@@ -3485,7 +3484,7 @@ fn parse_stylesheet_import(tokens: Vec<String>) -> Option<HtmlStylesheetImport> 
     })
 }
 
-fn parse_style_rule(node: &GrammarASTNode, source: &SourceMap<'_>) -> Option<StyleRule> {
+fn parse_style_rule(node: &GrammarASTNode) -> Option<StyleRule> {
     let selector_list = child_nodes(node)
         .into_iter()
         .find(|child| child.rule_name == "selector_list")?;
@@ -3495,7 +3494,7 @@ fn parse_style_rule(node: &GrammarASTNode, source: &SourceMap<'_>) -> Option<Sty
     let selectors = child_nodes(selector_list)
         .into_iter()
         .filter(|child| child.rule_name == "complex_selector")
-        .filter_map(|selector| parse_selector(selector, source))
+        .filter_map(parse_selector)
         .collect::<Vec<_>>();
     let mut declarations = Vec::new();
     collect_direct_declarations(block, &mut declarations);

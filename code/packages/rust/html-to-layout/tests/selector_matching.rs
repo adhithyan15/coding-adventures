@@ -160,3 +160,12 @@ fn the_universal_selector_does_not_restyle_text_over_its_element() {
     assert!(is_red(html, "*{color:blue;} .a{color:red;}"));
     assert!(is_red(html, "p{color:red !important;} *{color:blue !important;}"));
 }
+
+/// Without whitespace a comment does not combine two type selectors, and two
+/// types in one compound are not a selector.
+#[test]
+fn a_second_type_selector_is_invalid() {
+    let html = "<div><p>Target</p></div>";
+    assert!(!is_red(html, "div/**/p{color:red;}"));
+    assert!(is_red(html, "div /**/p{color:red;}"));
+}
