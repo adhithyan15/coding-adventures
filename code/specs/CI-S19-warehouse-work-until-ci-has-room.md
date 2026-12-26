@@ -368,7 +368,9 @@ It then opens a ready-for-review PR (W2), enables squash auto-merge and
 prints the PR number. `--dry-run` makes no GitHub write.
 
 If the new PR's head is not the tip that was checked (someone pushed in
-between), auto-merge is **not** enabled and the script exits 2.
+between), auto-merge is **not** enabled and the script exits 2. A push that
+lands after the PR is created can still be auto-merged, because the
+auto-merge endpoint takes no expected head.
 
 **Which PRs count.** PRs are found by branch name, and names get reused.
 
