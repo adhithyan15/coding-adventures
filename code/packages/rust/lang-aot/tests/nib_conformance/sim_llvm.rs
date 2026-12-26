@@ -20,12 +20,14 @@
 //! | `Died` | `crash` at `llvm-run` |
 //! | `LoadRejected` | counted apart: `compile-error` at `llvm-clang`, listed exactly |
 //! | `NoVerdict` | counted apart: listed exactly |
+//!
+//! A full heap is `NoVerdict("no-gc")` (LANG110 SM30).
 //! | `Ub` | none: `clang` compiles it into something that happens to run |
 //!
 //! The ledger records no trap kind for a Nib row, so a death agrees by class
 //! and stage alone.
 
-use llvm_ir_machine::{load, Host, Limits, LoadError, Outcome, UbKind};
+use llvm_ir_machine::{load, Host, Limit, Limits, LoadError, Outcome, UbKind};
 
 use super::corpus::{self, Kind};
 use super::runners::{self, FrontendFailure};
@@ -50,9 +52,14 @@ enum Sim {
     Died(String),
     /// Undefined behaviour or an observed poison value.
     Ub(UbKind),
-    /// Not modelled, or a limit: never agrees with anything.
+    /// Not modelled, or a limit: never agrees with anything. A full heap's
+    /// reason is exactly `no-gc` (SM30).
     NoVerdict(String),
 }
+
+/// NIB00 has no heap (every variable is static or a parameter), so the oracle
+/// `nib-semantics` can never end at a heap limit.
+const NIB_ORACLE_ENDS_AT_HEAP_LIMIT: bool = false;
 
 /// Load `ll` and run `main`.
 fn sim_text(ll: &str) -> Sim {
@@ -72,6 +79,12 @@ fn sim_text(ll: &str) -> Sim {
         Outcome::Returned(v) => Sim::Value(i64::from(v as u8)),
         Outcome::Aborted | Outcome::Trapped => Sim::Died(format!("{:?}", report.outcome)),
         Outcome::Ub(kind) => Sim::Ub(kind),
+        // No line number: the reason is the machine's lack of a collector,
+        // not the instruction that happened to allocate last.
+        Outcome::Limit(Limit::Memory) => match crate::sm30::heap_full(NIB_ORACLE_ENDS_AT_HEAP_LIMIT) {
+            Ok(()) => Sim::Pass,
+            Err(why) => Sim::NoVerdict(why.to_string()),
+        },
         other => Sim::NoVerdict(format!("{other:?} at line {}", report.line)),
     }
 }
@@ -279,6 +292,23 @@ fn sim_llvm_agreement_is_by_class() {
     assert!(matches!(sim_text(&main("  call void @abort()\n  unreachable")), Sim::Died(_)));
     assert_eq!(sim_text(&main("  %q = sdiv i64 1, 0\n  ret i64 %q")), Sim::Ub(UbKind::DivideByZero));
     assert_eq!(sim_text(&main("  ret i64 258")), Sim::Value(2));
+}
+
+/// SM30: a program that fills the heap gets the reason `no-gc` and agrees
+/// with no ledger cell, not even a `crash` one.
+#[test]
+fn a_full_heap_on_sim_llvm_is_unmodelled_no_gc() {
+    let triple = crate::sm03a::PINNED_TRIPLE;
+    // One request past the 64 MiB ceiling `sim_text` gives a run.
+    let ll = format!(
+        "target triple = \"{triple}\"\ndeclare i64 @__twig_gc_alloc(i64)\ndefine i64 @main() {{\n  \
+         %p = call i64 @__twig_gc_alloc(i64 134217728)\n  ret i64 0\n}}\n"
+    );
+    let sim = sim_text(&ll);
+    assert_eq!(sim, Sim::NoVerdict("no-gc".to_string()));
+    for class in ["pass", "wrong-result", "compile-error", "crash"] {
+        assert!(!agrees(&sim, class, "stage llvm-run: x"), "{class}");
+    }
 }
 
 /// SM03a: the text the `llvm` column and `sim/llvm` share names the pinned

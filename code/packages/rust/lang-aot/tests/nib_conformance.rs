@@ -49,6 +49,8 @@
 
 #[path = "common/sm03a.rs"]
 mod sm03a;
+#[path = "common/sm30.rs"]
+mod sm30;
 
 mod nib_conformance {
     pub mod corpus;
