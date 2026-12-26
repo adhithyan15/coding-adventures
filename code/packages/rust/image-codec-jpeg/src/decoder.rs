@@ -32,19 +32,16 @@
 //   SOI  │ header segments        │ SOS             │ (RSTn inside)│ EOI
 // ```
 
-use std::collections::HashMap;
-
-use dsp_dct::{idct_2d, DctNorm, DctType};
-
-use crate::color::ycbcr_to_rgb;
+use crate::color::{clamp_u8, ycbcr_to_rgb};
 use crate::entropy::{
-    build_decode_table, decode_ac, decode_dc, is_prefix_code, next_marker, BitReader,
-    CHROMA_AC_BITS, CHROMA_AC_HUFFVAL, CHROMA_DC_BITS, CHROMA_DC_HUFFVAL, LUMA_AC_BITS,
-    LUMA_AC_HUFFVAL, LUMA_DC_BITS, LUMA_DC_HUFFVAL, MAX_DC_CATEGORY,
+    decode_ac, decode_dc, is_prefix_code, next_marker, BitReader, HuffmanTable, CHROMA_AC_BITS,
+    CHROMA_AC_HUFFVAL, CHROMA_DC_BITS, CHROMA_DC_HUFFVAL, LUMA_AC_BITS, LUMA_AC_HUFFVAL,
+    LUMA_DC_BITS, LUMA_DC_HUFFVAL, MAX_DC_CATEGORY,
 };
-use crate::error::{malformed, unsupported, JpegError};
+use crate::error::{filled, malformed, unsupported, JpegError};
+use crate::idct::Idct;
 use crate::limits::{mcu_shape, DecodeLimits, FrameLayout, Sampling};
-use crate::quantize::{dequantize, IZIGZAG};
+use crate::quantize::{dequantize, ZIGZAG};
 use crate::upsample::Plane;
 
 // ---------------------------------------------------------------------------
@@ -109,8 +106,6 @@ pub(crate) struct Raster {
 // ---------------------------------------------------------------------------
 // Decoder state
 // ---------------------------------------------------------------------------
-
-type HuffmanTable = HashMap<(u16, u8), u8>;
 
 /// A Huffman table as DHT gave it. It is only judged if a scan uses it.
 struct TableSpec {
@@ -186,14 +181,14 @@ impl<'a> Stream<'a> {
             return Err(malformed("segment length below 2"));
         }
         let payload = rest.get(2..len).ok_or(SHORT)?;
-        self.pos += len;
+        self.pos = self.pos.saturating_add(len);
         Ok(payload)
     }
 
     /// Skip a segment nobody reads. libjpeg forgives a length below 2 here.
     fn skip_segment(&mut self) -> Result<&'a [u8], JpegError> {
         if matches!(self.data.get(self.pos..), Some([0, 0 | 1, ..])) {
-            self.pos += 2;
+            self.pos = self.pos.saturating_add(2);
             return Ok(&[]);
         }
         self.segment()
@@ -300,24 +295,24 @@ fn parse_sof(seg: &[u8], limits: &DecodeLimits, state: &mut DecoderState) -> Res
             "{count} components (only 1 or 3 are read)"
         )));
     }
-    if specs.len() != 3 * usize::from(count) {
+    if specs.len() != usize::from(count).saturating_mul(3) {
         return Err(malformed("SOF0 length does not match its component count"));
     }
 
     let mut components = Vec::with_capacity(usize::from(count));
-    for spec in specs.chunks_exact(3) {
-        let sampling = Sampling::from_byte(spec[1])
-            .ok_or_else(|| malformed(format!("bad sampling factors {:02X}", spec[1])))?;
+    for &[id, factors, qtable] in specs.as_chunks::<3>().0 {
+        let sampling = Sampling::from_byte(factors)
+            .ok_or_else(|| malformed(format!("bad sampling factors {factors:02X}")))?;
         components.push(Component {
-            id: spec[0],
+            id,
             sampling,
-            qtable: spec[2],
+            qtable,
         });
     }
     // A lone component is never interleaved: its MCU is one block, whatever
     // factors it states.
-    if count == 1 {
-        components[0].sampling = Sampling { h: 1, v: 1 };
+    if let [lone] = components.as_mut_slice() {
+        lone.sampling = Sampling { h: 1, v: 1 };
     }
     let factors: Vec<Sampling> = components.iter().map(|c| c.sampling).collect();
     let max = mcu_shape(&factors).ok_or_else(|| unsupported("these sampling factors"))?;
@@ -335,19 +330,22 @@ fn parse_dqt(mut seg: &[u8], state: &mut DecoderState) -> Result<(), JpegError> 
         if id >= 4 {
             return Err(malformed(format!("DQT: invalid table ID {id}")));
         }
-        let size = if head >> 4 == 0 { 1 } else { 2 };
-        if rest.len() < 64 * size {
+        let size: usize = if head >> 4 == 0 { 1 } else { 2 };
+        let length = size.saturating_mul(64);
+        let Some((values, rest)) = rest.split_at_checked(length) else {
             return Err(malformed("DQT: table data cut short"));
-        }
-        let (values, rest) = rest.split_at(64 * size);
+        };
         // The file stores values in zigzag order; we store them in row-major order.
         let mut table = [0u16; 64];
-        for (zz_pos, value) in values.chunks_exact(size).enumerate() {
-            table[IZIGZAG[zz_pos]] = value
-                .iter()
-                .fold(0, |acc, &byte| acc << 8 | u16::from(byte));
+        // `ZIGZAG[natural]` is where the file put that step.
+        for (step, &at) in table.iter_mut().zip(&ZIGZAG) {
+            let bytes = values.chunks(size).nth(at).into_iter().flatten();
+            *step = bytes.fold(0, |acc, &byte| acc.wrapping_shl(8) | u16::from(byte));
         }
-        state.qtables[id] = Some(table);
+        // `id` is under 4, so this writes exactly its slot.
+        for slot in state.qtables.iter_mut().skip(id).take(1) {
+            *slot = Some(table);
+        }
         seg = rest;
     }
     Ok(())
@@ -363,25 +361,28 @@ fn parse_dht(mut seg: &[u8], state: &mut DecoderState) -> Result<(), JpegError> 
                 "DHT: unsupported table class/id {class}/{id}"
             )));
         }
-        if rest.len() < 16 {
+        let Some((&bits, rest)) = rest.split_first_chunk::<16>() else {
             return Err(malformed("DHT: BITS array cut short"));
-        }
-        let (counts, rest) = rest.split_at(16);
-        let mut bits = [0u8; 16];
-        bits.copy_from_slice(counts);
-        let total: usize = bits.iter().map(|&b| usize::from(b)).sum();
-        if total > 256 || rest.len() < total {
+        };
+        let total = bits
+            .iter()
+            .fold(0usize, |sum, &b| sum.saturating_add(b.into()));
+        let split = rest.split_at_checked(total).filter(|_| total <= 256);
+        let Some((huffval, rest)) = split else {
             return Err(malformed("DHT: HUFFVAL array cut short or too long"));
-        }
-        let (huffval, rest) = rest.split_at(total);
-        let table = Some(TableSpec {
+        };
+        let mut table = Some(TableSpec {
             bits,
             values: huffval.to_vec(),
         });
-        if class == 0 {
-            state.dc_tables[id] = table;
+        let tables = if class == 0 {
+            &mut state.dc_tables
         } else {
-            state.ac_tables[id] = table;
+            &mut state.ac_tables
+        };
+        // `id` is at most 3, so this writes exactly its slot.
+        for slot in tables.iter_mut().skip(id).take(1) {
+            *slot = table.take();
         }
         seg = rest;
     }
@@ -407,25 +408,29 @@ fn parse_sos(
     warnings: &mut JpegWarnings,
 ) -> Result<Vec<ScanSelectors>, JpegError> {
     let count = usize::from(seg.first().copied().unwrap_or(0));
-    if !(1..=4).contains(&count) || seg.len() != 2 * count + 4 {
-        return Err(malformed("SOS length does not match its component count"));
-    }
+    let (pairs, parameters) = match seg {
+        [_, pairs @ .., start, end, approximation]
+            if (1..=4).contains(&count) && pairs.len() == count.saturating_mul(2) =>
+        {
+            (pairs, [*start, *end, *approximation])
+        }
+        _ => return Err(malformed("SOS length does not match its component count")),
+    };
     if count != components.len() {
         return Err(unsupported("a scan without all the components"));
     }
-    let (pairs, parameters) = seg[1..].split_at(2 * count);
     // A sequential scan has no use for these, so libjpeg only warns.
     warnings.corrupt |= parameters != [0, 63, 0];
 
     let mut selectors = Vec::with_capacity(count);
-    for (pair, component) in pairs.chunks_exact(2).zip(components) {
+    for (&[id, tables], component) in pairs.as_chunks::<2>().0.iter().zip(components) {
         // libjpeg-turbo, too, only takes the frame's order.
-        if pair[0] != component.id {
+        if id != component.id {
             return Err(malformed("SOS components do not match the frame's"));
         }
         selectors.push(ScanSelectors {
-            dc: usize::from(pair[1] >> 4),
-            ac: usize::from(pair[1] & 0x0F),
+            dc: usize::from(tables >> 4),
+            ac: usize::from(tables & 0x0F),
         });
     }
     Ok(selectors)
@@ -450,7 +455,7 @@ fn scan_table(
                 "DHT: DC category {category} out of range"
             )));
         }
-        return Ok(build_decode_table(&spec.bits, &spec.values));
+        return Ok(HuffmanTable::new(&spec.bits, &spec.values));
     }
     let (bits, values) = match (id, dc) {
         (0, true) => (&LUMA_DC_BITS, LUMA_DC_HUFFVAL),
@@ -459,7 +464,7 @@ fn scan_table(
         (1, false) => (&CHROMA_AC_BITS, CHROMA_AC_HUFFVAL),
         _ => return Err(malformed(format!("Huffman table {id} not defined"))),
     };
-    Ok(build_decode_table(bits, values))
+    Ok(HuffmanTable::new(bits, values))
 }
 
 /// Is the data RGB rather than YCbCr? The same precedence libjpeg uses.
@@ -491,7 +496,7 @@ struct BlockDecoder {
 
 impl BlockDecoder {
     /// Decode one block and write its 8x8 samples at `plane[origin..]`.
-    fn decode_block(&mut self, reader: &mut BitReader, origin: usize, stride: usize) {
+    fn decode_block(&mut self, reader: &mut BitReader, idct: &Idct, origin: usize, stride: usize) {
         // libjpeg keeps the sum in an int and the coefficient in 16 bits,
         // both wrapping; only nonsense data gets that far.
         let diff = decode_dc(reader, &self.dc);
@@ -501,24 +506,47 @@ impl BlockDecoder {
         decode_ac(reader, &mut ac, &self.ac);
 
         // Inverse zigzag to row-major order, dequantizing on the way.
-        let mut coefficients = [0.0f32; 64];
-        let zigzag = std::iter::once(self.predictor as i16).chain(ac);
-        for (zz_pos, value) in zigzag.enumerate() {
-            let pos = IZIGZAG[zz_pos];
-            coefficients[pos] = dequantize(value, self.qtable[pos]);
+        let [low, high, ..] = self.predictor.to_le_bytes();
+        let mut zigzag = [0i16; 64];
+        let decoded = std::iter::once(i16::from_le_bytes([low, high])).chain(ac);
+        for (slot, value) in zigzag.iter_mut().zip(decoded) {
+            *slot = value;
+        }
+        let mut coefficients = [[0.0f32; 8]; 8];
+        let flat = coefficients.as_flattened_mut();
+        for ((out, &at), &step) in flat.iter_mut().zip(&ZIGZAG).zip(&self.qtable) {
+            *out = dequantize(zigzag.get(at).copied().unwrap_or_default(), step);
         }
 
-        let spatial = idct_2d(&coefficients, 8, 8, DctType::III, DctNorm::Ortho)
-            .expect("an 8x8 block is a valid transform size");
-
         // Level un-shift: the encoder subtracted 128 to centre the samples.
-        for (row, values) in spatial.chunks_exact(8).enumerate() {
-            let out = &mut self.plane[origin + row * stride..][..8];
-            for (sample, &value) in out.iter_mut().zip(values) {
-                *sample = (value + 128.0).round().clamp(0.0, 255.0) as u8;
+        for (row, values) in idct.transform(&coefficients).iter().enumerate() {
+            let start = origin.saturating_add(row.saturating_mul(stride));
+            // In range for every block of the frame (proved in limits/proofs.rs).
+            let row_of_block = self.plane.iter_mut().skip(start).take(8);
+            for (sample, &value) in row_of_block.zip(values) {
+                *sample = clamp_u8(value + 128.0);
             }
         }
     }
+}
+
+/// Where the block at (`block_row`, `block_column`) of the MCU at (`row`,
+/// `column`) starts in its component's plane.
+pub(crate) fn block_origin(
+    (row, column): (usize, usize),
+    (block_row, block_column): (usize, usize),
+    sampling: Sampling,
+    stride: usize,
+) -> usize {
+    let line = row
+        .saturating_mul(sampling.v)
+        .saturating_add(block_row)
+        .saturating_mul(8);
+    let across = column
+        .saturating_mul(sampling.h)
+        .saturating_add(block_column)
+        .saturating_mul(8);
+    line.saturating_mul(stride).saturating_add(across)
 }
 
 /// Decode the scan that follows the SOS header, then the rest of the file.
@@ -554,16 +582,20 @@ fn decode_scan(
         });
     }
     for decoder in &mut decoders {
-        decoder.plane = vec![128; layout.plane_len(decoder.sampling)];
+        decoder.plane = filled(layout.plane_len(decoder.sampling), 128)?;
     }
 
-    let mut reader = BitReader::new(&stream.data[stream.pos..]);
-    let mcus = layout.mcus_wide * layout.mcus_tall;
+    let mut reader = BitReader::new(stream.data.get(stream.pos..).unwrap_or_default());
+    let idct = Idct::new();
+    let mcus = layout.mcus_wide.saturating_mul(layout.mcus_tall);
     for mcu in 0..mcus {
         // Between intervals: a restart marker, numbered modulo 8, after
         // which the bits are byte aligned and the predictors start again.
-        if state.restart_interval != 0 && mcu != 0 && mcu % state.restart_interval == 0 {
-            reader.restart(((mcu / state.restart_interval - 1) % 8) as u8);
+        // An interval of 0 means none: the remainder is then `None`.
+        if mcu != 0 && mcu.checked_rem(state.restart_interval) == Some(0) {
+            let intervals = mcu.checked_div(state.restart_interval).unwrap_or(0);
+            let number = intervals.saturating_sub(1) & 7;
+            reader.restart(u8::try_from(number).unwrap_or(0));
             for decoder in &mut decoders {
                 decoder.predictor = 0;
             }
@@ -573,15 +605,20 @@ fn decode_scan(
             continue;
         }
 
-        let (row, column) = (mcu / layout.mcus_wide, mcu % layout.mcus_wide);
+        let row = mcu.checked_div(layout.mcus_wide).unwrap_or(0);
+        let column = mcu.checked_rem(layout.mcus_wide).unwrap_or(0);
         for decoder in &mut decoders {
             let Sampling { h: across, v: down } = decoder.sampling;
-            let stride = layout.mcus_wide * across * 8;
+            let stride = layout.mcus_wide.saturating_mul(across).saturating_mul(8);
             for block_row in 0..down {
                 for block_column in 0..across {
-                    let origin = (row * down + block_row) * 8 * stride
-                        + (column * across + block_column) * 8;
-                    decoder.decode_block(&mut reader, origin, stride);
+                    let origin = block_origin(
+                        (row, column),
+                        (block_row, block_column),
+                        decoder.sampling,
+                        stride,
+                    );
+                    decoder.decode_block(&mut reader, &idct, origin, stride);
                 }
             }
         }
@@ -590,7 +627,7 @@ fn decode_scan(
     // The file should end here with EOI. libjpeg reads on to find it, so a
     // second frame or scan is still an error; running out is only a warning.
     let mut marker = reader.take_marker();
-    stream.pos += reader.position();
+    stream.pos = stream.pos.saturating_add(reader.position());
     state.warnings.truncated |= reader.truncated;
     state.warnings.corrupt |= reader.corrupt;
     while marker != M_EOI {
@@ -615,7 +652,7 @@ fn decode_scan(
         });
     }
 
-    let rgba = to_rgba(&layout, &decoders, rgb);
+    let rgba = to_rgba(&layout, &decoders, rgb)?;
     Ok(Raster {
         width: layout.width,
         height: layout.height,
@@ -625,46 +662,62 @@ fn decode_scan(
 }
 
 /// Upsample the planes, convert to RGB and crop to the image size.
-fn to_rgba(layout: &FrameLayout, decoders: &[BlockDecoder], rgb: bool) -> Vec<u8> {
-    let (width, height) = (layout.width as usize, layout.height as usize);
+fn to_rgba(
+    layout: &FrameLayout,
+    decoders: &[BlockDecoder],
+    rgb: bool,
+) -> Result<Vec<u8>, JpegError> {
+    let width = usize::try_from(layout.width).map_err(|_| JpegError::SizeOverflow)?;
+    let height = usize::try_from(layout.height).map_err(|_| JpegError::SizeOverflow)?;
     let planes: Vec<Plane> = decoders
         .iter()
         .map(|decoder| {
             // Image pixels per sample of this component.
-            let h = layout.max.h / decoder.sampling.h;
-            let v = layout.max.v / decoder.sampling.v;
+            let h = layout.max.h.checked_div(decoder.sampling.h).unwrap_or(1);
+            let v = layout.max.v.checked_div(decoder.sampling.v).unwrap_or(1);
             Plane {
                 samples: &decoder.plane,
-                stride: layout.mcus_wide * decoder.sampling.h * 8,
-                width: width.div_ceil(h),
-                height: height.div_ceil(v),
+                stride: layout
+                    .mcus_wide
+                    .saturating_mul(decoder.sampling.h)
+                    .saturating_mul(8),
+                width: width.div_ceil(h.max(1)),
+                height: height.div_ceil(v.max(1)),
                 h,
                 v,
             }
         })
         .collect();
 
-    let mut rgba = vec![255u8; layout.rgba_len]; // alpha stays 255
-    let mut rows = vec![vec![0u8; width]; planes.len()];
-    for (y, pixels) in rgba.chunks_exact_mut(width * 4).enumerate() {
-        for (plane, row) in planes.iter().zip(&mut rows) {
+    let mut rgba = filled(layout.rgba_len, 255)?; // alpha stays 255
+                                                  // One scratch row a plane, in one buffer.
+    let mut scratch = filled(width.saturating_mul(planes.len()), 0)?;
+    for (y, pixels) in rgba.chunks_mut(width.saturating_mul(4).max(4)).enumerate() {
+        for (plane, row) in planes.iter().zip(scratch.chunks_mut(width.max(1))) {
             plane.expand_row(y, row);
         }
-        for (x, pixel) in pixels.chunks_exact_mut(4).enumerate() {
-            let colour = match rows.as_slice() {
-                [first, second, third] => {
-                    let (a, b, c) = (first[x], second[x], third[x]);
-                    if rgb {
-                        [a, b, c]
+        let mut rows = scratch.chunks(width.max(1));
+        let first = rows.next().unwrap_or_default();
+        match (rows.next(), rows.next()) {
+            (Some(second), Some(third)) => {
+                let samples = first.iter().zip(second).zip(third);
+                for (pixel, ((&a, &b), &c)) in pixels.as_chunks_mut::<4>().0.iter_mut().zip(samples)
+                {
+                    let (r, g, blue) = if rgb {
+                        (a, b, c)
                     } else {
-                        let (r, g, b) = ycbcr_to_rgb(a.into(), b.into(), c.into());
-                        [r, g, b]
-                    }
+                        ycbcr_to_rgb(a.into(), b.into(), c.into())
+                    };
+                    *pixel = [r, g, blue, 255];
                 }
-                grey => [grey[0][x]; 3],
-            };
-            pixel[..3].copy_from_slice(&colour);
+            }
+            // One component: grey.
+            _ => {
+                for (pixel, &grey) in pixels.as_chunks_mut::<4>().0.iter_mut().zip(first) {
+                    *pixel = [grey, grey, grey, 255];
+                }
+            }
         }
     }
-    rgba
+    Ok(rgba)
 }

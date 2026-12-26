@@ -8,6 +8,21 @@
 //! - Decoding arbitrary damage to a valid file never panics and never returns
 //!   an image outside the limits.
 
+// Test code may panic and do plain arithmetic (BR10 §3.9).
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    clippy::integer_division_remainder_used
+)]
+
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use coding_adventures_test_bootstrap::fuzz::{self, CoverageBitmap, FuzzOptions, FuzzOutcome};

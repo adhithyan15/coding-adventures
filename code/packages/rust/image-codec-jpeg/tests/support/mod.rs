@@ -83,6 +83,10 @@ pub fn unhex(text: &str) -> Vec<u8> {
         .filter(|c| !c.is_whitespace())
         .map(|c| c.to_digit(16).expect("hex digit"))
         .collect();
-    assert_eq!(digits.len() % 2, 0, "whole bytes");
-    digits.chunks(2).map(|d| (d[0] * 16 + d[1]) as u8).collect()
+    let (pairs, odd) = digits.as_chunks::<2>();
+    assert!(odd.is_empty(), "whole bytes");
+    pairs
+        .iter()
+        .map(|&[high, low]| u8::try_from(high * 16 + low).unwrap())
+        .collect()
 }

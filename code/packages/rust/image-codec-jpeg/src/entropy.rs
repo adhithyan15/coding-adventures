@@ -45,7 +45,7 @@
 //
 // From BITS + HUFFVAL, we reconstruct the canonical Huffman code assignments.
 
-use std::collections::HashMap;
+use crate::error::{malformed, reserve, JpegError};
 
 // ---------------------------------------------------------------------------
 // Standard Annex K Huffman table data
@@ -166,11 +166,13 @@ pub const MAX_DC_CATEGORY: u8 = 15;
 ///
 /// Sixteen counts of at most 255 cannot overflow a `u32`.
 pub fn is_prefix_code(bits: &[u8; 16]) -> bool {
-    let used: u32 = bits
+    let weights = (0..16u32).rev().map(|shift| 1u32 << shift);
+    let used = bits
         .iter()
-        .enumerate()
-        .map(|(i, &count)| u32::from(count) << (15 - i))
-        .sum();
+        .zip(weights)
+        .fold(0u32, |sum, (&count, weight)| {
+            sum.saturating_add(u32::from(count).saturating_mul(weight))
+        });
     used < 1 << 16
 }
 
@@ -201,38 +203,76 @@ pub fn is_prefix_code(bits: &[u8; 16]) -> bool {
 pub fn build_huffman_codes(bits: &[u8; 16], huffval: &[u8]) -> Vec<(u8, u16, u8)> {
     let mut codes = Vec::new();
     let mut code: u16 = 0;
-    let mut huffval_idx = 0;
+    let mut symbols = huffval.iter();
 
-    for length in 1u8..=16 {
-        let count = bits[(length - 1) as usize] as usize;
+    for (&count, length) in bits.iter().zip(1u8..) {
         for _ in 0..count {
-            if huffval_idx < huffval.len() {
-                let symbol = huffval[huffval_idx];
-                codes.push((symbol, code, length));
-                huffval_idx += 1;
-            }
+            codes.extend(symbols.next().map(|&symbol| (symbol, code, length)));
             code = code.wrapping_add(1);
         }
         // Shift left to move to the next code length. This preserves the prefix-free
         // property: no code of length n is a prefix of any code of length n+1.
-        code <<= 1;
+        code = code.wrapping_shl(1);
     }
     codes
 }
 
-/// Build a decode lookup table from BITS + HUFFVAL.
+/// A canonical Huffman code ready for decoding, in fixed-size arrays (as
+/// libjpeg's `jpeg_make_d_derived_tbl`).
 ///
-/// Returns `HashMap<(code_value, code_length), symbol>`.
+/// Canonical codes of one length are consecutive numbers, so a code of length
+/// `n` is valid exactly when it is at most the largest code of that length,
+/// and its symbol sits at `code + offset[n]` in the symbol list:
 ///
-/// During decoding, we read bits one at a time and check if the accumulated
-/// bits match any code of that length. This table makes that lookup O(1).
-pub fn build_decode_table(bits: &[u8; 16], huffval: &[u8]) -> HashMap<(u16, u8), u8> {
-    let codes = build_huffman_codes(bits, huffval);
-    let mut table = HashMap::with_capacity(codes.len());
-    for (symbol, code, length) in codes {
-        table.insert((code, length), symbol);
+/// ```text
+///   length   codes        symbols          max   offset
+///     2      00 01        values[0..2]      1      0
+///     3      100          values[2]         4     -2
+/// ```
+pub struct HuffmanTable {
+    /// Largest code of each length 1..=16, or -1 if there is none.
+    max: [i32; 16],
+    /// Where the symbol of a code of each length is: `code + offset`.
+    offset: [i32; 16],
+    /// The symbols, in code order.
+    values: [u8; 256],
+}
+
+impl HuffmanTable {
+    /// The table for code-length counts that [`is_prefix_code`] accepts.
+    pub fn new(bits: &[u8; 16], huffval: &[u8]) -> Self {
+        let mut table = Self {
+            max: [-1; 16],
+            offset: [0; 16],
+            values: [0; 256],
+        };
+        for (value, &symbol) in table.values.iter_mut().zip(huffval) {
+            *value = symbol;
+        }
+        let (mut code, mut index) = (0i32, 0i32);
+        for ((max, offset), &count) in table.max.iter_mut().zip(&mut table.offset).zip(bits) {
+            let count = i32::from(count);
+            if count != 0 {
+                *offset = index.saturating_sub(code);
+                code = code.saturating_add(count);
+                index = index.saturating_add(count);
+                *max = code.saturating_sub(1);
+            }
+            code = code.saturating_mul(2);
+        }
+        table
     }
-    table
+
+    /// The symbol of `code`, if it is a code of the length at `level`
+    /// (0 for one bit).
+    fn symbol(&self, level: usize, code: i32) -> Option<u8> {
+        let max = *self.max.get(level)?;
+        if code > max {
+            return None;
+        }
+        let at = code.saturating_add(*self.offset.get(level)?);
+        self.values.get(usize::try_from(at).ok()?).copied()
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -257,6 +297,8 @@ pub struct BitWriter {
     current_byte: u8,
     /// How many bits have been written into `current_byte` so far.
     bits_filled: u8,
+    /// The first allocation failure, if the buffer could not grow.
+    failed: Option<JpegError>,
 }
 
 impl BitWriter {
@@ -266,6 +308,7 @@ impl BitWriter {
             buf: Vec::new(),
             current_byte: 0,
             bits_filled: 0,
+            failed: None,
         }
     }
 
@@ -275,10 +318,11 @@ impl BitWriter {
     pub fn write_bits(&mut self, value: u32, n_bits: u8) {
         // Process each bit from the most significant to least significant.
         for i in (0..n_bits).rev() {
-            let bit = (value >> i) & 1;
+            let bit = value.wrapping_shr(i.into()) & 1;
             // Place the bit at the current MSB-first position.
-            self.current_byte |= (bit as u8) << (7 - self.bits_filled);
-            self.bits_filled += 1;
+            let shift = 7u8.saturating_sub(self.bits_filled);
+            self.current_byte |= u8::from(bit != 0).wrapping_shl(shift.into());
+            self.bits_filled = self.bits_filled.saturating_add(1);
             if self.bits_filled == 8 {
                 self.push_byte(self.current_byte);
                 self.current_byte = 0;
@@ -294,8 +338,8 @@ impl BitWriter {
     pub fn flush(&mut self) {
         if self.bits_filled > 0 {
             // Pad remaining bits with 1-bits.
-            let remaining = 8 - self.bits_filled;
-            let padding = (1u8 << remaining) - 1; // e.g., 3 bits remain → 0b111
+            // e.g., 5 bits filled, 3 remain → 0b111
+            let padding = 0xFFu8.wrapping_shr(self.bits_filled.into());
             self.current_byte |= padding;
             self.push_byte(self.current_byte);
             self.current_byte = 0;
@@ -305,6 +349,11 @@ impl BitWriter {
 
     /// Push a completed byte to the buffer, applying 0xFF byte stuffing.
     fn push_byte(&mut self, byte: u8) {
+        // The output grows with the image, so growing may fail.
+        if let Err(error) = reserve(&mut self.buf, 2) {
+            self.failed.get_or_insert(error);
+            return;
+        }
         self.buf.push(byte);
         if byte == 0xFF {
             // Byte stuffing: always follow 0xFF with 0x00 in the entropy stream.
@@ -312,9 +361,13 @@ impl BitWriter {
         }
     }
 
-    /// Consume the writer and return the byte buffer.
-    pub fn into_bytes(self) -> Vec<u8> {
-        self.buf
+    /// Consume the writer and return the byte buffer, or the allocation
+    /// failure that stopped it.
+    pub fn into_bytes(self) -> Result<Vec<u8>, JpegError> {
+        match self.failed {
+            Some(error) => Err(error),
+            None => Ok(self.buf),
+        }
     }
 }
 
@@ -343,14 +396,14 @@ pub fn next_marker(data: &[u8], pos: &mut usize) -> Option<(u8, bool)> {
     let mut skipped = false;
     loop {
         while *data.get(*pos)? != 0xFF {
-            *pos += 1;
+            *pos = pos.saturating_add(1);
             skipped = true;
         }
         while *data.get(*pos)? == 0xFF {
-            *pos += 1;
+            *pos = pos.saturating_add(1);
         }
-        let code = data[*pos];
-        *pos += 1;
+        let code = *data.get(*pos)?;
+        *pos = pos.saturating_add(1);
         if code != 0x00 {
             return Some((code, skipped));
         }
@@ -400,15 +453,15 @@ impl<'a> BitReader<'a> {
             return None;
         }
         let byte = *self.data.get(self.pos)?;
-        self.pos += 1;
+        self.pos = self.pos.saturating_add(1);
         if byte != 0xFF {
             return Some(byte);
         }
         while self.data.get(self.pos) == Some(&0xFF) {
-            self.pos += 1;
+            self.pos = self.pos.saturating_add(1);
         }
         let code = *self.data.get(self.pos)?;
-        self.pos += 1;
+        self.pos = self.pos.saturating_add(1);
         if code == 0x00 {
             return Some(0xFF);
         }
@@ -435,9 +488,9 @@ impl<'a> BitReader<'a> {
             }
             // Extract the MSB of the current byte.
             let bit = (self.current_byte >> 7) & 1;
-            self.current_byte <<= 1;
-            self.bits_left -= 1;
-            result = (result << 1) | u32::from(bit);
+            self.current_byte = self.current_byte.wrapping_shl(1);
+            self.bits_left = self.bits_left.saturating_sub(1);
+            result = result.wrapping_shl(1) | u32::from(bit);
         }
         result
     }
@@ -491,13 +544,13 @@ impl<'a> BitReader<'a> {
     pub fn restart(&mut self, number: u8) {
         const RST0: u8 = 0xD0;
         let mut marker = self.take_marker();
-        let expected = RST0 + (number & 7);
+        let expected = RST0 | (number & 7);
         while marker != expected {
             // Meeting the end of the image here is truncation, which the
             // reads that follow will report; anything else is damage.
             self.corrupt |= marker != EOI;
             let ahead = marker.wrapping_sub(RST0).wrapping_sub(number) & 7;
-            let is_restart = (RST0..=RST0 + 7).contains(&marker);
+            let is_restart = (0xD0..=0xD7).contains(&marker);
             if marker < 0xC0 || (is_restart && ahead >= 6) {
                 marker = self.take_marker();
             } else if !is_restart || ahead <= 2 {
@@ -509,6 +562,21 @@ impl<'a> BitReader<'a> {
         }
         self.starved = false;
     }
+}
+
+/// The amplitude bits of a non-zero value, in the low bits of the result;
+/// the writer takes only as many as the value's category.
+///
+/// A positive value is written as it is; a negative one as `value - 1` in
+/// two's complement: -1 → `..0`, -2 → `..01`.
+fn amplitude(value: i16) -> u32 {
+    let value = i32::from(value);
+    let pattern = if value > 0 {
+        value
+    } else {
+        value.saturating_sub(1)
+    };
+    u32::from_ne_bytes(pattern.to_ne_bytes())
 }
 
 // ---------------------------------------------------------------------------
@@ -534,14 +602,10 @@ impl<'a> BitReader<'a> {
 /// // dc_category(127) == 7
 /// ```
 pub fn dc_category(diff: i16) -> u8 {
-    let abs = diff.unsigned_abs() as u32;
-    if abs == 0 {
-        0
-    } else {
-        // Number of bits needed to represent abs in binary.
-        // e.g., abs=1 → 1 bit, abs=2 → 2 bits, abs=3 → 2 bits, abs=4 → 3 bits.
-        (32 - abs.leading_zeros()) as u8
-    }
+    // Number of bits needed to represent the magnitude in binary: zero needs
+    // none; 1 → 1 bit, 2 → 2 bits, 3 → 2 bits, 4 → 3 bits.
+    let bits = u16::BITS.saturating_sub(diff.unsigned_abs().leading_zeros());
+    u8::try_from(bits).unwrap_or(16)
 }
 
 /// Encode the DC difference coefficient to the bit writer.
@@ -555,26 +619,23 @@ pub fn dc_category(diff: i16) -> u8 {
 /// This encoding ensures that 0 is never written as an amplitude (it only
 /// appears as a category-0 with no following bits), and positive/negative
 /// values have distinct bit patterns.
-pub fn encode_dc(writer: &mut BitWriter, diff: i16, codes: &[(u8, u16, u8)]) -> Result<(), String> {
+pub fn encode_dc(
+    writer: &mut BitWriter,
+    diff: i16,
+    codes: &[(u8, u16, u8)],
+) -> Result<(), JpegError> {
     let category = dc_category(diff);
 
     // Look up and write the Huffman code for the category.
     let (_, code, code_len) = codes
         .iter()
         .find(|(sym, _, _)| *sym == category)
-        .ok_or_else(|| format!("DC: no Huffman code for category {category}"))?;
-    writer.write_bits(*code as u32, *code_len);
+        .ok_or_else(|| malformed(format!("DC: no Huffman code for category {category}")))?;
+    writer.write_bits(u32::from(*code), *code_len);
 
     // Write the amplitude bits (if category > 0).
     if category > 0 {
-        let amplitude = if diff > 0 {
-            diff as u32
-        } else {
-            // For negative values: write (diff - 1) in unsigned form.
-            // e.g., diff=-1 → amplitude=0b0 (1 bit), diff=-2 → amplitude=0b01 (2 bits).
-            (diff - 1) as u16 as u32 & ((1u32 << category) - 1)
-        };
-        writer.write_bits(amplitude, category);
+        writer.write_bits(amplitude(diff), category);
     }
 
     Ok(())
@@ -585,11 +646,11 @@ pub fn encode_dc(writer: &mut BitWriter, diff: i16, codes: &[(u8, u16, u8)]) -> 
 ///
 /// The table's symbols must be at most [`MAX_DC_CATEGORY`], which the decoder
 /// checks when it builds the table.
-pub fn decode_dc(reader: &mut BitReader, decode_table: &HashMap<(u16, u8), u8>) -> i16 {
-    let category = decode_huffman_symbol(reader, decode_table) & MAX_DC_CATEGORY;
+pub fn decode_dc(reader: &mut BitReader, table: &HuffmanTable) -> i16 {
+    let category = decode_huffman_symbol(reader, table) & MAX_DC_CATEGORY;
     // Read `category` amplitude bits (none for a difference of zero). Both
     // arguments are in range, so the conversion cannot fail.
-    let raw = reader.read_bits(category) as u16;
+    let raw = u16::try_from(reader.read_bits(category)).unwrap_or_default();
     amplitude_to_signed(raw, category).unwrap_or_default()
 }
 
@@ -609,18 +670,18 @@ pub fn encode_ac(
     writer: &mut BitWriter,
     coeffs: &[i16; 63],
     codes: &[(u8, u16, u8)],
-) -> Result<(), String> {
+) -> Result<(), JpegError> {
     // Only coefficients up to the last non-zero one are spelled out; the
     // zeros after it are all covered by one EOB.
     let used = coeffs
         .iter()
         .rposition(|&c| c != 0)
-        .map_or(0, |last| last + 1);
+        .map_or(0, |last| last.saturating_add(1));
     let mut zero_run = 0u8;
 
-    for &coeff in &coeffs[..used] {
+    for &coeff in coeffs.iter().take(used) {
         if coeff == 0 {
-            zero_run += 1;
+            zero_run = zero_run.saturating_add(1);
             // After 16 zeros, we must emit ZRL (0xF0) and reset the counter.
             if zero_run == 16 {
                 encode_ac_symbol(writer, 0xF0, codes)?;
@@ -629,14 +690,9 @@ pub fn encode_ac(
         } else {
             // Non-zero coefficient: encode (run, category) symbol + amplitude.
             let category = dc_category(coeff); // same formula works for AC
-            encode_ac_symbol(writer, (zero_run << 4) | category, codes)?;
+            encode_ac_symbol(writer, zero_run.wrapping_shl(4) | category, codes)?;
             // Write the amplitude bits.
-            let amplitude = if coeff > 0 {
-                coeff as u32
-            } else {
-                (coeff - 1) as u16 as u32 & ((1u32 << category) - 1)
-            };
-            writer.write_bits(amplitude, category);
+            writer.write_bits(amplitude(coeff), category);
             zero_run = 0;
         }
     }
@@ -653,12 +709,12 @@ fn encode_ac_symbol(
     writer: &mut BitWriter,
     symbol: u8,
     codes: &[(u8, u16, u8)],
-) -> Result<(), String> {
+) -> Result<(), JpegError> {
     let (_, code, code_len) = codes
         .iter()
         .find(|(sym, _, _)| *sym == symbol)
-        .ok_or_else(|| format!("AC: no Huffman code for symbol 0x{symbol:02X}"))?;
-    writer.write_bits(*code as u32, *code_len);
+        .ok_or_else(|| malformed(format!("AC: no Huffman code for symbol 0x{symbol:02X}")))?;
+    writer.write_bits(u32::from(*code), *code_len);
     Ok(())
 }
 
@@ -667,27 +723,25 @@ fn encode_ac_symbol(
 /// `coeffs` must be zeroed. Odd symbols are read as libjpeg reads them: a
 /// size of zero is "16 zeros" for run 15 and end of block otherwise, and a
 /// run past the end of the block lands on the last coefficient.
-pub fn decode_ac(
-    reader: &mut BitReader,
-    coeffs: &mut [i16; 63],
-    decode_table: &HashMap<(u16, u8), u8>,
-) {
-    let mut pos = 0;
+pub fn decode_ac(reader: &mut BitReader, coeffs: &mut [i16; 63], table: &HuffmanTable) {
+    let mut pos = 0usize;
     while pos < 63 {
         // Read the Huffman symbol (run_of_zeros | category byte).
-        let symbol = decode_huffman_symbol(reader, decode_table);
+        let symbol = decode_huffman_symbol(reader, table);
         let run = usize::from(symbol >> 4);
         let category = symbol & 0x0F;
 
         if category != 0 {
             // Skip `run` zero coefficients.
-            pos += run;
+            pos = pos.saturating_add(run);
             // Read `category` amplitude bits; four bits, so at most 15.
-            let raw = reader.read_bits(category) as u16;
-            coeffs[pos.min(62)] = amplitude_to_signed(raw, category).unwrap_or_default();
-            pos += 1;
+            let raw = u16::try_from(reader.read_bits(category)).unwrap_or_default();
+            for coefficient in coeffs.iter_mut().skip(pos.min(62)).take(1) {
+                *coefficient = amplitude_to_signed(raw, category).unwrap_or_default();
+            }
+            pos = pos.saturating_add(1);
         } else if run == 15 {
-            pos += 16; // ZRL
+            pos = pos.saturating_add(16); // ZRL
         } else {
             break; // EOB: the rest stay zero.
         }
@@ -698,12 +752,12 @@ pub fn decode_ac(
 ///
 /// Bits that match no code give symbol 0 after 17 bits, as in libjpeg, and
 /// mark the stream corrupt.
-fn decode_huffman_symbol(reader: &mut BitReader, decode_table: &HashMap<(u16, u8), u8>) -> u8 {
+fn decode_huffman_symbol(reader: &mut BitReader, table: &HuffmanTable) -> u8 {
     // Read bits one at a time, checking for a code at each length.
-    let mut code: u16 = 0;
-    for len in 1u8..=16 {
-        code = (code << 1) | reader.read_bits(1) as u16;
-        if let Some(&symbol) = decode_table.get(&(code, len)) {
+    let mut code = 0i32;
+    for level in 0..16 {
+        code = code.wrapping_shl(1) | i32::from(reader.read_bits(1) != 0);
+        if let Some(symbol) = table.symbol(level, code) {
             return symbol;
         }
     }
@@ -739,7 +793,7 @@ fn decode_huffman_symbol(reader: &mut BitReader, decode_table: &HashMap<(u16, u8
 /// category=3: raw=7 → +7, raw=4 → +4, raw=3 → -4, raw=0 → -7
 /// ```
 fn amplitude_to_signed(raw: u16, category: u8) -> Option<i16> {
-    if category > 15 || u32::from(raw) >> category != 0 {
+    if category > 15 || u32::from(raw).wrapping_shr(category.into()) != 0 {
         return None;
     }
     if category == 0 {
@@ -747,11 +801,12 @@ fn amplitude_to_signed(raw: u16, category: u8) -> Option<i16> {
     }
     let raw = i32::from(raw);
     // If the MSB of the raw value is set, it's a positive number.
-    let value = if raw >> (category - 1) != 0 {
+    let top = u32::from(category).saturating_sub(1);
+    let value = if raw.wrapping_shr(top) != 0 {
         raw
     } else {
         // Negative: subtract (2^category - 1).
-        raw - ((1i32 << category) - 1)
+        raw.saturating_sub(1i32.wrapping_shl(category.into()).saturating_sub(1))
     };
     i16::try_from(value).ok()
 }
@@ -761,8 +816,32 @@ fn amplitude_to_signed(raw: u16, category: u8) -> Option<i16> {
 // ---------------------------------------------------------------------------
 
 #[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    clippy::integer_division_remainder_used
+)]
 mod tests {
     use super::*;
+
+    /// The table with these counts and symbols.
+    fn build_decode_table(bits: &[u8; 16], huffval: &[u8]) -> HuffmanTable {
+        HuffmanTable::new(bits, huffval)
+    }
+
+    /// A table whose one code, the bit `0`, means `symbol`.
+    fn one_code(symbol: u8) -> HuffmanTable {
+        let mut bits = [0u8; 16];
+        bits[0] = 1;
+        HuffmanTable::new(&bits, &[symbol])
+    }
     use coding_adventures_test_bootstrap::prng::SplitMix64;
 
     // ── BitWriter ────────────────────────────────────────────────
@@ -772,7 +851,7 @@ mod tests {
         let mut w = BitWriter::new();
         // Write 0xAB = 10101011 as 8 bits.
         w.write_bits(0xAB, 8);
-        let bytes = w.into_bytes();
+        let bytes = w.into_bytes().unwrap();
         assert_eq!(bytes, vec![0xAB]);
     }
 
@@ -781,7 +860,7 @@ mod tests {
         let mut w = BitWriter::new();
         w.write_bits(0xFF, 8);
         w.flush();
-        let bytes = w.into_bytes();
+        let bytes = w.into_bytes().unwrap();
         // 0xFF should be followed by 0x00 (byte stuffing).
         assert_eq!(bytes[0], 0xFF);
         assert_eq!(bytes[1], 0x00, "0xFF must be followed by stuffed 0x00");
@@ -793,7 +872,7 @@ mod tests {
         // Write 3 bits (101) then 5 bits (10101) = 10110101 = 0xB5
         w.write_bits(0b101, 3);
         w.write_bits(0b10101, 5);
-        let bytes = w.into_bytes();
+        let bytes = w.into_bytes().unwrap();
         assert_eq!(bytes, vec![0b10110101]);
     }
 
@@ -802,7 +881,7 @@ mod tests {
         let mut w = BitWriter::new();
         w.write_bits(0b101, 3); // Write 3 bits
         w.flush(); // Should pad with 5 ones: 10111111 = 0xBF
-        let bytes = w.into_bytes();
+        let bytes = w.into_bytes().unwrap();
         assert_eq!(bytes[0], 0b10111111);
     }
 
@@ -839,7 +918,7 @@ mod tests {
         w.write_bits(0b00110, 5);
         w.write_bits(0xFF, 8); // will be stuffed
         w.flush();
-        let data = w.into_bytes();
+        let data = w.into_bytes().unwrap();
 
         let mut r = BitReader::new(&data);
         assert_eq!(r.read_bits(3), 0b101);
@@ -1032,7 +1111,7 @@ mod tests {
             let mut w = BitWriter::new();
             encode_dc(&mut w, diff, &codes).expect("encode_dc failed");
             w.flush();
-            let bytes = w.into_bytes();
+            let bytes = w.into_bytes().unwrap();
             let mut r = BitReader::new(&bytes);
             let decoded = decode_dc(&mut r, &decode_table);
             assert_eq!(decoded, diff, "DC round-trip failed for diff={diff}");
@@ -1089,7 +1168,7 @@ mod tests {
         let mut w = BitWriter::new();
         encode_ac(&mut w, &original, &codes).expect("encode_ac failed");
         w.flush();
-        let bytes = w.into_bytes();
+        let bytes = w.into_bytes().unwrap();
 
         let mut decoded = [0i16; 63];
         let mut r = BitReader::new(&bytes);
@@ -1108,7 +1187,7 @@ mod tests {
         let mut w = BitWriter::new();
         encode_ac(&mut w, &zeros, &codes).unwrap();
         w.flush();
-        let bytes = w.into_bytes();
+        let bytes = w.into_bytes().unwrap();
 
         let mut decoded = [0i16; 63];
         let mut r = BitReader::new(&bytes);
@@ -1120,7 +1199,7 @@ mod tests {
     #[test]
     fn odd_ac_symbols() {
         let decode = |symbol: u8, byte: u8| {
-            let table = HashMap::from([((0u16, 1u8), symbol)]);
+            let table = one_code(symbol);
             let data = [byte; 16];
             let mut reader = BitReader::new(&data);
             let mut coeffs = [0i16; 63];
@@ -1152,7 +1231,31 @@ mod tests {
     fn an_unmatched_code_reads_as_zero() {
         let data = [0u8; 4];
         let mut reader = BitReader::new(&data);
-        assert_eq!(decode_dc(&mut reader, &HashMap::new()), 0);
+        assert_eq!(decode_dc(&mut reader, &HuffmanTable::new(&[0; 16], &[])), 0);
         assert!(reader.corrupt && !reader.truncated);
+    }
+    /// CWE-407. Restart resync is the one place the decoder searches forward
+    /// for something a hostile file can withhold. It never goes back, so all
+    /// the searching of a scan together reads each byte once.
+    #[test]
+    fn cwe_407_restart_resync_reads_each_byte_once() {
+        for n in [1000usize, 2000] {
+            // Stale restart markers buried in junk: the resync's worst case.
+            let data = [0x11, 0x22, 0x33, 0xFF, 0xD7].repeat(n);
+            let mut reader = BitReader::new(&data);
+            let mut scanned = 0;
+            for interval in 0..n {
+                let before = reader.position();
+                reader.restart((interval % 8) as u8);
+                assert!(reader.position() >= before, "never goes back");
+                scanned += reader.position() - before;
+            }
+            assert!(scanned <= data.len(), "{n}: {scanned}");
+
+            // Negative control: searching from the start of the scan at every
+            // boundary is quadratic.
+            let rescanning: usize = (1..=n).map(|boundary| boundary * 5).sum();
+            assert!(rescanning > 100 * data.len(), "{n}");
+        }
     }
 }

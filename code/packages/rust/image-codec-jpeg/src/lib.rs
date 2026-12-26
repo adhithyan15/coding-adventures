@@ -57,6 +57,8 @@
 // This is the same quality scale used by libjpeg-turbo, ImageMagick, and
 // virtually every other JPEG tool. A value of 75 is a good default.
 
+#![forbid(unsafe_code)]
+
 /// Crate version string.
 pub const VERSION: &str = "0.1.0";
 
@@ -65,6 +67,7 @@ mod decoder;
 mod encoder;
 mod entropy;
 mod error;
+mod idct;
 mod limits;
 mod quantize;
 mod upsample;
@@ -235,6 +238,19 @@ pub fn decode_jpeg_detailed(bytes: &[u8], limits: &DecodeLimits) -> Result<Decod
 // ---------------------------------------------------------------------------
 
 #[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    clippy::integer_division_remainder_used
+)]
 mod tests {
     use super::*;
     use pixel_container::PixelContainer;

@@ -8,6 +8,21 @@
 //! This binary installs a counting allocator so the tests can say not only
 //! "it returned `Err`" but "and it never asked for the memory".
 
+// Test code may panic and do plain arithmetic (BR10 §3.9).
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    clippy::integer_division_remainder_used
+)]
+
 mod support;
 
 use coding_adventures_test_bootstrap::{counting_alloc, install_counting_allocator};
@@ -39,8 +54,10 @@ fn refused(bytes: &[u8]) -> (String, u64) {
 }
 
 #[test]
-fn cwe789_issue_23124_bomb_is_refused_without_the_allocation() {
+fn cwe_789_issue_23124_bomb_is_refused_without_the_allocation() {
     let bytes = unhex(BOMB_23124);
+    // Negative control: the declared frame really is over the limit.
+    assert!(65535usize * 65535 > image_codec_jpeg::DecodeLimits::default().max_pixels);
     assert_eq!(bytes.len(), 107);
     let (error, requested) = refused(&bytes);
     assert!(error.contains("pixel limit"), "{error}");
@@ -48,7 +65,7 @@ fn cwe789_issue_23124_bomb_is_refused_without_the_allocation() {
 }
 
 #[test]
-fn cwe789_every_oversized_shape_is_refused() {
+fn cwe_789_every_oversized_shape_is_refused() {
     // One pixel over the cap, a full-width strip over it, a full-height one.
     for (width, height) in [(4097, 4096), (4096, 4097), (65535, 257), (257, 65535)] {
         let bytes = jpeg(&[dqt(0), sof0(width, height, 0)], &[0]);
@@ -59,7 +76,7 @@ fn cwe789_every_oversized_shape_is_refused() {
 }
 
 #[test]
-fn cwe789_zero_dimensions_are_refused() {
+fn cwe_20_zero_dimensions_are_refused() {
     for (width, height) in [(0, 8), (8, 0), (0, 0)] {
         let bytes = jpeg(&[dqt(0), sof0(width, height, 0)], &[0]);
         let (error, _) = refused(&bytes);

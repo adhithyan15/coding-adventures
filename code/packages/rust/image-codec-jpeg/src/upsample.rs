@@ -36,16 +36,21 @@ pub(crate) struct Plane<'a> {
 }
 
 impl Plane<'_> {
+    /// Row `y` of the plane. It is empty only if the plane is smaller than
+    /// it claims, which the block-index proof rules out.
     fn row(&self, y: usize) -> &[u8] {
-        &self.samples[y * self.stride..][..self.width]
+        let start = y.saturating_mul(self.stride);
+        self.samples
+            .get(start..)
+            .and_then(|rest| rest.get(..self.width))
+            .unwrap_or_default()
     }
 
-    /// Fill `out` with the full-resolution samples of image row `y`.
-    ///
-    /// `out` is as long as the image is wide.
+    /// Fill `out` with image row `y`, upsampled.
     pub(crate) fn expand_row(&self, y: usize, out: &mut [u8]) {
-        let near_y = y / self.v;
+        let near_y = y.checked_div(self.v).unwrap_or(0);
         let near = self.row(near_y);
+        let at = |row: &[u8], i: usize| u16::from(row.get(i).copied().unwrap_or(0));
         // libjpeg filters only the 2:1 ratios, and repeats rather than
         // filters planes of one or two columns. Everything else is repeated.
         let filtered = match (self.h, self.v) {
@@ -55,55 +60,68 @@ impl Plane<'_> {
         };
         if !filtered {
             for (x, o) in out.iter_mut().enumerate() {
-                *o = near[x / self.h];
+                let i = x.checked_div(self.h).unwrap_or(0);
+                *o = near.get(i).copied().unwrap_or(0);
             }
             return;
         }
 
-        // The other row this pixel leans towards: above for the top half of
-        // a sample, below for the bottom half.
-        let below = y % 2 == 1;
+        // The other row this pixel leans towards: above for the upper pixel
+        // of a pair, below for the lower, with the edges repeated.
+        let below = y & 1 == 1;
         let far_y = match (self.v, below) {
             (1, _) => near_y,
             (_, false) => near_y.saturating_sub(1),
-            (_, true) => (near_y + 1).min(self.height - 1),
+            (_, true) => near_y.saturating_add(1).min(self.height.saturating_sub(1)),
         };
         let far = self.row(far_y);
+        // Three parts of the nearer sample to one of the farther. The sums
+        // are at most 4 * 4 * 255, far inside 16 bits.
+        let blend = |near: u16, far: u16, bias: u16, shift: u32| {
+            let sum = near
+                .saturating_mul(3)
+                .saturating_add(far)
+                .saturating_add(bias);
+            u8::try_from(sum.wrapping_shr(shift)).unwrap_or(u8::MAX)
+        };
 
         if self.h == 1 {
-            // 4:4:0: filter vertically only.
             let bias = if below { 2 } else { 1 };
             for (x, o) in out.iter_mut().enumerate() {
-                *o = ((3 * u16::from(near[x]) + u16::from(far[x]) + bias) >> 2) as u8;
+                *o = blend(at(near, x), at(far, x), bias, 2);
             }
             return;
         }
 
-        // Horizontal filtering, over single samples (4:2:2) or over columns
-        // already weighted 3:1 vertically (4:2:0).
         let (bias_left, bias_right, shift) = if self.v == 1 { (1, 2, 2) } else { (8, 7, 4) };
         let column = |i: usize| {
             if self.v == 1 {
-                u16::from(near[i])
+                at(near, i)
             } else {
-                3 * u16::from(near[i]) + u16::from(far[i])
+                at(near, i).saturating_mul(3).saturating_add(at(far, i))
             }
         };
         for (x, o) in out.iter_mut().enumerate() {
-            let i = x / 2;
-            let (neighbour, bias) = if x % 2 == 0 {
+            let i = x.wrapping_shr(1);
+            let (neighbour, bias) = if x & 1 == 0 {
                 (i.saturating_sub(1), bias_left)
             } else {
-                ((i + 1).min(self.width - 1), bias_right)
+                let last = self.width.saturating_sub(1);
+                (i.saturating_add(1).min(last), bias_right)
             };
-            // libjpeg's two edge pixels of a 4:2:2 row are the sample
-            // itself; the general formula gives the same value there.
-            *o = ((3 * column(i) + column(neighbour) + bias) >> shift) as u8;
+            *o = blend(column(i), column(neighbour), bias, shift);
         }
     }
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::integer_division_remainder_used
+)]
 mod tests {
     use super::*;
 

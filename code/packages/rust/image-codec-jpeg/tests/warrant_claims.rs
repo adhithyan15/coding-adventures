@@ -3,6 +3,21 @@
 //! exhaustively where the domain is a byte, by seeded PRNG otherwise. The
 //! `heap` bound is in `heap_bound.rs`.
 
+// Test code may panic and do plain arithmetic (BR10 §3.9).
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    clippy::integer_division_remainder_used
+)]
+
 mod support;
 
 use coding_adventures_test_bootstrap::prng::SplitMix64;
@@ -70,6 +85,7 @@ fn refused<T: std::fmt::Debug>(result: Result<T, JpegError>, case: &str) {
         JpegError::InputTooLarge { .. } => "INPUT_TOO_LARGE",
         JpegError::TooManyPixels { .. } => "TOO_MANY_PIXELS",
         JpegError::SizeOverflow => "SIZE_OVERFLOW",
+        JpegError::AllocationFailed { .. } => "ALLOCATION_FAILED",
         JpegError::Truncated(_) => "TRUNCATED",
         JpegError::Unsupported(_) => "UNSUPPORTED",
         JpegError::Malformed(_) => "MALFORMED",

@@ -42,9 +42,9 @@
 /// // Y ≈ 76.245, Cb ≈ 84.972, Cr ≈ 255.0 (clamped from 255.5)
 /// ```
 pub fn rgb_to_ycbcr(r: u8, g: u8, b: u8) -> (f32, f32, f32) {
-    let r = r as f32;
-    let g = g as f32;
-    let b = b as f32;
+    let r = f32::from(r);
+    let g = f32::from(g);
+    let b = f32::from(b);
 
     // BT.601 forward matrix (exact JFIF/JPEG coefficients):
     //   Y  = 0.299·R   + 0.587·G   + 0.114·B
@@ -92,7 +92,13 @@ pub fn ycbcr_to_rgb(y: f32, cb: f32, cr: f32) -> (u8, u8, u8) {
 /// point error can leave values like 254.9999 truncated to 254 instead of 255,
 /// causing subtle banding artefacts in solid-colour regions.
 #[inline]
-fn clamp_u8(v: f32) -> u8 {
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "float to integer has no checked conversion; the value is clamped to 0..=255 first (cwe_682_extreme_coefficients_give_defined_samples)"
+)]
+pub(crate) fn clamp_u8(v: f32) -> u8 {
     v.round().clamp(0.0, 255.0) as u8
 }
 
@@ -101,6 +107,15 @@ fn clamp_u8(v: f32) -> u8 {
 // ---------------------------------------------------------------------------
 
 #[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)]
 mod tests {
     use super::*;
 

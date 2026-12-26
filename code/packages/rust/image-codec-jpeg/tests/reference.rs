@@ -5,6 +5,21 @@
 //! differ by one before colour conversion magnifies it. The tolerance is
 //! [`TOL_MAX`] per channel with a mean below [`TOL_MEAN`].
 
+// Test code may panic and do plain arithmetic (BR10 §3.9).
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    clippy::integer_division_remainder_used
+)]
+
 mod support;
 
 use image_codec_jpeg::{
@@ -40,7 +55,7 @@ fn assert_matches_reference(name: &str) {
     assert_eq!(rgba.len() / 4, rgb.len() / 3, "{name}");
 
     let (mut worst, mut total) = (0, 0u64);
-    for (ours, theirs) in rgba.chunks_exact(4).zip(rgb.chunks_exact(3)) {
+    for (ours, theirs) in rgba.as_chunks::<4>().0.iter().zip(rgb.as_chunks::<3>().0) {
         assert_eq!(ours[3], 255);
         for (a, b) in ours.iter().zip(theirs) {
             let difference = a.abs_diff(*b);
@@ -72,7 +87,7 @@ fn all_four_sampling_layouts() {
 
 /// Planes one or two samples wide are upsampled differently by libjpeg.
 #[test]
-fn subsampled_images_smaller_than_a_block() {
+fn cwe_131_subsampled_frames_smaller_than_a_block() {
     for size in ["w1", "w3", "w4", "w5", "w16"] {
         for layout in ["422", "440", "420"] {
             assert_matches_reference(&format!("{size}_{layout}"));
@@ -172,7 +187,7 @@ fn truncated_files_decode_as_libjpeg_does() {
 
 /// The files djpeg decodes with a "Corrupt JPEG data" warning.
 #[test]
-fn damaged_files_decode_as_libjpeg_does() {
+fn cwe_436_damaged_files_decode_as_the_reference_does() {
     for (name, expected) in [
         ("junk_before_eoi", CORRUPT),
         ("junk_in_header", CORRUPT),
@@ -199,9 +214,12 @@ fn scan_start(file: &[u8]) -> usize {
 /// Every proper prefix of a file: cut in the header it is refused as
 /// truncated; cut in the scan it is a full-size picture marked truncated.
 #[test]
-fn every_truncation_is_either_refused_or_reported() {
+fn cwe_252_every_truncation_is_refused_or_reported() {
     for name in ["mix_420.jpg", "restart_420_4mcus.jpg", "grayscale.jpg"] {
         let file = fixture(name);
+        // Negative control: the whole file is reported as whole.
+        let whole = decode_jpeg_detailed(&file, &DecodeLimits::default()).unwrap();
+        assert!(!whole.warnings.truncated, "{name}");
         for cut in 2..file.len() {
             let result = decode_jpeg_detailed(&file[..cut], &DecodeLimits::default());
             if cut < scan_start(&file) {

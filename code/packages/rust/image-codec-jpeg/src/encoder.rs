@@ -36,8 +36,8 @@ use crate::entropy::{
     CHROMA_DC_BITS, CHROMA_DC_HUFFVAL, LUMA_AC_BITS, LUMA_AC_HUFFVAL, LUMA_DC_BITS,
     LUMA_DC_HUFFVAL,
 };
-use crate::error::JpegError;
-use crate::quantize::{quantize, scale_qtable, CHROMA_QTABLE, LUMA_QTABLE, ZIGZAG};
+use crate::error::{reserve, unsupported, JpegError};
+use crate::quantize::{quantize, scale_qtable, CHROMA_QTABLE, IZIGZAG, LUMA_QTABLE};
 
 // ---------------------------------------------------------------------------
 // JFIF marker constants
@@ -69,9 +69,10 @@ fn write_marker(out: &mut Vec<u8>, marker: u8) {
 /// The length field includes the 2 length bytes themselves but not the marker.
 fn write_segment(out: &mut Vec<u8>, marker: u8, data: &[u8]) {
     write_marker(out, marker);
-    let len = (data.len() + 2) as u16; // length includes itself (2 bytes)
-    out.push((len >> 8) as u8);
-    out.push((len & 0xFF) as u8);
+    // The length includes itself (2 bytes). Every segment this encoder writes
+    // is a fixed table of at most 179 bytes.
+    let len = u16::try_from(data.len().saturating_add(2)).unwrap_or(u16::MAX);
+    out.extend_from_slice(&len.to_be_bytes());
     out.extend_from_slice(data);
 }
 
@@ -112,12 +113,19 @@ fn build_dqt(qtable: &[u16; 64], table_id: u8) -> Vec<u8> {
     // Write the 64 quantization values in zigzag order.
     // qtable is in row-major order; we reorder to zigzag for the file.
     let mut zigzag_vals = [0u8; 64];
-    for rm_pos in 0..64 {
-        let zz_pos = ZIGZAG[rm_pos];
-        zigzag_vals[zz_pos] = qtable[rm_pos] as u8;
+    // `IZIGZAG[zz]` is the row-major place of the zz-th value.
+    for (value, &at) in zigzag_vals.iter_mut().zip(&IZIGZAG) {
+        let step = qtable.get(at).copied().unwrap_or_default();
+        *value = u8::try_from(step).unwrap_or(u8::MAX);
     }
     d.extend_from_slice(&zigzag_vals);
     d
+}
+
+/// A dimension as SOF0 stores it. [`check_input`] has refused anything that
+/// does not fit.
+fn side(length: u32) -> [u8; 2] {
+    u16::try_from(length).unwrap_or(u16::MAX).to_be_bytes()
 }
 
 /// Build a SOF0 (Start of Frame, baseline DCT) segment.
@@ -128,11 +136,9 @@ fn build_sof0(width: u32, height: u32) -> Vec<u8> {
     let mut d = Vec::with_capacity(17);
     d.push(0x08); // Sample precision: 8 bits per component
                   // Image height (2 bytes, big-endian):
-    d.push((height >> 8) as u8);
-    d.push((height & 0xFF) as u8);
+    d.extend_from_slice(&side(height));
     // Image width (2 bytes, big-endian):
-    d.push((width >> 8) as u8);
-    d.push((width & 0xFF) as u8);
+    d.extend_from_slice(&side(width));
     d.push(0x03); // Number of components: 3 (Y, Cb, Cr)
 
     // Component 1: Y (luma)
@@ -158,9 +164,9 @@ fn build_sof0(width: u32, height: u32) -> Vec<u8> {
 /// The segment contains the BITS[1..16] counts followed by all HUFFVAL bytes.
 /// `tc` = table class (0 = DC, 1 = AC); `th` = table identifier (0 = luma, 1 = chroma).
 fn build_dht(bits: &[u8; 16], huffval: &[u8], tc: u8, th: u8) -> Vec<u8> {
-    let mut d = Vec::with_capacity(1 + 16 + huffval.len());
+    let mut d = Vec::with_capacity(huffval.len().saturating_add(17));
     // Table class (upper nibble) | table ID (lower nibble).
-    d.push((tc << 4) | (th & 0x0F));
+    d.push(tc.wrapping_shl(4) | (th & 0x0F));
     d.extend_from_slice(bits); // 16 bytes of length counts
     d.extend_from_slice(huffval); // symbol values
     d
@@ -180,11 +186,11 @@ fn build_sos_header() -> Vec<u8> {
 
     // Component 2: Cb — DC table 1, AC table 1 (chroma)
     d.push(0x02);
-    d.push((1 << 4) | 1);
+    d.push(0x11);
 
     // Component 3: Cr — DC table 1, AC table 1 (chroma)
     d.push(0x03);
-    d.push((1 << 4) | 1);
+    d.push(0x11);
 
     // Spectral selection and approximation (baseline = full-block scan):
     d.push(0x00); // Ss = 0  (start of spectral selection)
@@ -211,8 +217,10 @@ fn check_input(width: u32, height: u32, rgba_len: usize) -> Result<(), JpegError
     if width > u32::from(u16::MAX) || height > u32::from(u16::MAX) {
         return Err(JpegError::DimensionTooLarge { width, height });
     }
-    let expected = u64::from(width) * u64::from(height) * 4;
-    if rgba_len as u64 != expected {
+    let expected = u64::from(width)
+        .saturating_mul(u64::from(height))
+        .saturating_mul(4);
+    if u64::try_from(rgba_len).unwrap_or(u64::MAX) != expected {
         return Err(JpegError::BufferLength {
             expected,
             actual: rgba_len,
@@ -242,17 +250,20 @@ fn extract_blocks(
     block_col: usize,
 ) -> [[f32; 64]; 3] {
     let mut blocks = [[0.0f32; 64]; 3];
-    for r in 0..8 {
-        for c in 0..8 {
-            // Clamp to image bounds (edge replication).
-            let pr = (block_row + r).min(height - 1);
-            let pc = (block_col + c).min(width - 1);
-            let idx = (pr * width + pc) * 4;
-            let (y, cb, cr) = rgb_to_ycbcr(rgba[idx], rgba[idx + 1], rgba[idx + 2]);
-            blocks[0][r * 8 + c] = y;
-            blocks[1][r * 8 + c] = cb;
-            blocks[2][r * 8 + c] = cr;
-        }
+    let [luma, blue, red] = &mut blocks;
+    let samples = luma.iter_mut().zip(blue.iter_mut()).zip(red.iter_mut());
+    for (((y, cb), cr), (r, c)) in samples.zip((0..8).flat_map(|r| (0..8).map(move |c| (r, c)))) {
+        // Clamp to image bounds (edge replication).
+        let pr = block_row.saturating_add(r).min(height.saturating_sub(1));
+        let pc = block_col.saturating_add(c).min(width.saturating_sub(1));
+        let idx = pr
+            .saturating_mul(width)
+            .saturating_add(pc)
+            .saturating_mul(4);
+        // The clamped position is inside the buffer `check_input` sized.
+        let pixel = rgba.get(idx..).and_then(<[u8]>::first_chunk::<3>);
+        let [red_in, green_in, blue_in] = pixel.copied().unwrap_or_default();
+        (*y, *cb, *cr) = rgb_to_ycbcr(red_in, green_in, blue_in);
     }
     blocks
 }
@@ -295,8 +306,9 @@ pub fn encode_jpeg_inner(
 ) -> Result<Vec<u8>, JpegError> {
     check_input(width, height, rgba.len())?;
     let quality = quality.clamp(1, 100);
-    let w = width as usize;
-    let h = height as usize;
+    // Both are at most 65535 now.
+    let w = usize::try_from(width).map_err(|_| JpegError::SizeOverflow)?;
+    let h = usize::try_from(height).map_err(|_| JpegError::SizeOverflow)?;
 
     // ── Step 2: Scale quantization tables ──────────────────────────────────
     let luma_qt = scale_qtable(&LUMA_QTABLE, quality);
@@ -328,7 +340,13 @@ pub fn encode_jpeg_inner(
         for block_col in 0..blocks_wide {
             // The colour conversion happens one region at a time, so no
             // full-size plane is ever allocated.
-            let [y, cb, cr] = extract_blocks(rgba, w, h, block_row * 8, block_col * 8);
+            let [y, cb, cr] = extract_blocks(
+                rgba,
+                w,
+                h,
+                block_row.saturating_mul(8),
+                block_col.saturating_mul(8),
+            );
 
             // Encode Y (luma) block.
             encode_block(
@@ -338,7 +356,7 @@ pub fn encode_jpeg_inner(
                 &luma_ac_codes,
                 &mut prev_dc_y,
                 &mut scan_writer,
-            );
+            )?;
 
             // Encode Cb (chroma) block.
             encode_block(
@@ -348,7 +366,7 @@ pub fn encode_jpeg_inner(
                 &chroma_ac_codes,
                 &mut prev_dc_cb,
                 &mut scan_writer,
-            );
+            )?;
 
             // Encode Cr (chroma) block.
             encode_block(
@@ -358,16 +376,18 @@ pub fn encode_jpeg_inner(
                 &chroma_ac_codes,
                 &mut prev_dc_cr,
                 &mut scan_writer,
-            );
+            )?;
         }
     }
 
     // Pad the entropy stream to a byte boundary with 1-bits.
     scan_writer.flush();
-    let scan_data = scan_writer.into_bytes();
+    let scan_data = scan_writer.into_bytes()?;
 
     // ── Step 5: Assemble the JFIF container ────────────────────────────────
-    let mut out = Vec::with_capacity(scan_data.len() + 1024);
+    // The headers are fixed tables, well under 1024 bytes.
+    let mut out = Vec::new();
+    reserve(&mut out, scan_data.len().saturating_add(1024))?;
 
     // SOI — Start of Image
     write_marker(&mut out, M_SOI);
@@ -439,31 +459,31 @@ fn encode_block(
     ac_codes: &[(u8, u16, u8)],
     prev_dc: &mut i16,
     writer: &mut BitWriter,
-) {
+) -> Result<(), JpegError> {
     // ── Level shift: centre values around zero ──────────────────────────────
     //
     // JPEG requires that the DCT is computed on samples in [-128, 127] rather
     // than [0, 255]. Subtracting 128 achieves this. Without this step, the DC
     // coefficient would be huge (up to 255*8*8 = 16320) and the AC terms would
     // have a bias, wasting bits.
-    let shifted: Vec<f32> = block.iter().map(|&v| v - 128.0).collect();
+    let shifted = block.map(|v| v - 128.0);
 
     // ── Forward 2-D DCT ─────────────────────────────────────────────────────
     //
     // We use the orthonormal (Ortho) normalisation, which produces coefficients
     // in a range compatible with standard quantization tables.
-    let dct_coeffs =
-        dct_2d(&shifted, 8, 8, DctType::II, DctNorm::Ortho).expect("dct_2d on 8×8 block failed");
+    // An 8x8 block is always a valid size, so the error cannot happen.
+    let dct_coeffs = dct_2d(&shifted, 8, 8, DctType::II, DctNorm::Ortho)
+        .map_err(|_| unsupported("forward DCT of a block"))?;
 
     // ── Quantize and zigzag reorder ─────────────────────────────────────────
     //
     // We quantize in row-major order then reorder to zigzag. Alternatively we
     // could combine the steps, but keeping them separate is clearer.
     let mut zigzag_qcoeffs = [0i16; 64];
-    for rm_pos in 0..64 {
-        let qc = quantize(dct_coeffs[rm_pos], qtable[rm_pos]);
-        let zz_pos = ZIGZAG[rm_pos];
-        zigzag_qcoeffs[zz_pos] = qc;
+    for (out, &at) in zigzag_qcoeffs.iter_mut().zip(&IZIGZAG) {
+        let coefficient = dct_coeffs.get(at).copied().unwrap_or_default();
+        *out = quantize(coefficient, qtable.get(at).copied().unwrap_or(1));
     }
 
     // ── DC: encode differential ─────────────────────────────────────────────
@@ -472,16 +492,11 @@ fn encode_block(
     // the previous block's DC coefficient. Adjacent blocks tend to have similar
     // DC values (similar average brightness/colour), so the differences are
     // usually small and compress well.
-    let dc = zigzag_qcoeffs[0];
-    let diff = dc - *prev_dc;
+    let [dc, ac_coeffs @ ..] = zigzag_qcoeffs;
+    let diff = dc.saturating_sub(*prev_dc);
     *prev_dc = dc;
-    encode_dc(writer, diff, dc_codes).expect("encode_dc failed");
+    encode_dc(writer, diff, dc_codes)?;
 
     // ── AC: encode positions 1–63 ───────────────────────────────────────────
-    let ac_coeffs: [i16; 63] = {
-        let mut arr = [0i16; 63];
-        arr.copy_from_slice(&zigzag_qcoeffs[1..]);
-        arr
-    };
-    encode_ac(writer, &ac_coeffs, ac_codes).expect("encode_ac failed");
+    encode_ac(writer, &ac_coeffs, ac_codes)
 }

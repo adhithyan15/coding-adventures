@@ -18,3 +18,40 @@ coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
 bit-blaster = { path = "../bit-blaster" }
 cdcl-sat    = { path = "../cdcl-sat" }
 drat-check  = { path = "../drat-check" }
+
+# Takes seeds on its command line, so it has its own `main`.
+[[test]]
+name = "explore"
+harness = false
+
+# The no-panic and numeric lint sets (BR10 §3.9), enforced by
+# `cargo clippy -D warnings`. Test code relaxes them at the top of each file.
+[lints.rust]
+# `forbid` sits in src/lib.rs; here `deny`, because the two allocator test
+# binaries must implement `GlobalAlloc`.
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+unreachable = "deny"
+todo = "deny"
+unimplemented = "deny"
+indexing_slicing = "deny"
+string_slice = "deny"
+get_unwrap = "deny"
+unwrap_in_result = "deny"
+panic_in_result_fn = "deny"
+exit = "deny"
+let_underscore_must_use = "deny"
+mem_forget = "deny"
+arithmetic_side_effects = "deny"
+as_conversions = "deny"
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_sign_loss = "deny"
+cast_precision_loss = "deny"
+float_cmp = "deny"
+integer_division_remainder_used = "deny"

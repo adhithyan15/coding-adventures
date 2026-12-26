@@ -154,3 +154,84 @@ fn the_circuit_bounds_what_the_function_computes() {
         }
     }
 }
+
+/// CWE-131 (wrong buffer size). Every 8x8 block the decoder writes lies
+/// inside its component's plane: for all four factors each way and every MCU
+/// count below 16, there is no MCU and block whose last sample is past
+/// `plane_len`.
+///
+/// The solver sees the two formulas, `decoder::block_origin` and
+/// `FrameLayout::plane_len`; the loop below holds that model to the code.
+#[test]
+fn cwe_131_every_block_lies_inside_its_plane() {
+    const SMALL: usize = 4;
+    for (h, v) in (1..=4u128).flat_map(|h| (1..=4u128).map(move |v| (h, v))) {
+        let mut aig = Aig::new();
+        let input = |aig: &mut Aig, bits| {
+            let value = BitVec::input(aig, bits);
+            bv::zext(&value, 24 - bits)
+        };
+        let wide = input(&mut aig, SMALL);
+        let tall = input(&mut aig, SMALL);
+        let row = input(&mut aig, SMALL);
+        let column = input(&mut aig, SMALL);
+        let block_row = input(&mut aig, 2);
+        let block_column = input(&mut aig, 2);
+        let constant = |x: u128| BitVec::constant(24, x);
+        let below = |aig: &mut Aig, a: &BitVec, b: &BitVec| {
+            let one = BitVec::constant(24, 1);
+            let next = bv::add(aig, a, &one);
+            bv::ule(aig, &next, b)
+        };
+
+        let stride = bv::mul(&mut aig, &wide, &constant(8 * h));
+        let line = bv::mul(&mut aig, &row, &constant(v));
+        let line = bv::add(&mut aig, &line, &block_row);
+        // The last of the block's eight lines.
+        let line = bv::mul(&mut aig, &line, &constant(8));
+        let line = bv::add(&mut aig, &line, &constant(7));
+        let start = bv::mul(&mut aig, &line, &stride);
+        let across = bv::mul(&mut aig, &column, &constant(h));
+        let across = bv::add(&mut aig, &across, &block_column);
+        let across = bv::mul(&mut aig, &across, &constant(8));
+        let across = bv::add(&mut aig, &across, &constant(8));
+        let end = bv::add(&mut aig, &start, &across);
+        let lines = bv::mul(&mut aig, &tall, &constant(8 * v));
+        let plane = bv::mul(&mut aig, &stride, &lines);
+
+        let premise = [
+            below(&mut aig, &row, &tall),
+            below(&mut aig, &column, &wide),
+            below(&mut aig, &block_row, &constant(v)),
+            below(&mut aig, &block_column, &constant(h)),
+        ]
+        .into_iter()
+        .fold(Edge::TRUE, |all, edge| aig.and(all, edge));
+        let inside = bv::ule(&mut aig, &end, &plane);
+        let broken = aig.and(premise, !inside);
+        assert!(!satisfiable(&aig, broken), "{h}x{v}");
+        // Negative control: the premise is satisfiable, and without the
+        // bound on the MCU row there is a block outside.
+        assert!(satisfiable(&aig, premise));
+        assert!(satisfiable(&aig, !inside));
+
+        // The model and the code agree on the last block of small frames.
+        let sampling = Sampling {
+            h: h as usize,
+            v: v as usize,
+        };
+        for (wide, tall) in [(1, 1), (2, 3), (15, 15)] {
+            let stride = wide * sampling.h * 8;
+            let origin = crate::decoder::block_origin(
+                (tall - 1, wide - 1),
+                (sampling.v - 1, sampling.h - 1),
+                sampling,
+                stride,
+            );
+            assert_eq!(
+                origin + 7 * stride + 8,
+                wide * sampling.h * tall * sampling.v * 64
+            );
+        }
+    }
+}

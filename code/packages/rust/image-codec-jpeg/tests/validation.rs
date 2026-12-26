@@ -6,6 +6,21 @@
 //! The hand-built files start from [`valid`], which decodes, and break one
 //! thing each, so a refusal can only be for that thing.
 
+// Test code may panic and do plain arithmetic (BR10 §3.9).
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    clippy::integer_division_remainder_used
+)]
+
 mod support;
 
 use image_codec_jpeg::{
@@ -112,7 +127,7 @@ fn sof_with(index: usize, value: u8) -> Vec<u8> {
 }
 
 #[test]
-fn only_8_bit_samples() {
+fn cwe_197_precision_12_is_not_read_as_8() {
     for precision in [0, 7, 12, 16] {
         unsupported(&sof_with(0, precision), "-bit samples");
     }
@@ -146,7 +161,7 @@ fn a_single_component_is_grey_whatever_its_sampling() {
 }
 
 #[test]
-fn sof0_length_must_match_its_component_count() {
+fn cwe_130_sof_length_disagrees_with_its_component_count() {
     for length in [0, 5] {
         malformed(&with_segment(1, seg(0xC0, &SOF[..length])), "too short");
     }
@@ -261,7 +276,7 @@ fn colour_space_follows_libjpeg() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn quantization_tables() {
+fn cwe_130_quantization_table_shorter_than_declared() {
     // libjpeg does not judge the values: zero and 16 bits are accepted.
     intact(&with_segment(0, seg(0xDB, &[0; 65])));
     let mut wide = vec![0x10];
@@ -273,7 +288,7 @@ fn quantization_tables() {
 }
 
 #[test]
-fn huffman_tables() {
+fn cwe_843_huffman_tables_of_a_bad_class_id_or_code() {
     let counts = |ones: u8| {
         let mut bits = [0u8; 16];
         bits[0] = ones;
@@ -363,7 +378,7 @@ fn scan_components_match_the_frame() {
 
 /// Tables 0 and 1 have standard defaults; any other must have been defined.
 #[test]
-fn a_scan_may_only_name_a_table_that_exists() {
+fn cwe_1287_a_scan_naming_a_missing_table_is_refused() {
     for index in [2, 4, 6] {
         for tables in [0x20, 0x02, 0x40, 0x04, 0xFF] {
             malformed(&sos_with(index, tables), "not defined");
@@ -468,7 +483,7 @@ fn a_file_that_stops_in_its_header() {
 /// A tiny file claiming a large frame is bounded by the pixel limit, and
 /// shows as grey. libjpeg-turbo does the same.
 #[test]
-fn a_scan_far_too_short_for_the_frame() {
+fn cwe_834_a_scan_far_too_short_is_bounded_work() {
     let mut segments = header();
     segments[1] = sof0(1024, 1024, 0);
     let (warnings, rgba) = decodes(&jpeg(&segments, &[0]));
@@ -481,7 +496,8 @@ fn a_scan_far_too_short_for_the_frame() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn the_input_size_limit() {
+fn cwe_400_input_size_limit_is_exact() {
+    // Negative control: the same file passes at its own length and above.
     let file = valid();
     for (limit, ok) in [
         (file.len() - 1, false),
@@ -521,7 +537,7 @@ fn the_default_input_size_limit() {
 }
 
 #[test]
-fn the_pixel_limit() {
+fn cwe_770_pixel_limit_is_exact() {
     for (max_pixels, ok) in [(63, false), (64, true), (65, true)] {
         let limits = DecodeLimits {
             max_pixels,
@@ -538,7 +554,7 @@ fn the_pixel_limit() {
 
 /// Issue #23288 and the panic on a short buffer (CWE-125, CWE-197).
 #[test]
-fn the_pixel_buffer_must_be_exactly_the_image() {
+fn cwe_20_pixel_buffer_must_match_the_image() {
     for actual in [0, 4, 255, 257, 260] {
         assert_eq!(
             encode_jpeg_inner(8, 8, &vec![0; actual], 75),
@@ -571,7 +587,9 @@ fn zero_dimensions_cannot_be_encoded() {
 }
 
 #[test]
-fn dimensions_are_limited_to_16_bits() {
+fn cwe_197_encoder_refuses_a_side_over_65535() {
+    // Negative control: an unguarded cast would write 65537 as 1.
+    assert_eq!(65537u32 as u16, 1);
     for (width, height) in [(65534, 1), (65535, 1), (1, 65535)] {
         let pixels = vec![0; width as usize * height as usize * 4];
         let file = encode_jpeg_inner(width, height, &pixels, 50).unwrap();

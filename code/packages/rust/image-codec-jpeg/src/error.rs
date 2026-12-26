@@ -30,6 +30,9 @@ pub enum JpegError {
     },
     /// Decoder: a buffer for this frame cannot be addressed on this target.
     SizeOverflow,
+    /// The allocator refused a buffer of this many bytes. The frame is
+    /// within the limits; the memory was not there.
+    AllocationFailed { bytes: usize },
     /// Decoder: the data ends before the image does.
     Truncated(&'static str),
     /// Decoder: a JPEG feature this crate does not implement.
@@ -66,6 +69,7 @@ impl fmt::Display for JpegError {
                 "image dimensions {width}x{height} exceed the {limit} pixel limit"
             ),
             Self::SizeOverflow => f.write_str("frame size overflows"),
+            Self::AllocationFailed { bytes } => write!(f, "cannot allocate {bytes} bytes"),
             Self::Truncated(what) => write!(f, "truncated: {what}"),
             Self::Unsupported(what) => write!(f, "unsupported: {what}"),
             Self::Malformed(what) => f.write_str(what),
@@ -74,6 +78,27 @@ impl fmt::Display for JpegError {
 }
 
 impl std::error::Error for JpegError {}
+
+/// Make room for `additional` more bytes, or say that there is none.
+///
+/// Every buffer whose size comes from the input goes through here: Rust's
+/// ordinary allocation aborts the process when memory runs out, and an abort
+/// cannot be handled.
+pub(crate) fn reserve(buffer: &mut Vec<u8>, additional: usize) -> Result<(), JpegError> {
+    buffer
+        .try_reserve(additional)
+        .map_err(|_| JpegError::AllocationFailed { bytes: additional })
+}
+
+/// `len` copies of `value`, allocated fallibly.
+pub(crate) fn filled(len: usize, value: u8) -> Result<Vec<u8>, JpegError> {
+    let mut buffer = Vec::new();
+    buffer
+        .try_reserve_exact(len)
+        .map_err(|_| JpegError::AllocationFailed { bytes: len })?;
+    buffer.resize(len, value);
+    Ok(buffer)
+}
 
 /// A [`JpegError::Malformed`] with this message.
 pub(crate) fn malformed(what: impl Into<String>) -> JpegError {

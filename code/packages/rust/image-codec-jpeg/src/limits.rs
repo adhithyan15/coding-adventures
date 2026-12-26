@@ -93,8 +93,10 @@ pub(crate) fn mcu_shape(components: &[Sampling]) -> Option<Sampling> {
     };
     let whole = components
         .iter()
-        .all(|c| max.h % c.h == 0 && max.v % c.v == 0);
-    let blocks: usize = components.iter().map(|c| c.h * c.v).sum();
+        .all(|c| max.h.checked_rem(c.h) == Some(0) && max.v.checked_rem(c.v) == Some(0));
+    let blocks = components
+        .iter()
+        .fold(0usize, |sum, c| sum.saturating_add(c.h.saturating_mul(c.v)));
     (whole && blocks <= 10).then_some(max)
 }
 
@@ -116,7 +118,11 @@ pub(crate) struct FrameLayout {
 impl FrameLayout {
     /// Samples in the plane of a component with these factors.
     pub(crate) fn plane_len(&self, component: Sampling) -> usize {
-        self.mcus_wide * component.h * self.mcus_tall * component.v * 64
+        self.mcus_wide
+            .saturating_mul(component.h)
+            .saturating_mul(self.mcus_tall)
+            .saturating_mul(component.v)
+            .saturating_mul(64)
     }
 
     /// Check a frame's claimed size and compute its buffer sizes.
@@ -128,7 +134,8 @@ impl FrameLayout {
         max: Sampling,
         limits: &DecodeLimits,
     ) -> Result<Self, JpegError> {
-        Self::plan_in(width, height, max, limits, isize::MAX as u64)
+        let largest = u64::try_from(isize::MAX).unwrap_or(u64::MAX);
+        Self::plan_in(width, height, max, limits, largest)
     }
 
     /// [`plan`](Self::plan) for a target whose largest allocation is
@@ -145,35 +152,57 @@ impl FrameLayout {
         max_alloc: u64,
     ) -> Result<Self, JpegError> {
         let (w, h) = (u64::from(width), u64::from(height));
-        let pixels = w * h;
-        if pixels > limits.max_pixels as u64 {
-            return Err(JpegError::TooManyPixels {
-                width: width.into(),
-                height: height.into(),
-                limit: limits.max_pixels,
-            });
+        let too_many = JpegError::TooManyPixels {
+            width: width.into(),
+            height: height.into(),
+            limit: limits.max_pixels,
+        };
+        let pixels = w.saturating_mul(h);
+        if pixels > u64::try_from(limits.max_pixels).unwrap_or(u64::MAX) {
+            return Err(too_many);
         }
-        let rgba_len = pixels * 4;
+        let rgba_len = pixels.saturating_mul(4);
         if rgba_len > max_alloc {
             return Err(JpegError::SizeOverflow);
         }
 
-        // Every value is at most `max_alloc`, so the casts are exact.
+        // An MCU is 8 to 32 pixels across, so these cannot fail.
+        let mcus = |length: u64, factor: usize| {
+            let side = u64::try_from(factor).unwrap_or(1).saturating_mul(8);
+            usize::try_from(length.div_ceil(side.max(1))).map_err(|_| JpegError::SizeOverflow)
+        };
         Ok(Self {
             width: width.into(),
             height: height.into(),
             max,
-            mcus_wide: w.div_ceil(8 * max.h as u64) as usize,
-            mcus_tall: h.div_ceil(8 * max.v as u64) as usize,
-            rgba_len: rgba_len as usize,
+            mcus_wide: mcus(w, max.h)?,
+            mcus_tall: mcus(h, max.v)?,
+            rgba_len: usize::try_from(rgba_len).map_err(|_| JpegError::SizeOverflow)?,
         })
     }
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::integer_division_remainder_used
+)]
 mod proofs;
 
 #[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::integer_division_remainder_used
+)]
 mod tests {
     use super::*;
 

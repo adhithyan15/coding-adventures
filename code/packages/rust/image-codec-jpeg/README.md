@@ -10,18 +10,21 @@ stream, and decodes JFIF/JPEG bytes back into a `PixelContainer`.
 The contract (limits, error cases, supported modes) is stated in the Warrant
 document [`code/specs/image-codec-jpeg.warrant`](../../../specs/image-codec-jpeg.warrant)
 and the prose spec [IC04](../../../specs/IC04-image-codec-jpeg.md).
+The weakness (CWE) classes and how each is closed are declared in
+[`image-codec-jpeg.hardening.json`](../../../specs/image-codec-jpeg.hardening.json).
 
 ## How it fits in the stack
 
 ```
 paint-instructions  →  image-codec-jpeg  →  JPEG files
 pixel-container     ↗
-dsp-dct             ↗  (2-D DCT/IDCT)
+dsp-dct             ↗  (2-D forward DCT)
 ```
 
 `image-codec-jpeg` depends only on:
 - `pixel-container` — for `PixelContainer` and `ImageCodec`
-- `dsp-dct` — for the 2-D forward and inverse DCT
+- `dsp-dct` — for the encoder's 2-D forward DCT (the decoder's inverse is
+  `src/idct.rs`, which does not allocate)
 
 ## Usage
 
@@ -124,3 +127,14 @@ libjpeg-turbo's own decode (`tests/reference.rs`).
 | any image, quality 100 | ±4 |
 | flat colour, quality 75+ | ±3 |
 | smooth gradient, quality 75+ | ±8 |
+
+## Testing
+
+```sh
+cargo test -p image-codec-jpeg
+cargo test -p image-codec-jpeg --release
+# a longer fuzz run; seeds are arguments, nothing reads the environment
+cargo test --release -p image-codec-jpeg --test explore -- --from 1000 --count 50
+```
+
+Exploit tests are named `cwe_<id>_...`.
