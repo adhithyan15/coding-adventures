@@ -44,6 +44,7 @@
 //! | JIT | execute (`jit-core`), and every call-free function (`main`, or a layout helper's digit functions) must really be JIT-compiled | never (cases whose ops the JIT refuses are not JIT cases) |
 //! | LLVM | compile + `clang` + execute | `clang` absent |
 //! | native | compile + link + execute (Linux host) | not Linux |
+//! | sim/llvm | compile for the pinned triple + execute on `llvm-ir-machine` | never (its `unmodelled` cells are an exact list) |
 //! | JVM | compile + `java` (verifier on) + execute | `java`/`javac` absent |
 //! | CLR, BEAM | compile to the artifact the column runs | never — their execution stays in CI's `lang_matrix` columns (no local `dotnet`/`erl`) |
 //!
@@ -2523,6 +2524,71 @@ fn run_llvm(module: IIRModule, case: &Case) -> Option<RunResult> {
     Some(run_process(Command::new(&exe)))
 }
 
+/// Cases `sim/llvm` cannot run yet (LANG110 §7.2 `unmodelled`). Never counted
+/// as a pass; the list is exact and only shrinks. Each calls a function whose
+/// last bit comes from the C library. Tracked by #23611.
+const SIM_LLVM_UNMODELLED: &[&str] =
+    &["f64_sin", "f64_cos", "f64_ln", "f64_exp", "f64_atan", "f64_tan", "f64_pow"];
+
+/// How many cases `sim/llvm` passes today.
+const SIM_LLVM_PASSES: usize = 129;
+
+/// The `sim/llvm` column (LANG110 SM03, SM03a): the text `clang` gets, for the
+/// one pinned triple, loaded, checked and interpreted by `llvm-ir-machine`.
+/// `Err` is an `unmodelled` cell. A load rejection, undefined behaviour or a
+/// limit is a failure.
+fn run_llvm_sim(module: IIRModule, case: &Case) -> Result<RunResult, String> {
+    use llvm_ir_machine::{load, Host, Limits, LoadError, Outcome, PINNED_TRIPLE};
+    let ll = lang_aot::compile_iir_to_llvm(module, "opconf", PINNED_TRIPLE)
+        .unwrap_or_else(|e| panic!("sim/llvm: case `{}` failed to compile: {e}", case.name));
+    let loaded = match load(&ll) {
+        Ok(loaded) => loaded,
+        Err(e @ LoadError::Unmodelled { .. }) => return Err(e.to_string()),
+        Err(e) => panic!("sim/llvm: case `{}` {e}", case.name),
+    };
+    let (mut input, mut stdout, mut stderr): (&[u8], Vec<u8>, Vec<u8>) = (b"", Vec::new(), Vec::new());
+    let report = loaded.run(
+        "main",
+        &[],
+        Host { stdin: &mut input, stdout: &mut stdout, stderr: &mut stderr },
+        Limits { steps: 50_000_000, memory: 256 << 20, frames: 10_000 },
+    );
+    match report.outcome {
+        // As a process: the low byte of `main`'s result is the exit status.
+        Outcome::Returned(status) if status & 0xFF == 0 => Ok(RunResult::Completed { stdout }),
+        Outcome::Returned(_) | Outcome::Trapped => Ok(RunResult::Trapped { stdout, kind: None }),
+        // The trap mechanism (SM19): `trap: <kind>` on stderr, then `abort`.
+        Outcome::Aborted => {
+            let text = String::from_utf8_lossy(&stderr);
+            let kind = text.split_whitespace().find(|w| w.starts_with("Trap.")).map(str::to_string);
+            Ok(RunResult::Trapped { stdout, kind })
+        }
+        Outcome::Unmodelled(what) => Err(what),
+        other => panic!("sim/llvm: case `{}` failed: {other:?} in {} line {}", case.name, report.function, report.line),
+    }
+}
+
+/// Every case LLVM declares it lowers runs on `sim/llvm`, and the cells that
+/// cannot are exactly the committed `unmodelled` list.
+#[test]
+fn the_sim_llvm_column_runs_every_lowered_case() {
+    let (mut passed, mut unmodelled) = (0usize, Vec::new());
+    for case in cases().iter().filter(|c| c.lowered_on(Backend::Llvm)) {
+        match run_llvm_sim(case.module(), case) {
+            Ok(result) => {
+                assert_outcome("sim/llvm", case, result);
+                passed += 1;
+            }
+            Err(why) => unmodelled.push((case.name, why)),
+        }
+    }
+    eprintln!("sim/llvm: {passed} pass, {} unmodelled: {unmodelled:#?}", unmodelled.len());
+    let names: Vec<&str> = unmodelled.iter().map(|u| u.0).collect();
+    assert_eq!(names, SIM_LLVM_UNMODELLED);
+    // Exact: a case that stops being lowered on LLVM must be noticed.
+    assert_eq!(passed, SIM_LLVM_PASSES);
+}
+
 fn java_ok() -> bool {
     ["java", "javac"]
         .iter()
@@ -2689,6 +2755,14 @@ fn execute_everywhere(case: &Case) -> Vec<&'static str> {
         if let Some(result) = run_llvm(case.module(), case) {
             assert_outcome("Llvm", case, result);
             ran.push("Llvm");
+        }
+    }
+    if case.lowered_on(Backend::Llvm) {
+        // `unmodelled` cells are accounted for by
+        // `the_sim_llvm_column_runs_every_lowered_case`, never pushed as ran.
+        if let Ok(result) = run_llvm_sim(case.module(), case) {
+            assert_outcome("sim/llvm", case, result);
+            ran.push("sim/llvm");
         }
     }
     if case.lowered_on(Backend::native_host()) {
