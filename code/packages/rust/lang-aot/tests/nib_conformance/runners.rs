@@ -1,4 +1,4 @@
-//! # The eight Nib backend runners
+//! # The nine Nib backend runners
 //!
 //! One function per backend column.  Each takes **Nib source text** and
 //! returns a [`RunOutcome`]: either the program's result, or a precise reason
@@ -30,6 +30,12 @@
 //! | CLR | `<<EXIT>>n<</EXIT>>` printed by the emitted `Run()` | full (`int32`) |
 //! | BEAM | `<<R>>n<</R>>` printed around `main()` | full |
 //! | VM, JIT | the `Value` `main` returns | full |
+//! | riscv32 | register `a0` when the flat image halts in `riscv-simulator` | 32 bits |
+//!
+//! `riscv32` is a **simulator** column (#23340): the image
+//! `compile_file_to_riscv32_bin` writes is loaded at address 0, unmodified,
+//! and run until it halts.  The simulators are what the JIT will be verified
+//! on, so a wrong value here is as serious as one on real hardware.
 //!
 //! By N11 the result `r` is 0 to 255, so an 8-bit channel loses nothing *if
 //! the backend is right*; a full-width channel additionally exposes a backend
@@ -50,7 +56,7 @@ use std::time::{Duration, Instant};
 
 use lang_aot::Language;
 
-/// The eight columns, in the order the ledger prints them.
+/// The nine columns, in the order the ledger prints them.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Hash)]
 pub enum Backend {
     Native,
@@ -61,10 +67,11 @@ pub enum Backend {
     Beam,
     Vm,
     Jit,
+    Riscv32,
 }
 
 impl Backend {
-    pub const ALL: [Backend; 8] = [
+    pub const ALL: [Backend; 9] = [
         Backend::Native,
         Backend::Llvm,
         Backend::Wasm,
@@ -73,6 +80,7 @@ impl Backend {
         Backend::Beam,
         Backend::Vm,
         Backend::Jit,
+        Backend::Riscv32,
     ];
 
     /// The name used in the ledger and the feature table.
@@ -86,6 +94,7 @@ impl Backend {
             Backend::Beam => "beam",
             Backend::Vm => "vm",
             Backend::Jit => "jit",
+            Backend::Riscv32 => "riscv32",
         }
     }
 }
@@ -175,7 +184,8 @@ fn dotnet_has_runtime_9() -> bool {
 /// Each answer is computed once per process.
 pub fn tool_missing(backend: Backend) -> Option<&'static str> {
     use std::sync::OnceLock;
-    static CACHE: [OnceLock<Option<&'static str>>; 8] = [
+    static CACHE: [OnceLock<Option<&'static str>>; 9] = [
+        OnceLock::new(),
         OnceLock::new(),
         OnceLock::new(),
         OnceLock::new(),
@@ -209,7 +219,7 @@ fn tool_missing_uncached(backend: Backend) -> Option<&'static str> {
             }
         }
         Backend::Llvm => (!on_path("clang")).then_some("clang"),
-        Backend::Wasm | Backend::Vm | Backend::Jit => None,
+        Backend::Wasm | Backend::Vm | Backend::Jit | Backend::Riscv32 => None,
         Backend::Jvm => (!on_path("java")).then_some("java"),
         Backend::Clr => {
             if !on_path("dotnet") {
@@ -426,6 +436,7 @@ pub fn run(backend: Backend, src: &str) -> Run {
         Backend::Beam => run_beam(&src),
         Backend::Vm => run_vm(&src),
         Backend::Jit => run_jit(&src),
+        Backend::Riscv32 => run_riscv32(&src),
     });
     match r {
         Ok(run) => run,
@@ -938,4 +949,73 @@ fn run_jit(src: &str) -> Run {
             jit: Some(info),
         },
     }
+}
+
+// ---------------------------------------------------------------------------
+// riscv32 (flat image on the in-repo simulator)
+// ---------------------------------------------------------------------------
+
+/// RAM of the machine `riscv-backend`'s entry stub assumes: it sets `sp` to
+/// this address.
+const RISCV32_MEMORY: usize = 64 * 1024;
+
+/// Stack room a program is given below that address.  An image too large to
+/// leave it (the generated operator bundles) runs on a bigger machine, whose
+/// loader sets `sp` itself, as the stub allows.
+const RISCV32_STACK_ROOM: usize = 16 * 1024;
+
+/// RAM of that bigger machine.
+const RISCV32_BIG_MEMORY: usize = 4 * 1024 * 1024;
+
+/// Instructions a corpus program may execute before the cell is called a
+/// non-halt.  The longest legitimate row,
+/// `spec-n16-a-finishing-program-needs-far-fewer-than-ten-million-steps-01`,
+/// is 65,025 turns of a nested loop: the oracle finishes it within its
+/// 10,000,000 fuel, and as RV32I it takes 3,659,051 instructions.
+pub const RISCV32_STEP_BUDGET: usize = 20_000_000;
+
+fn run_riscv32(src: &str) -> Run {
+    // The frontend first, so a refusal or a panic is named like every other
+    // column's.
+    if let Err(f) = frontend(src) {
+        return Run::of(frontend_outcome(f));
+    }
+    let fail = |stage, message: String| Run::of(RunOutcome::CompileError { stage, message });
+    let dir = match tempfile::tempdir() {
+        Ok(d) => d,
+        Err(e) => return fail("riscv32-emit", e.to_string()),
+    };
+    let (source, image) = (dir.path().join("main.nib"), dir.path().join("main.bin"));
+    if let Err(e) = std::fs::write(&source, src) {
+        return fail("riscv32-emit", e.to_string());
+    }
+    // The production entry point, exactly as `lang-aot --emit=riscv32` calls it.
+    if let Err(e) = lang_aot::compile_file_to_riscv32_bin(&source, &image, Language::Nib) {
+        return fail("riscv32-emit", first_line(&e.to_string()));
+    }
+    let bytes = match std::fs::read(&image) {
+        Ok(b) => b,
+        Err(e) => return fail("riscv32-emit", e.to_string()),
+    };
+    let fits = bytes.len() + RISCV32_STACK_ROOM <= RISCV32_MEMORY;
+    let memory = if fits { RISCV32_MEMORY } else { RISCV32_BIG_MEMORY };
+    if bytes.len() + RISCV32_STACK_ROOM > memory {
+        return fail("riscv32-load", "image is larger than the simulated RAM".to_string());
+    }
+    let mut sim = riscv_simulator::RiscVSimulator::new(memory);
+    sim.load_program(&bytes);
+    if !fits {
+        sim.regs.write(2, (memory - 16) as u32);
+    }
+    let result = sim.run_loaded_with_limit(RISCV32_STEP_BUDGET);
+    Run::of(if let Some(status) = sim.exit_code {
+        // The exit service is how the image reports a fault (status 2 is the
+        // memory-bounds and stack guard); `a0` is then not a result.
+        RunOutcome::Crash { stage: "riscv32-run", message: format!("exit service, status {status}") }
+    } else if result.halted {
+        // `a0` is read unmasked: a `u8` that was left holding 300 must show.
+        RunOutcome::Value(i64::from(sim.regs.read(riscv_encoder::A0 as usize) as i32))
+    } else {
+        RunOutcome::Crash { stage: "riscv32-run", message: format!("did not halt within {} steps", result.steps) }
+    })
 }

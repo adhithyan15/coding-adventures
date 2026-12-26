@@ -9640,6 +9640,7 @@ dependencies = [
  "python-iir-compiler",
  "riscv-backend",
  "riscv-encoder",
+ "riscv-simulator",
  "ruby-iir-compiler",
  "serde_json",
  "sparc-v8-backend",
