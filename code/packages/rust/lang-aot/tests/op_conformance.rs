@@ -2525,10 +2525,17 @@ fn run_llvm(module: IIRModule, case: &Case) -> Option<RunResult> {
 }
 
 /// Cases `sim/llvm` cannot run yet (LANG110 §7.2 `unmodelled`). Never counted
-/// as a pass; the list is exact and only shrinks. Each calls a function whose
-/// last bit comes from the C library. Tracked by #23611.
-const SIM_LLVM_UNMODELLED: &[&str] =
-    &["f64_sin", "f64_cos", "f64_ln", "f64_exp", "f64_atan", "f64_tan", "f64_pow"];
+/// as a pass; the list is exact, reason included, and only shrinks. Each calls
+/// a function whose last bit comes from the C library. Tracked by #23611.
+const SIM_LLVM_UNMODELLED: &[(&str, &str)] = &[
+    ("f64_sin", "external function @llvm.sin.f64"),
+    ("f64_cos", "external function @llvm.cos.f64"),
+    ("f64_ln", "external function @llvm.log.f64"),
+    ("f64_exp", "external function @llvm.exp.f64"),
+    ("f64_atan", "external function @atan"),
+    ("f64_tan", "external function @tan"),
+    ("f64_pow", "external function @pow"),
+];
 
 /// How many cases `sim/llvm` passes today.
 const SIM_LLVM_PASSES: usize = 129;
@@ -2543,7 +2550,8 @@ fn run_llvm_sim(module: IIRModule, case: &Case) -> Result<RunResult, String> {
         .unwrap_or_else(|e| panic!("sim/llvm: case `{}` failed to compile: {e}", case.name));
     let loaded = match load(&ll) {
         Ok(loaded) => loaded,
-        Err(e @ LoadError::Unmodelled { .. }) => return Err(e.to_string()),
+        // The reason without its line number, which the exact list pins.
+        Err(LoadError::Unmodelled { what, .. }) => return Err(what),
         Err(e) => panic!("sim/llvm: case `{}` {e}", case.name),
     };
     let (mut input, mut stdout, mut stderr): (&[u8], Vec<u8>, Vec<u8>) = (b"", Vec::new(), Vec::new());
@@ -2583,8 +2591,8 @@ fn the_sim_llvm_column_runs_every_lowered_case() {
         }
     }
     eprintln!("sim/llvm: {passed} pass, {} unmodelled: {unmodelled:#?}", unmodelled.len());
-    let names: Vec<&str> = unmodelled.iter().map(|u| u.0).collect();
-    assert_eq!(names, SIM_LLVM_UNMODELLED);
+    let got: Vec<(&str, &str)> = unmodelled.iter().map(|(name, why)| (*name, why.as_str())).collect();
+    assert_eq!(got, SIM_LLVM_UNMODELLED);
     // Exact: a case that stops being lowered on LLVM must be noticed.
     assert_eq!(passed, SIM_LLVM_PASSES);
 }
