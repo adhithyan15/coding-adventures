@@ -398,12 +398,12 @@ impl<D: StreamDialect, V: ValidatorFactory> Fixture<D, V> {
         for (reply, want) in &self.replies {
             let got = self.reports(reply, 1)?;
             ensure(
-                got.len() == 1 && got[0].verdict == *want,
+                matches!(got.as_slice(), [report] if report.verdict == *want),
                 Check::Verdict,
                 "a sample reply means something else",
             )?;
             ensure(
-                got[0].model != ModelMatch::Other,
+                got.iter().all(|report| report.model != ModelMatch::Other),
                 Check::Model,
                 "the expected model is refused",
             )?;

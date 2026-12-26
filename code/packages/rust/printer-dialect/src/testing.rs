@@ -82,7 +82,11 @@ impl<E: JobEncoder> JobEncoder for FaultyEncoder<E> {
         let mut emit = self.inner.next(job, out)?;
         if let Emit::Bytes { len, .. } = &mut emit {
             match effect {
-                Some(DialectEffect::Corrupt { at }) if *len > 0 => out[at % *len] ^= 0x01,
+                Some(DialectEffect::Corrupt { at }) => {
+                    for byte in out[..*len].iter_mut().skip(at % (*len).max(1)).take(1) {
+                        *byte ^= 0x01;
+                    }
+                }
                 Some(DialectEffect::Truncate) => *len = len.saturating_sub(1),
                 _ => {}
             }
