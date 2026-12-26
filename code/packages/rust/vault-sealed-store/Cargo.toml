@@ -13,5 +13,10 @@ coding_adventures_csprng = { path = "../csprng" }
 coding_adventures_zeroize = { path = "../zeroize" }
 coding_adventures_ct_compare = { path = "../ct-compare" }
 
+# Unix only: `geteuid` and no-follow opens for the freshness anchor's
+# ownership checks. This crate forbids `unsafe`, so they come wrapped.
+[target.'cfg(unix)'.dependencies]
+chief-of-staff-daemon-secret-file = { path = "../chief-of-staff-daemon-secret-file" }
+
 [dev-dependencies]
 coding_adventures_vault_key_custody = { path = "../vault-key-custody" }

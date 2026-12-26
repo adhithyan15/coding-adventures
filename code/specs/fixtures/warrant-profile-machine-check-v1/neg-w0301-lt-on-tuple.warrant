@@ -1,0 +1,6 @@
+-- expect: W0301
+-- row: VER04y 3.4 <= on a tuple
+-- phase: check
+-- message: TypeMismatch { expected: "Comparable types, got (Bits<4>, Bool)", actual: "(Bits<4>, Bool)" }
+warrant t v1 profile hardware
+  model f(a: (Bits<4>, Bool), b: (Bits<4>, Bool)) -> Bool = a <= b

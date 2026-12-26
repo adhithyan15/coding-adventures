@@ -42,7 +42,7 @@ import { fileURLToPath } from "node:url";
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import { Parser } from "@coding-adventures/cli-builder";
+import { Parser } from "./unix-parser.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.

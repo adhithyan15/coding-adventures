@@ -88,16 +88,22 @@
 %     CsOH (caesium hydroxide, added this cycle)
 %     Sr(OH)2 (strontium hydroxide, added this cycle)
 %
-% An ADJ `table` carries ONE provenance envelope, so the `source`/`locator`/
-% `trust` below hold that single source's table caption plus two representative
-% verbatim entries (one acid, one base); every other row's verbatim name is
-% listed above, so each substance→class pair remains independently checkable.
-% LibreTexts is a SECONDARY teaching reference (a college/intro course text, not
-% a primary standards body), so `trust consensus` — the honest tier for a
-% teaching summary, per the standard-library trust convention.
+% An ADJ `table` has one envelope `source`; further sentences belong in `cites`
+% clauses, and a row may carry its own `{ … }` block (ADJ-TABLES RS-5e). Here,
+% the `source`/`locator`/`trust` below hold that single source's table caption
+% plus two representative verbatim entries (one acid, one base); every other
+% row's verbatim name is listed above, so each substance→class pair remains
+% independently checkable. LibreTexts is a SECONDARY teaching reference (a
+% college/intro course text, not a primary standards body), so `trust
+% consensus` — the honest tier for a teaching summary, per the standard-library
+% trust convention.
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts, feedback_no_byte_arithmetic_for_llm.)
 % ============================================================================
+% CITATIONS (#14070). This note supersedes what the header above says the
+% envelope holds. The `source` and `cites` below are the page's own sentences
+% about which acids and which bases its table lists. They do not name the
+% substances: the names are in the table's cells, transcribed above.
 
 table acid_or_base {
     columns substance, classification
@@ -119,7 +125,8 @@ table acid_or_base {
     row (barium_hydroxide, base)
     row (magnesium_hydroxide, base)
 
-    source "Table 14.7.1: Strong Acids and Bases — Acids: HCl (hydrochloric acid) … H2SO4 (sulfuric acid); Bases: NaOH (sodium hydroxide) … Mg(OH)2 (magnesium hydroxide). All strong bases are OH– compounds."
+    source "As it turns out, there are very few strong acids, which are given in Table \(\PageIndex{1}\). If an acid is not listed here, it is a weak acid."
+    cites "There are very few strong bases (Table \(\PageIndex{1}\)); any base not listed is a weak base. All strong bases are OH– compounds." locator "https://chem.libretexts.org/Bookshelves/Introductory_Chemistry/Introductory_Chemistry_(LibreTexts)/14:_Acids_and_Bases/14.07:_Strong_and_Weak_Acids_and_Bases"
     locator "https://chem.libretexts.org/Bookshelves/Introductory_Chemistry/Introductory_Chemistry_(LibreTexts)/14:_Acids_and_Bases/14.07:_Strong_and_Weak_Acids_and_Bases"
     trust consensus
 }

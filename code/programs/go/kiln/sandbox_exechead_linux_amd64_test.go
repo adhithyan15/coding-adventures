@@ -36,6 +36,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
@@ -246,11 +247,27 @@ func TestSandboxExecHeadPollerAndSettleRaceWritesOneLine(t *testing.T) {
 	f := newSandboxFixture(t)
 	var loop strings.Builder
 	for i := 0; i < 25; i++ {
-		loop.WriteString(` sh -c 'exec {tmp}/a ` + execHeadProbeCommand + ` chain {tmp}/b';`)
+		round := strconv.Itoa(i)
+		loop.WriteString(` sh -c 'exec {tmp}/a ` + execHeadProbeCommand + ` chain-completion {tmp}/b {tmp}/completion-` + round + ` ` + round + `';`)
 	}
 	// Each child: a (pinned, its poller racing) then, in place, b (the same
 	// thread's next notification, which settles a if the poller has not).
-	r := f.ehScript(t, `cp {bin} {tmp}/a && cp /bin/true {tmp}/b;`+loop.String()+` true`, ehOpt{})
+	// b waits for its emitted record instead of racing /bin/true's immediate
+	// exit against the final image recheck. No production observation changes.
+	released := 0
+	r := f.ehScript(t, `cp {bin} {tmp}/a && cp {bin} {tmp}/b;`+loop.String()+` true`, ehOpt{afterLine: func(line exechead.Line) error {
+		if line.Path != f.tmp+"/b" {
+			return nil
+		}
+		if released >= 25 {
+			return fmt.Errorf("extra b record")
+		}
+		if err := completeExecHeadFixture(line, f.tmp+"/b", f.tmp+"/completion-"+strconv.Itoa(released)); err != nil {
+			return err
+		}
+		released++
+		return nil
+	}})
 	r.clean()
 	as, bs := r.byPath(f.tmp+"/a"), r.byPath(f.tmp+"/b")
 	if len(as) != 25 || len(bs) != 25 {
@@ -274,6 +291,16 @@ func TestSandboxExecHeadPollerAndSettleRaceWritesOneLine(t *testing.T) {
 		if n != 1 {
 			t.Errorf("process %d has %d lines for a", tgid, n)
 		}
+	}
+	host, err := os.ReadFile(r.bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.exit != 0 || released != 25 {
+		t.Fatalf("exit %d, released %d children", r.exit, released)
+	}
+	if err := checkExecHeadCompletion(as, bs, r.printed("completion-ready"), r.printed("completion-done"), host[:min(len(host), exechead.HeadLimit)], 25); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -341,8 +368,8 @@ func TestSandboxExecHeadSignalInterrupted(t *testing.T) {
 	f := newSandboxFixture(t)
 	// The processor is slow (300 ms per item), so the first notification of the
 	// probe's exec is still unanswered when a signal interrupts it: the kernel
-	// restarts the call (ERESTARTNOINTR) with a NEW notification.  The old one is
-	// no longer valid, is dropped and leaves no line.
+	// restarts the call (ERESTARTSYS; KILN04 D52) with a NEW notification.  The
+	// old one is no longer valid, is dropped and leaves no line.
 	r := f.ehScript(t, `{bin} `+execHeadProbeCommand+` signal`, ehOpt{timing: exechead.Timing{ProcessDelay: 300 * time.Millisecond}})
 	r.clean()
 	if n := len(r.byPath("/nonexistent/sig")); n != 1 {
@@ -351,10 +378,12 @@ func TestSandboxExecHeadSignalInterrupted(t *testing.T) {
 	r.none(exechead.StatusTainted)
 	if r.file.Header.WaitKillable {
 		// SECCOMP_FILTER_FLAG_WAIT_KILLABLE_RECV (Linux 5.19): a signal cannot
-		// interrupt an unanswered notification at all, so there is no restart and
-		// nothing to drop.  The restart path (ERESTARTNOINTR, a second notification,
-		// the first no longer valid) exists only on a kernel that refuses the flag;
-		// it is exercised there, and this branch pins that the flag removes it.
+		// interrupt a notification the supervisor has RECEIVED, so nothing is
+		// dropped.  The drop path (ERESTARTSYS, a second notification, the first
+		// no longer valid) exists only on a kernel that refuses the flag; it is
+		// exercised there, and this branch pins that the flag removes it.  (A
+		// signal BEFORE the receive still restarts the call, but the supervisor
+		// never saw that notification: KILN04 D52.)
 		if r.res.Dropped != 0 {
 			t.Errorf("a killable listener dropped %d notifications", r.res.Dropped)
 		}
@@ -614,36 +643,46 @@ func TestSandboxExecHeadRenameByAnotherProcessNeverFalselyConfirms(t *testing.T)
 }
 
 func TestSandboxExecHeadThreadSwapNeverFalselyConfirms(t *testing.T) {
-	f := newSandboxFixture(t)
-	var loop strings.Builder
-	for i := 0; i < 30; i++ {
-		loop.WriteString(` {bin} ` + execHeadProbeCommand + ` race {tmp}/ra {tmp}/rb;`)
-	}
 	// Each child execs a path whose last byte another thread flips between ra and
 	// rb, so the kernel may run a file other than the one the supervisor pinned.
-	// Whatever happens, a `confirmed` line must name the file that really ran:
-	// the step prints the inode of /proc/self/exe after each exec.
-	r := f.ehScript(t, `cp {bin} {tmp}/ra && cp {bin} {tmp}/rb;`+loop.String()+` true`, ehOpt{})
-	r.clean()
-	inos := r.printed("ino")
-	var raced []exechead.Line
-	for _, l := range r.file.Lines {
-		if l.Path == f.tmp+"/ra" || l.Path == f.tmp+"/rb" {
-			raced = append(raced, l)
+	// Whatever happens, every exec that ran has exactly one line, and a
+	// `confirmed` line names the file that really ran: the new image prints the
+	// inode of /proc/self/exe.  judgeThreadSwap holds the rules.
+	//
+	// strace can die half way through (its PTRACE_LISTEN race).  Such a run is
+	// judged like any other, and only then is the step run again from a fresh
+	// fixture, so that all the tries are judged too.
+	const tries = 30
+	for attempt := 1; ; attempt++ {
+		f := newSandboxFixture(t)
+		var loop strings.Builder
+		for k := 0; k < tries; k++ {
+			loop.WriteString(` {bin} ` + execHeadProbeCommand + ` race {tmp}/ra {tmp}/rb ` + strconv.Itoa(k) + `;`)
 		}
-	}
-	if len(raced) != 30 || len(inos) != 30 {
-		t.Fatalf("%d lines for the raced exec and %d reports, want 30 each", len(raced), len(inos))
-	}
-	counts := map[exechead.Status]int{}
-	for i, l := range raced {
-		counts[l.Status]++
-		if l.Status != exechead.StatusConfirmed {
-			continue
+		r := f.ehScript(t, `cp {bin} {tmp}/ra && cp {bin} {tmp}/rb;`+loop.String()+` true`, ehOpt{})
+		r.clean()
+		cut := stracePtraceListenRace(r.exit, []byte(r.straceStderr))
+		run := threadSwapRun{tries: tries, probe: r.bin, a: f.tmp + "/ra", b: f.tmp + "/rb", stdout: r.stdout, lines: r.file.Lines,
+			notified: r.res.Notified, dropped: r.res.Dropped, waitKillable: r.file.Header.WaitKillable, cutShort: cut}
+		if problems := judgeThreadSwap(run); len(problems) != 0 {
+			t.Fatalf("attempt %d (strace died: %t):\n%s", attempt, cut, strings.Join(problems, "\n"))
 		}
-		if got := strconv.FormatUint(l.Ino, 10); got != inos[i] {
-			t.Errorf("exec %d: confirmed as inode %s, but the process that ran is inode %s", i, got, inos[i])
+		counts := map[exechead.Status]int{}
+		for _, l := range r.file.Lines {
+			if l.Path == run.a || l.Path == run.b {
+				counts[l.Status]++
+			}
 		}
+		t.Logf("statuses of the raced execs: %v", counts)
+		switch {
+		case !cut && r.exit == 0 && r.straceStderr == "":
+			return
+		case !cut:
+			t.Fatalf("the step exited %d; strace stderr, which must be empty: %q", r.exit, r.straceStderr)
+		case !straceShouldRetry(attempt, true):
+			t.Fatalf("strace hit its PTRACE_LISTEN race on all %d attempts", attempt)
+		}
+		t.Logf("strace hit its PTRACE_LISTEN race (attempt %d of %d): what it left is sound; running the step again for all %d tries",
+			attempt, stracePtraceListenAttempts, tries)
 	}
-	t.Logf("statuses of the 30 raced execs: %v", counts)
 }

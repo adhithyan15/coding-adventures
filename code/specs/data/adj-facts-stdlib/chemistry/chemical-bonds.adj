@@ -75,13 +75,15 @@
 %      about 0.1 to 10 kJ/mole." (the page labels this "Secondary (van der
 %      WAALS) bonding".)
 %
-% An ADJ `table` carries ONE provenance envelope, so the `source`/`locator`/
-% `trust` below hold the single strongest span: the sentence that fixes the
-% first row (ionic → transfer). Every OTHER row's per-fact source and verbatim
-% span is listed above, so each token remains independently checkable.
-% LibreTexts is a SECONDARY teaching reference (a college course text, not a
-% primary standards body), so `trust consensus` — the honest tier for a
-% teaching summary, per the standard-library trust convention.
+% An ADJ `table` has one envelope `source`; further sentences belong in `cites`
+% clauses, and a row may carry its own `{ … }` block (ADJ-TABLES RS-5e). Here,
+% the `source`/`locator`/`trust` below hold the single strongest span: the
+% sentence that fixes the first row (ionic → transfer). Every OTHER row's
+% per-fact source and verbatim span is listed above, so each token remains
+% independently checkable. LibreTexts is a SECONDARY teaching reference (a
+% college course text, not a primary standards body), so `trust consensus` —
+% the honest tier for a teaching summary, per the standard-library trust
+% convention.
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts, feedback_no_byte_arithmetic_for_llm.)
 % ============================================================================

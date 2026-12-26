@@ -14,6 +14,12 @@ file. The binding validator constrains the document to
 `code/specs/<package>.warrant` and the output to one `.rs` file directly under
 `code/packages/rust/<package>/tests/generated/`.
 
+Amendment (contracts, VER37 D18): the tests also read every contract
+`code/specs/contracts/<c>/<c>.warrant`, the binding validator also accepts a
+package's own contract, and the build tool hashes every `.warrant` under
+`code/specs/contracts/`. Under that directory a misnamed, nested or symlinked
+document is refused.
+
 The package's current explicit repository-input list includes only a small
 subset of those files. Its four registered Warrant grammar/profile/vector
 trees are separately classified and hashed through the existing typed-tree

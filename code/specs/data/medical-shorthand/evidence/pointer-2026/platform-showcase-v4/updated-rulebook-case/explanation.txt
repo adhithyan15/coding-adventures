@@ -1,0 +1,16 @@
+Argument for finding(Subject, Predicate, Value, Polarity, Certainty, Time):
+  premise finding(mother, condition, hepatic_severe, denied, certain, current)  [source "local medical note" trust inferred quote "Mother's current condition: Hepatic severe (denied)" @0]
+  premise finding(patient, condition, pneumonia, denied, certain, historical)  [source "local medical note" trust inferred quote "Patient did not have pneumonia historically." @52]
+  premise finding(patient, condition, qt_prolongation, denied, certain, current)  [source "local medical note" trust inferred quote "Patient currently does not exhibit QT prolongation." @97]
+Argument for asked(Subject, Predicate, Value, Time):
+  abstained: no grounded chain derives this
+Argument for uninterpreted(Fragment):
+  abstained: no grounded chain derives this
+Argument for needs_clarification(Subject, Predicate, Value, Polarity, Time):
+  abstained: no grounded chain derives this
+Argument for open_question(Subject, Predicate, Value, Time):
+  abstained: no grounded chain derives this
+Argument for needs_review(Fragment):
+  abstained: no grounded chain derives this
+Argument for hepatorenal__dose_review(Drug):
+  abstained: no grounded chain derives this

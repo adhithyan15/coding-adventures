@@ -76,7 +76,8 @@ tests/
 ├── test_protocol.py    # SIM00 compliance
 ├── test_instructions.py # per-instruction tests
 ├── test_programs.py    # end-to-end programs
-└── test_coverage.py    # edge cases and flag arithmetic
+├── test_coverage.py    # edge cases and flag arithmetic
+└── run_tests.py        # TAP v14 runner (coding_adventures_test_bootstrap)
 ```
 
 ## How it fits in the stack

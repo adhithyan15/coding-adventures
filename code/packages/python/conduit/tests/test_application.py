@@ -1,5 +1,11 @@
 """Tests for Conduit application DSL — route registration, filters, settings."""
 
+from coding_adventures_test_bootstrap import (
+    Suite,
+    register_namespace,
+    run_main,
+)
+
 from coding_adventures.conduit.application import Conduit, _flask_to_rust_pattern
 
 # ── Pattern conversion ───────────────────────────────────────────────────────
@@ -233,3 +239,14 @@ class TestConduitInitialState:
 
     def test_no_error_handler(self) -> None:
         assert Conduit().error_handler_fn is None
+
+
+def register_tests(suite: Suite) -> None:
+    """Register every test of this module into ``suite``."""
+    register_namespace(suite, "conduit/test_application", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))
