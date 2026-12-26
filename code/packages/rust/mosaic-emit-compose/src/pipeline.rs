@@ -12,12 +12,66 @@ use mosstyle_compiler::{StyleDef, StyleProp};
 /// Errors the Compose pipeline emitter can return.
 #[derive(Debug)]
 pub enum PipelineEmitError {
+    /// The layout is for a different component than the interface (UI23 §6
+    /// rule L2). Both names are already escaped and cut by
+    /// [`moslayout_compiler::echo_component_name`].
+    ComponentNameMismatch {
+        mosmodel: String,
+        moslayout: String,
+    },
     UnknownPrimitive(String),
     UnsafeSlotName(String),
     UnsafeEmitName(String),
     UnsupportedHostLink(String),
     UnsupportedHostDialog(String),
     InvalidTypography(String),
+}
+
+#[cfg(test)]
+mod component_name_mismatch_tests {
+    use super::*;
+
+    fn emit(interface: &str, layout: &str) -> Result<PipelineEmitResult, PipelineEmitError> {
+        let mut component = mosmodel_compiler::compile("component Card { }")
+            .expect("interface compiles")
+            .component;
+        let mut def = moslayout_compiler::compile("layout Card { Box { } }", None)
+            .expect("layout compiles")
+            .def;
+        component.component = interface.to_string();
+        def.component_name = layout.to_string();
+        let style = StyleDef {
+            component_name: "Card".to_string(),
+            parts: Vec::new(),
+        };
+        from_pipeline(&component, &def, &style)
+    }
+
+    #[test]
+    fn a_layout_for_another_component_is_refused() {
+        // The control: the same triple with the right name compiles.
+        assert!(emit("Card", "Card").is_ok());
+
+        let error = emit("Card", "Other").expect_err("mismatch must be refused");
+        assert_eq!(
+            error.to_string(),
+            "component name mismatch: mosmodel says 'Card', moslayout says 'Other'"
+        );
+    }
+
+    /// The mismatch is reported first, so a hostile name on either side never
+    /// reaches the identifier check, whose message is not this one.
+    #[test]
+    fn the_mismatch_is_reported_before_any_other_fault() {
+        for (interface, layout) in [("Ca rd\n", "Card"), ("Card", "Ca rd\n")] {
+            let message = emit(interface, layout).expect_err("refused").to_string();
+            assert!(
+                message.starts_with("component name mismatch: "),
+                "{message}"
+            );
+            assert!(!message.contains('\n'), "{message:?}");
+        }
+    }
 }
 
 #[cfg(test)]
@@ -67,6 +121,13 @@ mod letter_spacing_tests {
 impl std::fmt::Display for PipelineEmitError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::ComponentNameMismatch {
+                mosmodel,
+                moslayout,
+            } => write!(
+                f,
+                "component name mismatch: mosmodel says '{mosmodel}', moslayout says '{moslayout}'"
+            ),
             Self::InvalidTypography(reason) => write!(f, "invalid Compose typography: {reason}"),
             Self::UnknownPrimitive(t) => write!(
                 f,
@@ -167,6 +228,15 @@ fn emit_component(
     style: &StyleDef,
     variant: Option<&str>,
 ) -> Result<PipelineEmitResult, PipelineEmitError> {
+    // UI23 §6 rule L2: a layout written for another component is refused
+    // before anything else looks at it. A misspelt or copy-pasted
+    // `layout Name` must never compile against this interface (#23592).
+    if component.component != layout.component_name {
+        return Err(PipelineEmitError::ComponentNameMismatch {
+            mosmodel: moslayout_compiler::echo_component_name(&component.component),
+            moslayout: moslayout_compiler::echo_component_name(&layout.component_name),
+        });
+    }
     // #15464 -- `$` inside an Expr string literal is Kotlin interpolation.
     let layout = &layout_with_escaped_expr_strings(layout);
     validate_typography(&layout.root)?;

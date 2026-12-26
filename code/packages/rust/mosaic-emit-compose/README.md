@@ -82,6 +82,20 @@ dialog and tooltip overlays, and native Compose Desktop drag/drop. Unsupported
 primitives still return a clear `UnknownPrimitive` error instead of silently
 disappearing.
 
+## Refusing another component's layout
+
+The layout's component name must be exactly the interface's. A `layout Other`
+paired with `component Card` emits nothing and returns
+`PipelineEmitError::ComponentNameMismatch` (UI23 §6 rule L2), before any other
+check:
+
+```text
+component name mismatch: mosmodel says 'Card', moslayout says 'Other'
+```
+
+Every backend does this; `mosaic-compile/tests/emitter_name_mismatch.rs` holds
+them all to it.
+
 ## Style handling
 
 MSL part styles lower into native `Modifier` chains and inherited Compose text
