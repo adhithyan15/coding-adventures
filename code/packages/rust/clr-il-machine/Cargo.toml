@@ -1,0 +1,9 @@
+[package]
+name = "clr-il-machine"
+version = "0.1.0"
+edition = "2021"
+description = "Strict in-repo machine for the textual CIL (.il) that the CLR back end ships: loader, verifier, interpreter (LANG110)"
+
+# Deliberately empty (LANG110 SM20): the machine shares no code with the back
+# end it checks.
+[dependencies]

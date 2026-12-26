@@ -147,6 +147,7 @@ members = [
     "cli-builder",
     "clock",
     "collision2d",
+    "clr-il-machine",
     "clr-simulator",
     "c-bridge",
     "codabar",
