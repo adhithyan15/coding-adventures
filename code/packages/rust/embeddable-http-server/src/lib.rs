@@ -482,7 +482,6 @@ fn is_unambiguous(head: &[u8]) -> bool {
     let Some(body) = head.strip_suffix(b"\r\n\r\n") else {
         return false;
     };
-    let token = |b: &u8| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(b);
     let mut lines = Vec::new();
     let mut rest = body;
     while let Some(i) = rest.windows(2).position(|w| w == b"\r\n") {
@@ -506,7 +505,7 @@ fn is_unambiguous(head: &[u8]) -> bool {
         && lines.iter().skip(1).all(|line| {
             line.iter()
                 .position(|&b| b == b':')
-                .is_some_and(|i| i > 0 && line[..i].iter().all(token))
+                .is_some_and(|i| i > 0 && line[..i].iter().all(is_token_byte))
         })
 }
 
@@ -974,7 +973,20 @@ impl MailboxHttpServer {
 
 /// The bytes of a response, for replies sent below the request handler (see
 /// [`ConnectionPolicy`]).
+///
+/// A response that would break the framing (a header name that is not a token,
+/// or a CR, LF or NUL in a value or the reason) is replaced, whole, by a bare
+/// 500: header values often come from a request, a redirect target for one.
 pub fn serialize_response(response: &HttpResponse) -> Vec<u8> {
+    if !stays_in_its_lines(response) {
+        let close = if response.close {
+            "Connection: close\r\n"
+        } else {
+            ""
+        };
+        return format!("HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\n{close}\r\n")
+            .into_bytes();
+    }
     let mut output = Vec::new();
     let reason = if response.reason.is_empty() {
         default_reason(response.status)
@@ -1008,6 +1020,23 @@ pub fn serialize_response(response: &HttpResponse) -> Vec<u8> {
     output.extend_from_slice(b"\r\n");
     output.extend_from_slice(&response.body);
     output
+}
+
+/// Whether a byte may be part of a token (RFC 9110 section 5.6.2), which a
+/// header name is.
+fn is_token_byte(b: &u8) -> bool {
+    b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(b)
+}
+
+/// Whether everything written into the head stays where it was put.
+fn stays_in_its_lines(response: &HttpResponse) -> bool {
+    let one_line = |text: &str| !text.bytes().any(|b| matches!(b, b'\r' | b'\n' | 0));
+    one_line(&response.reason)
+        && response.headers.iter().all(|header| {
+            !header.name.is_empty()
+                && header.name.as_bytes().iter().all(is_token_byte)
+                && one_line(&header.value)
+        })
 }
 
 fn error_response(error: HttpServerError) -> HttpResponse {
@@ -1088,6 +1117,34 @@ mod tests {
         assert!(text.starts_with("HTTP/1.1 200 OK\r\n"));
         assert!(text.contains("Content-Length: 5\r\n"));
         assert!(text.ends_with("\r\n\r\nhello"));
+    }
+
+    #[test]
+    fn a_response_that_would_break_the_framing_is_not_sent() {
+        let bad = [
+            HttpResponse::ok("secret").with_header("X-A", "a\r\nX-B: b"),
+            HttpResponse::ok("secret").with_header("X-A", "a\nX-B: b"),
+            HttpResponse::ok("secret").with_header("X-A", "a\0"),
+            HttpResponse::ok("secret").with_header("X A", "a"),
+            HttpResponse::ok("secret").with_header("X-A:", "a"),
+            HttpResponse::ok("secret").with_header("", "a"),
+            HttpResponse::ok("secret").with_header("X-A\r\nX-B", "a"),
+            HttpResponse {
+                reason: "OK\r\nX-B: b".into(),
+                ..HttpResponse::new(200, "secret")
+            },
+        ];
+        for response in bad {
+            let text = String::from_utf8(serialize_response(&response)).expect("utf8");
+            assert_eq!(
+                text,
+                "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\n\r\n"
+            );
+        }
+        let closing = HttpResponse::ok("secret").with_header("X-A", "\r").close();
+        assert!(serialize_response(&closing).ends_with(b"Connection: close\r\n\r\n"));
+        let fine = HttpResponse::ok("").with_header("X-Tab.ok!", "a\tb caf\u{e9}");
+        assert!(serialize_response(&fine).starts_with(b"HTTP/1.1 200 OK\r\n"));
     }
 
     #[test]

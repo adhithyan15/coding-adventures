@@ -978,4 +978,26 @@ mod policy_tests {
         stop.stop();
         thread.join().expect("server");
     }
+
+    /// A redirect target often comes from the request. A line ending in it
+    /// must not become a header, or a second response.
+    #[test]
+    fn a_line_ending_in_a_redirect_target_sends_nothing_of_it() {
+        let mut app = Application::new();
+        app.get("/go", |_| {
+            redirect("/next\r\nSet-Cookie: stolen=1\r\n\r\n<html>", 302)
+        });
+        let options = HttpServerOptions::default();
+        let mut server =
+            Server::bind_with_policy("127.0.0.1", 0, options, HttpPolicy::default(), app)
+                .expect("bind");
+        let address = server.local_addr();
+        let stop = server.stop_handle();
+        let thread = std::thread::spawn(move || server.serve().expect("serve"));
+        let reply = ask(address, "GET /go HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n");
+        stop.stop();
+        thread.join().expect("server");
+        assert!(reply.starts_with("HTTP/1.1 500 "), "{reply}");
+        assert!(!reply.contains("Set-Cookie") && !reply.contains("<html>"), "{reply}");
+    }
 }
