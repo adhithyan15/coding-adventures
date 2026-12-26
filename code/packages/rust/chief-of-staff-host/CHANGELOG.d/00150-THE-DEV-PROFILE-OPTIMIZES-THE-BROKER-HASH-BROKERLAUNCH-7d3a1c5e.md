@@ -1,0 +1,1 @@
+- Added a test that the workspace dev profile optimizes SHA-256 and zeroize. The broker launch hashes the broker binary inside the host bootstrap timeout, and unoptimized that could use all of it, failing `level_one_host.rs` with `BrokerLaunch`.

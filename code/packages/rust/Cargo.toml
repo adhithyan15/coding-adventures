@@ -1647,3 +1647,18 @@ members = [
   "ui2d-hud-layout",
   "dialogue-quest-vm",
 ]
+
+# Hashing is optimized in dev and test builds too.
+#
+# Before every broker launch the daemon re-hashes the broker binary (D18S), and
+# that hash counts against the host's bootstrap timeout. Unoptimized, this
+# workspace's SHA-256 manages only a few tens of MB a second, so a debug broker
+# of a few tens of MB spends seconds being hashed and the launch fails with
+# `BrokerLaunch`. Release builds are unaffected. The compression function
+# scrubs its scratch words through `zeroize`, so that crate is on the same hot
+# path and needs the same level.
+[profile.dev.package.coding_adventures_sha256]
+opt-level = 3
+
+[profile.dev.package.coding_adventures_zeroize]
+opt-level = 3
