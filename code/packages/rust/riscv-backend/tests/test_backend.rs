@@ -2829,3 +2829,29 @@ fn host_byte_ops_copy_input_and_reject_out_of_range_values() {
     assert_eq!(result.byte_output, vec![255, 7]);
     assert_eq!(result.exit_code, Some(riscv_backend::HOST_OVERFLOW_EXIT_CODE));
 }
+
+/// LANG83 A3: the end-of-input operand is a full `i64`, loaded as two words.
+/// The branch over it must land correctly whether the constants take one
+/// instruction each or two, and a real byte must not be overwritten.
+#[test]
+fn host_read_byte_takes_any_i64_end_of_input_value() {
+    for end in [0, 255, -1, 1_i64 << 31, (1 << 32) + 7, -(1 << 40), 0x1234_5678_9abc_def0] {
+        for (input, want) in [(&[][..], end), (&[65u8][..], 65)] {
+            let cir = vec![
+                ci("const_i64", Some("want"), vec![CIROperand::Int(want)], "i64"),
+                ci("host_read_byte", Some("got"), vec![CIROperand::Int(end)], "i64"),
+                ci(
+                    "cmp_eq_i64",
+                    Some("same"),
+                    vec![CIROperand::Var("got".into()), CIROperand::Var("want".into())],
+                    "bool",
+                ),
+                ci("host_write_byte", None, vec![CIROperand::Var("same".into())], "void"),
+                ci("ret_void", None, vec![], "void"),
+            ];
+            let binary = compile(&ctx("read", &[], "void"), &cir).expect("lowering");
+            let run = run_binary_with_input(&binary, &[], input).expect("execution");
+            assert_eq!(run.byte_output, [1], "eof {end}, input {input:?}");
+        }
+    }
+}

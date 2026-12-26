@@ -3606,13 +3606,22 @@ fn emit_instr(
 
         // ── LANG83 A3: the host byte ops ─────────────────────────────────────
         //
-        // `env.__host_read_byte() -> i32` returns a byte or -1. The host
-        // flushes its pending output before it blocks and fails the call (a
-        // wasm trap) on a stream error. Everything else is the module's:
+        // The import contract, `env.__host_read_byte() -> i32`:
+        //
+        // | The host returns | Meaning |
+        // |------------------|---------|
+        // | `0..=255`        | the next input byte |
+        // | any value `< 0`  | end of input (the module stops asking) |
+        // | any value `> 255`| a broken host: the module traps `Trap.Overflow` |
+        //
+        // The host flushes its pending output before it blocks and fails the
+        // call (a wasm trap) on a stream error. A value above 255 is never
+        // stored as if it were a byte. Everything else is the module's:
         //
         //   if ended == 0:
         //     dest = __host_read_byte()
-        //     if dest == -1:  ended = 1; dest = end
+        //     if dest > 255:  trap Trap.Overflow
+        //     if dest < 0:    ended = 1; dest = end
         //   else: dest = end
         "host_read_byte" => {
             let end = interpreter_ir::host_ops::read_byte_end_value(instr).map_err(|fault| {
@@ -3644,8 +3653,17 @@ fn emit_instr(
             }
             code.extend(encode_local_set(rd));
             code.extend(encode_local_get(rd));
-            code.extend(const_of(-1));
-            code.push(if wide { I64_EQ } else { I32_EQ });
+            code.extend(const_of(255));
+            code.push(if wide { I64_GT_S } else { I32_GT_S });
+            code.push(IF);
+            code.push(BLOCK_EMPTY);
+            let overflow = interpreter_ir::exception_kind::TRAP_OVERFLOW;
+            let id = interpreter_ir::exception_kind::trap_kind_id(overflow).expect("built-in kind");
+            emit_lang83_trap(code, lang83, id, fn_name)?;
+            code.push(END);
+            code.extend(encode_local_get(rd));
+            code.extend(const_of(0));
+            code.push(if wide { I64_LT_S } else { I32_LT_S });
             code.push(IF);
             code.push(BLOCK_EMPTY);
             code.extend(encode_i64_const(1));
@@ -6350,8 +6368,9 @@ pub fn lower_iir_to_wasm(
                     // (So every host that runs a string program provides
                     // `env.__trap`; see the lesson on typed WASM traps.)
                     | "str_index" | "str_slice" | "str_concat"
-                    // LANG83 A3: an out-of-range byte traps Trap.Overflow.
-                    | "host_write_byte"
+                    // LANG83 A3: an out-of-range byte, written by the program
+                    // or returned by the host, traps Trap.Overflow.
+                    | "host_read_byte" | "host_write_byte"
             )
         });
     let mut lang83 = Lang83Imports { str_ceiling: module.str_ceiling(), ..Lang83Imports::default() };

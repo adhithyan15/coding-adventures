@@ -195,11 +195,21 @@ impl std::error::Error for UnsupportedOps {}
 ///
 /// [`UnsupportedOps`] listing every refused `(function, op)` use.
 pub fn check_module_for(backend: Backend, module: &IIRModule) -> Result<(), UnsupportedOps> {
+    check_module_with(backend, |name| backend.op_support(name), module)
+}
+
+/// [`check_module_for`] with the support table passed in, for an entry point
+/// that lowers less than its column's table says (the binary CIL path).
+pub(crate) fn check_module_with(
+    backend: Backend,
+    support: impl Fn(&str) -> OpSupport,
+    module: &IIRModule,
+) -> Result<(), UnsupportedOps> {
     let mut refusals: Vec<OpRefusal> = Vec::new();
     for func in &module.functions {
         for instr in &func.instructions {
             let Some(spec) = registry_entry(instr) else { continue };
-            if let OpSupport::Refused(reason) = backend.op_support(spec.name) {
+            if let OpSupport::Refused(reason) = support(spec.name) {
                 let seen = refusals.iter().any(|r| r.function == func.name && r.op == spec.name);
                 if !seen {
                     refusals.push(OpRefusal { function: func.name.clone(), op: spec.name, reason });

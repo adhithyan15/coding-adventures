@@ -117,6 +117,20 @@ pub fn op_support(name: &str) -> OpSupport {
     support_from_table(OP_SUPPORT, name)
 }
 
+/// Why the binary CIL path refuses the host byte ops.
+const NO_BINARY_HOST_STREAMS: &str =
+    "the binary CIL path (clr-simulator) has no byte streams; only the textual IL path lowers it";
+
+/// What the **binary** `lower_iir_to_cil` path does with `name`. It differs
+/// from [`op_support`] (the textual path's table) for the host byte ops only;
+/// its other gaps are still reported by the lowering itself.
+pub fn binary_op_support(name: &str) -> OpSupport {
+    match name {
+        "host_read_byte" | "host_write_byte" => Refused(NO_BINARY_HOST_STREAMS),
+        other => op_support(other),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -125,6 +139,15 @@ mod tests {
     #[test]
     fn every_standard_op_is_declared() {
         check_op_support_table(OP_SUPPORT).unwrap();
+    }
+
+    #[test]
+    fn the_binary_path_refuses_the_host_byte_ops() {
+        for name in ["host_read_byte", "host_write_byte"] {
+            assert!(op_support(name).is_lowered(), "{name}");
+            assert!(!binary_op_support(name).is_lowered(), "{name}");
+        }
+        assert_eq!(binary_op_support("add"), Lowered);
     }
 
     #[test]

@@ -794,7 +794,7 @@ fn build_print_str_method(cp: &mut ConstantPoolBuilder) -> Result<JvmMethodInfo,
 // ---------------------------------------------------------------------------
 
 const HOST_READ_METHOD: &str = "__iir_host_read_byte";
-const HOST_READ_DESCRIPTOR: &str = "(I)I";
+const HOST_READ_DESCRIPTOR: &str = "(J)J";
 const HOST_WRITE_METHOD: &str = "__iir_host_write_byte";
 const HOST_WRITE_DESCRIPTOR: &str = "(J)V";
 const HOST_ENDED_FIELD: &str = "__iir_host_ended";
@@ -812,7 +812,7 @@ fn emit_host_failure(cp: &mut ConstantPoolBuilder, b: &mut Bytecode, code: &str)
 }
 
 /// ```java
-/// private static int __iir_host_read_byte(int end) {
+/// private static long __iir_host_read_byte(long end) {
 ///     if (System.out.checkError()) fail("WriteFailed");   // flushes
 ///     System.err.flush();
 ///     if (__iir_host_ended == 0) {
@@ -820,9 +820,12 @@ fn emit_host_failure(cp: &mut ConstantPoolBuilder, b: &mut Bytecode, code: &str)
 ///         if (b >= 0) return b;
 ///         __iir_host_ended = 1;
 ///     }
-///     return end;
+///     return end;                                  // any 64-bit value
 /// }
 /// ```
+///
+/// The helper is `long` on both sides because `end` is a program's `i64`
+/// literal: passing it as an `int` would silently keep only its low 32 bits.
 ///
 /// An `IOException` from `read` is not caught (the class writer emits no
 /// exception tables): it ends the run with the JVM's own report and a non-zero
@@ -842,13 +845,13 @@ fn build_host_read_byte_method(
     b.op_u16(GETSTATIC, out).op_u16(INVOKEVIRTUAL, check_error).branch(IFNE, "failed");
     b.op_u16(GETSTATIC, err).op_u16(INVOKEVIRTUAL, flush);
     b.op_u16(GETSTATIC, ended).branch(IFNE, "end");
-    b.op_u16(GETSTATIC, input).op_u16(INVOKEVIRTUAL, read).op(DUP).branch(IFLT, "eof").op(IRETURN);
+    b.op_u16(GETSTATIC, input).op_u16(INVOKEVIRTUAL, read).op(DUP).branch(IFLT, "eof").op(I2L).op(LRETURN);
     b.bind("eof").op(POP).op(ICONST_1).op_u16(PUTSTATIC, ended);
-    b.bind("end").op(ILOAD_0).op(IRETURN);
+    b.bind("end").op_u8(LLOAD, 0).op(LRETURN);
     b.bind("failed");
     emit_host_failure(cp, &mut b, "WriteFailed");
-    b.op(ILOAD_0).op(IRETURN);
-    synthetic_method(cp, HOST_READ_METHOD, HOST_READ_DESCRIPTOR, b, 1)
+    b.op_u8(LLOAD, 0).op(LRETURN);
+    synthetic_method(cp, HOST_READ_METHOD, HOST_READ_DESCRIPTOR, b, 2)
 }
 
 /// ```java
@@ -5623,17 +5626,19 @@ fn lower_function(
                     detail: "host_read_byte requires a dest".to_string(),
                 })?;
                 let (dest_slot, dest_type) = lookup_var(dest_name)?;
-                // `end` is -1..=255 (the shared rules), so it is an `int`.
-                let end_index = cp.add_integer(end as i32);
-                code.push(LDC_W);
+                // `end` may be any `i64` the hint holds, so it crosses as a
+                // `long`; an `int`-width destination then keeps its low bits,
+                // which are the whole value for the hints that map there.
+                let end_index = cp.add_long(end);
+                code.push(LDC2_W);
                 code.extend_from_slice(&end_index.to_be_bytes());
                 let method = cp.add_methodref(class_name, HOST_READ_METHOD, HOST_READ_DESCRIPTOR);
                 code.push(INVOKESTATIC);
                 code.extend_from_slice(&method.to_be_bytes());
                 if dest_type == JvmType::Long {
-                    code.push(I2L);
                     emit_lstore(&mut code, dest_slot);
                 } else {
+                    code.push(L2I);
                     emit_istore(&mut code, dest_slot);
                 }
             }

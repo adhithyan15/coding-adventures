@@ -31,6 +31,32 @@
 //!
 //! So `u8` needs the operand form (`u8` cannot hold `-1`), and `u4` is never
 //! allowed (it cannot hold a byte).
+//!
+//! # What a write may take (`host_write_byte`)
+//!
+//! `v` must be an integer at run time; anything else traps `Trap.Type`. An
+//! engine whose values carry tags (the VM, BEAM) simply tests the value. An
+//! engine with typed registers cannot: it would take whatever bits it finds and
+//! call them an integer. So for those engines the question is settled before
+//! code generation, by an **allow-list** ([`INTEGER_TYPES`]):
+//!
+//! | Every definition of `v` is | Static engine |
+//! |----------------------------|---------------|
+//! | an integer type, or a comparison | writes it |
+//! | `f32`, `f64`, `str`, `array<…>` | `Trap.Type` |
+//! | anything else: `any`, a reference, an unknown hint, a mix | refuses the module |
+//!
+//! The list names what is *allowed*, not what is forbidden, so a type this
+//! module has never heard of is refused rather than written as raw bits.
+//!
+//! # No mixing with the old I/O builtins
+//!
+//! The older builtins (`putchar`, `print_i64`, `getchar`, `input_*`, …) use
+//! each engine's ambient streams, with their own buffering and, for input,
+//! their own reader. A module that used both would interleave two output
+//! streams, or split its input between two readers, differently on each
+//! engine. Such a module is refused ([`HostOpFault::MixedWithBuiltinIo`]); the
+//! builtins are due to be removed.
 
 use crate::exception_kind::TRAP_TYPE;
 use crate::function::IIRFunction;
@@ -60,6 +86,18 @@ pub enum HostOpFault {
         /// The end-of-input operand, if there was one.
         eof: Option<i64>,
     },
+    /// The module also uses an older I/O builtin or op, which does not share
+    /// the host byte streams.
+    MixedWithBuiltinIo {
+        /// The builtin or op name, such as `putchar`.
+        builtin: String,
+    },
+    /// A static engine cannot prove that the written value is an integer.
+    UnprovenWrite {
+        /// The declared types of the value's definitions, sorted, without
+        /// repeats. Empty if the value has no definition.
+        types: Vec<String>,
+    },
 }
 
 /// A malformed host byte instruction, and where it is.
@@ -86,6 +124,15 @@ impl std::fmt::Display for HostOpFault {
             HostOpFault::BadTypeHint { hint, eof: Some(eof) } => write!(
                 f,
                 "BadTypeHint: {hint:?} cannot hold 0..=255 and the end-of-input value {eof}"
+            ),
+            HostOpFault::MixedWithBuiltinIo { builtin } => write!(
+                f,
+                "MixedWithBuiltinIo: the module also uses {builtin:?}, which does not share the host byte streams"
+            ),
+            HostOpFault::UnprovenWrite { types } => write!(
+                f,
+                "UnprovenWrite: the value is not provably an integer (declared types {types:?}); \
+                 an engine with typed registers refuses it"
             ),
         }
     }
@@ -160,9 +207,27 @@ pub fn write_byte_operand(instr: &IIRInstr) -> Result<&Operand, HostOpFault> {
     }
 }
 
-/// Every malformed host byte instruction in `module`, in program order.
+/// The older I/O builtins and ops that bypass the host byte streams. Any name
+/// starting with `input_` counts too.
+const AMBIENT_IO: &[&str] =
+    &["putchar", "print_i64", "write_i64", "print_str", "print_string", "print", "getchar", "io_in", "io_out"];
+
+/// The old I/O name `instr` uses, if it uses one: the builtin of a
+/// `call_builtin`, or the op itself.
+fn ambient_io_name(instr: &IIRInstr) -> Option<&str> {
+    let name = match (instr.op.as_str(), instr.srcs.first()) {
+        ("call_builtin", Some(Operand::Var(builtin))) => builtin.as_str(),
+        (op, _) => op,
+    };
+    (AMBIENT_IO.contains(&name) || name.starts_with("input_")).then_some(name)
+}
+
+/// Every malformed host byte instruction in `module`, in program order, then
+/// every old I/O use that the module mixes with them (once per function and
+/// name).
 pub fn host_op_errors(module: &IIRModule) -> Vec<HostOpError> {
     let mut errors = Vec::new();
+    let mut first_host_op = None;
     for func in &module.functions {
         for instr in &func.instructions {
             let (op, fault) = match instr.op.as_str() {
@@ -170,7 +235,21 @@ pub fn host_op_errors(module: &IIRModule) -> Vec<HostOpError> {
                 HOST_WRITE_BYTE => (HOST_WRITE_BYTE, write_byte_operand(instr).err()),
                 _ => continue,
             };
+            first_host_op.get_or_insert(op);
             if let Some(fault) = fault {
+                errors.push(HostOpError { function: func.name.clone(), op, fault });
+            }
+        }
+    }
+    let Some(op) = first_host_op else {
+        return errors;
+    };
+    for func in &module.functions {
+        let mut seen: Vec<&str> = Vec::new();
+        for name in func.instructions.iter().filter_map(ambient_io_name) {
+            if !seen.contains(&name) {
+                seen.push(name);
+                let fault = HostOpFault::MixedWithBuiltinIo { builtin: name.to_string() };
                 errors.push(HostOpError { function: func.name.clone(), op, fault });
             }
         }
@@ -178,55 +257,112 @@ pub fn host_op_errors(module: &IIRModule) -> Vec<HostOpError> {
     errors
 }
 
+/// The IIR types a static engine may write as a byte (still range-checked).
+pub const INTEGER_TYPES: &[&str] =
+    &["bool", "u4", "u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64"];
+
 /// `true` for an IIR type that is certainly not an integer.
 fn is_non_integer_type(ty: &str) -> bool {
     matches!(ty, "f32" | "f64" | "str") || ty.starts_with("array<")
 }
 
-/// `true` if `value` can be seen, without running the program, to be a
-/// non-integer: a float or string literal, or a variable every one of whose
-/// definitions has a non-integer type.
-fn is_statically_non_integer(func: &IIRFunction, value: &Operand) -> bool {
-    match value {
-        Operand::Float(_) | Operand::Str(_) | Operand::Bytes(_) => true,
-        Operand::Int(_) | Operand::Bool(_) => false,
-        Operand::Var(name) => {
-            let mut types = func
-                .params
-                .iter()
-                .filter(|(p, _)| p == name)
-                .map(|(_, t)| t.as_str())
-                .chain(
-                    func.instructions
-                        .iter()
-                        .filter(|i| i.dest.as_deref() == Some(name))
-                        .map(|i| i.type_hint.as_str()),
-                )
-                .peekable();
-            types.peek().is_some() && types.all(is_non_integer_type)
+/// What can be known about a written value without running the program.
+#[derive(Debug, PartialEq, Eq)]
+enum StaticClass {
+    Integer,
+    NonInteger,
+    /// Neither can be shown; the payload is the declared types seen.
+    Unproven(Vec<String>),
+}
+
+/// The types `instr` declares for the value it defines.
+///
+/// A comparison's hint is its *operand* width, while its result is always a
+/// truth value. A `call` is only as good as both its hint and the callee's
+/// declared return type.
+fn defined_types<'a>(module: &'a IIRModule, instr: &'a IIRInstr) -> Vec<&'a str> {
+    if instr.op.starts_with("cmp_") {
+        return vec!["bool"];
+    }
+    let mut types = vec![instr.type_hint.as_str()];
+    if let ("call", Some(Operand::Var(callee))) = (instr.op.as_str(), instr.srcs.first()) {
+        if let Some(callee) = module.functions.iter().find(|f| &f.name == callee) {
+            types.push(callee.return_type.as_str());
         }
+    }
+    types
+}
+
+fn classify(module: &IIRModule, func: &IIRFunction, value: &Operand) -> StaticClass {
+    let name = match value {
+        Operand::Int(_) | Operand::Bool(_) => return StaticClass::Integer,
+        Operand::Float(_) | Operand::Str(_) | Operand::Bytes(_) => return StaticClass::NonInteger,
+        Operand::Var(name) => name,
+    };
+    let mut types: Vec<&str> = func
+        .params
+        .iter()
+        .filter(|(p, _)| p == name)
+        .map(|(_, t)| t.as_str())
+        .collect();
+    for instr in func.instructions.iter().filter(|i| i.dest.as_deref() == Some(name)) {
+        types.extend(defined_types(module, instr));
+    }
+    if !types.is_empty() && types.iter().all(|t| INTEGER_TYPES.contains(t)) {
+        StaticClass::Integer
+    } else if !types.is_empty() && types.iter().all(|t| is_non_integer_type(t)) {
+        StaticClass::NonInteger
+    } else {
+        types.sort_unstable();
+        types.dedup();
+        StaticClass::Unproven(types.into_iter().map(str::to_string).collect())
     }
 }
 
-/// Rewrite every `host_write_byte` of a statically non-integer value into
+/// Every well-formed `host_write_byte`, as (function index, instruction index,
+/// class).
+fn classified_writes(module: &IIRModule) -> Vec<(usize, usize, StaticClass)> {
+    let mut writes = Vec::new();
+    for (f, func) in module.functions.iter().enumerate() {
+        for (i, instr) in func.instructions.iter().enumerate() {
+            if instr.op != HOST_WRITE_BYTE {
+                continue;
+            }
+            if let Ok(value) = write_byte_operand(instr) {
+                writes.push((f, i, classify(module, func, value)));
+            }
+        }
+    }
+    writes
+}
+
+/// The writes an engine with typed registers must refuse: those whose value is
+/// neither provably an integer nor provably not one.
+pub fn unproven_static_writes(module: &IIRModule) -> Vec<HostOpError> {
+    classified_writes(module)
+        .into_iter()
+        .filter_map(|(f, _, class)| match class {
+            StaticClass::Unproven(types) => Some(HostOpError {
+                function: module.functions[f].name.clone(),
+                op: HOST_WRITE_BYTE,
+                fault: HostOpFault::UnprovenWrite { types },
+            }),
+            StaticClass::Integer | StaticClass::NonInteger => None,
+        })
+        .collect()
+}
+
+/// Rewrite every `host_write_byte` of a provably non-integer value into
 /// `trap "Trap.Type"`, the meaning A3 gives it.
 ///
 /// An engine with typed registers has no run-time tag to test, so this is how
-/// it lowers the case: the shared lowering layer calls it once, and the engine
-/// only ever sees integer writes. An engine that *does* carry tags (the VM)
-/// traps the same way at run time and needs no rewrite.
+/// it lowers the case: the shared lowering layer calls it once (after refusing
+/// [`unproven_static_writes`]), and the engine only ever sees integer writes.
+/// An engine that *does* carry tags traps the same way at run time.
 pub fn trap_static_non_integer_writes(module: &mut IIRModule) {
-    for func in &mut module.functions {
-        let bad: Vec<usize> = func
-            .instructions
-            .iter()
-            .enumerate()
-            .filter(|(_, i)| i.op == HOST_WRITE_BYTE)
-            .filter(|(_, i)| write_byte_operand(i).is_ok_and(|v| is_statically_non_integer(func, v)))
-            .map(|(idx, _)| idx)
-            .collect();
-        for idx in bad {
-            func.instructions[idx] =
+    for (f, i, class) in classified_writes(module) {
+        if class == StaticClass::NonInteger {
+            module.functions[f].instructions[i] =
                 IIRInstr::new("trap", None, vec![Operand::Str(TRAP_TYPE.into())], "void");
         }
     }
@@ -297,5 +433,66 @@ mod tests {
         trap_static_non_integer_writes(&mut module);
         let ops: Vec<&str> = module.functions[0].instructions.iter().map(|i| i.op.as_str()).collect();
         assert_eq!(ops, ["const", "const", "trap", "trap", "host_write_byte", "host_read_byte"]);
+    }
+
+    fn main_module(body: Vec<IIRInstr>) -> IIRModule {
+        let mut module = IIRModule::new("m", "iir");
+        module.add_or_replace(IIRFunction::new("main", vec![], "void", body));
+        module
+    }
+
+    fn write_var(name: &str) -> IIRInstr {
+        IIRInstr::new(HOST_WRITE_BYTE, None, vec![Operand::Var(name.into())], "void")
+    }
+
+    fn def(name: &str, ty: &str) -> IIRInstr {
+        IIRInstr::new("const", Some(name.into()), vec![Operand::Int(1)], ty)
+    }
+
+    #[test]
+    fn only_integer_types_are_allowed_on_a_static_engine() {
+        for ty in INTEGER_TYPES {
+            let module = main_module(vec![def("x", ty), write_var("x")]);
+            assert_eq!(unproven_static_writes(&module), [], "{ty}");
+        }
+        for ty in ["any", "ref<any>", "symbol", "", "int", "u128"] {
+            let module = main_module(vec![def("x", ty), write_var("x")]);
+            assert_eq!(unproven_static_writes(&module).len(), 1, "{ty}");
+        }
+        // Mixed definitions, and no definition at all.
+        let mixed = main_module(vec![def("x", "i64"), def("x", "f64"), write_var("x")]);
+        let errors = unproven_static_writes(&mixed);
+        assert_eq!(errors[0].fault, HostOpFault::UnprovenWrite { types: vec!["f64".into(), "i64".into()] });
+        assert_eq!(unproven_static_writes(&main_module(vec![write_var("ghost")])).len(), 1);
+    }
+
+    #[test]
+    fn comparisons_are_truth_values_and_calls_must_agree_with_their_callee() {
+        let compare = IIRInstr::new("cmp_lt", Some("x".into()), vec![Operand::Int(1), Operand::Int(2)], "f64");
+        assert_eq!(unproven_static_writes(&main_module(vec![compare, write_var("x")])), []);
+        let call = IIRInstr::new("call", Some("x".into()), vec![Operand::Var("g".into())], "i64");
+        let mut module = main_module(vec![call, write_var("x")]);
+        module.add_or_replace(IIRFunction::new("g", vec![], "any", vec![]));
+        assert_eq!(unproven_static_writes(&module).len(), 1);
+    }
+
+    #[test]
+    fn old_io_cannot_be_mixed_with_host_ops() {
+        let builtin = |name: &str| {
+            IIRInstr::new("call_builtin", None, vec![Operand::Var(name.into()), Operand::Int(1)], "void")
+        };
+        for name in ["putchar", "print_i64", "write_i64", "print_str", "print", "getchar", "input_more", "input_i64", "input_str"] {
+            let module = main_module(vec![def("x", "i64"), write_var("x"), builtin(name), builtin(name)]);
+            let errors = host_op_errors(&module);
+            assert_eq!(errors.len(), 1, "{name}: {errors:?}");
+            assert_eq!(errors[0].fault, HostOpFault::MixedWithBuiltinIo { builtin: name.into() });
+            // Without a host op the builtin is still fine.
+            assert_eq!(host_op_errors(&main_module(vec![builtin(name)])), [], "{name}");
+        }
+        // The op form, in another function than the host op.
+        let mut module = main_module(vec![read(None, "i64")]);
+        let print = IIRInstr::new("print_str", None, vec![Operand::Var("s".into())], "void");
+        module.add_or_replace(IIRFunction::new("g", vec![], "void", vec![print]));
+        assert_eq!(host_op_errors(&module)[0].function, "g");
     }
 }

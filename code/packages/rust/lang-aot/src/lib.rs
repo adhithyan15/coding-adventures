@@ -591,9 +591,11 @@ pub enum LangAotError {
     /// (`check_module_for`). Raised before any lowering pass runs, so a refused
     /// op is never miscompiled.
     UnsupportedOps(UnsupportedOps),
-    /// A malformed `host_read_byte` / `host_write_byte`: wrong operands, or a
-    /// read whose type hint cannot hold every result (LANG83 A3). Raised
-    /// before any lowering pass runs.
+    /// A `host_read_byte` / `host_write_byte` use the backend cannot take:
+    /// wrong operands, a read whose type hint cannot hold every result, a
+    /// write not provably an integer (static backends), or a module that also
+    /// uses the old I/O builtins (LANG83 A3). Raised before any lowering pass
+    /// runs.
     InvalidHostOps(Vec<interpreter_ir::host_ops::HostOpError>),
 }
 
@@ -690,15 +692,31 @@ impl From<UnsupportedOps> for LangAotError {
     fn from(e: UnsupportedOps) -> Self { LangAotError::UnsupportedOps(e) }
 }
 
+/// How the target engine knows what a value is at run time, which decides
+/// what [`prepare_host_ops`] has to settle before code generation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ValueTyping {
+    /// Typed registers, no run-time tag (every native and managed column).
+    Static,
+    /// Every value carries its type, so a non-integer write traps by itself
+    /// (BEAM).
+    Tagged,
+}
+
 /// The shared part of lowering the LANG83 A3 host byte ops, run by every
 /// code-generation entry point after the registry check:
 ///
-/// 1. refuse a malformed instruction (shape, or the read's type hint), so
-///    every backend sees only well-formed ones; and
-/// 2. turn a write of a statically non-integer value into the `Trap.Type`
-///    it means, so a backend with typed registers only ever writes integers.
-fn prepare_host_ops(module: &mut IIRModule) -> Result<(), LangAotError> {
-    let errors = interpreter_ir::host_ops::host_op_errors(module);
+/// 1. refuse a malformed instruction (shape, or the read's type hint) and a
+///    module that mixes host ops with the old I/O builtins;
+/// 2. on a [`ValueTyping::Static`] engine, refuse a write whose value is not
+///    provably an integer or provably something else; and
+/// 3. turn a write of a provably non-integer value into the `Trap.Type` it
+///    means, so a backend with typed registers only ever writes integers.
+fn prepare_host_ops(module: &mut IIRModule, typing: ValueTyping) -> Result<(), LangAotError> {
+    let mut errors = interpreter_ir::host_ops::host_op_errors(module);
+    if errors.is_empty() && typing == ValueTyping::Static {
+        errors = interpreter_ir::host_ops::unproven_static_writes(module);
+    }
     if !errors.is_empty() {
         return Err(LangAotError::InvalidHostOps(errors));
     }
@@ -1015,7 +1033,7 @@ pub fn compile_file_to_llvm_ir(
     // every code-generation entry point refuses unsupported ops before
     // any backend sees them.
     check_module_for(Backend::Llvm, &module)?;
-    prepare_host_ops(&mut module)?;
+    prepare_host_ops(&mut module, ValueTyping::Static)?;
 
     // Use the stem as both the LLVM module-id and the default triple stays
     // at iir-to-llvm's deterministic `x86_64-unknown-linux-gnu` so test
@@ -1167,7 +1185,7 @@ pub fn compile_iir_to_llvm(
     target_triple: &str,
 ) -> Result<String, LangAotError> {
     check_module_for(Backend::Llvm, &module)?;
-    prepare_host_ops(&mut module)?;
+    prepare_host_ops(&mut module, ValueTyping::Static)?;
     // The program's own functions may not take a runtime symbol's name
     // (`__twig_*`, `__gc_*`, any `__dyn_*` but the pass helpers) or share a
     // name. The executable links the same C runtime and gc-core-capi as the
@@ -1323,7 +1341,7 @@ pub fn compile_source_to_wasm(
 /// wasm bytes. Runs [`check_module_for`] first (LANG83).
 pub fn compile_iir_to_wasm(mut module: IIRModule) -> Result<Vec<u8>, LangAotError> {
     check_module_for(Backend::Wasm, &module)?;
-    prepare_host_ops(&mut module)?;
+    prepare_host_ops(&mut module, ValueTyping::Static)?;
     // E6d-8: lower `call_builtin "global_get"/"global_set"` (a forward-referenced
     // or closure-captured Twig `define`) to `global_load`/`global_store` — the
     // typed-global ops the code-gen backends accept. The native `twig-aot`
@@ -1620,7 +1638,7 @@ pub fn compile_iir_to_jvm_class(
     class_name: &str,
 ) -> Result<iir_to_jvm_class_file::JvmClassFile, LangAotError> {
     check_module_for(Backend::Jvm, &module)?;
-    prepare_host_ops(&mut module)?;
+    prepare_host_ops(&mut module, ValueTyping::Static)?;
     // E6d-8: dynamic global builtins → typed global_load/global_store.
     iir_builtin_lowering::lower_global_io(&mut module);
     // Closures first: `lower_closures_to_heap` emits `cons`/`car`/`cdr`, which
@@ -1761,14 +1779,17 @@ pub fn compile_source_to_cil_artifact(
 
 /// The IIR-level binary-CIL entry point (the in-repo `clr-simulator` path).
 /// Runs [`check_module_for`] first (LANG83). The CLR column's `op_support`
-/// describes the textual path; this narrower binary path still reports its own
-/// gaps through `ClrBackendError`.
+/// describes the textual path; this path also consults
+/// [`iir_to_cil_bytecode::binary_op_support`], which refuses the host byte ops
+/// as a typed [`LangAotError::UnsupportedOps`]. Its other, older gaps are
+/// still reported through `ClrBackendError`.
 pub fn compile_iir_to_cil_artifact(
     mut module: IIRModule,
     name: &str,
 ) -> Result<iir_to_cil_bytecode::CILProgramArtifact, LangAotError> {
     check_module_for(Backend::Clr, &module)?;
-    prepare_host_ops(&mut module)?;
+    op_check::check_module_with(Backend::Clr, iir_to_cil_bytecode::binary_op_support, &module)?;
+    prepare_host_ops(&mut module, ValueTyping::Static)?;
     // E6d-8: dynamic global builtins → typed global_load/global_store.
     iir_builtin_lowering::lower_global_io(&mut module);
     // The managed value-model pipeline — the same backend-agnostic structural
@@ -1814,7 +1835,8 @@ pub fn compile_source_to_typed_cil_artifact(
 ) -> Result<iir_to_cil_bytecode::CILProgramArtifact, LangAotError> {
     let mut module = compile_source_to_iir(language, source, name)?;
     check_module_for(Backend::Clr, &module)?;
-    prepare_host_ops(&mut module)?;
+    op_check::check_module_with(Backend::Clr, iir_to_cil_bytecode::binary_op_support, &module)?;
+    prepare_host_ops(&mut module, ValueTyping::Static)?;
     let config = iir_to_cil_bytecode::IIRClrConfig::new(name);
     iir_to_cil_bytecode::lower_typed_scalars_to_cil(&module, &config)
         .map_err(|e| LangAotError::ClrBackendError(format!("{e:?}")))
@@ -1840,7 +1862,7 @@ pub fn compile_source_to_cil_text(
 /// column). Runs [`check_module_for`] first (LANG83).
 pub fn compile_iir_to_cil_text(mut module: IIRModule, name: &str) -> Result<String, LangAotError> {
     check_module_for(Backend::Clr, &module)?;
-    prepare_host_ops(&mut module)?;
+    prepare_host_ops(&mut module, ValueTyping::Static)?;
     // E6d-8: dynamic global builtins → typed global_load/global_store.
     iir_builtin_lowering::lower_global_io(&mut module);
     // The same managed value-model pipeline the binary CIL path uses, so the
@@ -1937,7 +1959,7 @@ pub fn compile_source_to_beam(
 /// bytes. Runs [`check_module_for`] first (LANG83).
 pub fn compile_iir_to_beam(mut module: IIRModule, module_name: &str) -> Result<Vec<u8>, LangAotError> {
     check_module_for(Backend::Beam, &module)?;
-    prepare_host_ops(&mut module)?;
+    prepare_host_ops(&mut module, ValueTyping::Tagged)?;
     // E6d-8: dynamic global builtins → typed global_load/global_store.
     iir_builtin_lowering::lower_global_io(&mut module);
     // BEAM uses the NATIVE Erlang-terms value model, not the managed structural
@@ -2030,7 +2052,7 @@ pub fn compile_file_to_riscv32_bin(
     let source = read_source_file(src)?;
     let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("lang");
     let mut module = compile_request_to_iir(language, &source, stem)?;
-    prepare_host_ops(&mut module)?;
+    prepare_host_ops(&mut module, ValueTyping::Static)?;
 
     // Route through aot_core::infer + aot_core::specialise, then let the
     // RISC-V backend lay out the whole module. This keeps the selected entry
@@ -3247,7 +3269,7 @@ pub fn compile_file_to_linux_executable(
 pub fn compile_iir_to_host_executable(module: &IIRModule, out: &Path) -> Result<(), LangAotError> {
     check_module_for(Backend::native_host(), module)?;
     let mut module = module.clone();
-    prepare_host_ops(&mut module)?;
+    prepare_host_ops(&mut module, ValueTyping::Static)?;
     let module = &module;
     #[cfg(target_os = "linux")]
     twig_aot::compile_module_to_linux_executable(module, out)?;
@@ -3284,7 +3306,7 @@ pub fn compile_file_to_macos_executable(
     // Always the ARM64 Mach-O path (on any Unix host), so check the AArch64
     // declaration explicitly rather than `Backend::native_host()`.
     check_module_for(Backend::Aarch64, &module)?;
-    prepare_host_ops(&mut module)?;
+    prepare_host_ops(&mut module, ValueTyping::Static)?;
     twig_aot::compile_module_to_macos_executable(&module, out)?;
     Ok(())
 }

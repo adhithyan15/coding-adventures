@@ -318,8 +318,9 @@ fn host_failure_il(code: &str) -> String {
     )
 }
 
-/// `int32 __iir_host_read_byte(int32 end)`: one raw stdin byte, or `end` once
-/// input has ended (sticky).
+/// `int64 __iir_host_read_byte(int64 end)`: one raw stdin byte, or `end` once
+/// input has ended (sticky). `end` is a program's `i64` literal, so it is
+/// `int64` on both sides: an `int32` would keep only its low 32 bits.
 ///
 /// ```text
 ///   Console.Out.Flush(); Console.Error.Flush();    // before we can block
@@ -340,7 +341,7 @@ fn host_read_il(asm: &str) -> String {
     };
     let stream = "class [System.Runtime]System.IO.Stream";
     format!(
-        "  .method private static int32 {HOST_READ_METHOD}(int32 end) cil managed {{
+        "  .method private static int64 {HOST_READ_METHOD}(int64 end) cil managed {{
     .maxstack 8
     .locals init (int32 b)
     .try {{
@@ -379,6 +380,7 @@ fn host_read_il(asm: &str) -> String {
     ldc.i4 0
     blt IIR_HR_EOF
     ldloc b
+    conv.i8
     ret
   IIR_HR_EOF:
     ldc.i4 1
@@ -1507,9 +1509,9 @@ fn emit_method(
                     function: f.name.clone(),
                     detail: "host_read_byte requires a dest".to_string(),
                 })?;
-                let _ = writeln!(il, "    ldc.i4 {end}");
-                let _ = writeln!(il, "    call int32 {asm}Program::{HOST_READ_METHOD}(int32)");
-                store_var_from(il, &regs, dest, "int32")?;
+                let _ = writeln!(il, "    ldc.i8 {end}");
+                let _ = writeln!(il, "    call int64 {asm}Program::{HOST_READ_METHOD}(int64)");
+                store_var_from(il, &regs, dest, "int64")?;
             }
             "host_write_byte" => {
                 let operand = interpreter_ir::host_ops::write_byte_operand(instr).map_err(|fault| {

@@ -1465,6 +1465,68 @@ fn host_copy() -> IIRModule {
 /// arrive before any input is sent, which only a flush before the read gives.
 const PROMPT_CASE: &str = "a prompt is flushed before the read blocks (A3)";
 
+/// Read twice at end of input with `eof`, and write whether each result is
+/// exactly `eof`.
+fn eof_round_trip(eof: i64) -> IIRModule {
+    program(vec![
+        int("want", eof),
+        host_read("a", Some(eof), "i64"),
+        host_read("b", Some(eof), "i64"),
+        op("cmp_eq", "x", &["a", "want"], "i64"),
+        op("cmp_eq", "y", &["b", "want"], "i64"),
+        host_write("x"),
+        host_write("y"),
+    ])
+}
+
+/// Writes whose value no static type settles: the run-time value is a float,
+/// but the declared types do not say so. A tagged engine traps `Trap.Type`; an
+/// engine with typed registers must refuse the module, never write raw bits.
+fn host_dynamic_cases() -> Vec<Case> {
+    vec![
+        Case {
+            name: "host_write_byte of an `any` float (A3)",
+            build: || program(vec![
+                int("a", 65),
+                IIRInstr::new("const", Some("x".into()), vec![Operand::Float(65.0)], "any"),
+                host_write("a"),
+                host_write("x"),
+            ]),
+            expect: Expect::StdoutBytesThenTrap(b"A", "Trap.Type"),
+        },
+        Case {
+            name: "host_write_byte of a float returned as `any` (A3)",
+            build: || {
+                let mut module = program(vec![
+                    int("a", 65),
+                    IIRInstr::new("call", Some("x".into()), vec![var("half")], "any"),
+                    host_write("a"),
+                    host_write("x"),
+                ]);
+                module.add_or_replace(IIRFunction::new(
+                    "half",
+                    vec![],
+                    "any",
+                    vec![real("h", 65.5), IIRInstr::new("ret", None, vec![var("h")], "any")],
+                ));
+                module
+            },
+            expect: Expect::StdoutBytesThenTrap(b"A", "Trap.Type"),
+        },
+        Case {
+            name: "host_write_byte of a variable with mixed definitions (A3)",
+            build: || program(vec![
+                int("a", 65),
+                int("x", 66),
+                real("x", 65.0),
+                host_write("a"),
+                host_write("x"),
+            ]),
+            expect: Expect::StdoutBytesThenTrap(b"A", "Trap.Type"),
+        },
+    ]
+}
+
 fn host_cases() -> Vec<Case> {
     vec![
         Case {
@@ -1524,6 +1586,23 @@ fn host_cases() -> Vec<Case> {
                 host_write("a"), host_write("b"), host_write("c"),
             ]),
             expect: Expect::StdoutBytes(b"\xfe\x00\x00"),
+        },
+        // The end-of-input operand is a full `i64`. An engine that passes it
+        // through a 32-bit register sees 2^31 as negative and 2^32 + 7 as 7.
+        Case {
+            name: "an eof operand of 2^31 keeps all 64 bits (A3)",
+            build: || eof_round_trip(1 << 31),
+            expect: Expect::StdoutBytes(b"\x01\x01"),
+        },
+        Case {
+            name: "an eof operand of 2^32 + 7 keeps all 64 bits (A3)",
+            build: || eof_round_trip((1 << 32) + 7),
+            expect: Expect::StdoutBytes(b"\x01\x01"),
+        },
+        Case {
+            name: "an eof operand of -2^40 keeps all 64 bits (A3)",
+            build: || eof_round_trip(-(1 << 40)),
+            expect: Expect::StdoutBytes(b"\x01\x01"),
         },
         Case {
             name: PROMPT_CASE,
@@ -2359,9 +2438,37 @@ fn run_vm(module: IIRModule) -> RunResult {
     run_vm_with_input(module, b"")
 }
 
+/// The wall-clock limit of one run: a broken end-of-input loop must fail the
+/// test, not hang CI.
+const WATCHDOG: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// The most instructions a corpus program may execute on the VM.
+const VM_BUDGET: u64 = 50_000_000;
+
+/// Run an in-process column on its own thread and give up after [`WATCHDOG`].
+/// The stuck thread is abandoned; it ends with the test process.
+fn with_watchdog(what: String, run: impl FnOnce() -> RunResult + Send + 'static) -> RunResult {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let worker = std::thread::spawn(move || sender.send(run()).ok());
+    match receiver.recv_timeout(WATCHDOG) {
+        Ok(result) => result,
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => panic!("{what}: still running after {WATCHDOG:?}"),
+        // The column panicked: re-raise its own message.
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+            std::panic::resume_unwind(worker.join().expect_err("the column thread ended without a result"))
+        }
+    }
+}
+
 fn run_vm_with_input(module: IIRModule, stdin: &[u8]) -> RunResult {
+    let stdin = stdin.to_vec();
+    with_watchdog("Vm".into(), move || run_vm_here(module, &stdin))
+}
+
+fn run_vm_here(module: IIRModule, stdin: &[u8]) -> RunResult {
     let mut module = module;
     let mut vm = vm_core::VMCore::new();
+    vm.max_instructions = Some(VM_BUDGET);
     let sink: Sink = Arc::default();
     register_vm_output(&mut vm, &sink);
     vm.set_byte_input(SliceInput(stdin.iter().copied().collect()));
@@ -2506,8 +2613,8 @@ struct ConformanceHost {
     sink: Sink,
     /// The kind id `env.__trap` received, if the program trapped (LANG83).
     trap_kind: Arc<Mutex<Option<u32>>>,
-    /// What `env.__host_read_byte` has left to hand out.
-    input: Arc<Mutex<std::collections::VecDeque<u8>>>,
+    /// What `env.__host_read_byte` has left to answer; `-1` afterwards.
+    input: Arc<Mutex<std::collections::VecDeque<i32>>>,
 }
 
 fn trap(msg: &str) -> wasm_execution::TrapError {
@@ -2551,14 +2658,18 @@ impl wasm_execution::HostInterface for ConformanceHost {
                 ty: FuncType { params: vec![], results: vec![I32] },
                 f: Box::new(move |_, _| {
                     let byte = input.lock().expect("input").pop_front();
-                    Ok(vec![WasmValue::I32(byte.map_or(-1, i32::from))])
+                    Ok(vec![WasmValue::I32(byte.unwrap_or(-1))])
                 }),
             })),
             "__host_write_byte" => Some(Box::new(HostFn {
                 ty: FuncType { params: vec![I32], results: vec![] },
                 f: Box::new(move |a, _| {
                     let byte = u8::try_from(arg_i64(a, 0)?).map_err(|_| trap("__host_write_byte: not a byte"))?;
-                    sink.lock().expect("sink").push(byte);
+                    let mut sink = sink.lock().expect("sink");
+                    if sink.len() >= WASM_OUTPUT_LIMIT {
+                        return Err(trap("__host_write_byte: output limit"));
+                    }
+                    sink.push(byte);
                     Ok(vec![])
                 }),
             })),
@@ -2642,14 +2753,28 @@ impl wasm_execution::HostInterface for ConformanceHost {
 }
 
 fn run_wasm(module: IIRModule, case: &Case) -> RunResult {
+    let reads = case.stdin().iter().copied().map(i32::from).collect();
+    run_wasm_with_reads(module, case.name, reads)
+}
+
+/// Run on WASM with `__host_read_byte` answering `reads` in turn (then `-1`).
+fn run_wasm_with_reads(module: IIRModule, name: &'static str, reads: Vec<i32>) -> RunResult {
+    with_watchdog(format!("Wasm: case `{name}`"), move || run_wasm_here(module, name, reads))
+}
+
+/// The most bytes the WASM host accepts, so a read loop that never sees end of
+/// input stops instead of growing the sink until the watchdog fires.
+const WASM_OUTPUT_LIMIT: usize = 1 << 16;
+
+fn run_wasm_here(module: IIRModule, name: &str, reads: Vec<i32>) -> RunResult {
     let bytes = lang_aot::compile_iir_to_wasm(module)
-        .unwrap_or_else(|e| panic!("Wasm: case `{}` failed to compile: {e}", case.name));
+        .unwrap_or_else(|e| panic!("Wasm: case `{name}` failed to compile: {e}"));
     let sink: Sink = Arc::default();
     let trap_kind: Arc<Mutex<Option<u32>>> = Arc::default();
     let rt = wasm_runtime::WasmRuntime::with_host(Box::new(ConformanceHost {
         sink: Arc::clone(&sink),
         trap_kind: Arc::clone(&trap_kind),
-        input: Arc::new(Mutex::new(case.stdin().iter().copied().collect())),
+        input: Arc::new(Mutex::new(reads.into())),
     }));
     let result = rt.load_and_run(&bytes, "main", &[]);
     let kind = trap_kind
@@ -2659,7 +2784,7 @@ fn run_wasm(module: IIRModule, case: &Case) -> RunResult {
         .map(str::to_string);
     match (result, kind) {
         (Ok(_), None) => RunResult::Completed { stdout: sink_text(&sink) },
-        (Ok(_), Some(kind)) => panic!("Wasm: case `{}` returned after env.__trap({kind})", case.name),
+        (Ok(_), Some(kind)) => panic!("Wasm: case `{name}` returned after env.__trap({kind})"),
         (Err(_), kind) => RunResult::Trapped { stdout: sink_text(&sink), kind },
     }
 }
@@ -2677,6 +2802,7 @@ void __print_str(const char* p,int64_t len){if(len>0){fwrite(p,1,(size_t)len,std
 
 fn run_llvm(module: IIRModule, case: &Case) -> Option<RunResult> {
     if !clang_ok() {
+        eprintln!("SKIP: Llvm case `{}` (needs clang)", case.name);
         return None;
     }
     let triple = String::from_utf8(Command::new("clang").arg("-dumpmachine").output().ok()?.stdout)
@@ -2765,6 +2891,7 @@ fn run_jvm(module: IIRModule, case: &Case) -> Option<RunResult> {
         JvmCodeAttribute, JvmConstantPoolEntry as Cp, JvmMethodAttribute, JvmMethodInfo, ACC_PUBLIC, ACC_STATIC,
     };
     if !java_ok() {
+        eprintln!("SKIP: Jvm case `{}` (needs java and javac)", case.name);
         return None;
     }
     let env_dir = env_classes_dir()?;
@@ -2827,7 +2954,8 @@ fn run_jvm(module: IIRModule, case: &Case) -> Option<RunResult> {
     Some(result)
 }
 
-/// Run a compiled program with the case's stdin.
+/// Run a compiled program with the case's stdin, killing it after
+/// [`WATCHDOG`].
 ///
 /// For [`PROMPT_CASE`] the input is held back until the first output byte has
 /// arrived: a program that blocks in a read with its prompt still buffered
@@ -2835,42 +2963,59 @@ fn run_jvm(module: IIRModule, case: &Case) -> Option<RunResult> {
 fn run_process(mut cmd: Command, case: &Case) -> RunResult {
     use std::io::{Read, Write};
     use std::process::Stdio;
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
     let mut child = cmd
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .expect("spawn compiled program");
+    let deadline = Instant::now() + WATCHDOG;
     let mut input = child.stdin.take().expect("stdin pipe");
     let mut stdout_pipe = child.stdout.take().expect("stdout pipe");
-    let mut early = Vec::new();
-    if case.name == PROMPT_CASE {
-        let (sender, receiver) = std::sync::mpsc::channel();
-        let reader = std::thread::spawn(move || {
-            let mut first = [0u8; 1];
-            let got = stdout_pipe.read(&mut first).expect("read prompt");
-            sender.send(()).ok();
-            (stdout_pipe, first[..got].to_vec())
-        });
-        if receiver.recv_timeout(std::time::Duration::from_secs(60)).is_err() {
-            child.kill().ok();
-            panic!("case `{}`: no prompt before input was sent", case.name);
+    let mut stderr_pipe = child.stderr.take().expect("stderr pipe");
+    let (prompted, prompt) = mpsc::channel();
+    let stdout_reader = std::thread::spawn(move || {
+        let mut all = Vec::new();
+        let mut chunk = [0u8; 4096];
+        loop {
+            let got = stdout_pipe.read(&mut chunk).expect("read stdout");
+            if got == 0 {
+                return all;
+            }
+            all.extend_from_slice(&chunk[..got]);
+            prompted.send(()).ok();
         }
-        (stdout_pipe, early) = reader.join().expect("prompt reader");
+    });
+    let stderr_reader = std::thread::spawn(move || {
+        let mut all = Vec::new();
+        stderr_pipe.read_to_end(&mut all).expect("read stderr");
+        all
+    });
+    if case.name == PROMPT_CASE && prompt.recv_timeout(WATCHDOG).is_err() {
+        child.kill().ok();
+        panic!("case `{}`: no prompt before input was sent", case.name);
     }
     // Feed on a thread so a program that writes a lot before reading cannot
     // deadlock; a program that traps early may close the pipe first.
     let bytes = case.stdin();
     let writer = std::thread::spawn(move || input.write_all(bytes).ok());
-    let reader = std::thread::spawn(move || {
-        let mut rest = Vec::new();
-        stdout_pipe.read_to_end(&mut rest).expect("read stdout");
-        rest
-    });
-    let out = child.wait_with_output().expect("wait for compiled program");
+    let status = loop {
+        if let Some(status) = child.try_wait().expect("wait for compiled program") {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            child.kill().ok();
+            child.wait().ok();
+            panic!("case `{}`: still running after {WATCHDOG:?}", case.name);
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    };
     writer.join().expect("stdin writer");
-    let mut stdout = early;
-    stdout.extend(reader.join().expect("stdout reader"));
+    let stdout = stdout_reader.join().expect("stdout reader");
+    let stderr = stderr_reader.join().expect("stderr reader");
+    let out = std::process::Output { status, stdout: Vec::new(), stderr };
     if out.status.success() {
         RunResult::Completed { stdout }
     } else {
@@ -2962,6 +3107,107 @@ fn host_byte_ops_run_on_real_clr_and_beam() {
         if erl {
             assert_outcome("Beam", case, run_beam(case));
         }
+    }
+}
+
+/// The static columns of [`host_dynamic_cases`]: each must refuse them.
+const STATIC_COLUMNS: &[Backend] = &[Backend::Llvm, Backend::Wasm, Backend::Jvm, Backend::Clr];
+
+#[test]
+fn a_write_of_unproven_type_traps_or_is_refused_on_every_column() {
+    use interpreter_ir::host_ops::HostOpFault;
+    let mut beam_ran = 0;
+    for case in host_dynamic_cases() {
+        for &backend in STATIC_COLUMNS.iter().chain(std::iter::once(&Backend::native_host())) {
+            match compile_on(backend, case.module()) {
+                Err(LangAotError::InvalidHostOps(errors)) => assert!(
+                    matches!(errors[0].fault, HostOpFault::UnprovenWrite { .. }),
+                    "{backend}: case `{}`: {errors:?}",
+                    case.name
+                ),
+                other => panic!("{backend}: case `{}` must be refused, got {other:?}", case.name),
+            }
+        }
+        assert_outcome("Vm", &case, run_vm(case.module()));
+        assert!(!case.lowered_on(Backend::Jit), "the JIT refuses the host ops");
+        // BEAM tests the tag at run time. It may still refuse a module for a
+        // reason of its own (it narrows an `any` constant to `i64` and then
+        // rejects the float); refusing is safe, writing raw bits is not.
+        match compile_on(Backend::Beam, case.module()) {
+            Ok(()) if tool_ok("erl", "-version") => {
+                assert_outcome("Beam", &case, run_beam(&case));
+                beam_ran += 1;
+            }
+            Ok(()) => eprintln!("SKIP: Beam case `{}` (needs erl)", case.name),
+            Err(LangAotError::BeamBackendError(why)) => eprintln!("Beam refuses `{}`: {why}", case.name),
+            Err(other) => panic!("Beam: case `{}`: {other}", case.name),
+        }
+    }
+    assert!(beam_ran >= 2 || !tool_ok("erl", "-version"), "BEAM ran only {beam_ran} of the cases");
+}
+
+/// The `env.__host_read_byte` contract on WASM: any negative value is end of
+/// input, and a value above 255 traps rather than being stored.
+#[test]
+fn the_wasm_read_import_treats_negatives_as_eof_and_traps_above_255() {
+    let module = || program(vec![
+        host_read("a", Some(9), "u8"),
+        host_write("a"),
+        host_read("b", Some(9), "u8"),
+        host_write("b"),
+    ]);
+    match run_wasm_with_reads(module(), "negative is eof", vec![-7, 65]) {
+        RunResult::Completed { stdout } => assert_eq!(stdout, [9, 9], "sticky end of input"),
+        other => panic!("{other:?}"),
+    }
+    for bad in [256, i32::MAX] {
+        match run_wasm_with_reads(module(), "above 255", vec![65, bad]) {
+            RunResult::Trapped { stdout, kind } => {
+                assert_eq!(stdout, b"A");
+                assert_eq!(kind.as_deref(), Some("Trap.Overflow"), "{bad}");
+            }
+            other => panic!("{bad}: {other:?}"),
+        }
+    }
+}
+
+/// The binary CIL paths lower no host op, and say so with the typed error
+/// (never a string a caller could mistake for a known lowering gap).
+#[test]
+fn the_binary_cil_paths_refuse_host_ops_with_a_typed_error() {
+    let module = || program(vec![host_write_literal(65)]);
+    match lang_aot::compile_iir_to_cil_artifact(module(), "Main") {
+        Err(e @ LangAotError::UnsupportedOps(_)) => {
+            let text = e.to_string();
+            assert!(text.contains("host_write_byte"), "{text}");
+            for gap in ["UnsupportedOp", "UnsupportedType", "InvalidOperand"] {
+                assert!(!text.contains(gap), "{text}");
+            }
+        }
+        other => panic!("expected UnsupportedOps, got {:?}", other.map(drop)),
+    }
+    lang_aot::compile_iir_to_cil_text(module(), "Main").expect("the textual path lowers it");
+}
+
+/// A module using both a host op and an old I/O builtin is refused everywhere
+/// it could run.
+#[test]
+fn host_ops_mixed_with_old_io_are_refused() {
+    let module = || program(vec![int("a", 65), host_write("a"), builtin("putchar", "a")]);
+    for &backend in STATIC_COLUMNS.iter().chain([&Backend::Beam, &Backend::native_host()]) {
+        match compile_on(backend, module()) {
+            Err(LangAotError::InvalidHostOps(errors)) => {
+                assert!(errors[0].to_string().contains("MixedWithBuiltinIo"), "{}", errors[0])
+            }
+            other => panic!("{backend}: expected a refusal, got {other:?}"),
+        }
+    }
+    let mut vm = vm_core::VMCore::new();
+    match vm.execute(&mut module(), "main", &[]) {
+        Err(vm_core::errors::VMError::InvalidModule { errors }) => {
+            assert!(errors[0].contains("MixedWithBuiltinIo"), "{errors:?}")
+        }
+        other => panic!("Vm: expected InvalidModule, got {other:?}"),
     }
 }
 

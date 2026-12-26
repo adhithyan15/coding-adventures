@@ -72,6 +72,8 @@ fn ret(v: &str) -> IIRInstr {
 fn vm(input: &[u8], fail_read: bool, fail_write: bool, fail_flush: bool) -> (VMCore, Log) {
     let log: Log = Arc::default();
     let mut vm = VMCore::new();
+    // A broken end of input must not spin for ever.
+    vm.max_instructions = Some(10_000);
     vm.set_byte_input(Input { bytes: Vec::from(input).into_iter(), log: Arc::clone(&log), fail: fail_read });
     vm.set_byte_output(Output { log: Arc::clone(&log), fail_write, fail_flush });
     (vm, log)

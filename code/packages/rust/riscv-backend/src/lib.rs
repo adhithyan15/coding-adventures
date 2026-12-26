@@ -1388,25 +1388,32 @@ impl Lowerer {
     /// ```text
     ///   ecall(READ_BYTE)
     ///   beq  a1, x0, done
-    ///   a0 = end ; a1 = sign of end
+    ///   a1:a0 = end            ; any 64-bit value, as two constants
     /// done:
     /// ```
     fn lower_host_read_byte(&mut self, instr: &CIRInstr) -> Result<(), BackendError> {
         let end = match (instr.srcs.as_slice(), instr.dest.is_some()) {
             ([], true) => -1,
-            ([CIROperand::Int(end)], true) if (0..=255).contains(end) => *end as i32,
+            ([CIROperand::Int(end)], true) => *end,
             _ => {
                 return Err(BackendError::InvalidOperand(
-                    "host_read_byte takes an optional 0..=255 literal and requires a dest".to_owned(),
+                    "host_read_byte takes an optional integer literal and requires a dest".to_owned(),
                 ))
             }
         };
         let saved_values = self.save_live_values_across_call(instr);
         self.load_constant(HOST_ECALL_SERVICE_REGISTER as u32, HOST_ECALL_READ_BYTE);
         self.words.push(encode_ecall());
-        self.words.push(encode_beq(A1, X0_ZERO, 12));
-        self.words.push(encode_addi(A0, X0_ZERO, end));
-        self.words.push(encode_addi(A1, X0_ZERO, if end < 0 { -1 } else { 0 }));
+        // The branch over the end-of-input constant is patched once its length
+        // (one to two words per half) is known.
+        let branch = self.words.len();
+        self.words.push(0);
+        // A narrow destination takes the low word, which is the whole value
+        // for every hint it can carry.
+        self.load_constant(A0, end as u32);
+        self.load_constant(A1, (end >> 32) as u32);
+        let skip = ((self.words.len() - branch) * 4) as i32;
+        self.words[branch] = encode_beq(A1, X0_ZERO, skip);
         if is_pair_type(&instr.ty) {
             let ValueLocation::Pair { lo, hi } = self.dest_pair(instr, "host_read_byte")? else {
                 unreachable!("dest_pair always returns a pair")
