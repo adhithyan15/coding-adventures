@@ -291,7 +291,9 @@ The Rust `jit-core` differs from the sketch above in two ways.
   as a tier limit.
 - **Agreement.** The compiled entry runs only when the arguments match the
   signature one for one (otherwise `entry_fallback:
-  EntryArgumentsMismatch`). A function where some path from the entry
+  EntryArgumentsMismatch`). A function with parameters is compiled only if the
+  backend answers `binds_params`, which is `false` by default
+  (`ParamsNotBoundByTier`). A function where some path from the entry
   runs past the last instruction is not compiled (`MayFallOffEnd`; both arms
   of every branch are followed, and an end nothing reaches does not count), nor is one whose `ret`s are not all provably of
   the declared return kind (`ReturnKindMismatch`). A `u8_wrap` VM runs nothing compiled unless the

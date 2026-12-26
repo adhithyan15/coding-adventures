@@ -75,9 +75,13 @@ use interpreter_ir::{IIRModule, IIRFunction, IIRInstr, Operand};
 // 1. Build an IIRModule.
 let fn_ = IIRFunction::new(
     "add",
-    vec![("a".into(), "u8".into()), ("b".into(), "u8".into())],
+    // No parameters: `NullBackend` does not bind them
+    // (`Backend::binds_params`), so it would not compile a function with any.
+    vec![],
     "u8",
     vec![
+        IIRInstr::new("const", Some("a".into()), vec![Operand::Int(40)], "u8"),
+        IIRInstr::new("const", Some("b".into()), vec![Operand::Int(2)], "u8"),
         IIRInstr::new("add", Some("v0".into()), vec![
             Operand::Var("a".into()), Operand::Var("b".into()),
         ], "u8"),
@@ -130,6 +134,10 @@ fuel (LANG109 NJ09/NJ10).
 
 A VM in `u8_wrap` mode likewise runs nothing compiled
 (`VmModeNotSupportedByTier`), unless the backend answers `honours_u8_wrap`.
+
+A function with parameters is compiled only if the backend answers
+`binds_params` (`ParamsNotBoundByTier`). The default is `false`, because a
+backend that ignores `run`'s `args` would read every parameter as zero.
 
 The compiled entry runs only when there is one argument per parameter and each
 is of the declared kind; otherwise the interpreter runs it and the report's
