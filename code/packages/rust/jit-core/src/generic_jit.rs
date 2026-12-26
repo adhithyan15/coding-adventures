@@ -110,7 +110,7 @@ use vm_core::errors::VMError;
 use vm_core::value::Value;
 
 use crate::backend::{Backend, FunctionContext};
-use crate::report::RefusalReason;
+use crate::report::{RefusalReason, TierLimit};
 use crate::cir::{CIRInstr, CIROperand};
 
 // ---------------------------------------------------------------------------
@@ -311,7 +311,15 @@ fn floor_divmod(a: i64, b: i64, want_mod: bool) -> Result<i64, &'static str> {
 /// compile inputs.
 const MAX_BYTECODE_BYTES: usize = 1 << 20;
 
-/// Default fuel cap: 100 million backward jumps.
+/// A suggested fuel cap for embedders that want one: 100 million backward
+/// jumps, passed to [`GenericCirJit::with_step_cap`].
+///
+/// It is **not** applied by default. The interpreter runs a loop for as long
+/// as the program asks unless the embedder limits it, so a cap on by default
+/// would end a long but legitimate program on this tier and on no other, and
+/// which tier ran must not be observable (#22950). Bounded execution is asked
+/// of the VM (`max_instructions`), which keeps the program off this tier
+/// (`RefusalReason::LimitsNotEnforcedByTier`).
 pub const DEFAULT_STEP_CAP: u64 = 100_000_000;
 
 // ---------------------------------------------------------------------------
@@ -361,13 +369,18 @@ pub struct GenericCirJit {
     /// return.  Embedders driving `run` directly must drain it themselves.
     pub error: Arc<Mutex<Option<String>>>,
 
-    /// Optional step cap.  `None` means unlimited.
+    /// Optional cap on backward jumps per run.  `None` (the default) means
+    /// unlimited.
     max_steps: Option<u64>,
+
+    /// Set when a run stops at `max_steps`, so the failure can be reported
+    /// as this tier's limit and not as something the program did.
+    limit_hit: Mutex<Option<TierLimit>>,
 }
 
 impl GenericCirJit {
     /// Construct a fresh `GenericCirJit` with no builtins, no tape, and
-    /// the default step cap.  Callers typically chain
+    /// no step cap.  Callers typically chain
     /// `.register_builtin(...)` / `.with_linear_memory(n)` etc.
     pub fn new() -> Self {
         GenericCirJit {
@@ -375,7 +388,8 @@ impl GenericCirJit {
             tape_size: 0,
             steps: Arc::new(Mutex::new(0)),
             error: Arc::new(Mutex::new(None)),
-            max_steps: Some(DEFAULT_STEP_CAP),
+            max_steps: None,
+            limit_hit: Mutex::new(None),
         }
     }
 
@@ -417,11 +431,17 @@ impl GenericCirJit {
         self
     }
 
-    /// Replace the default step cap.  `None` disables the cap entirely
-    /// (use with care — infinite loops will hang the VM).
+    /// Cap the backward jumps of one program run.  `None`, the default,
+    /// means no cap (see [`DEFAULT_STEP_CAP`]).  Hitting it is an `Err` and
+    /// is reported as [`TierLimit::BackwardJumps`].
     pub fn with_step_cap(mut self, max_steps: Option<u64>) -> Self {
         self.max_steps = max_steps;
         self
+    }
+
+    /// The cap on backward jumps per run, if any.
+    pub fn step_cap(&self) -> Option<u64> {
+        self.max_steps
     }
 
     /// Get a clone of the step-counter handle so the wrapper VM can
@@ -455,6 +475,8 @@ impl GenericCirJit {
         *s = s.saturating_add(1);
         if let Some(cap) = self.max_steps {
             if *s > cap {
+                *self.limit_hit.lock().unwrap_or_else(|e| e.into_inner()) =
+                    Some(TierLimit::BackwardJumps { cap });
                 return Err(format!(
                     "GenericCirJit: step cap exceeded ({cap} backward jumps)"
                 ));
@@ -532,6 +554,15 @@ impl Backend for GenericCirJit {
         // take arguments compiles and runs here with no per-language code.
         let snapshot = self.snapshot_builtins();
         compile_to_bytecode(ir, &snapshot, self.tape_size > 0, ctx.params)
+    }
+
+    fn begin_run(&self) {
+        *self.steps.lock().unwrap_or_else(|e| e.into_inner()) = 0;
+        *self.limit_hit.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
+    fn take_limit_hit(&self) -> Option<TierLimit> {
+        self.limit_hit.lock().unwrap_or_else(|e| e.into_inner()).take()
     }
 
     fn take_error(&self) -> Option<VMError> {
