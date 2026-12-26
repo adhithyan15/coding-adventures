@@ -278,7 +278,7 @@ impl Machine<'_, '_> {
                 self.atom("ok")
             }
             Shim::GetLine => {
-                if self.atom_text(a)? != "" {
+                if !self.atom_text(a)?.is_empty() {
                     return unmodelled("an input prompt");
                 }
                 let mut line = Vec::new();
@@ -295,7 +295,7 @@ impl Machine<'_, '_> {
                 }
             }
             Shim::GetChars => {
-                if self.atom_text(a)? != "" || b != Term::Int(1) {
+                if !self.atom_text(a)?.is_empty() || b != Term::Int(1) {
                     return unmodelled("io:get_chars but one byte without a prompt");
                 }
                 match self.read()? {

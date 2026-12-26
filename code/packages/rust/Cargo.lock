@@ -9560,6 +9560,7 @@ dependencies = [
  "arm1-encoder",
  "armv7-backend",
  "armv7-encoder",
+ "beam-strict-machine",
  "bounded-source-file",
  "brainfuck-iir-compiler",
  "cli-builder",

@@ -45,7 +45,8 @@
 //! | LLVM | compile + `clang` + execute | `clang` absent |
 //! | native | compile + link + execute (Linux host) | not Linux |
 //! | JVM | compile + `java` (verifier on) + execute | `java`/`javac` absent |
-//! | CLR, BEAM | compile to the artifact the column runs | never — their execution stays in CI's `lang_matrix` columns (no local `dotnet`/`erl`) |
+//! | sim/beam | compile + execute on `beam-strict-machine` (the bytes `erl` gets) | never (its `unmodelled` cells are an exact list) |
+//! | CLR, BEAM | compile to the artifact the column runs | never — their execution on the real tool stays in CI's `lang_matrix` columns |
 //!
 //! The in-process columns follow `lang_matrix::proven_columns_do_not_silently_skip`:
 //! they have no toolchain to be absent, so they never skip.
@@ -2529,6 +2530,80 @@ fn java_ok() -> bool {
         .all(|tool| Command::new(tool).arg("-version").output().map(|o| o.status.success()).unwrap_or(false))
 }
 
+/// Cases `sim/beam` cannot run yet (LANG110 §7.2 `unmodelled`). Never counted
+/// as a pass; the list is exact and only shrinks. The first seven need
+/// `erlang:float_to_list/2` (the float-digit writers); the rest call a `math`
+/// function whose last bit comes from the C library. Tracked by #23610.
+const SIM_BEAM_UNMODELLED: &[&str] = &[
+    "Python's repr helper prints every finite table value (PR7e)",
+    "JavaScript's Number::toString helper prints every finite table value (PR7e)",
+    "the layout helpers share one ordered stream with write_i64, print_i64 and putchar (PR7e)",
+    "the layout helpers print computed floats, not only constants (PR7e)",
+    "f64_digits of every finite table value (PR7b)",
+    "f64_exp10 of every finite table value (PR7b)",
+    "float digits and the layout helper survive a linked native runtime (PR7b review)",
+    "f64_sin",
+    "f64_cos",
+    "f64_ln",
+    "f64_exp",
+    "f64_atan",
+    "f64_tan",
+    "f64_pow",
+];
+
+/// How many cases `sim/beam` passes today.
+const SIM_BEAM_PASSES: usize = 109;
+
+/// The `sim/beam` column (LANG110 SM03): the module bytes that ship to `erl`,
+/// loaded, checked and interpreted by `beam-strict-machine`. `Err` is an
+/// `unmodelled` cell. A load rejection, a platform fault or a limit is a
+/// failure.
+fn run_beam_sim(module: IIRModule, case: &Case) -> Result<RunResult, String> {
+    use beam_strict_machine::{load, Host, Limits, LoadError, Outcome, Value};
+    let bytes = lang_aot::compile_iir_to_beam(module, "opconf")
+        .unwrap_or_else(|e| panic!("sim/beam: case `{}` failed to compile: {e}", case.name));
+    let loaded = match load(&bytes) {
+        Ok(loaded) => loaded,
+        Err(e @ LoadError::Unmodelled { .. }) => return Err(e.to_string()),
+        Err(e) => panic!("sim/beam: case `{}` load-rejected: {e}", case.name),
+    };
+    let (mut input, mut stdout): (&[u8], Vec<u8>) = (b"", Vec::new());
+    let report = loaded.run(
+        "main",
+        &[],
+        Host { stdin: &mut input, stdout: &mut stdout },
+        Limits { steps: 50_000_000, memory: 512 << 20, frames: 100_000 },
+    );
+    match report.outcome {
+        Outcome::Returned(Value::Int(_) | Value::Atom(_) | Value::Nil) => Ok(RunResult::Completed { stdout }),
+        // The trap mechanism (SM19): `erlang:error('<kind>')`.
+        Outcome::Raised(kind) if kind.starts_with("Trap.") => Ok(RunResult::Trapped { stdout, kind: Some(kind) }),
+        Outcome::Unmodelled(what) => Err(what),
+        other => panic!("sim/beam: case `{}` failed: {other:?} in {}", case.name, report.function),
+    }
+}
+
+/// Every case BEAM declares it lowers runs on `sim/beam`, and the cells that
+/// cannot are exactly the committed `unmodelled` list.
+#[test]
+fn the_sim_beam_column_runs_every_lowered_case() {
+    let (mut passed, mut unmodelled) = (0usize, Vec::new());
+    for case in cases().iter().filter(|c| c.lowered_on(Backend::Beam)) {
+        match run_beam_sim(case.module(), case) {
+            Ok(result) => {
+                assert_outcome("sim/beam", case, result);
+                passed += 1;
+            }
+            Err(why) => unmodelled.push((case.name, why)),
+        }
+    }
+    eprintln!("sim/beam: {passed} pass, {} unmodelled: {unmodelled:#?}", unmodelled.len());
+    let names: Vec<&str> = unmodelled.iter().map(|u| u.0).collect();
+    assert_eq!(names, SIM_BEAM_UNMODELLED);
+    // Exact: a case that stops being lowered on BEAM must be noticed.
+    assert_eq!(passed, SIM_BEAM_PASSES);
+}
+
 /// The two host classes the JVM backend's `print_i64` / `putchar` call (the
 /// same contract as `lang_matrix`'s `BASIC_RUNTIME_JAVA` / `BF_RUNTIME_JAVA`),
 /// both writing to `System.out` like `write_i64` and `print_str` do.
@@ -2701,6 +2776,14 @@ fn execute_everywhere(case: &Case) -> Vec<&'static str> {
         if let Some(result) = run_jvm(case.module(), case) {
             assert_outcome("Jvm", case, result);
             ran.push("Jvm");
+        }
+    }
+    if case.lowered_on(Backend::Beam) {
+        // `unmodelled` cells are accounted for by
+        // `the_sim_beam_column_runs_every_lowered_case`, never pushed as ran.
+        if let Ok(result) = run_beam_sim(case.module(), case) {
+            assert_outcome("sim/beam", case, result);
+            ran.push("sim/beam");
         }
     }
     ran
