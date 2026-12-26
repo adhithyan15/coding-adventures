@@ -14,8 +14,10 @@
 //! | budget | required | acts and snapshots in any window of time |
 //!
 //! A [`GrantSpec`] is plain data the composition root fills in. [`Grant::issue`]
-//! checks it and **seals** it: a `Grant` has no method that changes what it
-//! allows, and it cannot be cloned, because a copy would be a second budget.
+//! checks it and **seals** it against the transport that is handed a port: a
+//! `Grant` has no method that changes what it allows and no `Clone`. Trusted
+//! code that issues grants can of course issue the same specification twice,
+//! and each has its own budget.
 
 use std::collections::VecDeque;
 use std::fmt;

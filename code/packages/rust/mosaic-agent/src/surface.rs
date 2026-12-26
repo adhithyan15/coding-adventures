@@ -361,7 +361,8 @@ impl<H: AgentHost, C: AgentClock, L: AuditSink> AgentSurface<H, C, L> {
             }
         }
         // Read now: states change without giving an element a new generation.
-        judged(match Eligibility::of(tree).check(target) {
+        let eligibility = Eligibility::of(tree);
+        judged(match eligibility.check(target) {
             Ok(Ok(())) if action == ActionKind::Focus => Ok(Plan::Focus),
             Ok(Ok(())) => self
                 .host
@@ -369,6 +370,15 @@ impl<H: AgentHost, C: AgentClock, L: AuditSink> AgentSurface<H, C, L> {
                 .map(Plan::Invoke)
                 .ok_or(ActOutcome::OutOfGrant),
             Ok(Err(Ineligible::Disabled)) => Err(ActOutcome::RefusedDisabled),
+            // A modal outside the grant's subtree is not the agent's to know
+            // about: to it, the reference has simply stopped working.
+            Ok(Err(Ineligible::Blocked))
+                if eligibility.modal().is_some_and(|modal| {
+                    spec.subtree.is_some_and(|root| !under(tree, modal, root))
+                }) =>
+            {
+                Err(ActOutcome::Stale)
+            }
             Ok(Err(Ineligible::Unnamed | Ineligible::Blocked)) => Err(ActOutcome::Blocked),
             Ok(Err(Ineligible::Hidden)) | Err(_) => Err(ActOutcome::Stale),
         })

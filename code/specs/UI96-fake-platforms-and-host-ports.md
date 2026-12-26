@@ -1942,9 +1942,12 @@ live. What differs from, or narrows, the lists above and section 5:
 | Disabled in a snapshot | **kept**, marked disabled, offering no action, as a screen reader says "dimmed". Hidden elements are removed |
 | Borrowed names | a `labelled-by` name whose label is hidden or outside the grant's subtree is withheld |
 | Budgets | acts and snapshots in a sliding window, snapshot node count and text bytes (past them: a typed refusal). **No depth budget** beyond the tree's own limit |
-| Grant | sealed once issued; revoked by dropping it. It keeps the latest time it was used, so a clock wound back renews nothing. No narrowing of an issued grant, and no change stream |
+| Grant | sealed against the transport once issued (trusted code can issue the same specification twice); revoked by dropping it. It keeps the latest time it was used, so a clock wound back renews nothing. No narrowing of an issued grant, and no change stream |
 | What a transport gets | `AgentPort`, a surface bound to one grant: `snapshot` and `act`. It takes no text and no actor |
 | Focus and the person's next key | an agent that moves focus chooses what a person's Enter does. So `focus` needs a grant that covers the target's riskiest activation action, and a key activation on agent-placed focus is dispatched as `Actor::PersonAtAgentFocus` |
+| A modal outside a subtree grant | answers `Stale`, not `Blocked`. The snapshot still loses its actions, so the block itself can be inferred |
+| What a `Confirmation` port owes | every check run again at confirm time |
+| Known side channel | a rename stales a reference, so a change to unreadable text is observable. A renamed subtree root ends the grant |
 | Modal refusals | covered by `mosaic-agent`'s own tests; there is no dialog primitive, so no vector says `blocked` |
 | Agent-only vectors | the flood, grant-scope and confirmation vectors narrow `drive` to `agent`, with reasons in the exception table |
 

@@ -26,7 +26,7 @@ transcript, which holds every name.
 
 | Item | What it is |
 |---|---|
-| `GrantSpec`, `Grant`, `Budget` | authority: one window, maybe one subtree, text classes, actions, risk ceiling, expiry, rates and size limits. Sealed, not `Clone`, no default, no "all" |
+| `GrantSpec`, `Grant`, `Budget` | authority: one window, maybe one subtree, text classes, actions, risk ceiling, expiry, rates and size limits. No default, no "all". **Sealed against the transport** |
 | `AgentSurface` | owns the host; `act` and `snapshot` |
 | `ActOutcome` | `Done`, `RefusedDisabled`, `Stale`, `Blocked`, `NeedsConfirmation`, `OutOfGrant`, `BudgetExceeded` |
 | `AgentPort` | the only thing to hand a transport |
@@ -44,7 +44,7 @@ See the crate documentation for a full example.
 |---|---|
 | `BudgetExceeded` | the grant's window is full; refused and allowed requests both fill it, budget refusals do not |
 | `OutOfGrant` | expired, another window, action not granted, not offered, not performed by v0, no event bound, or a `Mutating` action above the ceiling |
-| `Stale` | removed, renamed, replaced, hidden, forged, foreign, or outside the grant's subtree: one answer for all |
+| `Stale` | removed, renamed, replaced, hidden, forged, foreign, or outside the grant's subtree: one answer for all. Also a modal **outside** a subtree grant |
 | `NeedsConfirmation` | an `Irreversible` action above the ceiling. Nothing is dispatched |
 | `RefusedDisabled`, `Blocked` | from `mosaic_kit::eligibility`, read at the time of the act |
 
@@ -110,10 +110,29 @@ emitted as code); 362 (every change takes `&mut`); 918 (no network).
 | the clock jumps forward | grants expire and windows empty early |
 | the tree is empty or at its limits | `OutOfGrant`; or served within the size budget |
 
+## What still shows through
+
+- **A modal outside a subtree.** The agent is not told `Blocked`, but its
+  snapshot still loses its actions while the modal is up, so it can tell that
+  something it cannot see is in the way.
+- **Renames.** Renaming an element gives it a new id, so a held reference goes
+  `Stale` and a snapshot shows a new one. An agent that may not read a name
+  can still tell that it changed, and when. Renaming a label restamps what it
+  labels, too.
+- **A renamed or replaced subtree root ends the grant**: its id is gone, so
+  snapshots are `OutOfGrant` and every reference `Stale`. It fails closed; the
+  composition root issues a new grant.
+
 ## Limits of version 0
 
 - Only `invoke` and `focus` are performed. No values are set.
 - No confirmation tickets, so nothing binds an approval to a description yet.
+  **A future `Confirmation` port must run every check again at confirm time**
+  (reference, grant, eligibility): what was eligible when the person was asked
+  may not be when they answer.
+- A grant is sealed against the transport, not against the code that issues it:
+  `Grant::issue(grant.spec().clone())` is a second budget. Trusted code must
+  issue one per agent.
 - No change stream, and no depth budget (the tree's own limit bounds depth).
 - A grant cannot be narrowed after it is issued; drop it to revoke it.
 - A flood that stops leaves its last count in the grant and not in the log:
