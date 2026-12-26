@@ -114,6 +114,42 @@ Callers whose names can hold anything now give the graph index-based names: the 
 `f<i>`). The NFA, the modal machine and `markov-chain` built graphs nothing read; those were
 removed.
 
+## Promises and shattered dimensions
+
+VER37 §3.3: a dimension the contract promises is honoured exactly; a dimension it is silent
+about is UNSPECIFIED, and a consumer must not depend on it. The hand-written test kit
+[`typescript/directed-graph-test-kit`](../../../packages/typescript/directed-graph-test-kit/)
+(VER37 §5.8, the composer's shim) wraps the real package, passes every promised dimension
+through untouched, and varies every unspecified one per seed, so that a consumer relying on one
+fails in its own tests.
+
+**Promised (honoured exactly, never varied):**
+
+| Dimension | Where it is promised |
+|---|---|
+| Canonical order of every list and set: code point order; the topological sort is the smallest order | section 2, section 6 |
+| Which error wins when several apply | section 5, "Which error wins" |
+| All-or-nothing: a refused call changes nothing | section 2 |
+| Determinism: equal calls on equal graphs give equal results | section 2 ("no result depends on insertion order, a hash seed or a locale") |
+| Results are fresh copies; the caller's input is copied at the call | section 2 (a graph is a value) |
+| The output budget: output of at most `max_output_bytes`, refused only when over it | section 4, section 7 |
+| An error's `code` (`DG-001` ..) and `codeName`, and its class (`instanceof`) | section 5 |
+
+**Unspecified (shattered by the kit):**
+
+| Dimension | What the kit varies, per seed |
+|---|---|
+| Error text | `message` and `stack` are random text. VER37 §4.3: error text is never promisable |
+| Extra fields | every error gains one extra string-keyed and one symbol-keyed property, both named from the seed |
+| Display | an error's `toString`, `toJSON`, `Symbol.toPrimitive` and `Symbol.for("nodejs.util.inspect.custom")` return random text |
+| The step meter (`GraphOptions.meter`, `AsciiTableOptions.meter`) | the units reported: extra units, extra calls, and one report split into several calls |
+| The class of a graph | the kit hands out a wrapper that forwards to a real graph; a consumer that needs `instanceof Graph` is relying on a concrete class, not on the contract's operations |
+
+The kit never refuses a call the package would accept, never reorders a result and never changes
+an error's code or class: those are promised. It cannot vary what it has no model for (VER37
+§5.8): which of several applicable errors is chosen, or values the contract leaves open inside a
+result. Those need the generated doubles.
+
 ## Running the examples against TypeScript
 
 `tests/contract-examples.test.ts` in `typescript/directed-graph-test-cli` reads this
