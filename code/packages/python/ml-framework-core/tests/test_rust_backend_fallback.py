@@ -23,7 +23,6 @@ as on one where it isn't.
 from __future__ import annotations
 
 import unittest
-from unittest import mock
 
 import math
 
@@ -151,35 +150,25 @@ class FallbackImportTimeBehaviorTests(unittest.TestCase):
         # Just confirm the flag exists and is a bool.
         self.assertIsInstance(_rust_backend._RUST_AVAILABLE, bool)
 
-    def test_simulated_import_failure_at_module_load(self) -> None:
+    def test_missing_extension_loads_as_unavailable(self) -> None:
         """
-        Simulate the C-extension-not-installed case by patching
-        ``sys.modules`` to make the import fail, then re-import
-        ``_rust_backend`` and confirm ``_RUST_AVAILABLE`` lands on
-        False without raising.
-
-        We use ``importlib.reload`` (not a fresh ``__import__``)
-        because the module object is already in sys.modules and we
-        want to re-run its top-level code.
+        The C-extension-not-installed case: the importer the module uses at
+        load time raises, and the result is ``(None, False)``, not an error.
         """
-        import importlib
-        import sys
 
-        with mock.patch.dict(
-            sys.modules,
-            {"coding_adventures_matrix_rust_python": None},
-        ):
-            # Setting the entry to None makes Python's import machinery
-            # raise ModuleNotFoundError on the next import attempt.
-            reloaded = importlib.reload(_rust_backend)
-            self.assertFalse(reloaded._RUST_AVAILABLE)
-            self.assertIsNone(reloaded._mxr)
+        def not_installed() -> object:
+            raise ModuleNotFoundError("coding_adventures_matrix_rust_python")
 
-        # Restore the real module by reloading without the mock in
-        # place — otherwise the rest of the suite would see
-        # _RUST_AVAILABLE = False.
-        importlib.reload(_rust_backend)
+        self.assertEqual(
+            _rust_backend.load_rust_extension(not_installed), (None, False)
+        )
 
+    def test_present_extension_loads_as_available(self) -> None:
+        """An importer that succeeds hands its module straight through."""
+        extension = object()
+        self.assertEqual(
+            _rust_backend.load_rust_extension(lambda: extension), (extension, True)
+        )
 
 # ──────────────────────────────────────────────────────────────────
 # MX10 Phase 2 — elementwise fallback tests

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "category_caps": {
-    "tracked-follow-up": 683,
+    "tracked-follow-up": 681,
     "negative-control": 8,
     "pattern-data": 56,
     "host-boundary": 2
@@ -993,20 +993,6 @@
       "category": "tracked-follow-up",
       "reason": "PY1 seed (CI-S16 phase 1): assignment to an attribute of an imported module or class; make it an option or inject it (R2, R4).",
       "reference": "unfiled"
-    },
-    {
-      "key": "code/packages/python/ml-framework-core/tests/test_rust_backend_fallback.py::PY2",
-      "count": 1,
-      "category": "tracked-follow-up",
-      "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/packages/python/ml-framework-core/tests/test_rust_backend_fallback.py::PY3",
-      "count": 2,
-      "category": "tracked-follow-up",
-      "reason": "PY3: importlib.reload in a test re-runs a shared module; inject the backend instead (R2). Found when the reload rule was added.",
-      "reference": "#22857"
     },
     {
       "key": "code/packages/python/ml-framework-core/tests/test_rust_backend_parity.py::PY1",

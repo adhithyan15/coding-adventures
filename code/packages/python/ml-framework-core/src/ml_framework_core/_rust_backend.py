@@ -67,7 +67,8 @@ from __future__ import annotations
 import json
 import math
 import struct
-from typing import TYPE_CHECKING
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from .tensor import Tensor
@@ -82,13 +83,30 @@ if TYPE_CHECKING:
 # working with its pure-Python kernels.
 # ──────────────────────────────────────────────────────────────────
 
-try:
-    import coding_adventures_matrix_rust_python as _mxr  # type: ignore[import-not-found]
 
-    _RUST_AVAILABLE = True
-except ImportError:
-    _mxr = None  # type: ignore[assignment]
-    _RUST_AVAILABLE = False
+def _import_extension() -> Any:
+    """The real import of the C extension; raises ``ImportError`` without it."""
+    import coding_adventures_matrix_rust_python  # type: ignore[import-not-found]
+
+    return coding_adventures_matrix_rust_python
+
+
+def load_rust_extension(
+    import_extension: Callable[[], Any] = _import_extension,
+) -> tuple[Any, bool]:
+    """Return ``(module, True)``, or ``(None, False)`` if it cannot be imported.
+
+    ``import_extension`` does the importing.  It is a parameter so that a test
+    can ask "what if the extension is not installed?" by passing one that
+    raises, without disturbing the interpreter's module table.
+    """
+    try:
+        return import_extension(), True
+    except ImportError:
+        return None, False
+
+
+_mxr, _RUST_AVAILABLE = load_rust_extension()
 
 
 # ──────────────────────────────────────────────────────────────────
