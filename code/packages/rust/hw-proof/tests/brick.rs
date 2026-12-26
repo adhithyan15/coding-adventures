@@ -1841,3 +1841,25 @@ fn bounded_goes_with_the_kind_bmc_and_its_label() {
     // N = 0 is no bound: the label is not a bmc label.
     assert!(parse_row_line(&row("0", "bmc", &bmc_label(0))).is_err());
 }
+
+/// A comb brick may state more than one property of one module, each as its own claim
+/// `<P>/<property>`.  Every such row is required, so none can be left off the claim line.
+#[test]
+fn a_comb_claim_requires_the_rows_of_every_property() {
+    let (text, _) = adder_brick();
+    let rows = rows_of(&text);
+    let miter = rows.iter().find(|r| r.id.ends_with("/miter")).unwrap();
+    let mut second = miter.clone();
+    second.id = format!("{ADDER}/disjoint/miter");
+    let mut third = miter.clone();
+    third.id = format!("{ADDER}/disjoint/exhaustive");
+    // a row that is neither a miter nor an exhaustive row is not pulled in
+    let mut other = miter.clone();
+    other.id = format!("{ADDER}/note");
+    let key: Vec<&hw_proof::brick::RowLine> =
+        rows.iter().chain([&second, &third, &other]).collect();
+    let need = required_ids(BrickKind::Comb, ADDER, &key).unwrap();
+    assert_eq!(need.len(), 4);
+    assert!(need.contains(&second.id) && need.contains(&third.id));
+    assert!(!need.contains(&other.id));
+}

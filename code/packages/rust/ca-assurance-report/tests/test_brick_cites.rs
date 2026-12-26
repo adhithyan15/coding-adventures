@@ -2032,3 +2032,16 @@ fn a_seq_citation_must_rely_on_a_sat_drat_functional_row_and_every_invariant() {
     ]));
     assert!(!e.contains(less), "{e}");
 }
+
+/// A second property of a comb brick's module (`<P>/<property>/miter`) is a required row: a claim
+/// line that leaves it out is refused.
+#[test]
+fn a_comb_claim_must_list_the_rows_of_every_property() {
+    let text = fixture(ADDER_FILE);
+    let miter = text.lines().find(|l| l.contains("/miter ")).unwrap();
+    let second = miter.replacen("width4/miter ", "width4/disjoint/miter ", 1);
+    assert_ne!(miter, second);
+    let forged = text.replacen(miter, &format!("{miter}\n{second}"), 1);
+    let (m, set) = brick_set(ADDER_FILE, &forged);
+    refused(&m, &set, "width4/disjoint/miter is not listed");
+}

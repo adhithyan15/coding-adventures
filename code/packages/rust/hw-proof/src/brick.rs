@@ -1238,7 +1238,8 @@ pub struct VerifiedClaim {
 /// * `Comb`: every row of the key is a block row (no kind word: no reset, invariant, step, bmc
 ///   or refine row); the functional row `<P>/miter` (a `sat-drat` block row) must exist;
 ///   `<P>/exhaustive` is required exactly when the receipt has it ("when the enumerable domain
-///   fits").
+///   fits"); so is every further `<P>/.../miter` and `<P>/.../exhaustive` row (a second or third
+///   property of the same module).
 /// * `Seq`: at least one `reset` row and one functional step row (a `step-equiv` row, or a block
 ///   `.../miter` row); every `reset`, `step-equiv`, `invariant-base`, `invariant-step` row and
 ///   every block `miter`/`exhaustive` row; each invariant base has its step and the other way
@@ -1278,6 +1279,18 @@ pub fn required_ids(
             if rows.iter().any(|r| r.id == exhaustive) {
                 need.insert(exhaustive);
             }
+            // A brick may state more than one property of one module, each as its own claim
+            // `<P>/<property>` (ING05 4.1, the decoders).  Their rows are required too, so a
+            // pinned `claim-sha` covers them and none can be left off the line.
+            let under = format!("{prefix}/");
+            need.extend(
+                rows.iter()
+                    .filter(|r| {
+                        r.id.starts_with(&under)
+                            && (r.id.ends_with("/miter") || r.id.ends_with("/exhaustive"))
+                    })
+                    .map(|r| r.id.clone()),
+            );
         }
         BrickKind::Seq => {
             let mut resets: BTreeSet<&str> = BTreeSet::new();
