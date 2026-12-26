@@ -129,7 +129,7 @@ used.
 ├── tsconfig.json
 ├── .vscodeignore
 ├── README.md
-├── CHANGELOG.md
+├── CHANGELOG.d/
 ├── BUILD                     # npm install + tsc
 ├── BUILD_windows
 ├── language-configuration.json
