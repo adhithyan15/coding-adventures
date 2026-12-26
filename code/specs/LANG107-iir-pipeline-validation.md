@@ -476,7 +476,7 @@ panics through `.expect` on a `register_count` or instruction count above `u32::
 
 ### 2.11 Two stages, `VerifiedModule`, and who MUST call `verify`
 
-There are two stages.
+There are two stages. [LANG108](LANG108-iir-universal-target.md) §17 adds a third, `Core`, which engines and column lowerings are to consume.
 
 | Stage | Where | Checks |
 |---|---|---|
