@@ -237,6 +237,8 @@ func checkFragment(declared map[string]kp.Declared, f kp.Fragment) (map[string]k
 // declaredInputs holds a pack to the declared inputs.  The one addition is to
 // a "dep:" action, whose dependency lists its own files: they may only lie
 // under a directory outside the package that the declaration already names.
+// An input such as "../tsconfig.base.json" names no such directory: its own is
+// "..", which holds every package beside this one (CWE-22).
 func declaredInputs(d kp.Declared, inputs []string) bool {
 	if !strings.HasPrefix(d.Name, "dep:") || len(inputs) <= len(d.Inputs) {
 		return same(d.Inputs, inputs)
@@ -247,7 +249,8 @@ func declaredInputs(d kp.Declared, inputs []string) bool {
 	for _, added := range inputs[len(d.Inputs):] {
 		under := false
 		for _, in := range d.Inputs {
-			under = under || (strings.HasPrefix(in, "../") && strings.HasPrefix(added, path.Dir(in)+"/"))
+			dir := path.Dir(in)
+			under = under || (strings.HasPrefix(in, "../") && path.Base(dir) != ".." && strings.HasPrefix(added, dir+"/"))
 		}
 		if !under || pattern(added) || path.Clean(added) != added {
 			return false

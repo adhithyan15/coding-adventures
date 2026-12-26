@@ -397,3 +397,28 @@ func TestAnInvalidRetiredListIsRefused(t *testing.T) {
 	head.edit(t, markerAt, `"removed_actions":[]`, `"removed_actions":[],"Retired_Tests":[]`)
 	refused(t, validate(t, head, repository(t)), "marker-invalid", "an unknown field")
 }
+
+// CWE-178 and CWE-59: a second spelling of a marked package's contract, which a
+// case-insensitive file system puts where the contract is.
+func TestCWE178_AnotherSpellingOfAContractPathIsRefused(t *testing.T) {
+	const at = "code/specs/contracts/"
+	for _, name := range []string{
+		at + "LZ77/lz77.warrant",
+		at + "lz77/LZ77.warrant",
+		"code/specs/Contracts/lz77/lz77.warrant",
+		at + "lz77/lz77.warrant.",
+		at + "lz77 /lz77.warrant",
+		at + "lz77/LZ77~1.WAR",
+		at + "LZ77~1/x",
+		at + "Lz77",
+		at + "LZ77/LZ77.warrant/x",
+	} {
+		head := repository(t)
+		head[name] = ""
+		refused(t, validate(t, head, repository(t), name), "judge-path-alias", name+" is another spelling")
+	}
+	if got := contractAliases([]string{contractFile, at + "lz77/README.md", at + "lz77/lz77.warrant.bak",
+		at + "lz77-x/lz77.warrant", at + "other/other.warrant", "code/specs/x~y", "a~b"}, contractFile); len(got) != 0 {
+		t.Error(got)
+	}
+}
