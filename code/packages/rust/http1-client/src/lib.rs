@@ -34,8 +34,12 @@
 //! `get` and `post_form` are the exception: they use the operating system's
 //! TCP stack and monotonic clock, which `required_capabilities.json` declares.
 
+// Nothing here may panic on any input: Cargo.toml denies the lints that would.
+#![forbid(unsafe_code)]
+
 use http1::{parse_response_head, Http1ParseError};
 use http_core::{BodyKind, ResponseHead};
+use std::cell::Cell;
 use std::fmt;
 use std::time::{Duration, Instant};
 use tcp_client::{connect, ConnectOptions, TcpConnection, TcpError};
@@ -94,7 +98,8 @@ pub trait Connector {
 
 /// A monotonic clock, for the overall deadline.
 pub trait Clock {
-    /// Time since any fixed origin. It must not go backwards.
+    /// Time since any fixed origin. It should not go backwards; if it does,
+    /// the client keeps the latest time it has seen.
     fn now(&self) -> Duration;
 }
 
@@ -284,10 +289,12 @@ impl HttpClient {
         body: &[u8],
     ) -> Result<HttpResponse, HttpClientError> {
         self.validate()?;
+        let start = clock.now();
         let deadline = Deadline {
             clock,
-            start: clock.now(),
+            start,
             limit: self.total_timeout,
+            latest: Cell::new(start),
         };
         check_url_length(url)?;
         let mut current = Url::parse(url).map_err(HttpClientError::Url)?;
@@ -322,7 +329,7 @@ impl HttpClient {
             current = current.resolve(location).map_err(HttpClientError::Url)?;
             // A short relative reference against a long base can pass it.
             check_url_length(&current.to_url_string())?;
-            redirects_followed += 1;
+            redirects_followed = redirects_followed.saturating_add(1);
             // Historical 301/302 behavior converts a submitted POST into GET.
             method = "GET";
             content_type = None;
@@ -426,7 +433,7 @@ impl HttpClient {
                     }
                     other => other,
                 })?;
-            head_budget -= bytes.len();
+            head_budget = head_budget.saturating_sub(bytes.len());
             let parsed = parse_head(&bytes)?;
             match parsed.head.status {
                 101 => return Err(HttpClientError::UnsupportedProtocolSwitch),
@@ -436,7 +443,7 @@ impl HttpClient {
                             limit: self.max_interim_responses,
                         });
                     }
-                    interim += 1;
+                    interim = interim.saturating_add(1);
                 }
                 _ => return Ok(parsed),
             }
@@ -477,6 +484,14 @@ pub enum HttpClientError {
     /// A [`Connection`] returned more bytes than it was asked for.
     TransportOverrun { requested: usize, returned: usize },
     DeadlineExceeded { limit: Duration },
+    /// A bare CR or LF, a folded line, or a space before the colon: the head
+    /// could be read two ways (CWE-444).
+    InvalidHeaderLine,
+    /// A `Transfer-Encoding` other than `chunked`, on a body that would
+    /// otherwise be read until end of stream.
+    UnsupportedTransferCoding,
+    /// The allocator refused to grow the response buffer to `bytes`.
+    OutOfMemory { bytes: usize },
 }
 
 impl fmt::Display for HttpClientError {
@@ -538,6 +553,13 @@ impl fmt::Display for HttpClientError {
             ),
             Self::DeadlineExceeded { limit } => {
                 write!(formatter, "HTTP request exceeded its {limit:?} deadline")
+            }
+            Self::InvalidHeaderLine => formatter.write_str("malformed HTTP response header line"),
+            Self::UnsupportedTransferCoding => {
+                formatter.write_str("unsupported HTTP transfer coding")
+            }
+            Self::OutOfMemory { bytes } => {
+                write!(formatter, "cannot allocate {bytes} bytes for the response")
             }
         }
     }
@@ -622,12 +644,15 @@ struct Deadline<'a> {
     clock: &'a dyn Clock,
     start: Duration,
     limit: Duration,
+    /// The latest time seen, so a clock that steps back returns no time.
+    latest: Cell<Duration>,
 }
 
 impl Deadline<'_> {
     /// Time left, or the error once there is none.
     fn remaining(&self) -> Result<Duration, HttpClientError> {
-        let spent = self.clock.now().saturating_sub(self.start);
+        self.latest.set(self.latest.get().max(self.clock.now()));
+        let spent = self.latest.get().saturating_sub(self.start);
         match self.limit.checked_sub(spent) {
             Some(left) if !left.is_zero() => Ok(left),
             _ => Err(HttpClientError::DeadlineExceeded { limit: self.limit }),
@@ -668,12 +693,16 @@ impl Incoming<'_> {
         // `scanned` is a newline still to be looked at.
         let (mut line_start, mut scanned) = (0, 0);
         loop {
-            while let Some(found) = self.buffered[scanned..].iter().position(|&b| b == b'\n') {
-                let end = scanned + found + 1;
+            while let Some(found) = self
+                .buffered
+                .get(scanned..)
+                .and_then(|rest| rest.iter().position(|&b| b == b'\n'))
+            {
+                let end = scanned.saturating_add(found).saturating_add(1);
                 if end > limit {
                     return Err(too_large);
                 }
-                let line = &self.buffered[line_start..end];
+                let line = self.buffered.get(line_start..end).unwrap_or_default();
                 if line == b"\n" || line == b"\r\n" {
                     return Ok(self.buffered.drain(..end).collect());
                 }
@@ -689,7 +718,7 @@ impl Incoming<'_> {
             if chunk.is_empty() {
                 return Err(HttpClientError::IncompleteResponseHead);
             }
-            self.buffered.extend_from_slice(&chunk);
+            append(&mut self.buffered, &chunk)?;
         }
     }
 
@@ -706,14 +735,14 @@ impl Incoming<'_> {
                 // length allocates nothing (CWE-789).
                 body.truncate(length);
                 while body.len() < length {
-                    let chunk = self.read(READ_SIZE.min(length - body.len()))?;
+                    let chunk = self.read(READ_SIZE.min(length.saturating_sub(body.len())))?;
                     if chunk.is_empty() {
                         return Err(HttpClientError::Tcp(TcpError::UnexpectedEof {
                             expected: length,
                             received: body.len(),
                         }));
                     }
-                    body.extend_from_slice(&chunk);
+                    append(&mut body, &chunk)?;
                 }
             }
             BodyKind::UntilEof => loop {
@@ -721,11 +750,11 @@ impl Incoming<'_> {
                     return Err(too_large);
                 }
                 // With no room left, one more byte tells EOF from overflow.
-                let chunk = self.read(READ_SIZE.min(max - body.len()).max(1))?;
+                let chunk = self.read(READ_SIZE.min(max.saturating_sub(body.len())).max(1))?;
                 if chunk.is_empty() {
                     break;
                 }
-                body.extend_from_slice(&chunk);
+                append(&mut body, &chunk)?;
             },
             BodyKind::Chunked => {
                 return Err(HttpClientError::UnsupportedBodyFraming(BodyKind::Chunked))
@@ -735,9 +764,57 @@ impl Incoming<'_> {
     }
 }
 
+/// Grow a response buffer. Its size follows what the server sends, so a
+/// refusal is an error to report, not a reason to abort.
+fn append(buffer: &mut Vec<u8>, chunk: &[u8]) -> Result<(), HttpClientError> {
+    buffer
+        .try_reserve(chunk.len())
+        .map_err(|_| HttpClientError::OutOfMemory {
+            bytes: buffer.len().saturating_add(chunk.len()),
+        })?;
+    buffer.extend_from_slice(chunk);
+    Ok(())
+}
+
+/// The shared parser's errors quote the line they refused. That line is the
+/// server's bytes, perhaps a cookie or a stray piece of body, and errors end up
+/// in logs (CWE-209). Keep the variant, drop the quotation.
+fn redact(error: Http1ParseError) -> Http1ParseError {
+    use Http1ParseError as E;
+    match error {
+        E::InvalidStartLine(_) => E::InvalidStartLine(String::new()),
+        E::InvalidHeader(_) => E::InvalidHeader(String::new()),
+        E::InvalidVersion(_) => E::InvalidVersion(String::new()),
+        E::InvalidStatus(_) => E::InvalidStatus(String::new()),
+        E::InvalidContentLength(_) => E::InvalidContentLength(String::new()),
+        other @ (E::IncompleteHead | E::InvalidHeadEncoding) => other,
+    }
+}
+
+/// Every line ends in CR LF, holds no other CR or LF, does not start with
+/// white space (RFC 9112 §5.2, obsolete folding) and has none before its colon
+/// (§5.1). Anything else is read differently by different parsers.
+fn check_lines(head: &[u8]) -> Result<(), HttpClientError> {
+    for line in head.split_inclusive(|&byte| byte == b'\n') {
+        let line = line
+            .strip_suffix(b"\r\n")
+            .ok_or(HttpClientError::InvalidHeaderLine)?;
+        let folded = matches!(line.first(), Some(b' ' | b'\t'));
+        let spaced_name = line
+            .split(|&byte| byte == b':')
+            .next()
+            .is_some_and(|name| name.len() < line.len() && name.last().is_some_and(|&b| b == b' ' || b == b'\t'));
+        if folded || spaced_name || line.contains(&b'\r') {
+            return Err(HttpClientError::InvalidHeaderLine);
+        }
+    }
+    Ok(())
+}
+
 /// Parse a head and hold it to what the shared parser is lenient about.
 fn parse_head(bytes: &[u8]) -> Result<http1::ParsedResponseHead, HttpClientError> {
-    let parsed = parse_response_head(bytes).map_err(HttpClientError::Http)?;
+    let parsed =
+        parse_response_head(bytes).map_err(|error| HttpClientError::Http(redact(error)))?;
 
     // `HTTP/1.x SP 3DIGIT`, then a space or the end of the line.
     let well_formed = matches!(
@@ -763,6 +840,18 @@ fn parse_head(bytes: &[u8]) -> Result<http1::ParsedResponseHead, HttpClientError
             || lengths.any(|other| other != first)
         {
             return Err(HttpClientError::InvalidContentLength);
+        }
+    }
+    // After the status line, so that garbage is reported as garbage.
+    check_lines(bytes)?;
+
+    // Two framings at once is how responses are smuggled (RFC 9112 §6.3).
+    if parsed.head.header("Transfer-Encoding").is_some() {
+        if parsed.head.header("Content-Length").is_some() {
+            return Err(HttpClientError::InvalidContentLength);
+        }
+        if parsed.body_kind == BodyKind::UntilEof {
+            return Err(HttpClientError::UnsupportedTransferCoding);
         }
     }
     Ok(parsed)

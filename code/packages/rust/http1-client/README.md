@@ -55,6 +55,12 @@ included, to 300 seconds. Every setting has an accepted range that
 `HttpClient::validate` enforces. See
 [NET05](../../../specs/NET05-http1.0-client.md) and the contract
 [`code/specs/http1-client.warrant`](../../../specs/http1-client.warrant).
+CWE classes, exploit tests and fault injection:
+[`http1-client.hardening.json`](../../../specs/http1-client.hardening.json).
+
+Head lines must end in CR LF, without folding or a space before the colon.
+A response with both `Content-Length` and `Transfer-Encoding`, or with a
+coding other than `chunked` and no length, is refused.
 
 ## Capabilities
 

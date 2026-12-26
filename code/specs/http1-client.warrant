@@ -1,8 +1,10 @@
 -- NET05 -- the response side and the limits of rust/http1-client.
 --
+-- CWE classes and their exploit tests: http1-client.hardening.json.
+--
 -- There are no evidence bindings yet: this document is admitted, parsed and
 -- type-checked, and the crate's own tests exercise what it states
--- (tests/hardening.rs, tests/injected_transport.rs, tests/loopback.rs).  No
+-- (tests/*.rs).  No
 -- Warrant harness has run it against the code.
 --
 -- `get(response)` is one call of HttpClient::get_with, with default settings,
@@ -15,7 +17,7 @@
 -- document does not model.  The crate does not decode chunked bodies; it
 -- refuses them.
 warrant http1_client v1
-  error HttpError = INCOMPLETE_HEAD | HEAD_TOO_LARGE | STATUS_LINE | CONTENT_LENGTH | PROTOCOL_SWITCH | TOO_MANY_INTERIM | BODY_TOO_LARGE | UNSUPPORTED_FRAMING | TRANSPORT | INVALID_CONFIG | URL_TOO_LONG | INVALID_REQUEST_TARGET
+  error HttpError = INCOMPLETE_HEAD | HEAD_TOO_LARGE | STATUS_LINE | CONTENT_LENGTH | PROTOCOL_SWITCH | TOO_MANY_INTERIM | BODY_TOO_LARGE | UNSUPPORTED_FRAMING | TRANSPORT | INVALID_CONFIG | URL_TOO_LONG | INVALID_REQUEST_TARGET | HEADER_LINE | TRANSFER_CODING | OUT_OF_MEMORY
 
   record Response(status: U32, body: Bytes)
 
@@ -149,6 +151,16 @@ warrant http1_client v1
     get(b"485454502f312e3020323030204f4b0d0a436f6e74656e742d4c656e6774683a2036373130383836350d0a0d0a") == Err(HttpError.BODY_TOO_LARGE)
   example chunked_is_unsupported:
     get(b"485454502f312e3120323030204f4b0d0a5472616e736665722d456e636f64696e673a206368756e6b65640d0a0d0a300d0a0d0a") == Err(HttpError.UNSUPPORTED_FRAMING)
+  example bare_line_feed:
+    get(b"485454502f312e3020323030204f4b0a436f6e74656e742d4c656e6774683a20300a0a") == Err(HttpError.HEADER_LINE)
+  example folded_header:
+    get(b"485454502f312e3020323030204f4b0d0a583a20610d0a20436f6e74656e742d4c656e6774683a20320d0a0d0a6f6b") == Err(HttpError.HEADER_LINE)
+  example space_before_colon:
+    get(b"485454502f312e3020323030204f4b0d0a436f6e74656e742d4c656e677468203a20320d0a0d0a6f6b") == Err(HttpError.HEADER_LINE)
+  example length_with_transfer_coding:
+    get(b"485454502f312e3020323030204f4b0d0a436f6e74656e742d4c656e6774683a20320d0a5472616e736665722d456e636f64696e673a206368756e6b65640d0a0d0a6f6b") == Err(HttpError.CONTENT_LENGTH)
+  example unknown_transfer_coding:
+    get(b"485454502f312e3020323030204f4b0d0a5472616e736665722d456e636f64696e673a20677a69700d0a0d0a6f6b") == Err(HttpError.TRANSFER_CODING)
   example default_configuration_accepted:
     check_config(5u64, 65536u64, 67108864u64, 8u64, 11u64, 300000u64, 30000u64, 30000u64, 30000u64, 8192u64) == Ok(true)
   example missing_read_timeout_refused:

@@ -2,6 +2,21 @@
 //! outside the library, so that the manifest declares only what the library
 //! itself does.
 
+// Test code may panic; the library may not (BR10 §3.9).
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::let_underscore_must_use,
+    clippy::indexing_slicing,
+    clippy::string_slice,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::integer_division_remainder_used
+)]
+
 use http1_client::*;
 use http_core::BodyKind;
 use std::io::{Read, Write};

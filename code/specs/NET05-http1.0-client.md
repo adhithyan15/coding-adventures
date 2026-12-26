@@ -284,7 +284,18 @@ pub enum HttpClientError {
   most `max_interim_responses` of them; all heads share `max_head_bytes`.
   `101` is refused: the client never sends `Upgrade`.
 * The body is read in pieces of at most 8 KiB. A declared length allocates
-  nothing up front.
+  nothing up front, and a buffer the allocator will not grow is
+  `OutOfMemory`.
+* Every head line ends in CR LF. A bare CR or LF, a folded line, or white
+  space before a colon is `InvalidHeaderLine` (RFC 9112 §2.2, §5).
+* `Transfer-Encoding` with `Content-Length` is `InvalidContentLength`. A
+  coding other than `chunked` on a body that would be read to end of stream is
+  `UnsupportedTransferCoding`. `chunked` itself is refused as unsupported
+  framing.
+* Parse errors keep their variant and drop the quoted line, so server bytes do
+  not reach logs.
+* Without `Content-Length`, HTTP/1.0 cannot tell a cut body from a complete
+  one.
 
 ## Limits
 
@@ -327,7 +338,9 @@ monotonic clock; `required_capabilities.json` declares this. `get_with` and
 `post_form_with` receive all three. Where to connect is the injected
 `Connector`'s decision: it sees the host and port of every hop.
 
-The formal contract is [http1-client.warrant](http1-client.warrant).
+The formal contract is [http1-client.warrant](http1-client.warrant). The
+weakness classes, their exploit tests and the fault conformance are declared
+in [http1-client.hardening.json](http1-client.hardening.json).
 
 ## Testing Strategy
 

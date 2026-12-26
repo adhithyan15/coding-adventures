@@ -1,10 +1,24 @@
 //! `HttpClient` against a fake transport: no sockets, no clocks, no threads.
 //!
 //! The fake plays the server side of one connection per response. It records
-//! every operation the client performs, can cut the stream into pieces of any
-//! size, and can fail at any chosen operation. That covers three things the
-//! loopback tests cannot do deterministically: the order of operations,
-//! transport faults, and hostile or oddly segmented response bytes.
+//! every operation the client performs and can cut the stream into pieces of
+//! any size, which covers two things the loopback tests cannot do
+//! deterministically: the order of operations, and oddly segmented response
+//! bytes.
+
+// Test code may panic; the library may not (BR10 §3.9).
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::indexing_slicing,
+    clippy::string_slice,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::integer_division_remainder_used
+)]
 
 use http1_client::{Clock, Connection, Connector, HttpClient, HttpClientError};
 use std::time::Duration;
@@ -26,8 +40,6 @@ enum Event {
 struct Script {
     events: Vec<Event>,
     responses: VecDeque<Vec<u8>>,
-    /// Zero-based index of the operation that fails.
-    fail_at: Option<usize>,
     /// Largest number of bytes one `read_chunk` hands out; 0 means no cap.
     segment: usize,
 }
@@ -35,9 +47,6 @@ struct Script {
 impl Script {
     fn record(&mut self, event: Event) -> Result<(), TcpError> {
         self.events.push(event);
-        if self.fail_at == Some(self.events.len() - 1) {
-            return Err(TcpError::ConnectionReset);
-        }
         Ok(())
     }
 }
@@ -178,35 +187,6 @@ fn defaults_the_path_and_omits_the_default_port() {
     }
 }
 
-/// Fail each operation of an exchange in turn: the client reports the
-/// transport error and performs nothing further.
-#[test]
-fn every_transport_fault_is_reported_and_stops_the_exchange() {
-    for framing in ["Content-Length: 4\r\n", ""] {
-        let bytes = response(framing, b"body");
-        let clean = Fake::serving(&[&bytes]);
-        HttpClient::new()
-            .post_form_with(&clean, &Still, URL, b"x=1")
-            .unwrap();
-        let operations = clean.events().len();
-
-        for fail_at in 0..operations {
-            let fake = Fake::serving(&[&bytes]);
-            fake.0.borrow_mut().fail_at = Some(fail_at);
-
-            let error = HttpClient::new()
-                .post_form_with(&fake, &Still, URL, b"x=1")
-                .unwrap_err();
-
-            assert!(
-                matches!(error, HttpClientError::Tcp(TcpError::ConnectionReset)),
-                "operation {fail_at}: {error}"
-            );
-            assert_eq!(fake.events().len(), fail_at + 1);
-        }
-    }
-}
-
 /// Property: how the stream is cut into pieces never changes the result, for
 /// either framing and for arbitrary body bytes.
 #[test]
@@ -226,125 +206,6 @@ fn body_is_independent_of_segmentation() {
         let result = HttpClient::new().get_with(&fake, &Still, URL).unwrap();
 
         assert_eq!(result.body, body, "case {case}");
-    }
-}
-
-/// Exhaustive check of the end-of-stream size bound over a small domain: the
-/// body is accepted whole exactly when it fits, whatever the segmentation.
-#[test]
-fn eof_body_limit_is_exact() {
-    for limit in 0..8 {
-        for length in 0..11 {
-            for segment in 1..6 {
-                let body = vec![b'a'; length];
-                let fake = Fake::serving(&[&response("", &body)]);
-                fake.0.borrow_mut().segment = segment;
-                let client = HttpClient {
-                    max_body_bytes: limit,
-                    ..HttpClient::new()
-                };
-
-                match client.get_with(&fake, &Still, URL) {
-                    Ok(result) => {
-                        assert!(length <= limit);
-                        assert_eq!(result.body, body);
-                    }
-                    Err(HttpClientError::ResponseBodyTooLarge { .. }) => {
-                        assert!(length > limit)
-                    }
-                    Err(other) => panic!("unexpected error: {other}"),
-                }
-            }
-        }
-    }
-}
-
-/// Hostile responses. Each must be refused, without panicking.
-#[test]
-fn refuses_the_hostile_corpus() {
-    let long_line = [b"HTTP/1.0 200 ".as_slice(), &[b'a'; 70_000]].concat();
-    let many_lines = [
-        b"HTTP/1.0 200 OK\r\n".as_slice(),
-        &b"X-Filler: 0123456789\r\n".repeat(4_000),
-    ]
-    .concat();
-    let corpus: &[(&str, &[u8])] = &[
-        ("CWE-20 empty stream", b""),
-        ("CWE-20 no status line", b"\r\n\r\n"),
-        ("CWE-20 garbage status line", b"garbage\r\n\r\n"),
-        ("CWE-20 non-numeric status", b"HTTP/1.0 abc OK\r\n\r\n"),
-        ("CWE-20 non-UTF-8 status line", b"HTTP/1.0 200 \xff\r\n\r\n"),
-        (
-            "CWE-20 header without colon",
-            b"HTTP/1.0 200 OK\r\nbroken\r\n\r\n",
-        ),
-        (
-            "CWE-20 non-numeric length",
-            b"HTTP/1.0 200 OK\r\nContent-Length: x\r\n\r\n",
-        ),
-        (
-            "CWE-20 negative length",
-            b"HTTP/1.0 200 OK\r\nContent-Length: -1\r\n\r\n",
-        ),
-        (
-            "CWE-190 length overflows usize",
-            b"HTTP/1.0 200 OK\r\nContent-Length: 99999999999999999999999999\r\n\r\n",
-        ),
-        (
-            "CWE-789 enormous declared length",
-            b"HTTP/1.0 200 OK\r\nContent-Length: 4294967295\r\n\r\n",
-        ),
-        (
-            "CWE-130 body shorter than declared",
-            b"HTTP/1.0 200 OK\r\nContent-Length: 9\r\n\r\nabc",
-        ),
-        ("CWE-400 unterminated long line", &long_line),
-        ("CWE-400 unterminated header block", &many_lines),
-    ];
-
-    for (label, bytes) in corpus {
-        let fake = Fake::serving(&[bytes]);
-        assert!(
-            HttpClient::new().get_with(&fake, &Still, URL).is_err(),
-            "accepted {label}"
-        );
-    }
-}
-
-/// Seeded fuzzing of the response bytes: whatever arrives, the client returns
-/// (no panic) and never hands back more than the configured body bound.
-#[test]
-fn survives_mutated_responses() {
-    let seeds = [
-        response("Content-Length: 4\r\n", b"body"),
-        response("Content-Type: text/html\r\n", b"body"),
-        b"HTTP/1.1 302 Found\r\nLocation: /next\r\nContent-Length: 0\r\n\r\n".to_vec(),
-        b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n".to_vec(),
-    ];
-    let mut rng = Rng(0x2545_f491_4f6c_dd1d);
-    for case in 0..5_000 {
-        let mut bytes = seeds[case % seeds.len()].clone();
-        for _ in 0..1 + rng.below(6) {
-            let at = rng.below(bytes.len().max(1)).min(bytes.len());
-            match rng.below(3) {
-                0 => bytes.insert(at, rng.below(256) as u8),
-                1 => bytes.truncate(at),
-                _ if at < bytes.len() => bytes[at] = rng.below(256) as u8,
-                _ => {}
-            }
-        }
-        let fake = Fake::serving(&[&bytes]);
-        fake.0.borrow_mut().segment = 1 + rng.below(16);
-        let client = HttpClient {
-            max_head_bytes: 256,
-            max_body_bytes: 8,
-            max_redirects: 1,
-            ..HttpClient::new()
-        };
-
-        if let Ok(result) = client.get_with(&fake, &Still, URL) {
-            assert!(result.body.len() <= 8, "case {case}");
-        }
     }
 }
 

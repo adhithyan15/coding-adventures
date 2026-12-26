@@ -1,0 +1,958 @@
+//! Exploit tests, one class each (BR10 §2). The classes this crate declares
+//! are in `code/specs/http1-client.hardening.json`. Everything runs against the
+//! fake transport in `support`, except where a real listener is the point.
+
+// Test code may panic; the library may not (BR10 §3.9).
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::let_underscore_must_use,
+    clippy::indexing_slicing,
+    clippy::string_slice,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::integer_division_remainder_used
+)]
+
+mod support;
+
+use http1_client::*;
+use std::io::{Read, Write};
+use std::net::{IpAddr, TcpListener};
+use std::time::Duration;
+use support::*;
+use tcp_client::{ConnectOptions, TcpError};
+
+/// #23101 (in this client), CWE-444.
+#[test]
+fn cwe_444_conflicting_framing_is_refused() {
+    for headers in [
+        "Content-Length: +2\r\n",
+        "Content-Length: 2\r\nContent-Length: 5\r\n",
+        "Content-Length: 2\r\ncontent-length: 02\r\n",
+        "Content-Length: 2\r\nContent-Length: x\r\n",
+    ] {
+        let response = format!("HTTP/1.0 200 OK\r\n{headers}\r\nhello");
+        assert!(matches!(
+            fails_with(response.as_bytes(), &client()),
+            HttpClientError::InvalidContentLength
+        ));
+    }
+    // Also where the body is defined to be empty.
+    for value in ["", "-1"] {
+        let response = format!("HTTP/1.0 204 No Content\r\nContent-Length: {value}\r\n\r\n");
+        assert!(matches!(
+            fails_with(response.as_bytes(), &client()),
+            HttpClientError::InvalidContentLength
+        ));
+    }
+    let same = b"HTTP/1.0 200 OK\r\nContent-Length: 2\r\nContent-Length: 2\r\n\r\nhello";
+    assert_eq!(Fake::serving(&[same]).get(&client()).unwrap().body, b"he");
+    // Two framings at once, and every way of writing a line that another
+    // parser reads differently.
+    use HttpClientError as E;
+    for (headers, expected) in [
+        ("Content-Length: 2\r\nTransfer-Encoding: chunked\r\n", "length"),
+        ("Transfer-Encoding: gzip\r\nContent-Length: 2\r\n", "length"),
+        ("Transfer-Encoding: gzip\r\n", "coding"),
+        ("Transfer-Encoding: \"chunked\"\r\n", "coding"),
+        ("X: a\r\n Content-Length: 2\r\n", "line"),
+        ("X: a\r\n\tfolded: b\r\n", "line"),
+        ("Content-Length : 2\r\n", "line"),
+        ("Content-Length\t: 2\r\n", "line"),
+        ("X: a\nContent-Length: 2\r\n", "line"),
+        ("Content-Length: 2\n", "line"),
+        ("X: a\rContent-Length: 2\r\n", "line"),
+        ("Content-Length: 0x2\r\n", "length"),
+        ("Content-Length: 2,2\r\n", "length"),
+    ] {
+        let got = fails_with(&response(headers, b"ok"), &client());
+        let kind = match got {
+            E::InvalidContentLength | E::Http(http1::Http1ParseError::InvalidContentLength(_)) => {
+                "length"
+            }
+            E::UnsupportedTransferCoding => "coding",
+            E::InvalidHeaderLine => "line",
+            other => panic!("{headers:?}: {other}"),
+        };
+        assert_eq!(kind, expected, "{headers:?}");
+    }
+    let bare = b"HTTP/1.0 200 OK\nContent-Length: 2\n\nok";
+    assert!(matches!(fails_with(bare, &client()), E::InvalidHeaderLine));
+    // Control: the same header written properly is accepted.
+    let good = response("X: a\r\nContent-Length: 2\r\n", b"ok");
+    assert_eq!(Fake::serving(&[&good]).get(&client()).unwrap().body, b"ok");
+}
+/// CWE-789: a declared length buys no memory; reads stay 8 KiB.
+#[test]
+fn cwe_789_declared_length_is_not_preallocated() {
+    let response = b"HTTP/1.0 200 OK\r\nContent-Length: 60000000\r\n\r\nabc";
+    let fake = Fake::serving(&[response]);
+    let error = fake.get(&client()).unwrap_err();
+    assert!(matches!(
+        error,
+        HttpClientError::Tcp(TcpError::UnexpectedEof {
+            expected: 60_000_000,
+            received: 3
+        })
+    ));
+    assert!(fake.0.borrow().requested_reads.iter().all(|&n| n <= 8192));
+}
+/// One byte every 29 s stays inside a 30 s read timeout; the overall deadline
+/// still ends the call, in the head and in either kind of body.
+#[test]
+fn cwe_400_a_trickling_server_meets_the_deadline() {
+    let long = "x".repeat(200);
+    for response in [
+        format!("HTTP/1.0 200 OK\r\nX-Slow: {long}\r\n\r\n"),
+        format!("HTTP/1.0 200 OK\r\nContent-Length: 200\r\n\r\n{long}"),
+        format!("HTTP/1.0 200 OK\r\n\r\n{long}"),
+    ] {
+        let fake = Fake::serving(&[response.as_bytes()]);
+        fake.0.borrow_mut().segment = 1;
+        fake.0.borrow_mut().tick = Duration::from_secs(29);
+        assert!(matches!(
+            fake.get(&client()),
+            Err(HttpClientError::DeadlineExceeded {
+                limit: DEFAULT_TOTAL_TIMEOUT
+            })
+        ));
+        assert_eq!(fake.0.borrow().now, Duration::from_secs(11 * 29));
+    }
+}
+#[test]
+fn cwe_834_interim_floods_are_bounded() {
+    for limit in [0, 1, DEFAULT_MAX_INTERIM_RESPONSES, MAX_INTERIM_LIMIT] {
+        let client = HttpClient {
+            max_interim_responses: limit,
+            ..client()
+        };
+        for count in limit.saturating_sub(1)..=limit + 1 {
+            let fake = Fake::serving(&[&[&INTERIM.repeat(count)[..], OK].concat()]);
+            match fake.get(&client) {
+                Ok(response) => assert!(count <= limit && response.body == b"ok"),
+                Err(HttpClientError::TooManyInterimResponses { limit: got }) => {
+                    assert!(count > limit && got == limit)
+                }
+                Err(other) => panic!("{other}"),
+            }
+        }
+    }
+}
+/// Each public field at its bounds. A refused configuration does not connect.
+#[test]
+fn cwe_1284_limits_and_timeouts_are_validated() {
+    type Set = fn(&mut HttpClient, u64);
+    let hour = MAX_TIMEOUT.as_millis() as u64;
+    let cases: [(&str, Set, u64, u64); 10] = [
+        ("max_redirects", |c, v| c.max_redirects = v as usize, 0, MAX_REDIRECT_LIMIT as u64),
+        ("max_head_bytes", |c, v| c.max_head_bytes = v as usize, 1, MAX_HEAD_LIMIT as u64),
+        ("max_body_bytes", |c, v| c.max_body_bytes = v as usize, 0, MAX_BODY_LIMIT as u64),
+        (
+            "max_interim_responses",
+            |c, v| c.max_interim_responses = v as usize,
+            0,
+            MAX_INTERIM_LIMIT as u64,
+        ),
+        ("user_agent", |c, v| c.user_agent = "a".repeat(v as usize), 0, MAX_USER_AGENT_BYTES as u64),
+        ("total_timeout", |c, v| c.total_timeout = Duration::from_millis(v), 1, hour),
+        (
+            "connect_timeout",
+            |c, v| c.connect_options.connect_timeout = Duration::from_millis(v),
+            1,
+            hour,
+        ),
+        (
+            "read_timeout",
+            |c, v| c.connect_options.read_timeout = Some(Duration::from_millis(v)),
+            1,
+            hour,
+        ),
+        (
+            "write_timeout",
+            |c, v| c.connect_options.write_timeout = Some(Duration::from_millis(v)),
+            1,
+            hour,
+        ),
+        ("buffer_size", |c, v| c.connect_options.buffer_size = v as usize, 1, MAX_BUFFER_SIZE as u64),
+    ];
+    for (name, set, min, max) in cases {
+        let below = min.checked_sub(1);
+        for value in below.into_iter().chain([min, min + 1, max - 1, max, max + 1]) {
+            let mut client = client();
+            set(&mut client, value);
+            let accepted = (min..=max).contains(&value);
+            match client.validate() {
+                Ok(()) => assert!(accepted, "{name} {value}"),
+                Err(HttpClientError::InvalidConfig { field }) => {
+                    assert!(!accepted && field == name, "{name} {value}: {field}");
+                    let fake = Fake::serving(&[OK]);
+                    assert!(fake.get(&client).is_err());
+                    assert_eq!(fake.ops(), []);
+                }
+                Err(other) => panic!("{other}"),
+            }
+        }
+    }
+    for field in ["read_timeout", "write_timeout"] {
+        let mut client = client();
+        match field {
+            "read_timeout" => client.connect_options.read_timeout = None,
+            _ => client.connect_options.write_timeout = None,
+        }
+        assert!(client.validate().is_err(), "{field}");
+    }
+}
+#[test]
+fn cwe_770_head_limit_is_exact_however_the_head_arrives() {
+    let head = OK.len() - 2;
+    for segment in [0, 1, 7] {
+        for (limit, fits) in [(head - 1, false), (head, true), (head + 1, true)] {
+            let fake = Fake::serving(&[OK]);
+            fake.0.borrow_mut().segment = segment;
+            let client = HttpClient {
+                max_head_bytes: limit,
+                ..client()
+            };
+            assert_eq!(fake.get(&client).is_ok(), fits, "{segment} {limit}");
+        }
+    }
+}
+#[test]
+fn cwe_770_declared_length_limit_is_exact() {
+    for segment in [0, 1] {
+        for (limit, fits) in [(1, false), (2, true), (3, true)] {
+            let fake = Fake::serving(&[OK]);
+            fake.0.borrow_mut().segment = segment;
+            let client = HttpClient {
+                max_body_bytes: limit,
+                ..client()
+            };
+            assert_eq!(fake.get(&client).is_ok(), fits);
+        }
+    }
+}
+#[test]
+fn cwe_129_a_transport_that_returns_too_much_is_refused() {
+    let fake = Fake::serving(&[OK]);
+    fake.0.borrow_mut().overrun = 1;
+    assert!(matches!(
+        fake.get(&client()),
+        Err(HttpClientError::TransportOverrun {
+            requested: 8192,
+            returned: 8193
+        })
+    ));
+}
+#[test]
+fn cwe_400_url_length_limit_is_exact_for_callers_and_redirects() {
+    let prefix = "http://example.test/";
+    for (length, fits) in [
+        (MAX_URL_BYTES - 1, true),
+        (MAX_URL_BYTES, true),
+        (MAX_URL_BYTES + 1, false),
+    ] {
+        let url = format!("{prefix}{}", "a".repeat(length - prefix.len()));
+        let fake = Fake::serving(&[OK]);
+        let got = client().get_with(&fake, &fake, &url);
+        assert_eq!(got.is_ok(), fits);
+        if !fits {
+            assert!(matches!(got, Err(HttpClientError::UrlTooLong { limit: MAX_URL_BYTES })));
+        }
+    }
+    let mut roomy = client();
+    roomy.max_head_bytes = MAX_HEAD_LIMIT;
+    let location = "a".repeat(MAX_URL_BYTES + 1);
+    let redirect = format!("HTTP/1.0 302 Found\r\nLocation: /{location}\r\n\r\n");
+    assert!(matches!(
+        fails_with(redirect.as_bytes(), &roomy),
+        HttpClientError::UrlTooLong { .. }
+    ));
+}
+/// Seeded fuzz of the caller's inputs and the redirect target: URL,
+/// `Location`, user agent and body. CWE-20, CWE-93, CWE-113.
+#[test]
+fn cwe_113_urls_locations_and_agents_never_inject() {
+    // Control: pasting the value in, unchecked, does add a header line.
+    let naive = format!("GET / HTTP/1.0\r\nUser-Agent: {}\r\n\r\n", "a\r\nEvil: 1");
+    assert!(naive.contains("\r\nEvil: 1\r\n"));
+
+    const PIECES: [&str; 24] = [
+        "http://", "https://", "//", "/", "..", ".", "?", "#", "@", ":", "80", "65536", " ",
+        "\r\n", "\n", "\0", "a", "host", "[", "]", "%0d", "é", "\t", "Evil: 1",
+    ];
+    let mut rng = Rng(0xfeed_beef_cafe_f00d);
+    let piece = |rng: &mut Rng| -> String {
+        (0..rng.below(8))
+            .map(|_| PIECES[rng.below(PIECES.len())])
+            .collect()
+    };
+    let mut requests = 0;
+    for _ in 0..6000 {
+        let url = format!("http://h{}", piece(&mut rng));
+        let location = piece(&mut rng);
+        let redirect = format!("HTTP/1.0 302 Found\r\nLocation: {location}\r\n\r\n");
+        let fake = Fake::serving(&[redirect.as_bytes(), OK]);
+        let mut client = client();
+        if rng.below(3) == 0 {
+            client.user_agent = piece(&mut rng);
+        }
+        let body = piece(&mut rng).into_bytes();
+        let post = rng.below(2) == 0;
+        let _ = if post {
+            client.post_form_with(&fake, &fake, &url, &body)
+        } else {
+            client.get_with(&fake, &fake, &url)
+        };
+        for (i, request) in fake.0.borrow().requests.iter().enumerate() {
+            let sent_body = if post && i == 0 { &body[..] } else { b"" };
+            assert_clean_request(request, sent_body);
+            requests += 1;
+        }
+    }
+    assert!(requests > 1000, "fuzz must reach the wire: {requests}");
+}
+/// Seeded fuzz of framing edge cases: lengths, statuses, chunk markers and
+/// interim chains. Never a panic, never more than the body limit.
+#[test]
+fn cwe_248_hostile_framing_never_exceeds_limits() {
+    const PIECES: [&str; 26] = [
+        "HTTP/1.1 ", "HTTP/1.0 ", "200", "100", "101", "204", "302", " OK", "\r\n", "\n",
+        "Content-Length: ", "Transfer-Encoding: ", "chunked", "Location: ", "/x", "0", "5",
+        "18446744073709551616", "ffffffffffffffff\r\n", "+", "-", ",", ":", " ", "body", "\u{80}",
+    ];
+    let mut rng = Rng(0x0bad_c0de_1234_5678);
+    let mut accepted = 0;
+    for _ in 0..20_000 {
+        let mut response = if rng.below(2) == 0 {
+            String::new()
+        } else {
+            "HTTP/1.1 200 OK\r\n".to_string()
+        };
+        for _ in 0..rng.below(14) {
+            response.push_str(PIECES[rng.below(PIECES.len())]);
+        }
+        let fake = Fake::serving(&[response.as_bytes(), OK]);
+        fake.0.borrow_mut().segment = rng.below(9);
+        let client = HttpClient {
+            max_head_bytes: 128,
+            max_body_bytes: 8,
+            max_redirects: 1,
+            max_interim_responses: 2,
+            ..client()
+        };
+        if let Ok(result) = fake.get(&client) {
+            assert!(result.body.len() <= 8);
+            assert!((200..600).contains(&result.head.status));
+            accepted += 1;
+        }
+    }
+    assert!(accepted > 50, "fuzz must reach the success path: {accepted}");
+}
+/// The request is exactly the five or seven lines we build, with no control
+/// byte from any input (CWE-93, CWE-113).
+fn assert_clean_request(request: &[u8], body: &[u8]) {
+    let head = request.strip_suffix(body).expect("body last");
+    let text = std::str::from_utf8(head).expect("ASCII head");
+    let lines: Vec<&str> = text.strip_suffix("\r\n\r\n").unwrap().split("\r\n").collect();
+    let names: Vec<&str> = lines[1..]
+        .iter()
+        .map(|line| line.split(':').next().unwrap())
+        .collect();
+    let get = ["Host", "User-Agent", "Accept", "Connection"];
+    let post = ["Host", "User-Agent", "Accept", "Content-Type", "Content-Length", "Connection"];
+    assert!(names == get || names == post, "{names:?}");
+    assert_eq!(lines[0].split(' ').count(), 3, "{:?}", lines[0]);
+    for line in lines {
+        assert!(line.bytes().all(|b| (b' '..=b'~').contains(&b)), "{line:?}");
+    }
+}
+/// Exhaustive check of the end-of-stream size bound over a small domain: the
+/// body is accepted whole exactly when it fits, whatever the segmentation.
+#[test]
+fn cwe_770_eof_body_limit_is_exact() {
+    for limit in 0..8 {
+        for length in 0..11 {
+            for segment in 1..6 {
+                let body = vec![b'a'; length];
+                let fake = Fake::serving(&[&response("", &body)]);
+                fake.0.borrow_mut().segment = segment;
+                let client = HttpClient {
+                    max_body_bytes: limit,
+                    ..HttpClient::new()
+                };
+
+                match client.get_with(&fake, &fake, URL) {
+                    Ok(result) => {
+                        assert!(length <= limit);
+                        assert_eq!(result.body, body);
+                    }
+                    Err(HttpClientError::ResponseBodyTooLarge { .. }) => {
+                        assert!(length > limit)
+                    }
+                    Err(other) => panic!("unexpected error: {other}"),
+                }
+            }
+        }
+    }
+}
+/// Hostile responses. Each must be refused, without panicking.
+#[test]
+fn cwe_248_refuses_the_hostile_corpus() {
+    let long_line = [b"HTTP/1.0 200 ".as_slice(), &[b'a'; 70_000]].concat();
+    let many_lines = [
+        b"HTTP/1.0 200 OK\r\n".as_slice(),
+        &b"X-Filler: 0123456789\r\n".repeat(4_000),
+    ]
+    .concat();
+    let corpus: &[(&str, &[u8])] = &[
+        ("CWE-20 empty stream", b""),
+        ("CWE-20 no status line", b"\r\n\r\n"),
+        ("CWE-20 garbage status line", b"garbage\r\n\r\n"),
+        ("CWE-20 non-numeric status", b"HTTP/1.0 abc OK\r\n\r\n"),
+        ("CWE-20 non-UTF-8 status line", b"HTTP/1.0 200 \xff\r\n\r\n"),
+        (
+            "CWE-20 header without colon",
+            b"HTTP/1.0 200 OK\r\nbroken\r\n\r\n",
+        ),
+        (
+            "CWE-20 non-numeric length",
+            b"HTTP/1.0 200 OK\r\nContent-Length: x\r\n\r\n",
+        ),
+        (
+            "CWE-20 negative length",
+            b"HTTP/1.0 200 OK\r\nContent-Length: -1\r\n\r\n",
+        ),
+        (
+            "CWE-190 length overflows usize",
+            b"HTTP/1.0 200 OK\r\nContent-Length: 99999999999999999999999999\r\n\r\n",
+        ),
+        (
+            "CWE-789 enormous declared length",
+            b"HTTP/1.0 200 OK\r\nContent-Length: 4294967295\r\n\r\n",
+        ),
+        (
+            "CWE-130 body shorter than declared",
+            b"HTTP/1.0 200 OK\r\nContent-Length: 9\r\n\r\nabc",
+        ),
+        ("CWE-400 unterminated long line", &long_line),
+        ("CWE-400 unterminated header block", &many_lines),
+    ];
+
+    for (label, bytes) in corpus {
+        let fake = Fake::serving(&[bytes]);
+        assert!(
+            HttpClient::new().get_with(&fake, &fake, URL).is_err(),
+            "accepted {label}"
+        );
+    }
+}
+/// Seeded fuzzing of the response bytes: whatever arrives, the client returns
+/// (no panic) and never hands back more than the configured body bound.
+#[test]
+fn cwe_248_mutated_responses_return() {
+    let seeds = [
+        response("Content-Length: 4\r\n", b"body"),
+        response("Content-Type: text/html\r\n", b"body"),
+        b"HTTP/1.1 302 Found\r\nLocation: /next\r\nContent-Length: 0\r\n\r\n".to_vec(),
+        b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n".to_vec(),
+    ];
+    let mut rng = Rng(0x2545_f491_4f6c_dd1d);
+    for case in 0..5_000 {
+        let mut bytes = seeds[case % seeds.len()].clone();
+        for _ in 0..1 + rng.below(6) {
+            let at = rng.below(bytes.len().max(1)).min(bytes.len());
+            match rng.below(3) {
+                0 => bytes.insert(at, rng.below(256) as u8),
+                1 => bytes.truncate(at),
+                _ if at < bytes.len() => bytes[at] = rng.below(256) as u8,
+                _ => {}
+            }
+        }
+        let fake = Fake::serving(&[&bytes]);
+        fake.0.borrow_mut().segment = 1 + rng.below(16);
+        let client = HttpClient {
+            max_head_bytes: 256,
+            max_body_bytes: 8,
+            max_redirects: 1,
+            ..HttpClient::new()
+        };
+
+        if let Ok(result) = client.get_with(&fake, &fake, URL) {
+            assert!(result.body.len() <= 8, "case {case}");
+        }
+    }
+}
+
+// ── CWE-93, 20 ───────────────────────────────────────────────────────────────
+
+/// Every control byte in every value a caller puts into the request head.
+#[test]
+fn cwe_93_caller_values_never_add_a_line() {
+    for control in (0u8..0x20).chain([0x7f]).map(char::from) {
+        let evil = format!("a{control}Evil: 1");
+        for (agent, url) in [
+            (evil.clone(), URL.to_string()),
+            ("ok".into(), format!("http://example.test/{evil}")),
+            ("ok".into(), format!("http://example.test/?q={evil}")),
+            ("ok".into(), format!("http://h{evil}/")),
+        ] {
+            let fake = Fake::serving(&[OK]);
+            let client = HttpClient {
+                user_agent: agent,
+                ..HttpClient::new()
+            };
+            // Leading and trailing blanks of a whole URL are trimmed, so the
+            // value is refused, or sent without the control byte.
+            let got = client.get_with(&fake, &fake, &url);
+            for request in &fake.0.borrow().requests {
+                assert_clean_request(request, b"");
+            }
+            assert!(got.is_err(), "{control:?} {url:?}");
+        }
+    }
+    // Control: the same text without the control byte is sent.
+    let fake = Fake::serving(&[OK]);
+    let client = HttpClient {
+        user_agent: "aEvil: 1".into(),
+        ..HttpClient::new()
+    };
+    assert!(client.get_with(&fake, &fake, URL).is_ok());
+}
+
+/// The arguments the types allow: empty, not a URL, no host, odd schemes and
+/// ports. Each is a typed refusal and nothing is sent.
+#[test]
+fn cwe_20_unusable_urls_are_refused_before_connecting() {
+    for url in [
+        "", "not a url", "http://", "http:///path", "http:path", "1http://x/",
+        "http://host:99999/", "ftp://host/", "http://u:p@host/",
+    ] {
+        let fake = Fake::serving(&[OK]);
+        assert!(client().get_with(&fake, &fake, url).is_err(), "{url:?}");
+        assert_eq!(fake.ops(), []);
+    }
+    assert!(Fake::serving(&[OK]).get(&client()).is_ok());
+}
+
+// ── CWE-190, 197, 1335, 369: numbers ─────────────────────────────────────────
+
+/// Lengths at and past the top of the integer types.
+#[test]
+fn cwe_190_a_length_past_usize_is_refused() {
+    for length in ["18446744073709551616", "99999999999999999999999999"] {
+        let bytes = response(&format!("Content-Length: {length}\r\n"), b"x");
+        let got = fails_with(&bytes, &client());
+        assert!(matches!(got, HttpClientError::Http(_)), "{got:?}");
+    }
+    // The largest value that parses is over the limit, not wrapped.
+    let bytes = response("Content-Length: 18446744073709551615\r\n", b"x");
+    assert!(matches!(
+        fails_with(&bytes, &client()),
+        HttpClientError::ResponseBodyTooLarge { .. }
+    ));
+}
+
+/// A value one type too wide must not be cut down to a legal one.
+#[test]
+fn cwe_197_wide_numbers_are_not_truncated() {
+    // Control: the unguarded casts turn each attack into something legal.
+    assert_eq!(65_736u32 as u16, 200);
+    assert_eq!(65_616u32 as u16, 80);
+    assert_eq!(4_294_967_298u64 as u32, 2);
+
+    let status = b"HTTP/1.0 65736 OK\r\nContent-Length: 0\r\n\r\n";
+    assert!(matches!(
+        fails_with(status, &client()),
+        HttpClientError::Http(_)
+    ));
+    let fake = Fake::serving(&[OK]);
+    let got = client().get_with(&fake, &fake, "http://example.test:65616/");
+    assert!(matches!(got, Err(HttpClientError::Url(_))), "{got:?}");
+    let long = response("Content-Length: 4294967298\r\n", b"ok");
+    assert!(matches!(
+        fails_with(&long, &client()),
+        HttpClientError::ResponseBodyTooLarge { .. }
+    ));
+}
+
+/// No number from the network or the caller is used as a shift count: the
+/// library has no shift at all, which this checks on its source.
+#[test]
+fn cwe_1335_the_library_has_no_shift() {
+    fn shifts(source: &str) -> usize {
+        let operators = [" << ", " >> ", "<<=", ">>=", "_shl", "_shr"];
+        source
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .filter(|line| operators.iter().any(|op| line.contains(op)))
+            .count()
+    }
+    // Control: a shift is noticed.
+    assert_eq!(shifts("let x = 1 << count;"), 1);
+    assert_eq!(shifts(include_str!("../src/lib.rs")), 0);
+}
+
+/// Zero in every setting that may be zero is obeyed, not divided by.
+#[test]
+fn cwe_369_zero_settings_are_obeyed() {
+    let none = HttpClient {
+        max_redirects: 0,
+        max_body_bytes: 0,
+        max_interim_responses: 0,
+        user_agent: String::new(),
+        ..HttpClient::new()
+    };
+    let empty = b"HTTP/1.0 200 OK\r\nContent-Length: 0\r\n\r\n";
+    assert!(Fake::serving(&[empty]).get(&none).is_ok());
+    assert!(matches!(
+        fails_with(OK, &none),
+        HttpClientError::ResponseBodyTooLarge { limit: 0 }
+    ));
+    let redirect = b"HTTP/1.0 302 Found\r\nLocation: /n\r\n\r\n";
+    assert!(matches!(
+        fails_with(redirect, &none),
+        HttpClientError::TooManyRedirects { limit: 0 }
+    ));
+}
+
+// ── CWE-129, 130, 252: positions, lengths, truncation ────────────────────────
+
+/// The head scanner keeps two positions into its buffer. Deliver the same
+/// interim-plus-final response split at every size.
+#[test]
+fn cwe_129_a_head_split_anywhere_is_scanned_in_bounds() {
+    let bytes = [INTERIM, OK].concat();
+    for segment in 1..=bytes.len() {
+        let fake = Fake::serving(&[&bytes]);
+        fake.0.borrow_mut().segment = segment;
+        assert_eq!(fake.get(&client()).unwrap().body, b"ok", "{segment}");
+    }
+}
+
+/// A declared length that disagrees with what arrives.
+#[test]
+fn cwe_130_a_length_that_disagrees_with_the_body() {
+    let short = response("Content-Length: 9\r\n", b"abc");
+    assert!(matches!(
+        fails_with(&short, &client()),
+        HttpClientError::Tcp(TcpError::UnexpectedEof {
+            expected: 9,
+            received: 3
+        })
+    ));
+    let long = response("Content-Length: 1\r\n", b"abc");
+    assert_eq!(Fake::serving(&[&long]).get(&client()).unwrap().body, b"a");
+}
+
+/// Cut anywhere, a response with a declared length is an error. (Without one,
+/// HTTP/1.0 cannot tell a cut body from a complete one; NET05 says so.)
+#[test]
+fn cwe_252_a_cut_response_is_never_a_clean_success() {
+    for len in 0..OK.len() {
+        assert!(Fake::serving(&[&OK[..len]]).get(&client()).is_err(), "{len}");
+    }
+    assert!(Fake::serving(&[OK]).get(&client()).is_ok());
+}
+
+// ── CWE-835, 674 ─────────────────────────────────────────────────────────────
+
+#[test]
+fn cwe_835_redirect_loops_are_bounded() {
+    let again: &[u8] = b"HTTP/1.0 302 Found\r\nLocation: /page\r\n\r\n";
+    for limit in [0, 1, DEFAULT_MAX_REDIRECTS, MAX_REDIRECT_LIMIT] {
+        let fake = Fake::serving(&vec![again; limit + 5]);
+        let client = HttpClient {
+            max_redirects: limit,
+            ..client()
+        };
+        assert!(matches!(
+            fake.get(&client),
+            Err(HttpClientError::TooManyRedirects { .. })
+        ));
+        assert_eq!(fake.0.borrow().requests.len(), limit + 1);
+    }
+}
+
+/// The most hops and interim responses the settings allow, on a 64 KiB stack:
+/// both are loops.
+#[test]
+fn cwe_674_the_longest_chains_run_on_a_small_stack() {
+    let run = || {
+        let hop = [
+            INTERIM.repeat(MAX_INTERIM_LIMIT).as_slice(),
+            b"HTTP/1.0 302 Found\r\nLocation: /page\r\n\r\n",
+        ]
+        .concat();
+        let mut responses = vec![&hop[..]; MAX_REDIRECT_LIMIT];
+        responses.push(OK);
+        let fake = Fake::serving(&responses);
+        let client = HttpClient {
+            max_redirects: MAX_REDIRECT_LIMIT,
+            max_interim_responses: MAX_INTERIM_LIMIT,
+            ..client()
+        };
+        fake.get(&client).map(|response| response.body)
+    };
+    let thread = std::thread::Builder::new().stack_size(64 * 1024);
+    assert_eq!(thread.spawn(run).unwrap().join().unwrap().unwrap(), b"ok");
+}
+
+// ── CWE-601, 918, 319, 212 ───────────────────────────────────────────────────
+
+fn redirect_to(target: &str) -> Vec<u8> {
+    format!("HTTP/1.0 302 Found\r\nLocation: {target}\r\n\r\n").into_bytes()
+}
+
+#[test]
+fn cwe_601_redirects_to_other_schemes_are_refused() {
+    for target in [
+        "file:///etc/passwd",
+        "javascript:alert(1)",
+        "data:text/html,hi",
+        "app:settings",
+        "ftp://example.test/",
+    ] {
+        let fake = Fake::serving(&[&redirect_to(target), OK]);
+        let got = fake.get(&client());
+        assert!(
+            matches!(got, Err(HttpClientError::UnsupportedScheme(_))),
+            "{target}: {got:?}"
+        );
+        assert_eq!(fake.0.borrow().requests.len(), 1);
+    }
+    // Control: an http target is followed.
+    let fake = Fake::serving(&[&redirect_to("http://other.test/"), OK]);
+    assert!(fake.get(&client()).is_ok());
+}
+
+/// The client has no address policy of its own. What it guarantees is that the
+/// connector is asked about **every hop** before anything is sent there, so a
+/// connector that resolves and checks can refuse. This one does.
+struct PublicOnly(Fake);
+
+impl PublicOnly {
+    fn resolve(host: &str) -> IpAddr {
+        let literal = host.trim_start_matches('[').trim_end_matches(']');
+        // Public-looking names that a hostile DNS points inward.
+        let answer = match literal.strip_suffix(".rebind.test") {
+            Some("loop") => "127.0.0.1",
+            Some("loop6") => "::1",
+            Some("meta") => "169.254.169.254",
+            Some("ten") => "10.0.0.1",
+            Some("lan") => "192.168.1.1",
+            Some("ula") => "fc00::1",
+            Some("zero") => "0.0.0.0",
+            Some("mapped") => "::ffff:127.0.0.1",
+            _ if literal == "example.test" => "93.184.216.34",
+            _ => literal,
+        };
+        answer.parse().expect("a known name or a literal")
+    }
+
+    fn public(address: IpAddr) -> bool {
+        match address {
+            IpAddr::V4(v4) => {
+                !(v4.is_loopback() || v4.is_private() || v4.is_link_local() || v4.is_unspecified())
+            }
+            IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+                Some(v4) => Self::public(v4.into()),
+                None => !(v6.is_loopback()
+                    || v6.is_unspecified()
+                    || v6.segments()[0] & 0xfe00 == 0xfc00),
+            },
+        }
+    }
+}
+
+impl Connector for PublicOnly {
+    fn connect(
+        &self,
+        host: &str,
+        port: u16,
+        options: &ConnectOptions,
+    ) -> Result<Box<dyn Connection>, TcpError> {
+        if !Self::public(Self::resolve(host)) {
+            return Err(TcpError::ConnectionRefused { addr: host.into() });
+        }
+        self.0.connect(host, port, options)
+    }
+}
+
+#[test]
+fn cwe_918_redirect_to_loopback_and_private_addresses_is_refusable() {
+    let literals = [
+        "127.0.0.1", "[::1]", "169.254.169.254", "10.0.0.1", "192.168.1.1", "[fc00::1]",
+        "0.0.0.0", "[::ffff:127.0.0.1]",
+    ];
+    let names = ["loop", "loop6", "meta", "ten", "lan", "ula", "zero", "mapped"]
+        .map(|name| format!("{name}.rebind.test"));
+    for host in literals.iter().map(|h| h.to_string()).chain(names) {
+        let redirect = redirect_to(&format!("http://{host}/admin"));
+        // Control: without the policy the client does go there.
+        let open = Fake::serving(&[&redirect, OK]);
+        assert!(open.get(&client()).is_ok(), "{host}");
+        assert_eq!(open.0.borrow().hosts.len(), 2);
+
+        let fake = Fake::serving(&[&redirect, OK]);
+        let got = client().get_with(&PublicOnly(fake.clone()), &fake, "http://example.test/");
+        assert!(
+            matches!(got, Err(HttpClientError::Tcp(TcpError::ConnectionRefused { .. }))),
+            "{host}: {got:?}"
+        );
+        assert_eq!(fake.0.borrow().requests.len(), 1, "{host}");
+    }
+}
+
+/// There is no TLS here, so an `https` URL must be refused, never fetched as
+/// though it were `http`.
+#[test]
+fn cwe_319_https_is_never_fetched_in_clear() {
+    for url in ["https://example.test/", "HTTPS://example.test:80/", "wss://example.test/"] {
+        let fake = Fake::serving(&[OK]);
+        let got = client().post_form_with(&fake, &fake, url, b"password=1");
+        assert!(matches!(got, Err(HttpClientError::UnsupportedScheme(_))), "{url}");
+        assert_eq!(fake.ops(), [], "nothing connected, nothing written");
+    }
+    // A redirect up to https stops after the one clear request.
+    let fake = Fake::serving(&[&redirect_to("https://example.test/secure"), OK]);
+    assert!(matches!(
+        fake.get(&client()),
+        Err(HttpClientError::UnsupportedScheme(_))
+    ));
+    assert_eq!(fake.0.borrow().requests.len(), 1);
+}
+
+/// A redirected POST becomes a GET: the body and its headers go to the first
+/// URL only, whether the next one is the same origin, another, or back again.
+#[test]
+fn cwe_212_post_body_is_not_replayed_on_redirect() {
+    let secret = b"password=SECRET";
+    let holds = |request: &[u8]| {
+        let text = String::from_utf8_lossy(request);
+        text.contains("SECRET") || text.contains("Content-")
+    };
+    for status in [301, 302] {
+        let hop = |to: &str| format!("HTTP/1.0 {status} X\r\nLocation: {to}\r\n\r\n").into_bytes();
+        let fake = Fake::serving(&[
+            &hop("/same"),
+            &hop("http://other.test/cross"),
+            &hop("http://example.test/back"),
+            OK,
+        ]);
+        client().post_form_with(&fake, &fake, URL, secret).unwrap();
+        let requests = fake.0.borrow().requests.clone();
+        assert!(holds(&requests[0])); // control: it was sent once
+        assert_eq!(requests.len(), 4);
+        for later in &requests[1..] {
+            assert!(later.starts_with(b"GET ") && !holds(later));
+        }
+    }
+    // 307 and 308 would replay the body; they are handed back, not followed.
+    for status in [303, 307, 308] {
+        let bytes = format!("HTTP/1.0 {status} X\r\nLocation: http://other.test/\r\n\r\n");
+        let fake = Fake::serving(&[bytes.as_bytes(), OK]);
+        let got = client().post_form_with(&fake, &fake, URL, secret).unwrap();
+        assert_eq!(got.head.status, status);
+        assert_eq!(fake.0.borrow().requests.len(), 1);
+    }
+}
+
+// ── CWE-209 ──────────────────────────────────────────────────────────────────
+
+#[test]
+fn cwe_209_errors_hold_no_userinfo_or_body_bytes() {
+    let clean = |error: HttpClientError| {
+        let source = std::error::Error::source(&error).map(ToString::to_string);
+        let text = format!("{error} {error:?} {source:?}");
+        assert!(!text.contains("SECRET"), "{text}");
+    };
+    for url in [
+        "http://user:SECRET@example.test/",
+        "http://user:SECRET@example.test:99999/",
+        "https://SECRET@example.test/",
+        "http://example.test/ ?token=SECRET",
+    ] {
+        let fake = Fake::serving(&[OK]);
+        clean(client().post_form_with(&fake, &fake, url, b"SECRET").unwrap_err());
+    }
+    // Server bytes in every part of the head that can be refused.
+    let attacks: [&[u8]; 7] = [
+        b"SECRET\r\n\r\n",
+        b"HTTP/1.0 SECRET OK\r\n\r\n",
+        b"SECRET/1.0 200 OK\r\n\r\n",
+        b"HTTP/1.0 200 OK\r\nSECRET body without a blank line\r\n\r\n",
+        b"HTTP/1.0 200 OK\r\n: SECRET\r\n\r\n",
+        b"HTTP/1.0 200 OK\r\nContent-Length: SECRET\r\n\r\n",
+        b"HTTP/1.0 200 OK\r\nX: SECRET\n\r\n",
+    ];
+    for bytes in attacks {
+        clean(fails_with(bytes, &client()));
+    }
+    // Control: the shared parser does quote the line it refuses.
+    let quoted = http1::parse_response_head(attacks[3]).unwrap_err();
+    assert!(quoted.to_string().contains("SECRET"));
+}
+
+// ── CWE-250, 1104 ────────────────────────────────────────────────────────────
+
+/// `get_with` touches only what it is handed: aimed at a real listener with a
+/// fake connector, nothing arrives there.
+#[test]
+fn cwe_250_injected_entry_points_use_no_ambient_authority() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    listener.set_nonblocking(true).unwrap();
+
+    let fake = Fake::serving(&[OK]);
+    client().get_with(&fake, &fake, &url).unwrap();
+    assert_eq!(fake.0.borrow().requests.len(), 1);
+    let nobody = listener.accept().map(|_| ()).unwrap_err();
+    assert_eq!(nobody.kind(), std::io::ErrorKind::WouldBlock);
+
+    // Control: the native default, given the same URL, does arrive.
+    listener.set_nonblocking(false).unwrap();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut request = Vec::new();
+        let mut byte = [0];
+        while !request.ends_with(b"\r\n\r\n") {
+            stream.read_exact(&mut byte).unwrap();
+            request.push(byte[0]);
+        }
+        stream.write_all(OK).unwrap();
+    });
+    assert_eq!(client().get(&url).unwrap().body, b"ok");
+    server.join().unwrap();
+}
+
+#[test]
+fn cwe_1104_every_dependency_is_a_path_dependency() {
+    fn registry_lines(manifest: &str) -> Vec<&str> {
+        let mut inside = false;
+        manifest
+            .lines()
+            .filter(|line| {
+                if line.starts_with('[') {
+                    inside = line.contains("dependencies");
+                    return false;
+                }
+                inside && line.contains('=') && !line.starts_with('#') && !line.contains("path =")
+            })
+            .collect()
+    }
+    // Control: a registry dependency is noticed.
+    assert_eq!(registry_lines("[dependencies]\nlibc = \"0.2\""), ["libc = \"0.2\""]);
+    for manifest in [
+        include_str!("../Cargo.toml"),
+        include_str!("../../http-core/Cargo.toml"),
+        include_str!("../../http1/Cargo.toml"),
+        include_str!("../../tcp-client/Cargo.toml"),
+        include_str!("../../url-parser/Cargo.toml"),
+    ] {
+        assert_eq!(registry_lines(manifest), Vec::<&str>::new());
+    }
+}
