@@ -546,3 +546,121 @@ fn no_connect_after_another_models_reply() {
     assert_eq!(s.events.last(), Some(&BUSY));
     assert_eq!(s.writes.len(), written);
 }
+
+/// The toy printer behind a link that can be slow to say "ready", or can fail
+/// the one write of the connect bytes.
+struct Awkward {
+    inner: ToyPrinter,
+    clock: SimClock,
+    /// "Ready" is put on the wire once the clock reaches this.
+    ready_at: Option<mono_clock::Ticks>,
+    connect_fails: bool,
+}
+
+impl ByteLink for Awkward {
+    fn write(&mut self, data: &[u8], wait: Wait) -> Result<(), WriteError> {
+        if self.connect_fails && data == HELLO {
+            return Err(WriteError {
+                error: LinkError::Busy,
+                progress: Progress::AtLeast(0),
+            });
+        }
+        self.inner.write(data, wait)
+    }
+    fn read(&mut self, buf: &mut [u8], wait: Wait) -> Result<usize, LinkError> {
+        if self.ready_at.is_some_and(|at| self.clock.now() >= at) {
+            self.ready_at = None;
+            let reply = toy_reply(TOY_MODEL, event::READY, 0, TOY_WIDTH_MM);
+            self.inner.link.push_incoming(&reply);
+        }
+        self.inner.read(buf, wait)
+    }
+    fn properties(&self) -> LinkProperties {
+        self.inner.link.properties()
+    }
+    fn close(&mut self) -> Result<(), LinkError> {
+        Ok(())
+    }
+}
+
+fn awkward(
+    ready_after: Option<u64>,
+    connect_fails: bool,
+) -> Session<Wrapped, Awkward, SimClock, SimClock, ToyGate> {
+    let clock = SimClock::new();
+    let printer = ToyPrinter::new(&clock, Direction::Bidirectional, Completion::Reported);
+    let link = Awkward {
+        ready_at: ready_after.map(|ms| {
+            clock
+                .now()
+                .saturating_add(std::time::Duration::from_millis(ms))
+        }),
+        inner: printer,
+        clock: clock.clone(),
+        connect_fails,
+    };
+    let dialect = Wrapped {
+        inner: ToyDialect::new(toy_printer::status_model(Completion::Reported)),
+        forget_end_of: None,
+    };
+    let config = SessionConfig {
+        drain_quiet: std::time::Duration::from_millis(100),
+        ..SessionConfig::default()
+    };
+    Session::new_in_doubt(
+        dialect,
+        link,
+        toy_printer::identity(),
+        clock.clone(),
+        clock,
+        ToyGate,
+        config,
+    )
+}
+
+/// The first listen gives up; "ready" comes a moment later. The start that
+/// did not hear it is refused, rather than going on without connecting.
+#[test]
+fn ready_heard_too_late_refuses_the_start() {
+    let mut s = awkward(Some(150), false);
+    s.assume_printing();
+    s.acknowledge_in_doubt();
+    let refused = s
+        .start(
+            &mut toy_printer::job(1),
+            &JobTicket::default(),
+            Wait::NoWait,
+        )
+        .unwrap_err();
+    assert_eq!(refused.kind, FailureKind::NotReady);
+    assert!(!s.link().inner.job_started);
+    assert!(s.link().inner.link.written().is_empty());
+}
+
+#[test]
+fn a_failed_connect_write_refuses_the_start() {
+    let mut s = awkward(None, true);
+    s.acknowledge_in_doubt();
+    let refused = s
+        .start(
+            &mut toy_printer::job(1),
+            &JobTicket::default(),
+            Wait::NoWait,
+        )
+        .unwrap_err();
+    assert_eq!(refused.kind, FailureKind::Unreachable);
+    assert!(!s.link().inner.job_started);
+    assert!(s.link().inner.link.written().is_empty());
+}
+
+#[test]
+fn status_listens_before_it_connects() {
+    let mut s = awkward(Some(0), false);
+    s.assume_printing();
+    s.acknowledge_in_doubt();
+    s.status(Wait::NoWait).unwrap();
+    assert!(!s.may_be_printing());
+    // Heard it stop by listening; no connect bytes went while it might print.
+    let written = s.link().inner.link.written();
+    assert!(!written.windows(HELLO.len()).any(|w| w == HELLO));
+}
