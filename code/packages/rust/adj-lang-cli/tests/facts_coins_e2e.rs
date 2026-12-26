@@ -52,16 +52,17 @@ fn coins_recall_binds_cent_value_with_citation() {
     assert!(out.contains("\"Coin\":\"nickel\""), "5 cents → nickel: {out}");
     // The answer carries the U.S. Mint citation as its proof.
     assert!(
-        out.contains("kids.usmint.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("kids.usmint.gov")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the U.S. Mint citation: {out}"
     );
     // A doubloon is not a US coin — honest abstention, never a fabricated value.
     assert!(out.contains("\"abstained\":true"), "doubloon abstains: {out}");
 }
 
-const COINS_PREFIX_PIN: &str = r#""bindings":{"Coin":"nickel"},"citations":[{"source":"The denominations you'll see the most are the penny, nickel, dime, and quarter. The Mint makes half dollars and dollars for collecting, but you can still spend them.","locator":"https://kids.usmint.gov/about-the-mint","trust":"authoritative","corroborations":[{"source":"The one-cent coin ceased circulating in 2025 after 232 years of production.","locator":"https://kids.usmint.gov/about-the-mint/penny""#;
+const COINS_PREFIX_PIN: &str = r#""bindings":{"Coin":"nickel"},"citations":[{"source":"The denominations you'll see the most are the penny, nickel, dime, and quarter. The Mint makes half dollars and dollars for collecting, but you can still spend them.","locator":"https://kids.usmint.gov/about-the-mint","annotations":{"trust":"authoritative"},"corroborations":[{"source":"The one-cent coin ceased circulating in 2025 after 232 years of production.","locator":"https://kids.usmint.gov/about-the-mint/penny""#;
 
-const COINS_ALL_PIN: &str = r#""bindings":{"Cents":"25"},"citations":[{"source":"The denominations you'll see the most are the penny, nickel, dime, and quarter. The Mint makes half dollars and dollars for collecting, but you can still spend them.","locator":"https://kids.usmint.gov/about-the-mint","trust":"authoritative","corroborations":[{"source":"The one-cent coin ceased circulating in 2025 after 232 years of production.","locator":"https://kids.usmint.gov/about-the-mint/penny"},{"source":"The nickel is the United States' five-cent coin.","locator":"https://kids.usmint.gov/about-the-mint/nickel"},{"source":"The dime is the United States' 10-cent coin.","locator":"https://kids.usmint.gov/about-the-mint/dime"},{"source":"In 1804, the Mint marked the quarter with \"25c,\" meaning 25 cents.","locator":"https://kids.usmint.gov/about-the-mint/quarter"},{"source":"The half dollar is the United States' 50-cent coin.","locator":"https://kids.usmint.gov/about-the-mint/half-dollar"},{"source":"The dollar is the United States' 100-cent coin. It takes 100 pennies to equal a dollar!","locator":"https://kids.usmint.gov/about-the-mint/dollar""#;
+const COINS_ALL_PIN: &str = r#""bindings":{"Cents":"25"},"citations":[{"source":"The denominations you'll see the most are the penny, nickel, dime, and quarter. The Mint makes half dollars and dollars for collecting, but you can still spend them.","locator":"https://kids.usmint.gov/about-the-mint","annotations":{"trust":"authoritative"},"corroborations":[{"source":"The one-cent coin ceased circulating in 2025 after 232 years of production.","locator":"https://kids.usmint.gov/about-the-mint/penny"},{"source":"The nickel is the United States' five-cent coin.","locator":"https://kids.usmint.gov/about-the-mint/nickel"},{"source":"The dime is the United States' 10-cent coin.","locator":"https://kids.usmint.gov/about-the-mint/dime"},{"source":"In 1804, the Mint marked the quarter with \"25c,\" meaning 25 cents.","locator":"https://kids.usmint.gov/about-the-mint/quarter"},{"source":"The half dollar is the United States' 50-cent coin.","locator":"https://kids.usmint.gov/about-the-mint/half-dollar"},{"source":"The dollar is the United States' 100-cent coin. It takes 100 pennies to equal a dollar!","locator":"https://kids.usmint.gov/about-the-mint/dollar""#;
 
 #[test]
 fn coins_nickel_answer_carries_its_us_mint_corroboration_intact() {

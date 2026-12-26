@@ -72,7 +72,8 @@ fn biology_insect_parts_recall_binds_feature_with_citation() {
     // The answer carries the UF/IFAS EDIS citation as its proof, at the
     // `authoritative` trust tier for a university entomology teaching resource.
     assert!(
-        out.contains("ask.ifas.ufl.edu") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("ask.ifas.ufl.edu")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // An insect has no tail region — `tail` is not one of the three main body

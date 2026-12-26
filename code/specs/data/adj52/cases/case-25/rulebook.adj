@@ -248,4 +248,4 @@ contributes 12.0 from iron_stain(strongly_positive_siderophages) to diagnosis(pu
 contributes 0.12 from iron_stain(negative) to diagnosis(pulmonary_siderosis)
   source "EPA Perls' review (absence of stainable iron in macrophages argues against siderosis)" trust authoritative
 uncertain { iron_stain(strongly_positive_siderophages), iron_stain(negative) } for diagnosis(pulmonary_siderosis)
-  source "Mukae et al. PMC6039750 (Prussian blue iron stain not yet performed; decisive confirmatory discriminator)"
+  source "Mukae et al. PMC6039750 (Prussian blue iron stain not yet performed; decisive confirmatory discriminator)" trust authoritative

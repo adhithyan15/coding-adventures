@@ -66,7 +66,8 @@ fn dwarf_planet_criterion_status_recalls_cleared_orbit_with_citation() {
         "cleared_orbit should recall its cited not-met status: {out}"
     );
     assert!(
-        out.contains("science.nasa.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("science.nasa.gov")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NASA citation: {out}"
     );
 }

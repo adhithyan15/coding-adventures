@@ -59,7 +59,8 @@ fn reference_line_hemisphere_location_recalls_tropic_of_cancer_with_citation() {
         "the Tropic of Cancer is in the Northern Hemisphere: {out}"
     );
     assert!(
-        out.contains("nesdis.noaa.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("nesdis.noaa.gov")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NOAA NESDIS citation: {out}"
     );
 }

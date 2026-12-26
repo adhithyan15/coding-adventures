@@ -51,7 +51,8 @@ fn ecosystem_factor_type_recall_binds_the_description_directly() {
         "biotic means a_living_organism_that_shapes_its_environment: {out}"
     );
     assert!(
-        out.contains("nationalgeographic.org") && out.contains("\"trust\":\"consensus\""),
+        out.contains("nationalgeographic.org")
+            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the National Geographic Education citation: {out}"
     );
 }

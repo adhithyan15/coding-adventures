@@ -94,7 +94,7 @@ def test_engine_binds_every_diagnosis_with_authoritative_citation() -> None:
             bound[a["bindings"][VAR]] = (a.get("citations") or [{}])[0]
         assert set(bound) == {diagnosis}, f"{test}: bound {set(bound)} != {{{diagnosis}}}"
         cite = bound[diagnosis]
-        assert cite.get("trust") == "authoritative", f"{test}/{diagnosis} not authoritative"
+        assert cite["annotations"]["trust"] == "authoritative", f"{test}/{diagnosis} not authoritative"
         assert cite.get("source"), f"{test}/{diagnosis} has no source span"
         assert cite.get("locator", "").startswith("https://www.ncbi.nlm.nih.gov/")
 

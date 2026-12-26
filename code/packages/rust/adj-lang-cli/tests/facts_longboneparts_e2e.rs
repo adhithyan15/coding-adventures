@@ -61,7 +61,7 @@ fn shipped_table() -> String {
 /// non-ASCII character as itself, so U+00A0 appears literally in the output.
 fn row_citation(sentence: &str) -> String {
     format!(
-        "\"source\":\"{sentence}\",\"locator\":\"{LOCATOR}\",\"trust\":\"authoritative\",\"corroborations\":[]"
+        "\"source\":\"{sentence}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"authoritative\"}},\"corroborations\":[]"
     )
 }
 

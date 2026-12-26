@@ -220,7 +220,7 @@ contributes 12.0 from serum_copper(low) to diagnosis(copper_deficiency_myeloneur
 contributes 0.12 from serum_copper(normal) to diagnosis(copper_deficiency_myeloneuropathy)
   source "PMC4427377 (normal copper/ceruloplasmin argues against copper-deficiency mimic)" trust authoritative
 uncertain { serum_copper(low), serum_copper(normal) } for diagnosis(copper_deficiency_myeloneuropathy)
-  source "CMAJ 2025;197:E456 (serum copper/ceruloplasmin not yet measured; decisive discriminator)"
+  source "CMAJ 2025;197:E456 (serum copper/ceruloplasmin not yet measured; decisive discriminator)" trust authoritative
 
 % u-copper vs MDS: the same copper result swings MDS the other way -- a LOW copper
 % pulls the explanation away from clonal MDS; a NORMAL copper leaves MDS standing.
@@ -229,7 +229,7 @@ contributes 0.15 from serum_copper(low) to diagnosis(myelodysplastic_syndrome)
 contributes 1.5 from serum_copper(normal) to diagnosis(myelodysplastic_syndrome)
   source "CAP 2023 (with reversible causes excluded, dysplastic cytopenias support MDS)" trust authoritative
 uncertain { serum_copper(low), serum_copper(normal) } for diagnosis(myelodysplastic_syndrome)
-  source "CMAJ 2025;197:E456 (copper studies pending; result reclassifies MDS vs mimic)"
+  source "CMAJ 2025;197:E456 (copper studies pending; result reclassifies MDS vs mimic)" trust authoritative
 
 % u-trial: a copper-repletion / zinc-cessation trial has not been done; a
 % hematologic response within weeks confirms copper deficiency, non-response argues
@@ -239,4 +239,4 @@ contributes 8.0 from copper_repletion_response(hematologic_recovery) to diagnosi
 contributes 0.2 from copper_repletion_response(no_recovery) to diagnosis(copper_deficiency_myeloneuropathy)
   source "Wiley AJH 2020;95 (failure to recover with copper repletion argues against copper deficiency)" trust authoritative
 uncertain { copper_repletion_response(hematologic_recovery), copper_repletion_response(no_recovery) } for diagnosis(copper_deficiency_myeloneuropathy)
-  source "CMAJ 2025;197:E456 (empiric copper repletion + zinc cessation not yet trialed)"
+  source "CMAJ 2025;197:E456 (empiric copper repletion + zinc cessation not yet trialed)" trust authoritative

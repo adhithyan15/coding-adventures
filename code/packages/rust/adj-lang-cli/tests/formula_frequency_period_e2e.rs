@@ -67,7 +67,8 @@ fn imports_frequency_period_library_and_computes_frequency_with_citation() {
     );
     // … AND the LibreTexts citation + trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("phys.libretexts.org"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("phys.libretexts.org"),
         "applied definition carries its cited provenance: {s}"
     );
 }
@@ -98,7 +99,8 @@ fn computes_period_as_reciprocal_of_frequency_with_citation() {
         "period(0.5) = 2: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("phys.libretexts.org"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("phys.libretexts.org"),
         "period carries its LibreTexts citation: {s}"
     );
 }

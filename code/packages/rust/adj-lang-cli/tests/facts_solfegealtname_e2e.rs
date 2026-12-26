@@ -56,7 +56,7 @@ fn solfege_alt_name_recalls_with_citation() {
         "do is also spelt doh: {out}"
     );
     assert!(
-        out.contains("wikipedia.org") && out.contains("\"trust\":\"consensus\""),
+        out.contains("wikipedia.org") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the Wikipedia citation: {out}"
     );
 }
@@ -99,7 +99,7 @@ fn solfege_alt_name_abstains_honestly_on_mi() {
     );
 }
 
-const SOLFEGE_ALT_NAME_PIN: &str = r#""bindings":{"Alt":"doh"},"citations":[{"source":"The tonic sol-fa method popularised the seven syllables commonly used in English-speaking countries: do (spelt doh in tonic sol-fa),[2] re, mi, fa, so(l), la, and ti (or si) (see below).","locator":"https://en.wikipedia.org/wiki/Solf%C3%A8ge","trust":"consensus""#;
+const SOLFEGE_ALT_NAME_PIN: &str = r#""bindings":{"Alt":"doh"},"citations":[{"source":"The tonic sol-fa method popularised the seven syllables commonly used in English-speaking countries: do (spelt doh in tonic sol-fa),[2] re, mi, fa, so(l), la, and ti (or si) (see below).","locator":"https://en.wikipedia.org/wiki/Solf%C3%A8ge","annotations":{"trust":"consensus"}"#;
 
 #[test]
 fn solfege_alt_name_citation_keeps_the_pages_footnote_marker() {

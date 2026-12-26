@@ -51,7 +51,7 @@ fn sound_device_type_recall_binds_the_description_directly() {
         "onomatopoeia means is_when_a_word_imitates_the_natural_sound_of_a_thing: {out}"
     );
     assert!(
-        out.contains("grammarly.com") && out.contains("\"trust\":\"consensus\""),
+        out.contains("grammarly.com") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the Grammarly citation: {out}"
     );
 }

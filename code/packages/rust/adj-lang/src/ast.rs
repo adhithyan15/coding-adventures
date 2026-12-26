@@ -976,8 +976,11 @@ pub enum Annotation {
     Source(String),
     /// `locator "<text>"` — sets `Provenance::locator`.
     Locator(String),
-    /// `trust <tier>` — sets `Provenance::trust_tier`.
-    Trust(TrustTierName),
+    /// `@key(value)` / `@key` — data the author attaches to the clause
+    /// (ADJ-ANNOTATIONS). `trust X` is, for now, sugar for `@trust(X)` and
+    /// arrives here as `key: "trust"`. ADJ copies it into
+    /// `Provenance::annotations` and never reads it to decide anything.
+    Meta { key: String, value: String },
     /// `cites "<source>" locator "<locator>"` (ADJ-A9) — appends a
     /// corroborating citation to `Provenance::corroborations`. Repeatable;
     /// each carries a required locator so the span is re-fetchable.
@@ -994,17 +997,6 @@ pub enum Annotation {
         byte_offset: usize,
         snapshot_hex: String,
     },
-}
-
-/// Surface name for a trust tier — keywords in the language map
-/// 1:1 to [`logic_engine::TrustTier`] variants.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum TrustTierName {
-    Consensus,
-    Authoritative,
-    Empirical,
-    Inferred,
-    Unattributed,
 }
 
 /// A complete program: a sequence of statements.

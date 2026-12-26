@@ -66,7 +66,7 @@ fn imports_kinematics_library_binds_and_computes_with_its_citation() {
     );
     // … AND each answer carries its authoritative citation, so the chain audits.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("openstax.org"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("openstax.org"),
         "final velocity carries its OpenStax provenance: {s}"
     );
     assert!(
@@ -105,7 +105,7 @@ fn solves_for_acceleration_from_final_velocity_with_the_same_citation() {
         "acceleration_from_final_velocity(20, 5, 3) = 5: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("openstax.org"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("openstax.org"),
         "carries the same OpenStax citation as the forward final_velocity formula: {s}"
     );
 }
@@ -134,7 +134,7 @@ fn solves_for_time_from_final_velocity_with_the_same_citation() {
         "time_from_final_velocity(20, 5, 2) = 7.5: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("openstax.org"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("openstax.org"),
         "carries the same OpenStax citation as the forward final_velocity formula: {s}"
     );
 }

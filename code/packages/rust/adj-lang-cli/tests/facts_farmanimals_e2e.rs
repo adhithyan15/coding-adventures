@@ -8,7 +8,7 @@
 //! REWRITE IS THE POINT. Before the conversion this file held ONE test whose
 //! only citation assertion was
 //!
-//!     out.contains("cfsph.iastate.edu") && out.contains("\"trust\":\"authoritative\"")
+//!     out.contains("cfsph.iastate.edu") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}")
 //!
 //! — the inverted shape of #14735. It is satisfied by the host and the tier
 //! appearing ANYWHERE in the output, in two unrelated places, binding neither
@@ -81,13 +81,13 @@ fn shipped_table() -> String {
 // producing byte-identical output. That makes the inherited form structurally
 // visible instead of something a reader establishes by comparing five copies of
 // one URL, and it is what `the_table_shape_matches_the_measured_rows` asserts.
-const CHICKEN_CITATION: &str = "\"source\":\"A small flock can keep a family in eggs or meat.\",\"locator\":\"https://www.cfsph.iastate.edu/thelivestockproject/animals-for-beginning-small-farmers/\",\"trust\":\"authoritative\",\"corroborations\":[]";
+const CHICKEN_CITATION: &str = "\"source\":\"A small flock can keep a family in eggs or meat.\",\"locator\":\"https://www.cfsph.iastate.edu/thelivestockproject/animals-for-beginning-small-farmers/\",\"annotations\":{\"trust\":\"authoritative\"},\"corroborations\":[]";
 
-const DUCK_CITATION: &str = "\"source\":\"Like chickens, Ducks produce meat and eggs.\",\"locator\":\"https://www.cfsph.iastate.edu/thelivestockproject/animals-for-beginning-small-farmers/\",\"trust\":\"authoritative\",\"corroborations\":[]";
+const DUCK_CITATION: &str = "\"source\":\"Like chickens, Ducks produce meat and eggs.\",\"locator\":\"https://www.cfsph.iastate.edu/thelivestockproject/animals-for-beginning-small-farmers/\",\"annotations\":{\"trust\":\"authoritative\"},\"corroborations\":[]";
 
-const RABBIT_CITATION: &str = "\"source\":\"Some rabbit breeds produce a very soft wool that can be harvested regularly and used for fiber arts.\",\"locator\":\"https://www.cfsph.iastate.edu/thelivestockproject/animals-for-beginning-small-farmers/\",\"trust\":\"authoritative\",\"corroborations\":[]";
+const RABBIT_CITATION: &str = "\"source\":\"Some rabbit breeds produce a very soft wool that can be harvested regularly and used for fiber arts.\",\"locator\":\"https://www.cfsph.iastate.edu/thelivestockproject/animals-for-beginning-small-farmers/\",\"annotations\":{\"trust\":\"authoritative\"},\"corroborations\":[]";
 
-const GOAT_CITATION: &str = "\"source\":\"Goat milk may be pasteurized for human consumption.\",\"locator\":\"https://www.cfsph.iastate.edu/thelivestockproject/animals-for-beginning-small-farmers/\",\"trust\":\"authoritative\",\"corroborations\":[]";
+const GOAT_CITATION: &str = "\"source\":\"Goat milk may be pasteurized for human consumption.\",\"locator\":\"https://www.cfsph.iastate.edu/thelivestockproject/animals-for-beginning-small-farmers/\",\"annotations\":{\"trust\":\"authoritative\"},\"corroborations\":[]";
 
 /// The sheep sentence ALONE, without its locator or tier.
 ///

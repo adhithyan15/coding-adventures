@@ -93,7 +93,7 @@ fn environment_aqi_mid_band_binds_category_with_epa_citation_and_matched_breakpo
         "answer must carry the EPA / AirNow locator: {out}"
     );
     assert!(
-        out.contains("\"trust\":\"authoritative\""),
+        out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "EPA / AirNow is a primary U.S. government source → authoritative: {out}"
     );
     assert!(

@@ -1,5 +1,5 @@
 # needs-toolchain: python
-cargo test --locked -q -p adj-lang --lib --test formula_source_map
+cargo test --locked -q -p adj-lang --lib --test formula_source_map --test annotations
 # VER04h: the evidence harness is generated from code/specs/adj-lang.warrant.
 # Fail if the checked-in file drifted, rewrite the evidence manifest from a real
 # run, and prove each sabotage mode makes the exhaustive suites report `not ok`.

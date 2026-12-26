@@ -55,7 +55,7 @@ fn simple_machine_function_recalls_lever_function_with_citation() {
         "lever should recall its cited function: {out}"
     );
     assert!(
-        out.contains("nasa.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("nasa.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NASA citation: {out}"
     );
 }

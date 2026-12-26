@@ -56,7 +56,8 @@ fn triangle_alt_name_recalls_with_citation() {
         "equilateral's alt name is regular: {out}"
     );
     assert!(
-        out.contains("mathworld.wolfram.com") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("mathworld.wolfram.com")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the MathWorld citation: {out}"
     );
 }

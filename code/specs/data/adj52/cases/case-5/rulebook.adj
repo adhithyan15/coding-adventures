@@ -212,11 +212,11 @@ contributes 0.5 from ct_finding(no_mass_no_wall_thickening_no_nodes) to next_ste
 % u3/u5/u6: the TB-versus-malignancy question is resolved by microbiologic + tissue TB
 % testing. Each candidate result moves the GU-TB posterior.
 uncertain { urine_tb(afb_or_culture_or_naat_positive), urine_tb(afb_and_culture_and_naat_negative), tissue_tb(granuloma_afb_or_pcr_positive), tissue_tb(carcinoma_confirmed) } for diagnosis(genitourinary_tuberculosis)
-  source "StatPearls NBK557558 (urine AFB/culture/NAAT and TB tissue testing adjudicate GU-TB)"
+  source "StatPearls NBK557558 (urine AFB/culture/NAAT and TB tissue testing adjudicate GU-TB)" trust authoritative
 
 % u5/u6: the malignancy hypothesis is resolved by the same tissue adjudication.
 uncertain { tissue_tb(carcinoma_confirmed), tissue_tb(granuloma_afb_or_pcr_positive) } for diagnosis(bladder_urothelial_carcinoma)
-  source "PMID 11186722 (post-TB cystitis: distinguish reactive atypia from true carcinoma on biopsy)"
+  source "PMID 11186722 (post-TB cystitis: distinguish reactive atypia from true carcinoma on biopsy)" trust authoritative
 
 % --- contributes FROM each candidate test result so resolving moves the posterior ---
 contributes 9.0 from urine_tb(afb_or_culture_or_naat_positive) to diagnosis(genitourinary_tuberculosis)

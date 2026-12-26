@@ -61,7 +61,7 @@ fn shipped_table() -> String {
 /// PRIMARY source, the envelope's locator and trust, and no corroboration.
 fn row_citation(sentence: &str) -> String {
     format!(
-        "\"source\":\"{sentence}\",\"locator\":\"{LOCATOR}\",\"trust\":\"authoritative\",\"corroborations\":[]"
+        "\"source\":\"{sentence}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"authoritative\"}},\"corroborations\":[]"
     )
 }
 

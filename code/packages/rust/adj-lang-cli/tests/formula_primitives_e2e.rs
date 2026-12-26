@@ -54,7 +54,8 @@ fn check_primitive(tag: &str, obs_one: &str, obs_two: &str, call: &str, name: &s
     );
     // The applied primitive carries its cited definition + trust tier — auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("mathworld.wolfram.com"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("mathworld.wolfram.com"),
         "{name} carries its cited provenance: {s}"
     );
 }

@@ -55,7 +55,7 @@ fn only_citation(span: &str, cites: &[&str]) -> String {
         .map(|s| format!("{{\"source\":\"{s}\",\"locator\":\"{LOCATOR}\"}}"))
         .collect();
     format!(
-        "\"citations\":[{{\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"trust\":\"authoritative\",\"corroborations\":[{}]}}]",
+        "\"citations\":[{{\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"authoritative\"}},\"corroborations\":[{}]}}]",
         corr.join(",")
     )
 }

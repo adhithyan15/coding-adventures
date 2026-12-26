@@ -75,7 +75,8 @@ fn imports_iv_drip_rate_library_and_computes_it_with_citation() {
     );
     // … AND the article citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "applied formula carries its cited provenance: {s}"
     );
 }
@@ -107,7 +108,8 @@ fn computes_total_iv_volume_from_drip_rate_with_citation() {
         "total_iv_volume(150, 100, 15) = 1000: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "total_iv_volume carries its cited provenance: {s}"
     );
 }
@@ -140,7 +142,8 @@ fn computes_drop_factor_from_drip_rate_with_citation() {
         "drop_factor(150, 1000, 100) = 15: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "drop_factor carries its cited provenance: {s}"
     );
 }

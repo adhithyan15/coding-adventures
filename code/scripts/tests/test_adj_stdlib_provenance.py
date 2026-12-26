@@ -1231,7 +1231,7 @@ class AdjStdlibProvenanceTests(unittest.TestCase):
                 "text_sha256": provenance.sha256_bytes(formula_source),
             },
             "source": formula_source.decode("utf-8"),
-            "trust": "authoritative",
+            "annotations": {"trust": "authoritative"},
         }
 
         def fact_identity(
@@ -1251,7 +1251,7 @@ class AdjStdlibProvenanceTests(unittest.TestCase):
                         "text_sha256": value_span["sha256"],
                     },
                     "source": "guarded input fixture",
-                    "trust": "authoritative",
+                    "annotations": {"trust": "authoritative"},
                 },
                 "term": f"{name}({runtime_literal or value})",
             }
@@ -5481,7 +5481,7 @@ class AdjStdlibProvenanceTests(unittest.TestCase):
                         "text_sha256": clause["quote_sha256"],
                     },
                     "source": "fixture input",
-                    "trust": "authoritative",
+                    "annotations": {"trust": "authoritative"},
                 },
                 "term": "fixture_value(1)",
             }
@@ -5551,7 +5551,7 @@ class AdjStdlibProvenanceTests(unittest.TestCase):
                         "text_sha256": clause["quote_sha256"],
                     },
                     "source": "fixture input",
-                    "trust": "authoritative",
+                    "annotations": {"trust": "authoritative"},
                 },
                 "term": "fixture_value(1)",
             }

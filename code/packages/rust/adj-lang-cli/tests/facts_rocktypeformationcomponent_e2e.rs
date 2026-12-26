@@ -64,7 +64,7 @@ fn rock_type_formation_component_recalls_metamorphic_components_with_citation() 
         "metamorphic should recall hot_mineral_rich_fluids: {out}"
     );
     assert!(
-        out.contains("usgs.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("usgs.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the USGS citation: {out}"
     );
 }

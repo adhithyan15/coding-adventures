@@ -67,7 +67,7 @@ fn imports_momentum_library_and_computes_definition_with_citation() {
     );
     // … AND the HyperPhysics citation + trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"")
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
             && s.contains("hyperphysics.gsu.edu/hbase/mom.html"),
         "applied definition carries its cited provenance: {s}"
     );
@@ -100,7 +100,7 @@ fn computes_velocity_as_momentum_over_mass_with_citation() {
         "velocity(10, 2) = 5: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"")
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
             && s.contains("hyperphysics.gsu.edu/hbase/mom.html"),
         "velocity carries its HyperPhysics citation: {s}"
     );
@@ -133,7 +133,7 @@ fn computes_mass_as_momentum_over_velocity_with_citation() {
         "mass(10, 5) = 2: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"")
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
             && s.contains("hyperphysics.gsu.edu/hbase/mom.html"),
         "mass carries its HyperPhysics citation: {s}"
     );

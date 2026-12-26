@@ -85,7 +85,8 @@ fn biology_vitamins_recall_binds_deficiency_disease_with_citation() {
     // The answer carries the NIH / ODS citation as its proof, at the
     // `authoritative` trust tier for a primary U.S. government source.
     assert!(
-        out.contains("ods.od.nih.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("ods.od.nih.gov")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // vitamin_e is a real vitamin but was deliberately NOT grounded to a single

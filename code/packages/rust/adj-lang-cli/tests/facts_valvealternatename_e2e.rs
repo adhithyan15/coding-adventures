@@ -55,7 +55,8 @@ fn valve_alternate_name_recalls_forward_with_citation() {
         "the mitral valve is also called the bicuspid valve: {out}"
     );
     assert!(
-        out.contains("training.seer.cancer.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("training.seer.cancer.gov")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NCI SEER citation: {out}"
     );
 }

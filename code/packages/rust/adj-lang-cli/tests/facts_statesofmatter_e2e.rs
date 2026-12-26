@@ -10,7 +10,7 @@
 //! own sentences reached no answer at all.
 //!
 //! WHY THE PINS LOOK LIKE THIS. The previous assertion here was
-//! `out.contains("grc.nasa.gov") && out.contains("\"trust\":\"authoritative\"")`
+//! `out.contains("grc.nasa.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}")`
 //! -- satisfied by ANY NASA citation, constraining no sentence text, and
 //! satisfied before this change by the solid span riding on the gas answer. It
 //! could not fail for the bug it was meant to cover. Each answer is now pinned
@@ -96,7 +96,7 @@ fn ask(tag: &str, goal: &str) -> String {
 /// against real stdout rather than guessed.
 fn citation(span: &str) -> String {
     format!(
-        "{{\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"trust\":\"authoritative\",\"corroborations\":[]}}"
+        "{{\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"authoritative\"}},\"corroborations\":[]}}"
     )
 }
 
@@ -105,7 +105,7 @@ fn citation(span: &str) -> String {
 /// nesting -- so this cannot be satisfied by a differently-shaped object.
 fn citation_with_corroboration(span: &str, corroboration: &str) -> String {
     format!(
-        "{{\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"trust\":\"authoritative\",\
+        "{{\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"authoritative\"}},\
          \"corroborations\":[{{\"source\":\"{corroboration}\",\"locator\":\"{LOCATOR}\"}}]}}"
     )
 }

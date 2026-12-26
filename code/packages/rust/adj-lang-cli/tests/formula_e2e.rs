@@ -56,7 +56,7 @@ fn imports_bmi_library_binds_and_computes_with_its_citation() {
     );
     // … AND the WHO citation + trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("who.int"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("who.int"),
         "applied formula carries its cited provenance: {s}"
     );
 }

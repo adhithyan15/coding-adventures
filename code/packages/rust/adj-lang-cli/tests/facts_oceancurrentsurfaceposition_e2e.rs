@@ -65,7 +65,8 @@ fn ocean_current_surface_position_recalls_forward_with_citation() {
         "wind-driven currents occur at or near the surface: {out}"
     );
     assert!(
-        out.contains("oceanservice.noaa.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("oceanservice.noaa.gov")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NOAA citation: {out}"
     );
 }

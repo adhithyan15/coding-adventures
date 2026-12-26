@@ -273,7 +273,7 @@ contributes 2.0 from imaging(bilateral_meckels_cave_enhancing_soft_tissue) to ne
 % u_tissue: the unifying diagnosis hinges on what the first tissue biopsy shows;
 % each candidate result moves the lymphoma posterior in a different direction.
 uncertain { tissue(lymphoid_clonal_b_cell_infiltrate), tissue(clonal_plasma_cells), tissue(metastatic_carcinoma_cells), tissue(noncaseating_granulomas), tissue(cd68_positive_cd1a_negative_histiocytes) } for unifying_diagnosis(lymphoma)
-  source "droracle / Blood ASH 2022 (excisional biopsy adjudicates the differential)"
+  source "droracle / Blood ASH 2022 (excisional biopsy adjudicates the differential)" trust authoritative
 
 contributes 6.0 from tissue(lymphoid_clonal_b_cell_infiltrate) to unifying_diagnosis(lymphoma)
   source "Blood ASH 2022 (clonal B-cell infiltrate is diagnostic of lymphoma)" trust authoritative

@@ -57,7 +57,8 @@ fn vegetable_subgroup_recalls_with_citation() {
         "broccoli is a dark-green vegetable: {out}"
     );
     assert!(
-        out.contains("myplate.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("myplate.gov")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the USDA MyPlate citation: {out}"
     );
 }

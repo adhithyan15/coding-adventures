@@ -69,7 +69,8 @@ fn farm_animal_product_use_recalls_rabbit_wool_with_citation() {
         "rabbit wool is used for fiber arts: {out}"
     );
     assert!(
-        out.contains("cfsph.iastate.edu") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("cfsph.iastate.edu")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the CFSPH citation: {out}"
     );
 }

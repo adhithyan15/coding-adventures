@@ -52,7 +52,7 @@ fn metrology_metric_prefix_recall_binds_power_of_ten_with_citation() {
     // The answer carries the NIST citation as its proof.
     assert!(
         out.contains("nist.gov/pml/owm/metric-si-prefixes")
-            && out.contains("\"trust\":\"authoritative\""),
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // "dozen" is not an SI prefix — honest abstention, never a fabricated power.

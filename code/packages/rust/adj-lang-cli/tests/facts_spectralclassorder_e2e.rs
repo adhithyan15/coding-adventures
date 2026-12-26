@@ -54,7 +54,8 @@ fn spectral_class_order_recalls_g_class_with_citation() {
         "the G class should recall its cited rank: {out}"
     );
     assert!(
-        out.contains("science.nasa.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("science.nasa.gov")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NASA citation: {out}"
     );
 }

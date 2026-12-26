@@ -63,13 +63,13 @@ fn anatomy_heart_valves_recall_binds_boundary_with_citation() {
         "left_ventricle_and_aorta → aortic (reverse recall): {out}"
     );
     // ONE CONTIGUOUS SPAN, and it now pins a READ row so the tier means
-    // something. `contains(host) && contains("\"trust\":\"authoritative\"")`
+    // something. `contains(host) && contains("\"annotations\":{\"trust\":\"authoritative\"}")`
     // was here -- the #15209 two-loose-needles shape, and it could not
     // distinguish this table's two kinds of row at all, because
     // `authoritative` appears in the output either way on the envelope.
     assert!(
         out.contains(
-            "\"source\":\"The valve between the right ventricle and pulmonary trunk is the pulmonary semilunar valve.\",\"locator\":\"https://training.seer.cancer.gov/anatomy/cardiovascular/heart/structure.html\",\"trust\":\"authoritative\",\"corroborations\":[]"
+            "\"source\":\"The valve between the right ventricle and pulmonary trunk is the pulmonary semilunar valve.\",\"locator\":\"https://training.seer.cancer.gov/anatomy/cardiovascular/heart/structure.html\",\"annotations\":{\"trust\":\"authoritative\"},\"corroborations\":[]"
         ),
         "the pulmonary row is READ: one span, envelope tier, no corroboration: {out}"
     );
@@ -159,7 +159,7 @@ fn each_valve_carries_its_own_span_at_the_tier_that_span_earns() {
         };
         assert!(
             out.contains(&format!(
-                "\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"trust\":\"{tier}\",{tail}"
+                "\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"{tier}\"}},{tail}"
             )),
             "{valve}: own span at tier {tier}, corroborated={corroborates}: {out}"
         );

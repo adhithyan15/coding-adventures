@@ -52,7 +52,7 @@ fn plural_s_sound_recall_binds_the_sound_directly() {
         "hats's plural ending is the /s/ sound: {out}"
     );
     assert!(
-        out.contains("speakspeak.com") && out.contains("\"trust\":\"consensus\""),
+        out.contains("speakspeak.com") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the Speakspeak citation: {out}"
     );
 }
@@ -95,7 +95,7 @@ fn plural_s_sound_abstains_honestly_on_an_untabled_word() {
     );
 }
 
-const PLURAL_S_SOUND_PIN: &str = r#""bindings":{"Sound":"z_sound"},"citations":[{"source":"In all other cases we pronounce ‘s’ as /z/","locator":"https://speakspeak.com/resources/pronunciation/pronunciation-of-s-and-es-endings","trust":"consensus""#;
+const PLURAL_S_SOUND_PIN: &str = r#""bindings":{"Sound":"z_sound"},"citations":[{"source":"In all other cases we pronounce ‘s’ as /z/","locator":"https://speakspeak.com/resources/pronunciation/pronunciation-of-s-and-es-endings","annotations":{"trust":"consensus"}"#;
 
 #[test]
 fn plural_s_sound_citation_matches_its_page_glyph_for_glyph() {

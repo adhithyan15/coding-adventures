@@ -71,7 +71,8 @@ fn imports_fek_library_and_computes_it_with_citation() {
     );
     // … AND the article citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "applied formula carries its cited provenance: {s}"
     );
 }
@@ -104,7 +105,8 @@ fn computes_urine_k_from_fek_with_citation() {
         "urine_k(10, 5, 120, 1) = 60: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "urine_k carries its cited provenance: {s}"
     );
 }
@@ -138,7 +140,8 @@ fn computes_serum_k_from_fek_with_citation() {
         "serum_k(10, 60, 120, 1) = 5: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "serum_k carries its cited provenance: {s}"
     );
 }

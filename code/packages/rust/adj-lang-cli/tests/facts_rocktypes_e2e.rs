@@ -59,7 +59,7 @@ fn rock_types_recall_binds_formation_with_citation() {
     );
     // Each answer carries its OWN sentence as proof, pinned as text.
     //
-    // This was `contains("nps.gov") && contains("\"trust\":\"authoritative\"")`,
+    // This was `contains("nps.gov") && contains("\"annotations\":{\"trust\":\"authoritative\"}")`,
     // which any NPS page's citation satisfies and which says nothing about what
     // the `source` field contains -- a truncated sentence passes it just as
     // happily. The needles below are whole citations arrays as the serialiser
@@ -107,7 +107,7 @@ fn types() -> Vec<(&'static str, &'static str, &'static str)> {
 /// fabricated `cites` cannot be appended without reddening it (#14735).
 fn only_citation(span: &str) -> String {
     format!(
-        "\"citations\":[{{\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"trust\":\"authoritative\",\"corroborations\":[]}}]"
+        "\"citations\":[{{\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"authoritative\"}},\"corroborations\":[]}}]"
     )
 }
 

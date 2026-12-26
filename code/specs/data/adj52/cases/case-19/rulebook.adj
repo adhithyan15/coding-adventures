@@ -277,7 +277,7 @@ contributes 3.0 from treatment_response(no_response_to_anti_tb) to next_step(pra
 
 % u: a Paragonimus-specific antibody result settles paragonimiasis vs the mimics.
 uncertain { test(paragonimus_antibody_positive), test(paragonimus_antibody_negative) } for diagnosis(pulmonary_paragonimiasis)
-  source "Features of paragonimiasis misdiagnosed as TB PMC9682384 (serology is the most reliable confirmatory marker)"
+  source "Features of paragonimiasis misdiagnosed as TB PMC9682384 (serology is the most reliable confirmatory marker)" trust authoritative
 contributes 8.0 from test(paragonimus_antibody_positive) to diagnosis(pulmonary_paragonimiasis)
   source "Features of paragonimiasis misdiagnosed as TB PMC9682384 (positive Paragonimus antibody confirms)" trust authoritative
 contributes 0.20 from test(paragonimus_antibody_negative) to diagnosis(pulmonary_paragonimiasis)
@@ -285,7 +285,7 @@ contributes 0.20 from test(paragonimus_antibody_negative) to diagnosis(pulmonary
 
 % u: finding operculated eggs in sputum/BAL is definitively confirmatory.
 uncertain { test(paragonimus_eggs_found), test(paragonimus_eggs_absent) } for diagnosis(pulmonary_paragonimiasis)
-  source "Paragonimiasis as alternative for smear-negative TB PMC3919254 (egg detection definitive but ~25% sensitive)"
+  source "Paragonimiasis as alternative for smear-negative TB PMC3919254 (egg detection definitive but ~25% sensitive)" trust authoritative
 contributes 9.0 from test(paragonimus_eggs_found) to diagnosis(pulmonary_paragonimiasis)
   source "Paragonimiasis as alternative for smear-negative TB PMC3919254 (operculated eggs are pathognomonic)" trust authoritative
 contributes 0.6 from test(paragonimus_eggs_absent) to diagnosis(pulmonary_paragonimiasis)

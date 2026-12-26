@@ -48,7 +48,7 @@ fn biology_five_senses_recall_binds_organ_with_citation() {
     assert!(out.contains("\"Organ\":\"tongue\""), "taste → tongue: {out}");
     // The answer carries the KidsHealth citation as its proof, at consensus trust.
     assert!(
-        out.contains("kidshealth.org") && out.contains("\"trust\":\"consensus\""),
+        out.contains("kidshealth.org") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the source citation: {out}"
     );
     // "balance" is not one of the five senses — honest abstention, never a

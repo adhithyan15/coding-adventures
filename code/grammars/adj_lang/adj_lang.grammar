@@ -552,9 +552,9 @@ arg_ref       = IDENT ;
 import_decl   = "import" STRING ;
 
 # ----------------------------------------------------------------
-# Annotations attach a citation / locator / trust tier to the
-# preceding clause. The lowerer accepts at most one of each of
-# source / locator / trust per statement. `cites` (ADJ-A9) is the
+# Annotations attach a citation, a locator and the author's own metadata to
+# the preceding clause. The lowerer accepts at most one of each of
+# source / locator, and at most one of each annotation key. `cites` (ADJ-A9) is the
 # exception: it is REPEATABLE — each one records a corroborating
 # citation (a co-equal source for the same fact) with its own
 # required locator, reusing the `locator` keyword as the separator
@@ -566,11 +566,10 @@ annotation = source_annotation
            | trust_annotation
            | cites_annotation
            | quote_annotation
+           | meta_annotation
            ;
-
 source_annotation  = "source" STRING ;
 locator_annotation = "locator" STRING ;
-trust_annotation   = "trust" trust_tier ;
 cites_annotation   = "cites" STRING "locator" STRING ;
 
 # quote_annotation (RS-4 PR-D4, ADJ-REASON-MATH §E.3.1) — a PINNED verbatim span:
@@ -581,12 +580,32 @@ cites_annotation   = "cites" STRING "locator" STRING ;
 # or model-authored (feedback_no_byte_arithmetic_for_llm).
 quote_annotation   = "quote" STRING "at" NUMBER "snapshot" STRING ;
 
-trust_tier = "consensus"
-           | "authoritative"
-           | "empirical"
-           | "inferred"
-           | "unattributed"
-           ;
+# ----------------------------------------------------------------
+# meta_annotation (ADJ-ANNOTATIONS) — data the AUTHOR attaches to a clause.
+# ADJ carries it into answers and proofs and never reads it to decide
+# anything. There is no list of allowed keys or values.
+#
+#   @trust(authoritative)  @reviewed_by("Example Reviewer")  @checked("2026-12-22")
+#   @draft                 % the same as @draft("true")
+#   @er::grade(2)          % a qualified key
+#
+# The word `trust X` is, for now, sugar for `@trust(X)`, where X is any
+# identifier. A later stage removes the sugar.
+#
+# A key or a bare value is any word. The lexer turns a few words into
+# keywords, so those are listed by name: a key list that stopped at IDENT
+# would refuse `@trust(...)` itself.
+# ----------------------------------------------------------------
+trust_annotation = "trust" IDENT ;
+
+meta_annotation  = AT annotation_key [ LPAREN annotation_value RPAREN ] ;
+annotation_key   = annotation_word [ DCOLON annotation_word ] ;
+annotation_value = STRING | NUMBER | annotation_word ;
+annotation_word  = IDENT
+                 | "prior" | "for" | "contributes" | "from" | "to" | "interacts"
+                 | "when" | "and" | "observe" | "uncertain" | "source" | "trust"
+                 | "locator" | "cites"
+                 ;
 
 # ----------------------------------------------------------------
 # term — atom or compound. Compound terms allow one or more

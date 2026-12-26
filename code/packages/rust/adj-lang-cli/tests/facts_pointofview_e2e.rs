@@ -51,7 +51,7 @@ fn point_of_view_recall_binds_the_description_directly() {
         "first_person means the_reader_accesses_the_story_through_one_person: {out}"
     );
     assert!(
-        out.contains("grammarly.com") && out.contains("\"trust\":\"consensus\""),
+        out.contains("grammarly.com") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the Grammarly citation: {out}"
     );
 }

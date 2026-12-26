@@ -61,7 +61,7 @@ fn meniscus_reading_point_recall_binds_point_with_citation() {
         "a convex meniscus is read at its highest point: {out}"
     );
     assert!(
-        out.contains("nist.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("nist.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NIST citation at authoritative trust: {out}"
     );
 }

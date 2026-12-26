@@ -194,8 +194,8 @@ contributes 0.3 from obstruction_course(refractory_to_anticoagulation) to next_s
 
 % u2: nature of the pulmonary-trunk filling defect — thrombus vs intraluminal tumour — pending FDG-PET and tissue.
 uncertain { fdg_pet(high_uptake_at_filling_defect), fdg_pet(low_uptake_at_filling_defect), pathology(intimal_sarcoma_spindle_cell), pathology(bland_thrombus_no_malignancy) } for diagnosis(pulmonary_artery_sarcoma)
-  source "PMID 19680740 + PMC9843169 (FDG-PET then histology adjudicate thrombus vs sarcoma)"
+  source "PMID 19680740 + PMC9843169 (FDG-PET then histology adjudicate thrombus vs sarcoma)" trust authoritative
 
 % u1: the same imaging resolution decides whether the obstruction is bland thromboembolism instead.
 uncertain { fdg_pet(low_uptake_at_filling_defect), pathology(bland_thrombus_no_malignancy) } for diagnosis(acute_pulmonary_thromboembolism)
-  source "PMID 19680740 (low FDG uptake / bland thrombus would re-favour thromboembolism)"
+  source "PMID 19680740 (low FDG uptake / bland thrombus would re-favour thromboembolism)" trust authoritative

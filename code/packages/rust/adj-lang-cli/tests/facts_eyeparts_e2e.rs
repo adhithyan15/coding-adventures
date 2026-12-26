@@ -69,7 +69,7 @@ fn anatomy_eye_parts_recall_binds_function_with_citation() {
     // green straight through that rot, because the host is the half a
     // site reorganization leaves alone.
     assert!(
-        out.contains("\"locator\":\"https://www.nei.nih.gov/eye-health-information/healthy-vision/how-eyes-work\",\"trust\":\"authoritative\""),
+        out.contains("\"locator\":\"https://www.nei.nih.gov/eye-health-information/healthy-vision/how-eyes-work\",\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // The eardrum is not an eye part — honest abstention, never a fabricated
@@ -118,7 +118,7 @@ fn assert_part(tag: &str, part: &str, function: &str, span: &str) {
     );
     assert!(
         out.contains(&format!(
-            "\"source\":\"{span}\",\"locator\":\"{NEI}\",\"trust\":\"authoritative\""
+            "\"source\":\"{span}\",\"locator\":\"{NEI}\",\"annotations\":{{\"trust\":\"authoritative\"}}"
         )),
         "{part} is warranted by the sentence that states its job: {out}"
     );

@@ -90,7 +90,7 @@ def test_engine_binds_every_hormone_with_authoritative_citation() -> None:
             bound[a["bindings"][VAR]] = (a.get("citations") or [{}])[0]
         assert set(bound) == {hormone}, f"{cell}: bound {set(bound)} != {{{hormone}}}"
         cite = bound[hormone]
-        assert cite.get("trust") == "authoritative", f"{cell}/{hormone} not authoritative"
+        assert cite["annotations"]["trust"] == "authoritative", f"{cell}/{hormone} not authoritative"
         assert cite.get("source"), f"{cell}/{hormone} has no source span"
         assert cite.get("locator", "").startswith("https://www.ncbi.nlm.nih.gov/")
 

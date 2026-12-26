@@ -62,7 +62,8 @@ fn biology_skeleton_bones_recall_binds_region_with_citation() {
     // The answer carries the NIH / NLM MedlinePlus citation as its proof, at the
     // `authoritative` trust tier for a primary U.S. government source.
     assert!(
-        out.contains("medlineplus.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("medlineplus.gov")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // The spleen is an organ, not a bone — honest abstention, never a fabricated
@@ -103,7 +104,7 @@ fn assert_bone(tag: &str, bone: &str, region: &str, span: &str, locator: &str) {
     );
     assert!(
         out.contains(&format!(
-            "\"source\":\"{span}\",\"locator\":\"{locator}\",\"trust\":\"authoritative\""
+            "\"source\":\"{span}\",\"locator\":\"{locator}\",\"annotations\":{{\"trust\":\"authoritative\"}}"
         )),
         "{bone} carries its own span and locator: {out}"
     );

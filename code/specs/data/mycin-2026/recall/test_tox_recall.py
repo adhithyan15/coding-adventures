@@ -91,7 +91,7 @@ def test_engine_binds_every_agent_with_authoritative_citation() -> None:
             bound[a["bindings"][VAR]] = (a.get("citations") or [{}])[0]
         assert set(bound) == {agent}, f"{toxidrome}: bound {set(bound)} != {{{agent}}}"
         cite = bound[agent]
-        assert cite.get("trust") == "authoritative", f"{toxidrome}/{agent} not authoritative"
+        assert cite["annotations"]["trust"] == "authoritative", f"{toxidrome}/{agent} not authoritative"
         assert cite.get("source"), f"{toxidrome}/{agent} has no source span"
         assert cite.get("locator", "").startswith("https://www.ncbi.nlm.nih.gov/")
 

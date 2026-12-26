@@ -128,7 +128,7 @@ fn a_red_signal_permits_exactly_two_movements_both_after_stopping() {
     );
     assert!(
         out.contains("mutcd.fhwa.dot.gov/htm/2009/part4/part4d.htm")
-            && out.contains("\"trust\":\"authoritative\""),
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the MUTCD citation: {out}"
     );
 }

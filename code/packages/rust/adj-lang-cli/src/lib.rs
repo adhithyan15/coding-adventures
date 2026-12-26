@@ -147,6 +147,60 @@ pub fn payload(v: &str) -> String {
     esc(v)
 }
 
+/// One author annotation value as it may be shown (ADJ-ANNOTATIONS section 11).
+///
+/// Annotations are author text and can hold chart text, so on a sensitive run
+/// EVERY value is withheld: there is no key that is assumed harmless, and no
+/// distinction between a case file and a shipped library. Keys are kept; they
+/// are identifiers, and knowing that a clause carries `@reviewed_by` is not
+/// knowing who reviewed it.
+///
+/// `redact` is a parameter rather than a read of the environment so that both
+/// behaviours can be tested directly; production callers pass
+/// [`sensitive_input()`].
+pub fn annotation_value(value: &str, redact: bool) -> &str {
+    if redact {
+        "[redacted]"
+    } else {
+        value
+    }
+}
+
+/// The `,"annotations":{…}` fragment of a citation object, or nothing at all
+/// when the clause carries none, so output for unannotated programs is
+/// unchanged. Keys arrive sorted (`BTreeMap`); keys AND values go through the
+/// JSON escaper.
+///
+/// ```
+/// use std::collections::BTreeMap;
+/// let map = BTreeMap::from([("trust".to_string(), "a\"b".to_string())]);
+/// assert_eq!(
+///     adj_lang_cli::annotations_field(&map, false),
+///     r#","annotations":{"trust":"a\"b"}"#
+/// );
+/// assert_eq!(adj_lang_cli::annotations_field(&BTreeMap::new(), false), "");
+/// ```
+pub fn annotations_field(
+    annotations: &std::collections::BTreeMap<String, String>,
+    redact: bool,
+) -> String {
+    if annotations.is_empty() {
+        return String::new();
+    }
+    let members = annotations
+        .iter()
+        .map(|(key, value)| {
+            format!(
+                "\"{}\":\"{}\"",
+                esc(key),
+                esc(annotation_value(value, redact))
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    format!(",\"annotations\":{{{members}}}")
+}
+
 pub struct FsProvider {
     /// The sandbox root: canonicalized directory of the top-level program. No
     /// import may resolve outside this subtree.

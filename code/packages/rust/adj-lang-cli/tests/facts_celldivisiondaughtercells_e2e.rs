@@ -70,7 +70,7 @@ fn cell_division_daughter_cells_recall_binds_the_count_directly() {
         "mitosis yields two daughter cells: {out}"
     );
     assert!(
-        out.contains("genome.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("genome.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NIH NHGRI citation: {out}"
     );
 }
@@ -113,7 +113,7 @@ fn cell_division_daughter_cells_abstains_honestly_on_binary_fission() {
     );
 }
 
-const CELL_DIVISION_DAUGHTER_CELLS_PIN: &str = r#""bindings":{"Count":"2"},"citations":[{"source":"Mitosis is generally followed by equal division of the cell’s content into two daughter cells that have identical genomes.","locator":"https://www.genome.gov/genetics-glossary/Mitosis","trust":"authoritative""#;
+const CELL_DIVISION_DAUGHTER_CELLS_PIN: &str = r#""bindings":{"Count":"2"},"citations":[{"source":"Mitosis is generally followed by equal division of the cell’s content into two daughter cells that have identical genomes.","locator":"https://www.genome.gov/genetics-glossary/Mitosis","annotations":{"trust":"authoritative"}"#;
 
 #[test]
 fn cell_division_daughter_cells_citation_matches_its_page_glyph_for_glyph() {

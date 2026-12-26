@@ -51,7 +51,7 @@ const ROWS: [(&str, &str, &str); 3] = [
 
 /// The whole citation a row's answer carries, as one contiguous run.
 fn citation(span: &str) -> String {
-    format!("\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"trust\":\"authoritative\",\"corroborations\":[]")
+    format!("\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"authoritative\"}},\"corroborations\":[]")
 }
 
 fn place(dir: &Path) {

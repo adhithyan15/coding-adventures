@@ -91,7 +91,7 @@ def test_engine_binds_every_segment_with_authoritative_citation() -> None:
             bound[a["bindings"][VAR]] = (a.get("citations") or [{}])[0]
         assert set(bound) == {segment}, f"{diuretic}: bound {set(bound)} != {{{segment}}}"
         cite = bound[segment]
-        assert cite.get("trust") == "authoritative", f"{diuretic}/{segment} not authoritative"
+        assert cite["annotations"]["trust"] == "authoritative", f"{diuretic}/{segment} not authoritative"
         assert cite.get("source"), f"{diuretic}/{segment} has no source span"
         assert cite.get("locator", "").startswith("https://www.ncbi.nlm.nih.gov/")
 

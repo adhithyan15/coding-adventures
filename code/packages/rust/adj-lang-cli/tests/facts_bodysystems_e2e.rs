@@ -58,7 +58,7 @@ fn biology_body_systems_recall_binds_function_with_citation() {
     // The answer carries the MedlinePlus (NIH, .gov) citation as its proof.
     assert!(
         out.contains("medlineplus.gov/ency/imagepages/1090.htm")
-            && out.contains("\"trust\":\"authoritative\""),
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // "elbow" is a body part, not a body system — honest abstention, never a

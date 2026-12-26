@@ -66,7 +66,7 @@ fn imports_density_library_and_computes_definition_with_citation() {
     );
     // … AND the HyperPhysics citation + trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"")
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
             && s.contains("hyperphysics.gsu.edu/hbase/dens.html"),
         "applied definition carries its cited provenance: {s}"
     );
@@ -99,7 +99,7 @@ fn computes_mass_as_density_times_volume_with_citation() {
         "mass(20, 3) = 60: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"")
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
             && s.contains("hyperphysics.gsu.edu/hbase/dens.html"),
         "mass carries its HyperPhysics citation: {s}"
     );
@@ -133,7 +133,7 @@ fn solves_for_volume_from_density_with_the_same_citation() {
         "volume_from_density(60, 20) = 3: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"")
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
             && s.contains("hyperphysics.gsu.edu/hbase/dens.html"),
         "carries the same HyperPhysics citation as the forward density/mass formulas: {s}"
     );

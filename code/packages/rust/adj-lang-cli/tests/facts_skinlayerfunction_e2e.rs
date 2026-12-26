@@ -56,7 +56,8 @@ fn skin_layer_function_recalls_forward_with_citation() {
         "the epidermis protects the body: {out}"
     );
     assert!(
-        out.contains("training.seer.cancer.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("training.seer.cancer.gov")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NCI SEER citation: {out}"
     );
 }

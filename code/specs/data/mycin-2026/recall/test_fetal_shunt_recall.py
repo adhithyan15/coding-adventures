@@ -92,7 +92,7 @@ def test_engine_binds_every_remnant_with_authoritative_citation() -> None:
             bound[a["bindings"][VAR]] = (a.get("citations") or [{}])[0]
         assert set(bound) == {remnant}, f"{fetal}: bound {set(bound)} != {{{remnant}}}"
         cite = bound[remnant]
-        assert cite.get("trust") == "authoritative", f"{fetal}/{remnant} not authoritative"
+        assert cite["annotations"]["trust"] == "authoritative", f"{fetal}/{remnant} not authoritative"
         assert cite.get("source"), f"{fetal}/{remnant} has no source span"
         assert cite.get("locator", "").startswith("https://www.ncbi.nlm.nih.gov/")
 

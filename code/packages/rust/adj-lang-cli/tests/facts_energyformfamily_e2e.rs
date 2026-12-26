@@ -36,7 +36,7 @@ fn ask(queries: &[&str]) -> String {
 fn citation(cites: &[(&str, &str); 2]) -> String {
     let [(a, al), (b, bl)] = cites;
     format!(
-        "\"citations\":[{{\"source\":\"Energy is found in different forms, but all energy falls into the following two categories – potential energy and kinetic energy.\",\"locator\":\"https://www.ndstudies.gov/energy/level2/node/32\",\"trust\":\"authoritative\",\"corroborations\":[{{\"source\":\"{a}\",\"locator\":\"{al}\"}},{{\"source\":\"{b}\",\"locator\":\"{bl}\"}}]}}]"
+        "\"citations\":[{{\"source\":\"Energy is found in different forms, but all energy falls into the following two categories – potential energy and kinetic energy.\",\"locator\":\"https://www.ndstudies.gov/energy/level2/node/32\",\"annotations\":{{\"trust\":\"authoritative\"}},\"corroborations\":[{{\"source\":\"{a}\",\"locator\":\"{al}\"}},{{\"source\":\"{b}\",\"locator\":\"{bl}\"}}]}}]"
     )
 }
 

@@ -70,7 +70,8 @@ fn imports_phenytoin_library_and_computes_it_with_citation() {
     );
     // … AND the article citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "applied formula carries its cited provenance: {s}"
     );
 }
@@ -102,7 +103,8 @@ fn computes_obtained_phenytoin_from_corrected_with_citation() {
         "obtained_phenytoin(10, 2) = 6.5: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "obtained_phenytoin carries its cited provenance: {s}"
     );
 }
@@ -134,7 +136,8 @@ fn computes_albumin_from_phenytoin_pair_with_citation() {
         "albumin(10, 6.5) = 2: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "albumin carries its cited provenance: {s}"
     );
 }

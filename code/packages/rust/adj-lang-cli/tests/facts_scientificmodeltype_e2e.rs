@@ -64,7 +64,8 @@ fn scientific_model_type_recall_binds_the_description_directly() {
         "mathematical means sets of equations: {out}"
     );
     assert!(
-        out.contains("k12.libretexts.org") && out.contains("\"trust\":\"consensus\""),
+        out.contains("k12.libretexts.org")
+            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the CK-12/LibreTexts citation at consensus trust: {out}"
     );
 }

@@ -73,7 +73,7 @@ fn physics_temperature_scales_recall_binds_value_with_citation() {
     );
     // The answer carries the NIST locator + trust tier as its proof.
     assert!(
-        out.contains("nist.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("nist.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // The Fahrenheit freezing point is not fixed by this NIST page — honest

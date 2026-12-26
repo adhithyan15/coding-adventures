@@ -63,7 +63,7 @@ fn aqi_category_color_recalls_with_citation() {
         out.contains("\"term\":\"aqi_category_color(hazardous, maroon)\""),
         "hazardous is maroon: {out}"
     );
-    // This was `contains("airnow.gov") && contains("\"trust\":\"authoritative\"")`,
+    // This was `contains("airnow.gov") && contains("\"annotations\":{\"trust\":\"authoritative\"}")`,
     // which any AirNow citation satisfies and which constrains no span text at
     // all. Before the RS-5e conversion it was satisfied by ONE citation object
     // carrying six corroborations, so a hazardous answer dragged the Green,
@@ -106,7 +106,7 @@ fn categories() -> Vec<(&'static str, &'static str, &'static str)> {
 /// closing on both the corroborations `]` and the citations `]` (#14735).
 fn only_citation(span: &str) -> String {
     format!(
-        "\"citations\":[{{\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"trust\":\"authoritative\",\"corroborations\":[]}}]"
+        "\"citations\":[{{\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"authoritative\"}},\"corroborations\":[]}}]"
     )
 }
 

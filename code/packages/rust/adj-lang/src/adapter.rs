@@ -34,7 +34,7 @@ use parser::grammar_parser::{ASTNodeOrToken, GrammarASTNode};
 use crate::ast::{
     AggOp, Annotation, ArithOp, BinFn, CmpOp, Define, DefineKind, Evidence, ExitDef, ExprAst,
     FormulaDef, NamedFn, NumLit, OptDir, Program, RelOp, RuleLiteral, SmAction, SmGuard, StateDef,
-    Statement, SymbolicDef, Term, TransitionDef, TrustTierName,
+    Statement, SymbolicDef, Term, TransitionDef,
 };
 use bignum_core::BigDecimal;
 use std::str::FromStr;
@@ -71,10 +71,6 @@ pub enum AdapterError {
         value: String,
         reason: &'static str,
     },
-    /// An unknown trust tier keyword reached the adapter; should be
-    /// impossible if the grammar's `trust_tier` rule stays in sync
-    /// with [`TrustTierName`].
-    UnknownTrustTier { actual: String },
     /// A `latex "<math>"` expression or `constrain latex "<equation>"`
     /// could not be parsed by the repo's LaTeX MathFrontend.
     LatexParse { source: String, detail: String },
@@ -3263,21 +3259,26 @@ fn adapt_annotation(node: &GrammarASTNode) -> Result<Annotation, AdapterError> {
             Ok(Annotation::Locator(value))
         }
         "trust_annotation" => {
-            // trust_annotation = "trust" trust_tier
-            let tier_node = child
+            // trust_annotation = "trust" IDENT  — sugar for `@trust(IDENT)`.
+            // The last Name token is the value (the first is the word `trust`).
+            let value = child
                 .children
                 .iter()
+                .rev()
                 .find_map(|c| match c {
-                    ASTNodeOrToken::Node(n) if n.rule_name == "trust_tier" => Some(n),
+                    ASTNodeOrToken::Token(t) if t.type_ == TokenType::Name => Some(t.value.clone()),
                     _ => None,
                 })
                 .ok_or(AdapterError::MissingChild {
                     rule: "trust_annotation".into(),
-                    position: "trust_tier rule",
+                    position: "value IDENT",
                 })?;
-            let tier = trust_tier_from_node(tier_node)?;
-            Ok(Annotation::Trust(tier))
+            Ok(Annotation::Meta {
+                key: "trust".to_string(),
+                value,
+            })
         }
+        "meta_annotation" => adapt_meta_annotation(child),
         "cites_annotation" => {
             // cites_annotation = "cites" STRING "locator" STRING  (ADJ-A9)
             // Two STRING tokens in source order: [source, locator]. The
@@ -3345,41 +3346,64 @@ fn adapt_annotation(node: &GrammarASTNode) -> Result<Annotation, AdapterError> {
             })
         }
         other => Err(AdapterError::UnexpectedRule {
-            expected: "one of source_annotation / locator_annotation / trust_annotation / cites_annotation / quote_annotation",
+            expected: "one of source_annotation / locator_annotation / trust_annotation / cites_annotation / quote_annotation / meta_annotation",
             actual: other.to_string(),
         }),
     }
 }
 
-fn trust_tier_from_node(node: &GrammarASTNode) -> Result<TrustTierName, AdapterError> {
-    // trust_tier = "consensus" | "authoritative" | "empirical"
-    //            | "inferred" | "unattributed"
-    //
-    // The grammar-driven lexer emits all identifier-shaped tokens
-    // (including keywords) with TokenType::Name and the keyword name
-    // in `value`. Distinguish by value, not by type. The grammar's
-    // alternation has already constrained `value` to one of the five
-    // trust-tier keywords; an unknown value here means the grammar
-    // and the adapter drifted out of sync.
-    let tier_kw = node
-        .children
-        .iter()
-        .find_map(|c| match c {
-            ASTNodeOrToken::Token(t) if t.type_ == TokenType::Name => Some(t.value.clone()),
-            _ => None,
-        })
-        .ok_or(AdapterError::MissingChild {
-            rule: "trust_tier".into(),
-            position: "keyword token",
-        })?;
-    match tier_kw.as_str() {
-        "consensus" => Ok(TrustTierName::Consensus),
-        "authoritative" => Ok(TrustTierName::Authoritative),
-        "empirical" => Ok(TrustTierName::Empirical),
-        "inferred" => Ok(TrustTierName::Inferred),
-        "unattributed" => Ok(TrustTierName::Unattributed),
-        _ => Err(AdapterError::UnknownTrustTier { actual: tier_kw }),
+/// `meta_annotation = AT annotation_key [ LPAREN annotation_value RPAREN ]`.
+///
+/// ```text
+///   @draft                  key "draft",       value "true"
+///   @reviewed_by("A. B.")   key "reviewed_by", value "A. B."
+///   @er::grade(2)           key "er::grade",   value "2"
+/// ```
+///
+/// The value is kept as TEXT: a number keeps the digits the author wrote, and
+/// a string is unescaped like a `source` string. Nothing here checks a key or
+/// a value against a list, and the size bounds are the lowerer's job.
+fn adapt_meta_annotation(node: &GrammarASTNode) -> Result<Annotation, AdapterError> {
+    let mut key = None;
+    let mut value = None;
+    for c in &node.children {
+        if let ASTNodeOrToken::Node(n) = c {
+            match n.rule_name.as_str() {
+                "annotation_key" => key = Some(token_texts(n).concat()),
+                "annotation_value" => {
+                    // Only a STRING token is unescaped; a bare word or a
+                    // number is taken exactly as written.
+                    let string = n.children.iter().find_map(|c| match c {
+                        ASTNodeOrToken::Token(t) if t.type_ == TokenType::String => {
+                            Some(unquote_string(&t.value))
+                        }
+                        _ => None,
+                    });
+                    value = Some(string.unwrap_or_else(|| token_texts(n).concat()));
+                }
+                _ => {}
+            }
+        }
     }
+    Ok(Annotation::Meta {
+        key: key.ok_or(AdapterError::MissingChild {
+            rule: "meta_annotation".into(),
+            position: "annotation_key",
+        })?,
+        value: value.unwrap_or_else(|| "true".to_string()),
+    })
+}
+
+/// The lexemes of every token under `node`, left to right.
+fn token_texts(node: &GrammarASTNode) -> Vec<String> {
+    let mut out = Vec::new();
+    for c in &node.children {
+        match c {
+            ASTNodeOrToken::Token(t) => out.push(t.value.clone()),
+            ASTNodeOrToken::Node(n) => out.extend(token_texts(n)),
+        }
+    }
+    out
 }
 
 // ---------------------------------------------------------------------------
@@ -3729,10 +3753,13 @@ mod tests {
                 assert!(matches!(conclusion, Term::Atom(n) if n == "acs"));
                 assert_eq!(annotations.len(), 2);
                 assert!(matches!(annotations[0], Annotation::Source(_)));
-                assert!(matches!(
+                assert_eq!(
                     annotations[1],
-                    Annotation::Trust(TrustTierName::Empirical)
-                ));
+                    Annotation::Meta {
+                        key: "trust".into(),
+                        value: "empirical".into()
+                    }
+                );
             }
             other => panic!("expected Contributes, got {other:?}"),
         }
@@ -3937,34 +3964,28 @@ mod tests {
     }
 
     #[test]
-    fn all_five_trust_tier_keywords_round_trip() {
-        for (kw, expected) in &[
-            ("consensus", TrustTierName::Consensus),
-            ("authoritative", TrustTierName::Authoritative),
-            ("empirical", TrustTierName::Empirical),
-            ("inferred", TrustTierName::Inferred),
-            ("unattributed", TrustTierName::Unattributed),
+    fn trust_sugar_round_trips_any_identifier() {
+        for word in [
+            "consensus",
+            "authoritative",
+            "empirical",
+            "inferred",
+            "unattributed",
+            "anything_else",
         ] {
-            let src = format!("contributes 1.0 from x to y trust {kw}");
+            let src = format!("contributes 1.0 from x to y trust {word}");
             match parse_one(&src) {
-                Statement::Contributes { annotations, .. } => match &annotations[0] {
-                    Annotation::Trust(t) => assert_eq!(t, expected),
-                    other => panic!("expected Trust, got {other:?}"),
-                },
+                Statement::Contributes { annotations, .. } => assert_eq!(
+                    annotations[0],
+                    Annotation::Meta {
+                        key: "trust".into(),
+                        value: word.into()
+                    }
+                ),
                 other => panic!("expected Contributes, got {other:?}"),
             }
         }
     }
-
-    // ---- string-literal escape handling (load-bearing for byte-provenance) ----
-    //
-    // `unquote_string` turns the raw lexeme (quotes included) into the semantic
-    // value. These tests pin every row of the escape table so a `source "..."`
-    // span that itself contains a quote, backslash, newline, or tab is restored
-    // character-for-character — and so an escape we don't recognize is never
-    // silently altered. The raw lexemes are written as Rust raw strings
-    // (`r#"..."#`) so the backslashes below are literal, exactly as the ADJ
-    // lexer would see them.
 
     #[test]
     fn unquote_string_strips_quotes_on_a_plain_literal() {

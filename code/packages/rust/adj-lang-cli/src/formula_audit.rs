@@ -20,7 +20,7 @@ use logic_engine::compute::ExactRational;
 use logic_engine::{
     verify_derived, verify_quote, ComputationFailure, ComputationStatus, ComputeError, ComputeExpr,
     ContentHash, DerivationNode, FactId, KnowledgeBase, Provenance, QuoteMiss, QuoteStatus,
-    RoundSpec, RoundingMode, SnapshotStore, TrustTier, UnverifiedReason,
+    RoundSpec, RoundingMode, SnapshotStore, UnverifiedReason,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -253,7 +253,26 @@ struct ProvenanceDto {
     locator: Option<String>,
     quote: Option<QuoteIdentityDto>,
     source: String,
-    trust: &'static str,
+    /// The author's annotations. They are part of a clause's exact identity
+    /// (compared for equality, never ranked). Redaction happens at
+    /// serialization only, so a sensitive run still compares the real values.
+    #[serde(
+        skip_serializing_if = "BTreeMap::is_empty",
+        serialize_with = "serialize_annotations"
+    )]
+    annotations: BTreeMap<String, String>,
+}
+
+fn serialize_annotations<S: serde::Serializer>(
+    annotations: &BTreeMap<String, String>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    let redact = crate::sensitive_input();
+    serializer.collect_map(
+        annotations
+            .iter()
+            .map(|(key, value)| (key, crate::annotation_value(value, redact))),
+    )
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -654,16 +673,6 @@ fn span(source: &[u8], value: SourceSpan) -> SpanDto {
     }
 }
 
-fn trust_name(value: TrustTier) -> &'static str {
-    match value {
-        TrustTier::Consensus => "consensus",
-        TrustTier::Authoritative => "authoritative",
-        TrustTier::Empirical => "empirical",
-        TrustTier::Inferred => "inferred",
-        TrustTier::Unattributed => "unattributed",
-    }
-}
-
 fn provenance_dto(value: &Provenance) -> ProvenanceDto {
     ProvenanceDto {
         corroborations: value
@@ -685,7 +694,7 @@ fn provenance_dto(value: &Provenance) -> ProvenanceDto {
             text_sha256: sha256_hex(text.as_bytes()),
         }),
         source: value.source.clone(),
-        trust: trust_name(value.trust_tier),
+        annotations: value.annotations.clone(),
     }
 }
 
@@ -2522,7 +2531,10 @@ fn build_audit(
                 CompileWithImportsError::Lower(LowerError::DuplicateFormula { formula }) => {
                     Failure::Audit(format!("duplicate formula export name: {formula}"))
                 }
-                other => Failure::Audit(format!("compile failed: {other:?}")),
+                other => Failure::Audit(format!(
+                    "compile failed: {}",
+                    crate::annotation_value(&format!("{other:?}"), crate::sensitive_input())
+                )),
             }
         })?;
     let sources = build_sources(provider.sources.borrow().clone())?;

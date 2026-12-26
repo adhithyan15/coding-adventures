@@ -61,7 +61,8 @@ fn animal_adaptation_recall_binds_the_adaptation_directly() {
         "the arctic fox is known for camouflage: {out}"
     );
     assert!(
-        out.contains("nationalgeographic.com") && out.contains("\"trust\":\"consensus\""),
+        out.contains("nationalgeographic.com")
+            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the National Geographic citation: {out}"
     );
 }

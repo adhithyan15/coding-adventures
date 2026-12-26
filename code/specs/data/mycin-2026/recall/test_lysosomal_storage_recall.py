@@ -93,7 +93,7 @@ def test_engine_binds_every_substrate_with_authoritative_citation() -> None:
             bound[a["bindings"][VAR]] = (a.get("citations") or [{}])[0]
         assert set(bound) == {substrate}, f"{disease}: bound {set(bound)} != {{{substrate}}}"
         cite = bound[substrate]
-        assert cite.get("trust") == "authoritative", f"{disease}/{substrate} not authoritative"
+        assert cite["annotations"]["trust"] == "authoritative", f"{disease}/{substrate} not authoritative"
         assert cite.get("source"), f"{disease}/{substrate} has no source span"
         assert cite.get("locator", "").startswith("https://www.ncbi.nlm.nih.gov/")
 

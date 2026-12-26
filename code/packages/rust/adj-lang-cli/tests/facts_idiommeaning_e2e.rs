@@ -80,7 +80,7 @@ const ROWS: [(&str, &str, &str); 23] = [
 
 /// The whole primary citation, as the serializer emits it.
 fn primary() -> String {
-    format!("\"source\":\"{ENVELOPE}\",\"locator\":\"{LOCATOR}\",\"trust\":\"consensus\"")
+    format!("\"source\":\"{ENVELOPE}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"consensus\"}}")
 }
 
 fn ask(tag: &str, query: &str) -> String {

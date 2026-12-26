@@ -50,7 +50,7 @@ fn adverb_type_recall_binds_the_description_directly() {
         "manner means describes_how_an_action_is_performed: {out}"
     );
     assert!(
-        out.contains("grammarly.com") && out.contains("\"trust\":\"consensus\""),
+        out.contains("grammarly.com") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the Grammarly citation: {out}"
     );
 }

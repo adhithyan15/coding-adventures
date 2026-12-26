@@ -50,7 +50,8 @@ fn chemistry_element_symbol_recall_binds_both_directions_with_citation() {
     assert!(out.contains("\"E\":\"sodium\""), "na -> sodium: {out}");
     // The answer carries the PubChem citation as its proof.
     assert!(
-        out.contains("pubchem.ncbi.nlm.nih.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("pubchem.ncbi.nlm.nih.gov")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // unobtainium is not a real element in the table — honest abstention.

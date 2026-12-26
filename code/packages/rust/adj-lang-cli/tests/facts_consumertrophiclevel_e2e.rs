@@ -61,7 +61,8 @@ fn consumer_trophic_level_recall_binds_what_each_level_eats() {
         "a tertiary consumer eats other carnivores: {out}"
     );
     assert!(
-        out.contains("nationalgeographic.org") && out.contains("\"trust\":\"consensus\""),
+        out.contains("nationalgeographic.org")
+            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the National Geographic Education citation at consensus trust: {out}"
     );
 }
@@ -106,7 +107,7 @@ fn consumer_trophic_level_abstains_honestly_on_decomposer() {
     );
 }
 
-const CONSUMER_TROPHIC_LEVEL_PIN: &str = r#""bindings":{"Eats":"primary_producers"},"citations":[{"source":"Primary consumers make up the second trophic level. They are also called herbivores. They eat primary producers—plants or algae—and nothing else.","locator":"https://education.nationalgeographic.org/resource/consumers/","trust":"consensus","corroborations":[{"source":"Next are the secondary consumers, which eat primary consumers. Secondary consumers are mostly carnivores, from the Latin words meaning “meat eater.”","locator":"https://education.nationalgeographic.org/resource/consumers/"}"#;
+const CONSUMER_TROPHIC_LEVEL_PIN: &str = r#""bindings":{"Eats":"primary_producers"},"citations":[{"source":"Primary consumers make up the second trophic level. They are also called herbivores. They eat primary producers—plants or algae—and nothing else.","locator":"https://education.nationalgeographic.org/resource/consumers/","annotations":{"trust":"consensus"},"corroborations":[{"source":"Next are the secondary consumers, which eat primary consumers. Secondary consumers are mostly carnivores, from the Latin words meaning “meat eater.”","locator":"https://education.nationalgeographic.org/resource/consumers/"}"#;
 
 #[test]
 fn consumer_trophic_level_citation_matches_its_page_glyph_for_glyph() {

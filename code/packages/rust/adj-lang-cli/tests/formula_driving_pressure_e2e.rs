@@ -67,7 +67,8 @@ fn imports_driving_pressure_library_and_computes_it_with_citation() {
     );
     // … AND the article citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "applied relation carries its cited provenance: {s}"
     );
 }
@@ -98,7 +99,8 @@ fn computes_plateau_pressure_from_driving_pressure_with_citation() {
         "plateau_pressure(20, 10) = 30: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "plateau_pressure carries its cited provenance: {s}"
     );
 }
@@ -130,7 +132,8 @@ fn computes_peep_from_plateau_and_driving_pressure_with_citation() {
         "peep(30, 20) = 10: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "peep carries its cited provenance: {s}"
     );
 }

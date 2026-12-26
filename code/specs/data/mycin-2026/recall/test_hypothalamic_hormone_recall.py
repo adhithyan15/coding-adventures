@@ -93,7 +93,7 @@ def test_engine_binds_every_target_with_authoritative_citation() -> None:
             bound[a["bindings"][VAR]] = (a.get("citations") or [{}])[0]
         assert set(bound) == {pituitary}, f"{releasing}: bound {set(bound)} != {{{pituitary}}}"
         cite = bound[pituitary]
-        assert cite.get("trust") == "authoritative", f"{releasing}/{pituitary} not authoritative"
+        assert cite["annotations"]["trust"] == "authoritative", f"{releasing}/{pituitary} not authoritative"
         assert cite.get("source"), f"{releasing}/{pituitary} has no source span"
         assert cite.get("locator", "").startswith("https://www.ncbi.nlm.nih.gov/")
 

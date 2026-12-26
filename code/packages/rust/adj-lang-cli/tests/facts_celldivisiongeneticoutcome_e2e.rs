@@ -70,7 +70,7 @@ fn cell_division_genetic_outcome_recalls_mitosis_as_genetically_identical_with_c
         "mitosis should recall as genetically identical: {out}"
     );
     assert!(
-        out.contains("genome.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("genome.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NHGRI citation: {out}"
     );
 }
@@ -117,7 +117,7 @@ fn cell_division_genetic_outcome_abstains_on_binary_fission() {
     );
 }
 
-const CELL_DIVISION_GENETIC_OUTCOME_PIN: &str = r#""bindings":{"Outcome":"genetically_identical"},"citations":[{"source":"Mitosis is generally followed by equal division of the cell’s content into two daughter cells that have identical genomes.","locator":"https://www.genome.gov/genetics-glossary/Mitosis","trust":"authoritative""#;
+const CELL_DIVISION_GENETIC_OUTCOME_PIN: &str = r#""bindings":{"Outcome":"genetically_identical"},"citations":[{"source":"Mitosis is generally followed by equal division of the cell’s content into two daughter cells that have identical genomes.","locator":"https://www.genome.gov/genetics-glossary/Mitosis","annotations":{"trust":"authoritative"}"#;
 
 #[test]
 fn cell_division_genetic_outcome_citation_matches_its_page_glyph_for_glyph() {
@@ -142,7 +142,7 @@ fn cell_division_genetic_outcome_citation_matches_its_page_glyph_for_glyph() {
     );
 }
 
-const CELL_DIVISION_MEIOSIS_PIN: &str = r#""bindings":{"Outcome":"haploid"},"citations":[{"source":"Mitosis is generally followed by equal division of the cell’s content into two daughter cells that have identical genomes.","locator":"https://www.genome.gov/genetics-glossary/Mitosis","trust":"authoritative","corroborations":[{"source":"During meiosis, each diploid cell undergoes two rounds of division to yield four haploid daughter cells — the gametes.","locator":"https://www.genome.gov/genetics-glossary/Meiosis"}"#;
+const CELL_DIVISION_MEIOSIS_PIN: &str = r#""bindings":{"Outcome":"haploid"},"citations":[{"source":"Mitosis is generally followed by equal division of the cell’s content into two daughter cells that have identical genomes.","locator":"https://www.genome.gov/genetics-glossary/Mitosis","annotations":{"trust":"authoritative"},"corroborations":[{"source":"During meiosis, each diploid cell undergoes two rounds of division to yield four haploid daughter cells — the gametes.","locator":"https://www.genome.gov/genetics-glossary/Meiosis"}"#;
 
 #[test]
 fn cell_division_meiosis_citation_keeps_the_pages_em_dash() {

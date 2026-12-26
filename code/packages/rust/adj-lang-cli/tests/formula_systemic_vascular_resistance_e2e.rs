@@ -75,7 +75,8 @@ fn imports_systemic_vascular_resistance_library_and_computes_it_with_citation() 
     );
     // … AND the article citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "applied formula carries its cited provenance: {s}"
     );
 }
@@ -107,7 +108,8 @@ fn computes_cardiac_output_from_svr_with_citation() {
         "cardiac_output(1280, 90, 10) = 5: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "cardiac_output carries its cited provenance: {s}"
     );
 }
@@ -140,7 +142,8 @@ fn computes_mean_arterial_pressure_from_svr_with_citation() {
         "mean_arterial_pressure(1280, 5, 10) = 90: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "mean_arterial_pressure carries its cited provenance: {s}"
     );
 }

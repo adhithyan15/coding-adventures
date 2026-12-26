@@ -52,7 +52,8 @@ fn seismic_wave_arrival_order_recall_binds_the_description_directly() {
         "p_wave means are_the_first_waves_to_arrive_after_an_earthquake: {out}"
     );
     assert!(
-        out.contains("news.caloes.ca.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("news.caloes.ca.gov")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the Cal OES citation: {out}"
     );
 }
@@ -95,7 +96,7 @@ fn seismic_wave_arrival_order_abstains_honestly_on_an_untabled_wave() {
     );
 }
 
-const SEIS_PIN: &str = r#""bindings":{"D":"are_the_first_waves_to_arrive_after_an_earthquake"},"citations":[{"source":"P-waves, or Primary waves, are the first waves to arrive as soon as there’s an earthquake.","locator":"https://www.news.caloes.ca.gov/what-are-p-waves-and-s-waves/","trust":"authoritative""#;
+const SEIS_PIN: &str = r#""bindings":{"D":"are_the_first_waves_to_arrive_after_an_earthquake"},"citations":[{"source":"P-waves, or Primary waves, are the first waves to arrive as soon as there’s an earthquake.","locator":"https://www.news.caloes.ca.gov/what-are-p-waves-and-s-waves/","annotations":{"trust":"authoritative"}"#;
 
 #[test]
 fn seismic_wave_arrival_order_citation_keeps_the_pages_curly_apostrophe() {

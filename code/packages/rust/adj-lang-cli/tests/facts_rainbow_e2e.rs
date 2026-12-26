@@ -49,7 +49,8 @@ fn optics_rainbow_recall_binds_color_order_with_citation() {
     assert!(out.contains("\"N\":\"7\""), "violet → 7: {out}");
     // The answer carries the NASA locator + trust tier as its proof.
     assert!(
-        out.contains("imagine.gsfc.nasa.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("imagine.gsfc.nasa.gov")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // Brown is not a spectral color — honest abstention, never a fabricated order.

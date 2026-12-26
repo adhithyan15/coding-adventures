@@ -59,7 +59,7 @@ fn sedimentary_rock_formation_step_recall_binds_step_number_with_citation() {
     // The answer carries the National Geographic Education citation as proof.
     assert!(
         out.contains("education.nationalgeographic.org")
-            && out.contains("\"trust\":\"consensus\""),
+            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the National Geographic Education citation: {out}"
     );
 }

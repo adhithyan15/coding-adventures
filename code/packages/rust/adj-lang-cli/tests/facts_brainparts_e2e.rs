@@ -71,13 +71,13 @@ fn anatomy_brain_parts_recall_binds_function_with_citation() {
     // the queries above cite StatPearls, not SEER. Pinned per row instead.
     assert!(
         out.contains(
-            "\"locator\":\"https://www.ncbi.nlm.nih.gov/books/NBK551718/\",\"trust\":\"authoritative\""
+            "\"locator\":\"https://www.ncbi.nlm.nih.gov/books/NBK551718/\",\"annotations\":{\"trust\":\"authoritative\"}"
         ),
         "the cerebellum and brainstem answers cite the page that states them: {out}"
     );
     assert!(
         out.contains(
-            "\"locator\":\"https://www.ncbi.nlm.nih.gov/books/NBK482171/\",\"trust\":\"authoritative\""
+            "\"locator\":\"https://www.ncbi.nlm.nih.gov/books/NBK482171/\",\"annotations\":{\"trust\":\"authoritative\"}"
         ),
         "the hippocampus answer cites the hippocampus chapter: {out}"
     );
@@ -164,7 +164,7 @@ fn assert_part(tag: &str, function: &str, part: &str, span: &str, locator: &str)
     );
     assert!(
         out.contains(&format!(
-            "\"source\":\"{span}\",\"locator\":\"{locator}\",\"trust\":\"authoritative\""
+            "\"source\":\"{span}\",\"locator\":\"{locator}\",\"annotations\":{{\"trust\":\"authoritative\"}}"
         )),
         "{function} is warranted by a sentence about {part}, on the page that states it: {out}"
     );

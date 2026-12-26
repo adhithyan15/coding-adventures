@@ -69,7 +69,8 @@ fn imports_minute_ventilation_library_and_computes_definition_with_citation() {
     );
     // … AND the LibreTexts citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("med.libretexts.org"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("med.libretexts.org"),
         "applied definition carries its cited provenance: {s}"
     );
 }
@@ -101,7 +102,8 @@ fn computes_tidal_volume_as_minute_volume_over_frequency_with_citation() {
         "tidal_volume(6000, 12) = 500: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("med.libretexts.org"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("med.libretexts.org"),
         "tidal_volume carries its LibreTexts citation: {s}"
     );
 }
@@ -133,7 +135,8 @@ fn computes_frequency_as_minute_volume_over_tidal_volume_with_citation() {
         "respiratory_frequency(6000, 500) = 12: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("med.libretexts.org"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("med.libretexts.org"),
         "respiratory_frequency carries its LibreTexts citation: {s}"
     );
 }

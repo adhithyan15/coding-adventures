@@ -70,7 +70,7 @@ fn physics_forces_recall_binds_example_with_citation() {
     );
     // The answer carries the NASA locator + trust tier as its proof.
     assert!(
-        out.contains("nasa.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("nasa.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // Magnetism is a real force, but the poster never illustrates it — honest abstention.

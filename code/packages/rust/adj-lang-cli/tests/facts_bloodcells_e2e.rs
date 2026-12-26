@@ -86,7 +86,7 @@ fn scale() -> Vec<(&'static str, &'static str, &'static str)> {
 /// `cites`, so the arm pins that the conversion introduced none.
 fn only_citation(span: &str) -> String {
     format!(
-        "\"citations\":[{{\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"trust\":\"authoritative\",\"corroborations\":[]}}]"
+        "\"citations\":[{{\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"authoritative\"}},\"corroborations\":[]}}]"
     )
 }
 
@@ -141,7 +141,7 @@ fn biology_blood_cells_recall_binds_function_with_citation() {
     );
 
     // THIS PIN WAS `contains("medlineplus.gov/blood.html") &&
-    // contains("\"trust\":\"authoritative\"")` -- satisfied by ANY MedlinePlus
+    // contains("\"annotations\":{\"trust\":\"authoritative\"}")` -- satisfied by ANY MedlinePlus
     // citation, constraining no sentence text, and before the conversion
     // satisfied by the red-cell span riding on every answer, including the
     // platelet one this same test binds. Now each answer is pinned to its own

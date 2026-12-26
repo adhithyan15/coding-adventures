@@ -35,7 +35,7 @@ fn ask(queries: &[&str]) -> String {
 fn only_citation(source: &str, locator: &str) -> String {
     let source = source.replace('\\', "\\\\").replace('"', "\\\"");
     format!(
-        "\"citations\":[{{\"source\":\"{source}\",\"locator\":\"{locator}\",\"trust\":\"authoritative\",\"corroborations\":[]}}]"
+        "\"citations\":[{{\"source\":\"{source}\",\"locator\":\"{locator}\",\"annotations\":{{\"trust\":\"authoritative\"}},\"corroborations\":[]}}]"
     )
 }
 

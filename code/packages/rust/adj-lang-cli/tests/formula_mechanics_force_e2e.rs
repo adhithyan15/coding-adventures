@@ -53,7 +53,7 @@ fn imports_mechanics_library_and_computes_force_forward() {
         "force(2, 3) = 6: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("grc.nasa.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("grc.nasa.gov"),
         "force carries its NASA provenance: {s}"
     );
 }
@@ -86,7 +86,7 @@ fn solves_for_mass_from_force_with_the_same_citation() {
         "mass_from_force(12, 3) = 4: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("grc.nasa.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("grc.nasa.gov"),
         "carries the same NASA citation as the forward force formula: {s}"
     );
 }
@@ -113,7 +113,7 @@ fn solves_for_acceleration_from_force_with_the_same_citation() {
         "acceleration_from_force(12, 4) = 3: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("grc.nasa.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("grc.nasa.gov"),
         "carries the same NASA citation as the forward force formula: {s}"
     );
 }

@@ -57,7 +57,8 @@ fn food_group_alternative_form_recalls_with_citation() {
         "100% fruit juice counts as fruits: {out}"
     );
     assert!(
-        out.contains("myplate.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("myplate.gov")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the USDA MyPlate citation: {out}"
     );
 }

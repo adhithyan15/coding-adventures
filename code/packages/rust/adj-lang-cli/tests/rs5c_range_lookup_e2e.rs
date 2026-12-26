@@ -90,7 +90,7 @@ fn range_lookup_bracket_hit_binds_band_value_with_citation_and_matched_key() {
         "answer must carry the row citation: {out}"
     );
     assert!(
-        out.contains("\"trust\":\"consensus\""),
+        out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "citation must carry the trust tier: {out}"
     );
     assert!(

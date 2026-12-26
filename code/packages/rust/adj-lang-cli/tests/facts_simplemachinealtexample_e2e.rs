@@ -76,7 +76,7 @@ fn simple_machine_alt_example_recalls_all_five_with_citation() {
         "pulley's alt example is water_well: {out}"
     );
     assert!(
-        out.contains("nasa.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("nasa.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NASA citation: {out}"
     );
 }

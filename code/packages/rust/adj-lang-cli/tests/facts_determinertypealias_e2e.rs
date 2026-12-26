@@ -65,7 +65,7 @@ fn determiner_type_alias_recalls_forward_with_citation() {
         "demonstrative determiners are also known as demonstrative adjectives: {out}"
     );
     assert!(
-        out.contains("grammarly.com") && out.contains("\"trust\":\"consensus\""),
+        out.contains("grammarly.com") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the Grammarly citation: {out}"
     );
 }

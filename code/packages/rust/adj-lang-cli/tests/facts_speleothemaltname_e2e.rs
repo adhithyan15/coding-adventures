@@ -89,7 +89,7 @@ fn a_frozen_waterfall_answers_to_five_other_names() {
     );
     assert!(
         out.contains("nps.gov/subjects/caves/speleothems.htm")
-            && out.contains("\"trust\":\"authoritative\""),
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NPS citation: {out}"
     );
 }
@@ -254,7 +254,7 @@ fn assert_alt(tag: &str, alt: &str, speleothem: &str, span: &str) -> String {
     );
     assert!(
         out.contains(&format!(
-            "\"source\":\"{span}\",\"locator\":\"{NPS_LOCATOR}\",\"trust\":\"authoritative\""
+            "\"source\":\"{span}\",\"locator\":\"{NPS_LOCATOR}\",\"annotations\":{{\"trust\":\"authoritative\"}}"
         )),
         "{alt} is warranted by the sentence that states IT: {out}"
     );

@@ -171,7 +171,7 @@ contributes 0.5 from anca(negative) to diagnosis(secondary_systemic_vasculitis)
 % biopsy; brain biopsy is the gold-standard tie-breaker for both IVLBCL and PACNS.
 % Resolving tissue moves the lymphoma posterior the most, so it is the next step.
 uncertain { tissue(intravascular_cd20_positive_b_cells), tissue(transmural_vessel_wall_inflammation), tissue(no_diagnostic_abnormality) } for diagnosis(intravascular_large_b_cell_lymphoma)
-  source "Blood 2019;133(11):1257 (random skin biopsy sens ~78% spec ~99% for IVLBCL); PMC6721363 (brain biopsy: CD20+ cells filling vessel lumina)"
+  source "Blood 2019;133(11):1257 (random skin biopsy sens ~78% spec ~99% for IVLBCL); PMC6721363 (brain biopsy: CD20+ cells filling vessel lumina)" trust authoritative
 contributes 12.0 from tissue(intravascular_cd20_positive_b_cells) to diagnosis(intravascular_large_b_cell_lymphoma)
   source "PMC6721363 (intravascular CD20-positive malignant cells filling vessel lumina is diagnostic of IVLBCL)" trust authoritative
 contributes 0.2 from tissue(transmural_vessel_wall_inflammation) to diagnosis(intravascular_large_b_cell_lymphoma)
@@ -182,7 +182,7 @@ contributes 0.3 from tissue(no_diagnostic_abnormality) to diagnosis(intravascula
 % The same tissue result adjudicates PACNS in the opposite direction: transmural
 % inflammation confirms vasculitis; intravascular tumour cells refute it.
 uncertain { tissue(transmural_vessel_wall_inflammation), tissue(intravascular_cd20_positive_b_cells), tissue(no_diagnostic_abnormality) } for diagnosis(primary_cns_angiitis)
-  source "PubMed 25907920 (PACNS gold standard is biopsy showing transmural vascular inflammation)"
+  source "PubMed 25907920 (PACNS gold standard is biopsy showing transmural vascular inflammation)" trust authoritative
 contributes 9.0 from tissue(transmural_vessel_wall_inflammation) to diagnosis(primary_cns_angiitis)
   source "PubMed 25907920 (histologic transmural vascular inflammation is the PACNS gold standard)" trust authoritative
 contributes 0.1 from tissue(intravascular_cd20_positive_b_cells) to diagnosis(primary_cns_angiitis)

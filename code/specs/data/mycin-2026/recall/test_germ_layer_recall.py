@@ -89,7 +89,7 @@ def test_engine_binds_every_derivative_with_authoritative_citation() -> None:
             bound[a["bindings"][VAR]] = (a.get("citations") or [{}])[0]
         assert set(bound) == derivatives, f"{germ_layer}: bound {set(bound)} != {derivatives}"
         for deriv, cite in bound.items():
-            assert cite.get("trust") == "authoritative", f"{germ_layer}/{deriv} not authoritative"
+            assert cite["annotations"]["trust"] == "authoritative", f"{germ_layer}/{deriv} not authoritative"
             assert cite.get("source"), f"{germ_layer}/{deriv} has no source span"
             assert cite.get("locator", "").startswith("https://www.ncbi.nlm.nih.gov/")
 

@@ -54,7 +54,7 @@ fn language_greek_alphabet_recall_binds_position_forward_and_reverse() {
     // The answer carries the Wikipedia citation as its proof, at consensus trust.
     assert!(
         out.contains("en.wikipedia.org/wiki/Greek_alphabet")
-            && out.contains("\"trust\":\"consensus\""),
+            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the encyclopedia citation: {out}"
     );
     // `b` is a Latin letter, not one of the 24 Greek rows — honest abstention, never invented.

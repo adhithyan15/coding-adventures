@@ -235,12 +235,12 @@ contributes 0.3 from imaging(mesenteric_lymphadenopathy) to next_step(continue_i
 % adjudicates Whipple vs lymphoma vs TB. Each branch has a corresponding
 % contributes above, so resolving it moves the posterior either way.
 uncertain { biopsy(pas_positive_foamy_macrophages), biopsy(pcr_tropheryma_whipplei_positive), biopsy(no_pas_macrophages_no_organism), biopsy(monoclonal_lymphoid_infiltrate), biopsy(acid_fast_bacilli_positive) } for diagnosis(whipple_disease)
-  source "Medicine 2015 94(15); Pathology Outlines Whipple (small-bowel biopsy histology/PCR adjudicates the differential)"
+  source "Medicine 2015 94(15); Pathology Outlines Whipple (small-bowel biopsy histology/PCR adjudicates the differential)" trust authoritative
 
 % The same tissue also adjudicates the lymphoma branch.
 uncertain { biopsy(monoclonal_lymphoid_infiltrate), biopsy(pas_positive_foamy_macrophages) } for diagnosis(small_bowel_lymphoma)
-  source "J Nucl Med 2006 47(10):1622; PubMed 27900603 EATL (clonal infiltrate vs PAS macrophages)"
+  source "J Nucl Med 2006 47(10):1622; PubMed 27900603 EATL (clonal infiltrate vs PAS macrophages)" trust authoritative
 
 % Coeliac serology resolves the coeliac branch.
 uncertain { serology(anti_ttg_positive), serology(anti_ttg_negative) } for diagnosis(coeliac_disease)
-  source "Frontiers Oncol 2023 fonc.2023.1273305 (anti-tTG serology adjudicates coeliac)"
+  source "Frontiers Oncol 2023 fonc.2023.1273305 (anti-tTG serology adjudicates coeliac)" trust authoritative

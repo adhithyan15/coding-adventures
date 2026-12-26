@@ -59,7 +59,7 @@ fn range_two_computes_and_carries_the_mathworld_citation() {
         "range_two(3, 9) = 6: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"")
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
             && s.contains("mathworld.wolfram.com/StatisticalRange.html"),
         "carries the MathWorld statistical-range citation: {s}"
     );
@@ -92,7 +92,7 @@ fn range_three_computes_and_carries_the_mathworld_citation() {
         "range_three(5, 12, 8) = 7: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"")
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
             && s.contains("mathworld.wolfram.com/StatisticalRange.html"),
         "carries the MathWorld statistical-range citation: {s}"
     );

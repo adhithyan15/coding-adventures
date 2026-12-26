@@ -69,7 +69,8 @@ fn imports_ef_library_and_computes_ejection_fraction_with_citation() {
     );
     // … AND the StatPearls/NCBI Bookshelf citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "applied relation carries its cited provenance: {s}"
     );
 }
@@ -101,7 +102,8 @@ fn computes_stroke_volume_from_ef_and_edv_with_citation() {
         "stroke_volume(0.5, 6) = 3: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "stroke_volume carries its StatPearls citation: {s}"
     );
 }
@@ -133,7 +135,8 @@ fn computes_end_diastolic_volume_from_sv_and_ef_with_citation() {
         "end_diastolic_volume(3, 0.5) = 6: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "end_diastolic_volume carries its StatPearls citation: {s}"
     );
 }

@@ -88,7 +88,7 @@ const ROWS: [(&str, &str, &str, &str, &str); 9] = [
 /// tier, and NO corroborations -- one contiguous run, so a swapped locator, a
 /// changed tier or an added `cites` each break it.
 fn citation(sentence: &str, locator: &str) -> String {
-    format!("\"source\":\"{sentence}\",\"locator\":\"{locator}\",\"trust\":\"authoritative\",\"corroborations\":[]")
+    format!("\"source\":\"{sentence}\",\"locator\":\"{locator}\",\"annotations\":{{\"trust\":\"authoritative\"}},\"corroborations\":[]")
 }
 
 fn shipped_table() -> String {

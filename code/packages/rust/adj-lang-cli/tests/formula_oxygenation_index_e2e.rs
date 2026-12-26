@@ -75,7 +75,8 @@ fn imports_oxygenation_index_library_and_computes_it_with_citation() {
     );
     // … AND the article citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "applied formula carries its cited provenance: {s}"
     );
 }
@@ -107,7 +108,8 @@ fn computes_pao2_from_oxygenation_index_with_citation() {
         "pao2(10, 10, 0.5) = 50: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "pao2 carries its cited provenance: {s}"
     );
 }
@@ -140,7 +142,8 @@ fn computes_mean_airway_pressure_from_oxygenation_index_with_citation() {
         "mean_airway_pressure(10, 50, 0.5) = 10: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "mean_airway_pressure carries its cited provenance: {s}"
     );
 }

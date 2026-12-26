@@ -60,7 +60,7 @@ fn json(s: &str) -> String {
 /// The whole citation a row's answer must carry.
 fn row_citation(sentence: &str) -> String {
     format!(
-        "\"source\":\"{}\",\"locator\":\"{LOCATOR}\",\"trust\":\"authoritative\",\"corroborations\":[]",
+        "\"source\":\"{}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"authoritative\"}},\"corroborations\":[]",
         json(sentence)
     )
 }

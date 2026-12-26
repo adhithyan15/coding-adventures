@@ -62,7 +62,7 @@ fn weathering_cause_type_recall_binds_type_with_citation() {
         "acid exposure is chemical weathering: {out}"
     );
     assert!(
-        out.contains("nps.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("nps.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the National Park Service citation at authoritative trust: {out}"
     );
 }

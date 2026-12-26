@@ -1,5 +1,5 @@
 # needs-toolchain: python
-cargo test --locked -q -p adj-lang --lib --test formula_source_map
+cargo test --locked -q -p adj-lang --lib --test formula_source_map --test annotations
 cargo run --locked -q -p coding_adventures_warrant_grammar --example gen_evidence -- --check adj-lang
 set WARRANT_EVIDENCE_OUT=evidence/test-manifest.json&& cargo test --locked -q -p adj-lang --test warrant_evidence
 set WARRANT_EVIDENCE_FAULT=flip-result-bit&& set WARRANT_EVIDENCE_FILTER=/exhaustive/&& python ../../../scripts/warrant_negctl.py -- cargo test --locked -q -p adj-lang --test warrant_evidence

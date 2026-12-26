@@ -20,7 +20,7 @@ observe associated_symptom(diaphoresis)
 uncertain { precipitator(exertional),
             precipitator(rest),
             precipitator(positional) } for acs
-  source "patient could not clearly specify precipitator"
+  source "patient could not clearly specify precipitator" trust authoritative
 
 uncertain { ecg(new_t_wave_inversion),
             denied(ecg_acute_st_changes) } for acs

@@ -59,7 +59,7 @@ fn geology_mineral_hardness_recall_binds_value_with_citation() {
     );
     // The answer carries the NPS locator + trust tier as its proof.
     assert!(
-        out.contains("nps.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("nps.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // Graphite is not one of the ten Mohs reference minerals fixed by this

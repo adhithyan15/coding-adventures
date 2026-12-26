@@ -57,7 +57,8 @@ fn farm_animal_maintenance_level_recalls_sheep_with_citation() {
         "sheep are low maintenance: {out}"
     );
     assert!(
-        out.contains("cfsph.iastate.edu") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("cfsph.iastate.edu")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the CFSPH citation: {out}"
     );
 }

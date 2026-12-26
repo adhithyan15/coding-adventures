@@ -110,7 +110,7 @@ fn a_formula_value_carries_its_citation_and_marks_unattributed_leaves() {
     // P2: the applied formula's citation is on the value line.
     assert!(
         s.contains("total = 5 [scalar]")
-            && s.contains("<= source \"test source\" locator \"L1\" trust authoritative"),
+            && s.contains("<= source \"test source\" locator \"L1\" @trust(\"authoritative\")"),
         "formula value carries its cited provenance: {s:?}"
     );
     // The sum is shown over its named operands.

@@ -71,7 +71,7 @@ fn physics_wave_properties_recall_binds_definition_with_citation() {
     // The answer carries the OpenStax Physics citation as its proof, at the
     // `consensus` trust tier for a peer-reviewed open textbook.
     assert!(
-        out.contains("openstax.org") && out.contains("\"trust\":\"consensus\""),
+        out.contains("openstax.org") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the source citation: {out}"
     );
     // Color is a perception that depends on wavelength, not one of the four

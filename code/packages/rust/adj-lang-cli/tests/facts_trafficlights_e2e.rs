@@ -58,7 +58,8 @@ fn transportation_traffic_lights_recall_binds_meaning_with_citation() {
     assert!(out.contains("\"Meaning\":\"proceed\""), "green → proceed: {out}");
     // The answer carries the FHWA MUTCD citation (locator + trust) as its proof.
     assert!(
-        out.contains("mutcd.fhwa.dot.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("mutcd.fhwa.dot.gov")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // Blue is not a steady signal color — honest abstention, never a fabricated meaning.

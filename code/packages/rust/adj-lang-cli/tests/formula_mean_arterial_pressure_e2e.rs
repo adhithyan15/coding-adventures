@@ -70,7 +70,8 @@ fn imports_map_library_and_computes_definition_with_citation() {
     );
     // … AND the OpenStax/LibreTexts citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("med.libretexts.org"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("med.libretexts.org"),
         "applied definition carries its cited provenance: {s}"
     );
 }
@@ -102,7 +103,8 @@ fn computes_systolic_from_map_and_diastolic_with_citation() {
         "systolic_pressure(90, 80) = 110: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("med.libretexts.org"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("med.libretexts.org"),
         "systolic_pressure carries its LibreTexts citation: {s}"
     );
 }
@@ -134,7 +136,8 @@ fn computes_diastolic_from_map_and_systolic_with_citation() {
         "diastolic_pressure(90, 110) = 80: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("med.libretexts.org"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("med.libretexts.org"),
         "diastolic_pressure carries its LibreTexts citation: {s}"
     );
 }

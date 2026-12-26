@@ -72,7 +72,8 @@ def main(argv: list[str]) -> int:
             kind = s.get("kind")
             ev = s.get("evidence", "(prior)")
             src = s.get("source", "")
-            trust = s.get("trust", "")
+            # A sourced step must carry the label; only an uncited step is blank.
+            trust = s["annotations"]["trust"] if s.get("source") else ""
             key = "prior_bacterial" if (kind == "prior" and "bacterial" in r_["hypothesis"]) else \
                   "prior_viral" if kind == "prior" else gid(ev)
             q = quotes.get(key, {})

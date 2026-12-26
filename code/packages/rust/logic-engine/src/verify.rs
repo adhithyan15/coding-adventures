@@ -1457,7 +1457,7 @@ pub fn verify_proof(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::provenance::{TrustTier, VerbatimSpan};
+    use crate::provenance::VerbatimSpan;
 
     /// The blank-span door, opened the only way it can still be opened.
     ///
@@ -1467,7 +1467,7 @@ mod tests {
     /// trusting provenance to have been built honestly. `from_parts_unchecked`
     /// stands in for that deserializer.
     fn blank_quote(text: &str) -> Provenance {
-        let mut p = Provenance::new("Some Source".to_string(), None, TrustTier::Authoritative);
+        let mut p = Provenance::new("Some Source".to_string(), None);
         p.quote = Quote::Verbatim(VerbatimSpan::from_parts_unchecked(text, Some(0)));
         p.snapshot = Some(ContentHash::of(b"any document at all"));
         p

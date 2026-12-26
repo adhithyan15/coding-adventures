@@ -66,7 +66,7 @@ fn imports_geometry_library_and_computes_rectangle_area_with_citation() {
     );
     // … AND the MathWorld citation + trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"")
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
             && s.contains("mathworld.wolfram.com/Rectangle.html"),
         "applied formula carries its cited provenance: {s}"
     );
@@ -98,7 +98,7 @@ fn computes_triangle_area_as_half_base_times_height_with_citation() {
         "triangle_area(10, 3) = 15: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"")
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
             && s.contains("mathworld.wolfram.com/Triangle.html"),
         "triangle area carries its MathWorld citation: {s}"
     );
