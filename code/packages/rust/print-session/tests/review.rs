@@ -456,3 +456,93 @@ fn doubt_can_be_put_back_on_a_core() {
     assert!(s.writes.is_empty());
     assert!(s.core.needs_acknowledgement());
 }
+
+fn restored(printer: ToyPrinter, clock: &SimClock) -> Restored {
+    let dialect = Wrapped {
+        inner: ToyDialect::new(toy_printer::status_model(Completion::Reported)),
+        forget_end_of: None,
+    };
+    Session::new_in_doubt(
+        dialect,
+        printer,
+        toy_printer::identity(),
+        clock.clone(),
+        clock.clone(),
+        ToyGate,
+        SessionConfig::default(),
+    )
+}
+
+type Restored = Session<Wrapped, ToyPrinter, SimClock, SimClock, ToyGate>;
+
+/// Restored, and told the printer may be printing: the connect bytes are still
+/// owed, and go only once it has been heard to stop.
+#[test]
+fn the_connect_bytes_are_not_skipped_after_listening() {
+    let clock = SimClock::new();
+    let mut printer = ToyPrinter::new(&clock, Direction::Bidirectional, Completion::Reported);
+    printer
+        .link
+        .push_incoming(&toy_reply(TOY_MODEL, event::READY, 0, TOY_WIDTH_MM));
+    let mut s = restored(printer, &clock);
+    s.assume_printing();
+    s.acknowledge_in_doubt();
+    let _ = s.start(
+        &mut toy_printer::job(1),
+        &JobTicket::default(),
+        Wait::NoWait,
+    );
+    let written = s.link().link.written();
+    // Only a status query may go ahead of the connect bytes.
+    assert!(written.windows(HELLO.len()).any(|w| w == HELLO));
+}
+
+#[test]
+fn still_printing_refuses_the_start_and_sends_nothing() {
+    let clock = SimClock::new();
+    let printer = ToyPrinter::new(&clock, Direction::Bidirectional, Completion::Reported);
+    let mut s = restored(printer, &clock);
+    s.assume_printing();
+    s.acknowledge_in_doubt();
+    let refused = s
+        .start(
+            &mut toy_printer::job(1),
+            &JobTicket::default(),
+            Wait::NoWait,
+        )
+        .unwrap_err();
+    assert_eq!(refused.kind, FailureKind::NotReady);
+    assert!(s.link().link.written().is_empty());
+}
+
+#[test]
+fn a_connect_that_fails_after_the_look_refuses_the_start() {
+    let clock = SimClock::new();
+    let mut printer = ToyPrinter::new(&clock, Direction::Bidirectional, Completion::Reported);
+    printer.link.disconnect();
+    let mut s = restored(printer, &clock);
+    s.acknowledge_in_doubt();
+    let refused = s
+        .start(
+            &mut toy_printer::job(1),
+            &JobTicket::default(),
+            Wait::NoWait,
+        )
+        .unwrap_err();
+    assert_eq!(refused.kind, FailureKind::Unreachable);
+    assert!(!refused.effect_started);
+    assert!(s.status(Wait::NoWait).is_err());
+}
+
+#[test]
+fn no_connect_after_another_models_reply() {
+    let mut s = Shell::new(None, 1);
+    s.printer.queries.push_back(toy_printer::Query::OtherModel);
+    s.feed(Input::Command(Command::Status));
+    s.run();
+    assert!(!s.core.needs_acknowledgement() && !s.core.may_be_printing());
+    let written = s.writes.len();
+    s.feed(Input::Command(Command::Connect));
+    assert_eq!(s.events.last(), Some(&BUSY));
+    assert_eq!(s.writes.len(), written);
+}

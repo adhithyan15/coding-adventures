@@ -35,6 +35,7 @@ pub(crate) struct Flaws {
     pub busy_counts_for_every_page: bool,
     pub last_look_busy_ignored: bool,
     pub missing_pages_are_printed: bool,
+    pub connect_skipped_when_printing: bool,
     pub abandoned_unsent_is_clean: bool,
 }
 

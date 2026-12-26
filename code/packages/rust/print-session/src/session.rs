@@ -215,6 +215,23 @@ where
         }
     }
 
+    /// Connects before a job. A printer that may still be printing is
+    /// listened to first; unless it is heard to stop, the job is refused, so
+    /// that no job byte ever goes ahead of the connect bytes.
+    fn connect_for_start(&mut self) -> Result<(), FailureKind> {
+        if self.connected || self.core.needs_acknowledgement() {
+            return Ok(());
+        }
+        if self.core.may_be_printing() && !flawed!(connect_skipped_when_printing) {
+            // What it says in answer matters less than whether it stopped.
+            let _ = self.call(Command::Status, None);
+            if self.core.may_be_printing() {
+                return Err(FailureKind::NotReady);
+            }
+        }
+        self.connect_if_free().map_err(|_| FailureKind::Unreachable)
+    }
+
     /// Connects before a command, unless the core would refuse the command
     /// anyway: then it says why.
     fn connect_if_free(&mut self) -> Result<(), DeviceError> {
@@ -341,8 +358,8 @@ where
         ticket: &JobTicket,
         limit: Wait,
     ) -> Result<(), StartError> {
-        if self.connect_if_free().is_err() {
-            return Err(Failure::before_effect(FailureKind::Unreachable, None));
+        if let Err(kind) = self.connect_for_start() {
+            return Err(Failure::before_effect(kind, None));
         }
         let command = Command::Start {
             ticket: ticket.clone(),

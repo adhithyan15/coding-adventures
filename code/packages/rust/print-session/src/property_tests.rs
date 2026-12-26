@@ -1310,3 +1310,33 @@ fn ps_p30_another_models_reply_mid_job_stops_it() {
         on(|f| f.other_model_accepted = true),
     );
 }
+
+#[test]
+fn ps_p31_no_job_byte_goes_ahead_of_the_connect_bytes() {
+    fn prop(&pages: &u32) -> bool {
+        let clock = SimClock::new();
+        let mut printer = printer(&clock, Completion::Reported);
+        printer
+            .link
+            .push_incoming(&toy_reply(TOY_MODEL, event::READY, 0, TOY_WIDTH_MM));
+        let dialect = Odd {
+            inner: ToyDialect::new(status_model(Completion::Reported)),
+            forget_end_of: None,
+        };
+        let mut s = Session::new_in_doubt(
+            dialect,
+            printer,
+            identity(),
+            clock.clone(),
+            clock,
+            ToyGate,
+            config(),
+        );
+        s.assume_printing();
+        s.acknowledge_in_doubt();
+        let _ = s.start(&mut job(1 + pages), &plain(), Wait::NoWait);
+        let written = s.link().link.written();
+        written.windows(5).any(|w| w == b"HELLO")
+    }
+    holds_and_kills(small, prop, on(|f| f.connect_skipped_when_printing = true));
+}
