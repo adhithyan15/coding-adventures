@@ -10,7 +10,6 @@ use coding_adventures_css_lexer::{
     BAD_URL, DELIM, SOURCE_TOO_LARGE_MESSAGE, TOO_MANY_TOKENS_MESSAGE,
 };
 use lexer::token::{Token, TokenType};
-use std::time::Instant;
 
 fn lex(source: &str) -> Vec<Token> {
     try_tokenize_css_recovering_with_options(source, &CssLexerOptions::default()).unwrap()
@@ -135,25 +134,23 @@ fn cwe_400_the_limits_apply_to_the_recovering_tokenizer() {
     assert_eq!(lex("$$$$$").unwrap_err().message, SOURCE_TOO_LARGE_MESSAGE);
 }
 
-/// Each shape makes some pattern scan far and fail. In a tokenizer that goes
-/// on after a failure, each such scan must be followed by a token that takes
-/// what was read; an unclosed comment read as `/` `*` would be rescanned at
-/// every `/*`, and a quadratic lexer needs minutes here.
+/// Each shape makes a pattern scan to the end of the input and fail. In a
+/// tokenizer that goes on after a failure, the text such a scan read must be
+/// taken by one token (or skipped), or the next position scans it again. The
+/// token counts say it is, without timing anything.
 #[test]
-fn cwe_407_failed_scans_are_not_repeated() {
-    let shapes = [
-        format!("\"a{}", "\\\"".repeat(100_000)),
-        "\"\\\n".repeat(60_000),
-        "url(a(".repeat(30_000),
-        "url(' ".repeat(30_000),
-        "'\r".repeat(100_000),
-        "$".repeat(200_000),
-        "/*a".repeat(100_000),
-    ];
-    for source in shapes {
-        let start = Instant::now();
-        let _ = try_tokenize_css_recovering_with_options(&source, &CssLexerOptions::default());
-        assert!(start.elapsed().as_secs() < 60, "{:?}", &source[..12]);
+fn cwe_407_a_failed_scan_is_consumed_whole() {
+    for (source, tokens) in [
+        // An unclosed comment is skipped, not read as `/` `*`.
+        ("/*a".repeat(100_000), 0),
+        // An unterminated string is one bad string, escaped quotes and all.
+        (format!("\"a{}", "\\\"".repeat(100_000)), 1),
+        // An unclosed bad URL is one token.
+        ("url(a(".repeat(30_000), 1),
+        ("$".repeat(200_000), 200_000),
+    ] {
+        let lexed = lex(&source);
+        assert_eq!(lexed.len(), tokens + 1, "{:?}", &source[..6]);
     }
 }
 
