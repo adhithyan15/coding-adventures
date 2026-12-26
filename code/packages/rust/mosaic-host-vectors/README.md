@@ -117,12 +117,12 @@ the kit (UI96 brick 7) and agent for the agent surface (brick 8).
 | 400, 770 exhaustion | a driver's report | record, node, value and string budgets | `run.rs`: `an_oversized_observation_is_refused_before_it_is_compared` | `within_budget` |
 | 674 recursion | a driver's deeply nested value | refused, then dropped without recursion | `run.rs`: `a_very_deep_value_is_refused_and_dropped_on_a_small_stack` | `dismantle` in `screen` (the test binary overflows its stack) |
 | 674 recursion | nested JSON | depth 16 before any recursion of ours | `parse.rs` budgets; `budgets.rs`: `worst_case_inputs_are_refused_on_a_small_stack` (128 KiB) | the depth limit |
-| 834 unbounded loop | a driver that never finishes | time budget and poll cap | `run.rs`: `slow_hung_and_frozen_drivers_time_out_on_the_injected_clock` | the timeout; the poll cap (the test then hangs) |
+| 834 unbounded loop | a driver that stays `Pending` | time budget and poll cap | `run.rs`: `slow_hung_and_frozen_drivers_time_out_on_the_injected_clock` | the timeout; the poll cap (the test then hangs) |
 | 190, 197 integers | `advance`, `escape #n`, time | checked conversions, ranges, saturating subtraction | `parse.rs`: `numbers_are_range_checked_and_never_wrap` | |
 | 117, 150, 532 echo | errors and reports | errors carry a closed kind and a path of our own words; reports escape the name; `DriveError` carries no text | `parse.rs`: `errors_never_repeat_the_input`; `run.rs`: `reports_are_bounded_and_escaped` | quoting the unknown key in the path |
 | 248, 674, 755 hostile panic payload | a caught panic | the payload is leaked, never dropped | `run.rs`: `a_panic_payload_that_panics_on_drop_does_not_escape`, `a_very_deep_panic_payload_does_not_overflow_the_stack` | `mem::forget` (the first test fails, the second aborts) |
 | 248, 129 panics | parser and runner | total; driver panics caught | `fuzz.rs`; `run.rs`: `a_panicking_driver_is_a_failure_and_the_other_mode_still_runs` | `catch_unwind` |
-| 346, 290 actor spoofing | dispatched events | the actor must match the mode; the driver's mode must match its slot | `run.rs`: `a_wrong_actor_is_caught`, `a_driver_in_the_wrong_slot_is_refused_and_never_started` | either check |
+| 670, 684 mis-wired driver | dispatched events, driver slots | detects a mis-wired or mislabelled driver; a dishonest driver is out of scope | `run.rs`: `a_wrong_actor_is_caught`, `a_driver_in_the_wrong_slot_is_refused_and_never_started` | either check |
 | 359 sensitive data | tree expectations | a `sensitive` node may not carry a value | `parse.rs`: `contradictions_are_refused` | the check |
 | 22, 59 paths | not applicable | no file is opened; the corpus is `include_str!`; `fixture.app` is compared, never used as a path | | |
 | 74, 79, 94 injection into code | not applicable | nothing is emitted as code or markup | | |
@@ -135,11 +135,13 @@ the kit (UI96 brick 7) and agent for the agent surface (brick 8).
 | truncated file (every prefix), non-UTF-8, BOM, trailing data, oversized | typed `ParseError` |
 | hostile text in keys and values | refused, or kept as data; never echoed |
 | no driver, stub driver, unsupported fixture, unlisted profile | `NotLive` |
-| driver slow, pending for ever, clock frozen or backwards | `Fail(TimedOut)` |
+| driver slow (clock moving forwards), or pending for ever | `Fail(TimedOut)` |
+| clock stands still or runs backwards | a `Pending` loop still ends at the poll cap; a single late answer is **not** detected, because no time appears to pass |
+| clock panics | unwinds out of `run`: the clock is trusted |
 | driver panics | `Fail(Panicked)`, the other mode still runs |
 | driver panics with a payload that panics on drop or is nested 2,000,000 deep | `Fail(Panicked)` |
 | driver refuses or breaks | `Fail(Refused)` or `Fail(Broke)` with the step |
-| driver claims the wrong mode or actor, reports too much | `Fail` |
+| driver mislabels its mode or an actor, or reports too much | `Fail` |
 | the input and agent modes disagree | `Fail(ModesDisagree)` |
 | unknown or missing schema version | typed `ParseError` |
 | driver reports a value nested 200,000 deep, on time or late | `Fail`, no stack overflow |
@@ -148,6 +150,11 @@ the kit (UI96 brick 7) and agent for the agent surface (brick 8).
 
 ## Known gaps
 
+- **CWE-346 and CWE-290 (forged actor) are not defended.** The actor and the
+  slot's mode are what the driver says they are, so one input implementation
+  can be relabelled as an agent. Brick 8 must read the actor from the host
+  under test.
+- A clock that stands still or runs backwards hides how long a call took.
 - In a `panic = "abort"` build nothing is caught: a panicking driver ends the
   process.
 - A caught panic's payload is leaked on purpose (at most one per mode per
