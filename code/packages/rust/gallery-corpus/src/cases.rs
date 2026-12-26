@@ -173,6 +173,16 @@ pub struct GifCase {
 }
 
 impl GifCase {
+    /// A case from its parts.
+    pub const fn new(width: u32, height: u32, colours: u16, fill: Fill) -> Self {
+        Self {
+            width,
+            height,
+            colours,
+            fill,
+        }
+    }
+
     /// The case id, for example `gif-noise-4c-4x16`.
     pub fn id(self) -> String {
         let fill = match self.fill {
@@ -187,15 +197,6 @@ impl GifCase {
     }
 }
 
-const fn gif(width: u32, height: u32, colours: u16, fill: Fill) -> GifCase {
-    GifCase {
-        width,
-        height,
-        colours,
-        fill,
-    }
-}
-
 /// GIF behaviour a reference decoder can easily get wrong, so each has a
 /// fixture: a transparent colour, and a second frame. The animated case is
 /// listed in the manifest as not supported; its reference is the first frame.
@@ -204,15 +205,15 @@ pub const GIF_BEHAVIOUR_CASES: [&str; 2] = ["gif-transparent-4c-9x7", "gif-anima
 
 /// The GIF cases: tiny pictures, then every width boundary.
 pub const GIF_CASES: [GifCase; 11] = [
-    gif(1, 1, 2, Fill::Solid),
-    gif(9, 7, 2, Fill::Noise),
-    gif(4, 16, 4, Fill::Noise),
-    gif(4, 100, 4, Fill::Noise),
-    gif(4, 200, 4, Fill::Noise),
-    gif(64, 100, 4, Fill::Noise),
-    gif(16, 16, 16, Fill::Ramp),
-    gif(32, 32, 256, Fill::Noise),
-    gif(48, 48, 256, Fill::Noise),
-    gif(100, 100, 256, Fill::Noise),
-    gif(64, 64, 4, Fill::Solid),
+    GifCase::new(1, 1, 2, Fill::Solid),
+    GifCase::new(9, 7, 2, Fill::Noise),
+    GifCase::new(4, 16, 4, Fill::Noise),
+    GifCase::new(4, 100, 4, Fill::Noise),
+    GifCase::new(4, 200, 4, Fill::Noise),
+    GifCase::new(64, 100, 4, Fill::Noise),
+    GifCase::new(16, 16, 16, Fill::Ramp),
+    GifCase::new(32, 32, 256, Fill::Noise),
+    GifCase::new(48, 48, 256, Fill::Noise),
+    GifCase::new(100, 100, 256, Fill::Noise),
+    GifCase::new(64, 64, 4, Fill::Solid),
 ];

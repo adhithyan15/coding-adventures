@@ -26,7 +26,7 @@ use std::cell::RefCell;
 
 use gallery_corpus::gif::{assemble, AssembleError};
 use gallery_corpus::manifest::read_verified;
-use gallery_corpus::sources::{gif_source, jpeg_source};
+use gallery_corpus::sources::{gif_source, jpeg_source, MAX_SOURCE_SIDE};
 use gallery_corpus::{
     cases::{Fill, GifCase},
     check_name, read_bounded, ByteStore, CorpusError, Manifest, ManifestError, ManifestLimits,
@@ -61,32 +61,29 @@ fn cwe_248_every_prefix_and_byte_change_returns() {
 
 #[test]
 fn cwe_190_sizes_whose_product_overflows_are_refused() {
-    // Unguarded, 65535 x 65535 wraps a u16 and nearly fills a u32.
-    assert_eq!(u16::MAX.wrapping_mul(u16::MAX), 1);
+    // The twin: the assembler's length check multiplying in 16 bits. It takes
+    // 65535 x 65535 for a single pixel and accepts one index.
+    let twin = |w: u16, h: u16, len: usize| usize::from(w.wrapping_mul(h)) == len;
+    assert!(twin(u16::MAX, u16::MAX, 1));
     assert_eq!(
         assemble(u16::MAX, u16::MAX, &TWO, &[0]),
         Err(AssembleError::Length)
-    );
-    assert_eq!(
-        parse(&with_width("4294967296")),
-        Err(ManifestError::Field {
-            line: 1,
-            column: "width"
-        })
     );
 }
 
 #[test]
 fn cwe_197_a_size_is_never_truncated_to_a_small_one() {
-    assert_eq!(65537u32 as u16, 1); // what truncation would give
+    // The twin: the manifest's size column read wide and then cut to 32 bits
+    // turns 2^32 + 1 into 1, which is in range.
+    let twin = "4294967297".parse::<u64>().map(|v| v as u32);
+    assert_eq!(twin, Ok(1));
     assert_eq!(
-        parse(&with_width("65537")),
+        parse(&with_width("4294967297")),
         Err(ManifestError::Field {
             line: 1,
             column: "width"
         })
     );
-    assert_eq!(jpeg_source(65537, 1), None);
 }
 
 #[test]
@@ -110,14 +107,16 @@ fn cwe_369_one_colour_would_divide_by_zero_and_is_refused() {
         colours,
         fill: Fill::Noise,
     };
-    assert_eq!(255u32.checked_div(1 - 1), None); // the unguarded divisor
+    // The twin: the grey step without its checked division.
+    let twin =
+        |colours: u32| std::panic::catch_unwind(move || 255 / std::hint::black_box(colours - 1));
+    assert!(twin(1).is_err());
     assert_eq!(gif_source(case(1)), None);
     assert_eq!(gif_source(case(0)), None);
 }
 
 #[test]
 fn cwe_129_an_index_past_the_palette_is_refused() {
-    assert_eq!(TWO.get(2), None);
     assert_eq!(assemble(1, 1, &TWO, &[2]), Err(AssembleError::Index));
     assert!(assemble(1, 1, &TWO, &[1]).is_ok());
 }
@@ -159,24 +158,27 @@ fn cwe_400_manifest_bytes_and_case_count_are_limited() {
 }
 
 #[test]
-fn cwe_789_a_huge_declared_size_allocates_nothing() {
-    // 2^64 bytes would be needed; refusal comes before any allocation, or the
-    // test process would abort here.
+fn cwe_789_a_source_larger_than_the_limit_is_never_built() {
+    // The first refused size is small enough to build, so a missing limit
+    // shows as a picture rather than as the machine running out of memory.
+    assert!(jpeg_source(MAX_SOURCE_SIDE, 1).is_some());
+    assert_eq!(jpeg_source(MAX_SOURCE_SIDE + 1, 1), None);
     assert_eq!(jpeg_source(u32::MAX, u32::MAX), None);
-    assert_eq!(
-        assemble(u16::MAX, u16::MAX, &TWO, &[]),
-        Err(AssembleError::Length)
-    );
 }
 
 #[test]
-fn cwe_834_work_is_linear_in_the_input() {
-    // The smallest palette forces a clear every two pixels: the worst case.
-    let indices = vec![1; 100 * 100];
-    let file = assemble(100, 100, &TWO, &indices).unwrap();
-    assert!(file.len() < indices.len() * 2);
-    let blank = "\n".repeat(100_000);
-    assert_eq!(parse(&blank).unwrap().cases().len(), 0);
+fn cwe_834_parsing_stops_at_the_case_limit() {
+    // After the limit no further line is even looked at: the junk that
+    // follows is never reported.
+    let text = line("a", "-") + &line("b", "-") + &"junk\n".repeat(100_000);
+    let limits = ManifestLimits {
+        max_cases: 1,
+        ..ManifestLimits::default()
+    };
+    assert_eq!(
+        Manifest::parse(text.as_bytes(), &limits),
+        Err(ManifestError::TooManyCases)
+    );
 }
 
 #[test]
@@ -204,6 +206,8 @@ fn cwe_252_a_short_read_is_never_accepted_as_the_file() {
     // A manifest cut inside a line is an error, not a shorter corpus.
     let text = line("a", "-");
     assert!(parse(&text[..text.len() - 3]).is_err());
+    store.insert("f", b"pixels".to_vec());
+    assert!(read_verified(&store, "f", &digest, 99).is_ok());
 }
 
 #[test]
@@ -237,6 +241,7 @@ fn cwe_172_bytes_that_are_not_utf8_are_refused() {
         Manifest::parse(&text, &ManifestLimits::default()),
         Err(ManifestError::NotUtf8)
     );
+    assert!(parse(&line("a", "-")).is_ok());
 }
 
 #[test]
@@ -263,11 +268,14 @@ impl ByteStore for Recording {
 
 #[test]
 fn cwe_22_traversal_names_never_reach_the_store() {
-    // Unguarded, a join climbs out of the root.
-    assert!(std::path::Path::new("/corpus")
-        .join("../etc/passwd")
-        .components()
-        .any(|c| c == std::path::Component::ParentDir));
+    // The twin: the bounded read with its name check left out hands the store
+    // a traversing name.
+    let twin = |store: &dyn ByteStore, name: &str, max: usize| {
+        store.read(name, max).map(|bytes| bytes.len() <= max)
+    };
+    let unchecked = Recording(RefCell::new(Vec::new()));
+    assert_eq!(twin(&unchecked, "../x", 1), Ok(true));
+    assert_eq!(unchecked.0.borrow().as_slice(), ["../x"]);
     let store = Recording(RefCell::new(Vec::new()));
     for name in [
         "../x",

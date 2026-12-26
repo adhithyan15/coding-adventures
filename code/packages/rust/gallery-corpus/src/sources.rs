@@ -60,9 +60,10 @@ pub fn xorshift(state: u32) -> u32 {
 ///
 /// Returns `None` if a side or the colour count is out of range.
 pub fn gif_source(case: GifCase) -> Option<Vec<u8>> {
-    if !(side_ok(case.width) && side_ok(case.height) && (2..=256).contains(&case.colours)) {
+    if !(side_ok(case.width) && side_ok(case.height) && case.colours <= 256) {
         return None;
     }
+    // Fewer than two colours has no step between levels: refused here.
     let step = 255u32.checked_div(u32::from(case.colours).saturating_sub(1))?;
     let count = u64::from(case.width).saturating_mul(u64::from(case.height));
     let mut out = pnm("P5", case.width, case.height);

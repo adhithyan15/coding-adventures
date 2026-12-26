@@ -31,7 +31,7 @@
     {"id": 682, "status": "excluded", "reason": "reviewed: the crate does integer arithmetic only and has no floating point value anywhere"},
     {"id": 776, "status": "excluded", "reason": "reviewed: the crate reads no XML or SVG and expands no entity or reference of any kind"},
     {"id": 789, "status": "discharged", "control": "limit-exceeded"},
-    {"id": 834, "status": "discharged", "control": "none", "control_reason": "linearity is asserted on the output size and on completion"},
+    {"id": 834, "status": "discharged", "control": "limit-exceeded"},
     {"id": 1104, "status": "excluded", "reason": "reviewed: Cargo.toml names only path crates of this repository and no registry dependency"},
     {"id": 1287, "status": "discharged", "control": "reference-succeeds"},
     {"id": 1333, "status": "excluded", "reason": "no-dependency:regex"},
