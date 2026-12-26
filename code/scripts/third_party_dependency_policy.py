@@ -28,7 +28,13 @@ NPM_DEPENDENCY_TABLES = (
 )
 # B06 "Reviewed test-only exceptions": the only way an allowlist may grow.
 TEST_ONLY_FIELD = "test_only_exceptions"
-TEST_ONLY_ENTRY_KEYS = frozenset({"reason", "approved_by", "scope"})
+TEST_ONLY_ENTRY_KEYS = frozenset({"reason", "approved_by", "scope", "allowed_in"})
+# The table kinds `allowed_in` may grant, and the Cargo table each one means.
+TEST_ONLY_TABLES = {
+    "dev": "dev-dependencies",
+    "normal": "dependencies",
+    "build": "build-dependencies",
+}
 ALLOWLIST_KEYS = frozenset(
     {"schema_version", "ecosystem", "allowed_dependency_names", TEST_ONLY_FIELD}
 )
@@ -1148,11 +1154,15 @@ def cargo_ships(document: Mapping[str, Any]) -> bool:
 
 
 def cargo_test_only_violations(
-    root: Path, manifests: Iterable[Path], names: Iterable[str]
+    root: Path,
+    manifests: Iterable[Path],
+    exceptions: Mapping[str, Mapping[str, Any]],
 ) -> list[str]:
-    """Check that every use of an excepted crate is test-only.
+    """Check that every use of an excepted crate is listed and test-only.
 
-    A declaration of an excepted name is test-only when it sits
+    Each use must first be named by the entry's ``allowed_in``: that manifest,
+    with that kind of table. Listing is necessary, never sufficient. A listed
+    declaration must also be test-only, which it is when it sits
 
     ======================  ===================  =========================
     declaring crate         dev-dependencies     dependencies / build-deps
@@ -1176,7 +1186,7 @@ def cargo_test_only_violations(
     Anything that would make this graph unreliable is itself a violation.
     """
 
-    excepted = set(names)
+    excepted = set(exceptions)
     if not excepted:
         return []
     violations = [
@@ -1264,6 +1274,8 @@ def cargo_test_only_violations(
                         "come from crates.io: only "
                         f"{', '.join(sorted(TEST_ONLY_DECLARATION_KEYS))} are allowed"
                     )
+                if name in excepted:
+                    uses.append((path, label, name))
                 if development:
                     continue
                 target = path_target(path, declaration)
@@ -1274,8 +1286,6 @@ def cargo_test_only_violations(
                     and declaration.get("workspace") is True
                 ):
                     edges.setdefault(path, set()).update(inherited.get(alias, ()))
-                if name in excepted:
-                    uses.append((path, label, name))
 
     # Breadth-first from every shipping crate, remembering who reached whom.
     reached_from = {
@@ -1289,9 +1299,27 @@ def cargo_test_only_violations(
                 reached_from[target] = reached_from[source]
                 frontier.append(target)
 
+    # A listed manifest that is not there is a stale or mistyped grant.
+    crates = {
+        display(path) for path, document in documents.items() if "package" in document
+    }
+    violations.extend(
+        f"{name}: allowed_in lists {listed}, which is not a tracked crate manifest"
+        for name, entry in exceptions.items()
+        for listed in entry["allowed_in"]
+        if listed not in crates
+    )
+
     for path, label, name in uses:
+        table_name = label.rsplit(".", 1)[-1]
+        granted = exceptions[name]["allowed_in"].get(display(path), ())
+        if table_name not in {TEST_ONLY_TABLES[kind] for kind in granted}:
+            violations.append(
+                f"{display(path)}: takes test-only crate {name} in [{label}], "
+                "which its allowed_in does not grant"
+            )
         origin = reached_from.get(path)
-        if origin is None:
+        if table_name == "dev-dependencies" or origin is None:
             continue
         why = (
             "which ships"
@@ -3698,7 +3726,7 @@ def validate_allowlist(
 
 def validate_exceptions(
     document: Mapping[str, Any], label: str, ecosystem: str = "cargo"
-) -> dict[str, Mapping[str, str]]:
+) -> dict[str, Mapping[str, Any]]:
     """Validate the test-only exceptions of a structurally valid allowlist."""
 
     if TEST_ONLY_FIELD not in document:
@@ -3715,8 +3743,25 @@ def validate_exceptions(
                 f"{where} must have exactly the keys "
                 f"{', '.join(sorted(TEST_ONLY_ENTRY_KEYS))}"
             )
-        if not all(isinstance(value, str) and value.strip() for value in entry.values()):
-            raise PolicyError(f"{where} values must be non-empty strings")
+        for key in ("reason", "approved_by", "scope"):
+            if not isinstance(entry[key], str) or not entry[key].strip():
+                raise PolicyError(f"{where} {key} must be a non-empty string")
+        allowed_in = entry["allowed_in"]
+        if not isinstance(allowed_in, Mapping) or not allowed_in:
+            raise PolicyError(f"{where} allowed_in must be a non-empty object")
+        for manifest, kinds in allowed_in.items():
+            if (
+                not isinstance(kinds, list)
+                or not kinds
+                or not all(
+                    isinstance(kind, str) and kind in TEST_ONLY_TABLES for kind in kinds
+                )
+                or len(set(kinds)) != len(kinds)
+            ):
+                raise PolicyError(
+                    f"{where} allowed_in[{manifest!r}] must list distinct tables "
+                    f"from {', '.join(sorted(TEST_ONLY_TABLES))}"
+                )
         if entry["scope"] != "test-only":
             raise PolicyError(f'{where} scope must be "test-only"')
         if name not in document["allowed_dependency_names"]:

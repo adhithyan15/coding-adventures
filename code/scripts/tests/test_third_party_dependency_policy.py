@@ -128,10 +128,14 @@ class CargoTestOnlyExceptionTests(unittest.TestCase):
     """B06 "Reviewed test-only exceptions", end to end through ``main``."""
 
     ALLOWLIST = "rust-allowlist.json"
-    ENTRY: ClassVar[dict[str, str]] = {
+    ENTRY: ClassVar[dict[str, object]] = {
         "reason": "test oracle",
         "approved_by": "repository owner",
         "scope": "test-only",
+        "allowed_in": {
+            "library/Cargo.toml": ["dev", "normal", "build"],
+            "harness/Cargo.toml": ["dev", "normal", "build"],
+        },
     }
     HARNESS = '[package]\nname = "harness"\npublish = false\n'
     LIBRARY = '[package]\nname = "library"\n'
@@ -142,6 +146,8 @@ class CargoTestOnlyExceptionTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name).resolve()
         self.git("init", "-q")
+        self.write("library/Cargo.toml", self.LIBRARY)
+        self.write("harness/Cargo.toml", self.HARNESS)
         self.write_allowlist([])
         self.commit()
 
@@ -361,6 +367,60 @@ class CargoTestOnlyExceptionTests(unittest.TestCase):
         )
         self.assert_fails("goes through a symlink")
 
+    def grant(self, allowed_in: object) -> None:
+        self.write_allowlist(
+            ["oracle"], {"oracle": {**self.ENTRY, "allowed_in": allowed_in}}
+        )
+
+    def test_a_use_outside_allowed_in_fails(self) -> None:
+        self.grant({"harness/Cargo.toml": ["normal"]})
+        self.write("harness/Cargo.toml", self.HARNESS + self.USES)
+        self.assert_passes()
+        # Negative control: an otherwise test-only use in a crate not listed.
+        for table in ("dependencies", "dev-dependencies"):
+            with self.subTest(table=table):
+                self.write(
+                    "other/Cargo.toml",
+                    f'{self.HARNESS}[{table}]\noracle = "1"\n',
+                )
+                self.assert_fails(
+                    f"other/Cargo.toml: takes test-only crate oracle in [{table}]",
+                    "allowed_in does not grant",
+                )
+
+    def test_allowed_in_grants_one_kind_of_table(self) -> None:
+        self.grant({"library/Cargo.toml": ["dev"]})
+        self.write(
+            "library/Cargo.toml",
+            self.LIBRARY + '[dev-dependencies]\noracle = "1"\n',
+        )
+        self.assert_passes()
+        for table in ("dependencies", "build-dependencies",
+                      "target.'cfg(unix)'.dependencies"):
+            with self.subTest(table=table):
+                self.write(
+                    "library/Cargo.toml", f'{self.LIBRARY}[{table}]\noracle = "1"\n'
+                )
+                self.assert_fails("allowed_in does not grant")
+        self.grant({"harness/Cargo.toml": ["normal"]})
+        (self.root / "library" / "Cargo.toml").write_text(self.LIBRARY, "utf-8")
+        self.write(
+            "harness/Cargo.toml", self.HARNESS + '[dev-dependencies]\noracle = "1"\n'
+        )
+        self.assert_fails("in [dev-dependencies], which its allowed_in")
+
+    def test_allowed_in_never_lets_a_crate_ship_it(self) -> None:
+        self.grant({"library/Cargo.toml": ["normal"]})
+        self.write("library/Cargo.toml", self.LIBRARY + self.USES)
+        self.assert_fails("which ships")
+
+    def test_allowed_in_must_name_tracked_crates(self) -> None:
+        self.write("virtual/Cargo.toml", "[workspace]\n")
+        for listed in ("absent/Cargo.toml", "harness", "virtual/Cargo.toml"):
+            with self.subTest(listed=listed):
+                self.grant({listed: ["dev"]})
+                self.assert_fails("which is not a tracked crate manifest")
+
     def test_unapproved_growth_still_fails(self) -> None:
         self.write("library/Cargo.toml",
                    self.LIBRARY + '[dev-dependencies]\noracle = "1"\nother = "1"\n')
@@ -381,6 +441,21 @@ class CargoTestOnlyExceptionTests(unittest.TestCase):
             {"oracle": {**self.ENTRY, "reason": "  "}},
             {"oracle": {**self.ENTRY, "approved_by": 1}},
             {"oracle": {**self.ENTRY, "scope": "runtime"}},
+            {"oracle": {k: v for k, v in self.ENTRY.items() if k != "allowed_in"}},
+            *(
+                {"oracle": {**self.ENTRY, "allowed_in": allowed_in}}
+                for allowed_in in (
+                    {},
+                    [],
+                    ["harness/Cargo.toml"],
+                    {"harness/Cargo.toml": []},
+                    {"harness/Cargo.toml": "dev"},
+                    {"harness/Cargo.toml": ["test"]},
+                    {"harness/Cargo.toml": [1]},
+                    {"harness/Cargo.toml": [["dev"]]},
+                    {"harness/Cargo.toml": ["dev", "dev"]},
+                )
+            ),
             {"oracle": self.ENTRY, "absent": self.ENTRY},
         ):
             with self.subTest(exceptions=exceptions):

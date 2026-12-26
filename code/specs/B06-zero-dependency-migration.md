@@ -608,7 +608,10 @@ of it is test-only. It is recorded in the allowlist file, next to the names:
   "regex-syntax": {
     "reason": "why we need it",
     "approved_by": "repository owner",
-    "scope": "test-only"
+    "scope": "test-only",
+    "allowed_in": {
+      "code/packages/rust/safex-lang/Cargo.toml": ["dev"]
+    }
   }
 }
 ```
@@ -620,12 +623,18 @@ true.
 **How the checker enforces it** (`third_party_dependency_policy.py`):
 
 - Against `--base-ref`, the allowlist may gain only names that have an entry.
-- An entry has exactly `reason`, `approved_by` and `scope`, all non-empty, with
-  `scope` equal to `test-only`. Its name must be on the allowlist. Anything
+- An entry has exactly `reason`, `approved_by`, `scope` and `allowed_in`. The
+  first three are non-empty strings, with `scope` equal to `test-only`. Its name must be on the allowlist. Anything
   else fails, as does an unknown top-level key.
 - An entry may be removed only together with its name. Otherwise a test-only
   crate would quietly become an ordinary approved one.
-- On every run, a declaration of an excepted name must be in
+- `allowed_in` maps a crate's manifest path to the tables it may use: `dev`,
+  `normal`, `build`. It must be non-empty and every path must be a tracked
+  crate. A declaration of an excepted name anywhere else, or in a table not
+  granted, fails. Paths, not crate names, because a name can be reused.
+  Widening `allowed_in` widens the exception and needs the same owner review
+  as a new entry; the checker does not compare it with the base ref.
+- A grant is necessary, never sufficient. On every run, a declaration of an excepted name must be in
   `dev-dependencies`, or in a crate that does not ship and that no shipping
   crate reaches through normal or build path dependencies. A crate ships unless
   it has a literal `publish = false` and builds no `cdylib`, `dylib` or
@@ -644,13 +653,14 @@ true.
   `build_dependencies` spellings.
 
 `publish = false` means "not published to a registry", not "never run by a
-user". A program that ships as a binary can also carry it, so review must still
-ask whether the crate using an excepted name is really a test harness.
+user". A program that ships as a binary can also carry it, which is why
+`allowed_in` names the harnesses one by one.
 
 **Approved.** For SafeX v1 (PR #22667) the owner approved two names:
-`regex-automata` (the benchmark baseline in `safex-bench`) and `regex-syntax`
-(a test oracle in `safex-lang`, also usable by `safex-bench` for
-literal-prefix extraction).
+`regex-automata` (the benchmark baseline, a normal dependency of
+`safex-bench`) and `regex-syntax` (a dev-dependency of `safex-lang` as a test
+oracle, and a normal dependency of `safex-bench` for literal-prefix
+extraction).
 
 ## Decisions required
 
