@@ -37,6 +37,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
+use crate::node::sealed::Key;
+use crate::node::IntoNode;
 use crate::node::{Node, States, Value};
 use crate::text::{Name, Text};
 
@@ -438,9 +440,9 @@ impl SemanticTree {
     pub fn insert(
         &mut self,
         parent: Option<NodeId>,
-        node: impl Into<Node>,
+        node: impl IntoNode,
     ) -> Result<NodeId, TreeError> {
-        let node = node.into();
+        let node = node.into_node(Key);
         if node.is_unnamed_actionable() {
             return Err(TreeError::UnnamedActionable);
         }
@@ -502,8 +504,8 @@ impl SemanticTree {
     /// `id` is stale, including for whatever pointed at it (see
     /// [`SemanticTree::dangling`]). A sensitive element's replacement is
     /// sensitive too. To change only the name, use [`SemanticTree::rename`].
-    pub fn replace(&mut self, id: NodeId, node: impl Into<Node>) -> Result<NodeId, TreeError> {
-        let mut node = node.into();
+    pub fn replace(&mut self, id: NodeId, node: impl IntoNode) -> Result<NodeId, TreeError> {
+        let mut node = node.into_node(Key);
         let old = self.get(id)?;
         if old.is_sensitive() {
             node.keep_secret();
@@ -545,7 +547,7 @@ impl SemanticTree {
     /// generation left. A label is one hop, so this never cascades further.
     pub fn rename(&mut self, id: NodeId, name: Name) -> Result<Renamed, TreeError> {
         let node = self.get(id)?;
-        let mut renamed = node.clone();
+        let mut renamed = node.duplicate();
         renamed.set_name(name);
         self.check_name(&renamed, Some(id))?;
         let total = self.budget(node.text_bytes(), renamed.text_bytes())?;
@@ -701,7 +703,8 @@ impl SemanticTree {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::authored_name;
+    use crate::node::sealed::Sealed;
+    use crate::{authored_name, ActionKind, ContainerRole, RiskClass};
 
     fn button() -> Node {
         Node::button(authored_name!("Save"))
@@ -776,6 +779,28 @@ mod tests {
         assert_eq!(tree.text_bytes(), bytes);
         for id in [label, dependent] {
             assert_eq!(tree.resolve_name(id).unwrap().unwrap().as_str(), "Save");
+        }
+    }
+
+    /// H1, the second line of defence. The types already keep a nameless
+    /// actionable node from being built outside this crate; the tree refuses
+    /// one all the same.
+    #[test]
+    fn a_nameless_actionable_node_is_refused() {
+        let mut tree = SemanticTree::new(1, Limits::default());
+        let root = tree
+            .insert(None, Node::container(ContainerRole::Group))
+            .unwrap();
+        let nameless = || Node::container(ContainerRole::Group).into_node(Key);
+        for make in [
+            |n: Node| n.with_declared_action(ActionKind::Invoke, RiskClass::Safe),
+            |n: Node| n.with_action(ActionKind::Focus),
+            |n: Node| n.with_value(Value::Text(crate::authored_text!("v"))),
+            |n: Node| n.sensitive(),
+        ] {
+            let refused = Err(TreeError::UnnamedActionable);
+            assert_eq!(tree.insert(Some(root), make(nameless())), refused);
+            assert_eq!(tree.replace(root, make(nameless())), refused);
         }
     }
 

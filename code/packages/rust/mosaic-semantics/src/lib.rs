@@ -152,6 +152,29 @@
 //! let number = mosaic_semantics::authored_number!(11.0, 0.0, 10.0, 1.0);
 //! ```
 //!
+//! A nameless element cannot be had as a [`Node`] outside this crate, so it
+//! cannot be given an action or a value:
+//!
+//! ```compile_fail,E0277
+//! use mosaic_semantics::{ContainerRole, Node};
+//! let group: Node = Node::container(ContainerRole::Group).into();
+//! ```
+//!
+//! ```compile_fail,E0507
+//! use mosaic_semantics::{ActionKind, ContainerRole, Limits, Node, SemanticTree};
+//! let mut tree = SemanticTree::new(1, Limits::default());
+//! let root = tree.insert(None, Node::container(ContainerRole::Group))?;
+//! let armed = tree.get(root)?.clone().with_action(ActionKind::Invoke);
+//! # Ok::<(), mosaic_semantics::TreeError>(())
+//! ```
+//!
+//! ```compile_fail,E0061
+//! use mosaic_semantics::{ContainerRole, IntoNode, Node};
+//! fn open(element: impl IntoNode) -> Node {
+//!     element.into_node()
+//! }
+//! ```
+//!
 //! The older run-time functions are gone:
 //!
 //! ```compile_fail,E0599
@@ -204,7 +227,9 @@ pub mod __private {
     }
 }
 
-pub use node::{Bounds, Checked, Node, Number, NumberError, Politeness, States, Structure, Value};
+pub use node::{
+    Bounds, Checked, IntoNode, Node, Number, NumberError, Politeness, States, Structure, Value,
+};
 pub use role::{ActionKind, ContainerRole, RiskClass, Role, UnknownAction, UnknownRole};
 pub use roster::{NameSource, Primitive, SemanticsTable, StateKind};
 pub use text::{

@@ -286,7 +286,10 @@ fn effective(declared: Option<RiskClass>) -> RiskClass {
 }
 
 /// One element of the semantic tree.
-#[derive(Clone, PartialEq)]
+///
+/// Not `Clone`: a copy of a stored container would be a nameless `Node` that a
+/// caller could then give an action.
+#[derive(PartialEq)]
 pub struct Node {
     role: Role,
     name: Option<Name>,
@@ -302,6 +305,24 @@ pub struct Node {
 }
 
 impl Node {
+    /// A copy for this crate's own use. A struct literal, so a new field
+    /// cannot be forgotten.
+    pub(crate) fn duplicate(&self) -> Node {
+        Node {
+            role: self.role,
+            name: self.name.clone(),
+            description: self.description.clone(),
+            value: self.value.clone(),
+            states: self.states,
+            sensitive: self.sensitive,
+            decorative: self.decorative,
+            actions: self.actions,
+            live: self.live,
+            modal: self.modal,
+            bounds: self.bounds,
+        }
+    }
+
     fn blank(role: Role, name: Option<Name>) -> Node {
         Node {
             role,
@@ -537,7 +558,7 @@ impl Node {
 /// use mosaic_semantics::Node;
 /// let picture = Node::decorative_image().sensitive();
 /// ```
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Debug, PartialEq)]
 pub struct Structure(Node);
 
 impl Structure {
@@ -567,9 +588,34 @@ impl Structure {
     }
 }
 
-impl From<Structure> for Node {
-    fn from(structure: Structure) -> Node {
-        structure.0
+/// What [`SemanticTree::insert`](crate::SemanticTree::insert) and `replace`
+/// take: a [`Node`] or a [`Structure`]. Sealed.
+pub trait IntoNode: sealed::Sealed {}
+
+impl IntoNode for Node {}
+impl IntoNode for Structure {}
+
+pub(crate) mod sealed {
+    use super::{Node, Structure};
+
+    /// Only this crate can name it, so only this crate can convert, even
+    /// through a generic bound that brings [`Sealed`] into scope.
+    pub struct Key;
+
+    pub trait Sealed {
+        fn into_node(self, key: Key) -> Node;
+    }
+
+    impl Sealed for Node {
+        fn into_node(self, _: Key) -> Node {
+            self
+        }
+    }
+
+    impl Sealed for Structure {
+        fn into_node(self, _: Key) -> Node {
+            self.0
+        }
     }
 }
 

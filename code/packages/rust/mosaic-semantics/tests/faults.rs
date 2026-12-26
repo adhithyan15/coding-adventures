@@ -4,15 +4,16 @@
 use mosaic_semantics::{
     authored_name, authored_text, Bounds, ContainerRole, Limits, Name, NameSlot, Node, Number,
     NumberError, Origin, Politeness, Provenance, Reference, Relation, Role, SemanticTree, States,
-    Text, TextClasses, TextError, TreeError, Value, ViewValue, NAME_MAX_BYTES, TEXT_MAX_BYTES,
+    Structure, Text, TextClasses, TextError, TreeError, Value, ViewValue, NAME_MAX_BYTES,
+    TEXT_MAX_BYTES,
 };
 
 fn button() -> Node {
     Node::button(authored_name!("Save"))
 }
 
-fn group() -> Node {
-    Node::container(ContainerRole::Group).into()
+fn group() -> Structure {
+    Node::container(ContainerRole::Group)
 }
 
 fn root_and_two() -> (SemanticTree, [mosaic_semantics::NodeId; 3]) {
@@ -278,15 +279,18 @@ fn debug_output_never_holds_text() {
         .name("zebra-name", Origin::User)
         .unwrap();
     let text = Text::untrusted("zebra-text\n", Origin::Remote).unwrap();
-    let node = Node::named(Role::TextField, name)
-        .with_description(text.clone())
-        .with_value(Value::Text(text.clone()));
+    let node = || {
+        Node::named(Role::TextField, name.clone())
+            .with_description(text.clone())
+            .with_value(Value::Text(text.clone()))
+    };
     let number = Number::untrusted(7777.0, 0.0, 9999.0, 1.0, Origin::User).unwrap();
     let mut tree = SemanticTree::new(1, Limits::default());
-    let id = tree.insert(None, node.clone()).unwrap();
+    let id = tree.insert(None, node()).unwrap();
     let all = TextClasses::default().with_user().with_remote();
     let printed = format!(
-        "{node:?} {tree:?} {:?} {:?} {:?} {:?} {:?}",
+        "{:?} {tree:?} {:?} {:?} {:?} {:?} {:?}",
+        node(),
         tree.agent_view(id, all).unwrap(),
         authored_name!("zebra-authored"),
         Value::Number(number),
@@ -365,32 +369,18 @@ fn the_rest_of_a_node_survives_the_tree() {
         ContainerRole::Cell,
         ContainerRole::Group,
     ] {
-        assert!(Node::from(Node::container(role)).name().is_none());
+        let element = tree.insert(Some(id), Node::container(role)).unwrap();
+        assert!(tree.get(element).unwrap().name().is_none());
     }
 }
 
-/// H1: nothing without a name can be operated, however it was built.
+/// H1: nothing without a name can be operated. A container offers no way to
+/// add an action, and `set_value` checks at run time.
 #[test]
-fn a_nameless_element_cannot_be_made_actionable() {
-    use mosaic_semantics::{ActionKind, RiskClass};
+fn a_nameless_element_cannot_be_given_a_value() {
     let (mut tree, [root, ..]) = root_and_two();
     let secret = Value::Text(authored_text!("v"));
-    for structure in [
-        Node::from(Node::container(ContainerRole::Group)),
-        Node::from(Node::decorative_image()),
-    ] {
-        for node in [
-            structure
-                .clone()
-                .with_declared_action(ActionKind::Invoke, RiskClass::Safe),
-            structure.clone().with_action(ActionKind::Focus),
-            structure.clone().with_value(secret.clone()),
-            structure.clone().sensitive(),
-        ] {
-            let refused = Err(TreeError::UnnamedActionable);
-            assert_eq!(tree.insert(Some(root), node.clone()), refused);
-            assert_eq!(tree.replace(root, node), refused);
-        }
+    for structure in [group(), Node::decorative_image()] {
         let plain = tree.insert(Some(root), structure).unwrap();
         assert_eq!(
             tree.set_value(plain, Some(secret.clone())),
@@ -440,11 +430,11 @@ fn a_secret_has_its_own_cap() {
     let text = |s| Value::Text(Text::untrusted(s, Origin::User).unwrap());
     let field = || Node::named(Role::TextField, authored_name!("PIN")).sensitive();
     let too_long = TreeError::SecretTooLong { limit: 4 };
-    let big = field().with_value(text("12345"));
-    assert_eq!(tree.insert(None, big.clone()), Err(too_long));
+    let big = || field().with_value(text("12345"));
+    assert_eq!(tree.insert(None, big()), Err(too_long));
     let id = tree.insert(None, field().with_value(text("1234"))).unwrap();
     assert_eq!(tree.set_value(id, Some(text("12345"))), Err(too_long));
-    assert_eq!(tree.replace(id, big), Err(too_long));
+    assert_eq!(tree.replace(id, big()), Err(too_long));
     // A replacement inherits the secrecy, and with it the cap.
     let plain = Node::named(Role::TextField, authored_name!("PIN")).with_value(text("12345"));
     assert_eq!(tree.replace(id, plain), Err(too_long));
