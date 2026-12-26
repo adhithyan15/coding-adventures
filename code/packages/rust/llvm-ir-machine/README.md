@@ -44,8 +44,10 @@ println!("{:?}", report.outcome);                  // Returned | Aborted | Trapp
 Anything else is `Unmodelled`: other flags (`nsw`, `nuw`, `exact`, fast-math),
 `float`, `undef`, `switch`, attributes, Windows constructors, and the calls
 `llvm.sin/cos/log/exp.f64`, `atan`, `tan`, `pow` (their last bit is the C
-library's) and the collector diagnostics. A program that runs out of the heap
-this machine never collects is `Unmodelled("no-gc")`. Valid LLVM the back end
+library's) and the collector diagnostics. So is a `printf` format other than
+`%lld`. A program that runs out of the heap this machine never collects ends in
+`Limit(Memory)`, the same as any other use of the whole ceiling; a `Limit` is
+not a pass and not a claim about the back end. Valid LLVM the back end
 does not write, such as `icmp` on `ptr` or an aggregate `load`, is
 `Unmodelled`, not rejected; so is an entry point that returns a pointer or an
 aggregate.
