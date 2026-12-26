@@ -1607,6 +1607,13 @@ through S-I3 before two weeks are spent on Windows.
          host's hello and its Ready (issue 22138).
      - Length bounds already exist on every frame and field, and are
        unchanged.
+     - The request budget does not bound the CPU a host can cost: heartbeats
+       are not requests, and a refusal is still a decryption and an
+       encryption. Since issue 22506 every frame is also charged to a frame
+       budget (256 at once, 128 a second), and the host's pump waits, rather
+       than refusing, until it has a token. D18R (**Frame budget**) describes
+       it. It supersedes the 64-records-per-`refresh` bound above, which went
+       when the pump took over from `refresh`.
    - **P2.6c, beneath-resolution (S-K5).** It lives in
      `chief-of-staff-broker-roots`. No brokered `fs:*` operation exists
      yet; when one does, it must go through this crate.
