@@ -85,6 +85,7 @@
 //! assert_eq!(recovered.get_function("add").unwrap().params.len(), 2);
 //! ```
 
+pub mod core_prelude;
 pub mod exception_kind;
 pub mod function;
 pub mod host_ops;

@@ -1,0 +1,219 @@
+//! The core prelude on the reference engine (LANG83 A3): the lowered module
+//! runs on vm-core with fake byte streams. vm-core's own builtins for these
+//! names are never reached, because no `call_builtin` is left.
+
+use std::sync::{Arc, Mutex};
+
+use iir_builtin_lowering::{lower_core_io, CoreIoError};
+use interpreter_ir::{IIRFunction, IIRInstr, IIRModule, Operand};
+use vm_core::{ByteInput, ByteOutput, HostError, VMCore, Value};
+
+struct Input(std::vec::IntoIter<u8>);
+
+impl ByteInput for Input {
+    fn read_byte(&mut self) -> Result<Option<u8>, HostError> {
+        Ok(self.0.next())
+    }
+}
+
+struct Output(Arc<Mutex<Vec<u8>>>);
+
+impl ByteOutput for Output {
+    fn write_byte(&mut self, byte: u8) -> Result<(), HostError> {
+        self.0.lock().unwrap().push(byte);
+        Ok(())
+    }
+    fn flush(&mut self) -> Result<(), HostError> {
+        Ok(())
+    }
+}
+
+fn var(n: &str) -> Operand {
+    Operand::Var(n.into())
+}
+
+fn builtin(name: &str, dest: Option<&str>, args: Vec<Operand>, ty: &str) -> IIRInstr {
+    let mut srcs = vec![var(name)];
+    srcs.extend(args);
+    IIRInstr::new("call_builtin", dest.map(String::from), srcs, ty)
+}
+
+fn module(mut body: Vec<IIRInstr>) -> IIRModule {
+    body.push(IIRInstr::new("ret_void", None, vec![], "void"));
+    let mut m = IIRModule::new("t", "iir");
+    m.add_or_replace(IIRFunction::new("main", vec![], "void", body));
+    m.entry_point = Some("main".into());
+    m
+}
+
+/// Lower and run; the output bytes, or the error's debug text.
+fn run(body: Vec<IIRInstr>, input: &[u8]) -> (Vec<u8>, Result<(), String>) {
+    let mut m = module(body);
+    lower_core_io(&mut m).expect("lowering");
+    assert!(m.functions.iter().flat_map(|f| &f.instructions).all(|i| i.op != "call_builtin"));
+    let out = Arc::new(Mutex::new(Vec::new()));
+    let mut vm = VMCore::new();
+    vm.max_instructions = Some(2_000_000);
+    vm.set_byte_input(Input(input.to_vec().into_iter()));
+    vm.set_byte_output(Output(Arc::clone(&out)));
+    let result = vm
+        .execute(&mut m, "main", &[])
+        .map(|_: Option<Value>| ())
+        .map_err(|e| format!("{e:?}"));
+    let bytes = out.lock().unwrap().clone();
+    (bytes, result)
+}
+
+fn text(body: Vec<IIRInstr>, input: &[u8]) -> String {
+    let (bytes, result) = run(body, input);
+    result.expect("run");
+    String::from_utf8(bytes).expect("ascii")
+}
+
+fn print_i64(v: i64) -> IIRInstr {
+    builtin("print_i64", None, vec![Operand::Int(v)], "void")
+}
+
+#[test]
+fn integers_print_exactly() {
+    for v in [0, 1, -1, 9, 10, -10, 100, -305, i64::MAX, i64::MIN, i64::MIN + 1] {
+        assert_eq!(text(vec![print_i64(v)], b""), format!("{v}\n"), "{v}");
+    }
+    let body = vec![builtin("write_i64", None, vec![Operand::Int(-42)], "void")];
+    assert_eq!(text(body, b""), "-42");
+}
+
+#[test]
+fn putchar_keeps_the_low_eight_bits() {
+    let body = [65, 0x141, -1]
+        .into_iter()
+        .map(|v| builtin("putchar", None, vec![Operand::Int(v)], "void"))
+        .collect();
+    let (bytes, result) = run(body, b"");
+    result.unwrap();
+    assert_eq!(bytes, [65, 65, 255]);
+}
+
+#[test]
+fn print_str_writes_the_bytes_op_or_builtin() {
+    let body = vec![
+        IIRInstr::new("str_const", Some("s".into()), vec![Operand::Bytes(vec![0, 13, 255])], "str"),
+        IIRInstr::new("print_str", None, vec![var("s")], "void"),
+        builtin("print_str", None, vec![var("s")], "void"),
+    ];
+    let (bytes, result) = run(body, b"");
+    result.unwrap();
+    assert_eq!(bytes, [0, 13, 255, 0, 13, 255]);
+}
+
+/// Read one integer and print it.
+fn echo_int() -> Vec<IIRInstr> {
+    vec![
+        builtin("input_i64", Some("n"), vec![], "i64"),
+        builtin("print_i64", None, vec![var("n")], "void"),
+    ]
+}
+
+#[test]
+fn input_i64_accepts_the_grammar_and_the_whole_range() {
+    for (input, expected) in [
+        ("42\n", "42"),
+        ("  \t-7 \t\r\n", "-7"),
+        ("+9", "9"),
+        ("-0\n", "0"),
+        ("000000000000000000000000123\n", "123"),
+        ("9223372036854775807\n", "9223372036854775807"),
+        ("-9223372036854775808\n", "-9223372036854775808"),
+    ] {
+        assert_eq!(text(echo_int(), input.as_bytes()), format!("{expected}\n"), "{input:?}");
+    }
+}
+
+#[test]
+fn input_i64_traps_on_overflow_before_anything_else() {
+    for input in [
+        "9223372036854775808\n",
+        "-9223372036854775809\n",
+        "92233720368547758070\n",
+        "99999999999999999999garbage\n",
+    ] {
+        let (_, result) = run(echo_int(), input.as_bytes());
+        let error = result.expect_err(input);
+        assert!(error.contains("Trap.Overflow"), "{input:?}: {error}");
+    }
+}
+
+#[test]
+fn input_i64_traps_on_a_bad_line_or_end_of_input() {
+    for input in ["", "\n", "  \n", "x\n", "-\n", "+\n", "1x\n", "1 2\n", "1\r\r\n", "\r1\n", "1\0\n"] {
+        let (bytes, result) = run(echo_int(), input.as_bytes());
+        let error = result.expect_err(input);
+        assert!(error.contains("Trap.ConvRange"), "{input:?}: {error}");
+        assert!(bytes.is_empty(), "never a silent value: {input:?}");
+    }
+}
+
+#[test]
+fn input_str_keeps_cr_and_nul_and_is_empty_at_the_end() {
+    let line = |d: &str| {
+        vec![
+            builtin("input_str", Some(d), vec![], "str"),
+            IIRInstr::new("print_str", None, vec![var(d)], "void"),
+            builtin("putchar", None, vec![Operand::Int(124)], "void"),
+        ]
+    };
+    let body = [line("a"), line("b"), line("c")].concat();
+    let (bytes, result) = run(body, b"x\0\xff\r\ntail");
+    result.unwrap();
+    assert_eq!(bytes, b"x\0\xff\r|tail||");
+}
+
+#[test]
+fn input_more_peeks_without_consuming_and_shares_the_position() {
+    let more = |d: &str| builtin("input_more", Some(d), vec![], "i64");
+    let show = |d: &str| builtin("print_i64", None, vec![var(d)], "void");
+    let host = |d: &str| IIRInstr::new("host_read_byte", Some(d.into()), vec![Operand::Int(0)], "u8");
+    let body = vec![
+        more("m1"), more("m2"), show("m1"), show("m2"),
+        host("h"), show("h"),               // the peeked 'A', not 'B'
+        more("m3"), show("m3"),
+        builtin("getchar", Some("g"), vec![], "i64"), show("g"),
+        more("m4"), show("m4"),
+        host("e"), show("e"),               // end of input: the operand
+        builtin("getchar", Some("f"), vec![], "i64"), show("f"),
+    ];
+    assert_eq!(text(body, b"AB"), "1\n1\n65\n1\n66\n0\n0\n-1\n");
+}
+
+#[test]
+fn only_reached_functions_are_linked_and_lowering_is_deterministic() {
+    let mut a = module(echo_int());
+    let mut b = module(echo_int());
+    lower_core_io(&mut a).unwrap();
+    lower_core_io(&mut b).unwrap();
+    assert_eq!(a.function_names(), b.function_names());
+    assert_eq!(
+        a.function_names(),
+        ["main", "__prelude_input_i64", "__prelude_next_byte", "__prelude_print_i64", "__prelude_write_i64"]
+    );
+    let mut quiet = module(vec![]);
+    let before = quiet.clone();
+    lower_core_io(&mut quiet).unwrap();
+    assert_eq!(quiet.function_names(), before.function_names());
+}
+
+#[test]
+fn reserved_names_and_malformed_forms_are_typed_errors() {
+    for instr in [
+        IIRInstr::new("global_store", None, vec![Operand::Str("__prelude_peek".into()), var("x")], "void"),
+        IIRInstr::new("call", None, vec![var("__prelude_print_i64"), var("x")], "void"),
+    ] {
+        let mut m = module(vec![instr]);
+        assert!(matches!(lower_core_io(&mut m), Err(CoreIoError::ReservedName { .. })));
+    }
+    let mut m = module(vec![builtin("putchar", None, vec![], "void")]);
+    assert!(matches!(lower_core_io(&mut m), Err(CoreIoError::Arity { .. })));
+    assert_eq!(m.functions.len(), 1, "a refused module is left alone");
+    let mut m = module(vec![builtin("print_i64", Some("d"), vec![var("x")], "any")]);
+    assert!(matches!(lower_core_io(&mut m), Err(CoreIoError::UnexpectedDest { .. })));
+}

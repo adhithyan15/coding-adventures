@@ -121,6 +121,7 @@ pub mod dyn_repr_structural;
 pub mod symbol_intern;
 pub mod global_io;
 pub mod closure;
+pub mod core_io;
 pub mod dynamic_arith;
 pub mod list_ops;
 pub mod closure_heap;
@@ -180,6 +181,7 @@ pub use symbol_intern::intern_symbols;
 // `intern_symbols`. Run before `lower_dyn_repr_structural`.
 pub use symbol_intern::intern_symbols_structural;
 // Re-export the global/IO lowering entry point (LANG32).
+pub use core_io::{lower_core_io, CoreIoError};
 pub use global_io::lower_global_io;
 // Re-export the closure lowering entry point (LANG34).
 pub use closure::lower_closure_builtins;
