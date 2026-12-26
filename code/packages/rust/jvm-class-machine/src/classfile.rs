@@ -11,6 +11,7 @@
 //! was written; [`crate::decode`] gives the entries meaning.
 
 use crate::error::{reject, unmodelled, LoadCode, LoadError};
+use crate::types;
 
 /// One constant-pool slot. `Gap` is slot 0 and the slot after a long or double.
 #[derive(Debug, Clone)]
@@ -170,8 +171,19 @@ impl ClassFile {
                     self.utf8(*n)?;
                     self.utf8(*d)?;
                 }
-                Const::Fieldref(c, nt) | Const::Methodref(c, nt) => {
-                    self.member(*c, *nt)?;
+                // §4.4.2: a referenced descriptor must be well formed even
+                // if no instruction uses the entry. HotSpot checks this.
+                Const::Fieldref(c, nt) => {
+                    let (_, _, descriptor) = self.member(*c, *nt)?;
+                    if types::parse_field(&descriptor).is_none() {
+                        return reject(LoadCode::Descriptor, "", 0, format!("field reference {descriptor}"));
+                    }
+                }
+                Const::Methodref(c, nt) => {
+                    let (_, _, descriptor) = self.member(*c, *nt)?;
+                    if types::parse_method(&descriptor).is_none() {
+                        return reject(LoadCode::Descriptor, "", 0, format!("method reference {descriptor}"));
+                    }
                 }
                 _ => {}
             }

@@ -9599,6 +9599,7 @@ dependencies = [
  "javascript-iir-compiler",
  "jit-core",
  "jvm-class-file",
+ "jvm-class-machine",
  "jvm-simulator",
  "m68k-backend",
  "m68k-encoder",

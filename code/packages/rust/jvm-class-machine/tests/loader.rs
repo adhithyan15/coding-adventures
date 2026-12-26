@@ -61,6 +61,10 @@ fn constant_pool_descriptor_and_structure_checks() {
     assert_ne!(name, 0);
     rejected(&bytes, LoadCode::ConstantPool);
     rejected(&one("Q", &[0xb1]), LoadCode::Descriptor);
+    // A method reference nothing calls still needs a legal descriptor.
+    let mut pool = Pool::new();
+    pool.method("java/io/PrintStream", "println", "(V)V");
+    rejected(&class_bytes(pool, &[], &[Method::new("t", "()V", &[0xb1])]), LoadCode::Descriptor);
     rejected(&class_bytes(Pool::new(), &[("f", "V")], &[]), LoadCode::Descriptor);
     let twice = [Method::new("t", "()V", &[0xb1]), Method::new("t", "()V", &[0xb1])];
     rejected(&class_bytes(Pool::new(), &[], &twice), LoadCode::Structure);

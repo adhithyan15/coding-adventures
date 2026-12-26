@@ -135,6 +135,208 @@ fn evaluate(entries: &[Entry], prepared: &BTreeMap<String, Prepared>, committed:
     cells
 }
 
+// ---------------------------------------------------------------------------
+// sim/jvm: the shipping class bytes on the in-repo machine (LANG110)
+// ---------------------------------------------------------------------------
+
+/// What `sim/jvm` saw for one program, or for one row (the program and its
+/// static observers).
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Sim {
+    /// The entry returned this value (0 for a `void` entry, N11).
+    Value(i64),
+    /// The row's result and statics equal the oracle's.
+    Pass,
+    /// It ran, and the result or a static differs.
+    WrongResult(String),
+    /// The frontend or the class emitter refused: the stage as the ledger spells it.
+    Refused(&'static str),
+    /// The machine's loader rejected the emitted bytes.
+    LoadRejected(String),
+    /// An exception, or a frontend panic.
+    Died(String),
+    /// A machine fault or a limit: no verdict, never agrees with anything.
+    NoVerdict(String),
+    /// Not modelled yet (LANG110 §7.2): neither a pass nor a failure.
+    Unmodelled(String),
+}
+
+/// The same source and `lang-aot` entry point the `jvm` column gives `java`,
+/// run on `jvm-class-machine` instead, without the launcher.
+fn sim_jvm(src: &str) -> Sim {
+    use jvm_class_machine::{load, Fault, Host, Limits, LoadError, Outcome, Value};
+    use nib_conformance::runners::FrontendFailure;
+    let module = match nib_conformance::runners::frontend(src) {
+        Ok(m) => m,
+        Err(FrontendFailure::Refused(_)) => return Sim::Refused("stage frontend"),
+        Err(FrontendFailure::Panicked(why)) => return Sim::Died(why),
+    };
+    let class = match lang_aot::compile_iir_to_jvm_class(module, "Main") {
+        Ok(class) => class,
+        Err(_) => return Sim::Refused("stage jvm-emit"),
+    };
+    let program = match load(&iir_to_jvm_class_file::serialize_jvm_class_file(&class)) {
+        Ok(p) => p,
+        Err(e @ LoadError::Unmodelled { .. }) => return Sim::Unmodelled(e.to_string()),
+        Err(LoadError::Rejected { code, .. }) => return Sim::LoadRejected(format!("{code:?}")),
+    };
+    let Some(descriptor) = program.descriptor_of("main").map(str::to_string) else {
+        return Sim::Refused("stage jvm-emit");
+    };
+    let (mut input, mut stdout, mut stderr): (&[u8], Vec<u8>, Vec<u8>) = (b"", Vec::new(), Vec::new());
+    let report = program.run(
+        "main",
+        &descriptor,
+        &[],
+        Host { stdin: &mut input, stdout: &mut stdout, stderr: &mut stderr },
+        Limits { steps: 50_000_000, memory: 256 << 20, frames: 4_096 },
+    );
+    let at = format!("{} at {}", report.method, report.offset);
+    match report.outcome {
+        Outcome::Returned(None) => Sim::Value(0),
+        Outcome::Returned(Some(Value::Int(v))) => Sim::Value(i64::from(v)),
+        Outcome::Returned(Some(Value::Long(v))) => Sim::Value(v),
+        Outcome::Threw { class, .. } => Sim::Died(format!("{class} in {at}")),
+        Outcome::Fault(Fault::Unmodelled(what)) => Sim::Unmodelled(what.to_string()),
+        other => Sim::NoVerdict(format!("{other:?} in {at}")),
+    }
+}
+
+/// Fold a row's runs the way `ledger::eval_run` folds the real column's: the
+/// original program first, then each observer (which returns 0 when it agrees
+/// with the oracle).  A rejection or a missing verdict is never folded away.
+fn sim_row(want: i64, original: Sim, observers: impl IntoIterator<Item = Sim>) -> Sim {
+    let mut wrong = match original {
+        Sim::Value(v) if v == want => None,
+        Sim::Value(v) => Some(format!("want {want}, got {v}")),
+        failed => return failed,
+    };
+    for observer in observers {
+        match observer {
+            Sim::Value(0) => {}
+            Sim::Value(k) => {
+                wrong.get_or_insert(format!("observer returned {k}"));
+            }
+            hard @ (Sim::LoadRejected(_) | Sim::NoVerdict(_) | Sim::Unmodelled(_)) => return hard,
+            failed if wrong.is_none() => return failed,
+            _ => {}
+        }
+    }
+    wrong.map_or(Sim::Pass, Sim::WrongResult)
+}
+
+/// Does the machine's verdict agree with what real `java` recorded?  By class,
+/// never by "both failed".
+fn agrees(sim: &Sim, class: &str, detail: &str) -> bool {
+    match sim {
+        Sim::Pass => class == "pass",
+        Sim::WrongResult(_) => class == "wrong-result",
+        Sim::Refused(stage) => class == "compile-error" && detail.starts_with(stage),
+        Sim::Died(_) => class == "crash",
+        Sim::Value(_) | Sim::LoadRejected(_) | Sim::NoVerdict(_) | Sim::Unmodelled(_) => false,
+    }
+}
+
+/// The rows whose emitted class the machine's loader rejects, with the check
+/// that fired.  Each must be a row real `java` also refused to load, and the
+/// list must match exactly in both directions.  All are one back-end defect: an
+/// `if` whose arms both return leaves a `goto` to the end of the method.
+const SIM_JVM_LOAD_REJECTED: &[(&str, &str)] = &[
+    ("audit-else-if-chain-all-return", "BranchTarget"),
+    ("audit-ifelse-both-return-main", "BranchTarget"),
+    ("issue21475-ifelse-both-return", "BranchTarget"),
+    ("issue21475-ifelse-both-return-low", "BranchTarget"),
+    ("issue21475-ifelse-nested-return", "BranchTarget"),
+    ("spec-n10-functions-04", "BranchTarget"),
+];
+
+/// Rows the ledger records as `compile-error` because of a defect in the `jvm`
+/// column's own launcher (`runners::run_jvm`), not in the emitted class: for a
+/// `void` entry it adds a `println` reference with the descriptor `(V)V`, and
+/// `java` refuses the whole class with `ClassFormatError`.  The machine runs
+/// the class as emitted, so it passes them.  The list is exact; it empties when
+/// the launcher is fixed and the ledger is regenerated.
+const SIM_JVM_LAUNCHER_DEFECT: &[&str] = &[
+    "audit-spec-ex4-wrapping-counter-VERBATIM",
+    "audit-spec-ex5-saturating-VERBATIM",
+    "issue21480-main-void-empty",
+    "issue21480-main-void-static",
+    "spec-n11-results-01",
+    "spec-n11-results-04",
+];
+
+/// `sim/jvm` reaches the verdict class the committed ledger records for real
+/// `java`, on every run row.  It needs no toolchain.  It is not yet a ledger
+/// column.
+#[test]
+fn sim_jvm_reaches_the_recorded_jvm_verdict_on_every_run_row() {
+    let dir = corpus::data_dir();
+    let entries = corpus::load();
+    let prepared = prepare_all(&entries);
+    let committed: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join(RESULTS)).expect("ledger")).expect("ledger json");
+    let (mut agree, mut passes) = (0usize, 0usize);
+    let (mut disagree, mut rejected) = (Vec::new(), Vec::new());
+    let mut launcher = Vec::new();
+    for e in entries.iter().filter(|e| e.kind == Kind::Run) {
+        let p = &prepared[&e.id];
+        let want = if p.main_void { 0 } else { i64::from(p.r) };
+        let sim = sim_row(want, sim_jvm(&e.src), p.observers.iter().map(|o| sim_jvm(o)));
+        let cell = &committed["programs"][e.id.as_str()]["cells"]["jvm"];
+        let class = cell["class"].as_str().unwrap_or("absent");
+        let detail = cell["detail"].as_str().unwrap_or("");
+        match &sim {
+            Sim::LoadRejected(code) if class == "compile-error" && detail.starts_with("stage jvm-load") => {
+                rejected.push((e.id.clone(), code.clone()));
+            }
+            s if agrees(s, class, detail) => {
+                agree += 1;
+                passes += usize::from(*s == Sim::Pass);
+            }
+            Sim::Pass if p.main_void && class == "compile-error" && detail.starts_with("stage jvm-load") => {
+                launcher.push(e.id.clone());
+            }
+            s => disagree.push(format!("{}: ledger {class} ({detail}), sim {s:?}", e.id)),
+        }
+    }
+    launcher.sort();
+    assert_eq!(launcher, SIM_JVM_LAUNCHER_DEFECT);
+    eprintln!(
+        "sim/jvm: {agree} rows agree with the ledger by class ({passes} pass), {} load-rejected \
+         (listed, not counted), {} disagree",
+        rejected.len(),
+        disagree.len()
+    );
+    assert!(disagree.is_empty(), "{disagree:#?}");
+    rejected.sort();
+    let rejected: Vec<(&str, &str)> = rejected.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+    assert_eq!(rejected, SIM_JVM_LOAD_REJECTED);
+    assert!(passes > 0);
+}
+
+/// Negative controls for the comparison itself.
+#[test]
+fn sim_jvm_agreement_is_by_class() {
+    let why = String::new;
+    let classes = ["pass", "wrong-result", "compile-error", "crash"];
+    let only = |sim: Sim, class: &str| {
+        for c in classes {
+            assert_eq!(agrees(&sim, c, "stage frontend"), c == class, "{sim:?} vs {c}");
+        }
+    };
+    only(Sim::Pass, "pass");
+    only(Sim::WrongResult(why()), "wrong-result");
+    only(Sim::Refused("stage frontend"), "compile-error");
+    only(Sim::Died(why()), "crash");
+    assert!(!agrees(&Sim::Refused("stage jvm-emit"), "compile-error", "stage jvm-load"));
+    for never in [Sim::LoadRejected(why()), Sim::NoVerdict(why()), Sim::Unmodelled(why())] {
+        only(never.clone(), "");
+        assert_eq!(sim_row(1, Sim::Value(2), [never.clone()]), never);
+    }
+    assert_eq!(sim_row(1, Sim::Value(1), [Sim::Value(0)]), Sim::Pass);
+    assert!(matches!(sim_row(1, Sim::Value(1), [Sim::Value(3)]), Sim::WrongResult(_)));
+}
+
 /// The edge programs mirrored on disk, as `(relative path, text)`.
 fn edge_files() -> Vec<(String, String)> {
     nib_conformance::edge::programs()

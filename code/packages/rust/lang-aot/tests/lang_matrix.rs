@@ -13848,38 +13848,8 @@ fn java_ok() -> bool {
 /// program, so the expression languages still run a standalone `Main.class`.
 // One pushback byte is sufficient: every peek restores exactly the byte it read.
 // Keeping this stream shared also prevents a peek from stealing a string's first byte.
-const BASIC_RUNTIME_JAVA: &str = r#"package env;
-public final class BasicRuntime {
-    private static final java.io.PushbackInputStream in =
-        new java.io.PushbackInputStream(System.in, 1);
-    public static void println(long x) { System.out.println(x); }
-    public static long inputMore() {
-        try {
-            int c = in.read();
-            if (c == -1) return 0L;
-            in.unread(c);
-            return 1L;
-        } catch (java.io.IOException e) {
-            throw new IllegalStateException("stdin peek failed", e);
-        }
-    }
-    public static long readLong() {
-        String s = readLine().trim();
-        if (s.isEmpty()) return 0L;
-        try { return Long.parseLong(s); }
-        catch (NumberFormatException e) { return 0L; }
-    }
-    public static String readLine() {
-        try {
-            StringBuilder sb = new StringBuilder();
-            int c;
-            while ((c = in.read()) != -1 && c != '\n') sb.append((char)c);
-            return sb.toString();
-        } catch (java.io.IOException e) {
-            throw new IllegalStateException("stdin read failed", e);
-        }
-    }
-}"#;
+const BASIC_RUNTIME_JAVA: &str =
+    include_str!("../../jvm-class-machine/helpers/env/BasicRuntime.java");
 
 /// The `env.BFRuntime` host class for Brainfuck (LANG-MATRIX LM-J). `iir-to-jvm-class-file`
 /// lowers Brainfuck's tape to a static `byte[] __tape` field (`getstatic … __tape : [B` +
@@ -13889,10 +13859,7 @@ public final class BasicRuntime {
 /// stdout (so `.` of cell value 65 yields the byte `A`, not the decimal `65`); `getchar`
 /// returns `0` at EOF (the matrix supplies no stdin). The 30 000-cell tape is zero-filled
 /// by `new byte[30000]`, matching the `alloc_bytes` tape size.
-const BF_RUNTIME_JAVA: &str = "package env; public final class BFRuntime { \
-public static byte[] __tape = new byte[30000]; \
-public static void putchar(int c){ System.out.write(c & 0xFF); System.out.flush(); } \
-public static int getchar(){ try { int b = System.in.read(); return b < 0 ? 0 : b; } catch (java.io.IOException e) { return 0; } } }";
+const BF_RUNTIME_JAVA: &str = include_str!("../../jvm-class-machine/helpers/env/BFRuntime.java");
 
 /// Every `env/…` class the emitted class file references, read out of its own
 /// constant pool.

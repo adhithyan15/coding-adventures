@@ -2529,21 +2529,12 @@ fn java_ok() -> bool {
         .all(|tool| Command::new(tool).arg("-version").output().map(|o| o.status.success()).unwrap_or(false))
 }
 
-/// The two host classes the JVM backend's `print_i64` / `putchar` call (the
-/// same contract as `lang_matrix`'s `BASIC_RUNTIME_JAVA` / `BF_RUNTIME_JAVA`),
-/// both writing to `System.out` like `write_i64` and `print_str` do.
+/// The two host classes the JVM backend's `print_i64` / `putchar` call. The
+/// sources live with `jvm-class-machine`, whose shim rows pin their digests
+/// (LANG110 SM26a); `lang_matrix` compiles the same files.
 const ENV_RUNTIME_JAVA: &[(&str, &str)] = &[
-    (
-        "BasicRuntime.java",
-        "package env; public final class BasicRuntime { \
-         public static void println(long x) { System.out.println(x); } }",
-    ),
-    (
-        "BFRuntime.java",
-        "package env; public final class BFRuntime { public static byte[] __tape = new byte[30000]; \
-         public static void putchar(int c) { System.out.write(c & 0xFF); System.out.flush(); } \
-         public static int getchar() { return 0; } }",
-    ),
+    ("BasicRuntime.java", include_str!("../../jvm-class-machine/helpers/env/BasicRuntime.java")),
+    ("BFRuntime.java", include_str!("../../jvm-class-machine/helpers/env/BFRuntime.java")),
 ];
 
 /// Compile the `env.*` host classes once per test process; `None` if that fails.
@@ -2637,6 +2628,92 @@ fn run_jvm(module: IIRModule, case: &Case) -> Option<RunResult> {
     Some(result)
 }
 
+/// Cases `sim/jvm` cannot run yet (LANG110 §7.2 `unmodelled`). Never counted
+/// as a pass; the list is exact and only shrinks. The first twelve need
+/// `java.math` (the float-digit writers); the rest call a `Math` function whose
+/// last bit Java leaves to the implementation. All are tracked by #23609.
+const SIM_JVM_UNMODELLED: &[&str] = &[
+    "Python's repr helper prints every finite table value (PR7e)",
+    "Python's repr helper prints the infinities and NaN (PR7e)",
+    "JavaScript's Number::toString helper prints every finite table value (PR7e)",
+    "JavaScript's Number::toString helper prints the infinities and NaN (PR7e)",
+    "the layout helpers share one ordered stream with write_i64, print_i64 and putchar (PR7e)",
+    "the layout helpers print computed floats, not only constants (PR7e)",
+    "IEEE edges: infinities, NaN, signed zeros (PR6c)",
+    "IEEE ops read their operands before writing an aliased dest (PR6c)",
+    "f64_digits of every finite table value (PR7b)",
+    "f64_exp10 of every finite table value (PR7b)",
+    "f64_class, f64_digits and f64_exp10 of the infinities and NaN (PR7b)",
+    "float digits and the layout helper survive a linked native runtime (PR7b review)",
+    "f64_sin",
+    "f64_cos",
+    "f64_ln",
+    "f64_exp",
+    "f64_atan",
+    "f64_tan",
+    "f64_pow",
+];
+
+/// The `sim/jvm` column (LANG110 SM03): the class bytes that ship to `java`,
+/// loaded, verified and interpreted by `jvm-class-machine`, which invokes the
+/// entry method itself (no launcher, SM42).  `Err` is an `unmodelled` cell.  A
+/// load rejection, a platform exception or a limit is a failure.
+fn run_jvm_sim(module: IIRModule, case: &Case) -> Result<RunResult, String> {
+    use jvm_class_machine::{load, Host, Limits, LoadError, Outcome, Value};
+    let class = lang_aot::compile_iir_to_jvm_class(module, "Main")
+        .unwrap_or_else(|e| panic!("sim/jvm: case `{}` failed to compile: {e}", case.name));
+    let bytes = iir_to_jvm_class_file::serialize_jvm_class_file(&class);
+    let loaded = match load(&bytes) {
+        Ok(loaded) => loaded,
+        Err(e @ LoadError::Unmodelled { .. }) => return Err(e.to_string()),
+        Err(e) => panic!("sim/jvm: case `{}` load-rejected: {e}", case.name),
+    };
+    let descriptor = loaded.descriptor_of("main").expect("entry `main`").to_string();
+    let (mut input, mut stdout, mut stderr): (&[u8], Vec<u8>, Vec<u8>) = (b"", Vec::new(), Vec::new());
+    let report = loaded.run(
+        "main",
+        &descriptor,
+        &[],
+        Host { stdin: &mut input, stdout: &mut stdout, stderr: &mut stderr },
+        Limits { steps: 50_000_000, memory: 256 << 20, frames: 4_096 },
+    );
+    assert!(stderr.is_empty(), "sim/jvm: case `{}` wrote to stderr", case.name);
+    match report.outcome {
+        Outcome::Returned(value) => {
+            let typed = matches!(value, None | Some(Value::Int(_) | Value::Long(_)));
+            assert!(typed, "sim/jvm: case `{}` returned {value:?}", case.name);
+            Ok(RunResult::Completed { stdout })
+        }
+        // The trap mechanism (SM19): a RuntimeException carrying the kind.
+        Outcome::Threw { class, message: Some(kind) }
+            if class == "java/lang/RuntimeException" && kind.starts_with("Trap.") =>
+        {
+            Ok(RunResult::Trapped { stdout, kind: Some(kind) })
+        }
+        _ => panic!("sim/jvm: case `{}` failed without a LANG83 trap kind: {report:?}", case.name),
+    }
+}
+
+/// Every case the JVM declares it lowers runs on `sim/jvm`, and the cells that
+/// cannot are exactly the committed `unmodelled` list.
+#[test]
+fn the_sim_jvm_column_runs_every_lowered_case() {
+    let (mut passed, mut unmodelled) = (0usize, Vec::new());
+    for case in cases().iter().filter(|c| c.lowered_on(Backend::Jvm)) {
+        match run_jvm_sim(case.module(), case) {
+            Ok(result) => {
+                assert_outcome("sim/jvm", case, result);
+                passed += 1;
+            }
+            Err(why) => unmodelled.push((case.name, why)),
+        }
+    }
+    eprintln!("sim/jvm: {passed} pass, {} unmodelled: {unmodelled:#?}", unmodelled.len());
+    let names: Vec<&str> = unmodelled.iter().map(|u| u.0).collect();
+    assert_eq!(names, SIM_JVM_UNMODELLED);
+    assert!(passed > 0);
+}
+
 fn run_process(mut cmd: Command) -> RunResult {
     let out = cmd.output().expect("spawn compiled program");
     let stdout = out.stdout;
@@ -2701,6 +2778,14 @@ fn execute_everywhere(case: &Case) -> Vec<&'static str> {
         if let Some(result) = run_jvm(case.module(), case) {
             assert_outcome("Jvm", case, result);
             ran.push("Jvm");
+        }
+    }
+    if case.lowered_on(Backend::Jvm) {
+        // `unmodelled` cells are accounted for by
+        // `the_sim_jvm_column_runs_every_lowered_case`, never pushed as ran.
+        if let Ok(result) = run_jvm_sim(case.module(), case) {
+            assert_outcome("sim/jvm", case, result);
+            ran.push("sim/jvm");
         }
     }
     ran

@@ -26,8 +26,19 @@ impl Pool {
         index
     }
     pub fn utf8(&mut self, s: &str) -> u16 {
-        let mut body = (s.len() as u16).to_be_bytes().to_vec();
-        body.extend_from_slice(s.as_bytes());
+        // Modified UTF-8 (§4.4.7): each UTF-16 unit is encoded on its own, and
+        // U+0000 takes two bytes.
+        let mut text = Vec::new();
+        for unit in s.encode_utf16() {
+            let [low, mid, high] = [unit & 0x3F, (unit >> 6) & 0x3F, unit >> 12].map(|v| v as u8);
+            match unit {
+                0x01..=0x7F => text.push(unit as u8),
+                0x00 | 0x80..=0x7FF => text.extend_from_slice(&[0xC0 | (unit >> 6) as u8, 0x80 | low]),
+                _ => text.extend_from_slice(&[0xE0 | high, 0x80 | mid, 0x80 | low]),
+            }
+        }
+        let mut body = (text.len() as u16).to_be_bytes().to_vec();
+        body.extend_from_slice(&text);
         self.add(1, &body, 1)
     }
     pub fn int(&mut self, v: i32) -> u16 {
