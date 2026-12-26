@@ -47,6 +47,8 @@
 
 mod heap_type;
 pub use heap_type::{AbstractHeapType, HeapType, HeapTypeError, REF_NULL_PREFIX, REF_PREFIX};
+mod ref_type;
+pub use ref_type::{CompositeKind, RefType, ValueTypeError};
 
 // W34 first slice (`code/specs/W34-wasm-gc-canonical-type-equivalence.md`):
 // `CanonicalGroup`'s own `Rc`-backed sharing (see that type's doc comment
@@ -325,7 +327,7 @@ pub enum ValueType {
     /// `StructRef(_)` for every index -- but NOT of `NonNullStructRef(_)`
     /// (W32 second slice): a null value can never satisfy a non-null slot,
     /// no matter how far down the bottom of the lattice it sits. See
-    /// [`ValueType::is_bottom_subtype_of`].
+    /// [`ValueType::ref_type`].
     ///
     /// Encoded as a single byte `0x71` -- verified against
     /// `decode.ml`'s `NoneHT = -0x0f` (`-15 mod 128 = 0x71`).
@@ -339,7 +341,7 @@ pub enum ValueType {
     /// variant's own doc comment for the shared index-space convention
     /// (`WasmModule::struct_types`, offset by `types.len()`). This variant
     /// is its STRICT subtype: `NonNullStructRef(i) <: StructRef(i)` and,
-    /// transitively, `<: Anyref` (see [`ValueType::is_non_null_subtype_of`])
+    /// transitively, `<: Anyref` (see [`ValueType::ref_type`])
     /// -- never the reverse, matching the exact one-directional shape
     /// `ConcreteFuncRef <: Funcref` (W11-B) and the four W32-first-slice
     /// bottom types already established one level of this lattice up.
@@ -373,7 +375,7 @@ pub enum ValueType {
     /// space (`WasmModule::types`, index 0..N-1 directly, no offset). This
     /// variant is its STRICT subtype: `NonNullConcreteFuncRef(i) <:
     /// ConcreteFuncRef(i) <: Funcref` (both directions checked directly,
-    /// not derived by chaining -- see [`ValueType::is_non_null_subtype_of`])
+    /// not derived by chaining -- see [`ValueType::ref_type`])
     /// -- never the reverse.
     ///
     /// Binary: `0x64 <s33(idx)>`, same 2-byte shape and same
@@ -513,6 +515,14 @@ pub enum ValueType {
     /// `Anyref`'s own `0x6E` — exactly mirroring `NonNullArrayAny`'s
     /// `[0x64, 0x6A]` shape one hierarchy over).
     NonNullAnyref,
+
+    /// `(ref ht)` for the abstract heap types without a variant of their own
+    /// (`eq`, `i31`, `struct`, `func`, `extern`, `exn` and the four bottoms).
+    ///
+    /// Build it with [`AbstractHeapType::non_null_value_type`], which gives
+    /// `any` and `array` their dedicated variants. Encoded as `0x64` followed
+    /// by the heap type's byte.
+    NonNullAbstractRef(AbstractHeapType),
 }
 
 /// `prefix` followed by the type index written as a heap type.
@@ -570,6 +580,7 @@ impl ValueType {
             // W39 slice 4 Correction 3: multi-byte, same shape as
             // `NonNullArrayAny` just below in `encode()`.
             ValueType::NonNullAnyref => None,
+            ValueType::NonNullAbstractRef(_) => None,
         }
     }
 
@@ -625,158 +636,8 @@ impl ValueType {
             // constructor byte `NonNullArrayAny` uses above, followed by
             // `any`'s own abstract heap-type tag (`Anyref`'s `0x6E`).
             ValueType::NonNullAnyref => vec![0x64, 0x6E],
+            ValueType::NonNullAbstractRef(a) => vec![REF_PREFIX, a.byte()],
         }
-    }
-
-    /// Whether `self` is a strict (never bidirectional) subtype of `other`
-    /// under the W32 first-slice bottom-type lattice
-    /// (`code/specs/W32-wasm-non-null-concrete-reference-types.md` §2).
-    ///
-    /// This is intentionally narrow: it only encodes the four bottom types'
-    /// relationships to the nullable reference types that already exist in
-    /// this crate. It does NOT attempt general reference-type subtyping
-    /// (that's `wasm-validator`'s `is_assignable`-shaped logic, which calls
-    /// this as one part of its lattice) and it does NOT include reflexivity
-    /// (`T <: T`) -- callers that need "is `have` assignable to `want`"
-    /// should check `have == want || have.is_bottom_subtype_of(want)`.
-    ///
-    /// ```text
-    /// Func hierarchy:    NullFuncref   <: Funcref
-    /// Extern hierarchy:  NullExternref <: Externref
-    /// Exn hierarchy:     NullExnref    <: Exnref
-    /// Any hierarchy:     NullRef       <: Anyref, I31ref, StructRef(_),
-    ///                                    ArrayRef(_), Eqref, StructRefAny
-    /// ```
-    ///
-    /// The reverse direction never holds -- a nullable supertype is never a
-    /// subtype of a narrower bottom type, matching the asymmetry
-    /// `ConcreteFuncRef <: Funcref` (W11-B) already established one level
-    /// up the same lattice.
-    pub fn is_bottom_subtype_of(&self, other: &ValueType) -> bool {
-        matches!(
-            (self, other),
-            (ValueType::NullFuncref, ValueType::Funcref)
-                | (ValueType::NullFuncref, ValueType::ConcreteFuncRef(_))
-                | (ValueType::NullExternref, ValueType::Externref)
-                | (ValueType::NullExnref, ValueType::Exnref)
-                | (ValueType::NullRef, ValueType::Anyref)
-                | (ValueType::NullRef, ValueType::I31ref)
-                | (ValueType::NullRef, ValueType::StructRef(_))
-                // W33 fourth slice: `none` is the bottom of the WHOLE `any`
-                // hierarchy, so it sits below `ArrayRef(_)` too, exactly
-                // like it already does below `StructRef(_)` above.
-                | (ValueType::NullRef, ValueType::ArrayRef(_))
-                // W37: `none` sits below the two new abstract hierarchy
-                // tops too, for the exact same "bottom of the WHOLE `any`
-                // hierarchy" reason as every other arm in this match.
-                | (ValueType::NullRef, ValueType::Eqref)
-                | (ValueType::NullRef, ValueType::StructRefAny)
-                // W38 slice 0: `none` sits below the array hierarchy's own
-                // new nullable abstract top too, for the exact same
-                // "bottom of the WHOLE `any` hierarchy" reason as every
-                // other arm in this match.
-                | (ValueType::NullRef, ValueType::ArrayRefAny)
-        )
-    }
-
-    /// Whether `self` is a strict (never bidirectional) subtype of `other`
-    /// under the W32 SECOND-slice non-null lattice (`code/specs/
-    /// W32-wasm-non-null-concrete-reference-types.md` §2):
-    ///
-    /// ```text
-    /// NonNullStructRef(i)     <: StructRef(i)        (same index)
-    /// NonNullStructRef(i)     <: Anyref              (any index)
-    /// NonNullConcreteFuncRef(i) <: ConcreteFuncRef(i)  (same index)
-    /// NonNullConcreteFuncRef(i) <: Funcref             (any index)
-    /// ```
-    ///
-    /// Both hops of each chain (`NonNullStructRef <: StructRef <: Anyref`,
-    /// `NonNullConcreteFuncRef <: ConcreteFuncRef <: Funcref`) are listed
-    /// here directly rather than derived by composing two separate
-    /// one-hop checks -- `is_assignable` (`wasm-validator`) does not do
-    /// transitive closure, so a type two hops down the lattice needs its
-    /// own direct rule to the top, exactly the same non-derived shape
-    /// `ConcreteFuncRef <: Funcref` (W11-B) already used one level up.
-    ///
-    /// The reverse direction never holds -- a NULLABLE type is never a
-    /// subtype of its non-null counterpart, no matter how it's reached
-    /// (see [`ValueType::is_bottom_subtype_of`]'s own doc comment on
-    /// `NullRef`/`NullFuncref` for the same asymmetry one level further
-    /// down): `StructRef(i)` is NOT `<: NonNullStructRef(i)`, and neither
-    /// bottom type (`NullRef`/`NullFuncref`) is `<:` either non-null
-    /// variant -- a null value can never satisfy a non-null slot.
-    ///
-    /// Named distinctly from `is_bottom_subtype_of` (rather than merged
-    /// into one lattice method) because these two rule sets were added in
-    /// two different slices of the same spec and check membership in two
-    /// different-shaped relations (bottom-of-hierarchy vs. non-null-of-
-    /// nullable) -- keeping them separate mirrors how the doc comments on
-    /// each new `ValueType` variant already attribute their rules to a
-    /// specific slice.
-    pub fn is_non_null_subtype_of(&self, other: &ValueType) -> bool {
-        matches!(
-            (self, other),
-            (ValueType::NonNullStructRef(i), ValueType::StructRef(j)) if i == j
-        ) || matches!(
-            (self, other),
-            (ValueType::NonNullArrayRef(i), ValueType::ArrayRef(j)) if i == j
-        ) || matches!(
-            (self, other),
-            (ValueType::NonNullStructRef(_), ValueType::Anyref)
-                | (ValueType::NonNullArrayRef(_), ValueType::Anyref)
-                | (ValueType::NonNullConcreteFuncRef(_), ValueType::Funcref)
-                // W33 fourth slice: a SPECIFIC array type's non-null ref
-                // flows wherever the abstract non-null array top type is
-                // expected (`array.wast`'s own `array.len` helper, whose
-                // param is bare `(ref array)`) -- and that abstract top
-                // type is itself, transitively, `<: anyref` (both listed
-                // directly rather than derived, matching this method's own
-                // documented "no transitive closure" contract).
-                | (ValueType::NonNullArrayRef(_), ValueType::NonNullArrayAny)
-                | (ValueType::NonNullArrayAny, ValueType::Anyref)
-                // W39 slice 4 Correction 3: `NonNullAnyref` <: `Anyref` --
-                // `any` is already the TOP of its own hierarchy (unlike
-                // `array`'s `NonNullArrayAny`, there is no further hop
-                // needed ABOVE it) -- but see the three edges just below
-                // for what flows INTO it from below.
-                | (ValueType::NonNullAnyref, ValueType::Anyref)
-                // W39 slice 4 Correction 3 addendum: every existing
-                // non-null source that already flows into the NULLABLE
-                // `Anyref` top (the three arms directly above -- struct,
-                // array, and the array hierarchy's own non-null top) must
-                // ALSO flow into the new NON-NULL `NonNullAnyref` top, for
-                // the identical structural reason -- none of these values
-                // is ever null to begin with (`NonNullStructRef`/
-                // `NonNullArrayRef`/`NonNullArrayAny` are all "non-null" AT
-                // THE TYPE LEVEL already), so there is no genuine nullable-
-                // vs-non-null distinction blocking this hop, only the
-                // pre-this-slice absence of a non-null `any` top to name as
-                // the target. Corpus-verified need: `type-subtyping.wast`'s
-                // own `$f2`/`$f3` function-subtype chain (`(result (ref
-                // any))` <- `(result (ref $s))`) requires exactly the
-                // `NonNullStructRef` arm for real spec covariant-result
-                // subtyping to validate; the other two are added for the
-                // SAME structural reason, matching this function's own
-                // "complete the hierarchy per the real rules, not just
-                // today's one proven case" precedent already set by
-                // `StructRefAny`/`ArrayRefAny`'s own arms in `wasm-
-                // validator::is_assignable`. `I31ref` is deliberately
-                // EXCLUDED here (unlike its own `<: Anyref`/`<: Eqref`
-                // edges) -- this crate's `I31ref` variant collapses BOTH
-                // the nullable (`i31ref`) and non-null (`(ref i31)`)
-                // spellings into one variant (see that variant's own doc
-                // comment), so treating it as unconditionally `<:` a
-                // NON-NULL top would incorrectly accept a genuinely-
-                // nullable-typed value wherever a non-null slot is
-                // required -- no vendored corpus case needs this, so it
-                // stays unmodeled rather than risk a false acceptance.
-                | (ValueType::NonNullStructRef(_), ValueType::NonNullAnyref)
-                | (ValueType::NonNullArrayRef(_), ValueType::NonNullAnyref)
-                | (ValueType::NonNullArrayAny, ValueType::NonNullAnyref)
-        ) || matches!(
-            (self, other),
-            (ValueType::NonNullConcreteFuncRef(i), ValueType::ConcreteFuncRef(j)) if i == j
-        )
     }
 }
 
@@ -2846,9 +2707,9 @@ fn canonicalize_value_type(
         // variant reached them.
         ValueType::Eqref => (CanonicalValType::Ref(true, Abstract(A::Eq)), CanonicalCost::LEAF),
         ValueType::StructRefAny => (CanonicalValType::Ref(true, Abstract(A::Struct)), CanonicalCost::LEAF),
-        // Non-null in this crate -- see `ValueType::I31ref`'s own doc
-        // comment ("(ref i31)", not "(ref null i31)").
-        ValueType::I31ref => (CanonicalValType::Ref(false, Abstract(A::I31)), CanonicalCost::LEAF),
+        // `i31ref` is the shorthand for `(ref null i31)`; `(ref i31)` is
+        // `NonNullAbstractRef(I31)` below.
+        ValueType::I31ref => (CanonicalValType::Ref(true, Abstract(A::I31)), CanonicalCost::LEAF),
         ValueType::Funcref => (CanonicalValType::Ref(true, Abstract(A::Func)), CanonicalCost::LEAF),
         ValueType::Externref => (CanonicalValType::Ref(true, Abstract(A::Extern)), CanonicalCost::LEAF),
         ValueType::Exnref => (CanonicalValType::Ref(true, Abstract(A::Exn)), CanonicalCost::LEAF),
@@ -2867,6 +2728,24 @@ fn canonicalize_value_type(
         // instead of `true`, mirroring `NonNullArrayAny`'s own `false` vs.
         // `ArrayRefAny`'s `true` one hierarchy over.
         ValueType::NonNullAnyref => (CanonicalValType::Ref(false, Abstract(A::Any)), CanonicalCost::LEAF),
+        ValueType::NonNullAbstractRef(a) => {
+            use AbstractHeapType as H;
+            let kind = match a {
+                H::Any => A::Any,
+                H::Eq => A::Eq,
+                H::I31 => A::I31,
+                H::Struct => A::Struct,
+                H::Array => A::Array,
+                H::Func => A::Func,
+                H::Extern => A::Extern,
+                H::Exn => A::Exn,
+                H::None => A::None,
+                H::NoFunc => A::NoFunc,
+                H::NoExtern => A::NoExtern,
+                H::NoExn => A::NoExn,
+            };
+            (CanonicalValType::Ref(false, Abstract(kind)), CanonicalCost::LEAF)
+        }
         ValueType::StructRef(i) => {
             let (r, c) = resolve(i)?;
             (CanonicalValType::Ref(true, r), c)
@@ -3891,51 +3770,12 @@ mod tests {
     // REJECTED) -- see the spec's own "Verification plan".
 
     #[test]
-    fn nullfuncref_is_a_bottom_subtype_of_funcref_and_concrete_funcref() {
-        assert!(ValueType::NullFuncref.is_bottom_subtype_of(&ValueType::Funcref));
-        assert!(ValueType::NullFuncref.is_bottom_subtype_of(&ValueType::ConcreteFuncRef(0)));
-        assert!(ValueType::NullFuncref.is_bottom_subtype_of(&ValueType::ConcreteFuncRef(99)), "bottom of the WHOLE func hierarchy, every index");
-    }
-
-    #[test]
-    fn nullexternref_is_a_bottom_subtype_of_externref() {
-        assert!(ValueType::NullExternref.is_bottom_subtype_of(&ValueType::Externref));
-    }
-
-    #[test]
-    fn nullexnref_is_a_bottom_subtype_of_exnref() {
-        assert!(ValueType::NullExnref.is_bottom_subtype_of(&ValueType::Exnref));
-    }
-
-    #[test]
-    fn nullref_is_a_bottom_subtype_of_anyref_i31ref_and_every_structref() {
-        assert!(ValueType::NullRef.is_bottom_subtype_of(&ValueType::Anyref));
-        assert!(ValueType::NullRef.is_bottom_subtype_of(&ValueType::I31ref));
-        assert!(ValueType::NullRef.is_bottom_subtype_of(&ValueType::StructRef(0)));
-        assert!(ValueType::NullRef.is_bottom_subtype_of(&ValueType::StructRef(42)), "any struct-type index");
-    }
-
-    #[test]
-    fn nullref_is_a_bottom_subtype_of_every_arrayref() {
-        assert!(ValueType::NullRef.is_bottom_subtype_of(&ValueType::ArrayRef(0)));
-        assert!(ValueType::NullRef.is_bottom_subtype_of(&ValueType::ArrayRef(7)), "any array-type index");
-    }
-
-    #[test]
     fn array_ref_and_non_null_array_ref_encode_like_struct_ref() {
         assert_eq!(ValueType::ArrayRef(0).encode(), vec![0x63, 0x00]);
         assert_eq!(ValueType::ArrayRef(5).encode(), vec![0x63, 0x05]);
         assert_eq!(ValueType::NonNullArrayRef(0).encode(), vec![0x64, 0x00]);
         assert!(ValueType::ArrayRef(0).byte_tag().is_none());
         assert!(ValueType::NonNullArrayRef(0).byte_tag().is_none());
-    }
-
-    #[test]
-    fn non_null_arrayref_is_a_subtype_of_arrayref_same_index_and_of_anyref() {
-        assert!(ValueType::NonNullArrayRef(3).is_non_null_subtype_of(&ValueType::ArrayRef(3)));
-        assert!(!ValueType::NonNullArrayRef(3).is_non_null_subtype_of(&ValueType::ArrayRef(4)), "index must match");
-        assert!(ValueType::NonNullArrayRef(3).is_non_null_subtype_of(&ValueType::Anyref));
-        assert!(!ValueType::ArrayRef(3).is_non_null_subtype_of(&ValueType::NonNullArrayRef(3)), "never reverses");
     }
 
     // ── W32 §2: bottom-type subtyping lattice -- NEGATIVE directions ─────────
@@ -3946,58 +3786,6 @@ mod tests {
     // satisfy a slot this crate doesn't yet model as non-null anyway --
     // this slice has no non-null variants to test against, see the spec's
     // "explicitly out of scope"). Also: no cross-hierarchy subtyping.
-
-    #[test]
-    fn funcref_is_never_a_bottom_subtype_of_nullfuncref() {
-        assert!(!ValueType::Funcref.is_bottom_subtype_of(&ValueType::NullFuncref));
-        assert!(!ValueType::ConcreteFuncRef(0).is_bottom_subtype_of(&ValueType::NullFuncref));
-    }
-
-    #[test]
-    fn externref_is_never_a_bottom_subtype_of_nullexternref() {
-        assert!(!ValueType::Externref.is_bottom_subtype_of(&ValueType::NullExternref));
-    }
-
-    #[test]
-    fn exnref_is_never_a_bottom_subtype_of_nullexnref() {
-        assert!(!ValueType::Exnref.is_bottom_subtype_of(&ValueType::NullExnref));
-    }
-
-    #[test]
-    fn anyref_i31ref_structref_are_never_bottom_subtypes_of_nullref() {
-        assert!(!ValueType::Anyref.is_bottom_subtype_of(&ValueType::NullRef));
-        assert!(!ValueType::I31ref.is_bottom_subtype_of(&ValueType::NullRef));
-        assert!(!ValueType::StructRef(0).is_bottom_subtype_of(&ValueType::NullRef));
-    }
-
-    #[test]
-    fn bottom_types_never_cross_into_a_different_hierarchy() {
-        // NullFuncref is bottom of the FUNC hierarchy only -- never a
-        // subtype of extern/exn/any-hierarchy types, and vice versa for
-        // the other three bottom types.
-        assert!(!ValueType::NullFuncref.is_bottom_subtype_of(&ValueType::Externref));
-        assert!(!ValueType::NullFuncref.is_bottom_subtype_of(&ValueType::Exnref));
-        assert!(!ValueType::NullFuncref.is_bottom_subtype_of(&ValueType::Anyref));
-        assert!(!ValueType::NullExternref.is_bottom_subtype_of(&ValueType::Funcref));
-        assert!(!ValueType::NullExternref.is_bottom_subtype_of(&ValueType::Exnref));
-        assert!(!ValueType::NullExternref.is_bottom_subtype_of(&ValueType::Anyref));
-        assert!(!ValueType::NullExnref.is_bottom_subtype_of(&ValueType::Funcref));
-        assert!(!ValueType::NullExnref.is_bottom_subtype_of(&ValueType::Externref));
-        assert!(!ValueType::NullExnref.is_bottom_subtype_of(&ValueType::Anyref));
-        assert!(!ValueType::NullRef.is_bottom_subtype_of(&ValueType::Funcref));
-        assert!(!ValueType::NullRef.is_bottom_subtype_of(&ValueType::Externref));
-        assert!(!ValueType::NullRef.is_bottom_subtype_of(&ValueType::Exnref));
-    }
-
-    #[test]
-    fn is_bottom_subtype_of_is_not_reflexive_and_ignores_equal_types() {
-        // Documented contract: this method does NOT encode reflexivity --
-        // callers combine it with `==` themselves (see `wasm_validator::
-        // type_check::is_assignable`, which does exactly that).
-        assert!(!ValueType::Funcref.is_bottom_subtype_of(&ValueType::Funcref));
-        assert!(!ValueType::NullFuncref.is_bottom_subtype_of(&ValueType::NullFuncref));
-        assert!(!ValueType::I32.is_bottom_subtype_of(&ValueType::I32));
-    }
 
     // ── W32 second slice: non-null concrete reference types ──────────────────
     //
@@ -4043,65 +3831,11 @@ mod tests {
 
     // ── W32 §2 (second slice): non-null subtyping lattice -- POSITIVE ────────
 
-    #[test]
-    fn non_null_structref_is_a_subtype_of_structref_same_index_and_of_anyref() {
-        assert!(ValueType::NonNullStructRef(0).is_non_null_subtype_of(&ValueType::StructRef(0)));
-        assert!(ValueType::NonNullStructRef(7).is_non_null_subtype_of(&ValueType::StructRef(7)));
-        assert!(ValueType::NonNullStructRef(0).is_non_null_subtype_of(&ValueType::Anyref));
-        assert!(ValueType::NonNullStructRef(99).is_non_null_subtype_of(&ValueType::Anyref), "any index");
-    }
-
-    #[test]
-    fn non_null_concrete_funcref_is_a_subtype_of_concrete_funcref_same_index_and_of_funcref() {
-        assert!(ValueType::NonNullConcreteFuncRef(0).is_non_null_subtype_of(&ValueType::ConcreteFuncRef(0)));
-        assert!(ValueType::NonNullConcreteFuncRef(3).is_non_null_subtype_of(&ValueType::ConcreteFuncRef(3)));
-        assert!(ValueType::NonNullConcreteFuncRef(0).is_non_null_subtype_of(&ValueType::Funcref));
-        assert!(ValueType::NonNullConcreteFuncRef(50).is_non_null_subtype_of(&ValueType::Funcref), "any index");
-    }
-
     // ── W32 §2 (second slice): non-null subtyping lattice -- NEGATIVE ────────
     //
     // "The reverse direction never holds" -- this is the asymmetry the
     // spec calls out explicitly: a NULLABLE type must NOT be accepted
     // where non-null is required, no matter how it's reached.
-
-    #[test]
-    fn structref_and_anyref_are_never_non_null_subtypes_of_non_null_structref() {
-        assert!(!ValueType::StructRef(0).is_non_null_subtype_of(&ValueType::NonNullStructRef(0)));
-        assert!(!ValueType::Anyref.is_non_null_subtype_of(&ValueType::NonNullStructRef(0)));
-    }
-
-    #[test]
-    fn concrete_funcref_and_funcref_are_never_non_null_subtypes_of_non_null_concrete_funcref() {
-        assert!(!ValueType::ConcreteFuncRef(0).is_non_null_subtype_of(&ValueType::NonNullConcreteFuncRef(0)));
-        assert!(!ValueType::Funcref.is_non_null_subtype_of(&ValueType::NonNullConcreteFuncRef(0)));
-    }
-
-    #[test]
-    fn non_null_structref_does_not_flow_across_a_mismatched_index() {
-        assert!(!ValueType::NonNullStructRef(0).is_non_null_subtype_of(&ValueType::StructRef(1)));
-        assert!(!ValueType::NonNullConcreteFuncRef(0).is_non_null_subtype_of(&ValueType::ConcreteFuncRef(1)));
-    }
-
-    #[test]
-    fn bottom_types_never_satisfy_a_non_null_slot() {
-        // A null value can never satisfy a non-null slot, no matter how
-        // far down the bottom of the lattice it sits -- neither
-        // `is_bottom_subtype_of` nor `is_non_null_subtype_of` should ever
-        // report a bottom type as flowing into a `NonNull*` variant (the
-        // asymmetry `NullRef`/`NullFuncref`'s own doc comments call out).
-        assert!(!ValueType::NullRef.is_bottom_subtype_of(&ValueType::NonNullStructRef(0)));
-        assert!(!ValueType::NullRef.is_non_null_subtype_of(&ValueType::NonNullStructRef(0)));
-        assert!(!ValueType::NullFuncref.is_bottom_subtype_of(&ValueType::NonNullConcreteFuncRef(0)));
-        assert!(!ValueType::NullFuncref.is_non_null_subtype_of(&ValueType::NonNullConcreteFuncRef(0)));
-    }
-
-    #[test]
-    fn is_non_null_subtype_of_is_not_reflexive_and_ignores_equal_types() {
-        assert!(!ValueType::NonNullStructRef(0).is_non_null_subtype_of(&ValueType::NonNullStructRef(0)));
-        assert!(!ValueType::Funcref.is_non_null_subtype_of(&ValueType::Funcref));
-        assert!(!ValueType::I32.is_non_null_subtype_of(&ValueType::I32));
-    }
 
     // ── W33 first slice: `TypeSubtyping` / `WasmModule` GC nominal-subtyping
     // and `rec`-group helpers ───────────────────────────────────────────────
@@ -5291,22 +5025,6 @@ mod tests {
     }
 
     #[test]
-    fn nullref_is_a_bottom_subtype_of_eqref_and_structref_any() {
-        assert!(ValueType::NullRef.is_bottom_subtype_of(&ValueType::Eqref));
-        assert!(ValueType::NullRef.is_bottom_subtype_of(&ValueType::StructRefAny));
-    }
-
-    #[test]
-    fn eqref_and_structref_any_are_never_bottom_subtypes_of_nullref() {
-        // Same asymmetry every other bottom-type rule in this lattice
-        // enforces (see `anyref_i31ref_structref_are_never_bottom_subtypes_
-        // of_nullref` just above this in the file) -- a nullable supertype
-        // is never itself a subtype of the bottom type underneath it.
-        assert!(!ValueType::Eqref.is_bottom_subtype_of(&ValueType::NullRef));
-        assert!(!ValueType::StructRefAny.is_bottom_subtype_of(&ValueType::NullRef));
-    }
-
-    #[test]
     fn eqref_and_structref_any_are_distinct_from_every_other_reftype() {
         // `StructRefAny` (the abstract, nullable struct-hierarchy TOP) must
         // never be confused with `StructRef(u32)` (a nullable CONCRETE
@@ -5336,19 +5054,6 @@ mod tests {
     #[test]
     fn arrayref_any_byte_tag_matches_encode() {
         assert_eq!(ValueType::ArrayRefAny.byte_tag(), Some(0x6A));
-    }
-
-    #[test]
-    fn nullref_is_a_bottom_subtype_of_arrayref_any() {
-        assert!(ValueType::NullRef.is_bottom_subtype_of(&ValueType::ArrayRefAny));
-    }
-
-    #[test]
-    fn arrayref_any_is_never_a_bottom_subtype_of_nullref() {
-        // Same asymmetry every other bottom-type rule in this lattice
-        // enforces -- a nullable supertype is never itself a subtype of
-        // the bottom type underneath it.
-        assert!(!ValueType::ArrayRefAny.is_bottom_subtype_of(&ValueType::NullRef));
     }
 
     #[test]

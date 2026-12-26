@@ -102,13 +102,15 @@ fn abstract_heap_types_map_to_value_types() {
     let concrete = |index, _| ValueType::StructRef(index);
     for abs in AbstractHeapType::ALL {
         let value_type = HeapType::Abstract(abs).to_value_type(true, concrete);
-        assert_eq!(value_type.and_then(|v| v.byte_tag()), Some(abs.byte()), "{abs:?}");
+        assert_eq!(value_type.byte_tag(), Some(abs.byte()), "{abs:?}");
     }
     let any = HeapType::Abstract(AbstractHeapType::Any);
-    assert_eq!(any.to_value_type(false, concrete), Some(ValueType::NonNullAnyref));
+    assert_eq!(any.to_value_type(false, concrete), ValueType::NonNullAnyref);
     let eq = HeapType::Abstract(AbstractHeapType::Eq);
-    assert_eq!(eq.to_value_type(false, concrete), None);
-    assert_eq!(HeapType::Concrete(3).to_value_type(true, concrete), Some(ValueType::StructRef(3)));
+    let non_null_eq = ValueType::NonNullAbstractRef(AbstractHeapType::Eq);
+    assert_eq!(eq.to_value_type(false, concrete), non_null_eq);
+    assert_eq!(non_null_eq.encode(), vec![0x64, 0x6D]);
+    assert_eq!(HeapType::Concrete(3).to_value_type(true, concrete), ValueType::StructRef(3));
 }
 
 #[test]

@@ -40,7 +40,7 @@ use wasm_execution::{
 use wasm_leb128::decode_unsigned;
 use wasm_module_parser::WasmModuleParser;
 use wasm_types::{
-    CanonicalGroup, ExternalKind, FuncType, FunctionBody, GlobalType, Import, ImportTypeInfo, Limits, ValueType,
+    AbstractHeapType, CanonicalGroup, ExternalKind, FuncType, FunctionBody, GlobalType, Import, ImportTypeInfo, Limits, ValueType,
     WasmModule,
 };
 use wasm_validator::{validate, ValidatedModule, ValidationError};
@@ -1924,7 +1924,11 @@ pub fn resolve_exported_global_funcrefs(instance_rc: &Rc<RefCell<WasmInstance>>)
             // recognize.
             let is_funcref = matches!(
                 instance.global_types.get(idx as usize).map(|t| &t.value_type),
-                Some(ValueType::Funcref) | Some(ValueType::ConcreteFuncRef(_)) | Some(ValueType::NonNullConcreteFuncRef(_))
+                Some(ValueType::Funcref)
+                    | Some(ValueType::NullFuncref)
+                    | Some(ValueType::ConcreteFuncRef(_))
+                    | Some(ValueType::NonNullConcreteFuncRef(_))
+                    | Some(ValueType::NonNullAbstractRef(AbstractHeapType::Func))
             );
             let Some(cell) = instance.globals.get(idx as usize) else {
                 continue;
@@ -3429,6 +3433,7 @@ impl WasmRuntime {
                 // instruction inside another function body, never a
                 // top-level `invoke`).
                 | ValueType::NonNullAnyref
+                | ValueType::NonNullAbstractRef(_)
                 | ValueType::Funcref
                 | ValueType::Externref
                 | ValueType::Exnref
@@ -4314,6 +4319,7 @@ mod tests {
             0x41, 0x09, 0xFB, 0x1C, // i32.const 9 ; ref.i31  (box 9)
             0xFB, 0x00, 0x01, // struct.new $LispyPair (type 1)
             0xFB, 0x02, 0x01, 0x00, // struct.get $LispyPair 0  (car)
+            0xFB, 0x17, 0x6C, // ref.cast null i31 (a field is anyref)
             0xFB, 0x1D, // i31.get_s  (unbox)
             0x0B, // end
         ];

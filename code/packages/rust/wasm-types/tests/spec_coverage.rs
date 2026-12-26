@@ -36,7 +36,7 @@
 //! `wasm-runtime` reads a hand-assembled module to check the section ids it
 //! reads.
 
-use wasm_types::{ExternalKind, StorageType, ValueType};
+use wasm_types::{AbstractHeapType, ExternalKind, StorageType, ValueType};
 
 /// One number per variant. Exhaustive on purpose: see the module docs.
 fn variant_number(value_type: ValueType) -> usize {
@@ -67,10 +67,11 @@ fn variant_number(value_type: ValueType) -> usize {
         NonNullConcreteFuncRef(_) => 22,
         NonNullArrayAny => 23,
         NonNullAnyref => 24,
+        NonNullAbstractRef(_) => 25,
     }
 }
 
-const VARIANTS: usize = 25;
+const VARIANTS: usize = 26;
 
 /// One value of every variant, concrete ones at type index `i`.
 fn every_variant(i: u32) -> [ValueType; VARIANTS] {
@@ -101,6 +102,7 @@ fn every_variant(i: u32) -> [ValueType; VARIANTS] {
         NonNullConcreteFuncRef(i),
         NonNullArrayAny,
         NonNullAnyref,
+        NonNullAbstractRef(AbstractHeapType::Eq),
     ]
 }
 
@@ -146,24 +148,13 @@ fn each_specification_byte_is_claimed_by_exactly_one_value_type() {
 }
 
 /// §5.3 `reftype`, the `0x64 ht` (non-null) forms of the abstract heap types:
-/// the two the crate has, then the ten it lacks.
+/// every one has exactly one spelling.
 #[test]
-fn non_null_abstract_reference_types_present_and_missing() {
-    let present: &[(u8, ValueType)] = &[
-        (0x6A, ValueType::NonNullArrayAny),
-        (0x6E, ValueType::NonNullAnyref),
-    ];
-    let missing: &[u8] = &[0x74, 0x73, 0x72, 0x71, 0x70, 0x6F, 0x6D, 0x6C, 0x6B, 0x69];
-    for &(heap, value_type) in present {
-        assert_eq!(value_type.encode(), [0x64, heap]);
+fn every_non_null_abstract_reference_type_is_present() {
+    for &(byte, _) in ONE_BYTE_VALTYPES.iter().filter(|(b, _)| *b <= 0x74) {
+        let heap = AbstractHeapType::from_byte(byte).expect("an abstract heap type");
+        assert_eq!(heap.non_null_value_type().encode(), [0x64, byte]);
     }
-    for &heap in missing {
-        for value_type in every_variant(0) {
-            assert_ne!(value_type.encode(), [0x64, heap], "{value_type:?} is no longer missing");
-        }
-    }
-    let abstract_heap_types = ONE_BYTE_VALTYPES.iter().filter(|(b, _)| *b <= 0x74).count();
-    assert_eq!(present.len() + missing.len(), abstract_heap_types);
 }
 
 /// A concrete heap type is an `s33`. Up to index 63 that is one byte; larger

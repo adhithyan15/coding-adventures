@@ -455,10 +455,11 @@ fn valid_return_matches_function_result_types() {
 }
 
 #[test]
-fn valid_dead_code_after_unreachable_may_have_any_shape() {
-    // The exact shape from W02-wasm-validator.md §2.5's own worked example:
-    // f32.const then i64.add, which would be ill-typed if reachable.
-    assert_valid(
+fn invalid_dead_code_still_type_checks_the_values_it_pushes() {
+    // Only the values dead code takes from BELOW its own pushes are
+    // polymorphic. A real f32 is still an f32, so `i64.add` cannot take it.
+    // V8 (Node 22) rejects this shape too.
+    assert_invalid(
         "(module (func (param i32) (result i32)
              (if (result i32) (local.get 0)
                (then
@@ -467,6 +468,11 @@ fn valid_dead_code_after_unreachable_may_have_any_shape() {
                  (i64.add))
                (else (i32.const 2)))))",
     );
+}
+
+#[test]
+fn valid_dead_code_may_pop_operands_that_were_never_pushed() {
+    assert_valid("(module (func (result i32) (unreachable) (i64.add) (drop) (i32.add)))");
 }
 
 #[test]
@@ -5118,17 +5124,19 @@ mod heap_type_bytes {
 
     #[test]
     fn ref_test_cast_and_br_on_cast_consume_an_s33_heap_type() {
-        // ref.null any; ref.test (ref 110); end
-        let test = [0xD0, 0x6E, 0xFB, 0x14, 0xEE, 0x00, 0x0B];
+        // ref.null func; ref.test (ref 110); end
+        // Type 110 is a function type, so the operand comes from the `func`
+        // hierarchy.
+        let test = [0xD0, 0x70, 0xFB, 0x14, 0xEE, 0x00, 0x0B];
         assert!(validate(&heap_type_module(ValueType::I32, &test)).is_ok());
-        // ref.null any; ref.cast (ref null 110); br_on_cast 0 (110 -> 110); end
+        // ref.null func; ref.cast (ref null 110); br_on_cast 0 (110 -> 110); end
         let cast = [
-            0xD0, 0x6E, 0xFB, 0x17, 0xEE, 0x00, 0xFB, 0x18, 0x03, 0x00, 0xEE, 0x00, 0xEE, 0x00, 0x0B,
+            0xD0, 0x70, 0xFB, 0x17, 0xEE, 0x00, 0xFB, 0x18, 0x03, 0x00, 0xEE, 0x00, 0xEE, 0x00, 0x0B,
         ];
-        assert!(validate(&heap_type_module(ValueType::Anyref, &cast)).is_ok());
+        assert!(validate(&heap_type_module(ValueType::Funcref, &cast)).is_ok());
         // An unknown abstract heap type is an error, not a type index.
         for sub in [0x14, 0x16] {
-            let body = [0xD0, 0x6E, 0xFB, sub, 0x40, 0x1A, 0x0B];
+            let body = [0xD0, 0x70, 0xFB, sub, 0x40, 0x1A, 0x0B];
             let module = heap_type_module(ValueType::I32, &body);
             let message = validate(&module).map(|_| ()).unwrap_err().to_string();
             assert!(message.contains("unknown abstract heap type byte 0x40"), "{message}");

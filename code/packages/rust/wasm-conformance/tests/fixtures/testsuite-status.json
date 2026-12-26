@@ -640,10 +640,10 @@
         "not_yet_supported": 0
       },
       "assert_invalid": {
-        "pass": 1,
+        "pass": 3,
         "fail": 0,
         "trap": 0,
-        "not_yet_supported": 2
+        "not_yet_supported": 0
       },
       "assert_malformed": {
         "pass": 0,
@@ -1508,10 +1508,10 @@
         "not_yet_supported": 0
       },
       "assert_invalid": {
-        "pass": 0,
+        "pass": 6,
         "fail": 0,
         "trap": 0,
-        "not_yet_supported": 6
+        "not_yet_supported": 0
       },
       "assert_malformed": {
         "pass": 0,
@@ -1570,10 +1570,10 @@
         "not_yet_supported": 0
       },
       "assert_invalid": {
-        "pass": 1,
+        "pass": 6,
         "fail": 0,
         "trap": 0,
-        "not_yet_supported": 5
+        "not_yet_supported": 0
       },
       "assert_malformed": {
         "pass": 0,
@@ -2128,10 +2128,10 @@
         "not_yet_supported": 0
       },
       "assert_invalid": {
-        "pass": 2,
+        "pass": 4,
         "fail": 0,
         "trap": 0,
-        "not_yet_supported": 2
+        "not_yet_supported": 0
       },
       "assert_malformed": {
         "pass": 0,
@@ -2686,10 +2686,10 @@
         "not_yet_supported": 0
       },
       "assert_invalid": {
-        "pass": 17,
+        "pass": 19,
         "fail": 0,
         "trap": 0,
-        "not_yet_supported": 9
+        "not_yet_supported": 7
       },
       "assert_malformed": {
         "pass": 0,
@@ -3988,10 +3988,10 @@
         "not_yet_supported": 0
       },
       "assert_invalid": {
-        "pass": 51,
+        "pass": 52,
         "fail": 0,
         "trap": 0,
-        "not_yet_supported": 1
+        "not_yet_supported": 0
       },
       "assert_malformed": {
         "pass": 7,
@@ -8266,10 +8266,10 @@
         "not_yet_supported": 0
       },
       "assert_invalid": {
-        "pass": 9,
+        "pass": 10,
         "fail": 0,
         "trap": 0,
-        "not_yet_supported": 3
+        "not_yet_supported": 2
       },
       "assert_malformed": {
         "pass": 0,
@@ -8452,10 +8452,10 @@
         "not_yet_supported": 0
       },
       "assert_invalid": {
-        "pass": 4,
+        "pass": 6,
         "fail": 0,
         "trap": 0,
-        "not_yet_supported": 2
+        "not_yet_supported": 0
       },
       "assert_malformed": {
         "pass": 0,
@@ -9196,10 +9196,10 @@
         "not_yet_supported": 0
       },
       "assert_invalid": {
-        "pass": 9,
+        "pass": 11,
         "fail": 0,
         "trap": 0,
-        "not_yet_supported": 2
+        "not_yet_supported": 0
       },
       "assert_malformed": {
         "pass": 0,
@@ -13474,10 +13474,10 @@
         "not_yet_supported": 0
       },
       "assert_invalid": {
-        "pass": 3,
+        "pass": 4,
         "fail": 0,
         "trap": 0,
-        "not_yet_supported": 1
+        "not_yet_supported": 0
       },
       "assert_malformed": {
         "pass": 1,
@@ -13598,10 +13598,10 @@
         "not_yet_supported": 0
       },
       "assert_invalid": {
-        "pass": 0,
+        "pass": 2,
         "fail": 0,
         "trap": 0,
-        "not_yet_supported": 2
+        "not_yet_supported": 0
       },
       "assert_malformed": {
         "pass": 0,
@@ -15086,10 +15086,10 @@
         "not_yet_supported": 0
       },
       "assert_invalid": {
-        "pass": 6,
+        "pass": 9,
         "fail": 0,
         "trap": 0,
-        "not_yet_supported": 3
+        "not_yet_supported": 0
       },
       "assert_malformed": {
         "pass": 2,
@@ -15520,10 +15520,10 @@
         "not_yet_supported": 0
       },
       "assert_invalid": {
-        "pass": 69,
+        "pass": 101,
         "fail": 0,
         "trap": 0,
-        "not_yet_supported": 52
+        "not_yet_supported": 20
       },
       "assert_malformed": {
         "pass": 0,
@@ -15955,10 +15955,10 @@
       "not_yet_supported": 10
     },
     "assert_invalid": {
-      "pass": 2642,
+      "pass": 2703,
       "fail": 0,
       "trap": 0,
-      "not_yet_supported": 120
+      "not_yet_supported": 59
     },
     "assert_malformed": {
       "pass": 1828,

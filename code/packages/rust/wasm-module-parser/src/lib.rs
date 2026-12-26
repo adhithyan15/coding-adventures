@@ -99,7 +99,7 @@
 
 use wasm_leb128::{decode_signed_bounded, decode_unsigned, decode_unsigned_bounded};
 use wasm_types::{
-    AbstractHeapType, HeapType, REF_NULL_PREFIX, REF_PREFIX,
+    AbstractHeapType, CompositeKind, HeapType, RefType, StorageType, ValueTypeError, EXTERNREF, FUNCREF,
     CustomSection, DataSegment, Element, Export, ExternalKind, FieldType, FuncType, FunctionBody,
     Global, GlobalType, Import, ImportTypeInfo, Limits, MemoryType, StructType, TableType,
     ValueType, WasmModule,
@@ -561,80 +561,97 @@ impl<'a> Parser<'a> {
 // Value type decoding
 // ──────────────────────────────────────────────────────────────────────────────
 
-/// Decode a single value-type byte into a [`ValueType`].
+/// Read one value type with the shared decoder, [`ValueType::decode`]:
 ///
 /// ```text
-/// Byte → ValueType
-/// 0x7F → I32
-/// 0x7E → I64
-/// 0x7D → F32
-/// 0x7C → F64
-/// 0x7B → V128   (SIMD proposal, see below)
-/// 0x6E → Anyref (WasmGC)
-/// 0x6C → I31ref (WasmGC)
+/// 0x7F 0x7E 0x7D 0x7C 0x7B   i32 i64 f32 f64 v128
+/// 0x69 ..= 0x74              (ref null <abstract heap type>), shorthand
+/// 0x63 ht                    (ref null ht)
+/// 0x64 ht                    (ref ht)
 /// ```
-fn decode_value_type(byte: u8, offset: usize) -> Result<ValueType, WasmParseError> {
-    match byte {
-        0x7F => Ok(ValueType::I32),
-        0x7E => Ok(ValueType::I64),
-        0x7D => Ok(ValueType::F32),
-        0x7C => Ok(ValueType::F64),
-        // `v128` (SIMD proposal, first slice added in SIMD PR1a) -- a
-        // single byte like the 4 MVP scalars above, not a handle or any
-        // other indirection at THIS layer; this crate only decodes the
-        // module's declared SHAPE (what type a param/result/local IS),
-        // never a runtime value, so there's nothing SIMD-specific to do
-        // here beyond recognizing the byte. Needed for any `(module
-        // binary ...)` whose type section declares a `(result v128)` (or
-        // a v128 param/local) -- confirmed against the real, pinned-
-        // commit `simd_const.wast`, whose `(module binary ...)` directives
-        // do exactly this (e.g. its `parse_i32x4`/`parse_f64x2` etc. test
-        // functions). Was previously a real gap: this crate's own binary
-        // decoder had no arm for 0x7B at all, even though `wasm-types`
-        // (0.1.3) and `wasm-wast-parser`'s TEXT-format decoder (SIMD
-        // PR1b-2) already recognized it -- the code SECTION itself never
-        // needed a SIMD-aware fix (it's read as raw, undecoded bytes; see
-        // `parse_code_section`), only the TYPE-section byte did.
-        0x7B => Ok(ValueType::V128),
-        // Every abstract reference type has a one-byte shorthand, the heap
-        // type's own byte (`funcref` 0x70, `anyref` 0x6E, `structref` 0x6B,
-        // the bottom types 0x71..=0x74, ...). `0x63`/`0x64` are multi-byte
-        // and belong to [`read_value_type`].
-        _ => AbstractHeapType::from_byte(byte)
-            .map(AbstractHeapType::nullable_value_type)
-            .ok_or_else(|| WasmParseError {
-                message: format!("unknown value type byte: 0x{:02X}", byte),
-                offset,
-            }),
+///
+/// Every position that holds a value type (param, result, local, global,
+/// table element, struct field) goes through here. `module` supplies the kind
+/// of a concrete type index, so `(ref $t)` becomes a function, struct or
+/// array reference according to the type section. While the type section is
+/// still being read, later types are not known yet and
+/// [`classify_type_section_refs`] fixes them up afterwards.
+fn read_value_type(p: &mut Parser, module: &WasmModule) -> Result<ValueType, WasmParseError> {
+    let offset = p.offset();
+    let concrete = |index, nullable| module.concrete_ref_value_type(index, nullable);
+    match ValueType::decode(p.data, 0, concrete) {
+        Ok((value_type, consumed)) => {
+            p.data = &p.data[consumed..];
+            p.pos += consumed;
+            Ok(value_type)
+        }
+        Err(ValueTypeError::Truncated { .. }) => Err(p.error("unexpected end of input reading a value type")),
+        Err(ValueTypeError::UnknownByte { byte, .. }) => Err(WasmParseError {
+            message: format!("unknown value type byte: 0x{byte:02X}"),
+            offset,
+        }),
+        Err(ValueTypeError::HeapType(e)) => Err(WasmParseError { message: e.to_string(), offset }),
     }
 }
 
-/// Read one `ValueType` from the stream, handling the **multi-byte**
-/// reference encodings that [`decode_value_type`] cannot (it only sees a single
-/// byte): `0x63 ht` is `(ref null ht)` and `0x64 ht` is `(ref ht)`, where `ht`
-/// is an `s33` heap type — abstract or a type index.
-///
-/// Used when parsing WasmGC struct field types (LANG77 / McCarthy L3b-3a-3c).
-/// This function is only called for field types, so a concrete index is taken
-/// to name a struct type.
-fn read_value_type(p: &mut Parser) -> Result<ValueType, WasmParseError> {
-    let byte = p.read_u8()?;
-    // `offset()` now points one past `byte`, so the error offset is `- 1`.
-    let offset = p.offset().saturating_sub(1);
-    if byte != REF_NULL_PREFIX && byte != REF_PREFIX {
-        return decode_value_type(byte, offset);
-    }
-    let heap = p.read_heap_type()?;
-    heap.to_value_type(byte == REF_NULL_PREFIX, |index, nullable| {
-        if nullable {
-            ValueType::StructRef(index)
-        } else {
-            ValueType::NonNullStructRef(index)
+/// Once every type is known, give each concrete reference inside the type
+/// section the variant for the kind of type it names (a `(ref $s)` may point
+/// forwards).
+fn classify_type_section_refs(module: &mut WasmModule) {
+    let classify = |module: &WasmModule, value_type: ValueType| match value_type.ref_type() {
+        Some(RefType { nullable, heap: HeapType::Concrete(index) }) => {
+            module.concrete_ref_value_type(index, nullable)
         }
-    })
-    .ok_or_else(|| WasmParseError {
-        message: format!("unsupported non-null reference type: (ref {heap:?})"),
-        offset,
+        _ => value_type,
+    };
+    let mut types = module.types.clone();
+    for ty in &mut types {
+        for value_type in ty.params.iter_mut().chain(ty.results.iter_mut()) {
+            *value_type = classify(module, *value_type);
+        }
+    }
+    let mut struct_types = module.struct_types.clone();
+    for field in struct_types.iter_mut().flat_map(|st| st.fields.iter_mut()) {
+        if let StorageType::Val(value_type) = field.storage {
+            field.storage = StorageType::Val(classify(module, value_type));
+        }
+    }
+    module.types = types;
+    module.struct_types = struct_types;
+}
+
+/// Read a table's element type, a reference type, returning the pair
+/// [`TableType`] and [`WasmModule::table_concrete_element_types`] hold it as.
+///
+/// ```text
+/// funcref   (0x70, or 0x63 0x70)   -> (0x70, None)
+/// externref (0x6F, or 0x63 0x6F)   -> (0x6F, None)
+/// any other reference type         -> (family byte, Some(type))
+/// ```
+///
+/// The family byte is `0x70` for references to functions and `0x6F` for all
+/// others, as that field's documentation describes.
+fn read_table_element_type(p: &mut Parser, module: &WasmModule) -> Result<(u8, Option<ValueType>), WasmParseError> {
+    let offset = p.offset();
+    let value_type = read_value_type(p, module)?;
+    let Some(reference) = value_type.ref_type() else {
+        return Err(WasmParseError {
+            message: format!("table element type must be a reference type, got {value_type:?}"),
+            offset,
+        });
+    };
+    Ok(match value_type {
+        ValueType::Funcref => (FUNCREF, None),
+        ValueType::Externref => (EXTERNREF, None),
+        _ => {
+            let is_function = match reference.heap {
+                HeapType::Abstract(a) => a.top() == AbstractHeapType::Func,
+                HeapType::Concrete(index) => {
+                    matches!(module.composite_kind(index), Some(CompositeKind::Func))
+                }
+            };
+            (if is_function { FUNCREF } else { EXTERNREF }, Some(value_type))
+        }
     })
 }
 
@@ -754,7 +771,13 @@ fn parse_type_section(p: &mut Parser, module: &mut WasmModule) -> Result<(), Was
         let tag = p.read_u8()?;
         match tag {
             FUNC_TYPE_TAG => {
-                let func_type = parse_func_type(p)?;
+                // Function types take the indices before the struct types
+                // in this module representation, so one that follows a
+                // struct type cannot be indexed correctly.
+                if !module.struct_types.is_empty() {
+                    return Err(p.error("a function type after a struct type is not supported"));
+                }
+                let func_type = parse_func_type(p, module)?;
                 module.types.push(func_type);
             }
             // WasmGC struct type (LANG77 / McCarthy L3b-3a-3c). The `$LispyPair`
@@ -767,7 +790,7 @@ fn parse_type_section(p: &mut Parser, module: &mut WasmModule) -> Result<(), Was
             // a producer that interleaved them would break that alignment, which
             // we neither emit nor (currently) need to consume.
             SUBTYPE_TAG => {
-                let struct_type = parse_struct_type(p)?;
+                let struct_type = parse_struct_type(p, module)?;
                 module.struct_types.push(struct_type);
             }
             other => {
@@ -778,6 +801,7 @@ fn parse_type_section(p: &mut Parser, module: &mut WasmModule) -> Result<(), Was
             }
         }
     }
+    classify_type_section_refs(module);
     Ok(())
 }
 
@@ -787,18 +811,16 @@ fn parse_type_section(p: &mut Parser, module: &mut WasmModule) -> Result<(), Was
 /// param_count: u32leb   params: valtype × param_count
 /// result_count: u32leb  results: valtype × result_count
 /// ```
-fn parse_func_type(p: &mut Parser) -> Result<FuncType, WasmParseError> {
+fn parse_func_type(p: &mut Parser, module: &WasmModule) -> Result<FuncType, WasmParseError> {
     let param_count = p.read_u32leb()? as usize;
     let mut params = Vec::with_capacity(param_count.min(MAX_PREALLOC));
     for _ in 0..param_count {
-        let b = p.read_u8()?;
-        params.push(decode_value_type(b, p.offset() - 1)?);
+        params.push(read_value_type(p, module)?);
     }
     let result_count = p.read_u32leb()? as usize;
     let mut results = Vec::with_capacity(result_count.min(MAX_PREALLOC));
     for _ in 0..result_count {
-        let b = p.read_u8()?;
-        results.push(decode_value_type(b, p.offset() - 1)?);
+        results.push(read_value_type(p, module)?);
     }
     Ok(FuncType { params, results })
 }
@@ -818,7 +840,7 @@ fn parse_func_type(p: &mut Parser) -> Result<FuncType, WasmParseError> {
 ///
 /// For `$LispyPair` (two mutable `anyref` fields) the bytes after `0x50` are
 /// `0x00 0x5F 0x02  0x6E 0x01  0x6E 0x01`.
-fn parse_struct_type(p: &mut Parser) -> Result<StructType, WasmParseError> {
+fn parse_struct_type(p: &mut Parser, module: &WasmModule) -> Result<StructType, WasmParseError> {
     let supertype_count = p.read_u32leb()?;
     if supertype_count != 0 {
         return Err(p.error(format!(
@@ -839,7 +861,7 @@ fn parse_struct_type(p: &mut Parser) -> Result<StructType, WasmParseError> {
     // on the first missing byte without over-allocating.
     let mut fields = Vec::new();
     for _ in 0..field_count {
-        let val_type = read_value_type(p)?;
+        let val_type = read_value_type(p, module)?;
         let mutability = p.read_u8()?;
         fields.push(FieldType::plain(val_type, decode_mutability(mutability, p.offset() - 1)?));
     }
@@ -868,14 +890,24 @@ fn parse_import_section(p: &mut Parser, module: &mut WasmModule) -> Result<(), W
                 ImportTypeInfo::Function(idx)
             }
             ExternalKind::Table => {
-                let elem_type = p.read_u8()?;
+                let element_offset = p.offset();
+                let (element_type, concrete) = read_table_element_type(p, module)?;
+                // An import has nowhere to record a richer element type, and
+                // dropping it would let the module write the wrong kind of
+                // reference into the table.
+                if concrete.is_some() {
+                    return Err(WasmParseError {
+                        message: "imported tables with element types other than funcref/externref are not supported".to_string(),
+                        offset: element_offset,
+                    });
+                }
                 // W26 (table64 proposal): `is64` (flags bit 0x04) is now
                 // wired into `TableType.is64`, mirroring `Memory` below --
                 // previously rejected outright (see git history/W25's own
                 // "table64 out of scope" note).
                 let (limits, _shared, is64) = parse_limits(p)?;
                 ImportTypeInfo::Table(TableType {
-                    element_type: elem_type,
+                    element_type,
                     limits,
                     is64,
                 })
@@ -885,8 +917,7 @@ fn parse_import_section(p: &mut Parser, module: &mut WasmModule) -> Result<(), W
                 ImportTypeInfo::Memory(MemoryType { limits, shared, is64 })
             }
             ExternalKind::Global => {
-                let vt_byte = p.read_u8()?;
-                let value_type = decode_value_type(vt_byte, p.offset() - 1)?;
+                let value_type = read_value_type(p, module)?;
                 let mut_byte = p.read_u8()?;
                 ImportTypeInfo::Global(GlobalType {
                     value_type,
@@ -950,7 +981,7 @@ const TABLE_WITH_INIT_EXPR_TAG: u8 = 0x40;
 ///
 /// ```text
 /// count: u32leb
-/// entry: element_type:u8(0x70)  limits
+/// entry: reftype  limits
 /// ```
 ///
 /// Tables hold function references used by `call_indirect`. WASM 1.0 has at
@@ -959,7 +990,7 @@ fn parse_table_section(p: &mut Parser, module: &mut WasmModule) -> Result<(), Wa
     let count = p.read_u32leb()? as usize;
     for _ in 0..count {
         let element_type_offset = p.offset();
-        let element_type = p.read_u8()?;
+        let first = p.data.first().copied();
         // Real corpus bug, surfaced (not introduced) by this same pass's
         // section-size-mismatch check (`elem.wast`'s own function-
         // references-proposal table entries): `0x40` isn't a valid
@@ -981,11 +1012,26 @@ fn parse_table_section(p: &mut Parser, module: &mut WasmModule) -> Result<(), Wa
         // modules now correctly grade `NotYetSupported` (an honest
         // capability gap) rather than the false `Pass` the silent
         // misparse used to produce.
-        if element_type == TABLE_WITH_INIT_EXPR_TAG {
+        if first == Some(TABLE_WITH_INIT_EXPR_TAG) {
             return Err(WasmParseError {
                 message: "table with an explicit init expression (function-references proposal) is not yet supported".to_string(),
                 offset: element_type_offset,
             });
+        }
+        // `0x63 ht` / `0x64 ht` are read in full here: taking one byte left
+        // the heap type to be misread as the limits.
+        let (element_type, concrete) = read_table_element_type(p, module)?;
+        // Slots start as null, so a non-null element type needs the
+        // initializer form, which is rejected above.
+        if matches!(concrete.and_then(|t| t.ref_type()), Some(RefType { nullable: false, .. })) {
+            return Err(WasmParseError {
+                message: "a table with a non-null element type needs an initializer".to_string(),
+                offset: element_type_offset,
+            });
+        }
+        if concrete.is_some() {
+            module.table_concrete_element_types.resize(module.tables.len(), None);
+            module.table_concrete_element_types.push(concrete);
         }
         // W26 (table64 proposal): `is64` (flags bit 0x04) is now wired
         // into `TableType.is64`, mirroring `Memory`'s own arm above --
@@ -1023,7 +1069,7 @@ fn parse_memory_section(p: &mut Parser, module: &mut WasmModule) -> Result<(), W
 ///
 /// ```text
 /// count: u32leb
-/// entry: valtype:u8  mutable:u8  init_expr
+/// entry: valtype  mutable:u8  init_expr
 /// ```
 ///
 /// Each global has a type, a mutability flag, and an initializer expression.
@@ -1032,8 +1078,7 @@ fn parse_memory_section(p: &mut Parser, module: &mut WasmModule) -> Result<(), W
 fn parse_global_section(p: &mut Parser, module: &mut WasmModule) -> Result<(), WasmParseError> {
     let count = p.read_u32leb()? as usize;
     for _ in 0..count {
-        let vt_byte = p.read_u8()?;
-        let value_type = decode_value_type(vt_byte, p.offset() - 1)?;
+        let value_type = read_value_type(p, module)?;
         let mut_byte = p.read_u8()?;
         // Validate BEFORE `read_expr()` advances past it -- `p.offset()` must
         // still point one-past the mutability byte itself here, not one-past
@@ -1260,7 +1305,7 @@ fn read_elem_expr_entry(p: &mut Parser) -> Result<Option<u32>, WasmParseError> {
 /// entry:
 ///   body_size: u32leb          (byte count for the rest of this entry)
 ///   local_decl_count: u32leb
-///   (count:u32leb  valtype:u8) × local_decl_count   ← run-length encoded locals
+///   (count:u32leb  valtype) × local_decl_count   ← run-length encoded locals
 ///   code_bytes                 (the rest, up to and including 0x0B)
 /// ```
 ///
@@ -1289,8 +1334,7 @@ fn parse_code_section(p: &mut Parser, module: &mut WasmModule) -> Result<(), Was
         let mut total_locals: u64 = 0;
         for _ in 0..local_decl_count {
             let n = body.read_u32leb()?;
-            let vt_byte = body.read_u8()?;
-            let vt = decode_value_type(vt_byte, body.offset() - 1)?;
+            let vt = read_value_type(&mut body, module)?;
             total_locals += n as u64;
             if total_locals > MAX_LOCALS {
                 return Err(WasmParseError {
@@ -1853,11 +1897,12 @@ mod tests {
         // against the real reference interpreter's `interpreter/binary/
         // decode.ml` (see `REF_NON_NULL_CONCRETE_TAG`'s own doc comment).
         let payload = vec![
-            0x01, // count = 1
+            0x02, // count = 2
             0x50, 0x00, 0x5F, // sub-type, 0 supers, struct
             0x02, // 2 fields
             0x64, 0x00, 0x01, // field 0: (ref $0), mutable
             0x64, 0x01, 0x00, // field 1: (ref $1), immutable
+            0x50, 0x00, 0x5F, 0x00, // type 1: an empty struct
         ];
         let data = wasm_with_sections(&[make_section(1, &payload)]);
         let m = WasmModuleParser::parse(&data).unwrap();
