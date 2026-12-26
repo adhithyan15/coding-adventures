@@ -18,6 +18,15 @@
 //! commits an entry it finds uncommitted (its writer died in between) before
 //! anyone can be answered from it.
 //!
+//! # Lost records
+//!
+//! A salvaged log may be missing any number of records, and a torn one its
+//! last. Either way an absent key proves nothing, so `open`'s first append is
+//! `Hold { set: true }` and absent keys answer [`Begin::Held`] until a person
+//! calls [`Store::clear_salvage_hold`]. The hold is set in memory before it is
+//! written: if the append needs a compaction first, the snapshot carries it,
+//! so the warning is never traded for nothing.
+//!
 //! A crash before step 2 completes changes nothing anyone was told about; a
 //! crash after it is repaired by replay. If step 2 *fails*, the record may or
 //! may not be on the medium, so the store stops answering until reopened.
@@ -33,10 +42,10 @@ use alloc::vec::Vec;
 
 use record_log::{
     Entry, Geometry, Log, LogError, LogLimits, LogMedium, LogSource, Position, RecordReader,
-    RecordSource, RecordStore, SnapshotSource,
+    RecordSource, RecordStore, SnapshotSource, Tail,
 };
 
-use crate::codec::{decode_op, encode_op, OpError, MAX_OP_LEN};
+use crate::codec::{decode_op, encode_op, OpError, HOLD_LEN, MAX_OP_LEN};
 use crate::table::{IdemError, Op, Retention, Switches, Table};
 use crate::types::{Begin, Fingerprint, Key, Note, Outcome};
 
@@ -156,7 +165,7 @@ impl<S: RecordStore> Store<S> {
         if u64::from(limits.max_record) < MAX_OP_LEN as u64
             || reserve == 0
             || u32::from(geometry.segments) < 2 * u32::from(reserve) + 1
-            || !fits(core::iter::once(MAX_OP_LEN), geometry, reserve)
+            || !fits([MAX_OP_LEN, HOLD_LEN].into_iter(), geometry, reserve)
         {
             return Err(StoreError::BadConfig);
         }
@@ -165,7 +174,7 @@ impl<S: RecordStore> Store<S> {
         let mut bad = None;
         // The key whose entry is the last record, with no commit behind it.
         let mut uncommitted = None;
-        let (log, _) = source
+        let (log, recovery) = source
             .replay(&mut |_, entry| {
                 // A snapshot is guarded by its own end marker.
                 let (bytes, appended) = match entry {
@@ -201,7 +210,13 @@ impl<S: RecordStore> Store<S> {
             reserve,
             poisoned: false,
         };
-        if let Some(key) = uncommitted {
+        let lost = recovery.salvaged || recovery.tail == Tail::Torn;
+        if lost && store.table.switches.honour_loss {
+            // This also leaves an uncommitted entry behind another record.
+            let hold = Op::Hold { set: true };
+            store.table.replay(&hold).map_err(StoreError::Idem)?;
+            store.write(&hold)?;
+        } else if let Some(key) = uncommitted {
             store.commit(key)?;
         }
         Ok(store)
@@ -253,6 +268,20 @@ impl<S: RecordStore> Store<S> {
         self.record(Op::Abandon { key: key.clone() })
     }
 
+    /// Whether records may have been lost, so that absent keys answer
+    /// [`Begin::Held`].
+    pub fn held(&self) -> bool {
+        self.table.held()
+    }
+
+    /// A person has accounted for what may have been lost: absent keys are
+    /// [`Begin::Fresh`] again. Does nothing if nothing is held.
+    ///
+    /// Call this only on a human decision, never from a retry loop.
+    pub fn clear_salvage_hold(&mut self) -> Result<(), StoreError<S::Error>> {
+        self.record(Op::Hold { set: false })
+    }
+
     /// Removes what retention says is due, one durable record each. Returns
     /// how many entries went.
     pub fn expire(&mut self, now: Option<u64>) -> Result<u32, StoreError<S::Error>> {
@@ -295,7 +324,8 @@ impl<S: RecordStore> Store<S> {
             if !self.table.contains(key));
         if grows
             && !fits(
-                self.table.worst_lengths(Some(&op)),
+                // The hold is counted always, so taking it never needs room.
+                self.table.worst_lengths(Some(&op)).chain([HOLD_LEN]),
                 self.geometry,
                 self.reserve,
             )

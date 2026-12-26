@@ -67,8 +67,10 @@ impl<S: RecordStore> Store<S> {
     pub fn complete(&mut self, key: &Key, fp: &Fingerprint, outcome: Outcome, at: Option<u64>) -> Result<(), StoreError<M::Error>>;
     pub fn abandon(&mut self, key: &Key) -> Result<(), StoreError<M::Error>>;
     pub fn expire(&mut self, now: Option<u64>) -> Result<u32, StoreError<M::Error>>;
+    pub fn held(&self) -> bool;             // also Table::held
+    pub fn clear_salvage_hold(&mut self) -> Result<(), StoreError<M::Error>>;
 }
-pub enum IdemError { Full, Exists, Unknown, AlreadyCompleted, NotCompleted, FingerprintMismatch }
+pub enum IdemError { Full, Exists, Unknown, AlreadyCompleted, NotCompleted, FingerprintMismatch, Held }
 pub enum OpError { Truncated, TrailingBytes, UnknownTag, UnknownVersion, BadLength }
 pub enum StoreError<E> { Log(LogError<E>), Idem(IdemError), BadRecord(OpError), BadConfig }
 ```
@@ -86,7 +88,7 @@ Little-endian. Decoding is strict: no trailing bytes, no unknown tag or version,
 
 | Current entry | `decide`, same fingerprint | different fingerprint |
 |---|---|---|
-| none | `Fresh` | `Fresh` |
+| none | `Fresh` (`Held` while held) | the same |
 | in progress | `InProgress(note)` | `Conflict` |
 | completed | `Replay(outcome)` | `Conflict` |
 
@@ -120,10 +122,23 @@ never silently `Fresh` again.** `Store` keeps this rule as follows.
   uncommitted entry (`InProgress`, or `Ok` to a repeated `complete`), so
   `open` appends the missing `Commit` when the last record is an entry without
   one.
-* After a **salvage** (`Recovery::salvaged`) any entry may be gone. The store's
-  first append is `Hold { set: true }`; `decide` and `begin` answer `Held`, not
-  `Fresh`, for every absent key until a person calls `clear_salvage_hold()`.
-  The hold survives reopen and compaction.
+* After a **salvage** (`Recovery::salvaged`) any entry may be gone, and after a
+  **torn tail** (`Tail::Torn`) one may be. In both cases the store's first
+  append is `Hold { set: true }`; `decide` and `begin` answer `Held`, not
+  `Fresh`, for every absent key until a person calls `clear_salvage_hold()`
+  (the one call for both causes). The hold survives reopen and compaction. It
+  is set in memory before it is appended, so if the append answers `Full` the
+  compaction's snapshot carries it, and a crash cannot keep the compaction and
+  lose the warning. If the hold cannot be written the store does not open.
+* While held, existing entries answer as usual, `complete` of an absent key is
+  still recorded (it states a fact, it permits nothing), and `Table::check` of
+  a `Begin` of an absent key is `IdemError::Held`, so an embedding user cannot
+  skip `decide`.
+
+The torn hold is deliberately stricter than the commit records need: under
+DQ00's one-lost-record assumption they already keep every acknowledged entry.
+It covers an entry that an answer came from but that rot later reaches, at the
+price of a person's decision after any interrupted write.
 
 A composite user that writes `Table` ops inside its own record inherits its own
 log's rules instead ([DQ02](DQ02-durable-queue.md)), and must not use a lost
@@ -155,9 +170,11 @@ number of segments the snapshot needs. `Store` keeps that true:
 
 - `open` requires `max_record >= MAX_OP_LEN` (366), `reserve_segments >= 1` and
   `segments >= 2 * reserve_segments + 1`, else `BadConfig`.
+- After a salvage that used a reserve segment (DQ00, "What salvage costs") a
+  compaction can answer `Full`; the store then fails closed.
 - A new entry is refused with `Full` unless the worst-case snapshot (every
   entry in progress counted at the size of its completion with a full outcome)
-  still fits in `reserve_segments`. A transition of an accepted entry can
+  and one `Hold`) still fits in `reserve_segments`. A transition of an accepted entry can
   therefore always be recorded.
 - When an append answers `Full`, the store compacts and appends again.
 
@@ -180,7 +197,7 @@ medium, so every later call answers `Poisoned` until a reopen.
 | ID-P6 | after a crash at any medium call, an acknowledged `begin` or `complete` is present | the medium's `sync` does nothing |
 | ID-P7 | size never exceeds the limits | evicts in-progress to admit |
 | ID-P8 | damage to the last record never turns an acknowledged key `Fresh` | returns before `Commit` |
-| ID-P9 | after a salvage no absent key is `Fresh` until a person clears the hold | ignores `salvaged` |
+| ID-P9 | after a salvage or torn tail no absent key is `Fresh` until a person clears the hold | ignores `salvaged` and `Torn` |
 
 E3 compares against a `BTreeMap` model; ID-P6 is exhaustive over crash points.
 E4: `decode_op` on arbitrary bytes (1,000,000), `Store::open` on arbitrary

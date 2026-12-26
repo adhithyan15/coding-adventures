@@ -44,12 +44,29 @@ entry is two records, the entry and then `Commit`, and `Fresh` (or `Ok` from a
 first `complete`) is returned only after both. `open` commits an entry it finds
 uncommitted before answering from it (`tests/commit_records.rs`).
 
+## Lost records: the hold
+
+After a torn or salvaged open, an absent key proves nothing. The store's first
+append is a hold; `begin` answers `Begin::Held` for every absent key (and
+`held()` says so) until a person calls `clear_salvage_hold()`. Never call it
+from a retry loop. Any interrupted write therefore costs a human decision.
+
+| Answer | May the caller run the effect? |
+|---|---|
+| `Fresh` | yes, once |
+| `InProgress` | no: in doubt, a person or the effect's own record decides |
+| `Replay` | no: answer with the outcome |
+| `Conflict` | no |
+| `Held` | no |
+
 ## Space
 
 `open` requires `max_record >= 366`, `reserve_segments >= 1` and
 `segments >= 2 * reserve_segments + 1`. A new entry is refused with `Full`
 unless the worst-case snapshot fits in the reserve, so an accepted entry can
-always be completed.
+always be completed. One exception: after a `record-log` salvage that used a
+reserve segment, compaction may answer `Full` and the store fails closed; copy
+the log to a medium with more segments.
 
 ## Properties
 
@@ -62,7 +79,8 @@ always be completed.
 | ID-P5 | `decode_op(encode_op(x)) == x`; every strict prefix is rejected | missing length check |
 | ID-P6 | after a crash at any medium call, acknowledged changes are there | `sync` does nothing |
 | ID-P7 | the limits are never exceeded | evicts an entry to admit another |
-| ID-P8 | damage to the last record never turns an acknowledged key `Fresh` | answers before the commit record |
+| ID-P8 | damage to the last record never costs an acknowledged key its entry | answers before the commit record |
+| ID-P9 | after a salvage or torn tail no absent key is `Fresh` until a person clears the hold | ignores `salvaged` and `Torn` |
 
 ## Fault matrix
 
@@ -81,8 +99,14 @@ new requests.
 | device full | `Log(Medium(Full))`, poisoned | reopen | `medium_full` |
 | read error | `open` fails, nothing changed | reopen | `read_error` |
 | second crash during recovery | `open` fails | reopen again | `second_crash_during_recovery` |
-| bit flip at rest (every used byte) | the state without the last record, or `Corrupt` / `Unformatted` | `record-log` salvage | `bit_flip` |
+| bit flip at rest (every used byte) | the state without the last record and held, or `Corrupt` / `Unformatted` | `record-log` salvage | `bit_flip` |
 | repeated torn appends | compaction inside the append | continues | `repeated_torn_appends_are_absorbed` |
+
+Combined faults (`tests/never_fresh_twice.rs`): a process crash at every call,
+a restart that still sees unsynced bytes, then a power cut or crash at every
+call; and every byte rotted after recovery, salvaging when refused. No key is
+ever answered `Fresh` twice. `tests/salvage_hold.rs` crashes the open that
+takes the hold at every call.
 
 ### Faults at the store seam
 
@@ -100,7 +124,7 @@ new requests.
 
 Nothing here is proved. The table is tested; the store is `not-yet-provable`.
 
-- ID-P1 to P7: `src/property_tests.rs` (E3, fixed seed, each with its mutant).
+- ID-P1 to P9: `src/property_tests.rs` (E3, fixed seed, each with its mutant).
 - ID-P6: exhaustive over every medium call index, effect and four power-cut
   patterns, plus random scripts.
 - The table against a reference model: exhaustive over all sequences of four

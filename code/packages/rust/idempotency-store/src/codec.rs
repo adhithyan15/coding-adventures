@@ -7,6 +7,7 @@
 //!    tag 3 Abandon  : (empty)
 //!    tag 4 Expire   : (empty)
 //!    tag 5 Commit   : (empty)
+//!    tag 6 Hold     : set u8          (key_len is 0)
 //! ```
 //!
 //! Integers are little-endian. Decoding is **strict**: every length is bounds
@@ -24,6 +25,10 @@ const COMPLETE: u8 = 2;
 const ABANDON: u8 = 3;
 const EXPIRE: u8 = 4;
 const COMMIT: u8 = 5;
+const HOLD: u8 = 6;
+
+/// Length of the encoding of a `Hold`.
+pub(crate) const HOLD_LEN: usize = 4;
 
 /// The longest encoding of any op: a `Complete` with everything at maximum.
 pub const MAX_OP_LEN: usize = 3 + Key::MAX + 32 + 1 + 8 + 2 + Outcome::MAX;
@@ -51,6 +56,10 @@ pub(crate) fn complete_len(key: &Key, outcome: usize, has_at: bool) -> usize {
 /// Appends the encoding of `op` to `out`.
 pub fn encode_op(op: &Op, out: &mut Vec<u8>) {
     let (tag, key) = match op {
+        Op::Hold { set } => {
+            out.extend_from_slice(&[VERSION, HOLD, 0, u8::from(*set)]);
+            return;
+        }
         Op::Begin { key, .. } => (BEGIN, key),
         Op::Complete { key, .. } => (COMPLETE, key),
         Op::Abandon { key } => (ABANDON, key),
@@ -76,7 +85,7 @@ pub fn encode_op(op: &Op, out: &mut Vec<u8>) {
             out.extend_from_slice(&(outcome.as_bytes().len() as u16).to_le_bytes());
             out.extend_from_slice(outcome.as_bytes());
         }
-        Op::Abandon { .. } | Op::Expire { .. } | Op::Commit { .. } => {}
+        Op::Abandon { .. } | Op::Expire { .. } | Op::Commit { .. } | Op::Hold { .. } => {}
     }
 }
 
@@ -111,10 +120,25 @@ pub fn decode_op(bytes: &[u8]) -> Result<Op, OpError> {
         return Err(OpError::UnknownVersion);
     }
     let tag = c.byte()?;
-    if !(BEGIN..=COMMIT).contains(&tag) {
+    if !(BEGIN..=HOLD).contains(&tag) {
         return Err(OpError::UnknownTag);
     }
     let key_len = usize::from(c.byte()?);
+    if tag == HOLD {
+        // A hold names no key.
+        if key_len != 0 {
+            return Err(OpError::BadLength);
+        }
+        let set = match c.byte()? {
+            0 => false,
+            1 => true,
+            _ => return Err(OpError::UnknownTag),
+        };
+        return match c.0.is_empty() {
+            true => Ok(Op::Hold { set }),
+            false => Err(OpError::TrailingBytes),
+        };
+    }
     let key = Key::new(c.take(key_len)?).ok_or(OpError::BadLength)?;
     let op = match tag {
         BEGIN => {

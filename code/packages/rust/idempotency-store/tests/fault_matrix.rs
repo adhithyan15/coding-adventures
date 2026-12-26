@@ -111,7 +111,7 @@ fn scenario(op: MediumOp, skip: u32, effect: MediumEffect) -> Run {
 
 fn state(store: &Store<Log<&mut MemoryMedium>>, n: usize) -> Option<bool> {
     match store.table().decide(&key(n as u8), &FP) {
-        Begin::Fresh => None,
+        Begin::Fresh | Begin::Held => None,
         Begin::InProgress(_) => Some(false),
         Begin::Replay(_) => Some(true),
         Begin::Conflict => panic!("never a conflict"),
@@ -312,7 +312,10 @@ fn repeated_torn_appends_are_absorbed() {
         store.expire(None).expect("expiry is never refused");
         if let Some(newest) = done.last() {
             let answer = store.table().decide(newest, &FP);
-            assert!(matches!(answer, Begin::Replay(_) | Begin::Fresh));
+            assert!(matches!(
+                answer,
+                Begin::Replay(_) | Begin::Fresh | Begin::Held
+            ));
         }
     }
     assert!(done.len() > 20, "{}", done.len());

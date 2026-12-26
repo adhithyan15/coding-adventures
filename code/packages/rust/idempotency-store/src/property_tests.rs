@@ -1,4 +1,4 @@
-//! ID-P1 to ID-P8 of IDM00.
+//! ID-P1 to ID-P9 of IDM00.
 //!
 //! Each property is a function of [`Switches`] (or of the medium). It must
 //! pass with [`Switches::SOUND`] and fail with the one switch that
@@ -209,7 +209,8 @@ fn view(table: &Table) -> Vec<(u8, u8, Begin)> {
     for k in 0..6 {
         for f in 0..2 {
             match table.decide(&key(k), &fp(f)) {
-                Begin::Fresh | Begin::Conflict => {}
+                // Both mean "no entry".
+                Begin::Fresh | Begin::Held | Begin::Conflict => {}
                 other => out.push((k, f, other)),
             }
         }
@@ -488,7 +489,7 @@ fn any_op(rng: &mut SplitMix64) -> Op {
     };
     let key = Key::new(&bytes(rng, 1, 64)).unwrap();
     let fp = Fingerprint([rng.next_u64() as u8; 32]);
-    match rng.bounded(4) {
+    match rng.bounded(6) {
         0 => Op::Begin {
             key,
             fp,
@@ -501,7 +502,11 @@ fn any_op(rng: &mut SplitMix64) -> Op {
             at: (rng.bounded(2) == 0).then(|| rng.next_u64()),
         },
         2 => Op::Abandon { key },
-        _ => Op::Expire { key },
+        3 => Op::Expire { key },
+        4 => Op::Commit { key },
+        _ => Op::Hold {
+            set: rng.bounded(2) == 0,
+        },
     }
 }
 
@@ -781,7 +786,11 @@ fn survives_rot(switches: Switches) -> bool {
             let mut damaged = medium.clone();
             damaged.flip_bit(segment, offset, (offset % 8) as u8);
             Store::open_with(&mut damaged, LIMITS, RETENTION, switches)
-                .map_or(true, |s| s.table().decide(&key(0), &fp(0)) != Begin::Fresh)
+                // Still the same entry, not merely "not fresh": the hold of a
+                // torn open would hide a missing commit.
+                .map_or(true, |s| {
+                    s.table().decide(&key(0), &fp(0)) == Begin::InProgress(note(0))
+                })
         })
     })
 }
@@ -791,6 +800,31 @@ fn id_p8_the_last_record_is_never_the_only_trace() {
     assert!(survives_rot(Switches::SOUND));
     assert!(!survives_rot(Switches {
         commit: false,
+        ..Switches::SOUND
+    }));
+}
+
+// ── ID-P9: after a salvage nothing absent is fresh ──────────────────────────
+
+/// Rots the first key's entry, salvages, and asks for that key again.
+fn salvage_holds(switches: Switches) -> bool {
+    let mut medium = MemoryMedium::new(GEOMETRY);
+    let mut store = Store::open_with(&mut medium, LIMITS, RETENTION, switches).unwrap();
+    assert_eq!(store.begin(&key(0), &fp(0), note(0)), Ok(Begin::Fresh));
+    drop(store);
+    // The first byte after the segment header: records follow, so this is
+    // damage and not a torn tail.
+    medium.flip_bit(0, 40, 0);
+    Log::open_salvage(&mut medium, LIMITS, &mut |_, _| {}).unwrap();
+    let mut store = Store::open_with(&mut medium, LIMITS, RETENTION, switches).unwrap();
+    store.begin(&key(0), &fp(0), note(0)) == Ok(Begin::Held)
+}
+
+#[test]
+fn id_p9_after_a_salvage_nothing_absent_is_fresh() {
+    assert!(salvage_holds(Switches::SOUND));
+    assert!(!salvage_holds(Switches {
+        honour_loss: false,
         ..Switches::SOUND
     }));
 }

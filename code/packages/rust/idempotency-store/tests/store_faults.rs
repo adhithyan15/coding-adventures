@@ -125,7 +125,7 @@ fn script(medium: &mut MemoryMedium, plan: &mut Plan) -> Run {
 
 fn state(store: &Faulty<'_>, n: usize) -> Option<bool> {
     match store.table().decide(&key(n), &FP) {
-        Begin::Fresh => None,
+        Begin::Fresh | Begin::Held => None,
         Begin::InProgress(_) => Some(false),
         Begin::Replay(_) => Some(true),
         Begin::Conflict => panic!("never a conflict"),

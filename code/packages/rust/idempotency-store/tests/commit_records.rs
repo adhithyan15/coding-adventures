@@ -1,10 +1,10 @@
-//! IDM00 ID-P8: damage to the last record never turns an acknowledged key
-//! `Fresh`.
+//! IDM00 ID-P8: damage to the last record never costs an acknowledged key
+//! its entry.
 //!
 //! `record-log` cannot tell rot in its very last record from a torn write, and
 //! discards it. So whatever the store has told a caller must not rest on the
 //! last record alone. Every used byte of the medium is flipped in turn; each
-//! reopen must refuse the log or still know every acknowledged key.
+//! reopen must refuse the log or still know the acknowledged key.
 
 use fault_plan::FaultPlan;
 use idempotency_store::{Begin, Fingerprint, Key, Note, Outcome, Retention, Store, StoreError};
@@ -33,7 +33,7 @@ fn key(n: u8) -> Key {
     Key::new(&[b'k', n]).unwrap()
 }
 
-/// Flips every used byte; no reopen may answer `Fresh` for `acknowledged`.
+/// Flips every used byte; every reopen that succeeds still has `acknowledged`.
 fn never_fresh_under_rot(image: &MemoryMedium, acknowledged: &Key) {
     for segment in 0..GEOMETRY.segments {
         let used = image.segment(segment).iter().rposition(|&b| b != 0xFF);
@@ -41,11 +41,15 @@ fn never_fresh_under_rot(image: &MemoryMedium, acknowledged: &Key) {
             let mut damaged = image.clone();
             damaged.flip_bit(segment, offset, (offset % 8) as u8);
             match Store::open(&mut damaged, LIMITS, RETENTION) {
-                Ok(store) => assert_ne!(
-                    store.table().decide(acknowledged, &FP),
-                    Begin::Fresh,
-                    "{segment}:{offset}"
-                ),
+                // The entry itself, not only a hold: a hold would hide a
+                // missing commit record.
+                Ok(store) => {
+                    let answer = store.table().decide(acknowledged, &FP);
+                    assert!(
+                        matches!(answer, Begin::InProgress(_) | Begin::Replay(_)),
+                        "{segment}:{offset}: {answer:?}"
+                    );
+                }
                 Err(StoreError::Log(
                     LogError::Corrupt { .. }
                     | LogError::Unformatted

@@ -92,4 +92,8 @@ pub enum Begin {
     Replay(Outcome),
     /// The key is in use for a different request.
     Conflict,
+    /// No entry, but records may have been lost, so this may be a repeat. Do
+    /// not do the work: a person must look, then
+    /// [`clear_salvage_hold`](crate::Store::clear_salvage_hold).
+    Held,
 }

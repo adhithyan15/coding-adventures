@@ -73,6 +73,11 @@ pub enum Op {
         /// Its name.
         key: Key,
     },
+    /// Records may have been lost: while held, no absent key is `Fresh`.
+    Hold {
+        /// Take the hold, or (a person having looked) release it.
+        set: bool,
+    },
 }
 
 /// Why an op cannot be applied.
@@ -90,6 +95,8 @@ pub enum IdemError {
     NotCompleted,
     /// The entry belongs to a different request.
     FingerprintMismatch,
+    /// `Begin` of an absent key while the table is held.
+    Held,
 }
 
 /// Test-only switches, each reintroducing one bug. Production always uses
@@ -102,6 +109,7 @@ pub(crate) struct Switches {
     pub refuse_when_full: bool,
     pub record_begin: bool,
     pub commit: bool,
+    pub honour_loss: bool,
 }
 
 impl Switches {
@@ -112,6 +120,7 @@ impl Switches {
         refuse_when_full: true,
         record_begin: true,
         commit: true,
+        honour_loss: true,
     };
 }
 
@@ -140,6 +149,8 @@ pub struct Table {
     /// Completed keys, oldest first.
     order: BTreeMap<u64, Key>,
     next_seq: u64,
+    /// Records may be missing: an absent key proves nothing.
+    held: bool,
     pub(crate) switches: Switches,
     /// Only the `ops_only_state` mutant reads this.
     decisions: core::cell::Cell<u64>,
@@ -153,6 +164,7 @@ impl Table {
             entries: BTreeMap::new(),
             order: BTreeMap::new(),
             next_seq: 0,
+            held: false,
             switches: Switches::SOUND,
             decisions: core::cell::Cell::new(0),
         }
@@ -178,10 +190,17 @@ impl Table {
         self.entries.is_empty()
     }
 
+    /// Whether records may be missing, so that absent keys answer
+    /// [`Begin::Held`].
+    pub fn held(&self) -> bool {
+        self.held
+    }
+
     /// What a request under `key` with digest `fp` means. Changes nothing.
     pub fn decide(&self, key: &Key, fp: &Fingerprint) -> Begin {
         self.decisions.set(self.decisions.get().wrapping_add(1));
         match self.entries.get(key) {
+            None if self.held => Begin::Held,
             None => Begin::Fresh,
             Some(e) if self.switches.compare_fingerprint && e.fp != *fp => Begin::Conflict,
             Some(Entry {
@@ -205,6 +224,7 @@ impl Table {
                 Some(Entry { fp: had, state: State::Done { outcome: old, .. } })
                     if had == fp && old == outcome
             ),
+            Op::Hold { set } => *set == self.held,
             _ => false,
         }
     }
@@ -215,6 +235,9 @@ impl Table {
             || (self.entries.len() as u64) < u64::from(self.retention.max_entries);
         self.check_state(op)?;
         match op {
+            // Not in `check_state`: recovery replays what was written, whatever
+            // the hold says now.
+            Op::Begin { .. } if self.held => Err(IdemError::Held),
             Op::Begin { .. } if !room => Err(IdemError::Full),
             Op::Complete { key, .. } if !room && !self.entries.contains_key(key) => {
                 Err(IdemError::Full)
@@ -265,6 +288,7 @@ impl Table {
                 true => Ok(()),
                 false => Err(IdemError::Unknown),
             },
+            Op::Hold { .. } => Ok(()),
         }
     }
 
@@ -339,6 +363,7 @@ impl Table {
                 }
             }
             Op::Commit { .. } => {}
+            Op::Hold { set } => self.held = *set,
         }
     }
 
@@ -382,8 +407,9 @@ impl Table {
         ops
     }
 
-    /// Ops that rebuild this table from nothing: entries in progress, then
-    /// completed ones oldest first, so that age order survives.
+    /// Ops that rebuild this table from nothing: the hold if there is one,
+    /// entries in progress, then completed ones oldest first, so that age
+    /// order survives.
     pub fn snapshot_ops(&self) -> impl Iterator<Item = Op> + '_ {
         let open = self.entries.iter().filter_map(|(key, e)| match &e.state {
             State::InProgress(note) => Some(Op::Begin {
@@ -405,7 +431,8 @@ impl Table {
                 State::InProgress(_) => None,
             }
         });
-        open.chain(done)
+        let hold = self.held.then_some(Op::Hold { set: true });
+        hold.into_iter().chain(open).chain(done)
     }
 
     /// Encoded length of the largest record each entry can come to need in a
@@ -420,7 +447,7 @@ impl Table {
             | Op::Complete { key, .. }
             | Op::Abandon { key }
             | Op::Expire { key } => Some(key),
-            Op::Commit { .. } => None,
+            Op::Commit { .. } | Op::Hold { .. } => None,
         });
         let kept = self
             .entries

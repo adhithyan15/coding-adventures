@@ -17,9 +17,13 @@
 //!
 //! | current entry | same fingerprint | different fingerprint |
 //! |---|---|---|
-//! | none | [`Begin::Fresh`] | [`Begin::Fresh`] |
+//! | none | [`Begin::Fresh`] (or [`Begin::Held`]) | the same |
 //! | in progress | [`Begin::InProgress`] | [`Begin::Conflict`] |
 //! | completed | [`Begin::Replay`] | [`Begin::Conflict`] |
+//!
+//! [`Begin::Held`] replaces [`Begin::Fresh`] after the store has found that
+//! records may be missing (a torn or salvaged log), until a person calls
+//! [`Store::clear_salvage_hold`]. Only `Fresh` permits the work.
 //!
 //! ## Meaning is separate from durability
 //!
