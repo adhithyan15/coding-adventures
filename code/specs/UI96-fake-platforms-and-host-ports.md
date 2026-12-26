@@ -793,6 +793,98 @@ for every tier short of the hardware itself.
 
 Whether to vendor the sources instead of pinning is decision O12.
 
+### 8.7 From the GPUI adapter to our own engine
+
+**Owner direction (2026-12-26, verbatim):** "Can we adopt some things from it
+and slowly start to write our version from it?" and "I have long wanted to
+write native UIs that render while also bringing things like our Paint VM
+and others up to speed. This might be a good experiment for it".
+
+**The goal is our own native renderer.** GPUI is a source of ideas and a
+baseline to measure against. The experiment has two products: Mosaic apps
+that render natively through our own engine, and the repository's layout,
+Paint VM, text and window crates brought up to the verification bar because
+an engine depends on them.
+
+The `Kit` makes this cheap. Generated code never names `gpui`
+(§8.1), so the engine behind the `Kit` can be replaced one piece at a time
+without touching an emitter, a generated file or a vector. GPUI is where we
+start, and what we measure our own engine against. It is not where we stay.
+
+**The repository already holds most of the pieces.** Our engine is mostly
+assembly of crates that exist, not a new framework:
+
+| Piece of a GPUI-like engine | What GPUI does (check in brick G1) | What already exists here (`code/packages/rust/`) |
+|---|---|---|
+| Layout | flexbox and grid through Taffy | `layout-ir` (UI02) with `layout-flexbox`, `layout-grid`, `layout-block`, `layout-inline`, `layout-positioned` |
+| Scene | a per-frame list of primitives (quads, shadows, paths, sprites, underlines), batched by kind | `paint-instructions` (P2D00), `layout-to-paint` (UI04), `paint-batch-tiles` |
+| Drawing | Metal on macOS, wgpu/Vulkan on Linux, DirectX on Windows | `paint-vm-metal-c`, `paint-metal`, `paint-vm-vulkan`, `paint-vm-wgpu`, `paint-vm-direct2d`, `paint-vm-skia`, `paint-vm-cairo`, `raster3d-soft`, `paint-vm-ascii` |
+| Text | shaping, a glyph atlas, line layout | `font-parser`, `glyph-parser`, `font-subset`, `text-flow`, `text-native` with `text-native-coretext` and `text-native-cairo`, `layout-text-measure-native` |
+| Windows, events and input | a platform layer per OS | `window-core`, `window-appkit`, `window-win32`, `window-cadence-input`, `native-event-core` |
+| Mosaic output | (none) | `mosaic-emit-paint`, which already renders a component to a scene and a PNG |
+
+**Every crate the engine uses is brought up to the bar when it is first
+used.** Many of these crates predate VER00. A stage may not borrow a crate
+until that crate has, at least: unit tests at the coverage CLAUDE.md asks for;
+property tests and a fuzz target over its input format (`paint-instructions`
+scenes, layout trees, font files, event streams); allocation and work budgets
+through `test-bootstrap`; fault injection at its host boundary (a lost GPU
+device, a missing font, a window closed mid-frame); host services behind
+injected interfaces (CLAUDE.md rules 16–20); and a sharded changelog. Font
+and glyph parsers read untrusted files, so they also get the CWE treatment of
+UI92: bounded reads, no panics on hostile input, and a recorded weakness
+matrix. Bringing a crate up is its own brick, done before the stage that
+uses it, so the experiment raises the floor of the repository as it goes.
+
+**What to adopt from GPUI is ideas, not code.** The ideas worth taking, each
+to be confirmed against its 0.3.0 source in brick G1 before we copy the
+shape:
+
+- views own state and rebuild a light element tree each frame, while
+  retained state lives elsewhere;
+- one ownership model for state, with handles instead of shared pointers;
+- actions bound to keys through scoped key contexts, so keyboard handling
+  is data and testable;
+- focus as explicit handles, not as a side effect of view order;
+- a scene of a few primitive kinds, batched per kind, so drawing is cheap
+  and backends are small;
+- a glyph atlas shared across frames;
+- separate foreground and background executors, so the UI thread never
+  blocks.
+
+GPUI is Apache-2.0, which permits copying code if its licence and notices
+are kept. The default here is to re-implement ideas in our own literate
+style, with our own tests. Copying a file needs a stated reason, keeps its
+licence header, is listed in the crate's README, and gets its own security
+review.
+
+**The order: replace one piece at a time, with GPUI as the oracle.** Each
+stage is a new `Kit` implementation, `mosaic-kit-native`, that borrows
+whatever pieces are not yet ours from the stage before. Every stage runs the
+same shared vectors (§9) on both kits, and the pixel and transcript
+differences against the GPUI adapter are the stage's evidence. A difference
+is either a bug in our engine or a recorded, reviewed divergence.
+
+| Stage | What becomes ours | Exit test |
+|---|---|---|
+| E0 | nothing: the GPUI adapter (bricks G1–G7) | the pilot passes on GPUI |
+| E1 | layout and scene: `layout-ir` and `layout-flexbox` lay out the `Kit` tree, and `layout-to-paint` builds the scene; drawn headless by `raster3d-soft` | every layout vector matches the GPUI adapter's geometry within a stated tolerance |
+| E2 | text: `text-flow` and `text-native` shape and measure; glyphs go through a repo-owned atlas | text vectors match; the IME vocabulary of §5.2 passes on the fake |
+| E3 | input, focus and actions: key contexts and focus handles over `window-cadence-input` and `native-event-core` | focus-order and keyboard vectors match the GPUI adapter |
+| E4 | drawing on the GPU: the scene goes to an existing paint VM (Metal on macOS first, Vulkan on Linux) | the pixel vectors match `raster3d-soft` within a stated tolerance; frame-time cost recorded (§12) |
+| E5 | windows: `window-appkit`, `window-win32` and a Linux window | the GPUI adapter is no longer linked on that platform |
+
+GPUI is retired platform by platform, at E5 on each, and only when the
+shared vectors and the escape rate (§10) on that platform are no worse than
+with GPUI. Until then the GPUI adapter stays, so nothing ever depends on a
+half-built engine.
+
+**Dependencies go down, not up.** Each stage removes part of GPUI's 583
+packages from the apps that use our kit. The paint VMs are not all free of
+third-party crates today: `paint-vm-wgpu` depends on `wgpu`. Brick R1
+measures which drawing paths are dependency-free and prefers those, in line
+with the repository's rule to shrink dependencies.
+
 ## 9. Shared vectors and fake-versus-real conformance
 
 ### 9.1 One corpus
@@ -1179,6 +1271,13 @@ pilot. Bricks named G are GPUI's.
 | 13 | **Pilot report**: bugs found per tier, time per tier, what each fake missed, and a revised §10.3 | S | 10–12 | §5.5, §10.3 and §15 are revised from the results |
 | G6 | **GPUI tier C on Linux with a software renderer** (§8.5) | S | G5 | it runs in the scheduled build, or the reason it cannot is recorded and the macOS leg stays the only one |
 | G7 | **GPUI `HostInput`**: a text field in the adapter over GPUI's input handler, with the IME vectors | M | G4 | the composition vectors pass on the fake and on a real window; the adapter's size allowance is recorded |
+| R1 | **Engine inventory**: for each crate in §8.7's table, what it covers, its third-party dependencies, and its gaps against the `Kit`; confirm GPUI's ideas from its source | S | G1 | a table checked into §8.7, and a dependency count per drawing path |
+| R1b | **Bring each crate up to the bar before first use** (§8.7): one brick per crate, starting with `layout-ir`, `layout-flexbox`, `layout-to-paint`, `paint-instructions` and `raster3d-soft` | S each | R1 | the crate meets each item of §8.7's list, with a negative control for its fuzz target and its fault plan |
+| R2 | **Stage E1**: `mosaic-kit-native` lays out and paints the four pilot primitives headless | M | R1b, G4 | layout vectors match the GPUI adapter's geometry |
+| R3 | **Stage E2**: text through `text-flow` and a repo-owned glyph atlas | M | R2 | text vectors match |
+| R4 | **Stage E3**: actions, key contexts and focus handles | M | R2 | focus and keyboard vectors match |
+| R5 | **Stage E4 on macOS**: the scene drawn through the Metal paint VM | M | R3, R4 | pixel vectors match the software rasterizer; cost recorded |
+| R6 | **Stage E5 on macOS**: our window; GPUI unlinked on macOS | M | R5 | escape rate on macOS no worse than with GPUI |
 | 14 | **Remaining host contracts**: documents, scheduler, runtime library, lifecycle, navigation, environment | M | 5 | each has a Rust fake with its fault plan and at least one vector per fault |
 | 15 | **Swift host off the Objective-C runtime**: the host template uses the ports and no `@objc` or `NSDictionary` | M | 14 | the Swift effect driver, now macOS-only, runs on Linux |
 | 16 | **Kotlin leg**: kit, fake and Android profile; back handling added to the generated app because the back vector demands it | M | 13, O3 | the "dialog closes on back" vector passes in tiers A and B and on the emulator |
@@ -1266,6 +1365,7 @@ depends on what it builds. But the 80% question is answered only by iOS.
 | O13 | **Does GPUI replace a desktop backend, such as Qt?** | (a) no: GPUI is added beside the others; (b) GPUI replaces Qt on Linux; (c) decide after parity is measured | **(c), starting from (a)**. GPUI has no stock text field and accessibility of unknown depth (§8.3), and Qt has the best record in §10.3. Revisit when GPUI passes every vector Qt passes and its accessibility is measured. |
 | O14 | **Physical devices** | (a) emulators and simulators in CI, plus a short manual checklist on hardware before a release (§11.4); (b) a device farm, hosted or owned | **(a)** now. Revisit if unreachable escapes of the "real GPU" or "real IME" kind appear in the rate. |
 | O15 | **The 80% bar itself** | (a) per platform, rolling, as §10.1; (b) one number across all platforms | **(a)**. One number would let Flutter and Qt hide iOS and Windows. |
+| O16 | **Our own engine after GPUI** (§8.7) | (a) start with the GPUI adapter as the reference, then replace it piece by piece with `mosaic-kit-native` built from the repository's own layout, paint, text and window crates, retiring GPUI per platform; (b) skip GPUI and build our engine directly; (c) keep GPUI for good | **(a)**. GPUI gives a working backend now and an oracle to test our engine against; (b) has no reference to compare with; (c) keeps 583 packages for good. Our own engine is the goal; adopt GPUI's ideas, not its code, by default; each in-repo crate the engine uses is brought up to the VER bar first (brick R1b) |
 
 ## 16. What this does not claim
 
