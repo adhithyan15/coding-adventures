@@ -193,6 +193,7 @@ build_output.txt
 /code/packages/rust/mosaic-app-bindings/CHANGELOG.md
 /code/packages/rust/mosaic-package-resolver/CHANGELOG.md
 /code/packages/rust/mosaic-package-manifest/CHANGELOG.md
+/code/packages/rust/mosaic-compile/CHANGELOG.md
 /code/packages/rust/moslayout-compiler/CHANGELOG.md
 /code/packages/rust/html-parser/CHANGELOG.md
 /code/programs/mosaic/engram-app/CHANGELOG.md
@@ -288,6 +289,8 @@ build_output.txt
 /code/packages/typescript/chief-of-staff-channel-store/CHANGELOG.md
 /code/packages/typescript/chief-of-staff-sdk/CHANGELOG.md
 /code/packages/typescript/forme-plugin-host/CHANGELOG.md
+/code/packages/rust/jit-loader-macos/CHANGELOG.md
+/code/packages/rust/twig-aot/CHANGELOG.md
 # The monorepo changelog. `CHANGELOG.d/_meta.md` at the repository root is now
 # its entry point, the same rule the repo standard already applies to packages.
 /CHANGELOG.md
