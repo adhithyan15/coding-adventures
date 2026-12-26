@@ -1,4 +1,6 @@
-use super::{SecretFileError, MAX_PATH_BYTES};
+use super::{
+    DirectoryFault, DirectoryPlace, ProtectedParentError, SecretFileError, MAX_PATH_BYTES,
+};
 use coding_adventures_zeroize::Zeroizing;
 use std::ffi::{CString, OsStr};
 use std::fs::File;
@@ -78,22 +80,63 @@ enum Place {
     File,
 }
 
-/// Can anyone but `euid` or root change this object?
+/// Can anyone but `euid` or root change this object? If so, how.
+///
+/// This one decision is the whole policy, for public material
+/// ([`open_public`]) and for protected directories ([`open_protected_parent`]).
 ///
 /// An owner can always `chmod` their own object, so a foreign owner is
 /// refused whatever the mode says. Group or other write is refused too,
 /// except on a sticky directory above the parent: there the next entry down
 /// is itself checked to be ours or root's, and sticky stops everyone else
 /// renaming or removing it.
-fn check_public(stat: &libc::stat, euid: libc::uid_t, place: Place) -> Result<(), SecretFileError> {
+///
+/// | owner        | group/other write | sticky ancestor | verdict          |
+/// |--------------|-------------------|-----------------|------------------|
+/// | someone else | any               | any             | `ForeignOwner`   |
+/// | us or root   | no                | any             | accepted         |
+/// | us or root   | yes               | yes             | accepted         |
+/// | us or root   | yes               | no              | `WritableByOthers` |
+fn fault(stat: &libc::stat, euid: libc::uid_t, place: Place) -> Option<DirectoryFault> {
     if stat.st_uid != euid && stat.st_uid != 0 {
-        return Err(SecretFileError::InsecureOwner);
+        return Some(DirectoryFault::ForeignOwner);
     }
     let sticky_ancestor = place == Place::Ancestor && stat.st_mode & libc::S_ISVTX != 0;
     if stat.st_mode & 0o022 != 0 && !sticky_ancestor {
-        return Err(SecretFileError::InsecurePermissions);
+        return Some(DirectoryFault::WritableByOthers);
     }
-    Ok(())
+    None
+}
+
+/// [`fault`], as the error the public-material loader reports.
+fn check_public(stat: &libc::stat, euid: libc::uid_t, place: Place) -> Result<(), SecretFileError> {
+    match fault(stat, euid, place) {
+        None => Ok(()),
+        Some(DirectoryFault::ForeignOwner) => Err(SecretFileError::InsecureOwner),
+        Some(DirectoryFault::WritableByOthers) => Err(SecretFileError::InsecurePermissions),
+    }
+}
+
+/// See [`super::open_protected_parent`]: the public-material walk, stopping at
+/// the parent directory and saying which directory rule failed.
+pub(super) fn open_protected_parent(
+    path: &Path,
+) -> Result<(OwnedFd, CString), ProtectedParentError> {
+    let euid = unsafe { libc::geteuid() };
+    walk_to_parent(path, |directory, place| {
+        let stat = fstat(directory.as_raw_fd())?;
+        match fault(&stat, euid, place) {
+            None => Ok(()),
+            Some(fault) => Err(ProtectedParentError::UnsafeDirectory {
+                place: match place {
+                    Place::Parent => DirectoryPlace::Parent,
+                    // The walk only ever shows directories.
+                    Place::Ancestor | Place::File => DirectoryPlace::Ancestor,
+                },
+                fault,
+            }),
+        }
+    })
 }
 
 fn fstat(descriptor: libc::c_int) -> Result<libc::stat, SecretFileError> {
@@ -197,21 +240,21 @@ fn open_parent(path: &Path) -> Result<(OwnedFd, CString), SecretFileError> {
 }
 
 /// [`open_parent`], showing every directory opened on the way (`/` first,
-/// the parent last) to `check`, which may refuse it.
-fn walk_to_parent(
+/// the parent last) to `check`, which may refuse it with its own kind of error.
+fn walk_to_parent<E: From<SecretFileError>>(
     path: &Path,
-    check: impl Fn(&OwnedFd, Place) -> Result<(), SecretFileError>,
-) -> Result<(OwnedFd, CString), SecretFileError> {
+    check: impl Fn(&OwnedFd, Place) -> Result<(), E>,
+) -> Result<(OwnedFd, CString), E> {
     if !path.is_absolute() || path.as_os_str().as_bytes().len() > MAX_PATH_BYTES {
-        return Err(SecretFileError::InvalidPath);
+        return Err(SecretFileError::InvalidPath.into());
     }
     let components: Vec<_> = path.components().collect();
     if components.len() < 2 || components[0] != Component::RootDir {
-        return Err(SecretFileError::InvalidPath);
+        return Err(SecretFileError::InvalidPath.into());
     }
     let name = match components.last() {
         Some(Component::Normal(name)) => c_string(name)?,
-        _ => return Err(SecretFileError::InvalidPath),
+        _ => return Err(SecretFileError::InvalidPath.into()),
     };
     let root = unsafe {
         libc::open(
@@ -231,7 +274,7 @@ fn walk_to_parent(
     check(&directory, place(0))?;
     for (index, component) in parents.iter().enumerate() {
         let Component::Normal(part) = component else {
-            return Err(SecretFileError::InvalidPath);
+            return Err(SecretFileError::InvalidPath.into());
         };
         let part = c_string(part)?;
         let next = unsafe {
@@ -330,6 +373,24 @@ mod tests {
                 check_public(&stat, 1000, place),
                 Err(SecretFileError::InsecureOwner)
             );
+        }
+    }
+
+    #[test]
+    fn group_or_other_write_is_tolerated_only_on_a_sticky_ancestor() {
+        // SAFETY: `stat` is plain integers, for which zero is a value.
+        let mut stat: libc::stat = unsafe { std::mem::zeroed() };
+        stat.st_uid = 1000;
+        for writable in [0o020, 0o002, 0o022] {
+            for sticky in [0, libc::S_ISVTX] {
+                stat.st_mode = libc::S_IFDIR | 0o755 | writable | sticky;
+                let refused = Some(DirectoryFault::WritableByOthers);
+                assert_eq!(fault(&stat, 1000, Place::Parent), refused);
+                assert_eq!(
+                    fault(&stat, 1000, Place::Ancestor),
+                    if sticky == 0 { refused } else { None }
+                );
+            }
         }
     }
 }

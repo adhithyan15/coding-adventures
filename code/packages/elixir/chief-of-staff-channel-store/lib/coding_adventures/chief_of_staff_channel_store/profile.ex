@@ -38,9 +38,11 @@ defmodule CodingAdventures.ChiefOfStaffChannelStore do
     because that is what the operation failed with.
 
     The channel may then still refuse appends with `pending_append`. Once
-    storage recovers, abandon the pending append explicitly. Whether the message
-    was stored may be unknown, so read `sequence` before publishing the same
-    payload again.
+    storage recovers, abandon at the reported sequence:
+    `ChannelStore.abandon_pending_at!(store, error.sequence)`. Never use the
+    unconditional `abandon_pending!/1` for this, because it can consume another
+    writer's newer reservation. Whether the message was stored may be unknown,
+    so read `sequence` before publishing the same payload again.
     """
     defexception [:code, :sequence, :cause, :release]
 
