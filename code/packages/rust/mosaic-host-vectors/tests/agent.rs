@@ -149,11 +149,7 @@ fn run_with(vector: &Vector, mode: DriveMode, change: impl FnOnce(&mut FakeDrive
     let clock = FakeClock::default();
     let mut driver = FakeDriver::new(mode, faithful(vector, mode), &clock);
     change(&mut driver);
-    let mut drivers = Drivers::default();
-    match mode {
-        DriveMode::Input => drivers.input = Some(&mut driver),
-        _ => drivers.agent = Some(&mut driver),
-    }
+    let drivers = slot(&mut driver);
     let report = run(
         vector,
         Profile::WebDesktop,
@@ -166,6 +162,20 @@ fn run_with(vector: &Vector, mode: DriveMode, change: impl FnOnce(&mut FakeDrive
         _ => report.agent,
     }
     .expect("the vector asks for this mode")
+}
+
+/// `driver` in the slot of its mode.
+fn slot(driver: &mut FakeDriver) -> Drivers<'_> {
+    match driver.mode {
+        DriveMode::Input => Drivers {
+            input: Some(driver),
+            ..Drivers::default()
+        },
+        _ => Drivers {
+            agent: Some(driver),
+            ..Drivers::default()
+        },
+    }
 }
 
 /// The runner compares how every step ended, pending or not, and compares a
@@ -212,8 +222,7 @@ fn outcomes_and_snapshots_are_compared() {
         observation.outcomes = outcomes;
         let mut driver = FakeDriver::new(DriveMode::Agent, observation.clone(), &clock);
         driver.claim = Some(StepOutcome::Stale);
-        let mut drivers = Drivers::default();
-        drivers.agent = Some(&mut driver);
+        let drivers = slot(&mut driver);
         let limits = RunLimits::default();
         run(&vector, Profile::WebDesktop, drivers, &clock, limits).agent
     };
@@ -248,11 +257,7 @@ fn a_driver_is_not_told_the_expected_outcome() {
     for mode in [DriveMode::Input, DriveMode::Agent] {
         let clock = FakeClock::default();
         let mut driver = FakeDriver::new(mode, faithful(&vector, mode), &clock);
-        let mut drivers = Drivers::default();
-        match mode {
-            DriveMode::Input => drivers.input = Some(&mut driver),
-            _ => drivers.agent = Some(&mut driver),
-        }
+        let drivers = slot(&mut driver);
         let limits = RunLimits::default();
         run(&vector, Profile::WebDesktop, drivers, &clock, limits);
         assert_eq!(driver.performed.len(), vector.steps.len());
