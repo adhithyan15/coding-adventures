@@ -4600,3 +4600,69 @@ actually 6 implementations sharing one JSON spec.
 
 Each implementation follows the workflow: JSON spec → tests → implementation →
 changelog → README → commit.
+
+---
+
+## Safety contract for the tools that change files (#23066)
+
+`cp`, `mv`, `chmod`, `chown` and `split` can destroy data or move authority.
+This section is the contract an implementation must meet before it runs them.
+It applies to the TypeScript package first; the other languages do not claim it.
+
+### Common rules
+
+| Threat | Rule |
+|---|---|
+| Path traversal (CWE-22) | A name the tool *derives* (a directory entry, a source's last segment, a `split` suffix) is one path component: no `/`, not `..`. Operands are never normalised as text (`link/../x` must mean what the kernel says it means). |
+| Link following (CWE-59) | No traversal follows a symbolic link. A file is never written *through* a symbolic link. |
+| TOCTOU (CWE-367) | A directory is opened once and held; entries are reached relative to the held handle. The object is opened (or pinned) first, then inspected, then changed through the same handle. A destination is truncated only after the opened file is known not to be the source. |
+| Argument injection (CWE-88) | No tool here starts a program. Operands after `--` are data. A mode, owner or count is matched whole against its grammar; partial numbers (`12abc`) are errors. |
+| Permissions and ownership | New files are private until complete, then get the source's permission bits less the umask. Set-id bits are never copied unless the ownership was preserved too. |
+| Ignored options | An option the tool does not implement is refused (exit 2) before anything is touched. |
+| Unsupported platform | The handle-relative operations need Linux (`/proc/self/fd`). Elsewhere the five tools refuse (exit 2) after answering `--help` and `--version`. |
+
+The filesystem is an injected capability. The cores receive a small
+`SafeFs`/`Dir` contract; only one adapter module imports the host's `fs`.
+
+### Per tool
+
+**cp.** Source and destination that are the same file (device and inode) are an
+error, with or without `-f`. A directory is never copied into itself, and a
+destination that contains the source is refused. No directory tree is ever
+removed: `-R` merges. `-R` copies symbolic links as links, text unchanged.
+`-f` unlinks one non-directory destination, and only when it cannot be opened.
+A file created by this run is not overwritten by a later operand. `-t`, `-T`,
+`-u`, `-n`, `-d` work. Refused: `-a`, `-i`, `-l`, `-s`, `--preserve`,
+`--no-preserve`, `-R` with `-L`. Devices, FIFOs and sockets are refused.
+
+**mv.** Never follows a source link. Same-file and into-itself moves are
+errors. `-n` does not replace a file even if it appears during the run (hard
+link then unlink; directories have only a check, and `rename` can replace
+nothing but an empty directory). Across devices the source is copied into a
+private staging directory beside the destination, renamed into place, and only
+then removed: what was copied is removed, anything added since is left, and a
+failure leaves the source intact. Refused: `-i`.
+
+**chmod.** A command-line link is followed, as GNU does; links met under `-R`
+are skipped. A symbolic mode with no `ugoa` respects the umask. An octal mode
+of four digits or fewer keeps a directory's set-id bits. Refused:
+`--reference`.
+
+**chown.** Numeric IDs only, matched whole, below 4294967295. `-R` never
+follows a link (it changes the link's own owner); without `-R`, `-h` does the
+same for a link operand. Refused: `--reference`, `-R --dereference`,
+`OWNER:` (needs the user database).
+
+**split.** An output that is the input file (by device and inode, including
+standard input redirected from it) is an error, found before anything is
+written. An output that is a symbolic link or not a regular file is refused.
+Counts and the suffix length are positive integers. `--additional-suffix`
+contains no `/`.
+
+### Out of scope
+
+Another process with write access to a directory can still rename entries
+*within* it while a tool runs; the rules above keep such races from reaching
+outside the held directories or from following links. Writing to an existing
+destination keeps its hard links, as GNU does. ACLs and extended attributes
+are not copied.
