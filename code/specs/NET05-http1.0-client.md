@@ -75,7 +75,7 @@ Step 2: tcp-client (NET01)
 
 Step 3: Write request
         TcpConnection.write_all(b"GET /hypertext/WWW/TheProject.html HTTP/1.0\r\nHost: info.cern.ch\r\nUser-Agent: Venture/0.1\r\n\r\n")
-        TcpConnection.shutdown_write() — signal we're done sending
+        TcpConnection.flush() — push the buffered request; no half-close
 
 Step 4: tcp-client + http1
         Read bounded header lines through the blank-line terminator
@@ -115,9 +115,18 @@ HTTP/1.0 is one-request-per-connection. The full lifecycle is:
 
 1. Open TCP connection
 2. Send request
-3. Call `shutdown_write()` to signal we are done sending
+3. Flush the write buffer
 4. Read the complete response
-5. Connection closes (server closes its end after responding)
+5. Connection closes (the client drops it once the response is read)
+
+The client **never half-closes**: it does not send FIN before it has read the
+response. The request is delimited by the blank line after its headers and, for
+a POST, by `Content-Length`; `Connection: close` asks the server to close
+afterwards and says nothing about the client's write half. The response is
+delimited by its status and headers: no body, `Content-Length` bytes, or
+everything up to the server's close. Servers that watch for client disconnect
+treat an early FIN as an abort and drop the response. The same rule applies to
+any later HTTP/1.x client.
 
 There is no keep-alive, no pipelining, no multiplexing. One socket, one
 request, one response, done. This simplicity is why we start with HTTP/1.0
@@ -186,6 +195,30 @@ impl HttpClient {
     /// This runs the full pipeline: parse URL → connect → send request →
     /// parse a bounded response → follow redirects if needed.
     pub fn get(&self, url: &str) -> Result<HttpResponse, HttpClientError>;
+
+    /// As `get` and `post_form`, over connections opened by `connector`.
+    pub fn get_with(&self, connector: &dyn Connector, url: &str)
+        -> Result<HttpResponse, HttpClientError>;
+    pub fn post_form_with(&self, connector: &dyn Connector, url: &str, body: &[u8])
+        -> Result<HttpResponse, HttpClientError>;
+}
+
+/// The only operations the client needs from a byte stream. There is no
+/// shutdown: a client written against this trait cannot half-close.
+pub trait Connection {
+    fn write_all(&mut self, data: &[u8]) -> Result<(), TcpError>;
+    fn flush(&mut self) -> Result<(), TcpError>;
+    fn read_until_limit(&mut self, delimiter: u8, max_bytes: usize)
+        -> Result<Vec<u8>, TcpError>;
+    fn read_exact(&mut self, n: usize) -> Result<Vec<u8>, TcpError>;
+    fn read_chunk(&mut self, max_bytes: usize) -> Result<Vec<u8>, TcpError>;
+}
+
+/// Opens one `Connection` per request. `TcpConnector` is the `tcp-client`
+/// implementation that `get` and `post_form` use.
+pub trait Connector {
+    fn connect(&self, host: &str, port: u16, options: &ConnectOptions)
+        -> Result<Box<dyn Connection>, TcpError>;
 }
 
 /// Convenience function: perform a GET with default options.
@@ -255,8 +288,8 @@ read-to-end fallback strategy.
 
 ### 6. Connection Refused
 
-Attempt to connect to a port with no listener. Verify the client returns
-`HttpClientError::Tcp`.
+Have an injected `Connector` fail the connect, and each later `Connection`
+operation in turn. Verify the client returns `HttpClientError::Tcp`.
 
 ### 7. DNS Failure
 
@@ -268,7 +301,13 @@ Attempt to connect to `"nonexistent.invalid"`. Verify the client returns
 Server sends a 1 MB body. Verify the client receives the complete body without
 truncation or corruption.
 
-### 9. Real-World Smoke Test
+### 9. No Half-Close
+
+A localhost server that treats read-EOF as a client abort closes without
+answering if it sees EOF before it has written its response. The client must
+still receive the response.
+
+### 10. Real-World Smoke Test
 
 `GET http://info.cern.ch/` — the first website ever published. Verify a 200
 response with an HTML body. This test is `#[ignore]` by default (requires
