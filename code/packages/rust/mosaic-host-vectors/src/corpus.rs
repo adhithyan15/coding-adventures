@@ -41,7 +41,7 @@ pub const HOST_BUTTON: [(&str, &str); 3] = [
 ];
 
 /// The vectors of UI96 brick 8, about what an agent may see and ask.
-pub const AGENT: [(&str, &str); 8] = [
+pub const AGENT: [(&str, &str); 9] = [
     (
         "agent_default_snapshot_withholds_remote_name",
         include_str!("../vectors/agent_default_snapshot_withholds_remote_name.json"),
@@ -70,6 +70,10 @@ pub const AGENT: [(&str, &str); 8] = [
         "agent_irreversible_needs_confirmation",
         include_str!("../vectors/agent_irreversible_needs_confirmation.json"),
     ),
+    (
+        "agent_focus_cannot_aim_a_press",
+        include_str!("../vectors/agent_focus_cannot_aim_a_press.json"),
+    ),
     ("agent_focus", include_str!("../vectors/agent_focus.json")),
 ];
 
@@ -87,6 +91,7 @@ pub const DRIVE_EXCEPTIONS: &[(&str, &str)] = &[
         "agent_flood_is_refused_by_budget",
         "a person's presses are not budgeted",
     ),
+    ("agent_focus_cannot_aim_a_press", "a person holds no grant"),
     ("agent_action_outside_the_grant", "a person holds no grant"),
     (
         "agent_irreversible_needs_confirmation",

@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "vector": "agent_focus_cannot_aim_a_press",
+  "profiles": ["all"],
+  "fixture": {
+    "component": "HostButton",
+    "props": { "label": "Save", "onClick": "onSave" }
+  },
+  "grant": { "actions": ["focus"] },
+  "drive": "agent",
+  "steps": [
+    { "act": { "role": "button", "name": "Save", "action": "focus", "outcome": "out-of-grant" } }
+  ],
+  "expect": {
+    "dispatched": [],
+    "portCalls": [],
+    "tree": [ { "present": { "role": "button", "name": "Save" } } ]
+  },
+  "realizable": true,
+  "origin": "profile"
+}

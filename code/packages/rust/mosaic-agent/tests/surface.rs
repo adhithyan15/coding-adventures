@@ -366,3 +366,48 @@ fn a_grant_that_could_not_limit_is_not_issued() {
     assert!(!least.text.allows(mosaic_semantics::Provenance::User));
     assert!(!least.text.allows(mosaic_semantics::Provenance::Remote));
 }
+
+/// Focus decides what a person's next Enter does, so it needs the authority to
+/// do that itself (security review M1).
+#[test]
+fn focus_needs_the_authority_to_activate_the_target() {
+    // The grant may focus, and may not invoke.
+    let mut spec = full();
+    spec.actions = vec![Focus];
+    spec.max_risk = RiskClass::Safe;
+    refused(spec, Focus, ActOutcome::OutOfGrant);
+    // It may name both, below the risk of the press.
+    for ceiling in [RiskClass::Safe, RiskClass::Mutating] {
+        let mut spec = full();
+        spec.max_risk = ceiling;
+        refused(spec, Focus, ActOutcome::NeedsConfirmation);
+    }
+}
+
+/// Every action that could be the activation counts, at the riskiest of them,
+/// and an element with none needs only `focus`.
+#[test]
+fn focus_is_judged_by_the_riskiest_activation() {
+    let mut host = Host::new(1, Limits::default());
+    let root = host.root();
+    let node =
+        Node::button(authored_name!("Draft")).with_declared_action(Invoke, RiskClass::Mutating);
+    let draft = host.button(root, node, "onDraft");
+    let (mut ui, _, _) = surface(host);
+    let mut spec = full();
+    spec.max_risk = RiskClass::Safe;
+    assert_eq!(
+        ui.act(&mut grant(spec.clone()), draft, Focus),
+        Ok(ActOutcome::NeedsConfirmation)
+    );
+    spec.max_risk = RiskClass::Mutating;
+    assert_eq!(
+        ui.act(&mut grant(spec.clone()), draft, Focus),
+        Ok(ActOutcome::Done)
+    );
+    spec.actions = vec![Focus];
+    assert_eq!(
+        ui.act(&mut grant(spec), draft, Focus),
+        Ok(ActOutcome::OutOfGrant)
+    );
+}
