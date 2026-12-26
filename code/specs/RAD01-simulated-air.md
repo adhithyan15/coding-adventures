@@ -88,10 +88,15 @@ depend on the Python implementation.
 
 - Air time is a `u64` count of nanoseconds from the start of the run. It only
   increases. Nothing reads a real clock.
-- Each device has its **own clock**: `local = offset + t + t * drift_ppb / 10^9`,
-  computed in `u128`, rounded down, with `drift_ppb` bounded to plus or minus
-  500,000 (500 ppm). Each device clock implements
-  [`MonoClock`](DIO01-mono-clock.md) by returning microseconds of `local`.
+- Each device has its **own clock**, piecewise linear from its last change
+  point `(t0, L0)`:
+  `local(t) = L0 + floor((t - t0) * (10^9 + drift_ppb) / 10^9)`,
+  computed in `i128`, with `drift_ppb` within plus or minus 500,000 (500 ppm).
+  A `DriftChange` or `ClockJump` first sets `L0 = local(t)` (a jump then adds a
+  non-negative amount) and `t0 = t`, so local time **never moves backwards**.
+  The first change point is `(0, offset)` with `offset >= 0`. Each device clock
+  implements [`MonoClock`](DIO01-mono-clock.md) by returning `local / 1000`
+  microseconds. Pending timers are converted again after a change.
 - Timers are set in device time. The scheduler converts to the earliest air time
   at which the device clock has reached the deadline, so a deadline is never
   early.
@@ -110,11 +115,26 @@ pub trait Actor {
 }
 ```
 
-The runner takes the earliest event, advances time, delivers it, and steps the
-affected actors in device-id order until none has more to do. A blocking trait
+The runner is given `(DeviceId, actor)` pairs: at most one actor per device,
+none for an interferer; an unknown or repeated id is refused. It takes the
+earliest event, advances time, applies it, and steps the affected actors in
+device-id order until none has more to do. A blocking trait
 wrapper over a stack is given a pump that runs this same loop, so
 `Wait::Until` means exactly what [DIO00](DIO00-fault-plan-and-device-link.md)
 says it means.
+
+**Total order.** Every event has the key `(time, round, class, tie)`. `round`
+starts at 0 for each instant; an event created at the current instant goes into
+the next round, after everything already queued. Within a round:
+
+| class | event | tie |
+|---|---|---|
+| 0 | script action | script entry index |
+| 1 | delivery or transmission end | `(sequence, copy_index, receiver id)` |
+| 2 | timer | `(device id, timer number for that device)` |
+
+So a script action at an instant takes effect before a delivery or timer at the
+same instant.
 
 Stepping that produces work without time advancing is capped (default 10,000
 rounds); past the cap the run ends with `Livelock`, which is a test failure.
@@ -155,6 +175,25 @@ receives only if **all** of these hold.
    delivered with its flipped bits only to a radio configured to accept a bad
    frame check sequence; otherwise it is dropped.
 
+**Power arithmetic** uses no floating point. A level in hundredths of a dBm is
+turned into linear power, a `u128` count of yoctowatts (`10^-24` W), with a
+committed table of `10^(k / 1000)` for `k` in 0 to 999 in fixed point, scaled by
+whole decades. Then:
+
+- the noise floor is a per-profile level, added to every sum;
+- an emitter overlapping only part of the receiver's channel contributes
+  `floor(power * overlap_kHz / emitter_width_kHz)`;
+- the sum is taken over each segment between the starts and ends of overlapping
+  emissions, with half-open intervals `[start, end)`, so back-to-back frames do
+  not collide;
+- the capture margin must hold in every segment:
+  `signal >= sum * linear(margin)`;
+- the signal-to-interference ratio in whole dB is the largest `k` with
+  `signal >= sum * linear(k)`, so no logarithm is computed. Each byte uses the
+  ratio of the segment in which it starts.
+
+Clear-channel assessment uses the same sum.
+
 Two consequences need no special code. **Hidden nodes** appear because a
 sender's clear-channel assessment uses the power at the *sender*: two radios
 that cannot hear each other can both find the channel clear and collide at a
@@ -170,7 +209,7 @@ Data, not code. v1 and the planned additions:
 | IEEE 802.15.4 O-QPSK, 2.4 GHz | 11 to 26: `2405 + 5 * (k - 11)` MHz | `(6 + n) * 32` microseconds | v1 |
 | Bluetooth LE 1M | 40 channels of 2 MHz, 2402 to 2480 MHz; advertising on 2402, 2426, 2480 | `(10 + n) * 8` microseconds, `n` = PDU payload | v1 |
 | Bluetooth LE 2M | as above | `(11 + n) * 4` microseconds | v1 |
-| Wi-Fi OFDM (802.11a/g rates), 2.4 and 5 GHz | 20 MHz; `2407 + 5 * ch` (channels 1 to 13) or `5000 + 5 * ch` MHz | 20 microseconds plus `4 * ceil((22 + 8n) / NDBPS)` | v1 |
+| Wi-Fi OFDM (802.11a/g rates), 2.4 and 5 GHz | 20 MHz; `2407 + 5 * ch` (channels 1 to 13) or `5000 + 5 * ch` MHz | 20 microseconds plus `4 * ceil((22 + 8n) / NDBPS)`; on 2.4 GHz (ERP-OFDM) plus a 6 microsecond signal extension | v1 |
 | sub-GHz long range | per region profile | the modulation's published formula | with [#23420](https://github.com/adhithyan15/coding-adventures/issues/23420) |
 | IQ samples | any | sample count over rate | with [#23405](https://github.com/adhithyan15/coding-adventures/issues/23405) |
 
@@ -209,11 +248,24 @@ Scripts may, at a time or on a trigger:
 
 All randomness comes from one `u64` run seed. There is no other source.
 
-Physical draws are **counter based**: each is a fixed mixing function
-(SplitMix64, written out in the crate with golden values) of
-`(seed, purpose, sender id, sender transmission number, receiver id, index)`.
-There is no shared stream to disturb, so adding a device, or a new purpose, does
-not change the draws of existing links.
+Physical draws are **counter based**. With all arithmetic wrapping on `u64`:
+
+```text
+mix(z):  z = z + 0x9E3779B97F4A7C15
+         z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9
+         z = (z ^ (z >> 27)) * 0x94D049BB133111EB
+         return z ^ (z >> 31)
+
+draw:    h = mix(seed)
+         for w in [purpose, sender_id, sender_tx_number, receiver_id, index]:
+             h = mix(h ^ w)          // each w is one u64; unused words are 0
+```
+
+`purpose` is a number from a fixed table that is only ever appended to. An event
+of probability `p` parts per billion happens when
+`((h as u128 * 1_000_000_000) >> 64) < p`. Golden values pin all of this. There
+is no shared stream to disturb, so adding a device, or a new purpose, does not
+change the draws of existing links.
 
 [`fault-plan`](DIO00-fault-plan-and-device-link.md)'s random mode is seeded
 per port from `(seed, "plan", device id, port)`. The crate is not a source of
@@ -238,10 +290,15 @@ The injected effects and the RAD00 catalogue they cover:
 | `FlipBits(offsets)`, `Truncate(len)`, `Replace(bytes)` | X5, X6 |
 | `Replay(trace index, after)` | X4 |
 | `ResetRadio`, `PowerCut` | X7 |
-| `FillQueue`, `NoCredits` | X8 |
-| `Silence` (never answer) | X9 |
+| `FillQueue(until)`, `NoCredits(until)` | X8 |
+| `Silence(until)` (no answer) | X9 |
 | `Inject(frame)` from an adversary radio | X10 |
-| `ClockJump` (forward only for `MonoClock`), `DriftChange`, `EntropyFail`, `StoreFail` | X12 |
+| `ClockJump` (forward only), `DriftChange` | X12 |
+| `EntropyFail(until)`, `EntropyStuck(value, until)` (same bytes repeated) | X12 |
+| `StoreFail(until)`, `StoreTorn(after n bytes)` (with a power cut), `StoreRollback(generations)` | X7, X12 |
+
+`until` is a duration, `cleared` (ends at a matching `Clear(effect)` action) or
+`forever`. It must be written; a script that omits it is refused.
 
 Key rotation (X11) is driven by the protocol under test; the script triggers it
 and may fault the exchange.
@@ -329,6 +386,7 @@ unchanged, as in NET08.
 | pending frame bytes | 64 MiB |
 | script entries | 10,000 |
 | trace records | 1,000,000, then the run fails with `TraceFull` |
+| trace bytes, encoded | 64 MiB, then the run fails with `TraceFull` |
 | events processed per run | a caller-set budget, default 10,000,000 |
 | zero-time rounds | 10,000 |
 | air time | below `2^63` ns |
@@ -362,6 +420,25 @@ A run that hits the event budget fails. It never returns a partial "pass".
 | AIR-F5 | a port asked for something its model does not cover returns `Unsupported`; it never pretends success |
 | AIR-F6 | arithmetic that would overflow is an error, not a wrap |
 
+### 12.1 Rule, test, mutant
+
+| Id | Test (passes when) | Mutant it must kill |
+|---|---|---|
+| AIR-N1 | source check finds no real clock or timer; two runs a real second apart give one trace | timestamp from the host |
+| AIR-N2 | source check finds no ambient random source; repeated processes give one trace | hash-seeded choice |
+| AIR-N3 | source check finds no thread use | delivery from a worker thread |
+| AIR-N4 | lint forbids float types and unordered maps; golden traces match across platforms | `f64` path loss |
+| AIR-N5 | crate builds without `std` and declares `[]` | writes the trace to a file itself |
+| AIR-N6 | a dependency check finds `sim-air` in no shipped target | normal (not test) dependency from a shipped crate |
+| AIR-N7 | every received byte string equals a sent one or a recorded change | unrecorded alteration |
+| AIR-N8 | each transmission has one record per radio in range | loss path without a record |
+| AIR-F1 | each bad world, profile, script and fixture is refused whole | unknown field ignored |
+| AIR-F2 | missing link entry delivers nothing | zero loss by default |
+| AIR-F3 | each limit and budget fails the run | returns success with a partial trace |
+| AIR-F4 | unfired fault and empty comparison fail | counted as pass |
+| AIR-F5 | unmodelled call returns `Unsupported` | returns success |
+| AIR-F6 | overflowing times and powers are errors | wrapping arithmetic |
+
 ## 13. API sketch
 
 ```rust
@@ -376,7 +453,8 @@ impl Air {
     pub fn wifi_full_mac(&mut self, d: DeviceId, faults: PortPlan) -> Result<FakeWifiChip, AirError>;
     pub fn phy(&mut self, d: DeviceId) -> Result<FakeRadioPhy, AirError>;
     pub fn script(&mut self, script: Script) -> Result<(), AirError>;
-    pub fn run_until(&mut self, actors: &mut [&mut dyn Actor], t: u64) -> Result<Stop, AirError>;
+    pub fn run_until(&mut self, actors: &mut [(DeviceId, &mut dyn Actor)], t: u64)
+        -> Result<Stop, AirError>;
     pub fn trace(&self) -> &[Record];
     pub fn unfired(&self) -> Vec<ScriptId>;
 }
@@ -405,6 +483,12 @@ layer.
 | AIR-P11 | a rejected operation changes nothing | limit checked after insert |
 | AIR-P12 | a script action that did not fire is reported | unfired actions forgotten |
 | AIR-P13 | every transmission is accounted for at every radio in range | a loss path with no record |
+| AIR-P14 | device local time never decreases across any sequence of `DriftChange` and `ClockJump` | clock recomputed as `offset + t + t * drift` |
+| AIR-P15 | events at one instant run in the key order of section 4.1, whatever order actors are listed in | ties broken by insertion into a hash map |
+| AIR-P16 | golden values of the draw, the dB table, partial overlap, back-to-back frames and airtime with the 2.4 GHz signal extension | words mixed in another order; closed intervals |
+| AIR-P17 | after `until` or `Clear`, the port behaves normally again; an effect without `until` is refused | effect never cleared |
+| AIR-P18 | `EntropyStuck` and a torn or rolled-back store are visible to the code under test | fake returns fresh bytes, or the newest record |
+| AIR-P19 | an actor list with an unknown or repeated device id is refused | last entry wins |
 
 - E3: each property as a seeded `check_property` test with `num_tests > 0` and
   its mutant failing. AIR-P2 uses committed golden traces.
