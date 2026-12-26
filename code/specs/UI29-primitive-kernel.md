@@ -627,15 +627,26 @@ All but the last are the builder's `--backend` names. `compose-android`
 accepts `*`, every backend; no other table does.
 
 A manifest file is at most 256 KiB (262,144 bytes). The limit is applied
-while reading: at most one byte more is ever read.
+while reading: at most one byte more is ever read. It must be a regular
+file, checked on the open handle. A named pipe with no writer can still make
+the *open* wait; that is a known gap.
 
 A table written as anything but a table is refused too (`kernel = ["1"]`),
 since its values would carry no key names to check. Error messages are at
 most 1024 bytes, however large the offending key or value is. So is an
 error's debug form. Neither carries a control, format, line-separator or
-paragraph-separator character raw (Unicode Cc, Cf, Zl, Zp; a TOML syntax
-error keeps its own newlines and tabs), and a value quoted in a message
-cannot contain a raw backtick.
+paragraph-separator character raw (Unicode Cc, Cf, Zl, Zp), and a value
+quoted in a message cannot contain a raw backtick.
+
+Every message is **one line**. A TOML syntax error is built from the reader's
+reason and position, not from its rendered text, because the reader prints
+decoded keys and a key can hold newlines: line and column, the reason with
+each newline written `; `, then the offending line, quoted and cut at 120
+characters. Runs of spaces in both are one space, since padding can wrap a
+terminal into what looks like a new line.
+
+A `backend` value echoed in a message has every non-ASCII character escaped:
+all accepted names are ASCII, so a look-alike is visible.
 
 This table is checked against the parser by a test
 (`mosaic-package-manifest`, `schema::tests`), so a new key is added here
