@@ -19,6 +19,7 @@ use alloc::boxed::Box;
 use alloc::vec::Vec;
 
 use idempotency_store::{Begin as KeyBegin, Key, Op};
+use mono_clock::{MonoClock, Ticks, Wait};
 use record_log::{
     Entry, Geometry, Log, LogError, LogLimits, LogMedium, LogSource, Position, RecordReader,
     RecordSource, RecordStore, Recovery, SnapshotSource,
@@ -31,6 +32,15 @@ use crate::record::{
 use crate::space::Packer;
 use crate::state::{note, outcome_of, read_outcome, Illegal, State, Switches};
 use crate::types::*;
+
+/// One reading of the injected clock, in the shape [`Wait::after`] takes.
+struct At(Ticks);
+
+impl MonoClock for At {
+    fn now(&self) -> Ticks {
+        self.0
+    }
+}
 
 /// The durable record of effects. See the crate documentation.
 ///
@@ -236,9 +246,11 @@ impl<S: RecordStore> Ledger<S> {
         }
     }
 
-    fn deadline_from_now(&mut self, within_secs: Option<u32>) -> Option<mono_clock::Ticks> {
+    /// When the backend's time is up. [`Wait::after`] adds a tick, so this is
+    /// never early.
+    fn deadline_from_now(&mut self, within_secs: Option<u32>) -> Option<Wait> {
         let within = core::time::Duration::from_secs(u64::from(within_secs?));
-        Some(self.time.mono().saturating_add(within))
+        Some(Wait::after(&At(self.time.mono()), within))
     }
 
     /// Whether the snapshot would still fit with one more entry.
@@ -556,7 +568,7 @@ impl<S: RecordStore> Ledger<S> {
             .state
             .entries
             .values()
-            .filter(|e| e.deadline.is_some_and(|d| mono >= d))
+            .filter(|e| e.deadline.is_some_and(|d| d.is_expired(mono)))
             .map(|e| e.rec.begin.message.clone())
             .collect();
         let mut notices = Vec::new();

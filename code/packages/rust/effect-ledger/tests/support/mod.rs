@@ -1,0 +1,98 @@
+//! Shared by the small regression tests: a ledger on a memory medium with
+//! clocks the test moves by hand.
+
+#![allow(dead_code)]
+
+use std::cell::Cell;
+use std::rc::Rc;
+
+use effect_ledger::*;
+use record_log::{Geometry, Log, LogLimits, LogMedium, MemoryMedium};
+
+pub const GEOMETRY: Geometry = Geometry {
+    segments: 19,
+    segment_bytes: 1024,
+    erased: 0xFF,
+    write_unit: 1,
+};
+
+pub const LIMITS: LogLimits = LogLimits {
+    max_record: 600,
+    reserve_segments: 9,
+};
+
+/// Clocks the test moves by hand.
+#[derive(Clone, Default)]
+pub struct Clocks {
+    pub mono: Rc<Cell<u64>>,
+    pub wall: Rc<Cell<Option<u64>>>,
+}
+
+impl TimeSource for Clocks {
+    fn mono(&mut self) -> Ticks {
+        Ticks(self.mono.get())
+    }
+    fn wall(&mut self) -> Option<WallSecs> {
+        self.wall.get().map(WallSecs)
+    }
+}
+
+pub fn config() -> LedgerConfig {
+    LedgerConfig {
+        max_entries: 4,
+        max_meta: 4,
+        max_checkpoint: 8,
+        max_attempts: 3,
+        retention: Retention {
+            max_entries: 10,
+            max_completed: 4,
+            max_age: Some(200),
+            min_age: None,
+        },
+        history: 4,
+    }
+}
+
+pub fn open<M: LogMedium>(medium: M, clocks: &Clocks) -> Ledger<Log<M>>
+where
+    M::Error: std::fmt::Debug,
+{
+    Ledger::open(medium, LIMITS, config(), Box::new(clocks.clone()))
+        .expect("opens")
+        .0
+}
+
+pub fn medium() -> MemoryMedium {
+    MemoryMedium::new(GEOMETRY)
+}
+
+pub fn key(n: u8) -> Key {
+    Key::new(&[b'k', n]).unwrap()
+}
+
+pub fn request<'a>(n: u8) -> Begin<'a> {
+    Begin {
+        message: key(n),
+        fingerprint: Fingerprint([0; 32]),
+        scope: Scope::new(&[b'a' + n]).unwrap(),
+        on_in_doubt: OnInDoubt::Block,
+        policy_rev: 1,
+        within_secs: None,
+        confirm_within: None,
+        meta: b"",
+    }
+}
+
+pub fn token(begun: Begun) -> Token {
+    match begun {
+        Begun::Token(t) => t,
+        other => panic!("expected a token, got {other:?}"),
+    }
+}
+
+pub fn confirmed() -> Ended {
+    Ended::Confirmed(Confirmation {
+        kind: ConfirmKind::Device,
+        evidence: Outcome::empty(),
+    })
+}

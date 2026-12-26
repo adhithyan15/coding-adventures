@@ -27,7 +27,7 @@ use alloc::collections::{BTreeMap, VecDeque};
 use alloc::vec::Vec;
 
 use idempotency_store::{Begin as KeyBegin, Key, Note, Op, Outcome, Retention, Table};
-use mono_clock::Ticks;
+use mono_clock::Wait;
 
 use crate::record::{state_byte, state_of, Decided, EntryRec, How, Record, Summary, MESSAGE_KEYS};
 use crate::types::{ConfirmKind, EntryState, EntryView, Scope};
@@ -70,7 +70,7 @@ impl Switches {
 #[derive(Clone, Debug)]
 pub(crate) struct Entry {
     pub rec: EntryRec,
-    pub deadline: Option<Ticks>,
+    pub deadline: Option<Wait>,
 }
 
 impl Entry {

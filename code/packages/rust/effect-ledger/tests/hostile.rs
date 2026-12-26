@@ -295,7 +295,10 @@ fn within_is_monotonic_and_renewable() {
     q.renew(&t).unwrap();
     clocks.mono.set(18_000_000);
     assert_eq!(q.maintain(), Ok(vec![]));
+    // Renewed at 9 s: ten seconds and the tick that keeps it from being early.
     clocks.mono.set(19_000_000);
+    assert_eq!(q.maintain(), Ok(vec![]));
+    clocks.mono.set(19_000_001);
     assert_eq!(
         q.maintain(),
         Ok(vec![Notice::WithinPassed(t.message.clone())])

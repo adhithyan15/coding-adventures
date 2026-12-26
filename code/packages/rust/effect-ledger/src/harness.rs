@@ -486,7 +486,10 @@ impl Model {
 
     fn run(&mut self, act: Act, between: &mut Vec<Model>) -> Result<Answer, Answer> {
         use EntryState::*;
-        let deadline = |w: Option<u8>, mono: u64| w.map(|w| mono + u64::from(w) * 1_000_000);
+        // Never early: one tick more than asked, unless nothing was asked.
+        let deadline = |w: Option<u8>, mono: u64| {
+            w.map(|w| mono + u64::from(w) * 1_000_000 + u64::from(w > 0))
+        };
         match act {
             Act::Deliver { k } => {
                 let d = match self.entries.get_mut(&k) {
