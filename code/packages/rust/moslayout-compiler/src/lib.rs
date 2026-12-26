@@ -1263,6 +1263,33 @@ fn validate_for_node(
         }
     }
 
+    // `as:` and `index:` must also differ as emitters bind them. Both become
+    // parameters of one function, so `as: note-type , index: noteType` would
+    // emit `(noteType, noteType) => …`, which is not JavaScript. Only this
+    // loop's own two names are compared: an inner loop may rebind an outer
+    // name, which shadows it.
+    let written = |wanted: &str| {
+        node.props.iter().find_map(|prop| match &prop.value {
+            LayoutPropValue::Keyword(name) if prop.name == wanted => Some(name.as_str()),
+            _ => None,
+        })
+    };
+    if let (Some(element), Some(index)) = (written("as"), written("index")) {
+        let bound = to_camel_case_first_lower(element);
+        if bound == to_camel_case_first_lower(index) {
+            errors.push(CompileError {
+                kind: ErrorKind::InvalidPrimitiveUsage,
+                message: format!(
+                    "`For` cannot take `as: {}` with `index: {}`: emitters both bind `{}`, and \
+                     the element and the index need different names (UI29 §3.1)",
+                    echo(element),
+                    echo(index),
+                    echo(&bound)
+                ),
+            });
+        }
+    }
+
     if !saw_each {
         errors.push(CompileError {
             kind: ErrorKind::InvalidPrimitiveUsage,

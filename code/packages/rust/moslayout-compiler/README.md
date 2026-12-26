@@ -91,6 +91,8 @@ println!("{}", out.part_map_json);
 - A `For` takes `each:`, `as:` and `index:` at most once each. A repeat is
   `ErrorKind::InvalidPrimitiveUsage`, reported once per prop with its count
   (UI29 §3.1, #22424).
+- A loop's `as:` and `index:` must bind different names as emitted:
+  `as: note-type , index: noteType` is refused, naming both (UI29 §3.1).
 
 ## Running tests
 

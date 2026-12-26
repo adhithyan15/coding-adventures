@@ -112,10 +112,8 @@ fn binders(layout: &LayoutDef) -> Vec<String> {
     out
 }
 
-/// What renaming binders one at a time produced for the repeated binder.
-const PINNED_REPEATED: [&str; 2] = ["row-in1", "row-in2"];
-const PINNED_REPEATED_USE: &str = r#"Expr("( rowIn1 == \"a\" )")"#;
-/// ... and for the nested rebinding: the inner `i` keeps its name.
+/// What renaming binders one at a time produced for the nested rebinding:
+/// the inner `i` keeps its name.
 const PINNED_NESTED: [&str; 3] = ["row-in1", "i-in1", "i"];
 const PINNED_NESTED_USE: &str = r#"Expr("( rowIn1 == i )")"#;
 
@@ -309,25 +307,22 @@ fn a_loop_binding_one_name_many_times_is_refused_at_once() {
     assert!(elapsed < Duration::from_secs(5), "{elapsed:?}");
 }
 
-/// One name bound as both `as:` and `index:` (the one repeat a loop may
-/// still hold): each binder takes a fresh name of its own, and the body's
-/// uses take the first one, as renaming the binders one by one did.
+/// One name bound as both `as:` and `index:` emits `(row, row) => …`, which
+/// is not JavaScript. It was the one repeat a loop could still hold; the
+/// analyzer now refuses it when the callee loads, so hygiene never sees it.
 #[test]
-fn a_repeated_binder_s_uses_take_the_first_fresh_name() {
+fn one_name_as_both_binders_is_refused_at_callee_load() {
     let _alone = TIMING
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let loops = r#"For ( each: slot: rows , as: row , index: row ) {
   Text ( content: title ) HostButton [ use ] ( label: "u" , selected: ( row == "a" ) ) }
 "#;
-    let out = resolve(loops, "row").expect("resolves");
-    assert_eq!(
-        (binders(&out), used(&out)),
-        (
-            PINNED_REPEATED.map(String::from).to_vec(),
-            PINNED_REPEATED_USE.to_string()
-        )
-    );
+    let error = resolve(loops, "row").expect_err("one name for both binders is refused");
+    let LayoutResolveError::NestedCompileError { detail, .. } = &error else {
+        panic!("{error:?}")
+    };
+    assert!(detail.contains("both bind `row`"), "{detail}");
 }
 
 /// Two binders of one loop are renamed in one walk. A nested loop that

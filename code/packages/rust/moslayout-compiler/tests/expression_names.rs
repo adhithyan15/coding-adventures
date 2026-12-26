@@ -388,3 +388,46 @@ fn hostile_sizes_stay_bounded() {
         assert!(errors.iter().all(|e| e.message.len() < 2_000));
     }
 }
+
+/// `as:` and `index:` become two parameters of one emitted function, so they
+/// must differ as bound, not only as written: `(noteType, noteType) => …` is
+/// a JavaScript syntax error at the consumer's build (UI29 §3.1).
+#[test]
+fn as_and_index_must_bind_different_names() {
+    for (element, index, bound) in [
+        ("note-type", "noteType", "noteType"),
+        ("noteType", "note-type", "noteType"),
+        ("row", "row", "row"),
+        ("row", "Row", "row"),
+        ("a-b", "aB", "aB"),
+    ] {
+        let body = format!("For ( each: slot: rows , as: {element} , index: {index} ) {{ Box }}");
+        let error = one_error(top(&body), &body);
+        assert_eq!(error.kind, ErrorKind::InvalidPrimitiveUsage, "{body}");
+        for part in [
+            format!("`as: {element}`"),
+            format!("`index: {index}`"),
+            format!("both bind `{bound}`"),
+        ] {
+            assert!(error.message.contains(&part), "{body}: {}", error.message);
+        }
+        // The rule is about the loop itself, so it needs no interface.
+        let source = format!("layout Card {{ Column [ card ] {{ {body} }} }}");
+        assert!(compile(&source, None).is_err(), "{body}");
+    }
+}
+
+/// Negative control: names that stay distinct once bound are accepted, and so
+/// is an inner loop that binds what the outer loop holds (it shadows).
+#[test]
+fn distinct_bound_names_and_shadowing_are_accepted() {
+    for body in [
+        "For ( each: slot: rows , as: note-type , index: note-type-index ) { Box }",
+        "For ( each: slot: rows , as: a-b , index: ab ) { Box }",
+        "For ( each: slot: rows , as: row , index: roW ) { Box }",
+        "For ( each: slot: rows , as: row , index: i ) { \
+         For ( each: ( row ) , as: i , index: row ) { Box } }",
+    ] {
+        assert_eq!(top(body), Ok(()), "{body}");
+    }
+}
