@@ -1342,13 +1342,18 @@ above leaves open, made narrowly:
 **Narrowing `drive`.** A committed vector with `drive` other than `both` needs
 a written reason in the crate's exception table, checked by the crate's tests.
 
-**Names.** A target's or node's name has no control, format or bidirectional
-character and at least one visible one. The zero-width joiner and non-joiner
-are allowed only between two visible characters (a combining mark or variation
-selector counting as part of the one before it), because Persian and Indic
-words and joined emoji need them. The semantic tree (brick 6) has its own rule,
-which also allows the joiners; the two converge fully when the vectors crate
-adopts `mosaic-semantics`' `Name` in brick 7.
+**Names.** Since brick 7 a target's or node's name is checked by the semantic
+tree's own rule (`mosaic_semantics::check_name`), so the two crates cannot
+diverge. Compared with brick 1's copy, the rule now also allows a word to
+**end** in a zero-width joiner or non-joiner (Malayalam and Bengali words do),
+and additionally refuses leading, trailing and doubled spaces, private-use
+characters, more than eight combining marks in a row and the other cases listed
+in that crate's README.
+
+**Transcript (brick 7).** `expect.transcript` is an optional list of strings,
+the reader transcript of section 5.7, compared exactly and in order. It counts
+as a positive expectation when it is not empty. It is additive, so `schema`
+stays `1`.
 
 **The actor is not yet evidence.** In brick 1 the driver reports the actor, so
 checking it detects a mis-wired or mislabelled driver and nothing more. In
@@ -1874,6 +1879,29 @@ A are accessibility and agent work beyond the pilot.
 | 26 | **Widen primitives** leaf to root, one per brick, each with its semantics table and vectors on every leg that exists | S each | 17 | per primitive: fake and real agree, both ways |
 | 27 | **Retire the service locators**: `NSClassFromString`, the static `stateDirectory`, the two environment variables in production | S each | 18, 19 | a scan finds none in generated output; the old path fails to compile |
 | 28 | **The publish gate** (§12.5), as a package-local step, first for `mosaic-semantics` | S | 6 | a seeded gap in the weakness matrix, the fault plan, the accessibility report or the agent-parity report each stops the publish step |
+
+**As built in brick 7.** Where this spec left a choice, or the code diverges:
+
+| Point | Choice |
+|---|---|
+| Crates | `mosaic-kit` (the contract generated code links: `Kit`, `Button`, `EventName`, `DispatchSink`, the host-text helper), `mosaic-kit-fake` (the recording kit and the input driver, test-only, so a shipped app never links it) and `mosaic-a11y-check` (the checker and the reader transcript; depends on the tree only) |
+| `Kit` shape | `trait Kit { type Node; fn button(&self, button: Button) -> Self::Node; }`. A `Button` cannot be built without a `Name`. Events carry no payload. Containers are not yet primitives: the recording kit wraps mounted buttons in one unnamed group |
+| Recording kit collaborators | a `RecordClock` and a `DispatchSink`, both injected. The clock is read before anything happens, so a clock fault means nothing is dispatched. A sink failure is recorded, returned and never retried. A full record log refuses the operation: no record, no action |
+| A person's press | on a disabled or hidden button it dispatches nothing and is not an error. A press does not move keyboard focus |
+| Focus order | tree order, skipping hidden subtrees and disabled elements (UI81). The kit computes the order it walks; the checker computes the expected order itself and compares, so it is not checking the kit against itself |
+| Checker v0 | named (also a label that is gone); role and actions agree (`invoke` only on a button or link, and every button and link offers it); every operable, enabled element offers `focus`; the observed focus order equals the expected one |
+| Reader transcript | one line per spoken element in reading order: name, role words, then states, for example `Save, button, dimmed`. Unnamed containers are silent, hidden subtrees are skipped, and values are not read yet |
+| Vectors | the three `HostButton` vectors pass in `input` mode. The `agent` mode is `NotLive(NoDriver)` until brick 8, so **no `HostButton` vector passes overall yet** |
+| Host text | `mosaic_kit::name_from_host` removes soft hyphen, LRM, RLM, ZWSP, MVS and tag characters, turns each run of white space into one space, trims, and then applies the name rule. It returns a typed error rather than invent a name |
+| Bundled catalogs | **still owed.** The kit loads no catalog. Until it does, a catalog string enters as `Remote`, which agents do not read by default |
+
+**Owed by brick 8**, found while building brick 7:
+
+| Owed | Why |
+|---|---|
+| How an agent finds a slot-named element | a slot name is `user` or `remote` text, which the default grant withholds. A vector targets by role and name, so the agent driver needs a grant that reads that text, or another way to address the element |
+| A refused agent action in a vector | section 5.7 gives `Refused(disabled)` to an agent, while a person's press on a disabled button simply does nothing. The agent driver must report that refusal in a way the runner can compare with the input run, or the format needs an expected outcome |
+| The dispatch path | the recording kit's `press` is the person's path. The surface needs its own, which refuses a `Dangling` name and a disabled element, stamps the actor from the grant and writes the audit record. The vector actor must then come from that record |
 
 ### 15.1 The pilot: one button, on our own engine and then on iOS
 
