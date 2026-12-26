@@ -176,15 +176,58 @@ ahead of everything else.
 
 ## 5. Interactivity IR v2
 
-v2 is a superset of v1. A v1 document MUST keep its bytes and meaning. A v2
-document declares `"version": 2`. All FM05 §2 rules still apply: closed unions,
-unknown fields rejected, frozen validated snapshots, canonical serialization.
+v2 extends v1. A v1 document MUST keep its bytes and meaning. A v2 document
+declares `"version": 2`; it is not a strict superset, because v2 forbids state
+persistence (§5.3). All FM05 §2 rules still apply: closed unions, unknown fields
+rejected, frozen validated snapshots, canonical serialization.
 
 The **first-milestone subset** is: `region`, the `text` control, `event-value`,
 `derived`, and the surface nodes `text`, `control`, `repeat`, `when` and
 `drawing`, plus the v1 state, predicates, `input` trigger and `set-state`
 effect. A validator MUST reject everything else in a v2 document until the slice
-that adds it.
+that adds it; in particular `bindings` and `islands` MUST be empty in milestone 1.
+
+### 5.0 Document shape and module binding
+
+```ts
+interface InteractivityDocumentV2 {
+  readonly kind: "Interactivity";
+  readonly version: 2;
+  readonly state: readonly StateDeclaration[];        // FM05 §5, persist: "none"
+  readonly bindings: readonly Binding[];
+  readonly handlers: readonly Handler[];
+  readonly islands: readonly IslandDeclaration[];
+  readonly derived: readonly DerivedDeclaration[];    // §5.3
+  readonly surfaces: readonly Surface[];              // §5.4
+}
+```
+
+There is one such document per route. **The module manifest is not in the
+document.** It lives in product configuration:
+
+```ts
+interface ModuleManifestEntry {
+  readonly name: string;      // FM05 §4 identifier grammar
+  readonly artifact: ...;     // the exact bytes, as FM05 §9 binds island assets
+  readonly sha256: string;    // the checked-in digest (§10.3, SEC-3)
+}
+```
+
+The following MUST hold, and the build MUST fail otherwise:
+
+- `call.module` is a **name only**, in the FM05 §4 grammar. Only the product
+  configuration maps a name to exact bytes and a SHA-256.
+- Interactivity IR and content MUST NOT carry a path, URL, digest or bytes.
+- No manifest entry is unknown (a referenced name with no entry), duplicate
+  (two entries with one name) or unused (an entry no document references).
+- State names, derived names, handler IDs and control IDs are unique within a
+  document.
+- A region has at most one surface. Duplicate region IDs in a content document,
+  or a surface whose region does not exist, are errors. A region without a
+  surface renders its children.
+
+**Test:** one hostile document or configuration per bullet, each failing the
+build with a distinct error.
 
 ### 5.1 Regions
 
@@ -202,6 +245,12 @@ interface RegionNode {
 The authored children are the fallback **only for a backend that cannot
 evaluate the surface**. A build that can evaluate it MUST always replace the
 children with its own result; no judgement about which is "better" is made.
+
+For a surface route, any load, validation or evaluation failure, or `ok: false`
+at the initial state, MUST fail the build. The fallback is used only by backends
+**declared** unable to evaluate, never as error recovery. **Test:** each failure
+kind fails the build and writes no page.
+
 A renderer that does not know the surface MUST render the children, and one that
 does not know the node MUST fail loudly, never skip it. Other language
 implementations add the node when a consumer needs it.
@@ -250,17 +299,24 @@ or `["message"]`. Derived values MUST NOT depend on other derived values.
 
 **Ordering.** Every evaluation gets a sequence number, numbered as UI38 §4.1
 numbers events. UI38 applies events serially and does not discard any; FM10 adds
-that for derived results **the latest sequence wins**: a result older than one
-already applied is dropped, and keystrokes that arrive while a call is in flight
-are coalesced into one following call.
+**latest-wins** for derived results. A result MUST be applied only if its
+sequence is the newest issued, and keystrokes that arrive while a call is in
+flight are coalesced into one following call. After any burst, the displayed
+result MUST match the latest state. **Test:** a fake compute port that completes
+out of order, and a burst of keystrokes; the final display equals the evaluation
+of the final state.
 
-**Limits on dynamic data are run-time checks.** A validator sees the surface, not
-what the model will return. Both evaluators MUST check, on every evaluation, the
-item count against `repeat.max` and the total expanded node count, and MUST show
-the reader that a list was truncated.
+**Limits on dynamic data are run-time checks** (§5.6). A validator sees the
+surface, not what the model will return. Both evaluators MUST check them on
+every evaluation and MUST show the reader that a list was truncated.
 
-A state that feeds a derived value, or is bound to a control, MUST have
-`persist: "none"`.
+**No persistence.** In v2 every state MUST be `persist: "none"`. The evaluator's
+`snapshot()` MUST return `None` and `restore()` MUST refuse. This counters
+Mosaic's default, in which generated applications persist the runtime snapshot
+after every dispatch (UI38 §7; `mosaic-app-bindings` README). Demos therefore
+are not evidence for UI38's persistence bar. **Test:** the validator rejects any
+other `persist`; in the native application, type a marker, quit, and assert that
+no file the application can write contains it.
 
 ### 5.4 Surfaces
 
@@ -278,7 +334,9 @@ type SurfaceNode =
 
 A surface's children stack vertically. A handler may target a control by its ID.
 Every control MUST have a visible label. `repeat.max` is at most 1,000 in v1.
-There is no markup, selector, style string or URL in a surface.
+There is no markup, selector, style string or URL in a surface. A demo input MUST
+be rendered with `autocomplete="off"`, so the browser does not keep what the
+reader typed. **Test:** the built page's inputs carry it.
 
 Later slices add `group` (`role: "stack" | "row" | "grid" | "table" | "list"`),
 `variant` (a named visual state), and the `select`, `range`, `textarea` and
@@ -292,6 +350,27 @@ cannot express. The nib slice adds one effect,
 be reachable from a `timer` or `visible` trigger, so that computation advances
 only when the reader acts. The simulator becomes `simulate({hex, steps})`, a
 replay from reset bounded at 10,000 steps.
+
+### 5.6 Numeric limits
+
+Product caps for v1. A document or configuration may set lower values, never
+higher. Each MUST be enforced, and **tested** at the limit and one past it.
+
+| Quantity | Limit | Checked |
+|---|---:|---|
+| Total expanded surface nodes per evaluation | 5,000 | run time |
+| `repeat.max`, one level | 1,000 | validator |
+| Product of `max` across nested `repeat`s | 5,000 | validator |
+| Surface depth | 8 | validator |
+| Surfaces per document | 8 | validator |
+| Controls per document | 16 | validator |
+| `derived` per document, and manifest entries | 8 | validator, build |
+| `maxBytes` ceiling for a control | 4,096 | validator |
+| Model input, encoded JSON | 65,536 bytes | host, before the call |
+| Model output | 262,144 bytes | host, after the call |
+| Output JSON depth, and nodes | 16, 20,000 | host parse |
+| Web compute deadline | 1,000 ms | web evaluator |
+| Scene instructions, nesting | 2,000, 8 | scene validator (§7) |
 
 ## 6. The compute contract
 
@@ -307,13 +386,49 @@ That module, bound by digest, is **the reviewed artifact**. The build, the web
 and the native application all run those same bytes. There is no TypeScript copy
 of the logic: a single implementation is the point.
 
-The ABI is deliberately tiny. The module exports `memory`, a function that
-returns a fixed input buffer, and `model(input_length)` returning the location
-and length of the output. Input and output are JSON:
+The ABI is deliberately tiny. The module exports exactly this set:
+
+| Export | Meaning |
+|---|---|
+| `memory` | the one linear memory |
+| `input_buffer() -> i32` | start of a fixed input buffer |
+| `input_capacity() -> i32` | its size |
+| `model(length: i32) -> i64` | output pointer (low 32 bits) and length (high 32 bits) |
+
+Input and output are JSON:
 
 ```text
 { "ok": true, "value": Json } | { "ok": false, "code": string, "message": string }
 ```
+
+**Module validation.** Every loader (build, web, native) MUST reject a module
+with any of:
+
+- any import;
+- a start section;
+- more than one memory;
+- a shared or 64-bit memory;
+- a missing memory maximum, or one above 256 pages (16 MiB);
+- exports other than the ABI set.
+
+The native host instantiates with no host interface, and no WASI host is ever
+wired. **Test:** one hostile module per bullet, rejected by all three loaders.
+`rustc` may export linker globals by default; M1.1 configures the link so that
+only the ABI set is exported, and records how.
+
+**Host checks.** Before reading anything, the host MUST check:
+
+- the input length against the buffer's capacity (and that the buffer lies in
+  memory);
+- that output pointer plus length, computed with overflow checking, lies within
+  current memory;
+- that the output is at most 262,144 bytes;
+- that it is valid UTF-8;
+- a depth- and node-bounded parse (§5.6), then the envelope shape.
+
+Each call uses a **fresh instance**. After a trap, a deadline or a failed check,
+the instance and its worker are discarded. **Test:** a hostile module for each
+case above, and a test that no state survives from one call to the next.
 
 **Rules for a demo crate**, each MUST:
 
@@ -363,6 +478,12 @@ same vectors and the hardening list in §10.3 (SEC-2).
 Engine fuel in `wasm-execution` (which has none today) comes later as defence in
 depth, not as the bound.
 
+On the web, compute MUST run in a worker with the §5.6 deadline. `MosaicApp` is
+serial, so the native evaluator MUST run compute off the UI thread with
+latest-wins. If it cannot (UI38's contract has no channel by which the engine
+delivers a background result, and whether UI47's can serve is unverified), it
+runs the call in line, records `fuel-unmetered`, and relies on the step caps.
+
 ### 6.3 Vectors and traces
 
 A demo crate MUST ship canonical vectors (input bytes, expected output bytes),
@@ -375,16 +496,32 @@ state, derived results and rendered surface.
 A drawing is a `PaintScene` (P2D00) returned by the model. No second vector
 format is introduced and no demo touches a canvas.
 
-**Scene profile v0** MUST be a closed subset with a canonical JSON form:
+**Scene profile v0** MUST be a closed subset with a canonical JSON form. These
+are all the permitted fields; every one is required unless marked, and any other
+field or `kind` (`path`, `ellipse`, `clip`, `line`, `image`, layers, filters,
+gradients, `id`, `metadata`) MUST be rejected.
 
-- instructions: `rect`, `text`, `group` (translation only). `path`, `ellipse`,
-  `clip`, `line`, `image`, layers, filters and gradients are rejected;
-- coordinates and sizes: integers within 0 to 100,000;
-- colours: `^#[0-9a-f]{6}([0-9a-f]{2})?$`, or the two roles `foreground` and
-  `background`, which the backend resolves from the theme so dark mode works;
-- fonts: `font_ref` is `role:body` or `role:code`, nothing else;
-- text: bounded length, no control characters;
-- at most **2,000 instructions** per evaluation, nesting at most 8.
+| Object | Fields |
+|---|---|
+| scene | `width`, `height`, `background`, `instructions` |
+| `rect` | `kind`, `x`, `y`, `width`, `height`, `fill` |
+| `text` | `kind`, `x`, `y`, `text`, `font_ref`, `font_size`, `fill` |
+| `group` | `kind`, `children`, `transform` (optional, exactly `[1,0,0,1,tx,ty]`) |
+
+| Value | Bound |
+|---|---|
+| `width`, `height`, `x`, `y` | integer, 0 to 100,000 |
+| `tx`, `ty` | integer, -100,000 to 100,000; every translated position stays within 0 to 100,000 |
+| `font_size` | integer, 1 to 256 |
+| `text` | 1 to 256 UTF-8 bytes, no control characters or unpaired surrogates |
+| `background`, `fill` | `^#[0-9a-f]{6}([0-9a-f]{2})?$`, or `foreground` or `background` |
+| `font_ref` | `role:body` or `role:code` |
+| instructions | at most 2,000, counting nested ones; nesting at most 8 |
+
+The two colour roles are resolved by the backend from the theme, so dark mode
+works. Each evaluator MUST validate the scene **before any backend** sees it
+(SVG, ASCII or native leaf). **Test:** each unknown field and out-of-bound value
+is rejected with a fake backend that records zero calls.
 
 `drawing.description` is required and MUST carry the same information (for the
 barcode, the encoded text and symbol widths), because a scene has no
@@ -404,17 +541,45 @@ The `code39` model emits rectangles only; human-readable text is surface text.
 
 ### 8.1 Web
 
-**Build time.** The build instantiates the module with an empty import object,
-evaluates the initial state, and writes semantic HTML and inline SVG into the
-region, replacing the authored children. Controls that need script are rendered
-disabled with a visible note.
+**Build time.** The build validates and instantiates the module (§6.1) with an
+empty import object, evaluates the initial state, and writes semantic HTML and
+inline SVG into the region, replacing the authored children. Controls that need
+script are rendered disabled with a visible note.
+
+Model output, initial state, labels and `description` MUST be escaped for their
+HTML or SVG context at build time. Embedded IR JSON MUST be escaped so that it
+cannot close its element. **Test:** `</title><script>`, both quote characters and
+`</script>` in each of those inputs appear only as text.
 
 **Run time.** A small TypeScript evaluator, shipped only on pages with surfaces,
 attaches to that HTML. Its DOM, module loader and worker, digest function and
 timers are **narrow injected ports**; one entry file wires the browser ones. It
 writes with `textContent` and DOM construction, never markup strings built from
-state, and never `eval`. Compute runs off the document thread so a deadline can
-terminate it.
+state, and never `eval`.
+
+**Loader.** It MUST:
+
+- hash and instantiate the **same `ArrayBuffer`**;
+- if hashing is unavailable or fails, not instantiate: keep the static page and
+  show a note;
+- use a digest allowlist compiled into the shipped script, never one read from
+  the DOM or the URL.
+
+After a run-time failure the evaluator MUST NOT leave an older derived result
+looking current: it marks or removes it and shows a note. **Test:** fakes for
+each case, including a buffer mutated by the fake after hashing.
+
+**Policy and exfiltration.** Surface routes MUST use
+`script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'`,
+and never `unsafe-eval` or `unsafe-inline`. The evaluator and worker MUST make no
+request except GETs for allowlisted same-origin assets. Reader input MUST NOT
+enter a URL, request, log or storage. If the worker cannot be shown to be
+governed by this policy, the slice **fails** unless the owner explicitly accepts
+it. A static host that cannot set response headers delivers CSP only by
+`<meta>`, which may not govern a worker loaded from a URL, so this is a real
+risk for M1.5. **Test:** in a real browser, a network attempt from inside the
+worker is refused; type a marker and assert it appears in no request, URL, log
+or storage.
 
 The web does not use `mosaic-emit-html` or `-webcomponent` in v1; the surface is
 rendered by Forme's own renderer.
@@ -450,8 +615,10 @@ degradation, and the prose route is re-planned with the owner. This is the one
 case where the strict profile omits content with a record instead of failing.
 There is no paint-rendered prose fallback, and no new paint renderer.
 
-A **webview** is allowed only as a labelled interim preview. It keeps a browser
-engine and is never native proof.
+A **webview** is allowed only as a labelled interim preview. It MUST have no host
+bridge, no IPC, no network and no packaging. It keeps a browser engine, is never
+native proof, and cannot satisfy M1.7. **Test:** the preview's configuration
+grants none of the four.
 
 ### 8.3 Style
 
@@ -502,32 +669,36 @@ output by a gate that fails closed.
 |---|---:|---:|
 | Evaluator and loader | — | 10 KB |
 | `code39` model module | — | 40 KB (the §6.1 gate) |
-| `code39/` page total | ~201 KB | 50 KB |
+| `code39/` page total | ~201 KB | 60 KB |
 | `crypto/`, `nib-web/` | ~187 KB, ~168 KB | set by their slices |
 
-These are targets, set before any measurement of new code. No page without a
+The page total leaves 10 KB beyond the two parts for page scripts and measurement
+slack. These are targets, set before any measurement of new code. No page without a
 surface may gain any JavaScript.
 
 ### 10.3 Security requirements
 
 Each is a MUST with a test that fails when the control is removed (rules 17–19).
+"Where" names the slice whose tests must exist (§11).
 
-| ID | Requirement | Test |
-|---|---|---|
-| SEC-1 | Build-time compute MUST run only as the import-free WASM, or inside the FM02 sandbox; never with the build's filesystem, network or deploy authority. | A module with an import, and a build step that loads the model any other way, are both rejected. |
-| SEC-2 | Natively linked compute is **not in v1**. If ever allowed it MUST use `forbid(unsafe_code)`, no build scripts or proc macros, an audited dependency closure, and panic containment. | v1: the native manifest links no demo crate. Later: a negative control crate with `unsafe` or a build script is rejected. |
-| SEC-3 | The digest MUST NOT be circular: the build uses the pinned toolchain (`rust = 1.100.0`), is reproducible, and CI compares it with a checked-in digest; if it cannot be made reproducible, the artifact is committed and reviewed. Web and native MUST verify the bytes before instantiating. | A one-byte change fails CI and both loaders. |
-| SEC-4 | `'wasm-unsafe-eval'` is a per-route CSP widening that MUST be granted explicitly. The build MUST validate that the import section is empty. | A route without the grant ships no module; pages without surfaces keep the strict policy; a module with an import fails the build. |
-| SEC-5 | A module MUST declare a maximum linear memory; one without is rejected. | Such a module fails validation in build and native. |
-| SEC-6 | The web evaluator's DOM, loader or worker, and timers MUST be narrow injected ports, and the loader MUST load only allowlisted digests. | Unit tests with fakes; an unlisted URL or digest is refused. |
-| SEC-7 | Demos MUST declare no snapshot or storage effect. Clipboard, when added, is write-text only. | The generated native manifest contains nothing beyond what §8.2 needs; an added storage effect fails the check. |
-| SEC-8 | State that feeds a derived value MUST NOT be persisted in v2. | The validator rejects `persist: "session"` or `"local"` on it. |
-| SEC-9 | Scene colours, fonts and text MUST match the closed grammar of §7 before reaching SVG, with the instruction cap and coalescing enforced. | Hostile strings, a 2,001st instruction and a burst of keystrokes are each tested. |
+| ID | Requirement | Test | Where |
+|---|---|---|---|
+| SEC-1 | Build-time compute MUST run only as the import-free WASM, never with the build's filesystem, network or deploy authority. The `wasm32` build closure of a demo crate MUST contain only in-repository crates, with no build scripts or proc macros, built with `--locked`, in a job with no secrets, deploy credentials or write token. The site build and deploy consume the verified bytes and do not compile them. | A negative-control crate with a `build.rs` is rejected; so are a proc macro and an outside crate. A workflow check asserts the compile job's permissions and that site and deploy jobs compile no demo crate. | M1.1 (closure, job); M1.5 (site build, loader) |
+| SEC-2 | Natively linked compute is **not in v1**. If ever allowed it MUST use `forbid(unsafe_code)`, no build scripts or proc macros, an audited dependency closure, and panic containment. | v1: the native manifest links no demo crate. Later: a negative control crate with `unsafe` or a build script is rejected. | M1.7 |
+| SEC-3 | The digest MUST NOT be circular. Loader allowlists are generated **only** from the checked-in digest; no build step may write or update it, and a mismatch fails. The build uses the pinned toolchain (`rust = 1.100.0`), and CI rebuilds from a clean checkout in a different directory and compares. Using a committed artifact instead requires an owner decision plus recorded provenance. Web and native MUST verify the bytes before instantiating. | A one-byte change fails CI and both loaders; a build step that writes the digest is rejected. | M1.1 (digest, CI); M1.5 (web); M1.6 (native) |
+| SEC-4 | `'wasm-unsafe-eval'` is a per-route CSP widening that MUST be granted explicitly, within the policy of §8.1. The build MUST validate that the import section is empty. | A route without the grant ships no module; pages without surfaces keep the strict policy; the §8.1 policy and request tests. | M1.1 (imports); M1.5 (CSP, web) |
+| SEC-5 | A module MUST pass §6.1 validation, including a declared maximum memory. | The §6.1 hostile modules are refused by each loader. | M1.1 (validator); M1.5 (web); M1.6 (native) |
+| SEC-6 | The web evaluator's DOM, loader or worker, and timers MUST be narrow injected ports; the loader follows §8.1. | Unit tests with fakes; an unlisted URL or digest is refused. | M1.5 |
+| SEC-7 | Demos MUST declare no snapshot or storage effect. Clipboard, when added, is write-text only. | The generated native manifest contains nothing beyond what §8.2 needs; an added storage effect fails the check. | M1.7 |
+| SEC-8 | No persistence (§5.3): every state `persist: "none"`, `snapshot()` returns `None`, `restore()` refuses. | §5.3 tests. | M1.3 (validator); M1.6 (snapshot); M1.7 (marker) |
+| SEC-9 | Scenes MUST match the closed grammar of §7 before any backend, with the instruction cap and coalescing enforced. | Hostile strings, unknown fields, a 2,001st instruction and a burst of keystrokes. | M1.4 (grammar); M1.5 (web, coalescing); M1.6 (native) |
+| SEC-10 | Hosts MUST perform the §6.1 checks and discard the instance and worker after any failure, with a fresh instance per call. | A hostile module for each check, per host. | M1.1 (test harness host); M1.5 (build, web); M1.6 (native) |
+| SEC-11 | Module binding MUST follow §5.0. | §5.0 tests. | M1.3 (document); M1.5 (manifest) |
+| SEC-12 | Build-time output MUST be escaped (§8.1). | §8.1 hostile values. | M1.5 |
+| SEC-13 | The demo crate and the evaluator cores MUST have an empty `required_capabilities.json` and pass the rule 19 analysis. Any new third-party dependency in the evaluator crates, the TypeScript evaluator or the engine needs a recorded decision. | A negative control that reaches a host API, and one that adds an unrecorded dependency, both fail. | M1.1 (demo crate); M1.5 (web core); M1.6 (native core) |
+| SEC-14 | Surface-route failures MUST fail the build; fallbacks are never error recovery (§5.1). | §5.1 test. | M1.5 |
 
-Two limits are worth stating plainly. A static host that cannot set response
-headers delivers CSP only by `<meta>`, which may not govern a worker loaded from
-a URL; the web slice MUST show in a real browser what policy its worker has and
-record it. And the deadline exists only where a call can be terminated.
+The deadline exists only where a call can be terminated.
 
 ## 11. Delivery plan
 
@@ -541,14 +712,19 @@ security review.
 
 | Slice | Content | Acceptance |
 |---|---|---|
-| M1.1 | **first** the dependency and engine proof of §11.1, then the `code39-demo` crate: one `model` export, integer-only output, vectors, import-free build | §11.1; SEC-3, SEC-4, SEC-5; size gate measured; vectors run on the recorded engines |
+| M1.1 | **first** the dependency and engine proof of §11.1, then the `code39-demo` crate: one `model` export, integer-only output, vectors, import-free build | §11.1; the M1.1 parts of SEC-1, 3, 4, 5, 10, 13; size gate measured; vectors run on the recorded engines |
 | M1.2 | `region` in TypeScript and Rust `document-ast` | shared fixture; consumers render children or fail loudly |
-| M1.3 | IR v2 subset and shared trace suite | v1 bytes unchanged; hostile-key, limit and persistence tests (SEC-8) |
-| M1.4 | scene profile v0 and SVG | golden scenes; SEC-9 |
-| M1.5 | web: build-time evaluation, TypeScript evaluator, one route | SEC-1, SEC-6; trace suite; no-script output; PF02 from 320 px; budgets |
-| M1.6 | Rust evaluator crate implementing `MosaicApp`, headless | trace suite, rendering through `paint-vm-ascii` or SVG to golden output |
-| M1.7 | prose spike, lowering, rect-list leaf, Qt application | launches in CI; typing updates the drawing; strict profile rejects other content; SEC-2, SEC-7; no hand-written host code; prose is shown, or `prose-unsupported` is reported (§8.2) |
-| M1.8 | cutover | only after M1.5 **and** M1.7 pass: publish at `code39/`, delete the React app |
+| M1.3 | IR v2 subset and shared trace suite | v1 bytes unchanged; hostile-key and §5.6 limit tests; SEC-8, SEC-11 (document parts) |
+| M1.4 | scene profile v0 and SVG | golden scenes; SEC-9 grammar |
+| M1.5 | web: build-time evaluation, TypeScript evaluator, one route | web halves of SEC-3, SEC-4, SEC-9 (coalescing included); SEC-1, 5, 6, 10, 11, 12, 13, 14; trace suite; no-script output; PF02 from 320 px; budgets |
+| M1.6 | Rust evaluator crate implementing `MosaicApp`, headless | trace suite, rendering through `paint-vm-ascii` or SVG to golden output; native halves of SEC-3, SEC-5, SEC-9; SEC-8, 10, 13 native parts |
+| M1.7 | prose spike, lowering, rect-list leaf, Qt application | launches in CI; typing updates the drawing; strict profile rejects other content; SEC-2, SEC-7, SEC-8 marker test; CI trigger test (below); no hand-written host code; prose is shown, or `prose-unsupported` is reported (§8.2) |
+| M1.8 | cutover | only after M1.5 **and** M1.7 pass. Every SEC test exists and passes; a missing one is `INCOMPLETE` and blocks cutover. Publish at `code39/`, delete the React app |
+
+**Native CI trigger.** Changes to the evaluator, the demo crate or the lowering
+MUST trigger the `mosaic-linux-runtime` job
+(`code/scripts/mosaic_qt_runtime_ci_acceptance.py` decides it), with a detector
+test for each path. A skipped job is not a pass.
 
 ### 11.1 The first task of M1.1
 
@@ -582,7 +758,7 @@ native linking; one demos site, which is the end state; then assess the larger
 demos of §3.2.
 
 **Not in v1:** `update`, `request` and clipboard, `variant`, `group`, `select`,
-`range`, `textarea`, `button`, persistence of control-bound state, scene
+`range`, `textarea`, `button`, any state persistence, scene
 `path`/`ellipse`/`clip`, more than two colour roles, PDF scenes, engine fuel,
 natively linked compute, prose beyond headings, paragraphs and code, more than
 one toolkit, the single demos site, the crypto and nib migrations, `region`
