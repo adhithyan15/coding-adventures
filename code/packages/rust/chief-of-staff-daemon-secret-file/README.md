@@ -28,6 +28,13 @@ parent (such as `/tmp`) is the one exception. It makes the same no-follow walk a
 the secret loaders. Extended ACLs that the mode bits do not reflect are not
 inspected.
 
+`open_protected_parent` (Unix only) makes the same walk and applies the same
+directory rules, but stops at the parent and returns its descriptor with the
+entry's name. It is for an adapter that reads or creates the entry itself, such
+as `chief-of-staff-daemon-credential`, so that the two share one directory
+policy. Its error says whether the parent or an ancestor failed, and whether the
+owner or the write bits did.
+
 For crates that forbid `unsafe` and apply their own policy, such as the vault's
 freshness anchor, Unix also has `effective_user_id`,
 `open_without_following`, which refuses a symlink as the final component, and

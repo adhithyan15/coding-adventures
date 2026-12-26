@@ -83,6 +83,69 @@ impl Display for SecretFileError {
 
 impl std::error::Error for SecretFileError {}
 
+/// Which directory on the way to a protected object failed the check.
+#[cfg(unix)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DirectoryPlace {
+    /// A directory above the one holding the object, `/` included.
+    Ancestor,
+    /// The directory holding the object.
+    Parent,
+}
+
+/// Why a directory is not safe: someone other than this user or root can
+/// change what is in it.
+#[cfg(unix)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DirectoryFault {
+    /// Owned by neither the effective user nor root.
+    ForeignOwner,
+    /// Writable by group or other (and not a sticky directory above the parent).
+    WritableByOthers,
+}
+
+/// Why [`open_protected_parent`] refused. Payload-blind, like [`SecretFileError`].
+#[cfg(unix)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProtectedParentError {
+    /// The walk itself failed.
+    Walk(SecretFileError),
+    /// A directory on the path can be changed by another user.
+    UnsafeDirectory {
+        /// Where it sits on the path.
+        place: DirectoryPlace,
+        /// What is wrong with it.
+        fault: DirectoryFault,
+    },
+}
+
+#[cfg(unix)]
+impl From<SecretFileError> for ProtectedParentError {
+    fn from(error: SecretFileError) -> Self {
+        Self::Walk(error)
+    }
+}
+
+/// Open the directory that holds `path`, for a caller that will create or read
+/// an entry in it, and return it with the entry's name.
+///
+/// The walk and the rules are those of [`open_public_material`]: from `/`
+/// without following a link, every directory owned by the effective user or
+/// root and not writable by group or other, except that a directory *above*
+/// the parent may be writable if it is sticky (as `/tmp` is). The checks are
+/// made on the opened descriptors, and the returned descriptor is the one that
+/// was checked, so `openat` on it cannot be redirected.
+///
+/// Only the directories are judged. The entry named may not exist, and the
+/// caller applies its own policy to it. Extended ACLs that the mode bits do
+/// not reflect are not inspected.
+#[cfg(unix)]
+pub fn open_protected_parent(
+    path: &Path,
+) -> Result<(std::os::fd::OwnedFd, std::ffi::CString), ProtectedParentError> {
+    unix::open_protected_parent(path)
+}
+
 /// Read one existing exact-length secret after enforcing platform owner-only policy.
 ///
 /// The path must be absolute and the expected length must be between 1 byte and
@@ -323,6 +386,51 @@ mod tests {
         assert_eq!(
             check_owner_only_directory(Path::new("relative/keys")),
             Err(SecretFileError::InvalidPath)
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_protected_parent_is_opened_or_the_refusal_says_where_and_why() {
+        use std::os::unix::fs::PermissionsExt;
+        let chmod = |path: &Path, mode: u32| {
+            fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+        };
+        let directory = TestDirectory::new("protected-parent");
+        let inner = directory.0.join("inner");
+        fs::create_dir(&inner).unwrap();
+        chmod(&directory.0, 0o755);
+        chmod(&inner, 0o755);
+        // The entry need not exist: only the directories are judged.
+        let entry = inner.join("absent");
+        assert_eq!(
+            open_protected_parent(&entry).unwrap().1.to_bytes(),
+            b"absent"
+        );
+
+        for (unsafe_directory, place) in [
+            (&inner, DirectoryPlace::Parent),
+            (&directory.0, DirectoryPlace::Ancestor),
+        ] {
+            chmod(unsafe_directory, 0o775);
+            assert_eq!(
+                open_protected_parent(&entry).err(),
+                Some(ProtectedParentError::UnsafeDirectory {
+                    place,
+                    fault: DirectoryFault::WritableByOthers,
+                })
+            );
+            chmod(unsafe_directory, 0o755);
+        }
+        assert_eq!(
+            open_protected_parent(&directory.0.join("missing/entry")).err(),
+            Some(ProtectedParentError::Walk(
+                SecretFileError::ParentUnavailable
+            ))
+        );
+        assert_eq!(
+            open_protected_parent(Path::new("relative")).err(),
+            Some(ProtectedParentError::Walk(SecretFileError::InvalidPath))
         );
     }
 

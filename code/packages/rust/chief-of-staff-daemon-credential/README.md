@@ -11,6 +11,31 @@ The Unix implementation walks from `/` with directory file descriptors and
 `openat(O_NOFOLLOW)`. Existing files must be regular, owned by the effective user,
 and grant no group/world access.
 
+### The directories (Unix)
+
+Before anything is read or created, every directory from `/` to the credential's
+own directory must be:
+
+- owned by the effective user or root, and
+- not writable by group or others. A sticky directory *above* the credential's
+  directory, such as `/tmp`, is the one exception; the credential's directory
+  itself never is.
+
+Ancestors are checked because whoever can write one can rename the directory
+below it and put their own in its place. The walk and rules come from
+`chief-of-staff-daemon-secret-file` (`open_protected_parent`), so the two crates
+share one policy. A refusal is `UnsafeParentDirectory`, saying whether the
+directory or an ancestor failed, and on ownership or write bits. No path appears
+in the message.
+
+An existing install whose directory is group-writable (common with umask `002`)
+is now refused. Run `chmod go-w` on the directory, and on any ancestor that is
+writable and not sticky, then restart. Extended ACLs that the mode bits do not
+reflect are not inspected.
+
+Windows does **not** yet check who may change the credential's directories; only
+the file's own owner and DACL are verified.
+
 ### Publication (Unix)
 
 The final name only ever holds a complete `0600` credential:
@@ -47,6 +72,7 @@ DACL; inherited directory permissions are never trusted.
 ## Dependencies
 
 - chief-of-staff-daemon-policy
+- chief-of-staff-daemon-secret-file (Unix: the checked directory walk)
 - coding-adventures-zeroize
 
 ## Development
