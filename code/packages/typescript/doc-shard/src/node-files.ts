@@ -50,6 +50,9 @@ function entryKind(entry: Dirent): DocDirectoryEntry["kind"] {
 }
 
 /** The `node:fs` implementation. Frozen: nobody can swap a method later. */
+/** One decoder for every read: refuses malformed UTF-8, keeps a byte order mark. */
+const STRICT_UTF8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
 export const nodeDocShardFiles: DocShardFiles = Object.freeze({
   kind(path: string): DocFileKind {
     let stat;
@@ -66,7 +69,22 @@ export const nodeDocShardFiles: DocShardFiles = Object.freeze({
     return "other";
   },
   readText(path: string): string {
-    return readFileSync(path, "utf8");
+    // Strict, and byte-preserving. `readFileSync(path, "utf8")` silently turns
+    // every invalid byte into U+FFFD, so a document holding one stray Latin-1
+    // byte would be sharded with that byte changed, and `--check` would pass on
+    // the changed text: a quiet loss of exactly the kind this package exists to
+    // prevent (REPO01 1b found it with a generated document). `fatal` refuses
+    // such a file instead. `ignoreBOM` keeps a leading byte order mark in the
+    // text, as `readFileSync` did, so a document that starts with one still
+    // renders back to the same bytes.
+    try {
+      return STRICT_UTF8.decode(readFileSync(path));
+    } catch (cause) {
+      if (cause instanceof TypeError) {
+        throw new Error(`doc-shard: '${path}' is not valid UTF-8, so it cannot be split without changing its bytes`);
+      }
+      throw cause;
+    }
   },
   list(directory: string): readonly DocDirectoryEntry[] {
     return readdirSync(directory, { withFileTypes: true }).map((entry) => ({
