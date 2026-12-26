@@ -184,7 +184,10 @@ health, browser agents), CLI interface, mobile clients
 A Level 1 agent is a CommonMark document with one H1 title, a descriptive first
 paragraph, and a `## Capabilities needed` list. Each capability is written as
 `category:action:target`, optionally followed by ` | justification`; `- none`
-declares an explicit empty profile. A `## Tools needed` list is required
+declares an explicit empty profile. `net:dns` and `net:connect` targets must be
+exact (`name` and `name:port`, no wildcards or IP literals); the manifest codec
+and the `SKILL.md` parser refuse anything else
+([D18V V-A0](D18V-chief-of-staff-net-fetch.md#authorization)). A `## Tools needed` list is required
 alongside it and becomes manifest `allowed_tools`: one namespaced D18D tool
 identifier per bullet, with `- none` declaring an explicit empty tool surface.
 The section is required rather than optional for the same reason schema v3

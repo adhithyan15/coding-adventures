@@ -14,9 +14,13 @@ Standalone, zero-runtime-dependency TypeScript Level 2 coverage-guided fuzz test
 - **Privacy-Preserving TAP**: Emits anonymized TAP failure reports without leaking raw input payloads. Arguments are reduced to a small alphabet, so none can forge a TAP line.
 - **Honest reports**: `triage` and `mutation` ledgers count every `pass`, `crash`, `timeout` and `oom`; `report.clean` is true only if a supplied seed and at least one mutant ran and everything passed.
 - **Bounded records**: at most `MAX_RECORDED_CRASHES` (1024) distinct signatures are kept; further crash outcomes are counted in `unrecordedCrashOutcomes`.
+- **Bounded record size**: a record keeps the first 64 frames (256 code units each, as is `kind`), and at most 1 MiB of input, 32 MiB across all records; `inputOmitted` marks a record whose input did not fit. `crashSignature` hashes the same bounded details (VER06b §9.2).
+- **Seed budget**: initial seeds are typed arrays of at most 1 MiB each and 16 MiB together, checked before the first target call. A `seed` option is a bigint or a safe integer.
 
-`fuzzTarget` does not yet minimise crashes itself. `minimalInput` is the
-shortest input seen; call `minimizeCrashingInput` to reduce it.
+`fuzzTarget` minimises each retained crash after the mutation loop, spending at
+most `maxMinimizeCalls` target calls (default 1000, 0 turns it off) across all
+records. `report.minimization` accounts for those calls; if its `calls` reached
+the limit, some inputs may not be fully reduced (VER06b §9.4).
 
 ## Installation
 

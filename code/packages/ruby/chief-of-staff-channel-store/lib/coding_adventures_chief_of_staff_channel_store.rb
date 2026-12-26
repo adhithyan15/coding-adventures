@@ -51,9 +51,11 @@ module CodingAdventures
     # commit's, because that is what the operation failed with.
     #
     # The channel may still refuse appends with +pending_append+. Once storage
-    # recovers, call +abandon_pending+; it consumes +sequence+ and removes
-    # nothing. Whether the message was stored may be unknown, so read that
-    # sequence before publishing the same payload again.
+    # recovers, call <tt>abandon_pending_at(error.sequence)</tt>; it consumes
+    # that sequence and removes nothing. Never recover with the unconditional
+    # +abandon_pending+: it can consume another writer's newer reservation.
+    # Whether the message was stored may be unknown, so read that sequence
+    # before publishing the same payload again.
     class ReservationNotReleasedError < ChannelProfileError
       attr_reader :sequence, :release
 
