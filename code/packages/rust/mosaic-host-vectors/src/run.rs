@@ -27,6 +27,10 @@
 //! nothing about whether a person or an agent can reach it. A step a mode
 //! cannot apply makes that mode `NotLive` without calling its driver.
 //!
+//! Which modes a vector needs follows from its [`Class`]: a core vector needs
+//! `core` only, a UI vector needs input and agent (or what `drive` says). Rank
+//! results with [`Report::standing`] and count them with [`Summary`].
+//!
 //! A missing driver, an unsupported fixture or a profile the vector does not
 //! name are all `NotLive`. Skipping is never passing.
 //!
@@ -260,7 +264,10 @@ pub enum Status {
 pub struct Report {
     /// The vector's name (its spelling was checked by the parser).
     pub vector: String,
-    /// The app-core run, or `None` if the fixture is not an app core.
+    /// What the vector can be evidence of. A [`Class::Core`] pass is not
+    /// coverage of input or of an agent.
+    pub class: Class,
+    /// The app-core run, or `None` if this is not a core vector.
     pub core: Option<Status>,
     /// The input run, or `None` if the vector does not ask for it.
     pub input: Option<Status>,
@@ -276,13 +283,92 @@ impl fmt::Display for Report {
         // build a `Vector` by hand.
         write!(
             f,
-            "{}: {:?} (core {:?}, input {:?}, agent {:?})",
+            "{} [{:?}]: {:?} (core {:?}, input {:?}, agent {:?})",
             self.vector.escape_default(),
+            self.class,
             self.status,
             self.core,
             self.input,
             self.agent
         )
+    }
+}
+
+/// Where a report ranks. Read from [`Report::status`] alone: a `core` field
+/// that says `Pass` is not by itself a pass.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Standing {
+    /// Everything the vector requires ran and was right.
+    Passed,
+    /// Something ran and was wrong.
+    Failed,
+    /// Something required did not run.
+    NotLive,
+    /// The vector does not name this profile, so nothing was asked of it.
+    OffProfile,
+}
+
+impl Report {
+    /// Where this report ranks.
+    pub fn standing(&self) -> Standing {
+        match self.status {
+            Status::Pass => Standing::Passed,
+            Status::Fail(_) => Standing::Failed,
+            Status::NotLive(NotLive::ProfileNotListed) => Standing::OffProfile,
+            Status::NotLive(_) => Standing::NotLive,
+        }
+    }
+}
+
+/// Reports counted by [`Standing`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Tally {
+    /// [`Standing::Passed`].
+    pub passed: usize,
+    /// [`Standing::Failed`].
+    pub failed: usize,
+    /// [`Standing::NotLive`].
+    pub not_live: usize,
+    /// [`Standing::OffProfile`].
+    pub off_profile: usize,
+}
+
+/// A run's results, with the two classes kept apart so that core passes are
+/// never read as user-interface coverage.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Summary {
+    /// UI vectors.
+    pub ui: Tally,
+    /// Core vectors.
+    pub core: Tally,
+}
+
+impl Summary {
+    /// Count one report.
+    pub fn add(&mut self, report: &Report) {
+        let tally = match report.class {
+            Class::Ui => &mut self.ui,
+            Class::Core => &mut self.core,
+        };
+        let count = match report.standing() {
+            Standing::Passed => &mut tally.passed,
+            Standing::Failed => &mut tally.failed,
+            Standing::NotLive => &mut tally.not_live,
+            Standing::OffProfile => &mut tally.off_profile,
+        };
+        *count = count.saturating_add(1);
+    }
+}
+
+impl fmt::Display for Summary {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let line = |t: &Tally| {
+            format!(
+                "{} passed, {} failed, {} not live, {} off profile",
+                t.passed, t.failed, t.not_live, t.off_profile
+            )
+        };
+        write!(f, "ui: {}; core: {}", line(&self.ui), line(&self.core))
     }
 }
 
@@ -342,6 +428,7 @@ pub fn run(
         });
     Report {
         vector: vector.name.clone(),
+        class: vector.class(),
         core,
         input,
         agent,

@@ -171,7 +171,7 @@ pub enum Drive {
 impl Drive {
     /// Whether this setting asks for the user-facing `mode`.
     /// [`DriveMode::Core`] is not one a file can ask for: it follows from the
-    /// fixture, see [`Vector::requires`].
+    /// vector's class, see [`Vector::class`].
     pub fn requires(self, mode: DriveMode) -> bool {
         matches!(
             (self, mode),
@@ -354,17 +354,59 @@ pub struct Vector {
     pub origin: Origin,
 }
 
+/// What a vector can be evidence of. It follows from the steps and the
+/// fixture, never from anything the file claims.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Class {
+    /// About an app core's logic. Runs in [`DriveMode::Core`] only, and is
+    /// never coverage of input or of an agent.
+    Core,
+    /// About a user interface. Runs through input and the agent surface.
+    Ui,
+}
+
 impl Vector {
+    /// The vector's class.
+    ///
+    /// | steps include            | class                                   |
+    /// |--------------------------|-----------------------------------------|
+    /// | `act` or `back`          | `Ui`                                    |
+    /// | `event`                  | `Core`                                  |
+    /// | neither (or none at all) | `Ui` for a component, `Core` for an app |
+    ///
+    /// The parser refuses a vector with both kinds; one built by hand counts as
+    /// `Ui`, and its event steps then keep it from passing.
+    pub fn class(&self) -> Class {
+        let has = |wanted: fn(&Step) -> bool| self.steps.iter().any(wanted);
+        if has(Step::needs_ui) {
+            Class::Ui
+        } else if has(Step::needs_core) || matches!(self.fixture, Fixture::App { .. }) {
+            Class::Core
+        } else {
+            Class::Ui
+        }
+    }
+
     /// Whether this vector must be run in `mode`.
     ///
-    /// A vector about an app core is always run in [`DriveMode::Core`], which
-    /// delivers events straight to the core. That is not input and not an
-    /// agent (UI96 rule F11), so it never replaces either: the `drive` field
-    /// still says which of those two must also run.
+    /// A core vector needs `core` and nothing else. A UI vector needs what its
+    /// `drive` field says (both, unless it says otherwise) and never `core`.
     pub fn requires(&self, mode: DriveMode) -> bool {
-        match mode {
-            DriveMode::Core => matches!(self.fixture, Fixture::App { .. }),
-            _ => self.drive.requires(mode),
+        match self.class() {
+            Class::Core => mode == DriveMode::Core,
+            Class::Ui => self.drive.requires(mode),
         }
+    }
+}
+
+impl Step {
+    /// Only a user interface can do this.
+    pub(crate) fn needs_ui(&self) -> bool {
+        matches!(self, Step::Act { .. } | Step::Back)
+    }
+
+    /// Only an app core can be given this.
+    pub(crate) fn needs_core(&self) -> bool {
+        matches!(self, Step::Event { .. })
     }
 }

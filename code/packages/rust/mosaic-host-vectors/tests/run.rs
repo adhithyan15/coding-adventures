@@ -482,35 +482,94 @@ fn three(vector: &Vector, edit: impl FnOnce(&mut FakeDriver)) -> (Report, [u32; 
 }
 
 #[test]
-fn an_event_step_is_core_only_and_input_and_agent_stay_not_live() {
-    let vector = parse(APP.as_bytes()).unwrap();
-    // Even with drivers that would claim a pass, neither is asked.
+fn a_ui_vector_about_an_app_needs_input_and_agent_and_not_the_core() {
+    let mut vector = parse(APP.as_bytes()).unwrap();
+    vector.steps = vec![Step::Back];
+    vector.expect.dispatched.clear();
     let (report, starts) = three(&vector, |_| {});
-    assert_eq!(report.core, Some(Status::Pass));
-    let not_live = Status::NotLive(NotLive::StepNotInMode);
-    assert_eq!(report.input, Some(not_live));
-    assert_eq!(report.agent, Some(not_live));
-    assert_eq!(report.status, not_live, "a core pass is not a pass");
-    assert_eq!(starts, [1, 0, 0]);
+    assert_eq!(report.status, Status::Pass);
+    assert_eq!(report.core, None);
+    assert_eq!(starts, [0, 1, 1]);
 }
 
 #[test]
-fn the_core_driver_answers_as_itself_and_does_no_ui_steps() {
+fn a_core_vector_needs_the_core_only_and_says_it_is_core() {
+    let vector = parse(APP.as_bytes()).unwrap();
+    // Input and agent drivers are there, and are not asked.
+    let (report, starts) = three(&vector, |_| {});
+    assert_eq!(report.status, Status::Pass);
+    assert_eq!(report.class, Class::Core);
+    assert_eq!((report.input, report.agent), (None, None));
+    assert_eq!(starts, [1, 0, 0]);
+    assert!(
+        report.to_string().starts_with("app [Core]: Pass"),
+        "{report}"
+    );
+}
+
+#[test]
+fn a_hand_built_mixture_never_passes() {
     let mut vector = parse(APP.as_bytes()).unwrap();
+    vector.steps.push(Step::Back);
+    let (report, starts) = three(&vector, |_| {});
+    assert_eq!(report.class, Class::Ui);
+    let not_live = Status::NotLive(NotLive::StepNotInMode);
+    assert_eq!(report.status, not_live);
+    assert_eq!(starts, [0, 0, 0]);
+    // Nor does `core` do a UI step.
+    vector.steps = vec![Step::Back];
+    vector.fixture = Fixture::App {
+        app: "a".into(),
+        state: json("{}"),
+    };
+    assert!(!vector.requires(DriveMode::Core));
+}
+
+#[test]
+fn the_core_driver_answers_as_itself() {
+    let vector = parse(APP.as_bytes()).unwrap();
     let (report, _) = three(&vector, |core| {
         core.observation.dispatched[0].actor = Actor::Person;
     });
     assert_eq!(report.core, Some(fail(FailureKind::WrongActor, Some(0))));
     assert_eq!(report.status, fail(FailureKind::WrongActor, Some(0)));
 
-    vector.steps = vec![Step::Back];
-    let (report, starts) = three(&vector, |_| {});
-    assert_eq!(report.core, Some(Status::NotLive(NotLive::StepNotInMode)));
-    assert_eq!(starts, [0, 1, 1]);
-
-    // A component fixture has no core to run.
+    // A UI vector has no core run.
     let (report, _) = three(&full(), |_| {});
-    assert_eq!(report.core, None);
+    assert_eq!((report.class, report.core), (Class::Ui, None));
+}
+
+#[test]
+fn reports_rank_on_status_and_classes_are_counted_apart() {
+    let core = parse(APP.as_bytes()).unwrap();
+    let (passed, _) = three(&core, |_| {});
+    let (failed, _) = three(&core, |driver| driver.observation.props = None);
+    let clock = FakeClock::default();
+    let not_live = run(&full(), PROFILE, Drivers::default(), &clock, LIMITS);
+    let off = run(&full(), Profile::Macos, Drivers::default(), &clock, LIMITS);
+    // A core field saying `Pass` does not rank a report as passed.
+    let mut odd = passed.clone();
+    odd.status = Status::NotLive(NotLive::NoDriver);
+    assert_eq!(odd.standing(), Standing::NotLive);
+
+    let mut summary = Summary::default();
+    for report in [&passed, &failed, &not_live, &off] {
+        summary.add(report);
+    }
+    assert_eq!(
+        [&passed, &failed, &not_live, &off].map(Report::standing),
+        [
+            Standing::Passed,
+            Standing::Failed,
+            Standing::NotLive,
+            Standing::OffProfile
+        ]
+    );
+    assert_eq!(
+        summary.to_string(),
+        "ui: 0 passed, 0 failed, 1 not live, 1 off profile; \
+         core: 1 passed, 1 failed, 0 not live, 0 off profile"
+    );
 }
 
 /// Arrays and objects nested far past any stack this thread has.

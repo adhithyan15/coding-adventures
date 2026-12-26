@@ -77,6 +77,9 @@ pub enum ErrorKind {
     OutOfRange,
     /// A combination of fields that contradicts itself.
     Contradiction,
+    /// Steps for an app core (`event`) mixed with steps for a user interface
+    /// (`act`, `back`). The path names the first step of the second kind.
+    MixedClasses,
     /// A format version this crate does not read.
     UnknownVersion,
 }
@@ -370,7 +373,14 @@ fn vector(value: &JsonValue) -> Result<Vector, ParseError> {
             return fail(&format!("$.steps[{index}]"), ErrorKind::Contradiction);
         }
     }
-    Ok(Vector {
+    if let (Some(event), Some(ui)) = (
+        steps.iter().position(Step::needs_core),
+        steps.iter().position(Step::needs_ui),
+    ) {
+        let second = event.max(ui);
+        return fail(&format!("$.steps[{second}]"), ErrorKind::MixedClasses);
+    }
+    let vector = Vector {
         name: top.name("vector", vector_name)?,
         profiles: profiles(top.list("profiles", MAX_ITEMS)?)?,
         fixture,
@@ -379,7 +389,13 @@ fn vector(value: &JsonValue) -> Result<Vector, ParseError> {
         realizable,
         drive,
         origin: origin(top.string("origin")?)?,
-    })
+    };
+    // `drive` chooses between input and the agent, so on a core vector it
+    // could only be read as coverage the vector does not give.
+    if vector.class() == Class::Core && vector.drive != Drive::Both {
+        return fail("$.drive", ErrorKind::Contradiction);
+    }
+    Ok(vector)
 }
 
 fn profiles(items: &[JsonValue]) -> Result<Profiles, ParseError> {
