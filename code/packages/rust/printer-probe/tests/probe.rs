@@ -456,3 +456,49 @@ fn problem_codes_are_stable_and_distinct() {
     assert_eq!(codes.len(), all.len());
     assert_eq!(Problem::NoMedia.code(), "no_media");
 }
+
+/// Some devices name their class in the device descriptor and list no
+/// interface. The class still says what they are.
+#[test]
+fn the_device_descriptors_class_counts_like_an_interface() {
+    let classed = |vendor, product, class| UsbFacts {
+        vendor,
+        product,
+        class,
+        ..UsbFacts::default()
+    };
+    // Our maker, a disk by its device class: file-transfer mode.
+    let r = probe(&[classed(0x04F9, 0x1234, CLASS_MASS_STORAGE)]);
+    assert_eq!(r.kind.code(), "wrong_mode");
+    assert!(!r.can_print);
+    // A printer by its device class only is known to be a printer, and still
+    // cannot be printed to without a printer interface.
+    let r = probe(&[classed(0x04F9, 0x209B, CLASS_PRINTER)]);
+    assert!(
+        matches!(&r.kind, Kind::NeedsAttention { problems, .. }
+            if *problems == [Problem::NoPrinterInterface]),
+        "{:?}",
+        r.kind
+    );
+    assert!(!r.can_print);
+    let r = probe(&[classed(0x1234, 1, CLASS_PRINTER)]);
+    assert!(matches!(
+        r.kind,
+        Kind::Unsupported {
+            why: Why::UnknownPrinter,
+            ..
+        }
+    ));
+    // Both faces, one of them from the device class: refused.
+    let mut both = ql800();
+    both.class = CLASS_MASS_STORAGE;
+    let r = probe(&[both]);
+    assert!(matches!(
+        r.kind,
+        Kind::Unsupported {
+            why: Why::Conflicting,
+            ..
+        }
+    ));
+    assert!(!r.can_print);
+}
