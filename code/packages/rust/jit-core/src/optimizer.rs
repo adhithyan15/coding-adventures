@@ -131,9 +131,10 @@ impl CIROptimizer {
     ///   float, errors in the interpreter whether or not `t` is read. So only
     ///   constants and moves, which cannot fail on a well-formed operand, are
     ///   removed.
-    /// - A literal shift is not folded: the fold shifts right logically and
-    ///   maps a negative amount to 63, where vm-core shifts arithmetically and
-    ///   maps it to 0.
+    /// - A shift is folded only where the fold and vm-core agree, a
+    ///   non-negative value by 0..=63: the fold shifts right logically and maps
+    ///   a negative amount to 63, where vm-core shifts arithmetically and maps
+    ///   it to 0.
     pub(crate) fn run_keeping_faults(&self, ir: Vec<CIRInstr>) -> Vec<CIRInstr> {
         let folded = self.constant_fold(ir, false);
         self.dead_code_eliminate(folded, |instr| {
@@ -152,7 +153,7 @@ impl CIROptimizer {
     /// 1. `is_foldable(instr.op)` is `true`, AND
     /// 2. `instr.srcs.len() >= 2`, AND
     /// 3. Both `srcs[0]` and `srcs[1]` are literals (not variables).
-    fn constant_fold(&self, ir: Vec<CIRInstr>, fold_shifts: bool) -> Vec<CIRInstr> {
+    fn constant_fold(&self, ir: Vec<CIRInstr>, any_shift: bool) -> Vec<CIRInstr> {
         // We keep a "known constant" map: register name → CIROperand literal.
         // Every `const_<t>` with a single literal source is added here so
         // subsequent instructions can propagate the constant.
@@ -196,10 +197,9 @@ impl CIROptimizer {
             }
 
             // Try to fold if the instruction is foldable and has two literal srcs.
-            let shift = matches!(base_op(&instr.op), "shl" | "shr");
             let folded_literal = if is_foldable(&instr.op)
-                && (fold_shifts || !shift)
                 && instr.srcs.len() >= 2
+                && (any_shift || !shift_folds_differently(&instr))
             {
                 try_fold_binary(&instr)
             } else {
@@ -291,6 +291,16 @@ impl CIROptimizer {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+/// Is `instr` a literal shift whose fold is not what vm-core computes?
+/// See [`CIROptimizer::run_keeping_faults`].
+fn shift_folds_differently(instr: &CIRInstr) -> bool {
+    matches!(base_op(&instr.op), "shl" | "shr")
+        && !matches!(
+            instr.srcs.as_slice(),
+            [CIROperand::Int(a), CIROperand::Int(n), ..] if *a >= 0 && (0..64).contains(n)
+        )
+}
 
 /// Attempt to constant-fold a binary instruction.
 ///

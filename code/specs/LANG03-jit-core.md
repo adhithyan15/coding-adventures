@@ -322,8 +322,8 @@ The Rust `jit-core` differs from the sketch above in two ways.
 - **Defined reads.** A variable read as a value must be a parameter, or be
   assigned on every path from the entry to the read
   (`MayReadUndefined { name }`). Both ways of every branch are followed. A
-  function reading more than 1024 distinct non-parameter names is not checked
-  and not compiled (`RegisterLimit`).
+  function too large to check (names to follow times instructions above 2^26) is
+  not compiled (`RegisterLimit`).
 - **Builtins.** A `call_builtin` that the specialiser would rewrite into a typed
   op (`+ - * /`, the comparisons and `_move`, with a concrete type) is not
   compiled (`BuiltinLoweringMismatch { name }`): the typed op masks widths,
@@ -334,8 +334,9 @@ The Rust `jit-core` differs from the sketch above in two ways.
   run through `JITCore`. An op the interpreter has no handler for at all is
   `UnsupportedOp`.
 - **Optimiser.** `JITCore` removes only dead constants and moves, because any
-  other dead instruction may fail in the interpreter, and it does not fold a
-  literal shift, whose fold disagrees with vm-core. `ret x` hinted `void` is not
+  other dead instruction may fail in the interpreter, and it folds a literal
+  shift only for a non-negative value and an amount in 0..=63, outside which the
+  fold disagrees with vm-core. `ret x` hinted `void` is not
   compiled (`ReturnKindMismatch`).
 - **Diagnostics.** `JITCore::report()` gives, per function: compiled,
   compiled and interpreted entries, deopts, invalidation, compile time and a
