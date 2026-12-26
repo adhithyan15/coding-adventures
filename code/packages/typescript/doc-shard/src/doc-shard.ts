@@ -126,11 +126,22 @@
 // `CHANGELOG.md` has none at all. Both were measured, not assumed. The guard is
 // here for the block somebody adds next week.
 
+//
+// ---------------------------------------------------------------------------
+// File access is injected
+// ---------------------------------------------------------------------------
+//
+// Every function here that touches a file takes a `DocShardFiles` port as its
+// first argument (see `files.ts`). This module never imports `node:fs`. The
+// CLI builds the real port, scoped to one document, and passes it in. That is
+// CLAUDE.md rule 17, and it is also what lets the tests record every path the
+// library touches and inject a busy directory without patching anything.
+
 import { createHash } from "node:crypto";
-import { lstatSync, readFileSync, readdirSync } from "node:fs";
 import { basename, join } from "node:path";
-import { reportableFilename } from "./constants.js";
-import { LEGACY_DOC_SHARD_SHA256 } from "./doc-shard-legacy.js";
+import { type DocShardFiles, errorCode } from "./files.js";
+import { LEGACY_DOC_SHARD_SHA256 } from "./legacy.js";
+import { reportableFilename } from "./report.js";
 
 /** The suffix that turns a document path into its shard directory. */
 export const DOC_SHARD_DIR_SUFFIX = ".d";
@@ -290,13 +301,11 @@ export function docShardDirectoryFor(documentPath: string): string {
 /**
  * True when the sharded form of this document is the one on disk.
  *
- * `lstatSync`, deliberately, and not `existsSync` + `statSync` — the same call
- * and the same reasoning as `shard.ts`'s `isSharded`, and it is repeated rather
- * than imported because the two modules disagree about the file extension and
- * sharing the function would mean threading the suffix through as a parameter
- * to save four lines.
+ * The port's `kind`, which is `lstat`: it does not follow a final link. That
+ * is the same reasoning as the curriculum's JSON sharder (`shard.ts`'s
+ * `isSharded`), which this module was written beside.
  *
- * `statSync` FOLLOWS symlinks, and git tracks symlinks as first-class objects,
+ * `stat` and `existsSync` FOLLOW symlinks, and git tracks symlinks as first-class objects,
  * so a pull request can commit `BACKLOG.d` as a link to `~/.aws` and have this
  * loader merge whatever it finds there into a file the next `--unshard` writes
  * back into the tree. Reading past a symlink is a disclosure; writing past one
@@ -306,12 +315,9 @@ export function docShardDirectoryFor(documentPath: string): string {
 /**
  * The only two `lstat` failures that mean "there is no shard directory".
  *
- * Exported and pure so the CLASSIFICATION can be tested directly. The
- * alternative — spying on `node:fs` — does not work under ESM (the module
- * namespace is not configurable), and threading an injectable `stat` through
- * the reader to make it mockable would change the shape of production code to
- * suit a test. The decision worth pinning is which errnos mean absence, and
- * that is a pure function of the code.
+ * Exported and pure so the CLASSIFICATION can be tested directly, as well as
+ * through a port that fails with each code. The decision worth pinning is
+ * which errnos mean absence, and that is a pure function of the code.
  *
  *   ENOENT   nothing at that path
  *   ENOTDIR  a PARENT component is a file, so the path cannot exist
@@ -324,11 +330,11 @@ export function isAbsentErrno(code: string | undefined): boolean {
   return code === "ENOENT" || code === "ENOTDIR";
 }
 
-export function isDocSharded(documentPath: string): boolean {
+export function isDocSharded(files: DocShardFiles, documentPath: string): boolean {
   const dir = docShardDirectoryFor(documentPath);
-  let stat;
+  let kind;
   try {
-    stat = lstatSync(dir);
+    kind = files.kind(dir);
   } catch (cause) {
     // A BARE `catch { return false }` was wrong here, and wrong in a way that
     // matters more than it looks. `lstat` fails for many reasons and only one of
@@ -354,7 +360,7 @@ export function isDocSharded(documentPath: string): boolean {
     // question you could not answer is to say so rather than to guess the
     // convenient one. `statIfPresent` in `doc-shard-cli.ts` already drew exactly
     // this line; this function simply had not.
-    const code = (cause as NodeJS.ErrnoException).code;
+    const code = errorCode(cause);
     if (isAbsentErrno(code)) return false;
     throw new Error(
       `doc-shard: cannot determine whether '${dir}' exists (${code ?? "unknown error"}) — ` +
@@ -362,13 +368,16 @@ export function isDocSharded(documentPath: string): boolean {
       { cause },
     );
   }
-  if (stat.isSymbolicLink()) {
+  // The port reports these two codes as `"absent"` itself; a port that throws
+  // them instead lands in the branch above with the same answer.
+  if (kind === "absent") return false;
+  if (kind === "symlink") {
     throw new Error(
       `doc-shard: '${dir}' is a symbolic link — a shard directory must be a real ` +
         `directory beside its document, so that reads cannot leave the checkout`,
     );
   }
-  if (!stat.isDirectory()) {
+  if (kind !== "directory") {
     // The same conflation one step later. A FILE squatting at `X.d` returned
     // `false` and was reported as "missing", sending the reader to restore a
     // directory whose name is already taken. `shardDocument` refuses this case
@@ -388,7 +397,7 @@ export function isDocSharded(documentPath: string): boolean {
  * which consults the host's collation and would let `_meta.md` and `0010-A.md`
  * swap places between two developers' machines. The caller reverses this list
  * for a newest-first document; it does not ask the filesystem for a different
- * order, because `readdirSync` returns whatever NTFS or APFS or ext4 happens to
+ * order, because a directory listing returns whatever NTFS or APFS or ext4 happens to
  * hand back and that is not an order at all.
  *
  * A `*.md` entry that is a SYMLINK is refused rather than skipped: `isFile()` is
@@ -396,11 +405,15 @@ export function isDocSharded(documentPath: string): boolean {
  * silence, and a shard that disappears without a word is worse than one that
  * fails — the result still looks like a complete document.
  */
-export function listDocShardNames(documentPath: string, plan: DocShardPlan): string[] {
+export function listDocShardNames(
+  files: DocShardFiles,
+  documentPath: string,
+  plan: DocShardPlan,
+): string[] {
   const dir = docShardDirectoryFor(documentPath);
-  const entries = readdirSync(dir, { withFileTypes: true });
+  const entries = files.list(dir);
   for (const entry of entries) {
-    if (entry.name.endsWith(".md") && entry.isSymbolicLink()) {
+    if (entry.name.endsWith(".md") && entry.kind === "symlink") {
       // `reportableFilename`, not raw interpolation. This throw is reachable
       // from `--check` -- the one mode CI runs -- and it is reachable BY
       // DESIGN on hostile input: refusing a symlinked shard is the whole job of
@@ -408,7 +421,7 @@ export function listDocShardNames(documentPath: string, plan: DocShardPlan): str
       // handler, so a branch committing `BACKLOG.d/EVIL<ESC>[2K<CR>x.md` as a
       // link would put raw ANSI on a maintainer's runner and erase the line
       // above it. Nothing upstream sanitises: the name comes straight off
-      // `readdirSync`.
+      // the directory listing.
       throw new Error(
         `doc shard ${reportableFilename(entry.name)} in '${dir}': is a symbolic link — ` +
           `a shard must be a real file inside its shard directory`,
@@ -416,7 +429,7 @@ export function listDocShardNames(documentPath: string, plan: DocShardPlan): str
     }
   }
   const names = entries
-    .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
+    .filter((entry) => entry.kind === "file" && entry.name.endsWith(".md"))
     .map((entry) => entry.name);
   for (const name of names) {
     if (!isRecognizedDocShardName(plan, name)) {
@@ -440,36 +453,43 @@ export function listDocShardNames(documentPath: string, plan: DocShardPlan): str
  * follows symlinks, so a `CHANGELOG.md` committed as a link would have its
  * TARGET truncated and overwritten by `--unshard`.
  */
-export function assertRealDocFile(path: string, what = "document"): void {
-  let stat;
+export function assertRealDocFile(files: DocShardFiles, path: string, what = "document"): void {
+  let kind;
   try {
-    stat = lstatSync(path);
+    kind = files.kind(path);
   } catch (cause) {
     throw new Error(`'${path}': cannot be read — ${describe(cause)}`, { cause });
   }
-  if (stat.isSymbolicLink()) {
+  if (kind === "absent") {
+    throw new Error(`'${path}': cannot be read — it does not exist`);
+  }
+  if (kind === "symlink") {
     throw new Error(`'${path}' is a symbolic link — a ${what} must be a real file in the tree`);
   }
-  if (!stat.isFile()) {
+  if (kind !== "file") {
     throw new Error(`'${path}' is not a regular file`);
   }
 }
 
 /** Read one document with every guard applied. The single door for a monolith. */
-export function readDocumentFile(path: string): string {
-  assertRealDocFile(path);
+export function readDocumentFile(files: DocShardFiles, path: string): string {
+  assertRealDocFile(files, path);
   try {
-    return readFileSync(path, "utf8");
+    return files.readText(path);
   } catch (cause) {
     throw new Error(`'${path}': cannot be read — ${describe(cause)}`, { cause });
   }
 }
 
 /** Read every shard body of `X.d/`, keyed by filename, or `null` if not sharded. */
-export function readDocShards(documentPath: string, plan: DocShardPlan): Map<string, string> | null {
-  if (!isDocSharded(documentPath)) return null;
+export function readDocShards(
+  files: DocShardFiles,
+  documentPath: string,
+  plan: DocShardPlan,
+): Map<string, string> | null {
+  if (!isDocSharded(files, documentPath)) return null;
   const dir = docShardDirectoryFor(documentPath);
-  const names = listDocShardNames(documentPath, plan);
+  const names = listDocShardNames(files, documentPath, plan);
   if (names.length === 0) {
     // "No backlog on disk" and "a backlog with no entries" are opposite facts,
     // and a loader that returns the second when it means the first hands the
@@ -485,7 +505,7 @@ export function readDocShards(documentPath: string, plan: DocShardPlan): Map<str
   for (const name of names) {
     const path = join(dir, name);
     try {
-      const body = readFileSync(path, "utf8");
+      const body = files.readText(path);
       const legacyDigest = legacyDocShardSha256(plan, name);
       const at = docSplitAt(plan);
       if (name !== DOC_META_SHARD && legacyDigest === undefined &&
@@ -509,7 +529,7 @@ export function readDocShards(documentPath: string, plan: DocShardPlan): Map<str
     } catch (cause) {
       if (cause instanceof Error && cause.message.startsWith("doc shard ")) throw cause;
       // Same class as the symlink refusal above, lower reachability: getting
-      // here needs a file that `readdirSync` listed and `readFileSync` then
+      // here needs a file that the listing returned and the read then
       // could not open. Sanitised anyway -- the reachability argument is the
       // kind that stops being true when somebody adds a caller.
       throw new Error(
@@ -605,6 +625,9 @@ export function splitDocument(text: string, level: DocSplitAt): SplitDocument {
   }));
 
   const rebuilt = preamble + sections.map((section) => section.text).join("");
+  // Coverage cannot reach this branch, by design: it is the assertion that the
+  // construction above is correct. It stays, and is excluded from the count.
+  /* node:coverage ignore next 10 */
   if (rebuilt !== text) {
     // Unreachable by construction. It is asserted anyway because the cost of
     // being wrong is a silently mangled document, and the cost of the check is a
@@ -734,6 +757,11 @@ export function docShardContents(text: string, plan: DocShardPlan): Map<string, 
   sections.forEach((section, index) => {
     const rank = plan.newestFirst ? sections.length - index : index + 1;
     const name = docShardFilename(rank * ORDINAL_STRIDE, docSlug(section.heading), headingDigest(section.heading));
+    // The three refusals below are defensive: `docSlug` and the rank prefix
+    // cannot produce an invalid, reserved or repeated name today. They guard
+    // against a later change to the naming scheme, so coverage cannot reach
+    // them and they are excluded from the count.
+    /* node:coverage disable */
     if (!isValidDocShardName(name) || name === DOC_META_SHARD) {
       throw new Error(`${plan.path}: section ${JSON.stringify(section.heading)} produced unsafe shard name '${name}'`);
     }
@@ -751,6 +779,7 @@ export function docShardContents(text: string, plan: DocShardPlan): Map<string, 
           `at the same rank — both would be written to '${name}'`,
       );
     }
+    /* node:coverage enable */
     out.set(name, section.text);
   });
   return out;

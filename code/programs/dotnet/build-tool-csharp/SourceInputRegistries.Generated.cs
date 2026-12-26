@@ -2255,6 +2255,7 @@ internal static class SourceInputRegistryProjection
           "code/packages/typescript/diagram-to-paint",
           "code/packages/typescript/directed-graph",
           "code/packages/typescript/display",
+          "code/packages/typescript/doc-shard",
           "code/packages/typescript/document-ast",
           "code/packages/typescript/document-ast-sanitizer",
           "code/packages/typescript/document-ast-to-html",

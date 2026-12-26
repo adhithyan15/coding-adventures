@@ -1391,8 +1391,12 @@ jobs:
       - name: Verify sharded documents rebuild
         run: |
           set -euo pipefail
-          cd code/packages/typescript/human-language-data
-          npm ci --quiet
+          # REPO01 1a: the sharder is its own package. Building it needs only
+          # its own dependencies, not the curriculum package's.
+          cd code/packages/typescript/doc-shard
+          # No dependency here needs an install script; refusing them all
+          # matches the books workflow's install of the same package.
+          npm ci --quiet --ignore-scripts
           npm run build --silent
           # Parses every shard set in DOC_SHARD_PLANS and fails if it cannot
           # rebuild a structurally complete document, or if a locally rendered
@@ -1402,11 +1406,67 @@ jobs:
           # both measured. Delete one shard with no local aggregate present
           # (CI's state, since the aggregate is gitignored) and this exits 0;
           # a re-tracked aggregate that happens to be in sync also passes.
-          # Those two are guarded by `doc_shard_globs` and
-          # `tracked_doc_monoliths` in human-languages-books.yml, whose detect
-          # job is ungated and so runs on every PR. `doc-shard.test.ts` pins
-          # both lists against DOC_SHARD_PLANS so they cannot drift again.
+          # Those two are guarded by the next step.
           npm run check:doc-shards --silent
+
+      # The two failures `--check` cannot see, because both leave a tree that
+      # still rebuilds: a deleted shard of an append-only history, and a
+      # rendered aggregate committed again. Git sees both. The lists come from
+      # `DOC_SHARD_PLANS` through the package built above, so a new plan is
+      # guarded the moment it is registered. They used to be typed out by hand
+      # in human-languages-books.yml, where they drifted (Hindi was in
+      # neither, so deleting its whole history would have passed) and where
+      # they guarded 120 documents that have nothing to do with the books
+      # (REPO01 1a-ii). This job has no `if:`, so it runs on every PR.
+      - name: Guard sharded documents against deletion and re-tracking
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          cli=code/packages/typescript/doc-shard/dist/cli.js
+          # Command substitution, not `< <(...)`: a process substitution's exit
+          # status is ignored even under `set -e`, so a failing CLI would only
+          # be caught if it also printed nothing. This way it fails the step.
+          globs_out=$(node "$cli" --list append-only-globs)
+          targets_out=$(node "$cli" --list render-targets)
+          mapfile -t globs <<<"$globs_out"
+          mapfile -t targets <<<"$targets_out"
+          # An empty list would make both git commands below match nothing and
+          # pass. Refuse that rather than trusting it.
+          # (`<<<` of an empty string yields one empty element, so test the
+          # text as well as the count.)
+          if [ -z "$globs_out" ] || [ -z "$targets_out" ] || \
+             [ "${#globs[@]}" -eq 0 ] || [ "${#targets[@]}" -eq 0 ]; then
+            echo "::error::doc-shard-cli --list printed an empty guard list."
+            exit 1
+          fi
+          echo "Guarding ${#globs[@]} append-only shard directories and ${#targets[@]} render targets."
+
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            if [[ ! "$PR_BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || \
+               [[ ! "$PR_HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::Pull-request base or head SHA is invalid."
+              exit 1
+            fi
+            # No rename detection: moving a history shard is one deletion plus
+            # one addition, and must not hide the deletion.
+            deleted=$(git diff --no-renames --diff-filter=D --name-only \
+              "$PR_BASE_SHA...$PR_HEAD_SHA" -- "${globs[@]}")
+            if [ -n "$deleted" ]; then
+              echo "::error::Markdown history shards are append-only; restore these deleted files:"
+              printf '%s\n' "$deleted"
+              exit 1
+            fi
+          fi
+
+          tracked=$(git ls-files -- "${targets[@]}")
+          if [ -n "$tracked" ]; then
+            echo "::error::Generated Markdown aggregates must remain untracked:"
+            printf '%s\n' "$tracked"
+            exit 1
+          fi
 
       - name: Verify Cargo lockfiles are current
         # Every Cargo root that resolves a crates.io (or git) package commits

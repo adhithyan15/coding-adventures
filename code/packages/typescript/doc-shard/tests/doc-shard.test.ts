@@ -19,15 +19,18 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "@coding-adventures/test-bootstrap";
+import { backlogIdForSubject, backlogIdentityErrors } from "../src/backlog.js";
+import { defaultRepoRoot } from "../src/cli.js";
+import * as library from "../src/doc-shard.js";
 import {
   DOC_META_SHARD,
   type DocShardPlan,
   isAbsentErrno,
-  isDocSharded,
   isValidDocShardName,
   docShardContents,
   docShardDirectoryFor,
@@ -36,21 +39,36 @@ import {
   docSlug,
   headingDigest,
   joinDocShards,
-  readDocShards,
   splitDocument,
 } from "../src/doc-shard.js";
-import {
-  backlogIdForSubject,
-  backlogIdentityErrors,
-  DOC_SHARD_PLANS,
-  defaultRepoRoot,
-  runDocShardCli,
-  safeDocumentPath,
-  shardDocument,
-  unshardDocContents,
-  unshardDocument,
-} from "../src/doc-shard-cli.js";
-import { LEGACY_DOC_SHARD_SHA256 } from "../src/doc-shard-legacy.js";
+import { LEGACY_DOC_SHARD_SHA256 } from "../src/legacy.js";
+import { nodeDocShardFiles as files } from "../src/node-files.js";
+import * as operations from "../src/operations.js";
+import { appendOnlyShardGlobs, DOC_SHARD_PLANS, renderTargets } from "../src/plans.js";
+
+// The library takes its file access as a parameter. These tests work on real
+// files (temporary directories and the repository's own documents), so they
+// bind the real `node:fs` port ONCE, here, and keep the original call shapes.
+// `tests/files.test.ts` covers the port itself, its scoping, and the library
+// against recording and faulting ports.
+const isDocSharded = (documentPath: string) => library.isDocSharded(files, documentPath);
+const readDocShards = (documentPath: string, plan: DocShardPlan) =>
+  library.readDocShards(files, documentPath, plan);
+const safeDocumentPath = (root: string, relative: string) =>
+  operations.safeDocumentPath(files, root, relative);
+const shardDocument = (root: string, plan: DocShardPlan) => operations.shardDocument(files, root, plan);
+const unshardDocContents = (root: string, plan: DocShardPlan) =>
+  operations.unshardDocContents(files, root, plan);
+const unshardDocument = (root: string, plan: DocShardPlan) =>
+  operations.unshardDocument(files, root, plan);
+const runDocShardCli = (args: readonly string[], root: string): number =>
+  operations.runDocShardCli({
+    args,
+    root,
+    files,
+    stdout: { write: () => true },
+    stderr: { write: () => true },
+  });
 
 const PLAN: DocShardPlan = { path: "x/DOC.md", headingLevel: 2, newestFirst: true };
 const OLDEST_FIRST: DocShardPlan = { ...PLAN, newestFirst: false };
@@ -263,6 +281,21 @@ describe("concurrency-safe backlog ids", () => {
       expect.stringMatching(/05020.*must be 'HL-C413-/),
       expect.stringMatching(/05040.*already owned by 05030/),
     ]);
+  });
+
+  it("strips control characters from a subject it reports", () => {
+    // ESC [2K would erase the report line on a terminal, and U+202E would
+    // reverse it. (A CR or LF cannot get this far: it ends the heading line.)
+    // The heading is contributor-written.
+    const subject = "hidden\u001b[2Kclean \u202eesrever";
+    const shards = new Map([
+      [DOC_META_SHARD, "# Backlog\n"],
+      ["05020-WRONG-22222222.md", `## HL-C413-deadbeef — ${subject}\n`],
+    ]);
+    const [error] = backlogIdentityErrors(shards);
+    expect(error).toMatch(/must be 'HL-C413-[0-9a-f]{8}' for subject 'hidden/);
+    // eslint-disable-next-line no-control-regex
+    expect(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(error!)).toBe(false);
   });
 
   it("grandfathers the append-only history through rank 05000", () => {
@@ -809,11 +842,10 @@ describe("isDocSharded — absent versus UNKNOWN", () => {
 
   it("CLASSIFIES every other errno as unknown, not as absent", () => {
     // The classification that caused the flaky gate, stated directly. EBUSY and
-    // friends cannot be provoked portably, and `vi.spyOn` cannot patch a
-    // `node:fs` export under ESM — the module namespace is not configurable. So
-    // the decision is extracted as a pure predicate and pinned here, which is
-    // also the honest thing to test: the bug was never in the syscall, it was in
-    // what the code concluded from the syscall's failure.
+    // friends cannot be provoked portably on a real disk, so the decision is a
+    // pure predicate pinned here; `tests/files.test.ts` also drives it through
+    // a port that fails with each code. The bug was never in the syscall, it
+    // was in what the code concluded from the syscall's failure.
     for (const absent of ["ENOENT", "ENOTDIR"]) {
       expect(isAbsentErrno(absent)).toBe(true);
     }
@@ -1518,147 +1550,149 @@ describe("the real documents", () => {
 // ---------------------------------------------------------------------------
 // The registry and the gate that guards it must not drift apart.
 // ---------------------------------------------------------------------------
-describe("the append-only deletion guard covers every plan", () => {
-  // `--check` does NOT catch a deleted shard. Measured: delete one shard, run
-  // `--check` with no local rendered monolith present (which is CI's state,
-  // since the monolith is gitignored) and it exits 0. It only noticed locally
-  // because a stale rendered file happened to be sitting there.
-  //
-  // What actually forbids a deletion is a `git diff --diff-filter=D` against a
-  // HARDCODED glob list in the detect job of `human-languages-books.yml`. That
-  // list is maintained by hand and had already drifted: Hindi has 72 committed
-  // shards and appeared in DOC_SHARD_PLANS, yet no glob covered it, so a PR
-  // deleting its entire history would have passed.
-  //
-  // This pins the two together, so adding a plan without extending the guard
-  // fails here instead of silently shipping unguarded history.
-  const WORKFLOW = ".github/workflows/human-languages-books.yml";
+describe("the CI guard lists are derived from the plans", () => {
+  // `--check` does NOT catch a deleted shard or a re-tracked aggregate:
+  // measured, both leave a tree that still rebuilds. CI catches them with
+  // `git diff --diff-filter=D` and `git ls-files` over two lists. Those lists
+  // used to be typed out by hand in the books workflow and drifted (Hindi had
+  // a plan and 72 shards and was in neither). REPO01 1a-ii derives them from
+  // `DOC_SHARD_PLANS` and moves the guard to ci.yml's contracts job, so these
+  // tests pin the derivation and the step, not a hand-kept copy.
+  const CI = ".github/workflows/ci.yml";
+  const BOOKS = ".github/workflows/human-languages-books.yml";
+  const STEP = "Guard sharded documents against deletion and re-tracking";
 
-  /** The workflow with whole-line comments removed.
-   *
-   * A plain `includes()` over the raw file would be satisfied by a glob that
-   * had been COMMENTED OUT but left as text — the exact state this test exists
-   * to reject.
-   *
-   * Comments are stripped rather than the array being sliced out, because
-   * `doc_shard_globs` is not one literal: Script Ductus is appended
-   * conditionally with `+=` further down, and a test scoped to the literal
-   * reported it missing when it is properly covered. Only whole-line comments
-   * are removed, so a `#` inside a quoted glob could never be damaged.
-   */
-  function code(workflow: string): string {
-    return workflow
-      .split("\n")
+  /** The `run:` script of the guard step, whole-line comments removed. */
+  function guardStep(): string {
+    const lines = readFileSync(join(defaultRepoRoot(), CI), "utf8").split("\n");
+    const start = lines.findIndex((line) => line.trim() === `- name: ${STEP}`);
+    expect(start).toBeGreaterThan(-1);
+    const end = lines.findIndex((line, i) => i > start && /^ {6}- name: /.test(line));
+    return lines
+      .slice(start, end === -1 ? undefined : end)
       .filter((line) => !line.trimStart().startsWith("#"))
       .join("\n");
   }
 
-  const workflow = () =>
-    code(readFileSync(join(defaultRepoRoot(), WORKFLOW), "utf8"));
-
-  /** Does `value` appear as a WHOLE entry on some line, not as a substring?
-   *
-   * `text.includes(value)` is wrong here and was wrong in a way that only
-   * showed up on the sixteenth plan. The root document's path is `CHANGELOG.md`
-   * and its glob is `CHANGELOG.d/*.md` — both SUFFIXES of the other fifteen
-   * (`code/packages/rust/lang-aot/CHANGELOG.md` contains `CHANGELOG.md`). So
-   * `includes` was satisfied by a different plan's line, and all three drift
-   * pins were inert for exactly the entry they had just been asked to guard.
-   *
-   * A line carries the value as a whole entry when what precedes it is a
-   * quote or whitespace, and what follows is a quote, whitespace, a line
-   * continuation, or the closing paren.
-   */
-  function hasWholeEntry(text: string, value: string): boolean {
-    const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    return new RegExp(`(^|['"\\s])${escaped}(['"\\s\\\\)]|$)`, "m").test(text);
-  }
-
-  it("names a shard glob for every append-only document in DOC_SHARD_PLANS", () => {
-    const text = workflow();
-    const missing = DOC_SHARD_PLANS.filter((plan) => plan.appendOnly !== false).map(
-      (plan) => `${docShardDirectoryFor(plan.path)}/*.md`,
-    ).filter((glob) => !hasWholeEntry(text, glob));
-
-    expect(missing).toEqual([]);
-  });
-
-  it("registers each Store path in both Books guards exactly once", () => {
-    const text = workflow();
-    const storeGlob = "code/packages/go/storage-lsm-run-store/CHANGELOG.d/*.md";
-    const storeAggregate = "code/packages/go/storage-lsm-run-store/CHANGELOG.md";
-    const activeLines = text.split("\n");
-
-    expect(activeLines.filter((line) => line.includes(storeGlob))).toHaveLength(1);
-    expect(activeLines.filter((line) => line.includes(storeAggregate))).toHaveLength(1);
-  });
-
-  it("keeps mutable planning owners outside the append-only deletion guard", () => {
-    const text = workflow();
+  it("lists one glob per append-only plan and none for a mutable one", () => {
+    const globs = appendOnlyShardGlobs();
     const mutable = DOC_SHARD_PLANS.filter((plan) => plan.appendOnly === false);
     expect(mutable).toHaveLength(24);
-    expect(
-      mutable.filter((plan) =>
-        hasWholeEntry(text, `${docShardDirectoryFor(plan.path)}/*.md`),
-      ),
-    ).toEqual([]);
+    expect(globs).toHaveLength(DOC_SHARD_PLANS.length - mutable.length);
+    expect(new Set(globs).size).toBe(globs.length);
+    for (const plan of mutable) {
+      expect(globs).not.toContain(`${docShardDirectoryFor(plan.path)}/*.md`);
+    }
+    expect(globs).toContain("code/learning/human-languages/hindi/CHANGELOG.d/*.md");
+    expect(globs).toContain("CHANGELOG.d/*.md");
   });
 
-  it("the whole-entry match cannot be satisfied by a longer path", () => {
-    // The property the three pins above depend on, asserted directly rather
-    // than trusted: a nested plan's line must NOT satisfy the root plan's
-    // shorter path. This is the check that was missing when `includes` let
-    // `lang-aot/CHANGELOG.md` stand in for `CHANGELOG.md`.
-    const nestedOnly = "            code/packages/rust/lang-aot/CHANGELOG.md \\";
-    expect(hasWholeEntry(nestedOnly, "code/packages/rust/lang-aot/CHANGELOG.md"))
-      .toBe(true);
-    expect(hasWholeEntry(nestedOnly, "CHANGELOG.md")).toBe(false);
-    expect(hasWholeEntry("              'a/b/CHANGELOG.d/*.md'", "CHANGELOG.d/*.md"))
-      .toBe(false);
+  it("lists every plan's rendered aggregate exactly once", () => {
+    const targets = renderTargets();
+    expect(targets).toEqual(DOC_SHARD_PLANS.map((plan) => plan.path));
+    expect(new Set(targets).size).toBe(targets.length);
   });
 
-  it("forbids re-tracking the aggregate of every document in DOC_SHARD_PLANS", () => {
-    // The second half of the same drift. `--check` does not test trackedness
-    // either -- a resurrected aggregate that happens to be IN SYNC passes it --
-    // so `tracked_doc_monoliths` is the only thing standing between a merge and
-    // the restored hot spot. It had drifted too: Hindi was a plan with no entry.
-    const text = workflow();
-    const missing = DOC_SHARD_PLANS.map((plan) => plan.path).filter(
-      (path) => !hasWholeEntry(text, path),
-    );
-
-    expect(missing).toEqual([]);
+  it("emits only literal paths git cannot read as pathspec magic", () => {
+    // A leading `:` would be magic (`:(exclude)...`), and any other glob
+    // character would widen or narrow what the guard covers.
+    for (const value of [...appendOnlyShardGlobs(), ...renderTargets()]) {
+      expect(value).toMatch(/^[A-Za-z0-9_][A-Za-z0-9._/-]*(?:\/\*\.md)?$/);
+    }
   });
 
-  it("keeps every line-continuation in the trackedness gate intact", () => {
-    // `includes()` proves a path is MENTIONED, not that it reaches `git
-    // ls-files`. The paths are backslash-continued arguments, so dropping one
-    // `\` truncates the argument list: every path below the break silently
-    // stops being checked while the test above stays green, because the text is
-    // still in the file.
-    //
-    // That is the failure this whole pin exists to prevent, one level down —
-    // a gate that reads as covering more than it does.
-    const lines = workflow().split("\n");
-    const start = lines.findIndex((l) => l.includes("tracked_doc_monoliths=$("));
-    expect(start).toBeGreaterThan(-1);
+  it("prints both lists from the CLI, one per line, touching no file", () => {
+    const touched: string[] = [];
+    const tracing = new Proxy(files, {
+      get: (target, key) => {
+        touched.push(String(key));
+        return Reflect.get(target, key);
+      },
+    });
+    for (const [name, expected] of [
+      ["append-only-globs", appendOnlyShardGlobs()],
+      ["render-targets", renderTargets()],
+    ] as const) {
+      const out: string[] = [];
+      const code = operations.runDocShardCli({
+        args: ["--list", name],
+        root: defaultRepoRoot(),
+        files: tracing,
+        stdout: { write: (text: string) => out.push(text) },
+        stderr: { write: () => undefined },
+      });
+      expect(code).toBe(0);
+      expect(out.join("")).toBe(`${expected.join("\n")}\n`);
+    }
+    expect(touched).toEqual([]);
+  });
 
-    const end = lines.findIndex((l, i) => i > start && l.trimEnd().endsWith(")"));
-    expect(end).toBeGreaterThan(start);
+  it("refuses an unknown or missing list name with the usage line", () => {
+    for (const args of [["--list"], ["--list", "everything"], ["--list", "render-targets", "x"]]) {
+      const err: string[] = [];
+      const code = operations.runDocShardCli({
+        args,
+        root: defaultRepoRoot(),
+        files,
+        stdout: { write: () => undefined },
+        stderr: { write: (text: string) => err.push(text) },
+      });
+      expect(code).toBe(2);
+      expect(err.join("")).toMatch(/^usage: doc-shard-cli .*--list append-only-globs\|render-targets/);
+    }
+  });
 
-    // Every line of the invocation except the last must end in a backslash,
-    // with NO trailing whitespace after it — `\ ` is a line continuation that
-    // bash does not honour.
-    const broken = lines
-      .slice(start, end)
-      .filter((l) => !/\\$/.test(l))
-      .map((l) => l.trim());
+  it("runs the guard in ci.yml from both lists, with rename detection off", () => {
+    const step = guardStep();
+    // Command substitution, so a failing CLI fails the step under `set -e`;
+    // a process substitution's status would be ignored.
+    expect(step).toContain('globs_out=$(node "$cli" --list append-only-globs)');
+    expect(step).toContain('targets_out=$(node "$cli" --list render-targets)');
+    expect(step).toContain('mapfile -t globs <<<"$globs_out"');
+    expect(step).toContain('mapfile -t targets <<<"$targets_out"');
+    expect(step).not.toContain("< <(");
+    expect(step).toContain("git diff --no-renames --diff-filter=D --name-only");
+    expect(step).toContain('-- "${globs[@]}")');
+    expect(step).toContain('tracked=$(git ls-files -- "${targets[@]}")');
+    // An empty list must fail, not pass vacuously.
+    expect(step).toContain('[ -z "$globs_out" ] || [ -z "$targets_out" ]');
+    // A step-level `if:` would let a PR skip it.
+    expect(step).not.toMatch(/^\s+if:/m);
+  });
 
-    expect(broken).toEqual([]);
-    // And the block must actually carry every plan, not just end tidily.
-    const block = lines.slice(start, end + 1).join("\n");
-    expect(
-      DOC_SHARD_PLANS.map((p) => p.path).filter((p) => !hasWholeEntry(block, p)),
-    ).toEqual([]);
+  it("puts the guard in a job with no `if:`, after the package is built", () => {
+    const text = readFileSync(join(defaultRepoRoot(), CI), "utf8");
+    const job = text.slice(text.indexOf("\n  contracts:\n"), text.indexOf(`- name: ${STEP}`));
+    expect(job.length).toBeGreaterThan(0);
+    const header = job.slice(0, job.indexOf("    steps:"));
+    expect(header).not.toMatch(/^ {4}if:/m);
+    expect(job).toContain("cd code/packages/typescript/doc-shard");
+    expect(job).toContain("npm run build --silent");
+  });
+
+  it("keeps every rendered aggregate gitignored, so `git add -A` cannot track it", () => {
+    // Asked of git, not grepped from the root file: Script Ductus is ignored
+    // by its own nested `.gitignore`. `--no-index` judges each path by the
+    // ignore rules alone, even if something has tracked it.
+    const targets = renderTargets();
+    const result = spawnSync("git", ["check-ignore", "--no-index", "--", ...targets], {
+      cwd: defaultRepoRoot(),
+      encoding: "utf8",
+    });
+    expect(result.error).toBeUndefined();
+    const ignored = new Set(result.stdout.split("\n").filter((line) => line !== ""));
+    expect(targets.filter((path) => !ignored.has(path))).toEqual([]);
+    // Negative control: a tracked source file is not reported as ignored.
+    const control = spawnSync("git", ["check-ignore", "--no-index", "--", "CLAUDE.md"], {
+      cwd: defaultRepoRoot(),
+      encoding: "utf8",
+    });
+    expect(control.stdout).toBe("");
+  });
+
+  it("leaves no hand-kept copy of either list in the books workflow", () => {
+    const books = readFileSync(join(defaultRepoRoot(), BOOKS), "utf8");
+    expect(books).not.toContain("doc_shard_globs=(");
+    expect(books).not.toContain("tracked_doc_monoliths=$(");
   });
 });

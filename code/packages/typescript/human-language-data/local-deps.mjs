@@ -187,6 +187,37 @@ export function npmCiInvocation({
   };
 }
 
+/**
+ * The same invocation shape, for `npm run build`.
+ *
+ * Most siblings ship TypeScript source (`"main": "src/index.ts"`) and need no
+ * build. `doc-shard` ships compiled output (`"main": "dist/index.js"`), so the
+ * curriculum's tests cannot import it until it has been built once.
+ */
+export function npmBuildInvocation(options = {}) {
+  const ci = npmCiInvocation(options);
+  return { executable: ci.executable, args: [...ci.args.slice(0, -2), "run", "build", "--silent"] };
+}
+
+/** Does this sibling's entry point name compiled output that is not there yet? */
+export function needsBuild(packageDir) {
+  const manifest = JSON.parse(readFileSync(join(packageDir, "package.json"), "utf8"));
+  return (
+    typeof manifest.main === "string" &&
+    manifest.main.startsWith("dist/") &&
+    !existsSync(join(packageDir, manifest.main))
+  );
+}
+
+function build(packageDir) {
+  const invocation = npmBuildInvocation();
+  execFileSync(invocation.executable, invocation.args, {
+    cwd: packageDir,
+    stdio: "inherit",
+    env: { ...process.env, [GUARD]: "running" },
+  });
+}
+
 function install(packageDir) {
   // `npm install` here would resolve versions fresh from the registry during
   // what the caller invoked as `npm ci`, silently dropping the pinning `npm ci`
@@ -211,9 +242,14 @@ function install(packageDir) {
 function main() {
   if (process.env[GUARD] === "skip" || process.env[GUARD] === "running") return;
   for (const packageDir of closureLeafFirst(HERE)) {
-    if (alreadyLinked(packageDir)) continue;
-    process.stdout.write(`local-deps: installing ${packageDir}\n`);
-    install(packageDir);
+    if (!alreadyLinked(packageDir)) {
+      process.stdout.write(`local-deps: installing ${packageDir}\n`);
+      install(packageDir);
+    }
+    if (needsBuild(packageDir)) {
+      process.stdout.write(`local-deps: building ${packageDir}\n`);
+      build(packageDir);
+    }
   }
 }
 
