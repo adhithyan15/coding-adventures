@@ -40,5 +40,6 @@
   "collaborators": [
     {"trait": "is_visited", "kind": "callback", "enumerated": true, "seeded": true, "lies": true}
   ],
-  "expects": []
+  "expects": [],
+  "note": "The history exhaustion test parses its HTML on a 64 MiB stack: the HTML parser overflows on deep nesting (#23705)."
 }

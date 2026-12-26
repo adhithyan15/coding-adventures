@@ -181,8 +181,8 @@ fn cwe_200_budget_exhaustion_does_not_reveal_history() {
         "<div>".repeat(100),
         "</div>".repeat(100),
     );
-    // The HTML parser recurses once per element, with large frames in debug
-    // builds, so it gets room. The converter's own limit is tested elsewhere.
+    // The HTML parser overflows a default thread stack on deeply nested
+    // elements (issue #23705), so it gets room here.
     let tree = std::thread::Builder::new()
         .stack_size(64 * 1024 * 1024)
         .spawn(move || parse_browser_render_tree(&html).unwrap())
