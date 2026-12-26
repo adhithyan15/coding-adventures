@@ -143,6 +143,8 @@ differences from D21a are forced by the code and recorded as gaps:
 
 * they are mostly **synchronous** (269 synchronous-style sites; D21a v1 offers
   only async `fs`), and
+  Synchronous ports are what ships now; moving to async is a later change tied
+  to D21a, not part of this plan.
 * they take host paths, not `RelPath` handles, so they do **not** attenuate
   authority. They make the authority visible and fakeable. They are not a
   sandbox.
@@ -155,6 +157,20 @@ crosses a port. Ports live in `src/ports.ts` (types only).
 The smallest useful authority is not "run a command". It is "run one of these
 five readers", so the port cannot express anything else. Which interpreter and
 which script file is the adapter's business.
+
+The port is closed, and the adapter holds these rules:
+
+* there are exactly five readers, the members of `OwnerReader`, and each maps to
+  one script path that is a constant in the adapter;
+* there is no free-form argv: the only argument is that script path;
+* no interpreter path comes from input. The adapter picks `python3` or
+  `python` from the platform, and nothing else;
+* request data reaches the script only on stdin;
+* a value outside the union (a cast, or plain JavaScript) is refused at run
+  time, with a negative control.
+
+This is a recorded exception to D21a §5.7, which grants no interpreter.
+Replacing the readers is tracked in #23053.
 
 ```ts
 export type OwnerReader =
@@ -270,12 +286,28 @@ Concrete adapters are built in exactly two places:
    passes them to the core. A `--check` command gets no `WriteFs`.
 
 Library cores take ports as required parameters, with no native default. The
-difficulty is size: 373 test and case files import `loader`, and `language-ladder` and `script-ductus` import
-`loader`, `shard`, `generated-hash-shards` and
-`curriculum-membership-shards` from source. The proposed path is a factory core
-(`createLoader(ports)`) plus a thin facade that keeps today's names bound to the
-node adapter, listed in a shrink-only inventory and removed consumer by
-consumer. Whether that temporary facade is acceptable is question Q2.
+difficulty is size: 373 test and case files import `loader`, and `language-ladder`
+and `script-ductus` import `loader`, `shard`, `generated-hash-shards` and
+`curriculum-membership-shards` from source. So the cores become factories
+(`createLoader(ports)` and the like), and one temporary facade bridges callers.
+
+### 5.1 The temporary facade (a rule-17 migration gap)
+
+**Generation gap, recorded explicitly:** the facade binds the node adapters to
+today's function names, which is a native default that CLAUDE.md rule 17
+forbids. It is allowed only as a migration step, under these conditions.
+
+* It is **one module**, `src/host/facade.ts`, at the application boundary. No
+  library module imports it, and `index.ts` does not re-export it. A test
+  checks both.
+* Every name it binds is on a **shrink-only list**,
+  `tests/support/facade-names.json`. A test requires the facade's exports to
+  equal the list, and the list to be a subset of the names seeded when the
+  facade is created, pinned in the test itself. So removing a name passes and
+  adding one fails. A negative control shows the failure. Editing the pinned
+  seed would defeat this; that is left to review.
+* **Removing it is the exit criterion of Phase A.** Phase A is not done while
+  `src/host/facade.ts` or the list exists.
 
 Compiled entry paths (`dist/*-cli.js`) do not change; `package.json` scripts,
 CI workflows and `script-ductus` depend on them.
@@ -283,7 +315,11 @@ CI workflows and `script-ductus` depend on them.
 ## 6. `required_capabilities.json`
 
 The current manifest is wrong: it says no process access is needed, and the
-package runs Python. It also omits several writers. The proposed change adds:
+package runs Python. It also omits several writers. **Slice A0 corrects it to
+declare what the code already does.** That makes the declaration match reality
+and grants no new authority. The A0 PR body calls the change out for the owner;
+it does not wait for approval, because it is reversible (owner's standing
+order). The additions:
 
 | category | action | target | why |
 |---|---|---|---|
@@ -298,16 +334,16 @@ package runs Python. It also omits several writers. The proposed change adds:
 
 and the writes made by `shard-cli`, `doc-shard-cli`, `assessment-artifact-cli`,
 `spanish-a1-mock-audit-cli`, `root-slug-splits-cli` and the script-owner
-evidence generator, with each target enumerated from the code's own path
-constants in slice A0. `doc-shard-cli` writes outside the curriculum tree
-(changelog shard directories), so its target must be listed exactly.
-
-A non-empty capability change needs owner approval (schema description), so this
-spec does not edit the manifest.
+evidence generator. A0 enumerates each target from the code's own path
+constants and scopes it narrowly, file by file or directory by directory as the
+code really writes, including the `create` and `delete` actions that staging
+and renaming need. `doc-shard-cli` writes outside the curriculum tree
+(changelog shard directories), so its targets are listed exactly. The manifest's
+`justification` text, which denies process access, is corrected too.
 
 D21a §5.7 says interpreters have **no** program profile and cannot be granted in
-the TypeScript lane. These five Python readers therefore cannot move onto the
-generated lane as designed (question Q1).
+the TypeScript lane. These five Python readers are a recorded exception behind
+the closed port of section 4.1. Replacing them is tracked in #23053.
 
 ## 7. Fault fakes and CWE suites
 
@@ -357,18 +393,36 @@ must fail.
 | A2 reporter, generators | `book-cli`, `figure-cli`, `narration-cli`, `modality-cli`, `assessment-artifact-cli` | `book-cli`, `figure-cli`, `narration-cli`, `modality-manifest`, `assessment-artifacts`, `assessment-prerequisites` |
 | A3 reporter, other CLIs | `cli`, `shard-cli`, `doc-shard-cli`, `track-progress-cli`, `plan-cli`, `report-cli`, `gentle-ramp-cli`, `gentle-ramp-snapshot-cli`, `reading-reach-cli`, `mock-stem-coverage-cli`, `root-slug-splits-cli`, `script-owner-evidence-cli`, `spanish-a1-mock-audit-cli` | `cli`, `chapters-shards`, `track-progress`, `plan-cli`, `gentle-ramp`, `gentle-ramp-retirement`, `shard-cli` |
 | A4 remaining injections | `font-declarations` callers, `lesson-cache`, `narration-cache` | `font-declarations`, `lesson-cache`, `narration-cache`, `spanish-a1-mock-audit` |
-| A5 read fs | `loader`, `shard`, `doc-shard`, every `*-shards` reader, `script-owner-*`, `assessment-*`, `equivalents`, `artifact-presence`, `mock-stem-coverage`, `gentle-ramp-retirement`, `root-slug-splits` | `loader-guards`, `async-loader`, the `*-shards` tests. Split A5 by module family if the diff passes about 1,000 lines |
+| A5 read fs, facade | new `src/host/facade.ts` and its shrink-only list; `loader`, `shard`, `doc-shard`, every `*-shards` reader, `script-owner-*`, `assessment-*`, `equivalents`, `artifact-presence`, `mock-stem-coverage`, `gentle-ramp-retirement`, `root-slug-splits` | `loader-guards`, `async-loader`, the `*-shards` tests. Split A5 by module family if the diff passes about 1,000 lines |
 | A6 write fs | writers in the CLIs, `generated-hash-shards` | `shard-cli`, `doc-shard`, `modality-manifest`, `book-cli`; staged-install fault suites |
 | A7 runner-neutral tests | none | replace `import.meta.glob` with a listing helper in the 15 files; replace `vi.setConfig`; move `local-deps.mjs` logic behind ports (`local-deps.test.mjs`, `build-guards.test.ts`) |
 
-A2 to A6 may also need edits in `language-ladder` and `script-ductus` when a
-signature they import changes; the facade of section 5 avoids that.
+| A8 facade removal, programs | the CLI entries compose their own ports; `language-ladder` and `script-ductus` compose theirs | their ledger-plugin and filmstrip tests |
+| A9 facade removal, tests | delete `src/host/facade.ts` and the list | test and case files import a test composition module, `tests/support/corpus.ts`, that builds the cores from ports; one PR per file group, using the B1 to B12 lists below |
+
+`tests/support/corpus.ts` is the test suite's own application boundary: it
+imports the cores and passes them node adapters. It is test code, never shipped
+and never imported by `src/`.
+
+Until A8 and A9, the facade spares `language-ladder`, `script-ductus` and the
+tests from signature changes: they only repoint their imports to it, in A5.
+
+**Phase A exit criterion:** `src/host/facade.ts` and
+`tests/support/facade-names.json` are gone.
+
+### After A1: reader deadlines (behaviour change)
+
+`curriculum-membership`, `generated-hash` and `mock-evidence` get timeouts in
+their own PR, after A1. Each value is 5 times the runtime measured on Linux,
+macOS and Windows (the slowest of the three), and the PR records the
+measurements.
 
 ### Phase B: point imports at a local harness, still on Vitest
 
-Add `tests/support/harness.ts`, which re-exports `describe`, `it`, `expect`,
-`before`, `after`, `beforeEach` and `afterEach` (from Vitest, mapping
-`before`/`after` to `beforeAll`/`afterAll`). Each slice changes only import
+Add `tests/support/harness.ts`, which **only re-exports**: `describe`, `it`,
+`expect`, `beforeEach`, `afterEach`, and `beforeAll as before`,
+`afterAll as after` from Vitest. It does not wrap, patch or assign any global or
+import (rule 20). Each slice changes only import
 lines and hook names. 521 files under `tests/` import from `vitest` today; the
 lists below cover all of them. Each PR also records a local dry run of its files
 on `node --test` (in a scratch copy with the harness switched), so
@@ -462,7 +516,10 @@ Node's coverage report lists only files that were loaded. The swap therefore
 needs a check that every `src/*.ts` file (other than `index.ts`, excluded
 today) appears in the report, or the 85% line gate becomes weaker than now.
 
-## 9. Risks and open questions
+**Phase C exit criterion:** the coverage gate lists every `src` file, and a
+negative control proves that a file which was never loaded fails the gate.
+
+## 9. Risks
 
 | Risk | Effect | Mitigation |
 |---|---|---|
@@ -475,14 +532,16 @@ today) appears in the report, or the 85% line gate becomes weaker than now.
 | Interim bridges become permanent | no attenuation | recorded in the manifest and CHANGELOG; tracked on the TS-lane issue |
 | Corpus content lands while slices are open | conflicts and new `vitest` imports | lint in Phase B that new test files import the harness |
 
-| # | Question | Recommendation |
+## 10. Decisions (coordinator, 2026-12-26)
+
+| # | Question | Decision |
 |---|---|---|
-| Q1 | D21a cannot grant an interpreter. Keep the Python readers? | Keep them as a recorded exception with the closed `OwnerReader` port; file a separate issue to replace them with a compiled or pure reader. |
-| Q2 | Allow a temporary facade that binds the node adapter to today's loader names (rule 17 forbids native defaults)? | Yes, with a shrink-only list; otherwise A5 rewrites several hundred call sites plus two consumer packages at once. |
-| Q3 | Synchronous interim ports, or convert to async now (D21a shape)? | Synchronous now; async is a separate programme. |
-| Q4 | Who approves the manifest additions? | Owner approval, requested with A0. |
-| Q5 | Add deadlines to the three readers that have none? | Yes, as a separate behaviour-change PR after A1, with values measured on Windows and macOS CI. |
-| Q6 | Is `tests/support/harness.ts` (Phase B) acceptable, or swap all imports in one PR? | Harness: smaller reviews and fewer conflicts. It can be removed afterwards by a mechanical rename. |
+| Q1 | D21a cannot grant an interpreter. Keep the Python readers? | Keep them, as a recorded exception to D21a §5.7, behind a closed port with exactly five readers, each with a fixed script path. No free-form argv, no interpreter path from input. Replacement: #23053. Section 4.1. |
+| Q2 | Allow a temporary facade binding the node adapters to today's names? | Yes, with conditions: one module at the application boundary, never library code; every bound name on a shrink-only list that a test checks; recorded as a rule-17 migration gap; removing it is the exit criterion of Phase A. Section 5.1. |
+| Q3 | Synchronous ports now, or async? | Synchronous now. Async is a later change tied to D21a. Section 4. |
+| Q4 | Who approves the manifest additions? | A0 corrects `required_capabilities.json` to declare what the code already does, with narrow write targets. The A0 PR body calls it out; it does not wait for approval. Section 6. |
+| Q5 | Deadlines for the three readers without one? | Yes, in a separate behaviour-change PR after A1, from measured runtimes on all three OSes with a 5 times margin. Section 8. |
+| Q6 | Harness shim, or one import swap? | Harness. It may only re-export; it must not patch or wrap globals. Section 8, Phase B. |
 
 ## Appendix: host call sites in `src/`
 
