@@ -778,6 +778,10 @@ mosaic-pkg-sheet   = { version = "0.2.0", source = "default" } # names a [source
 my-widgets         = { version = "0.1.0", path = "../my-widgets" }  # explicit path dependency
 ```
 
+**Not implemented yet.** The manifest schema is closed (UI29 §4.2.1), so
+today `[sources]` and an inline-table dependency are refused, not ignored.
+The change that implements them adds them to that table.
+
 **Repository names.** `github-release` has the form `<owner>/<repo>`.
 - `<owner>` must match `^[A-Za-z0-9](?:-?[A-Za-z0-9]){0,38}$`: 1–39
   characters, alphanumeric, with single hyphens only between characters.
