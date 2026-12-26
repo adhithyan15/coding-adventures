@@ -825,7 +825,8 @@ does". One file per profile, in a new crate `mosaic-platform-profiles`.
 | **Declared in the shell** | facts the simulator reads from the generated project | the manifest's `configChanges`, the Info.plist orientations (`mosaic-ios-project/src/lib.rs:758`, `:762`) |
 
 Initial profiles: `android-phone`, `android-tablet`, `ios-phone`, `ipados`,
-`macos`, `windows`, `linux-qt`, `flutter-<each of those>`, `web-desktop`,
+`macos`, `windows`, `linux-qt`, `flutter-android-phone`, `flutter-ios-phone`,
+`flutter-macos`, `flutter-windows`, `flutter-linux`, `web-desktop`,
 `web-mobile`, and `native-linux`, `native-macos`, `native-windows` for our own
 engine. A profile is a
 platform *and* a device class, because the phone and the tablet differ exactly
