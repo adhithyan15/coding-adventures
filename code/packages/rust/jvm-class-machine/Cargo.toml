@@ -1,0 +1,13 @@
+[package]
+name = "jvm-class-machine"
+version = "0.1.0"
+edition = "2021"
+description = "Strict in-repo machine for the class files the JVM back end ships: parser, inferring verifier, interpreter (LANG110)"
+
+# Deliberately empty (LANG110 SM20): the machine shares no code with the back
+# end it checks, not even the `jvm-class-file` reader the back end writes with.
+[dependencies]
+
+# Tests only: the digest that pins each helper source to its shim row (SM26a).
+[dev-dependencies]
+coding_adventures_sha256 = { path = "../sha256" }

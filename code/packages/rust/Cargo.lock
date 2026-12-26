@@ -9517,6 +9517,13 @@ name = "jvm-class-file"
 version = "0.2.0"
 
 [[package]]
+name = "jvm-class-machine"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+]
+
+[[package]]
 name = "jvm-simulator"
 version = "0.1.0"
 

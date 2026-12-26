@@ -314,6 +314,7 @@ members = [
     "json-serializer",
     "json-value",
     "jvm-class-file",
+    "jvm-class-machine",
     "jvm-simulator",
     "lexer",
     "source-preprocessor",
