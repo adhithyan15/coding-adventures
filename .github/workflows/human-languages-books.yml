@@ -156,6 +156,7 @@ jobs:
               'code/packages/rust/spice-netlist-parser/CHANGELOG.d/*.md'
               'code/packages/rust/venture-browser-core/CHANGELOG.d/*.md'
               'code/packages/rust/oauth-broker/CHANGELOG.d/*.md'
+              'code/packages/rust/iir-to-cil-bytecode/CHANGELOG.d/*.md'
               'code/packages/rust/mosaic-package-artifact-builder/CHANGELOG.d/*.md'
               'code/packages/rust/mosaic-emit-compose/CHANGELOG.d/*.md'
               'code/packages/rust/mosaic-emit-flutter/CHANGELOG.d/*.md'
@@ -357,6 +358,7 @@ jobs:
             code/packages/rust/spice-netlist-parser/CHANGELOG.md \
             code/packages/rust/venture-browser-core/CHANGELOG.md \
             code/packages/rust/oauth-broker/CHANGELOG.md \
+            code/packages/rust/iir-to-cil-bytecode/CHANGELOG.md \
             code/packages/rust/mosaic-package-artifact-builder/CHANGELOG.md \
             code/packages/rust/mosaic-emit-compose/CHANGELOG.md \
             code/packages/rust/mosaic-emit-flutter/CHANGELOG.md \

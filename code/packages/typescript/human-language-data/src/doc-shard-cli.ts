@@ -719,6 +719,14 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
       entryShape: "bullet",
     }),
   ),
+
+  {
+    // 73 `##` entries; each change prepends one. Sharded before the raw-byte
+    // stdin fix (#23323) adds its entry.
+    path: "code/packages/rust/iir-to-cil-bytecode/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
 ];
 
 const BACKLOG_PATH = "code/learning/human-languages/BACKLOG.md";
