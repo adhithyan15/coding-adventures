@@ -13,6 +13,7 @@ The mistake was treating "I must not push" as "I have nothing to do". CI capacit
 is scarce; local disk and compute are not.
 
 Under contention, keep producing crates (branch, PR body, review record, check
-record), back them up to origin without opening PRs, and open the PRs oldest
-base first when the queue allows. The rule is
+record), back each one up to origin without opening a PR once its security
+review has passed, and open the PRs oldest base first when the queue allows. The
+rule is
 `code/specs/CI-warehouse-pattern.md`.

@@ -66,6 +66,7 @@ refs are **always** double-quoted; set the values first, for example
 `slug=my-change`. Validate them before the first use of `$slug` or `$n`:
 
 ```sh
+LC_ALL=C   # so that [a-z] means ASCII lower case only
 case "$slug" in ''|-*|*[!a-z0-9-]*) echo "bad slug" >&2; exit 1;; esac
 case "$n" in ''|*[!0-9]*) echo "bad PR number" >&2; exit 1;; esac  # once a PR exists
 ```
@@ -125,8 +126,8 @@ without doing anything
 - The security review required by `CLAUDE.md` (`/security-review`) **must** have
   passed. The agent that wrote the code **may not** attest its own review.
 - The record **must** cite the security-review sub-agent's report: its verdict
-  line, the report text or a path to it, and the head or patch-id it reviewed.
-  A bare "passed" is not a review record.
+  line, the report text or a path to it, and the full head sha it reviewed (the
+  `reviewed:` field). A bare "passed" is not a review record.
 - The record **must** note the branch's own patch-id, so that a later merge of
   main can be told apart from a real change:
 
@@ -159,7 +160,10 @@ local-only. You **must not** remove a worktree whose branch has commits that are
 not on `origin`, unless that acknowledgement covers it. Once removal is allowed,
 you **should** remove it (`git worktree remove "$path"`, only when the gate below
 passes) and re-add it when it is time to drain
-(`git worktree add "$path" "claude/$slug"`).
+(`git worktree add "$path" "claude/$slug"`). `CLAUDE.md` says to clean up the
+worktree once its PR merges or is closed; under the warehouse pattern, an agent
+may also remove it earlier, once the branch is backed up and the removal gate
+below passes.
 
 **The removal gate.** `git worktree remove` also deletes ignored files, which
 plain `git status --porcelain` does not list. Run this in the worktree:
@@ -180,10 +184,11 @@ You **must not** delete a warehoused branch before its PR has merged, and you
 Metadata **must** live somewhere that outlasts the worktree. The recommended place is a `warehouse/` directory inside the
 shared Git directory, which every worktree sees and which is never tracked.
 Wherever the record directory is, it **must** be private: `chmod 700` it, and
-check that `stat -c %a` returns `700`:
+check that `stat -c %a` (BSD and macOS: `stat -f %Lp`) returns `700`:
 
 ```sh
 W="$(git rev-parse --git-common-dir)/warehouse"
+umask 077
 mkdir -p "$W" && chmod 700 "$W"
 [ "$(stat -c %a "$W")" = 700 ] || { echo "record directory is not 0700" >&2; exit 1; }
 # "$W/$slug.md"      the crate record
@@ -210,7 +215,8 @@ title: feat(scope): ...
 issues: Part of #<n>
 security-review: <sub-agent verdict line>, <date>
 review-report: <report text, or path to it>
-reviewed: <head sha or patch-id>
+reviewed: <full head sha the security review covered>
+patch-id: <id, section 4.3>
 checks: <command> -> <result>, one per line, with the date
 created: <date>
 state: ready                 # wip | ready | pushed (PR open) | merged
@@ -262,9 +268,16 @@ Conditions:
 - If your harness opens a PR on every push, or your instructions forbid pushing
   (implementer agents, section 11), hand the branch to the coordinator for backup.
 
+**Before every backup push, the branch head must be the reviewed head.** Set
+`reviewed` to the record's `reviewed:` sha:
+
 ```sh
+[ "$(git rev-parse "claude/$slug")" = "${reviewed:?}" ] || { echo "head was not reviewed" >&2; exit 1; }
 git push -u origin "claude/$slug:refs/heads/claude/$slug"
 ```
+
+On a mismatch, refuse the push, have the security review run again on the delta
+(`git diff "$reviewed" "claude/$slug"`), and record the new head.
 
 A backed-up branch has been pushed, so section 6 applies to it: merge, do not
 rebase.
@@ -279,8 +292,10 @@ rebase.
   branch's own change.
 - If the base changes while it waits or while its PR is open, merge the new base
   into every branch above it.
-- Before its first push (normally its backup) a branch may be rewritten if
-  nothing is stacked on it. Once pushed, **merge, do not rebase**. Never force-push a shared branch.
+- Rewrites (amend, rebase) after a security review are forbidden unless the
+  review is run again. A branch may be rewritten only if it has never been pushed
+  and nothing is stacked on it. Once pushed, **merge, do not rebase**. Never
+  force-push a shared branch.
 - Keep stacks shallow where you can. Independent branches drain independently;
   one failing base blocks everything above it.
 
@@ -322,12 +337,16 @@ not contention.
 ### 7.4 Before opening each PR
 
 1. Fetch and merge current `origin/main`.
-2. Recompute the patch-id (section 4.3). If it is unchanged, the earlier
-   security review stands. If it changed, have the security-review sub-agent
-   review the delta and record its report and the new id (section 4.3).
+2. Recompute the patch-id (section 4.3). If it changed, have the
+   security-review sub-agent review the delta. When main was merged in, a
+   matching patch-id is not enough: the sub-agent **must** also review
+   `git diff "$reviewed" HEAD`, which covers the merge's effect on the branch's
+   code. After a passing review, record its report, the new `reviewed:` head and
+   the patch-id (section 4.3).
 3. Re-run the affected BUILDs and the applicable checks of section 4.2.
 4. Look for an existing PR for the same work, so that you do not duplicate it.
-5. Push the branch if it has commits that `origin` lacks.
+5. Push the branch if it has commits that `origin` lacks, after the reviewed-head
+   check of section 5.4.
 
 ### 7.5 After the push
 
@@ -351,7 +370,7 @@ not contention.
 
    In sessions where `gh pr` and GraphQL are unavailable, the Claude Code cloud
    environment's GitHub proxy provides a REST route instead. It does not exist
-   elsewhere:
+   elsewhere. It only enables auto-merge; it never merges directly:
 
    ```sh
    gh api -X PUT "repos/{owner}/{repo}/pulls/$n/ccr/auto_merge" -f merge_method=squash
@@ -360,6 +379,16 @@ not contention.
 3. Subscribe to or monitor the PR (`/babysit-pr`). Monitoring must not stop
    production.
 4. Set the record's `state` to `pushed`.
+
+### 7.6 Must not
+
+Whatever CI is doing, an agent **must not**:
+
+- push to `main`, or push tags;
+- run `gh pr merge --admin`;
+- pass `--no-verify`;
+- edit or remove required checks or branch protection to get a merge through;
+- force-push a shared branch.
 
 ## 8. Keeping CI cheap once a PR is open
 
@@ -405,6 +434,20 @@ Disk is the only limit on the warehouse.
   - for a path inside the worktree, `git check-ignore -q "$path"` succeeds;
   - for a path inside the worktree, you have reviewed what `git clean -n -X`
     lists (a dry run; it deletes nothing).
+- **Never** run `git clean` without `-n`.
+- Before any `rm -rf`, the path **must** be set, must not be a symlink, and must
+  resolve to somewhere inside your worktree or your scratchpad. Set `scratchpad`
+  to your scratchpad's resolved path, and give `path` no trailing slash:
+
+  ```sh
+  : "${path:?}" "${scratchpad:?}"
+  [ ! -L "$path" ] || { echo "refusing a symlink" >&2; exit 1; }
+  real="$(realpath "$path")"
+  case "$real" in
+    "$(git rev-parse --show-toplevel)"/?*|"$scratchpad"/?*) rm -rf -- "$real" ;;
+    *) echo "outside the worktree and scratchpad" >&2; exit 1 ;;
+  esac
+  ```
 - Remove the worktrees of finished crates, through the removal gate of section
   5.2 and never with `--force`.
 - Cap the number of parallel agents by free disk, not by CI.
