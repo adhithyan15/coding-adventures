@@ -123,8 +123,14 @@ describe("R1: runDomain reads the case's `types` table (R44, R72)", () => {
   });
 });
 
+// Loaded at module top level on purpose. Node 22's `node:test` reports a
+// `describe` callback that throws as `not ok` yet counts `fail 0` and exits 0,
+// so a missing or broken fixture read inside one silently drops its tests. A
+// throw during import fails the whole file instead.
+const raggedCase = kitCase("v2-chunk/ragged-short-last-chunk");
+
 describe("R5: the device-name check on a claim is in loadSuite (section 5.5)", () => {
-  const base = kitCase("v2-chunk/ragged-short-last-chunk");
+  const base = raggedCase;
   const load = (claim: string): string => {
     const c = clone(base);
     c.suite.claim = claim;

@@ -203,7 +203,8 @@ module CodingAdventures
       #
       # "Both failures" is ReservationNotReleasedError, which is also raised
       # when the abandon or the clear itself fails. The settlement is
-      # attempted once; +abandon_pending+ recovers later.
+      # attempted once; +abandon_pending_at+, given the error's +sequence+,
+      # recovers later.
       #
       # Think of a numbered ticket at a counter that serves one ticket at a
       # time. If our turn goes wrong we hand the ticket back, unless our parcel
@@ -228,6 +229,29 @@ module CodingAdventures
 
       # Clear a pending reservation while permanently consuming its sequence.
       def abandon_pending = abandon_pending_if { true }
+
+      # Abandon the pending reservation only if it is at +sequence+.
+      #
+      # This is how to recover from ReservationNotReleasedError: pass its
+      # +sequence+. By then another writer may hold a newer reservation, which
+      # +abandon_pending+ would consume, making that writer's commit fail.
+      # Sequences are never reused, so naming one cannot hit a later
+      # reservation:
+      #
+      #   pending before | abandon_pending_at(4) | pending after | returns
+      #   ---------------+-----------------------+---------------+--------
+      #   4              |                       | none          | true
+      #   5              |                       | 5             | false
+      #   none           |                       | none          | false
+      #
+      # Returns whether a reservation was abandoned. +sequence+ must be an
+      # unsigned 64-bit Integer; anything else raises +corrupt_record+, as a
+      # bad +read_messages+ start does. The check matters because Ruby holds
+      # <tt>4 == 4.0</tt> to be true.
+      def abandon_pending_at(sequence)
+        Support.u64!(sequence, "corrupt_record")
+        !abandon_pending_if { |pending| pending.sequence == sequence }.nil?
+      end
 
       def read_messages(start, page_size)
         Support.u64!(start, "corrupt_record")
