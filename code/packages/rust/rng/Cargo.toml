@@ -2,6 +2,6 @@
 name = "rng"
 version = "0.2.0"
 edition = "2021"
-description = "LCG, Xorshift64, and PCG32 pseudorandom number generators"
+description = "LCG, Xorshift64, and PCG32 pseudorandom number generators. Not cryptographically secure: never use for keys, tokens, nonces or IDs"
 
 [dependencies]

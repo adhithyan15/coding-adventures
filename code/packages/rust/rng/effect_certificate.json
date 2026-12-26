@@ -1,0 +1,87 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/rng",
+  "source_digest": "9a0cb8be5f2618203b02c68d28fd7e8aca0ac3df6a63a77ce0111e23508bfdda",
+  "manifest_digest": "09c2df345be3cc7f6a1be1365298679cfa71071be6ce31f2c215ca15bb232295",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "new",
+      "signature": "pub fn new(seed: u64) -> Self",
+      "effects": []
+    },
+    {
+      "name": "next_u32",
+      "signature": "pub fn next_u32(&mut self) -> u32",
+      "effects": []
+    },
+    {
+      "name": "next_u64",
+      "signature": "pub fn next_u64(&mut self) -> u64",
+      "effects": []
+    },
+    {
+      "name": "next_float",
+      "signature": "pub fn next_float(&mut self) -> f64",
+      "effects": []
+    },
+    {
+      "name": "next_int_in_range",
+      "signature": "pub fn next_int_in_range(&mut self, min: i64, max: i64) -> i64",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub fn new(seed: u64) -> Self",
+      "effects": []
+    },
+    {
+      "name": "next_u32",
+      "signature": "pub fn next_u32(&mut self) -> u32",
+      "effects": []
+    },
+    {
+      "name": "next_u64",
+      "signature": "pub fn next_u64(&mut self) -> u64",
+      "effects": []
+    },
+    {
+      "name": "next_float",
+      "signature": "pub fn next_float(&mut self) -> f64",
+      "effects": []
+    },
+    {
+      "name": "next_int_in_range",
+      "signature": "pub fn next_int_in_range(&mut self, min: i64, max: i64) -> i64",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub fn new(seed: u64) -> Self",
+      "effects": []
+    },
+    {
+      "name": "next_u32",
+      "signature": "pub fn next_u32(&mut self) -> u32",
+      "effects": []
+    },
+    {
+      "name": "next_u64",
+      "signature": "pub fn next_u64(&mut self) -> u64",
+      "effects": []
+    },
+    {
+      "name": "next_float",
+      "signature": "pub fn next_float(&mut self) -> f64",
+      "effects": []
+    },
+    {
+      "name": "next_int_in_range",
+      "signature": "pub fn next_int_in_range(&mut self, min: i64, max: i64) -> i64",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}
