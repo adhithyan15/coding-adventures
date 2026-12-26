@@ -7,6 +7,7 @@
 //! CAUSAL-EXPLANATION fact in this loop's science curriculum sweep, mirroring
 //! the discipline `shape-composition.adj` and `word-families.adj` already
 //! established. 0 answer-time model calls.
+//! (`word-families.adj` has since been deleted, #15199.)
 
 #[path = "common/scratch.rs"]
 mod scratch;

@@ -3,7 +3,7 @@
 package source
 
 import (
-	"fmt"
+	"errors"
 	"io"
 	"path"
 	"strings"
@@ -18,23 +18,23 @@ import (
 // the bounded read. An invalid device/FIFO is never driver-opened for reading.
 func ReadNativeRegular(name string, max int64) ([]byte, error) {
 	if max < 0 || max == 1<<63-1 {
-		return nil, fmt.Errorf("invalid native read limit")
+		return nil, errors.New(msgInvalidReadLimit)
 	}
 	if !path.IsAbs(name) || path.Clean(name) != name || !utf8.ValidString(name) {
-		return nil, fmt.Errorf("pin path must be clean, absolute UTF-8")
+		return nil, errors.New(msgPinPathNotClean)
 	}
 	for _, r := range name {
 		if unicode.IsControl(r) {
-			return nil, fmt.Errorf("pin path contains a control character")
+			return nil, errors.New(msgPinPathControl)
 		}
 	}
 	parts := strings.Split(strings.TrimPrefix(name, "/"), "/")
 	if len(parts) == 0 || parts[len(parts)-1] == "" {
-		return nil, fmt.Errorf("pin path has no file name")
+		return nil, errors.New(msgPinPathNoName)
 	}
 	for _, part := range parts {
 		if part == "" || part == "." || part == ".." {
-			return nil, fmt.Errorf("pin path is not normalized")
+			return nil, errors.New(msgPinPathNotNormalized)
 		}
 	}
 	parent, err := syscall.Open("/", syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC, 0)
@@ -49,14 +49,14 @@ func ReadNativeRegular(name string, max int64) ([]byte, error) {
 	for _, component := range parts[:len(parts)-1] {
 		next, e := syscall.Openat(parent, component, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW, 0)
 		if e != nil {
-			return nil, fmt.Errorf("open pin ancestor: %w", e)
+			return nil, wrap(msgOpenPinAncestor, e)
 		}
 		syscall.Close(parent)
 		parent = next
 	}
 	pin, err := openNativeLeafPinAt(parent, parts[len(parts)-1])
 	if err != nil {
-		return nil, fmt.Errorf("open pin: %w", err)
+		return nil, wrap(msgOpenPin, err)
 	}
 	defer pin.Close()
 	before, err := nativeRegularPinStat(pin)
@@ -64,7 +64,7 @@ func ReadNativeRegular(name string, max int64) ([]byte, error) {
 		return nil, err
 	}
 	if before.Size < 0 || before.Size > max {
-		return nil, fmt.Errorf("pin exceeds %d bytes", max)
+		return nil, errPinExceeds(max)
 	}
 	f, err := openNativeReadablePin(pin, before)
 	if err != nil {
@@ -76,14 +76,14 @@ func ReadNativeRegular(name string, max int64) ([]byte, error) {
 		return nil, err
 	}
 	if int64(len(b)) > max {
-		return nil, fmt.Errorf("pin exceeds %d bytes", max)
+		return nil, errPinExceeds(max)
 	}
 	var after syscall.Stat_t
 	if err := syscall.Fstat(int(f.Fd()), &after); err != nil {
 		return nil, err
 	}
 	if !sameNativePinSnapshot(before, after) {
-		return nil, fmt.Errorf("pin changed while being read")
+		return nil, errors.New(msgPinChanged)
 	}
 	return b, nil
 }

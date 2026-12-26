@@ -1,0 +1,1 @@
+- Add bounded versioned host-binding and immutable channel-claim records.

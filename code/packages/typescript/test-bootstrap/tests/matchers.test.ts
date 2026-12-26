@@ -290,3 +290,57 @@ describe("Harness options, args, and utilities", () => {
     expect(toValue({ a: 1, b: 2 }).kind).toBe("map");
   });
 });
+
+describe("toEqual pairs the members of a Set or Map that holds matchers", () => {
+  const number = () => expect.any(Number);
+
+  it("a matcher in a Set matches, and .not cannot pass past it", () => {
+    expect(new Set([1])).toEqual(new Set([number()]));
+    expect(new Set([number()])).toEqual(new Set([1]));
+    expect(() => expect(new Set([1, 2])).not.toEqual(new Set([number(), 1]))).toThrow("not expected");
+    // The first matcher's first choice has to be taken back.
+    expect(new Set([1, "a"])).toEqual(new Set([expect.anything(), number()]));
+    expect(new Set([1, "a"])).not.toEqual(new Set([number(), number()]));
+    expect(new Set([1])).not.toEqual(new Set([number(), 2]));
+    expect({ held: [new Set([{ n: 1 }])] }).toEqual({ held: [new Set([{ n: number() }])] });
+  });
+
+  it("a matcher as a Map key or value is honoured", () => {
+    expect(new Map([["a", 1]])).toEqual(new Map([[expect.any(String), number()]]));
+    expect(() => expect(new Map([["a", 1], ["b", 2]])).not.toEqual(
+      new Map<unknown, unknown>([[expect.any(String), number()], ["a", 1]]),
+    )).toThrow("not expected");
+    expect(new Map([["a", 1]])).not.toEqual(new Map([[expect.any(Number), 1]]));
+    expect(new Map([["a", 1]])).not.toEqual(new Map([["a", 1], ["b", number() as unknown as number]]));
+  });
+
+  it("works inside toMatchObject, toContainEqual and mock arguments", () => {
+    expect({ s: new Set([1]), extra: 1 }).toMatchObject({ s: new Set([number()]) });
+    expect({ s: new Set([{ n: 1, extra: 2 }]) }).not.toMatchObject({ s: new Set([{ n: number() }]) });
+    expect([new Set([1])]).toContainEqual(new Set([number()]));
+    expect([new Set([1])]).toEqual(expect.arrayContaining([new Set([number()])]));
+  });
+
+  it("a failed guess is not remembered as equal", () => {
+    type Ring = { n: unknown; self?: Ring };
+    const ring = (n: unknown): Ring => {
+      const node: Ring = { n };
+      node.self = node;
+      return node;
+    };
+    const one = ring(1);
+    const two = ring(2);
+    expect(new Set([one, two])).toEqual(new Set([ring(number()), ring(1)]));
+    expect(new Set([one, two])).not.toEqual(new Set([ring(number()), ring(3)]));
+  });
+
+  it("past the depth limit it throws, and a deep value without matchers does not", () => {
+    const chain = (levels: number, leaf: unknown): unknown => {
+      let node = leaf;
+      for (let i = 0; i < levels; i++) node = { node };
+      return node;
+    };
+    expect(chain(1500, 1)).toEqual(chain(1500, 1));
+    expect(() => expect(chain(1500, 1)).not.toEqual(chain(1500, number()))).toThrow("comparison gave up");
+  });
+});

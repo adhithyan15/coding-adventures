@@ -9,7 +9,7 @@ Coverage targets:
 
 from __future__ import annotations
 
-import pytest
+from coding_adventures_test_bootstrap import raises
 
 from block_ram.bram import ConfigurableBRAM
 
@@ -89,19 +89,19 @@ class TestConfigurableBRAMInit:
     # ── Validation ────────────────────────────────────────────────
 
     def test_rejects_zero_total_bits(self) -> None:
-        with pytest.raises(ValueError, match="total_bits must be >= 1"):
+        with raises(ValueError, match="total_bits must be >= 1"):
             ConfigurableBRAM(total_bits=0)
 
     def test_rejects_negative_total_bits(self) -> None:
-        with pytest.raises(ValueError, match="total_bits must be >= 1"):
+        with raises(ValueError, match="total_bits must be >= 1"):
             ConfigurableBRAM(total_bits=-1)
 
     def test_rejects_zero_width(self) -> None:
-        with pytest.raises(ValueError, match="width must be >= 1"):
+        with raises(ValueError, match="width must be >= 1"):
             ConfigurableBRAM(total_bits=1024, width=0)
 
     def test_rejects_non_dividing_width(self) -> None:
-        with pytest.raises(ValueError, match="does not evenly divide"):
+        with raises(ValueError, match="does not evenly divide"):
             ConfigurableBRAM(total_bits=1024, width=3)
 
 
@@ -143,12 +143,12 @@ class TestReconfigure:
 
     def test_reconfigure_rejects_zero_width(self) -> None:
         bram = ConfigurableBRAM(total_bits=256, width=8)
-        with pytest.raises(ValueError, match="width must be >= 1"):
+        with raises(ValueError, match="width must be >= 1"):
             bram.reconfigure(width=0)
 
     def test_reconfigure_rejects_non_dividing_width(self) -> None:
         bram = ConfigurableBRAM(total_bits=256, width=8)
-        with pytest.raises(ValueError, match="does not evenly divide"):
+        with raises(ValueError, match="does not evenly divide"):
             bram.reconfigure(width=3)
 
 
@@ -173,7 +173,7 @@ class TestPortA:
 
     def test_validates_clock(self) -> None:
         bram = ConfigurableBRAM(total_bits=64, width=4)
-        with pytest.raises(ValueError, match="must be 0 or 1"):
+        with raises(ValueError, match="must be 0 or 1"):
             bram.tick_a(2, 0, [0, 0, 0, 0], 0)
 
 
@@ -198,7 +198,7 @@ class TestPortB:
 
     def test_validates_clock(self) -> None:
         bram = ConfigurableBRAM(total_bits=64, width=4)
-        with pytest.raises(ValueError, match="must be 0 or 1"):
+        with raises(ValueError, match="must be 0 or 1"):
             bram.tick_b(2, 0, [0, 0, 0, 0], 0)
 
 

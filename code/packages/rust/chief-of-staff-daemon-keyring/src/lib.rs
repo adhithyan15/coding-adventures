@@ -7,7 +7,9 @@ use chief_of_staff_daemon_config::{KeyringConfig, TrustedKeyType};
 use chief_of_staff_host_runtime::{PackageKeyType, PackageKeyring, TrustedPackageKey};
 use chief_of_staff_tool_api::PrivilegeTier;
 use core::fmt::{self, Display, Formatter};
-use std::fs::{self, File, Metadata};
+use std::fs::File;
+#[cfg(not(unix))]
+use std::fs::{self, Metadata};
 use std::io::Read;
 use std::path::Path;
 
@@ -22,6 +24,9 @@ pub enum KeyringLoadError {
     KeyFileUnavailable,
     /// A configured key path was a symlink or was not a regular file.
     KeyFileNotRegular,
+    /// The key file, or a directory on the way to it, could be changed by
+    /// another user: a foreign owner, or group or other write access.
+    KeyFileInsecure,
     /// The path stopped naming the opened file during validation.
     KeyFileChanged,
     /// A key file did not contain exactly one raw 32-byte Ed25519 public key.
@@ -39,6 +44,9 @@ impl Display for KeyringLoadError {
             Self::KeyFileUnavailable => "chief daemon keyring: key file unavailable",
             Self::KeyFileNotRegular => "chief daemon keyring: key path is not a regular file",
             Self::KeyFileChanged => "chief daemon keyring: key path changed during validation",
+            Self::KeyFileInsecure => {
+                "chief daemon keyring: key file or its directory is not protected from other users"
+            }
             Self::InvalidKeyLength => "chief daemon keyring: invalid public-key length",
             Self::InvalidPublicKey => "chief daemon keyring: invalid Ed25519 public key",
             Self::InvalidTrustDeclaration => {
@@ -56,6 +64,12 @@ impl std::error::Error for KeyringLoadError {}
 /// exactly 32 bytes with no text encoding, header, or trailing newline. Paths
 /// are resolved only against `home`; this function never consults the process
 /// environment.
+///
+/// Whoever can replace a key file chooses whose packages are trusted, so on
+/// Unix each one must be changeable only by this user or root, as must every
+/// directory above it (the `open_public_material` policy of
+/// `chief-of-staff-daemon-secret-file`). A key is
+/// public: others may read it. On Windows the ACL is not yet inspected.
 pub fn load_package_keyring(
     config: &KeyringConfig,
     home: &Path,
@@ -81,6 +95,38 @@ pub fn load_package_keyring(
 }
 
 fn read_public_key(path: &Path) -> Result<[u8; ED25519_PUBLIC_KEY_BYTES], KeyringLoadError> {
+    let file = open_key_file(path)?;
+    let mut bytes = Vec::with_capacity(ED25519_PUBLIC_KEY_BYTES + 1);
+    file.take((ED25519_PUBLIC_KEY_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|_| KeyringLoadError::KeyFileUnavailable)?;
+    let public_key = bytes
+        .try_into()
+        .map_err(|_| KeyringLoadError::InvalidKeyLength)?;
+    if !coding_adventures_ed25519::is_valid_public_key(&public_key) {
+        return Err(KeyringLoadError::InvalidPublicKey);
+    }
+    Ok(public_key)
+}
+
+/// Owner, mode and every ancestor are checked on the descriptor returned, so
+/// what was judged is what gets read: there is no swap to detect afterwards.
+#[cfg(unix)]
+fn open_key_file(path: &Path) -> Result<File, KeyringLoadError> {
+    use chief_of_staff_daemon_secret_file::{open_public_material, SecretFileError};
+    open_public_material(path).map_err(|error| match error {
+        SecretFileError::InsecureOwner | SecretFileError::InsecurePermissions => {
+            KeyringLoadError::KeyFileInsecure
+        }
+        SecretFileError::UnsafeFileType => KeyringLoadError::KeyFileNotRegular,
+        _ => KeyringLoadError::KeyFileUnavailable,
+    })
+}
+
+/// Without the Unix policy: refuse links and non-files, and check that the
+/// path still names the file that was opened.
+#[cfg(not(unix))]
+fn open_key_file(path: &Path) -> Result<File, KeyringLoadError> {
     let before = fs::symlink_metadata(path).map_err(|_| KeyringLoadError::KeyFileUnavailable)?;
     if !before.file_type().is_file() {
         return Err(KeyringLoadError::KeyFileNotRegular);
@@ -97,21 +143,10 @@ fn read_public_key(path: &Path) -> Result<[u8; ED25519_PUBLIC_KEY_BYTES], Keyrin
     if !same_file(&before, &opened) || !same_file(&after, &opened) {
         return Err(KeyringLoadError::KeyFileChanged);
     }
-
-    let mut bytes = Vec::with_capacity(ED25519_PUBLIC_KEY_BYTES + 1);
-    file.take((ED25519_PUBLIC_KEY_BYTES + 1) as u64)
-        .read_to_end(&mut bytes)
-        .map_err(|_| KeyringLoadError::KeyFileUnavailable)?;
-    let public_key = bytes
-        .try_into()
-        .map_err(|_| KeyringLoadError::InvalidKeyLength)?;
-    if !coding_adventures_ed25519::is_valid_public_key(&public_key) {
-        return Err(KeyringLoadError::InvalidPublicKey);
-    }
-    Ok(public_key)
+    Ok(file)
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(unix, windows)))]
 fn open_readonly(path: &Path) -> Result<File, KeyringLoadError> {
     File::open(path).map_err(|_| KeyringLoadError::KeyFileUnavailable)
 }
@@ -124,12 +159,6 @@ fn open_readonly(path: &Path) -> Result<File, KeyringLoadError> {
         .share_mode(windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ)
         .open(path)
         .map_err(|_| KeyringLoadError::KeyFileUnavailable)
-}
-
-#[cfg(unix)]
-fn same_file(left: &Metadata, right: &Metadata) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    left.dev() == right.dev() && left.ino() == right.ino()
 }
 
 #[cfg(windows)]
@@ -152,10 +181,28 @@ fn same_file(left: &Metadata, right: &Metadata) -> bool {
 mod tests {
     use super::*;
     use chief_of_staff_daemon_config::{parse_config, ChiefConfig};
+    use std::fs;
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static NEXT_DIR: AtomicU64 = AtomicU64::new(0);
+
+    /// Set Unix permission bits; a no-op where there are none.
+    fn set_mode(path: &Path, mode: u32) {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+        }
+        #[cfg(not(unix))]
+        let _ = (path, mode);
+    }
+
+    /// Write a key file readable by all and writable only by its owner.
+    fn write_key(path: &Path, bytes: impl AsRef<[u8]>) {
+        fs::write(path, bytes).unwrap();
+        set_mode(path, 0o644);
+    }
 
     struct TestDir(PathBuf);
 
@@ -167,6 +214,12 @@ mod tests {
                 std::process::id()
             ));
             fs::create_dir_all(&path).unwrap();
+            // The loader walks from `/` without following links, and on
+            // macOS the temporary directory is reached through one.
+            let path = fs::canonicalize(path).unwrap();
+            // Set the mode explicitly: the umask must not decide whether
+            // the loader accepts this directory.
+            set_mode(&path, 0o755);
             Self(path)
         }
 
@@ -224,8 +277,8 @@ hardware_key_timeout = 60
         let home = TestDir::new("valid");
         let production_public = public_key(7);
         let developer_public = public_key(9);
-        fs::write(home.path().join("production.pub"), production_public).unwrap();
-        fs::write(home.path().join("developer.pub"), developer_public).unwrap();
+        write_key(&home.path().join("production.pub"), production_public);
+        write_key(&home.path().join("developer.pub"), developer_public);
         let config = config(
             r#"
   { id = "prod-001", path = "~/production.pub", type = "production" },
@@ -247,7 +300,7 @@ hardware_key_timeout = 60
     #[test]
     fn only_configured_identifiers_gain_trust() {
         let home = TestDir::new("configured-only");
-        fs::write(home.path().join("trusted.pub"), public_key(11)).unwrap();
+        write_key(&home.path().join("trusted.pub"), public_key(11));
         let config = config(r#"{ id = "prod", path = "~/trusted.pub", type = "production" }"#);
         let keyring = load_package_keyring(config.keyring(), home.path()).unwrap();
         assert!(keyring.trusted_key("prod").is_some());
@@ -264,8 +317,8 @@ hardware_key_timeout = 60
             ("long.pub", KeyringLoadError::InvalidKeyLength),
         ];
         fs::create_dir(home.path().join("directory.pub")).unwrap();
-        fs::write(home.path().join("short.pub"), [0u8; 31]).unwrap();
-        fs::write(home.path().join("long.pub"), [0u8; 33]).unwrap();
+        write_key(&home.path().join("short.pub"), [0u8; 31]);
+        write_key(&home.path().join("long.pub"), [0u8; 33]);
 
         for (path, expected) in cases {
             let config = config(&format!(
@@ -292,7 +345,7 @@ hardware_key_timeout = 60
         let home = TestDir::new("invalid-points");
         let mut identity = [0u8; ED25519_PUBLIC_KEY_BYTES];
         identity[0] = 1;
-        fs::write(home.path().join("identity.pub"), identity).unwrap();
+        write_key(&home.path().join("identity.pub"), identity);
         let config = config(r#"{ id = "prod", path = "~/identity.pub", type = "production" }"#);
 
         assert_eq!(
@@ -307,12 +360,95 @@ hardware_key_timeout = 60
         use std::os::unix::fs::symlink;
 
         let home = TestDir::new("symlink");
-        fs::write(home.path().join("real.pub"), public_key(1)).unwrap();
+        write_key(&home.path().join("real.pub"), public_key(1));
         symlink("real.pub", home.path().join("linked.pub")).unwrap();
         let config = config(r#"{ id = "prod", path = "~/linked.pub", type = "production" }"#);
         assert_eq!(
             load_package_keyring(config.keyring(), home.path()).unwrap_err(),
             KeyringLoadError::KeyFileNotRegular
+        );
+    }
+
+    /// Load the single production key at `~/<relative>`.
+    #[cfg(unix)]
+    fn load_one(home: &TestDir, relative: &str) -> Result<PackageKeyring, KeyringLoadError> {
+        let config = config(&format!(
+            r#"{{ id = "prod", path = "~/{relative}", type = "production" }}"#
+        ));
+        load_package_keyring(config.keyring(), home.path())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_world_readable_key_that_only_its_owner_can_write_loads() {
+        // The negative control: a public key is not a secret.
+        let home = TestDir::new("public-mode");
+        fs::create_dir(home.path().join("keys")).unwrap();
+        set_mode(&home.path().join("keys"), 0o755);
+        write_key(&home.path().join("keys/prod.pub"), public_key(2));
+        assert!(load_one(&home, "keys/prod.pub").is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_key_another_user_can_write_is_refused() {
+        let home = TestDir::new("writable-key");
+        let path = home.path().join("prod.pub");
+        write_key(&path, public_key(3));
+        for mode in [0o666, 0o664, 0o646, 0o622] {
+            set_mode(&path, mode);
+            assert_eq!(
+                load_one(&home, "prod.pub").err(),
+                Some(KeyringLoadError::KeyFileInsecure),
+                "{mode:o}"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_key_in_a_directory_another_user_can_write_is_refused() {
+        // Write access to a directory is the power to replace what is in it,
+        // whatever the file's own mode says.
+        let home = TestDir::new("writable-dir");
+        let keys = home.path().join("outer/keys");
+        fs::create_dir_all(&keys).unwrap();
+        write_key(&keys.join("prod.pub"), public_key(4));
+        let outer = home.path().join("outer");
+        // The immediate parent, sticky or not.
+        set_mode(&outer, 0o755);
+        for mode in [0o777, 0o775, 0o757, 0o1777] {
+            set_mode(&keys, mode);
+            assert_eq!(
+                load_one(&home, "outer/keys/prod.pub").err(),
+                Some(KeyringLoadError::KeyFileInsecure),
+                "parent {mode:o}"
+            );
+        }
+        // Higher up, only a directory without the sticky bit is refused.
+        set_mode(&keys, 0o755);
+        set_mode(&outer, 0o777);
+        assert_eq!(
+            load_one(&home, "outer/keys/prod.pub").err(),
+            Some(KeyringLoadError::KeyFileInsecure)
+        );
+        set_mode(&outer, 0o1777);
+        assert!(load_one(&home, "outer/keys/prod.pub").is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_key_reached_through_a_linked_directory_is_refused() {
+        use std::os::unix::fs::symlink;
+
+        let home = TestDir::new("linked-dir");
+        fs::create_dir(home.path().join("real")).unwrap();
+        set_mode(&home.path().join("real"), 0o755);
+        write_key(&home.path().join("real/prod.pub"), public_key(5));
+        symlink("real", home.path().join("keys")).unwrap();
+        assert_eq!(
+            load_one(&home, "keys/prod.pub").err(),
+            Some(KeyringLoadError::KeyFileUnavailable)
         );
     }
 

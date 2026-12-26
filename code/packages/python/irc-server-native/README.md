@@ -53,13 +53,13 @@ channel members happens entirely in Rust.
 ## How it's built
 
 The `BUILD` script compiles the Rust cdylib in `ext/irc_server_native`, copies it
-into the package under the platform's extension suffix, then installs and tests:
+into the package under the platform's extension suffix, then runs the tests
+on the zero-dependency `test-bootstrap` harness (no pytest, no virtualenv):
 
 ```
 cd ext/irc_server_native && cargo build --release
 # copy target/release/libirc_server_native.* → src/.../irc_server_native<EXT_SUFFIX>
-uv venv && uv pip install -e ".[dev]"
-pytest
+PYTHONPATH="src:../test-bootstrap/src" python3 tests/test_irc_server_native.py
 ```
 
 ## Layer position

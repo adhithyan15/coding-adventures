@@ -14,12 +14,17 @@
 //! number its second size), for finding where a limit starts to bite.
 //!
 //! Each line is `shape=<name> verdict=<ok|refused:why> secs=<f> hwm_kb=<n>
-//! stored=<bytes>` (`stored` is what the storage ledger charged, printed by
-//! the `fill_*` shapes only).
-//! `tests/hostile_release.rs` runs every shape and asserts the 2 s / 256 MB
-//! envelope (release builds only).  This example, not the library, reads the
-//! clock and `/proc`: the library itself stays free of both.
+//! work=<units> stored=<bytes> allocs=<n> alloc_bytes=<bytes>`: the builder's
+//! flat-work and storage ledgers when the shape finished (see [`WORK`]), and
+//! what the process allocated (see [`Counting`]).
+//! `tests/hostile_release.rs` runs every shape and asserts its memory
+//! (`hwm_kb`, against the 256 MB bar) and its work, as those counts, against
+//! a budget per shape (release builds only).  `secs` is information: a
+//! stopwatch on a shared runner measures the runner (ING01 section 1, item
+//! 6).  This example, not the library, reads the clock and `/proc`: the
+//! library itself stays free of both.
 
+use std::alloc::{GlobalAlloc, Layout, System};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
@@ -239,9 +244,68 @@ fn colliding_towers(b: &mut NetlistBuilder, towers: usize) {
     }
 }
 
-/// What the storage ledger had charged when the last `fill_*` shape was
-/// finished (printed as `stored=`; 0 for every other shape).
+/// What the builder's two deterministic ledgers had charged when the shape
+/// called `finish()` (read with `usage()` just before; `finish()` consumes
+/// the builder):
+///
+/// * `WORK`, printed as `work=`: the flat-work ledger, an upper bound of
+///   the elementary steps `flatten()` will take (`HARD_MAX_FLAT_WORK` caps
+///   it at 5,000,000);
+/// * `STORED`, printed as `stored=`: the storage ledger's peak, an upper
+///   bound of the memory the stored netlist and `validate()` need.
+///
+/// Both are counts of the design, not of the machine: the same on every
+/// run and every runner.  A refused shape reports what was charged up to
+/// the refusal.
+static WORK: AtomicU64 = AtomicU64::new(0);
 static STORED: AtomicU64 = AtomicU64::new(0);
+
+/// Record the ledgers (see [`WORK`]), then finish and give the verdict.
+fn done(b: NetlistBuilder) -> String {
+    let usage = b.usage();
+    WORK.store(usage.flat_work, Ordering::Relaxed);
+    STORED.store(usage.stored_bytes, Ordering::Relaxed);
+    verdict(b.finish())
+}
+
+/// Every allocation the process makes, and the bytes it asks for, counted
+/// as they happen (`allocs=` and `alloc_bytes=`).  The ledgers above are
+/// what the cost model *charges*; these count what the code really *does*
+/// on its way through the builder, `validate()` and `flatten()`: an
+/// implementation that copies a name per comparison, rebuilds a table per
+/// item or re-flattens a module per instance shows up here even when the
+/// design, and so the ledgers, are unchanged.  They are deterministic too:
+/// one thread, and no allocation depends on a hash seed (checked: three
+/// runs of every shape print the same numbers).
+///
+/// This is the example's allocator, not the library's: the library stays
+/// free of `unsafe` and of any global state.
+struct Counting;
+
+static ALLOCS: AtomicU64 = AtomicU64::new(0);
+static ALLOC_BYTES: AtomicU64 = AtomicU64::new(0);
+
+// SAFETY: forwards every call to the system allocator unchanged; the
+// counters are plain atomics and never allocate.
+#[allow(unsafe_code)]
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+        ALLOCS.fetch_add(1, Ordering::Relaxed);
+        ALLOC_BYTES.fetch_add(l.size() as u64, Ordering::Relaxed);
+        System.alloc(l)
+    }
+    unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+        System.dealloc(p, l)
+    }
+    unsafe fn realloc(&self, p: *mut u8, l: Layout, n: usize) -> *mut u8 {
+        ALLOCS.fetch_add(1, Ordering::Relaxed);
+        ALLOC_BYTES.fetch_add(n as u64, Ordering::Relaxed);
+        System.realloc(p, l, n)
+    }
+}
+
+#[global_allocator]
+static A: Counting = Counting;
 
 /// Fill the storage ledger to within 64 KiB of its limit with `kind`, in
 /// modules nobody instantiates (so the flat ledger stays empty and the
@@ -305,8 +369,7 @@ fn fill_to_the_brim(kind: &str) -> String {
     }
     let a = b.input_bit("a");
     b.output_sig("y", a);
-    STORED.store(b.usage().stored_bytes, Ordering::Relaxed);
-    verdict(b.finish())
+    done(b)
 }
 
 /// A module of 100 chained MUX2 cells whose wires are named `{hint}_{n}`.
@@ -347,7 +410,7 @@ fn run(shape: &str, n: Option<usize>, m: Option<usize>) -> String {
                 let _ = b.wires("w", w);
                 left -= w;
             }
-            verdict(b.finish())
+            done(b)
         }
         "cells_100k" => {
             let mut b = NetlistBuilder::new("top");
@@ -357,7 +420,7 @@ fn run(shape: &str, n: Option<usize>, m: Option<usize>) -> String {
                 x = b.not(x);
             }
             b.output_sig("y", x);
-            verdict(b.finish())
+            done(b)
         }
         "regfile_512x32" => {
             let mut b = NetlistBuilder::new("top");
@@ -390,14 +453,14 @@ fn run(shape: &str, n: Option<usize>, m: Option<usize>) -> String {
             for (i, o) in outs.iter().enumerate() {
                 b.output_bus(&format!("rd{i}"), o);
             }
-            verdict(b.finish())
+            done(b)
         }
         "ports_61x4096" => {
             let mut b = NetlistBuilder::new("top");
             for p in 0..61 {
                 let _ = b.input(&format!("i{p}"), 4096);
             }
-            verdict(b.finish())
+            done(b)
         }
         "modules_4096" => {
             let mut b = NetlistBuilder::new("top");
@@ -408,7 +471,7 @@ fn run(shape: &str, n: Option<usize>, m: Option<usize>) -> String {
                     m.output_sig("y", y);
                 });
             }
-            verdict(b.finish())
+            done(b)
         }
         "ports_99k_instance" | "ports_max_instance" => {
             // One instance with as many one-bit ports as the storage ledger
@@ -429,7 +492,7 @@ fn run(shape: &str, n: Option<usize>, m: Option<usize>) -> String {
             let names: Vec<String> = (0..k).map(|p| format!("i{p}")).collect();
             let conns: Vec<(&str, &Bus)> = names.iter().map(|n| (n.as_str(), &x)).collect();
             let _ = b.instance("u", "wide", &conns);
-            verdict(b.finish())
+            done(b)
         }
         "fanout_outputs" => {
             let mut b = NetlistBuilder::new("top");
@@ -437,7 +500,7 @@ fn run(shape: &str, n: Option<usize>, m: Option<usize>) -> String {
             for i in 0..200_000 {
                 b.output_bus(&format!("o{i}"), &a);
             }
-            verdict(b.finish())
+            done(b)
         }
         "empty_instances" => {
             let mut b = NetlistBuilder::new("top");
@@ -445,7 +508,7 @@ fn run(shape: &str, n: Option<usize>, m: Option<usize>) -> String {
             for _ in 0..2_000_000 {
                 let _ = b.instance("u", "e", &[]);
             }
-            verdict(b.finish())
+            done(b)
         }
         "gather_instances" => {
             let mut b = NetlistBuilder::new("top");
@@ -457,7 +520,7 @@ fn run(shape: &str, n: Option<usize>, m: Option<usize>) -> String {
             for i in 0..300 {
                 let _ = b.instance(&format!("u{i}"), "sink", &[("d", &src)]);
             }
-            verdict(b.finish())
+            done(b)
         }
         "wide_instance_outputs" => {
             let mut b = NetlistBuilder::new("top");
@@ -469,7 +532,7 @@ fn run(shape: &str, n: Option<usize>, m: Option<usize>) -> String {
             for i in 0..100_000 {
                 let _ = b.instance(&format!("u{i}"), "e", &[]);
             }
-            verdict(b.finish())
+            done(b)
         }
         "hier_doubling" => {
             let mut b = NetlistBuilder::new("top");
@@ -490,7 +553,7 @@ fn run(shape: &str, n: Option<usize>, m: Option<usize>) -> String {
                     m.output_bus("y1", &y1);
                 });
             }
-            verdict(b.finish())
+            done(b)
         }
         "total_bits" => {
             let mut b = NetlistBuilder::new("top");
@@ -501,7 +564,7 @@ fn run(shape: &str, n: Option<usize>, m: Option<usize>) -> String {
                     }
                 });
             }
-            verdict(b.finish())
+            done(b)
         }
         "long_names" => {
             let mut b = NetlistBuilder::new("top");
@@ -509,7 +572,7 @@ fn run(shape: &str, n: Option<usize>, m: Option<usize>) -> String {
                 let n = format!("{}{i}", "n".repeat(100));
                 let _ = b.input(&n, 8);
             }
-            verdict(b.finish())
+            done(b)
         }
         // ---- shapes added after review round 2 ----
         "mux_flat_max" | "cells_raised" => {
@@ -531,7 +594,7 @@ fn run(shape: &str, n: Option<usize>, m: Option<usize>) -> String {
                 y = b.mux(x, y, x);
             }
             b.output_sig("y", y);
-            verdict(b.finish())
+            done(b)
         }
         "and4_100k" => {
             // 5-pin cells: refused by the storage ledger at about 62 000.
@@ -542,7 +605,7 @@ fn run(shape: &str, n: Option<usize>, m: Option<usize>) -> String {
                 y = b.cell("AND4", &[x, y, x, y]);
             }
             b.output_sig("y", y);
-            verdict(b.finish())
+            done(b)
         }
         "deep_chain_63" | "deep_chain_100" => {
             // m0 <- m1 <- ... : each module instantiates the previous one.
@@ -567,7 +630,7 @@ fn run(shape: &str, n: Option<usize>, m: Option<usize>) -> String {
             let o = b.instance("u", &format!("m{}", k - 1), &[("a", &a)]);
             let y = b.out_bus(&o, "y");
             b.output_bus("y", &y);
-            verdict(b.finish())
+            done(b)
         }
         "pins_mem_100" | "pins_mem_4096" => {
             // A module with k one-bit inputs with 100-byte names, instantiated
@@ -587,7 +650,7 @@ fn run(shape: &str, n: Option<usize>, m: Option<usize>) -> String {
             for i in 0..4_900_000 / k {
                 let _ = b.instance(&format!("u{i}"), "wide", &conns);
             }
-            verdict(b.finish())
+            done(b)
         }
         "output_pins_mem" => {
             // The same with OUTPUT pins, which used not to be charged at all.
@@ -601,7 +664,7 @@ fn run(shape: &str, n: Option<usize>, m: Option<usize>) -> String {
             for i in 0..49_000 {
                 let _ = b.instance(&format!("u{i}"), "wide", &[]);
             }
-            verdict(b.finish())
+            done(b)
         }
         "multi_cells" => {
             // 12 sibling modules of 99 990 cells each (HIGH 2: 963 MB when
@@ -616,7 +679,7 @@ fn run(shape: &str, n: Option<usize>, m: Option<usize>) -> String {
                     m.output_sig("y", x);
                 });
             }
-            verdict(b.finish())
+            done(b)
         }
         "multi_empty_inst" => {
             // 40 sibling modules of 99 990 empty instances each (HIGH 2:
@@ -630,7 +693,7 @@ fn run(shape: &str, n: Option<usize>, m: Option<usize>) -> String {
                     }
                 });
             }
-            verdict(b.finish())
+            done(b)
         }
         "multi_wires" => {
             // 16 sibling modules of 249 000 one-bit wires each (HIGH 2:
@@ -646,7 +709,7 @@ fn run(shape: &str, n: Option<usize>, m: Option<usize>) -> String {
                     }
                 });
             }
-            verdict(b.finish())
+            done(b)
         }
         "bits_amp" => {
             // A leaf of 245 000 undriven wires instantiated 50 times
@@ -663,7 +726,7 @@ fn run(shape: &str, n: Option<usize>, m: Option<usize>) -> String {
             for i in 0..50 {
                 let _ = b.instance(&format!("u{i}"), "leaf", &[]);
             }
-            verdict(b.finish())
+            done(b)
         }
         "long_name_wires" => {
             // 249 000 wires with 120-byte names: names are charged too.
@@ -675,7 +738,7 @@ fn run(shape: &str, n: Option<usize>, m: Option<usize>) -> String {
                 let _ = b.wires(&hint, w);
                 left -= w;
             }
-            verdict(b.finish())
+            done(b)
         }
         "work_max" | "work_amp" => {
             // Instances binding 4 096 bits each cost flatten 8 194 steps:
@@ -689,7 +752,7 @@ fn run(shape: &str, n: Option<usize>, m: Option<usize>) -> String {
             for i in 0..n.unwrap_or(k) {
                 let _ = b.instance(&format!("u{i}"), "m", &[("d", &x)]);
             }
-            verdict(b.finish())
+            done(b)
         }
         "mods_4097" => {
             // 4 096 child modules plus the top is one module too many.
@@ -697,7 +760,7 @@ fn run(shape: &str, n: Option<usize>, m: Option<usize>) -> String {
             for k in 0..4096 {
                 b.define_module(&format!("m{k}"), |_| {});
             }
-            verdict(b.finish())
+            done(b)
         }
         "builder_ids_1m" => {
             // A million builders: identities never repeat and cost nothing.
@@ -747,7 +810,7 @@ fn run(shape: &str, n: Option<usize>, m: Option<usize>) -> String {
             for i in 0..m.unwrap_or(amplified) {
                 let _ = b.instance(&format!("u{i}"), "c", &[("a", &a)]);
             }
-            verdict(b.finish())
+            done(b)
         }
         "name_clash_amplified" => {
             // As above, but every other instance flattens to names that
@@ -769,7 +832,7 @@ fn run(shape: &str, n: Option<usize>, m: Option<usize>) -> String {
                 let _ = b.instance(&format!("x{i}"), "c2", &[("a", &a)]);
                 let _ = b.instance(&format!("x{i}_u"), "c1", &[("a", &a)]);
             }
-            verdict(b.finish())
+            done(b)
         }
         "long_prefix_amplified" => {
             // A 60-level tower with 120-byte instance names: the flattened
@@ -790,7 +853,7 @@ fn run(shape: &str, n: Option<usize>, m: Option<usize>) -> String {
             for _ in 0..n.unwrap_or(LONG_PREFIX_TOWERS) {
                 let _ = b.instance(&name, "t59", &[("a", &a)]);
             }
-            verdict(b.finish())
+            done(b)
         }
         "fill_one_port" | "fill_long_ports" | "fill_long_names" | "fill_tiny_modules"
         | "fill_const_same" => fill_to_the_brim(shape),
@@ -814,7 +877,7 @@ fn run(shape: &str, n: Option<usize>, m: Option<usize>) -> String {
             };
             fill_one_port_instances(&mut b, n.unwrap_or(fill));
             colliding_towers(&mut b, m.unwrap_or(towers));
-            verdict(b.finish())
+            done(b)
         }
         "combined_worst" | "combined_worst_raised" => {
             // Both ledgers full at once, each with the load whose real
@@ -834,7 +897,18 @@ fn run(shape: &str, n: Option<usize>, m: Option<usize>) -> String {
             };
             fill_long_port_instances(&mut b, n.unwrap_or(fill));
             colliding_towers(&mut b, m.unwrap_or(towers));
-            verdict(b.finish())
+            done(b)
+        }
+        // A negative control for `tests/hostile_release.rs`, deliberately
+        // not in `SHAPES` (so `all`, `list` and the README leave it out):
+        // the whole `regfile_512x32` design is built, thrown away, and built
+        // again.  The verdict and both ledgers are those of
+        // `regfile_512x32` (only the second builder reaches `finish()`);
+        // the allocations are twice as many.  Waste of this kind is what the
+        // ledgers cannot see and the allocation counts can.
+        "waste_regfile_built_twice" => {
+            let _ = run("regfile_512x32", None, None);
+            run("regfile_512x32", None, None)
         }
         other => format!("unknown_shape:{other}"),
     }
@@ -856,13 +930,18 @@ fn main() {
         }
         return;
     }
-    let t = Instant::now();
     let size = |i: usize| std::env::args().nth(i).and_then(|s| s.parse().ok());
+    let t = Instant::now();
     let v = run(&arg, size(2), size(3));
+    let secs = t.elapsed().as_secs_f64();
+    let (allocs, alloc_bytes) = (
+        ALLOCS.load(Ordering::Relaxed),
+        ALLOC_BYTES.load(Ordering::Relaxed),
+    );
     println!(
-        "shape={arg} verdict={v} secs={:.3} hwm_kb={} stored={}",
-        t.elapsed().as_secs_f64(),
+        "shape={arg} verdict={v} secs={secs:.3} hwm_kb={} work={} stored={} allocs={allocs} alloc_bytes={alloc_bytes}",
         hwm_kb(),
-        STORED.load(Ordering::Relaxed)
+        WORK.load(Ordering::Relaxed),
+        STORED.load(Ordering::Relaxed),
     );
 }

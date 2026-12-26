@@ -1,0 +1,1 @@
+- Add create-if-absent durable channel membership definitions.

@@ -4,7 +4,12 @@ from __future__ import annotations
 
 import math
 
-import pytest
+from coding_adventures_test_bootstrap import (
+    Suite,
+    raises,
+    register_namespace,
+    run_main,
+)
 
 from indian_percussion import (
     Bayan,
@@ -336,7 +341,7 @@ def test_modal_primitives_and_numeric_helpers() -> None:
     ev = BolEvent(Bol.DHA, 0.0, 1.0, 0.94, False)
     bseq = BolSequence(events=[ev], total_beats=1.0)
     assert len(bseq.events) == 1
-    with pytest.raises(ValueError):
+    with raises(ValueError):
         BolSequence(events="bad", total_beats=1.0)  # type: ignore[arg-type]
 
 
@@ -494,3 +499,14 @@ def test_acoustic_spectral_warmth_and_cross_language_parity() -> None:
         assert abs(sum_abs - exp_sum) < 1.0e-6, (
             f"{label} sum_abs parity mismatch: got {sum_abs}, expected {exp_sum}"
         )
+
+
+def register_tests(suite: Suite) -> None:
+    """Register every ``test_*`` function of this module into ``suite``."""
+    register_namespace(suite, "indian-percussion/test_indian_percussion", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

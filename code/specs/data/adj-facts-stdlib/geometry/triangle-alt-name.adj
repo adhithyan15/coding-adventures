@@ -38,13 +38,14 @@
 % Provenance: reproduces, byte-for-byte, the SAME equilateral sentence
 % already quoted inside `triangle-types.adj`'s own provenance block, from
 % the SAME MathWorld "Equilateral Triangle" page that table already cites
-% — no new WebFetch, only a different schema decoding a clause of an
-% already-verified quote. An ADJ `table` carries ONE provenance envelope
-% (per `triangle-types.adj`'s own convention), so `source`/`locator`/
-% `trust` below hold that full sentence — the single span that fixes this
-% table's only row. `trust authoritative` — the same tier
-% `triangle-types.adj` already carries (Wolfram MathWorld, a widely-cited
-% mathematics reference).
+% — copied and not re-checked against the page at authoring; only the schema
+% differs, decoding a clause of an already-verified quote. An ADJ `table` has
+% one envelope `source`; further sentences belong in `cites` clauses, and a row
+% may carry its own `{ … }` block (ADJ-TABLES RS-5e). Here (per
+% `triangle-types.adj`'s own convention), `source`/`locator`/`trust` below hold
+% that full sentence — the single span that fixes this table's only row. `trust
+% authoritative` — the same tier `triangle-types.adj` already carries (Wolfram
+% MathWorld, a widely-cited mathematics reference).
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

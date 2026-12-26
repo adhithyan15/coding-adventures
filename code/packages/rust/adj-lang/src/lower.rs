@@ -120,6 +120,21 @@ pub enum LowerError {
     UnknownPriorityTier {
         tier: String,
     },
+    /// A rule uses a variable in its head or under `not` that no positive body
+    /// literal binds, so the rule has no definite meaning. See `safety`.
+    UnsafeVariable {
+        variable: String,
+        /// `"head"` or `"negated literal"`.
+        position: &'static str,
+        rule_head: String,
+    },
+    /// A predicate depends on its own negation (a cycle through `not`), so the
+    /// program is not stratified. `predicate` has a rule negating `negated`,
+    /// and `negated` depends back on `predicate`.
+    NegationCycle {
+        predicate: String,
+        negated: String,
+    },
     /// A `let <name> = <expr>` whose formula could not be evaluated (an
     /// unknown slot, division by zero, an empty aggregation, …). Carries
     /// the engine's [`logic_engine::ComputeError`] rendered for the audit.
@@ -873,6 +888,10 @@ pub struct LoweredProgram {
     /// Formula-domain refusals, in source execution order. A refusal publishes
     /// no derived value and does not make an otherwise valid program fail to compile.
     pub formula_abstentions: Vec<FormulaAbstention>,
+    /// Sources of the formulas applied on a predicate gate's right-hand side.
+    /// The clause keeps only their citations, so a verifier reads the quotes
+    /// and snapshot pins from here.
+    pub gate_formula_sources: Vec<Provenance>,
     /// Direct formula-query executions in source order. Unlike derived bindings,
     /// this records both evaluated and withheld bodies.
     pub formula_executions: Vec<FormulaExecutionTrace>,
@@ -892,10 +911,13 @@ pub(crate) fn lower_with_binding_origins(
     binding_origins: Option<&[BindingOrigin]>,
 ) -> Result<LoweredProgram, LowerError> {
     let mut kb = KnowledgeBase::new();
+    // Every rule added to `kb`, kept for the static checks at the end.
+    let mut rule_shapes: Vec<crate::safety::RuleShape> = Vec::new();
     let mut queries = Vec::new();
     let mut constraints = ConstraintSystem::default();
     let mut dictionary: Vec<Define> = Vec::new();
     let mut formula_abstentions = Vec::new();
+    let mut gate_formula_sources = Vec::new();
     let mut formula_executions = Vec::new();
     let mut binding_cursor = 0usize;
     let mut computation_bindings = HashMap::new();
@@ -1093,6 +1115,7 @@ pub(crate) fn lower_with_binding_origins(
                 kb.add_joint_contribution(clause);
             }
             Statement::Observe { term, annotations } => {
+                check_ground_fact(term)?;
                 let prov = annotations_to_provenance(annotations)?;
                 if let AstTerm::Compound { functor, .. } = term {
                     unavailable_bindings.remove(functor);
@@ -1104,6 +1127,7 @@ pub(crate) fn lower_with_binding_origins(
                 // as provenance, so a binding query's answer can name the edge
                 // (and its source) as its proof. The edge term's functor is the
                 // relation; its arguments are the entities.
+                check_ground_fact(edge)?;
                 let prov = annotations_to_provenance(annotations)?;
                 kb.add_fact(Fact::certain(lower_term(edge)).with_provenance(prov));
             }
@@ -1162,6 +1186,7 @@ pub(crate) fn lower_with_binding_origins(
                 if let Some(ctx) = context {
                     rule = rule.with_context(ctx.clone());
                 }
+                rule_shapes.push((rule.head.clone(), rule.body.clone()));
                 kb.add_rule(rule);
             }
             Statement::Query { conclusion } => {
@@ -1687,9 +1712,10 @@ pub(crate) fn lower_with_binding_origins(
                             .actions
                             .iter()
                             .map(|a| match a {
-                                SmAction::Assert(t) => LoweredAction::Assert(lower_term(t)),
+                                SmAction::Assert(t) => check_ground_fact(t)
+                                    .map(|()| LoweredAction::Assert(lower_term(t))),
                             })
-                            .collect();
+                            .collect::<Result<Vec<_>, LowerError>>()?;
                         lowered_trs.push(LoweredTransition {
                             guard: lower_sm_guard(&tr.guard, &formulas)?,
                             target: tr.target.clone(),
@@ -1763,6 +1789,7 @@ pub(crate) fn lower_with_binding_origins(
                             element: p.name.clone(),
                         });
                     }
+                    check_ground_fact(&p.claim)?;
                     kb.add_fact(Fact::certain(lower_term(&p.claim)).with_provenance(prov));
                     bound.insert(p.name.as_str(), &p.claim);
                 }
@@ -1816,6 +1843,7 @@ pub(crate) fn lower_with_binding_origins(
                     if let Some(ctx) = &inf.context {
                         rule = rule.with_context(ctx.clone());
                     }
+                    rule_shapes.push((rule.head.clone(), rule.body.clone()));
                     kb.add_rule(rule);
                     bound.insert(inf.name.as_str(), &inf.conclusion);
                 }
@@ -1906,6 +1934,11 @@ pub(crate) fn lower_with_binding_origins(
             d.lr,
         )
         .with_provenance(compose_provenance(d.prov.clone(), &rhs_chain));
+        for source in rhs_chain {
+            if !gate_formula_sources.contains(&source) {
+                gate_formula_sources.push(source);
+            }
+        }
         kb.add_predicate_contribution(clause);
     }
 
@@ -1977,6 +2010,11 @@ pub(crate) fn lower_with_binding_origins(
     let computation_bindings = (0..kb.derived_bindings().len())
         .map(|index| computation_bindings.remove(&index))
         .collect();
+    // Safety and stratification are properties of the whole rule set, so they
+    // are checked once every statement (imports are already spliced in) has
+    // been lowered.
+    crate::safety::check_rules(&rule_shapes)?;
+
     Ok(LoweredProgram {
         kb,
         queries,
@@ -1984,6 +2022,7 @@ pub(crate) fn lower_with_binding_origins(
         state_machines,
         constraints,
         dictionary,
+        gate_formula_sources,
         formula_abstentions,
         formula_executions,
         computation_bindings,
@@ -2230,6 +2269,22 @@ fn lower_cell(cell: &crate::ast::TableCell) -> CoreTerm {
         crate::ast::TableCell::Number(x) => lower_numlit(x),
         crate::ast::TableCell::Atom(name) => core_atom(name),
         crate::ast::TableCell::Text(s) => CoreTerm::Str(s.clone()),
+    }
+}
+
+/// A `relate` edge or `observe` finding states something about particular
+/// things. One with a variable is true of everything, which lets a positive
+/// literal "bind" a variable to nothing and so defeats the range restriction
+/// on rules (`crate::safety`).
+fn check_ground_fact(term: &AstTerm) -> Result<(), LowerError> {
+    match term {
+        AstTerm::Var(name) => Err(LowerError::UnsafeVariable {
+            variable: format!("${name}"),
+            position: "fact",
+            rule_head: String::new(),
+        }),
+        AstTerm::Compound { args, .. } => args.iter().try_for_each(check_ground_fact),
+        AstTerm::Atom(_) | AstTerm::Num(_) => Ok(()),
     }
 }
 

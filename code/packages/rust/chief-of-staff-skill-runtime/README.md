@@ -14,7 +14,9 @@ authorization, execution, replay bounds, and publication to the host.
 `LevelOneSkillRuntime::from_verified_package` binds the exact instructions
 retained by sealed-package verification. Loading rejects non-Skill runtimes and
 packages whose signed manifest differs from the policy derived from the signed
-`SKILL.md`.
+`SKILL.md`. It also refuses, with `LevelOneRuntimeError::Admission`, a package
+whose signed manifest claims a `privilege_tier` above its signing key's ceiling
+(D18V V-D2a), since it binds instructions to a model without a launch plan.
 
 `LevelOneLaunchPlan::from_verified_package` additionally requires the exact set
 and read/write direction of pipeline-authorized channel names to match that

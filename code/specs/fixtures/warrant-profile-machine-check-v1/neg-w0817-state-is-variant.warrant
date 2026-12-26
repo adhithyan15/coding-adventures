@@ -1,0 +1,14 @@
+-- expect: W0817
+-- row: VER04y 3.2 a variant
+-- phase: check
+-- message: the state type: `V` is a variant, not a hardware value
+warrant t v1 profile machine
+  variant V = A(a: Bool) | B
+  record I(x: Bits<4>)
+  model v_init(s: V) -> Bool = true
+  model v_step(s: V, e: I) -> V = s
+  machine M:
+    state V
+    inputs I
+    init v_init
+    step v_step

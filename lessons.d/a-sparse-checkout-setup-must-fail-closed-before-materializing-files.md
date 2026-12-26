@@ -39,3 +39,17 @@ and `go list -deps -test` source closure plus discovery/resolver metadata, again
 candidate HEAD. Hydrate only those real bytes and retain missing-file/closure
 diagnostics separately. Reuse an unchanged qualified compiler by input/artifact
 identity; rerun affected steps rather than calling setup failure a model refusal.
+
+A complete metadata/prefix-witness closure still need not contain the compiled
+import-source closure. TF selector setup had real Go replacement metadata but
+no directed-graph source. Derive and materialize every actual local REPLACE
+source prefix before testing; do not fetch modules or fabricate witnesses.
+New consumed contracts must also be selected and physically present before
+preflight. A newly added NN63 rule had not yet been materialized; that missing
+file was setup, not an intended workflow rejection.
+
+Match the production interpreter flags. Adding `-I` to a direct `python3 -S
+path/to/checker.py` command removes the script directory from import resolution
+and can hide sibling helpers. Retain that invocation error separately, then use
+the exact declared command and verify the corrected physical/tool profile;
+import errors cannot count as semantic negative controls or model rejection.

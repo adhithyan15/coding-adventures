@@ -141,13 +141,22 @@ function initContext(): StageInitContext {
   return { ...rest, config: {} };
 }
 
-async function makeHost(factory: PluginProcessFactory | undefined = processFactory()) {
+/**
+ * A host over the fixture plugins with deliberately short deadlines, so that the
+ * tests which provoke a timeout finish quickly. A test that is not about
+ * deadlines, and does a lot of work inside one request, passes its own
+ * `requestTimeoutMs`.
+ */
+async function makeHost(
+  factory: PluginProcessFactory | undefined = processFactory(),
+  { requestTimeoutMs = 1_000 }: { readonly requestTimeoutMs?: number } = {},
+) {
   return createPluginHost({
     roots: [fixtureRoot],
     grants: { "@example/echo": ["storage:read"] },
     processFactory: factory,
     handshakeTimeoutMs: 1_000,
-    requestTimeoutMs: 1_000,
+    requestTimeoutMs,
     cancellationGracePeriodMs: 30,
     disposeGracePeriodMs: 100,
     killGracePeriodMs: 100,
@@ -221,6 +230,9 @@ describe("plugin host cross-process contract", () => {
       grants: { "@example/sdk": ["storage:read"] },
       capabilityApis: { storage: liveStorage },
       processFactory: processFactory(),
+      // Above the 5 s default: the child must first load the freshly copied
+      // runner and kernel packages (see the test budget below).
+      handshakeTimeoutMs: 15_000,
     });
     const stage = await host.loadStage({
       kind: "stage-ref", packageName: "@example/sdk", export: "echo",
@@ -237,7 +249,14 @@ describe("plugin host cross-process contract", () => {
       .resolves.toEqual({ watchPath: "empty", ended: true });
     await stage.dispose?.(initContext());
     await host.dispose();
-  });
+    // Budget. Unlike the other cross-process tests, this one copies about 100
+    // built files (runner, forme-types, forme-errors, forme-stage) into a new
+    // directory and has a real Node child import them. It takes about 130 ms on
+    // a 4-core Linux machine. File-heavy tests in this package have run 10 to
+    // 60 times slower than that machine on a loaded windows-2025 runner, and
+    // this one was cut off there at vitest's default of 5000 ms (issue 22690).
+    // 30 s leaves room for that while still catching a hang.
+  }, 30_000);
 
   it("validates roots, limits, stage identities, and disposed hosts", async () => {
     const controller = new AbortController();
@@ -703,11 +722,16 @@ describe("plugin host cross-process contract", () => {
         return processFactory(false, launches === 1 ? ["--ignore-init"] : []).launch(request);
       },
     };
+    // The deadline applies to every request on this host, the relaunched
+    // plugin's `announce` and `run` included, so it must fit a fresh Node
+    // child on a loaded runner. At 30 ms the relaunch itself timed out on
+    // `windows-2025`. The file's usual 1000 ms still ends the ignored `init`
+    // quickly.
     const host = await createPluginHost({
       roots: [fixtureRoot],
       grants: { "@example/echo": ["storage:read"] },
       processFactory: factory,
-      requestTimeoutMs: 30,
+      requestTimeoutMs: 1_000,
       disposeGracePeriodMs: 30,
       killGracePeriodMs: 30,
     });
@@ -759,7 +783,11 @@ describe("plugin host cross-process contract", () => {
   });
 
   it("caps the number of capability streams owned by one run", async () => {
-    const host = await makeHost();
+    // This one `stage.run` makes 65 sequential round trips to the child, and the
+    // test is about the stream cap, not about deadlines. It takes about 85 ms on
+    // Linux, but has exceeded the shared 1000 ms request deadline on a loaded
+    // windows-2025 runner (issue 22690).
+    const host = await makeHost(processFactory(), { requestTimeoutMs: 10_000 });
     const stage = await host.loadStage({
       kind: "stage-ref", packageName: "@example/echo", export: "echo",
     }, "capability-stream-budget");
@@ -767,7 +795,9 @@ describe("plugin host cross-process contract", () => {
       .resolves.toEqual({ exhaustCapabilityStreams: true, overflowCode: -32003 });
     await stage.dispose?.(initContext());
     await host.dispose();
-  });
+    // Longer than the request deadline above, so that a stuck run reports the
+    // host's REQUEST_TIMEOUT and not only that the test ran out of time.
+  }, 15_000);
 
   it("fails closed when a capability stream pump ignores bounded cancellation", async () => {
     const never = new Promise<IteratorResult<unknown>>(() => undefined);

@@ -62,3 +62,19 @@ it is not a safe type probe. Directory ancestors remain no-follow; leaf helper
 names cannot contain traversal or separators. Existing bytes/caps/API/records
 are unchanged. Host/procfs control, immutable staging and unseen ABA/multi-file
 atomicity remain explicit trust limits. Also run `test_ver35_pinned_inputs.py`.
+
+[VER35ey](../specs/VER35ey-pinned-input-owned-fault-seams.md) is a DESIGN-ONLY
+follow-up for scoped owned fault interfaces in the pinned-input tests. Its
+source inventory covers the shared opening helper and both native/archive test
+suites (18detector findings at the stated baseline, not18independent operations).
+Preserve every original flag, identity, no-readable-special-open, proc-self,
+read bound, lifetime and cleanup assertion before removing any legacy patch.
+The pin's normal-exit stamp check and the archive owner's exception-free exit
+policy have different semantics and must stay explicit. Numeric FD invalidation
+or a fake trace cannot establish kernel/race/host qualification.
+
+No production/helper/API/policy/profile changes occur in that design; the exact
+owned interface and error/lifecycle contract require separate review before
+code. Generated Python host interfaces, real adapter trust and source/effects/
+origin/consumer/F8/F13 qualification remain gaps. No device/native/SDK probe or
+registry/signing action follows.
