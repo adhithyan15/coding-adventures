@@ -18,8 +18,8 @@ use crate::contract::{Contract, Name, Proposed};
 use crate::diag::{suggest, Code, Diagnostic};
 use crate::sources::{camel, Declared};
 
-/// Rosters fixed by the kernel prelude, not by the component.
-const KERNEL: [&str; 1] = ["mosaic.role"];
+/// The roster the kernel prelude declares, not the component.
+const KERNEL: &str = "mosaic.role";
 
 /// The v1 spelling of a type, as far as a contract uses them.
 pub fn type_text(t: &TypeExpr<'_>) -> String {
@@ -127,9 +127,9 @@ impl Check<'_, '_> {
                 );
             }
         }
+        let near: Vec<&str> = have.iter().copied().collect();
         for name in &wanted {
             if !have.contains(name) {
-                let near: Vec<&str> = have.iter().copied().collect();
                 let origin = self.origin(name);
                 self.at(
                     Code::C102,
@@ -327,9 +327,20 @@ pub fn check(contract: &Contract<'_>, declared: &Declared, out: &mut Vec<Diagnos
         declared,
         out,
     };
+    let prelude = crate::checklist::prelude_lines(contract.text);
     let mut lines: BTreeMap<&str, &Proposed> = BTreeMap::new();
     for line in &contract.comments.rosters {
-        if KERNEL.contains(&line.key.as_str()) {
+        // The kernel's one line is inside the prelude, whose bytes are
+        // checked. Anywhere else the same words would go unread.
+        if line.key.starts_with(KERNEL) {
+            if !(line.key == KERNEL && prelude.contains(&line.line)) {
+                check.at(
+                    Code::C101,
+                    line.line,
+                    1,
+                    format!("roster {} belongs to the kernel prelude", line.key),
+                );
+            }
             continue;
         }
         if lines.insert(&line.key, line).is_some() {

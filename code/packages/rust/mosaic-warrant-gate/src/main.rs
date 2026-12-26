@@ -3,13 +3,16 @@
 //! asks `git` what a manifest looked like at the merge base.
 //!
 //! ```text
-//!   mosaic-warrant-gate --package <dir> [--base <ref>]   one package (its BUILD)
+//!   mosaic-warrant-gate --package <dir> [--base <ref>] [--require-base]   one package (its BUILD)
 //!   mosaic-warrant-gate --pilots <repo>                  the three pilots
 //!   mosaic-warrant-gate --reconcile <repo>               the full-main-build pass
 //! ```
 //!
 //! Exit status: 0 nothing found, 1 findings, 2 the command could not be run.
-//! Skipped checks are printed as "not run".
+//! Skipped checks are printed as "not run". With `--require-base`, a package
+//! that has adopted `[contracts]` fails when any of its checks was not run.
+
+#![forbid(unsafe_code)]
 
 use std::fs;
 use std::io::Read;
@@ -24,6 +27,15 @@ use mosaic_warrant_gate::{
 
 /// How long one `git` call may take, unless `--git-timeout-ms` says otherwise.
 const GIT_TIMEOUT: Duration = Duration::from_secs(60);
+/// Variables that would redirect or reinterpret what `git` reads. Every
+/// `GIT_CONFIG*` variable is removed too.
+const REMOVED_FROM_GIT: [&str; 5] = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_NAMESPACE",
+    "GIT_CEILING_DIRECTORIES",
+];
 /// Most bytes of a `git` answer that are kept.
 const MAX_GIT_OUTPUT: u64 = 1024 * 1024;
 
@@ -111,7 +123,17 @@ impl GitBase {
     /// Run one `git` command, bounded in time and output.
     fn git(&self, args: &[&str]) -> Result<String, BaseError> {
         let fail = |why: String| BaseError(format!("git {}: {why}", args.first().unwrap_or(&"")));
-        let mut child = Command::new("git")
+        let mut command = Command::new("git");
+        // What the repository holds is asked of the repository at `root`, not
+        // of whatever the caller's environment points git at.
+        for (name, _) in std::env::vars_os() {
+            let text = name.to_string_lossy();
+            if REMOVED_FROM_GIT.contains(&text.as_ref()) || text.starts_with("GIT_CONFIG") {
+                command.env_remove(&name);
+            }
+        }
+        let mut child = command
+            .arg("--no-replace-objects")
             .arg("-C")
             .arg(&self.root)
             .args(args)
@@ -168,7 +190,7 @@ impl BaseRevision for GitBase {
                 "the base reference may not start with `-`".into(),
             ));
         }
-        let base = self.git(&["merge-base", &self.reference, "HEAD"])?;
+        let base = self.git(&["merge-base", "--end-of-options", &self.reference, "HEAD"])?;
         let base = base.trim();
         if base.len() < 40 || !base.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(BaseError("git merge-base printed no commit".into()));
@@ -190,17 +212,23 @@ impl BaseRevision for GitBase {
 }
 
 const USAGE: &str =
-    "usage: mosaic-warrant-gate --package <dir> [--base <ref>] [--git-timeout-ms <n>]
+    "usage: mosaic-warrant-gate --package <dir> [--base <ref>] [--require-base] [--git-timeout-ms <n>]
        mosaic-warrant-gate --pilots <repo-root>
        mosaic-warrant-gate --reconcile <repo-root>";
 
-fn run(args: &[String]) -> Result<Report, String> {
+/// The report, and whether a check this run was required to make was skipped.
+fn run(args: &[String]) -> Result<(Report, bool), String> {
     let mut args = args.iter();
     let mode = args.next().ok_or("no mode given")?.as_str();
     let dir = args.next().ok_or("no directory given")?;
     let mut base = None;
     let mut timeout = GIT_TIMEOUT;
+    let mut require_base = false;
     while let Some(flag) = args.next() {
+        if flag == "--require-base" && mode == "--package" {
+            require_base = true;
+            continue;
+        }
         let value = args.next().ok_or_else(|| format!("{flag} needs a value"))?;
         match flag.as_str() {
             "--base" if mode == "--package" => base = Some(value.clone()),
@@ -216,7 +244,7 @@ fn run(args: &[String]) -> Result<Report, String> {
     let tree = DiskTree {
         root: PathBuf::from(dir),
     };
-    match mode {
+    let report = match mode {
         "--package" => {
             let git = base.map(|reference| GitBase {
                 reference,
@@ -232,13 +260,15 @@ fn run(args: &[String]) -> Result<Report, String> {
         "--pilots" => Ok(check_pilots(&tree)),
         "--reconcile" => Ok(reconcile(&tree)),
         _ => Err(format!("unknown mode {mode}")),
-    }
+    }?;
+    let skipped = require_base && report.adopted && !report.not_run.is_empty();
+    Ok((report, skipped))
 }
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match run(&args) {
-        Ok(report) => {
+        Ok((report, skipped)) => {
             for line in &report.not_run {
                 println!("{line}");
             }
@@ -253,7 +283,10 @@ fn main() -> ExitCode {
                 report.checked.len(),
                 report.diagnostics.len()
             );
-            if report.passed() {
+            if skipped {
+                println!("a required check was not run (--require-base)");
+            }
+            if report.passed() && !skipped {
                 ExitCode::SUCCESS
             } else {
                 ExitCode::from(1)

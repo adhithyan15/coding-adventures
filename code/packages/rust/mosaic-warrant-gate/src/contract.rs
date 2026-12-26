@@ -496,6 +496,33 @@ fn check_twins(
     }
 }
 
+/// A `--|` line is read only when it stands alone. After code it would look
+/// like a declaration of names and be silently ignored, so it is refused. The
+/// comment starts where the line's last layout token ends.
+fn check_trailing_marks(
+    text: &str,
+    literals: &BTreeMap<usize, (Vec<String>, usize)>,
+    path: &str,
+    out: &mut Vec<Diagnostic>,
+) {
+    let mut start = 0;
+    for (index, line) in text.split('\n').enumerate() {
+        if let Some((_, end)) = literals.get(&(index + 1)) {
+            let after = line.get(end.saturating_sub(start)..).unwrap_or("");
+            if after.trim_start().starts_with("--|") {
+                out.push(Diagnostic::new(
+                    Code::C101,
+                    path,
+                    index + 1,
+                    1,
+                    "`--|` after code is not read; give it a line of its own",
+                ));
+            }
+        }
+        start += line.len() + 1;
+    }
+}
+
 // ---------------------------------------------------------------------------
 // The whole contract
 // ---------------------------------------------------------------------------
@@ -579,6 +606,7 @@ pub fn with_contract<R>(
         entry.1 = entry.1.max(end);
     }
     check_twins(text, &literals, path, out);
+    check_trailing_marks(text, &literals, path, out);
     let contract = Contract {
         path,
         text,
