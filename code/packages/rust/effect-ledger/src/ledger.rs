@@ -415,6 +415,8 @@ impl<S: RecordStore> Ledger<S> {
         }
         match self.state.keys.completed(message) {
             Some(state) => Ok(Delivered::Ended(state)),
+            // In progress with no entry: see `begin`.
+            None if self.state.keys.contains(message) => Ok(Delivered::InDoubt),
             None => Ok(may_begin(1)),
         }
     }
@@ -444,7 +446,10 @@ impl<S: RecordStore> Ledger<S> {
                     .ok_or(LedgerError::Full)?
             }
             None => match self.state.keys.decide(&b.message, &b.fingerprint) {
-                KeyBegin::Fresh | KeyBegin::InProgress(_) => 1,
+                KeyBegin::Fresh => 1,
+                // A key with no entry: the rest of its snapshot was lost. (The
+                // `split_key` mutant writes its key late, so never gets here.)
+                KeyBegin::InProgress(_) => return Ok(Begun::NotBeginnable(EntryState::InDoubt)),
                 // The ledger never applies `Op::Hold` to its key tables.
                 KeyBegin::Held => return Err(LedgerError::BadRecord),
                 KeyBegin::Conflict => return Ok(Begun::Conflict),
@@ -778,14 +783,17 @@ impl<S: RecordStore> Ledger<S> {
                 plan.push(Step::Hold(cause));
             }
         }
-        plan.extend(self.state.entries.keys().cloned().map(Step::Entry));
-        plan.extend((0..self.state.history.len()).map(Step::History));
+        // Keys before what they guard: `record-log` salvage may keep only the
+        // front of a damaged snapshot, and then no entry or history line is
+        // ever seen without the key that keeps it from beginning again.
         for (table, held) in [
             (MESSAGE_KEYS, &self.state.keys),
             (EVENT_KEYS, &self.state.events),
         ] {
             plan.extend(held.snapshot_ops().map(|op| Step::Key(table, op)));
         }
+        plan.extend(self.state.entries.keys().cloned().map(Step::Entry));
+        plan.extend((0..self.state.history.len()).map(Step::History));
         let mut source = Snapshot {
             state: &self.state,
             plan: plan.into_iter(),
