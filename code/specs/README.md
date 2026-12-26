@@ -179,6 +179,7 @@ Specs are numbered **top-down** — from the user-facing language down to silico
 | Spec | Purpose |
 |---|---|
 | [RAD00](RAD00-radio-stacks.md) | Our own Bluetooth, Wi-Fi and IEEE 802.15.4 stacks behind the link interface: ports, per-chip boundary, crypto order, faults, evidence, specified only |
+| [RAD01](RAD01-simulated-air.md) | `sim-air`: deterministic, seeded simulated radio medium, built on NET08, specified only |
 
 ## Spec Template
 
