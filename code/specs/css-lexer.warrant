@@ -13,6 +13,7 @@
 --   * there is no evidence.bindings yet: this document is admitted, parsed and
 --     type-checked, and the same facts are tested by hand in
 --     rust/css-lexer (tests/limits.rs, tests/numbers.rs, tests/properties.rs).
+-- Weakness classes: code/specs/css-lexer.hardening.json.
 warrant css_lexer v1
   error CssLexError = SOURCE_TOO_LARGE | TOO_MANY_TOKENS | UNEXPECTED_TEXT
 
@@ -71,6 +72,8 @@ warrant css_lexer v1
     tokenize_css(b"31652b") == Ok(2)
   example escaped_identifier:
     tokenize_css(b"6d645c3a666c6578") == Ok(1)
+  example unterminated_comment_is_refused:
+    tokenize_css(b"2f2a61") == Err(CssLexError.UNEXPECTED_TEXT)
   example stray_dollar_is_refused:
     tokenize_css(b"24") == Err(CssLexError.UNEXPECTED_TEXT)
   example unterminated_string_is_refused:

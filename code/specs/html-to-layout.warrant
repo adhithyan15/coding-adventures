@@ -20,6 +20,7 @@
 --     but not measured by a harness;
 --   * the shared grid engine records occupancy per cell, so layout time grows
 --     with the square of the track limit (issue #23123).
+-- Weakness classes: code/specs/html-to-layout.hardening.json.
 warrant html_to_layout v1
   error StyleError = TOO_LARGE | TOO_MANY
 

@@ -14,6 +14,7 @@
 --     valid stylesheet is accepted;
 --   * there is no evidence.bindings yet: this document is admitted, parsed and
 --     type-checked, and the same facts are tested by hand in rust/css-parser.
+-- Weakness classes: code/specs/css-parser.hardening.json.
 warrant css_parser v1
   error CssParseError = REFUSED_BY_LEXER | SYNTAX | TOO_DEEP
 

@@ -112,3 +112,14 @@ From `code/packages/rust`:
 cargo test -p html-to-layout
 cargo clippy -p html-to-layout --all-targets -- -D warnings
 ```
+
+## History and the top layer
+
+A rule with `:visited` in its selector may set colours only (`color` and the
+`*-color` longhands), so whether a link was visited cannot change anything
+measurable. Open dialogs sit above any `z-index` a page can write.
+
+## Weakness classes
+
+The CWE classes this package declares, each attacked by a `cwe_<id>_` test, are
+listed in [`html-to-layout.hardening.json`](../../../specs/html-to-layout.hardening.json).

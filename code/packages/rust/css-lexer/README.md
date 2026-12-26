@@ -76,3 +76,8 @@ The contract is stated in
 Both limits are defaults. `try_tokenize_css_with_options` takes a
 `CssLexerOptions` to raise or lower them; a parser needs about 1.6 KB of memory
 per token at its peak.
+
+## Weakness classes
+
+The CWE classes this package declares, each attacked by a `cwe_<id>_` test, are
+listed in [`css-lexer.hardening.json`](../../../specs/css-lexer.hardening.json).

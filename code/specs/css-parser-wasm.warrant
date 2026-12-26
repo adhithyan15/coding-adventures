@@ -8,6 +8,7 @@
 -- Recorded, not faked: the JSON itself is not modelled, and there is no
 -- evidence.bindings. rust tests in wasm/css-parser check these facts natively;
 -- the stack depth limit was measured by hand on wasm32, not by a kept test.
+-- Weakness classes: code/specs/css-parser-wasm.hardening.json.
 warrant css_parser_wasm v1
   error JsParseError = TOKENIZATION_FAILED | PARSE_FAILED
 

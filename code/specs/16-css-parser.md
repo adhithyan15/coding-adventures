@@ -123,6 +123,18 @@ the `e` (after an optional sign): `1e3` is one NUMBER, `1e3px` one DIMENSION,
 while `1e`, `1em` and `1ex` are dimensions and `1e+` is `1e` followed by `+`.
 A leading `+` is still a separate PLUS token.
 
+### Unterminated comments and unquoted URLs
+
+A comment with no `*/` is refused with an error at its `/*`. An unquoted URL
+may not hold an unescaped `(`; `url(a(b)` is a function call, not a URL token.
+Both rules also keep lexing linear: before them each `/*` or `url(` without
+its closer searched the rest of the sheet again (issue #23271). The Rust lexer
+applies them to the compiled grammar; `css.tokens` itself is unchanged, so
+other language ports still have the old behaviour.
+
+A parse error's own text quotes the token it stopped at. `describe_parse_error`
+gives the reason and position only, for anything that logs or shows it.
+
 ### Identifiers and escapes
 
 After CSS Syntax Level 3 section 4:
