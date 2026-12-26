@@ -880,7 +880,6 @@ result.
 The inverse DCT's basis is written out as literals in `src/idct.rs`, so pixel
 values do not depend on the platform's `cos()`.
 
-
 ### Encoder input
 
 `encode_jpeg_inner` and `try_encode` require `1 <= width, height <= 65535`
