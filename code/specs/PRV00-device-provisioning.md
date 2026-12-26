@@ -417,8 +417,8 @@ join in progress.
 | Confirming | wrong tag, other message, 30 s | Armed | `Refuse(AuthFailed)` or nothing; keys zeroized |
 | Confirming, Open | another link's `Hello` or `ShareP` | unchanged | `Refuse(Busy)` to that link |
 | Open | `Close`, link loss, limits | Armed (Closed if the window expired) | keys zeroized |
-| any but Closed | delay and window have both run, with no open session, and no txn `Trying`, `AwaitingCommit` or ended less than 2 minutes ago | Closed | stops advertising |
-| Armed | third charged attempt of this window not refunded | Closed | |
+| any but Closed | delay and window have both run, with no open session, and no txn `Trying`, `AwaitingCommit` or ended less than 2 minutes ago; or 30 minutes since the delay ended, whatever the txn | Closed | stops advertising; an open session runs to its own limits |
+| Armed | third charged attempt of this window not refunded, during a txn or not | Closed | |
 
 An unauthenticated link that sends nothing for 30 s is closed; at most two are
 held. An open session outlives the window that admitted it, up to its own limits. `Negotiating` is held per link; the other states belong to the one session.
@@ -459,7 +459,10 @@ credentials, or none.
 
 While a txn is `Trying` or `AwaitingCommit`, and for 2 minutes after it ends
 (committed or rolled back), the window stays open, so the installer can reconnect
-and ask. The attempt limits of section 7 still apply.
+and ask. The attempt limits of section 7 still apply. The third unrefunded
+charge closes the window even during a txn (the fail-safe then rolls back). An
+extension admits no more than the window's remaining attempts, and a window
+never lasts beyond 30 minutes after its delay ends.
 
 ### 8.3 Installer
 
@@ -495,7 +498,7 @@ All on the injected monotonic clock. Each wait is also bounded by a count.
 
 | Wait | Limit |
 |---|---|
-| window | its delay (0 to 3600 s), then 10 min |
+| window | its delay (0 to 3600 s), then 10 min; kept open for a txn, never beyond 30 min after the delay |
 | staged candidate without `Apply` | 120 s |
 | handshake (first `Hello` to verified `ConfirmP`) | 30 s |
 | session idle / total | 2 min / 15 min |
@@ -512,8 +515,9 @@ the trial rolls back. Nothing is ever extended. No tick value is persisted.
 A clock that **stops** would stop every limit. If it has not advanced across
 1,000 consecutive polls, the device reports `ClockFault`: the window closes, a
 trial is rolled back and handshakes are refused. When the clock advances again a
-new arming is needed. The host paces its polls (`Pacer`), so that 1,000 polls
-span far more than one tick.
+new arming is needed. The host paces its polls (`Pacer`). Only polls that follow
+a `Pacer` wait of at least one clock tick count toward the 1,000. A call caused
+by a received datagram or a command never counts and never resets the count.
 
 ## 9. `NetworkJoin`
 
@@ -572,13 +576,21 @@ slot = magic (4) | format (1) | kind (1) | generation (u64) | length (u16)
 The current record is the valid slot with the highest generation. A generation
 that would overflow is `Corrupt`, not a wrap.
 
-**Storage rule** (this spec and RAD02 section 6.4 use the same one):
+**Storage rule.** RAD02 section 6.4 must carry the same rule, including the
+distinction between configuration and attempts. It does not yet: until RAD02
+§6.4 carries this rule, #23388 follows this section.
 
 - The credential store and the attempts store each rotate over at least three
   slots in disjoint erase blocks.
 - A write or scrub targets a slot holding neither of the two newest valid
   records. Older slots are erased only after the new one is synced and verified.
 - Open never erases the only other valid record.
+- The two-newest rule protects records until the newer one is synced and
+  verified. For configuration, once a commit or reset has verified, every older
+  slot is erased: a superseded passphrase never stays at rest and never becomes
+  current again (PRV-P26 extended to commit). For attempts, the second newest is
+  kept. If a power cut left an older configuration slot, open first rewrites the
+  current record and verifies it, then erases every older slot.
 - Format (factory, or physical reset of an unformatted or corrupt store) erases
   all slots and writes empty generation 1.
 - Reset of a healthy store writes empty current+1, then erases older slots (so
@@ -590,7 +602,12 @@ that would overflow is `Corrupt`, not a wrap.
 - Verify bypasses caches.
 - A `ReadFailed` slot is invalid, not fatal to open.
 - If erasing old slots fails after the new one verified, the write is committed
-  and the fault reported.
+  and the fault reported; every later open tries the erase again. Until it
+  succeeds, the superseded record is still at rest.
+
+The cost of erasing superseded configuration: there is no older copy to fall
+back on. A lone newest configuration slot that later fails reads `Corrupt` and
+needs a physical reset.
 
 So a new device is made usable in one of two ways, both supported: a factory
 format step, or a physical reset at first use. Neither a blank store nor an
@@ -736,6 +753,7 @@ Each row is tested twice with fakes: **handling** while the fault is on, and
 | PF-M6 | session lost in `AwaitingCommit` | fail-safe keeps running | reconnect and commit in time, or rolled back |
 | PF-M7 | session lost, or no `Apply` for 120 s, in `Staged`; a second txn; `Scan` while staged | candidate zeroized; replaced; `Error(Busy)` | a new `SetCredentials` is applied |
 | PF-M8 | network link lost, or a required check regresses, in `AwaitingCommit`, also just as `Commit` arrives | rolled back; nothing written | retry works |
+| PF-M9 | three failed handshakes while a txn is `AwaitingCommit`; txns started back to back to hold the window | window closes on the third charge, or at 30 minutes; the fail-safe rolls back | a button press arms; the right code works |
 
 ### 14.5 Air, radio and access point (RAD01 or scripted `NetworkJoin`)
 
@@ -764,15 +782,16 @@ Each row is tested twice with fakes: **handling** while the fault is on, and
 | PF-S1 | power cut at every write and erase step of commit | old or new configuration, never a mix, never none when one existed | boots and joins |
 | PF-S2 | power cut at every step of a reset of a healthy store | old current or empty; older credentials never return | reset again completes |
 | PF-S3 | write failure; store full; read-back mismatch; `sync` fails | `StorageFailed`; new slot erased; old record verified current | retry after clearing works |
-| PF-S4 | corrupt one slot; corrupt all slots; a slot that fails to read | another valid slot is used; `StorageCorrupt` only when none is valid | physical reset (format), then provisioning works |
+| PF-S4 | corrupt one slot; corrupt all slots; a slot that fails to read | attempts use another valid slot; a lone configuration slot that fails reads `StorageCorrupt`; so does any store with no valid slot | physical reset, then provisioning works |
 | PF-S5 | reset of the device in every machine state | last committed or none; no live keys or codes | provisioning restarts |
 | PF-S6 | blank store; power cut at every step of a factory format or of a first-use physical reset | `Unformatted` or `Corrupt`; handshakes refused; never read as empty or as `failed = 0` | repeat the factory format or the physical reset, then provisioning works |
-| PF-S7 | weak new slot (reads back, later reads differently), with a power cut at every scrub step | one of the two newest valid records always survives | boots and joins; the next write uses a third slot |
-| PF-S8 | erasing an old slot fails after the new record verified | the write is committed and the fault reported | a later write erases before programming |
+| PF-S7 | weak new slot (reads back, later reads differently), with a power cut at every scrub step | until the new record verifies, one of the two newest valid records survives | boots and joins; the next write uses a slot holding neither |
+| PF-S8 | erasing an old slot fails after the new record verified | the write is committed and the fault reported; the old record never becomes current | a later open erases it |
 | PF-S9 | a commit fails and the erase or the check of the old record fails too | phase `Unknown`, `StorageCorrupt`; installer `InDoubt` | physical reset, then provisioning works |
 | PF-S10 | an older flash image of the store is restored | not detected by this brick; anti-rollback reported `not-live` | factory reset; a platform with a rollback counter may report it live |
+| PF-S11 | power cut between a verified commit or reset and the erase of every older configuration slot | the new record is current; open rewrites, verifies, then erases the older slots | only the new record remains at rest |
 | PF-C1 | clock jumps forward at every wait | early expiry, rollback, window closed | new run works |
-| PF-C2 | clock stops | after 1,000 polls `ClockFault`: window closed, trial rolled back, handshakes refused; every retry loop also ends by count | clock resumes, arm again, works |
+| PF-C2 | clock stops, with and without datagram traffic | after 1,000 counted polls `ClockFault`: window closed, trial rolled back, handshakes refused; traffic neither counts nor resets; every retry loop also ends by count | clock resumes, arm again, works |
 | PF-C3 | entropy fails or repeats | no session id, share or code is produced; `EntropyFailed` | healthy source after reopen works |
 | PF-C4 | installer entropy fails for the txn id | nothing is sent; `Failed(EntropyFailed)` | healthy source: a new run works |
 
@@ -814,7 +833,7 @@ Each is a test with a `cfg(test)` mutant in the crate that must make it fail.
 | PRV-P23 | every operation ends with exactly one outcome | outcome repeated on a late reply |
 | PRV-P24 | an unanswered `Commit` is `InDoubt` and nothing is retried across sessions | re-applies automatically |
 | PRV-P25 | after a power cut at any store step the configuration is old or new | overwrites the current slot |
-| PRV-P26 | factory reset never resurrects older credentials | erases the newest slot first |
+| PRV-P26 | neither a factory reset nor a commit lets older credentials return: once verified, every older configuration slot is erased | erases the newest slot first; keeps the superseded configuration |
 | PRV-P27 | blank or corrupt storage is never read as empty | bad checksum treated as blank; blank read as empty |
 | PRV-P28 | the join is never weaker than the requested security, and a failed security result never brings the link up | falls back to WPA2; `Unknown` accepted; WPA3 without protected management frames accepted |
 | PRV-P29 | every wait ends by its deadline and count | unbounded retry |
@@ -826,11 +845,12 @@ Each is a test with a `cfg(test)` mutant in the crate that must make it fail.
 | PRV-P35 | for every value of `failed`, an armed device accepts a correct code within delay plus window | the delay counted inside the 10 minutes |
 | PRV-P36 | unformatted or corrupt attempts storage refuses handshakes and never reads as `failed = 0` | blank attempts read as zero |
 | PRV-P37 | a staged candidate is zeroized when its session ends or after 120 s | candidate kept across sessions |
-| PRV-P38 | a write or scrub erases neither of the two newest valid records, and open never erases the only other valid record | the other slot erased first |
+| PRV-P38 | until the newer record is synced and verified, a write or scrub erases neither of the two newest valid records; open never erases the only other valid record; attempts keep the second newest | the other slot erased first |
 | PRV-P39 | every `SetCredentials` plaintext is 192 bytes, independent of the SSID and passphrase lengths | padding omitted or computed from the passphrase alone |
 | PRV-P40 | after a failed commit the old record is verified current, or the outcome is `Unknown` and `InDoubt`, never `RolledBack` | failure reported as rolled back without reading back |
 | PRV-P41 | nothing is committed unless association and the required checks pass at the time of `Commit` | `Commit` writes without re-checking |
-| PRV-P42 | a clock that does not advance across 1,000 polls closes the window and rolls back a trial | the stall counter never fires or is reset by traffic |
+| PRV-P42 | a clock that does not advance across 1,000 paced polls closes the window and rolls back a trial | the stall counter never fires or is reset by traffic; counts datagram-driven calls |
+| PRV-P43 | the third unrefunded charge closes the window, txn or not, and no window outlasts 30 minutes after its delay | a txn extension grants new attempts or never ends |
 
 Exhaustive checks: the machine tables over all (state, event) pairs; the
 check-symbol property over all single and double errors; power cuts over every
@@ -844,7 +864,7 @@ store step. Fuzz: datagrams, messages, each body, the QR and code parsers.
 | [#23384](https://github.com/adhithyan15/coding-adventures/issues/23384) | `p256-group` | 6.2 (point and scalar rules), constant time | `[]` |
 | [#23385](https://github.com/adhithyan15/coding-adventures/issues/23385) | `spake2plus` | 6.1, 6.2; P7, P7b, P8 | `[]` (randomness is injected) |
 | [#23386](https://github.com/adhithyan15/coding-adventures/issues/23386) | `provision-session` | 5.2, 6, 7; P5, P6, P9 to P19, P35 | `[]` |
-| [#23387](https://github.com/adhithyan15/coding-adventures/issues/23387) | `provision-machine` | 8, 12; P20 to P24, P29, P30, P37, P41, P42 | `[]` |
+| [#23387](https://github.com/adhithyan15/coding-adventures/issues/23387) | `provision-machine` | 8, 12; P20 to P24, P29, P30, P37, P41 to P43 | `[]` |
 | [#23388](https://github.com/adhithyan15/coding-adventures/issues/23388) | `credential-store` | 10; P25 to P27, P36, P38, P40 | core `[]`; a flash or file adapter: read and write of exactly its region |
 | [#23389](https://github.com/adhithyan15/coding-adventures/issues/23389) | `network-join` | 9; P28; PF-N, PF-I | port and fake `[]`; a real adapter: the one radio or network service it is given |
 | [#23390](https://github.com/adhithyan15/coding-adventures/issues/23390) | `provision-serial` | 4 (serial); PF-T9 | framing `[]`; adapter: the one serial port |
