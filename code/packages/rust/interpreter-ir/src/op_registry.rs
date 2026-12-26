@@ -621,7 +621,7 @@ pub enum OperandKind {
     Str,
     /// `Operand::Bytes`.
     Bytes,
-    /// `v`: `Var`, `Int`, `Float`, `Bool` or `Str`.
+    /// `v`: `Var`, `Int`, `Float` or `Bool`. Never `Str` (LANG107 2.4).
     Value,
     /// Registry `int` / `i64`: `Var` or `Int`.
     IntValue,
@@ -631,7 +631,7 @@ pub enum OperandKind {
     Number,
     /// `num` on `cmp_eq` / `cmp_ne`, which also compare booleans.
     NumberOrBool,
-    /// Registry `str`: `Var` or `Str`.
+    /// Registry `str`: `Var`, a register holding a string.
     StrValue,
     /// Registry `dyn`: `Var`.
     DynValue,
@@ -645,9 +645,9 @@ pub enum OperandKind {
     Function,
     /// `fn` of `alloc_closure` and the spawn ops: `Var` or `Str`.
     FunctionOrStr,
-    /// `name`: a name that is not a register, `Var` or `Str`.
+    /// `name`: a name that is not a register, `Str`.
     Name,
-    /// `type`: `Str` naming a type.
+    /// `type`: `Var` naming a type.
     TypeName,
     /// `bn`: `Var` naming a builtin.
     BuiltinName,

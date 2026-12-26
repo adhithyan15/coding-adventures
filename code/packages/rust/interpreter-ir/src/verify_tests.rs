@@ -122,7 +122,7 @@ fn rich_module() -> IIRModule {
             typed("alloc_closure", Some("c"), vec![lit("helper"), var("g")], "closure"),
             ins("call_closure", None, vec![var("c")]),
             typed("const", Some("sym"), vec![var("name")], "symbol"),
-            typed("cast", Some("f"), vec![var("g"), lit("f64")], "f64"),
+            typed("cast", Some("f"), vec![var("g"), var("f64")], "f64"),
             ins("ret", None, vec![var("r")]),
         ],
     );
@@ -300,8 +300,9 @@ fn v12_arity() {
 
 #[test]
 fn v12_str_concat_third_operand_only_for_native() {
-    let srcs = vec![var("str_concat"), lit("a"), lit("b"), int(64)];
-    let m = then_ret(vec![ins("call_builtin", Some("s"), srcs)]);
+    let srcs = vec![var("str_concat"), var("a"), var("a"), int(64)];
+    let a = typed("str_const", Some("a"), vec![lit("a")], "str");
+    let m = then_ret(vec![a, ins("call_builtin", Some("s"), srcs)]);
     refused!(m, E::WrongArity { .. });
     assert_eq!(errors_with(&m, &lowered(ColumnId::NativeAot)), []);
     assert_ne!(errors_with(&m, &lowered(ColumnId::Jit)), []);
@@ -888,4 +889,157 @@ fn verify_never_panics_on_mutated_modules() {
         }
     }
     assert!(refused > 1_000, "the mutations must reach the rules: {refused}");
+}
+
+// ---------------------------------------------------------------------------
+// A `Str` is never a value (LANG107 2.4)
+// ---------------------------------------------------------------------------
+//
+// vm-core reads `Str("x")` in a value slot as the string "x"; the lift to CIR
+// reads register `x`. Each test below is one way that difference got through.
+
+/// The one `WrongOperandKind` for a `Str` at `operand`, wanted as `want`.
+fn refuses_str(m: &IIRModule, operand: usize, want: OperandKind) {
+    let found = errors_with(m, &lowered(ColumnId::Vm));
+    assert!(
+        matches!(
+            found.as_slice(),
+            [E::WrongOperandKind { operand: at, want: w, got: OperandKind::Str, .. }]
+                if *at == operand && *w == want
+        ),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn v13_ret_takes_no_str() {
+    // `x` is never defined anywhere: compiled code would read it.
+    refuses_str(&main_with(vec![ins("ret", None, vec![lit("x")])]), 0, OperandKind::Value);
+}
+
+#[test]
+fn v13_mov_takes_no_str() {
+    refuses_str(&then_ret(vec![ins("mov", Some("d"), vec![lit("x")])]), 0, OperandKind::Value);
+}
+
+#[test]
+fn v13_a_call_argument_takes_no_str() {
+    let body = vec![ins("call", None, vec![var("g"), lit("x")]), ret_void()];
+    let m = module(vec![func("main", &[], body), func("g", &["p"], vec![ret_void()])]);
+    refuses_str(&m, 1, OperandKind::Value);
+    // The same holds for the argument of a builtin no table knows.
+    let call = ins("call_builtin", None, vec![var("host_thing"), lit("x")]);
+    refuses_str(&then_ret(vec![call]), 1, OperandKind::Value);
+}
+
+#[test]
+fn v13_a_bit_op_takes_no_str() {
+    let m = then_ret(vec![ins("and", Some("d"), vec![lit("a"), lit("b")])]);
+    let found = errors_with(&m, &lowered(ColumnId::Vm));
+    let operands: Vec<_> = found
+        .iter()
+        .filter_map(|e| match e {
+            E::WrongOperandKind { operand, got: OperandKind::Str, .. } => Some(*operand),
+            _ => None,
+        })
+        .collect();
+    assert_eq!((operands, found.len()), (vec![0, 1], 2), "{found:?}");
+}
+
+#[test]
+fn v13_a_registry_str_operand_is_a_register() {
+    let m = then_ret(vec![ins("str_len", Some("d"), vec![lit("x")])]);
+    refuses_str(&m, 0, OperandKind::StrValue);
+}
+
+#[test]
+fn v13_const_takes_no_str() {
+    let m = then_ret(vec![typed("const", Some("d"), vec![lit("x")], "i64")]);
+    refuses_str(&m, 0, OperandKind::Value);
+    // Not even with the string hint: `str_const` is the one spelling.
+    let m = then_ret(vec![typed("const", Some("d"), vec![lit("x")], "str")]);
+    refuses_str(&m, 0, OperandKind::Value);
+}
+
+#[test]
+fn v13_literals_and_names_keep_str() {
+    let helper = func("helper", &["p"], vec![ret_void()]);
+    let main = func(
+        "main",
+        &[],
+        vec![
+            typed("str_const", Some("s"), vec![lit("x")], "str"),
+            ins("str_len", Some("n"), vec![var("s")]),
+            ins("call_builtin", Some("y"), vec![var("dyn_symbol"), lit("x")]),
+            ins("global_store", None, vec![lit("g"), var("s")]),
+            ins("global_load", Some("h"), vec![lit("g")]),
+            typed("alloc_closure", Some("c"), vec![lit("helper"), var("n")], "closure"),
+            ins("trap", None, vec![lit("Trap.Bounds")]),
+        ],
+    );
+    assert_eq!(errors_with(&module(vec![main, helper]), &lowered(ColumnId::Vm)), []);
+}
+
+#[test]
+fn v13_names_are_spelled_as_vm_core_reads_them() {
+    // `global_name` reads only `Str`; `cast` reads its type only from a `Var`.
+    let load = then_ret(vec![konst("g", 0), ins("global_load", Some("v"), vec![var("g")])]);
+    let found = errors(&load);
+    assert!(
+        matches!(found.as_slice(), [E::WrongOperandKind { want: OperandKind::Name, got: OperandKind::Var, .. }]),
+        "{found:?}"
+    );
+    let cast = then_ret(vec![konst("g", 0), ins("cast", Some("v"), vec![var("g"), lit("u8")])]);
+    refuses_str(&cast, 1, OperandKind::TypeName);
+}
+
+// ---------------------------------------------------------------------------
+// The module-wide flow budget, and how big numbers print
+// ---------------------------------------------------------------------------
+
+/// A function that is within every per-function ceiling but costly: `n`
+/// `catch`es in one block make `n` exception edges, and edge `k` scans `k`
+/// instructions, about `n²/2` in all.
+fn costly(name: &str, n: usize) -> IIRFunction {
+    let mut body: Vec<IIRInstr> =
+        (0..n).map(|_| ins("catch", None, vec![lit("Trap"), var("end"), var("handler")])).collect();
+    body.push(label("end"));
+    body.push(ret_void());
+    body.push(label("handler"));
+    body.push(ins("landingpad", Some("e"), vec![]));
+    body.push(ret_void());
+    func(name, &[], body)
+}
+
+#[test]
+fn v25_the_flow_budget_is_module_wide() {
+    let options = VerifyOptions { experimental: true, ..lowered(ColumnId::Vm) };
+    let n = 12_000;
+    // Alone, the function is well inside its own budget.
+    let one = module(vec![costly("main", n)]);
+    assert_eq!(errors_with(&one, &options), []);
+
+    // Many of them are not. One more function, with a use-before-def, comes
+    // last: once the budget is spent the flow rules no longer run.
+    let each = (n * n / 2) as u64;
+    let count = (MAX_MODULE_FLOW_WORK / each) as usize * 4;
+    let mut functions = vec![costly("main", n)];
+    functions.extend((1..count).map(|i| costly(&format!("f{i}"), n)));
+    functions.push(func("last", &[], vec![use_of("nothing"), ret_void()]));
+    let found = errors_with(&module(functions), &options);
+    assert!(
+        matches!(
+            found.as_slice(),
+            [E::LimitExceeded { limit: LimitId::ModuleFlowAnalysis, max: MAX_MODULE_FLOW_WORK, .. }]
+        ),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_large_limit_value_prints_unsigned() {
+    let big = E::LimitExceeded { at: None, limit: LimitId::FlowAnalysis, got: u64::MAX, max: 1 };
+    assert!(big.to_string().contains("is 18446744073709551615 which"), "{big}");
+    let index = E::LimitExceeded { at: None, limit: LimitId::RegisterIndex, got: u64::MAX, max: 65_535 };
+    assert!(index.to_string().contains("is -1 which"), "{index}");
 }
