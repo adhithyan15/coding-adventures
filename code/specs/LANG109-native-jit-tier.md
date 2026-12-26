@@ -219,7 +219,7 @@ to the native tier.
 
 `ScriptedEntry` and `sim-os-testkit` return results of their own, so they are not fail-or-delegate
 fakes in the sense of PI12 and UI06. `FailNth` is that fake, over both `CodeMemory` and
-`NativeEntry`. §13 lists the LANG107 wording this needs.
+`NativeEntry`. §13 records the LANG107 wording this needs.
 
 ```rust
 /// An address in whatever space the implementation runs code in: a host pointer value for a
@@ -601,7 +601,11 @@ manager; the owner may override** it.
 | D12 | What do the benchmarks report? | §12: production defaults as the headline, a labelled eager configuration, tier-capped baselines, three pairs from one run, a proof per tier. |
 | D13 | Is simulated-only Linux arm64 acceptable? | Yes, while no runner exists. It is labelled `sim-unchecked`; the macOS arm64 leg checks the shared AArch64 instruction core on real hardware (§9.2). |
 
-**Follow-up amendments needed in other specs.** This spec does not edit them.
+**Amendments made in other specs.** This file does not contain them. The LANG107 rows are on branch
+`claude/iir-lang107-lang109-amendments` (on top of `claude/iir-lang107-followups`). The LANG108 row
+is on branch `claude/iir-lang108-lang109-amendments` (on top of `claude/iir-lang108-spec`), as rules
+PE29 and PE30. The LANG107 layer letters chosen for E4 are `L` (`LowerError`), `Z` (`SealError`), `C`
+(`CodeMemoryError`), `N` (`EntryError`) and `R` (`TierRefusal`).
 
 | Spec and section | Amendment |
 |---|---|
