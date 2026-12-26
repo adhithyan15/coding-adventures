@@ -6,7 +6,7 @@
 // is tested, including edge cases like empty bitsets, auto-growth,
 // and binary operations between bitsets of different sizes.
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { Bitset } from "../index.js";
 
 // ---------------------------------------------------------------------------

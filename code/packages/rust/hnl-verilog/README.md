@@ -46,7 +46,7 @@ let text: String = write_verilog(&net)?;
 let text = write_verilog_with(
     &net,
     &WriteOptions {
-        module_name: Some("tt_um_ingot4_core".into()),
+        module_name: Some("tt_um_adhithyan15_ingot4_core".into()),
         max_bytes: 8 << 20,
         ..WriteOptions::default()
     },

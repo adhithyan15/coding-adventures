@@ -11,12 +11,11 @@
     "gf256_native_node.node"
   ],
   "scripts": {
-    "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "test": "npm run test:coverage",
+    "test:coverage": "node --experimental-strip-types --test --test-timeout=120000 --experimental-test-coverage --test-coverage-lines=95 --test-coverage-branches=95 --test-coverage-include=index.js --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=node_modules/.lcov.info tests/gf256_native.test.ts && node -e \"if(!/^SF:index.js$/m.test(require('fs').readFileSync('node_modules/.lcov.info','utf8')))throw new Error('index.js is missing from the coverage report')\""
   },
   "devDependencies": {
-    "vitest": "^4.1.11",
-    "@vitest/coverage-v8": "^4.1.11"
+    "@coding-adventures/test-bootstrap": "file:../test-bootstrap"
   },
   "license": "MIT"
 }
