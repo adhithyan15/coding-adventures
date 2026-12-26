@@ -1138,7 +1138,8 @@ def handle_warn(vm: VMCore, frame: VMFrame, instr: IIRInstr) -> None:
     Walks the handler chain exactly as ``handle_signal``.  On match, calls
     the handler non-unwinding.
 
-    If no handler matches, emits a warning line to ``sys.stderr`` and
+    If no handler matches, emits a warning line to the VM's error stream
+    (``sys.stderr`` unless one was passed to ``VMCore``) and
     continues execution.  ``warn`` **never** aborts — it is the safe
     "something unusual happened, but we can keep going" signal.
     """
@@ -1164,7 +1165,8 @@ def handle_warn(vm: VMCore, frame: VMFrame, instr: IIRInstr) -> None:
             cond_repr = f"<{type(condition).__name__} (repr failed)>"
         except Exception:  # noqa: BLE001
             cond_repr = "<unknown (repr and type name failed)>"
-    print(f"[vm-core WARN] {cond_repr}", file=sys.stderr)
+    stream = sys.stderr if vm._stderr is None else vm._stderr
+    print(f"[vm-core WARN] {cond_repr}", file=stream)
 
 
 # ---------------------------------------------------------------------------

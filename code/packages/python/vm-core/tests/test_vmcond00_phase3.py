@@ -65,7 +65,6 @@ Coverage targets
 from __future__ import annotations
 
 import io
-import sys
 
 from _harness import raises
 from interpreter_ir import (
@@ -731,16 +730,9 @@ class TestWarnOpcode:
             _i("const", "ok", [5]),                       # ip=2
             _i("ret", None, ["ok"]),                      # ip=3
         )
-        vm = VMCore()
         captured = io.StringIO()
-        result = None
-        # Capture stderr output.
-        saved_stderr = sys.stderr
-        sys.stderr = captured
-        try:
-            result = vm.execute(_mod(main))
-        finally:
-            sys.stderr = saved_stderr
+        vm = VMCore(stderr=captured)
+        result = vm.execute(_mod(main))
         # Execution continued and returned normally.
         assert result == 5
         # The warning was emitted to stderr.
@@ -757,13 +749,9 @@ class TestWarnOpcode:
             _i("const", "sentinel", [42]),
             _i("ret", None, ["sentinel"]),
         )
-        vm = VMCore()
-        # Suppress stderr noise in tests.
-        sys.stderr = io.StringIO()
-        try:
-            result = vm.execute(_mod(main))
-        finally:
-            sys.stderr = sys.__stderr__
+        # Keep the warning out of the test run's own output.
+        vm = VMCore(stderr=io.StringIO())
+        result = vm.execute(_mod(main))
         assert result == 42
 
     def test_warn_handler_invoked_no_stderr(self) -> None:
@@ -779,14 +767,9 @@ class TestWarnOpcode:
             _i("const", "ok", [0]),
             _i("ret", None, ["ok"]),
         )
-        vm = VMCore()
         captured = io.StringIO()
-        saved_stderr = sys.stderr
-        sys.stderr = captured
-        try:
-            result = vm.execute(_mod(main, handler))
-        finally:
-            sys.stderr = saved_stderr
+        vm = VMCore(stderr=captured)
+        result = vm.execute(_mod(main, handler))
         assert result == 0
         # Handler ran.
         assert vm._io_ports.get(99) == 66
@@ -806,14 +789,9 @@ class TestWarnOpcode:
             _i("const", "ok", [0]),
             _i("ret", None, ["ok"]),
         )
-        vm = VMCore()
         captured = io.StringIO()
-        saved_stderr = sys.stderr
-        sys.stderr = captured
-        try:
-            result = vm.execute(_mod(main, handler))
-        finally:
-            sys.stderr = saved_stderr
+        vm = VMCore(stderr=captured)
+        result = vm.execute(_mod(main, handler))
         assert result == 0
         assert "[vm-core WARN]" in captured.getvalue()
         # Handler did NOT run.

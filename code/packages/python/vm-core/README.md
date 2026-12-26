@@ -131,6 +131,9 @@ VMCore(
 | `total_frames_pushed` | `int` | Cumulative call frame count |
 | `total_jit_hits` | `int` | Calls intercepted by JIT handlers |
 
+An unhandled `warn` writes to `sys.stderr`. Pass `VMCore(stderr=stream)` to
+send it somewhere else.
+
 ## Running tests
 
 ```bash

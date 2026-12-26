@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "category_caps": {
-    "tracked-follow-up": 687,
+    "tracked-follow-up": 685,
     "negative-control": 8,
     "pattern-data": 56,
     "host-boundary": 2
@@ -1137,20 +1137,6 @@
     {
       "key": "code/packages/python/twig-jit-wasm/tests/test_runner.py::PY3",
       "count": 1,
-      "category": "tracked-follow-up",
-      "reason": "PY3 seed (CI-S16 phase 1): process-wide state (sys.modules, os.environ, builtins, std streams); pass an environment or stream in (R4).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/packages/python/vm-core/tests/test_vmcond00_phase3.py::PY1",
-      "count": 8,
-      "category": "tracked-follow-up",
-      "reason": "PY1 seed (CI-S16 phase 1): assignment to an attribute of an imported module or class; make it an option or inject it (R2, R4).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/packages/python/vm-core/tests/test_vmcond00_phase3.py::PY3",
-      "count": 8,
       "category": "tracked-follow-up",
       "reason": "PY3 seed (CI-S16 phase 1): process-wide state (sys.modules, os.environ, builtins, std streams); pass an environment or stream in (R4).",
       "reference": "unfiled"

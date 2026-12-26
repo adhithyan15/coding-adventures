@@ -62,7 +62,7 @@ own VMCore instance.
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any
+from typing import Any, TextIO
 
 from interpreter_ir import IIRModule
 from interpreter_ir.function import IIRFunction
@@ -101,6 +101,9 @@ class VMCore:
         Python primitives (Lisp cons cells, Ruby tagged pointers, JS
         Values, etc.) — the profiler otherwise classifies them all as
         ``"any"`` and the JIT never specialises.
+    stderr:
+        Where an unhandled ``warn`` writes its line.  ``None`` (the default)
+        means ``sys.stderr``, looked up at the moment of the warning.
     """
 
     def __init__(
@@ -112,7 +115,9 @@ class VMCore:
         profiler_enabled: bool = True,
         u8_wrap: bool = False,
         type_mapper: TypeMapper | None = None,
+        stderr: TextIO | None = None,
     ) -> None:
+        self._stderr = stderr
         self._max_frames = max_frames
         self._u8_wrap = u8_wrap
         self._profiler_enabled = profiler_enabled
