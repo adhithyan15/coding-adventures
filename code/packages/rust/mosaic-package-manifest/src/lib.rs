@@ -68,6 +68,7 @@
 //! | `DottedKeyTooLong`      | a dotted key or header of more than 4 parts           |
 //! | `UnknownKey`            | a table or key the schema does not list (UI29 §4.2.1) |
 //! | `NotATable`             | a table written as some other kind of value           |
+//! | `UnknownBackend`        | a host entry's `backend` is not on the roster         |
 //! | `MissingField`          | a required `[section].field` is absent                |
 //! | `InvalidPackageName`    | `package.name` or a dependency key not kebab-case, or over 214 bytes |
 //! | `InvalidComponentName`  | an entry in `components.exports` not PascalCase       |
@@ -105,11 +106,13 @@
 //! with their own error. See the [`version`] module, and
 //! mosaic-package-publishing-v1 §7.4.
 
+mod backends;
 pub mod layouts;
 mod nesting;
 mod schema;
 pub mod version;
 
+pub use backends::{ANDROID_BACKEND, BACKENDS};
 pub use version::{PreReleaseId, Version, VersionReq, VersionReqError};
 
 use std::collections::{HashMap, HashSet};
@@ -354,6 +357,15 @@ pub enum ManifestError {
     /// A table was written as some other kind of value, such as
     /// `kernel = ["1"]`. `array` says whether it should be `[[table]]`.
     NotATable { table: String, array: bool },
+    /// A `backend` value in a `[[host_assets.*]]` or `[[host_effects.*]]`
+    /// entry that no backend answers to (UI29 §4.2.1), so the entry would
+    /// have matched nothing. `table` is the dotted path of the table and
+    /// `suggestion` the closest accepted name.
+    UnknownBackend {
+        table: String,
+        backend: String,
+        suggestion: Option<String>,
+    },
     /// A required field was absent.  E.g. `[package]` table missing entirely,
     /// or `version` missing from `[package]`.
     MissingField { section: String, field: String },
@@ -573,6 +585,24 @@ fn unknown_key_message(table: &str, key: &str, suggestion: Option<&str>) -> Stri
     }
 }
 
+/// The message for [`ManifestError::UnknownBackend`].
+fn unknown_backend_message(table: &str, backend: &str, suggestion: Option<&str>) -> String {
+    let subject = format!("`[[{table}]]` has no backend `{}`", shown(backend));
+    if let Some(meant) = suggestion {
+        return format!("{subject}; did you mean `{meant}`?");
+    }
+    let also = match table {
+        "host_assets.files" => backends::Also::Wildcard,
+        "host_effects.files" | "host_effects.handlers" => backends::Also::Android,
+        _ => backends::Also::Nothing,
+    };
+    let names: Vec<String> = backends::accepted(also)
+        .iter()
+        .map(|name| format!("`{name}`"))
+        .collect();
+    format!("{subject}; its backends are {}", names.join(", "))
+}
+
 impl std::fmt::Display for ManifestError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let multiline = matches!(self, Self::TomlSyntax(_));
@@ -609,6 +639,15 @@ impl std::fmt::Display for Unbounded<'_> {
                     "a table"
                 }
             ),
+            ManifestError::UnknownBackend {
+                table,
+                backend,
+                suggestion,
+            } => f.write_str(&unknown_backend_message(
+                table,
+                backend,
+                suggestion.as_deref(),
+            )),
             ManifestError::TomlSyntax(e) => write!(f, "TOML syntax error: {e}"),
             ManifestError::MissingField { section, field } => {
                 write!(f, "missing required field [{section}].{field}")
@@ -1352,6 +1391,7 @@ fn validate_host_assets(raw: Option<RawHostAssets>) -> Result<HostAssetsSection,
 
     for file in raw_files {
         let backend = require_non_empty(file.backend, "host_assets.files", "backend")?;
+        backends::check(&backend, "host_assets.files", backends::Also::Wildcard)?;
         let source = require_non_empty(file.source, "host_assets.files", "source")?;
         let target = require_non_empty(file.target, "host_assets.files", "target")?;
         for (label, value) in [("source", &source), ("target", &target)] {
@@ -1379,6 +1419,11 @@ fn validate_host_assets(raw: Option<RawHostAssets>) -> Result<HostAssetsSection,
     let mut dependencies = Vec::with_capacity(raw_dependencies.len());
     for dependency in raw_dependencies {
         let backend = require_non_empty(dependency.backend, "host_assets.dependencies", "backend")?;
+        backends::check(
+            &backend,
+            "host_assets.dependencies",
+            backends::Also::Nothing,
+        )?;
         let coordinate = require_non_empty(
             dependency.coordinate,
             "host_assets.dependencies",
@@ -1407,6 +1452,7 @@ fn validate_host_effects(raw: Option<RawHostEffects>) -> Result<HostEffectsSecti
     for handler in raw_handlers {
         let backend = require_non_empty(handler.backend, "host_effects.handlers", "backend")?;
         reject_wildcard_backend(&backend, "handlers")?;
+        backends::check(&backend, "host_effects.handlers", backends::Also::Android)?;
         // One per backend, refused rather than last-wins. Two would both be
         // installed and the second would overwrite the first's registration, so
         // the first's effects would go unanswered -- the exact failure this
@@ -1490,6 +1536,7 @@ fn validate_host_effects(raw: Option<RawHostEffects>) -> Result<HostEffectsSecti
     for file in raw_files {
         let backend = require_non_empty(file.backend, "host_effects.files", "backend")?;
         reject_wildcard_backend(&backend, "files")?;
+        backends::check(&backend, "host_effects.files", backends::Also::Android)?;
         let source = require_non_empty(file.source, "host_effects.files", "source")?;
         let target = require_non_empty(file.target, "host_effects.files", "target")?;
         if !manifest_pattern_matches(
