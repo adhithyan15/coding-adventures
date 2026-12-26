@@ -3,7 +3,7 @@
 
 use alloc::vec::Vec;
 
-use idempotency_store::{Fingerprint, Key, Outcome, Retention};
+use idempotency_store::{Fingerprint, Key, Outcome};
 use mono_clock::Ticks;
 use record_log::{LogError, Recovery};
 
@@ -116,8 +116,15 @@ pub struct LedgerConfig {
     pub max_checkpoint: u16,
     /// Attempts begun before a retryable failure becomes `Dead`.
     pub max_attempts: u8,
-    /// How long ended messages and event keys are remembered.
-    pub retention: Retention,
+    /// Most messages (live and ended together), and most event keys,
+    /// remembered at once. A full table answers `Full`; nothing is evicted.
+    pub max_keys: u32,
+    /// Ended messages and event keys are forgotten when this old, never by
+    /// count. Must exceed `max_message_age_secs`.
+    pub retention_secs: u64,
+    /// The longest time after publication at which the queue may still deliver
+    /// a message (redelivery, expiry and dead-letter replay included).
+    pub max_message_age_secs: u64,
     /// Terminal entries still visible to `get`.
     pub history: u16,
 }
@@ -135,6 +142,9 @@ pub struct Begin<'a> {
     pub on_in_doubt: OnInDoubt,
     /// The revision of the policy this attempt is committed under.
     pub policy_rev: u64,
+    /// When the message was published, on the wall clock. Required once the
+    /// ledger has a wall clock.
+    pub published: Option<WallSecs>,
     /// Seconds (monotonic) the backend has to answer; `None` for ever.
     pub within_secs: Option<u32>,
     /// Seconds after hand-off by which confirmation is expected.
@@ -178,6 +188,10 @@ pub enum Begun {
     Conflict,
     /// Records may have been lost; see [`crate::Ledger::held`].
     Held,
+    /// A message the ledger does not hold whose age is over the limit, or
+    /// cannot be established: it may have been done and forgotten. A person
+    /// decides.
+    TooOld,
 }
 
 /// The right to report on one attempt.

@@ -40,6 +40,7 @@ fn longest() -> Vec<Record> {
         within_secs: Some(u32::MAX),
         confirm_within: Some(u32::MAX),
         meta: vec![1; 16],
+        at: Some(u64::MAX),
     };
     let ended = |how| Record::Ended {
         message: key.clone(),
@@ -59,7 +60,10 @@ fn longest() -> Vec<Record> {
         at,
     };
     vec![
-        Record::Open { epoch: 3 },
+        Record::Open {
+            epoch: 3,
+            floor: Some(u64::MAX),
+        },
         Record::Hold {
             cause: idempotency_store::HoldCause::Salvaged,
             set: true,
@@ -94,6 +98,7 @@ fn longest() -> Vec<Record> {
         Record::ExpireKey {
             table: 1,
             key: key.clone(),
+            at: Some(1),
         },
         Record::Entry(EntryRec {
             begin: attempt,
@@ -103,7 +108,10 @@ fn longest() -> Vec<Record> {
             reason: long.clone(),
             checkpoint: vec![2; 16],
         }),
-        Record::Meta { epoch: u64::MAX },
+        Record::Meta {
+            epoch: u64::MAX,
+            floor: Some(1),
+        },
         Record::Key { table: 0, op: done },
         Record::History(Summary {
             message: key,

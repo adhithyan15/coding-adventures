@@ -50,6 +50,8 @@ pub(crate) struct Attempt {
     pub within_secs: Option<u32>,
     pub confirm_within: Option<u32>,
     pub meta: Vec<u8>,
+    /// The ledger's time when it began.
+    pub at: Option<u64>,
 }
 
 /// A whole live entry, in a snapshot.
@@ -82,6 +84,8 @@ pub(crate) struct Summary {
 pub(crate) enum Record {
     Open {
         epoch: u64,
+        /// The time floor (see [`crate::state::State::floor`]).
+        floor: Option<u64>,
     },
     Began(Attempt),
     Checkpoint {
@@ -105,10 +109,13 @@ pub(crate) enum Record {
     ExpireKey {
         table: u8,
         key: Key,
+        /// The time that showed it to be old enough.
+        at: Option<u64>,
     },
     Entry(EntryRec),
     Meta {
         epoch: u64,
+        floor: Option<u64>,
     },
     Key {
         table: u8,
@@ -237,6 +244,7 @@ impl Writer<'_> {
         self.opt32(a.within_secs);
         self.opt32(a.confirm_within);
         self.medium(&a.meta);
+        self.opt64(a.at);
     }
 }
 
@@ -246,9 +254,10 @@ impl Record {
         let mut w = Writer(&mut out);
         w.u8(VERSION);
         match self {
-            Record::Open { epoch } => {
+            Record::Open { epoch, floor } => {
                 w.u8(1);
                 w.u64(*epoch);
+                w.opt64(*floor);
             }
             Record::Began(a) => {
                 w.u8(2);
@@ -323,8 +332,9 @@ impl Record {
                 w.u8(6);
                 w.short(message.as_bytes());
             }
-            Record::ExpireKey { table, key } => {
+            Record::ExpireKey { table, key, at } => {
                 w.u8(7);
+                w.opt64(*at);
                 w.u8(*table);
                 encode_op(&Op::Expire { key: key.clone() }, w.0);
             }
@@ -340,9 +350,10 @@ impl Record {
                 w.medium(e.reason.as_bytes());
                 w.medium(&e.checkpoint);
             }
-            Record::Meta { epoch } => {
+            Record::Meta { epoch, floor } => {
                 w.u8(9);
                 w.u64(*epoch);
+                w.opt64(*floor);
             }
             Record::Key { table, op } => {
                 w.u8(10);
@@ -497,6 +508,7 @@ impl<'a> Reader<'a> {
             within_secs: self.opt32()?,
             confirm_within: self.opt32()?,
             meta: self.medium()?,
+            at: self.opt64()?,
         })
     }
     /// The rest of the record, as one idempotency op.
@@ -512,7 +524,10 @@ impl<'a> Reader<'a> {
 
     fn body(&mut self, kind: u8) -> Result<Record, DecodeError> {
         Ok(match kind {
-            1 => Record::Open { epoch: self.u64()? },
+            1 => Record::Open {
+                epoch: self.u64()?,
+                floor: self.opt64()?,
+            },
             2 => Record::Began(self.attempt()?),
             3 => Record::Checkpoint {
                 message: self.key()?,
@@ -559,10 +574,13 @@ impl<'a> Reader<'a> {
             6 => Record::Lapsed {
                 message: self.key()?,
             },
-            7 => match self.table_op()? {
-                (table, Op::Expire { key }) => Record::ExpireKey { table, key },
-                _ => return Err(DecodeError::Bad),
-            },
+            7 => {
+                let at = self.opt64()?;
+                match self.table_op()? {
+                    (table, Op::Expire { key }) => Record::ExpireKey { table, key, at },
+                    _ => return Err(DecodeError::Bad),
+                }
+            }
             8 => Record::Entry(EntryRec {
                 begin: self.attempt()?,
                 state: self.state()?,
@@ -574,7 +592,10 @@ impl<'a> Reader<'a> {
                 reason: self.outcome()?,
                 checkpoint: self.medium()?,
             }),
-            9 => Record::Meta { epoch: self.u64()? },
+            9 => Record::Meta {
+                epoch: self.u64()?,
+                floor: self.opt64()?,
+            },
             10 => match self.table_op()? {
                 (table, op @ (Op::Begin { .. } | Op::Complete { .. })) => Record::Key { table, op },
                 _ => return Err(DecodeError::Bad),
@@ -632,7 +653,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<Record, DecodeError> {
 /// The longest a snapshot record of an entry can ever become: every optional
 /// field present, the longest message key, scope, reason and checkpoint.
 pub(crate) fn worst_entry(max_meta: usize, max_checkpoint: usize) -> usize {
-    426 + max_meta + max_checkpoint
+    435 + max_meta + max_checkpoint
 }
 
 /// The longest history record.
@@ -644,4 +665,4 @@ pub(crate) fn worst_history(max_meta: usize) -> usize {
 pub(crate) const WORST_KEY: usize = 178;
 
 /// The meta record.
-pub(crate) const META: usize = 10;
+pub(crate) const META: usize = 19;

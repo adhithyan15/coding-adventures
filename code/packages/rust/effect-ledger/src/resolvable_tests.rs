@@ -60,12 +60,9 @@ fn config(max_attempts: u8) -> LedgerConfig {
         max_meta: 4,
         max_checkpoint: 8,
         max_attempts,
-        retention: Retention {
-            max_entries: 12,
-            max_completed: 8,
-            max_age: None,
-            min_age: None,
-        },
+        max_keys: 12,
+        retention_secs: 200,
+        max_message_age_secs: 100,
         history: 8,
     }
 }
@@ -96,6 +93,7 @@ fn begin<M: LogMedium>(l: &mut Ledger<Log<M>>, n: u64) -> Result<Begun, LedgerEr
         scope: Scope::new(&[b'a' + n as u8]).unwrap(),
         on_in_doubt: OnInDoubt::Block,
         policy_rev: 1,
+        published: Some(WallSecs(1_000)),
         within_secs: None,
         confirm_within: None,
         meta: b"",

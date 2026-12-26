@@ -1,0 +1,109 @@
+//! Forgetting is by age only, never by count, and an event a live message was
+//! decided by is not forgotten under it (DQ05, "Retention and redelivery").
+
+mod support;
+
+use effect_ledger::*;
+use support::*;
+
+#[test]
+fn a_burst_of_completions_never_makes_an_old_one_beginnable() {
+    let mut medium = medium();
+    let clocks = Clocks::default();
+    clocks.wall.set(Some(1_000));
+    let mut ledger = open(&mut medium, &clocks);
+    for n in 0..6 {
+        let t = token(ledger.begin(request(n)).unwrap());
+        ledger.ended(&t, confirmed()).unwrap();
+        ledger.maintain().unwrap();
+    }
+    assert_eq!(
+        ledger.delivered(&key(0)),
+        Ok(Delivered::Ended(EntryState::Done))
+    );
+}
+
+#[test]
+fn a_repeated_decision_never_re_arms_a_live_message_twice() {
+    let mut medium = medium();
+    let clocks = Clocks::default();
+    clocks.wall.set(Some(1_000));
+    let mut ledger = open(&mut medium, &clocks);
+    let event = EventKey {
+        key: key(100),
+        fingerprint: Fingerprint([1; 32]),
+    };
+    let t = token(ledger.begin(request(0)).unwrap());
+    ledger.ended(&t, Ended::Unknown(Outcome::empty())).unwrap();
+    let retry = Resolve::Retry(Source::Person);
+    ledger
+        .resolve(&key(0), retry.clone(), Some(&event))
+        .unwrap();
+    let t = token(ledger.begin(request(0)).unwrap());
+    ledger.ended(&t, Ended::Unknown(Outcome::empty())).unwrap();
+    // Long after: the message is still live, and the same event comes again.
+    clocks.wall.set(Some(1_000_000));
+    ledger.maintain().unwrap();
+    assert_eq!(
+        ledger.resolve(&key(0), retry, Some(&event)),
+        Ok(Resolved::AlreadyApplied(EntryState::Rearmed))
+    );
+}
+
+/// A redelivery older than the queue's window may have been done and
+/// forgotten, so it is never begun; neither is one of unknown age, and a clock
+/// stepped back or lost changes nothing.
+#[test]
+fn a_message_too_old_to_be_sure_of_is_never_begun() {
+    let mut medium = medium();
+    let clocks = Clocks::default();
+    clocks.wall.set(Some(1_000));
+    let mut ledger = open(&mut medium, &clocks);
+    let old = |n, published: Option<u64>| Begin {
+        published: published.map(WallSecs),
+        ..request(n)
+    };
+    let t = token(ledger.begin(old(0, Some(1_000))).unwrap());
+    ledger.ended(&t, confirmed()).unwrap();
+    // Forgotten at age 200, and only then.
+    clocks.wall.set(Some(1_200));
+    ledger.maintain().unwrap();
+    assert_eq!(ledger.get(&key(0)).map(|v| v.state), Some(EntryState::Done));
+    assert_eq!(
+        ledger.delivered(&key(0)),
+        Ok(Delivered::Begin { attempt: 1 })
+    );
+    drop(ledger);
+    for wall in [Some(1_000), Some(0), None] {
+        clocks.wall.set(wall);
+        let mut ledger = open(&mut medium, &clocks);
+        assert_eq!(ledger.begin(old(0, Some(1_000))), Ok(Begun::TooOld));
+        assert_eq!(ledger.begin(old(1, Some(1_100))), Ok(Begun::TooOld));
+        assert_eq!(ledger.begin(old(1, None)), Ok(Begun::TooOld));
+        // Further ahead than retention can cover.
+        assert_eq!(ledger.begin(old(1, Some(1_301))), Ok(Begun::TooOld));
+    }
+    let mut ledger = open(&mut medium, &clocks);
+    token(ledger.begin(old(1, Some(1_101))).unwrap());
+}
+
+#[test]
+fn retention_must_outlast_redelivery() {
+    for (retention_secs, ok) in [(99, false), (100, false), (101, true)] {
+        let mut medium = medium();
+        let config = LedgerConfig {
+            retention_secs,
+            ..config()
+        };
+        let clocks = Box::new(Clocks::default());
+        let opened = Ledger::open(&mut medium, LIMITS, config, clocks).map(|_| ());
+        assert_eq!(opened.is_ok(), ok, "{retention_secs}");
+        if !ok {
+            assert_eq!(opened, Err(LedgerError::BadConfig));
+            assert!(
+                medium.segment(0).iter().all(|&b| b == 0xFF),
+                "nothing is written"
+            );
+        }
+    }
+}

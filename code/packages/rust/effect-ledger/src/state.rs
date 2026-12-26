@@ -50,6 +50,10 @@ pub(crate) struct Switches {
     pub no_commit: bool,
     pub ignore_loss: bool,
     pub hold_in_memory: bool,
+    pub accept_short_retention: bool,
+    pub raw_wall_age: bool,
+    pub expire_untimed: bool,
+    pub evict_by_count: bool,
 }
 
 impl Switches {
@@ -68,6 +72,10 @@ impl Switches {
         no_commit: false,
         ignore_loss: false,
         hold_in_memory: false,
+        accept_short_retention: false,
+        raw_wall_age: false,
+        expire_untimed: false,
+        evict_by_count: false,
     };
 }
 
@@ -133,6 +141,9 @@ pub(crate) struct State {
     /// Confirmation event keys.
     pub events: Table,
     pub epoch: u64,
+    /// The greatest wall time any record carries. It never goes down, so a
+    /// clock stepped back or lost cannot make an old message look young.
+    pub floor: Option<u64>,
     /// Which losses nobody has accounted for yet.
     pub held_torn: bool,
     pub held_salvaged: bool,
@@ -167,6 +178,7 @@ impl State {
             keys: Table::new(retention),
             events: Table::new(retention),
             epoch: 0,
+            floor: None,
             held_torn: false,
             held_salvaged: false,
             history_cap: usize::from(history),
@@ -181,6 +193,19 @@ impl State {
         } else {
             self.held_torn.then_some(HoldCause::Torn)
         }
+    }
+
+    /// Whether the event `key` decided a message that is still live. Such a
+    /// key is kept: forgotten, a repeat of the event would decide again.
+    pub(crate) fn decided_a_live_message(&self, key: &Key) -> bool {
+        self.events.snapshot_ops().any(|op| match op {
+            Op::Complete {
+                key: had, outcome, ..
+            } if had == *key => read_outcome(&outcome)
+                .and_then(|(_, message)| Key::new(message))
+                .is_some_and(|message| self.entries.contains_key(&message)),
+            _ => false,
+        })
     }
 
     pub(crate) fn summary(&self, message: &Key) -> Option<&Summary> {
@@ -240,7 +265,7 @@ impl State {
             false => Err(Illegal::Bad),
         };
         match record {
-            Record::Open { epoch } => need(*epoch > self.epoch),
+            Record::Open { epoch, .. } => need(*epoch > self.epoch),
             Record::Began(a) => match self.entries.get(&a.message) {
                 None => need(a.attempt == 1 && !self.keys.contains(&a.message)),
                 Some(e) => {
@@ -272,7 +297,7 @@ impl State {
                 self.in_state(message, allowed)?;
                 need(event.as_ref().is_none_or(|(k, _)| !self.events.contains(k)))
             }
-            Record::ExpireKey { table, key } => need(
+            Record::ExpireKey { table, key, .. } => need(
                 self.table(*table)
                     .check(&Op::Expire { key: key.clone() })
                     .is_ok(),
@@ -312,8 +337,18 @@ impl State {
     pub(crate) fn apply(&mut self, record: Record) -> Result<(), Illegal> {
         use EntryState::*;
         self.check(&record)?;
+        let at = match &record {
+            Record::Open { floor, .. } | Record::Meta { floor, .. } => *floor,
+            Record::Began(a) => a.at,
+            Record::Ended { at, .. }
+            | Record::Resolved { at, .. }
+            | Record::ExpireKey { at, .. } => *at,
+            _ => None,
+        };
+        // `None` sorts below every time.
+        self.floor = self.floor.max(at);
         match record {
-            Record::Open { epoch } => {
+            Record::Open { epoch, .. } => {
                 self.epoch = epoch;
                 let to = match self.switches.began_recovers_rearmed {
                     true => Rearmed,
@@ -409,13 +444,13 @@ impl State {
                 }
             }
             Record::Lapsed { message } => self.change(&message, |e| e.state = InDoubt),
-            Record::ExpireKey { table, key } => {
+            Record::ExpireKey { table, key, .. } => {
                 self.table_mut(table)
                     .replay(&Op::Expire { key })
                     .map_err(|_| Illegal::Bad)?;
             }
             Record::Entry(rec) => self.insert(rec),
-            Record::Meta { epoch } => self.epoch = epoch,
+            Record::Meta { epoch, .. } => self.epoch = epoch,
             Record::Key { table, op } => {
                 self.table_mut(table)
                     .replay(&op)

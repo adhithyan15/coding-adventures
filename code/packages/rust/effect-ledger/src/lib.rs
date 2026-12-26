@@ -31,7 +31,7 @@
 //! # let geometry = Geometry { segments: 25, segment_bytes: 2048, erased: 0xFF, write_unit: 1 };
 //! # let limits = LogLimits { max_record: 1024, reserve_segments: 12 };
 //! # let config = LedgerConfig { max_entries: 8, max_meta: 16, max_checkpoint: 16, max_attempts: 3,
-//! #     retention: Retention { max_entries: 16, max_completed: 8, max_age: None, min_age: None }, history: 8 };
+//! #     max_keys: 16, retention_secs: 200, max_message_age_secs: 100, history: 8 };
 //! let mut medium = MemoryMedium::new(geometry);
 //! let message = Key::new(b"label-7").unwrap();
 //! let begin = Begin {
@@ -40,6 +40,7 @@
 //!     scope: Scope::new(b"printer-1").unwrap(),
 //!     on_in_doubt: OnInDoubt::Block,
 //!     policy_rev: 1,
+//!     published: None,
 //!     within_secs: None,
 //!     confirm_within: None,
 //!     meta: b"",
@@ -89,7 +90,7 @@ pub use crate::types::*;
 
 // The vocabulary of the crates this one is built from, so that a consumer
 // needs only one import list.
-pub use idempotency_store::{Fingerprint, HoldCause, Key, Outcome, Retention};
+pub use idempotency_store::{Fingerprint, HoldCause, Key, Outcome};
 pub use mono_clock::Ticks;
 
 /// Compiles and runs the README's example with the documentation tests.

@@ -18,7 +18,7 @@
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 
-use idempotency_store::{Begin as KeyBegin, HoldCause, Key, Op};
+use idempotency_store::{Begin as KeyBegin, HoldCause, Key, Op, Retention};
 use mono_clock::{MonoClock, Ticks, Wait};
 use record_log::{
     Entry, Geometry, Log, LogError, LogLimits, LogMedium, LogSource, Position, RecordReader,
@@ -125,16 +125,30 @@ impl<S: RecordStore> Ledger<S> {
         let largest = worst_entry(meta, usize::from(config.max_checkpoint))
             .max(worst_history(meta))
             .max(WORST_KEY);
-        let static_part = Packer::new(geometry).finish(
-            config.history,
-            config.max_meta,
-            config.retention.max_entries,
-        );
+        let static_part =
+            Packer::new(geometry).finish(config.history, config.max_meta, config.max_keys);
         limits.max_record as usize >= largest
             && limits.reserve_segments >= 1
             && u32::from(geometry.segments) > 2 * u32::from(limits.reserve_segments)
             && static_part <= u64::from(limits.reserve_segments)
             && config.max_attempts >= 1
+    }
+
+    /// Both key tables: nothing is evicted by count, and nothing younger than
+    /// the retention time is ever offered for expiry.
+    fn retention(config: &LedgerConfig, switches: Switches) -> Retention {
+        Retention {
+            max_entries: config.max_keys,
+            max_completed: match switches.evict_by_count {
+                true => 4,
+                false => 0,
+            },
+            max_age: None,
+            min_age: match switches.evict_by_count {
+                true => None,
+                false => Some(config.retention_secs),
+            },
+        }
     }
 
     fn recover<R: RecordSource<Store = S, Error = S::Error>>(
@@ -145,10 +159,13 @@ impl<S: RecordStore> Ledger<S> {
     ) -> Opened<S> {
         let geometry = source.geometry();
         let limits = source.limits();
-        if !Self::configured(geometry, limits, &config) {
+        let remembers =
+            switches.accept_short_retention || config.retention_secs > config.max_message_age_secs;
+        if !remembers || !Self::configured(geometry, limits, &config) {
             return Err(LedgerError::BadConfig);
         }
-        let mut state = State::new(config.retention, config.history, switches);
+        let retention = Self::retention(&config, switches);
+        let mut state = State::new(retention, config.history, switches);
         let mut failure = None;
         let mut visit = |_: Position, entry: Entry<'_>| {
             if failure.is_some() {
@@ -214,7 +231,8 @@ impl<S: RecordStore> Ledger<S> {
             ledger.hold(cause, epoch)?;
         }
         let epoch = ledger.state.epoch.checked_add(1).ok_or(LedgerError::Full)?;
-        ledger.commit(Record::Open { epoch })?;
+        let floor = ledger.now();
+        ledger.commit(Record::Open { epoch, floor })?;
         Ok((ledger, Reopened { in_doubt, recovery }))
     }
 
@@ -277,6 +295,31 @@ impl<S: RecordStore> Ledger<S> {
         }
     }
 
+    /// The time every age is measured against: the wall clock, but never less
+    /// than a time the log already holds.
+    fn now(&mut self) -> Option<u64> {
+        let wall = self.time.wall().map(|w| w.0);
+        match self.state.switches.raw_wall_age {
+            true => wall,
+            false => wall.max(self.state.floor),
+        }
+    }
+
+    /// Whether a message the ledger does not hold may have been done and
+    /// forgotten. Forgetting happens `retention_secs` after the end, the queue
+    /// stops `max_message_age_secs` after publication, and so a publisher's
+    /// clock may run ahead by at most the difference.
+    fn too_old(&mut self, published: Option<WallSecs>) -> bool {
+        let Some(now) = self.now() else {
+            // No clock has ever been seen: nothing is ever forgotten.
+            return false;
+        };
+        let max_age = self.config.max_message_age_secs;
+        let ahead = self.config.retention_secs.saturating_sub(max_age);
+        published
+            .is_none_or(|p| now.saturating_sub(p.0) >= max_age || p.0 > now.saturating_add(ahead))
+    }
+
     /// Appends one record (compacting first if the log is full) and applies
     /// it.
     fn commit(&mut self, record: Record) -> Result<(), S> {
@@ -337,7 +380,7 @@ impl<S: RecordStore> Ledger<S> {
         let segments = packer.finish(
             self.config.history,
             self.config.max_meta,
-            self.config.retention.max_entries,
+            self.config.max_keys,
         );
         segments <= u64::from(self.reserve)
     }
@@ -411,6 +454,10 @@ impl<S: RecordStore> Ledger<S> {
                 }
             },
         };
+        let new = !self.state.entries.contains_key(&b.message);
+        if new && self.too_old(b.published) {
+            return Ok(Begun::TooOld);
+        }
         if let Some(by) = self.state.blocker(&b.scope) {
             return Ok(Begun::Blocked { by: by.clone() });
         }
@@ -427,7 +474,7 @@ impl<S: RecordStore> Ledger<S> {
             self.state
                 .keys
                 .check(&key_begin)
-                .map_err(|_| LedgerError::KeyTableFull)?;
+                .map_err(|_| LedgerError::Full)?;
             if !self.has_space() {
                 return Err(LedgerError::Full);
             }
@@ -443,6 +490,7 @@ impl<S: RecordStore> Ledger<S> {
             within_secs: within,
             confirm_within: b.confirm_within,
             meta: b.meta.to_vec(),
+            at: self.now(),
         });
         let deadline = self.deadline_from_now(within);
         self.transition(record)?;
@@ -509,8 +557,8 @@ impl<S: RecordStore> Ledger<S> {
         }
         let entry = self.token_entry(token)?;
         let (attempt, within) = (entry.rec.begin.attempt, entry.rec.begin.confirm_within);
-        let wall = self.time.wall();
-        let at = wall.map(|w| w.0);
+        let at = self.now();
+        let wall = at.map(WallSecs);
         let (how, next) = match ended {
             Ended::Confirmed(c) if self.state.switches.split_confirm => {
                 // The mutant: one transition written as two records.
@@ -604,7 +652,7 @@ impl<S: RecordStore> Ledger<S> {
             Resolve::Retry(source) => Decided::Retry(source),
             Resolve::Abandon(reason) => Decided::Abandon(reason),
         };
-        let at = self.time.wall().map(|w| w.0);
+        let at = self.now();
         let mut record = Record::Resolved {
             message: message.clone(),
             how,
@@ -661,7 +709,8 @@ impl<S: RecordStore> Ledger<S> {
     pub fn maintain(&mut self) -> Result<Vec<Notice>, S> {
         self.usable()?;
         let mono = self.time.mono();
-        let wall = self.time.wall();
+        let now = self.now();
+        let wall = now.map(WallSecs);
         let lapsed: Vec<Key> = self
             .state
             .entries
@@ -691,10 +740,16 @@ impl<S: RecordStore> Ledger<S> {
                 MESSAGE_KEYS => &self.state.keys,
                 _ => &self.state.events,
             };
-            for op in held.expire_ops(wall.map(|w| w.0), usize::MAX) {
-                if let Op::Expire { key } = op {
-                    self.commit(Record::ExpireKey { table, key })?;
+            for op in held.expire_ops(now, usize::MAX) {
+                let Op::Expire { key } = op else { continue };
+                if table == EVENT_KEYS && self.state.decided_a_live_message(&key) {
+                    continue;
                 }
+                let at = match self.state.switches.expire_untimed {
+                    true => None,
+                    false => now,
+                };
+                self.commit(Record::ExpireKey { table, key, at })?;
             }
         }
         if self.log.free_bytes() < u64::from(self.geometry.segment_bytes) {
@@ -823,6 +878,7 @@ impl<E, I: Iterator<Item = Step>> SnapshotSource<E> for Snapshot<'_, I> {
         let record = match step {
             Step::Meta => Record::Meta {
                 epoch: self.state.epoch,
+                floor: self.state.floor,
             },
             Step::Hold(cause) => Record::Hold {
                 cause,

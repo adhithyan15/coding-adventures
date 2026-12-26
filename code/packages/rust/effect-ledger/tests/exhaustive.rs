@@ -141,6 +141,7 @@ fn begin(q: &mut L<'_>) -> Result<Begun, LedgerError<record_log::MediumError>> {
         scope: scope(0),
         on_in_doubt: OnInDoubt::Block,
         policy_rev: 1,
+        published: Some(WallSecs(100)),
         within_secs: None,
         confirm_within: Some(5),
         meta: b"",

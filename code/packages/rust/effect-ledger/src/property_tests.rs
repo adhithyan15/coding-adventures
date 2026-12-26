@@ -408,3 +408,106 @@ fn dq_q20_a_hold_lasts_until_a_person_clears_it() {
     // Mutant: the hold is kept only in memory.
     assert!(!held_after_a_second_open(with(|s| s.hold_in_memory = true)));
 }
+
+// ── DQ-Q19, Q22, Q23: forgetting ────────────────────────────────────────────
+
+struct Tuned(Switches, u64);
+
+impl Tuned {
+    fn open<'a>(
+        &self,
+        medium: &'a mut MemoryMedium,
+        clocks: &Clocks,
+    ) -> Option<Ledger<record_log::Log<&'a mut MemoryMedium>>> {
+        let config = LedgerConfig {
+            retention_secs: self.1,
+            ..config()
+        };
+        Ledger::open_with(medium, LIMITS, config, Box::new(clocks.clone()), self.0)
+            .ok()
+            .map(|(l, _)| l)
+    }
+}
+
+fn published<'a>(k: u8, at: u64) -> crate::Begin<'a> {
+    crate::Begin {
+        message: key(k),
+        fingerprint: fp(0),
+        scope: scope(0),
+        on_in_doubt: crate::OnInDoubt::Continue,
+        policy_rev: 0,
+        published: Some(crate::WallSecs(at)),
+        within_secs: None,
+        confirm_within: None,
+        meta: b"",
+    }
+}
+
+/// Finishes message 0 at time 1,000, finishes `others` more, forgets what may
+/// be forgotten at `later`, then offers message 0 again with the clock at
+/// `then`. True if it is not begun.
+fn not_begun_twice(tuned: &Tuned, others: u8, later: u64, then: u64) -> bool {
+    let mut medium = MemoryMedium::new(GEOMETRY);
+    let clocks = Clocks::default();
+    clocks.wall.set(Some(1_000));
+    let Some(mut q) = tuned.open(&mut medium, &clocks) else {
+        // Refusing to open begins nothing.
+        return true;
+    };
+    for k in 0..=others {
+        let Ok(crate::Begun::Token(t)) = q.begin(published(k, 1_000)) else {
+            panic!("fresh");
+        };
+        q.ended(
+            &t,
+            crate::Ended::Failed {
+                retry: false,
+                reason: crate::Outcome::empty(),
+            },
+        )
+        .unwrap();
+    }
+    clocks.wall.set(Some(later));
+    q.maintain().unwrap();
+    drop(q);
+    clocks.wall.set(Some(then));
+    let mut q = tuned.open(&mut medium, &clocks).unwrap();
+    !matches!(q.begin(published(0, 1_000)), Ok(crate::Begun::Token(_)))
+}
+
+#[test]
+fn dq_q19_nothing_the_queue_can_still_deliver_is_forgotten() {
+    // Retention shorter than the 100 seconds the queue may redeliver.
+    assert!(not_begun_twice(
+        &Tuned(Switches::SOUND, 50),
+        0,
+        1_060,
+        1_060
+    ));
+    let mutant = with(|s| s.accept_short_retention = true);
+    assert!(!not_begun_twice(&Tuned(mutant, 50), 0, 1_060, 1_060));
+}
+
+#[test]
+fn dq_q22_a_stepped_back_clock_never_revives_a_message() {
+    let sound = Tuned(Switches::SOUND, 200);
+    assert!(not_begun_twice(&sound, 0, 1_200, 1_000));
+    // Mutant: age on the raw clock, and the forgetting carries no time.
+    let mutant = with(|s| {
+        s.raw_wall_age = true;
+        s.expire_untimed = true;
+    });
+    assert!(!not_begun_twice(&Tuned(mutant, 200), 0, 1_200, 1_000));
+}
+
+#[test]
+fn dq_q23_nothing_is_forgotten_by_count() {
+    assert!(not_begun_twice(
+        &Tuned(Switches::SOUND, 200),
+        5,
+        1_001,
+        1_001
+    ));
+    let mutant = with(|s| s.evict_by_count = true);
+    assert!(!not_begun_twice(&Tuned(mutant, 200), 5, 1_001, 1_001));
+}

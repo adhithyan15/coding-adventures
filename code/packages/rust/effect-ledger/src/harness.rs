@@ -41,8 +41,9 @@ pub const LIMITS: LogLimits = LogLimits {
 
 pub const HISTORY: usize = 4;
 pub const MAX_ENTRIES: usize = 4;
-pub const MAX_COMPLETED: usize = 4;
+pub const MAX_KEYS: u32 = 10;
 pub const MAX_AGE: u64 = 200;
+pub const MAX_MESSAGE_AGE: u64 = 100;
 pub const MAX_ATTEMPTS: u8 = 2;
 pub const KEYS: u8 = 8;
 pub const EVENTS: u8 = 4;
@@ -54,12 +55,9 @@ pub fn config() -> LedgerConfig {
         max_meta: 4,
         max_checkpoint: 8,
         max_attempts: MAX_ATTEMPTS,
-        retention: Retention {
-            max_entries: 10,
-            max_completed: MAX_COMPLETED as u32,
-            max_age: Some(MAX_AGE),
-            min_age: None,
-        },
+        max_keys: MAX_KEYS,
+        retention_secs: MAX_AGE,
+        max_message_age_secs: MAX_MESSAGE_AGE,
         history: HISTORY as u16,
     }
 }
@@ -217,6 +215,7 @@ pub enum Answer {
     NotBeginnable(EntryState),
     Conflict,
     Held,
+    TooOld,
     Ok,
     State(EntryState),
     Resolved(Resolved),
@@ -310,6 +309,8 @@ pub struct Model {
     pub clock: bool,
     pub mono: u64,
     pub held: Option<HoldCause>,
+    /// The greatest time a record has carried.
+    pub floor: Option<u64>,
     completions: u64,
     /// `(epoch, message, attempt)`, in the order the driver got them.
     tokens: Vec<(u64, u8, u8)>,
@@ -327,6 +328,7 @@ impl Default for Model {
             clock: true,
             mono: 0,
             held: None,
+            floor: None,
             completions: 0,
             tokens: Vec::new(),
         }
@@ -354,6 +356,11 @@ impl Model {
         self.clock.then_some(self.wall)
     }
 
+    /// The ledger's time: the clock, but never less than it has written.
+    pub fn now(&self) -> Option<u64> {
+        self.wall_now().max(self.floor)
+    }
+
     /// Where `entries()` says everything is.
     pub fn views(&self) -> Vec<EntryView> {
         let live = self.entries.iter().map(|(&k, e)| view_of(k, e));
@@ -377,6 +384,7 @@ impl Model {
     pub fn reopened(&self) -> Model {
         let mut m = self.clone();
         m.epoch += 1;
+        m.floor = m.now();
         for e in m.entries.values_mut() {
             if e.state == EntryState::Began {
                 e.state = EntryState::InDoubt;
@@ -425,7 +433,8 @@ impl Model {
     fn finish(&mut self, k: u8, state: EntryState, conf: Option<ConfirmKind>, r: &[u8]) {
         let e = self.entries.remove(&k).unwrap();
         self.completions += 1;
-        let done = Some((state, self.wall_now(), self.completions));
+        self.floor = self.now();
+        let done = Some((state, self.floor, self.completions));
         self.keys.get_mut(&k).unwrap().done = done;
         self.past.push_back(Past {
             k,
@@ -447,16 +456,12 @@ impl Model {
             .filter_map(|(&k, e)| e.done.map(|d| (d.2, k, d.1)))
             .collect();
         done.sort_unstable();
-        let excess = done.len().saturating_sub(MAX_COMPLETED);
         done.iter()
-            .enumerate()
-            .filter(|&(i, &(_, _, at))| {
-                let aged = at
-                    .zip(self.wall_now())
-                    .is_some_and(|(at, now)| now.saturating_sub(at) > MAX_AGE);
-                i < excess || aged
+            .filter(|&&(_, _, at)| {
+                at.zip(self.now())
+                    .is_some_and(|(at, now)| now.saturating_sub(at) >= MAX_AGE)
             })
-            .map(|(_, &(_, k, _))| k)
+            .map(|&(_, k, _)| k)
             .collect()
     }
 
@@ -596,6 +601,7 @@ impl Model {
                     deadline: deadline(within, self.mono),
                 };
                 self.entries.insert(k, e);
+                self.floor = self.now();
                 self.tokens.push((self.epoch, k, attempt));
                 Ok(Answer::Begun(attempt))
             }
@@ -613,7 +619,8 @@ impl Model {
             }
             Act::Ended { t, how } => {
                 let k = self.valid(t)?;
-                let wall = self.wall_now();
+                let wall = self.now();
+                self.floor = wall;
                 let e = self.entries.get_mut(&k).unwrap();
                 e.deadline = None;
                 let state = match how {
@@ -661,9 +668,10 @@ impl Model {
                     return Err(Answer::NotAllowed(e.state));
                 }
                 let next = [Done, Rearmed, Dead][usize::from(how)];
+                self.floor = self.now();
                 if let Some((ev, f)) = event {
                     self.completions += 1;
-                    let done = Some((next, self.wall_now(), self.completions));
+                    let done = Some((next, self.floor, self.completions));
                     self.events.insert(ev, MKey { fp: f, k, done });
                 }
                 match next {
@@ -704,7 +712,7 @@ impl Model {
         for (&k, e) in &self.entries {
             let overdue = e
                 .confirm_by
-                .zip(self.wall_now())
+                .zip(self.now())
                 .is_some_and(|(by, now)| now >= by);
             if overdue && e.state == Awaiting {
                 notices.push(Notice::ConfirmationOverdue(key(k)));
@@ -712,10 +720,15 @@ impl Model {
         }
         for k in self.expired(&self.keys) {
             self.keys.remove(&k);
+            self.floor = self.now();
             between.push(self.clone());
         }
         for e in self.expired(&self.events) {
+            if self.entries.contains_key(&self.events[&e].k) {
+                continue;
+            }
             self.events.remove(&e);
+            self.floor = self.now();
             between.push(self.clone());
         }
         notices
@@ -772,6 +785,7 @@ where
                     OnInDoubt::Continue
                 },
                 policy_rev: u64::from(rev),
+                published: model.now().map(WallSecs),
                 within_secs: within.map(u32::from),
                 confirm_within: confirm.map(u32::from),
                 meta: &meta,
@@ -786,6 +800,8 @@ where
                 Begun::NotBeginnable(s) => Answer::NotBeginnable(s),
                 Begun::Conflict => Answer::Conflict,
                 Begun::Held => Answer::Held,
+                // The driver publishes everything "now".
+                Begun::TooOld => Answer::TooOld,
             })
         }
         Act::Renew { t } => answer(q.renew(&token(t, tokens)?), |()| Answer::Ok),

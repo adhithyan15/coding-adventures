@@ -38,7 +38,7 @@ let geometry = Geometry { segments: 25, segment_bytes: 2048, erased: 0xFF, write
 let limits = LogLimits { max_record: 1024, reserve_segments: 12 };
 let config = LedgerConfig {
     max_entries: 8, max_meta: 16, max_checkpoint: 16, max_attempts: 3,
-    retention: Retention { max_entries: 16, max_completed: 8, max_age: None, min_age: None }, history: 8,
+    max_keys: 16, retention_secs: 200, max_message_age_secs: 100, history: 8,
 };
 let mut medium = MemoryMedium::new(geometry);
 let (mut ledger, _) = Ledger::open(&mut medium, limits, config, Box::new(NoClock)).unwrap();
@@ -51,6 +51,7 @@ let Ok(Begun::Token(token)) = ledger.begin(Begin {
     scope: Scope::new(b"t").unwrap(),
     on_in_doubt: OnInDoubt::Block,
     policy_rev: 1,
+    published: None,
     within_secs: Some(30),
     confirm_within: None,
     meta: b"",

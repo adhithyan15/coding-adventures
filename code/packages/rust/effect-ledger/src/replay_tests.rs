@@ -29,6 +29,7 @@ fn entry(name: &[u8], state: EntryState, attempt: u8) -> Record {
             within_secs: None,
             confirm_within: None,
             meta: Vec::new(),
+            at: None,
         },
         state,
         retried_by: None,
@@ -65,7 +66,10 @@ fn records_that_cannot_follow_are_refused() {
         entry(b"a", EntryState::InDoubt, 1),
         entry(b"b", EntryState::Done, 1),
         entry(b"b", EntryState::Began, 0),
-        Record::Meta { epoch: 5 },
+        Record::Meta {
+            epoch: 5,
+            floor: None,
+        },
         history(EntryState::Began),
         Record::Key {
             table: MESSAGE_KEYS,
@@ -74,6 +78,7 @@ fn records_that_cannot_follow_are_refused() {
         Record::ExpireKey {
             table: MESSAGE_KEYS,
             key: key(b"x"),
+            at: None,
         },
     ];
     for (n, record) in cases.into_iter().enumerate() {

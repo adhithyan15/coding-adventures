@@ -33,6 +33,7 @@ fn attempt<'a>(k: &[u8], meta: &'a [u8]) -> Begin<'a> {
         scope: scope(0),
         on_in_doubt: OnInDoubt::Continue,
         policy_rev: 0,
+        published: None,
         within_secs: None,
         confirm_within: None,
         meta,
@@ -108,12 +109,7 @@ fn configurations_that_cannot_keep_the_space_promise_are_refused() {
             ..config()
         },
         LedgerConfig {
-            retention: Retention {
-                max_entries: u32::MAX,
-                max_completed: 0,
-                max_age: None,
-                min_age: None,
-            },
+            max_keys: u32::MAX,
             ..config()
         },
     ];
@@ -160,18 +156,15 @@ fn full_tables() {
 fn full_key_tables() {
     let mut medium = MemoryMedium::new(GEOMETRY);
     let config = LedgerConfig {
-        retention: Retention {
-            max_entries: 2,
-            max_completed: 2,
-            max_age: None,
-            min_age: None,
-        },
+        max_keys: 2,
+        retention_secs: 200,
+        max_message_age_secs: 100,
         ..config()
     };
     let mut q = open(&mut medium, config);
     let first = sent(&mut q, b"1");
     let second = sent(&mut q, b"2");
-    assert_eq!(q.begin(attempt(b"3", b"")), Err(LedgerError::KeyTableFull));
+    assert_eq!(q.begin(attempt(b"3", b"")), Err(LedgerError::Full));
     let e = |n| event(n, 0);
     q.resolve(&first, RETRY, Some(&e(1))).unwrap();
     q.resolve(&second, RETRY, Some(&e(2))).unwrap();
@@ -263,7 +256,13 @@ fn extreme_times_and_no_clock() {
     assert_eq!(q.maintain(), Ok(vec![]));
     // The largest wall time there is: `confirm_by` saturates.
     clocks.wall.set(Some(u64::MAX));
-    let Ok(Begun::Token(t)) = q.begin(far(b"b")) else {
+    // Published "now": with a clock, a publication time is required.
+    assert_eq!(q.begin(far(b"b")), Ok(Begun::TooOld));
+    let now = Begin {
+        published: Some(WallSecs(u64::MAX)),
+        ..far(b"b")
+    };
+    let Ok(Begun::Token(t)) = q.begin(now) else {
         panic!();
     };
     q.ended(&t, Ended::Sent(Outcome::empty())).unwrap();
@@ -337,6 +336,10 @@ fn numbered(kind: u8, numbers: &[u64]) -> Vec<u8> {
     for n in numbers {
         r.extend_from_slice(&n.to_le_bytes());
     }
+    // Open and Meta also carry a time floor; here there is none.
+    if matches!(kind, 1 | 9) {
+        r.push(0);
+    }
     r
 }
 
@@ -355,7 +358,9 @@ fn a_log_of_bad_records_is_refused() {
     assert_eq!(open(&[], &[numbered(1, &[0])]), bad);
     // A lapse of what never began, and trailing bytes.
     assert_eq!(open(&[], &[vec![1, 6, 1, b'a']]), bad);
-    assert_eq!(open(&[], &[numbered(1, &[1, 1])]), bad);
+    let mut long = numbered(1, &[1]);
+    long.push(0);
+    assert_eq!(open(&[], &[long]), bad);
     // A snapshot record among the others, and the reverse.
     assert_eq!(open(&[], &[numbered(9, &[1])]), bad);
     assert_eq!(open(&[numbered(1, &[1])], &[]), bad);
