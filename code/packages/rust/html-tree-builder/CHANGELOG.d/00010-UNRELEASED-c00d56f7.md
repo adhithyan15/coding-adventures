@@ -1,8 +1,3 @@
-# Changelog
-
-All notable changes to the `coding-adventures-html-tree-builder` crate will be
-documented in this file.
-
 ## Unreleased
 
 - `tests/raw_text_end_tags.rs` pins that hidden-`<img>` payloads around

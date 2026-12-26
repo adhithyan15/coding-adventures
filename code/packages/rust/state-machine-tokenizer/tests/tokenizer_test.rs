@@ -1,3 +1,16 @@
+// Test code may relax the library's no-panic and numeric sets (BR10 §3.9).
+#![allow(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::integer_division_remainder_used,
+    clippy::let_underscore_must_use,
+    clippy::panic,
+    clippy::string_slice,
+    clippy::unwrap_used
+)]
 use std::collections::HashSet;
 
 use state_machine::{EffectfulMatcher, EffectfulStateMachine, EffectfulTransition};
@@ -2139,6 +2152,7 @@ fn tokenizer_supports_switch_to_with_reconsume() {
         .unwrap(),
     );
 
+    tokenizer.set_trace_limit(8);
     tokenizer.push("x").unwrap();
 
     assert_eq!(tokenizer.drain_tokens(), vec![Token::Text("x".to_string())]);

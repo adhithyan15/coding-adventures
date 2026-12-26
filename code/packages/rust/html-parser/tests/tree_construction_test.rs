@@ -133,3 +133,15 @@ fn tree_construction_diagnostic_coverage_is_ratcheted() {
     assert_eq!(expected_error_cases - missing_diagnostic_cases, 2198);
     assert_eq!(undeclared_diagnostic_cases, 142);
 }
+
+/// The lexer keeps a capped list of diagnostics. Whether a section is CDATA
+/// must not depend on whether its diagnostic was one of those kept.
+#[test]
+fn cdata_is_recognised_after_the_diagnostic_cap() {
+    // NUL raises one diagnostic each, far past the lexer's cap of 4096.
+    let source = format!("{}<svg><![CDATA[a<b]]></svg>", "\0".repeat(5_000));
+    let document = coding_adventures_html_parser::parse_html(&source).expect("parses");
+    let tree = format!("{document:?}");
+    assert!(tree.contains("a<b"), "the section became text");
+    assert!(!tree.contains("[CDATA["), "no bogus comment");
+}
