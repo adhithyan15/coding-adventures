@@ -32,7 +32,8 @@ export function controlOutputs(text: string): ControlOutputs {
   let inControl = false;
   let inSubckt = false;
   for (const rawLine of text.split(/\r?\n/)) {
-    const line = rawLine.trim();
+    // A `;` starts a comment, so `.end;x` is `.end`.
+    const line = rawLine.split(";", 1)[0]!.trim();
     const parts = line.split(/\s+/);
     const head = parts[0]!.toLowerCase();
     if (!inControl) {

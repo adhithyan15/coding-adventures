@@ -276,3 +276,100 @@ describe("CWE-407: analysis cards are limited before anything runs", () => {
     );
   });
 });
+
+describe("CWE-770: names and control lines are short", () => {
+  const long = "n".repeat(257);
+  const control = (...commands: string[]) => [".control", ...commands, ".endc"];
+
+  for (const [what, cards] of [
+    ["node", [`R2 in ${long} 1k`, `R3 ${long} 0 1k`]],
+    ["element", [`R${long} in 0 1k`]],
+    ["model", [`.model ${long} D(IS=1e-14)`]],
+    ["parameter", [`.param ${long}=1`]],
+    [".measure", [`.measure dc ${long} MAX V(in)`]],
+    ["written file", control(`write ${long} V(in)`)],
+  ] as const) {
+    it(`CWE-770: refuses a ${what} name over 256 characters`, () => {
+      expect(() => parseNetlist(deck(...cards, ".op"))).toThrow("name length exceeds the limit of 256");
+    });
+  }
+
+  it("CWE-770: refuses a long write or wrdata line, with a typed error", () => {
+    for (const command of ["write", "wrdata"]) {
+      const probes = `V(${"a".repeat(200)}) `.repeat(6);
+      const hostile = deck(".op", ...control(`${command} f ${probes}`));
+      let thrown: unknown;
+      try {
+        runNetlistJson(hostile);
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown instanceof NetlistLimitError).toBe(true);
+      expect(String(thrown)).toContain("length exceeds");
+    }
+  });
+
+  it("CWE-770: names repeated in every record are budgeted", () => {
+    const node = "n".repeat(200);
+    const hostile = deck(`R2 in ${node} 1k`, `R3 ${node} 0 1k`, ".dc V1 0 2000 1");
+    expect(() => runNetlistJson(hostile, { outputCharacters: 100_000 })).toThrow(
+      "estimated characters of names in the results exceeds",
+    );
+    expect(() => runNetlist(deck(".dc V1 0 2000 1"), { outputCharacters: 100_000 })).not.toThrow();
+  });
+
+  it("CWE-770: write lines repeated over step runs are budgeted", () => {
+    const hostile = deck(
+      ".param p 1", ".step param p 1 50 1", ".op",
+      ...control(`write ${"f".repeat(200)} V(in)`),
+    );
+    expect(() => runNetlistJson(hostile, { outputCharacters: 20_000 })).toThrow(
+      "estimated characters of names in the results exceeds",
+    );
+  });
+
+  it("CWE-20: every limit has a ceiling and takes only whole numbers", () => {
+    for (const [name, ceiling] of [
+      ["nameLength", 4096],
+      ["controlLineLength", 16384],
+      ["outputCharacters", 500_000_000],
+      ["reparsedCharacters", 200_000_000],
+    ] as const) {
+      expect(() => parseNetlist(deck(".op"), { [name]: ceiling })).not.toThrow();
+      for (const value of [ceiling + 1, 0, 1.5, NaN, Infinity]) {
+        expect(() => parseNetlist(deck(".op"), { [name]: value })).toThrow(`${name} must be a whole number`);
+      }
+    }
+    expect(() => parseNetlist(deck(`R${long} in 0 1k`), { nameLength: 300 })).not.toThrow();
+  });
+});
+
+describe("CWE-407: .step re-reads the deck a bounded amount", () => {
+  const stepped = (runs: number) =>
+    deck(".param p 1", `.step param p 1 ${runs} 1`, ".op", ...lines(100, () => ".options reltol=1"));
+
+  it("CWE-407: refuses runs times deck size over an injected limit", () => {
+    for (const run of [runNetlist, runNetlistJson]) {
+      expect(() => run(stepped(100), { reparsedCharacters: 10_000 })).toThrow(
+        "deck characters times .step runs exceeds",
+      );
+      expect(() => run(stepped(2), { reparsedCharacters: 10_000 })).not.toThrow();
+    }
+  });
+
+  it("CWE-407: the default refuses 10,000 runs of a large deck", () => {
+    expect(() => runNetlist(deck(
+      ".param p 1", ".step param p 1 10000 1", ".op", ...lines(200, () => "* padding padding"),
+    ))).toThrow("deck characters times .step runs exceeds the limit of 20000000");
+  });
+});
+
+describe("CWE-436: comments on control lines", () => {
+  it("CWE-436: .end with a trailing comment ends collection, and write comments are dropped", () => {
+    const payload = JSON.parse(runNetlistJson(deck(
+      ".op", ...[".control", "write a.raw V(in) ; keep out", ".endc"],
+      ".end;x", ".control", "write late.raw V(in)", ".endc",
+    ))) as { rawfiles: { marker: string }[] };
+    expect(payload.rawfiles.map((file) => file.marker)).toEqual(["write a.raw V(in)"]);
+  });
+});

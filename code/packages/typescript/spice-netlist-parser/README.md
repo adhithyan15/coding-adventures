@@ -76,6 +76,10 @@ guard is spent. Exceeding one is a `NetlistParseError`.
 | Output cards (`.print`, `.plot`, `.save`, `.probe`, `.measure`, `.four`) / their probes | 100 / 1,000 | parse |
 | `write` and `wrdata` lines / probes named on them / `set` options | 16 / 100 / 16 | parse |
 | Elements x temperatures, over all step runs | 10,000,000 | run |
+| One name: node, element, model, parameter, `.measure` or written file | 256 characters (`nameLength`, up to 4,096) | parse |
+| One `write`, `wrdata` or `set` line | 1,024 characters (`controlLineLength`, up to 16,384) | parse |
+| Estimated characters of names in the results, over all runs | 50,000,000 (`outputCharacters`, up to 500,000,000) | run |
+| Deck characters x `.step` runs | 20,000,000 (`reparsedCharacters`, up to 200,000,000) | run |
 | Frequencies of a `dec` or `oct` sweep | 1e-300 to 1e300 Hz | parse |
 
 The element cap is far above the few thousand nodes the solver is meant for. The
