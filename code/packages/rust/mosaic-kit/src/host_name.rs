@@ -22,10 +22,20 @@
 //! white space, or anything else the rule refuses stays refused. In
 //! particular ZWNJ and ZWJ are kept: words and emoji are spelt with them.
 //!
+//! **Removal must not re-attach anything.** A soft hyphen between `a` and a
+//! combining acute keeps them apart; taking it out would join them into `á`,
+//! a different word. So a removed character followed directly by a combining
+//! mark, a variation selector or a joiner refuses the whole string.
+//!
+//! **Errors.** [`TextError::Forbidden`]'s `at` is a byte offset into the
+//! **cleaned** string, not into the input. [`TextError::TooLong`] has two
+//! limits: [`HOST_NAME_MAX_BYTES`] for the input, and the name's own
+//! `NAME_MAX_BYTES` for what is left after cleaning.
+//!
 //! **It never invents a name.** If nothing visible is left, the result is
 //! [`TextError::Empty`] or [`TextError::Invisible`], never a placeholder.
 
-use mosaic_semantics::{Name, NameSlot, Origin, TextError};
+use mosaic_semantics::{attaches_to_previous, Name, NameSlot, Origin, TextError};
 
 /// Longest host string that is looked at, in bytes. Longer input is refused
 /// before anything is allocated. It is far above the longest name, so text
@@ -62,7 +72,17 @@ pub fn name_from_host(slot: NameSlot, raw: &str, origin: Origin) -> Result<Name,
     // leading and trailing white space never reaches the output.
     let mut clean = String::with_capacity(raw.len());
     let mut space = false;
-    for c in raw.chars().filter(|&c| !is_stripped(c)) {
+    let mut removed = false;
+    for c in raw.chars() {
+        if is_stripped(c) {
+            removed = true;
+            continue;
+        }
+        if std::mem::take(&mut removed) && attaches_to_previous(c) {
+            return Err(TextError::Forbidden {
+                at: clean.len() + usize::from(space),
+            });
+        }
         if c.is_whitespace() {
             space = !clean.is_empty();
         } else {

@@ -67,6 +67,49 @@ fn nothing_else_is_removed() {
     }
 }
 
+/// Removing a character must not move a mark, selector or joiner onto a new
+/// neighbour: `a`, soft hyphen, acute is not `á`.
+#[test]
+fn a_removal_that_would_reattach_is_refused() {
+    for attaching in [
+        '\u{301}',
+        '\u{fe0f}',
+        '\u{200d}',
+        '\u{200c}',
+        '\u{180b}',
+        '\u{e0100}',
+    ] {
+        for removed in [
+            '\u{ad}',
+            '\u{200b}',
+            '\u{200e}',
+            '\u{200f}',
+            '\u{180e}',
+            '\u{e0041}',
+        ] {
+            assert_eq!(
+                clean(&format!("a{removed}{attaching}b")),
+                Err(TextError::Forbidden { at: 1 }),
+                "{removed:?} {attaching:?}"
+            );
+        }
+    }
+    // Two removals in a row are no way round it.
+    assert_eq!(
+        clean("a\u{ad}\u{200b}\u{301}"),
+        Err(TextError::Forbidden { at: 1 })
+    );
+    // The offset is into the cleaned string, pending space included.
+    assert_eq!(
+        clean("\u{200b}\u{200b}ab  \u{ad}\u{301}"),
+        Err(TextError::Forbidden { at: 3 })
+    );
+    // A removal followed by anything else is fine, as is a mark that was
+    // already where it is.
+    assert_eq!(clean("a\u{ad}b\u{301}").as_deref(), Ok("ab\u{301}"));
+    assert_eq!(clean("a\u{301}\u{ad}").as_deref(), Ok("a\u{301}"));
+}
+
 #[test]
 fn a_name_is_never_invented() {
     for raw in ["", "   ", "\u{ad}\u{200b}\u{200e}", "\n\t", "\u{e0041}"] {
@@ -180,6 +223,30 @@ fn cleaning_twice_changes_nothing() {
 fn nothing_is_added_and_nothing_else_is_lost() {
     holds(0x6b17_0003, |raw| match clean(raw) {
         Ok(name) => kept(&name) == kept(raw),
+        Err(_) => true,
+    });
+}
+
+/// Every mark, selector and joiner that survives still follows the character it
+/// followed in the input.
+#[test]
+fn nothing_is_reattached() {
+    holds(0x6b17_0004, |raw| match clean(raw) {
+        Ok(name) => {
+            let pairs = |text: &str| -> Vec<(char, char)> {
+                text.chars()
+                    .zip(text.chars().skip(1))
+                    .filter(|&(_, c)| mosaic_semantics::attaches_to_previous(c))
+                    .collect()
+            };
+            // White space may have become one plain space.
+            let spaced: String = raw
+                .chars()
+                .map(|c| if c.is_whitespace() { ' ' } else { c })
+                .collect();
+            let before = pairs(&spaced);
+            pairs(&name).iter().all(|pair| before.contains(pair))
+        }
         Err(_) => true,
     });
 }

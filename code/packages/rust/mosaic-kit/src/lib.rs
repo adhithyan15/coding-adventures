@@ -79,7 +79,8 @@ pub use host_name::{name_from_host, HOST_NAME_MAX_BYTES};
 pub use mosaic_semantics::{authored_name, Name, NameSlot, Origin, TextError};
 
 /// Declare a [`NameSlot`] from a literal. Generated code uses this so that a
-/// slot's identifier can never be built from run-time data.
+/// slot's identifier can never be built from run-time data. It is a
+/// convention: `NameSlot::declare` is public and hand-written code can call it.
 #[macro_export]
 macro_rules! name_slot {
     ($slot:literal) => {
