@@ -232,6 +232,18 @@ describe("generated app styles", () => {
     }
   });
 
+  it("has the deploy workflow check the built output before publishing it", async () => {
+    const repoRoot = makeRepoRoot();
+    await generateVisualizationApp({ repoRoot, name: "a", description: "x", packageDeps: [] });
+    const workflow = fs.readFileSync(path.join(repoRoot, ".github", "workflows", "deploy-a.yml"), "utf8");
+    const build = workflow.indexOf("npm run build");
+    const check = workflow.indexOf(
+      "cd code/programs/typescript/a\n          node ../../../packages/typescript/vite-plugin-lattice/check-dist-cli.mjs dist\n",
+    );
+    const publish = workflow.indexOf("uses: peaceiris/actions-gh-pages@");
+    expect(build > -1 && check > build && publish > check).toBe(true);
+  });
+
   it("checks the built app for the compiler, after building it", async () => {
     const repoRoot = makeRepoRoot();
     await generateVisualizationApp({ repoRoot, name: "a", description: "x", packageDeps: [] });

@@ -560,6 +560,12 @@ ${installLines}
           cd code/programs/typescript/${name}
           npm run build
 
+      # Fails if the Lattice compiler or an injected style reached the bundle.
+      - name: Check the built output
+        run: |
+          cd code/programs/typescript/${name}
+          node ../../../packages/typescript/vite-plugin-lattice/check-dist-cli.mjs dist
+
       - name: Deploy to GitHub Pages (${pagesSlug}/ subdirectory)
         uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4.1.0
         with:
