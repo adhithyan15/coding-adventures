@@ -9,6 +9,7 @@
 
 use coding_adventures_aes::encrypt_block;
 use coding_adventures_ct_compare::ct_eq;
+use coding_adventures_zeroize::{Zeroize, Zeroizing};
 use ieee802154_core::{
     Address, AuxiliarySecurityHeader, FrameCounter, KeyIdentifier, MacFrame, SecurityLevel,
 };
@@ -128,7 +129,7 @@ impl SecuredFrameParts {
         self.context.security_level.encrypts()
     }
 
-    pub fn decrypt_and_verify(&self, key: Aes128Key) -> Result<Vec<u8>, SecurityError> {
+    pub fn decrypt_and_verify(&self, key: &Aes128Key) -> Result<Vec<u8>, SecurityError> {
         ccm_star_decrypt(
             key,
             self.nonce,
@@ -147,7 +148,7 @@ pub struct CcmStarOutput {
 }
 
 pub fn ccm_star_encrypt(
-    key: Aes128Key,
+    key: &Aes128Key,
     nonce: CcmStarNonce,
     authenticated_data: &[u8],
     plaintext: &[u8],
@@ -179,7 +180,7 @@ pub fn ccm_star_encrypt(
 }
 
 pub fn ccm_star_decrypt(
-    key: Aes128Key,
+    key: &Aes128Key,
     nonce: CcmStarNonce,
     authenticated_data: &[u8],
     encrypted_payload: &[u8],
@@ -237,12 +238,35 @@ impl NormalizedKeyIdentifier {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Aes128Key([u8; AES_128_KEY_LEN]);
+/// A 128-bit secret key.
+///
+/// Secrets are easy to leak by accident, so this type is deliberately awkward:
+///
+/// * `Debug` prints `Aes128Key(..)`, never the bytes, so a key cannot reach a
+///   log through `{:?}` on this or on any structure that holds it.
+/// * It is neither `Copy` nor `Clone`: there is one owner, and callers borrow.
+/// * The bytes are wiped when the value is dropped ([`Zeroizing`]).
+/// * It has no `==`. Nothing needs to compare keys, and a derived comparison
+///   would stop at the first differing byte, which leaks timing.
+///
+/// Wiping is best effort: moving a value can leave stale bytes behind, and the
+/// array the caller passed to [`Aes128Key::new`] is the caller's to wipe.
+///
+/// Using a key after moving it away does not compile, because it is not `Copy`:
+///
+/// ```compile_fail,E0382
+/// use ieee802154_security::Aes128Key;
+/// let key = Aes128Key::new([0; 16]);
+/// let moved = key;
+/// let again = key;
+/// ```
+pub struct Aes128Key(Zeroizing<[u8; AES_128_KEY_LEN]>);
 
 impl Aes128Key {
-    pub fn new(bytes: [u8; AES_128_KEY_LEN]) -> Self {
-        Self(bytes)
+    pub fn new(mut bytes: [u8; AES_128_KEY_LEN]) -> Self {
+        let key = Self(Zeroizing::new(bytes));
+        bytes.zeroize();
+        key
     }
 
     pub fn expose_for_crypto(&self) -> &[u8; AES_128_KEY_LEN] {
@@ -250,7 +274,13 @@ impl Aes128Key {
     }
 }
 
-#[derive(Debug, Clone, Default)]
+impl fmt::Debug for Aes128Key {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Aes128Key(..)")
+    }
+}
+
+#[derive(Debug, Default)]
 pub struct InMemoryKeyStore {
     keys: BTreeMap<NormalizedKeyIdentifier, Aes128Key>,
 }
@@ -264,10 +294,13 @@ impl InMemoryKeyStore {
         self.keys.insert(identifier, key);
     }
 
-    pub fn lookup(&self, identifier: &NormalizedKeyIdentifier) -> Result<Aes128Key, SecurityError> {
+    /// Borrow the key; the store stays its only owner.
+    pub fn lookup(
+        &self,
+        identifier: &NormalizedKeyIdentifier,
+    ) -> Result<&Aes128Key, SecurityError> {
         self.keys
             .get(identifier)
-            .copied()
             .ok_or(SecurityError::UnknownKeyIdentifier)
     }
 
@@ -583,7 +616,7 @@ fn authenticated_data_without_payload(frame: &MacFrame) -> Result<Vec<u8>, Secur
 }
 
 fn encrypted_mic(
-    key: Aes128Key,
+    key: &Aes128Key,
     nonce: CcmStarNonce,
     authenticated_data: &[u8],
     plaintext: &[u8],
@@ -608,7 +641,7 @@ fn encrypted_mic(
 }
 
 fn cbc_mac(
-    key: Aes128Key,
+    key: &Aes128Key,
     nonce: CcmStarNonce,
     authenticated_data: &[u8],
     plaintext: &[u8],
@@ -725,7 +758,7 @@ fn padded_blocks(bytes: &[u8]) -> Vec<[u8; AES_BLOCK_LEN]> {
     blocks
 }
 
-fn ctr_crypt(key: Aes128Key, nonce: CcmStarNonce, input: &[u8]) -> Result<Vec<u8>, SecurityError> {
+fn ctr_crypt(key: &Aes128Key, nonce: CcmStarNonce, input: &[u8]) -> Result<Vec<u8>, SecurityError> {
     let mut output = Vec::with_capacity(input.len());
     for (block_index, chunk) in input.chunks(AES_BLOCK_LEN).enumerate() {
         let counter = (block_index + 1) as u16;
@@ -846,11 +879,14 @@ mod tests {
         let mut store = InMemoryKeyStore::new();
         store.insert(identifier.clone(), key);
 
-        assert_eq!(store.lookup(&identifier).unwrap(), key);
         assert_eq!(
+            store.lookup(&identifier).unwrap().expose_for_crypto(),
+            &[0x42; AES_128_KEY_LEN]
+        );
+        assert!(matches!(
             store.lookup(&NormalizedKeyIdentifier::Implicit),
             Err(SecurityError::UnknownKeyIdentifier)
-        );
+        ));
     }
 
     #[test]
@@ -1139,7 +1175,7 @@ mod tests {
         ];
 
         let output = ccm_star_encrypt(
-            key,
+            &key,
             nonce,
             &authenticated_data,
             &plaintext,
@@ -1177,7 +1213,7 @@ mod tests {
         let mic = [0x17, 0xe8, 0xd1, 0x2c, 0xfd, 0xf9, 0x26, 0xe0];
 
         let plaintext = ccm_star_decrypt(
-            key,
+            &key,
             nonce,
             &authenticated_data,
             &ciphertext,
@@ -1200,13 +1236,13 @@ mod tests {
         let key = Aes128Key::new([0; AES_128_KEY_LEN]);
         let nonce = CcmStarNonce::new([0; CCM_STAR_NONCE_LEN]);
         let encrypted =
-            ccm_star_encrypt(key, nonce, b"header", b"payload", SecurityLevel::EncMic32).unwrap();
+            ccm_star_encrypt(&key, nonce, b"header", b"payload", SecurityLevel::EncMic32).unwrap();
         let mut bad_mic = encrypted.mic.clone();
         bad_mic[0] ^= 0x01;
 
         assert_eq!(
             ccm_star_decrypt(
-                key,
+                &key,
                 nonce,
                 b"header",
                 &encrypted.payload,

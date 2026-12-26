@@ -8,4 +8,5 @@ license = "MIT"
 [dependencies]
 coding_adventures_aes = { path = "../aes" }
 coding_adventures_ct_compare = { path = "../ct-compare" }
+coding_adventures_zeroize = { path = "../zeroize" }
 ieee802154-core = { path = "../ieee802154-core" }
