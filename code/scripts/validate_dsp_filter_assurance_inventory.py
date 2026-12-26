@@ -128,20 +128,20 @@ EXPECTED_SOURCE_MIGRATIONS = {
     "code/packages/rust/dsp-filters/tests/biquad_sos.rs": (
         "56675007a65110692428ef702a73e509bd59adce",
         "56675007a65110692428ef702a73e509bd59adce",
-        "938462d0d94aa6d918af53835d39f6c0b404dba3",
-        "serde Phase 0: accept JsonNumber::UInteger in the finite_f64 fixture reader (f64 widening, same rule as Integer)",
+        "81e3f7c6b691201c1d959e21eecb852b8a28d90d",
+        "serde Phase 0 (accept JsonNumber::UInteger in the finite_f64 fixture reader); property tests call check_property_with with the same budgets and no limits",
     ),
     "code/packages/rust/test-bootstrap/src/fuzz.rs": (
         "d1e92981d0d909e603bc50c4562d29cffc3f7d7c",
         "d1e92981d0d909e603bc50c4562d29cffc3f7d7c",
-        "f1702e1a0c304b047ddf1bcaca5433bc18b03a8d",
-        "VER06 section 10 and VER05 section 5.3: Rust fuzz panic capture, execution limits and check_property_with (#22650)",
+        "d3e510d63f1cd9381af3b82bcdb4ca1a54889ec1",
+        "VER06 section 10 and VER05 section 5.3: Rust fuzz panic capture, execution limits, and property budgets honoured by every entry point (#22650)",
     ),
     "code/packages/rust/test-bootstrap/src/pbt.rs": (
         "4c78da32f9602aa6f6d2263971a71a02c5a1f5de",
         "4c78da32f9602aa6f6d2263971a71a02c5a1f5de",
-        "643620281221f583a4a4d39a1c18c692635d5e58",
-        "VER06 section 10 and VER05 section 5.3: Rust fuzz panic capture, execution limits and check_property_with (#22650)",
+        "706c1f5df4a91e1c11c7919747f9e2b781f3c002",
+        "VER06 section 10 and VER05 section 5.3: Rust fuzz panic capture, execution limits, and property budgets honoured by every entry point (#22650)",
     ),
 }
 INVENTORY_PATH = "code/specs/assurance/dsp-filters-inventory-v1.json"

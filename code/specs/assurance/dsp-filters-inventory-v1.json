@@ -2603,8 +2603,8 @@
         "path": "code/packages/rust/dsp-filters/tests/biquad_sos.rs",
         "historical_blob_oid": "56675007a65110692428ef702a73e509bd59adce",
         "comparison_base_blob_oid": "56675007a65110692428ef702a73e509bd59adce",
-        "reviewed_current_blob_oid": "938462d0d94aa6d918af53835d39f6c0b404dba3",
-        "reason": "serde Phase 0: accept JsonNumber::UInteger in the finite_f64 fixture reader (f64 widening, same rule as Integer)"
+        "reviewed_current_blob_oid": "81e3f7c6b691201c1d959e21eecb852b8a28d90d",
+        "reason": "serde Phase 0 (accept JsonNumber::UInteger in the finite_f64 fixture reader); property tests call check_property_with with the same budgets and no limits"
       },
       {
         "path": "code/packages/typescript/test-bootstrap/src/pbt.ts",
@@ -2638,21 +2638,21 @@
         "path": "code/packages/rust/test-bootstrap/src/fuzz.rs",
         "historical_blob_oid": "d1e92981d0d909e603bc50c4562d29cffc3f7d7c",
         "comparison_base_blob_oid": "d1e92981d0d909e603bc50c4562d29cffc3f7d7c",
-        "reviewed_current_blob_oid": "f1702e1a0c304b047ddf1bcaca5433bc18b03a8d",
-        "reason": "VER06 section 10 and VER05 section 5.3: Rust fuzz panic capture, execution limits and check_property_with (#22650)"
+        "reviewed_current_blob_oid": "d3e510d63f1cd9381af3b82bcdb4ca1a54889ec1",
+        "reason": "VER06 section 10 and VER05 section 5.3: Rust fuzz panic capture, execution limits, and property budgets honoured by every entry point (#22650)"
       },
       {
         "path": "code/packages/rust/test-bootstrap/src/pbt.rs",
         "historical_blob_oid": "4c78da32f9602aa6f6d2263971a71a02c5a1f5de",
         "comparison_base_blob_oid": "4c78da32f9602aa6f6d2263971a71a02c5a1f5de",
-        "reviewed_current_blob_oid": "643620281221f583a4a4d39a1c18c692635d5e58",
-        "reason": "VER06 section 10 and VER05 section 5.3: Rust fuzz panic capture, execution limits and check_property_with (#22650)"
+        "reviewed_current_blob_oid": "706c1f5df4a91e1c11c7919747f9e2b781f3c002",
+        "reason": "VER06 section 10 and VER05 section 5.3: Rust fuzz panic capture, execution limits, and property budgets honoured by every entry point (#22650)"
       },
       {
         "path": "code/scripts/validate_dsp_filter_assurance_inventory.py",
         "historical_blob_oid": null,
         "comparison_base_blob_oid": "d209f13418af5fb17b582b7c78989dc5416a84f9",
-        "reviewed_current_blob_oid": "f0641ea8ecfb58ab3dfdab45b1c468847f2de387",
+        "reviewed_current_blob_oid": "8c47278a568a5ac9602adf3ec4cea1e2994800aa",
         "reason": "AF-04c1 committed-HEAD source-drift checker"
       }
     ]
