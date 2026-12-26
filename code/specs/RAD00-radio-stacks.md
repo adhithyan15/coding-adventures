@@ -283,7 +283,7 @@ as dependencies.
 | Order | Brick | Vectors | First user | Issue |
 |---|---|---|---|---|
 | C1 | `aes-ccm` (CCM with any tag length including 8, and CCM*), on the fixed-work block | RFC 3610; IEEE 802.15.4 annex examples | 802.15.4 MAC ([#23409](https://github.com/adhithyan15/coding-adventures/issues/23409)) | [#23427](https://github.com/adhithyan15/coding-adventures/issues/23427) |
-| C2 | `aes-cmac`, with AES-CMAC-PRF-128 and its use in PBKDF2 | RFC 4493, RFC 4615 | LE pairing, protected management frames, Thread PSKc | [#23428](https://github.com/adhithyan15/coding-adventures/issues/23428) |
+| C2 | `aes-cmac`, with AES-CMAC-PRF-128; its use in PBKDF2 is not yet done, tracked in [#23712](https://github.com/adhithyan15/coding-adventures/issues/23712) | RFC 4493, RFC 4615 | LE pairing, protected management frames, Thread PSKc | [#23428](https://github.com/adhithyan15/coding-adventures/issues/23428) |
 | C3 | P-256 group and ECDH | RFC 5903; Bluetooth Core sample data | LE pairing | [#23384](https://github.com/adhithyan15/coding-adventures/issues/23384) |
 | C4 | `aes-mmo` | Zigbee specification annex | Zigbee security | [#23429](https://github.com/adhithyan15/coding-adventures/issues/23429) |
 | C5 | `aes-keywrap` | RFC 3394 | WPA2 group key | [#23430](https://github.com/adhithyan15/coding-adventures/issues/23430) |
