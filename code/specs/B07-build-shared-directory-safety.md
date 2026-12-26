@@ -185,3 +185,140 @@ default timeout, with 72 s of wall clock against 26,314 s of aggregate
 transform time. Serialising writers will reduce peak load somewhat, but if
 timeouts persist the answer is a `testTimeout` appropriate to a loaded CI
 machine, not a scheduling change.
+
+## Addendum: writes hidden behind a package-local script
+
+The `global:` keys have the same blind spot as the writer keys above: they
+are derived from BUILD command *text*. A package whose BUILD runs a script,
+and whose script writes the shared state, takes no lock.
+
+This happened with the LuaRocks tree (issue #22497). `lua/microbenchmark`'s
+BUILD is `sh tools/build.sh`, and `tools/build.sh` runs
+`luarocks make --local` nine times. `lua/rank_statistics`' BUILD runs
+`sh tools/coverage.sh`, which runs `luarocks install` into `~/.luarocks`.
+Neither BUILD contains the word `luarocks`, so neither took
+`global:luarocks-tree`. Each ran beside packages that held it, and LuaRocks
+refused one writer:
+
+    Error: command 'make' requires exclusive write access to
+      /home/runner/.luarocks - try --force-lock to overwrite the lock
+
+That failed 11 of 19 scheduled full builds, on Linux, macOS and Windows, in
+whichever Lua package was running beside `lua/microbenchmark`. On Windows,
+`lua/conduit` and `lua/tcp_client` had the same gap: their `BUILD_windows`
+runs `powershell -File tools\run-tests.ps1`, and that script runs
+`luarocks install luasocket`.
+
+### Required behaviour
+
+Key derivation MUST also read the scripts a BUILD command invokes, and apply
+the LuaRocks tree-write pattern to their text.
+
+1. **Invocations recognised.** `sh`, `bash`, `dash`, `ksh` and `zsh` with a
+   script argument; `source` and `.`; a command word that starts with `./`
+   or ends in `.sh`, `.bash`, `.cmd`, `.bat` or `.ps1`; cmd's `call` and
+   `cmd /c`; and `powershell`/`pwsh` with `-File`, a positional script, or a
+   `-Command` string. Leading `NAME=value` assignments, redirections
+   (`>log`, `2>&1`) and prefix commands (`env`, `timeout 600`,
+   `nice -n 5`, ...) are skipped before the command word is examined. A `cd` or `pushd` earlier in the
+   same command moves the base directory; a `cd` inside `( ... )` does not
+   leak out of the parentheses. Quoted text stays one word, so the `;` in
+   `LUA_PATH="./?.lua;;"` neither splits the command nor makes `./?.lua` look
+   like a script being run. The text after `sh -c` is read as a command.
+2. **Inside the package only.** A script path is resolved against the
+   package directory and MUST stay there. An absolute path, a drive letter,
+   a `..` that climbs out, or a word with shell expansion (`$`, `%`, `~`,
+   globs) is refused without touching the filesystem. The file MUST be
+   opened through an `os.Root` for the package directory, which refuses any
+   symlink, in the last component or a directory on the way, that leads out
+   of the package. There MUST be no separate check before the open: a check
+   followed by an open leaves a window in which a directory can be swapped
+   for a symlink. On Unix the open MUST carry `O_NONBLOCK`, so a FIFO, even
+   one renamed into place at the last moment, cannot block it. Every other
+   check is made on the open handle: it MUST be a regular file of at most
+   1 MiB, and the read is capped too. No refusal reads anything outside the
+   package.
+3. **Fail closed for Lua.** In a package in the `lua` bucket, a refused,
+   missing or unreadable script takes `global:luarocks-tree`, exactly as a
+   match would. A bare name given to `call`, `source` or `.` that names no
+   file in the package is a program on `PATH` (`call npm ci`), not a missing
+   script, unless `NAME.cmd` or `NAME.bat` exists there, which `call` runs.
+   A command the reader cannot finish is also refused: an unterminated
+   quote (which is how a POSIX `\"` inside double quotes, or cmd's literal
+   `'`, usually shows up), an opaque `-EncodedCommand`, `sh -c`/`cmd /c`
+   strings nested more than 4 deep, or more than 512 words.
+   Lua packages also get a **word sweep**, because a shell has more ways to
+   run a file than any reader lists (`xargs sh < x.sh`, `some-runner x.sh`,
+   PowerShell's `& ./x.ps1`). Every word of the command, and the value of
+   any `NAME=value` or `--opt=value` word, is tried as a package path. A
+   word that names a regular file inside the package with a script
+   extension or an executable bit takes the lock, without the file being
+   read. A word that names nothing, or a non-script file such as
+   `tests/run.lua`, is ignored; failing closed on every argument would lock
+   nearly every Lua package.
+4. **Not for other languages.** Outside the `lua` bucket, an in-package
+   script is still read and still takes the lock when it matches, but a
+   refused script does not take it. This is a measured trade. 288 non-Lua
+   packages invoke a script outside their package on Windows (256 Perl
+   packages run `..\..\..\scripts\run-perl-tests-windows.ps1`). Failing
+   closed there would put all of them behind one global mutex and run them
+   one at a time.
+5. **One level only.** The scan reads the scripts a BUILD line invokes, not
+   the scripts those invoke. It runs inside every build goroutine, so it
+   stays a bounded read, not a recursive walk.
+
+The word sweep and the extra forms add no package/OS pair to the ten below.
+
+Against the repository at the time of the change, this adds the lock to
+exactly ten package/OS pairs: `lua/microbenchmark` and `lua/rank_statistics`
+on all three OSes, `lua/conduit` and `lua/tcp_client` on Windows, and
+`lua/barcode_1d` on Linux and macOS (it runs `bash BUILD` after a `cd` the
+scan cannot follow, so it fails closed). No non-Lua package's keys change.
+
+### Defence in depth in the packages
+
+The scan is a backstop. The two packages that write the tree through scripts
+also stop writing the shared tree at all: their BUILD files point
+`CA_LUAROCKS_TREE` and `CA_LUAROCKS_COVERAGE_TREE`, which their scripts
+already honour, at package-private trees. On Unix these are `mktemp -d`
+directories removed on exit. On Windows, `tools\private-tree.cmd` makes a
+randomly named directory under `%RUNNER_TEMP%` (or `%TEMP%`), refuses to
+run if `mkdir` did not create it, runs the script, removes the directory and
+returns the script's exit code. That cannot be one BUILD line: each line is
+its own `cmd /C`, and cmd expands `%VARIABLES%` once per line before any of
+it runs. A fixed name would collide between concurrent runs and could be
+planted in advance as a junction.
+
+### Tests
+
+In `internal/executor/script_locks_test.go` and
+`script_locks_fifo_test.go`:
+
+1. `lua/microbenchmark`'s exact shape: a BUILD running `sh tools/build.sh`
+   and a script running `luarocks make --local` take the lock. With the scan
+   disabled, the pre-change derivation, this test fails.
+2. Negative controls: the BUILD text alone does not match the pattern, and
+   the same BUILD line with a script that only runs `luarocks path` takes no
+   lock.
+3. Every invocation form above, on the OS whose BUILD file uses it.
+4. Escapes: `../`, `cd ..`, an absolute path, `$HOME`, `%USERPROFILE%`, and a
+   symlink to a file outside the package. Each fails closed in a Lua package.
+   The outside file holds no `luarocks`, so the lock can only come from the
+   refusal.
+5. A missing script, an oversized script and a directory fail closed.
+6. FIFOs, inside the package and outside it through a symlink, never block.
+   The open itself is driven at a FIFO, standing in for one swapped in just
+   before the open, and returns at once. A control shows the earlier plain
+   `os.Open` blocks on the same file.
+7. A Perl package running a shared out-of-package script takes no lock, which
+   pins the scope decision in point 4.
+8. Prefixes, redirections and the PowerShell forms are recognised; bare
+   `call smoke` finds `smoke.cmd` and `smoke.bat`.
+9. The word sweep locks a Lua package for forms the reader does not know,
+   using files that contain no `luarocks`, and does not lock for
+   `lua tests/run.lua` or in a Python package.
+10. Unterminated quotes, `-EncodedCommand`, over-deep nesting and too many
+    words fail closed in a Lua package and not in a Python one.
+
+Mutation checks: dropping `O_NONBLOCK`, the word sweep, the quote check or
+the root containment each turns at least one of these red.

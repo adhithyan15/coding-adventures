@@ -1,0 +1,12 @@
+-- expect: ok
+-- row: VER04y 3.2 8-tuple accepted
+warrant t v1 profile machine
+  model P = (Bool, Bool, Bool, Bool, Bool, Bool, Bool, Bool)
+  record I(x: Bits<4>)
+  model s_init(s: P) -> Bool = true
+  model s_step(s: P, e: I) -> P = s
+  machine M:
+    state P
+    inputs I
+    init s_init
+    step s_step

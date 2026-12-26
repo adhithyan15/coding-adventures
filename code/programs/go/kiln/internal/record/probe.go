@@ -188,6 +188,13 @@ type ProbeInput struct {
 	Env             []string
 	// AllowPreloadedState is Options.AllowPreloadedState (census only).
 	AllowPreloadedState bool
+	// TraceOptions, when non-nil, adjusts the options each probe trace is
+	// parsed with.  It is a test seam: the kiln-sandbox tests that run the
+	// probes in their own process set it to switch on trace.Options.CrossCheck
+	// under KILN_TRACE_DIFF=1 (#22392), as internal/trace no longer reads the
+	// environment.  Production leaves it nil, and
+	// TestNoProductionCodeSetsTraceDebugSwitches keeps it so.
+	TraceOptions func(trace.Options) trace.Options
 }
 
 // ProbeSpecs are the probes for a configuration, in order. shadowed is the

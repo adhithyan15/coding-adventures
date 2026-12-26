@@ -1176,15 +1176,94 @@ fn counterexample_message(what: &str, env: &[V]) -> String {
 type Admit = fn(&[V]) -> bool;
 type Holds = fn(&[V], Fault) -> bool;
 
-/// Bounded-exhaustive enumeration of the Cartesian product of binder domains.
-pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+/// The result of the one evaluation used by a D202b ordinary exhaustive case.
+/// Only an actual `V::Bool(false)` is a semantic refutation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CaseEvaluation {
+    Satisfied,
+    Refuted,
+    Skipped,
+    Unavailable,
+}
+
+impl CaseEvaluation {
+    fn positive(self) -> bool {
+        matches!(self, Self::Satisfied | Self::Skipped)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MemberDetection {
+    Detected,
+    NoDetection,
+    Inconclusive,
+}
+
+#[derive(Default)]
+struct FirstFailureOrigin(std::sync::OnceLock<MemberDetection>);
+
+impl FirstFailureOrigin {
+    fn observe(&self, evaluation: CaseEvaluation) -> bool {
+        match evaluation {
+            CaseEvaluation::Satisfied | CaseEvaluation::Skipped => true,
+            CaseEvaluation::Refuted => {
+                let _ = self.0.set(MemberDetection::Detected);
+                false
+            }
+            CaseEvaluation::Unavailable => {
+                let _ = self.0.set(MemberDetection::Inconclusive);
+                false
+            }
+        }
+    }
+
+    fn record_crash(&self, detection: MemberDetection) {
+        let _ = self.0.set(detection);
+    }
+
+    fn after_failure(&self) -> MemberDetection {
+        self.0.get().copied().unwrap_or(MemberDetection::Inconclusive)
+    }
+}
+
+fn is_detected_member(result: &MemberDetection) -> bool {
+    matches!(result, MemberDetection::Detected)
+}
+
+fn legacy_member_detection(verdict: &Verdict) -> MemberDetection {
+    if is_detected(verdict) {
+        MemberDetection::Detected
+    } else {
+        MemberDetection::NoDetection
+    }
+}
+
+fn legacy_member_detection_fuzz(result: &(Verdict, Stats)) -> MemberDetection {
+    if is_detected_fuzz(result) {
+        MemberDetection::Detected
+    } else {
+        MemberDetection::NoDetection
+    }
+}
+
+/// D202b's bounded first slice: retain the public exhaustive verdict and stats
+/// while privately attributing only an observed Bool(false) from an admitted
+/// case to a negative-control member.
+fn exhaustive_core<Evaluate>(
+    tys: &[Ty],
+    admit: Admit,
+    mut evaluate: Evaluate,
+    fault: Fault,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: FnMut(&[V], Fault) -> CaseEvaluation,
+{
     let mut stats = Stats::default();
-    // Check the budget BEFORE materialising any domain: a hostile width would
-    // otherwise allocate gigabytes first and be refused afterwards.
     if !within_budget(tys) {
         return (
             Verdict::fail("corpus-malformed", "exhaustive domain exceeds the budget"),
             stats,
+            MemberDetection::Inconclusive,
         );
     }
     let domains: Vec<Vec<V>> = tys.iter().map(|t| domain(*t)).collect();
@@ -1193,14 +1272,28 @@ pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verd
         let env: Vec<V> = idx.iter().zip(&domains).map(|(i, d)| d[*i].clone()).collect();
         if admit(&env) {
             stats.cases += 1;
-            if !holds(&env, fault) {
-                return (
-                    Verdict::fail(
-                        "property-counterexample",
-                        counterexample_message("exhaustive suite falsified the claim", &env),
-                    ),
-                    stats,
-                );
+            match evaluate(&env, fault) {
+                CaseEvaluation::Satisfied | CaseEvaluation::Skipped => {}
+                CaseEvaluation::Refuted => {
+                    return (
+                        Verdict::fail(
+                            "property-counterexample",
+                            counterexample_message("exhaustive suite falsified the claim", &env),
+                        ),
+                        stats,
+                        MemberDetection::Detected,
+                    );
+                }
+                CaseEvaluation::Unavailable => {
+                    return (
+                        Verdict::fail(
+                            "property-counterexample",
+                            counterexample_message("exhaustive suite falsified the claim", &env),
+                        ),
+                        stats,
+                        MemberDetection::Inconclusive,
+                    );
+                }
             }
         } else {
             stats.discarded += 1;
@@ -1212,9 +1305,10 @@ pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verd
                     return (
                         Verdict::fail("property-exhausted", "refinement admitted no case"),
                         stats,
+                        MemberDetection::Inconclusive,
                     );
                 }
-                return (Verdict::Pass, stats);
+                return (Verdict::Pass, stats, MemberDetection::NoDetection);
             }
             pos -= 1;
             idx[pos] += 1;
@@ -1223,6 +1317,33 @@ pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verd
             }
             idx[pos] = 0;
         }
+    }
+}
+
+impl V {
+    /// `Some(false)` is Detected, `Some(true)` is NoDetection, and `None`
+    /// is Inconclusive. The public example still uses `truthy()` directly.
+    fn __warrant_d202_example_classify(value: V) -> ::std::option::Option<bool> {
+        match value {
+            V::Bool(false) => ::std::option::Option::Some(false),
+            V::Bool(true) => ::std::option::Option::Some(true),
+            _ => ::std::option::Option::None,
+        }
+    }
+}
+/// Bounded-exhaustive enumeration of the Cartesian product of binder domains.
+pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+    let (verdict, stats, _) = exhaustive_core(tys, admit, |env, fault| exhaustive_bool_case(holds, env, fault), fault);
+    (verdict, stats)
+}
+
+/// The public boolean runner shares the typed campaign loop but discards its
+/// private origin classification, preserving the established API and rows.
+fn exhaustive_bool_case(holds: Holds, env: &[V], fault: Fault) -> CaseEvaluation {
+    if holds(env, fault) {
+        CaseEvaluation::Satisfied
+    } else {
+        CaseEvaluation::Refuted
     }
 }
 
@@ -1723,8 +1844,19 @@ fn acceptance_probe(seed: u64, tys: &[Ty], admit: Admit) -> Result<(), String> {
     acceptance_verdict(admitted, ACCEPT_PROBE)
 }
 
-/// L2 property suite over relation-biased generators.
-pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+// D202b ordinary-profile negative controls use this same property campaign
+// with a typed result from each predicate invocation. The public runner above
+// remains the compatibility path for every other profile.
+fn property_core<Evaluate>(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    evaluate: Evaluate,
+    fault: Fault,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation + std::panic::RefUnwindSafe,
+{
     let seed = SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64();
     let options = PbtOptions {
         num_tests: PROPERTY_CASES as usize,
@@ -1735,6 +1867,7 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
     let cases = Cell::new(0u64);
     let discarded = Cell::new(0u64);
     let equal = Cell::new(0u64);
+    let origin = FirstFailureOrigin::default();
     let rescue = tys.iter().all(|t| exact_support(*t)) && within_budget(tys);
     let pool: std::cell::RefCell<Option<Vec<Vec<V>>>> = std::cell::RefCell::new(None);
     let probed = Cell::new(false);
@@ -1758,8 +1891,6 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
             let mut slot = pool.borrow_mut();
             let set = slot.get_or_insert_with(|| {
                 let set = admissible_set(tys, admit);
-                // Rescued cases repeat members of a small set: say how small, so
-                // the case count is not read as that many distinct cases.
                 eprintln!(
                     "# property {tag}: rescued by enumeration, {} distinct admissible case(s)",
                     set.len()
@@ -1781,7 +1912,7 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
         seed,
         &options,
         gen,
-        move |env: &Vec<V>| holds(env, fault),
+        |env: &Vec<V>| origin.observe(evaluate(env, fault)),
         |c: Vec<V>, p: &dyn Fn(&Vec<V>) -> bool| shrink_comp(tys, c, p),
     );
     let stats = Stats {
@@ -1790,7 +1921,30 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
         equal: equal.get(),
         ..Stats::default()
     };
+    let detection = match &verdict {
+        Verdict::Pass => MemberDetection::NoDetection,
+        Verdict::Fail { .. } => origin.after_failure(),
+    };
+    (verdict, stats, detection)
+}
+pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+    let (verdict, stats, _) = property_core(tag, tys, admit, |env, fault| {
+        if holds(env, fault) { CaseEvaluation::Satisfied } else { CaseEvaluation::Refuted }
+    }, fault);
     (verdict, stats)
+}
+
+fn property_member<Evaluate>(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    evaluate: Evaluate,
+    fault: Fault,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation + std::panic::RefUnwindSafe,
+{
+    property_core(tag, tys, admit, evaluate, fault)
 }
 
 fn cover(cov: &mut CoverageBitmap, env: &[V]) {
@@ -1822,15 +1976,21 @@ fn cover(cov: &mut CoverageBitmap, env: &[V]) {
     }
 }
 
-/// Coverage-guided fuzz campaign; the claim body is the oracle.
-pub fn fuzz_claim(
+// D202b ordinary-profile fuzz controls preserve the existing campaign and
+// minimizer calls while retaining only the first original crash's typed
+// source. Probe callbacks remain observable to the public counters, but cannot
+// replace the campaign's first failure origin.
+fn fuzz_claim_core<Evaluate>(
     tag: &str,
     tys: &[Ty],
     admit: Admit,
-    holds: Holds,
+    evaluate: Evaluate,
     fault: Fault,
     iterations: u64,
-) -> (Verdict, Stats) {
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation,
+{
     let opts = FuzzOptions {
         max_iterations: iterations as usize,
         seed: SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64(),
@@ -1845,6 +2005,7 @@ pub fn fuzz_claim(
         })
         .collect();
     let admitted = Cell::new(0u64);
+    let first_origin = FirstFailureOrigin::default();
     let report = fuzz::fuzz_target(&corpus, &opts, |input, cov| {
         let env = decode(input, tys);
         cover(cov, &env);
@@ -1853,16 +2014,30 @@ pub fn fuzz_claim(
             return FuzzOutcome::Pass;
         }
         admitted.set(admitted.get() + 1);
-        match catch_unwind(AssertUnwindSafe(|| holds(&env, fault))) {
-            Ok(true) => FuzzOutcome::Pass,
-            Ok(false) => FuzzOutcome::Crash {
-                kind: "claim-violated".into(),
-                frames: vec![tag.to_string()],
-            },
-            Err(_) => FuzzOutcome::Crash {
-                kind: "panic".into(),
-                frames: vec![tag.to_string()],
-            },
+        let result = catch_unwind(AssertUnwindSafe(|| evaluate(&env, fault)));
+        match result {
+            Ok(CaseEvaluation::Satisfied | CaseEvaluation::Skipped) => FuzzOutcome::Pass,
+            Ok(CaseEvaluation::Refuted) => {
+                first_origin.record_crash(MemberDetection::Detected);
+                FuzzOutcome::Crash {
+                    kind: "claim-violated".into(),
+                    frames: vec![tag.to_string()],
+                }
+            }
+            Ok(CaseEvaluation::Unavailable) => {
+                first_origin.record_crash(MemberDetection::Inconclusive);
+                FuzzOutcome::Crash {
+                    kind: "claim-violated".into(),
+                    frames: vec![tag.to_string()],
+                }
+            }
+            Err(_) => {
+                first_origin.record_crash(MemberDetection::Inconclusive);
+                FuzzOutcome::Crash {
+                    kind: "panic".into(),
+                    frames: vec![tag.to_string()],
+                }
+            }
         }
     });
     let stats = Stats {
@@ -1874,12 +2049,45 @@ pub fn fuzz_claim(
         return (
             Verdict::fail(FID_FUZZ_CRASH, format!("fuzz campaign found {} ({} hits)", c.kind, c.hits)),
             stats,
+            first_origin.after_failure(),
         );
     }
     if stats.admitted == 0 {
-        return (Verdict::fail("corpus-mismatch", "fuzz campaign admitted no input"), stats);
+        return (
+            Verdict::fail("corpus-mismatch", "fuzz campaign admitted no input"),
+            stats,
+            MemberDetection::Inconclusive,
+        );
     }
-    (Verdict::Pass, stats)
+    (Verdict::Pass, stats, MemberDetection::NoDetection)
+}
+
+pub fn fuzz_claim(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    holds: Holds,
+    fault: Fault,
+    iterations: u64,
+) -> (Verdict, Stats) {
+    let (verdict, stats, _) = fuzz_claim_core(tag, tys, admit, |env, fault| {
+        if holds(env, fault) { CaseEvaluation::Satisfied } else { CaseEvaluation::Refuted }
+    }, fault, iterations);
+    (verdict, stats)
+}
+
+fn fuzz_claim_member<Evaluate>(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    evaluate: Evaluate,
+    fault: Fault,
+    iterations: u64,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation,
+{
+    fuzz_claim_core(tag, tys, admit, evaluate, fault, iterations)
 }
 
 // ----- manifest recording ---------------------------------------------------
@@ -1936,6 +2144,12 @@ fn is_detected(v: &Verdict) -> bool {
         }
         Verdict::Pass => false,
     }
+}
+
+/// A fuzz negative-control member with no admitted inputs did not evaluate
+/// its claim and cannot attribute a caught fault (VER04h 6.1, D202a).
+fn is_detected_fuzz(result: &(Verdict, Stats)) -> bool {
+    result.1.admitted > 0 && is_detected(&result.0)
 }
 
 fn seed_of(tag: &str) -> u64 {
@@ -2153,158 +2367,902 @@ fn model_cycle_expect(b_l: V) -> V {
 }
 
 #[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_chain_0(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_chain_0(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_chain_0("chain_bytes", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_chain_bytes(&[], &[V::Int(0i128)], fault)) == V::Bytes(vec![0x00, 0x00]))
+    }
+}
+
+#[allow(unused_variables)]
 pub fn example_chain_0(fault: Fault) -> bool {
-    V::Bool(op_chain_bytes(&[], &[V::Int(0i128)], fault) == V::Bytes(vec![0x00, 0x00])).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_chain_0(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_chain_1(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_chain_1(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_chain_1("chain_bytes", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_chain_bytes(&[], &[V::Int(1i128)], fault)) == V::Bytes(vec![0x01, 0x00, 0x00, 0x00]))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_chain_1(fault: Fault) -> bool {
-    V::Bool(op_chain_bytes(&[], &[V::Int(1i128)], fault) == V::Bytes(vec![0x01, 0x00, 0x00, 0x00])).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_chain_1(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_chain_2(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_chain_2(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_chain_2("chain_bytes", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_chain_bytes(&[], &[V::Int(2i128)], fault)) == V::Bytes(vec![0x02, 0x00, 0x01, 0x00, 0x00, 0x00]))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_chain_2(fault: Fault) -> bool {
-    V::Bool(op_chain_bytes(&[], &[V::Int(2i128)], fault) == V::Bytes(vec![0x02, 0x00, 0x01, 0x00, 0x00, 0x00])).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_chain_2(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_chain_3(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_chain_3(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_chain_3("chain_bytes", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_chain_bytes(&[], &[V::Int(3i128)], fault)) == V::Bytes(vec![0x03, 0x00, 0x02, 0x00, 0x01, 0x00, 0x00, 0x00]))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_chain_3(fault: Fault) -> bool {
-    V::Bool(op_chain_bytes(&[], &[V::Int(3i128)], fault) == V::Bytes(vec![0x03, 0x00, 0x02, 0x00, 0x01, 0x00, 0x00, 0x00])).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_chain_3(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_chain_32(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_chain_32(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_chain_32("chain_bytes", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_chain_bytes(&[], &[V::Int(32i128)], fault)) == V::Bytes(vec![0x20, 0x00, 0x1f, 0x00, 0x1e, 0x00, 0x1d, 0x00, 0x1c, 0x00, 0x1b, 0x00, 0x1a, 0x00, 0x19, 0x00, 0x18, 0x00, 0x17, 0x00, 0x16, 0x00, 0x15, 0x00, 0x14, 0x00, 0x13, 0x00, 0x12, 0x00, 0x11, 0x00, 0x10, 0x00, 0x0f, 0x00, 0x0e, 0x00, 0x0d, 0x00, 0x0c, 0x00, 0x0b, 0x00, 0x0a, 0x00, 0x09, 0x00, 0x08, 0x00, 0x07, 0x00, 0x06, 0x00, 0x05, 0x00, 0x04, 0x00, 0x03, 0x00, 0x02, 0x00, 0x01, 0x00, 0x00, 0x00]))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_chain_32(fault: Fault) -> bool {
-    V::Bool(op_chain_bytes(&[], &[V::Int(32i128)], fault) == V::Bytes(vec![0x20, 0x00, 0x1f, 0x00, 0x1e, 0x00, 0x1d, 0x00, 0x1c, 0x00, 0x1b, 0x00, 0x1a, 0x00, 0x19, 0x00, 0x18, 0x00, 0x17, 0x00, 0x16, 0x00, 0x15, 0x00, 0x14, 0x00, 0x13, 0x00, 0x12, 0x00, 0x11, 0x00, 0x10, 0x00, 0x0f, 0x00, 0x0e, 0x00, 0x0d, 0x00, 0x0c, 0x00, 0x0b, 0x00, 0x0a, 0x00, 0x09, 0x00, 0x08, 0x00, 0x07, 0x00, 0x06, 0x00, 0x05, 0x00, 0x04, 0x00, 0x03, 0x00, 0x02, 0x00, 0x01, 0x00, 0x00, 0x00])).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_chain_32(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_chain_33_err(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_chain_33_err(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_chain_33_err("chain_markers", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_chain_markers(&[], &[V::Int(33i128)], fault)) == V::err_of(V::Name("DEPTH_EXCEEDED".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_chain_33_err(fault: Fault) -> bool {
-    V::Bool(op_chain_markers(&[], &[V::Int(33i128)], fault) == V::err_of(V::Name("DEPTH_EXCEEDED".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_chain_33_err(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_star_0(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_star_0(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_star_0("star_bytes", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_star_bytes(&[], &[V::Int(0i128)], fault)) == V::Bytes(vec![0x00, 0x00]))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_star_0(fault: Fault) -> bool {
-    V::Bool(op_star_bytes(&[], &[V::Int(0i128)], fault) == V::Bytes(vec![0x00, 0x00])).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_star_0(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_star_1(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_star_1(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_star_1("star_bytes", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_star_bytes(&[], &[V::Int(1i128)], fault)) == V::Bytes(vec![0x01, 0x00, 0x00, 0x00]))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_star_1(fault: Fault) -> bool {
-    V::Bool(op_star_bytes(&[], &[V::Int(1i128)], fault) == V::Bytes(vec![0x01, 0x00, 0x00, 0x00])).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_star_1(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_star_2(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_star_2(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_star_2("star_bytes", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_star_bytes(&[], &[V::Int(2i128)], fault)) == V::Bytes(vec![0x01, 0x00, 0x02, 0x00, 0x00, 0x00]))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_star_2(fault: Fault) -> bool {
-    V::Bool(op_star_bytes(&[], &[V::Int(2i128)], fault) == V::Bytes(vec![0x01, 0x00, 0x02, 0x00, 0x00, 0x00])).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_star_2(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_star_3(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_star_3(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_star_3("star_bytes", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_star_bytes(&[], &[V::Int(3i128)], fault)) == V::Bytes(vec![0x01, 0x00, 0x02, 0x00, 0x03, 0x00, 0x00, 0x00]))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_star_3(fault: Fault) -> bool {
-    V::Bool(op_star_bytes(&[], &[V::Int(3i128)], fault) == V::Bytes(vec![0x01, 0x00, 0x02, 0x00, 0x03, 0x00, 0x00, 0x00])).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_star_3(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_star_100(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_star_100(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_star_100("star_bytes", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_star_bytes(&[], &[V::Int(100i128)], fault)) == V::Bytes(vec![0x01, 0x00, 0x02, 0x00, 0x03, 0x00, 0x04, 0x00, 0x05, 0x00, 0x06, 0x00, 0x07, 0x00, 0x08, 0x00, 0x09, 0x00, 0x0a, 0x00, 0x0b, 0x00, 0x0c, 0x00, 0x0d, 0x00, 0x0e, 0x00, 0x0f, 0x00, 0x10, 0x00, 0x11, 0x00, 0x12, 0x00, 0x13, 0x00, 0x14, 0x00, 0x15, 0x00, 0x16, 0x00, 0x17, 0x00, 0x18, 0x00, 0x19, 0x00, 0x1a, 0x00, 0x1b, 0x00, 0x1c, 0x00, 0x1d, 0x00, 0x1e, 0x00, 0x1f, 0x00, 0x20, 0x00, 0x21, 0x00, 0x22, 0x00, 0x23, 0x00, 0x24, 0x00, 0x25, 0x00, 0x26, 0x00, 0x27, 0x00, 0x28, 0x00, 0x29, 0x00, 0x2a, 0x00, 0x2b, 0x00, 0x2c, 0x00, 0x2d, 0x00, 0x2e, 0x00, 0x2f, 0x00, 0x30, 0x00, 0x31, 0x00, 0x32, 0x00, 0x33, 0x00, 0x34, 0x00, 0x35, 0x00, 0x36, 0x00, 0x37, 0x00, 0x38, 0x00, 0x39, 0x00, 0x3a, 0x00, 0x3b, 0x00, 0x3c, 0x00, 0x3d, 0x00, 0x3e, 0x00, 0x3f, 0x00, 0x40, 0x00, 0x41, 0x00, 0x42, 0x00, 0x43, 0x00, 0x44, 0x00, 0x45, 0x00, 0x46, 0x00, 0x47, 0x00, 0x48, 0x00, 0x49, 0x00, 0x4a, 0x00, 0x4b, 0x00, 0x4c, 0x00, 0x4d, 0x00, 0x4e, 0x00, 0x4f, 0x00, 0x50, 0x00, 0x51, 0x00, 0x52, 0x00, 0x53, 0x00, 0x54, 0x00, 0x55, 0x00, 0x56, 0x00, 0x57, 0x00, 0x58, 0x00, 0x59, 0x00, 0x5a, 0x00, 0x5b, 0x00, 0x5c, 0x00, 0x5d, 0x00, 0x5e, 0x00, 0x5f, 0x00, 0x60, 0x00, 0x61, 0x00, 0x62, 0x00, 0x63, 0x00, 0x64, 0x00, 0x00, 0x00]))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_star_100(fault: Fault) -> bool {
-    V::Bool(op_star_bytes(&[], &[V::Int(100i128)], fault) == V::Bytes(vec![0x01, 0x00, 0x02, 0x00, 0x03, 0x00, 0x04, 0x00, 0x05, 0x00, 0x06, 0x00, 0x07, 0x00, 0x08, 0x00, 0x09, 0x00, 0x0a, 0x00, 0x0b, 0x00, 0x0c, 0x00, 0x0d, 0x00, 0x0e, 0x00, 0x0f, 0x00, 0x10, 0x00, 0x11, 0x00, 0x12, 0x00, 0x13, 0x00, 0x14, 0x00, 0x15, 0x00, 0x16, 0x00, 0x17, 0x00, 0x18, 0x00, 0x19, 0x00, 0x1a, 0x00, 0x1b, 0x00, 0x1c, 0x00, 0x1d, 0x00, 0x1e, 0x00, 0x1f, 0x00, 0x20, 0x00, 0x21, 0x00, 0x22, 0x00, 0x23, 0x00, 0x24, 0x00, 0x25, 0x00, 0x26, 0x00, 0x27, 0x00, 0x28, 0x00, 0x29, 0x00, 0x2a, 0x00, 0x2b, 0x00, 0x2c, 0x00, 0x2d, 0x00, 0x2e, 0x00, 0x2f, 0x00, 0x30, 0x00, 0x31, 0x00, 0x32, 0x00, 0x33, 0x00, 0x34, 0x00, 0x35, 0x00, 0x36, 0x00, 0x37, 0x00, 0x38, 0x00, 0x39, 0x00, 0x3a, 0x00, 0x3b, 0x00, 0x3c, 0x00, 0x3d, 0x00, 0x3e, 0x00, 0x3f, 0x00, 0x40, 0x00, 0x41, 0x00, 0x42, 0x00, 0x43, 0x00, 0x44, 0x00, 0x45, 0x00, 0x46, 0x00, 0x47, 0x00, 0x48, 0x00, 0x49, 0x00, 0x4a, 0x00, 0x4b, 0x00, 0x4c, 0x00, 0x4d, 0x00, 0x4e, 0x00, 0x4f, 0x00, 0x50, 0x00, 0x51, 0x00, 0x52, 0x00, 0x53, 0x00, 0x54, 0x00, 0x55, 0x00, 0x56, 0x00, 0x57, 0x00, 0x58, 0x00, 0x59, 0x00, 0x5a, 0x00, 0x5b, 0x00, 0x5c, 0x00, 0x5d, 0x00, 0x5e, 0x00, 0x5f, 0x00, 0x60, 0x00, 0x61, 0x00, 0x62, 0x00, 0x63, 0x00, 0x64, 0x00, 0x00, 0x00])).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_star_100(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_star_200(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_star_200(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_star_200("star_bytes", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_star_bytes(&[], &[V::Int(200i128)], fault)) == V::Bytes(vec![0x01, 0x00, 0x02, 0x00, 0x03, 0x00, 0x04, 0x00, 0x05, 0x00, 0x06, 0x00, 0x07, 0x00, 0x08, 0x00, 0x09, 0x00, 0x0a, 0x00, 0x0b, 0x00, 0x0c, 0x00, 0x0d, 0x00, 0x0e, 0x00, 0x0f, 0x00, 0x10, 0x00, 0x11, 0x00, 0x12, 0x00, 0x13, 0x00, 0x14, 0x00, 0x15, 0x00, 0x16, 0x00, 0x17, 0x00, 0x18, 0x00, 0x19, 0x00, 0x1a, 0x00, 0x1b, 0x00, 0x1c, 0x00, 0x1d, 0x00, 0x1e, 0x00, 0x1f, 0x00, 0x20, 0x00, 0x21, 0x00, 0x22, 0x00, 0x23, 0x00, 0x24, 0x00, 0x25, 0x00, 0x26, 0x00, 0x27, 0x00, 0x28, 0x00, 0x29, 0x00, 0x2a, 0x00, 0x2b, 0x00, 0x2c, 0x00, 0x2d, 0x00, 0x2e, 0x00, 0x2f, 0x00, 0x30, 0x00, 0x31, 0x00, 0x32, 0x00, 0x33, 0x00, 0x34, 0x00, 0x35, 0x00, 0x36, 0x00, 0x37, 0x00, 0x38, 0x00, 0x39, 0x00, 0x3a, 0x00, 0x3b, 0x00, 0x3c, 0x00, 0x3d, 0x00, 0x3e, 0x00, 0x3f, 0x00, 0x40, 0x00, 0x41, 0x00, 0x42, 0x00, 0x43, 0x00, 0x44, 0x00, 0x45, 0x00, 0x46, 0x00, 0x47, 0x00, 0x48, 0x00, 0x49, 0x00, 0x4a, 0x00, 0x4b, 0x00, 0x4c, 0x00, 0x4d, 0x00, 0x4e, 0x00, 0x4f, 0x00, 0x50, 0x00, 0x51, 0x00, 0x52, 0x00, 0x53, 0x00, 0x54, 0x00, 0x55, 0x00, 0x56, 0x00, 0x57, 0x00, 0x58, 0x00, 0x59, 0x00, 0x5a, 0x00, 0x5b, 0x00, 0x5c, 0x00, 0x5d, 0x00, 0x5e, 0x00, 0x5f, 0x00, 0x60, 0x00, 0x61, 0x00, 0x62, 0x00, 0x63, 0x00, 0x64, 0x00, 0x65, 0x00, 0x66, 0x00, 0x67, 0x00, 0x68, 0x00, 0x69, 0x00, 0x6a, 0x00, 0x6b, 0x00, 0x6c, 0x00, 0x6d, 0x00, 0x6e, 0x00, 0x6f, 0x00, 0x70, 0x00, 0x71, 0x00, 0x72, 0x00, 0x73, 0x00, 0x74, 0x00, 0x75, 0x00, 0x76, 0x00, 0x77, 0x00, 0x78, 0x00, 0x79, 0x00, 0x7a, 0x00, 0x7b, 0x00, 0x7c, 0x00, 0x7d, 0x00, 0x7e, 0x00, 0x7f, 0x00, 0x80, 0x00, 0x81, 0x00, 0x82, 0x00, 0x83, 0x00, 0x84, 0x00, 0x85, 0x00, 0x86, 0x00, 0x87, 0x00, 0x88, 0x00, 0x89, 0x00, 0x8a, 0x00, 0x8b, 0x00, 0x8c, 0x00, 0x8d, 0x00, 0x8e, 0x00, 0x8f, 0x00, 0x90, 0x00, 0x91, 0x00, 0x92, 0x00, 0x93, 0x00, 0x94, 0x00, 0x95, 0x00, 0x96, 0x00, 0x97, 0x00, 0x98, 0x00, 0x99, 0x00, 0x9a, 0x00, 0x9b, 0x00, 0x9c, 0x00, 0x9d, 0x00, 0x9e, 0x00, 0x9f, 0x00, 0xa0, 0x00, 0xa1, 0x00, 0xa2, 0x00, 0xa3, 0x00, 0xa4, 0x00, 0xa5, 0x00, 0xa6, 0x00, 0xa7, 0x00, 0xa8, 0x00, 0xa9, 0x00, 0xaa, 0x00, 0xab, 0x00, 0xac, 0x00, 0xad, 0x00, 0xae, 0x00, 0xaf, 0x00, 0xb0, 0x00, 0xb1, 0x00, 0xb2, 0x00, 0xb3, 0x00, 0xb4, 0x00, 0xb5, 0x00, 0xb6, 0x00, 0xb7, 0x00, 0xb8, 0x00, 0xb9, 0x00, 0xba, 0x00, 0xbb, 0x00, 0xbc, 0x00, 0xbd, 0x00, 0xbe, 0x00, 0xbf, 0x00, 0xc0, 0x00, 0xc1, 0x00, 0xc2, 0x00, 0xc3, 0x00, 0xc4, 0x00, 0xc5, 0x00, 0xc6, 0x00, 0xc7, 0x00, 0xc8, 0x00, 0x00, 0x00]))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_star_200(fault: Fault) -> bool {
-    V::Bool(op_star_bytes(&[], &[V::Int(200i128)], fault) == V::Bytes(vec![0x01, 0x00, 0x02, 0x00, 0x03, 0x00, 0x04, 0x00, 0x05, 0x00, 0x06, 0x00, 0x07, 0x00, 0x08, 0x00, 0x09, 0x00, 0x0a, 0x00, 0x0b, 0x00, 0x0c, 0x00, 0x0d, 0x00, 0x0e, 0x00, 0x0f, 0x00, 0x10, 0x00, 0x11, 0x00, 0x12, 0x00, 0x13, 0x00, 0x14, 0x00, 0x15, 0x00, 0x16, 0x00, 0x17, 0x00, 0x18, 0x00, 0x19, 0x00, 0x1a, 0x00, 0x1b, 0x00, 0x1c, 0x00, 0x1d, 0x00, 0x1e, 0x00, 0x1f, 0x00, 0x20, 0x00, 0x21, 0x00, 0x22, 0x00, 0x23, 0x00, 0x24, 0x00, 0x25, 0x00, 0x26, 0x00, 0x27, 0x00, 0x28, 0x00, 0x29, 0x00, 0x2a, 0x00, 0x2b, 0x00, 0x2c, 0x00, 0x2d, 0x00, 0x2e, 0x00, 0x2f, 0x00, 0x30, 0x00, 0x31, 0x00, 0x32, 0x00, 0x33, 0x00, 0x34, 0x00, 0x35, 0x00, 0x36, 0x00, 0x37, 0x00, 0x38, 0x00, 0x39, 0x00, 0x3a, 0x00, 0x3b, 0x00, 0x3c, 0x00, 0x3d, 0x00, 0x3e, 0x00, 0x3f, 0x00, 0x40, 0x00, 0x41, 0x00, 0x42, 0x00, 0x43, 0x00, 0x44, 0x00, 0x45, 0x00, 0x46, 0x00, 0x47, 0x00, 0x48, 0x00, 0x49, 0x00, 0x4a, 0x00, 0x4b, 0x00, 0x4c, 0x00, 0x4d, 0x00, 0x4e, 0x00, 0x4f, 0x00, 0x50, 0x00, 0x51, 0x00, 0x52, 0x00, 0x53, 0x00, 0x54, 0x00, 0x55, 0x00, 0x56, 0x00, 0x57, 0x00, 0x58, 0x00, 0x59, 0x00, 0x5a, 0x00, 0x5b, 0x00, 0x5c, 0x00, 0x5d, 0x00, 0x5e, 0x00, 0x5f, 0x00, 0x60, 0x00, 0x61, 0x00, 0x62, 0x00, 0x63, 0x00, 0x64, 0x00, 0x65, 0x00, 0x66, 0x00, 0x67, 0x00, 0x68, 0x00, 0x69, 0x00, 0x6a, 0x00, 0x6b, 0x00, 0x6c, 0x00, 0x6d, 0x00, 0x6e, 0x00, 0x6f, 0x00, 0x70, 0x00, 0x71, 0x00, 0x72, 0x00, 0x73, 0x00, 0x74, 0x00, 0x75, 0x00, 0x76, 0x00, 0x77, 0x00, 0x78, 0x00, 0x79, 0x00, 0x7a, 0x00, 0x7b, 0x00, 0x7c, 0x00, 0x7d, 0x00, 0x7e, 0x00, 0x7f, 0x00, 0x80, 0x00, 0x81, 0x00, 0x82, 0x00, 0x83, 0x00, 0x84, 0x00, 0x85, 0x00, 0x86, 0x00, 0x87, 0x00, 0x88, 0x00, 0x89, 0x00, 0x8a, 0x00, 0x8b, 0x00, 0x8c, 0x00, 0x8d, 0x00, 0x8e, 0x00, 0x8f, 0x00, 0x90, 0x00, 0x91, 0x00, 0x92, 0x00, 0x93, 0x00, 0x94, 0x00, 0x95, 0x00, 0x96, 0x00, 0x97, 0x00, 0x98, 0x00, 0x99, 0x00, 0x9a, 0x00, 0x9b, 0x00, 0x9c, 0x00, 0x9d, 0x00, 0x9e, 0x00, 0x9f, 0x00, 0xa0, 0x00, 0xa1, 0x00, 0xa2, 0x00, 0xa3, 0x00, 0xa4, 0x00, 0xa5, 0x00, 0xa6, 0x00, 0xa7, 0x00, 0xa8, 0x00, 0xa9, 0x00, 0xaa, 0x00, 0xab, 0x00, 0xac, 0x00, 0xad, 0x00, 0xae, 0x00, 0xaf, 0x00, 0xb0, 0x00, 0xb1, 0x00, 0xb2, 0x00, 0xb3, 0x00, 0xb4, 0x00, 0xb5, 0x00, 0xb6, 0x00, 0xb7, 0x00, 0xb8, 0x00, 0xb9, 0x00, 0xba, 0x00, 0xbb, 0x00, 0xbc, 0x00, 0xbd, 0x00, 0xbe, 0x00, 0xbf, 0x00, 0xc0, 0x00, 0xc1, 0x00, 0xc2, 0x00, 0xc3, 0x00, 0xc4, 0x00, 0xc5, 0x00, 0xc6, 0x00, 0xc7, 0x00, 0xc8, 0x00, 0x00, 0x00])).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_star_200(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_star_255(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_star_255(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_star_255("star_bytes", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_star_bytes(&[], &[V::Int(255i128)], fault)) == V::Bytes(vec![0x01, 0x00, 0x02, 0x00, 0x03, 0x00, 0x04, 0x00, 0x05, 0x00, 0x06, 0x00, 0x07, 0x00, 0x08, 0x00, 0x09, 0x00, 0x0a, 0x00, 0x0b, 0x00, 0x0c, 0x00, 0x0d, 0x00, 0x0e, 0x00, 0x0f, 0x00, 0x10, 0x00, 0x11, 0x00, 0x12, 0x00, 0x13, 0x00, 0x14, 0x00, 0x15, 0x00, 0x16, 0x00, 0x17, 0x00, 0x18, 0x00, 0x19, 0x00, 0x1a, 0x00, 0x1b, 0x00, 0x1c, 0x00, 0x1d, 0x00, 0x1e, 0x00, 0x1f, 0x00, 0x20, 0x00, 0x21, 0x00, 0x22, 0x00, 0x23, 0x00, 0x24, 0x00, 0x25, 0x00, 0x26, 0x00, 0x27, 0x00, 0x28, 0x00, 0x29, 0x00, 0x2a, 0x00, 0x2b, 0x00, 0x2c, 0x00, 0x2d, 0x00, 0x2e, 0x00, 0x2f, 0x00, 0x30, 0x00, 0x31, 0x00, 0x32, 0x00, 0x33, 0x00, 0x34, 0x00, 0x35, 0x00, 0x36, 0x00, 0x37, 0x00, 0x38, 0x00, 0x39, 0x00, 0x3a, 0x00, 0x3b, 0x00, 0x3c, 0x00, 0x3d, 0x00, 0x3e, 0x00, 0x3f, 0x00, 0x40, 0x00, 0x41, 0x00, 0x42, 0x00, 0x43, 0x00, 0x44, 0x00, 0x45, 0x00, 0x46, 0x00, 0x47, 0x00, 0x48, 0x00, 0x49, 0x00, 0x4a, 0x00, 0x4b, 0x00, 0x4c, 0x00, 0x4d, 0x00, 0x4e, 0x00, 0x4f, 0x00, 0x50, 0x00, 0x51, 0x00, 0x52, 0x00, 0x53, 0x00, 0x54, 0x00, 0x55, 0x00, 0x56, 0x00, 0x57, 0x00, 0x58, 0x00, 0x59, 0x00, 0x5a, 0x00, 0x5b, 0x00, 0x5c, 0x00, 0x5d, 0x00, 0x5e, 0x00, 0x5f, 0x00, 0x60, 0x00, 0x61, 0x00, 0x62, 0x00, 0x63, 0x00, 0x64, 0x00, 0x65, 0x00, 0x66, 0x00, 0x67, 0x00, 0x68, 0x00, 0x69, 0x00, 0x6a, 0x00, 0x6b, 0x00, 0x6c, 0x00, 0x6d, 0x00, 0x6e, 0x00, 0x6f, 0x00, 0x70, 0x00, 0x71, 0x00, 0x72, 0x00, 0x73, 0x00, 0x74, 0x00, 0x75, 0x00, 0x76, 0x00, 0x77, 0x00, 0x78, 0x00, 0x79, 0x00, 0x7a, 0x00, 0x7b, 0x00, 0x7c, 0x00, 0x7d, 0x00, 0x7e, 0x00, 0x7f, 0x00, 0x80, 0x00, 0x81, 0x00, 0x82, 0x00, 0x83, 0x00, 0x84, 0x00, 0x85, 0x00, 0x86, 0x00, 0x87, 0x00, 0x88, 0x00, 0x89, 0x00, 0x8a, 0x00, 0x8b, 0x00, 0x8c, 0x00, 0x8d, 0x00, 0x8e, 0x00, 0x8f, 0x00, 0x90, 0x00, 0x91, 0x00, 0x92, 0x00, 0x93, 0x00, 0x94, 0x00, 0x95, 0x00, 0x96, 0x00, 0x97, 0x00, 0x98, 0x00, 0x99, 0x00, 0x9a, 0x00, 0x9b, 0x00, 0x9c, 0x00, 0x9d, 0x00, 0x9e, 0x00, 0x9f, 0x00, 0xa0, 0x00, 0xa1, 0x00, 0xa2, 0x00, 0xa3, 0x00, 0xa4, 0x00, 0xa5, 0x00, 0xa6, 0x00, 0xa7, 0x00, 0xa8, 0x00, 0xa9, 0x00, 0xaa, 0x00, 0xab, 0x00, 0xac, 0x00, 0xad, 0x00, 0xae, 0x00, 0xaf, 0x00, 0xb0, 0x00, 0xb1, 0x00, 0xb2, 0x00, 0xb3, 0x00, 0xb4, 0x00, 0xb5, 0x00, 0xb6, 0x00, 0xb7, 0x00, 0xb8, 0x00, 0xb9, 0x00, 0xba, 0x00, 0xbb, 0x00, 0xbc, 0x00, 0xbd, 0x00, 0xbe, 0x00, 0xbf, 0x00, 0xc0, 0x00, 0xc1, 0x00, 0xc2, 0x00, 0xc3, 0x00, 0xc4, 0x00, 0xc5, 0x00, 0xc6, 0x00, 0xc7, 0x00, 0xc8, 0x00, 0xc9, 0x00, 0xca, 0x00, 0xcb, 0x00, 0xcc, 0x00, 0xcd, 0x00, 0xce, 0x00, 0xcf, 0x00, 0xd0, 0x00, 0xd1, 0x00, 0xd2, 0x00, 0xd3, 0x00, 0xd4, 0x00, 0xd5, 0x00, 0xd6, 0x00, 0xd7, 0x00, 0xd8, 0x00, 0xd9, 0x00, 0xda, 0x00, 0xdb, 0x00, 0xdc, 0x00, 0xdd, 0x00, 0xde, 0x00, 0xdf, 0x00, 0xe0, 0x00, 0xe1, 0x00, 0xe2, 0x00, 0xe3, 0x00, 0xe4, 0x00, 0xe5, 0x00, 0xe6, 0x00, 0xe7, 0x00, 0xe8, 0x00, 0xe9, 0x00, 0xea, 0x00, 0xeb, 0x00, 0xec, 0x00, 0xed, 0x00, 0xee, 0x00, 0xef, 0x00, 0xf0, 0x00, 0xf1, 0x00, 0xf2, 0x00, 0xf3, 0x00, 0xf4, 0x00, 0xf5, 0x00, 0xf6, 0x00, 0xf7, 0x00, 0xf8, 0x00, 0xf9, 0x00, 0xfa, 0x00, 0xfb, 0x00, 0xfc, 0x00, 0xfd, 0x00, 0xfe, 0x00, 0xff, 0x00, 0x00, 0x00]))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_star_255(fault: Fault) -> bool {
-    V::Bool(op_star_bytes(&[], &[V::Int(255i128)], fault) == V::Bytes(vec![0x01, 0x00, 0x02, 0x00, 0x03, 0x00, 0x04, 0x00, 0x05, 0x00, 0x06, 0x00, 0x07, 0x00, 0x08, 0x00, 0x09, 0x00, 0x0a, 0x00, 0x0b, 0x00, 0x0c, 0x00, 0x0d, 0x00, 0x0e, 0x00, 0x0f, 0x00, 0x10, 0x00, 0x11, 0x00, 0x12, 0x00, 0x13, 0x00, 0x14, 0x00, 0x15, 0x00, 0x16, 0x00, 0x17, 0x00, 0x18, 0x00, 0x19, 0x00, 0x1a, 0x00, 0x1b, 0x00, 0x1c, 0x00, 0x1d, 0x00, 0x1e, 0x00, 0x1f, 0x00, 0x20, 0x00, 0x21, 0x00, 0x22, 0x00, 0x23, 0x00, 0x24, 0x00, 0x25, 0x00, 0x26, 0x00, 0x27, 0x00, 0x28, 0x00, 0x29, 0x00, 0x2a, 0x00, 0x2b, 0x00, 0x2c, 0x00, 0x2d, 0x00, 0x2e, 0x00, 0x2f, 0x00, 0x30, 0x00, 0x31, 0x00, 0x32, 0x00, 0x33, 0x00, 0x34, 0x00, 0x35, 0x00, 0x36, 0x00, 0x37, 0x00, 0x38, 0x00, 0x39, 0x00, 0x3a, 0x00, 0x3b, 0x00, 0x3c, 0x00, 0x3d, 0x00, 0x3e, 0x00, 0x3f, 0x00, 0x40, 0x00, 0x41, 0x00, 0x42, 0x00, 0x43, 0x00, 0x44, 0x00, 0x45, 0x00, 0x46, 0x00, 0x47, 0x00, 0x48, 0x00, 0x49, 0x00, 0x4a, 0x00, 0x4b, 0x00, 0x4c, 0x00, 0x4d, 0x00, 0x4e, 0x00, 0x4f, 0x00, 0x50, 0x00, 0x51, 0x00, 0x52, 0x00, 0x53, 0x00, 0x54, 0x00, 0x55, 0x00, 0x56, 0x00, 0x57, 0x00, 0x58, 0x00, 0x59, 0x00, 0x5a, 0x00, 0x5b, 0x00, 0x5c, 0x00, 0x5d, 0x00, 0x5e, 0x00, 0x5f, 0x00, 0x60, 0x00, 0x61, 0x00, 0x62, 0x00, 0x63, 0x00, 0x64, 0x00, 0x65, 0x00, 0x66, 0x00, 0x67, 0x00, 0x68, 0x00, 0x69, 0x00, 0x6a, 0x00, 0x6b, 0x00, 0x6c, 0x00, 0x6d, 0x00, 0x6e, 0x00, 0x6f, 0x00, 0x70, 0x00, 0x71, 0x00, 0x72, 0x00, 0x73, 0x00, 0x74, 0x00, 0x75, 0x00, 0x76, 0x00, 0x77, 0x00, 0x78, 0x00, 0x79, 0x00, 0x7a, 0x00, 0x7b, 0x00, 0x7c, 0x00, 0x7d, 0x00, 0x7e, 0x00, 0x7f, 0x00, 0x80, 0x00, 0x81, 0x00, 0x82, 0x00, 0x83, 0x00, 0x84, 0x00, 0x85, 0x00, 0x86, 0x00, 0x87, 0x00, 0x88, 0x00, 0x89, 0x00, 0x8a, 0x00, 0x8b, 0x00, 0x8c, 0x00, 0x8d, 0x00, 0x8e, 0x00, 0x8f, 0x00, 0x90, 0x00, 0x91, 0x00, 0x92, 0x00, 0x93, 0x00, 0x94, 0x00, 0x95, 0x00, 0x96, 0x00, 0x97, 0x00, 0x98, 0x00, 0x99, 0x00, 0x9a, 0x00, 0x9b, 0x00, 0x9c, 0x00, 0x9d, 0x00, 0x9e, 0x00, 0x9f, 0x00, 0xa0, 0x00, 0xa1, 0x00, 0xa2, 0x00, 0xa3, 0x00, 0xa4, 0x00, 0xa5, 0x00, 0xa6, 0x00, 0xa7, 0x00, 0xa8, 0x00, 0xa9, 0x00, 0xaa, 0x00, 0xab, 0x00, 0xac, 0x00, 0xad, 0x00, 0xae, 0x00, 0xaf, 0x00, 0xb0, 0x00, 0xb1, 0x00, 0xb2, 0x00, 0xb3, 0x00, 0xb4, 0x00, 0xb5, 0x00, 0xb6, 0x00, 0xb7, 0x00, 0xb8, 0x00, 0xb9, 0x00, 0xba, 0x00, 0xbb, 0x00, 0xbc, 0x00, 0xbd, 0x00, 0xbe, 0x00, 0xbf, 0x00, 0xc0, 0x00, 0xc1, 0x00, 0xc2, 0x00, 0xc3, 0x00, 0xc4, 0x00, 0xc5, 0x00, 0xc6, 0x00, 0xc7, 0x00, 0xc8, 0x00, 0xc9, 0x00, 0xca, 0x00, 0xcb, 0x00, 0xcc, 0x00, 0xcd, 0x00, 0xce, 0x00, 0xcf, 0x00, 0xd0, 0x00, 0xd1, 0x00, 0xd2, 0x00, 0xd3, 0x00, 0xd4, 0x00, 0xd5, 0x00, 0xd6, 0x00, 0xd7, 0x00, 0xd8, 0x00, 0xd9, 0x00, 0xda, 0x00, 0xdb, 0x00, 0xdc, 0x00, 0xdd, 0x00, 0xde, 0x00, 0xdf, 0x00, 0xe0, 0x00, 0xe1, 0x00, 0xe2, 0x00, 0xe3, 0x00, 0xe4, 0x00, 0xe5, 0x00, 0xe6, 0x00, 0xe7, 0x00, 0xe8, 0x00, 0xe9, 0x00, 0xea, 0x00, 0xeb, 0x00, 0xec, 0x00, 0xed, 0x00, 0xee, 0x00, 0xef, 0x00, 0xf0, 0x00, 0xf1, 0x00, 0xf2, 0x00, 0xf3, 0x00, 0xf4, 0x00, 0xf5, 0x00, 0xf6, 0x00, 0xf7, 0x00, 0xf8, 0x00, 0xf9, 0x00, 0xfa, 0x00, 0xfb, 0x00, 0xfc, 0x00, 0xfd, 0x00, 0xfe, 0x00, 0xff, 0x00, 0x00, 0x00])).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_star_255(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_star_markers_ok_3(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_star_markers_ok_3(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_star_markers_ok_3("star_markers", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_star_markers(&[], &[V::Int(3i128)], fault)) == V::Ok(Box::new(V::Bytes(vec![0x01, 0x00, 0x02, 0x00, 0x03, 0x00, 0x00, 0x00]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_star_markers_ok_3(fault: Fault) -> bool {
-    V::Bool(op_star_markers(&[], &[V::Int(3i128)], fault) == V::Ok(Box::new(V::Bytes(vec![0x01, 0x00, 0x02, 0x00, 0x03, 0x00, 0x00, 0x00])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_star_markers_ok_3(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_star_markers_ok_255(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_star_markers_ok_255(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_star_markers_ok_255("star_markers", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_star_markers(&[], &[V::Int(255i128)], fault)) == V::Ok(Box::new(V::Bytes(vec![0x01, 0x00, 0x02, 0x00, 0x03, 0x00, 0x04, 0x00, 0x05, 0x00, 0x06, 0x00, 0x07, 0x00, 0x08, 0x00, 0x09, 0x00, 0x0a, 0x00, 0x0b, 0x00, 0x0c, 0x00, 0x0d, 0x00, 0x0e, 0x00, 0x0f, 0x00, 0x10, 0x00, 0x11, 0x00, 0x12, 0x00, 0x13, 0x00, 0x14, 0x00, 0x15, 0x00, 0x16, 0x00, 0x17, 0x00, 0x18, 0x00, 0x19, 0x00, 0x1a, 0x00, 0x1b, 0x00, 0x1c, 0x00, 0x1d, 0x00, 0x1e, 0x00, 0x1f, 0x00, 0x20, 0x00, 0x21, 0x00, 0x22, 0x00, 0x23, 0x00, 0x24, 0x00, 0x25, 0x00, 0x26, 0x00, 0x27, 0x00, 0x28, 0x00, 0x29, 0x00, 0x2a, 0x00, 0x2b, 0x00, 0x2c, 0x00, 0x2d, 0x00, 0x2e, 0x00, 0x2f, 0x00, 0x30, 0x00, 0x31, 0x00, 0x32, 0x00, 0x33, 0x00, 0x34, 0x00, 0x35, 0x00, 0x36, 0x00, 0x37, 0x00, 0x38, 0x00, 0x39, 0x00, 0x3a, 0x00, 0x3b, 0x00, 0x3c, 0x00, 0x3d, 0x00, 0x3e, 0x00, 0x3f, 0x00, 0x40, 0x00, 0x41, 0x00, 0x42, 0x00, 0x43, 0x00, 0x44, 0x00, 0x45, 0x00, 0x46, 0x00, 0x47, 0x00, 0x48, 0x00, 0x49, 0x00, 0x4a, 0x00, 0x4b, 0x00, 0x4c, 0x00, 0x4d, 0x00, 0x4e, 0x00, 0x4f, 0x00, 0x50, 0x00, 0x51, 0x00, 0x52, 0x00, 0x53, 0x00, 0x54, 0x00, 0x55, 0x00, 0x56, 0x00, 0x57, 0x00, 0x58, 0x00, 0x59, 0x00, 0x5a, 0x00, 0x5b, 0x00, 0x5c, 0x00, 0x5d, 0x00, 0x5e, 0x00, 0x5f, 0x00, 0x60, 0x00, 0x61, 0x00, 0x62, 0x00, 0x63, 0x00, 0x64, 0x00, 0x65, 0x00, 0x66, 0x00, 0x67, 0x00, 0x68, 0x00, 0x69, 0x00, 0x6a, 0x00, 0x6b, 0x00, 0x6c, 0x00, 0x6d, 0x00, 0x6e, 0x00, 0x6f, 0x00, 0x70, 0x00, 0x71, 0x00, 0x72, 0x00, 0x73, 0x00, 0x74, 0x00, 0x75, 0x00, 0x76, 0x00, 0x77, 0x00, 0x78, 0x00, 0x79, 0x00, 0x7a, 0x00, 0x7b, 0x00, 0x7c, 0x00, 0x7d, 0x00, 0x7e, 0x00, 0x7f, 0x00, 0x80, 0x00, 0x81, 0x00, 0x82, 0x00, 0x83, 0x00, 0x84, 0x00, 0x85, 0x00, 0x86, 0x00, 0x87, 0x00, 0x88, 0x00, 0x89, 0x00, 0x8a, 0x00, 0x8b, 0x00, 0x8c, 0x00, 0x8d, 0x00, 0x8e, 0x00, 0x8f, 0x00, 0x90, 0x00, 0x91, 0x00, 0x92, 0x00, 0x93, 0x00, 0x94, 0x00, 0x95, 0x00, 0x96, 0x00, 0x97, 0x00, 0x98, 0x00, 0x99, 0x00, 0x9a, 0x00, 0x9b, 0x00, 0x9c, 0x00, 0x9d, 0x00, 0x9e, 0x00, 0x9f, 0x00, 0xa0, 0x00, 0xa1, 0x00, 0xa2, 0x00, 0xa3, 0x00, 0xa4, 0x00, 0xa5, 0x00, 0xa6, 0x00, 0xa7, 0x00, 0xa8, 0x00, 0xa9, 0x00, 0xaa, 0x00, 0xab, 0x00, 0xac, 0x00, 0xad, 0x00, 0xae, 0x00, 0xaf, 0x00, 0xb0, 0x00, 0xb1, 0x00, 0xb2, 0x00, 0xb3, 0x00, 0xb4, 0x00, 0xb5, 0x00, 0xb6, 0x00, 0xb7, 0x00, 0xb8, 0x00, 0xb9, 0x00, 0xba, 0x00, 0xbb, 0x00, 0xbc, 0x00, 0xbd, 0x00, 0xbe, 0x00, 0xbf, 0x00, 0xc0, 0x00, 0xc1, 0x00, 0xc2, 0x00, 0xc3, 0x00, 0xc4, 0x00, 0xc5, 0x00, 0xc6, 0x00, 0xc7, 0x00, 0xc8, 0x00, 0xc9, 0x00, 0xca, 0x00, 0xcb, 0x00, 0xcc, 0x00, 0xcd, 0x00, 0xce, 0x00, 0xcf, 0x00, 0xd0, 0x00, 0xd1, 0x00, 0xd2, 0x00, 0xd3, 0x00, 0xd4, 0x00, 0xd5, 0x00, 0xd6, 0x00, 0xd7, 0x00, 0xd8, 0x00, 0xd9, 0x00, 0xda, 0x00, 0xdb, 0x00, 0xdc, 0x00, 0xdd, 0x00, 0xde, 0x00, 0xdf, 0x00, 0xe0, 0x00, 0xe1, 0x00, 0xe2, 0x00, 0xe3, 0x00, 0xe4, 0x00, 0xe5, 0x00, 0xe6, 0x00, 0xe7, 0x00, 0xe8, 0x00, 0xe9, 0x00, 0xea, 0x00, 0xeb, 0x00, 0xec, 0x00, 0xed, 0x00, 0xee, 0x00, 0xef, 0x00, 0xf0, 0x00, 0xf1, 0x00, 0xf2, 0x00, 0xf3, 0x00, 0xf4, 0x00, 0xf5, 0x00, 0xf6, 0x00, 0xf7, 0x00, 0xf8, 0x00, 0xf9, 0x00, 0xfa, 0x00, 0xfb, 0x00, 0xfc, 0x00, 0xfd, 0x00, 0xfe, 0x00, 0xff, 0x00, 0x00, 0x00]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_star_markers_ok_255(fault: Fault) -> bool {
-    V::Bool(op_star_markers(&[], &[V::Int(255i128)], fault) == V::Ok(Box::new(V::Bytes(vec![0x01, 0x00, 0x02, 0x00, 0x03, 0x00, 0x04, 0x00, 0x05, 0x00, 0x06, 0x00, 0x07, 0x00, 0x08, 0x00, 0x09, 0x00, 0x0a, 0x00, 0x0b, 0x00, 0x0c, 0x00, 0x0d, 0x00, 0x0e, 0x00, 0x0f, 0x00, 0x10, 0x00, 0x11, 0x00, 0x12, 0x00, 0x13, 0x00, 0x14, 0x00, 0x15, 0x00, 0x16, 0x00, 0x17, 0x00, 0x18, 0x00, 0x19, 0x00, 0x1a, 0x00, 0x1b, 0x00, 0x1c, 0x00, 0x1d, 0x00, 0x1e, 0x00, 0x1f, 0x00, 0x20, 0x00, 0x21, 0x00, 0x22, 0x00, 0x23, 0x00, 0x24, 0x00, 0x25, 0x00, 0x26, 0x00, 0x27, 0x00, 0x28, 0x00, 0x29, 0x00, 0x2a, 0x00, 0x2b, 0x00, 0x2c, 0x00, 0x2d, 0x00, 0x2e, 0x00, 0x2f, 0x00, 0x30, 0x00, 0x31, 0x00, 0x32, 0x00, 0x33, 0x00, 0x34, 0x00, 0x35, 0x00, 0x36, 0x00, 0x37, 0x00, 0x38, 0x00, 0x39, 0x00, 0x3a, 0x00, 0x3b, 0x00, 0x3c, 0x00, 0x3d, 0x00, 0x3e, 0x00, 0x3f, 0x00, 0x40, 0x00, 0x41, 0x00, 0x42, 0x00, 0x43, 0x00, 0x44, 0x00, 0x45, 0x00, 0x46, 0x00, 0x47, 0x00, 0x48, 0x00, 0x49, 0x00, 0x4a, 0x00, 0x4b, 0x00, 0x4c, 0x00, 0x4d, 0x00, 0x4e, 0x00, 0x4f, 0x00, 0x50, 0x00, 0x51, 0x00, 0x52, 0x00, 0x53, 0x00, 0x54, 0x00, 0x55, 0x00, 0x56, 0x00, 0x57, 0x00, 0x58, 0x00, 0x59, 0x00, 0x5a, 0x00, 0x5b, 0x00, 0x5c, 0x00, 0x5d, 0x00, 0x5e, 0x00, 0x5f, 0x00, 0x60, 0x00, 0x61, 0x00, 0x62, 0x00, 0x63, 0x00, 0x64, 0x00, 0x65, 0x00, 0x66, 0x00, 0x67, 0x00, 0x68, 0x00, 0x69, 0x00, 0x6a, 0x00, 0x6b, 0x00, 0x6c, 0x00, 0x6d, 0x00, 0x6e, 0x00, 0x6f, 0x00, 0x70, 0x00, 0x71, 0x00, 0x72, 0x00, 0x73, 0x00, 0x74, 0x00, 0x75, 0x00, 0x76, 0x00, 0x77, 0x00, 0x78, 0x00, 0x79, 0x00, 0x7a, 0x00, 0x7b, 0x00, 0x7c, 0x00, 0x7d, 0x00, 0x7e, 0x00, 0x7f, 0x00, 0x80, 0x00, 0x81, 0x00, 0x82, 0x00, 0x83, 0x00, 0x84, 0x00, 0x85, 0x00, 0x86, 0x00, 0x87, 0x00, 0x88, 0x00, 0x89, 0x00, 0x8a, 0x00, 0x8b, 0x00, 0x8c, 0x00, 0x8d, 0x00, 0x8e, 0x00, 0x8f, 0x00, 0x90, 0x00, 0x91, 0x00, 0x92, 0x00, 0x93, 0x00, 0x94, 0x00, 0x95, 0x00, 0x96, 0x00, 0x97, 0x00, 0x98, 0x00, 0x99, 0x00, 0x9a, 0x00, 0x9b, 0x00, 0x9c, 0x00, 0x9d, 0x00, 0x9e, 0x00, 0x9f, 0x00, 0xa0, 0x00, 0xa1, 0x00, 0xa2, 0x00, 0xa3, 0x00, 0xa4, 0x00, 0xa5, 0x00, 0xa6, 0x00, 0xa7, 0x00, 0xa8, 0x00, 0xa9, 0x00, 0xaa, 0x00, 0xab, 0x00, 0xac, 0x00, 0xad, 0x00, 0xae, 0x00, 0xaf, 0x00, 0xb0, 0x00, 0xb1, 0x00, 0xb2, 0x00, 0xb3, 0x00, 0xb4, 0x00, 0xb5, 0x00, 0xb6, 0x00, 0xb7, 0x00, 0xb8, 0x00, 0xb9, 0x00, 0xba, 0x00, 0xbb, 0x00, 0xbc, 0x00, 0xbd, 0x00, 0xbe, 0x00, 0xbf, 0x00, 0xc0, 0x00, 0xc1, 0x00, 0xc2, 0x00, 0xc3, 0x00, 0xc4, 0x00, 0xc5, 0x00, 0xc6, 0x00, 0xc7, 0x00, 0xc8, 0x00, 0xc9, 0x00, 0xca, 0x00, 0xcb, 0x00, 0xcc, 0x00, 0xcd, 0x00, 0xce, 0x00, 0xcf, 0x00, 0xd0, 0x00, 0xd1, 0x00, 0xd2, 0x00, 0xd3, 0x00, 0xd4, 0x00, 0xd5, 0x00, 0xd6, 0x00, 0xd7, 0x00, 0xd8, 0x00, 0xd9, 0x00, 0xda, 0x00, 0xdb, 0x00, 0xdc, 0x00, 0xdd, 0x00, 0xde, 0x00, 0xdf, 0x00, 0xe0, 0x00, 0xe1, 0x00, 0xe2, 0x00, 0xe3, 0x00, 0xe4, 0x00, 0xe5, 0x00, 0xe6, 0x00, 0xe7, 0x00, 0xe8, 0x00, 0xe9, 0x00, 0xea, 0x00, 0xeb, 0x00, 0xec, 0x00, 0xed, 0x00, 0xee, 0x00, 0xef, 0x00, 0xf0, 0x00, 0xf1, 0x00, 0xf2, 0x00, 0xf3, 0x00, 0xf4, 0x00, 0xf5, 0x00, 0xf6, 0x00, 0xf7, 0x00, 0xf8, 0x00, 0xf9, 0x00, 0xfa, 0x00, 0xfb, 0x00, 0xfc, 0x00, 0xfd, 0x00, 0xfe, 0x00, 0xff, 0x00, 0x00, 0x00])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_star_markers_ok_255(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_star_256_err(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_star_256_err(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_star_256_err("star_markers", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_star_markers(&[], &[V::Int(256i128)], fault)) == V::err_of(V::Name("TOO_MANY_FILES".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_star_256_err(fault: Fault) -> bool {
-    V::Bool(op_star_markers(&[], &[V::Int(256i128)], fault) == V::err_of(V::Name("TOO_MANY_FILES".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_star_256_err(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_star_257_err(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_star_257_err(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_star_257_err("star_markers", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_star_markers(&[], &[V::Int(257i128)], fault)) == V::err_of(V::Name("TOO_MANY_FILES".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_star_257_err(fault: Fault) -> bool {
-    V::Bool(op_star_markers(&[], &[V::Int(257i128)], fault) == V::err_of(V::Name("TOO_MANY_FILES".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_star_257_err(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_star_300_err(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_star_300_err(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_star_300_err("star_markers", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_star_markers(&[], &[V::Int(300i128)], fault)) == V::err_of(V::Name("TOO_MANY_FILES".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_star_300_err(fault: Fault) -> bool {
-    V::Bool(op_star_markers(&[], &[V::Int(300i128)], fault) == V::err_of(V::Name("TOO_MANY_FILES".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_star_300_err(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_star_huge_err(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_star_huge_err(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_star_huge_err("star_markers", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_star_markers(&[], &[V::Int(100000i128)], fault)) == V::err_of(V::Name("TOO_MANY_FILES".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_star_huge_err(fault: Fault) -> bool {
-    V::Bool(op_star_markers(&[], &[V::Int(100000i128)], fault) == V::err_of(V::Name("TOO_MANY_FILES".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_star_huge_err(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_cycle_0(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_cycle_0(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_cycle_0("cycle_markers", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_cycle_markers(&[], &[V::Int(0i128)], fault)) == V::Ok(Box::new(V::Bytes(vec![0x00, 0x00]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_cycle_0(fault: Fault) -> bool {
-    V::Bool(op_cycle_markers(&[], &[V::Int(0i128)], fault) == V::Ok(Box::new(V::Bytes(vec![0x00, 0x00])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_cycle_0(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_cycle_1_err(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_cycle_1_err(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_cycle_1_err("cycle_markers", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_cycle_markers(&[], &[V::Int(1i128)], fault)) == V::err_of(V::Name("CYCLE".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_cycle_1_err(fault: Fault) -> bool {
-    V::Bool(op_cycle_markers(&[], &[V::Int(1i128)], fault) == V::err_of(V::Name("CYCLE".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_cycle_1_err(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_cycle_32_err(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_cycle_32_err(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_cycle_32_err("cycle_markers", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_cycle_markers(&[], &[V::Int(32i128)], fault)) == V::err_of(V::Name("CYCLE".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_cycle_32_err(fault: Fault) -> bool {
-    V::Bool(op_cycle_markers(&[], &[V::Int(32i128)], fault) == V::err_of(V::Name("CYCLE".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_cycle_32_err(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_cycle_33_err(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_cycle_33_err(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_cycle_33_err("cycle_markers", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_cycle_markers(&[], &[V::Int(33i128)], fault)) == V::err_of(V::Name("DEPTH_EXCEEDED".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_cycle_33_err(fault: Fault) -> bool {
-    V::Bool(op_cycle_markers(&[], &[V::Int(33i128)], fault) == V::err_of(V::Name("DEPTH_EXCEEDED".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_cycle_33_err(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_cycle_255_err(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_cycle_255_err(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_cycle_255_err("cycle_markers", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_cycle_markers(&[], &[V::Int(255i128)], fault)) == V::err_of(V::Name("DEPTH_EXCEEDED".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_cycle_255_err(fault: Fault) -> bool {
-    V::Bool(op_cycle_markers(&[], &[V::Int(255i128)], fault) == V::err_of(V::Name("DEPTH_EXCEEDED".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_cycle_255_err(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_cycle_256_err(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_cycle_256_err(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_cycle_256_err("cycle_markers", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_cycle_markers(&[], &[V::Int(256i128)], fault)) == V::err_of(V::Name("DEPTH_EXCEEDED".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_cycle_256_err(fault: Fault) -> bool {
-    V::Bool(op_cycle_markers(&[], &[V::Int(256i128)], fault) == V::err_of(V::Name("DEPTH_EXCEEDED".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_cycle_256_err(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_cycle_257_err(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_cycle_257_err(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_cycle_257_err("cycle_markers", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_cycle_markers(&[], &[V::Int(257i128)], fault)) == V::err_of(V::Name("DEPTH_EXCEEDED".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_cycle_257_err(fault: Fault) -> bool {
-    V::Bool(op_cycle_markers(&[], &[V::Int(257i128)], fault) == V::err_of(V::Name("DEPTH_EXCEEDED".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_cycle_257_err(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_cycle_300_err(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_cycle_300_err(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_cycle_300_err("cycle_markers", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_cycle_markers(&[], &[V::Int(300i128)], fault)) == V::err_of(V::Name("DEPTH_EXCEEDED".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_cycle_300_err(fault: Fault) -> bool {
-    V::Bool(op_cycle_markers(&[], &[V::Int(300i128)], fault) == V::err_of(V::Name("DEPTH_EXCEEDED".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_cycle_300_err(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_cycle_huge_err(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_cycle_huge_err(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_cycle_huge_err("cycle_markers", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_cycle_markers(&[], &[V::Int(100000i128)], fault)) == V::err_of(V::Name("DEPTH_EXCEEDED".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_cycle_huge_err(fault: Fault) -> bool {
-    V::Bool(op_cycle_markers(&[], &[V::Int(100000i128)], fault) == V::err_of(V::Name("DEPTH_EXCEEDED".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_cycle_huge_err(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_diamond_exact(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_diamond_exact(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_diamond_exact("diamond_bytes", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_diamond_bytes(&[], &[], fault)) == V::Bytes(vec![0x00, 0x00, 0x01, 0x00, 0x02, 0x00, 0x03, 0x00]))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_diamond_exact(fault: Fault) -> bool {
-    V::Bool(op_diamond_bytes(&[], &[], fault) == V::Bytes(vec![0x00, 0x00, 0x01, 0x00, 0x02, 0x00, 0x03, 0x00])).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_diamond_exact(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_missing_exact(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_missing_exact(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_missing_exact("missing_markers", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_missing_markers(&[], &[], fault)) == V::err_of(V::Name("RESOLVE_FAILED".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_missing_exact(fault: Fault) -> bool {
-    V::Bool(op_missing_markers(&[], &[], fault) == V::err_of(V::Name("RESOLVE_FAILED".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_missing_exact(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_garbage_exact(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_garbage_exact(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_garbage_exact("parse_markers", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_parse_markers(&[], &[], fault)) == V::err_of(V::Name("PARSE_FAILED".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_garbage_exact(fault: Fault) -> bool {
-    V::Bool(op_parse_markers(&[], &[], fault) == V::err_of(V::Name("PARSE_FAILED".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_garbage_exact(fault, ::std::option::Option::None, &completed).truthy()
 }
 
 const CLAIM_CHAIN_LENGTH_NAMES: &[&str] = &["d"];
@@ -2319,37 +3277,83 @@ fn claim_chain_length_admit(env: &[V]) -> bool {
     true && V::compare(&b_d.clone(), &V::Int(32i128), "<=").truthy()
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_chain_length_holds(env: &[V], fault: Fault) -> bool {
-    let b_d = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_chain_bytes(&[], &[b_d.clone()], fault).length() == V::arith(&V::arith(&b_d.clone(), &V::Int(1i128), '+'), &V::Int(2i128), '*')).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_chain_length(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_chain_length(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_chain_length(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_d = env[0].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_chain_length("chain_bytes", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_chain_bytes(&[], &[b_d.clone()], fault)).length() == V::arith(&V::arith(&b_d.clone(), &V::Int(1i128), '+'), &V::Int(2i128), '*')))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_chain_length_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_chain_length(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_chain_length_holds(env: &[V], fault: Fault) -> bool {
+    claim_chain_length_exh_case(env, fault).positive()
+}
+
+fn exh_chain_length_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_CHAIN_LENGTH_TYS, claim_chain_length_admit, claim_chain_length_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_CHAIN_LENGTH_TYS, claim_chain_length_admit, |env, case_fault| V::__warrant_d202_claim_eval_chain_length(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_chain_length(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_chain_length_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_chain_length_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/adj_lang/chain_length", CLAIM_CHAIN_LENGTH_TYS, claim_chain_length_admit, |env, case_fault| V::__warrant_d202_claim_eval_chain_length(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_chain_length(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/adj_lang/chain_length", CLAIM_CHAIN_LENGTH_TYS, claim_chain_length_admit, claim_chain_length_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_chain_length_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_chain_length(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_chain_length_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/adj_lang/chain_length", CLAIM_CHAIN_LENGTH_TYS, claim_chain_length_admit, claim_chain_length_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/adj_lang/chain_length", CLAIM_CHAIN_LENGTH_TYS, claim_chain_length_admit, |env, case_fault| V::__warrant_d202_claim_eval_chain_length(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_chain_length(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_chain_length_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2365,37 +3369,83 @@ fn claim_chain_first_marker_admit(env: &[V]) -> bool {
     true && V::compare(&b_d.clone(), &V::Int(32i128), "<=").truthy()
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_chain_first_marker_holds(env: &[V], fault: Fault) -> bool {
-    let b_d = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(V::seq_take(&op_chain_bytes(&[], &[b_d.clone()], fault), &V::Int(2i128)) == V::seq_take(&V::endian_bytes(false, &V::wrap(F::U16, &b_d.clone())), &V::Int(2i128))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_chain_first_marker(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_chain_first_marker(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_chain_first_marker(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_d = env[0].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::seq_take(&V::__warrant_d202_claim_after_adapter_chain_first_marker("chain_bytes", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_chain_bytes(&[], &[b_d.clone()], fault)), &V::Int(2i128)) == V::seq_take(&V::endian_bytes(false, &V::wrap(F::U16, &b_d.clone())), &V::Int(2i128))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_chain_first_marker_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_chain_first_marker(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_chain_first_marker_holds(env: &[V], fault: Fault) -> bool {
+    claim_chain_first_marker_exh_case(env, fault).positive()
+}
+
+fn exh_chain_first_marker_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_CHAIN_FIRST_MARKER_TYS, claim_chain_first_marker_admit, claim_chain_first_marker_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_CHAIN_FIRST_MARKER_TYS, claim_chain_first_marker_admit, |env, case_fault| V::__warrant_d202_claim_eval_chain_first_marker(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_chain_first_marker(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_chain_first_marker_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_chain_first_marker_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/adj_lang/chain_first_marker", CLAIM_CHAIN_FIRST_MARKER_TYS, claim_chain_first_marker_admit, |env, case_fault| V::__warrant_d202_claim_eval_chain_first_marker(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_chain_first_marker(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/adj_lang/chain_first_marker", CLAIM_CHAIN_FIRST_MARKER_TYS, claim_chain_first_marker_admit, claim_chain_first_marker_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_chain_first_marker_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_chain_first_marker(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_chain_first_marker_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/adj_lang/chain_first_marker", CLAIM_CHAIN_FIRST_MARKER_TYS, claim_chain_first_marker_admit, claim_chain_first_marker_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/adj_lang/chain_first_marker", CLAIM_CHAIN_FIRST_MARKER_TYS, claim_chain_first_marker_admit, |env, case_fault| V::__warrant_d202_claim_eval_chain_first_marker(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_chain_first_marker(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_chain_first_marker_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2411,37 +3461,83 @@ fn claim_chain_depth_rejected_admit(env: &[V]) -> bool {
     true && V::compare(&b_d.clone(), &V::Int(33i128), ">=").truthy()
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_chain_depth_rejected_holds(env: &[V], fault: Fault) -> bool {
-    let b_d = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_chain_markers(&[], &[b_d.clone()], fault) == V::err_of(V::Name("DEPTH_EXCEEDED".into()))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_chain_depth_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_chain_depth_rejected(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_chain_depth_rejected(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_d = env[0].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_chain_depth_rejected("chain_markers", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_chain_markers(&[], &[b_d.clone()], fault)) == V::err_of(V::Name("DEPTH_EXCEEDED".into()))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_chain_depth_rejected_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_chain_depth_rejected(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_chain_depth_rejected_holds(env: &[V], fault: Fault) -> bool {
+    claim_chain_depth_rejected_exh_case(env, fault).positive()
+}
+
+fn exh_chain_depth_rejected_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_CHAIN_DEPTH_REJECTED_TYS, claim_chain_depth_rejected_admit, claim_chain_depth_rejected_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_CHAIN_DEPTH_REJECTED_TYS, claim_chain_depth_rejected_admit, |env, case_fault| V::__warrant_d202_claim_eval_chain_depth_rejected(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_chain_depth_rejected(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_chain_depth_rejected_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_chain_depth_rejected_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/adj_lang/chain_depth_rejected", CLAIM_CHAIN_DEPTH_REJECTED_TYS, claim_chain_depth_rejected_admit, |env, case_fault| V::__warrant_d202_claim_eval_chain_depth_rejected(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_chain_depth_rejected(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/adj_lang/chain_depth_rejected", CLAIM_CHAIN_DEPTH_REJECTED_TYS, claim_chain_depth_rejected_admit, claim_chain_depth_rejected_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_chain_depth_rejected_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_chain_depth_rejected(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_chain_depth_rejected_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/adj_lang/chain_depth_rejected", CLAIM_CHAIN_DEPTH_REJECTED_TYS, claim_chain_depth_rejected_admit, claim_chain_depth_rejected_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/adj_lang/chain_depth_rejected", CLAIM_CHAIN_DEPTH_REJECTED_TYS, claim_chain_depth_rejected_admit, |env, case_fault| V::__warrant_d202_claim_eval_chain_depth_rejected(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_chain_depth_rejected(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_chain_depth_rejected_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2457,37 +3553,83 @@ fn claim_star_length_admit(env: &[V]) -> bool {
     true && V::compare(&b_f.clone(), &V::Int(255i128), "<=").truthy()
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_star_length_holds(env: &[V], fault: Fault) -> bool {
-    let b_f = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_star_bytes(&[], &[b_f.clone()], fault).length() == V::arith(&V::arith(&b_f.clone(), &V::Int(1i128), '+'), &V::Int(2i128), '*')).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_star_length(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_star_length(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_star_length(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_f = env[0].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_star_length("star_bytes", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_star_bytes(&[], &[b_f.clone()], fault)).length() == V::arith(&V::arith(&b_f.clone(), &V::Int(1i128), '+'), &V::Int(2i128), '*')))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_star_length_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_star_length(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_star_length_holds(env: &[V], fault: Fault) -> bool {
+    claim_star_length_exh_case(env, fault).positive()
+}
+
+fn exh_star_length_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_STAR_LENGTH_TYS, claim_star_length_admit, claim_star_length_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_STAR_LENGTH_TYS, claim_star_length_admit, |env, case_fault| V::__warrant_d202_claim_eval_star_length(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_star_length(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_star_length_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_star_length_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/adj_lang/star_length", CLAIM_STAR_LENGTH_TYS, claim_star_length_admit, |env, case_fault| V::__warrant_d202_claim_eval_star_length(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_star_length(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/adj_lang/star_length", CLAIM_STAR_LENGTH_TYS, claim_star_length_admit, claim_star_length_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_star_length_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_star_length(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_star_length_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/adj_lang/star_length", CLAIM_STAR_LENGTH_TYS, claim_star_length_admit, claim_star_length_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/adj_lang/star_length", CLAIM_STAR_LENGTH_TYS, claim_star_length_admit, |env, case_fault| V::__warrant_d202_claim_eval_star_length(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_star_length(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_star_length_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2503,37 +3645,83 @@ fn claim_star_first_marker_admit(env: &[V]) -> bool {
     true && V::compare(&b_f.clone(), &V::Int(255i128), "<=").truthy()
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_star_first_marker_holds(env: &[V], fault: Fault) -> bool {
-    let b_f = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(V::seq_take(&op_star_bytes(&[], &[b_f.clone()], fault), &V::Int(2i128)) == model_star_first_model(b_f.clone())).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_star_first_marker(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_star_first_marker(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_star_first_marker(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_f = env[0].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::seq_take(&V::__warrant_d202_claim_after_adapter_star_first_marker("star_bytes", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_star_bytes(&[], &[b_f.clone()], fault)), &V::Int(2i128)) == model_star_first_model(b_f.clone())))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_star_first_marker_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_star_first_marker(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_star_first_marker_holds(env: &[V], fault: Fault) -> bool {
+    claim_star_first_marker_exh_case(env, fault).positive()
+}
+
+fn exh_star_first_marker_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_STAR_FIRST_MARKER_TYS, claim_star_first_marker_admit, claim_star_first_marker_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_STAR_FIRST_MARKER_TYS, claim_star_first_marker_admit, |env, case_fault| V::__warrant_d202_claim_eval_star_first_marker(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_star_first_marker(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_star_first_marker_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_star_first_marker_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/adj_lang/star_first_marker", CLAIM_STAR_FIRST_MARKER_TYS, claim_star_first_marker_admit, |env, case_fault| V::__warrant_d202_claim_eval_star_first_marker(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_star_first_marker(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/adj_lang/star_first_marker", CLAIM_STAR_FIRST_MARKER_TYS, claim_star_first_marker_admit, claim_star_first_marker_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_star_first_marker_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_star_first_marker(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_star_first_marker_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/adj_lang/star_first_marker", CLAIM_STAR_FIRST_MARKER_TYS, claim_star_first_marker_admit, claim_star_first_marker_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/adj_lang/star_first_marker", CLAIM_STAR_FIRST_MARKER_TYS, claim_star_first_marker_admit, |env, case_fault| V::__warrant_d202_claim_eval_star_first_marker(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_star_first_marker(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_star_first_marker_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2549,42 +3737,88 @@ fn claim_star_first_result_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_star_first_result_holds(env: &[V], fault: Fault) -> bool {
-    let b_f = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| (|| -> V {
-let s = op_star_markers(&[], &[b_f.clone()], fault);
-{ let mut bs: Vec<V> = Vec::new(); if pat_match(&Pat::Ok(&Pat::Bind), &s, &mut bs) { let mut it = bs.into_iter(); let b_bytes = it.next().expect("binder"); return V::Bool(V::seq_take(&b_bytes.clone(), &V::Int(2i128)) == model_star_first_model(b_f.clone())); } }
-{ let mut bs: Vec<V> = Vec::new(); if pat_match(&Pat::Err(&Pat::Wild), &s, &mut bs) { return V::compare(&b_f.clone(), &V::Int(256i128), ">="); } }
-panic!("non-exhaustive match")
-})().truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_star_first_result(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_star_first_result(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_star_first_result(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_f = env[0].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| (|| -> V {
+let s = V::__warrant_d202_claim_after_adapter_star_first_result("star_markers", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_star_markers(&[], &[b_f.clone()], fault));
+{ let mut bs: Vec<V> = Vec::new(); if pat_match(&Pat::Ok(&Pat::Bind), &s, &mut bs) { let mut it = bs.into_iter(); let b_bytes = it.next().expect("binder"); return V::Bool(V::seq_take(&b_bytes.clone(), &V::Int(2i128)) == model_star_first_model(b_f.clone())); } }
+{ let mut bs: Vec<V> = Vec::new(); if pat_match(&Pat::Err(&Pat::Wild), &s, &mut bs) { return V::compare(&b_f.clone(), &V::Int(256i128), ">="); } }
+panic!("non-exhaustive match")
+})())) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_star_first_result_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_star_first_result(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_star_first_result_holds(env: &[V], fault: Fault) -> bool {
+    claim_star_first_result_exh_case(env, fault).positive()
+}
+
+fn exh_star_first_result_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_STAR_FIRST_RESULT_TYS, claim_star_first_result_admit, claim_star_first_result_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_STAR_FIRST_RESULT_TYS, claim_star_first_result_admit, |env, case_fault| V::__warrant_d202_claim_eval_star_first_result(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_star_first_result(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_star_first_result_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_star_first_result_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/adj_lang/star_first_result", CLAIM_STAR_FIRST_RESULT_TYS, claim_star_first_result_admit, |env, case_fault| V::__warrant_d202_claim_eval_star_first_result(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_star_first_result(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/adj_lang/star_first_result", CLAIM_STAR_FIRST_RESULT_TYS, claim_star_first_result_admit, claim_star_first_result_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_star_first_result_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_star_first_result(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_star_first_result_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/adj_lang/star_first_result", CLAIM_STAR_FIRST_RESULT_TYS, claim_star_first_result_admit, claim_star_first_result_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/adj_lang/star_first_result", CLAIM_STAR_FIRST_RESULT_TYS, claim_star_first_result_admit, |env, case_fault| V::__warrant_d202_claim_eval_star_first_result(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_star_first_result(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_star_first_result_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2600,37 +3834,83 @@ fn claim_cycle_law_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_cycle_law_holds(env: &[V], fault: Fault) -> bool {
-    let b_l = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_cycle_markers(&[], &[b_l.clone()], fault) == model_cycle_expect(b_l.clone())).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_cycle_law(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_cycle_law(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_cycle_law(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_l = env[0].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_cycle_law("cycle_markers", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_cycle_markers(&[], &[b_l.clone()], fault)) == model_cycle_expect(b_l.clone())))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_cycle_law_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_cycle_law(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_cycle_law_holds(env: &[V], fault: Fault) -> bool {
+    claim_cycle_law_exh_case(env, fault).positive()
+}
+
+fn exh_cycle_law_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_CYCLE_LAW_TYS, claim_cycle_law_admit, claim_cycle_law_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_CYCLE_LAW_TYS, claim_cycle_law_admit, |env, case_fault| V::__warrant_d202_claim_eval_cycle_law(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_cycle_law(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_cycle_law_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_cycle_law_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/adj_lang/cycle_law", CLAIM_CYCLE_LAW_TYS, claim_cycle_law_admit, |env, case_fault| V::__warrant_d202_claim_eval_cycle_law(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_cycle_law(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/adj_lang/cycle_law", CLAIM_CYCLE_LAW_TYS, claim_cycle_law_admit, claim_cycle_law_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_cycle_law_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_cycle_law(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_cycle_law_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/adj_lang/cycle_law", CLAIM_CYCLE_LAW_TYS, claim_cycle_law_admit, claim_cycle_law_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/adj_lang/cycle_law", CLAIM_CYCLE_LAW_TYS, claim_cycle_law_admit, |env, case_fault| V::__warrant_d202_claim_eval_cycle_law(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_cycle_law(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_cycle_law_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2646,37 +3926,83 @@ fn claim_diamond_shared_once_law_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_diamond_shared_once_law_holds(env: &[V], fault: Fault) -> bool {
-    let b_b = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_diamond_bytes(&[], &[], fault) == V::Bytes(vec![0x00, 0x00, 0x01, 0x00, 0x02, 0x00, 0x03, 0x00])).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_diamond_shared_once_law(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_diamond_shared_once_law(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_diamond_shared_once_law(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_b = env[0].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_diamond_shared_once_law("diamond_bytes", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_diamond_bytes(&[], &[], fault)) == V::Bytes(vec![0x00, 0x00, 0x01, 0x00, 0x02, 0x00, 0x03, 0x00])))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_diamond_shared_once_law_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_diamond_shared_once_law(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_diamond_shared_once_law_holds(env: &[V], fault: Fault) -> bool {
+    claim_diamond_shared_once_law_exh_case(env, fault).positive()
+}
+
+fn exh_diamond_shared_once_law_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_DIAMOND_SHARED_ONCE_LAW_TYS, claim_diamond_shared_once_law_admit, claim_diamond_shared_once_law_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_DIAMOND_SHARED_ONCE_LAW_TYS, claim_diamond_shared_once_law_admit, |env, case_fault| V::__warrant_d202_claim_eval_diamond_shared_once_law(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_diamond_shared_once_law(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_diamond_shared_once_law_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_diamond_shared_once_law_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/adj_lang/diamond_shared_once_law", CLAIM_DIAMOND_SHARED_ONCE_LAW_TYS, claim_diamond_shared_once_law_admit, |env, case_fault| V::__warrant_d202_claim_eval_diamond_shared_once_law(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_diamond_shared_once_law(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/adj_lang/diamond_shared_once_law", CLAIM_DIAMOND_SHARED_ONCE_LAW_TYS, claim_diamond_shared_once_law_admit, claim_diamond_shared_once_law_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_diamond_shared_once_law_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_diamond_shared_once_law(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_diamond_shared_once_law_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/adj_lang/diamond_shared_once_law", CLAIM_DIAMOND_SHARED_ONCE_LAW_TYS, claim_diamond_shared_once_law_admit, claim_diamond_shared_once_law_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/adj_lang/diamond_shared_once_law", CLAIM_DIAMOND_SHARED_ONCE_LAW_TYS, claim_diamond_shared_once_law_admit, |env, case_fault| V::__warrant_d202_claim_eval_diamond_shared_once_law(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_diamond_shared_once_law(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_diamond_shared_once_law_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2692,37 +4018,83 @@ fn claim_missing_target_law_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_missing_target_law_holds(env: &[V], fault: Fault) -> bool {
-    let b_b = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_missing_markers(&[], &[], fault) == V::err_of(V::Name("RESOLVE_FAILED".into()))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_missing_target_law(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_missing_target_law(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_missing_target_law(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_b = env[0].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_missing_target_law("missing_markers", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_missing_markers(&[], &[], fault)) == V::err_of(V::Name("RESOLVE_FAILED".into()))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_missing_target_law_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_missing_target_law(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_missing_target_law_holds(env: &[V], fault: Fault) -> bool {
+    claim_missing_target_law_exh_case(env, fault).positive()
+}
+
+fn exh_missing_target_law_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_MISSING_TARGET_LAW_TYS, claim_missing_target_law_admit, claim_missing_target_law_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_MISSING_TARGET_LAW_TYS, claim_missing_target_law_admit, |env, case_fault| V::__warrant_d202_claim_eval_missing_target_law(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_missing_target_law(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_missing_target_law_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_missing_target_law_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/adj_lang/missing_target_law", CLAIM_MISSING_TARGET_LAW_TYS, claim_missing_target_law_admit, |env, case_fault| V::__warrant_d202_claim_eval_missing_target_law(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_missing_target_law(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/adj_lang/missing_target_law", CLAIM_MISSING_TARGET_LAW_TYS, claim_missing_target_law_admit, claim_missing_target_law_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_missing_target_law_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_missing_target_law(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_missing_target_law_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/adj_lang/missing_target_law", CLAIM_MISSING_TARGET_LAW_TYS, claim_missing_target_law_admit, claim_missing_target_law_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/adj_lang/missing_target_law", CLAIM_MISSING_TARGET_LAW_TYS, claim_missing_target_law_admit, |env, case_fault| V::__warrant_d202_claim_eval_missing_target_law(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_missing_target_law(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_missing_target_law_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2738,37 +4110,83 @@ fn claim_garbage_root_law_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_garbage_root_law_holds(env: &[V], fault: Fault) -> bool {
-    let b_b = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_parse_markers(&[], &[], fault) == V::err_of(V::Name("PARSE_FAILED".into()))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_garbage_root_law(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_garbage_root_law(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_garbage_root_law(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_b = env[0].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_garbage_root_law("parse_markers", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_parse_markers(&[], &[], fault)) == V::err_of(V::Name("PARSE_FAILED".into()))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_garbage_root_law_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_garbage_root_law(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_garbage_root_law_holds(env: &[V], fault: Fault) -> bool {
+    claim_garbage_root_law_exh_case(env, fault).positive()
+}
+
+fn exh_garbage_root_law_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_GARBAGE_ROOT_LAW_TYS, claim_garbage_root_law_admit, claim_garbage_root_law_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_GARBAGE_ROOT_LAW_TYS, claim_garbage_root_law_admit, |env, case_fault| V::__warrant_d202_claim_eval_garbage_root_law(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_garbage_root_law(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_garbage_root_law_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_garbage_root_law_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/adj_lang/garbage_root_law", CLAIM_GARBAGE_ROOT_LAW_TYS, claim_garbage_root_law_admit, |env, case_fault| V::__warrant_d202_claim_eval_garbage_root_law(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_garbage_root_law(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/adj_lang/garbage_root_law", CLAIM_GARBAGE_ROOT_LAW_TYS, claim_garbage_root_law_admit, claim_garbage_root_law_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_garbage_root_law_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_garbage_root_law(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_garbage_root_law_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/adj_lang/garbage_root_law", CLAIM_GARBAGE_ROOT_LAW_TYS, claim_garbage_root_law_admit, claim_garbage_root_law_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/adj_lang/garbage_root_law", CLAIM_GARBAGE_ROOT_LAW_TYS, claim_garbage_root_law_admit, |env, case_fault| V::__warrant_d202_claim_eval_garbage_root_law(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_garbage_root_law(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_garbage_root_law_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2920,248 +4338,496 @@ fn op_parse_markers(_w: &[u64], args: &[V], fault: Fault) -> V {
     v
 }
 
-fn neg_ex_chain_0(fault: Fault) -> Verdict {
-    example_verdict(example_chain_0(fault))
+fn neg_ex_chain_0(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_chain_0(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_chain_1(fault: Fault) -> Verdict {
-    example_verdict(example_chain_1(fault))
+fn neg_ex_chain_1(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_chain_1(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_chain_2(fault: Fault) -> Verdict {
-    example_verdict(example_chain_2(fault))
+fn neg_ex_chain_2(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_chain_2(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_chain_3(fault: Fault) -> Verdict {
-    example_verdict(example_chain_3(fault))
+fn neg_ex_chain_3(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_chain_3(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_chain_32(fault: Fault) -> Verdict {
-    example_verdict(example_chain_32(fault))
+fn neg_ex_chain_32(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_chain_32(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_chain_33_err(fault: Fault) -> Verdict {
-    example_verdict(example_chain_33_err(fault))
+fn neg_ex_chain_33_err(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_chain_33_err(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_star_0(fault: Fault) -> Verdict {
-    example_verdict(example_star_0(fault))
+fn neg_ex_star_0(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_star_0(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_star_1(fault: Fault) -> Verdict {
-    example_verdict(example_star_1(fault))
+fn neg_ex_star_1(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_star_1(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_star_2(fault: Fault) -> Verdict {
-    example_verdict(example_star_2(fault))
+fn neg_ex_star_2(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_star_2(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_star_3(fault: Fault) -> Verdict {
-    example_verdict(example_star_3(fault))
+fn neg_ex_star_3(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_star_3(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_star_100(fault: Fault) -> Verdict {
-    example_verdict(example_star_100(fault))
+fn neg_ex_star_100(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_star_100(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_star_200(fault: Fault) -> Verdict {
-    example_verdict(example_star_200(fault))
+fn neg_ex_star_200(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_star_200(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_star_255(fault: Fault) -> Verdict {
-    example_verdict(example_star_255(fault))
+fn neg_ex_star_255(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_star_255(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_star_markers_ok_3(fault: Fault) -> Verdict {
-    example_verdict(example_star_markers_ok_3(fault))
+fn neg_ex_star_markers_ok_3(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_star_markers_ok_3(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_star_markers_ok_255(fault: Fault) -> Verdict {
-    example_verdict(example_star_markers_ok_255(fault))
+fn neg_ex_star_markers_ok_255(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_star_markers_ok_255(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_star_256_err(fault: Fault) -> Verdict {
-    example_verdict(example_star_256_err(fault))
+fn neg_ex_star_256_err(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_star_256_err(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_star_257_err(fault: Fault) -> Verdict {
-    example_verdict(example_star_257_err(fault))
+fn neg_ex_star_257_err(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_star_257_err(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_star_300_err(fault: Fault) -> Verdict {
-    example_verdict(example_star_300_err(fault))
+fn neg_ex_star_300_err(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_star_300_err(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_star_huge_err(fault: Fault) -> Verdict {
-    example_verdict(example_star_huge_err(fault))
+fn neg_ex_star_huge_err(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_star_huge_err(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_cycle_0(fault: Fault) -> Verdict {
-    example_verdict(example_cycle_0(fault))
+fn neg_ex_cycle_0(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_cycle_0(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_cycle_1_err(fault: Fault) -> Verdict {
-    example_verdict(example_cycle_1_err(fault))
+fn neg_ex_cycle_1_err(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_cycle_1_err(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_cycle_32_err(fault: Fault) -> Verdict {
-    example_verdict(example_cycle_32_err(fault))
+fn neg_ex_cycle_32_err(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_cycle_32_err(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_cycle_33_err(fault: Fault) -> Verdict {
-    example_verdict(example_cycle_33_err(fault))
+fn neg_ex_cycle_33_err(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_cycle_33_err(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_cycle_255_err(fault: Fault) -> Verdict {
-    example_verdict(example_cycle_255_err(fault))
+fn neg_ex_cycle_255_err(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_cycle_255_err(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_cycle_256_err(fault: Fault) -> Verdict {
-    example_verdict(example_cycle_256_err(fault))
+fn neg_ex_cycle_256_err(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_cycle_256_err(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_cycle_257_err(fault: Fault) -> Verdict {
-    example_verdict(example_cycle_257_err(fault))
+fn neg_ex_cycle_257_err(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_cycle_257_err(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_cycle_300_err(fault: Fault) -> Verdict {
-    example_verdict(example_cycle_300_err(fault))
+fn neg_ex_cycle_300_err(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_cycle_300_err(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_cycle_huge_err(fault: Fault) -> Verdict {
-    example_verdict(example_cycle_huge_err(fault))
+fn neg_ex_cycle_huge_err(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_cycle_huge_err(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_diamond_exact(fault: Fault) -> Verdict {
-    example_verdict(example_diamond_exact(fault))
+fn neg_ex_diamond_exact(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_diamond_exact(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_missing_exact(fault: Fault) -> Verdict {
-    example_verdict(example_missing_exact(fault))
+fn neg_ex_missing_exact(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_missing_exact(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_garbage_exact(fault: Fault) -> Verdict {
-    example_verdict(example_garbage_exact(fault))
+fn neg_ex_garbage_exact(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_garbage_exact(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_exh_chain_length(fault: Fault) -> Verdict {
-    exh_chain_length(fault).0
+fn neg_exh_chain_length(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_chain_length_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_chain_length(fault: Fault) -> Verdict {
-    prop_chain_length(fault).0
+fn neg_prop_chain_length(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_chain_length_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_chain_length(fault: Fault) -> Verdict {
-    fuz_chain_length(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_chain_length(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_chain_length_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_chain_first_marker(fault: Fault) -> Verdict {
-    exh_chain_first_marker(fault).0
+fn neg_exh_chain_first_marker(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_chain_first_marker_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_chain_first_marker(fault: Fault) -> Verdict {
-    prop_chain_first_marker(fault).0
+fn neg_prop_chain_first_marker(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_chain_first_marker_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_chain_first_marker(fault: Fault) -> Verdict {
-    fuz_chain_first_marker(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_chain_first_marker(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_chain_first_marker_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_chain_depth_rejected(fault: Fault) -> Verdict {
-    exh_chain_depth_rejected(fault).0
+fn neg_exh_chain_depth_rejected(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_chain_depth_rejected_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_chain_depth_rejected(fault: Fault) -> Verdict {
-    prop_chain_depth_rejected(fault).0
+fn neg_prop_chain_depth_rejected(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_chain_depth_rejected_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_chain_depth_rejected(fault: Fault) -> Verdict {
-    fuz_chain_depth_rejected(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_chain_depth_rejected(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_chain_depth_rejected_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_star_length(fault: Fault) -> Verdict {
-    exh_star_length(fault).0
+fn neg_exh_star_length(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_star_length_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_star_length(fault: Fault) -> Verdict {
-    prop_star_length(fault).0
+fn neg_prop_star_length(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_star_length_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_star_length(fault: Fault) -> Verdict {
-    fuz_star_length(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_star_length(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_star_length_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_star_first_marker(fault: Fault) -> Verdict {
-    exh_star_first_marker(fault).0
+fn neg_exh_star_first_marker(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_star_first_marker_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_star_first_marker(fault: Fault) -> Verdict {
-    prop_star_first_marker(fault).0
+fn neg_prop_star_first_marker(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_star_first_marker_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_star_first_marker(fault: Fault) -> Verdict {
-    fuz_star_first_marker(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_star_first_marker(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_star_first_marker_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_star_first_result(fault: Fault) -> Verdict {
-    exh_star_first_result(fault).0
+fn neg_exh_star_first_result(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_star_first_result_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_star_first_result(fault: Fault) -> Verdict {
-    prop_star_first_result(fault).0
+fn neg_prop_star_first_result(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_star_first_result_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_star_first_result(fault: Fault) -> Verdict {
-    fuz_star_first_result(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_star_first_result(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_star_first_result_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_cycle_law(fault: Fault) -> Verdict {
-    exh_cycle_law(fault).0
+fn neg_exh_cycle_law(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_cycle_law_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_cycle_law(fault: Fault) -> Verdict {
-    prop_cycle_law(fault).0
+fn neg_prop_cycle_law(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_cycle_law_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_cycle_law(fault: Fault) -> Verdict {
-    fuz_cycle_law(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_cycle_law(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_cycle_law_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_diamond_shared_once_law(fault: Fault) -> Verdict {
-    exh_diamond_shared_once_law(fault).0
+fn neg_exh_diamond_shared_once_law(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_diamond_shared_once_law_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_diamond_shared_once_law(fault: Fault) -> Verdict {
-    prop_diamond_shared_once_law(fault).0
+fn neg_prop_diamond_shared_once_law(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_diamond_shared_once_law_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_diamond_shared_once_law(fault: Fault) -> Verdict {
-    fuz_diamond_shared_once_law(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_diamond_shared_once_law(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_diamond_shared_once_law_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_missing_target_law(fault: Fault) -> Verdict {
-    exh_missing_target_law(fault).0
+fn neg_exh_missing_target_law(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_missing_target_law_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_missing_target_law(fault: Fault) -> Verdict {
-    prop_missing_target_law(fault).0
+fn neg_prop_missing_target_law(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_missing_target_law_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_missing_target_law(fault: Fault) -> Verdict {
-    fuz_missing_target_law(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_missing_target_law(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_missing_target_law_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_garbage_root_law(fault: Fault) -> Verdict {
-    exh_garbage_root_law(fault).0
+fn neg_exh_garbage_root_law(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_garbage_root_law_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_garbage_root_law(fault: Fault) -> Verdict {
-    prop_garbage_root_law(fault).0
+fn neg_prop_garbage_root_law(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_garbage_root_law_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_garbage_root_law(fault: Fault) -> Verdict {
-    fuz_garbage_root_law(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_garbage_root_law(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_garbage_root_law_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
 pub fn build_suite(fault: Fault) -> Suite {
@@ -3380,243 +5046,243 @@ pub fn build_suite(fault: Fault) -> Suite {
         (v, s, String::new())
     });
     reg(&mut suite, Meta { fault: "drop-last-result-byte".into(), target: "example".into(), ..Meta::new("warrant/adj_lang/negctl/example/chain_bytes/drop-last-result-byte", "negctl", "chain_bytes", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("chain_0", neg_ex_chain_0), ("chain_1", neg_ex_chain_1), ("chain_2", neg_ex_chain_2), ("chain_3", neg_ex_chain_3), ("chain_32", neg_ex_chain_32)];
-        let caught: Vec<&str> = attacking("chain_bytes", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 5] = [("chain_0", neg_ex_chain_0), ("chain_1", neg_ex_chain_1), ("chain_2", neg_ex_chain_2), ("chain_3", neg_ex_chain_3), ("chain_32", neg_ex_chain_32)];
+        let caught: Vec<&str> = attacking("chain_bytes", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("chain_bytes", Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-last-result-byte")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "example".into(), ..Meta::new("warrant/adj_lang/negctl/example/chain_bytes/flip-result-bit", "negctl", "chain_bytes", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("chain_0", neg_ex_chain_0), ("chain_1", neg_ex_chain_1), ("chain_2", neg_ex_chain_2), ("chain_3", neg_ex_chain_3), ("chain_32", neg_ex_chain_32)];
-        let caught: Vec<&str> = attacking("chain_bytes", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 5] = [("chain_0", neg_ex_chain_0), ("chain_1", neg_ex_chain_1), ("chain_2", neg_ex_chain_2), ("chain_3", neg_ex_chain_3), ("chain_32", neg_ex_chain_32)];
+        let caught: Vec<&str> = attacking("chain_bytes", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("chain_bytes", Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "drop-last-result-byte".into(), target: "exhaustive".into(), ..Meta::new("warrant/adj_lang/negctl/exhaustive/chain_bytes/drop-last-result-byte", "negctl", "chain_bytes", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("chain_length", neg_exh_chain_length), ("chain_first_marker", neg_exh_chain_first_marker)];
-        let caught: Vec<&str> = attacking("chain_bytes", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("chain_length", neg_exh_chain_length), ("chain_first_marker", neg_exh_chain_first_marker)];
+        let caught: Vec<&str> = attacking("chain_bytes", || runs.iter().find(|(_, f)| is_detected_member(&f("chain_bytes", Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-last-result-byte")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "exhaustive".into(), ..Meta::new("warrant/adj_lang/negctl/exhaustive/chain_bytes/flip-result-bit", "negctl", "chain_bytes", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("chain_length", neg_exh_chain_length), ("chain_first_marker", neg_exh_chain_first_marker)];
-        let caught: Vec<&str> = attacking("chain_bytes", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("chain_length", neg_exh_chain_length), ("chain_first_marker", neg_exh_chain_first_marker)];
+        let caught: Vec<&str> = attacking("chain_bytes", || runs.iter().find(|(_, f)| is_detected_member(&f("chain_bytes", Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "drop-last-result-byte".into(), target: "property".into(), ..Meta::new("warrant/adj_lang/negctl/property/chain_bytes/drop-last-result-byte", "negctl", "chain_bytes", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("chain_length", neg_prop_chain_length), ("chain_first_marker", neg_prop_chain_first_marker)];
-        let caught: Vec<&str> = attacking("chain_bytes", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("chain_length", neg_prop_chain_length), ("chain_first_marker", neg_prop_chain_first_marker)];
+        let caught: Vec<&str> = attacking("chain_bytes", || runs.iter().find(|(_, f)| is_detected_member(&f("chain_bytes", Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-last-result-byte")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "property".into(), ..Meta::new("warrant/adj_lang/negctl/property/chain_bytes/flip-result-bit", "negctl", "chain_bytes", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("chain_length", neg_prop_chain_length), ("chain_first_marker", neg_prop_chain_first_marker)];
-        let caught: Vec<&str> = attacking("chain_bytes", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("chain_length", neg_prop_chain_length), ("chain_first_marker", neg_prop_chain_first_marker)];
+        let caught: Vec<&str> = attacking("chain_bytes", || runs.iter().find(|(_, f)| is_detected_member(&f("chain_bytes", Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "drop-last-result-byte".into(), target: "fuzz".into(), ..Meta::new("warrant/adj_lang/negctl/fuzz/chain_bytes/drop-last-result-byte", "negctl", "chain_bytes", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("chain_length", neg_fuz_chain_length), ("chain_first_marker", neg_fuz_chain_first_marker)];
-        let caught: Vec<&str> = attacking("chain_bytes", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("chain_length", neg_fuz_chain_length), ("chain_first_marker", neg_fuz_chain_first_marker)];
+        let caught: Vec<&str> = attacking("chain_bytes", || runs.iter().find(|(_, f)| is_detected_member(&f("chain_bytes", Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-last-result-byte")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "fuzz".into(), ..Meta::new("warrant/adj_lang/negctl/fuzz/chain_bytes/flip-result-bit", "negctl", "chain_bytes", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("chain_length", neg_fuz_chain_length), ("chain_first_marker", neg_fuz_chain_first_marker)];
-        let caught: Vec<&str> = attacking("chain_bytes", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("chain_length", neg_fuz_chain_length), ("chain_first_marker", neg_fuz_chain_first_marker)];
+        let caught: Vec<&str> = attacking("chain_bytes", || runs.iter().find(|(_, f)| is_detected_member(&f("chain_bytes", Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "example".into(), ..Meta::new("warrant/adj_lang/negctl/example/chain_markers/missing-error", "negctl", "chain_markers", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("chain_33_err", neg_ex_chain_33_err)];
-        let caught: Vec<&str> = attacking("chain_markers", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 1] = [("chain_33_err", neg_ex_chain_33_err)];
+        let caught: Vec<&str> = attacking("chain_markers", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("chain_markers", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "exhaustive".into(), ..Meta::new("warrant/adj_lang/negctl/exhaustive/chain_markers/missing-error", "negctl", "chain_markers", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("chain_depth_rejected", neg_exh_chain_depth_rejected)];
-        let caught: Vec<&str> = attacking("chain_markers", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("chain_depth_rejected", neg_exh_chain_depth_rejected)];
+        let caught: Vec<&str> = attacking("chain_markers", || runs.iter().find(|(_, f)| is_detected_member(&f("chain_markers", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "property".into(), ..Meta::new("warrant/adj_lang/negctl/property/chain_markers/missing-error", "negctl", "chain_markers", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("chain_depth_rejected", neg_prop_chain_depth_rejected)];
-        let caught: Vec<&str> = attacking("chain_markers", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("chain_depth_rejected", neg_prop_chain_depth_rejected)];
+        let caught: Vec<&str> = attacking("chain_markers", || runs.iter().find(|(_, f)| is_detected_member(&f("chain_markers", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "fuzz".into(), ..Meta::new("warrant/adj_lang/negctl/fuzz/chain_markers/missing-error", "negctl", "chain_markers", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("chain_depth_rejected", neg_fuz_chain_depth_rejected)];
-        let caught: Vec<&str> = attacking("chain_markers", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("chain_depth_rejected", neg_fuz_chain_depth_rejected)];
+        let caught: Vec<&str> = attacking("chain_markers", || runs.iter().find(|(_, f)| is_detected_member(&f("chain_markers", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "example".into(), ..Meta::new("warrant/adj_lang/negctl/example/cycle_markers/missing-error", "negctl", "cycle_markers", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 9] = [("cycle_0", neg_ex_cycle_0), ("cycle_1_err", neg_ex_cycle_1_err), ("cycle_32_err", neg_ex_cycle_32_err), ("cycle_33_err", neg_ex_cycle_33_err), ("cycle_255_err", neg_ex_cycle_255_err), ("cycle_256_err", neg_ex_cycle_256_err), ("cycle_257_err", neg_ex_cycle_257_err), ("cycle_300_err", neg_ex_cycle_300_err), ("cycle_huge_err", neg_ex_cycle_huge_err)];
-        let caught: Vec<&str> = attacking("cycle_markers", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 9] = [("cycle_0", neg_ex_cycle_0), ("cycle_1_err", neg_ex_cycle_1_err), ("cycle_32_err", neg_ex_cycle_32_err), ("cycle_33_err", neg_ex_cycle_33_err), ("cycle_255_err", neg_ex_cycle_255_err), ("cycle_256_err", neg_ex_cycle_256_err), ("cycle_257_err", neg_ex_cycle_257_err), ("cycle_300_err", neg_ex_cycle_300_err), ("cycle_huge_err", neg_ex_cycle_huge_err)];
+        let caught: Vec<&str> = attacking("cycle_markers", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("cycle_markers", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "exhaustive".into(), ..Meta::new("warrant/adj_lang/negctl/exhaustive/cycle_markers/missing-error", "negctl", "cycle_markers", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("cycle_law", neg_exh_cycle_law)];
-        let caught: Vec<&str> = attacking("cycle_markers", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("cycle_law", neg_exh_cycle_law)];
+        let caught: Vec<&str> = attacking("cycle_markers", || runs.iter().find(|(_, f)| is_detected_member(&f("cycle_markers", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "property".into(), ..Meta::new("warrant/adj_lang/negctl/property/cycle_markers/missing-error", "negctl", "cycle_markers", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("cycle_law", neg_prop_cycle_law)];
-        let caught: Vec<&str> = attacking("cycle_markers", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("cycle_law", neg_prop_cycle_law)];
+        let caught: Vec<&str> = attacking("cycle_markers", || runs.iter().find(|(_, f)| is_detected_member(&f("cycle_markers", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "fuzz".into(), ..Meta::new("warrant/adj_lang/negctl/fuzz/cycle_markers/missing-error", "negctl", "cycle_markers", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("cycle_law", neg_fuz_cycle_law)];
-        let caught: Vec<&str> = attacking("cycle_markers", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("cycle_law", neg_fuz_cycle_law)];
+        let caught: Vec<&str> = attacking("cycle_markers", || runs.iter().find(|(_, f)| is_detected_member(&f("cycle_markers", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "drop-last-result-byte".into(), target: "example".into(), ..Meta::new("warrant/adj_lang/negctl/example/diamond_bytes/drop-last-result-byte", "negctl", "diamond_bytes", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("diamond_exact", neg_ex_diamond_exact)];
-        let caught: Vec<&str> = attacking("diamond_bytes", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 1] = [("diamond_exact", neg_ex_diamond_exact)];
+        let caught: Vec<&str> = attacking("diamond_bytes", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("diamond_bytes", Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-last-result-byte")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "example".into(), ..Meta::new("warrant/adj_lang/negctl/example/diamond_bytes/flip-result-bit", "negctl", "diamond_bytes", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("diamond_exact", neg_ex_diamond_exact)];
-        let caught: Vec<&str> = attacking("diamond_bytes", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 1] = [("diamond_exact", neg_ex_diamond_exact)];
+        let caught: Vec<&str> = attacking("diamond_bytes", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("diamond_bytes", Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "drop-last-result-byte".into(), target: "exhaustive".into(), ..Meta::new("warrant/adj_lang/negctl/exhaustive/diamond_bytes/drop-last-result-byte", "negctl", "diamond_bytes", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("diamond_shared_once_law", neg_exh_diamond_shared_once_law)];
-        let caught: Vec<&str> = attacking("diamond_bytes", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("diamond_shared_once_law", neg_exh_diamond_shared_once_law)];
+        let caught: Vec<&str> = attacking("diamond_bytes", || runs.iter().find(|(_, f)| is_detected_member(&f("diamond_bytes", Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-last-result-byte")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "exhaustive".into(), ..Meta::new("warrant/adj_lang/negctl/exhaustive/diamond_bytes/flip-result-bit", "negctl", "diamond_bytes", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("diamond_shared_once_law", neg_exh_diamond_shared_once_law)];
-        let caught: Vec<&str> = attacking("diamond_bytes", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("diamond_shared_once_law", neg_exh_diamond_shared_once_law)];
+        let caught: Vec<&str> = attacking("diamond_bytes", || runs.iter().find(|(_, f)| is_detected_member(&f("diamond_bytes", Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "drop-last-result-byte".into(), target: "property".into(), ..Meta::new("warrant/adj_lang/negctl/property/diamond_bytes/drop-last-result-byte", "negctl", "diamond_bytes", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("diamond_shared_once_law", neg_prop_diamond_shared_once_law)];
-        let caught: Vec<&str> = attacking("diamond_bytes", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("diamond_shared_once_law", neg_prop_diamond_shared_once_law)];
+        let caught: Vec<&str> = attacking("diamond_bytes", || runs.iter().find(|(_, f)| is_detected_member(&f("diamond_bytes", Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-last-result-byte")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "property".into(), ..Meta::new("warrant/adj_lang/negctl/property/diamond_bytes/flip-result-bit", "negctl", "diamond_bytes", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("diamond_shared_once_law", neg_prop_diamond_shared_once_law)];
-        let caught: Vec<&str> = attacking("diamond_bytes", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("diamond_shared_once_law", neg_prop_diamond_shared_once_law)];
+        let caught: Vec<&str> = attacking("diamond_bytes", || runs.iter().find(|(_, f)| is_detected_member(&f("diamond_bytes", Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "drop-last-result-byte".into(), target: "fuzz".into(), ..Meta::new("warrant/adj_lang/negctl/fuzz/diamond_bytes/drop-last-result-byte", "negctl", "diamond_bytes", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("diamond_shared_once_law", neg_fuz_diamond_shared_once_law)];
-        let caught: Vec<&str> = attacking("diamond_bytes", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("diamond_shared_once_law", neg_fuz_diamond_shared_once_law)];
+        let caught: Vec<&str> = attacking("diamond_bytes", || runs.iter().find(|(_, f)| is_detected_member(&f("diamond_bytes", Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-last-result-byte")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "fuzz".into(), ..Meta::new("warrant/adj_lang/negctl/fuzz/diamond_bytes/flip-result-bit", "negctl", "diamond_bytes", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("diamond_shared_once_law", neg_fuz_diamond_shared_once_law)];
-        let caught: Vec<&str> = attacking("diamond_bytes", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("diamond_shared_once_law", neg_fuz_diamond_shared_once_law)];
+        let caught: Vec<&str> = attacking("diamond_bytes", || runs.iter().find(|(_, f)| is_detected_member(&f("diamond_bytes", Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "example".into(), ..Meta::new("warrant/adj_lang/negctl/example/missing_markers/missing-error", "negctl", "missing_markers", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("missing_exact", neg_ex_missing_exact)];
-        let caught: Vec<&str> = attacking("missing_markers", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 1] = [("missing_exact", neg_ex_missing_exact)];
+        let caught: Vec<&str> = attacking("missing_markers", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("missing_markers", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "exhaustive".into(), ..Meta::new("warrant/adj_lang/negctl/exhaustive/missing_markers/missing-error", "negctl", "missing_markers", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("missing_target_law", neg_exh_missing_target_law)];
-        let caught: Vec<&str> = attacking("missing_markers", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("missing_target_law", neg_exh_missing_target_law)];
+        let caught: Vec<&str> = attacking("missing_markers", || runs.iter().find(|(_, f)| is_detected_member(&f("missing_markers", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "property".into(), ..Meta::new("warrant/adj_lang/negctl/property/missing_markers/missing-error", "negctl", "missing_markers", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("missing_target_law", neg_prop_missing_target_law)];
-        let caught: Vec<&str> = attacking("missing_markers", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("missing_target_law", neg_prop_missing_target_law)];
+        let caught: Vec<&str> = attacking("missing_markers", || runs.iter().find(|(_, f)| is_detected_member(&f("missing_markers", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "fuzz".into(), ..Meta::new("warrant/adj_lang/negctl/fuzz/missing_markers/missing-error", "negctl", "missing_markers", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("missing_target_law", neg_fuz_missing_target_law)];
-        let caught: Vec<&str> = attacking("missing_markers", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("missing_target_law", neg_fuz_missing_target_law)];
+        let caught: Vec<&str> = attacking("missing_markers", || runs.iter().find(|(_, f)| is_detected_member(&f("missing_markers", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "example".into(), ..Meta::new("warrant/adj_lang/negctl/example/parse_markers/missing-error", "negctl", "parse_markers", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("garbage_exact", neg_ex_garbage_exact)];
-        let caught: Vec<&str> = attacking("parse_markers", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 1] = [("garbage_exact", neg_ex_garbage_exact)];
+        let caught: Vec<&str> = attacking("parse_markers", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("parse_markers", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "exhaustive".into(), ..Meta::new("warrant/adj_lang/negctl/exhaustive/parse_markers/missing-error", "negctl", "parse_markers", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("garbage_root_law", neg_exh_garbage_root_law)];
-        let caught: Vec<&str> = attacking("parse_markers", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("garbage_root_law", neg_exh_garbage_root_law)];
+        let caught: Vec<&str> = attacking("parse_markers", || runs.iter().find(|(_, f)| is_detected_member(&f("parse_markers", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "property".into(), ..Meta::new("warrant/adj_lang/negctl/property/parse_markers/missing-error", "negctl", "parse_markers", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("garbage_root_law", neg_prop_garbage_root_law)];
-        let caught: Vec<&str> = attacking("parse_markers", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("garbage_root_law", neg_prop_garbage_root_law)];
+        let caught: Vec<&str> = attacking("parse_markers", || runs.iter().find(|(_, f)| is_detected_member(&f("parse_markers", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "fuzz".into(), ..Meta::new("warrant/adj_lang/negctl/fuzz/parse_markers/missing-error", "negctl", "parse_markers", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("garbage_root_law", neg_fuz_garbage_root_law)];
-        let caught: Vec<&str> = attacking("parse_markers", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("garbage_root_law", neg_fuz_garbage_root_law)];
+        let caught: Vec<&str> = attacking("parse_markers", || runs.iter().find(|(_, f)| is_detected_member(&f("parse_markers", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "drop-last-result-byte".into(), target: "example".into(), ..Meta::new("warrant/adj_lang/negctl/example/star_bytes/drop-last-result-byte", "negctl", "star_bytes", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 7] = [("star_0", neg_ex_star_0), ("star_1", neg_ex_star_1), ("star_2", neg_ex_star_2), ("star_3", neg_ex_star_3), ("star_100", neg_ex_star_100), ("star_200", neg_ex_star_200), ("star_255", neg_ex_star_255)];
-        let caught: Vec<&str> = attacking("star_bytes", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 7] = [("star_0", neg_ex_star_0), ("star_1", neg_ex_star_1), ("star_2", neg_ex_star_2), ("star_3", neg_ex_star_3), ("star_100", neg_ex_star_100), ("star_200", neg_ex_star_200), ("star_255", neg_ex_star_255)];
+        let caught: Vec<&str> = attacking("star_bytes", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("star_bytes", Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-last-result-byte")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "example".into(), ..Meta::new("warrant/adj_lang/negctl/example/star_bytes/flip-result-bit", "negctl", "star_bytes", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 7] = [("star_0", neg_ex_star_0), ("star_1", neg_ex_star_1), ("star_2", neg_ex_star_2), ("star_3", neg_ex_star_3), ("star_100", neg_ex_star_100), ("star_200", neg_ex_star_200), ("star_255", neg_ex_star_255)];
-        let caught: Vec<&str> = attacking("star_bytes", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 7] = [("star_0", neg_ex_star_0), ("star_1", neg_ex_star_1), ("star_2", neg_ex_star_2), ("star_3", neg_ex_star_3), ("star_100", neg_ex_star_100), ("star_200", neg_ex_star_200), ("star_255", neg_ex_star_255)];
+        let caught: Vec<&str> = attacking("star_bytes", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("star_bytes", Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "drop-last-result-byte".into(), target: "exhaustive".into(), ..Meta::new("warrant/adj_lang/negctl/exhaustive/star_bytes/drop-last-result-byte", "negctl", "star_bytes", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("star_length", neg_exh_star_length), ("star_first_marker", neg_exh_star_first_marker)];
-        let caught: Vec<&str> = attacking("star_bytes", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("star_length", neg_exh_star_length), ("star_first_marker", neg_exh_star_first_marker)];
+        let caught: Vec<&str> = attacking("star_bytes", || runs.iter().find(|(_, f)| is_detected_member(&f("star_bytes", Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-last-result-byte")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "exhaustive".into(), ..Meta::new("warrant/adj_lang/negctl/exhaustive/star_bytes/flip-result-bit", "negctl", "star_bytes", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("star_length", neg_exh_star_length), ("star_first_marker", neg_exh_star_first_marker)];
-        let caught: Vec<&str> = attacking("star_bytes", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("star_length", neg_exh_star_length), ("star_first_marker", neg_exh_star_first_marker)];
+        let caught: Vec<&str> = attacking("star_bytes", || runs.iter().find(|(_, f)| is_detected_member(&f("star_bytes", Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "drop-last-result-byte".into(), target: "property".into(), ..Meta::new("warrant/adj_lang/negctl/property/star_bytes/drop-last-result-byte", "negctl", "star_bytes", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("star_length", neg_prop_star_length), ("star_first_marker", neg_prop_star_first_marker)];
-        let caught: Vec<&str> = attacking("star_bytes", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("star_length", neg_prop_star_length), ("star_first_marker", neg_prop_star_first_marker)];
+        let caught: Vec<&str> = attacking("star_bytes", || runs.iter().find(|(_, f)| is_detected_member(&f("star_bytes", Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-last-result-byte")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "property".into(), ..Meta::new("warrant/adj_lang/negctl/property/star_bytes/flip-result-bit", "negctl", "star_bytes", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("star_length", neg_prop_star_length), ("star_first_marker", neg_prop_star_first_marker)];
-        let caught: Vec<&str> = attacking("star_bytes", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("star_length", neg_prop_star_length), ("star_first_marker", neg_prop_star_first_marker)];
+        let caught: Vec<&str> = attacking("star_bytes", || runs.iter().find(|(_, f)| is_detected_member(&f("star_bytes", Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "drop-last-result-byte".into(), target: "fuzz".into(), ..Meta::new("warrant/adj_lang/negctl/fuzz/star_bytes/drop-last-result-byte", "negctl", "star_bytes", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("star_length", neg_fuz_star_length), ("star_first_marker", neg_fuz_star_first_marker)];
-        let caught: Vec<&str> = attacking("star_bytes", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("star_length", neg_fuz_star_length), ("star_first_marker", neg_fuz_star_first_marker)];
+        let caught: Vec<&str> = attacking("star_bytes", || runs.iter().find(|(_, f)| is_detected_member(&f("star_bytes", Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-last-result-byte")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "fuzz".into(), ..Meta::new("warrant/adj_lang/negctl/fuzz/star_bytes/flip-result-bit", "negctl", "star_bytes", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("star_length", neg_fuz_star_length), ("star_first_marker", neg_fuz_star_first_marker)];
-        let caught: Vec<&str> = attacking("star_bytes", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("star_length", neg_fuz_star_length), ("star_first_marker", neg_fuz_star_first_marker)];
+        let caught: Vec<&str> = attacking("star_bytes", || runs.iter().find(|(_, f)| is_detected_member(&f("star_bytes", Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "example".into(), ..Meta::new("warrant/adj_lang/negctl/example/star_markers/flip-result-bit", "negctl", "star_markers", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 6] = [("star_markers_ok_3", neg_ex_star_markers_ok_3), ("star_markers_ok_255", neg_ex_star_markers_ok_255), ("star_256_err", neg_ex_star_256_err), ("star_257_err", neg_ex_star_257_err), ("star_300_err", neg_ex_star_300_err), ("star_huge_err", neg_ex_star_huge_err)];
-        let caught: Vec<&str> = attacking("star_markers", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 6] = [("star_markers_ok_3", neg_ex_star_markers_ok_3), ("star_markers_ok_255", neg_ex_star_markers_ok_255), ("star_256_err", neg_ex_star_256_err), ("star_257_err", neg_ex_star_257_err), ("star_300_err", neg_ex_star_300_err), ("star_huge_err", neg_ex_star_huge_err)];
+        let caught: Vec<&str> = attacking("star_markers", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("star_markers", Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "drop-last-result-byte".into(), target: "example".into(), ..Meta::new("warrant/adj_lang/negctl/example/star_markers/drop-last-result-byte", "negctl", "star_markers", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 6] = [("star_markers_ok_3", neg_ex_star_markers_ok_3), ("star_markers_ok_255", neg_ex_star_markers_ok_255), ("star_256_err", neg_ex_star_256_err), ("star_257_err", neg_ex_star_257_err), ("star_300_err", neg_ex_star_300_err), ("star_huge_err", neg_ex_star_huge_err)];
-        let caught: Vec<&str> = attacking("star_markers", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 6] = [("star_markers_ok_3", neg_ex_star_markers_ok_3), ("star_markers_ok_255", neg_ex_star_markers_ok_255), ("star_256_err", neg_ex_star_256_err), ("star_257_err", neg_ex_star_257_err), ("star_300_err", neg_ex_star_300_err), ("star_huge_err", neg_ex_star_huge_err)];
+        let caught: Vec<&str> = attacking("star_markers", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("star_markers", Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-last-result-byte")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "exhaustive".into(), ..Meta::new("warrant/adj_lang/negctl/exhaustive/star_markers/flip-result-bit", "negctl", "star_markers", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("star_first_result", neg_exh_star_first_result)];
-        let caught: Vec<&str> = attacking("star_markers", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("star_first_result", neg_exh_star_first_result)];
+        let caught: Vec<&str> = attacking("star_markers", || runs.iter().find(|(_, f)| is_detected_member(&f("star_markers", Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "drop-last-result-byte".into(), target: "exhaustive".into(), ..Meta::new("warrant/adj_lang/negctl/exhaustive/star_markers/drop-last-result-byte", "negctl", "star_markers", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("star_first_result", neg_exh_star_first_result)];
-        let caught: Vec<&str> = attacking("star_markers", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("star_first_result", neg_exh_star_first_result)];
+        let caught: Vec<&str> = attacking("star_markers", || runs.iter().find(|(_, f)| is_detected_member(&f("star_markers", Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-last-result-byte")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "property".into(), ..Meta::new("warrant/adj_lang/negctl/property/star_markers/flip-result-bit", "negctl", "star_markers", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("star_first_result", neg_prop_star_first_result)];
-        let caught: Vec<&str> = attacking("star_markers", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("star_first_result", neg_prop_star_first_result)];
+        let caught: Vec<&str> = attacking("star_markers", || runs.iter().find(|(_, f)| is_detected_member(&f("star_markers", Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "drop-last-result-byte".into(), target: "property".into(), ..Meta::new("warrant/adj_lang/negctl/property/star_markers/drop-last-result-byte", "negctl", "star_markers", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("star_first_result", neg_prop_star_first_result)];
-        let caught: Vec<&str> = attacking("star_markers", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("star_first_result", neg_prop_star_first_result)];
+        let caught: Vec<&str> = attacking("star_markers", || runs.iter().find(|(_, f)| is_detected_member(&f("star_markers", Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-last-result-byte")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "fuzz".into(), ..Meta::new("warrant/adj_lang/negctl/fuzz/star_markers/flip-result-bit", "negctl", "star_markers", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("star_first_result", neg_fuz_star_first_result)];
-        let caught: Vec<&str> = attacking("star_markers", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("star_first_result", neg_fuz_star_first_result)];
+        let caught: Vec<&str> = attacking("star_markers", || runs.iter().find(|(_, f)| is_detected_member(&f("star_markers", Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "drop-last-result-byte".into(), target: "fuzz".into(), ..Meta::new("warrant/adj_lang/negctl/fuzz/star_markers/drop-last-result-byte", "negctl", "star_markers", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("star_first_result", neg_fuz_star_first_result)];
-        let caught: Vec<&str> = attacking("star_markers", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("star_first_result", neg_fuz_star_first_result)];
+        let caught: Vec<&str> = attacking("star_markers", || runs.iter().find(|(_, f)| is_detected_member(&f("star_markers", Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-last-result-byte")
     });
     suite

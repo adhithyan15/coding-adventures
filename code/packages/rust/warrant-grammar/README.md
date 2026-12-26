@@ -549,6 +549,30 @@ operation-name/registration metadata and 4,194,304 deterministic work units.
 The work count is resource accounting only. The plan describes registrations,
 not test outcomes or proof strength.
 
+Internal negative-control detection is being upgraded under VER04h §6.1. The
+current D202b source slice carries typed origin from each actual evaluation
+through ordinary unmonitored exhaustive, property, and fuzz subject controls,
+plus ordinary examples in packages without monitors, postconditions, or WX-F
+driver bindings. For claims, a false predicate is creditable only when its
+selected faulted adapter returned during that same case evaluation; a
+short-circuited target cannot inherit a false result from another operand,
+case, or shrink/minimization probe. Scalar replacement remains a valid adapter
+completion even though it does not call the native export. Property shrinking
+and fuzz minimization keep the first original failure origin; later probes
+cannot donate detection. A zero-case or zero-admission member cannot claim
+detection, while a later member may own its own real witness. Ordinary example
+negatives classify the one evaluated value: `Some(false)` means detected,
+`Some(true)` means no detection, and `None` is inconclusive. Public example
+results still project through `truthy()` and preserve their existing panic
+behavior. Public verdicts, stats, and manifest fields stay unchanged.
+Monitored examples, monitor, postcondition, table, role-bearing, driver, and
+other suite profiles remain open. Focused
+D202a/D202b fixtures, D171 role/driver parity, and WXH parity were checked;
+other enabled grammar fixtures and external generated harnesses still need
+final regeneration and compatibility checks after the shared generator freeze.
+The previously counted 21 external fuzz-negctl harnesses are a known interim
+inventory, not the final affected-output inventory.
+
 ### By-value state-role observations (VER04m E8a, D005b2)
 
 `evidence.bindings` can opt an operation into a checked by-value state role:
@@ -702,3 +726,14 @@ The circuit builder is the separate crate `warrant-bitblast`. It owns `W0812` (a
 that cannot be bit-blasted: `*`, `to_nat`, `match`, tuples, lists, quantifiers, an
 unknown model) and `W0813` (a bit-blast budget: AND gates, input bits, lowering nodes,
 lowering depth), as `BlastCode`, because the diagnostic enums here are per phase.
+
+### `machine` and `refines` checking (VER04y slice 3)
+
+`profile machine` documents are checked: `check_hardware(&file)` validates flat-able state,
+input and output types (`W0817`), the rows of every `machine` (`W0815`) and `refines`
+(`W0816`), the wiring-only `abs` expression and its coverage, and types the `set(agg, key, v)`
+builtin. Nothing is evaluated. The results are in `CheckedWarrantModule::machines` and
+`refinements` (flat leaf layout, `abs_map`). Limits are `MachineLimits`; use
+`check_hardware_with_machine_limits(&file, CheckerLimits::default(), limits)` to change them
+(state bits 256 up to 1024, io bits 64 up to 128, steps 4 up to 8). The cases live in
+`code/specs/fixtures/warrant-profile-machine-check-v1/`.

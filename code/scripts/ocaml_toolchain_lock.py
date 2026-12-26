@@ -64,6 +64,62 @@ TARGETS = {
     },
 }
 
+# ── Which targets run on every change, and which only on the daily run ──
+#
+# Hosted macOS runners are scarce. When every OCaml pull request queued a
+# `macos-15` row, those rows waited hours and were usually cancelled before a
+# runner ever picked them up, while also taking runners from the required
+# macOS legs elsewhere. So the macOS row runs only on the daily `schedule` (and
+# on a manual `workflow_dispatch`); Linux and Windows still run on every
+# change. The rows themselves are unchanged: the daily run is the same
+# three-target matrix the workflow always ran.
+#
+#   event                 targets in the matrix
+#   -------------------   ------------------------------------
+#   pull_request, push    linux-x64, windows-x64
+#   schedule, dispatch    linux-x64, macos-arm64, windows-x64
+SCHEDULED_ONLY_TARGETS = ("macos-arm64",)
+# Daily times, as the restricted parser reads them (quotes removed). Off the hour,
+# and clear of ci.yml's 00:00 UTC cross-OS run, which takes its own macOS
+# runners. The representative workflow runs half an hour later.
+OCAML03_DAILY_CRON = "37 7 * * *"
+OCAML07_DAILY_CRON = "7 8 * * *"
+DAILY_SCHEDULE_EVENTS = ("schedule", "workflow_dispatch")
+
+
+def scheduled_matrix_include_expression(rows: Sequence[Mapping[str, str]]) -> str:
+    """Return the exact `matrix.include` expression a workflow must carry.
+
+    `rows` are the reviewed matrix rows in order, each with a "target" key.
+    The expression picks every row on a scheduled or dispatched run and drops
+    SCHEDULED_ONLY_TARGETS otherwise. Both lists are compact JSON built from
+    the same rows, so a validator comparing the workflow text against this
+    string pins the target set for both kinds of run at once; it cannot drift
+    to, say, Linux-only on pull requests without the comparison failing.
+    """
+
+    every_row = [dict(row) for row in rows]
+    per_change = [row for row in every_row if row["target"] not in SCHEDULED_ONLY_TARGETS]
+    for listed in (every_row, per_change):
+        for row in listed:
+            for value in row.values():
+                # JSON inside a single-quoted expression literal: a quote in a
+                # value would end the literal early.
+                if "'" in value:
+                    raise ContractError("matrix values must not contain single quotes")
+    is_daily = " || ".join(
+        f"github.event_name == '{event}'" for event in DAILY_SCHEDULE_EVENTS
+    )
+
+    def as_json(listed: list[dict[str, str]]) -> str:
+        return json.dumps(listed, separators=(",", ":"))
+
+    return (
+        f"${{{{ fromJSON(({is_daily}) && '{as_json(every_row)}' "
+        f"|| '{as_json(per_change)}') }}}}"
+    )
+
+
 TOP_LEVEL_KEYS = {
     "schema_version",
     "direct_versions",
@@ -131,8 +187,14 @@ GENERIC_BOOTSTRAP_RUN_SHA256 = (
 )
 GENERIC_MATRIX_PLAN_RUN_SHA256 = (
     # S0 adds adaptive Linux PR shards; B1 adds the selected VOS native-Windows
-    # owner. Review confirms OCaml routing and full-build behavior are unchanged.
-    "1c667cb5b9cf2c198b773e0c603a594152b8fcae8f1a29752c519876709b4cbe"
+    # owner. W1 (build-plan-sharding.md, "Adaptive Windows pull-request
+    # sharding") adds adaptive Windows PR shard rows and the primary-Windows-row
+    # assertion. Review confirms OCaml routing (NEEDS_OCAML in needs_windows
+    # and in WINDOWS_PACKAGE_BUILD_FLAGS) and full-build behavior are unchanged.
+    # Pull requests never get a macOS leg (the macOS-only suites gate is gone
+    # too); OCaml's generic-CI macOS coverage is the daily cross-OS full build
+    # (unchanged).
+    "4f48fb7b925fc719b6e2cd9be5070f75141bac39d9bf4a232bf939ce64329744"
 )
 # The build job's checkout: shallow (depth 1, the build runs from the detect
 # job's build-plan.json and only the plan-less fallback deepens history), and
@@ -700,10 +762,7 @@ def _validate_matrix(
         raise ContractError(f"workflow jobs.{job_name} must disable fail-fast")
     matrix = _workflow_mapping(strategy["matrix"], f"jobs.{job_name}.strategy.matrix")
     _require_workflow_keys(matrix, {"include"}, f"jobs.{job_name}.strategy.matrix")
-    include = _workflow_sequence(
-        matrix["include"], f"jobs.{job_name}.strategy.matrix.include"
-    )
-    expected = [
+    rows = [
         {
             "target": target_name,
             "runner": target["runner"],
@@ -712,7 +771,9 @@ def _validate_matrix(
         }
         for target_name, target in manifest["targets"].items()
     ]
-    if list(include) != expected:
+    # The include list is one expression: every target on the daily run, all
+    # but SCHEDULED_ONLY_TARGETS on each change (see the table above).
+    if matrix["include"] != scheduled_matrix_include_expression(rows):
         raise ContractError(
             f"workflow jobs.{job_name} matrix must equal the reviewed target matrix"
         )
@@ -911,8 +972,13 @@ def validate_workflow_text(manifest: Mapping[str, Any], workflow_text: str) -> N
         raise ContractError("workflow name must equal the reviewed identity")
     triggers = _workflow_mapping(document["on"], "on")
     _require_workflow_keys(
-        triggers, {"push", "pull_request", "workflow_dispatch"}, "on"
+        triggers, {"push", "pull_request", "schedule", "workflow_dispatch"}, "on"
     )
+    # The daily run is the only place the macOS target runs on its own (see
+    # SCHEDULED_ONLY_TARGETS), so it is pinned too: dropping it would leave
+    # macOS covered only by manual dispatch.
+    if triggers["schedule"] != [{"cron": OCAML03_DAILY_CRON}]:
+        raise ContractError("workflow on.schedule must equal the reviewed daily run")
     # OCaml sources, the toolchain contract and this workflow -- not ci.yml.
     # A ci.yml edit is validated by ci.yml itself: its ungated contracts job
     # runs test_ocaml_toolchain_lock.py, which checks ci.yml's OCaml bootstrap,
@@ -1320,8 +1386,14 @@ def validate_generic_ci_workflow_text(
     plan_run = _workflow_string(
         plan_step.get("run"), "jobs.detect.plan-build-matrix.run"
     )
+    # Generic CI no longer adds a macOS leg to OCaml pull requests (hosted
+    # macOS runners are too scarce to gate every PR on). OCaml's macOS
+    # coverage in generic CI is the daily cross-OS full build, which repeats
+    # every shard on macOS and Windows; the dedicated OCaml workflows keep
+    # their own exact macOS rows. Pin that daily repetition, and the per-PR
+    # Windows selection, so neither can silently drop OCaml.
     required_plan_fragments = (
-        '"rust", "wasm", "swift", "c", "cpp", "csharp", "fsharp", "dotnet", "ocaml"',
+        "for platform in (MACOS, WINDOWS):",
         'or flag("NEEDS_OCAML")',
     )
     for fragment in required_plan_fragments:

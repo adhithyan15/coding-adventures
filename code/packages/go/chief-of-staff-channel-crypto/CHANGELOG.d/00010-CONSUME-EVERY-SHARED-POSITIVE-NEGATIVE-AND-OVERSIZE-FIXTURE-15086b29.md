@@ -1,0 +1,1 @@
+- Consume every shared positive, negative, and oversize fixture.

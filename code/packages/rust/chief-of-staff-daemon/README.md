@@ -19,6 +19,11 @@ The process resolves `~/.chief-of-staff/config.toml` from `HOME` on Unix or
 chief-of-staff-daemon /absolute/path/to/config.toml
 ```
 
+On Unix the config file and each trusted key, with every directory above them,
+must be owned by you or root and not writable by group or other, and reached
+without symlinks. With a umask of 002, run `chmod go-w` on `~/.chief-of-staff`
+and what is in it.
+
 The configured credential parent and trusted public-key files must already
 exist. The daemon creates or initializes the configured state directory, binds
 only the loopback address accepted by `chief-of-staff-daemon-config`, performs
@@ -47,6 +52,8 @@ unavailable service for existing control-plane-only deployments.
 
 When an Ollama model is configured, the daemon also restores the central durable
 smart-home controller and injects a bounded core `smart_home.*` D18D catalog.
+Each host sees only the part of it that its signed manifest admits (see below),
+and a grant is still needed to run any of it.
 Model-offered definitions must match that catalog exactly; returned calls run
 through D18D with the authenticated host identity and return structured results.
 Grant activation and expiry plus durable authorization audit records use an
@@ -163,8 +170,9 @@ process supervisor reaps every child still owned by this daemon instance.
 When `[data_plane] ollama_models` composes a model-tool surface, it has two
 sources.
 
-- **Smart home** offers the same tools to every host. It authorizes them by
-  capability grant when they are called.
+- **Smart home** offers each host the tools its signed manifest admits, out of
+  a fixed set of ten. Calling one also needs an operator capability grant for
+  the host name, and the Tier 2 pairing tools need an approval.
 - **Agent tools** (`src/agent_tools.rs`, D18V "Daemon composition") gives each
   host its own surface.
 
@@ -192,8 +200,17 @@ A lease is limited three times over:
 3. `consume_for` redeems the lease only for the host it was issued to, and
    only for a destination the record names.
 
-If a package fails verification, this source offers that host nothing. It
-leaves smart home alone.
+The smart-home source reads the manifest through the same verification and
+`check_registration` steps, and applies them when tools are listed and again
+when one is executed (D18V V-D2b):
+
+```text
+allowed_tools:     ["smart_home.list_devices"]   exact ids, no wildcard
+tool_capabilities: ["smart_home:read"]           required by the tool
+privilege_tier:    0                             at least the tool's tier
+```
+
+If a package fails verification, neither source offers that host any tool.
 
 At startup, `load_chief_vault_runtime` opens the vault and registers every
 sealed record before anything serves. One corrupt record stops startup. To
@@ -244,6 +261,11 @@ symlinks on the way), or the launch is refused. That set is:
 On Windows, owner-only means the directory's access list names only the
 user, SYSTEM and Administrators (D18S P2.8b-1).
 
+Every vault, the pairing vaults included, needs its KEK's directory to be
+owner-only with or without a broker: the daemon and `chief-of-staff vault`
+refuse to open it otherwise (`ChiefVaultKekDirectory`), because the vault's
+freshness anchor is kept there (VLT01 F11).
+
 The daemon checks them at startup too (`BrokerSecretDirectory`), so give
 the KEK and the key files directories of their own rather than `$HOME`. A
 directory that does not exist yet is skipped until it does.
@@ -253,3 +275,12 @@ directory that does not exist yet is skipped until it does.
 ```sh
 sh chief-of-staff-daemon/BUILD
 ```
+
+## Reconcile failures in the log
+
+Lines on standard error beginning `chief daemon reconcile:` say that a host
+started failing, fails differently or recovered, that a registry record cannot be
+read, or that storage looks unhealthy (D18R R2c). Repeats are summarised hourly
+at a five-second tick. A repeatedly failing host is retried less often, up to 60
+ticks apart; setting its desired state, or asking for `reconcile_once`, retries
+it at once.

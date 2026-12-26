@@ -15,6 +15,15 @@ import (
 
 // Literal expectations are independent of the production selector/path helper.
 var snapshotCatalogExpectedInputs = []string{
+	"code/packages/typescript/capability-registry/package-lock.json",
+	"code/packages/typescript/capability-registry/package.json",
+	"code/packages/typescript/capability-registry/required_capabilities.json",
+	"code/packages/typescript/capability-registry/src/bytes.ts",
+	"code/packages/typescript/capability-registry/src/errors.ts",
+	"code/packages/typescript/capability-registry/src/host.ts",
+	"code/packages/typescript/capability-registry/src/index.ts",
+	"code/packages/typescript/capability-registry/src/internal.ts",
+	"code/packages/typescript/capability-registry/tsconfig.json",
 	"code/specs/schemas/capability_operations.schema.json",
 	"code/specs/schemas/capability_operations.v1.json",
 }
@@ -71,6 +80,15 @@ func TestSnapshotCatalogExactSelectionAndOwnedPaths(t *testing.T) {
 			t.Fatalf("lookalike %q selected %v, error %v", input, got, err)
 		}
 	}
+	// Exact raw paths include deleted inputs; near misses never normalize to one.
+	for _, input := range snapshotCatalogExpectedInputs {
+		for _, near := range []string{input + ".bak", input + "/child", "nested/" + input} {
+			got, err := repositoryInputConsumersForChange([]string{near}, packages, "typescript")
+			if err != nil || len(got) != 0 {
+				t.Fatalf("registry lookalike %q selected %v: %v", near, got, err)
+			}
+		}
+	}
 	paths := repositoryInputsForPackage("typescript/capability-ts-generator")
 	if !reflect.DeepEqual(paths, snapshotCatalogExpectedInputs) {
 		t.Fatalf("cache paths %v, want %v", paths, snapshotCatalogExpectedInputs)
@@ -91,7 +109,13 @@ func snapshotCatalogWorld(t *testing.T) (string, discovery.Package) {
 		"code/packages/typescript/capability-ts-generator/BUILD":        "npm run test\n",
 		"code/packages/typescript/capability-ts-generator/package.json": `{"name":"@coding-adventures/capability-ts-generator","version":"0.2.0","type":"module","dependencies":{}}`,
 		"code/packages/typescript/capability-ts-generator/src/index.ts": "export {};\n",
-		snapshotCatalogExpectedInputs[0]:                                "schema-a", snapshotCatalogExpectedInputs[1]: "catalog-a",
+		"code/specs/schemas/capability_operations.schema.json":          "schema-a", "code/specs/schemas/capability_operations.v1.json": "catalog-a",
+	}
+	// Every added cross-package file exists before the baseline is computed.
+	for _, path := range snapshotCatalogExpectedInputs {
+		if _, exists := files[path]; !exists {
+			files[path] = "registry-a"
+		}
 	}
 	for path, content := range files {
 		absolute := filepath.Join(root, filepath.FromSlash(path))

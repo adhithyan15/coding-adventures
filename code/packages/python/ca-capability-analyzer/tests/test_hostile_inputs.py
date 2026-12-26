@@ -5,7 +5,13 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import pytest
+from _scratch import scratch
+from coding_adventures_test_bootstrap import (
+    Suite,
+    raises,
+    register_namespace,
+    run_main,
+)
 
 from coding_adventures_ca_capability_analyzer.analyzer import analyze_package
 from coding_adventures_ca_capability_analyzer.cli import main
@@ -30,6 +36,7 @@ from coding_adventures_ca_capability_analyzer.types import (
 )
 
 
+@scratch
 def test_hostile_manifest_inputs_fail_closed(tmp_path: Path) -> None:
     p = tmp_path / "required_capabilities.json"
 
@@ -38,7 +45,7 @@ def test_hostile_manifest_inputs_fail_closed(tmp_path: Path) -> None:
         '{"version": 1, "version": 2, "capabilities": []}',
         encoding="utf-8",
     )
-    with pytest.raises(ValueError, match="Duplicate JSON key"):
+    with raises(ValueError, match="Duplicate JSON key"):
         load_manifest(p)
 
     # Oversized capabilities list
@@ -48,15 +55,15 @@ def test_hostile_manifest_inputs_fail_closed(tmp_path: Path) -> None:
         ),
         encoding="utf-8",
     )
-    with pytest.raises(ValueError, match="exceeds max items"):
+    with raises(ValueError, match="exceeds max items"):
         load_manifest(p)
 
     # Oversized token length & non-string category/action
-    with pytest.raises(ValueError, match="exceeds max length"):
+    with raises(ValueError, match="exceeds max length"):
         normalize_capability("x" * 200)
-    with pytest.raises(ValueError, match="must be strings"):
+    with raises(ValueError, match="must be strings"):
         normalize_capability({"category": 123, "action": "read"})
-    with pytest.raises(ValueError, match="exceeds max length"):
+    with raises(ValueError, match="exceeds max length"):
         normalize_capability({"category": "x" * 200, "action": "read"})
 
 
@@ -203,6 +210,7 @@ def evade(flag: bool, opt_path: Path | None):
     assert len([f for f in res_imp.findings if f.cwe == "CWE-78"]) >= 2
 
 
+@scratch
 def test_cwe674_depth_guard_and_os_environ_store_and_cli_dir(tmp_path: Path) -> None:
     src = """
 import os
@@ -266,3 +274,14 @@ def test_cross_stack_real_phase3_music_packages_pass_strict() -> None:
             f"python/{name}: {rep.undeclared_capabilities}"
         )
         assert len(rep.findings) == 0, f"python/{name}: {rep.findings}"
+
+
+def register_tests(suite: Suite) -> None:
+    """Register every ``test_*`` function of this module into ``suite``."""
+    register_namespace(suite, "ca-capability-analyzer/test_hostile_inputs", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

@@ -7,12 +7,12 @@
       "category": "fs",
       "action": "read",
       "target": "configured operator-owned secret paths",
-      "justification": "Loads bounded private material only after rejecting linked objects, foreign ownership, and broad access controls."
+      "justification": "Loads bounded private material only after rejecting linked objects, foreign ownership, and broad access controls; also opens configured public material (trusted keys, daemon config) that no other user can change."
     },
     {
       "category": "ffi",
       "action": "call",
-      "target": "libc openat/fstat and Windows file/token/security APIs",
+      "target": "libc openat/fstat/geteuid and Windows file/token/security APIs",
       "justification": "Uses handle-relative no-follow file operations and native ownership/access-control inspection unavailable through portable Rust filesystem APIs."
     }
   ],

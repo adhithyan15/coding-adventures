@@ -178,7 +178,7 @@ void main() {
       );
     });
 
-    test('all four shape boundaries match the reference', () {
+    test('all four shape boundaries hold', () {
       check(
         'depth-boundaries',
         checkProperty<int>(
@@ -186,22 +186,23 @@ void main() {
           PbtOptions(numTests: 60, seed: BigInt.from(5485)),
           (rng) => smallInt(0, 3).sample(rng),
           (shape) {
-            // Trip points re-measured on this engine via scratch
-            // binary-search probes, all identical to the reference:
-            // parens 14, nested calls 14, unary chain 131, power 66.
+            // Trip points re-measured on this engine: parens 13,
+            // nested calls 13, unary chain 129, power 65. The
+            // reference's are one later (two for the unary chain);
+            // see `maxRuleDepth`.
             switch (shape) {
               case 0:
-                return tryParseAxiom(nestedParenSource(13)) != null &&
-                    tryParseAxiom(nestedParenSource(14)) == null;
+                return tryParseAxiom(nestedParenSource(12)) != null &&
+                    tryParseAxiom(nestedParenSource(13)) == null;
               case 1:
-                return tryParseAxiom(nestedCallSource(13)) != null &&
-                    tryParseAxiom(nestedCallSource(14)) == null;
+                return tryParseAxiom(nestedCallSource(12)) != null &&
+                    tryParseAxiom(nestedCallSource(13)) == null;
               case 2:
-                return tryParseAxiom(unaryPrefixChainSource(130)) != null &&
-                    tryParseAxiom(unaryPrefixChainSource(131)) == null;
+                return tryParseAxiom(unaryPrefixChainSource(128)) != null &&
+                    tryParseAxiom(unaryPrefixChainSource(129)) == null;
               default:
-                return tryParseAxiom(powerChainSource(65)) != null &&
-                    tryParseAxiom(powerChainSource(66)) == null;
+                return tryParseAxiom(powerChainSource(64)) != null &&
+                    tryParseAxiom(powerChainSource(65)) == null;
             }
           },
         ),

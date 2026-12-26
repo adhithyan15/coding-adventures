@@ -100,6 +100,14 @@ type Result struct {
 	// Dropped counts notifications that stopped being valid before they were
 	// answered (a thread killed by another thread's exec, a call interrupted by a
 	// signal and restarted): they never ran, no line was written, no taint.
+	//
+	// It is NOT an exhaustive complement of Lines.  Some notifications that never
+	// ran are counted in neither: one still held in a group queue at Finish, one a
+	// poller flushes into the inbox after the processor has exited, and those on
+	// the unclean paths (inbox full, group table full, degraded mode, the
+	// sidecar's cap).  None of those is an exec that ran unrecorded.  So a caller
+	// may require Notified == Lines + Dropped only of a run that is clean and in
+	// which nothing can have been held.
 	Dropped int
 	// Notified counts the notifications the receiver took off the listener
 	// (D48 step 6 item 2: the census sums it over a shard's steps, so a run that

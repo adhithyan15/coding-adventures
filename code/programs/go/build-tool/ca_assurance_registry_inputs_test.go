@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -23,7 +24,7 @@ func makeCaAssuranceHashFixture(t *testing.T) (string, discovery.Package) {
 		}
 		writeCaAssuranceFixtureFile(t, root, input)
 	}
-	for _, tree := range fixedPointReporterTreePaths {
+	for _, tree := range caAssuranceReporterTreeInputs() {
 		treeRoot := filepath.Join(root, filepath.FromSlash(tree))
 		if err := os.MkdirAll(treeRoot, 0o755); err != nil {
 			t.Fatal(err)
@@ -45,6 +46,11 @@ func makeCaAssurancePlanFixture(t *testing.T) string {
 	for _, name := range []string{"ca-assurance-report", "warrant-ir", "fixed-point"} {
 		writeCaAssurancePackage(t, filepath.Join(root, "code/packages/rust", name), name)
 	}
+	// The adopter crates are read as data (#22678); each needs a BUILD so the
+	// synthetic repository passes orphan-crate validation.
+	for _, name := range caAssuranceAdopters {
+		writeCaAssurancePackage(t, filepath.Join(root, "code/packages/rust", name), name)
+	}
 	writeCaAssuranceFixtureBytes(t, root, "code/BUILD-EXEMPTIONS",
 		[]byte("EXCLUDED code/packages/rust  # synthetic Rust Cargo workspace root has no package target\n"))
 	for _, input := range caAssuranceReporterFileInputs() {
@@ -54,7 +60,7 @@ func makeCaAssurancePlanFixture(t *testing.T) string {
 			writeCaAssuranceFixtureFile(t, root, input)
 		}
 	}
-	for _, tree := range fixedPointReporterTreePaths {
+	for _, tree := range caAssuranceReporterTreeInputs() {
 		writeCaAssuranceFixtureFile(t, root, tree+"/fixture.txt")
 	}
 	return root
@@ -84,14 +90,28 @@ func copyCanonicalRegistry(t *testing.T, root string) {
 	writeCaAssuranceFixtureBytes(t, root, caAssuranceCompileInputPath, data)
 }
 
+// writeCaAssuranceFixtureFile writes a stand-in for one registered input.
+// Most inputs are only hashed, so any text will do. Some are read by build-tool
+// selection, and those need the shape it parses: a crate's evidence.bindings
+// must hold exactly one `spec` line naming that crate's Warrant document
+// (bindWarrantEvidenceRows refuses anything else).
 func writeCaAssuranceFixtureFile(t *testing.T, root, relative string) {
 	t.Helper()
 	contents := "synthetic registered input: " + relative + "\n"
+	for _, name := range caAssuranceAdopters {
+		if relative == "code/packages/rust/"+name+"/Cargo.toml" {
+			contents = "[package]\nname = \"" + name + "\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"
+		}
+	}
+	if path.Base(relative) == "evidence.bindings" {
+		crate := path.Base(path.Dir(relative))
+		contents = "spec code/specs/" + crate + ".warrant\n"
+	}
 	switch relative {
 	case ".cargo/config.toml", "code/packages/rust/.cargo/config.toml":
 		contents = "[build]\ntarget-dir = \"target\"\n"
 	case "code/packages/rust/Cargo.toml":
-		contents = "[workspace]\nresolver = \"2\"\nmembers = [\"ca-assurance-report\", \"fixed-point\", \"warrant-ir\"]\n"
+		contents = "[workspace]\nresolver = \"2\"\nmembers = [\"ca-assurance-report\", \"fixed-point\", \"warrant-ir\", \"" + strings.Join(caAssuranceAdopters, "\", \"") + "\"]\n"
 	case "code/packages/rust/Cargo.lock":
 		contents = "version = 4\n"
 	case "code/packages/rust/fixed-point/Cargo.toml":

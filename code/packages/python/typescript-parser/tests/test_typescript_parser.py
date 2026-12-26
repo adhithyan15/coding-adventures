@@ -443,6 +443,315 @@ class TestAssignmentOrder:
             assert ast.rule_name == "program"
 
 
+class TestTs58GrammarGaps:
+    """ts5.8 forms the grammar used to reject (#21879).
+
+    The parser is an ordered-choice packrat PEG: an alternation commits to
+    the first alternative that matches and never comes back when a later
+    token fails. Contextual words such as ``keyof``, ``readonly``,
+    ``infer``, ``type`` and ``as`` lex as NAME, so a rule that accepts a
+    bare NAME matches a prefix of the form that starts with the word.
+    ts5.8.grammar, which this package reads at run time, had six gaps of
+    that kind or of plain omission::
+
+        rule                  source that did not parse
+        --------------------  ----------------------------------
+        primary_type          keyof T, readonly T[], infer U
+        conditional_type      T extends U ? X : Y
+        import/export spec.   { type X }, { type X as Y }
+        typed_parameter_list  f(a, b,)
+        call_expression       super(1)
+        ts_as_expression      x as const, x as unknown as T
+
+    The ``kept`` tests check the forms the new ordering must keep:
+    ``{ type }`` and ``{ type as t }`` still import a binding NAMED
+    ``type``, a rest parameter still follows a comma, and generic array
+    types and unions still parse.
+
+    Slice B1 added five more forms::
+
+        rule                     source that did not parse
+        -----------------------  ---------------------------------------
+        call / member_expression f<T>(x), new Set<string>()
+        type_member              { a: string; b: number }, { a, b }
+        union / intersection     type X = | A | B
+        property_name, member    { default: 1 }, x.new, { new: number }
+        array_type               (typeof X)[number], T["k"], T[K][]
+
+    ``a < b > (c)`` is read as tsc reads it, a call with type argument
+    ``b``; ``a < b > c`` and ``a < b && c > (d)`` stay comparisons.
+    """
+
+    @staticmethod
+    def _parse(source: str) -> ASTNode:
+        return parse_typescript(source, "ts5.8")
+
+    @staticmethod
+    def _tokens(node: ASTNode) -> str:
+        """The values of ``node``'s direct token children, space-joined."""
+        return " ".join(c.value for c in node.children if isinstance(c, Token))
+
+    def _all_tokens(self, ast: ASTNode, rule_name: str) -> list[str]:
+        return [self._tokens(node) for node in find_nodes(ast, rule_name)]
+
+    @staticmethod
+    def _starts_with(ast: ASTNode, rule_name: str, first: str) -> bool:
+        """True if some ``rule_name`` node's first child is token ``first``."""
+        return any(
+            isinstance(node.children[0], Token) and node.children[0].value == first
+            for node in find_nodes(ast, rule_name)
+        )
+
+    # -- new forms ---------------------------------------------------------
+
+    def test_type_operators(self) -> None:
+        ast = self._parse("let k: keyof T;")
+        assert self._starts_with(ast, "primary_type", "keyof")
+        ast = self._parse("let m: readonly number[];")
+        assert self._starts_with(ast, "primary_type", "readonly")
+
+    def test_conditional_type_with_infer(self) -> None:
+        ast = self._parse("type A<T> = T extends Array<infer U> ? U : never;")
+        assert "extends ? :" in self._all_tokens(ast, "conditional_type")
+        assert "infer U" in self._all_tokens(ast, "primary_type")
+
+    def test_type_only_specifiers(self) -> None:
+        ast = self._parse('import { type X, y } from "z";')
+        assert self._all_tokens(ast, "import_specifier") == ["type X", "y"]
+        ast = self._parse('import { type X as Y } from "z";')
+        assert self._all_tokens(ast, "import_specifier") == ["type X as Y"]
+        ast = self._parse("export { type X, y };")
+        assert self._all_tokens(ast, "export_specifier") == ["type X", "y"]
+
+    def test_trailing_comma_in_typed_parameters(self) -> None:
+        ast = self._parse("function f(a: number, b: string,) {}")
+        lists = find_nodes(ast, "typed_parameter_list")
+        assert len(lists) == 1
+        assert len(find_nodes(lists[0], "typed_parameter")) == 2
+        last = lists[0].children[-1]
+        assert isinstance(last, Token)
+        assert last.value == ","
+
+    def test_super_call(self) -> None:
+        ast = self._parse("class A extends B { constructor() { super(1); } }")
+        assert self._starts_with(ast, "call_expression", "super")
+
+    def test_as_const_and_chain(self) -> None:
+        ast = self._parse("const a = [1, 2] as const;")
+        assert self._all_tokens(ast, "ts_as_expression") == ["as const"]
+        ast = self._parse("const a = b as unknown as C;")
+        nodes = find_nodes(ast, "ts_as_expression")
+        assert len(nodes) == 1
+        assert self._tokens(nodes[0]) == "as as"
+        types = [
+            c
+            for c in nodes[0].children
+            if isinstance(c, ASTNode) and c.rule_name == "type_expression"
+        ]
+        assert len(types) == 2
+
+    # -- new forms, slice B1 ----------------------------------------------
+
+    @staticmethod
+    def _child_rules(node: ASTNode) -> list[str]:
+        """The rule names of ``node``'s direct child nodes, in order."""
+        return [c.rule_name for c in node.children if isinstance(c, ASTNode)]
+
+    def _reserved_words(self, source: str) -> list[str]:
+        return self._all_tokens(self._parse(source), "reserved_word")
+
+    def test_type_arguments_on_new(self) -> None:
+        ast = self._parse("new Set<string>();")
+        news = [
+            node
+            for node in find_nodes(ast, "member_expression")
+            if self._starts_with(node, "member_expression", "new")
+        ]
+        assert any("type_arguments" in self._child_rules(n) for n in news)
+        ast = self._parse("new Map<number, number>();")
+        assert len(find_nodes(ast, "type_arguments")) == 1
+        assert self._all_tokens(ast, "type_argument_list") == [","]
+
+    def test_type_arguments_on_call(self) -> None:
+        calls = find_nodes(self._parse("f<T>(x);"), "call_expression")
+        assert len(calls) == 1
+        rules = self._child_rules(calls[0])
+        assert rules[-2:] == ["type_arguments", "arguments"]
+
+    def test_ambiguous_call_reads_as_tsc_does(self) -> None:
+        ast = self._parse("a < b > (c);")
+        calls = find_nodes(ast, "call_expression")
+        assert len(calls) == 1
+        assert "type_arguments" in self._child_rules(calls[0])
+        assert "< >" not in self._all_tokens(ast, "relational_expression")
+
+    def test_type_member_separators(self) -> None:
+        ast = self._parse("let t: { a: string; b: number };")
+        assert self._all_tokens(ast, "type_member") == [";", ""]
+        ast = self._parse("let u: { a: string, b: number };")
+        assert self._all_tokens(ast, "type_member") == [",", ""]
+
+    def test_leading_union_and_intersection_operator(self) -> None:
+        ast = self._parse("type X = | A | B;")
+        assert "| |" in self._all_tokens(ast, "union_type")
+        ast = self._parse("type Y = & A & B;")
+        assert "& &" in self._all_tokens(ast, "intersection_type")
+
+    def test_reserved_word_property_names(self) -> None:
+        assert self._reserved_words("let o = { default: false, new: 1 };") == [
+            "default",
+            "new",
+        ]
+        assert self._reserved_words("x.default; y.new;") == ["default", "new"]
+        assert self._reserved_words(
+            "interface I { default: string; delete(): void }"
+        ) == ["default", "delete"]
+        ast = self._parse("let t: { new: number };")
+        assert self._all_tokens(ast, "reserved_word") == ["new"]
+        assert not find_nodes(ast, "construct_signature")
+
+    def test_indexed_access_types(self) -> None:
+        ast = self._parse("type A = (typeof X)[number];")
+        indexed = [
+            n
+            for n in find_nodes(ast, "array_type")
+            if "type_expression" in self._child_rules(n)
+        ]
+        assert len(indexed) == 1
+        assert self._tokens(indexed[0]) == "[ ]"
+        ast = self._parse('type B = T["k"];')
+        assert len(find_nodes(ast, "literal_type")) == 1
+        ast = self._parse("type C = T[K][];")
+        assert "[ ] [ ]" in self._all_tokens(ast, "array_type")
+
+    def test_mapped_type_member_separator(self) -> None:
+        ast = self._parse("type M = { [K in T]: X; };")
+        mapped = find_nodes(ast, "mapped_type")
+        assert len(mapped) == 1
+        assert self._tokens(mapped[0]).endswith("; }")
+        assert not find_nodes(ast, "object_type")
+
+    # -- kept forms --------------------------------------------------------
+
+    def test_kept_binding_named_type(self) -> None:
+        ast = self._parse('import { type } from "z";')
+        assert self._all_tokens(ast, "import_specifier") == ["type"]
+        ast = self._parse('import { type as t } from "z";')
+        assert self._all_tokens(ast, "import_specifier") == ["type as t"]
+
+    def test_kept_rest_parameter_after_comma(self) -> None:
+        ast = self._parse("function f(a, ...r) {}")
+        assert len(find_nodes(ast, "rest_typed_parameter")) == 1
+
+    def test_kept_generic_array_and_union_types(self) -> None:
+        ast = self._parse("let z: Foo<Bar>[];")
+        names = []
+        for ref in find_nodes(ast, "type_reference"):
+            first = ref.children[0]
+            assert isinstance(first, Token)
+            names.append(first.value)
+        assert names == ["Foo", "Bar"]
+        assert len(find_nodes(ast, "type_arguments")) == 1
+        ast = self._parse("let u: A | B | C;")
+        assert "| |" in self._all_tokens(ast, "union_type")
+
+    def test_kept_comparisons(self) -> None:
+        ast = self._parse("a < b > c;")
+        assert not find_nodes(ast, "type_arguments")
+        assert not find_nodes(ast, "call_expression")
+        assert "< >" in self._all_tokens(ast, "relational_expression")
+        ast = self._parse("a < b && c > (d);")
+        assert not find_nodes(ast, "type_arguments")
+
+    def test_kept_nested_generic_calls(self) -> None:
+        ast = self._parse("f<Array<number> >(x);")
+        assert len(find_nodes(ast, "type_arguments")) == 2
+        ast = self._parse("f<Map<string, Set<Array<T> > > >(x);")
+        assert len(find_nodes(ast, "type_arguments")) == 4
+        assert len(find_nodes(ast, "call_expression")) == 1
+
+    def test_kept_flat_comparison_lists(self) -> None:
+        """Flat lists of comparisons parse at any practical length.
+
+        Each ``a < b`` could start a type argument list, and without the
+        grammar's fast-fail check each later one nested inside the one
+        before, so 32 items hit Python's recursion limit. ``n`` items must
+        give ``n`` comparisons and no type arguments; a chain of ``n``
+        names joined by ``<`` must give one comparison with ``n - 1``
+        operators.
+        """
+        for n in (50, 200):
+            for source in (
+                "f(" + ", ".join(["a < b"] * n) + ");",
+                "x = [" + ", ".join(f"i < {k}" for k in range(n)) + "];",
+            ):
+                ast = self._parse(source)
+                assert not find_nodes(ast, "type_arguments")
+                comparisons = self._all_tokens(ast, "relational_expression")
+                assert comparisons.count("<") == n
+            ast = self._parse("x = " + " < ".join(["a"] * n) + ";")
+            assert not find_nodes(ast, "type_arguments")
+            comparisons = self._all_tokens(ast, "relational_expression")
+            assert " ".join(["<"] * (n - 1)) in comparisons
+
+    def test_kept_shift_closers(self) -> None:
+        """``>>`` and ``>>>`` never close a type argument list in a call.
+
+        The grammar's type argument scan reads every ``>`` through
+        ``type_scan_close = !RIGHT_SHIFT !UNSIGNED_RIGHT_SHIFT GREATER_THAN``
+        so that the Rust port, which splits a ``>>`` in place when it asks
+        for ``>``, never splits one inside the scan (each split swept its
+        memo table, so a long list of ``a < b >> c`` went quadratic and
+        nested ``f<a<b>>(`` exponential). This engine never splits, so the
+        lookaheads change nothing here, and these trees must stay as they
+        were: ``f<A<B>>(x)`` is comparisons, a shift list has one ``<`` and
+        one shift per item, and ``f<a<b>>(`` nested twelve times has no
+        type arguments.
+        """
+        for source in ("f<A<B>>(x);", "f<A<B<C>>>(x);", "new A<B<C>>(x);"):
+            ast = self._parse(source)
+            assert not find_nodes(ast, "type_arguments"), source
+            assert not find_nodes(ast, "arguments"), source
+        ast = self._parse("f<A<B> >(x);")
+        assert len(find_nodes(ast, "type_arguments")) == 2
+        assert len(find_nodes(ast, "call_expression")) == 1
+        n = 200
+        for op in (">>", ">>>"):
+            for source in (
+                "f(" + ", ".join([f"a < b {op} c"] * n) + ");",
+                "f(" + ", ".join([f"a < (b {op} c)"] * n) + ");",
+                "x = [" + ", ".join([f"a < b {op} (c)"] * n) + "];",
+            ):
+                ast = self._parse(source)
+                assert not find_nodes(ast, "type_arguments")
+                comparisons = self._all_tokens(ast, "relational_expression")
+                assert comparisons.count("<") == n
+                shifts = self._all_tokens(ast, "shift_expression")
+                assert shifts.count(op) == n
+        source = "f<a<b>>(" * 12 + "x" + ")" * 12 + ";"
+        ast = self._parse(source)
+        assert not find_nodes(ast, "type_arguments")
+        assert self._all_tokens(ast, "shift_expression").count(">>") == 12
+        assert self._all_tokens(ast, "relational_expression").count("< <") == 12
+
+    def test_kept_mapped_type(self) -> None:
+        ast = self._parse("type M = { [K in T]: X };")
+        assert len(find_nodes(ast, "mapped_type")) == 1
+        assert not find_nodes(ast, "object_type")
+
+    def test_kept_string_property_name(self) -> None:
+        ast = self._parse('x = { "default": 1 };')
+        assert not find_nodes(ast, "reserved_word")
+        names = find_nodes(ast, "property_name")
+        assert len(names) == 1
+        assert _type_name(names[0].children[0]) == "STRING"
+
+    def test_still_rejects(self) -> None:
+        for source in ("let t: { a: string b: number };", 'x."new";'):
+            with _raises(GrammarParseError):
+                self._parse(source)
+
+
 def _type_name(token: Token) -> str:
     """Return a token's type name, whether it is a string or a ``TokenType``."""
     return token.type if isinstance(token.type, str) else token.type.name

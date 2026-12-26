@@ -16,6 +16,7 @@ readability and deep equality checks for precision.
 
 from __future__ import annotations
 
+from coding_adventures_test_bootstrap import Suite, register_namespace, run_main
 from symbolic_ir import (
     ADD,
     COS,
@@ -964,6 +965,7 @@ class TestILTPolynomialHelpers:
 
     def test_poly_shift_constant(self):
         from fractions import Fraction
+
         from cas_laplace.inverse_table import _poly_shift
         # Shifting a constant is a no-op
         p = (Fraction(5),)
@@ -971,6 +973,7 @@ class TestILTPolynomialHelpers:
 
     def test_poly_shift_linear(self):
         from fractions import Fraction
+
         from cas_laplace.inverse_table import _poly_shift
         # (s + 2) shifted by r=1 → ((1+2) + 1·s) = (3 + s)
         p = (Fraction(2), Fraction(1))  # 2 + s
@@ -981,7 +984,8 @@ class TestILTPolynomialHelpers:
 
     def test_poly_shift_quadratic_around_root(self):
         from fractions import Fraction
-        from cas_laplace.inverse_table import _poly_shift, _poly_evaluate
+
+        from cas_laplace.inverse_table import _poly_evaluate, _poly_shift
         # (s-2)^2 = s²−4s+4.  Shifted by r=2: t^2 → (0, 0, 1)
         p = (Fraction(4), Fraction(-4), Fraction(1))  # 4 - 4s + s²
         shifted = _poly_shift(p, Fraction(2))
@@ -991,6 +995,7 @@ class TestILTPolynomialHelpers:
 
     def test_power_series_coeffs_simple(self):
         from fractions import Fraction
+
         from cas_laplace.inverse_table import _power_series_coeffs
         # 1/1 → [1, 0, 0] (Taylor coefficients of constant 1)
         g = _power_series_coeffs((Fraction(1),), (Fraction(1),), 3)
@@ -998,6 +1003,7 @@ class TestILTPolynomialHelpers:
 
     def test_power_series_coeffs_linear(self):
         from fractions import Fraction
+
         from cas_laplace.inverse_table import _power_series_coeffs
         # (1 + t) / 1 → Taylor coefficients [1, 1]
         g = _power_series_coeffs((Fraction(1), Fraction(1)), (Fraction(1),), 2)
@@ -1005,8 +1011,20 @@ class TestILTPolynomialHelpers:
 
     def test_is_zero_poly(self):
         from fractions import Fraction
+
         from cas_laplace.inverse_table import _is_zero_poly
         assert _is_zero_poly((Fraction(0),))
         assert _is_zero_poly((Fraction(0), Fraction(0)))
         assert not _is_zero_poly((Fraction(1),))
         assert not _is_zero_poly((Fraction(0), Fraction(1)))
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all laplace tests into ``suite``."""
+    register_namespace(suite, "laplace", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

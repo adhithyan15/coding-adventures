@@ -30,7 +30,11 @@ code/programs/perl/build-tool/
   (lazy fetch from a partial clone, any transport), or answer with less
   (color, binary attributes, `core.worktree`, `diff.relative`, grafts, a
   forged commit-graph, fused hunks). Git starts without a shell, with the
-  null device as standard input, and every call has a deadline.
+  null device as standard input, and every call has a deadline. The git
+  that runs is found by the tool on absolute `PATH` entries only, resolved
+  through symlinks, and refused if it lies inside the repository; it gets
+  an environment built from nothing, with `GIT_CEILING_DIRECTORIES` at the
+  root's parent (#22382).
 - **Fails closed**: When git gives no change list, every package is rebuilt;
   when the `ci.yml` patch cannot be read, the change counts as shared and
   every package is rebuilt.

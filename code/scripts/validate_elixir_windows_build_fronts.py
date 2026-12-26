@@ -297,6 +297,29 @@ def _workflow_report(root: Path, contract: dict[str, Any]) -> dict[str, Any]:
     if matrix_entry not in text:
         raise AuditError("pull-request Windows runner differs from the contract")
 
+    # A large pull request may split its Windows leg into PR shard rows
+    # (code/specs/build-plan-sharding.md, "Adaptive Windows pull-request
+    # sharding"). Every shard row runs the same Elixir setup as the row above,
+    # so it must use the same runner and keep its PR-shard identity. The
+    # planner builds those rows from one leg table and one row builder shared
+    # with Linux; pin both, exactly once:
+    #
+    #   leg table     "windows" -> its plan fields and the contract runner
+    #   row builder   "os": runner, ..., "pr_shard": True, "shard_index": index
+    shard_leg = (
+        '"windows": ("Windows", "windows_pr_sharding_selected", '
+        f'"windows_pr_shards", "{runner}"),'
+    )
+    shard_row = (
+        '                "os": runner,\n'
+        '                "label": f"{runner} pr-shard-{index + 1}-of-{len(shards)}",\n'
+        '                "sharded": False,\n'
+        '                "pr_shard": True,\n'
+        '                "shard_index": index,\n'
+    )
+    if text.count(shard_leg) != 1 or text.count(shard_row) != 1:
+        raise AuditError("pull-request Windows shard rows differ from the contract")
+
     action_refs = SETUP_ACTION.findall(text)
     if not action_refs or any(ref != workflow["setup_action"] for ref in action_refs):
         raise AuditError("setup-beam action identity drift")

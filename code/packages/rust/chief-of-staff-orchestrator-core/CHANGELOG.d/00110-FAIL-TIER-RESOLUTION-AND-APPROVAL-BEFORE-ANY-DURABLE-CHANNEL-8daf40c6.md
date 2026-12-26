@@ -1,0 +1,1 @@
+- Fail tier resolution and approval before any durable channel storage mutation.

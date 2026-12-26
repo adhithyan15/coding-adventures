@@ -1,0 +1,8 @@
+-- expect: W0301
+-- row: VER04y 3.4 < on a record
+-- phase: check
+-- message: TypeMismatch { expected: "Comparable types, got Acc", actual: "Acc" }
+warrant t v1 profile hardware
+  record Acc(acc: Bits<4>, cy: Bool)
+  record Acc2(acc: Bits<4>, cy: Bool)
+  model f(a: Acc, b: Acc) -> Bool = a < b

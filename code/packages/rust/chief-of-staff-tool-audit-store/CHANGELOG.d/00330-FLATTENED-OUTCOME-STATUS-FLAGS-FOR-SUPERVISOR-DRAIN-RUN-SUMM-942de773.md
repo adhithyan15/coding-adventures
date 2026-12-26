@@ -1,0 +1,1 @@
+- Flattened outcome status flags for supervisor drain run summaries.

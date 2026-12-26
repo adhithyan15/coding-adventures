@@ -1,0 +1,1 @@
+- Own shared keyring and zeroizing identity handles and require movable session sources for daemon composition.

@@ -10,13 +10,24 @@ import '_grammar.dart';
 
 /// Recursion-depth cap for the APL [GrammarParser], mirroring the
 /// reference's measured `MAX_RULE_DEPTH` of 100: parenthesised
-/// nesting parses cleanly up to 47 levels (48 trips the cap), and
-/// flat dyadic chains up to 94 terms (95 trips it) — the chain shape
+/// nesting parses cleanly up to 46 levels (47 trips the cap), and
+/// flat dyadic chains up to 93 terms (94 trips it) — the chain shape
 /// being the binding constraint the value was corrected against.
 ///
-/// The cap counts rule frames identically in both engines (same
-/// grammar cascade, same counting), so both measured boundaries hold
-/// here too.
+/// Both boundaries are one less than the reference's 47 and 94
+/// (#22210). The cap counts rule frames the same way in both engines,
+/// but they answer differently at the cap itself. At the boundary the
+/// parser makes a speculative probe one rule deeper than the reading
+/// that wins: it tries `function_atom` at the closing `)` (or at the
+/// final newline of a chain), where it can never start.
+///
+/// - The Rust engine proves that such a probe fails (its FIRST set
+///   excludes the current token) and answers "no match" without
+///   refusing, so the reference still parses 47 levels.
+/// - The Dart engine refuses the probe. Its refusal used to fail open
+///   (an enclosing rule backtracked past it), which is why the old
+///   measurement agreed with the reference. A refusal is now fatal,
+///   so the probe fails the whole parse one level earlier.
 const int maxRuleDepth = 100;
 
 /// Creates a [GrammarParser] wired to the APL grammar and the tokens

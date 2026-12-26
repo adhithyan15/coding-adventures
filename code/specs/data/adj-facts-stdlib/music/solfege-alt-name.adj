@@ -38,11 +38,12 @@
 % sentence that `solfege.adj` now carries as a `cites` (it was that library's
 % `source` until installment 4c moved the degree mapping into the envelope,
 % because the syllable list states the syllables' ORDER but never names a
-% scale degree) — no new WebFetch, only a different schema decoding the
-% alternate-name half of that already-verified quote. Note that this table's
-% two rows ARE stated by the sentence outright, so nothing here rests on the
-% composition `solfege.adj` has to disclose. `trust consensus` — the same tier
-% `solfege.adj` already carries (an encyclopedia is a secondary reference).
+% scale degree) — copied and not re-checked against the page at authoring; only
+% the schema differs, decoding the alternate-name half of that already-verified
+% quote. Note that this table's two rows ARE stated by the sentence outright,
+% so nothing here rests on the composition `solfege.adj` has to disclose.
+% `trust consensus` — the same tier `solfege.adj` already carries (an
+% encyclopedia is a secondary reference).
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

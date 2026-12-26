@@ -40,6 +40,16 @@ path = "src/bin/broker.rs"
 test = false
 
 [[bin]]
+name = "broker-e2e-silent-broker"
+path = "src/bin/silent_broker.rs"
+test = false
+
+[[bin]]
+name = "broker-e2e-exiting-broker"
+path = "src/bin/exiting_broker.rs"
+test = false
+
+[[bin]]
 name = "broker-e2e-seatbelt-shim"
 path = "src/bin/seatbelt_shim.rs"
 test = false

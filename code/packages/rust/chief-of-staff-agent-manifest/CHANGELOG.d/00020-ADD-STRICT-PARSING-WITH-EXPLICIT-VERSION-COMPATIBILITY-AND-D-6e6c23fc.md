@@ -1,0 +1,1 @@
+- Add strict parsing with explicit version compatibility and duplicate-key rejection.

@@ -69,7 +69,7 @@ gf.inverse(0)           # ValueError
 ```bash
 cargo build --release
 cp target/release/libgf256_native.dylib src/gf256_native/gf256_native.so
-PYTHONPATH=src python -m pytest tests/ -v
+PYTHONPATH="src:../test-bootstrap/src" python3 tests/test_gf256_native.py
 ```
 
 Or use the `BUILD` file with the repo's build tool.

@@ -32,3 +32,16 @@ with commits one second apart confirmed it.
 - If a test's control can depend on timestamps, run it across a second
   boundary (add `sleep 1` between commits) before trusting it, or pin
   `GIT_AUTHOR_DATE` and `GIT_COMMITTER_DATE`.
+
+**It happened again (#22497).** The Rust build tool still had the one-line
+graft, in `src/gitexec_tests.rs` and `tests/hardened_git_cli.rs`. On the
+macOS runner the CLI test's plain git listed both packages, so the negative
+control failed. Another grafts test in the same job passed on the same git,
+which points to the cycle rather than a git that ignores grafts. Both Rust
+fixtures are now DAGs. When base is a root commit there is no P: graft X to
+no parents (`base X` and then `X` alone on its own line). The Rust CLI also
+gained a `git replace --graft` twin whose negative control is unconditional.
+Since 2026-12-22 the one-line form is still in
+`go/build-tool/internal/gitdiff/hostile_config_test.go`,
+`ruby/build-tool/test/test_git_exec.rb` and
+`go/source-control-git/ancestry_test.go`.

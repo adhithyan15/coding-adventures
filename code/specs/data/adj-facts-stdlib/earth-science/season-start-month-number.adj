@@ -60,6 +60,8 @@
 import "seasons.adj"
 import "../calendar/months.adj"
 
+% NOTE (#15199): `word-families.adj`, named in comments here
+% has since been deleted; see git history.
 rule { head: season_start_month_number($Season, $Number)
        when: season_start_month($Season, $Month), month_number($Month, $Number)
        source "MM is the month of the year between 01 (January) and 12 (December)"

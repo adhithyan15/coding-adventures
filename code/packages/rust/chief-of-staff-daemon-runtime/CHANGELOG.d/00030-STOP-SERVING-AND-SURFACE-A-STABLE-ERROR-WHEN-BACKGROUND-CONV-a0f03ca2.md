@@ -1,0 +1,1 @@
+- Stop serving and surface a stable error when background convergence fails.

@@ -8,7 +8,7 @@ Coverage targets:
 
 from __future__ import annotations
 
-import pytest
+from coding_adventures_test_bootstrap import raises
 
 from block_ram.sram import SRAMArray, SRAMCell, _validate_bit
 
@@ -24,31 +24,31 @@ class TestValidateBit:
         _validate_bit(1, "test")
 
     def test_rejects_two(self) -> None:
-        with pytest.raises(ValueError, match="must be 0 or 1"):
+        with raises(ValueError, match="must be 0 or 1"):
             _validate_bit(2, "test")
 
     def test_rejects_negative(self) -> None:
-        with pytest.raises(ValueError, match="must be 0 or 1"):
+        with raises(ValueError, match="must be 0 or 1"):
             _validate_bit(-1, "test")
 
     def test_rejects_bool_true(self) -> None:
-        with pytest.raises(TypeError, match="must be an int"):
+        with raises(TypeError, match="must be an int"):
             _validate_bit(True, "test")  # type: ignore[arg-type]
 
     def test_rejects_bool_false(self) -> None:
-        with pytest.raises(TypeError, match="must be an int"):
+        with raises(TypeError, match="must be an int"):
             _validate_bit(False, "test")  # type: ignore[arg-type]
 
     def test_rejects_float(self) -> None:
-        with pytest.raises(TypeError, match="must be an int"):
+        with raises(TypeError, match="must be an int"):
             _validate_bit(1.0, "test")  # type: ignore[arg-type]
 
     def test_rejects_string(self) -> None:
-        with pytest.raises(TypeError, match="must be an int"):
+        with raises(TypeError, match="must be an int"):
             _validate_bit("1", "test")  # type: ignore[arg-type]
 
     def test_rejects_none(self) -> None:
-        with pytest.raises(TypeError, match="must be an int"):
+        with raises(TypeError, match="must be an int"):
             _validate_bit(None, "test")  # type: ignore[arg-type]
 
 
@@ -99,22 +99,22 @@ class TestSRAMCell:
 
     def test_read_validates_word_line(self) -> None:
         cell = SRAMCell()
-        with pytest.raises(ValueError, match="must be 0 or 1"):
+        with raises(ValueError, match="must be 0 or 1"):
             cell.read(word_line=2)
 
     def test_write_validates_word_line(self) -> None:
         cell = SRAMCell()
-        with pytest.raises(ValueError, match="must be 0 or 1"):
+        with raises(ValueError, match="must be 0 or 1"):
             cell.write(word_line=2, bit_line=0)
 
     def test_write_validates_bit_line(self) -> None:
         cell = SRAMCell()
-        with pytest.raises(ValueError, match="must be 0 or 1"):
+        with raises(ValueError, match="must be 0 or 1"):
             cell.write(word_line=1, bit_line=2)
 
     def test_write_validates_bit_line_type(self) -> None:
         cell = SRAMCell()
-        with pytest.raises(TypeError, match="must be an int"):
+        with raises(TypeError, match="must be an int"):
             cell.write(word_line=1, bit_line=True)  # type: ignore[arg-type]
 
 
@@ -180,52 +180,52 @@ class TestSRAMArray:
     # ── Validation ────────────────────────────────────────────────
 
     def test_rejects_zero_rows(self) -> None:
-        with pytest.raises(ValueError, match="rows must be >= 1"):
+        with raises(ValueError, match="rows must be >= 1"):
             SRAMArray(0, 4)
 
     def test_rejects_negative_rows(self) -> None:
-        with pytest.raises(ValueError, match="rows must be >= 1"):
+        with raises(ValueError, match="rows must be >= 1"):
             SRAMArray(-1, 4)
 
     def test_rejects_zero_cols(self) -> None:
-        with pytest.raises(ValueError, match="cols must be >= 1"):
+        with raises(ValueError, match="cols must be >= 1"):
             SRAMArray(4, 0)
 
     def test_rejects_negative_cols(self) -> None:
-        with pytest.raises(ValueError, match="cols must be >= 1"):
+        with raises(ValueError, match="cols must be >= 1"):
             SRAMArray(4, -1)
 
     def test_read_rejects_out_of_range_row(self) -> None:
         arr = SRAMArray(4, 4)
-        with pytest.raises(ValueError, match="out of range"):
+        with raises(ValueError, match="out of range"):
             arr.read(4)
 
     def test_read_rejects_negative_row(self) -> None:
         arr = SRAMArray(4, 4)
-        with pytest.raises(ValueError, match="out of range"):
+        with raises(ValueError, match="out of range"):
             arr.read(-1)
 
     def test_read_rejects_bool_row(self) -> None:
         arr = SRAMArray(4, 4)
-        with pytest.raises(TypeError, match="must be an int"):
+        with raises(TypeError, match="must be an int"):
             arr.read(True)  # type: ignore[arg-type]
 
     def test_write_rejects_wrong_data_length(self) -> None:
         arr = SRAMArray(4, 4)
-        with pytest.raises(ValueError, match="does not match cols"):
+        with raises(ValueError, match="does not match cols"):
             arr.write(0, [1, 0])
 
     def test_write_rejects_non_list_data(self) -> None:
         arr = SRAMArray(4, 4)
-        with pytest.raises(TypeError, match="must be a list"):
+        with raises(TypeError, match="must be a list"):
             arr.write(0, (1, 0, 1, 0))  # type: ignore[arg-type]
 
     def test_write_rejects_invalid_bit(self) -> None:
         arr = SRAMArray(4, 4)
-        with pytest.raises(ValueError, match="must be 0 or 1"):
+        with raises(ValueError, match="must be 0 or 1"):
             arr.write(0, [1, 0, 2, 0])
 
     def test_write_rejects_out_of_range_row(self) -> None:
         arr = SRAMArray(4, 4)
-        with pytest.raises(ValueError, match="out of range"):
+        with raises(ValueError, match="out of range"):
             arr.write(4, [0, 0, 0, 0])

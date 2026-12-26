@@ -97,6 +97,7 @@ CI_GATE_MACHINERY_PREFIXES = (
 )
 CLI_LANGUAGES = (
     "all",
+    "adj",
     "c",
     "cpp",
     "csharp",

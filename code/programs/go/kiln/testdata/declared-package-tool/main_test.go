@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -110,5 +112,28 @@ func TestRunRefusesUnknownOperationsAndMissingTemp(t *testing.T) {
 	}
 	if !reflect.DeepEqual(sdkTools, []string{"asm", "compile", "cover", "link", "vet"}) {
 		t.Fatal("tool roster changed without updating its protocol")
+	}
+}
+
+// TestStageErrorNamesTheToolAndKeepsTheCause checks the error that replaced
+// fmt.Errorf("stage %s: %w", ...): the same text, and the cause still
+// reachable through errors.Is.
+func TestStageErrorNamesTheToolAndKeepsTheCause(t *testing.T) {
+	root, tools, temp := t.TempDir(), t.TempDir(), t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "sdk"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// The tool directory is empty, so the first SDK tool cannot be opened.
+	err := build(root, tools, temp)
+	var stage *stageError
+	if !errors.As(err, &stage) || stage.tool != sdkTools[0] {
+		t.Fatalf("want a stageError for %s, got %T %v", sdkTools[0], err, err)
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("cause lost: %v", err)
+	}
+	want := "stage " + sdkTools[0] + ": " + errors.Unwrap(err).Error()
+	if err.Error() != want {
+		t.Fatalf("text %q, want %q", err.Error(), want)
 	}
 }

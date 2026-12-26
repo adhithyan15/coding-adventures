@@ -42,7 +42,7 @@
 package recfmt
 
 import (
-	"fmt"
+	"errors"
 	"sort"
 	"strings"
 	"unicode"
@@ -173,15 +173,15 @@ func CheckLanguage(l string) error {
 		return nil
 	}
 	if l == "all" {
-		return fmt.Errorf("binding: language \"all\" is spelled by leaving the field out")
+		return errors.New(msgLanguageAll)
 	}
 	if len(l) > MaxLanguageBytes {
-		return fmt.Errorf("binding: language is %d bytes, limit %d", len(l), MaxLanguageBytes)
+		return errTooLong(msgLanguage, len(l), MaxLanguageBytes)
 	}
 	for i := 0; i < len(l); i++ {
 		c := l[i]
 		if !(c >= 'a' && c <= 'z' || i > 0 && (c >= '0' && c <= '9' || c == '-')) {
-			return fmt.Errorf("binding: language %q is not a lowercase language name", short(l))
+			return errLanguageName(short(l))
 		}
 	}
 	return nil
@@ -308,14 +308,13 @@ func CompleteOf(r RawRecord) *bool {
 // match (the check below is the same equality as for any classified record).
 func CheckComplete(r ShardRecord) error {
 	if r.Complete == nil {
-		return fmt.Errorf("record %q: writes_complete is missing (derive it with CompleteOf)", short(r.Action))
+		return errCompleteMissing(short(r.Action))
 	}
 	if r.StepsRun == 0 && r.Status != StatusBuilt && !*r.Complete {
 		return nil
 	}
 	if *r.Complete != r.Record.WritesComplete {
-		return fmt.Errorf("record %q: writes_complete %v disagrees with the classifier's %v (derive it with CompleteOf)",
-			short(r.Action), *r.Complete, r.Record.WritesComplete)
+		return errCompleteDisagrees(short(r.Action), *r.Complete, r.Record.WritesComplete)
 	}
 	return nil
 }
@@ -360,16 +359,16 @@ func isDigest(s string) bool { return hexOK(s, 64) }
 
 func printable(what, s string, max int) error {
 	if len(s) > max {
-		return fmt.Errorf("%s is %d bytes, limit %d", what, len(s), max)
+		return errTooLong(what, len(s), max)
 	}
 	if !utf8.ValidString(s) {
-		return fmt.Errorf("%s is not valid UTF-8", what)
+		return errNotUTF8(what)
 	}
 	for _, r := range s {
 		// U+FFFD is what the decoder substitutes for a byte that was not text
 		// (a lone \ud800 escape, say), so it is never a faithful character.
 		if !unicode.IsPrint(r) || r == utf8.RuneError {
-			return fmt.Errorf("%s holds a non-printable character", what)
+			return errNonPrintable(what)
 		}
 	}
 	return nil
@@ -393,7 +392,7 @@ func short(s string) string {
 func sortedUnique(what string, l []string) error {
 	for i := 1; i < len(l); i++ {
 		if l[i-1] >= l[i] {
-			return fmt.Errorf("%s is not sorted and free of duplicates at %q", what, short(l[i]))
+			return errNotSortedUnique(what, short(l[i]))
 		}
 	}
 	return nil
@@ -401,11 +400,11 @@ func sortedUnique(what string, l []string) error {
 
 func pathList(what string, l []string, max int) error {
 	if len(l) > max {
-		return fmt.Errorf("%s has %d entries, limit %d", what, len(l), max)
+		return errTooManyEntries(what, len(l), max)
 	}
 	for _, p := range l {
 		if err := checkPath(p); err != nil {
-			return fmt.Errorf("%s: %v", what, err)
+			return withCause(what, err)
 		}
 	}
 	return sortedUnique(what, l)
@@ -417,13 +416,13 @@ func pathList(what string, l []string, max int) error {
 // UTF-8, so the path the merge sees would not be the path the shard wrote).
 func checkPath(p string) error {
 	if len(p) > MaxPath {
-		return fmt.Errorf("path is %d bytes, limit %d", len(p), MaxPath)
+		return errTooLong(msgPath, len(p), MaxPath)
 	}
 	if strings.Count(p, "/") >= MaxDepth {
-		return fmt.Errorf("path is more than %d segments deep", MaxDepth)
+		return errPathTooDeep(MaxDepth)
 	}
 	if strings.ContainsRune(p, 0) || strings.ContainsRune(p, utf8.RuneError) {
-		return fmt.Errorf("path %q holds a NUL or an invalid byte", short(p))
+		return errPathBadByte(short(p))
 	}
 	return key.ValidatePath(p)
 }
@@ -434,11 +433,11 @@ func CheckPath(p string) error { return checkPath(p) }
 
 func textList(what string, l []string, max, maxLen int) error {
 	if len(l) > max {
-		return fmt.Errorf("%s has %d entries, limit %d", what, len(l), max)
+		return errTooManyEntries(what, len(l), max)
 	}
 	for _, s := range l {
 		if s == "" {
-			return fmt.Errorf("%s holds an empty element", what)
+			return errEmptyElement(what)
 		}
 		if err := printable(what, s, maxLen); err != nil {
 			return err
@@ -451,25 +450,25 @@ func textList(what string, l []string, max, maxLen int) error {
 func (b *Binding) Validate() error {
 	switch {
 	case b.Schema != SchemaBinding:
-		return fmt.Errorf("binding: schema %q", short(b.Schema))
+		return errSchema(msgBinding, short(b.Schema))
 	case b.Repository == "" || printable("repository", b.Repository, 200) != nil || strings.Count(b.Repository, "/") != 1:
-		return fmt.Errorf("binding: repository %q is not owner/name", short(b.Repository))
+		return errBindingRepository(short(b.Repository))
 	case b.Run == "" || printable("run", b.Run, 40) != nil || strings.Trim(b.Run, "0123456789") != "":
-		return fmt.Errorf("binding: run %q is not a run id", short(b.Run))
+		return errBindingRun(short(b.Run))
 	case b.Attempt < 1:
-		return fmt.Errorf("binding: attempt %d", b.Attempt)
+		return errBindingInt(msgFieldAttempt, b.Attempt)
 	case !hexOK(b.Revision, 40) && !hexOK(b.Revision, 64):
-		return fmt.Errorf("binding: revision %q is not a commit id", short(b.Revision))
+		return errBindingRevision(short(b.Revision))
 	case b.ShardCount < 1 || b.ShardCount > MaxShards:
-		return fmt.Errorf("binding: shard_count %d", b.ShardCount)
+		return errBindingInt(msgFieldShardCount, b.ShardCount)
 	case b.ShardIndex < 0 || b.ShardIndex >= b.ShardCount:
-		return fmt.Errorf("binding: shard_index %d of %d", b.ShardIndex, b.ShardCount)
+		return errBindingShardIndex(b.ShardIndex, b.ShardCount)
 	case b.Recorder < 1:
-		return fmt.Errorf("binding: recorder %d", b.Recorder)
+		return errBindingInt(msgFieldRecorder, b.Recorder)
 	case b.JobStart < 0:
-		return fmt.Errorf("binding: job_start %d", b.JobStart)
+		return errBindingInt64(msgFieldJobStart, b.JobStart)
 	case b.PreparedTicks < 1 || b.PreparedTicks > MaxClockTicks:
-		return fmt.Errorf("binding: prepared_ticks %d", b.PreparedTicks)
+		return errBindingInt64(msgFieldPrepared, b.PreparedTicks)
 	}
 	if err := CheckLanguage(b.Language); err != nil {
 		return err
@@ -484,7 +483,7 @@ func (b *Binding) Validate() error {
 		{"build_tool_sha256", b.BuildToolSHA256}, {"strace_sha256", b.StraceSHA256}, {"git_sha256", b.GitSHA256},
 	} {
 		if !isDigest(f.v) {
-			return fmt.Errorf("binding: %s is not a SHA-256 in lowercase hex", f.name)
+			return errBindingNotDigest(f.name)
 		}
 	}
 	for _, f := range []struct{ name, v string }{{"strace_version", b.StraceVersion}, {"kernel", b.Kernel}, {"prepared_at", b.PreparedAt}} {
@@ -498,44 +497,44 @@ func (b *Binding) Validate() error {
 // Validate checks host facts' form.
 func (f *HostFacts) Validate() error {
 	if f.Schema != SchemaHostFacts {
-		return fmt.Errorf("host facts: schema %q", short(f.Schema))
+		return errSchema(msgHostFacts, short(f.Schema))
 	}
 	if f.Image == "" {
-		return fmt.Errorf("host facts: image_id is empty")
+		return errors.New(msgImageEmpty)
 	}
 	if err := printable("image_id", f.Image, 200); err != nil {
-		return fmt.Errorf("host facts: %v", err)
+		return withCause(msgHostFacts, err)
 	}
 	for _, p := range []struct{ name, v string }{{"root", f.Root}, {"home", f.Home}, {"tmpdir", f.Tmpdir}} {
 		if p.v == "" && p.name != "home" && p.name != "tmpdir" {
-			return fmt.Errorf("host facts: %s is empty", p.name)
+			return errHostFactsEmpty(p.name)
 		}
 		if p.v != "" && (p.v[0] != '/' || printable(p.name, p.v, MaxText) != nil || hasDotDot(p.v)) {
-			return fmt.Errorf("host facts: %s %q is not a clean absolute path", p.name, short(p.v))
+			return errHostFactsNotClean(p.name, short(p.v))
 		}
 	}
 	if len(f.ExecutorArgs) > MaxEnv || len(f.Env) > MaxEnv {
-		return fmt.Errorf("host facts: too many executor args or environment entries")
+		return errors.New(msgTooManyArgs)
 	}
 	for _, a := range f.ExecutorArgs {
 		if a == "" {
-			return fmt.Errorf("host facts: an executor arg is empty")
+			return errors.New(msgEmptyExecArg)
 		}
 		if err := printable("executor arg", a, MaxText); err != nil {
-			return fmt.Errorf("host facts: %v", err)
+			return withCause(msgHostFacts, err)
 		}
 	}
 	seen := map[string]bool{}
 	for _, e := range f.Env {
 		name, _, ok := strings.Cut(e, "=")
 		if !ok || name == "" || printable("environment entry", e, 1<<16) != nil {
-			return fmt.Errorf("host facts: environment entry %q is not NAME=value", short(e))
+			return errEnvEntry(short(e))
 		}
 		if strings.EqualFold(name, "PATH") {
-			return fmt.Errorf("host facts: PATH is constructed from tools, never carried")
+			return errors.New(msgPathCarried)
 		}
 		if seen[name] {
-			return fmt.Errorf("host facts: environment name %q is repeated", short(name))
+			return errEnvRepeated(short(name))
 		}
 		seen[name] = true
 	}
@@ -548,7 +547,7 @@ func (f HostFacts) Environ() []string { return append([]string(nil), f.Env...) }
 // Validate checks an inventory's form.
 func (i *Inventory) Validate() error {
 	if i.Schema != SchemaInventory {
-		return fmt.Errorf("inventory: schema %q", short(i.Schema))
+		return errSchema(msgInventory, short(i.Schema))
 	}
 	return pathList("inventory paths", i.Paths, MaxInventory)
 }
@@ -563,13 +562,13 @@ func KnownVoid(tok string) bool { return voidTokens[tok] }
 func (h *ShardHeader) Validate() error {
 	switch {
 	case h.Schema != SchemaShard:
-		return fmt.Errorf("shard header: schema %q", short(h.Schema))
+		return errSchema(msgShardHeader, short(h.Schema))
 	case !isDigest(h.BindingID):
-		return fmt.Errorf("shard header: binding_id is not a SHA-256 in lowercase hex")
+		return errors.New(msgHeaderBindingID)
 	case h.ShardCount < 1 || h.ShardCount > MaxShards || h.ShardIndex < 0 || h.ShardIndex >= h.ShardCount:
-		return fmt.Errorf("shard header: shard %d of %d", h.ShardIndex, h.ShardCount)
+		return errHeaderShard(h.ShardIndex, h.ShardCount)
 	case h.PostInventoryUnexplained < 0 || h.TrackedChangedUnexplained < 0:
-		return fmt.Errorf("shard header: a negative count (%d, %d)", h.PostInventoryUnexplained, h.TrackedChangedUnexplained)
+		return errHeaderNegative(h.PostInventoryUnexplained, h.TrackedChangedUnexplained)
 	}
 	return textList("shard header void", h.Void, 64, 64)
 }
@@ -589,40 +588,40 @@ func ReasonKind(r string) string { return kindOf(r) }
 // so" and "the merge reasons about it".
 func (r *ShardRecord) Validate() error {
 	if !isDigest(r.BindingID) {
-		return fmt.Errorf("record: binding_id is not a SHA-256 in lowercase hex")
+		return errors.New(msgRecordBindingID)
 	}
 	if err := checkPath(r.Action); err != nil {
-		return fmt.Errorf("record action: %v", err)
+		return withCause(msgRecordAct, err)
 	}
 	if r.Record.Package != r.Action {
-		return fmt.Errorf("record %q: its raw record is for package %q", short(r.Action), short(r.Record.Package))
+		return errRecordPackage(short(r.Action), short(r.Record.Package))
 	}
 	for _, f := range []struct{ name, v string }{
 		{"language", r.Language}, {"status", r.Status}, {"refusal", r.Refusal}, {"gate", r.Gate}, {"unknown_writes", r.Unknown},
 	} {
 		if err := printable(f.name, f.v, 200); err != nil {
-			return fmt.Errorf("record %q: %v", short(r.Action), err)
+			return withCause(recordQ(short(r.Action)), err)
 		}
 	}
 	if !statusOK(r.Status) {
-		return fmt.Errorf("record %q: status %q is not a lowercase word", short(r.Action), short(r.Status))
+		return errRecordStatus(short(r.Action), short(r.Status))
 	}
 	if r.StepsRun < 0 || r.StepsTotal < 0 || r.StepsRun > r.StepsTotal || r.StepsTotal > MaxSteps || len(r.Steps) != r.StepsRun {
 		// One summary per step that RAN: a shorter list would hide an unclean
 		// tracer, a longer one would claim steps that never ran.
-		return fmt.Errorf("record %q: steps_run %d of %d with %d summaries", short(r.Action), r.StepsRun, r.StepsTotal, len(r.Steps))
+		return errRecordSteps(short(r.Action), r.StepsRun, r.StepsTotal, len(r.Steps))
 	}
 	if r.StepsSHA != "" && !isDigest(r.StepsSHA) {
-		return fmt.Errorf("record %q: steps_sha256 is not a SHA-256 in lowercase hex", short(r.Action))
+		return errRecordSays(short(r.Action), msgStepsSHANotHex)
 	}
 	if r.StepsSHA == "" && r.Status == StatusBuilt {
-		return fmt.Errorf("record %q: a built action must carry steps_sha256", short(r.Action))
+		return errRecordSays(short(r.Action), msgBuiltNeedsSteps)
 	}
 	if r.Weak != "" && !isDigest(r.Weak) {
-		return fmt.Errorf("record %q: weak is not a SHA-256 in lowercase hex", short(r.Action))
+		return errRecordSays(short(r.Action), msgWeakNotHex)
 	}
 	if (r.Weak == "") == (r.Refusal == "") {
-		return fmt.Errorf("record %q: exactly one of weak and refusal must be set", short(r.Action))
+		return errRecordSays(short(r.Action), msgWeakXorRefusal)
 	}
 	rr := &r.Record
 	if r.StepsRun == 0 {
@@ -631,7 +630,7 @@ func (r *ShardRecord) Validate() error {
 		// not reach the merge (fail closed).
 		if len(rr.Entries)+len(rr.Writes)+len(rr.TrackedWrites)+len(rr.AbsentObservations)+len(rr.Binds)+
 			len(rr.UntrackedObservations)+len(rr.Traversed)+len(rr.Reasons) != 0 {
-			return fmt.Errorf("record %q: ran no step but carries a classified raw record", short(r.Action))
+			return errRecordSays(short(r.Action), msgRanNoStep)
 		}
 	}
 	for _, l := range []struct {
@@ -641,11 +640,11 @@ func (r *ShardRecord) Validate() error {
 		{"writes", rr.Writes}, {"tracked_writes", rr.TrackedWrites}, {"absent_observations", rr.AbsentObservations},
 		{"untracked_observations", rr.UntrackedObservations}, {"traversed", rr.Traversed},
 	} {
-		if err := pathList(fmt.Sprintf("record %q %s", short(r.Action), l.name), l.v, MaxList); err != nil {
+		if err := pathList(recordList(short(r.Action), l.name), l.v, MaxList); err != nil {
 			return err
 		}
 	}
-	if err := textList(fmt.Sprintf("record %q entries", short(r.Action)), rr.Entries, MaxList, MaxText); err != nil {
+	if err := textList(recordList(short(r.Action), msgListEntries), rr.Entries, MaxList, MaxText); err != nil {
 		return err
 	}
 	for _, e := range rr.Entries {
@@ -653,30 +652,30 @@ func (r *ShardRecord) Validate() error {
 		// at decode, so no rule ever sees an entry of another shape.  Length
 		// and count caps of the ledger are checked at emission.
 		if err := key.CheckEntryName(e); err != nil {
-			return fmt.Errorf("record %q: %v", short(r.Action), err)
+			return withCause(recordQ(short(r.Action)), err)
 		}
 		// The path part gets every check a path gets: the caps, NUL and
 		// U+FFFD (a lone surrogate escape decodes to U+FFFD).  "list:." names
 		// the root and has no path part.
 		if rest := e[strings.IndexByte(e, ':')+1:]; e != key.EntryList+"." {
 			if err := checkPath(rest); err != nil {
-				return fmt.Errorf("record %q entry: %v", short(r.Action), err)
+				return withCause(recordQ(short(r.Action))+msgEntrySuffix, err)
 			}
 		}
 	}
-	if err := textList(fmt.Sprintf("record %q binds", short(r.Action)), rr.Binds, MaxList, 512); err != nil {
+	if err := textList(recordList(short(r.Action), msgListBinds), rr.Binds, MaxList, 512); err != nil {
 		return err
 	}
-	if err := textList(fmt.Sprintf("record %q reasons", short(r.Action)), rr.Reasons, MaxReasons, 512); err != nil {
+	if err := textList(recordList(short(r.Action), msgListReasons), rr.Reasons, MaxReasons, 512); err != nil {
 		return err
 	}
 	kinds := map[string]int{}
 	for _, reason := range rr.Reasons {
 		if len(kinds) >= MaxReasonKinds && kinds[kindOf(reason)] == 0 {
-			return fmt.Errorf("record %q: more than %d distinct reason kinds", short(r.Action), MaxReasonKinds)
+			return errReasonKinds(short(r.Action), MaxReasonKinds)
 		}
 		if kinds[kindOf(reason)]++; kinds[kindOf(reason)] > MaxReasonsPerKind {
-			return fmt.Errorf("record %q: more than %d reasons of kind %q", short(r.Action), MaxReasonsPerKind, short(kindOf(reason)))
+			return errReasonsOfKind(short(r.Action), MaxReasonsPerKind, short(kindOf(reason)))
 		}
 	}
 	return nil

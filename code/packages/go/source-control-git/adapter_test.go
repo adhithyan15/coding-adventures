@@ -210,6 +210,33 @@ func TestUncleanRepoRootRefused(t *testing.T) {
 	}
 }
 
+// TestEnvironmentIsTheCommandsEnvironment: the exported environment is
+// exactly the one every command carries, a fresh copy each time, and it
+// refuses the same repository roots the adapter refuses.
+func TestEnvironmentIsTheCommandsEnvironment(t *testing.T) {
+	g := adapter(&gittest.Runner{})
+	c, err := g.Command(q(t, "a", "b"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, err := gitadapter.Environment(g.RepoRoot)
+	if err != nil || !reflect.DeepEqual(env, c.Env) {
+		t.Fatalf("Environment = %q, %v; the command carries %q", env, err, c.Env)
+	}
+	env[0] = "X=1"
+	if again, _ := gitadapter.Environment(g.RepoRoot); again[0] != "GIT_CONFIG_NOSYSTEM=1" {
+		t.Error("environment shared between calls")
+	}
+	if got, _ := gitadapter.Environment("/work/repo"); got[len(got)-1] != "GIT_CEILING_DIRECTORIES=/work" {
+		t.Errorf("ceiling = %q", got[len(got)-1])
+	}
+	for _, root := range []string{"", "repo", "/work/repo/", "/work/../repo", "/"} {
+		if env, err := gitadapter.Environment(root); env != nil || problem(err) != gitadapter.ProblemInvalidConfig {
+			t.Errorf("Environment(%q) = %q, %v; want ProblemInvalidConfig", root, env, err)
+		}
+	}
+}
+
 func TestRevisionRefusals(t *testing.T) {
 	r := &gittest.Runner{}
 	g := adapter(r)

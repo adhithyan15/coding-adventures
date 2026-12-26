@@ -33,11 +33,17 @@ What we check
 
 3. **Usage report**: We list which tokens and rules are actually used, which
    helps users understand their grammar.
+
+4. **F12 relex rules**: every terminal a ``relex:`` rule names must be a
+   token the lexer can produce, and every mode ``default`` or a pattern
+   group of the .tokens file. Both are errors: a missing mode would
+   otherwise only fail when an input first needs the re-read.
 """
 
 from __future__ import annotations
 
 from grammar_tools.parser_grammar import ParserGrammar
+from grammar_tools.relex import cross_validate_relex
 from grammar_tools.token_grammar import TokenGrammar
 
 
@@ -126,5 +132,14 @@ def cross_validate(
                 f"Warning: Token '{defn.name}' (line {defn.line_number}) "
                 f"is defined but never used in the grammar"
             )
+
+    # --- F12 relex rules (errors) ---
+    # Each terminal must be one the lexer can produce, and each mode
+    # ``default`` or one of the .tokens file's pattern groups.
+    issues.extend(
+        cross_validate_relex(
+            parser_grammar.relex, defined_tokens, set(token_grammar.groups),
+        )
+    )
 
     return issues

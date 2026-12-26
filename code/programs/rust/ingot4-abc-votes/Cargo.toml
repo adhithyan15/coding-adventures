@@ -1,0 +1,31 @@
+[package]
+name = "ingot4-abc-votes"
+version = "0.1.0"
+edition = "2021"
+description = "An independent external vote on the Ingot-4 SAT obligations (VER18 6.8): gen writes each obligation's AIG as binary AIGER, votes.sh has yosys-abc decide each one, record stores the verdicts, check (no external tool) fails on any stale hash or any disagreement between ABC and the in-repository solver"
+license = "MIT"
+# An evidence-only host program, not a published package.
+publish = false
+
+[lib]
+name = "ingot4_abc_votes"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ingot4-abc-votes"
+path = "src/main.rs"
+
+# A standalone cargo root, like hnl-verilog-votes and ingot4-proofs: every dependency is an
+# in-repository path crate and no third-party crate is named here.
+[workspace]
+
+[dependencies]
+# The obligations (the 11 blocks, their claims, the committed receipt).
+ingot4-proofs = { path = "../ingot4-proofs" }
+# The engine: obligation_aigs, the mutants (the controls), the solver front end.
+hw-proof = { path = "../../../packages/rust/hw-proof" }
+hnl-flat = { path = "../../../packages/rust/hnl-flat" }
+# The AIG and the encoder, to replay the CNF the prover solved.
+bit-blaster = { path = "../../../packages/rust/bit-blaster" }
+cdcl-sat = { path = "../../../packages/rust/cdcl-sat" }
+coding_adventures_sha256 = { path = "../../../packages/rust/sha256" }

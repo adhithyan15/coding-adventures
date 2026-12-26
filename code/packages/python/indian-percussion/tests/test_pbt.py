@@ -4,6 +4,12 @@ from __future__ import annotations
 
 import math
 
+from coding_adventures_test_bootstrap import (
+    Suite,
+    register_namespace,
+    run_main,
+)
+
 from indian_percussion import (
     MAX_BOL_TOKENS,
     MAX_TEMPO_BPM,
@@ -276,3 +282,14 @@ def test_pbt_bol_parser_and_tala_renderer_invariants() -> None:
             renderer.render_block(block)
             _assert_audio_hygienic(block)
         assert renderer.max_pole_radius() < 1.0
+
+
+def register_tests(suite: Suite) -> None:
+    """Register every ``test_*`` function of this module into ``suite``."""
+    register_namespace(suite, "indian-percussion/test_pbt", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

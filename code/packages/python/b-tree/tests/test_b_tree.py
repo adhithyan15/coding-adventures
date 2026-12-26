@@ -8,10 +8,9 @@ Test strategy:
   - A 1000-key stress test verifies large-scale correctness
 """
 
-import pytest
+from coding_adventures_test_bootstrap import Suite, raises, register_namespace, run_main
 
 from b_tree import BTree, BTreeNode
-
 
 # ---------------------------------------------------------------------------
 # Construction
@@ -27,9 +26,9 @@ class TestConstruction:
         assert tree._t == 5
 
     def test_invalid_degree_raises(self) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             BTree(t=1)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             BTree(t=0)
 
     def test_empty_tree_len(self) -> None:
@@ -45,11 +44,11 @@ class TestConstruction:
         assert BTree().search(42) is None
 
     def test_empty_min_raises(self) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             BTree().min_key()
 
     def test_empty_max_raises(self) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             BTree().max_key()
 
 
@@ -96,7 +95,7 @@ class TestInsertSearch:
 
     def test_getitem_missing_raises(self) -> None:
         tree = BTree(t=2)
-        with pytest.raises(KeyError):
+        with raises(KeyError):
             _ = tree[99]
 
     def test_setitem(self) -> None:
@@ -258,7 +257,7 @@ class TestDeleteLeaf:
         assert self.tree.is_valid()
 
     def test_delete_missing_raises(self) -> None:
-        with pytest.raises(KeyError):
+        with raises(KeyError):
             self.tree.delete(99)
 
     def test_delitem_operator(self) -> None:
@@ -559,3 +558,14 @@ class TestEdgeCases:
         tree = BTree(t=2)
         tree.insert(1, 1)
         assert tree.height() == 0
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all b_tree tests into ``suite``."""
+    register_namespace(suite, "b_tree", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))
