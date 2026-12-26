@@ -7,15 +7,14 @@
   "types": "src/index.ts",
   "scripts": {
     "build": "tsc",
-    "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "test": "npm run test:coverage",
+    "test:coverage": "node --experimental-strip-types --import ./tests/resolve-ts.mjs --test --test-concurrency=1 --test-timeout=120000 --experimental-test-coverage --test-coverage-lines=95 --test-coverage-branches=95 --test-coverage-include=src/index.ts --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=node_modules/.lcov.info tests/smoke.test.ts && node -e \"if(!/^SF:src.index.ts$/m.test(require('fs').readFileSync('node_modules/.lcov.info','utf8')))throw new Error('src/index.ts is missing from the coverage report')\""
   },
   "author": "Adhithya Rajasekaran",
   "license": "MIT",
   "devDependencies": {
-    "typescript": "^5.0.0",
-    "vitest": "^4.1.11",
-    "@vitest/coverage-v8": "^4.1.11",
-    "@types/node": "^20.0.0"
+    "@coding-adventures/test-bootstrap": "file:../test-bootstrap",
+    "@types/node": "^20.0.0",
+    "typescript": "^5.0.0"
   }
 }

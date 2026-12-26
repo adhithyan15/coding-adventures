@@ -9,9 +9,10 @@ use chief_of_staff_host_runtime::{
     AgentPackageRuntime, DenoLaunchPlan, PackageKeyType, PackageKeyring, TrustedPackageKey,
 };
 use chief_of_staff_process_supervisor::{
-    DenyHostLaunchBindings, HostLaunchBindingProvider, HostProgram, LaunchBindingProviderError,
-    MonotonicClock, ProcessHostSupervisor, ProcessSupervisorConfig, ProcessSupervisorError,
-    RequestBudget, SessionIdSource, SystemMonotonicClock,
+    DenyHostLaunchBindings, FrameBudget, HostLaunchBindingProvider, HostProgram,
+    LaunchBindingProviderError, MonotonicClock, Pacer, ProcessHostSupervisor,
+    ProcessSupervisorConfig, ProcessSupervisorError, RequestBudget, SessionIdSource,
+    SystemMonotonicClock, ThreadPacer,
 };
 use chief_of_staff_secure_host_channel::SessionId;
 use chief_of_staff_service_reconciler::{HostSupervisor, SupervisorObservation, SupervisorPhase};
@@ -180,6 +181,7 @@ fn package_digest(path: &Path) -> [u8; 32] {
         "DATA_PLANE",
         "EXIT_BEFORE_READY",
         "FLOOD",
+        "HEARTBEAT_FLOOD",
         "IGNORE_TERMINATE",
         "NEVER_READY",
         "ORPHAN",
@@ -325,6 +327,7 @@ fn assert_refused_before_launch(package: &TestPackage, expected: ProcessSupervis
         probe.clone(),
         Arc::new(generate_identity_keypair()),
         Arc::new(TestClock::default()),
+        Arc::new(ThreadPacer),
         Box::new(CountingSessions(probe.sessions.clone(), TestSessions(0))),
     );
 
@@ -412,6 +415,7 @@ fn new_supervisor_with_bindings(
         bootstrap_timeout,
         graceful_timeout,
         Arc::new(TestClock::default()),
+        Arc::new(ThreadPacer),
     )
 }
 
@@ -429,6 +433,7 @@ fn new_supervisor_with_clock(
         bootstrap_timeout,
         graceful_timeout,
         clock,
+        Arc::new(ThreadPacer),
     )
 }
 
@@ -439,6 +444,7 @@ fn new_supervisor_full(
     bootstrap_timeout: Duration,
     graceful_timeout: Duration,
     clock: Arc<dyn MonotonicClock>,
+    pacer: Arc<dyn Pacer>,
 ) -> ProcessHostSupervisor {
     let program = HostProgram::new(
         env!("CARGO_BIN_EXE_process-supervisor-test-child"),
@@ -453,6 +459,7 @@ fn new_supervisor_full(
         launch_bindings,
         identity,
         clock,
+        pacer,
         Box::new(TestSessions(0)),
     )
 }
@@ -1599,9 +1606,10 @@ fn a_host_just_answered_after_a_long_request_is_not_stale() {
     supervisor.stop(registration.host_name()).unwrap();
 }
 
-/// A clock that panics, but only on a host's pump thread. The pump calls it
-/// when it answers a request itself (here: one over budget), so this injects
-/// a pump panic through a collaborator the supervisor already takes.
+/// A clock that panics, but only on a host's pump thread. The pump reads it
+/// to charge each frame to the frame budget (and to stamp an answer it sends
+/// itself), so this injects a pump panic through a collaborator the
+/// supervisor already takes.
 #[derive(Default)]
 struct PumpPanickingClock(TestClock);
 
@@ -1960,4 +1968,181 @@ fn dropping_the_supervisor_ends_starting_and_stopping_hosts() {
     assert!(began.elapsed() < Duration::from_secs(5), "shutdown waited");
     assert_reaped(silent_pid);
     assert_reaped(stubborn_pid);
+}
+
+/// Hold one request in flight on a fake clock, move the clock by `elapsed`,
+/// and return the clock's reading with the liveness the host is reported with.
+/// The clock reads 1 when the request arrives.
+fn liveness_of_a_held_request(
+    label: &str,
+    max_in_flight: Duration,
+    elapsed: Duration,
+) -> (u64, u64) {
+    let package = TestPackage::new(label, Some("ONE_REQUEST"));
+    let registration = package.registration("held-host");
+    let dispatcher = Arc::new(GatedDispatcher {
+        gated_host: "held-host",
+        released: Mutex::new(false),
+        release: std::sync::Condvar::new(),
+        inner: TestDataPlaneDispatcher::default(),
+    });
+    let clock = Arc::new(ManualClock(AtomicU64::new(1)));
+    let mut supervisor = new_supervisor_with_clock(
+        Arc::new(keyring()),
+        Arc::new(generate_identity_keypair()),
+        Duration::from_secs(2),
+        Duration::from_secs(2),
+        clock.clone(),
+    )
+    .with_data_plane_dispatcher(dispatcher.clone())
+    .with_max_in_flight(max_in_flight);
+    supervisor.start(&registration).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !supervisor
+        .data_plane_request_in_flight(registration.host_name())
+        .unwrap()
+    {
+        assert!(Instant::now() < deadline, "no request arrived");
+        thread::sleep(Duration::from_millis(10));
+    }
+    clock
+        .0
+        .fetch_add(elapsed.as_nanos() as u64, Ordering::SeqCst);
+    let SupervisorObservation::Instance(instance) = supervisor.inspect(&registration).unwrap()
+    else {
+        panic!("the host is gone");
+    };
+    assert_eq!(instance.phase(), SupervisorPhase::Running);
+    let reading = (clock.now_ns(), instance.last_heartbeat_ns().unwrap());
+    dispatcher.open();
+    supervisor.stop(registration.host_name()).unwrap();
+    reading
+}
+
+#[test]
+fn a_request_pending_past_the_bound_stops_counting_as_liveness() {
+    // Issue 22506: a dispatch that never returns kept its host "Running" for
+    // good. Past the bound, liveness stays where the bound ran out, so it
+    // ages like any silent host's and the reconciler sees it go stale.
+    let bound = Duration::from_secs(60);
+    let max_age_ns = Duration::from_secs(15).as_nanos() as u64;
+    let (now, heartbeat) = liveness_of_a_held_request("wedged", bound, Duration::from_secs(3600));
+    assert_eq!(heartbeat, 1 + bound.as_nanos() as u64);
+    assert!(now - heartbeat > max_age_ns, "a wedged host is not stale");
+}
+
+#[test]
+fn a_request_within_the_bound_keeps_counting_as_liveness() {
+    // Exactly at the bound is still within it.
+    let bound = Duration::from_secs(60);
+    let (now, heartbeat) = liveness_of_a_held_request("slow", bound, bound);
+    assert_eq!(heartbeat, now);
+}
+
+/// A pacer that sleeps for no time: it moves the fake clock by what it was
+/// asked to wait.
+struct ClockPacer {
+    clock: Arc<ManualClock>,
+    pauses: AtomicU64,
+}
+
+impl Pacer for ClockPacer {
+    fn pause(&self, duration: Duration) {
+        self.pauses.fetch_add(1, Ordering::SeqCst);
+        self.clock
+            .0
+            .fetch_add(duration.as_nanos() as u64, Ordering::SeqCst);
+    }
+}
+
+fn paced_supervisor(budget: FrameBudget) -> (ProcessHostSupervisor, Arc<ClockPacer>) {
+    let clock = Arc::new(ManualClock(AtomicU64::new(1)));
+    let pacer = Arc::new(ClockPacer {
+        clock: clock.clone(),
+        pauses: AtomicU64::new(0),
+    });
+    let supervisor = new_supervisor_full(
+        Arc::new(keyring()),
+        Arc::new(TestLaunchBindings),
+        Arc::new(generate_identity_keypair()),
+        Duration::from_secs(2),
+        Duration::from_secs(2),
+        clock,
+        pacer.clone(),
+    )
+    .with_frame_budget(budget);
+    (supervisor, pacer)
+}
+
+#[test]
+fn a_host_sending_heartbeats_over_its_frame_budget_is_paced() {
+    // Issue 22506: heartbeats were never charged, so a host could have them
+    // decrypted as fast as it could write them. Ready, one heartbeat and then
+    // forty more are 42 frames; four come out of the full bucket and each of
+    // the other 38 waits for its token.
+    let package = TestPackage::new("beats", Some("HEARTBEAT_FLOOD"));
+    let registration = package.registration("beats-host");
+    let (mut supervisor, pacer) = paced_supervisor(FrameBudget {
+        burst: 4,
+        per_second: 1000,
+    });
+    supervisor.start(&registration).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while supervisor.paced_frames(registration.host_name()).unwrap() < 38 {
+        supervisor.inspect(&registration).unwrap();
+        assert!(Instant::now() < deadline, "the flood was never paced");
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(
+        supervisor.paced_frames(registration.host_name()).unwrap(),
+        38
+    );
+    assert!(pacer.pauses.load(Ordering::SeqCst) >= 38);
+    // Paced, not punished: the host is still there.
+    await_phase(&mut supervisor, &registration, SupervisorPhase::Running);
+    supervisor.stop(registration.host_name()).unwrap();
+}
+
+#[test]
+fn a_host_within_its_frame_budget_is_never_paced() {
+    let package = TestPackage::new("polite", Some("FLOOD"));
+    let registration = package.registration("polite-host");
+    let (supervisor, pacer) = paced_supervisor(FrameBudget::DEFAULT);
+    let mut supervisor =
+        supervisor.with_data_plane_dispatcher(Arc::new(TestDataPlaneDispatcher::default()));
+    supervisor.start(&registration).unwrap();
+    let result = package.path.join("FLOOD_RESULT");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !result.exists() {
+        supervisor.inspect(&registration).unwrap();
+        assert!(Instant::now() < deadline, "timed out waiting for the host");
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(
+        supervisor.paced_frames(registration.host_name()).unwrap(),
+        0
+    );
+    assert_eq!(pacer.pauses.load(Ordering::SeqCst), 0);
+    supervisor.stop(registration.host_name()).unwrap();
+}
+
+#[test]
+fn stopping_a_paced_host_ends_it_and_its_pump() {
+    // One token and no refill: Ready is read, the heartbeat waits for good.
+    let package = TestPackage::new("held-back", None);
+    let registration = package.registration("held-back-host");
+    let (mut supervisor, _pacer) = paced_supervisor(FrameBudget {
+        burst: 1,
+        per_second: 0,
+    });
+    supervisor.start(&registration).unwrap();
+    await_phase(&mut supervisor, &registration, SupervisorPhase::Running);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while supervisor.paced_frames(registration.host_name()).unwrap() == 0 {
+        assert!(Instant::now() < deadline, "the pump never waited");
+        thread::sleep(Duration::from_millis(10));
+    }
+    supervisor.stop(registration.host_name()).unwrap();
+    await_exited(&mut supervisor, &registration);
+    assert_no_pumps_soon(&supervisor);
 }

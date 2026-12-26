@@ -35,6 +35,12 @@ const index = load("index.json");
 const cases: Record<string, Case[]> = Object.fromEntries(
   CATEGORIES.map((category) => [category, load(`${category}.json`)["cases"] as Case[]]),
 );
+// The `describe` bodies below iterate these lists. A throw there is not counted
+// by Node 22's `node:test` (`fail 0`, exit 0), so check the shape here, where a
+// throw fails the file.
+for (const category of CATEGORIES) {
+  if (!Array.isArray(cases[category])) throw new Error(`${category}.json: cases is not a list`);
+}
 
 // The fixture family grows by categories (VER04r section 11, [D40]). Every
 // category this lane knows must have a row; a row it does not know is accepted
@@ -131,12 +137,14 @@ function withScratch<T>(rows: Case[], files: Record<string, Buffer>, check: (dir
 function indexRuleTests(base: string): void {
   const scratch = <T>(rows: Case[], files: Record<string, Buffer>, check: (dir: string) => T): T =>
     withScratch(rows, files, check, base);
-  const noRows = withScratch([], {}, (dir) => checkIndex(dir), base);
+  // A function, not a value: the scratch copy is made inside the test that needs
+  // it, so an I/O error fails that test instead of dropping the whole group.
+  const noRows = (): number => withScratch([], {}, (dir) => checkIndex(dir), base);
 
   it("accepts a digest-checked v2-x row without running it", () => {
     const [row, data] = extraFile("v2-x");
-    expect(noRows).toBe(CATEGORIES.length);
-    expect(scratch([row], { "v2-x.json": data }, checkIndex)).toBe(noRows + 1);
+    expect(noRows()).toBe(CATEGORIES.length);
+    expect(scratch([row], { "v2-x.json": data }, checkIndex)).toBe(noRows() + 1);
   });
 
   it("rejects an unknown row that is not v2-", () => {
@@ -189,7 +197,7 @@ function indexRuleTests(base: string): void {
     const [value, valueData] = extraFile("v2-value");
     const [arith, arithData] = extraFile("v2-arith");
     const files = { "v2-value.json": valueData, "v2-arith.json": arithData };
-    expect(scratch([value, arith], files, checkIndex)).toBe(noRows + 2);
+    expect(scratch([value, arith], files, checkIndex)).toBe(noRows() + 2);
     expect(() => scratch([arith, value], files, checkIndex)).toThrow(/out of order/);
   });
 }
@@ -206,13 +214,17 @@ describe("fixture index", () => {
   indexRuleTests(FIXTURE);
 });
 
+// Loaded at module top level on purpose. Node 22's `node:test` reports a
+// `describe` callback that throws as `not ok` yet counts `fail 0` and exits 0,
+// so a missing or broken fixture read inside one silently drops its tests. A
+// throw during import fails the whole file instead.
+const [value, valueData] = extraFile("v2-value", 3);
+const [arith, arithData] = extraFile("v2-arith", 5);
+const committed = scratchFixture([value, arith], { "v2-value.json": valueData, "v2-arith.json": arithData });
+
 // S5-1b ([D59]): the same tests, against a simulated committed index that
 // already holds v2-value and v2-arith rows, as it will once the real v2 rows land.
 describe("fixture index with v2 rows already committed", () => {
-  const [value, valueData] = extraFile("v2-value", 3);
-  const [arith, arithData] = extraFile("v2-arith", 5);
-  const committed = scratchFixture([value, arith], { "v2-value.json": valueData, "v2-arith.json": arithData });
-
   afterAll(() => rmSync(committed, { recursive: true, force: true }));
 
   it("is itself a valid index with the two v2 rows", () => {
@@ -281,10 +293,12 @@ describe("containment", () => {
   }
 });
 
+// Computed here for the same reason: a malformed manifest must fail the file.
+const digests = new Map<string, string>(
+  (cases["label-digest"] as Case[]).map((item) => [item["id"], manifestLabelDigest(item["manifest"])]),
+);
+
 describe("label-digest", () => {
-  const digests = new Map<string, string>(
-    (cases["label-digest"] as Case[]).map((item) => [item["id"], manifestLabelDigest(item["manifest"])]),
-  );
   for (const item of cases["label-digest"] as Case[]) {
     it(item["id"], () => {
       expect(digests.get(item["id"])).toBe(item["sha256"]);

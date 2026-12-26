@@ -51,7 +51,7 @@ Invariant: the filter is installed **immediately before** the first library call
 
 ## 3. Capability → allowance mapping
 
-Source of truth: the `SandboxPlan` that `capability-os-sandbox` produces for `OsFamily::Linux`. The gate refuses (failure `RCG006`) any plan whose `launch_preconditions()` fails, which today means any `ffi`, `ui` capability (unenforceable) or any advisory rule. `thread` is also `Unsupported` in the plan; the gate maps it only coarsely (§3.2) and labels it so.
+Source of truth: the `SandboxPlan` that `capability-os-sandbox` produces for `OsFamily::Linux`. The gate refuses (failure `RCG006`) any plan whose `launch_preconditions()` fails, which today means any `ffi`, `ui` capability (unenforceable) or any advisory rule. `thread` is `ambient` in the plan, because the D18S agent sandbox gives every agent threads (S-P1a); this gate's filter does not, so it refuses a `thread` declaration itself (`RCG006`) unless the caller accepts the coarse mapping of §3.1.
 
 ### 3.1 Table
 
@@ -75,7 +75,7 @@ Source of truth: the `SandboxPlan` that `capability-os-sandbox` produces for `Os
 | `stdin:read` | `read` on fd 0 only | fd table |
 | `stdout:write` | `write` on fd 1 only (already inside baseline) | fd table |
 | `rand:read` | `getrandom` | ambient in the D18S agent sandbox (S-P1a); this gate still refuses it when undeclared |
-| `thread:spawn/message` | `clone`, `clone3`, `futex`, `set_robust_list`, `rseq`, `sched_yield`, `sigaltstack`, `rt_sigprocmask`, `mprotect` (no `PROT_EXEC`), `sched_getaffinity` | **coarse**: role/target not scoped. Plan marks it `Unsupported`, so the gate refuses (RCG006) unless the caller passes `allow_coarse_thread` |
+| `thread:spawn/message` | `clone`, `clone3`, `futex`, `set_robust_list`, `rseq`, `sched_yield`, `sigaltstack`, `rt_sigprocmask`, `mprotect` (no `PROT_EXEC`), `sched_getaffinity` | **coarse**: role/target not scoped. Ambient in the D18S agent sandbox (S-P1a); this gate still denies it when undeclared, and refuses a declaration (RCG006) unless the caller passes `allow_coarse_thread` |
 | `ffi:*`, `ui:*` | *refused* | cannot be scoped; gate emits `RCG006` and no certificate |
 
 The mapping is a pure function `RuntimePolicy::from_plan(&SandboxPlan)`; every row above has a unit test (§10).

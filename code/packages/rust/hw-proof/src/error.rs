@@ -32,7 +32,7 @@ pub enum Code {
     Hw02,
     /// An obligation is SAT: a counterexample.
     Hw03,
-    /// The DRAT proof is rejected under the default checker limits.
+    /// The DRAT or LRAT proof is rejected under the default checker limits (or the two checkers disagree).
     Hw04,
     /// No verdict: `Unknown`, or over the route budget.
     Hw05,
@@ -85,7 +85,7 @@ impl Code {
             Code::Hw01 => "unsupported or malformed input, or over a size limit",
             Code::Hw02 => "the two engines disagree",
             Code::Hw03 => "an obligation is SAT: a counterexample",
-            Code::Hw04 => "the DRAT proof is rejected under the default checker limits",
+            Code::Hw04 => "the DRAT or LRAT proof is rejected under the default checker limits",
             Code::Hw05 => "no verdict: unknown, or over the route budget",
             Code::Hw06 => "the control is not SAT, or its model does not replay",
             Code::Hw07 => "non-vacuity: the constraints are unsatisfiable",

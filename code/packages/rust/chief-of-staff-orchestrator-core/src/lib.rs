@@ -17,7 +17,7 @@ use chief_of_staff_pipeline_bindings::{
     HostPipelineBinding, LoadedHostPipelineBinding, PipelineBindingError, PipelineBindingStore,
 };
 use chief_of_staff_process_supervisor::{
-    ChannelBrokers, HostLaunchBindingProvider, MonotonicClock, ProcessHostSupervisor,
+    ChannelBrokers, HostLaunchBindingProvider, MonotonicClock, Pacer, ProcessHostSupervisor,
     ProcessSupervisorConfig, SessionIdSource,
 };
 use chief_of_staff_service_reconciler::{
@@ -1002,7 +1002,8 @@ where
 pub type ProcessOrchestratorCore<A> = OrchestratorCore<ProcessHostSupervisor, A>;
 
 impl<A> OrchestratorCore<ProcessHostSupervisor, A> {
-    /// Compose package trust, X3DH identity, process authority, storage, and time.
+    /// Compose package trust, X3DH identity, process authority, storage, time,
+    /// and the pacer that makes a host's pump wait.
     #[allow(clippy::too_many_arguments)]
     pub fn with_process_supervisor(
         backend: Arc<dyn StorageBackend>,
@@ -1013,6 +1014,7 @@ impl<A> OrchestratorCore<ProcessHostSupervisor, A> {
         channel_brokers: Option<ChannelBrokers>,
         identity: Arc<IdentityKeyPair>,
         clock: Arc<dyn MonotonicClock>,
+        pacer: Arc<dyn Pacer>,
         sessions: Box<dyn SessionIdSource>,
         reconcile_config: ReconcileConfig,
         authorizer: A,
@@ -1023,6 +1025,7 @@ impl<A> OrchestratorCore<ProcessHostSupervisor, A> {
             launch_bindings,
             identity,
             Arc::clone(&clock),
+            pacer,
             sessions,
         )
         .with_data_plane_dispatcher(data_plane_dispatcher)
@@ -1052,7 +1055,7 @@ mod tests {
     use chief_of_staff_host_data_plane::UnavailableHostDataPlaneDispatcher;
     use chief_of_staff_pipeline_bindings::PipelineId;
     use chief_of_staff_process_supervisor::{
-        DenyHostLaunchBindings, HostProgram, UuidV7SessionIdSource,
+        DenyHostLaunchBindings, HostProgram, ThreadPacer, UuidV7SessionIdSource,
     };
     use chief_of_staff_service_reconciler::ReconcileAction;
     use chief_of_staff_service_registry::host_record_key;
@@ -2717,6 +2720,7 @@ mod tests {
             None,
             identity,
             clock,
+            Arc::new(ThreadPacer),
             Box::<UuidV7SessionIdSource>::default(),
             ReconcileConfig::new(1, 100).expect("reconcile config"),
             FakeAuthorizer::allowing(events),

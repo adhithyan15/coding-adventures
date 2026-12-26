@@ -148,6 +148,7 @@ jobs:
               'code/packages/rust/lang-aot/CHANGELOG.d/*.md'
               'code/packages/rust/algol-iir-compiler/CHANGELOG.d/*.md'
               'code/specs/data/adj-facts-stdlib/CHANGELOG.d/*.md'
+              'code/specs/data/medical-shorthand/CHANGELOG.d/*.md'
               'code/packages/rust/mermaid-parser/CHANGELOG.d/*.md'
               'code/packages/rust/wasm-conformance/CHANGELOG.d/*.md'
               'code/packages/rust/diagram-ir/CHANGELOG.d/*.md'
@@ -162,9 +163,15 @@ jobs:
               'code/packages/rust/mosaic-emit-swiftui/CHANGELOG.d/*.md'
               'code/packages/rust/mosaic-emit-html/CHANGELOG.d/*.md'
               'code/packages/rust/mosaic-app-bindings/CHANGELOG.d/*.md'
+              'code/packages/rust/mosaic-package-resolver/CHANGELOG.d/*.md'
+              'code/packages/rust/mosaic-package-manifest/CHANGELOG.d/*.md'
+              'code/packages/rust/mosaic-compile/CHANGELOG.d/*.md'
+              'code/packages/rust/moslayout-compiler/CHANGELOG.d/*.md'
               'code/packages/rust/html-parser/CHANGELOG.d/*.md'
+              'code/packages/rust/dom-core/CHANGELOG.d/*.md'
               'code/programs/mosaic/engram-app/CHANGELOG.d/*.md'
               'code/programs/mosaic/journal-app/CHANGELOG.d/*.md'
+              'code/programs/mosaic/venture-browser/CHANGELOG.d/*.md'
               'code/sites/products/CHANGELOG.d/*.md'
               'code/sites/landing-page/CHANGELOG.d/*.md'
               'code/sites/blog/CHANGELOG.d/*.md'
@@ -181,6 +188,7 @@ jobs:
               'code/packages/ruby/chief-of-staff-channel-epoch-activation/CHANGELOG.d/*.md'
               'code/packages/ruby/chief-of-staff-channel-store/CHANGELOG.d/*.md'
               'code/packages/rust/capability-os-sandbox/CHANGELOG.d/*.md'
+              'code/packages/rust/capability-runtime-conformance/CHANGELOG.d/*.md'
               'code/packages/rust/chief-of-staff-agent-broker/CHANGELOG.d/*.md'
               'code/packages/rust/chief-of-staff-agent-discovery/CHANGELOG.d/*.md'
               'code/packages/rust/chief-of-staff-agent-manifest/CHANGELOG.d/*.md'
@@ -253,10 +261,13 @@ jobs:
               'code/packages/typescript/chief-of-staff-channel-store/CHANGELOG.d/*.md'
               'code/packages/typescript/chief-of-staff-sdk/CHANGELOG.d/*.md'
               'code/packages/typescript/forme-plugin-host/CHANGELOG.d/*.md'
+              'code/packages/rust/jit-loader-macos/CHANGELOG.d/*.md'
+              'code/packages/rust/twig-aot/CHANGELOG.d/*.md'
               'CHANGELOG.d/*.md'
               'code/packages/typescript/capability-ts-generator/CHANGELOG.d/*.md'
               'code/programs/dotnet/build-tool-csharp/CHANGELOG.d/*.md'
               'code/programs/swift/build-tool/CHANGELOG.d/*.md'
+              'code/programs/typescript/web-app-scaffold-generator/CHANGELOG.d/*.md'
             )
             # The migration PR must replace the one provisional Script Ductus
             # fragment while establishing its strict plan. The migration base is
@@ -342,6 +353,7 @@ jobs:
             code/packages/rust/lang-aot/CHANGELOG.md \
             code/packages/rust/algol-iir-compiler/CHANGELOG.md \
             code/specs/data/adj-facts-stdlib/CHANGELOG.md \
+            code/specs/data/medical-shorthand/CHANGELOG.md \
             code/packages/rust/mermaid-parser/CHANGELOG.md \
             code/packages/rust/wasm-conformance/CHANGELOG.md \
             code/packages/rust/diagram-ir/CHANGELOG.md \
@@ -356,9 +368,15 @@ jobs:
             code/packages/rust/mosaic-emit-swiftui/CHANGELOG.md \
             code/packages/rust/mosaic-emit-html/CHANGELOG.md \
             code/packages/rust/mosaic-app-bindings/CHANGELOG.md \
+            code/packages/rust/mosaic-package-resolver/CHANGELOG.md \
+            code/packages/rust/mosaic-package-manifest/CHANGELOG.md \
+            code/packages/rust/mosaic-compile/CHANGELOG.md \
+            code/packages/rust/moslayout-compiler/CHANGELOG.md \
             code/packages/rust/html-parser/CHANGELOG.md \
+            code/packages/rust/dom-core/CHANGELOG.md \
             code/programs/mosaic/engram-app/CHANGELOG.md \
             code/programs/mosaic/journal-app/CHANGELOG.md \
+            code/programs/mosaic/venture-browser/CHANGELOG.md \
             code/sites/products/CHANGELOG.md \
             code/sites/landing-page/CHANGELOG.md \
             code/sites/blog/CHANGELOG.md \
@@ -375,6 +393,7 @@ jobs:
             code/packages/ruby/chief-of-staff-channel-epoch-activation/CHANGELOG.md \
             code/packages/ruby/chief-of-staff-channel-store/CHANGELOG.md \
             code/packages/rust/capability-os-sandbox/CHANGELOG.md \
+            code/packages/rust/capability-runtime-conformance/CHANGELOG.md \
             code/packages/rust/chief-of-staff-agent-broker/CHANGELOG.md \
             code/packages/rust/chief-of-staff-agent-discovery/CHANGELOG.md \
             code/packages/rust/chief-of-staff-agent-manifest/CHANGELOG.md \
@@ -447,9 +466,12 @@ jobs:
             code/packages/typescript/chief-of-staff-channel-store/CHANGELOG.md \
             code/packages/typescript/chief-of-staff-sdk/CHANGELOG.md \
             code/packages/typescript/forme-plugin-host/CHANGELOG.md \
+            code/packages/rust/jit-loader-macos/CHANGELOG.md \
+            code/packages/rust/twig-aot/CHANGELOG.md \
             code/packages/typescript/capability-ts-generator/CHANGELOG.md \
             code/programs/dotnet/build-tool-csharp/CHANGELOG.md \
             code/programs/swift/build-tool/CHANGELOG.md \
+            code/programs/typescript/web-app-scaffold-generator/CHANGELOG.md \
             CHANGELOG.md)
           if [ -n "$tracked_doc_monoliths" ]; then
             echo "::error::Generated Markdown aggregates must remain untracked:"
@@ -1279,18 +1301,27 @@ jobs:
           } > release-notes.md
           cat release-notes.md
 
+      # Plain `gh`, not the shared release script: this job checks out nothing.
+      # Create only. The preflight allows this step only when no release has the
+      # tag, so an existing one is an error, never something to overwrite. `gh`
+      # uploads to a draft and publishes once every PDF is attached.
       - name: Publish GitHub Release
         if: needs.publication_preflight.outputs.release == 'true'
-        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
-        with:
-          tag_name: ${{ needs.publication_preflight.outputs.tag }}
-          name: ${{ needs.publication_preflight.outputs.name }}
-          target_commitish: ${{ github.sha }}
-          body_path: release-notes.md
-          make_latest: true
-          files: dist/human-languages/books/*.pdf
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          COMMIT_SHA: ${{ github.sha }}
+          RELEASE_TAG: ${{ needs.publication_preflight.outputs.tag }}
+          RELEASE_NAME: ${{ needs.publication_preflight.outputs.name }}
+        run: |
+          set -euo pipefail
+          gh release create "$RELEASE_TAG" \
+            --repo "$REPOSITORY" \
+            --target "$COMMIT_SHA" \
+            --title "$RELEASE_NAME" \
+            --notes-file release-notes.md \
+            --latest \
+            dist/human-languages/books/*.pdf
 
       - name: Publish books to GitHub Pages
         if: needs.publication_preflight.outputs.pages == 'true'
