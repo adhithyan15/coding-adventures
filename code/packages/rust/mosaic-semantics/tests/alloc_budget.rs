@@ -2,8 +2,8 @@
 
 use coding_adventures_test_bootstrap::counting_alloc::measure;
 use mosaic_semantics::{
-    authored_name, ActionKind, ContainerRole, NameSlot, Node, NodeId, Origin, Role, SemanticTree,
-    Text, TextClasses, NAME_MAX_BYTES, TEXT_MAX_BYTES,
+    authored_name, ActionKind, ContainerRole, Limits, NameSlot, Node, NodeId, Origin, Role,
+    SemanticTree, Text, TextClasses, NAME_MAX_BYTES, TEXT_MAX_BYTES,
 };
 
 coding_adventures_test_bootstrap::install_counting_allocator!();
@@ -20,7 +20,7 @@ fn allocated<R>(work: impl FnOnce() -> R) -> u64 {
 fn refusals_cost_nothing() {
     let huge_name = "a".repeat(NAME_MAX_BYTES * 1000);
     let huge_text = "a".repeat(TEXT_MAX_BYTES + 1);
-    let mut tree = SemanticTree::default();
+    let mut tree = SemanticTree::new(1, Limits::default());
     tree.insert(None, Node::container(ContainerRole::Group))
         .unwrap();
     let cost = allocated(|| {
@@ -31,8 +31,10 @@ fn refusals_cost_nothing() {
         assert!(Text::untrusted(&huge_text, Origin::Remote).is_err());
         assert!(Role::parse(&huge_text).is_err());
         assert!(ActionKind::parse(&huge_text).is_err());
-        assert!(tree.get(NodeId::from_parts(u32::MAX, u32::MAX)).is_err());
-        assert!(tree.remove(NodeId::from_parts(9, 9)).is_err());
+        assert!(tree
+            .get(NodeId::from_parts(u32::MAX, u32::MAX, u32::MAX))
+            .is_err());
+        assert!(tree.remove(NodeId::from_parts(1, 9, 9)).is_err());
     });
     assert_eq!(cost, 0);
 }
@@ -41,7 +43,7 @@ fn refusals_cost_nothing() {
 fn a_hundred_button_screen_stays_within_budget() {
     const BUDGET: u64 = 256 * 1024;
     let cost = allocated(|| {
-        let mut tree = SemanticTree::default();
+        let mut tree = SemanticTree::new(1, Limits::default());
         let root = tree
             .insert(None, Node::container(ContainerRole::Group))
             .unwrap();

@@ -74,16 +74,25 @@ fn fuzz_tree_edits_are_total() {
             &[0, 0, 0, 7, 0, 0, 4, 1, 2, 5, 2, 1, 1, 0, 0],
         ],
         |input| {
-            let mut tree = SemanticTree::new(Limits {
-                max_nodes: 32,
-                max_depth: 5,
-                max_text_bytes: 256,
-                max_relations: 2,
-                max_secret_bytes: 16,
-            });
+            let mut tree = SemanticTree::new(
+                1,
+                Limits {
+                    max_nodes: 32,
+                    max_depth: 5,
+                    max_text_bytes: 256,
+                    max_relations: 2,
+                    max_secret_bytes: 16,
+                },
+            );
             for step in input.as_chunks::<3>().0 {
                 // Ids are forged from the input, so most are wrong.
-                let claim = |b: u8| NodeId::from_parts(u32::from(b % 40), u32::from(b / 40));
+                let claim = |b: u8| {
+                    NodeId::from_parts(
+                        u32::from(!b.is_multiple_of(7)),
+                        u32::from(b % 40),
+                        u32::from(b / 40),
+                    )
+                };
                 let (a, b) = (claim(step[1]), claim(step[2]));
                 let name = if step[2] & 1 == 0 {
                     Name::labelled_by(b)

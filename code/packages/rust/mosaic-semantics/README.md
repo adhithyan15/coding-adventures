@@ -18,10 +18,11 @@ no dependency.
 
 ```rust
 use mosaic_semantics::{
-    authored_name, ContainerRole, Node, SemanticTree, TextClasses,
+    authored_name, ContainerRole, Limits, Node, SemanticTree, TextClasses,
 };
 
-let mut tree = SemanticTree::default();
+// One tag per window; the caller keeps them distinct.
+let mut tree = SemanticTree::new(1, Limits::default());
 let root = tree.insert(None, Node::container(ContainerRole::Group))?;
 let save = tree.insert(Some(root), Node::button(authored_name!("Save")))?;
 
