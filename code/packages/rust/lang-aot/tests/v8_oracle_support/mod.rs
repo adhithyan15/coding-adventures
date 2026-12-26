@@ -18,6 +18,7 @@
 use std::io::{ErrorKind, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::Once;
 
 /// What a script run produced.
 pub struct ScriptOutput {
@@ -163,5 +164,32 @@ pub fn assert_all_valid(
                 modules.len()
             );
         }
+    }
+}
+
+/// Check one module as it is emitted: `Err` carries the engine's reason for
+/// refusing it, or why it gave no answer.
+///
+/// A test binary emits many modules, so a missing engine is logged once, the
+/// first time, through `not_run`.
+pub fn check_emitted(
+    runner: &dyn ScriptRunner,
+    log: &mut dyn Write,
+    not_run: &Once,
+    test: &str,
+    bytes: &[u8],
+) -> Result<(), String> {
+    match rejections(runner, &[(test.to_string(), bytes.to_vec())]) {
+        Ok(refused) => match refused.into_iter().next() {
+            None => Ok(()),
+            Some(rejection) => Err(rejection.reason),
+        },
+        Err(OracleError::ToolMissing(tool)) => {
+            not_run.call_once(|| {
+                let _ = log.write_all(format!("not-run (tool missing: {tool}): {test}\n").as_bytes());
+            });
+            Ok(())
+        }
+        Err(error) => Err(format!("the V8 oracle gave no answer: {error:?}")),
     }
 }

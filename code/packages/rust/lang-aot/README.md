@@ -639,7 +639,9 @@ The Wasm column runs on this repository's own machine, which shares its opcode
 table with the code generator, so a wrong number passes both. Two tests,
 `every_wasm_column_module_validates_in_v8` (`tests/lang_matrix.rs`) and
 `every_wasm_case_module_validates_in_v8` (`tests/op_conformance.rs`), also hand
-every compiled module to `WebAssembly.validate` in Node. Without `node` on
+every compiled module to `WebAssembly.validate` in Node. The matrix also checks
+each module as its Wasm column emits it, including those of rows built inside
+individual tests. Without `node` on
 `PATH` they print `not-run (tool missing: node): <test>` and pass.
 
 ## Stack position

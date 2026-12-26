@@ -13792,6 +13792,19 @@ fn run_wasm(p: &Prog) -> Option<RunResult> {
         Ok(w) => w,
         Err(e) => cell_failed("Wasm", p, "source → wasm bytes", format!("{e:?}")),
     };
+    // Our own machine shares its opcode table with the code generator, so ask
+    // V8 too (#23711). Here, at the one place the column emits, no module can
+    // be left out.
+    static V8_NOT_RUN: std::sync::Once = std::sync::Once::new();
+    if let Err(reason) = v8_oracle_support::check_emitted(
+        &v8_oracle_support::NodeProcess { program: "node".into() },
+        &mut std::io::stderr(),
+        &V8_NOT_RUN,
+        "lang_matrix Wasm column V8 validation",
+        &wasm,
+    ) {
+        cell_failed("Wasm", p, "V8 validation", reason);
+    }
     let byte_buf = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     // The program's stdin, drained by `env.getchar` (Brainfuck `,`); empty otherwise.
     let input = std::sync::Arc::new(std::sync::Mutex::new(
