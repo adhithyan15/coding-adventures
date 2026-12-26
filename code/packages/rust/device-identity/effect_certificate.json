@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/device-identity",
-  "source_digest": "30f36dee68624de9af80456311a080c63609f77270a766878fa0109f8146f30c",
+  "source_digest": "e09646033e783eca0149b27cbf7fd3f9eae0216d3ef81f9ab298e3e721fe63b8",
   "manifest_digest": "c7e2e2a05bc1f3790345a17bc727074b2a5e333fc4a2bdbaff9de1960cbd1337",
   "declared_effects": [],
   "entry_points": [
@@ -13,6 +13,11 @@
     {
       "name": "admit_name",
       "signature": "pub fn admit_name(device_id: Option<&[u8]>, text: &str) -> Option<BoundedText>",
+      "effects": []
+    },
+    {
+      "name": "is_conflicting",
+      "signature": "pub fn is_conflicting(&self) -> bool",
       "effects": []
     },
     {
@@ -56,6 +61,11 @@
       "effects": []
     },
     {
+      "name": "model_conflict",
+      "signature": "pub fn model_conflict(&self) -> bool",
+      "effects": []
+    },
+    {
       "name": "shown_model",
       "signature": "pub fn shown_model(&self) -> Option<&str>",
       "effects": []
@@ -73,6 +83,11 @@
     {
       "name": "fingerprint",
       "signature": "pub fn fingerprint(&self, key: &dyn KeyedHash) -> Option<DeviceFingerprint>",
+      "effects": []
+    },
+    {
+      "name": "model_conflict",
+      "signature": "pub fn model_conflict(&self) -> bool",
       "effects": []
     },
     {
