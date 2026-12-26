@@ -66,7 +66,8 @@
 //! there is one argument per parameter and each is of the declared kind. A
 //! function control can run off the end of is not compiled at all. Nor is one
 //! whose `ret`s are not all provably of the declared return kind, because
-//! compiled code converts the result to it.
+//! compiled code converts the result to it. Nor is one that repeats a label
+//! name, which the interpreter and a backend could resolve differently.
 //!
 //! # Did it run?
 //!
@@ -361,6 +362,25 @@ fn returns_declared_kind(f: &IIRFunction, cir: &[CIRInstr]) -> bool {
         declared == Some(carrier)
     });
     operands_match && carriers_match
+}
+
+/// The first label name `f` defines twice, if any.
+///
+/// ```text
+///   jmp L ; label L ; ret 1 ; label L ; ret 2
+///           ^ interpreter            ^ a last-one-wins label map
+/// ```
+///
+/// Such a function means one thing to the interpreter (`label_index` takes the
+/// first) and may mean another to a backend, so it is not compiled at all,
+/// whether or not a branch names the label.
+fn duplicate_label(f: &IIRFunction) -> Option<&str> {
+    let mut seen = HashSet::new();
+    f.instructions
+        .iter()
+        .filter(|i| i.op == "label")
+        .filter_map(|i| i.srcs.first().and_then(Operand::as_var))
+        .find(|name| !seen.insert(*name))
 }
 
 /// Can some path from the entry of `f` run past its last instruction?
@@ -945,6 +965,13 @@ impl JITCore {
         // or ignore the VM's mode.
         if let Some(reason) = self.blocked(vm) {
             self.refuse(fn_, reason, t0);
+            return false;
+        }
+
+        // First, because every later label lookup assumes one per name.
+        if let Some(name) = duplicate_label(fn_) {
+            let name = name.to_string();
+            self.refuse(fn_, RefusalReason::DuplicateLabel { name }, t0);
             return false;
         }
 

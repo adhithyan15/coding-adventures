@@ -11,7 +11,9 @@
 
 use interpreter_ir::function::FunctionTypeStatus;
 use interpreter_ir::{IIRFunction, IIRInstr, IIRModule, Operand};
+use jit_core::backend::Backend;
 use jit_core::core::JITCore;
+use jit_core::specialise::specialise;
 use jit_core::{ExecutionTier, GenericCirJit, RefusalReason, TierLimit};
 use vm_core::core::VMCore;
 use vm_core::errors::VMError;
@@ -564,6 +566,47 @@ fn an_end_that_some_branch_reaches_refuses_the_function() {
         assert_eq!(compiled, interpreted);
         let main = report.function("main").unwrap();
         assert_eq!(main.refusal, Some(RefusalReason::MayFallOffEnd));
+    }
+}
+
+/// `main() -> i64`: `jmp L; label L; ret 1; label L`, then `tail`.
+fn repeated_label(tail: Option<i64>) -> IIRFunction {
+    let mut body = vec![
+        ins("jmp", None, vec![v("L")], "void"),
+        ins("label", None, vec![v("L")], "void"),
+        ins("ret", None, vec![Operand::Int(1)], "i64"),
+        ins("label", None, vec![v("L")], "void"),
+    ];
+    body.extend(tail.map(|n| ins("ret", None, vec![Operand::Int(n)], "i64")));
+    let mut f = IIRFunction::new("main", vec![], "i64", body);
+    f.type_status = FunctionTypeStatus::FullyTyped;
+    f
+}
+
+#[test]
+fn a_repeated_label_name_is_not_compiled() {
+    for tail in [None, Some(2)] {
+        let (interpreted, compiled, report) = both(VMCore::new, repeated_label(tail), &[]);
+        assert_eq!(interpreted, "Ok(Some(Int(1)))", "tail = {tail:?}");
+        assert_eq!(compiled, interpreted, "tail = {tail:?}");
+        let main = report.function("main").unwrap();
+        assert_eq!(
+            main.refusal,
+            Some(RefusalReason::DuplicateLabel { name: "L".into() }),
+            "tail = {tail:?}"
+        );
+        assert_eq!(report.tier(), ExecutionTier::Interpreted, "tail = {tail:?}");
+    }
+}
+
+/// Behind the refusal: the backend on its own jumps to the first label too.
+#[test]
+fn the_backend_alone_jumps_to_the_first_of_a_repeated_label() {
+    for tail in [None, Some(2)] {
+        let backend = GenericCirJit::new();
+        let cir = specialise(&repeated_label(tail), 5);
+        let binary = backend.compile(&cir).expect("compiles");
+        assert_eq!(backend.run(&binary, &[]), Value::Int(1), "tail = {tail:?}");
     }
 }
 

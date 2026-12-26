@@ -67,6 +67,10 @@ pub enum RefusalReason {
     RegisterLimit,
     /// The compiled code would exceed the backend's size limit.
     CodeSizeLimit,
+    /// Two `label`s share a name. The interpreter jumps to the first; a
+    /// backend that keeps one position per name need not agree, so the
+    /// function stays on the interpreter.
+    DuplicateLabel { name: String },
     /// A branch names a label the function does not define.
     UndefinedLabel { label: String },
     /// A branch is too far to encode.
