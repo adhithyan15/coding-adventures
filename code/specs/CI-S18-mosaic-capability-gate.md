@@ -157,21 +157,29 @@ above. So:
 
 Each of these makes `select` answer `full` and `check` exit 2.
 
-## No git dependencies
+## No dependency may name its source
 
-A git checkout lives under `CARGO_HOME`, so the closure would count it as
-external, like a registry crate, even when its URL names this repository. One
-URL has many spellings, so none is matched: **every** `git =` source is
-refused, in every tracked `Cargo.toml` under `code/packages` and
-`code/programs`, gated or not. That covers `[dependencies]`,
+Code from a git or registry source lives under `CARGO_HOME`, so the closure
+would count it as external, even when the source is this repository. One URL
+has many spellings, so none is matched. These keys are refused on any
+dependency:
+
+| key | why |
+| --- | --- |
+| `git` | the URL can name this repository |
+| `registry-index` | cargo accepts it with no configuration, and the index can be files here |
+| `registry` | it names a registry defined in configuration, and the repository's may define none |
+
+The scan covers every tracked `Cargo.toml` in the repository, gated or not,
+inside `code/packages` and `code/programs` or not: `[dependencies]`,
 `[dev-dependencies]`, `[build-dependencies]` and their underscore spellings,
 the same three under `[target.<cfg>]`, `[workspace.dependencies]`,
 `[patch.*]` and `[replace]`. The error names the manifest, the table and the
-dependency.
+dependency. A manifest that cannot be read or parsed is an error too.
 
 The check sits in the one pass that reads those manifests, which `select` makes
-on every run. So a new `git =` line gives `full`, and `check` exits 2, whether
-or not the manifest is one of the files that can move the set.
+on every run. So a new such line gives `full`, and `check` exits 2, whether or
+not the manifest is one of the files that can move the set.
 
 ## What can change a finding
 
@@ -292,13 +300,6 @@ run turns green again once the total is back down.
   `cargo metadata` resolve graph. That is cheap for other members of a
   workspace already resolved; covering the rest means resolving every
   workspace in the repository, not only those that hold a gated crate.
-- `git =` is refused only under `code/packages` and `code/programs`. A
-  manifest elsewhere is not read; a gated crate cannot take a path dependency
-  there, but a `package.workspace` root there would not be checked.
-- A dependency may name its own registry with `registry-index = "<url>"` in the
-  manifest, with no configuration. Cargo treats it as a registry crate, so it
-  is outside the set even if the index and its packed crates are files in this
-  repository. It is not refused.
 
 ## Later phases
 

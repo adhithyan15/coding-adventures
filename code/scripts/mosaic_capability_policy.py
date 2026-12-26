@@ -73,9 +73,9 @@ Fail closed
 Every unknown is an error.  The parser below accepts exactly the analyzer's
 report format and nothing else, and the data files may not carry an unknown or
 repeated key, so a typo cannot silently switch a check off.
-A ``git =`` dependency in any tracked manifest under ``code/packages`` or
-``code/programs`` is an error too: in-repository code reached through one
-would not be in the set.
+A ``git``, ``registry`` or ``registry-index`` dependency in any tracked
+``Cargo.toml`` is an error too: in-repository code reached through one would
+not be in the set.
 
 Usage::
 
@@ -1295,7 +1295,7 @@ def tree_state(root: Path) -> tuple[str, str]:
 
 
 # ---------------------------------------------------------------------------
-# No git dependencies
+# No dependency may name where it comes from
 # ---------------------------------------------------------------------------
 
 #: Every name cargo reads a dependency table under, old spellings included.
@@ -1341,14 +1341,29 @@ def dependency_tables(where: str, manifest: dict) -> list[tuple[str, dict]]:
     return found
 
 
-def refuse_git_dependencies(where: str, manifest: dict) -> None:
-    """Raise if the manifest takes any code from a git source.
+#: The keys of a dependency that choose a source other than crates.io or a path.
+_SOURCE_KEYS = ("git", "registry", "registry-index")
 
-    Cargo checks a git dependency out under ``CARGO_HOME``, so to the closure
-    it looks like a registry crate.  But the URL can name this repository, and
-    then code from here would ship without being in the set.  One URL has many
-    spellings, so none is matched: every git source is refused, dev-dependencies
-    too, because the rule is about manifests and is checked without cargo.
+
+def refuse_remote_sources(where: str, manifest: dict) -> None:
+    """Raise if the manifest takes any code from a source of its own choosing.
+
+    Cargo puts such code under ``CARGO_HOME``, so to the closure it looks like
+    a crates.io crate.  But the source can be this repository, and then code
+    from here would ship without being in the set:
+
+    ====================  ===================================================
+    key                   why the URL can be ours
+    ====================  ===================================================
+    ``git``               it names a git repository
+    ``registry-index``    it names a registry index, with no configuration
+    ``registry``          it names one defined in configuration; the
+                          repository's may define none, so no name is good
+    ====================  ===================================================
+
+    One URL has many spellings, so none is matched: every use is refused,
+    dev-dependencies too, because the rule is about manifests and is checked
+    without cargo.
 
     ``dep = { git = .. }``, ``dep.git = ..`` and ``[dependencies.dep]`` are the
     same table once parsed.  A version string (``git = "1"``, a crate that
@@ -1357,31 +1372,40 @@ def refuse_git_dependencies(where: str, manifest: dict) -> None:
 
     for name, entries in dependency_tables(where, manifest):
         for dependency, spec in entries.items():
-            if isinstance(spec, dict) and "git" in spec:
-                raise PolicyError(log_safe(f"{where}: {name}.{dependency}: git dependencies are not allowed"))
+            for key in _SOURCE_KEYS:
+                if isinstance(spec, dict) and key in spec:
+                    raise PolicyError(log_safe(f"{where}: {name}.{dependency}: {key} dependencies are not allowed"))
 
 
 def load_manifests(root: Path) -> dict[str, dict]:
-    """Every tracked ``Cargo.toml`` under packages and programs, parsed.
+    """The ``Cargo.toml`` of every crate under packages and programs, parsed.
 
-    A git dependency in any of them is an error, so ``select`` (which reads
-    them all on every run) answers ``full`` and ``check`` exits 2.
+    Every tracked ``Cargo.toml`` anywhere in the repository is read, and one
+    that names a source is an error (``refuse_remote_sources``), so ``select``,
+    which reads them on every run, answers ``full`` and ``check`` exits 2.
+    Only those where crates live are returned.
+
+    Lean CI jobs do not check out the human-languages corpus.  It holds no
+    manifest; one added there could not be read in ``detect``, which fails
+    closed.
     """
 
-    # Only where crates live: elsewhere under code/ is not checked out in
-    # every job (the human-languages corpus), and could not be read there.
-    out = git(root, "ls-files", "-z", "--", "code/packages/*Cargo.toml", "code/programs/*Cargo.toml")
-    if not out:
-        raise PolicyError("git ls-files found no Cargo.toml under code/packages or code/programs")
-    refuse_links(root)
+    out = git(root, "ls-files", "-z", "--", "*Cargo.toml")
+    refuse_links(root)  # before any of them is opened
     manifests = {}
     for name in out.split("\0"):
-        if name.rsplit("/", 1)[-1] == "Cargo.toml":
-            crate = name.rsplit("/", 1)[0]
-            if not crate.isprintable():
-                raise PolicyError(f"a crate directory has control characters: {crate!r}")
-            manifests[crate] = parse_toml(name, read_text(root / name))
-            refuse_git_dependencies(name, manifests[crate])
+        if name.rsplit("/", 1)[-1] != "Cargo.toml":
+            continue
+        is_crate = name.startswith(("code/packages/", "code/programs/"))
+        crate = name.rsplit("/", 1)[0]
+        if is_crate and not crate.isprintable():
+            raise PolicyError(f"a crate directory has control characters: {crate!r}")
+        manifest = parse_toml(name, read_text(root / name))
+        refuse_remote_sources(name, manifest)
+        if is_crate:
+            manifests[crate] = manifest
+    if not manifests:
+        raise PolicyError("git ls-files found no Cargo.toml under code/packages or code/programs")
     return manifests
 
 

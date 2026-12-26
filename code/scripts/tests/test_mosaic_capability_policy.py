@@ -915,9 +915,11 @@ class SelectingDrift(Repository):
         self.write(policy.DATA_DIR + "/crates/Oops.json", "{}")
         self.assertEqual(self.verdict(), "mode=full\ncrates=\n")
 
-    def test_manifests_outside_packages_and_programs_are_not_read(self) -> None:
+    def test_a_manifest_elsewhere_is_read_and_an_unreadable_one_fails_closed(self) -> None:
+        self.write("code/learning/x/Cargo.toml", '[package]\nname = "mosaic-x"\n')
+        self.assertEqual(self.verdict(), "mode=none\ncrates=\n")  # not a crate of the set
         self.write("code/learning/x/Cargo.toml", "[oops")
-        self.assertEqual(self.verdict(), "mode=none\ncrates=\n")  # not "full": it was not read
+        self.assertEqual(self.verdict(), "mode=full\ncrates=\n")
 
     def test_a_workflow_change_that_drops_the_gate_fails_select(self) -> None:
         real = (REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8")
@@ -1133,8 +1135,8 @@ class StandingIndirections(Repository):
         self.assertEqual(calls, [(private, {})])
 
 
-class GitDependencies(Repository):
-    """No tracked manifest may take code from a git source (CI-S18)."""
+class RemoteSources(Repository):
+    """No tracked manifest may take code from a git or registry source (CI-S18)."""
 
     URL = '"https://example.invalid/r.git"'
 
@@ -1195,6 +1197,60 @@ class GitDependencies(Repository):
             '[patch.crates-io]\nother = { path = "../plain" }\n',
         )
         self.assertIn(FIXTURE, policy.load_manifests(self.root))
+
+    #: The two keys that send a version requirement to another registry.
+    REGISTRY_KEYS: ClassVar[dict[str, str]] = {"registry-index": URL, "registry": '"elsewhere"'}
+
+    def assert_key_refused_everywhere(self, key: str) -> None:
+        """Every table and every spelling, with ``key`` where ``git`` was."""
+
+        cases = {**self.TABLES, **self.SPELLINGS}
+        for case, tail in cases.items():
+            with self.subTest(key=key, case=case):
+                swapped = (tail.replace('"git" =', f'"{key}" =').replace("git = {url}", f"{key} = {self.REGISTRY_KEYS[key]}")
+                           .replace("dep.git", f"dep.{key}"))
+                self.assertNotEqual(swapped, tail)
+                message = self.refusal(swapped)
+                self.assertIn(f"{key} dependencies are not allowed", message)
+                self.assertIn(case if case in self.TABLES else "dependencies.dep", message)
+
+    def test_registry_index_is_refused_in_every_table_and_spelling(self) -> None:
+        self.assert_key_refused_everywhere("registry-index")
+
+    def test_registry_is_refused_in_every_table_and_spelling(self) -> None:
+        self.assert_key_refused_everywhere("registry")
+
+    def test_select_and_check_refuse_a_registry_index(self) -> None:
+        self.commit()
+        manifest = (self.root / FIXTURE / "Cargo.toml").read_text()
+        self.write(FIXTURE + "/Cargo.toml", manifest + f'[dependencies]\ndep = {{ version = "1", registry-index = {self.URL} }}\n')
+        self.commit()
+        self.assertEqual(run_select(self.root), (0, "mode=full\ncrates="))
+        code, out = self.gate(self.fake(CLEAN_STUB))
+        self.assertEqual(code, 2, out)
+        self.assertIn("dependencies.dep: registry-index dependencies are not allowed", out)
+
+    def test_a_manifest_anywhere_in_the_repository_is_scanned(self) -> None:
+        self.commit()
+        for name in ("Cargo.toml", "code/Cargo.toml", "code/specs/data/x/Cargo.toml"):
+            with self.subTest(name):
+                self.write(name, f"[workspace]\n[patch.crates-io]\ndep = {{ git = {self.URL} }}\n")
+                self.commit()
+                self.assertEqual(run_select(self.root), (0, "mode=full\ncrates="))
+                code, out = self.gate(self.fake(CLEAN_STUB))
+                self.assertEqual(code, 2, out)
+                self.assertIn(f"{name}: patch.crates-io.dep: git dependencies are not allowed", out)
+                self.git("rm", "-q", name)
+                self.commit()
+
+    def test_a_clean_manifest_elsewhere_passes_and_is_not_a_crate(self) -> None:
+        self.write(
+            "code/specs/data/mosaic-x/Cargo.toml",
+            '[package]\nname = "mosaic-x"\nversion = "0.1.0"\n'
+            '[package.metadata]\nregistry = "not a dependency"\n'
+            '[dependencies]\nregistry = "1"\n',
+        )
+        self.assertEqual(list(policy.load_manifests(self.root)), [FIXTURE])
 
     def test_select_runs_everything_and_check_exits_2_wherever_it_is(self) -> None:
         other = self.add_crate("plain")  # ungated: no trigger file of the gate
