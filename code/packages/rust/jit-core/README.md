@@ -160,6 +160,19 @@ These stay interpreted too:
 | `LanguageOpcode` | an op the VM has a `register_opcode` handler for |
 | `UnsupportedOp` | an op the interpreter has no handler for (or the backend none) |
 
+A compiled **callee** is checked on every `call`, since the VM may be driven
+with `VMCore::execute` alone. Its handler declines, and the call is
+interpreted, when the executing module's function of that name is not the one
+compiled, when the arguments are not one per parameter and of the declared
+kinds, when the VM has a limit or mode compiled code ignores, or when the
+callee has a `ret_void` and the call a destination. vm-core itself refuses a
+missing callee and applies the frame limit first, and `register_opcode` removes
+every handler (the next run through `JITCore` restores those still right). The
+compiled entry, too, runs only for a module that defines it.
+
+A builtin is the embedder's: `call_builtin` compiles when the backend knows the
+name, so give the same builtins to the backend and the VM.
+
 `JITCore` also removes only dead constants and moves, so a dead instruction
 that would fail still fails.
 
