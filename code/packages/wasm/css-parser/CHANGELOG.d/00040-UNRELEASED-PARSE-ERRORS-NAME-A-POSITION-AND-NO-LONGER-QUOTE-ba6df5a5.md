@@ -1,0 +1,1 @@
+- Unreleased: parse errors name a position and no longer quote the source; one `cwe_<id>_` test per declared weakness class, the BR10 lint sets and `#![forbid(unsafe_code)]`.
