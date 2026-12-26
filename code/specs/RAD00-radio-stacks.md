@@ -293,6 +293,31 @@ as dependencies.
 already offers for AES-128. Key unwrap needs the inverse cipher in fixed-work
 form, which does not exist yet and is part of C5.
 
+### 6.4 `aes-ccm` (C1): contract
+
+One crate, `no_std`, no allocation, no capabilities, on the fixed-work AES-128
+block. It holds CCM (RFC 3610; NIST SP 800-38C) and CCM\* (IEEE 802.15.4 annex
+B), which is CCM with two additions: a tag length of 0, and the security levels
+that say which bytes are only authenticated and which are also encrypted.
+
+| Operation | Input | Rules |
+|---|---|---|
+| `seal::<M>` / `open::<M>` (CCM) | nonce of 7 to 13 bytes, associated data, payload in place, tag of `M` bytes | `M` is 4, 6, 8, 10, 12, 14 or 16 and is fixed by the type, never by received data |
+| `seal_level` / `open_level` (CCM\*) | level 1 to 7, 13-byte nonce, header, payload in place, MIC buffer | levels 1 to 3 (MIC only) authenticate header then payload and leave both clear; levels 5 to 7 authenticate the header, and encrypt and authenticate the payload; level 4 encrypts only |
+| `decrypt_unauthenticated` (level 4) | 13-byte nonce, payload in place | the only way to decrypt without a tag; `open_level` refuses level 4 |
+
+- Level 0 (no security) is not an operation of the crate.
+- With a nonce of `n` bytes the payload is at most `2^(8(15-n)) - 1` bytes. A
+  wrong nonce length, a longer payload or a wrong MIC length is a typed error,
+  checked before anything is written.
+- `open` and `open_level` check the tag in constant time **before** writing any
+  plaintext: a refused call leaves the caller's buffer as it was.
+- The caller must never use one nonce twice under a key, limits the number of
+  uses of a key (SP 800-38C appendix B: at most 2^61 block cipher calls), and
+  handles replay. The crate keeps no state between calls and cannot check
+  these.
+- The key is wiped on drop and never appears in `Debug` output.
+
 ## 7. Security invariants and fail-closed rules
 
 Where a chip performs a step, the rules for that step are the vendor's. The
