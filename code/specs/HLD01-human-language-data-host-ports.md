@@ -188,8 +188,17 @@ as parameters, and contract tests assert the exact argv, env, cwd and `shell`,
 each with a negative control. Any residual dependence on `PATH` at construction
 is recorded as a gap.
 
+* **Windows adds variables.** libuv on Windows may add required variables,
+  including `PATH`, to any child env. A1 starts a real child on Windows that
+  prints its environment's names and asserts the exact set. Any variable the
+  platform injects is either overridden with an empty value or listed here as
+  an accepted gap.
+* **Requests are rebuilt, not forwarded.** The adapter builds the JSON from each
+  reader's named fields only, never by spreading the request. A request that
+  carries an extra `root` is refused, and there is a test for that.
 * **What construction reads (Q9).** The interpreter lookup reads `PATH`, and on
-  Windows also `PATHEXT` and `SystemRoot`, and no other variable. Making the
+  Windows also `SystemRoot`, and no other variable. On Windows the lookup tries
+  `<name>.exe` only and does not read `PATHEXT`. Making the
   root absolute reads the current directory. Both happen only in `src/host/`,
   once each, when the adapter is built; cores never see `PATH` or the current
   directory. On Windows the child's allow-list is `SystemRoot` alone.
@@ -201,6 +210,8 @@ is recorded as a gap.
   the current directory on each platform, exactly those variables read, one read
   each), with a negative control: a lookup that does search the current
   directory must fail the test.
+* **Recorded gap:** The probe of `PATH` directories has no manifest row; it is
+  a recorded gap, existence check only.
 * **Recorded gap:** the lookup at construction still reads the absolute entries
   of the inherited `PATH`, so whoever controls `PATH` then chooses the
   interpreter.
@@ -393,8 +404,10 @@ and `script-ductus` import `loader`, `shard`, `generated-hash-shards` and
 A repository-wide check, with a negative control for each rule. It fails if any
 of these happens:
 
-* (a) a `src/` file outside `src/host/` imports `node:fs` (including
-  `fs/promises`), `node:child_process` or timers, or uses `process`;
+* (a) a `src/` file outside `src/host/` imports any `node:` or bare built-in
+  module not on a named pure list, uses `process`, or reads ambient time or
+  randomness (`Date.now`, `new Date()`, `performance`, `Math.random`, global
+  `crypto`), or uses the global timers;
 * (b) a `src/` file that is not an entry (`*-cli.ts`, `cli.ts`) and is not in
   `src/host/` imports `src/host/`, or a file outside this package imports any
   `src/host/` module by path;
@@ -406,13 +419,36 @@ of these happens:
   fails, and deleting the list does not reset it. It has its own negative
   control.
 
+**The pure list**, taken from what `src/` imports today and nothing more, by
+named import only (a default or namespace import of these fails):
+
+| module | allowed names |
+|---|---|
+| `node:path` | `basename`, `dirname`, `isAbsolute`, `join`, `normalize`, `relative`, `resolve`, `sep` |
+| `node:url` | `fileURLToPath` |
+| `node:crypto` | `createHash` |
+| `node:v8` | `serialize`, `deserialize` |
+
+`resolve` and `relative` read the current directory when given a relative path;
+cores pass them absolute paths, and the rest is an accepted gap.
+`pathToFileURL` is used only by main-module guards, which move to `src/host/`.
+`node:util` is not imported by `src/`, so it is not listed.
+
 It covers static, dynamic, re-export and relative-path imports. This package's
 own tests may import `src/host/`.
 
-The check lands in A0a, when most of `src/` still breaks rule (a). A0a therefore
-records each current violator on a shrink-only gap list, which must be empty by
-the end of A6. `lesson-cache.ts` and `narration-cache.ts` are listed as gaps
-until A4.
+The check lands in A0a, when most of `src/` still breaks rule (a). A0a
+therefore records each current violation on a shrink-only violator list, which
+must be empty by the end of A6. `lesson-cache.ts` and `narration-cache.ts` are
+listed as gaps until A4.
+
+* Each violator entry is a pair: (file, host module or `process` member). An
+  ambient time, randomness or timer use is named the same way. So a listed file
+  cannot quietly gain a new kind of host access.
+* The list is checked against the base ref in CI, exactly as the facade name
+  list is (§5.1).
+* It gets its own negative controls: one for an added pair, and one for a list
+  that was deleted and then recreated.
 
 ### 5.1 The temporary facade (a rule-17 migration gap)
 
@@ -486,15 +522,19 @@ doesn't add any. A1 must not add any host operation that the code doesn't
 already perform. **Known gap until A0b merges:** the manifest and the code
 disagree; the manifest says there is no process access and omits writers.
 
-**The reads at construction (Q9).** The `PATH` lookup (with `PATHEXT` and
-`SystemRoot` on Windows) and the current-directory read are the same operations
+**The reads at construction (Q9).** The `PATH` lookup (with `SystemRoot` on
+Windows) and the current-directory read are the same operations
 the operating system already performs for this code: `spawn` does the lookup,
 and a relative path already depends on the current directory. They are not new
 host operations under the rule above, so the interpreter hardening stays in A1.
 A0b gets an `env` `read` row for exactly each of those names. The manifest
 schema has no category or action for reading the current directory, so it gets
 no row; this spec records that. Until A0b merges, these reads are part of the
-manifest/code mismatch gap above.
+manifest/code mismatch gap above. The probe of `PATH` directories has no
+manifest row; it is a recorded gap, existence check only.
+
+**No slice adds a host operation the code does not already perform, other than
+those listed in this section.**
 
 Paths are relative to the package root. The current entries write
 `../../learning/...`, which is one level short from there; A0b rewrites them as
@@ -512,7 +552,6 @@ out):
 | `rand` | `read` | `*` | cache temp names (test-only) |
 | `stdout` | `write` | `*` | CLI output |
 | `env` | `read` | `PATH` | interpreter lookup |
-| `env` | `read` | `PATHEXT` | interpreter lookup, Windows |
 | `env` | `read` | `SystemRoot` | child environment, Windows |
 | `fs` | `read` | `S/modality_owner_read.py` | reader script |
 | `fs` | `read` | `S/curriculum_membership_owner_read.py` | reader script |
@@ -614,7 +653,9 @@ Until A8 and A9, the facade spares `language-ladder`, `script-ductus` and the
 tests from signature changes: they only repoint their imports to it, in A5.
 
 **Phase A exit criterion:** `src/host/facade.ts` and
-`tests/support/facade-names.json` are gone.
+`tests/support/facade-names.json` are gone, and A0b has merged with its signed
+approval. Phase A is not complete, and `host-adapters` is not exported (A8),
+while the manifest omits process access or a writer.
 
 ### After A1: reader deadlines (behaviour change)
 
@@ -758,7 +799,7 @@ for coverage below the threshold, and for a dropped test file.
 | Q6 | Harness shim, or one import swap? | Harness. It may only re-export; it must not patch or wrap globals. Section 8, Phase B. |
 | Q7 | A0 waits on a signature and everything depends on it. Split it? | Yes. A0a (port types, fakes, import check, violator list) adds no capability and is not blocked. A0b (the manifest correction only) waits for the signed approval. A1 onwards may move existing host calls behind node adapters before A0b merges: that moves authority the code already uses; it doesn't add any. The mismatch is a known gap until A0b merges. A1 must not add any host operation that the code doesn't already perform. Sections 6 and 8. |
 | Q8 | Where do external consumers get node adapters after the facade goes? | Resolved: one subpath export, `human-language-data/host-adapters`, for the programs and build plugins on the shrink-only list. Rule (c) lets only those consumers import it, with the same base-ref ratchet. Sections 5.0 and 5.2. |
-| Q9 | The interpreter lookup reads `PATH`, and making the root absolute reads the current directory. New host operations under Q7? | No. Both are operations the OS already performs for this code (on Windows, `PATHEXT` and `SystemRoot` too, and nothing else). The hardening stays in A1. Read only in `src/host/`, once each, at construction; A0b gets `env` `read` rows for those names and a current-directory row if the schema has one (it has none); tested with injected environment and filesystem and a negative control; part of the recorded mismatch until A0b merges. Sections 4.1 and 6. |
+| Q9 | The interpreter lookup reads `PATH`, and making the root absolute reads the current directory. New host operations under Q7? | No. Both are operations the OS already performs for this code (on Windows, `SystemRoot` too, and nothing else; the lookup there tries `<name>.exe` only, so `PATHEXT` is not read). The hardening stays in A1. Read only in `src/host/`, once each, at construction; A0b gets `env` `read` rows for those names and a current-directory row if the schema has one (it has none); tested with injected environment and filesystem and a negative control; part of the recorded mismatch until A0b merges. Sections 4.1 and 6. |
 
 ## Appendix: host call sites in `src/`
 
