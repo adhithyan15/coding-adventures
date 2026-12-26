@@ -104,7 +104,7 @@ its report before the next is sent; a reported error mid-job latches.
 
 ## Properties
 
-PS-P1 to PS-P30 are listed in PRN05. Each is checked by random cases in
+PS-P1 to PS-P31 are listed in PRN05. Each is checked by random cases in
 `src/property_tests.rs` and each is falsified by switching on one `cfg(test)`
 defect (`src/flaws.rs`) that no feature or dependent build can reach
 (`tests/no_test_hooks.rs`). Nothing is proved.

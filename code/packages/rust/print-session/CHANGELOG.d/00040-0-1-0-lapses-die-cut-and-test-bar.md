@@ -35,3 +35,5 @@
 - "Printing" heard for one page let a repeated "done" confirm the next; heard
   before the first byte it was ignored.
 - `assume_in_doubt` and `Session::new_in_doubt` carry a latch over a restart.
+- A restored session that was told the printer might be printing could send a
+  job without ever sending the connect bytes.

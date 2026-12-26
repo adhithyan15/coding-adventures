@@ -53,7 +53,9 @@ jobs end `InDoubt`.
 * **Across restarts** the latch lives in memory only. A caller persists
   `needs_acknowledgement` before it lets the process end, and restores it with
   `Session::new_in_doubt` (which also holds back the connect bytes until a
-  person has answered) or `SessionCore::assume_in_doubt` before the first
+  person has answered; if the printer may still be printing, `start` listens
+  first, then connects, and refuses if it did not hear it stop, so no job byte
+  goes ahead of the connect bytes) or `SessionCore::assume_in_doubt` before the first
   command. It should persist the doubt before the first `step` too: a process
   that dies mid-job cannot.
 
@@ -185,7 +187,7 @@ One `step` performs at most one of: read and interpret, write one chunk, or
 |---|---|
 | first write of job bytes | **the point of no return**; `effect_started` from here on |
 | each emitted byte | written **once**; a `WriteError` ends the job, whatever its `progress` |
-| between chunks | read whatever is pending (never blocking); insert a query only at a `Command`/`PageEnd` boundary and only if `poll_busy` |
+| between chunks | read whatever is pending (never blocking). The `poll_busy` query at a `Command`/`PageEnd` boundary is NOT BUILT: no query is written while a job runs |
 | at `PageEnd`, `page_flow = AwaitEachPage`, completion reported | await `PageDone`, then `ReadyForNext`, before the next page |
 | after `Done` | await according to `completion` |
 
@@ -211,7 +213,7 @@ The effective completion is `None` whenever the link is write-only.
 | link error, deadline, `max_polls` | `InDoubt` |
 | job source or encoder failure after the first write | `InDoubt(JobSource)` / `InDoubt(Encoder)` |
 
-`Held` is not `Failed`: the printer still holds the data and may print it later,
+NOT BUILT (there is no `Held` signal or wait; a hold is `InDoubt` at once). As specified: `Held` is not `Failed`: the printer still holds the data and may print it later,
 so declaring failure would invite a duplicate.
 
 No step writes a chunk twice, resets the device, sends a cancel sequence on its
@@ -288,6 +290,7 @@ PS-P1..P8 restate the phase-0 PR-P1..P6 for the generic engine. Each has one
 | PS-P28 | "printing" before the first byte sends nothing | last-look busy ignored |
 | PS-P29 | a page whose end was never marked is not `Printed` | missing pages taken as printed |
 | PS-P30 | another model's reply during a job stops it | other model accepted |
+| PS-P31 | no job byte goes ahead of the connect bytes of a restored session | connect skipped when printing |
 
 ### Sweep
 
