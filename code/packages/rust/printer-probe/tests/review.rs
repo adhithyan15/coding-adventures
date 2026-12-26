@@ -115,3 +115,59 @@ fn a_long_length_header_does_not_hide_the_model() {
     let report = probe(&[with_id(0x1234, b"STA:x;MDL:QL-800;")]);
     assert!(report.can_print);
 }
+
+/// A host may hand over its whole zero-filled transfer buffer.
+#[test]
+fn a_zero_filled_buffer_is_not_a_cut_answer() {
+    for text in [&b"MDL:QL-800;"[..], b"MFG:Maker;CLS:PRINTER;"] {
+        let mut buffer = text.to_vec();
+        buffer.resize(4096, 0);
+        let report = probe(&[with_id(USB_PRODUCT_PRINTER, &buffer)]);
+        assert!(report.can_print, "{:?}", report.kind);
+    }
+    let mut buffer = b"MDL:QL-800;".to_vec();
+    buffer.resize(4096, 0);
+    assert!(probe(&[with_id(0x1234, &buffer)]).can_print);
+}
+
+fn shown_name(d: UsbFacts) -> Option<String> {
+    probe(&[d])
+        .advice
+        .into_iter()
+        .find_map(|advice| match advice {
+            Advice::UnknownPrinter { name: Some(name) } => Some(name.as_str().to_string()),
+            _ => None,
+        })
+}
+
+fn unknown() -> UsbFacts {
+    UsbFacts {
+        vendor: 2,
+        interfaces: vec![face(CLASS_PRINTER)],
+        ..UsbFacts::default()
+    }
+}
+
+/// Two words that each pass may spell a serial between them.
+#[test]
+fn the_joined_name_is_judged_again() {
+    for (maker, name) in [("ZQ482", "1397"), ("Box 4821", "3977")] {
+        let d = UsbFacts {
+            manufacturer: Some(BoundedText::cut(maker)),
+            name: Some(BoundedText::cut(name)),
+            ..unknown()
+        };
+        assert_eq!(shown_name(d), None, "{maker} {name}");
+    }
+}
+
+/// A last pair that no `;` closes is possibly cut: under an unknown key its
+/// value then hides words that hold it. Only the raw answer shows that.
+#[test]
+fn a_model_from_the_id_is_judged_against_the_raw_answer() {
+    let d = UsbFacts {
+        device_id: Some(DeviceIdBytes::new(b"MFG:Acme;MDL:Rig Q7;ZZ:Q7".to_vec())),
+        ..unknown()
+    };
+    assert_eq!(shown_name(d).as_deref(), Some("Acme"));
+}

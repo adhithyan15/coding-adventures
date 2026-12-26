@@ -92,11 +92,11 @@ use brother_ql_raster::{
     media_continuous, parse_status, to_printer_status, MediaKind, ModelLimits, Phase, QlStatus,
     StatusKind, MODEL_QL800, USB_PRODUCT_PRINTER, USB_PRODUCT_STORAGE, USB_VENDOR,
 };
-use device_identity::{
-    admit_name, parse_device_id, parse_device_id_response, BoundedText, DeviceId1284,
-};
+use device_identity::{admit_name, parse_device_id, parse_device_id_response, DeviceId1284};
 
 pub use advice::{Advice, FileModeStep, Problem};
+/// The type of the names in [`Advice`] and in [`UsbFacts`].
+pub use device_identity::BoundedText;
 pub use query::{
     probe_asking, DrainLimit, Drained, QueryError, StatusPort, StatusQuery, DRAIN_LIMIT,
 };
