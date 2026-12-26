@@ -9,6 +9,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -113,6 +114,15 @@ class BrowserLatticePolicyTest(unittest.TestCase):
         ):
             self.assertEqual(len(check({APP + "src/a.ts": call})), 1, call)
         self.assertEqual(check({APP + "src/a.ts": 'import.meta.glob("./styles/*.lattice")'}), [])
+
+    def test_a_long_run_of_spaces_after_a_glob_is_scanned_quickly(self) -> None:
+        text = "import.meta.glob" + " " * 20_000
+        start = time.perf_counter()
+        self.assertEqual(check({APP + "src/a.ts": text}), [])
+        self.assertLess(time.perf_counter() - start, 1.0)
+        # The call is still recognised across the same run.
+        call = text + '<string> ("../x/lattice-lexer/*.ts")'
+        self.assertEqual(len(check({APP + "src/a.ts": call})), 1)
 
     def test_pages_and_files_outside_src_are_scanned(self) -> None:
         link = '<script type="module" src="/x/lattice-transpiler/src/index.ts"></script>'

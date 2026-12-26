@@ -97,8 +97,10 @@ SPECIFIER = re.compile(
     + r""")?["'`]([^"'`\n]*)["'`]"""
 )
 
+# The second GAP sits inside the optional type argument: two GAPs side by side
+# could split a run of spaces in every possible way, which is quadratic.
 GLOB_CALL = re.compile(
-    r"\bimport\.meta\.glob(?:Eager)?\b" + GAP + r"(?:<[^()]*>)?" + GAP + r"\("
+    r"\bimport\.meta\.glob(?:Eager)?\b" + GAP + r"(?:<[^()]*>" + GAP + r")?\("
 )
 STRING = re.compile(r"""["'`]([^"'`\n]*)["'`]""")
 
