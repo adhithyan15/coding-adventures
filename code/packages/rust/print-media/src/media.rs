@@ -219,6 +219,7 @@ impl Media {
                 if min > max {
                     return Err(MediaError::BadLengthRange);
                 }
+                size(min)?;
                 if !matches!(self.form, MediaForm::ContinuousRoll | MediaForm::MarkedRoll)
                     || self.shape != MediaShape::Rectangle
                 {
@@ -227,8 +228,14 @@ impl Media {
                 max
             }
         };
+        // The shortest piece the device may cut must still have something
+        // left between its margins, or a job could ask for an impossible one.
+        let shortest = match self.length {
+            MediaLength::Fixed(length) => length,
+            MediaLength::Continuous { min, .. } => min,
+        };
         fits(self.margins.left, self.margins.right, self.width)?;
-        fits(self.margins.top, self.margins.bottom, length)?;
+        fits(self.margins.top, self.margins.bottom, shortest)?;
         if let MediaForm::DieCutRoll { gap } = self.form {
             if gap == Hmm(0) {
                 return Err(MediaError::BadGap);

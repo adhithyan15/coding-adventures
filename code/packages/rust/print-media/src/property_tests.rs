@@ -64,7 +64,7 @@ fn me_p1_to_px_rounds_half_up() {
         |&(h, dpi), s| {
             // The exact value is h*dpi/2540; "rounded half up" is the integer
             // p with 2p - 1 <= 2*h*dpi/2540 < 2p + 1.
-            let p = i64::from(Hmm(h).to_px_with(dpi, s));
+            let p = i64::from(Hmm(h).to_px_with(dpi, s).unwrap());
             let exact2 = 2 * i64::from(h) * i64::from(dpi);
             (2 * p - 1) * 2540 <= exact2 && exact2 < (2 * p + 1) * 2540
         },
@@ -80,7 +80,7 @@ fn me_p2_from_px_inverts_to_px_within_a_pixel() {
     holds_and_kills(
         length_and_dpi,
         |&(h, dpi), s| {
-            let Ok(back) = Hmm::from_px_with(Hmm(h).to_px(dpi), dpi, s) else {
+            let Ok(back) = Hmm::from_px_with(Hmm(h).to_px(dpi).unwrap(), dpi, s) else {
                 return false;
             };
             u64::from(back.0.abs_diff(h)) * u64::from(dpi) <= 2540
@@ -312,19 +312,19 @@ fn any_medium(rng: &mut SplitMix64) -> Media {
 fn rules(m: &Media) -> bool {
     let w = u64::from(m.width.0);
     let max = u64::from(Hmm::MAX.0);
-    let (length, continuous) = match m.length {
-        MediaLength::Fixed(l) => (u64::from(l.0), false),
+    let (length, shortest, continuous) = match m.length {
+        MediaLength::Fixed(l) => (u64::from(l.0), u64::from(l.0), false),
         MediaLength::Continuous { min, max } => {
             if min > max {
                 return false;
             }
-            (u64::from(max.0), true)
+            (u64::from(max.0), u64::from(min.0), true)
         }
     };
     let g = m.margins;
-    let sizes = (1..=max).contains(&w) && (1..=max).contains(&length);
+    let sizes = (1..=max).contains(&w) && (1..=max).contains(&length) && shortest >= 1;
     let margins = u64::from(g.left.0) + u64::from(g.right.0) < w
-        && u64::from(g.top.0) + u64::from(g.bottom.0) < length;
+        && u64::from(g.top.0) + u64::from(g.bottom.0) < shortest;
     let form = match m.form {
         MediaForm::DieCutRoll { gap } => !continuous && (1..=max).contains(&u64::from(gap.0)),
         MediaForm::ContinuousRoll | MediaForm::MarkedRoll => true,
@@ -405,7 +405,7 @@ fn me_p7_a_medium_matches_its_own_requests() {
         let mut m = medium(rng);
         m.name = MediaName::new("a_b").ok();
         if rng.bounded(4) == 0 {
-            m = standard::continuous_roll(m.width, Hmm(0), Hmm(5_000));
+            m = standard::continuous_roll(m.width, Hmm(1), Hmm(5_000));
             m.name = MediaName::new("a_b").ok();
         }
         m

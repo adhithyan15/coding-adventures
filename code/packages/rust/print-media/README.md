@@ -21,7 +21,7 @@ use print_media::{parse_pwg_name, standard, Hmm, MediaRequest};
 
 let (_, width, length) = parse_pwg_name("na_letter_8.5x11in").unwrap();
 assert_eq!((width, length), (Hmm(21590), Hmm(27940)));
-assert_eq!(width.to_px(300), 2550);
+assert_eq!(width.to_px(300), Ok(2550));
 
 let roll = standard::continuous_roll(Hmm(6200), Hmm(1270), Hmm(100_000));
 assert!(MediaRequest::Size { width: Hmm(6200), length: None }.matches(&roll));
@@ -49,9 +49,14 @@ not a proof beyond it.
 
 ## Coverage (measured, **ungated**)
 
-`cargo llvm-cov -p print-media` (Rust 1.100.0) for lines, and the same with
-`--branch` on a nightly toolchain for branches; figures are in the change that
-last measured them and nothing in `BUILD` enforces them.
+Measured on `src/` with `cargo llvm-cov -p print-media --summary-only`, on the
+source of the change that added `ResolvedMedia::validate`:
+
+* lines 98.76% (318 of 322), Rust 1.100.0;
+* branches 94.44% (85 of 90), with `--branch` on a nightly toolchain. This is
+  below the 95% target.
+
+Nothing in `BUILD` enforces either figure.
 
 ## Faults
 

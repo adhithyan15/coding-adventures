@@ -8,7 +8,7 @@ use coding_adventures_test_bootstrap::counting_alloc::measure;
 use coding_adventures_test_bootstrap::fuzz::{fuzz_target, FuzzOptions, FuzzOutcome};
 use print_media::{
     parse_pwg_name, Colorants, Hmm, Margins, Media, MediaForm, MediaLength, MediaRequest,
-    MediaShape, RectHmm,
+    MediaShape, RectHmm, ResolvedMedia,
 };
 
 coding_adventures_test_bootstrap::install_counting_allocator!();
@@ -84,13 +84,28 @@ fn media_case(mut input: &[u8], edge: &mut dyn FnMut(usize)) {
         name: None,
     };
     let dpi = number(i).0 as u16;
-    let _ = media.width.to_px(dpi);
+    assert_eq!(media.width.to_px(dpi).is_err(), dpi == 0);
     let _ = Hmm::from_px(media.width.0, dpi);
     edge(usize::from(media.validate().is_ok()));
     if let Ok(area) = media.safe_area() {
         let printable = media.printable().expect("valid");
         assert!(area.width <= printable.width && area.height <= printable.height);
         edge(2 + usize::from(area.width.0 == 0));
+    }
+    let resolved = ResolvedMedia {
+        media: media.clone(),
+        dpi_x: dpi,
+        dpi_y: number(i).0 as u16,
+        printable_width_px: number(i).0,
+        printable_height_px: (choose(i, 2) == 0).then(|| number(i).0),
+        min_length_px: number(i).0,
+        max_length_px: number(i).0,
+        offset_x_px: number(i).0,
+        offset_y_px: number(i).0,
+    };
+    if resolved.validate().is_ok() {
+        assert!(media.validate().is_ok());
+        assert!(resolved.min_length_px <= resolved.max_length_px);
     }
     let request = MediaRequest::Size {
         width: number(i),

@@ -1,7 +1,7 @@
 //! What a job asks for, and what a driver says a medium means on its head.
 
 use crate::media::{Media, MediaLength};
-use crate::units::{Hmm, MediaName};
+use crate::units::{Hmm, MediaError, MediaName};
 use crate::Switches;
 
 /// Devices report widths in whole millimetres, so sizes within 1 mm agree.
@@ -62,6 +62,12 @@ impl MediaRequest {
 ///
 /// These numbers come from the driver's tables, not from [`Media::margins`]:
 /// pixel pitch and head offsets are facts about the device.
+///
+/// The fields are public plain data, so nothing stops an impossible value.
+/// **Whoever constructs one, a driver's table or a hand-written value, must
+/// call [`ResolvedMedia::validate`] before using or passing it on**, and whoever
+/// receives one from code it does not trust must call it again. This crate
+/// constructs none itself.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct ResolvedMedia {
     /// The medium described.
@@ -82,4 +88,66 @@ pub struct ResolvedMedia {
     pub offset_x_px: u32,
     /// Printable top left relative to the medium's, along.
     pub offset_y_px: u32,
+}
+
+impl ResolvedMedia {
+    /// Checks that the dot geometry lies on the medium it describes.
+    ///
+    /// ```text
+    ///   across:  offset_x + printable_width  <= width  in dots at dpi_x
+    ///   fixed:   offset_y + printable_height <= length in dots at dpi_y,
+    ///            min_length = max_length <= length in dots,
+    ///            offset_y + printable_height <= max_length
+    ///   roll:    length min in dots <= min_length <= max_length
+    ///            <= length max in dots,  offset_y < max_length
+    /// ```
+    ///
+    /// Sums are in `u64`. Anything not shown to fit is refused.
+    pub fn validate(&self) -> Result<(), MediaError> {
+        let across = self.media.width.to_px(self.dpi_x)?;
+        let along = |length: Hmm| length.to_px(self.dpi_y);
+        // Refuses a zero `dpi_y` even before the medium is looked at.
+        along(Hmm(0))?;
+        self.media.validate()?;
+        if self.min_length_px > self.max_length_px {
+            return Err(MediaError::BadLengthRange);
+        }
+        if self.printable_width_px == 0 || self.min_length_px == 0 {
+            return Err(MediaError::ZeroSize);
+        }
+        let fits = |offset: u32, size: u32, limit: u32| {
+            if u64::from(offset) + u64::from(size) <= u64::from(limit) {
+                Ok(())
+            } else {
+                Err(MediaError::OutsideMedium)
+            }
+        };
+        fits(self.offset_x_px, self.printable_width_px, across)?;
+        match (self.media.length, self.printable_height_px) {
+            (MediaLength::Fixed(length), Some(height)) => {
+                if height == 0 {
+                    return Err(MediaError::ZeroSize);
+                }
+                if self.min_length_px != self.max_length_px {
+                    return Err(MediaError::BadLengthRange);
+                }
+                let length = along(length)?;
+                fits(0, self.max_length_px, length)?;
+                // The rows must be on the piece as the medium has it and as
+                // this value states it.
+                fits(self.offset_y_px, height, length)?;
+                fits(self.offset_y_px, height, self.max_length_px)
+            }
+            (MediaLength::Continuous { min, max }, None) => {
+                if self.min_length_px < along(min)? {
+                    return Err(MediaError::OutsideMedium);
+                }
+                fits(0, self.max_length_px, along(max)?)?;
+                // At least one line of the longest piece is past the offset.
+                fits(self.offset_y_px, 1, self.max_length_px)
+            }
+            // A height on a roll, or none on a piece of fixed length.
+            _ => Err(MediaError::FormMismatch),
+        }
+    }
 }

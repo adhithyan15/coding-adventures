@@ -15,6 +15,7 @@ impl Hmm {
     pub const MAX: Hmm = Hmm(10_000_000);
 
     /// The number of device dots this length covers at `dpi`, rounded half up.
+    /// A `dpi` of 0 is [`MediaError::ZeroDpi`], as in [`Hmm::from_px`].
     ///
     /// ```text
     ///   px = floor((h * dpi + 1270) / 2540)
@@ -23,21 +24,30 @@ impl Hmm {
     /// Computed in `u64`, so it cannot overflow on the way; a result too large
     /// for `u32` (only possible for lengths far beyond [`Hmm::MAX`]) is
     /// `u32::MAX`.
-    pub fn to_px(self, dpi: u16) -> u32 {
+    ///
+    /// The result is a dot count, not a safe allocation size: a width times a
+    /// height in dots can pass `usize` and any sensible memory budget. Size
+    /// buffers with `checked_mul` and refuse anything above your own cap.
+    pub fn to_px(self, dpi: u16) -> Result<u32, MediaError> {
         self.to_px_with(dpi, Switches::SOUND)
     }
 
-    pub(crate) fn to_px_with(self, dpi: u16, s: Switches) -> u32 {
+    pub(crate) fn to_px_with(self, dpi: u16, s: Switches) -> Result<u32, MediaError> {
+        if dpi == 0 {
+            return Err(MediaError::ZeroDpi);
+        }
         let half = if s.truncate_px {
             0
         } else {
             u64::from(Self::PER_INCH / 2)
         };
         let px = (u64::from(self.0) * u64::from(dpi) + half) / u64::from(Self::PER_INCH);
-        u32::try_from(px).unwrap_or(u32::MAX)
+        Ok(u32::try_from(px).unwrap_or(u32::MAX))
     }
 
-    /// The length of `px` dots at `dpi`, rounded half up.
+    /// The length of `px` dots at `dpi`, rounded half up. Refuses a `dpi` of 0
+    /// and a length above [`Hmm::MAX`]. As with [`Hmm::to_px`], multiply dot
+    /// counts with `checked_mul` and your own cap before allocating.
     pub fn from_px(px: u32, dpi: u16) -> Result<Hmm, MediaError> {
         Self::from_px_with(px, dpi, Switches::SOUND)
     }
@@ -85,10 +95,12 @@ pub enum MediaError {
     BadSafeArea,
     /// A form, length and shape that do not go together.
     FormMismatch,
-    /// A name that is not 1..=64 bytes of `a-z 0-9 . _ -`.
+    /// A name that is not 1..=64 bytes of `a-z 0-9 . _ -`, or begins with `.` or `-`.
     BadName,
     /// Not a `class_name_WxHunit` name.
     BadPwgName,
+    /// A resolved geometry whose dots do not lie on the medium.
+    OutsideMedium,
 }
 
 impl core::fmt::Display for MediaError {
@@ -105,16 +117,20 @@ impl core::fmt::Display for MediaError {
             MediaError::FormMismatch => "form, length and shape do not go together",
             MediaError::BadName => "bad media name",
             MediaError::BadPwgName => "not a PWG self-describing size name",
+            MediaError::OutsideMedium => "resolved dots do not lie on the medium",
         })
     }
 }
 
 impl core::error::Error for MediaError {}
 
-/// A media name: 1 to 64 bytes of `a-z`, `0-9`, `.`, `_` and `-`.
+/// A media name: 1 to 64 bytes of `a-z`, `0-9`, `.`, `_` and `-`, not
+/// beginning with `.` or `-`.
 ///
-/// The narrow alphabet means a name can be put in a file, a log or a protocol
-/// without escaping.
+/// So a name has no spaces, quotes, separators or control bytes, and is never
+/// `.`, `..` or an option-like `-x`. That is all that is promised: it is not a
+/// check that a name is safe as a path component on every file system or as an
+/// argument to every program.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct MediaName(String);
 
@@ -122,7 +138,11 @@ impl MediaName {
     /// Checks and copies `name`.
     pub fn new(name: &str) -> Result<Self, MediaError> {
         let ok = |b: u8| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'.' | b'_' | b'-');
-        if name.is_empty() || name.len() > 64 || !name.bytes().all(ok) {
+        if name.is_empty()
+            || name.len() > 64
+            || name.starts_with(['.', '-'])
+            || !name.bytes().all(ok)
+        {
             return Err(MediaError::BadName);
         }
         Ok(MediaName(String::from(name)))

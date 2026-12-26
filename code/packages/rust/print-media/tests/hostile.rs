@@ -56,8 +56,24 @@ fn errors_say_what_happened() {
         FormMismatch,
         BadName,
         BadPwgName,
+        OutsideMedium,
     ];
     for e in all {
         assert!(!e.to_string().is_empty());
+    }
+}
+
+/// A name that begins like a hidden file, a parent directory or an option.
+#[test]
+fn a_name_cannot_begin_with_a_dot_or_a_dash() {
+    for bad in [".", "..", "-", "-x", ".hidden", "-rf"] {
+        assert_eq!(MediaName::new(bad), Err(MediaError::BadName), "{bad}");
+    }
+    assert_eq!(
+        parse_pwg_name("-a_b_1x1mm").err(),
+        Some(MediaError::BadName)
+    );
+    for good in ["a.", "a-", "_", "a..b"] {
+        assert!(MediaName::new(good).is_ok(), "{good}");
     }
 }

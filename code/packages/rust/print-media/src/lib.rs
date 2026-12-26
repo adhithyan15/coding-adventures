@@ -15,7 +15,7 @@
 //! use print_media::{Hmm, MediaRequest, standard};
 //!
 //! // 62 mm at 300 dots per inch.
-//! assert_eq!(Hmm(6200).to_px(300), 732);
+//! assert_eq!(Hmm(6200).to_px(300), Ok(732));
 //!
 //! let a4 = standard::iso_a4();
 //! assert!(MediaRequest::Size { width: Hmm(21000), length: Some(Hmm(29700)) }.matches(&a4));

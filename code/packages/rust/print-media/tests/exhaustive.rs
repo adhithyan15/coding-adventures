@@ -29,7 +29,7 @@ fn to_px_rounds_half_up_for_every_length_and_resolution_in_use() {
     for dpi in [72u16, 180, 203, 300, 360, 600, 1200, 2400] {
         for h in 0..=METRE {
             // p is the rounding of h*dpi/2540 iff 2p - 1 <= 2*h*dpi/2540 < 2p + 1.
-            let p = i64::from(Hmm(h).to_px(dpi));
+            let p = i64::from(Hmm(h).to_px(dpi).unwrap());
             let exact2 = 2 * i64::from(h) * i64::from(dpi);
             assert!((2 * p - 1) * 2540 <= exact2 && exact2 < (2 * p + 1) * 2540);
             checked += 1;
