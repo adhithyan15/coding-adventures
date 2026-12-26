@@ -75,7 +75,7 @@
 use std::collections::HashMap;
 use interpreter_ir::module::IIRModule;
 use crate::builtins::BuiltinRegistry;
-use crate::dispatch::{run_dispatch_loop, DispatchCtx, JitHandlerMap, OpcodeHandler};
+use crate::dispatch::{run_dispatch_loop, CompiledContext, DispatchCtx, JitHandlerMap, OpcodeHandler};
 use crate::errors::VMError;
 use crate::frame::VMFrame;
 use crate::host::{ByteInput, ByteOutput, HostIo};
@@ -388,7 +388,35 @@ impl VMCore {
     where
         F: Fn(&[Value]) -> Result<Value, VMError> + Send + Sync + 'static,
     {
+        self.register_compiled_handler(fn_name, move |_: &mut CompiledContext<'_>, args| handler(args));
+    }
+
+    /// Like [`Self::register_jit_handler`], for compiled code that uses the
+    /// VM's host byte streams or globals: the handler borrows them for each
+    /// call (see [`CompiledContext`]).
+    pub fn register_compiled_handler<F>(&mut self, fn_name: impl Into<String>, handler: F)
+    where
+        F: Fn(&mut CompiledContext<'_>, &[Value]) -> Result<Value, VMError> + Send + Sync + 'static,
+    {
         self.jit_handlers.insert(fn_name.into(), Box::new(handler));
+    }
+
+    /// Run compiled code as a whole program run: the entry point itself is
+    /// compiled, so no interpreter loop is involved.
+    ///
+    /// It has the same edges as [`Self::execute`]: end of input and a failed
+    /// write are forgotten at the start, and the output is flushed at the end
+    /// however `run` ends (its own error wins over a flush failure).
+    ///
+    /// The caller is responsible for the load-time checks (for example
+    /// [`check_host_ops`]).
+    pub fn run_compiled<T>(
+        &mut self,
+        run: impl FnOnce(&mut CompiledContext<'_>) -> Result<T, VMError>,
+    ) -> Result<T, VMError> {
+        self.host.start_run();
+        let result = run(&mut CompiledContext { host: &mut self.host, globals: &mut self.globals });
+        self.end_run(result)
     }
 
     /// Remove the JIT handler for `fn_name`, reverting to interpreted execution.

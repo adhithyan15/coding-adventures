@@ -279,6 +279,12 @@ it run past the object's end (issue #18471).
 
 ## JIT integration
 
+A compiled handler that needs the host byte streams or the globals registers
+with `register_compiled_handler`; it borrows both for each call through
+`CompiledContext`, so compiled and interpreted code share one input position,
+one end-of-input state and one output sink. `run_compiled` runs a compiled
+entry point with the same start and end of run as `execute`.
+
 ```rust
 vm.register_jit_handler("hot_fn", |args| {
     // Native Rust — bypasses the interpreter entirely.

@@ -101,7 +101,12 @@ impl HostIo {
 
     /// The next input byte, or `None` at (sticky) end of input. Pending
     /// output is flushed first, so a prompt is visible before the read blocks.
-    pub(crate) fn read_byte(&mut self) -> Result<Option<u8>, HostError> {
+    ///
+    /// # Errors
+    ///
+    /// [`HostError::Denied`] with no input granted, else whatever the flush or
+    /// the read reports.
+    pub fn read_byte(&mut self) -> Result<Option<u8>, HostError> {
         if self.input.is_none() {
             return Err(HostError::Denied);
         }
@@ -115,7 +120,12 @@ impl HostIo {
         Ok(byte)
     }
 
-    pub(crate) fn write_byte(&mut self, byte: u8) -> Result<(), HostError> {
+    /// Append one byte to the granted output.
+    ///
+    /// # Errors
+    ///
+    /// [`HostError::Denied`] with no output granted, else the sink's error.
+    pub fn write_byte(&mut self, byte: u8) -> Result<(), HostError> {
         let output = self.output.as_mut().ok_or(HostError::Denied)?;
         output.write_byte(byte).inspect_err(|_| self.output_failed = true)
     }

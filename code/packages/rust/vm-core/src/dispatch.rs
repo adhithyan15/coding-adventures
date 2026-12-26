@@ -142,7 +142,37 @@ pub struct DispatchCtx<'a> {
 /// An earlier design returned a plain `Value` and left the error in a side
 /// slot that nobody on the call path read: the caller got `Value::Null` and
 /// kept running ("fail open").  The `Result` makes that impossible to forget.
-pub type JitHandler = Box<dyn Fn(&[Value]) -> Result<Value, VMError> + Send + Sync>;
+pub type JitHandler =
+    Box<dyn Fn(&mut CompiledContext<'_>, &[Value]) -> Result<Value, VMError> + Send + Sync>;
+
+/// What a compiled function borrows from the VM for the length of one call.
+///
+/// A compiled function and an interpreted one are two halves of one program,
+/// so they must see **one** input stream, one end-of-input flag, one output
+/// sink and one set of globals. Rather than give the compiled tier its own
+/// copies (which would split the input between two readers), the VM lends
+/// its own, only while the call runs:
+///
+/// ```text
+///   VMCore { host, globals }
+///      │  &mut, for one call
+///      ▼
+///   CompiledContext ──▶ compiled code: host_read_byte / host_write_byte,
+///                                      global_load / global_store
+/// ```
+///
+/// It carries no authority the program did not already have: [`HostIo`]
+/// offers only read, write and flush on the capabilities the application
+/// injected (none means [`HostError::Denied`]), and no way to replace them.
+///
+/// [`HostIo`]: crate::host::HostIo
+/// [`HostError::Denied`]: crate::host::HostError::Denied
+pub struct CompiledContext<'a> {
+    /// The VM's host byte streams, with the run's end-of-input state.
+    pub host: &'a mut crate::host::HostIo,
+    /// The VM's module-level globals.
+    pub globals: &'a mut HashMap<String, Value>,
+}
 
 /// Registry mapping a function name to its compiled JIT handler.
 ///
@@ -2057,7 +2087,7 @@ fn handle_call(
         // right here — the destination is never assigned and the caller's next
         // instruction never runs.  This is the fail-closed contract.
         *ctx.metrics_jit_hits += 1;
-        let result = handler(&args)?;
+        let result = handler(&mut CompiledContext { host: ctx.host, globals: ctx.globals }, &args)?;
         if let Some(dest) = &dest_name {
             ctx.frames.last_mut().unwrap().assign(dest, result.clone())?;
         }
