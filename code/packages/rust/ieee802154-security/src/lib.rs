@@ -5,7 +5,16 @@
 // higher security layers need: nonce construction, replay windows, and key
 // lookup. It deliberately does not implement AES-CCM* yet.
 
-#![deny(unsafe_code)]
+#![forbid(unsafe_code)]
+
+mod counters;
+mod fake;
+
+pub use counters::{
+    CounterStoreError, FrameCounterStore, OutgoingFrameCounterLease, OutgoingFrameCounters,
+    MAX_OUTGOING_FRAME_COUNTER,
+};
+pub use fake::{CounterWriteFault, InMemoryFrameCounterStore};
 
 use coding_adventures_aes::aes128_encrypt_block_fixed;
 use coding_adventures_ct_compare::ct_eq;
@@ -406,148 +415,6 @@ impl KeyStoreSummary {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub struct OutgoingFrameCounterKey {
-    pub source_address: u64,
-    pub key_identifier: NormalizedKeyIdentifier,
-}
-
-impl OutgoingFrameCounterKey {
-    pub fn new(source_address: u64, key_identifier: NormalizedKeyIdentifier) -> Self {
-        Self {
-            source_address,
-            key_identifier,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct OutgoingFrameCounterLease {
-    pub source_address: u64,
-    pub key_identifier: NormalizedKeyIdentifier,
-    pub frame_counter: u32,
-}
-
-impl OutgoingFrameCounterLease {
-    pub fn frame_counter(&self) -> FrameCounter {
-        FrameCounter::Counter32(self.frame_counter)
-    }
-
-    pub fn security_context(&self, security_level: SecurityLevel) -> SecurityContext {
-        SecurityContext {
-            source_address: self.source_address,
-            frame_counter: self.frame_counter,
-            security_level,
-            key_identifier: self.key_identifier.clone(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Default)]
-pub struct OutgoingFrameCounterStore {
-    next_by_key: BTreeMap<OutgoingFrameCounterKey, u64>,
-}
-
-impl OutgoingFrameCounterStore {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn restore_next_counter(&mut self, key: OutgoingFrameCounterKey, next_counter: u32) {
-        self.next_by_key.insert(key, next_counter as u64);
-    }
-
-    pub fn peek_next_counter(&self, key: &OutgoingFrameCounterKey) -> Option<u32> {
-        let next = self.next_by_key.get(key).copied().unwrap_or(0);
-        u32::try_from(next).ok()
-    }
-
-    pub fn reserve_next(
-        &mut self,
-        source_address: u64,
-        key_identifier: NormalizedKeyIdentifier,
-    ) -> Result<OutgoingFrameCounterLease, SecurityError> {
-        self.reserve_next_for_key(OutgoingFrameCounterKey::new(source_address, key_identifier))
-    }
-
-    pub fn reserve_next_for_key(
-        &mut self,
-        key: OutgoingFrameCounterKey,
-    ) -> Result<OutgoingFrameCounterLease, SecurityError> {
-        let next = self.next_by_key.get(&key).copied().unwrap_or(0);
-        let frame_counter =
-            u32::try_from(next).map_err(|_| SecurityError::OutgoingFrameCounterExhausted)?;
-        self.next_by_key.insert(key.clone(), next + 1);
-
-        Ok(OutgoingFrameCounterLease {
-            source_address: key.source_address,
-            key_identifier: key.key_identifier,
-            frame_counter,
-        })
-    }
-
-    pub fn summary(&self) -> OutgoingFrameCounterStoreSummary {
-        OutgoingFrameCounterStoreSummary::from_entries(
-            self.next_by_key
-                .iter()
-                .map(|(key, next_counter)| (key, *next_counter)),
-        )
-    }
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct OutgoingFrameCounterStoreSummary {
-    pub tracked_keys: usize,
-    pub implicit_keys: usize,
-    pub key_index_keys: usize,
-    pub key_source4_keys: usize,
-    pub key_source8_keys: usize,
-    pub exhausted_keys: usize,
-    pub min_next_counter: Option<u32>,
-    pub max_next_counter: Option<u32>,
-}
-
-impl OutgoingFrameCounterStoreSummary {
-    pub fn from_entries<'a>(
-        entries: impl IntoIterator<Item = (&'a OutgoingFrameCounterKey, u64)>,
-    ) -> Self {
-        let mut summary = Self::default();
-        for (key, next_counter) in entries {
-            summary.tracked_keys += 1;
-            match &key.key_identifier {
-                NormalizedKeyIdentifier::Implicit => summary.implicit_keys += 1,
-                NormalizedKeyIdentifier::KeyIndex(_) => summary.key_index_keys += 1,
-                NormalizedKeyIdentifier::KeySource4 { .. } => summary.key_source4_keys += 1,
-                NormalizedKeyIdentifier::KeySource8 { .. } => summary.key_source8_keys += 1,
-            }
-            match u32::try_from(next_counter) {
-                Ok(next) => {
-                    summary.min_next_counter = Some(
-                        summary
-                            .min_next_counter
-                            .map_or(next, |current| current.min(next)),
-                    );
-                    summary.max_next_counter = Some(
-                        summary
-                            .max_next_counter
-                            .map_or(next, |current| current.max(next)),
-                    );
-                }
-                Err(_) => summary.exhausted_keys += 1,
-            }
-        }
-        summary
-    }
-
-    pub fn has_exhausted_keys(&self) -> bool {
-        self.exhausted_keys > 0
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.tracked_keys == 0
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReplayDecision {
     Accept,
@@ -617,6 +484,13 @@ pub enum SecurityError {
     },
     AuthenticationFailed,
     OutgoingFrameCounterExhausted,
+    /// No persisted record for this source address: see
+    /// [`OutgoingFrameCounters::provision`].
+    FrameCounterUnprovisioned,
+    FrameCounterAlreadyProvisioned,
+    /// The store lost a write or its record went backwards.
+    FrameCounterStoreRegressed,
+    FrameCounterStore(CounterStoreError),
 }
 
 impl fmt::Display for SecurityError {
@@ -662,6 +536,16 @@ impl fmt::Display for SecurityError {
             Self::OutgoingFrameCounterExhausted => {
                 write!(f, "outgoing frame counter space is exhausted")
             }
+            Self::FrameCounterUnprovisioned => {
+                write!(f, "no outgoing frame counter record for this source")
+            }
+            Self::FrameCounterAlreadyProvisioned => {
+                write!(f, "outgoing frame counter record already exists")
+            }
+            Self::FrameCounterStoreRegressed => {
+                write!(f, "outgoing frame counter record went backwards")
+            }
+            Self::FrameCounterStore(error) => error.fmt(f),
         }
     }
 }
@@ -1063,117 +947,6 @@ mod tests {
         );
         assert!(summary.has_explicit_keys());
         assert!(!summary.is_empty());
-    }
-
-    #[test]
-    fn outgoing_frame_counter_store_reserves_monotonic_leases_per_key() {
-        let mut store = OutgoingFrameCounterStore::new();
-        let source_address = 0x8877_6655_4433_2211;
-        let first_key = NormalizedKeyIdentifier::KeyIndex(1);
-        let second_key = NormalizedKeyIdentifier::KeyIndex(2);
-
-        let first = store
-            .reserve_next(source_address, first_key.clone())
-            .unwrap();
-        let second = store
-            .reserve_next(source_address, first_key.clone())
-            .unwrap();
-        let other_key_first = store
-            .reserve_next(source_address, second_key.clone())
-            .unwrap();
-        let other_source_first = store
-            .reserve_next(0x0102_0304_0506_0708, first_key.clone())
-            .unwrap();
-
-        assert_eq!(first.frame_counter, 0);
-        assert_eq!(first.frame_counter(), FrameCounter::Counter32(0));
-        assert_eq!(second.frame_counter, 1);
-        assert_eq!(other_key_first.frame_counter, 0);
-        assert_eq!(other_source_first.frame_counter, 0);
-        assert_eq!(
-            store.peek_next_counter(&OutgoingFrameCounterKey::new(source_address, first_key)),
-            Some(2)
-        );
-
-        let context = second.security_context(SecurityLevel::EncMic32);
-        assert_eq!(context.frame_counter, 1);
-        assert_eq!(context.key_identifier, NormalizedKeyIdentifier::KeyIndex(1));
-    }
-
-    #[test]
-    fn outgoing_frame_counter_store_restores_persisted_next_counter() {
-        let mut store = OutgoingFrameCounterStore::new();
-        let key = OutgoingFrameCounterKey::new(
-            0x8877_6655_4433_2211,
-            NormalizedKeyIdentifier::KeySource4 {
-                source: [1, 2, 3, 4],
-                index: 7,
-            },
-        );
-        store.restore_next_counter(key.clone(), 41);
-
-        let lease = store.reserve_next_for_key(key.clone()).unwrap();
-
-        assert_eq!(lease.frame_counter, 41);
-        assert_eq!(store.peek_next_counter(&key), Some(42));
-    }
-
-    #[test]
-    fn outgoing_frame_counter_summary_counts_key_families_and_bounds() {
-        let mut store = OutgoingFrameCounterStore::new();
-        store.restore_next_counter(
-            OutgoingFrameCounterKey::new(1, NormalizedKeyIdentifier::Implicit),
-            7,
-        );
-        store.restore_next_counter(
-            OutgoingFrameCounterKey::new(2, NormalizedKeyIdentifier::KeyIndex(2)),
-            41,
-        );
-        store.restore_next_counter(
-            OutgoingFrameCounterKey::new(
-                3,
-                NormalizedKeyIdentifier::KeySource4 {
-                    source: [1, 2, 3, 4],
-                    index: 5,
-                },
-            ),
-            11,
-        );
-
-        let summary = store.summary();
-
-        assert_eq!(
-            summary,
-            OutgoingFrameCounterStoreSummary {
-                tracked_keys: 3,
-                implicit_keys: 1,
-                key_index_keys: 1,
-                key_source4_keys: 1,
-                key_source8_keys: 0,
-                exhausted_keys: 0,
-                min_next_counter: Some(7),
-                max_next_counter: Some(41),
-            }
-        );
-        assert!(!summary.has_exhausted_keys());
-        assert!(!summary.is_empty());
-    }
-
-    #[test]
-    fn outgoing_frame_counter_store_rejects_after_counter_space_is_exhausted() {
-        let mut store = OutgoingFrameCounterStore::new();
-        let key = OutgoingFrameCounterKey::new(1, NormalizedKeyIdentifier::Implicit);
-        store.restore_next_counter(key.clone(), u32::MAX);
-
-        let final_lease = store.reserve_next_for_key(key.clone()).unwrap();
-
-        assert_eq!(final_lease.frame_counter, u32::MAX);
-        assert_eq!(store.peek_next_counter(&key), None);
-        assert_eq!(
-            store.reserve_next_for_key(key),
-            Err(SecurityError::OutgoingFrameCounterExhausted)
-        );
-        assert!(store.summary().has_exhausted_keys());
     }
 
     #[test]
