@@ -8956,6 +8956,7 @@ dependencies = [
  "gate-netlist-format",
  "hardware-vm",
  "hnl-bricks-comb",
+ "hnl-bricks-io",
  "hnl-bricks-mem",
  "hnl-builder",
  "hw-proof",

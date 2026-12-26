@@ -3,8 +3,9 @@
 
 use hnl_builder::{NetlistBuilder, Sig};
 use ingotg1_netlist::{
-    decode, done_gate, done_next, front, lane, lane_alu, lane_mask, mask, mask_inputs_from,
-    product_terms, DoneGate, LaneCfg, LaneCtl, LaneInputs, MaskInputs, MASK_INPUTS,
+    build_top, decode, done_gate, done_next, front, lane, lane_alu, lane_mask, mask,
+    mask_inputs_from, product_terms, DoneGate, LaneCfg, LaneCtl, LaneInputs, MaskInputs,
+    MASK_INPUTS,
 };
 
 fn count(name: &str, nl: &gate_netlist_format::Netlist) {
@@ -158,4 +159,62 @@ fn main() {
         "(sanity) cubes for 'byte < 0x60': {:?}",
         product_terms(&table)
     );
+
+    // the whole chip (slice G1-06): the shipped shape, the twin and the 4-bit test instance
+    for (lanes, w) in [(4, 8), (2, 8), (4, 4)] {
+        let nl = build_top(lanes, w).expect("top");
+        let stats = nl.flatten().expect("flatten").stats();
+        let mut kinds: Vec<String> = stats
+            .cell_counts
+            .iter()
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect();
+        kinds.sort();
+        let flops: usize = stats
+            .cell_counts
+            .iter()
+            .filter(|(k, _)| k.starts_with("DFF"))
+            .map(|(_, v)| *v)
+            .sum();
+        println!(
+            "top {lanes} lanes x {w} bits: {:>5} cells, {flops} flops   {}",
+            stats.total_cells,
+            kinds.join(" ")
+        );
+        // the blocks, each flattened on its own (one instance of each lane)
+        let mut parts = Vec::new();
+        let mut sum = 0;
+        let mut each = |label: &str, module: &str, n: usize| {
+            let mut m = nl.clone();
+            m.top = module.to_string();
+            let st = m.flatten().expect("flatten block").stats();
+            let fl: usize = st
+                .cell_counts
+                .iter()
+                .filter(|(k, _)| k.starts_with("DFF"))
+                .map(|(_, v)| *v)
+                .sum();
+            sum += n * st.total_cells;
+            parts.push(format!(
+                "{label}: {n} x {} cells ({fl} flops)",
+                st.total_cells
+            ));
+        };
+        let find = |prefix: &str| {
+            nl.modules
+                .keys()
+                .find(|k| k.starts_with(prefix))
+                .cloned()
+                .unwrap_or_default()
+        };
+        each("vga-timing", &find("vga_timing"), 1);
+        each("ig1_lead", &find("ig1_lead"), 1);
+        each("ig1_front", &find("ig1_front"), 1);
+        each("ig1_lane", &find("ig1_lane_"), lanes);
+        println!("    {}", parts.join("; "));
+        println!(
+            "    top-level glue (display mux, gating, 8 output flops, pin buffers, inversions): {} cells",
+            stats.total_cells - sum
+        );
+    }
 }
