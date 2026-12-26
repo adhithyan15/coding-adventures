@@ -122,12 +122,15 @@ rewritten by the ADJ trust codemod (`trust X` to `@trust(X)`), and the content
 manifests that list them were re-pinned. For example
 `model-knowledge-v1/ARTIFACTS.json` went from
 `9e8c87caa95f8456685fa4dccd668f95429a044faa1154bcda0dc07ac3fc8d39` to
-`5768918c044ac9d661e8a96c765f626b44f8d3409a7adddfaba1328e77cf9079`,
+`26fb5ef9c4f79edc88f72044ceaa932221938f61e4cfa58c080b3e1309794e4f`,
 `pointer-2026/ARTIFACTS.json` from
 `2b7ac3e515641634881936438ff0d50333311fd25c7739a1c542df1eae18f6fa` to
-`24d3b063dc6852dd60462b2c76b6cf137b306e621ef93b9db5cc8d63d1927ee0`, and
+`6498a49a449aca2d2d50f50ba932c9f5d0eb738392a1dd3c0490be8cce4ea9eb`, and
 `synthetic-bootstrap-v1/ARTIFACTS.json` from
 `0de59d4656de43acb283db34c67e4d82b6c8165814e730e9bb4d705d85956a44` to
-`1ba2232ea261ed74395535f0fe5a2defc7498a808dce6b6dd146c93e65de382c`.
+`fcba0f6c4515dc60ae054d6bbdd4c997bc91da8f8465dac6b344e215697016a8`.
 `data/adj-trust-resyntax-2026-12-25.tsv` lists old and new digests for every file.
-Recorded outputs and binary hashes are those of the original runs. Meaning is unchanged: see [ADJ-ANNOTATIONS](ADJ-ANNOTATIONS.md) section 13.
+Recorded outputs, binary and software hashes, and the digests that replay results
+and revision lineage recorded are those of the original runs. The rewritten
+bundles therefore do not replay as they stand; replay uses the bundle from commit
+`12e4d47fa08c6a3c127c04b5148aedda106c444f`. Meaning is unchanged: see [ADJ-ANNOTATIONS](ADJ-ANNOTATIONS.md) section 13.

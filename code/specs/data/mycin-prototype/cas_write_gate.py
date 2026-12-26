@@ -42,7 +42,8 @@ _TIER_RE = re.compile(r"(?:@\s*trust\s*\(\s*([a-z_]\w*)\s*\)|(?<![@\w$])trust\s+
 
 
 # "Several independent authorities agree" is its own annotation, not a trust value.
-_MULTI_SOCIETY_RE = re.compile(r"@\s*multi_society(?![\w:])")
+# Bare `@multi_society` means "true"; any other value is not this label.
+_MULTI_SOCIETY_RE = re.compile(r"@\s*multi_society(?![\w:])(\s*\([^()]*\))?")
 
 
 def declared_tier(body):
@@ -51,13 +52,21 @@ def declared_tier(body):
     A clause with no trust value but `@multi_society` reads as "multi_society".
     A `trust` this cannot read is an error, never "unattributed".
     """
-    code = re.sub(r'"(?:[^"\\]|\\.)*"|%[^\n]*', " ", body)
+    # Strings go (one spelled "true" is kept, as an annotation value) with comments.
+    code = re.sub(r'"(?:[^"\\]|\\.)*"|%[^\n]*',
+                  lambda m: m.group() if m.group() == '"true"' else " ", body)
     if re.search(r"(?<![\w$])trust(?!\w)", _TIER_RE.sub(" ", code)):
         raise ValueError("unreadable trust annotation in a clause")
     found = _TIER_RE.search(code)
     if found:
         return found.group(1) or found.group(2)
-    return "multi_society" if _MULTI_SOCIETY_RE.search(code) else "unattributed"
+    marked = _MULTI_SOCIETY_RE.search(code)
+    if not marked:
+        return "unattributed"
+    value = (marked.group(1) or "(true)").strip()[1:-1].strip()
+    if value not in ("true", '"true"'):
+        raise ValueError("unreadable multi_society annotation in a clause")
+    return "multi_society"
 
 
 def parse_declared_tiers():

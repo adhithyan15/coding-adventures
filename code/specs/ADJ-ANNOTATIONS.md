@@ -389,21 +389,32 @@ of every changed data file are in `data/adj-trust-resyntax-2026-12-25.tsv`.
 
 What was re-pinned, and what was not:
 
-- Re-pinned: content manifests that identify files as they are now
-  (`record.json`, `manifest.json`, `ARTIFACTS.json` and the references to them in
-  `medical-shorthand/evidence/`), ADJ105's frozen-rulebook pin and manifest
-  digest, and ADJ105's phrase-bank `exclusions.json`, which a test regenerates.
-  Outputs those records captured (`result.json`, `explanation.txt`,
-  `verification.json`, scores, binary hashes) are from the original runs on the
-  original bytes; nothing was re-run.
-- Left as written, because they say what a past run used: ADJ105's training
+- Re-pinned: the `files` tables of `record.json`, `manifest.json` and
+  `ARTIFACTS.json` under `medical-shorthand/evidence/`, which identify files as
+  they are now; ADJ105's frozen-rulebook pin and manifest digest; and ADJ105's
+  phrase-bank `exclusions.json`, which a test regenerates.
+- Left as written, because they say what a past run used or saw: in
+  `medical-shorthand/evidence/`, every digest outside those `files` tables
+  (`record_sha256` in replay results and reports, `parent.record_sha256`
+  revision lineage, `detail.manifest_sha256`),
+  `full-local-case-record-hashes.json`, the recorded outputs and binary and
+  software hashes, `compiler-pair.json` (which still embeds the old program
+  text), `live-v2-original-manifest.json` and
+  `synthetic-bootstrap-v1/prior-runs/record-hashes.json`; ADJ105's training
   dataset and its build records (`training/schema.json`, `data/`, `samples/`,
-  `dataset_manifest.json`), `adj106-pv-causality/training/phrasebank/exclusions.json`
-  (which names the ADJ105 manifest it was built from),
-  `medical-shorthand/evidence/live-v2-original-manifest.json`,
-  `synthetic-bootstrap-v1/prior-runs/record-hashes.json`, the `adj109`/`adj110`
-  equivalence results, and the `mycin-prototype` CAS object, gate and proof
-  results.
+  `dataset_manifest.json`);
+  `adj106-pv-causality/training/phrasebank/exclusions.json` (which names the
+  ADJ105 manifest it was built from); the `adj109`/`adj110` equivalence results;
+  and the `mycin-prototype` CAS object, gate and proof results.
+
+**What this costs: recorded bundles no longer replay as they stand.** The
+software those bundles pin emits `trust X`, so it rebuilds the old
+`program.adj`, not the rewritten one, and the old `compiler-pair.json` disagrees
+with the new program too. To replay a recorded bundle, take the bundle itself
+from before the rewrite, for example
+`git archive 12e4d47fa08c6a3c127c04b5148aedda106c444f code/specs/data/medical-shorthand/evidence`.
+The bytes now in the tree are readable records of those runs, not replayable
+ones.
 
 One gap remains before stage 5:
 

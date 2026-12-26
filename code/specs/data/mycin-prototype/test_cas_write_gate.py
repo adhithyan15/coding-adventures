@@ -17,6 +17,13 @@ CASES = {
 for body, expected in CASES.items():
     assert gate.declared_tier(body) == expected, (body, gate.declared_tier(body))
 
+for body in ('  source "g" @multi_society("false")', '  source "g" @multi_society(no)'):
+    try:
+        gate.declared_tier(body)
+    except ValueError:
+        continue
+    raise AssertionError(body)
+
 # every clause of the shipped rulebook has a label
 tiers = gate.parse_declared_tiers()
 assert "unattributed" not in tiers.values(), tiers

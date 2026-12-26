@@ -322,7 +322,7 @@
     },
     "diagnostics/native/summary.json": {
       "bytes": 4340,
-      "sha256": "7f5f223e7ee11e02f39d08d2f1414906f2a4bd4b899db0f4d06eb9033db626d7"
+      "sha256": "e655d2af08de5bea7beed8c1cccbd7fd55cb4f4c78de06f6ddd04eb182975110"
     },
     "diagnostics/native/uncertain_medication/compiler-pair.json": {
       "bytes": 55640,
@@ -790,7 +790,7 @@
     },
     "native/summary.json": {
       "bytes": 2927,
-      "sha256": "9ebbc4e96e40af2faed694e509c8345db9b3be440b2f32eea951f10f99d05e92"
+      "sha256": "80d71806db95d01f564efd5e5ab43a9db2a0a2782e6ddaa5fd2822a9ef15ea4f"
     },
     "prior-runs/assistant-diagnostic-cpu-v1-summary.json": {
       "bytes": 4213,

@@ -252,5 +252,4 @@ re-pinned:
   to `c33089736937525aa36081a6d313b187bde606d7f556999bd01877f07af7aae7`.
 
 The training dataset under `training/` was built from the old bytes and still
-records them.
- Meaning is unchanged: see [ADJ-ANNOTATIONS](../../ADJ-ANNOTATIONS.md) section 13.
+records them. Meaning is unchanged: see [ADJ-ANNOTATIONS](../../ADJ-ANNOTATIONS.md) section 13.

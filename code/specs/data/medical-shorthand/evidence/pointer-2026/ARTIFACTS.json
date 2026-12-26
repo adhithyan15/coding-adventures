@@ -127,7 +127,7 @@
     },
     "platform-showcase-v4/corrected-case/record.json": {
       "bytes": 3519,
-      "sha256": "80672aa0cd4af0c99cb2c7776423475ecf9de2ab4505249718aeafcfce6edf80"
+      "sha256": "c1f96269553e6780a7a0ad21a193ca610cf90f9d8ad95a1f6272cf69d8d1ea65"
     },
     "platform-showcase-v4/corrected-case/result.json": {
       "bytes": 5656,
@@ -255,7 +255,7 @@
     },
     "platform-showcase-v4/rule-scope-corrected/record.json": {
       "bytes": 2585,
-      "sha256": "57232d05325fbb6d5c9a23160fdebc70e442ac286b8cc56efb637d86255dccb2"
+      "sha256": "ae65420eecea838dcc0887e4941c67ef95a253ae593c9f682f0ef6c6bcd9e369"
     },
     "platform-showcase-v4/rule-scope-corrected/result.json": {
       "bytes": 5118,
@@ -835,7 +835,7 @@
     },
     "platform-showcase-v4/summary.json": {
       "bytes": 4117,
-      "sha256": "8b2bba5af459790ee52fb10432326ea729344e22e755db20e0e8727c109f0bfe"
+      "sha256": "b2b04b936d3ba7795c5789fa0f625c05424e726e45bb656aec01ef173cdec64e"
     },
     "platform-showcase-v4/unscoped-rule-tests/both_active/compiler-pair.json": {
       "bytes": 5223,
@@ -1379,7 +1379,7 @@
     },
     "platform-showcase-v4/updated-rulebook-case/record.json": {
       "bytes": 3551,
-      "sha256": "6e46eb5e7a61960129202909bc441918e5d8faad6b6392bb04bd7ad16dfd1e9c"
+      "sha256": "2a068a204dcf65bb3ecc70f3e00a684f978edc278ba5f9cb9597ddfe619224a5"
     },
     "platform-showcase-v4/updated-rulebook-case/result.json": {
       "bytes": 5656,
