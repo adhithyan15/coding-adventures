@@ -540,8 +540,8 @@ class ControlFrame:
 
     unreachable:
         True after an unconditional branch, return, or unreachable instruction.
-        In this state, the value type stack is treated as polymorphic — any
-        pop is allowed (returning an Unknown type), any push is allowed.
+        In this state, the value type stack is polymorphic below the frame's
+        own values: popping past them yields the bottom type.
         The frame becomes reachable again at the next 'end' or 'else'.
     """
     kind: Literal["block", "loop", "if"]
@@ -597,11 +597,11 @@ However, this dead code still appears in the bytecode and must be syntactically
 processed. The WASM spec permits any stack configuration in unreachable code — type
 checking is relaxed.
 
-The way this is modeled: once a frame enters the unreachable state, EVERY pop from
-the type stack returns a special `Unknown` type — not only ones that would underflow;
-a value a dead-code instruction genuinely pushed is discarded, not type-checked,
-by whatever pops it next. An `Unknown` type is compatible with any expected type.
-This allows dead code to "type check" regardless of what it does.
+The way this is modeled, following the specification's validation algorithm:
+entering the unreachable state truncates the stack to the frame's height, and
+a pop that would go BELOW that height then yields the bottom type `Bot`, which
+matches every expected type. Values that dead code pushes itself are ordinary
+values and are type-checked like any other. `Bot` arises nowhere else.
 
 ```
 Example:
@@ -609,54 +609,26 @@ Example:
   if (result i32)
     br 1               ;; branch out of if AND enclosing block — unreachable after
     f32.const 3.14     ;; dead code: validator marks frame as unreachable
-    i64.add            ;; dead code: would be invalid if reachable, but OK in unreachable
+    i64.add            ;; still INVALID: the operand on top is a real f32
   end                  ;; validator resets to reachable, stack should have I32
 ```
 
 The unreachable state resets at `end` (exiting the block) and `else` (switching branch).
 
 ```python
-def pop_type(
-    stack: list[ValueType | Unknown],
-    frame: ControlFrame,
-    expected: ValueType,
-) -> ValueType | Unknown:
-    """Pop a value from the type stack and verify it matches expected.
-
-    While `frame.unreachable`, EVERY pop returns Unknown (polymorphic) and
-    is never compared against `expected` — not only once the stack has
-    drained down to the frame's entry height. If a real value happens to
-    still be above that height (pushed by dead code itself, since the
-    instruction that first entered the unreachable state already
-    truncated the stack down to `frame.stack_height`), it's discarded but
-    its type is never checked.
-
-    This is stricter-sounds-weaker-but-is-actually-necessary than it might
-    first read: gating the Unknown case on `len(stack) <= frame.stack_height`
-    (checking only the height, not the reachability alone) would still
-    require any value ABOVE that height to real-type-check normally even
-    in dead code — which rejects code the WASM spec explicitly permits.
-    Concretely: `unreachable; f32.const 3.14; i64.add` inside a block is
-    valid dead code (this is a real corner case a naive height-only
-    reading of "dead code, anything goes" gets wrong) — `f32.const`
-    pushes a real F32 above the (already-truncated) floor, and `i64.add`'s
-    first pop would see that real F32 and reject it against the expected
-    I64 under the height-only reading, even though the whole point of
-    marking a frame unreachable is that NOTHING in it needs to type-check.
-    Once reachable again, popping at or below `frame.stack_height` is a
-    genuine STACK_UNDERFLOW.
-    """
-    if frame.unreachable:
-        if len(stack) > frame.stack_height:
-            stack.pop()
-        return Unknown
-    if len(stack) <= frame.stack_height:
+def pop_type(stack, frame, expected):
+    if len(stack) == frame.stack_height:
+        if frame.unreachable:
+            return Bot
         raise ValidationError(STACK_UNDERFLOW, ...)
     actual = stack.pop()
-    if actual != expected and actual is not Unknown:
+    if not is_subtype(actual, expected):   # Bot is a subtype of everything
         raise ValidationError(TYPE_MISMATCH, f"expected {expected}, got {actual}")
     return actual
 ```
+
+Earlier versions of this document discarded the types of values pushed by dead
+code, and called `unreachable; f32.const; i64.add` valid. It is not (#23709).
 
 Implemented in `wasm-validator`'s `type_check` module (WASM06) exactly this
 way — the height-only reading above was this doc's own original wording,
@@ -716,11 +688,28 @@ For `end`, the behavior depends on context:
 
 `global.set` on an immutable global raises `IMMUTABLE_GLOBAL_WRITE`.
 
-#### Supported Reference Instructions
+#### Reference Types and Subtyping
 
-The repository's WasmGC subset uses `ref.null` and `ref.is_null`. Until full
-reference subtyping is implemented, `ref.null` pushes the polymorphic unknown
-reference type; `ref.is_null` pops one reference value and pushes I32.
+Operands are checked by subtyping, not equality. A reference type is a
+nullability and a heap type, and `(ref h1)` / `(ref null h1)` match the
+corresponding `h2` forms when `h1 <: h2`; a nullable type never matches a
+non-null one.
+
+```
+any  > eq > { i31, struct, array } > none      (concrete struct/array types
+func > (concrete function types)   > nofunc     sit between their abstract
+extern > noextern          exn > noexn          supertype and the bottom)
+```
+
+`ref.null ht` pushes `(ref null ht)`; a concrete `ht` takes its kind (function,
+struct or array) from the type section. `ref.is_null` accepts any reference and
+`ref.eq` two `(ref null eq)`. Every `0xFB` instruction has its specification
+typing and an unknown sub-opcode is invalid. A local with a non-null reference
+type has no default, so it must be set before it is read.
+
+Abstract heap types are single literal bytes. An over-long form such as
+`EE 7F` is rejected, as the specification grammar requires, although V8 accepts
+it.
 
 #### Memory Instructions
 
