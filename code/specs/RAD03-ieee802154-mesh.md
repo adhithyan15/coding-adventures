@@ -26,9 +26,10 @@ built, faulted, tested and replaced on its own.
    thread-commission                               zigbee-zcl   zigbee-zdo
    thread-mesh  (routing, leader, partitions)          \          /
    thread-mle   (links, attach)                         zigbee-aps   (+ APS security)
-   sixlowpan    (IPv6 compression, fragments)           zigbee-nwk   (+ NWK security, routing)
+   IPv6/UDP     (a separate brick, narrow port)         zigbee-nwk   (+ NWK security, routing)
+   sixlowpan    (IPv6 compression, fragments)
       \                                                   /
-       +------------------- MacService -------------------+
+       +------------ MacData  +  MacManagement ------------+
                           ieee802154-mac  <-> ieee802154-security <-> CounterStore
                           ieee802154-core (frame codec)                  |
                                   |                                  FlashRegion (RAD02)
@@ -55,6 +56,11 @@ A device runs Thread **or** Zigbee on one radio in v1, not both.
 8. Secrets are zeroized and never appear in errors, events or `Debug` (RAD-I8).
 9. No product model (smart-home entities and the like) inside a protocol brick;
    mappings live above.
+10. MAC management and data are separate interfaces, so a layer that sends
+    datagrams does not also hold a second data path. IPv6 and UDP are owned by a
+    separate brick (section 17, decision 4); the mesh defines only a narrow
+    datagram port. MLE and commissioning send through that port and take
+    `MacManagement`, never `MacData`.
 
 ## 3. What exists, and what each brick adds
 
@@ -83,29 +89,34 @@ security processing; authentication is always over the **received** bytes.
 ### 5.1 Interface
 
 ```rust
-pub enum MacRequest<'a> {
+pub enum MacDataRequest<'a> {                      // interface MacData
     Data { handle: u8, to: MacAddress, payload: &'a [u8], security: SecurityRequest,
            ack: bool, indirect: bool },
+    Purge { handle: u8 },
+}
+pub enum MacDataEvent<'a> {
+    Confirm { handle: u8, status: MacStatus },   // exactly one per accepted request
+    Data { from: MacAddress, to: MacAddress, payload: &'a [u8],
+           security: LinkSecurity, rssi: i8, quality: u8 },
+}
+pub enum MacManagementRequest {                    // interface MacManagement
     Scan { kind: ScanKind, channels: ChannelMask },          // energy, active
     Associate { coordinator: MacAddress, capability: u8 },
     AssociateResponse { device: u64, short: u16, status: AssociationStatus },
     Disassociate { device: MacAddress },
     Poll { parent: MacAddress },
-    Purge { handle: u8 },
     Start { pan: u16, channel: u8, short: u16 },
 }
-pub enum MacEvent<'a> {
-    Confirm { handle: u8, status: MacStatus },   // exactly one per accepted request
-    Data { from: MacAddress, to: MacAddress, payload: &'a [u8],
-           security: LinkSecurity, rssi: i8, quality: u8 },
+pub enum MacManagementEvent {
     Beacon { .. }, AssociationRequest { .. }, PollReceived { .. },
+    Done { status: MacStatus },                  // exactly one per accepted request
 }
 pub enum MacStatus { Success, NoAck, ChannelAccessFailure, TransactionExpired,
                      TransactionOverflow, NoData, SecurityFailed, CounterUnavailable,
                      Purged, RadioFault, Cancelled }
 ```
 
-Thread and Zigbee see only this.
+Thread and Zigbee see only these two interfaces.
 
 ### 5.2 Channel access, acknowledgement, retry
 
@@ -131,16 +142,22 @@ Thread and Zigbee see only this.
 - Scan results are bounded (32 networks). Association is a request, a poll and a
   response, each with a deadline. A coordinator accepts at most 4 pending
   associations; address allocation never gives one address to two devices.
+  An association that the network layer does not authenticate expires.
 - Association frames are unauthenticated in the base MAC. Nothing they grant is
   trusted until the network layer above authenticates the device.
 - A parent holds frames for a sleeping child: at most 8 per parent and 2 per
   child, each expiring. It sets "frame pending" in the acknowledgement to that
   child's poll and sends one frame per poll.
+- A forged poll must not drain a secured child's frames: a held frame is removed
+  only on a poll that authenticates or on an end-to-end confirmation. Otherwise
+  it stays, is resent byte for byte, and expires. Which polls can be
+  authenticated is to verify (V21).
 - **A needed port addition.** Where hardware sends the acknowledgement, the MAC
   cannot set "frame pending" in time. `Ieee802154RadioPort` needs
   `set_pending(address, bool)` over a bounded table, with a capability bit; a
   radio without it either sets the bit for every poll or does not serve sleepy
-  children. RAD02 must be amended (section 15).
+  children. When the `set_pending` table is full, pending is set for all.
+  RAD02 must be amended (section 15).
 
 ### 5.4 Security
 
@@ -167,6 +184,8 @@ Thread and Zigbee see only this.
   treated the same way. Zigbee has no such handshake (to verify, V21), so it
   retains ceilings: its table is sized per key generation, and a full table
   refuses new peers.
+- **Radio hardware encryption is never used.** Frames are sealed and opened only
+  by `ieee802154-security`, so nonces and counters have one owner.
 - The minimum level has no default. Levels without integrity are refused where
   security is required. Application data is never accepted unsecured.
 - A replaced key: the old window and ceiling are forgotten only once the old key
@@ -213,6 +232,10 @@ The lease API is used as it is. These are gaps to be closed **in that crate**
 | S6 | the crate is `std` | `no_std` | bare metal |
 | S7 | no key derivation | Thread MAC and MLE keys, and Zigbee key-transport, key-load and install-code keys, are derived in the security crate. | Thread, Zigbee |
 
+Keys are handed to layers as **handles per purpose** (MAC, MLE, NWK, APS, key
+transport, key load, install code); a handle for one purpose cannot be used for
+another.
+
 Until S1 and S2 exist, no claim of interoperating with another Thread
 implementation can be made. Until the branch merges, nothing secured is built.
 
@@ -228,6 +251,9 @@ up to **1,280 bytes** between link addresses.
   discard or exhaust secured buffers. Within a class it is keyed by (source,
   destination, size, tag): at most 4 secured buffers and 1 unsecured, each of
   1,280 bytes, 1 per source; a source at its quota cannot take another's.
+- Decompressed headers plus payload never exceed the declared size or 1,280;
+  extension-header and nested-IPv6 depth is bounded (at most 8 extension headers
+  and one IPv6 header inside another).
 - A declared size above 1,280 or a fragment outside it drops the datagram.
   Overlapping or conflicting fragments discard the whole datagram; an identical
   duplicate is ignored. Non-final fragments must be multiples of 8 bytes.
@@ -281,11 +307,26 @@ credentials. Thread specifies DTLS with EC J-PAKE for this (V7).
 | Result | Wi-Fi credentials, trial then commit | Thread operational dataset |
 
 What carries over: the secret is unique and random; a window that only a
-physical action opens; **an attempt is charged, durably, before sending anything
-that lets the peer test a guess**; persisted back-off; one session at a time;
+physical action opens; **both the joiner and the commissioner charge an attempt,
+durably, before sending anything that lets the peer test a guess**; persisted
+back-off; one session at a time;
 credentials take effect only after the device has attached, and the old state is
 restored if it does not. The PRV00 QR payload is reused only if it can carry a
-conforming secret (#23393, #23413 decide after V8). PRV00 itself may instead
+conforming secret (#23393, #23413 decide after V8).
+
+**Commissioner authorisation.** Only a device that already holds the network
+credentials, was made commissioner by an explicit local action or configuration,
+and is the only active one may accept joiners. How the network grants and
+revokes that role is to verify (V21).
+
+**Network-key delivery.** The network key is sent only after the handshake has
+confirmed both ends, and never unprotected: inside the DTLS session, or by a
+joiner-router step protected with a key derived from it (which one is V18). A
+relay sees ciphertext.
+
+**Keys at rest are not protected** (`not-live`: they are stored unencrypted).
+Anyone who reads the flash obtains the network key and link keys; replacing them
+is the only recovery. PRV00 itself may instead
 deliver the operational dataset to a device reachable by serial or BLE; that is
 a separate composition, not Thread commissioning.
 
@@ -356,6 +397,7 @@ scripted fault that never fires fails the test (AIR-F4).
 | M-F7 | radio reset, missed completion interrupt, queue overflow | `RadioFault`; epoch ends; nothing resent above | new radio handle, rejoin |
 | M-F8 | a forged secured frame with the next sequence number, then the genuine one; several frames queued to one destination | forgery does not open and leaves the duplicate table alone; one sealed frame outstanding, sealed when sent | genuine frame delivered |
 | M-F9 | unsecured data, routing and command frames, also as a flood and through a joiner router | only the listed kinds reach their state machine, rate limited; nothing routed or delivered; relay only to the commissioner | secured traffic unaffected; an honest joiner joins |
+| M-F10 | forged polls for a secured child; `set_pending` table full; unauthenticated association left idle | frames stay queued until authenticated poll, confirmation or expiry; pending set for all; association expires | the real child receives its frame |
 
 ### 11.2 Security and persistence
 
@@ -379,6 +421,7 @@ scripted fault that never fires fails the test (AIR-F4).
 | M-L3 | first fragments only, from many sources | quota per source; deadline frees | honest sender reassembles |
 | M-L4 | unknown context, elided checksum, bad IPHC combination | dropped, counted | |
 | M-L5 | unsecured fragment flood | only the unsecured buffer fills | secured datagrams reassemble throughout |
+| M-L6 | a datagram that decompresses past its declared size or 1,280; deep extension or nested headers | dropped, counted, before any copy past the bound | the next datagram is delivered |
 
 ### 11.4 Thread
 
@@ -444,6 +487,8 @@ Each is a test with a `cfg(test)` mutant that must make it fail.
 | MS-P28 | key and removal commands act only when APS-secured under the trust-centre link key from its address, and a held key changes nothing | NWK security alone accepted; repeated key resets the window |
 | MS-P29 | no network key is delivered under a well-known or shared link key | well-known key used for an unsecured rejoin |
 | MS-P30 | the key sequence is persisted before use, never decreases and advances only on an authenticated trigger after the guard time | used before persisted; unauthenticated frame advances it |
+| MS-P31 | a forged poll removes no frame held for a secured child; a full pending table sets pending for all | dequeue on any poll; new child left unset |
+| MS-P32 | a key handle of one purpose cannot seal or open for another | one handle type for all purposes |
 
 Exhaustive or proof candidates: frame addressing combinations, fragment offset
 arithmetic, counter block arithmetic. Fuzz every decoder and byte-decoded
@@ -497,11 +542,11 @@ Certification and use of the protocol names are out of scope and are not claimed
 |---|---|---|---|---|---|
 | 1 | [#23408](https://github.com/adhithyan15/coding-adventures/issues/23408) | frame codec | bytes | 4 | `[]` |
 | 2 | [#23409](https://github.com/adhithyan15/coding-adventures/issues/23409) | MAC | `Ieee802154RadioPort`, counter service, `ReplayCeilingStore`, keys, clock, entropy | 5, 6 | `[]` |
-| 3 | [#23410](https://github.com/adhithyan15/coding-adventures/issues/23410) | 6LoWPAN | `MacService`, clock | 7 | `[]` |
-| 4 | [#23411](https://github.com/adhithyan15/coding-adventures/issues/23411) | MLE | `MacService`, `MeshDatagram`, keys, store | 8.1 | `[]` |
-| 5 | [#23412](https://github.com/adhithyan15/coding-adventures/issues/23412) | mesh | MLE, `MeshDatagram`, store | 8.2 | `[]` |
-| 6 | [#23413](https://github.com/adhithyan15/coding-adventures/issues/23413) | commissioning | UDP `PacketLink`, DTLS port, crypto bricks, store | 8.3 | `[]` |
-| 4 | [#23414](https://github.com/adhithyan15/coding-adventures/issues/23414) | NWK and APS | `MacService`, keys, counter store, store | 9 | `[]` |
+| 3 | [#23410](https://github.com/adhithyan15/coding-adventures/issues/23410) | 6LoWPAN | `MacData`, clock | 7 | `[]` |
+| 4 | [#23411](https://github.com/adhithyan15/coding-adventures/issues/23411) | MLE | `MacManagement`, datagram port (from the IPv6/UDP brick), counter service, `ReplayCeilingStore`, keys, store | 8.1 | `[]` |
+| 5 | [#23412](https://github.com/adhithyan15/coding-adventures/issues/23412) | mesh | MLE, the datagram port, store | 8.2 | `[]` |
+| 6 | [#23413](https://github.com/adhithyan15/coding-adventures/issues/23413) | commissioning | datagram port, DTLS port, crypto bricks, store | 8.3 | `[]` |
+| 4 | [#23414](https://github.com/adhithyan15/coding-adventures/issues/23414) | NWK and APS | `MacData`, `MacManagement`, keys, counter service, `ReplayCeilingStore`, store | 9 | `[]` |
 | 5 | [#23415](https://github.com/adhithyan15/coding-adventures/issues/23415) | ZDO and ZCL | APS data service | 9 | `[]` |
 | any | [#23416](https://github.com/adhithyan15/coding-adventures/issues/23416), [#23417](https://github.com/adhithyan15/coding-adventures/issues/23417) | radio drivers | implement `Ieee802154RadioPort` | RAD02 | the one radio peripheral |
 | last | [#23418](https://github.com/adhithyan15/coding-adventures/issues/23418) | firmware images | composition only | all | union of its adapters: radio, flash regions, clock, `rand:read` |
@@ -511,8 +556,10 @@ One injected counter service is shared by all layers; `ReplayCeilingStore` is a
 named port. No layer makes its own counter or ceiling store. Both are taken by
 the MAC, MLE, and NWK and APS bricks.
 
-Crypto from RAD00 section 6.3: AES-CCM for the MAC, AES-MMO for Zigbee, P-256
-and EC J-PAKE for commissioning.
+Crypto from RAD00 section 6.3: AES-CCM for the MAC; AES-MMO, and HMAC over it,
+for Zigbee; HMAC-SHA-256 for Thread key derivation; P-256, EC J-PAKE and DTLS
+for commissioning (with PBKDF2 and AES-CMAC where RAD00 section 6.1 lists
+them). Which primitive each standard uses is to verify (V14, V16, V21).
 
 **Amendment RAD02 needs:** `set_pending` on `Ieee802154RadioPort` with a
 capability bit (section 5.3).
