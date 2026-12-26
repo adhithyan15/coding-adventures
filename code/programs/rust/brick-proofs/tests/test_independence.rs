@@ -3,8 +3,8 @@
 
 mod common;
 use brick_models::models::{
-    cbus4, clock_enable_div, gpio, input_sync, port_latch, read_reg, reset_sync, ripple_adder,
-    rom_image, timer, vga_timing,
+    cbus4, clock_enable_div, gpio, input_sync, mmio_decoder, port_decoder, port_latch, read_reg,
+    reset_sync, ripple_adder, rom_image, timer, vga_timing,
 };
 
 /// Every model file of every registered brick.
@@ -14,6 +14,9 @@ fn model_files() -> Vec<(&'static str, &'static str)> {
         .chain(cbus4::FILES.iter())
         .chain(input_sync::FILES.iter())
         .chain(port_latch::FILES.iter())
+        // both decoders list table_decode.rs, which they import
+        .chain(mmio_decoder::FILES.iter())
+        .chain(port_decoder::FILES.iter().take(1))
         .chain(read_reg::FILES.iter())
         .chain(reset_sync::FILES.iter())
         .chain(clock_enable_div::FILES.iter())

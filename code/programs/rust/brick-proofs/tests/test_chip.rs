@@ -246,8 +246,8 @@ fn the_registered_modules_are_the_bricks_own() {
     let m = registered_modules(&bricks());
     assert_eq!(
         m.len(),
-        24,
-        "two modules each for cbus4, clock-enable-div, gpio, input-sync, port-latch, read-reg, reset-sync, ripple-adder, rom-image and timer, four for vga-timing"
+        28,
+        "two modules each for cbus4, clock-enable-div, gpio, input-sync, mmio-decoder, port-decoder, port-latch, read-reg, reset-sync, ripple-adder, rom-image and timer, four for vga-timing"
     );
     assert!(m.iter().any(|(n, _)| n == "ripple_adder_w4"));
     // and are what the chip's instance form digests to

@@ -7,6 +7,10 @@ brick-version gpio v1 params dir=1;width=3 module-sha hnlf-sha256:37e3c65b236070
 brick-version gpio v1 params dir=1;width=4 module-sha hnlf-sha256:1a03af6be759d9c25cd30c02136c247e22634ae7d024bf65f37f17ff16d21c69
 brick-version input-sync v1 params width=3 module-sha hnlf-sha256:6ff04822aae12ec18267b9fd31639d03cd6c22f647a2a373db83aa7ace473ea3
 brick-version input-sync v1 params width=4 module-sha hnlf-sha256:69e2117e33b72062f9a4f08f1ea44abab3710cd99b464425ebf78c3115af4911
+brick-version mmio-decoder v1 params addr_w=16;table=sha256:93571a01355b045ca925d968c793796e45ccc7b43b73783fdbecd6c325aa5b2b module-sha hnlf-sha256:55bc8621d3b6574c997bc38eb88760503e6a6881560364164243c14d0c00c5a8
+brick-version mmio-decoder v1 params addr_w=4;table=sha256:9e26aed0f2f5b1bdc51647e4f85d11d96042b84fc524383968a267ad06b8c75d module-sha hnlf-sha256:b6a2d6c8f4a81f0a17d576ded51b62abad321f3960b0aa4f069d892997e218a8
+brick-version port-decoder v1 params addr_w=3;table=sha256:3f91429be1d1302bd710259134459150cf136fa6b11fb37a4a766998ae325c7c module-sha hnlf-sha256:ed72ce6e62b907d5050e59e2b4e973f967ece09a3b692ec11dd3c35dab53ebdd
+brick-version port-decoder v1 params addr_w=8;table=sha256:8cccf05a2a15273ea9f375e4d2a372a8581ace9bbd2ea06b28d740dee7263a9e module-sha hnlf-sha256:b5f51ca08a4d1d3f9c5d6572801acd127f4c1a4179f82bd177b4b49099bab71c
 brick-version port-latch v1 params readback=1;width=3 module-sha hnlf-sha256:1e3b743a6b786006d06875595ac940d35b8ee286e9d865e60adfc0bfc69180f8
 brick-version port-latch v1 params readback=1;width=4 module-sha hnlf-sha256:31a5fbe2ea71beafe74b030ed08bae7f308ac4c6b182213bf3512a26eef733cd
 brick-version read-reg v1 params width=3 module-sha hnlf-sha256:0626878765ec6ae6dd16659ceb993a9f614eb47c8dae6cf1b150c0f2f2621387

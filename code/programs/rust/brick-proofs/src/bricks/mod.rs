@@ -9,6 +9,8 @@ pub mod cbus4;
 pub mod clock_enable_div;
 pub mod gpio;
 pub mod input_sync;
+pub mod mmio_decoder;
+pub mod port_decoder;
 pub mod port_latch;
 pub mod read_reg;
 pub mod reset_sync;
@@ -25,6 +27,8 @@ pub fn all() -> Vec<Box<dyn BrickProof>> {
         Box::new(clock_enable_div::Brick),
         Box::new(gpio::Brick),
         Box::new(input_sync::Brick),
+        Box::new(mmio_decoder::Brick),
+        Box::new(port_decoder::Brick),
         Box::new(port_latch::Brick),
         Box::new(read_reg::Brick),
         Box::new(reset_sync::Brick),

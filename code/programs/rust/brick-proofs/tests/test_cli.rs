@@ -142,6 +142,8 @@ fn scratch() -> (Scratch, Ctx) {
         "clock_enable_div",
         "gpio",
         "input_sync",
+        "mmio_decoder",
+        "port_decoder",
         "port_latch",
         "read_reg",
         "reset_sync",
@@ -149,6 +151,8 @@ fn scratch() -> (Scratch, Ctx) {
         "rom_image",
         // not a brick: the model of the rom-cut, which rom_image imports
         "rom_model",
+        // not a brick: the shared model of the two decoders
+        "table_decode",
         "timer",
         "vga_timing",
     ] {
@@ -163,6 +167,8 @@ fn scratch() -> (Scratch, Ctx) {
         "clock_enable_div",
         "gpio",
         "input_sync",
+        "mmio_decoder",
+        "port_decoder",
         "port_latch",
         "read_reg",
         "reset_sync",
@@ -176,6 +182,7 @@ fn scratch() -> (Scratch, Ctx) {
     .collect::<std::collections::BTreeSet<_>>();
     let mut with_cut = names.clone();
     with_cut.insert("rom_model".to_string());
+    with_cut.insert("table_decode".to_string());
     std::fs::write(models.join("mod.rs"), render(Kind::Models, &with_cut)).unwrap();
     std::fs::create_dir_all(ctx.program_dir.join("src/bricks")).unwrap();
     for m in [
@@ -183,6 +190,8 @@ fn scratch() -> (Scratch, Ctx) {
         "clock_enable_div",
         "gpio",
         "input_sync",
+        "mmio_decoder",
+        "port_decoder",
         "port_latch",
         "read_reg",
         "reset_sync",
@@ -215,6 +224,8 @@ fn scratch() -> (Scratch, Ctx) {
         "clock-enable-div",
         "gpio",
         "input-sync",
+        "mmio-decoder",
+        "port-decoder",
         "port-latch",
         "read-reg",
         "reset-sync",
@@ -240,7 +251,7 @@ fn gen_then_check_then_every_way_check_fails() {
     assert_eq!(run_with(&Cmd::Check, &b, &ctx).0, 2);
     let (code, out, err) = run_with(&Cmd::Gen, &b, &ctx);
     assert_eq!((code, err.len()), (0, 0), "{err:?}");
-    assert_eq!(out.len(), 12, "eleven receipts and the versions table");
+    assert_eq!(out.len(), 14, "thirteen receipts and the versions table");
     let (code, out, _) = run_with(&Cmd::Check, &b, &ctx);
     assert_eq!(code, 0);
     assert!(out.iter().all(|l| l.ends_with("is current")));
@@ -250,6 +261,8 @@ fn gen_then_check_then_every_way_check_fails() {
         "receipts/clock-enable-div.txt",
         "receipts/gpio.txt",
         "receipts/input-sync.txt",
+        "receipts/mmio-decoder.txt",
+        "receipts/port-decoder.txt",
         "receipts/port-latch.txt",
         "receipts/read-reg.txt",
         "receipts/reset-sync.txt",
