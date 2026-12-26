@@ -320,13 +320,17 @@ pub enum HttpClientError {
 * `Location` headers that differ are `MultipleLocation`, on any response. An
   empty `Location` is not a redirect. In a followed `Location`, each byte from
   0x80 up is percent-encoded.
-* The host to connect to, and the `Host` value, are visible ASCII without `%`,
-  with a colon only inside an IPv6 literal's brackets (so a port that is not a
-  number is not passed on as part of the host); anything else is refused before
-  connecting, so
-  `Location: http://a.test /x` never reaches a resolver. The check sees the
-  host as `url-parser` returns it, which lowercases Unicode first: a caller URL
-  with U+212A (Kelvin sign) in the host connects to `k` (#21899).
+* The host is held to an allow-list before anything is connected, for a
+  caller's URL and for every redirect. A name or IPv4 address is only
+  `A-Z a-z 0-9 . - _` (`_` because real names carry it and Chromium takes it);
+  a bracketed host's inside must be an IPv6 address. Everything else is
+  `InvalidHeaderValue` for `Host`. A deny-list is not enough: glibc reads DNS
+  presentation escapes, so `git\hub.com` and `git\104ub.com` resolve as
+  `github.com` while no name-based blocklist recognises them. The check sees
+  the host as `url-parser` returns it, which lowercases Unicode first (a
+  caller URL with U+212A, the Kelvin sign, connects to `k`), ends a bracketed
+  host at `]` and drops text after it (`http://[::1]evil.test/` is `[::1]`),
+  and does not read `\` as `/` as Chromium does (#21899).
 * This client does not decode chunked bodies, and so refuses what it cannot
   frame: `Transfer-Encoding` with `Content-Length` is `InvalidContentLength`,
   a chunked body is `UnsupportedBodyFraming`, and any other coding on a body
@@ -346,7 +350,7 @@ Compared with the Chromium source, `main` at
 | Behaviour | Chromium (file, function) | This client |
 |---|---|---|
 | End of head: LF, optional CR, LF | `http_util.cc`, `LocateEndOfHeadersHelper` | same |
-| `205 Reset Content` has no body | `http_stream_parser.cc`, `CalculateResponseBodySize` | same |
+| `205 Reset Content` has no body, whatever `Content-Length` or `Transfer-Encoding` it declares | `http_stream_parser.cc`, `CalculateResponseBodySize` | same (both framings at once are refused, as on 204) |
 | Bare CR ends a header line and the status line | `http_util.cc`, `AssembleRawHeaders` (tokenizes on CR and LF), `FindStatusLineEnd` | same |
 | Obsolete fold joined with one SP | `http_util.cc`, `AssembleRawHeaders`, `IsLineSegmentContinuable` | same |
 | Line without colon, empty name, non-token name skipped; SP and HTAB trimmed around name and value | `http_util.cc`, `HttpUtil::HeadersIterator::GetNext` | same |
@@ -362,6 +366,7 @@ Compared with the Chromium source, `main` at
 | Differing `Location` | `ParseResponseHeaders`: `ERR_RESPONSE_HEADERS_MULTIPLE_LOCATION`; `IsNonCoalescingHeader` lists it | same, `MultipleLocation` |
 | Differing `Content-Disposition` | `ParseResponseHeaders`: `ERR_RESPONSE_HEADERS_MULTIPLE_CONTENT_DISPOSITION` | **differs, more lenient:** not checked; the client does not act on the header |
 | Empty `Location` | `http_response_headers.cc`, `IsRedirect`: not a redirect | same |
+| Host characters | `url/url_canon_host.cc`: IDNA, percent-decoding and a list of forbidden code points | allow-list of `A-Z a-z 0-9 . - _` or a bracketed IPv6 address (stricter) |
 | Non-ASCII `Location` | `IsRedirect`, `base::EscapeNonASCII` | same; a non-ASCII host is refused, where Chromium applies IDNA |
 | Redirect statuses | `IsRedirectResponseCode`: 301, 302, 303, 307, 308 | **differs:** 301 and 302; the others are returned to the caller |
 | Head cut off by close | `http_stream_parser.cc`: parsed as far as it goes over `http:` | `IncompleteResponseHead` (stricter) |
@@ -371,6 +376,13 @@ Compared with the Chromium source, `main` at
 `tests/chromium_oracle.rs` restates the Chromium functions above and compares
 the two readings of generated heads. A difference passes only if it has a name
 there (`Stricter`), so a new one is a test failure until it is tracked here.
+
+## Work meter
+
+`get_metered_with` is `get_with` plus a `WorkMeter`, told how many head bytes
+each pass of the head reader looks at, so that a test can hold that work linear
+in what arrived (CWE-407). `NoMeter`, which does nothing, is what every other
+entry point passes. The later single passes over a head are not reported.
 
 ## Limits
 
