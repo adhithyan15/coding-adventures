@@ -150,7 +150,8 @@ enum Val {
     Null,
     Ref(usize),
     /// The address of a local in frame `frame`. Pointers only travel down the
-    /// stack (no returns, fields or arrays of them), so the frame is alive.
+    /// stack: the loader refuses byref fields and returns, and the verifier
+    /// refuses to store or box one, so the frame is alive.
     Ptr {
         frame: usize,
         slot: usize,

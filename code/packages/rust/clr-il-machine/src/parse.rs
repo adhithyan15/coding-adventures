@@ -343,6 +343,7 @@ impl Parser {
                     }
                     self.expect_word("static")?;
                     let ty = self.ty()?;
+                    self.storable(&ty, "a field")?;
                     let name = self.name()?;
                     if fields.iter().any(|f| f.0 == name) {
                         return Err(self.reject(
@@ -487,6 +488,25 @@ impl Parser {
         })
     }
 
+    /// A managed pointer may only live where it cannot outlive its frame: in
+    /// an argument or on the evaluation stack. A static field or a return
+    /// value would carry `ldloca`'s address out, and a later `stind.i4` would
+    /// write into whatever frame then sits there. (ECMA-335 III §1.8.1.2.1;
+    /// CoreCLR refuses byref static fields.)
+    ///
+    /// With no byref fields or returns, `stsfld`, `ret`, `stelem` and `box`
+    /// of a pointer are all type mismatches in the verifier.
+    fn storable(&self, ty: &Ty, place: &str) -> Result<(), LoadError> {
+        if matches!(ty, Ty::ByRef(_) | Ty::Void) {
+            return Err(self.reject(
+                LoadCode::BadType,
+                self.line(),
+                format!("{ty:?} as {place}"),
+            ));
+        }
+        Ok(())
+    }
+
     fn ty(&mut self) -> Result<Ty, LoadError> {
         let mut ty = if matches!(self.peek(), Some(Tok::Punct("["))) {
             let name = self.external_name()?;
@@ -514,6 +534,13 @@ impl Parser {
                 other => return Err(self.unmodelled(format!("type `{other}`"))),
             }
         };
+        // `void` is only ever a whole type: no `void[]` and no `void&`.
+        if ty == Ty::Void && matches!(self.peek(), Some(Tok::Punct("[" | "&"))) {
+            let next_closes = matches!(self.toks.get(self.pos + 1), Some((Tok::Punct("]"), _)));
+            if next_closes || matches!(self.peek(), Some(Tok::Punct("&"))) {
+                return Err(self.reject(LoadCode::BadType, self.line(), "void[] or void&"));
+            }
+        }
         let mut depth = 0;
         // `T[]` is an array; `T [Assembly]…` is a type followed by an owner.
         while matches!(self.peek(), Some(Tok::Punct("[")))
@@ -566,6 +593,9 @@ impl Parser {
         }
         self.expect_word("static")?;
         let ret = self.ty()?;
+        if ret != Ty::Void {
+            self.storable(&ret, "a method return")?;
+        }
         let name = self.name()?;
         self.method = name.clone();
         let params = self.declarations()?;

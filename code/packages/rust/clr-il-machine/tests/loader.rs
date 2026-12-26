@@ -241,3 +241,49 @@ fn verifier_memory_is_bounded() {
     let m = format!(".method private static void m() cil managed {{\n.maxstack 4096\n{body}\n}}");
     assert!(unmodelled(&module("ret", &m)).contains("verifier stack slots"));
 }
+
+/// A managed pointer must not leave the frame it points into. A byref static
+/// field or a byref return would let a later `stind.i4` or `TryParse` write
+/// into a newer frame at the same depth.
+#[test]
+fn a_byref_cannot_escape_its_frame() {
+    let with = |body: &str, members: &str| rejected(&module(body, members));
+    let field = ".field public static int32& P";
+    assert_eq!(with("ret", field), LoadCode::BadType);
+    // The whole attack: park a local's address, then write through it.
+    assert_eq!(
+        with("ldloca i;stsfld int32& P::P;ret", field),
+        LoadCode::BadType
+    );
+    let returns = ".method public static int32& r() cil managed { .locals init (int32 x)\n ldloca x\n ret }";
+    assert_eq!(with("ret", returns), LoadCode::BadType);
+    // `void` is a return type and nothing else.
+    for members in [
+        ".field public static void V",
+        ".field public static void[] V",
+        ".method public static void[] r() cil managed { ldnull\n ret }",
+        ".method public static void r(void& a) cil managed { ret }",
+    ] {
+        assert_eq!(with("ret", members), LoadCode::BadType, "{members}");
+    }
+    // Every other way out is a type error in the verifier.
+    for body in [
+        "ldloca i;stsfld int64 P::G;ret",
+        "ldloca i;stloc o;ret",
+        "ldloca i;box [System.Runtime]System.Int32;pop;ret",
+        "ldc.i4 1;newarr [System.Runtime]System.Object;ldc.i4.0;ldloca i;stelem.ref;ret",
+        "ldc.i4 1;newarr [System.Runtime]System.Int32;ldc.i4.0;ldloca i;stelem.i4;ret",
+    ] {
+        assert_eq!(code(body), LoadCode::TypeMismatch, "{body}");
+    }
+    let returns = ".method public static int32 r() cil managed { .locals init (int32 x)\n ldloca x\n ret }";
+    assert_eq!(with("ret", returns), LoadCode::TypeMismatch);
+    // A byref parameter stays legal: the back end passes one down.
+    let down = ".method public static void w(int32& p) cil managed { ldarg 0\n ldc.i4 7\n stind.i4\n ret }";
+    let ran = run_source(
+        &module("ldloca i;call void P::w(int32&);ldloc i;{W4};ret", down),
+        b"",
+        LIMITS,
+    );
+    assert_eq!(ran.stdout, b"7\n");
+}

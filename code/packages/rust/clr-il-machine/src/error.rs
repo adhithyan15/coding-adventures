@@ -27,6 +27,10 @@ pub enum LoadCode {
     UninitialisedLocals,
     /// A call or field reference that matches no definition.
     UnknownMember,
+    /// A type where it cannot stand: a byref field or method return (a managed
+    /// pointer that could outlive the frame it points into), or `void` as
+    /// anything but a whole return type.
+    BadType,
     /// The `.entrypoint` method is missing, repeated or has the wrong shape.
     BadEntryPoint,
 }
