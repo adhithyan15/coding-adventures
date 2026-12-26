@@ -1095,7 +1095,8 @@ migrations never conflict:
 
 A marker may also hold `retired_tests`, a list of at most 512 distinct declared
 test names, each at most 512 characters with no line break. It is optional, read
-from the tree under test, and only ever accepts a test (§5.1). Anything else in
+from the tree under test, and only ever accepts a test (§5.1). It may also hold
+`evidence_floors` (§11, slice 4b), which only ever asks for more. Anything else in
 the field fails as an invalid marker, in fixed text.
 
 Rules, checked by `kiln pilot validate`, **built from base**, on every pull
@@ -1124,7 +1125,8 @@ And it reads **base's declarations** as well as head's:
    diff and in the job summary.
 9. Where base or head declares the package's contract, every block of base's
    copy and of head's has a declared test (§5.1). `removed_tests` does not
-   excuse one.
+   excuse one. Head's copy states every error code base's does (slice 4b).
+10. No evidence floor of base's marker is lower or gone in head's.
 
 `code/BUILD-EXEMPTIONS` is **not** used. An `EXCLUDED` or `PENDING` line
 silences the check; a marker moves it to another gate.
@@ -1414,11 +1416,10 @@ The report lists all 29 classes of
 
 ### 10.6 Property and fuzz runs that prove nothing
 
-A campaign that generates nothing valid passes. So each states minimums. In
-slice 4 they are **asserted by the package's own tests, which are head content;
-`Judge` does not check them.** A change that lowers a number, or shortens the
-list of error codes, in those tests still passes the gate. Seeds are fixed in
-the tests, so counts are reproducible.
+A campaign that generates nothing valid passes. So each states minimums.
+Slice 4 asserted them only in the package's own tests, which are head content;
+slice 4b (§11) has `Judge` check them too. Seeds are fixed in the tests, so
+counts are reproducible.
 
 | Check | Minimum |
 |---|---|
@@ -1431,10 +1432,7 @@ the tests, so counts are reproducible.
 Fuzz counts are kept by the target itself, since the engine does not report
 them.
 
-**Owed to slice 4b: enforcement by the judge.** The tests emit their counts,
-`Judge` checks them against floors read from base, and the error codes come
-from the Warrant file rather than from a list in the test. The floors may then
-be raised by a change, not lowered. None of this is built.
+**Enforcement by the judge** is described under slice 4b in §11.
 
 ### 10.7 The test runner's own dependencies (P24, P25, P27)
 
@@ -1593,10 +1591,8 @@ Differences from the text above:
   `warrant-names`: `unit` has exactly one `warrant example <name>` per example
   block, `property` one `warrant claim <name>` per claim.
 - Each test action is judged on its own coverage of `src/`.
-- §10.6's minimums are checked by head's tests, not by `Judge`: cases per
-  property, fuzz iterations, accepted decodes and the error-code list. A change
-  can lower them and pass. Slice 4b moves the floors to base and takes the codes
-  from the Warrant file.
+- In slice 4, §10.6's minimums were checked by head's tests, not by `Judge`.
+  Slice 4b, below, closes that.
 - A Warrant test's name is fixed by the file, so it carries no CWE number.
 - `dep:pbt` and `dep:fuzz` need an explicit `files` list in those packages.
   Both, the plugin change and a speed-up of `fuzzTarget`'s edge collection are

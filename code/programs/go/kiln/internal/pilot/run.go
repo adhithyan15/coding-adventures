@@ -96,7 +96,7 @@ func Run(ctx context.Context, c Config) (Report, error) {
 		return Report{}, err
 	}
 	report.Tools, report.ToolRoots = t.versions, t.roots
-	retired, err := retiredTests(c, p.tracked)
+	retired, floors, err := ownerFile(c, p.tracked)
 	if err != nil {
 		return Report{}, err
 	}
@@ -104,7 +104,7 @@ func Run(ctx context.Context, c Config) (Report, error) {
 	status := map[string]string{}
 	for _, name := range p.order {
 		a := p.actions[name]
-		a.RetiredTests = retired
+		a.RetiredTests, a.Floors = retired, floors
 		ar := ActionReport{Name: name, Rule: a.Rule, Status: NotRun}
 		ready := true
 		for _, u := range a.Uses {

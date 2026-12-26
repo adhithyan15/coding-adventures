@@ -17,6 +17,7 @@ package pilotgate
 //	adds a block and no test for it             head's copy (CWE-693)
 //	puts a link or a directory at the path      either copy (CWE-59)
 //	declares another file under contracts/      input-outside-judge (CWE-22)
+//	drops an error code                         base's copy (CWE-693)
 //
 // So a block is never removed together with its test.  It takes two changes,
 // the first retiring the test's name in the marker so that the run accepts it
@@ -54,6 +55,7 @@ func contractInput(dir string) string {
 // block of a contract.
 type contractReader interface {
 	CoversContract(contract []byte, declared map[string]kp.Declared) (bool, error)
+	ContractErrors(contract []byte) ([]string, error)
 }
 
 // declaresContract reports whether any action takes the contract as an input.
@@ -94,6 +96,33 @@ func contractRules(v *Validation, name string, in Input, head, base pilot.Inspec
 		contractCopy(v, name, "base", pack, in.Base, file, head.Declared)
 	}
 	contractCopy(v, name, "head", pack, in.Head, file, head.Declared)
+	if slices.Contains(baseFiles, file) {
+		contractErrorsKept(v, name, pack, in, file)
+	}
+}
+
+// contractErrorsKept refuses an error code that base's contract states and
+// head's does not: the fuzz targets must reach the codes of head's copy
+// (section 10.6), so dropping one there would weaken the change's own judge.
+// A copy that cannot be opened has already been refused by contractCopy.
+func contractErrorsKept(v *Validation, name string, pack contractReader, in Input, file string) {
+	var codes [2][]string
+	for i, tree := range []Tree{in.Base, in.Head} {
+		data, err := read(tree, file, maxFile)
+		if err != nil {
+			return
+		}
+		if codes[i], err = pack.ContractErrors(data); err != nil {
+			v.fail("contract-unreadable", name+": the error codes of a copy of the contract cannot be read")
+			return
+		}
+	}
+	for _, code := range codes[0] {
+		if !slices.Contains(codes[1], code) {
+			v.fail("contract-error-removed", name+": the head copy of the contract drops an error code that base states")
+			return
+		}
+	}
 }
 
 // contractCopy holds the head's declared tests to one tree's contract.

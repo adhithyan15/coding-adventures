@@ -16,7 +16,9 @@ package pilotgate
 //	  8   a required action, its rule or one of its test names dropped without
 //	      saying so
 //	  9   a block of the package's contract, as base or head states it, that no
-//	      declared test stands for
+//	      declared test stands for, or an error code base states and head's
+//	      copy does not
+//	 10   an evidence floor lowered or dropped
 
 import (
 	"errors"
@@ -180,10 +182,30 @@ func Validate(in Input) (Validation, error) {
 			}
 		}
 		buildRule(&v, name, dir, effective.State, headFiles)
+		if inBase && inHead {
+			floorRule(&v, name, b.Floors, h.Floors)
+		}
 		inspectPackage(&v, &p, in, overlay, inBase, h)
 		v.Packages = append(v.Packages, p)
 	}
 	return v, nil
+}
+
+// floorRule is rule 10: an evidence floor a marker raised stays raised.  The
+// run reads head's marker, and this is what makes that no lower than base's.
+func floorRule(v *Validation, name string, base, head kp.Floors) {
+	for _, f := range []struct {
+		kind       string
+		base, head int
+	}{
+		{"cases", base.Cases, head.Cases},
+		{"iterations", base.Iterations, head.Iterations},
+		{"accepted", base.Accepted, head.Accepted},
+	} {
+		if f.head < f.base {
+			v.fail("evidence-floor-lowered", name+": the "+f.kind+" floor is lower than base's, or gone")
+		}
+	}
 }
 
 // buildRule is rule 4: the BUILD files go exactly when the package is retired.

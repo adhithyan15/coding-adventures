@@ -43,7 +43,8 @@ func (o ownerText) Open(string) (io.ReadCloser, error) {
 func TestTheOwnerFileIsReadWhereTracked(t *testing.T) {
 	const file = "code/kiln/owners/typescript/x.json"
 	read := func(text string, tracked ...string) ([]string, error) {
-		return retiredTests(Config{Package: "typescript/x", Texts: ownerText(text)}, tracked)
+		retired, _, err := ownerFile(Config{Package: "typescript/x", Texts: ownerText(text)}, tracked)
+		return retired, err
 	}
 	got, err := read(`{"retired_tests":["a"]}`, file)
 	if err != nil || !slices.Equal(got, []string{"a"}) {

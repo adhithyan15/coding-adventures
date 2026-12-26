@@ -28,6 +28,7 @@ func (Pack) Judge(a kp.Action, r kp.TestRunResult, read kp.Reader, list kp.Liste
 		judgeSources(&v, read, list)
 		judgeTestFiles(&v, a, read, list)
 		judgeWarrant(&v, a, read)
+		judgeEvidence(&v, a, string(r.TAP), read)
 		judgeReport(&v, a, string(r.TAP))
 		judgeCoverage(&v, r, a.Inputs)
 		judgeRanges(&v, a, r, read) // adds failures, never removes one

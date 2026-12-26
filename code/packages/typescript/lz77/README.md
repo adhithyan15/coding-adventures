@@ -141,7 +141,10 @@ and its own coverage gate: `unit`, `property` (`typescript/pbt`), `fuzz`
 (`typescript/fuzz`) and `bounds` (counted work and allocations). `BUILD` runs
 all of them in one `npm test`; the fuzz campaigns take most of its minute.
 [WEAKNESSES.md](WEAKNESSES.md) says which weakness class each gives evidence
-for. The tests named `warrant example ...` and `warrant claim ...` follow
+for. Each property and fuzz target prints a `kiln-evidence` record of what it
+did, which Kiln's judge holds to floors of its own (KILN22 slice 4b), and the
+codes the fuzz targets must reach are read from the Warrant file. A new fuzz
+target's name starts `fuzz target `. The tests named `warrant example ...` and `warrant claim ...` follow
 [`lz77.warrant`](../../../specs/contracts/lz77/lz77.warrant) by hand; they are
 not generated from it.
 

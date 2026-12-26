@@ -324,6 +324,12 @@ A marker may also list `retired_tests`: declared test names that need no block
 in the package's Warrant contract, for removing a block in two changes (KILN22
 section 5.1).
 
+A marker may also raise the evidence floors of the `property` and `fuzz`
+actions: `"evidence_floors": {"cases": 2000}` (also `iterations`, `accepted`).
+`kiln pilot validate` refuses a change that lowers or drops a floor base has
+(`evidence-floor-lowered`), or that takes an error code out of a package's
+Warrant contract (`contract-error-removed`) (KILN22 slice 4b).
+
 | piece | job |
 |---|---|
 | `internal/pilotgate` | the gate's core: markers, validation (with the package's Warrant contract held to base and head), comparison, summary. No host access |

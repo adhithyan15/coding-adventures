@@ -1,0 +1,61 @@
+{
+  "schema": "kiln-change/1",
+  "package": "typescript/lz77",
+  "note": "KILN22 slice 4b: the three campaigns are renamed to start 'fuzz target ', which is how the judge finds the targets it holds to the section 10.6 floors (#23423).",
+  "changes": [
+    {
+      "key": "@actions:action:fuzz",
+      "previous": [
+        "054038bdc9a749c77acf511925085a01207e1d3c59260ce85e7ae9e3a80dceaa"
+      ],
+      "value": {
+        "rule": "ts-node-test",
+        "inputs": [
+          "src/index.ts",
+          "src/lz77.ts",
+          "tests/fuzz-corpus.ts",
+          "tests/fuzz.test.ts",
+          "tsconfig.json",
+          "tsconfig.fuzz.json",
+          "package.json",
+          "package-lock.json",
+          "../fuzz/package.json",
+          "../pbt/package.json",
+          "../test-bootstrap/package.json"
+        ],
+        "uses": [
+          "install",
+          "dep:fuzz",
+          "dep:test-bootstrap"
+        ],
+        "outputs": [
+          "dist-fuzz/src/index.js",
+          "dist-fuzz/src/index.js.map",
+          "dist-fuzz/src/lz77.js",
+          "dist-fuzz/src/lz77.js.map",
+          "dist-fuzz/tests/fuzz-corpus.js",
+          "dist-fuzz/tests/fuzz-corpus.js.map",
+          "dist-fuzz/tests/fuzz.test.js",
+          "dist-fuzz/tests/fuzz.test.js.map"
+        ],
+        "tests": [
+          "fuzz campaigns > fuzz target decompress: CWE-20 every mutated stream is refused by code or decoded canonically",
+          "fuzz campaigns > fuzz target decode: CWE-409 no mutated token list allocates for a refusal or passes the budget",
+          "fuzz campaigns > fuzz target compress: CWE-704 every mutated input and parameter is refused by code or round-trips",
+          "fuzz campaigns > CWE-755 together the campaigns reach every error code the Warrant file names",
+          "fuzz campaigns > CWE-843 what is not bytes, not a token or not a list is refused by code",
+          "fuzz campaigns > CWE-20 an offset too wide for the wire is refused, never masked",
+          "fuzz campaigns > CWE-400 budgets and list lengths out of reach of the mutator are enforced",
+          "fuzz campaigns > CWE-787 a token that would overrun its buffer is stopped before the copy",
+          "fuzz campaigns > CWE-787 an allocator one byte short is a defect, never output"
+        ],
+        "removed_tests": [
+          "fuzz campaigns > CWE-20 decompress: every mutated stream is refused by code or decoded canonically",
+          "fuzz campaigns > CWE-409 decode: no mutated token list allocates for a refusal or passes the budget",
+          "fuzz campaigns > CWE-704 compress: every mutated input and parameter is refused by code or round-trips"
+        ],
+        "why": "Three mutation campaigns of 20,000 calls each from the committed corpus."
+      }
+    }
+  ]
+}

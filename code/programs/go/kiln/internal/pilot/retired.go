@@ -11,6 +11,8 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+
+	kp "github.com/adhithyan15/coding-adventures/code/packages/go/kiln-plugin"
 )
 
 const (
@@ -44,21 +46,29 @@ func ParseRetired(value json.RawMessage) ([]string, error) {
 	return names, nil
 }
 
-// retiredTests reads the package's owner file, if the tree tracks one.
-func retiredTests(c Config, tracked []string) ([]string, error) {
+// ownerFile reads what a run takes from the package's owner file, if the tree
+// tracks one: the retired test names and the raised evidence floors.
+func ownerFile(c Config, tracked []string) ([]string, kp.Floors, error) {
+	var none kp.Floors
 	file := ownersRoot + "/" + c.Package + ".json"
 	if !slices.Contains(tracked, file) {
-		return nil, nil
+		return nil, none, nil
 	}
 	data, err := readUpTo(c.Texts, file, maxOwnerFile)
 	if err != nil {
-		return nil, err
+		return nil, none, err
 	}
 	var owner struct {
 		Retired json.RawMessage `json:"retired_tests"`
+		Floors  json.RawMessage `json:"evidence_floors"`
 	}
 	if err := json.Unmarshal(data, &owner); err != nil {
-		return nil, errors.New("the owner file is not a JSON object")
+		return nil, none, errors.New("the owner file is not a JSON object")
 	}
-	return ParseRetired(owner.Retired)
+	floors, err := ParseFloors(owner.Floors)
+	if err != nil {
+		return nil, none, err
+	}
+	retired, err := ParseRetired(owner.Retired)
+	return retired, floors, err
 }

@@ -29,6 +29,13 @@ A pack is pure: every method gets its input as values. It never opens a file or
 starts a process. It describes what to run as `Action` values, and reads results
 back in `Judge`. A `Judge` that cannot parse an output must fail it.
 
+## What the owner file adds to an action
+
+The core copies two things from a package's owner file onto each action before
+it is judged: `RetiredTests`, and `Floors`, the evidence floors the file raises
+(KILN22 section 10.6). Neither can loosen a judge: a retired name is only
+accepted, and a judge takes the higher of its own floor and the file's.
+
 ## Comparing with the older build
 
 A pack may also implement `Comparer`: the environment that makes a package's

@@ -69,8 +69,13 @@ const MINIMUM_CASES = 1_000;
 /**
  * Runs one property. No generator here filters, so every drawn case is
  * executed; the count is checked so that a run that checked too little fails.
+ *
+ * The count is also printed as an evidence record, which the Kiln judge holds
+ * to a floor of its own, built from the base commit (KILN22 slice 4b): a
+ * change that lowers the numbers here still fails there. The record names the
+ * test in full, so `suite` is the enclosing `describe`.
  */
-function property<T>(name: string, gen: Gen<T>, holds: (value: T) => boolean): void {
+function property<T>(suite: string, name: string, gen: Gen<T>, holds: (value: T) => boolean): void {
   it(name, () => {
     let executed = 0;
     assertProperty(
@@ -81,12 +86,13 @@ function property<T>(name: string, gen: Gen<T>, holds: (value: T) => boolean): v
       },
       { numTests: CASES, seed: fnv1a64(new TextEncoder().encode(name)) },
     );
+    console.log(`kiln-evidence cases ${executed} ${suite} > ${name}`);
     expect(executed >= MINIMUM_CASES).toBe(true);
   });
 }
 
 const claim = <T>(name: string, gen: Gen<T>, holds: (value: T) => boolean): void =>
-  property(`warrant claim ${name}`, gen, holds);
+  property("warrant claims", `warrant claim ${name}`, gen, holds);
 
 const none = new Uint8Array();
 const MIB4 = 4 * 1024 * 1024;
@@ -417,12 +423,16 @@ const decodeCase = new Gen((rng) => ({
   max: pick(rng, [0, 4, 12, 40, 300, 100_000]),
 }));
 
-describe("weakness emulation", () => {
-  property("CWE-125 every offset used is in 1..produced, as the reference model says", decodeCase, ({ ts, seed, max }) =>
+const EMULATION = "weakness emulation";
+const emulation = <T>(name: string, gen: Gen<T>, holds: (value: T) => boolean): void =>
+  property(EMULATION, name, gen, holds);
+
+describe(EMULATION, () => {
+  emulation("CWE-125 every offset used is in 1..produced, as the reference model says", decodeCase, ({ ts, seed, max }) =>
     same(outcome(() => decode(ts, seed, max)), modelDecode(ts, seed, max)),
   );
 
-  property(
+  emulation(
     "CWE-787 an allocator that is one byte short or long never yields output",
     new Gen((rng) => ({ d: dataFrom(rng), by: pick(rng, [-1, 1]) })),
     ({ d, by }) => {
@@ -439,7 +449,7 @@ describe("weakness emulation", () => {
     },
   );
 
-  property(
+  emulation(
     "CWE-787 a token store that overruns the buffer is stopped, not ignored",
     new Gen((rng) => between(rng, 1, 255)),
     (length) => {
@@ -454,21 +464,21 @@ describe("weakness emulation", () => {
     },
   );
 
-  property("CWE-20 a damaged stream is refused, and an accepted one is exactly canonical", stream, (z) => {
+  emulation("CWE-20 a damaged stream is refused, and an accepted one is exactly canonical", stream, (z) => {
     const result = outcome(() => deserialiseTokens(z));
     if ("err" in result) return result.err !== "NOT_AN_LZ77_ERROR";
     // Accepted: every byte is accounted for, so writing the tokens gives it back.
     return sameBytes(serialiseTokens(result.ok), z);
   });
 
-  property("CWE-409 refused input never reaches the output allocator", decodeCase, ({ ts, seed, max }) => {
+  emulation("CWE-409 refused input never reaches the output allocator", decodeCase, ({ ts, seed, max }) => {
     const fake = countingAllocator();
     const result = outcome(() => decodeWithAllocator(fake.allocate, ts, seed, max));
     if ("err" in result) return fake.sizes.length === 0;
     return fake.sizes.length === 1 && fake.sizes[0] === result.ok.length && result.ok.length <= max;
   });
 
-  property(
+  emulation(
     "CWE-190 sizes past 2^31 and 2^32 are summed exactly, never wrapped",
     new Gen((rng) => {
       const big = pick(rng, [2 ** 31 - 1, 2 ** 31, 2 ** 32 - 1, 2 ** 32, 2 ** 40]);
@@ -483,7 +493,7 @@ describe("weakness emulation", () => {
     },
   );
 
-  property(
+  emulation(
     "CWE-835 a length no loop can count to is refused before any copy",
     new Gen((rng) => pick(rng, NOT_COUNTS)),
     (length) =>
@@ -492,7 +502,7 @@ describe("weakness emulation", () => {
       same(outcome(() => decodedSize([length as number], 0, MIB64)), err("INVALID_TOKEN")),
   );
 
-  property(
+  emulation(
     "CWE-704 a field or parameter too wide for the wire is refused, never truncated",
     new Gen((rng) => ({ d: dataFrom(rng), wide: pick(rng, [256, 257, 512, 65_536, 2 ** 32 + 3, BIG]) })),
     ({ d, wide }) =>
@@ -505,7 +515,7 @@ describe("weakness emulation", () => {
       ),
   );
 
-  property(
+  emulation(
     "CWE-843 a value of the wrong type is refused at every argument",
     new Gen((rng) => ({
       bytes: rng.bounded(8) === 0 ? detached() : pick(rng, NOT_BYTES),
@@ -541,7 +551,7 @@ describe("weakness emulation", () => {
     },
   );
 
-  property(
+  emulation(
     "CWE-502 a decoded token is plain data with exactly three fields",
     stream,
     (z) => {
@@ -557,7 +567,7 @@ describe("weakness emulation", () => {
     },
   );
 
-  property("CWE-209 an error says only the fixed sentence of its code", Gen.tuple(stream, decodeCase), ([z, c]) => {
+  emulation("CWE-209 an error says only the fixed sentence of its code", Gen.tuple(stream, decodeCase), ([z, c]) => {
     const calls: Array<() => unknown> = [
       () => decompress(z, c.max, 16),
       () => decode(c.ts, c.seed, c.max),
@@ -574,7 +584,7 @@ describe("weakness emulation", () => {
     });
   });
 
-  property(
+  emulation(
     "CWE-704 a list whose length is not a count, or does not fit the wire, is refused",
     new Gen((rng) => {
       const wide = pick(rng, [true, false]);
@@ -595,7 +605,7 @@ describe("weakness emulation", () => {
     },
   );
 
-  property(
+  emulation(
     "CWE-843 a token that is not an object is refused, and so is a seed over its budget",
     new Gen((rng) => ({ bad: pick(rng, [null, 7, "t", true, undefined]), size: between(rng, 1, 40) })),
     ({ bad, size }) =>
@@ -604,7 +614,7 @@ describe("weakness emulation", () => {
       same(outcome(() => decodedSize([], size, size - 1)), err("OUTPUT_LIMIT_EXCEEDED")),
   );
 
-  property("CWE-400 encode compares at most window x length x minMatch bytes", parameters, ({ d, w, m, n }) => {
+  emulation("CWE-400 encode compares at most window x length x minMatch bytes", parameters, ({ d, w, m, n }) => {
     let comparisons = 0;
     encodeCounted(d, w, m, n, MIB4, () => comparisons++);
     return comparisons <= w * d.length * n;

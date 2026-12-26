@@ -32,7 +32,11 @@ depends on the analyzer is **open**, however plainly the source shows it.
 | `bounds` | `tests/bounds.test.ts` | counted work and allocations, with failing collaborators |
 
 A test's name starts with the class it emulates. The Warrant tests are the
-exception: their names are fixed by the Warrant file.
+exception: their names are fixed by the Warrant file. A fuzz target's name
+starts `fuzz target `, then the class. Kiln's judge holds each property to
+1,000 cases and each target to 20,000 iterations and 1,000 accepted inputs, and
+requires every code of the Warrant file, from records the tests print
+(CWE-693; KILN22 slice 4b). It cannot tell a false record from a true one.
 
 ## Classes that apply
 

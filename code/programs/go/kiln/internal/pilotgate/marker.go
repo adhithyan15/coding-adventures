@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 
+	kp "github.com/adhithyan15/coding-adventures/code/packages/go/kiln-plugin"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/kiln/internal/pilot"
 )
 
@@ -49,15 +50,21 @@ type Marker struct {
 	// RetiredTests, which may be left out, are declared test names that need
 	// no block in the package's contract (section 5.1).
 	RetiredTests []string `json:"-"`
+	// Floors, which may be left out, raise the evidence floors (section 10.6).
+	Floors kp.Floors `json:"-"`
 }
 
 var markerFields = []string{"schema", "package", "state", "required_actions", "removed_actions"}
 
-// retiredField is the one field a marker may leave out.
-const retiredField = "retired_tests"
+// The fields a marker may leave out.
+const (
+	retiredField = "retired_tests"
+	floorsField  = "evidence_floors"
+)
 
 // exactFields reads one JSON object and requires exactly the marker's fields,
-// each spelled exactly and written once; only [retiredField] is optional.  Go's decoder alone would accept
+// each spelled exactly and written once; only [retiredField] and [floorsField]
+// are optional.  Go's decoder alone would accept
 // "State" for "state", and let a second "state" replace the first.
 func exactFields(data []byte) error {
 	d := json.NewDecoder(bytes.NewReader(data))
@@ -93,6 +100,7 @@ func exactFields(data []byte) error {
 		delete(seen, f)
 	}
 	delete(seen, retiredField)
+	delete(seen, floorsField)
 	if len(seen) > 0 {
 		return errors.New("an unknown field")
 	}
@@ -114,12 +122,16 @@ func parseMarker(path string, data []byte) (Marker, error) {
 	}
 	var optional struct {
 		Retired json.RawMessage `json:"retired_tests"`
+		Floors  json.RawMessage `json:"evidence_floors"`
 	}
 	if err := json.Unmarshal(data, &optional); err != nil {
 		return m, err
 	}
 	var err error
 	if m.RetiredTests, err = pilot.ParseRetired(optional.Retired); err != nil {
+		return m, err
+	}
+	if m.Floors, err = pilot.ParseFloors(optional.Floors); err != nil {
 		return m, err
 	}
 	switch {

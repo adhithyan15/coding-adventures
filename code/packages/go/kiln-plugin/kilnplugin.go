@@ -141,6 +141,14 @@ type Claim struct {
 	Package string
 }
 
+// Floors are the least a test action must report having done (KILN22 section
+// 10.6).  Zero means the owner file says nothing about that count.
+type Floors struct {
+	Cases      int // cases executed by each property
+	Iterations int // mutation calls of each fuzz target
+	Accepted   int // inputs each fuzz target accepted
+}
+
 // Declared is one action as the package's change log declares it.  It names a
 // rule and facts about the package; the pack turns it into argv.
 type Declared struct {
@@ -236,6 +244,10 @@ type Action struct {
 	// retires: a judge that holds tests to a contract accepts them though the
 	// contract no longer names them.  Accepts only; it requires nothing.
 	RetiredTests []string
+	// Floors are the evidence floors that the package's owner file raises.  A
+	// judge holds its own floors and takes the higher of the two, so these can
+	// only ask for more.
+	Floors Floors
 	// CoverageFile names the file the argv write in the run's private scratch
 	// directory, which argv spell "{tmp}".  The core reads it for Judge.
 	CoverageFile string

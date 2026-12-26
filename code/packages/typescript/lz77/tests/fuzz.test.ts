@@ -18,6 +18,10 @@
  * A failure prints the test's name and a count, never an input (CWE-209): no
  * check here hands input bytes to a matcher, and the campaign's crash records
  * are only counted.
+ *
+ * Each campaign prints what it achieved as `kiln-evidence` records, which the
+ * Kiln judge holds to floors and to the Warrant file's error set (KILN22 slice
+ * 4b). The judge finds the targets by their names: they start "fuzz target ".
  */
 
 import { fuzzTarget, type CoverageBitmap, type FuzzOutcome } from "@coding-adventures/fuzz";
@@ -48,7 +52,11 @@ const MAX_OUTPUT = 512;
 const MAX_TOKENS = 64;
 const MAX_INPUT = 64;
 
-/** Every code the Warrant file's error set holds. */
+/**
+ * The codes this file expects, for coverage edges and for a run without Kiln
+ * (`BUILD`). Under Kiln the judge takes the codes from the Warrant file and
+ * does not read this list, so shortening it does not shorten what is required.
+ */
 const EVERY_CODE: readonly Lz77ErrorCode[] = [
   "MALFORMED_HEADER",
   "TRUNCATED_INPUT",
@@ -173,8 +181,18 @@ const CAMPAIGNS = {
   compress: once(() => campaign(PLAIN, compressTarget)),
 };
 
-/** The minimums of KILN22 section 10.6, for one target. */
-function expectACampaign({ report, tally }: ReturnType<typeof campaign>): void {
+const SUITE = "fuzz campaigns";
+
+/**
+ * The minimums of KILN22 section 10.6, for one target, named as its test is.
+ * The records are printed first, so that the judge has them however the
+ * checks below come out.
+ */
+function expectACampaign(name: string, { report, tally }: ReturnType<typeof campaign>): void {
+  const test = `${SUITE} > ${name}`;
+  console.log(`kiln-evidence iterations ${report.mutation.calls} ${test}`);
+  console.log(`kiln-evidence accepted ${tally.accepted} ${test}`);
+  for (const code of tally.codes) console.log(`kiln-evidence code ${code} ${test}`);
   expect(report.usedFallbackSeed).toBe(false);
   expect(report.mutation.calls >= MINIMUM_ITERATIONS).toBe(true);
   expect(report.mutation.pass).toBe(report.mutation.calls);
@@ -184,18 +202,22 @@ function expectACampaign({ report, tally }: ReturnType<typeof campaign>): void {
   expect(tally.accepted >= MINIMUM_ACCEPTED).toBe(true);
 }
 
-describe("fuzz campaigns", () => {
-  it("CWE-20 decompress: every mutated stream is refused by code or decoded canonically", () => {
-    expectACampaign(CAMPAIGNS.decompress());
-  });
+describe(SUITE, () => {
+  const target = (name: string, run: () => ReturnType<typeof campaign>): void =>
+    it(name, () => expectACampaign(name, run()));
 
-  it("CWE-409 decode: no mutated token list allocates for a refusal or passes the budget", () => {
-    expectACampaign(CAMPAIGNS.decode());
-  });
-
-  it("CWE-704 compress: every mutated input and parameter is refused by code or round-trips", () => {
-    expectACampaign(CAMPAIGNS.compress());
-  });
+  target(
+    "fuzz target decompress: CWE-20 every mutated stream is refused by code or decoded canonically",
+    CAMPAIGNS.decompress,
+  );
+  target(
+    "fuzz target decode: CWE-409 no mutated token list allocates for a refusal or passes the budget",
+    CAMPAIGNS.decode,
+  );
+  target(
+    "fuzz target compress: CWE-704 every mutated input and parameter is refused by code or round-trips",
+    CAMPAIGNS.compress,
+  );
 
   it("CWE-755 together the campaigns reach every error code the Warrant file names", () => {
     const reached = new Set(Object.values(CAMPAIGNS).flatMap((run) => [...run().tally.codes]));

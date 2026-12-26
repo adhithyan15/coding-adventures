@@ -249,3 +249,22 @@ names only; it cannot tell whether a test's body says what its block says.
 `CoversContract` answers the pilot gate's narrower question for one copy of a
 contract: does every block have its declared test? The gate asks it of base's
 copy and of the head's (KILN22 section 5.1).
+
+## Evidence minimums
+
+A test states what it achieved by printing
+`kiln-evidence <kind> <value> <full test name>`, and `Judge` holds it to a floor
+(KILN22 slice 4b):
+
+| action | who prints | floors |
+|---|---|---|
+| `property` | every declared test | `cases` >= 1,000 |
+| `fuzz` | each declared test whose own name starts `fuzz target ` | `iterations` >= 20,000, `accepted` >= 1,000, and `code` records |
+
+The floors are constants here; `Action.Floors` may raise one. The codes a
+package's fuzz targets must reach are those of the `error` declarations in its
+Warrant file, no more and no fewer. Failures: `evidence-record`,
+`evidence-missing`, `evidence-below-floor`, `evidence-code-missing`,
+`evidence-code-unknown`. `ContractErrors` lists a contract's codes for the gate.
+The records are printed by head's test code, so they stop a number from being
+quietly lowered, not a test that prints a false one.
