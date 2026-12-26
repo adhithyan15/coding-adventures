@@ -17,7 +17,7 @@
     {"id": 789, "status": "open", "issue": 23593},
     {"id": 834, "status": "discharged", "control": "none", "control_reason": "the attack is the hostile input itself; there is no single guard to remove"},
     {"id": 674, "status": "discharged", "control": "none", "control_reason": "the package has no such operation to unguard; the test shows the input is handled"},
-    {"id": 407, "status": "discharged", "control": "none", "control_reason": "the bound is wall time over a large input; no unguarded copy of the engine fits in a test"},
+    {"id": 407, "status": "discharged", "control": "none", "control_reason": "the test counts the tokens of each failed scan; no unguarded copy of the engine fits in a test"},
     {"id": 252, "status": "discharged", "control": "none", "control_reason": "the attack is the hostile input itself; there is no single guard to remove"},
     {"id": 209, "status": "discharged", "control": "none", "control_reason": "the attack is the hostile input itself; there is no single guard to remove"},
     {"id": 409, "status": "discharged", "control": "none", "control_reason": "the attack is the hostile input itself; there is no single guard to remove"},
