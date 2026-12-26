@@ -108,6 +108,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod marks;
 mod node;
 mod role;
 mod roster;

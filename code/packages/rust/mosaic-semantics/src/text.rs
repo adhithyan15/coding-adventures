@@ -20,7 +20,8 @@
 //! |---|---|---|
 //! | `Save` | accepted | |
 //! | (empty) | [`TextError::Empty`] | a nameless element |
-//! | spaces, zero-width characters only | [`TextError::Invisible`] | looks and reads as nameless |
+//! | only spaces, zero-width or format characters, combining marks, private use | [`TextError::Invisible`] | looks and reads as nameless |
+//! | a noncharacter such as U+FFFF | [`TextError::Forbidden`] | never valid text |
 //! | a newline, NUL, ESC, any control | [`TextError::Forbidden`] | forges lines in logs and terminals (CWE-117, CWE-150) |
 //! | U+2028, U+2029 | [`TextError::Forbidden`] | line breaks (CWE-117) |
 //! | U+202A to U+202E, U+2066 to U+206F, U+200E, U+200F, U+061C | [`TextError::Forbidden`] | bidirectional overrides, isolates and marks reorder what a person reads (CWE-451) |
@@ -33,6 +34,7 @@
 use std::borrow::Cow;
 use std::fmt;
 
+use crate::marks::MARK;
 use crate::tree::NodeId;
 
 /// Longest accessible name, in bytes of UTF-8.
@@ -108,11 +110,29 @@ impl std::error::Error for TextError {}
 const fn is_forbidden(c: u32) -> bool {
     matches!(
         c,
-        0x00..=0x1F | 0x7F..=0x9F | 0x061C | 0x200E..=0x200F | 0x2028..=0x202E | 0x2066..=0x206F
-    )
+        0x00..=0x1F | 0x7F..=0x9F | 0x061C | 0x200E..=0x200F | 0x2028..=0x202E | 0x2066..=0x206F | 0xFDD0..=0xFDEF
+    ) || (c & 0xFFFE) == 0xFFFE
 }
 
-/// Characters that show nothing: white space and the default-ignorables.
+/// A combining mark. It decorates a letter and is nothing on its own.
+const fn is_mark(c: u32) -> bool {
+    let (mut low, mut high) = (0, MARK.len());
+    while low < high {
+        let middle = (low + high) / 2;
+        let (first, last) = MARK[middle];
+        if c < first {
+            high = middle;
+        } else if c > last {
+            low = middle + 1;
+        } else {
+            return true;
+        }
+    }
+    false
+}
+
+/// Characters that show or say nothing: white space, the default-ignorables,
+/// format controls, blank glyphs and private use.
 const fn is_invisible(c: u32) -> bool {
     matches!(
         c,
@@ -132,7 +152,12 @@ const fn is_invisible(c: u32) -> bool {
             | 0xFE00..=0xFE0F
             | 0xFEFF
             | 0xFFA0
-            | 0xFFF0..=0xFFF8
+            | 0xFFF0..=0xFFFB
+            | 0xE000..=0xF8FF
+            | 0xF0000..=0x10FFFF
+            | 0x13430..=0x1343F
+            | 0x16FE4
+            | 0x1D159
             | 0x1BCA0..=0x1BCA3
             | 0x1D173..=0x1D17A
             | 0xE0000..=0xE0FFF
@@ -169,7 +194,7 @@ const fn check_name(text: &str) -> Result<(), TextError> {
         if is_forbidden(c) {
             return Err(TextError::Forbidden { at });
         }
-        if !is_invisible(c) {
+        if !is_invisible(c) && !is_mark(c) {
             visible = true;
         }
         at += width;
@@ -391,6 +416,18 @@ impl fmt::Debug for Name {
 mod tests {
     use super::*;
 
+    /// The binary search needs sorted, separate ranges, and agrees with a
+    /// linear scan of them on every scalar value.
+    #[test]
+    fn the_mark_search_matches_the_table() {
+        assert!(MARK.windows(2).all(|w| w[0].1 < w[1].0));
+        assert!(MARK.iter().all(|&(first, last)| first <= last));
+        for code in 0..=0x10_FFFF {
+            let listed = MARK.iter().any(|&(a, b)| (a..=b).contains(&code));
+            assert_eq!(is_mark(code), listed, "U+{code:04X}");
+        }
+    }
+
     /// Exhaustive: every Unicode scalar value, after a visible letter and on
     /// its own. The byte-level `const` decoder must agree with `char`.
     #[test]
@@ -411,7 +448,7 @@ mod tests {
             let alone = check_name(&buffer[1..]);
             if is_forbidden(code) {
                 assert_eq!(alone, Err(TextError::Forbidden { at: 0 }), "U+{code:04X}");
-            } else if is_invisible(code) {
+            } else if is_invisible(code) || is_mark(code) {
                 assert_eq!(alone, Err(TextError::Invisible), "U+{code:04X}");
             } else {
                 assert_eq!(alone, Ok(()), "U+{code:04X}");
