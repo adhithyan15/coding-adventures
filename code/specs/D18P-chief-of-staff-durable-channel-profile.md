@@ -465,9 +465,76 @@ them:
   bytes) already makes this assumption. Strict durability would need a
   backend sync or confirm operation before success is reported.
 
-Out of scope here: a phase 1 write that lands but reports failure, and a
-process that dies between the phases. Both leave a pending header for
-initialization-time recovery.
+### One-call append: a reservation that landed but reported failure
+
+A backend can apply the phase 1 revision CAS (step 7) and still report an
+error, for example when the acknowledgement is lost. The one-call append never
+received the header as a result, but it knows the header it asked to write.
+When that write fails with anything other than a conflict, the operation MUST
+read `D18S` once:
+
+| Pending header read back | Result |
+| --- | --- |
+| equals the whole header this call tried to write | the reservation landed: run phase 2, settling a failure exactly as above |
+| anything else, or none | the original reserve failure |
+| the state cannot be read or decoded | the original reserve failure |
+
+The whole header includes the message ID, sequence and plaintext digest. The
+read is not repeated and the write is not retried. A conflict is not such a
+failure: the storage contract says a failed condition modified nothing, and
+step 8 handles it.
+
+If the read fails after the write landed, the header stays pending.
+Initialization-time recovery, or explicit abandonment, clears it.
+
+### One-call append: finishing an earlier append whose mark was not cleared
+
+A message can be stored while its pending mark is still set, because step 6
+failed or the process died before it. When the one-call append finds a pending
+header at step 4, it reads the message key of the **pending** sequence:
+
+| Message key | Action | Result |
+| --- | --- | --- |
+| a message whose header equals the whole pending header | clear the pending header (phase 2, step 6) | continue with this append |
+| empty | change nothing | `pending_append` |
+| a different message, another content type, or undecodable bytes | change nothing | `pending_append` |
+| cannot be read | change nothing | `pending_append` |
+
+- Only the mark is cleared. The stored message is already published, its
+  sequence stays consumed, and nothing is rewritten.
+- The clear is the revision CAS of step 6: it re-reads `D18S`, writes only if
+  the pending header is still the one that was checked, and writes against that
+  read's revision. A concurrent change is never overwritten. If the header is
+  by then cleared, or is a different reservation, the append carries on to
+  reserve, which succeeds or reports `pending_append` for the new one.
+- If the clear fails for any other reason, the append returns that failure.
+  Nothing of the new message has been reserved or written.
+- One earlier append is finished per call. A pending header found again after
+  that is `pending_append`.
+- This applies only to the one-call append. A caller of the separate phase 1
+  operation still receives `pending_append` with the header, and decides.
+- A one-call append that is overtaken this way, between its message write and
+  its own step 6, still reports success: its settlement finds its message
+  stored and a different header pending.
+
+### A process that dies between the phases
+
+A process that dies after phase 1 and before the message write leaves a pending
+header with an empty message key. **Initialization-time recovery is the
+mechanism for this case**: under the single-writer assumption (one originator
+per channel, and one process writing as it), whoever restarts that writer
+initializes the channel, finds the pending header, and completes or abandons it
+as described under "Recovery and abandonment".
+
+A later append MUST NOT abandon a pending header because it looks old. D18P
+gives the store no trusted clock: `timestamp_ns` is supplied by the caller, and
+backend record times are envelope data that D18P does not use. Without one,
+"old enough" cannot be told apart from a writer that is still between its two
+phases. A second concurrent writer, the only party that would need such a rule,
+is outside this profile.
+
+Rust implements the two one-call recoveries above. The Python, TypeScript, Go,
+Ruby and Elixir ports are follow-ups (#22733).
 
 ---
 
