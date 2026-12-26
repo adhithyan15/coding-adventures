@@ -210,6 +210,35 @@ Only two rules cannot be derived from a row: `const` (`Var` only with hint `symb
 `str_concat` exception. `deprecated` ops are accepted. Back-end `op_support` tables gain the new rows
 mechanically.
 
+**Where the rows live today (#22812).** The first slice does not move the rows into
+`STANDARD_OPS`. Every back end must declare an `OP_SUPPORT` entry for each `STANDARD_OPS` row, and
+`op_conformance` needs cases for each, so the move touches every back end. It is a separate change.
+Until then the non-registry rows are a second data table, `op_registry::STRUCTURAL_OPS`, beside
+`STANDARD_OPS`, with `min_srcs`, `max_srcs`, `dest`, operand codes, `experimental` and
+`lowered_only`. `verify.rs` holds no list of its own, the two tables are tested to be disjoint, and
+`is_known_op` includes both. The `OpSpec` fields `feature`, `since`, `lifecycle`, `can_trap`,
+`has_effect` and `REGISTRY_VERSION` move with that change: no code reads them yet. "A registry name"
+in V10 means a name in either table. In V11, only `STANDARD_OPS` names are "in the registry": a
+`call_builtin` of a structural mnemonic is an unregistered builtin.
+
+**Concurrency arity.** Taken from LANG28 "IIR additions" (no code emits these ops). `fn` slots accept
+`Var` or `Str`, as LANG28 says. All rows are `experimental`.
+
+| Op | `srcs` | `dest` |
+|---|---|---|
+| `task_spawn` | `fn, v*, options` (2 or more) | yes |
+| `task_current` | none | yes |
+| `task_yield` `task_check_cancel` | none | no |
+| `task_sleep` `task_detach` `group_close` `chan_close` | 1 | no |
+| `task_join` `group_new` `group_join` `chan_recv` `chan_try_recv` `select_wait` | 1 | yes |
+| `task_cancel` `chan_new` `chan_send` `chan_try_send` | 2 | yes |
+| `group_spawn` | `group, fn, v*, options` (3 or more) | yes |
+| `group_cancel` | 2 | no |
+| `select_new` | none | yes |
+| `select_recv` `select_join` `select_timer` `select_cancel` | 3 | no |
+| `select_send` | 4 | no |
+| `select_default` (not in LANG28) | 1 or 2 | no |
+
 **V10.** Every `instr.op` is exactly one of:
 
 1. a `STANDARD_OPS` entry of kind `Op`; an `experimental` one only with `VerifyOptions.experimental`
@@ -452,6 +481,17 @@ filed as a front-end bug.
 | bytes per type hint | 4,096 | proposed (§10) |
 | parameters per function | 65,536 | proposed (§10) |
 
+**Flow-analysis budget.** Blocks times variables can be far larger than any one ceiling above, so
+V22 has its own: at most 2^22 words of bit sets (blocks × ⌈tracked variables / 64⌉), 2^28 word
+operations, and 2^18 `catch`-to-handler edges. A function past any of them is `LimitExceeded`
+(`FlowAnalysis`) and is refused, never partly checked. Only variables read before their own block
+assigns them are tracked. When a function or module is past the functions, instructions or operands
+ceiling, the checks that would iterate over the excess are skipped.
+
+**Errors in a signature.** A bad parameter or return type, or a function-wide ceiling, has
+`at = Some(Location { function, index: 0, op: "<signature>" })`, so the function is named. `at` is
+`None` only for module-level errors.
+
 `verify` MUST use the constant from one place. There are three copies of 65,536 today:
 `VMFrame::MAX_FRAME_REGISTERS` (`frame.rs:343`), `MAX_REGISTER_IDX`, which derives from it
 (`dispatch.rs:814`), and `MAX_SAFE_PREALLOC` (`serialise.rs:172`). `vm-core` and `interpreter-ir`
@@ -507,6 +547,12 @@ order. A tool that wants every error calls `verify_with`.
 
 `verify_portable` takes no options. So a `VerifiedModule<Portable>` never holds an `experimental` op
 or an extension op. Those opt-ins reach only `verify_with` and `lower_verify`.
+
+**First slice (#22812).** Only `VerifiedModule<Portable>` and `verify_portable` exist.
+`lower_verify` needs the per-column tables, which are not in `interpreter-ir`, so there is no
+`VerifiedModule<Lowered>` yet: a proof that skips those tables would say more than it checked.
+`verify_with` accepts `StageId::Lowered(column)` and applies the generic rules. `profile_slots_mut`
+arrives with its first consumer (#22813).
 
 Verification happens once, when the value is built. Calling `verify` on every run would cost
 O(module) per call: `VMCore::execute` takes `&mut IIRModule` (`core.rs:448`) and is called
