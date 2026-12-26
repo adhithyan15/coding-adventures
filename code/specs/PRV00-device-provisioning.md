@@ -592,7 +592,9 @@ factory data, read-only here.
 rotating store. That section alone defines slots, record layout, integrity, the
 erase rules, write, recovery, format, reset and outcomes. Its integrity check
 detects accidental corruption only, not authenticity; an implementation may use
-a stronger check. This section adds only PRV00's policy.
+a stronger check. This section adds only PRV00's policy. Neither store is a
+replay-ceiling table, so that profile's rule that a sender with no entry is
+refused does not apply here.
 
 | Store | `keep_fallback` | Slots | Why |
 |---|---|---|---|
