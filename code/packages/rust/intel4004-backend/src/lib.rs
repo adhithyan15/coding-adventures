@@ -16,8 +16,18 @@
 //! | Move | `mov_*` | `(XCH r_evict_src)?` + `LD r_src` + `XCH r_dest` |
 //! | Nib `u4` addition | `add_u4` | `LD r_lhs; CLC; ADD r_rhs` |
 //! | Globals | `global_store`, `global_load` | module slot → DCL/FIM/SRC + WRM/RDM or WR0..3/RD0..3 |
-//! | Returns | `ret_*`, `ret_void` | `(LD r_var)?` + `JUN 0x000` (halt loop) |
+//! | Returns | `ret_*`, `ret_void` | `(LD r_var)?` + `HLT` |
 //! | Anything else, including other arithmetic | — | returns `None` (graceful AOT/JIT fallback) |
+//!
+//! ## Returning halts
+//!
+//! `call` is not lowered for this target, so nothing ever calls a function:
+//! the only code that runs is the entry function at ROM address 0, and its
+//! return ends the program.  Every `ret` is therefore `HLT`, the halt of the
+//! repository's simulators (the real 4004 has none; see `intel4004-encoder`).
+//! It used to be `JUN 0x000`, which restarted the program and repeated its
+//! RAM writes (#23041).  Once `JMS` calls are lowered, a non-entry function's
+//! `ret` must become `BBL`.
 //!
 //! ## Why is `Backend::run` not implemented?
 //!
@@ -29,7 +39,7 @@
 
 use intel4004_encoder::{
     encode_add, encode_clc, encode_dcl, encode_fim, encode_ld, encode_ldm, encode_rd_status,
-    encode_rdm, encode_src, encode_wr_status, encode_wrm, encode_xch, HALT_LOOP,
+    encode_hlt, encode_rdm, encode_src, encode_wr_status, encode_wrm, encode_xch,
 };
 use jit_core::backend::{Backend, FunctionContext};
 use jit_core::cir::{CIRInstr, CIROperand};
@@ -124,7 +134,7 @@ fn compile_single_function(
     global_slots: &HashMap<String, usize>,
 ) -> Result<Vec<u8>, BackendError> {
     if cir.is_empty() {
-        return Ok(HALT_LOOP.to_vec());
+        return Ok(vec![encode_hlt()]);
     }
 
     let mut bytes = Vec::new();
@@ -142,13 +152,13 @@ fn compile_single_function(
     for instr in cir {
         let op = instr.op.as_str();
 
-        // ── ret_void: JUN 0x000 ──────────────────────────────────────
+        // ── ret_void: HLT ────────────────────────────────────────────
         if op == "ret_void" {
-            bytes.extend_from_slice(&HALT_LOOP);
+            bytes.push(encode_hlt());
             continue;
         }
 
-        // ── ret_<ty>: (LD r_var)? + JUN 0x000 ────────────────────────
+        // ── ret_<ty>: (LD r_var)? + HLT ──────────────────────────────
         if op.strip_prefix("ret_").is_some() {
             let src_name = parse_var_src(instr, 0, op)?;
             let loc = *env
@@ -157,7 +167,7 @@ fn compile_single_function(
             if loc != ACC_MARKER {
                 bytes.push(encode_ld(loc));
             }
-            bytes.extend_from_slice(&HALT_LOOP);
+            bytes.push(encode_hlt());
             continue;
         }
 
@@ -268,7 +278,7 @@ fn compile_single_function(
     }
 
     if bytes.is_empty() {
-        bytes.extend_from_slice(&HALT_LOOP);
+        bytes.push(encode_hlt());
     }
     Ok(bytes)
 }
@@ -478,7 +488,7 @@ mod tests {
                 0xd9, 0xb2, // const 9, evicted to r2 before RAM selection
                 0xd0, 0xfd, 0x20, 0x00, 0x21, 0xa2, 0xe0, // bank 0, RAM[0][0][0] = r2
                 0xd0, 0xfd, 0x20, 0x00, 0x21, 0xe9, // reload RAM[0][0][0]
-                0x40, 0x00,
+                0x01, // HLT
             ]
         );
     }

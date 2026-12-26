@@ -1479,9 +1479,9 @@ fn end_to_end_twig_42_emits_armv7_bin_via_lang_aot() {
 // IIR -> iir-to-intel4004 pipeline.
 //
 // Twig `42` won't fit in a 4-bit immediate, so we use `5` for this
-// smoke test.  The expected byte stream is `LDM 5; JUN 0x000` =
-// `0xD5 0x40 0x00` (the trivial-case 3-byte shape preserved by the
-// ACC-first allocator in v0.3.0).
+// smoke test.  The expected byte stream is `LDM 5; HLT` =
+// `0xD5 0x01` (the trivial-case shape preserved by the ACC-first
+// allocator).
 
 #[test]
 fn end_to_end_twig_5_emits_intel4004_bin_via_lang_aot() {
@@ -1510,10 +1510,11 @@ fn end_to_end_twig_5_emits_intel4004_bin_via_lang_aot() {
     assert!(!bytes.is_empty(),
         "Twig `5` should produce a non-empty .bin");
 
-    // Twig `5` lowers to `LDM 5; JUN 0x000` = `0xD5 0x40 0x00` via
-    // the ACC-first allocator's trivial-case preservation.
-    assert_eq!(&bytes[..3.min(bytes.len())], &[0xD5, 0x40, 0x00],
-        "Twig `5` should produce `LDM 5; JUN 0x000` (0xD5 0x40 0x00); got: {bytes:02x?}");
+    // Twig `5` lowers to `LDM 5; HLT` = `0xD5 0x01` via the ACC-first
+    // allocator's trivial-case preservation.  The return was `JUN 0x000`,
+    // which restarted `main` instead of stopping it (#23041).
+    assert_eq!(bytes, [0xD5, 0x01],
+        "Twig `5` should produce `LDM 5; HLT`; got: {bytes:02x?}");
 }
 
 #[test]
@@ -1531,19 +1532,18 @@ fn end_to_end_nib_bcd_static_runs_from_intel4004_ram() {
 
     lang_aot::compile_file_to_intel4004_bin(&src, &bin, lang_aot::Language::Nib)
         .expect("Nib BCD static must lower to Intel 4004 RAM operations");
-    let mut bytes = std::fs::read(&bin).expect("read .bin");
+    let bytes = std::fs::read(&bin).expect("read .bin");
     assert!(bytes.contains(&intel4004_encoder::WRM_OPCODE));
     assert!(bytes.contains(&intel4004_encoder::RDM_OPCODE));
 
-    // The production backend uses the architecture-faithful JUN 0 halt loop.
-    // Replace its final two bytes with the simulator's testing-only HLT so the
-    // run stops with the returned digit still visible in ACC.
-    assert_eq!(bytes.split_off(bytes.len() - 2), [0x40, 0x00]);
-    bytes.push(0x01);
+    // `main`'s return is `HLT`, so the emitted bytes run unmodified and stop
+    // with the returned digit still in ACC.
+    assert_eq!(bytes.last(), Some(&intel4004_encoder::HLT_OPCODE));
     let mut simulator = Intel4004Simulator::new(4096);
     simulator
         .run(&bytes, 100)
         .expect("execute 4004 BCD program");
+    assert!(simulator.halted);
     assert_eq!(simulator.accumulator, 9);
     assert_eq!(simulator.ram[0][0][0], 9);
 }

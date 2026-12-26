@@ -2643,6 +2643,11 @@ pub fn compile_file_to_sparc_v8_bin(
 /// emits it.  This is the same byte-aligned format as
 /// `iir-to-intel8008`'s output.
 ///
+/// # Returning
+///
+/// The image starts in `main`, and `main`'s return is `HLT` (`0x01`), the
+/// halt of the repository's 4004 simulators.  The real 4004 has no HLT.
+///
 /// # Why no host gating?
 ///
 /// The 4004 is a 1971-era 4-bit microprocessor with no modern

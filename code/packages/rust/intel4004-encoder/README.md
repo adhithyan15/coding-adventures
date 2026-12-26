@@ -7,8 +7,10 @@ Pure-Rust Intel 4004 instruction encoder.  Mirror of
 ## What's in it
 
 - Opcode constants for register operations plus RAM addressing and data I/O.
-- `HALT_LOOP = [0x40, 0x00]` (canonical `JUN 0x000` self-loop —
-  the 4004 has no formal HLT)
+- `HLT_OPCODE = 0x01` / `encode_hlt()`: the halt of the repository's 4004
+  simulators (spec 07d). The real 4004 has no HLT.
+- `HALT_LOOP = [0x40, 0x00]` (`JUN 0x000`): a self-loop only at ROM address 0;
+  anywhere else it restarts the program.
 - Capacity consts (`GP_REGISTER_COUNT`, `LDM_MAX`,
   `LDM_MIN_SIGNED`)
 - `encode_*` helpers for `LDM`, `LD`, `XCH`, `ADD`, `CLC`, `JUN`, `FIM`, `SRC`, `DCL`,

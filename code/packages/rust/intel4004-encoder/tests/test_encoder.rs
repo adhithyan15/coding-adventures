@@ -90,3 +90,10 @@ fn encode_jun_addresses() {
 fn jun_round_trips_via_halt_loop() {
     assert_eq!(encode_jun(0), HALT_LOOP);
 }
+
+/// `HLT` must be the opcode the simulator actually halts on.
+#[test]
+fn hlt_is_the_simulators_halt_opcode() {
+    assert_eq!(intel4004_encoder::HLT_OPCODE, 0x01);
+    assert_eq!(intel4004_encoder::encode_hlt(), 0x01);
+}

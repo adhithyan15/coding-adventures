@@ -6,8 +6,8 @@
 //! ## What's in it
 //!
 //! - Opcode constants for register, RAM-address, and RAM-data operations.
-//! - The canonical halt-loop word (`HALT_LOOP = [0x40, 0x00]`,
-//!   `JUN 0x000` — jump-unconditional to ROM address 0).
+//! - The repository's halt opcode (`HLT_OPCODE = 0x01`), and the word
+//!   `HALT_LOOP = [0x40, 0x00]` (`JUN 0x000`).
 //! - Capacity constants (`GP_REGISTER_COUNT`, `LDM_MAX`).
 //! - `encode_*` helpers — one per opcode family.
 //!
@@ -30,15 +30,22 @@
 //! | `XCH r`  | `1011 rrrr` (`0xB0 \| r`) | 1 | ACC ↔ register `r` |
 //! | `CLC`    | `1111 0001` (`0xF1`) | 1 | carry ← 0 |
 //! | `JUN a`  | `0100 aaaa aaaaaaaa` | 2 | unconditional jump to 12-bit ROM addr |
+//! | `HLT`    | `0000 0001` (`0x01`) | 1 | stop (repository simulators only) |
 //!
-//! The 4004 has **no formal HLT** — `JUN 0x000` from ROM address 0
-//! loops on itself forever, which every 4004 simulator recognises
-//! as "halt".
+//! ## Halting
+//!
+//! The real 4004 has **no HLT**.  The repository's simulators (behavioural
+//! and gate-level) add one at the unused opcode `0x01` (spec 07d), and it is
+//! what compiled programs use to stop.  Real silicon does not stop there.
+//!
+//! `JUN 0x000` is *not* a halt.  It is a self-loop only when it sits at ROM
+//! address 0; after any other code it restarts the program, repeating every
+//! RAM write (#23041).
 //!
 //! ## Quick start
 //!
 //! ```
-//! use intel4004_encoder::{encode_add, encode_clc, encode_ldm, encode_xch, HALT_LOOP};
+//! use intel4004_encoder::{encode_add, encode_clc, encode_hlt, encode_ldm, encode_xch};
 //!
 //! // LDM 5 = 0xD5
 //! assert_eq!(encode_ldm(5), 0xD5);
@@ -50,8 +57,8 @@
 //! assert_eq!(encode_add(3), 0x83);
 //! assert_eq!(encode_clc(), 0xF1);
 //!
-//! // HALT_LOOP = [0x40, 0x00]  (JUN 0x000)
-//! assert_eq!(HALT_LOOP, [0x40, 0x00]);
+//! // HLT = 0x01, the simulators' halt.
+//! assert_eq!(encode_hlt(), 0x01);
 //! ```
 
 // ===========================================================================
@@ -104,13 +111,17 @@ pub const CLC_OPCODE: u8 = 0xF1;
 // Canonical word constants
 // ===========================================================================
 
-/// Canonical 2-byte "halt loop" — `JUN 0x000`.
+/// `HLT` — the halt opcode of the repository's 4004 simulators (spec 07d).
 ///
-/// The 4004 has no formal `HLT`.  Emitted at ROM address 0, this
-/// 2-byte instruction unconditionally jumps to address 0 — itself
-/// — looping forever.  Every 4004 simulator treats this as "the
-/// chip is stuck", which is the contract we want for a `ret_void`
-/// at the end of a program.
+/// Not an Intel instruction: `0x01` is unused on real silicon.  Both the
+/// behavioural and the gate-level simulator set `halted` on it, so a program
+/// ends exactly once, wherever in ROM it sits.
+pub const HLT_OPCODE: u8 = 0x01;
+
+/// `JUN 0x000`, a self-loop **only when emitted at ROM address 0**.
+///
+/// Anywhere else it jumps back to the start of the program, so it must not be
+/// used as a return or a halt after other code (#23041); use [`HLT_OPCODE`].
 pub const HALT_LOOP: [u8; 2] = [JUN_OPCODE, 0x00];
 
 // ===========================================================================
@@ -161,6 +172,12 @@ pub fn encode_xch(r: u8) -> u8 {
 #[inline]
 pub fn encode_add(r: u8) -> u8 {
     ADD_OPCODE | (r & 0x0F)
+}
+
+/// Encode `HLT`, the simulators' halt.
+#[inline]
+pub fn encode_hlt() -> u8 {
+    HLT_OPCODE
 }
 
 /// Encode `CLC`, which clears the carry flag without changing ACC.
