@@ -1,10 +1,12 @@
 // lib.rs -- IEEE 802.15.4 security primitives
 // ================================================================
 //
-// This package turns parsed 802.15.4 security metadata into the small pieces
-// higher security layers need: nonce construction, replay windows, and key
-// lookup. It deliberately does not implement AES-CCM* yet.
+// This package turns parsed 802.15.4 security metadata into the pieces higher
+// security layers need: CCM* nonces and encryption, outgoing frame counters,
+// replay protection and key lookup. Anything that could reuse a nonce, leak a
+// key or accept a stale frame is shaped to fail closed.
 
+#![doc = include_str!("../README.md")]
 #![forbid(unsafe_code)]
 
 mod counters;

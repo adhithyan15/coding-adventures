@@ -202,3 +202,25 @@ fn encrypted_frames_with_an_unknown_open_payload_are_refused() {
         );
     }
 }
+
+/// L = 2 caps a message, and the CTR block counter, at 16 bits.
+#[test]
+fn oversized_messages_are_refused_in_both_directions() {
+    let nonce = build_ccm_star_nonce(
+        ANNEX_SOURCE,
+        ANNEX_COUNTER,
+        NonceLayout::Ieee802154 {
+            security_level: SecurityLevel::Enc,
+        },
+    );
+    let long = vec![0; 65_536];
+    let expected = SecurityError::MessageTooLong { len: long.len() };
+    assert_eq!(
+        ccm_star_encrypt(&annex_key(), nonce, &[], &long, SecurityLevel::Enc),
+        Err(expected.clone())
+    );
+    assert_eq!(
+        ccm_star_decrypt(&annex_key(), nonce, &[], &long, &[], SecurityLevel::Enc),
+        Err(expected)
+    );
+}

@@ -2,7 +2,7 @@
 name = "ieee802154-security"
 version = "0.1.0"
 edition = "2021"
-description = "From-scratch IEEE 802.15.4 security primitives: nonce construction, replay windows, and key lookup scaffolding."
+description = "From-scratch IEEE 802.15.4 security primitives: CCM* nonces and encryption, reset-safe frame counters, replay protection and key custody."
 license = "MIT"
 
 [dependencies]
