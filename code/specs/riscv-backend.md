@@ -153,7 +153,7 @@ the emitted instruction stream RV32I.
 A module image is flat: the CPU starts at byte 0 with every register zero, so
 `ra` holds no return address. An entry function placed at byte 0 would `ret`
 to itself and restart for ever. `compile_module` therefore begins every image
-with a five-word stub, and the entry function follows at byte `0x14`
+with a six-word stub, and the entry function follows at byte `0x18`
 (`ENTRY_STUB_BYTES`):
 
 ```text
@@ -162,13 +162,18 @@ with a five-word stub, and the entry function follows at byte `0x14`
 0x08  jal  ra, main
 0x0c  addi a7, x0, 0      main returns here
 0x10  ecall               halt
+0x14  jal  x0, 0          spin if the ecall ever returns
 ```
 
 The halt is `riscv-simulator`'s: `ecall` with `mtvec = 0` and an `a7` that
-names no service. Hardware and `qemu-riscv32` trap on it instead. The stub
+names no service. **The image halts only in `riscv-simulator`.** On bare
+metal with `mtvec = 0` the `ecall` traps to address 0, which is the stub, and
+since `sp` is now non-zero it calls `main` again. Where the `ecall` returns
+instead, as under Linux user-mode syscall rules (`qemu-riscv32`), the
+self-loop spins rather than running into `main`. The stub
 assumes RAM reaches 64 KiB unless the loader set `sp`. Every function,
 including the entry, still ends in a real `ret`, so a recursive entry works.
-A module with no functions is the two halt words. `compile` (one function, no
+A module with no functions is the three halt words. `compile` (one function, no
 module) has no stub and still needs a caller.
 
 ## Module globals
