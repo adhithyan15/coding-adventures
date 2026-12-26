@@ -404,3 +404,107 @@ fn an_invalid_netlist_is_refused() {
     let e = check_cbus4_master(&net).unwrap_err();
     assert!(e.starts_with("not a valid netlist"), "{e}");
 }
+
+/// A valid netlist with the looked-up inputs first, `x` fillers up to port 63, then `late`: the
+/// names in `late` sit at port index 64 and beyond.  `output` reads `exec`; a master shape
+/// (`output` other than `rdata`) also has the input `rdata`, unless `late` holds it.
+fn wide_ports(output: &str, late: &[&str]) -> FlatNetlist {
+    let mut early = vec!["exec", "opa", "src_strobe", "cm_ram"];
+    if output != "rdata" && !late.contains(&"rdata") {
+        early.push("rdata");
+    }
+    let mut names: Vec<String> = early.iter().map(|n| n.to_string()).collect();
+    names.extend((early.len()..64).map(|k| format!("x{k}")));
+    names.extend(late.iter().map(|n| n.to_string()));
+    let net = FlatNetlist {
+        top: "wide".to_string(),
+        inputs: names
+            .into_iter()
+            .map(|name| InputPort { name, width: 1 })
+            .collect(),
+        outputs: vec![OutputPort {
+            name: output.to_string(),
+            bits: vec![2],
+        }],
+        ..FlatNetlist::default()
+    };
+    net.validate().expect("a valid netlist, only a wide one");
+    net
+}
+
+/// A port's index is a mask bit, so there is no bit for port 64.  Both checks must say so before
+/// looking any name up (tests run with overflow checks, so a shift by 64 would panic here).
+#[test]
+fn more_than_64_input_ports_are_refused_before_any_lookup() {
+    const MANY: &str = "more than 64 input ports";
+    let slave = |late: &[&str]| {
+        let net = wide_ports("rdata", late);
+        assert_eq!(net.inputs.len(), 64 + late.len());
+        assert_eq!(check_cbus4_slave(&net).unwrap_err(), MANY, "{late:?}");
+    };
+    let master = |late: &[&str]| {
+        let net = wide_ports("rom_addr", late);
+        assert_eq!(net.inputs.len(), 64 + late.len());
+        assert_eq!(check_cbus4_master(&net).unwrap_err(), MANY, "{late:?}");
+    };
+    // Exactly 65 ports, one of the looked-up names last; then all of them past the limit.
+    slave(&["clk"]);
+    slave(&["wdata"]);
+    slave(&["clk", "wdata"]);
+    master(&["clk"]);
+    master(&["rdata"]);
+    master(&["clk", "rdata", "wdata"]);
+}
+
+/// Inverting `clk`, or XORing it with something, does not stop it being `clk` as data.
+#[test]
+fn clk_reaching_rdata_through_not_and_xor_gates_is_refused() {
+    let net = module(|b| {
+        b.define_module("chain", |m| {
+            let clk = m.input_bit("clk");
+            let x = m.input_bit("x");
+            let a = m.not(clk);
+            let c = m.xor(a, x);
+            let d = m.not(c);
+            let from = [
+                m.input_bit("exec"),
+                m.input_bit("opa"),
+                m.input_bit("cm_ram"),
+                m.input_bit("src_strobe"),
+                d,
+            ];
+            let y = m.and_n(&from);
+            m.output_sig("rdata", y);
+        });
+        "chain".to_string()
+    });
+    let e = check_cbus4_slave(&net).unwrap_err();
+    assert_eq!(e, "rdata[0] depends on the bus clk as data");
+}
+
+/// A ripple clock: the second flop's edges come from the first flop's `Q`.  Hand-built, since
+/// the netlist converter itself will not make one.
+#[test]
+fn a_flop_clocked_by_another_flops_q_is_refused() {
+    // Ids: clk=2, x=3, rdata=4, the first flop's Q=5.
+    let mut net = hand_clocked(&[("clk", 1), ("x", 1), ("rdata", 1)], 2);
+    net.cells.clear();
+    let mut second = net.flops[0].clone();
+    second.clk = 5;
+    net.flops.push(second);
+    net.outputs[0].bits = vec![6];
+    let e = check_cbus4_master(&net).unwrap_err();
+    assert_eq!(
+        e,
+        "flop 1 is clocked by the output of flop 0, not the bus clk"
+    );
+}
+
+/// The ordinary register: `DFF_R` on `clk`, reset by `rst`, read back in the right clocks.
+#[test]
+fn a_dff_r_on_clk_reset_by_rst_is_accepted() {
+    let net = flop_shape("DFF_R", Some("rst"), None, "rdata", true);
+    assert_eq!(net.flops.len(), 1);
+    assert_eq!(net.flops[0].kind, FlopKind::DffR);
+    check_cbus4_slave(&net).unwrap();
+}

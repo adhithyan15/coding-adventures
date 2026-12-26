@@ -19,6 +19,11 @@
   `clk`; the new rule covers netlists with no flip-flop.
 - Both checks refuse a netlist that is not valid HNLF, and one too large to analyse (more than
   2^20 input bits or 2^23 ids), before allocating for it.
+- Both checks refuse more than 64 input ports before looking any port up by name.  A valid
+  netlist with `clk`, `rdata` or `wdata` at port index 64 or more gets an error, not a shift
+  overflow panic in a debug build.
+- Error messages call a dangling clock id "an id out of range (N)", not a cell output, and
+  escape a backtick in a port name as `\x60`.
 - Tests: the traffic of real 4004 programs from `intel4004-simulator` replayed through the
   monitor, and planted slaves it rejects.
 

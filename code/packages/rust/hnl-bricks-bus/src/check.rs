@@ -110,6 +110,17 @@ fn checked_size(input_bits: Option<u64>, flops: usize, cells: usize) -> Result<u
     usize::try_from(ids).map_err(|_| too_large())
 }
 
+/// Refuse a netlist with more input ports than a mask has bits.
+///
+/// A cone is a `u64` with one bit per input port, so port 64 has no bit.  Both checks call this
+/// **first**, before any port is looked up with [`input_bit`].
+fn port_limit(net: &FlatNetlist) -> Result<(), String> {
+    if net.inputs.len() > 64 {
+        return Err("more than 64 input ports".to_string());
+    }
+    Ok(())
+}
+
 /// Refuse a flop that is not clocked by the bus clock: the 1-bit input named `clk` (see the
 /// module documentation, "The clock rule").
 ///
@@ -140,7 +151,7 @@ fn bus_clocked(net: &FlatNetlist) -> Result<(), String> {
 }
 
 /// What drives id `id`, for an error message.  Names are escaped and cut short, because the
-/// netlist has not been validated.
+/// netlist has not been validated; for the same reason `id` may name nothing at all.
 fn wire_name(net: &FlatNetlist, id: u32) -> String {
     let id = u64::from(id);
     if id < 2 {
@@ -150,16 +161,27 @@ fn wire_name(net: &FlatNetlist, id: u32) -> String {
     for p in &net.inputs {
         let next = at.saturating_add(u64::from(p.width));
         if id < next {
-            return format!("`{}[{}]`", escape_token(p.name.as_bytes()), id - at);
+            return format!("`{}[{}]`", quoted(&p.name), id - at);
         }
         at = next;
     }
+    // Past the input bits: flop outputs, then cell outputs, then nothing.
+    let k = id - at;
     let flops = net.flops.len() as u64;
-    if id - at < flops {
-        format!("the output of flop {}", id - at)
+    if k < flops {
+        format!("the output of flop {k}")
+    } else if k - flops < net.cells.len() as u64 {
+        format!("the output of cell {}", k - flops)
     } else {
-        format!("the output of cell {}", id - at - flops)
+        format!("an id out of range ({id})")
     }
+}
+
+/// A port name made safe to put between backticks: [`escape_token`] (printable ASCII, cut
+/// short), then the backtick itself as `\x60` so a name cannot close the quotation.  A literal
+/// backslash is already doubled, so `\x60` cannot be confused with those four characters.
+fn quoted(name: &str) -> String {
+    escape_token(name.as_bytes()).replace('`', "\\x60")
 }
 
 /// For every bit id of `net`, which input ports (by index) its combinational cone reaches, as a
@@ -182,9 +204,7 @@ fn wire_name(net: &FlatNetlist, id: u32) -> String {
 /// Because that argument, and the one pass per cell in id order, rest on validity, an invalid
 /// netlist is refused rather than analysed.
 fn cones(net: &FlatNetlist) -> Result<Vec<u64>, String> {
-    if net.inputs.len() > 64 {
-        return Err("more than 64 input ports".to_string());
-    }
+    port_limit(net)?;
     // Sizes first: nothing below may allocate for a netlist that only claims to be huge.
     let input_bits = net
         .inputs
@@ -235,12 +255,14 @@ fn cell_cones(net: &FlatNetlist, set: &mut [u64], first: usize) -> Result<(), St
     Ok(())
 }
 
-/// The index of the input port `name`, as a mask bit.
+/// The index of the input port `name`, as a mask bit.  A port past index 63 has none; the
+/// checks refuse such a netlist first ([`port_limit`]), and the shift is checked all the same.
 fn input_bit(net: &FlatNetlist, name: &str) -> Option<u64> {
     net.inputs
         .iter()
         .position(|p| p.name == name)
-        .map(|k| 1u64 << k)
+        .and_then(|k| u32::try_from(k).ok())
+        .and_then(|k| 1u64.checked_shl(k))
 }
 
 /// Check the shape of a `cbus4` slave netlist: see the module documentation.  A slave has the
@@ -248,6 +270,7 @@ fn input_bit(net: &FlatNetlist, name: &str) -> Option<u64> {
 /// Every flip-flop in it is clocked by the input `clk`, and `rdata` does not depend on `clk` as
 /// data.
 pub fn check_cbus4_slave(net: &FlatNetlist) -> Result<(), String> {
+    port_limit(net)?;
     if let Some(p) = net
         .outputs
         .iter()
@@ -308,6 +331,7 @@ pub fn check_cbus4_slave(net: &FlatNetlist) -> Result<(), String> {
 /// reset or set.  Every flip-flop in it is clocked by the input `clk`, and none of those outputs
 /// depends on `clk` as data.
 pub fn check_cbus4_master(net: &FlatNetlist) -> Result<(), String> {
+    port_limit(net)?;
     let rdata = input_bit(net, "rdata").ok_or("a master has an input `rdata`")?;
     let clk = input_bit(net, "clk").unwrap_or(0);
     bus_clocked(net)?;
@@ -334,7 +358,63 @@ pub fn check_cbus4_master(net: &FlatNetlist) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::checked_size;
+    use super::{checked_size, input_bit, wire_name};
+    use hnl_flat::{Cell, CellKind, FlatNetlist, Flop, FlopKind, InputPort};
+
+    fn ports(names: &[String]) -> Vec<InputPort> {
+        names
+            .iter()
+            .map(|name| InputPort {
+                name: name.clone(),
+                width: 1,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_port_past_index_63_has_no_mask_bit() {
+        let names: Vec<String> = (0..66).map(|k| format!("x{k}")).collect();
+        let net = FlatNetlist {
+            inputs: ports(&names),
+            ..FlatNetlist::default()
+        };
+        assert_eq!(input_bit(&net, "x63"), Some(1 << 63));
+        assert_eq!(input_bit(&net, "x64"), None);
+        assert_eq!(input_bit(&net, "x65"), None);
+    }
+
+    /// Ids here: constants 0 and 1, input 2, flop 3, cell 4; 5 and up name nothing.
+    #[test]
+    fn a_dangling_id_is_not_called_a_cell() {
+        let net = FlatNetlist {
+            inputs: ports(&["x".to_string()]),
+            flops: vec![Flop {
+                kind: FlopKind::Dff,
+                d: 1,
+                clk: 5,
+                r: None,
+                s: None,
+            }],
+            cells: vec![Cell {
+                kind: CellKind::And2,
+                ins: vec![2, 2],
+            }],
+            ..FlatNetlist::default()
+        };
+        assert_eq!(wire_name(&net, 3), "the output of flop 0");
+        assert_eq!(wire_name(&net, 4), "the output of cell 0");
+        assert_eq!(wire_name(&net, 5), "an id out of range (5)");
+        assert_eq!(wire_name(&net, u32::MAX), "an id out of range (4294967295)");
+    }
+
+    #[test]
+    fn a_name_cannot_close_its_quotation() {
+        let net = FlatNetlist {
+            inputs: ports(&["a`b\\x60".to_string()]),
+            ..FlatNetlist::default()
+        };
+        assert_eq!(wire_name(&net, 2), r"`a\x60b\\x60[0]`");
+    }
 
     /// The id limit cannot be reached with a netlist small enough to build in a test, so the
     /// arithmetic is tested directly.

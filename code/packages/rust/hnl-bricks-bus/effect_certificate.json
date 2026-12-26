@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/hnl-bricks-bus",
-  "source_digest": "4c76dc46e203c17a217bde0d048bbfd86f3a23b3fa7beebe4760f04568b4f405",
+  "source_digest": "ca11cce29dedd79f46fd1a877a2e879588a90a077b916c18c06d7d1595f966fc",
   "manifest_digest": "798b4818762bff6151a64bdcf7956daf74220d8f45d33ebb9963e9f41bc4d5f0",
   "declared_effects": [],
   "entry_points": [],
