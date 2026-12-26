@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/printer-dialect",
-  "source_digest": "51cbb766528fa08f5a993eafcc80e41cc44cfd1b07a1106195839138d7d89065",
+  "source_digest": "729e2d5ba02424ed5d66e4f9151af4f842fa440669b8f31e36364a5d11214bc8",
   "manifest_digest": "7ac5f6271c83e9d435838f0bb04ee0eb6bd04e9d88378af7b3717e93559b430f",
   "declared_effects": [],
   "entry_points": [],

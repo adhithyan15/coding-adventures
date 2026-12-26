@@ -72,8 +72,8 @@ pub struct Violation {
     pub detail: &'static str,
 }
 
-/// How often a failed encoder is asked again. An encoder that repeats its
-/// error a few times and then starts over must not pass.
+/// How often a failed or finished encoder is asked again. One that holds for
+/// a few calls and then starts over must not pass.
 const LATER_CALLS: usize = 16;
 
 /// The gate's verdict on a whole job: its summary if it accepts the bytes.
@@ -366,7 +366,7 @@ impl<D: StreamDialect, V: ValidatorFactory> Fixture<D, V> {
                     ends.push((all.len(), boundary));
                 }
                 Emit::Done => {
-                    for _ in 0..2 {
+                    for _ in 0..LATER_CALLS {
                         ensure(
                             encoder.next(&mut job, &mut out) == Ok(Emit::Done),
                             Check::DiP6,

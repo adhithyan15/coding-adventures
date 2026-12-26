@@ -165,6 +165,13 @@ const PADS_A_LOST_LAST_ROW: u8 = 40;
 const PADS_AN_EMPTY_PAGE: u8 = 41;
 const NEEDS_NO_BUSY_REPORT: u8 = 42;
 const DONE_ONLY_WHILE_AWAITING: u8 = 43;
+const RESTARTS_AFTER_A_FIRST_ROW_ERROR: u8 = 44;
+const RESTARTS_AFTER_A_MIDDLE_ROW_ERROR: u8 = 45;
+const RESTARTS_AFTER_A_LAST_ROW_ERROR: u8 = 46;
+const PADS_A_PAGE_CUT_AT_THE_MIDDLE: u8 = 47;
+const WRITES_ON_THE_FOURTH_CALL_AFTER_DONE: u8 = 48;
+const RESTARTS_AFTER_AN_OPEN_FAILURE: u8 = 49;
+const RESTARTS_IN_THE_FIRST_COPY: u8 = 50;
 
 /// The toy dialect with one thing wrong.
 struct Broken<const FLAW: u8>(ToyDialect);
@@ -177,7 +184,11 @@ fn broken<const FLAW: u8>() -> Broken<FLAW> {
 #[derive(Default)]
 struct Seen {
     open_failed: Cell<bool>,
+    /// `open_page` itself returned an error.
+    open_errored: Cell<bool>,
     row_dropped: Cell<bool>,
+    /// The row that could not be read, and the height of its page.
+    row_failed: Cell<Option<(u32, u32)>>,
 }
 
 /// The job as a broken encoder sees it.
@@ -209,6 +220,7 @@ impl<const FLAW: u8> DeviceJob for Watch<'_, FLAW> {
                 })))
             }
             other => {
+                self.seen.open_errored.set(other.is_err());
                 self.seen.open_failed.set(true);
                 other
             }
@@ -238,9 +250,15 @@ impl<const FLAW: u8> RowSource for WatchRows<FLAW> {
             self.left -= 1;
             return Ok(true);
         }
-        self.padding |= self.left == self.rows.spec().height && got == Ok(false);
+        let height = self.rows.spec().height;
+        let row = height - self.left;
+        if got.is_err() {
+            self.seen.row_failed.set(Some((row, height)));
+        }
+        self.padding |= (FLAW == PADS_AN_EMPTY_PAGE && got == Ok(false) && row == 0)
+            || (FLAW == PADS_A_PAGE_CUT_AT_THE_MIDDLE && got == Ok(false) && row == height / 2);
         if (FLAW == PADS_A_LOST_LAST_ROW && got == Ok(false) && self.left == 1)
-            || (FLAW == PADS_AN_EMPTY_PAGE && self.padding && self.left > 0)
+            || (self.padding && self.left > 0)
         {
             out.fill(0);
             self.left -= 1;
@@ -295,6 +313,8 @@ struct BrokenEncoder<const FLAW: u8> {
     latched: Option<(EncodeError, u32)>,
     /// Page ends written so far.
     ends: usize,
+    /// Calls made since the job was finished.
+    after_done: u32,
 }
 
 impl<const FLAW: u8> BrokenEncoder<FLAW> {
@@ -340,6 +360,16 @@ impl<const FLAW: u8> JobEncoder for BrokenEncoder<FLAW> {
                 boundary: Boundary::Command,
             });
         }
+        if FLAW == WRITES_ON_THE_FOURTH_CALL_AFTER_DONE && self.done {
+            self.after_done += 1;
+            if self.after_done == 4 {
+                out[0] = 0;
+                return Ok(Emit::Bytes {
+                    len: 1,
+                    boundary: Boundary::Command,
+                });
+            }
+        }
         if let Some(error) = self.owed.take() {
             return Err(error);
         }
@@ -381,7 +411,21 @@ impl<const FLAW: u8> JobEncoder for BrokenEncoder<FLAW> {
         {
             self.restart(*job.tag());
         }
+        if let Some((row, height)) = self.seen.row_failed.take() {
+            if (FLAW == RESTARTS_AFTER_A_FIRST_ROW_ERROR && row == 0)
+                || (FLAW == RESTARTS_AFTER_A_MIDDLE_ROW_ERROR && row == height / 2)
+                || (FLAW == RESTARTS_AFTER_A_LAST_ROW_ERROR && row == height - 1)
+            {
+                self.restart(*job.tag());
+            }
+        }
+        if FLAW == RESTARTS_AFTER_AN_OPEN_FAILURE && self.seen.open_errored.replace(false) {
+            self.restart(*job.tag());
+        }
         if let Err(error) = got {
+            if FLAW == RESTARTS_IN_THE_FIRST_COPY && self.ends < self.specs.len() {
+                self.restart(*job.tag());
+            }
             if FLAW == STICKS_FOR_FOUR_CALLS {
                 self.latched = Some((error, 0));
             }
@@ -616,6 +660,7 @@ impl<const FLAW: u8> StreamDialect for Broken<FLAW> {
             done: false,
             latched: None,
             ends: 0,
+            after_done: 0,
         })
     }
     fn expectations(
@@ -677,6 +722,8 @@ fn every_broken_dialect_is_rejected_by_its_check() {
         (rejected::<ENDS_THE_PAGE_THEN_FAILS>(), Check::Source),
         (rejected::<FINISHES_THE_JOB_THEN_FAILS>(), Check::Source),
         (rejected::<CHANGES_ITS_ERROR>(), Check::DiP6),
+        (rejected::<RESTARTS_AFTER_AN_OPEN_FAILURE>(), Check::DiP6),
+        (rejected::<RESTARTS_IN_THE_FIRST_COPY>(), Check::DiP6),
         // Not wrong, but then no fault can come after a byte: refused.
         (rejected::<READS_THE_WHOLE_JOB_FIRST>(), Check::Fixture),
         (rejected::<STICKS_FOR_FOUR_CALLS>(), Check::DiP6),
@@ -684,6 +731,15 @@ fn every_broken_dialect_is_rejected_by_its_check() {
         (rejected::<PADS_A_LOST_LAST_ROW>(), Check::DiP7),
         (rejected::<PADS_AN_EMPTY_PAGE>(), Check::DiP7),
         (rejected::<NEEDS_NO_BUSY_REPORT>(), Check::Completion),
+        // One for each row the kit fails at, so none can be left out.
+        (rejected::<RESTARTS_AFTER_A_FIRST_ROW_ERROR>(), Check::DiP6),
+        (rejected::<RESTARTS_AFTER_A_MIDDLE_ROW_ERROR>(), Check::DiP6),
+        (rejected::<RESTARTS_AFTER_A_LAST_ROW_ERROR>(), Check::DiP6),
+        (rejected::<PADS_A_PAGE_CUT_AT_THE_MIDDLE>(), Check::DiP7),
+        (
+            rejected::<WRITES_ON_THE_FOURTH_CALL_AFTER_DONE>(),
+            Check::DiP6,
+        ),
     ];
     for (i, (got, want)) in got.into_iter().enumerate() {
         assert_eq!(got, want, "control {i}");
