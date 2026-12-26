@@ -298,6 +298,136 @@ const WRITE_BYTES_IL: &str = r#"  .method private static void __iir_write_bytes(
   }
 "#;
 
+/// The LANG83 A3 synthetic helpers and the stdin state they cache.
+const HOST_READ_METHOD: &str = "__iir_host_read_byte";
+const HOST_WRITE_METHOD: &str = "__iir_host_write_byte";
+const STDIN_FIELD: &str = "__iir_stdin";
+const HOST_ENDED_FIELD: &str = "__iir_host_ended";
+
+/// `System.Console.Error.WriteLine("host: <code>"); Environment.Exit(1)` — the
+/// typed failure of a compiled artifact, as the body of a `catch` handler.
+fn host_failure_il(code: &str) -> String {
+    format!(
+        "      pop
+      call class [System.Runtime]System.IO.TextWriter [System.Console]System.Console::get_Error()
+      ldstr \"host: {code}\"
+      callvirt instance void [System.Runtime]System.IO.TextWriter::WriteLine(string)
+      ldc.i4 1
+      call void [System.Runtime]System.Environment::Exit(int32)
+"
+    )
+}
+
+/// `int32 __iir_host_read_byte(int32 end)`: one raw stdin byte, or `end` once
+/// input has ended (sticky).
+///
+/// ```text
+///   Console.Out.Flush(); Console.Error.Flush();    // before we can block
+///   if (!__iir_host_ended) {
+///     b = Console.OpenStandardInput().ReadByte();   // bytes, never decoded
+///     if (b >= 0) return b;
+///     __iir_host_ended = true;
+///   }
+///   return end;
+/// ```
+fn host_read_il(asm: &str) -> String {
+    let flush = |name: &str| {
+        format!(
+            "      call class [System.Runtime]System.IO.TextWriter [System.Console]System.Console::get_{name}()
+      callvirt instance void [System.Runtime]System.IO.TextWriter::Flush()
+"
+        )
+    };
+    let stream = "class [System.Runtime]System.IO.Stream";
+    format!(
+        "  .method private static int32 {HOST_READ_METHOD}(int32 end) cil managed {{
+    .maxstack 8
+    .locals init (int32 b)
+    .try {{
+{out}      leave IIR_HR_FLUSHED
+    }}
+    catch [System.Runtime]System.Exception {{
+{write_failed}      leave IIR_HR_FLUSHED
+    }}
+  IIR_HR_FLUSHED:
+    .try {{
+{err}      leave IIR_HR_ERR_DONE
+    }}
+    catch [System.Runtime]System.Exception {{
+      pop
+      leave IIR_HR_ERR_DONE
+    }}
+  IIR_HR_ERR_DONE:
+    ldsfld bool {asm}Program::{HOST_ENDED_FIELD}
+    brtrue IIR_HR_END
+    .try {{
+      ldsfld {stream} {asm}Program::{STDIN_FIELD}
+      brtrue IIR_HR_OPEN
+      call {stream} [System.Console]System.Console::OpenStandardInput()
+      stsfld {stream} {asm}Program::{STDIN_FIELD}
+  IIR_HR_OPEN:
+      ldsfld {stream} {asm}Program::{STDIN_FIELD}
+      callvirt instance int32 [System.Runtime]System.IO.Stream::ReadByte()
+      stloc b
+      leave IIR_HR_READ
+    }}
+    catch [System.Runtime]System.Exception {{
+{read_failed}      leave IIR_HR_END
+    }}
+  IIR_HR_READ:
+    ldloc b
+    ldc.i4 0
+    blt IIR_HR_EOF
+    ldloc b
+    ret
+  IIR_HR_EOF:
+    ldc.i4 1
+    stsfld bool {asm}Program::{HOST_ENDED_FIELD}
+  IIR_HR_END:
+    ldarg 0
+    ret
+  }}
+",
+        out = flush("Out"),
+        err = flush("Error"),
+        write_failed = host_failure_il("WriteFailed"),
+        read_failed = host_failure_il("ReadFailed"),
+    )
+}
+
+/// `void __iir_host_write_byte(int64 v)`: trap unless `v` is `0..=255`, else
+/// write it through [`WRITE_BYTES_IL`]'s stream, which flushes every write.
+///
+/// .NET's console streams ignore a closed pipe, so a write to one is not
+/// reported as a failure.
+fn host_write_il(asm: &str) -> Result<String, IIRClrError> {
+    let mut trap = String::new();
+    emit_lang83_trap(&mut trap, HOST_WRITE_METHOD, interpreter_ir::exception_kind::TRAP_OVERFLOW)?;
+    Ok(format!(
+        "  .method private static void {HOST_WRITE_METHOD}(int64 v) cil managed {{
+    .maxstack 8
+    ldarg 0
+    ldc.i8 255
+    bgt.un IIR_HW_RANGE
+    .try {{
+      ldarg 0
+      conv.u2
+      call string [System.Runtime]System.Char::ToString(char)
+      call void {asm}Program::{WRITE_BYTES_METHOD}(string)
+      leave IIR_HW_DONE
+    }}
+    catch [System.Runtime]System.Exception {{
+{failed}      leave IIR_HW_DONE
+    }}
+  IIR_HW_DONE:
+    ret
+  IIR_HW_RANGE:
+{trap}  }}
+",
+        failed = host_failure_il("WriteFailed"),
+    ))
+}
+
 /// `true` if any instruction is `call_builtin <name>`.
 fn module_uses_builtin(module: &IIRModule, name: &str) -> bool {
     module
@@ -1059,9 +1189,17 @@ pub fn emit_il(module: &IIRModule, config: &IIRClrConfig) -> Result<String, IIRC
     }
 
     // LANG83 PR5b: the byte writer's cached stdout stream, when used.
-    let writes_bytes = module_uses_op(module, "print_str") || module_uses_builtin(module, "putchar");
+    let writes_bytes = module_uses_op(module, "print_str")
+        || module_uses_op(module, "host_write_byte")
+        || module_uses_builtin(module, "putchar");
     if writes_bytes {
         let _ = writeln!(il, "  .field private static class [System.Runtime]System.IO.Stream {STDOUT_FIELD}");
+    }
+
+    let reads_bytes = module_uses_op(module, "host_read_byte");
+    if reads_bytes {
+        let _ = writeln!(il, "  .field private static class [System.Runtime]System.IO.Stream {STDIN_FIELD}");
+        let _ = writeln!(il, "  .field private static bool {HOST_ENDED_FIELD}");
     }
 
     // Every IIR function becomes a static method. Order is irrelevant — `ilasm`
@@ -1080,6 +1218,24 @@ pub fn emit_il(module: &IIRModule, config: &IIRClrConfig) -> Result<String, IIRC
             });
         }
         il.push_str(&WRITE_BYTES_IL.replace("{ASM}", asm));
+    }
+
+    // LANG83 A3: the host byte helpers.
+    for (op, name) in [("host_read_byte", HOST_READ_METHOD), ("host_write_byte", HOST_WRITE_METHOD)] {
+        if !module_uses_op(module, op) {
+            continue;
+        }
+        if let Some(f) = module.functions.iter().find(|f| f.name == name) {
+            return Err(IIRClrError::InvalidOperand {
+                function: f.name.clone(),
+                detail: format!("a module function may not take the synthetic method name {name}"),
+            });
+        }
+        if name == HOST_READ_METHOD {
+            il.push_str(&host_read_il(asm));
+        } else {
+            il.push_str(&host_write_il(asm)?);
+        }
     }
 
     // LANG83 PR7b: the two digit queries, each once and only when used,
@@ -1339,6 +1495,47 @@ fn emit_method(
             //
             // Uncaught, CoreCLR prints `Unhandled exception. System.Exception:
             // <kind>` on stderr and exits non-zero — after the flush.
+            // ── LANG83 A3: the host byte ops ────────────────────────────────
+            "host_read_byte" => {
+                let end = interpreter_ir::host_ops::read_byte_end_value(instr).map_err(|fault| {
+                    IIRClrError::InvalidOperand {
+                        function: f.name.clone(),
+                        detail: format!("host_read_byte {fault}"),
+                    }
+                })?;
+                let dest = instr.dest.as_deref().ok_or_else(|| IIRClrError::InvalidOperand {
+                    function: f.name.clone(),
+                    detail: "host_read_byte requires a dest".to_string(),
+                })?;
+                let _ = writeln!(il, "    ldc.i4 {end}");
+                let _ = writeln!(il, "    call int32 {asm}Program::{HOST_READ_METHOD}(int32)");
+                store_var_from(il, &regs, dest, "int32")?;
+            }
+            "host_write_byte" => {
+                let operand = interpreter_ir::host_ops::write_byte_operand(instr).map_err(|fault| {
+                    IIRClrError::InvalidOperand {
+                        function: f.name.clone(),
+                        detail: format!("host_write_byte {fault}"),
+                    }
+                })?;
+                match operand {
+                    Operand::Var(name) => load_var_as(il, &regs, name, "int64")?,
+                    Operand::Int(n) => {
+                        let _ = writeln!(il, "    ldc.i8 {n}");
+                    }
+                    Operand::Bool(b) => {
+                        let _ = writeln!(il, "    ldc.i8 {}", i64::from(*b));
+                    }
+                    other => {
+                        return Err(IIRClrError::InvalidOperand {
+                            function: f.name.clone(),
+                            detail: format!("host_write_byte takes an integer, got {other:?}"),
+                        })
+                    }
+                }
+                let _ = writeln!(il, "    call void {asm}Program::{HOST_WRITE_METHOD}(int64)");
+            }
+
             "trap" => {
                 let kind = match instr.srcs.as_slice() {
                     [Operand::Str(k)] if interpreter_ir::exception_kind::is_trap_kind(k) => k,
