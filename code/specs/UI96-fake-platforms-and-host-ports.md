@@ -563,6 +563,18 @@ Each node carries:
 The tree lives in one new crate, `mosaic-semantics`, with a mirror per
 language as for the host ports (§7).
 
+**As built in brick 6.** Where the table left a choice, the crate takes the
+narrowest reading:
+
+| Point | Choice |
+|---|---|
+| The kernel roster | UI92 B0 does not exist yet, so the roster starts in `mosaic-semantics` with `HostButton` |
+| Names | refuse emptiness, invisible-only text, controls, line separators and bidirectional overrides; 1,024 bytes at most |
+| `labelled-by` | a name source only. The label must have a text name of its own, so a chain is one hop and cannot cycle |
+| Value provenance | text and numbers carry it; a toggle state does not. A number from the user or the network is withheld like text |
+| Changes | value and states change in place. Anything else replaces the node: new generation, relations dropped, sensitivity kept |
+| Tree and window | an id means something only in the tree that issued it; keeping one tree per window is the caller's job |
+
 ### 5.2 Nothing is built without semantics
 
 The bar is the one UI94 sets for source text: a mistake of this kind does not
