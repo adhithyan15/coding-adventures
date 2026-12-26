@@ -408,3 +408,25 @@ fn x_a_layout_reading_a_name_nothing_declares() {
         );
     }
 }
+
+/// A member read, on a slot or a binding: nothing the gate admits has members.
+#[test]
+fn x_a_layout_reading_a_member_that_does_not_exist() {
+    for (old, new) in [
+        ("( bodies[i] )", "( bodies[i].lenght )"),
+        ("( bodies[i] )", "( bodies.typo )"),
+        ("( bodies[i] )", "( header.typo )"),
+    ] {
+        let mut files = common::accordion();
+        assert!(files.sources.mll.1.contains(old), "{old}");
+        files.sources.mll.1 = files.sources.mll.1.replacen(old, new, 1);
+        let found = mosaic_warrant_gate::check_component(&files);
+        assert!(
+            found
+                .iter()
+                .any(|d| d.code == mosaic_warrant_gate::Code::C101 && d.message.contains("member")),
+            "{new}: {}",
+            common::report(&found)
+        );
+    }
+}

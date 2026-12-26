@@ -166,20 +166,29 @@ fn check_references(path: &str, text: &str, declared: &Declared) -> Result<(), V
     }
 }
 
-/// Splits an expression into `(text, is a plain name)` pairs.
-type Lex<'a> = dyn Fn(&str) -> Option<Vec<(String, bool)>> + 'a;
+/// One token of an expression, as the layout compiler's lexer sees it.
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Name,
+    Dot,
+    Other,
+}
+
+type Lex<'a> = dyn Fn(&str) -> Option<Vec<(String, Kind)>> + 'a;
 
 /// The names an expression reads that nothing binds.
 ///
 /// The layout compiler checks a bare `prop: name`, but not the names inside
 /// an expression such as `( bodies[i] )` or `when: i == selectedIndex`, so a
 /// typo there would compile. A name must be a slot (in either spelling) or be
-/// bound by an enclosing `For`; a name after a `.` is a field, not checked.
+/// bound by an enclosing `For`. No slot shape the gate admits has members, so
+/// any `.` reading one is refused: there is nothing `.length` could name.
 fn unbound_in_expressions(
     node: &LayoutNode,
     slots: &[&str],
     bound: &mut Vec<String>,
     out: &mut BTreeSet<String>,
+    members: &mut BTreeSet<String>,
     lex: &Lex<'_>,
 ) {
     let is_slot = |word: &str| {
@@ -201,19 +210,21 @@ fn unbound_in_expressions(
             continue;
         };
         let mut after_dot = false;
-        for (word, is_name) in &tokens {
+        for (word, kind) in &tokens {
             let word = word.as_str();
             // Operators share the plain token type, hence the first letter.
-            if *is_name
-                && word.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
-                && !after_dot
+            let is_name = *kind == Kind::Name
+                && word.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_');
+            if after_dot {
+                members.insert(word.to_string());
+            } else if is_name
                 && !matches!(word, "true" | "false")
                 && !is_slot(word)
                 && !bound.iter().any(|b| b == word)
             {
                 out.insert(word.to_string());
             }
-            after_dot = word == ".";
+            after_dot = *kind == Kind::Dot;
         }
     }
     let depth = bound.len();
@@ -227,7 +238,7 @@ fn unbound_in_expressions(
         }
     }
     for child in &node.children {
-        unbound_in_expressions(child, slots, bound, out, lex);
+        unbound_in_expressions(child, slots, bound, out, members, lex);
     }
     bound.truncate(depth);
 }
@@ -331,36 +342,48 @@ pub fn extract(sources: &Sources) -> Result<Declared, Vec<Diagnostic>> {
     check_references(mll_path, mll_text, &out)?;
     let mut unbound = BTreeSet::new();
     let slots: Vec<&str> = out.slots.iter().map(|(n, _)| n.as_str()).collect();
-    // What kind of token a plain name is, asked of the lexer itself (once:
+    // What a plain name and a dot lex as, asked of the lexer itself (once:
     // building a lexer is the costly part).
-    let name_kind = moslayout_compiler::tokenize("a")
-        .ok()
-        .and_then(|t| t.first().map(|t| (t.type_, t.type_name.clone())));
-    let lex = |text: &str| -> Option<Vec<(String, bool)>> {
+    let probe = moslayout_compiler::tokenize("a.b")
+        .map_err(|e| fail(mll_path, e.message))?
+        .into_iter()
+        .map(|t| (t.type_, t.type_name))
+        .collect::<Vec<_>>();
+    let lex = |text: &str| -> Option<Vec<(String, Kind)>> {
         let tokens = moslayout_compiler::tokenize(text).ok()?;
         Some(
             tokens
                 .into_iter()
                 .map(|t| {
-                    let name = name_kind
-                        .as_ref()
-                        .is_some_and(|(k, n)| *k == t.type_ && *n == t.type_name);
-                    (t.value, name)
+                    let is = |i: usize| {
+                        probe
+                            .get(i)
+                            .is_some_and(|(k, n)| *k == t.type_ && *n == t.type_name)
+                    };
+                    let kind = if is(1) && t.value == "." {
+                        Kind::Dot
+                    } else if is(0) {
+                        Kind::Name
+                    } else {
+                        Kind::Other
+                    };
+                    (t.value, kind)
                 })
                 .collect(),
         )
     };
+    let mut members = BTreeSet::new();
     unbound_in_expressions(
         &layout.def.root,
         &slots,
         &mut Vec::new(),
         &mut unbound,
+        &mut members,
         &lex,
     );
-    if !unbound.is_empty() {
-        return Err(unbound
+    if !unbound.is_empty() || !members.is_empty() {
+        let mut problems: Vec<Diagnostic> = unbound
             .iter()
-            .take(20)
             .map(|name| {
                 Diagnostic::file(
                     Code::C101,
@@ -371,7 +394,15 @@ pub fn extract(sources: &Sources) -> Result<Declared, Vec<Diagnostic>> {
                     ),
                 )
             })
-            .collect());
+            .collect();
+        problems.extend(members.iter().map(|name| {
+            Diagnostic::file(
+                Code::C101,
+                mll_path,
+                &format!("an expression reads a member `.{name}`; no slot or binding has members"),
+            )
+        }));
+        return Err(problems);
     }
     out.rosters.insert("mosaic.tag".to_string(), tags);
     out.rosters.insert("mosaic.part".to_string(), parts.clone());

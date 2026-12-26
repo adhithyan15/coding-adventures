@@ -13,7 +13,7 @@
 //!
 //! - **The slice** (every `cargo test`, so every build): every contract
 //!   occurrence, and in the sources the first occurrence of each kind (file,
-//!   name, character before and after), with three edits each: a substitution,
+//!   name, character before and after), with four edits each: `.x` put after the name, a substitution,
 //!   a `.` put inside (the `lab.el` shape), and in turn a deletion, an
 //!   insertion or a swap of neighbours. Where in the name the edit lands moves
 //!   by one from place to place, so positions are sampled and nothing is
@@ -73,11 +73,13 @@ fn edits(name: &str) -> BTreeSet<String> {
 type Pick = fn(&str, usize) -> BTreeSet<String>;
 
 fn exhaustive(name: &str, _n: usize) -> BTreeSet<String> {
-    edits(name)
+    let mut out = edits(name);
+    out.insert(format!("{name}.x"));
+    out
 }
 
-/// The three edits of the slice, at a position that moves with `n`: always a
-/// substitution and a `.` put inside, and in turn a deletion, an insertion or
+/// The four edits of the slice, at a position that moves with `n`: always a
+/// substitution, a `.` put inside and `.x` put after, and in turn a deletion, an insertion or
 /// a swap of two neighbours.
 fn sliced(name: &str, n: usize) -> BTreeSet<String> {
     let chars: Vec<char> = name.chars().collect();
@@ -103,6 +105,9 @@ fn sliced(name: &str, n: usize) -> BTreeSet<String> {
     let mut out = BTreeSet::from([
         with(&|v| v[at] = other),
         with(&|v| v.insert(at.max(1), '.')),
+        // A member read off the name. No pilot writes a member, so there is
+        // no existing one to misspell.
+        format!("{name}.x"),
         in_turn,
     ]);
     out.remove(name);
