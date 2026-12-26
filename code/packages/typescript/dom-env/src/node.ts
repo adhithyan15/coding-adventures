@@ -113,6 +113,8 @@ export class Node extends EventTarget {
   #bytes = 0;
   /** Listeners registered in the subtree rooted here. */
   #listening = 0;
+  /** Those of them that have a signal. */
+  #signalled = 0;
   /** What {@link remembered} last found among the children. */
   #remembered: Node | null | undefined;
   /** The child last read by index, and that index. */
@@ -138,7 +140,7 @@ export class Node extends EventTarget {
     parentOf = (node) => node.#parent;
     rootOf = (node) => Node.#rootOf(node);
     work = (node, amount) => node.#realm.work(amount);
-    tallyListeners = (target, delta) => {
+    tallyListeners = (target, delta, signalled) => {
       const node = target as Node;
       const { maxListeners } = node.#budget;
       if (delta > 0) {
@@ -146,7 +148,10 @@ export class Node extends EventTarget {
         if (root.#listening >= maxListeners) Node.#sweepTree(root);
         if (root.#listening >= maxListeners) throw new DomBudgetError("maxListeners", maxListeners);
       }
-      for (let at: Node | null = node; at !== null; at = at.#parent) at.#listening += delta;
+      for (let at: Node | null = node; at !== null; at = at.#parent) {
+        at.#listening += delta;
+        if (signalled) at.#signalled += delta;
+      }
     };
     remembered = (node, find) => {
       if (node.#remembered === undefined) node.#remembered = find(node);
@@ -280,16 +285,18 @@ export class Node extends EventTarget {
 
   /**
    * Give back the places of a tree's aborted listeners. Only a tree that would
-   * otherwise be refused is walked, and subtrees with none are skipped.
+   * otherwise be refused is walked, and subtrees with no signal are skipped.
+   * The nodes are counted here, the listeners asked by {@link sweep}.
    */
   static #sweepTree(root: Node): void {
+    if (root.#signalled === 0) return;
     let visited = 0;
     const pending: Node[] = [root];
     for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
       visited++;
       sweep(node);
       for (let child = node.#first; child !== null; child = child.#next) {
-        if (child.#listening > 0) pending.push(child);
+        if (child.#signalled > 0) pending.push(child);
       }
     }
     root.#realm.work(visited);
@@ -445,7 +452,7 @@ export class Node extends EventTarget {
     if (before === null) this.#last = child;
     else before.#previous = child;
     this.#shiftCursorForInsert(previous, before);
-    this.#changed(1, child.#size, child.#bytes, child.#listening);
+    this.#changed(1, child.#size, child.#bytes, child.#listening, child.#signalled);
   }
 
   /** A child was linked in between `previous` and `before`. */
@@ -480,7 +487,7 @@ export class Node extends EventTarget {
     if (child.#next === null) this.#last = child.#previous;
     else child.#next.#previous = child.#previous;
     child.#parent = child.#previous = child.#next = null;
-    this.#changed(-1, -child.#size, -child.#bytes, -child.#listening);
+    this.#changed(-1, -child.#size, -child.#bytes, -child.#listening, -child.#signalled);
   }
 
   /**
@@ -496,7 +503,7 @@ export class Node extends EventTarget {
     }
   }
 
-  #changed(children: number, nodes: number, bytes: number, listeners: number): void {
+  #changed(children: number, nodes: number, bytes: number, listeners: number, signalled: number): void {
     this.#count += children;
     this.#remembered = undefined;
     this.#walked = 0;
@@ -506,6 +513,7 @@ export class Node extends EventTarget {
       node.#size += nodes;
       node.#bytes += bytes;
       node.#listening += listeners;
+      node.#signalled += signalled;
     }
   }
 

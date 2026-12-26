@@ -783,17 +783,21 @@ Building events changed or settled this spec as follows.
   a form and a disabled fieldset (CWE-400, CWE-407). A fieldset's first
   `legend` is remembered until its children change. Work outside a task is one
   operation and is not counted.
-- A focus change takes room for all of its events before it moves anything, so
-  a budget refuses it whole. Work a change already under way still has to do is
+- A focus change takes room for all of its events before it moves anything, and
+  a checkbox or radio click takes room for `input` and `change` before it
+  toggles, so a budget refuses either one whole. Work a change already under way still has to do is
   counted but not refused. Only the injected meter can stop one part way.
 - An aborted listener keeps its place until its type is added to or
   dispatched, or until its target or tree would otherwise be full, when the
   aborted ones are swept first. Nothing can be changed while a signal's
-  `aborted` is read.
+  `aborted` is read. A tree or target with no signalled listener is not swept;
+  one with some is asked in full on each refused add, because dom-env does not
+  subscribe to signals. The nodes and listeners asked count as work.
 - `reportError` is called with no `this`. If it throws, every listener and
   default action is still delivered, and its first error is thrown when the
-  outermost task has finished. A dispatch that fails on its own account throws
-  its own error instead.
+  outermost task has finished. A task that fails on its own account throws its
+  own error, with the reporter's first one as its `cause`, unless that error
+  already has a cause or cannot take one.
 
 **Not recognised.** An event that was never dispatched, and the injected
 `window` of another environment, cannot be told apart from one's own.

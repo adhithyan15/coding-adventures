@@ -26,6 +26,11 @@
  * when its type is next added to or dispatched, or when its target or tree
  * would otherwise be full. The window is in no tree and counts its own.
  *
+ * Only a listener with a signal can be aborted, so those are counted too, and
+ * where there are none there is no sweep. Where there are some, every one has
+ * to be asked: nothing tells dom-env that a signal fired, because it never
+ * subscribes to the caller's object.
+ *
  * A signal is the caller's object. Nothing can be changed while its `aborted`
  * is being read.
  */
@@ -93,9 +98,10 @@ function readOptions(options: unknown): Pick<Listener, "capture" | "once" | "pas
 
 /**
  * How a target in a tree counts a listener in or out. It throws, before
- * anything changes, if the tree has no room.
+ * anything changes, if the tree has no room. `signalled` marks a listener that
+ * has a signal, which the tree counts apart.
  */
-export type Tally = (target: EventTarget, delta: 1 | -1) => void;
+export type Tally = (target: EventTarget, delta: 1 | -1, signalled: boolean) => void;
 
 /** Read a new signal's `aborted`, once, and check that it is one. */
 function abortedNow(realm: Realm, signal: unknown): boolean {
@@ -131,6 +137,8 @@ export class EventTarget {
   #listeners: Map<string, Listener[]> | null = null;
   #handlers: Map<string, Listener> | null = null;
   #count = 0;
+  /** How many of them have a signal. */
+  #signalled = 0;
 
   static {
     realmIfTarget = (value) =>
@@ -173,11 +181,15 @@ export class EventTarget {
     };
 
     sweep = (target) => {
-      for (const [type, list] of target.#listeners ?? []) {
+      if (target.#signalled === 0) return;
+      let checked = 0;
+      for (const [type, list] of target.#listeners!) {
         for (const listener of [...list]) {
+          checked++;
           if (isAborted(target.#realm, listener)) target.#drop(type, listener);
         }
       }
+      target.#realm.work(checked);
     };
 
     handlerOf = (target, type) => target.#handlers?.get(type)?.callback ?? null;
@@ -262,7 +274,7 @@ export class EventTarget {
     if (this.#count >= maxListenersPerTarget) {
       throw new DomBudgetError("maxListenersPerTarget", maxListenersPerTarget);
     }
-    if (this.#tally !== null) this.#tally(this, 1);
+    if (this.#tally !== null) this.#tally(this, 1, listener.signal !== null);
     else {
       if (this.#count >= maxListeners) sweep(this);
       if (this.#count >= maxListeners) throw new DomBudgetError("maxListeners", maxListeners);
@@ -272,6 +284,7 @@ export class EventTarget {
     if (list === undefined) this.#listeners.set(type, [listener]);
     else list.push(listener);
     this.#count++;
+    if (listener.signal !== null) this.#signalled++;
   }
 
   /** `listener` is in the list for `type`: every caller has just found it there. */
@@ -281,7 +294,8 @@ export class EventTarget {
     if (list.length === 0) this.#listeners!.delete(type);
     listener.removed = true;
     this.#count--;
-    this.#tally?.(this, -1);
+    if (listener.signal !== null) this.#signalled--;
+    this.#tally?.(this, -1, listener.signal !== null);
   }
 }
 

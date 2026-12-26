@@ -17,6 +17,9 @@
  * `href`, `action` or `formaction`. A key event has no default action, because
  * a synthetic one has none in a browser either.
  *
+ * Room for `input` and `change` is taken before the box is toggled, so a
+ * budget refuses the click whole: never a box that changed and told no one.
+ *
  * Every test here reads private state, never a public getter, which an
  * instance could shadow (CWE-693).
  */
@@ -117,12 +120,13 @@ export function setChecked(realm: Realm, input: Element, checked: boolean): void
 }
 
 /** Dispatch one of dom-env's own events. */
-function fire(realm: Realm, target: EventTarget, event: Event): boolean {
-  return realm.behaviour.dispatch(realm, target, event);
+function fire(realm: Realm, target: EventTarget, event: Event, reserved = false): boolean {
+  return realm.behaviour.dispatch(realm, target, event, reserved);
 }
 
 function toggle(realm: Realm, input: Element, radio: boolean): Activation {
   let saved: [Element, boolean | null][] = [];
+  realm.take(2); // `input` and `change`
   return {
     before() {
       const group = radio ? radioGroup(realm, input) : [];
@@ -135,8 +139,8 @@ function toggle(realm: Realm, input: Element, radio: boolean): Activation {
     },
     activate() {
       if (rootOf(input).nodeType !== 9) return;
-      fire(realm, input, new Event("input", { bubbles: true, composed: true }));
-      fire(realm, input, new Event("change", { bubbles: true }));
+      fire(realm, input, new Event("input", { bubbles: true, composed: true }), true);
+      fire(realm, input, new Event("change", { bubbles: true }), true);
     },
   };
 }

@@ -70,7 +70,8 @@ resetDocument(document); // between tests in one file
 ```
 
 `reportError` is told what a listener threw; if it throws itself, delivery
-finishes first and then its first error is thrown. Leave it out and the error is
+finishes first and then its first error is thrown, or, if the task fails on its
+own account, attached to that error as its `cause`. Leave it out and the error is
 rethrown as an unhandled rejection, which fails a `node:test` file. A string
 is never a listener or a handler, an `on…` attribute is never compiled, and no
 default action navigates or fetches.

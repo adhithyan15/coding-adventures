@@ -171,13 +171,58 @@ describe("CWE-400: a listener that dispatches twice", () => {
   });
 
   it("counts default actions in the task that caused them", () => {
-    const made = reporting({ maxDispatchesPerTask: 2 });
+    const made = reporting({ maxDispatchesPerTask: 1 });
+    const body = made.document.body!;
+    const label = body.appendChild(made.document.createElement("label"));
+    label.appendChild(made.document.createElement("button")).setAttribute("type", "button");
+    // The label's click fits; the click it sends to its control is the second.
+    expect(() => label.dispatchEvent(new made.MouseEvent("click"))).toThrow("maxDispatchesPerTask");
+    expect(body.dispatchEvent(new made.Event("go"))).toBe(true);
+  });
+
+  /** A checkbox click: its own dispatch, then `input` and `change`. */
+  function tick(budget: { maxDispatchesPerTask?: number; maxWorkPerTask?: number }, type = "checkbox") {
+    const made = reporting(budget);
+    const box = made.document.body!.appendChild(made.document.createElement("input")) as HTMLInputElement;
+    box.setAttribute("type", type);
+    const heard: string[] = [];
+    for (const name of ["click", "input", "change"]) box.addEventListener(name, () => heard.push(name));
+    let error = "";
+    try {
+      box.dispatchEvent(new made.MouseEvent("click"));
+    } catch (thrown) {
+      error = (thrown as DomBudgetError).limit;
+    }
+    return { checked: box.checked, heard: heard.join(), error };
+  }
+
+  it("toggles with both its events or not at all", () => {
+    for (const type of ["checkbox", "radio"]) {
+      expect(tick({ maxDispatchesPerTask: 2 }, type)).toEqual({
+        checked: false,
+        heard: "",
+        error: "maxDispatchesPerTask",
+      });
+    }
+  });
+
+  it("negative control: with room for three, it completes", () => {
+    const done = { checked: true, heard: "click,input,change", error: "" };
+    expect(tick({ maxDispatchesPerTask: 3 })).toEqual(done);
+  });
+
+  it("keeps the room it took when work runs out, or listeners take the rest", () => {
+    // The click costs 11: path 5, the walk for a fieldset 3, its listener 3.
+    // Everything `input` and `change` do is past the cap.
+    expect(tick({ maxWorkPerTask: 11 })).toEqual({ checked: true, heard: "click,input,change", error: "" });
+    const made = reporting({ maxDispatchesPerTask: 3 });
     const box = made.document.body!.appendChild(made.document.createElement("input")) as HTMLInputElement;
     box.setAttribute("type", "checkbox");
-    // click and input fit; change is the third.
-    expect(() => box.dispatchEvent(new made.MouseEvent("click"))).toThrow("maxDispatchesPerTask");
-    expect(box.checked).toBe(true);
-    expect(box.dispatchEvent(new made.Event("go"))).toBe(true);
+    let changes = 0;
+    box.addEventListener("click", () => box.dispatchEvent(new made.Event("greedy")));
+    box.addEventListener("change", () => changes++);
+    box.dispatchEvent(new made.MouseEvent("click"));
+    expect([box.checked, changes, names(made.errors)]).toEqual([true, 1, ["maxDispatchesPerTask"]]);
   });
 
   it("refuses a focus change before it moves anything", () => {
@@ -401,6 +446,96 @@ describe("CWE-770: aborted listeners give their places back (LOW-2)", () => {
     expect(() => document.body!.appendChild(moved)).toThrow("maxListeners");
     signal.aborted = true;
     expect(() => document.body!.appendChild(moved)).not.toThrow();
+  });
+});
+
+describe("the reporter's error when the task fails too", () => {
+  /** One listener's error is mis-reported, then `fail` ends the dispatch. */
+  function failing(fail: () => never): unknown {
+    let stop = false;
+    let reports = 0;
+    const made = createDomEnvironment({
+      window: {},
+      meter: { step: () => (stop ? fail() : undefined) },
+      reportError: () => {
+        throw new Error(`report ${++reports}`);
+      },
+    });
+    const body = made.document.body!;
+    const broken = (): void => {
+      throw new Error("listener");
+    };
+    body.addEventListener("go", broken);
+    body.addEventListener("go", () => broken());
+    made.document.addEventListener("go", () => (stop = true));
+    body.addEventListener("go", () => {}, { once: true });
+    made.addEventListener("go", () => {});
+    try {
+      body.dispatchEvent(new made.Event("go", { bubbles: true }));
+    } catch (error) {
+      return error;
+    }
+    return "nothing thrown";
+  }
+  const message = (error: unknown): unknown => ((error as Error).cause as Error | undefined)?.message;
+
+  it("is the cause of the task's error, the first one if several", () => {
+    const own = new Error("out of fuel");
+    const thrown = failing(() => {
+      throw own;
+    });
+    expect([thrown === own, message(thrown)]).toEqual([true, "report 1"]);
+  });
+
+  it("leaves alone a cause already there, and what cannot take one", () => {
+    const caused = new Error("x", { cause: new Error("earlier") });
+    expect(
+      message(
+        failing(() => {
+          throw caused;
+        }),
+      ),
+    ).toBe("earlier");
+    for (const value of [Object.freeze(new Error("frozen")), "a string", null]) {
+      const thrown = failing(() => {
+        throw value;
+      });
+      expect(thrown === value).toBe(true);
+    }
+  });
+});
+
+describe("CWE-400: a refused add does not keep sweeping", () => {
+  /** Fill a tree with `size` listeners, then count what two refused adds cost. */
+  function refusals(signalled: boolean): [number, number] {
+    let work = 0;
+    const size = 200;
+    const made = createDomEnvironment({
+      window: {},
+      budget: { maxListeners: size },
+      meter: { step: (amount) => (work += amount) },
+    });
+    const body = made.document.body!;
+    const signal = { aborted: false };
+    for (let i = 0; i < size; i++) {
+      const div = body.appendChild(made.document.createElement("div"));
+      div.addEventListener("a", () => {}, signalled ? { signal } : undefined);
+    }
+    return [0, 1].map(() => {
+      const before = work;
+      expect(() => body.addEventListener("b", () => {})).toThrow("maxListeners");
+      return work - before;
+    }) as [number, number];
+  }
+
+  it("costs nothing where no listener has a signal", () => {
+    expect(refusals(false)).toEqual([0, 0]);
+  });
+
+  it("counts every node visited and listener asked where signals are live", () => {
+    // The document, html, body and 200 divs, and 200 listeners, each time: an
+    // abort cannot be noticed without asking.
+    expect(refusals(true)).toEqual([403, 403]);
   });
 });
 

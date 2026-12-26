@@ -41,6 +41,16 @@ export interface Behaviour {
   reset(realm: Realm, form: Element): void;
 }
 
+/**
+ * Keep `reporter`'s error with the one about to be thrown, as its `cause`. An
+ * error that already has one keeps it, and a thrown primitive cannot take one.
+ */
+function attachCause(error: unknown, reporter: unknown): void {
+  if (typeof error !== "object" || error === null) return;
+  if (!Object.isExtensible(error) || Object.hasOwn(error, "cause")) return;
+  Object.defineProperty(error, "cause", { value: reporter, configurable: true, writable: true });
+}
+
 export class Realm {
   readonly budget: DomEnvBudget;
   readonly behaviour: Behaviour;
@@ -77,7 +87,8 @@ export class Realm {
   /**
    * Run `run` as part of the task under way, or as a new one. If `report`
    * threw during it, the first such error is thrown once the outermost entry
-   * has finished, so that no listener is skipped on its account.
+   * has finished, so that no listener is skipped on its account. If the task
+   * itself fails, its own error is thrown, with the reporter's as its `cause`.
    */
   task<T>(run: () => T): T {
     if (this.#running === 0) {
@@ -88,6 +99,9 @@ export class Realm {
     let result: T;
     try {
       result = run();
+    } catch (error) {
+      if (this.#running === 1 && this.#failure !== null) attachCause(error, this.#failure.error);
+      throw error;
     } finally {
       this.#running--;
     }
@@ -159,5 +173,6 @@ export class Realm {
   }
 }
 
+Object.freeze(attachCause);
 Object.freeze(Realm.prototype);
 Object.freeze(Realm);
