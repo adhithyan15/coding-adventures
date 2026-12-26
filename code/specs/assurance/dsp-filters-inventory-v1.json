@@ -2630,14 +2630,14 @@
         "path": "code/packages/typescript/test-bootstrap/tests/fuzz.test.ts",
         "historical_blob_oid": "63d4b83469ea5d75556078af37de0f05bf0223b2",
         "comparison_base_blob_oid": "63d4b83469ea5d75556078af37de0f05bf0223b2",
-        "reviewed_current_blob_oid": "1ae38bf583109c6cba312f037a5604e6db07f785",
-        "reason": "AF-04c1 bootstrap fuzz outcome and limit tests"
+        "reviewed_current_blob_oid": "315bb86ef7c539a022987baf119abc74a37da816",
+        "reason": "AF-04c1 bootstrap fuzz outcome and limit tests; read the fuzz-v1 corpus at module load so a missing fixture fails the run"
       },
       {
         "path": "code/scripts/validate_dsp_filter_assurance_inventory.py",
         "historical_blob_oid": null,
         "comparison_base_blob_oid": "d209f13418af5fb17b582b7c78989dc5416a84f9",
-        "reviewed_current_blob_oid": "ac5751f6631a21de72d7d8343dc3611e4545504a",
+        "reviewed_current_blob_oid": "450654044f21b6260d39f6f019ce8d4ef0465f13",
         "reason": "AF-04c1 committed-HEAD source-drift checker"
       }
     ]

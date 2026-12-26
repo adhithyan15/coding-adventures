@@ -231,7 +231,7 @@
         "target": {
           "type": "string",
           "minLength": 1,
-          "description": "The specific resource being accessed. Format depends on category: fs uses paths with globs, net uses host:port, proc uses command names, env uses variable names, thread uses worker roles, ui uses view or DOM subtree names; time, stdin, stdout and rand use '*'. Same format as Spec 13."
+          "description": "The specific resource being accessed. Format depends on category: fs uses paths with globs, net connect uses an exact host:port and net dns an exact host name, with no wildcards or IP literals (D18V V-A0), proc uses command names, env uses variable names, thread uses worker roles, ui uses view or DOM subtree names; time, stdin, stdout and rand use '*'. Same format as Spec 13, except that net is narrower."
         },
         "justification": {
           "type": "string",

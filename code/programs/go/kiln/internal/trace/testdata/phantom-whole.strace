@@ -1,0 +1,26 @@
+31164  execve("/usr/bin/kiln", ["kiln", "sandbox-exec"], 0x0 /* 1 vars */) = 0
+31164  unshare(CLONE_NEWUSER) = 0
+31164  clone(child_stack=NULL, flags=CLONE_NEWPID|SIGCHLD) = 31218
+31218  unshare(CLONE_NEWNS) = 0
+31218  mount("none", "/", NULL, MS_REC|MS_PRIVATE, NULL) = 0
+31218  pivot_root(".", ".") = 0
+31218  chdir("/start") = 0
+31218  prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) = 0
+31218  seccomp(SECCOMP_SET_MODE_FILTER, 0, 0x1) = 0
+31218  execve("/usr/bin/kiln", ["kiln", "sandbox-init"], 0x0 /* 1 vars */) = 0
+31218  clone(child_stack=0x7f0000001000, flags=CLONE_VM|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM, parent_tid=[2 /* 31219 in strace's PID NS */], tls=0x1) = 2 /* 31219 in strace's PID NS */
+31218  clone(child_stack=0x7f0000001000, flags=CLONE_VM|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM, parent_tid=[3 /* 31224 in strace's PID NS */], tls=0x1) = 3 /* 31224 in strace's PID NS */
+31218  clone(child_stack=0x7f0000001000, flags=CLONE_VM|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM, parent_tid=[4 /* 31227 in strace's PID NS */], tls=0x1) = 4 /* 31227 in strace's PID NS */
+31218  clone(child_stack=0x7f0000001000, flags=CLONE_VM|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM, parent_tid=[5 /* 31230 in strace's PID NS */], tls=0x1) = 5 /* 31230 in strace's PID NS */
+31218  clone(child_stack=0x7f0000001000, flags=CLONE_VM|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM, parent_tid=[6 /* 31234 in strace's PID NS */], tls=0x1) = 6 /* 31234 in strace's PID NS */
+31218  execve("/usr/bin/true", ["true"], 0x5d72da0f5c0 /* 6 vars */ <unfinished ...>
+31227  execve("/usr/bin/true", ["true"], 0x5d72da0f5c0 /* 6 vars */) = ?
+31234  +++ exited with 0 +++
+31227  +++ exited with 0 +++
+31224  +++ exited with 0 +++
+31230  +++ exited with 0 +++
+31219  +++ exited with 0 +++
+31218  <... execve resumed>)             = 0
+31218  +++ exited with 0 +++
+31164  wait4(31218, [{WIFEXITED(s) && WEXITSTATUS(s) == 0}], 0, NULL) = 31218
+31164  +++ exited with 0 +++
