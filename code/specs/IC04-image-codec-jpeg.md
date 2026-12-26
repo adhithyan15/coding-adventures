@@ -898,6 +898,20 @@ intact frame of that size costs: `max_pixels` is the bound. With the default
 cap the largest buffers are the RGBA output (64 MiB) and three 8-bit sample
 planes (just over 48 MiB).
 
+### Allocation failure and hardening
+
+Every buffer whose size comes from the input (the sample planes, the output,
+the upsampling rows, and the encoder's growing scan and file) is reserved with
+`try_reserve`, after the limit checks. A refusal is `AllocationFailed`; the
+process does not abort. The other allocations are bounded by constants.
+
+The decoder uses fixed-size canonical Huffman tables and a separable 8x8
+inverse DCT of its own (`src/idct.rs`), neither of which allocates per block.
+The encoder's forward transform is `dsp-dct`'s.
+
+The weakness classes that apply, and how each is closed, are declared in
+[`image-codec-jpeg.hardening.json`](image-codec-jpeg.hardening.json).
+
 ### Values taken from the file
 
 | Field | Accepted | Otherwise |
@@ -930,6 +944,7 @@ is for people and may change.
 | `InputTooLarge` | decoder: the file exceeds `max_input_bytes` |
 | `TooManyPixels` | decoder: the frame exceeds `max_pixels` |
 | `SizeOverflow` | decoder: a buffer size is not representable |
+| `AllocationFailed` | either direction: the allocator refused a buffer sized from the input |
 | `Truncated` | decoder: the file ends before its picture data, or in a table after it |
 | `Unsupported` | decoder: a valid JPEG feature outside this crate's scope: progressive, lossless, hierarchical or arithmetic frames, 12-bit samples, component counts other than 1 and 3 (CMYK), fractional sampling or more than 10 blocks an MCU, several scans |
 | `Malformed` | decoder: the bytes break the rules of T.81 |
@@ -1021,7 +1036,8 @@ code/packages/rust/image-codec-jpeg/
 ├── Cargo.toml   BUILD   README.md   CHANGELOG.d/
 ├── src/
 │   ├── lib.rs       (JpegCodec, encode_jpeg, decode_jpeg)
-│   ├── error.rs     (JpegError)
+│   ├── error.rs     (JpegError, fallible buffers)
+│   ├── idct.rs      (8x8 inverse DCT)
 │   ├── limits.rs    (DecodeLimits and the frame-size arithmetic)
 │   ├── color.rs     (BT.601 forward/inverse)
 │   ├── quantize.rs  (Annex K tables, quality scaling)
@@ -1040,7 +1056,7 @@ Warrant: `code/specs/image-codec-jpeg.warrant`.
 
 | Crate | Used for |
 |-------|---------|
-| `dsp-dct` | Forward DCT-II and inverse DCT-III |
+| `dsp-dct` | Forward DCT-II (the decoder has its own inverse) |
 | `pixel-container` | `PixelContainer` and the `ImageCodec` trait |
 
 No external (crates.io) libraries. No `unsafe`. No `std::io`; all I/O through

@@ -1,0 +1,46 @@
+{
+  "schema": "venture-hardening-v1",
+  "package": "rust/image-codec-jpeg",
+  "kinds": [
+    "decoder"
+  ],
+  "limits_type": "DecodeLimits",
+  "api_shape": "whole-buffer",
+  "aggregate_budget": "caller",
+  "cwe": [
+    {"id": 248, "status": "discharged", "control": "none", "control_reason": "the attack is every prefix and every byte value; there is no single guard to remove"},
+    {"id": 190, "status": "discharged", "control": "unguarded-twin"},
+    {"id": 197, "status": "discharged", "control": "unguarded-twin"},
+    {"id": 1335, "status": "discharged", "control": "unguarded-twin"},
+    {"id": 369, "status": "discharged", "control": "unguarded-twin"},
+    {"id": 129, "status": "discharged", "control": "reference-succeeds"},
+    {"id": 20, "status": "discharged", "control": "reference-succeeds"},
+    {"id": 400, "status": "discharged", "control": "limit-exceeded"},
+    {"id": 770, "status": "discharged", "control": "limit-exceeded"},
+    {"id": 789, "status": "discharged", "control": "limit-exceeded"},
+    {"id": 834, "status": "discharged", "control": "none", "control_reason": "the bound is the MCU count of a frame within the limit; removing it leaves no program to run"},
+    {"id": 674, "status": "discharged", "control": "none", "control_reason": "the decoder has no recursion to switch off; the test would abort on a 64 KiB stack if it had"},
+    {"id": 407, "status": "discharged", "control": "unguarded-twin"},
+    {"id": 252, "status": "discharged", "control": "reference-succeeds"},
+    {"id": 209, "status": "discharged", "control": "none", "control_reason": "the test asserts the marker is in the input; no guard exists whose removal would leak it"},
+    {"id": 1104, "status": "discharged", "control": "unguarded-twin"},
+    {"id": 250, "status": "excluded", "reason": "capabilities-empty"},
+    {"id": 416, "status": "excluded", "reason": "forbid-unsafe"},
+    {"id": 409, "status": "excluded", "reason": "reviewed: output size is fixed by the frame header and checked against max_pixels; no run expands past it"},
+    {"id": 130, "status": "discharged", "control": "reference-succeeds"},
+    {"id": 131, "status": "discharged", "control": "unguarded-twin"},
+    {"id": 1333, "status": "excluded", "reason": "no-dependency:regex"},
+    {"id": 436, "status": "discharged", "control": "reference-succeeds"},
+    {"id": 172, "status": "excluded", "reason": "reviewed: the decoder reads no text; APPn and COM segments are skipped without being decoded"},
+    {"id": 682, "status": "discharged", "control": "none", "control_reason": "every 16-bit step and 15-bit amplitude is legal; the property is that the samples stay defined"},
+    {"id": 776, "status": "excluded", "reason": "reviewed: parses no XML or other entity syntax; metadata segments are skipped unread"},
+    {"id": 843, "status": "discharged", "control": "reference-succeeds"},
+    {"id": 1287, "status": "discharged", "control": "reference-succeeds"},
+    {"id": 208, "status": "excluded", "reason": "reviewed: decodes and encodes pixels and holds no secret whose timing could be measured"}
+  ],
+  "collaborators": [],
+  "expects": [
+    {"file": "src/color.rs", "item": "clamp_u8", "lints": ["as_conversions", "cast_possible_truncation", "cast_sign_loss"], "test": "cwe_682_extreme_coefficients_give_defined_samples"},
+    {"file": "src/quantize.rs", "item": "to_coefficient", "lints": ["as_conversions", "cast_possible_truncation"], "test": "cwe_197_coefficients_saturate_and_never_wrap"}
+  ]
+}

@@ -2,6 +2,7 @@
 --
 -- Operations: `decode_jpeg` (untrusted network bytes in) and `encode_jpeg`.
 -- The prose contract is in IC04-image-codec-jpeg.md.
+-- Weakness (CWE) declarations: image-codec-jpeg.hardening.json.
 --
 -- What the decoder reads: sequential Huffman DCT (SOF0 and SOF1), 8-bit
 -- samples, one (grey) or three (YCbCr or RGB) components in one scan, any
@@ -23,7 +24,7 @@
 --     that comparison is not expressible here;
 --   * the Rust error carries details; a claim sees only its variant.
 warrant image_codec_jpeg v1
-  error JpegError = EMPTY_IMAGE | DIMENSION_TOO_LARGE | BUFFER_LENGTH | INPUT_TOO_LARGE | TOO_MANY_PIXELS | SIZE_OVERFLOW | TRUNCATED | UNSUPPORTED | MALFORMED
+  error JpegError = EMPTY_IMAGE | DIMENSION_TOO_LARGE | BUFFER_LENGTH | INPUT_TOO_LARGE | TOO_MANY_PIXELS | SIZE_OVERFLOW | ALLOCATION_FAILED | TRUNCATED | UNSUPPORTED | MALFORMED
 
   record Image(width: U32, height: U32, rgba: Bytes)
   record Decoded(image: Image, truncated: Bool, corrupt: Bool)
@@ -93,6 +94,8 @@ warrant image_codec_jpeg v1
     ensures no_panic, terminates
 
   -- ---- resource bounds ----------------------------------------------------
+  -- Every buffer sized from the input is reserved fallibly: a refused
+  -- allocation is ALLOCATION_FAILED, not an abort (tests/alloc_refusal.rs).
   -- Peak decoder heap: the RGBA output (4 bytes a pixel), three 8-bit planes
   -- padded to whole MCUs, the tables and one block of scratch.
   bound decode_jpeg:
