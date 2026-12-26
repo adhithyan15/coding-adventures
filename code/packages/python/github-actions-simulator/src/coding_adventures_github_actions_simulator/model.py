@@ -1,0 +1,443 @@
+"""Turn workflow YAML text into a small, immutable model.
+
+The loader is strict where silence would be dangerous:
+
+* YAML aliases are refused.  Nine lines of nested aliases expand to billions
+  of nodes (the "billion laughs" attack, CWE-776).
+* Duplicate keys are refused.  PyYAML keeps the last one; GitHub rejects the
+  file, and a simulator that guessed would model a workflow that cannot run.
+* Size, job count and step count are bounded (CWE-400).
+
+Anything the model does not understand is collected in
+``Workflow.unresolved``.  It is not dropped: every verdict on such a workflow
+becomes UNRESOLVED.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+import yaml
+
+from .errors import Unresolved, WorkflowError
+from .expressions import Node, parse
+
+MAX_TEXT = 200_000
+MAX_JOBS = 64
+MAX_STEPS = 256
+DEFAULT_TIMEOUT = 360
+
+_WORKFLOW_KEYS = {
+    "name",
+    "on",
+    "permissions",
+    "concurrency",
+    "jobs",
+    "run-name",
+    "defaults",
+    "env",
+}
+_JOB_KEYS = {
+    "name",
+    "needs",
+    "if",
+    "runs-on",
+    "permissions",
+    "steps",
+    "timeout-minutes",
+    "continue-on-error",
+    "defaults",
+}
+_STEP_KEYS = {
+    "name",
+    "id",
+    "uses",
+    "run",
+    "with",
+    "if",
+    "continue-on-error",
+    "timeout-minutes",
+    "shell",
+    "working-directory",
+}
+_PUBLISH_INPUTS = {
+    "github_token",
+    "publish_dir",
+    "destination_dir",
+    "keep_files",
+    "publish_branch",
+}
+_ACTIONS = {
+    "actions/checkout": "checkout",
+    "actions/upload-artifact": "upload",
+    "actions/download-artifact": "download",
+    "peaceiris/actions-gh-pages": "publish",
+    "dtolnay/rust-toolchain": "setup",
+    "ruby/setup-ruby": "setup",
+}
+
+
+class _StrictLoader(yaml.SafeLoader):
+    """``SafeLoader`` without aliases or duplicate keys.
+
+    This is our own subclass; ``yaml.SafeLoader`` itself is left untouched.
+    """
+
+    def compose_node(self, parent, index):
+        if self.check_event(yaml.events.AliasEvent):
+            raise WorkflowError("YAML aliases are not allowed")
+        return super().compose_node(parent, index)
+
+    def construct_mapping(self, node, deep=False):
+        seen = set()
+        for key, _ in node.value:
+            if isinstance(key, yaml.ScalarNode):
+                if key.value in seen:
+                    raise WorkflowError(f"duplicate key {key.value!r}")
+                seen.add(key.value)
+        return super().construct_mapping(node, deep=deep)
+
+
+@dataclass(frozen=True)
+class Condition:
+    """An ``if:``: the parsed tree, or why it could not be parsed."""
+
+    node: Node | None
+    problem: str = ""
+
+
+@dataclass(frozen=True)
+class Step:
+    index: int
+    name: str
+    id: str
+    kind: str  # checkout | setup | upload | download | publish | run | unknown
+    run: str
+    inputs: tuple[tuple[str, str], ...]
+    condition: Condition | None
+    continue_on_error: bool
+    timeout: float | None
+
+    def input(self, key: str, default: str = "") -> str:
+        return dict(self.inputs).get(key, default)
+
+    # A `run:` step can do several things at once, so these are flags.
+    @property
+    def installs(self) -> bool:
+        return "npm ci" in self.run
+
+    @property
+    def builds(self) -> bool:
+        return "npm run build" in self.run
+
+    @property
+    def checks_dist(self) -> bool:
+        return "check-dist" in self.run
+
+    @property
+    def labels(self) -> frozenset[str]:
+        """Every name a fault can be aimed at."""
+        flags = {
+            "install": self.installs,
+            "build": self.builds,
+            "check-dist": self.checks_dist,
+        }
+        names = {self.kind, self.name, self.id} - {""}
+        return frozenset(names | {label for label, on in flags.items() if on})
+
+
+@dataclass(frozen=True)
+class Job:
+    id: str
+    needs: tuple[str, ...]
+    condition: Condition | None
+    permissions: tuple[tuple[str, str], ...] | None
+    steps: tuple[Step, ...]
+    timeout: float | None
+    continue_on_error: bool
+
+    @property
+    def runs_repository_code(self) -> bool:
+        return any(step.kind in ("checkout", "run") for step in self.steps)
+
+
+@dataclass(frozen=True)
+class Concurrency:
+    group: str
+    cancel_in_progress: bool
+    queue_max: bool
+
+
+@dataclass(frozen=True)
+class Triggers:
+    push: bool
+    branches: tuple[str, ...]
+    paths: tuple[str, ...]
+    dispatch: bool
+
+
+@dataclass(frozen=True)
+class Workflow:
+    name: str
+    jobs: tuple[Job, ...]  # in an order where `needs` come first
+    permissions: tuple[tuple[str, str], ...] | None
+    concurrency: Concurrency | None
+    triggers: Triggers
+    unresolved: tuple[str, ...]
+
+    def job(self, job_id: str) -> Job:
+        return next(job for job in self.jobs if job.id == job_id)
+
+    def effective_permissions(self, job: Job) -> dict[str, str]:
+        """Job level replaces workflow level; it does not merge with it."""
+        chosen = job.permissions if job.permissions is not None else self.permissions
+        return dict(chosen or ())
+
+    def can_write(self, job: Job) -> bool:
+        return self.effective_permissions(job).get("contents") == "write"
+
+    def holds_any_write(self, job: Job) -> bool:
+        return "write" in self.effective_permissions(job).values()
+
+    def ancestors(self, job_id: str) -> frozenset[str]:
+        found: set[str] = set()
+        by_id = {job.id: job for job in self.jobs}
+        stack = list(by_id[job_id].needs)
+        while stack:
+            current = stack.pop()
+            if current not in found:
+                found.add(current)
+                stack.extend(by_id[current].needs)
+        return frozenset(found)
+
+
+def _mapping(value: object, what: str) -> dict:
+    if not isinstance(value, dict):
+        raise WorkflowError(f"{what} must be a mapping")
+    return value
+
+
+def _strings(value: object, what: str) -> tuple[str, ...]:
+    if value is None:
+        return ()
+    if isinstance(value, str):
+        return (value,)
+    if isinstance(value, list) and all(isinstance(item, str) for item in value):
+        return tuple(value)
+    raise WorkflowError(f"{what} must be a string or a list of strings")
+
+
+def _flag(value: object, what: str, notes: list[str]) -> bool:
+    if value is None:
+        return False
+    if isinstance(value, bool):
+        return value
+    notes.append(f"{what}: `continue-on-error` is not a literal boolean")
+    return False
+
+
+def _minutes(value: object, what: str, notes: list[str]) -> float | None:
+    if value is None:
+        return None
+    number = isinstance(value, (int, float)) and not isinstance(value, bool)
+    if number and 0 < value <= 100_000:
+        return float(value)
+    notes.append(f"{what}: `timeout-minutes` is not a usable number")
+    return None
+
+
+def _permissions(value: object, what: str) -> tuple[tuple[str, str], ...] | None:
+    if value is None:
+        return None
+    if value in ("read-all", "write-all"):
+        level = str(value).split("-")[0]
+        return (("contents", level), ("id-token", level), ("pages", level))
+    pairs = _mapping(value, what)
+    return tuple(sorted((str(k), str(v).lower()) for k, v in pairs.items()))
+
+
+def _condition(mapping: dict, what: str, notes: list[str]) -> Condition | None:
+    if "if" not in mapping:
+        return None
+    raw = mapping["if"]
+    text = str(raw).lower() if isinstance(raw, bool) else str(raw)
+    try:
+        return Condition(parse(text))
+    except Unresolved as problem:
+        notes.append(f"{what}: {problem}")
+        return Condition(None, str(problem))
+
+
+def _step(raw: object, index: int, job_id: str, notes: list[str]) -> Step:
+    what = f"{job_id}[{index}]"
+    mapping = _mapping(raw, f"step {what}")
+    for key in sorted(set(map(str, mapping)) - _STEP_KEYS):
+        notes.append(f"{what}: step key `{key}` is not modelled")
+    uses = str(mapping.get("uses") or "")
+    run = str(mapping.get("run") or "")
+    if bool(uses) == bool(run):
+        raise WorkflowError(f"{what}: a step needs exactly one of `uses` and `run`")
+    kind = "run"
+    if uses:
+        action = uses.split("@")[0].lower()
+        kind = _ACTIONS.get(action, "unknown")
+        if action.startswith("actions/setup-"):
+            kind = "setup"
+        if kind == "unknown":
+            notes.append(f"{what}: action `{action}` is not modelled")
+    inputs = _mapping(mapping.get("with") or {}, f"{what} `with`")
+    pairs = tuple(
+        (str(k), str(v).lower() if isinstance(v, bool) else str(v))
+        for k, v in inputs.items()
+    )
+    for key, value in pairs:
+        token = value.replace(" ", "") == "${{secrets.GITHUB_TOKEN}}"
+        if "${{" in value and not (key == "github_token" and token):
+            notes.append(f"{what}: expression in input `{key}` is not modelled")
+        if kind == "publish" and key not in _PUBLISH_INPUTS:
+            notes.append(f"{what}: publish input `{key}` is not modelled")
+    return Step(
+        index=index,
+        name=str(mapping.get("name") or uses or f"step {index}"),
+        id=str(mapping.get("id") or ""),
+        kind=kind,
+        run=run,
+        inputs=pairs,
+        condition=_condition(mapping, what, notes),
+        continue_on_error=_flag(mapping.get("continue-on-error"), what, notes),
+        timeout=_minutes(mapping.get("timeout-minutes"), what, notes),
+    )
+
+
+def _job(job_id: str, raw: object, notes: list[str]) -> Job:
+    mapping = _mapping(raw, f"job {job_id}")
+    for key in sorted(set(map(str, mapping)) - _JOB_KEYS):
+        notes.append(f"{job_id}: job key `{key}` is not modelled")
+    steps = mapping.get("steps") or []
+    if not isinstance(steps, list) or len(steps) > MAX_STEPS:
+        raise WorkflowError(f"{job_id}: `steps` must be a list of bounded length")
+    needs = _strings(mapping.get("needs"), f"{job_id} `needs`")
+    if len(needs) > MAX_JOBS:
+        raise WorkflowError(f"{job_id}: too many `needs`")
+    return Job(
+        id=job_id,
+        needs=needs,
+        condition=_condition(mapping, job_id, notes),
+        permissions=_permissions(mapping.get("permissions"), f"{job_id} permissions"),
+        steps=tuple(_step(s, i, job_id, notes) for i, s in enumerate(steps)),
+        timeout=_minutes(mapping.get("timeout-minutes"), job_id, notes),
+        continue_on_error=_flag(mapping.get("continue-on-error"), job_id, notes),
+    )
+
+
+def _ordered(jobs: list[Job]) -> tuple[Job, ...]:
+    """Topological order (Kahn), keeping file order among equals."""
+    known = {job.id for job in jobs}
+    for job in jobs:
+        missing = set(job.needs) - known
+        if missing:
+            raise WorkflowError(f"{job.id} needs unknown jobs {sorted(missing)}")
+    done: list[Job] = []
+    placed: set[str] = set()
+    pending = list(jobs)
+    while pending:
+        ready = next((job for job in pending if set(job.needs) <= placed), None)
+        if ready is None:
+            raise WorkflowError("`needs` contains a cycle")
+        done.append(ready)
+        placed.add(ready.id)
+        pending.remove(ready)
+    return tuple(done)
+
+
+def _triggers(raw: object, notes: list[str]) -> Triggers:
+    if isinstance(raw, str):
+        raw = {raw: None}
+    elif isinstance(raw, list):
+        raw = {str(item): None for item in raw}
+    events = _mapping(raw, "`on`")
+    for event in sorted(set(map(str, events)) - {"push", "workflow_dispatch"}):
+        notes.append(f"trigger `{event}` is not modelled")
+    push = _mapping(events.get("push") or {}, "`on.push`")
+    for key in sorted(set(map(str, push)) - {"branches", "paths"}):
+        notes.append(f"`on.push.{key}` is not modelled")
+    paths = _strings(push.get("paths"), "`paths`")
+    branches = _strings(push.get("branches"), "`branches`")
+    if any(p.startswith("!") for p in paths + branches):
+        notes.append("negated path or branch patterns are not modelled")
+    return Triggers("push" in events, branches, paths, "workflow_dispatch" in events)
+
+
+def _concurrency(raw: object, notes: list[str]) -> Concurrency | None:
+    if raw is None:
+        return None
+    if isinstance(raw, str):
+        raw = {"group": raw}
+    mapping = _mapping(raw, "`concurrency`")
+    group = str(mapping.get("group") or "")
+    if not group:
+        raise WorkflowError("`concurrency` needs a `group`")
+    for key in sorted(
+        set(map(str, mapping)) - {"group", "cancel-in-progress", "queue"}
+    ):
+        notes.append(f"`concurrency.{key}` is not modelled")
+    if "${{" in re.sub(r"\$\{\{\s*github\.ref\s*\}\}", "", group):
+        notes.append("concurrency group uses an expression other than github.ref")
+    cancel = mapping.get("cancel-in-progress", False)
+    if not isinstance(cancel, bool):
+        notes.append("`cancel-in-progress` is not a literal boolean")
+        cancel = False
+    queue = str(mapping.get("queue", "single"))
+    if queue not in ("single", "max"):
+        notes.append(f"concurrency queue `{queue}` is not documented")
+    if queue == "max" and cancel:
+        notes.append("`queue: max` with `cancel-in-progress` is not documented")
+    return Concurrency(group, cancel, queue == "max")
+
+
+def load_workflow(text: str) -> Workflow:
+    """Parse ``text``.  Raises only :class:`WorkflowError`."""
+    if not isinstance(text, str) or len(text) > MAX_TEXT:
+        raise WorkflowError("workflow text is missing or too large")
+    try:
+        document = yaml.load(text, Loader=_StrictLoader)  # noqa: S506 - safe subclass
+        return _build(document)
+    except WorkflowError:
+        raise
+    except yaml.YAMLError as error:
+        raise WorkflowError(f"not valid YAML: {type(error).__name__}") from error
+    except (RecursionError, ValueError, TypeError, OverflowError, KeyError) as error:
+        # PyYAML raises plain ValueError for some scalars (dates such as
+        # 2026-99-99) and TypeError for unhashable keys.
+        raise WorkflowError(f"unloadable workflow: {type(error).__name__}") from error
+
+
+def _build(document: object) -> Workflow:
+    mapping = _mapping(document, "the workflow")
+    # YAML 1.1 reads a bare `on:` key as the boolean True.
+    mapping = {("on" if k is True else k): v for k, v in mapping.items()}
+    notes: list[str] = []
+    for key in sorted(set(map(str, mapping)) - _WORKFLOW_KEYS):
+        notes.append(f"workflow key `{key}` is not modelled")
+    for key in ("env", "defaults"):
+        if "${{" in str(mapping.get(key, "")):
+            notes.append(f"expressions in `{key}` are not modelled")
+    raw_jobs = _mapping(mapping.get("jobs"), "`jobs`")
+    if not raw_jobs or len(raw_jobs) > MAX_JOBS:
+        raise WorkflowError(f"`jobs` must have between 1 and {MAX_JOBS} entries")
+    jobs = _ordered([_job(str(k), v, notes) for k, v in raw_jobs.items()])
+    permissions = _permissions(mapping.get("permissions"), "permissions")
+    for job in jobs:
+        if job.permissions is None and permissions is None:
+            notes.append(f"{job.id}: the repository's default permissions are unknown")
+        if job.continue_on_error and any(job.id in o.needs for o in jobs):
+            notes.append(f"{job.id}: dependents of a continue-on-error job")
+    return Workflow(
+        name=str(mapping.get("name") or ""),
+        jobs=jobs,
+        permissions=permissions,
+        concurrency=_concurrency(mapping.get("concurrency"), notes),
+        triggers=_triggers(mapping.get("on"), notes),
+        unresolved=tuple(notes),
+    )
