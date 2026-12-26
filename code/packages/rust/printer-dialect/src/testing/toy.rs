@@ -247,7 +247,7 @@ impl StreamDialect for ToyDialect {
             JobPhase::Idle | JobPhase::Preflight => self.model.poll_idle,
             JobPhase::Sending { .. } | JobPhase::Awaiting { .. } => self.model.poll_busy,
         };
-        if self.asked || !allowed {
+        if self.asked || !(allowed || flawed!(asks_in_any_phase)) {
             return None;
         }
         out.get_mut(..TOY_QUERY.len())?.copy_from_slice(&TOY_QUERY);
@@ -265,9 +265,15 @@ impl StreamDialect for ToyDialect {
             frame: Some(Err(FrameError::Unrecognised)),
         };
         if bytes.first().is_some_and(|&b| b != 0x5A) {
+            if flawed!(garbage_consumes_nothing) {
+                return Framed { consumed: 0, ..bad };
+            }
             return bad;
         }
         let Some(head) = bytes.get(..TOY_REPLY_BYTES) else {
+            if flawed!(whole_frame_per_read) && !bytes.is_empty() {
+                return bad;
+            }
             return Framed {
                 consumed: 0,
                 frame: None,
@@ -299,7 +305,8 @@ impl StreamDialect for ToyDialect {
             }
         }
         // A bit this dialect does not know is an error, never ignored.
-        let unknown = errors & !(COVER_OPEN | MEDIA_OUT | MEDIA_JAM | COOLING) != 0;
+        let unknown = errors & !(COVER_OPEN | MEDIA_OUT | MEDIA_JAM | COOLING) != 0
+            && !flawed!(unknown_errors_ignored);
         if (code == event::ERROR && !status.has_error()) || unknown {
             status.reasons.insert(Reason {
                 kind: ReasonKind::Other,
@@ -455,7 +462,11 @@ impl JobEncoder for ToyEncoder {
         if let Some(error) = self.failed {
             return Err(error);
         }
-        self.write(job, out).inspect_err(|&e| self.failed = Some(e))
+        self.write(job, out).inspect_err(|&e| {
+            if !flawed!(failure_forgotten) {
+                self.failed = Some(e);
+            }
+        })
     }
 }
 
@@ -463,6 +474,9 @@ impl ToyEncoder {
     fn write(&mut self, job: &mut dyn DeviceJob, out: &mut [u8]) -> Result<Emit, EncodeError> {
         let mut len = 0;
         let mut boundary = Boundary::Command;
+        if flawed!(row_restarts_per_call) {
+            self.line = 0;
+        }
         // The largest command is a row of 40 bytes plus 4.
         while out.len() - len >= 64 {
             match self.stage {
@@ -502,7 +516,9 @@ impl ToyEncoder {
                     if self.line >= spec.height {
                         // A source with rows left over is not the page that
                         // was accepted: printing it would cut it short.
-                        if !matches!(source.next_row(&mut row), Ok(false)) {
+                        if !matches!(source.next_row(&mut row), Ok(false))
+                            && !flawed!(leftover_rows_ignored)
+                        {
                             return Err(EncodeError::SpecChanged);
                         }
                         self.stage = Stage::End;
@@ -511,10 +527,12 @@ impl ToyEncoder {
                 Stage::End => {
                     let last = self.page + 1 == self.pages.len() && self.copy + 1 == self.copies;
                     put(out, &mut len, b'E', &[u8::from(last)]);
-                    boundary = Boundary::PageEnd {
-                        page: self.page as u32,
-                        copy: self.copy,
-                    };
+                    if !flawed!(page_end_marked_command) {
+                        boundary = Boundary::PageEnd {
+                            page: self.page as u32,
+                            copy: self.copy,
+                        };
+                    }
                     self.source = None;
                     self.page += 1;
                     if self.page == self.pages.len() {
@@ -669,7 +687,9 @@ impl JobValidator for ToyValidator {
         }
         let rule = if self.state != Expect::Nothing || !self.held.is_empty() {
             Some("TOY-TRUNCATED")
-        } else if self.expect.raster_lines.is_some_and(|n| n != self.lines) {
+        } else if self.expect.raster_lines.is_some_and(|n| n != self.lines)
+            && !flawed!(expected_lines_ignored)
+        {
             Some("TOY-LINES")
         } else {
             None

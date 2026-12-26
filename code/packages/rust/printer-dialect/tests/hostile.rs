@@ -7,8 +7,9 @@ use printer_dialect::testing::toy::*;
 use printer_dialect::testing::{drain_encoder, frame_all};
 use printer_dialect::*;
 use printer_model::{
-    BoundedText, DeviceAddress, DeviceIdentity, DeviceJob, DeviceState, JobSourceError, JobTag,
-    JobTicket, PageData, ReasonKind, Severity,
+    BoundedText, ByteSource, DeviceAddress, DeviceIdentity, DeviceJob, DeviceState, DocumentFormat,
+    JobSourceError, JobTag, JobTicket, PageData, PrinterCapabilities, ReasonKind, Severity,
+    StatusModel,
 };
 
 fn identity() -> DeviceIdentity {
@@ -66,7 +67,7 @@ fn encode(lines: u32, given: u32) -> (Result<Emit, EncodeError>, Option<Vec<u8>>
         given,
     };
     let specs = [RasterSpec::mono(8, lines, TOY_DPI)];
-    let tag = job.tag.clone();
+    let tag = job.tag;
     let header = JobHeader {
         tag: &tag,
         page_count: 1,
@@ -179,4 +180,148 @@ fn a_command_that_claims_the_largest_payload_is_waited_for_then_refused() {
     v.push(&[0xA5, b'J', 0xFF, 0xFF]).unwrap();
     v.push(&vec![0; 65_534]).unwrap();
     assert_eq!(v.push(&[0]).unwrap_err().rule.0, "TOY-ORDER");
+}
+
+/// A source that is wider when the page is opened again (the dry run saw one
+/// shape, the send sees another) stops the encoder before that page.
+#[test]
+fn a_source_that_changes_width_between_openings_is_refused() {
+    let mut d = ToyDialect::default();
+    let mut job = Lying {
+        tag: JobTag::new("t").unwrap(),
+        lines: 3,
+        given: 3,
+    };
+    let tag = job.tag;
+    // Accepted as 16 wide; the source now gives 8.
+    let specs = [RasterSpec::mono(16, 3, TOY_DPI)];
+    let header = JobHeader {
+        tag: &tag,
+        page_count: 1,
+        page_specs: &specs,
+    };
+    let media = d.capabilities(&identity()).media.resolved.remove(0);
+    let mut e = d.begin_job(&header, &media, &JobTicket::default()).unwrap();
+    assert_eq!(
+        e.next(&mut job, &mut [0; 512]),
+        Err(EncodeError::SpecChanged)
+    );
+}
+
+/// Bytes left over after a whole job make it a truncated next command.
+#[test]
+fn the_gate_refuses_a_job_with_a_stray_byte_after_it() {
+    let mut v = ToyGate
+        .for_job(&Expectations {
+            pages: 1,
+            raster_lines: None,
+            loaded_width_mm: None,
+        })
+        .unwrap();
+    v.push(&[0xA5, b'J', 4, 0, 1, 0, 0, 0]).unwrap();
+    v.push(&[0xA5, b'P', 4, 0, 8, 0, 1, 0]).unwrap();
+    v.push(&[0xA5, b'R', 1, 0, 0xFF, 0xA5, b'E', 1, 0, 1, 0xA5])
+        .unwrap();
+    assert_eq!(v.finish().unwrap_err().rule.0, "TOY-TRUNCATED");
+}
+
+/// A page that comes back as encoded bytes is not the raster page accepted.
+#[test]
+fn a_page_that_turns_into_encoded_bytes_is_refused() {
+    let mut d = ToyDialect::default();
+    let tag = JobTag::new("t").unwrap();
+    struct Encoded(JobTag);
+    struct Empty;
+    impl ByteSource for Empty {
+        fn read(&mut self, _: &mut [u8]) -> Result<usize, JobSourceError> {
+            Ok(0)
+        }
+    }
+    impl DeviceJob for Encoded {
+        fn tag(&self) -> &JobTag {
+            &self.0
+        }
+        fn page_count(&self) -> u32 {
+            1
+        }
+        fn open_page(&mut self, _: u32) -> Result<PageData, JobSourceError> {
+            Ok(PageData::Encoded {
+                format: DocumentFormat::Pdf,
+                bytes: Box::new(Empty),
+            })
+        }
+    }
+    let mut job = Encoded(tag);
+    let specs = [RasterSpec::mono(8, 1, TOY_DPI)];
+    let header = JobHeader {
+        tag: &tag,
+        page_count: 1,
+        page_specs: &specs,
+    };
+    let media = d.capabilities(&identity()).media.resolved.remove(0);
+    let mut e = d.begin_job(&header, &media, &JobTicket::default()).unwrap();
+    assert_eq!(
+        e.next(&mut job, &mut [0; 512]),
+        Err(EncodeError::SpecChanged)
+    );
+}
+
+/// A dialect that says nothing about busy reports does not require one.
+#[test]
+fn completion_needs_no_busy_report_unless_the_dialect_says_so() {
+    struct Plain;
+    struct Never;
+    impl JobEncoder for Never {
+        fn next(&mut self, _: &mut dyn DeviceJob, _: &mut [u8]) -> Result<Emit, EncodeError> {
+            Ok(Emit::Done)
+        }
+    }
+    impl StreamDialect for Plain {
+        type Frame = ();
+        type Encoder = Never;
+        fn name(&self) -> &'static str {
+            "plain"
+        }
+        fn capabilities(&self, _: &DeviceIdentity) -> PrinterCapabilities {
+            unimplemented!()
+        }
+        fn status_model(&self, _: &DeviceIdentity) -> StatusModel {
+            unimplemented!()
+        }
+        fn connect_bytes(&self, _: &DeviceIdentity) -> &[u8] {
+            &[]
+        }
+        fn status_request(
+            &mut self,
+            _: &DeviceIdentity,
+            _: JobPhase,
+            _: &mut [u8],
+        ) -> Option<usize> {
+            None
+        }
+        fn reset_framing(&mut self) {}
+        fn frame_status(&mut self, _: &[u8]) -> Framed<()> {
+            unimplemented!()
+        }
+        fn interpret(&mut self, _: &(), _: JobPhase) -> Report {
+            unimplemented!()
+        }
+        fn begin_job(
+            &mut self,
+            _: &JobHeader<'_>,
+            _: &ResolvedMedia,
+            _: &JobTicket,
+        ) -> Result<Never, DialectError> {
+            unimplemented!()
+        }
+        fn expectations(
+            &self,
+            _: &JobHeader<'_>,
+            _: &ResolvedMedia,
+            _: &JobTicket,
+        ) -> Expectations {
+            unimplemented!()
+        }
+    }
+    assert!(!Plain.completion_needs_busy());
 }

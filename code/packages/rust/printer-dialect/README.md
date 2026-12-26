@@ -15,7 +15,7 @@ no link. `no_std + alloc`.
 With the `testing` feature:
 
 - `testing::conformance::check_dialect` is the kit every dialect must pass:
-  DI-P1 to DI-P5, reply meanings, completion, model, refusals, the gate and a
+  DI-P1 to DI-P6, reply meanings, completion, model, refusals, the gate and a
   changing page. Its module documentation has the table; `tests/conformance.rs`
   shows a fixture and one broken dialect per check that the kit rejects.
 - `testing::toy` is `ToyDialect`, a tiny fully specified printer language
@@ -28,8 +28,18 @@ With the `testing` feature:
 A `Report` also says whether the reply came from the expected model
 (`ModelMatch`); the session refuses a job for any other.
 
-Coverage (`cargo llvm-cov`, this crate and `brother-ql-raster`'s tests): about
-95% of lines. No machine proof: `not-yet-provable` for a trait crate.
+Coverage: see `cargo llvm-cov --branch -p printer-dialect`. No machine proof: `not-yet-provable` for a trait crate.
+
+## Properties
+
+DI-P1 to DI-P9 of PRN03 are shown on the toy, each with a defect that falsifies
+it (`src/property_tests.rs`; the switches exist under `cfg(test)` only, and
+`tests/no_test_hooks.rs` holds that). `tests/hostile.rs` has the hostile inputs
+and `tests/toy.rs` a 10,000-case fuzz of replies and job bytes.
+
+A failed encoder never resumes and a finished one never writes again (DI-P6).
+Whether a job whose outcome is unknown may be printed again is not decided
+here: that latch is the print driver's (`printer-model`, PRN02).
 
 ## Weakness matrix
 
@@ -82,7 +92,7 @@ Classes outside the registry, asked for as well:
 | 129 | Improper validation of array index | excluded | no indexing outside the `testing` fakes |
 | 248 | Uncaught exception / reachable panic (and 617) | excluded | no code paths in the library; `testing::frame_all` asserts on purpose |
 | 252 | Unchecked return value | excluded | no calls |
-| 345 | Insufficient verification of data authenticity (storage, peer) | **gap** | the contract has no notion of an authenticated reply: any 32 well-formed bytes are believed |
+| 345 | Insufficient verification of data authenticity (storage, peer) | **gap** | the contract has no notion of an authenticated reply: any well-formed reply is believed |
 | 835 | Loop with unreachable exit | tested | the only loops are in `testing` and are bounded |
 
 CWE-191 and 1284 are covered by rows 190 and 20, CWE-770 by row 400.

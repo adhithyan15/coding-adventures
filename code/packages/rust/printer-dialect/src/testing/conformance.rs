@@ -115,10 +115,9 @@ const fn violation(check: Check, detail: &'static str) -> Violation {
     Violation { check, detail }
 }
 
-/// A job whose pages are a different shape from the second opening on.
+/// A job whose pages are not the shape the dialect accepted.
 struct Shifting {
     inner: ScriptedJob,
-    first: u32,
     other: Raster,
 }
 
@@ -129,11 +128,7 @@ impl DeviceJob for Shifting {
     fn page_count(&self) -> u32 {
         self.inner.page_count()
     }
-    fn open_page(&mut self, index: u32) -> Result<PageData, JobSourceError> {
-        if self.first > 0 {
-            self.first -= 1;
-            return self.inner.open_page(index);
-        }
+    fn open_page(&mut self, _index: u32) -> Result<PageData, JobSourceError> {
         let rows = (0..self.other.spec().height)
             .filter_map(|y| self.other.row(y).map(<[u8]>::to_vec))
             .collect();
@@ -311,6 +306,26 @@ impl<D: StreamDialect, V: ValidatorFactory> Fixture<D, V> {
             Check::Gate,
             "the gate counts something else",
         )?;
+        // It holds the job to what was expected, not to what the job says.
+        let mut more = vec![Expectations {
+            pages: expect.pages + 1,
+            ..expect
+        }];
+        more.extend(expect.raster_lines.map(|n| Expectations {
+            raster_lines: Some(n + 1),
+            ..expect
+        }));
+        for other in more {
+            let accepted = self
+                .gate
+                .for_job(&other)
+                .is_ok_and(|mut v| v.push(&bytes).is_ok() && v.finish().is_ok());
+            ensure(
+                !accepted,
+                Check::Gate,
+                "the gate accepts a job that is not the expected one",
+            )?;
+        }
         let mut short = bytes.clone();
         short.pop();
         let mut long = bytes.clone();
@@ -500,7 +515,6 @@ impl<D: StreamDialect, V: ValidatorFactory> Fixture<D, V> {
         taller.height += 1;
         let mut job = Shifting {
             inner: self.job(),
-            first: 0,
             other: Raster::new(taller, print_raster::RasterLimits::DEFAULT)
                 .map_err(|_| violation(Check::Fixture, "cannot make a page"))?,
         };

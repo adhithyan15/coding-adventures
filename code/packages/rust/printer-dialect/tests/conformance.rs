@@ -8,7 +8,7 @@ use printer_dialect::testing::conformance::{check_dialect, Check, Fixture};
 use printer_dialect::testing::toy::*;
 use printer_dialect::*;
 use printer_model::{
-    BoundedText, Completion, DeviceAddress, DeviceIdentity, DeviceJob, JobTicket,
+    BoundedText, Completion, DeviceAddress, DeviceIdentity, DeviceJob, JobTicket, PageData,
     PrinterCapabilities, StatusModel,
 };
 
@@ -132,6 +132,13 @@ const DENIES_COMPLETION: u8 = 16;
 const REFUSES_OWN_MODEL: u8 = 17;
 const RESUMES_AFTER_ERROR: u8 = 18;
 const WRITES_AFTER_DONE: u8 = 19;
+const REFUSES_SAMPLE: u8 = 20;
+const FAILS_SOUND_JOB: u8 = 21;
+const NEVER_FINISHES: u8 = 22;
+const SPLITS_HONESTLY: u8 = 23;
+const EMPTY_QUERY: u8 = 24;
+const OVERLONG_QUERY: u8 = 25;
+const PRINTS_CHANGED_PAGE: u8 = 26;
 
 /// The toy dialect with one thing wrong.
 struct Broken<const FLAW: u8>(ToyDialect);
@@ -157,6 +164,16 @@ impl<const FLAW: u8> JobEncoder for BrokenEncoder<FLAW> {
                 boundary: Boundary::Command,
             });
         }
+        if FLAW == FAILS_SOUND_JOB {
+            return Err(EncodeError::SpecChanged);
+        }
+        if FLAW == NEVER_FINISHES {
+            out[0] = 0;
+            return Ok(Emit::Bytes {
+                len: 1,
+                boundary: Boundary::MidCommand,
+            });
+        }
         if FLAW == RESUMES_AFTER_ERROR && self.failed {
             return Ok(Emit::Done);
         }
@@ -171,12 +188,38 @@ impl<const FLAW: u8> JobEncoder for BrokenEncoder<FLAW> {
         let mut got = self.inner.next(job, out);
         self.failed |= got.is_err();
         self.done |= got == Ok(Emit::Done);
+        if FLAW == PRINTS_CHANGED_PAGE && got.is_err() {
+            // Copies the rows of whatever the page has become.
+            if let Ok(PageData::Rows(mut rows)) = job.open_page(0) {
+                let mut row = [0; 40];
+                while matches!(rows.next_row(&mut row), Ok(true)) {}
+                self.done = true;
+                out[0] = row[0];
+                return Ok(Emit::Bytes {
+                    len: 1,
+                    boundary: Boundary::Command,
+                });
+            }
+        }
+        if FLAW == PRINTS_CHANGED_PAGE && self.done {
+            return Ok(Emit::Done);
+        }
         match FLAW {
             IGNORES_CHANGE if got.is_err() => return Ok(Emit::Done),
             CHUNK_DEPENDENT => {
                 if let Ok(Emit::Bytes { len, .. }) = &got {
                     if size > MIN_CHUNK {
                         out[len - 1] ^= 1;
+                    }
+                }
+            }
+            SPLITS_HONESTLY => {
+                // The same cut, truthfully labelled: allowed.
+                if let Ok(Emit::Bytes { len, boundary }) = &mut got {
+                    if *boundary == Boundary::Command && *len > 1 {
+                        *len -= 1;
+                        self.held = Some(out[*len]);
+                        *boundary = Boundary::MidCommand;
                     }
                 }
             }
@@ -231,6 +274,8 @@ impl<const FLAW: u8> StreamDialect for Broken<FLAW> {
                 self.0.status_request(id, phase, out)
             }
             NEVER_ASKS => None,
+            EMPTY_QUERY => self.0.status_request(id, phase, out).map(|_| 0),
+            OVERLONG_QUERY => self.0.status_request(id, phase, out).map(|_| out.len() + 1),
             _ => self.0.status_request(id, phase, out),
         }
     }
@@ -276,6 +321,9 @@ impl<const FLAW: u8> StreamDialect for Broken<FLAW> {
         media: &ResolvedMedia,
         ticket: &JobTicket,
     ) -> Result<Self::Encoder, DialectError> {
+        if FLAW == REFUSES_SAMPLE {
+            return Err(DialectError::UnsupportedMedia);
+        }
         let inner = self.0.begin_job(header, media, ticket);
         let inner = match (FLAW, inner) {
             // Turns a refusal into some other job.
@@ -339,6 +387,12 @@ fn every_broken_dialect_is_rejected_by_its_check() {
         (rejected::<IGNORES_CHANGE>(), Check::Source),
         (rejected::<RESUMES_AFTER_ERROR>(), Check::DiP6),
         (rejected::<WRITES_AFTER_DONE>(), Check::DiP6),
+        (rejected::<REFUSES_SAMPLE>(), Check::Fixture),
+        (rejected::<FAILS_SOUND_JOB>(), Check::DiP1),
+        (rejected::<NEVER_FINISHES>(), Check::DiP1),
+        (rejected::<EMPTY_QUERY>(), Check::DiP5),
+        (rejected::<OVERLONG_QUERY>(), Check::DiP5),
+        (rejected::<PRINTS_CHANGED_PAGE>(), Check::Source),
     ];
     for (i, (got, want)) in got.into_iter().enumerate() {
         assert_eq!(got, want, "control {i}");
@@ -390,6 +444,8 @@ fn a_fixture_that_gives_nothing_to_check_is_rejected() {
         Check::Fixture
     );
     assert_eq!(run(|f| f.command_ends = |_| None), Check::DiP4);
+    // Another model's "reply" that is no reply at all.
+    assert_eq!(run(|f| f.other_model.clear()), Check::Model);
     // The dialect wants a busy report first, and the printer sends none.
     assert_eq!(
         run(|f| f.replies.retain(|r| r.1 != Verdict::Busy)),
@@ -402,4 +458,47 @@ fn a_fixture_that_gives_nothing_to_check_is_rejected() {
             .retain(|r| !matches!(r.1, Verdict::PageDone | Verdict::JobDone))),
         Check::Completion
     );
+}
+
+/// A command may be cut in two as long as the chunk says `MidCommand`.
+#[test]
+fn a_split_command_that_is_labelled_passes() {
+    let f = fixture(broken::<SPLITS_HONESTLY>, ToyGate, Completion::Reported);
+    assert!(check_dialect(&f).is_ok());
+}
+
+/// A gate whose summary is not about the job it read.
+struct Miscounting;
+struct OnePageMore(<ToyGate as ValidatorFactory>::Validator);
+
+impl JobValidator for OnePageMore {
+    fn push(&mut self, bytes: &[u8]) -> Result<(), ValidationError> {
+        self.0.push(bytes)
+    }
+    fn finish(&mut self) -> Result<JobSummary, ValidationError> {
+        self.0.finish().map(|s| JobSummary {
+            pages: s.pages + 1,
+            ..s
+        })
+    }
+    fn reset(&mut self) {
+        self.0.reset();
+    }
+}
+
+impl ValidatorFactory for Miscounting {
+    type Validator = OnePageMore;
+    fn for_job(&self, expect: &Expectations) -> Result<OnePageMore, ValidationError> {
+        ToyGate.for_job(expect).map(OnePageMore)
+    }
+}
+
+#[test]
+fn a_gate_that_miscounts_is_rejected() {
+    let got = check_dialect(&fixture(
+        ToyDialect::default,
+        Miscounting,
+        Completion::Reported,
+    ));
+    assert_eq!(got.unwrap_err().check, Check::Gate);
 }

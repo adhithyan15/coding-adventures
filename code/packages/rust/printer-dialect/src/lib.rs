@@ -27,6 +27,23 @@
 
 extern crate alloc;
 
+/// A deliberate defect, named in `flaws.rs`, that the unit tests switch on to
+/// show that a property would notice it. Outside `cfg(test)` it is `false`.
+// Unused when the library is built without its fakes.
+#[allow(unused_macros)]
+macro_rules! flawed {
+    ($name:ident) => {{
+        #[cfg(test)]
+        let on = crate::flaws::current().$name;
+        #[cfg(not(test))]
+        let on = false;
+        on
+    }};
+}
+
+#[cfg(test)]
+extern crate std;
+
 // Generated from the manifest and not edited by hand.
 #[allow(dead_code)]
 #[rustfmt::skip]
@@ -34,6 +51,11 @@ pub mod capabilities;
 
 #[cfg(feature = "testing")]
 pub mod testing;
+
+#[cfg(test)]
+mod flaws;
+#[cfg(test)]
+mod property_tests;
 
 use command_stream::validate::{JobValidator, ValidationError};
 use print_raster::RasterSpec;

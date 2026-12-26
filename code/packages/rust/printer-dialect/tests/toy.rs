@@ -7,13 +7,15 @@ use coding_adventures_test_bootstrap::counting_alloc::measure;
 use coding_adventures_test_bootstrap::fuzz::{fuzz_target, FuzzOptions, FuzzOutcome};
 use command_stream::validate::JobValidator;
 use fault_plan::FaultPlan;
-use print_raster::{Raster, RasterLimits, RasterSpec};
+use print_media::{Orientation, Sides};
+use print_raster::{PixelLayout, Raster, RasterLimits, RasterSpec};
 use printer_dialect::testing::toy::*;
 use printer_dialect::testing::{drain_encoder, frame_all, DialectEffect, DialectOp, FaultyDialect};
 use printer_dialect::*;
 use printer_model::testing::ScriptedJob;
 use printer_model::{
-    BoundedText, DeviceAddress, DeviceIdentity, DeviceJob, JobSourceError, JobTag, JobTicket,
+    BoundedText, ColorMode, DeviceAddress, DeviceIdentity, DeviceJob, JobSourceError, JobTag,
+    JobTicket,
 };
 
 coding_adventures_test_bootstrap::install_counting_allocator!();
@@ -98,6 +100,9 @@ fn every_fault_of_the_faulty_dialect_is_visible_and_passes() {
             }
         }
         assert_eq!(d.pending(), 0);
+        if matches!(effect, DialectEffect::Source | DialectEffect::SpecChanged) {
+            assert!(e.next(&mut j, &mut out).is_err(), "{effect:?} persists");
+        }
         // Recovery: the next job from the same dialect is clean.
         let mut j = job();
         let (mut e, expect) = begin(&mut d, &j, &JobTicket::default()).unwrap();
@@ -157,6 +162,9 @@ fn the_validator_refuses_each_breach_and_stays_refused_until_reset() {
         ("TOY-SHAPE", [&j[..], &cmd(b'P', &[0x41, 1, 1, 0])].concat()),
         ("TOY-ORDER", [&j[..], &p, &cmd(b'R', &[0, 0])].concat()),
         ("TOY-LAST", [&j[..], &p, &r, &cmd(b'E', &[0])].concat()),
+        ("TOY-COUNT", cmd(b'J', &0u32.to_le_bytes())),
+        ("TOY-SHAPE", [&j[..], &cmd(b'P', &[8, 0, 0, 0])].concat()),
+        ("TOY-ORDER", [&j[..], &p, &r, &r].concat()),
         ("TOY-ORDER", [&good[..], &j].concat()),
     ] {
         let mut v = ToyGate.for_job(&expect).unwrap();
@@ -197,6 +205,28 @@ fn tickets_and_shapes_the_toy_printer_cannot_do_are_refused() {
             ticket(|t| t.finishing.punch = true),
             DialectError::UnsupportedOption,
         ),
+        (
+            ticket(|t| t.finishing.staple = true),
+            DialectError::UnsupportedOption,
+        ),
+        (
+            ticket(|t| t.orientation = Orientation::Landscape),
+            DialectError::UnsupportedOption,
+        ),
+        (
+            ticket(|t| t.sides = Sides::TwoLongEdge),
+            DialectError::UnsupportedOption,
+        ),
+        (
+            ticket(|t| t.color = ColorMode::Color),
+            DialectError::UnsupportedOption,
+        ),
+        (
+            ticket(|t| {
+                t.vendor.insert("a", b"b").unwrap();
+            }),
+            DialectError::UnsupportedOption,
+        ),
     ] {
         assert_eq!(begin(&mut d, &j, &t).map(|_| ()), Err(want));
     }
@@ -213,6 +243,19 @@ fn tickets_and_shapes_the_toy_printer_cannot_do_are_refused() {
     };
     let ok = RasterSpec::mono(8, 8, TOY_DPI);
     assert_eq!(shape(0, &[], &media), DialectError::EmptyPage);
+    let mut gray = ok;
+    gray.layout = PixelLayout::Gray8;
+    assert_eq!(shape(1, &[gray], &media), DialectError::UnsupportedInput);
+    let mut oblong = ok;
+    oblong.resolution.y_dpi = 300;
+    assert_eq!(
+        shape(1, &[oblong], &media),
+        DialectError::WrongResolution { page: 0 }
+    );
+    assert_eq!(
+        shape(1, &[RasterSpec::mono(8, 0, TOY_DPI)], &media),
+        DialectError::EmptyPage
+    );
     assert_eq!(shape(2, &[ok], &media), DialectError::UnsupportedInput);
     assert_eq!(
         shape(1, &[RasterSpec::mono(8, 8, 300)], &media),
