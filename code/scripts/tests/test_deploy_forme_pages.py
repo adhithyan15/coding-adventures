@@ -33,6 +33,7 @@ Author = SCRIPT["Author"]
 DeployError = SCRIPT["DeployError"]
 Run = SCRIPT["Run"]
 output_path = SCRIPT["output_path"]
+log_value = SCRIPT["log_value"]
 add_setting = git_environment.__globals__["add_setting"]
 
 WORKFLOW = "o/r/.github/workflows/deploy-blog.yml"
@@ -396,8 +397,9 @@ class RunOrderTests(Fixture):
             with self.subTest(number=number):
                 self.refused(
                     self.bundle({"blog/index.html": b"new name"}),
-                    f"belongs to workflow {WORKFLOW!r}; if the workflow was "
-                    f"renamed, delete {ORDER} on gh-pages to reset",
+                    f"belongs to workflow {WORKFLOW!r}; if the workflow file or "
+                    "the repository was renamed or moved, delete "
+                    f"{ORDER} on gh-pages to reset",
                     run=Run(renamed, number),
                 )
         self.git("pull", "--quiet", self.remote, "gh-pages", cwd=self.seed)
@@ -536,7 +538,7 @@ class PushFailureTests(Fixture):
             return run_git(arguments, cwd, environment)
 
         self.refused(
-            self.bundle({"blog/index.html": b"new"}), "gave up .* boom", git=git
+            self.bundle({"blog/index.html": b"new"}), "gave up .*boom", git=git
         )
 
 
@@ -573,6 +575,145 @@ class TokenTests(Fixture):
             sent = any(secrets[1] in value for value in environment.values())
             self.assertEqual(sent, arguments[0] in {"clone", "push", "fetch"})
             self.assertNotIn("GH_TOKEN", environment)
+
+
+#: Each tries to get a GitHub Actions command into the log. None holds a "/", so
+#: each can also be part of one file name on the branch.
+HOSTILE = (
+    "\n::error::x",
+    "\r::error::x",
+    "\u2028::error::x",
+    "\x85::error::x",
+    "##[add-mask]zz",
+    "###[add-mask]:::zz",
+)
+
+
+class LogInjectionTests(Fixture):
+    """Untrusted text never becomes a log command, whatever message quotes it."""
+
+    def harmless(self, message: str) -> None:
+        self.assertNotIn("##[", message)
+        self.assertEqual(len(message.splitlines()), 1, repr(message))
+        self.assertFalse(message.lstrip().startswith("::"), repr(message))
+        self.assertNotIn("::", message)
+
+    def message(self, folder: Path, pattern: str, **extra) -> None:
+        with self.assertRaisesRegex(DeployError, pattern) as caught:
+            self.publish(folder, **extra)
+        self.harmless(str(caught.exception))
+
+    def remove(self, path: str) -> None:
+        (self.seed / path).unlink()
+        self.commit({})
+
+    def test_the_helper_keeps_the_value_readable(self) -> None:
+        self.assertEqual(log_value("blog/a"), "'blog/a'")
+        for value in HOSTILE:
+            with self.subTest(value=value):
+                self.harmless(log_value(value))
+                self.harmless(log_value([value]))
+
+    def test_an_output_path_from_the_build(self) -> None:
+        for value in HOSTILE:
+            with self.subTest(value=value):
+                folder = self.bundle({"blog/ok": b"x"})
+                manifest = folder / "deploy-manifest.json"
+                entry = json.loads(manifest.read_text())["files"]["blog/ok"]
+                name = f"blog/{value}"
+                self.write_manifest(folder, {name: {**entry, "outputPath": name}})
+                self.message(folder, "unsafe output path")
+
+    def test_the_workflow_in_the_publish_order_record(self) -> None:
+        for value in HOSTILE:
+            with self.subTest(value=value):
+                record = {
+                    "version": 1, "owner": "blog", "workflow": value,
+                    "runNumber": 1,
+                }
+                self.commit({ORDER: json.dumps(record).encode()})
+                self.message(
+                    self.bundle({"blog/index.html": b"x"}), "belongs to workflow"
+                )
+
+    def test_a_shared_path_in_the_ownership_records(self) -> None:
+        for value in HOSTILE:
+            with self.subTest(value=value):
+                for owner in ("blog", "landing"):
+                    record = {
+                        "version": 1, "owner": owner, "destination": "",
+                        "files": {f"blog/{value}": {}},
+                    }
+                    path = f".forme/deployments/{owner}.json"
+                    self.commit({path: json.dumps(record).encode()})
+                self.message(
+                    self.bundle({"blog/index.html": b"x"}), "another site owns"
+                )
+
+    def test_a_file_name_among_the_ownership_records(self) -> None:
+        for value in HOSTILE:
+            for suffix, data, pattern in (
+                ("", b"{}", "unexpected ownership entry"),
+                (".json", b"{}", "unusable ownership record"),
+                (".json", b"nonsense", "not valid JSON"),
+                (".json", b"[]", "not a JSON object"),
+            ):
+                with self.subTest(value=value, pattern=pattern):
+                    path = f".forme/deployments/x{value}{suffix}"
+                    self.commit({path: data})
+                    self.message(self.bundle({"blog/index.html": b"x"}), pattern)
+                    self.remove(path)
+
+    def test_an_input_directory_and_an_owner(self) -> None:
+        for value in HOSTILE:
+            with self.subTest(value=value):
+                self.message(self.root / value, "not a deploy input")
+                self.message(
+                    self.bundle({"blog/a": b"x"}), "unsafe deployment owner",
+                    owner=value,
+                )
+
+    def test_what_git_writes_to_stderr(self) -> None:
+        for command, pattern in (("clone", "git clone failed"), ("push", "gave up")):
+            for value in HOSTILE:
+                with self.subTest(command=command, value=value):
+
+                    def git(arguments, cwd, environment, command=command, text=value):
+                        if arguments[0] == command:
+                            return subprocess.CompletedProcess(arguments, 1, "", text)
+                        return run_git(arguments, cwd, environment)
+
+                    self.message(
+                        self.bundle({"blog/index.html": b"new"}), pattern, git=git
+                    )
+
+    def test_what_the_command_line_prints(self) -> None:
+        for value in HOSTILE:
+            # A bad run number, then a system error that quotes a file name.
+            unreadable = self.root / f"input {value}"
+            (unreadable / "content").mkdir(parents=True)
+            for number, folder, pattern in (
+                (value, unreadable, "not a run number"),
+                ("7", unreadable, "No such file"),
+            ):
+                with self.subTest(value=value, pattern=pattern):
+                    result = subprocess.run(
+                        [sys.executable, "-I",
+                         str(SCRIPTS / "deploy_forme_pages.py"),
+                         "--input-dir", str(folder), "--owner", "blog",
+                         "--allow", "blog/", "--remote", self.remote],
+                        cwd=self.root, capture_output=True, check=False,
+                        env={
+                            **ENVIRONMENT, "GITHUB_ACTOR": "bot",
+                            "GITHUB_RUN_NUMBER": number,
+                            "GITHUB_WORKFLOW_REF": f"{WORKFLOW}@refs/heads/main",
+                        },
+                    )
+                    self.assertEqual(result.returncode, 1)
+                    said = result.stderr.decode("utf-8")
+                    self.assertIn(pattern, said)
+                    self.assertTrue(said.endswith("\n"))
+                    self.harmless(said[:-1])
 
 
 class CommandLineTests(Fixture):

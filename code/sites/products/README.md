@@ -93,8 +93,8 @@ run is skipped with a warning instead of rolling the site back:
 - To roll the site back, revert on `main`.
 - Re-runs of runs created before the publisher was introduced use the old
   workflow, which has no such guard.
-- After renaming the workflow file, delete that record on `gh-pages`; until then
-  the deploy fails.
+- After renaming the workflow file, or renaming or transferring the repository,
+  delete that record on `gh-pages`; until then the deploy fails.
 
 `npm run build` runs Forme with `--max-old-space-size=4096`. The site has about
 2,200 pages, all built in one process, and the peak is above V8's default heap

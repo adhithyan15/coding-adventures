@@ -53,6 +53,8 @@ lower than the recorded one publishes nothing and warns (exit 0).
 There is one record per site owner. Run numbers are only comparable within one
 workflow file, so a run whose workflow differs from the recorded one is refused:
 otherwise, after a rename, a re-run of the old file could roll the site back.
+The recorded name includes ``owner/repo``, so renaming or transferring the
+repository is refused in the same way.
 
 Why this and not "is my commit still the newest on main?": it needs no history
 and no second copy of each workflow's path filters, it also orders manual and
@@ -61,8 +63,9 @@ scheduled runs, and it is checked against the very commit the push builds on.
 To roll a site back on purpose, revert on ``main``: that is a new run.
 
 Recovery: deleting ``.forme/publish-order/<owner>.json`` on ``gh-pages`` resets
-the guard, and the next run to publish is accepted. Do that after renaming a
-workflow file, or if the record is damaged or holds a number no run can reach.
+the guard, and the next run to publish is accepted. Do that after renaming the
+workflow file, or renaming or transferring the repository, or if the record is
+damaged or holds a number no run can reach.
 
 Because the record changes with every new run, a new run commits (and triggers a
 Pages build) even when the site's files are unchanged. Only a re-run of the last
@@ -149,10 +152,28 @@ class Run:
     number: int
 
 
+def log_value(value: object) -> str:
+    """``value`` as it may safely appear in a log line or an error message.
+
+    GitHub Actions reads commands out of the log: ``::name::`` at the start of a
+    line, and the older ``##[name]``, which may be honoured in the middle of
+    one. Text from the branch, the build or another program could hold either.
+
+    ``repr`` puts the value on one line, because it escapes every character that
+    ends one (``\\n``, ``\\r``, ``\\x85``, ``\\u2028`` and the rest). It leaves
+    ``##[`` alone, so one character of that, and of ``::``, is written as an
+    escape too::
+
+        ##[add-mask]  ->  '##\\x5badd-mask]'
+        ::error::     ->  ':\\x3aerror:\\x3a'
+    """
+    return repr(value).replace("##[", "##\\x5b").replace("::", ":\\x3a")
+
+
 def output_path(text: object) -> str:
     """``text`` if it is a plain relative file path, else ``DeployError``."""
     if not isinstance(text, str) or not text or len(text) > 2048:
-        raise DeployError(f"unsafe output path: {text!r}")
+        raise DeployError(f"unsafe output path: {log_value(text)}")
     for part in text.split("/"):
         if (
             not SEGMENT.fullmatch(part)
@@ -163,7 +184,7 @@ def output_path(text: object) -> str:
             or part in PROTOTYPE_SEGMENTS
             or part.lower() in RESERVED_SEGMENTS
         ):
-            raise DeployError(f"unsafe output path: {text!r}")
+            raise DeployError(f"unsafe output path: {log_value(text)}")
     return text
 
 
@@ -203,9 +224,9 @@ def parse_json(data: bytes, what: str) -> dict:
     try:
         value = json.loads(data.decode("utf-8"), object_pairs_hook=pairs)
     except (ValueError, RecursionError) as error:
-        raise DeployError(f"{what} is not valid JSON: {error}") from error
+        raise DeployError(f"{log_value(what)} is not valid JSON: {error}") from error
     if not isinstance(value, dict):
-        raise DeployError(f"{what} is not a JSON object")
+        raise DeployError(f"{log_value(what)} is not a JSON object")
     return value
 
 
@@ -213,7 +234,7 @@ def read_regular(path: Path, limit: int) -> bytes:
     """The bytes of an ordinary file; a link or device is refused."""
     info = os.lstat(path)
     if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
-        raise DeployError(f"not a bounded regular file: {path.name}")
+        raise DeployError(f"not a bounded regular file: {log_value(path.name)}")
     return path.read_bytes()
 
 
@@ -232,7 +253,7 @@ def read_input(
     """
     content = input_dir / "content"
     if input_dir.is_symlink() or content.is_symlink() or not content.is_dir():
-        raise DeployError(f"not a deploy input directory: {input_dir}")
+        raise DeployError(f"not a deploy input directory: {log_value(str(input_dir))}")
     manifest = parse_json(
         read_regular(input_dir / "deploy-manifest.json", MAX_MANIFEST_BYTES),
         "deploy-manifest.json",
@@ -250,31 +271,33 @@ def read_input(
         path = output_path(name)
         entry = files[name]
         if not isinstance(entry, dict) or entry.get("outputPath") != path:
-            raise DeployError(f"manifest entry does not match its key: {path}")
+            raise DeployError(f"manifest entry does not match its key: {log_value(path)}")
         if not in_scope(path, allowed):
-            raise DeployError(f"outside this site's allowed paths: {path}")
+            raise DeployError(f"outside this site's allowed paths: {log_value(path)}")
         digest = entry.get("sha256")
         try:
             raw = base64.b64decode(str(digest), validate=True)
         except ValueError as error:
-            raise DeployError(f"bad SHA-256 for {path}") from error
+            raise DeployError(f"bad SHA-256 for {log_value(path)}") from error
         if len(raw) != 32 or base64.b64encode(raw).decode() != digest:
-            raise DeployError(f"bad SHA-256 for {path}")
+            raise DeployError(f"bad SHA-256 for {log_value(path)}")
         store = content / (base64.urlsafe_b64encode(raw).decode().rstrip("=") + ".bin")
         if digest not in checked:
             data = read_regular(store, MAX_FILE_BYTES)
             if hashlib.sha256(data).digest() != raw:
-                raise DeployError(f"content does not match its SHA-256: {path}")
+                raise DeployError(f"content does not match its SHA-256: {log_value(path)}")
             checked[digest] = (len(data), blob_sha(data))
         size, sha = checked[digest]
         if entry.get("sizeBytes") != size:
-            raise DeployError(f"content has the wrong size: {path}")
+            raise DeployError(f"content has the wrong size: {log_value(path)}")
         total += size
         result[path] = (digest, sha, store)
     if total != manifest.get("totalSizeBytes") or total > MAX_TOTAL_BYTES:
         raise DeployError("deploy-manifest.json has a wrong total size")
     if overlapping_self := self_overlap(set(result)):
-        raise DeployError(f"a file is also used as a directory: {overlapping_self}")
+        raise DeployError(
+            f"a file is also used as a directory: {log_value(overlapping_self)}"
+        )
     return result
 
 
@@ -328,11 +351,10 @@ def newer_run(data: bytes, owner: str, run: Run) -> int | None:
     ):
         raise DeployError(f"unusable publish-order record: {ORDER}{owner}.json")
     if record["workflow"] != run.workflow:
-        # ``!r``: the text comes from the branch, and must not start a line of
-        # its own in the log, where GitHub would read it as a command.
         raise DeployError(
-            f"publish-order record belongs to workflow {record['workflow']!r}; "
-            f"if the workflow was renamed, delete {ORDER}{owner}.json "
+            "publish-order record belongs to workflow "
+            f"{log_value(record['workflow'])}; if the workflow file or the "
+            f"repository was renamed or moved, delete {ORDER}{owner}.json "
             f"on {BRANCH} to reset"
         )
     return number if number > run.number else None
@@ -352,7 +374,7 @@ def plan(
     """
     mine = owners.get(owner)
     if mine is None:
-        raise DeployError(f"no ownership record for {owner!r} on {BRANCH}")
+        raise DeployError(f"no ownership record for {log_value(owner)} on {BRANCH}")
     previous = set(mine["files"])
     others = {
         path
@@ -361,22 +383,24 @@ def plan(
         for path in record["files"]
     }
     if clash := overlapping(set(desired) | previous, others):
-        raise DeployError(f"another site owns this path: {clash}")
+        raise DeployError(f"another site owns this path: {log_value(clash)}")
     for path in desired:
         parts = path.split("/")
         if any("/".join(parts[:end]) in entries for end in range(1, len(parts))):
-            raise DeployError(f"a file on {BRANCH} is in the way of: {path}")
+            raise DeployError(f"a file on {BRANCH} is in the way of: {log_value(path)}")
         if path in entries:
             if path not in previous:
-                raise DeployError(f"would overwrite a file we do not own: {path}")
+                raise DeployError(
+                    f"would overwrite a file we do not own: {log_value(path)}"
+                )
             if entries[path][0] != "100644":
-                raise DeployError(f"not a regular file on {BRANCH}: {path}")
+                raise DeployError(f"not a regular file on {BRANCH}: {log_value(path)}")
         elif any(other.startswith(path + "/") for other in entries):
-            raise DeployError(f"would replace a directory: {path}")
+            raise DeployError(f"would replace a directory: {log_value(path)}")
     stale = sorted(previous - set(desired))
     for path in stale:
         if not in_scope(output_path(path), allowed):
-            raise DeployError(f"owned file outside the allowed paths: {path}")
+            raise DeployError(f"owned file outside the allowed paths: {log_value(path)}")
     return [path for path in stale if path in entries]
 
 
@@ -397,7 +421,7 @@ def deploy(
 ) -> bool:
     """Publish; return ``False`` when the branch already had exactly this."""
     if not OWNER.fullmatch(owner):
-        raise DeployError(f"unsafe deployment owner: {owner!r}")
+        raise DeployError(f"unsafe deployment owner: {log_value(owner)}")
     if not allowed:
         raise DeployError("at least one --allow entry is required")
     for entry in allowed:
@@ -422,7 +446,10 @@ def deploy(
     def call(*arguments: str, cwd: Path = checkout, online: bool = False) -> str:
         result = invoke(arguments, cwd, networked if online else quiet)
         if result.returncode != 0:
-            raise DeployError(f"git {arguments[0]} failed: {result.stderr.strip()}")
+            # stderr can quote the server and file names on the branch.
+            raise DeployError(
+                f"git {arguments[0]} failed: {log_value(result.stderr.strip())}"
+            )
         return result.stdout
 
     def tree(commit: str) -> dict[str, tuple[str, str]]:
@@ -441,7 +468,7 @@ def deploy(
                 continue
             name = path.removeprefix(OWNERSHIP).removesuffix(".json")
             if mode != "100644" or path != f"{OWNERSHIP}{name}.json":
-                raise DeployError(f"unexpected ownership entry: {path}")
+                raise DeployError(f"unexpected ownership entry: {log_value(path)}")
             record = parse_json(call("cat-file", "blob", sha).encode(), path)
             if (
                 record.get("version") != 1
@@ -449,7 +476,7 @@ def deploy(
                 or record.get("destination") != ""
                 or not isinstance(record.get("files"), dict)
             ):
-                raise DeployError(f"unusable ownership record: {path}")
+                raise DeployError(f"unusable ownership record: {log_value(path)}")
             records[name] = record
         return records
 
@@ -579,7 +606,8 @@ def deploy(
             log(f"push failed; retrying (attempt {attempt} of {ATTEMPTS})")
             sleep(2**attempt)
     raise DeployError(
-        f"gave up after {ATTEMPTS} failed pushes: {push.stderr.strip()}"
+        "gave up after "
+        f"{ATTEMPTS} failed pushes: {log_value(push.stderr.strip())}"
     )
 
 
@@ -608,7 +636,9 @@ def main(
         actor = environment["GITHUB_ACTOR"]
         number = environment["GITHUB_RUN_NUMBER"]
         if not RUN_NUMBER.fullmatch(number):
-            raise DeployError(f"GITHUB_RUN_NUMBER is not a run number: {number!r}")
+            raise DeployError(
+                "GITHUB_RUN_NUMBER is not a run number: " + log_value(number)
+            )
         workflow = environment["GITHUB_WORKFLOW_REF"].partition("@")[0]
         with tempfile.TemporaryDirectory(prefix="forme-pages-") as work:
             deploy(
@@ -625,8 +655,13 @@ def main(
     except KeyError as error:
         print(f"Pages deploy failed: {error} is not set", file=sys.stderr)
         return 1
-    except (DeployError, OSError) as error:
+    except DeployError as error:
+        # Every untrusted part was escaped where the message was made.
         print(f"Pages deploy failed: {error}", file=sys.stderr)
+        return 1
+    except OSError as error:
+        # Its text holds a file name, which ``repr`` alone would not make safe.
+        print(f"Pages deploy failed: {log_value(str(error))}", file=sys.stderr)
         return 1
     return 0
 

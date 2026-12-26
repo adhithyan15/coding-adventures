@@ -11,13 +11,16 @@
 - An old run no longer rolls a site back. Each publish records the workflow
   file and run number in `.forme/publish-order/<owner>.json`; a lower-numbered
   run publishes nothing and warns, and a run of another workflow file fails.
-  Deleting the record on `gh-pages` resets the guard (needed after a rename).
+  Deleting the record on `gh-pages` resets the guard (needed after renaming the
+  workflow file, or renaming or transferring the repository).
 - For the owner: every run now commits to `gh-pages` and triggers a Pages build
   (products has a daily schedule); re-runs of older runs are skipped with a
   warning; to roll back, revert on `main`; re-runs of runs created before this
   merges use the old workflow, without the guard.
 - A push that lands although `git` reports an error is no longer reported as a
   failure, and `git` output that is not UTF-8 gives a plain error.
+- Error messages escape text from the branch, the deploy input and `git`, so
+  none of it can be read as a GitHub Actions log command.
 - Post-deploy checks moved to a read-only `verify-live` job. The deploy input
   artifact is still kept for 1 day.
 - CI now runs `test_deploy_gh_pages.py` and `test_deploy_forme_pages.py`.
