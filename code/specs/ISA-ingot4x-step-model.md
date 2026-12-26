@@ -2,7 +2,9 @@
 
 **Status:** Draft. Written before the code (ING04 slice **K0**, issue #21600; epic #20816; chip
 issue #21427). The crate it specifies is `code/packages/rust/ingot4x-isa` (slice **K1**,
-issue #21601), which does not exist yet. Nothing here has been run as `ingot4x-isa` code.
+issue #21601), built to this document. What K1 establishes is **tested** (section 12); see the
+crate README. K1 changed no rule here; section 4.1 and section 10 gained two notes on how the
+crate represents the `src` latch and counts "a `BBL` on a wrapped stack".
 **Source of truth:** `ING04-ingot-4x.md`. Where this document and ING04 disagree, ING04 wins.
 Places where ING04 is silent, ambiguous or out of date are listed in section 13, not settled
 quietly in the text.
@@ -203,6 +205,9 @@ sections 5.5 and 10.2; section 8 below).
 | `outputs` | `[4] x 4 bits` | 0 | `ram_output` | one latch per bank, written by `WMP` |
 | `rom_port` | 4 bits | 0 | `rom_port` | one latch for the whole system (F4) |
 | `src` | 6 bits (`reg` 2, `char` 4) | 0 | `ram_register`, `ram_character` | `Broadcast` latch (F18) |
+
+The crate holds `src` as one 6-bit latch per bank, all four always equal under `Broadcast`, so
+that the `SrcLatchSelectedOnly` control of section 10 has somewhere to differ.
 
 The sixth C2 item, `dcl`, is **core** state (section 2). The oracles keep it as a 2-bit
 `ram_bank`.
@@ -608,6 +613,10 @@ bank, reads of a cell written earlier in the same case (RAM is seeded at random,
 non-zero nibble alone would pass without any write); each of the three `0xFFF` cases of 9.1
 (instructions ending at `0xFFF`, single-oracle steps, model-only refusals); the number of admitted
 (not refused) cases.
+
+In the crate, "a `BBL` on a wrapped stack" is a `BBL` executed while at least four `JMS` of the
+case are unmatched (the oldest return address has been overwritten), and the per-bank write and
+re-read counters are kept for main and status characters separately.
 
 **Sensitivity controls.** With each `Defect` below planted, the same fuzz must report a
 divergence. ING04 section 10.4 sets the bound: **the harness fails at the first affected
