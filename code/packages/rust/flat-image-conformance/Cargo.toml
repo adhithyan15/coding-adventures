@@ -1,0 +1,30 @@
+[package]
+name = "flat-image-conformance"
+version = "0.1.0"
+edition = "2021"
+description = "Runs lang-aot's flat .bin images on the in-repo simulators to prove execution starts in main (#23023). Tests only."
+license = "MIT"
+publish = false
+
+# Everything is a dev-dependency: the library is empty.  The build tool re-tests
+# this crate when `lang-aot` or a simulator changes, without making either one
+# re-test anything else (a simulator change does not select lang-aot's suite).
+[dev-dependencies]
+lang-aot = { path = "../lang-aot" }
+interpreter-ir = { path = "../interpreter-ir" }
+# RV32I's own simulator runner, `riscv_backend::run_binary`.
+riscv-backend = { path = "../riscv-backend" }
+arm1-simulator = { path = "../arm1-simulator" }
+arm7tdmi-simulator = { path = "../arm7tdmi-simulator" }
+coding-adventures-intel8008-simulator = { path = "../intel8008-simulator" }
+ibm704-simulator = { path = "../ibm704-simulator" }
+intel4004-simulator = { path = "../intel4004-simulator" }
+intel8051-simulator = { path = "../intel8051-simulator" }
+intel8080-simulator = { path = "../intel8080-simulator" }
+intel8086-simulator = { path = "../intel8086-simulator" }
+m68k-simulator = { path = "../m68k-simulator" }
+mips-r2000-simulator = { path = "../mips-r2000-simulator" }
+mos6502-simulator = { path = "../mos6502-simulator" }
+sparc-v8-simulator = { path = "../sparc-v8-simulator" }
+z80-simulator = { path = "../z80-simulator" }
+tempfile = "3"

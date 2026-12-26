@@ -7086,6 +7086,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "flat-image-conformance"
+version = "0.1.0"
+dependencies = [
+ "arm1-simulator",
+ "arm7tdmi-simulator",
+ "coding-adventures-intel8008-simulator",
+ "ibm704-simulator",
+ "intel4004-simulator",
+ "intel8051-simulator",
+ "intel8080-simulator",
+ "intel8086-simulator",
+ "interpreter-ir",
+ "lang-aot",
+ "m68k-simulator",
+ "mips-r2000-simulator",
+ "mos6502-simulator",
+ "riscv-backend",
+ "sparc-v8-simulator",
+ "tempfile",
+ "z80-simulator",
+]
+
+[[package]]
 name = "flate2"
 version = "1.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9559,8 +9582,6 @@ dependencies = [
  "aot-core",
  "arm1-backend",
  "arm1-encoder",
- "arm1-simulator",
- "arm7tdmi-simulator",
  "armv7-backend",
  "armv7-encoder",
  "bounded-source-file",
@@ -9568,7 +9589,6 @@ dependencies = [
  "cli-builder",
  "clr-simulator",
  "cobol-iir-compiler",
- "coding-adventures-intel8008-simulator",
  "coding-adventures-macrooct-iir-compiler",
  "dartmouth-basic-iir-compiler",
  "dynval-runtime",
@@ -9577,7 +9597,6 @@ dependencies = [
  "ge225-encoder",
  "ibm704-backend",
  "ibm704-encoder",
- "ibm704-simulator",
  "iir-builtin-lowering",
  "iir-to-beam",
  "iir-to-cil-bytecode",
@@ -9591,13 +9610,11 @@ dependencies = [
  "intel8008-encoder",
  "intel8051-backend",
  "intel8051-encoder",
- "intel8051-simulator",
  "intel8080-backend",
  "intel8080-encoder",
  "intel8080-simulator",
  "intel8086-backend",
  "intel8086-encoder",
- "intel8086-simulator",
  "interpreter-ir",
  "ir-to-cil-bytecode",
  "javascript-iir-compiler",
@@ -9606,17 +9623,14 @@ dependencies = [
  "jvm-simulator",
  "m68k-backend",
  "m68k-encoder",
- "m68k-simulator",
  "macsyma-iir-compiler",
  "macsyma-vm",
  "mccarthy-lisp-iir-compiler",
  "mccarthy-lisp-vm",
  "mips-r2000-backend",
  "mips-r2000-encoder",
- "mips-r2000-simulator",
  "mos6502-backend",
  "mos6502-encoder",
- "mos6502-simulator",
  "nib-iir-compiler",
  "nib-semantics",
  "nib-type-checker",
@@ -9629,7 +9643,6 @@ dependencies = [
  "serde_json",
  "sparc-v8-backend",
  "sparc-v8-encoder",
- "sparc-v8-simulator",
  "tempfile",
  "twig-aot",
  "twig-ir-compiler",
@@ -9640,7 +9653,6 @@ dependencies = [
  "x86_64-backend",
  "z80-backend",
  "z80-encoder",
- "z80-simulator",
 ]
 
 [[package]]

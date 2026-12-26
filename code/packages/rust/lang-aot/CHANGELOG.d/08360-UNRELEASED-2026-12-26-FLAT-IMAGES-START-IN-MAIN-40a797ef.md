@@ -18,6 +18,6 @@
   the bytes, the entry offset and each function's offset. The
   `compile_file_to_*_bin` entry points for these targets use it. A module with
   several functions and no entry function is now refused.
-- `tests/entry_point_on_simulator.rs` runs a two-function module on each
-  target's simulator. GE-225 is checked for layout only, because its simulator
+- The new `flat-image-conformance` crate runs a two-function module on each
+  target's simulator, apart from this crate's own suite. GE-225 is checked for layout only, because its simulator
   cannot run the encoder's output.
