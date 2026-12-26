@@ -1,5 +1,3 @@
-# Changelog — mips-r2000-backend
-
 ## v0.1.0 — 2026-08-17 — first lane of the 9-architecture expansion
 
 Initial release.  Minimal viable `Backend` trait impl for MIPS R2000.

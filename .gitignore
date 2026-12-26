@@ -290,6 +290,9 @@ build_output.txt
 /code/packages/rust/armv7-backend/CHANGELOG.md
 /code/packages/rust/ibm704-backend/CHANGELOG.md
 /code/packages/rust/intel8008-backend/CHANGELOG.md
+/code/packages/rust/intel4004-backend/CHANGELOG.md
+/code/packages/rust/intel4004-encoder/CHANGELOG.md
+/code/packages/rust/mips-r2000-backend/CHANGELOG.md
 # The monorepo changelog. `CHANGELOG.d/_meta.md` at the repository root is now
 # its entry point, the same rule the repo standard already applies to packages.
 /CHANGELOG.md
