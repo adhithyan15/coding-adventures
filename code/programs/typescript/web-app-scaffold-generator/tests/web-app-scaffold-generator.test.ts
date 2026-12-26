@@ -590,15 +590,20 @@ async function pagesServer(rival?: string) {
     hook: (on: boolean): void => {
       fs.chmodSync(path.join(bare, "hooks", "update"), on ? 0o755 : 0o644);
     },
-    publish: (files: Record<string, string>) => {
+    publish: (files: Record<string, string>, links: Record<string, string> = {}, extraPath = "") => {
       const work = path.join(repoRoot, `run-${(runs += 1)}`);
       fs.mkdirSync(path.join(work, "site"), { recursive: true });
-      for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(work, "site", name), text);
+      for (const [name, text] of Object.entries(files)) {
+        fs.mkdirSync(path.dirname(path.join(work, "site", name)), { recursive: true });
+        fs.writeFileSync(path.join(work, "site", name), text);
+      }
+      for (const [name, target] of Object.entries(links)) fs.symlinkSync(target, path.join(work, "site", name));
       return spawnSync("bash", ["-c", script], {
         cwd: work,
         encoding: "utf8",
         env: {
           ...env,
+          PATH: extraPath === "" ? env.PATH : `${extraPath}${path.delimiter}${env.PATH}`,
           GH_TOKEN: "secret-token",
           DESTINATION_DIR: "code39",
           GITHUB_SERVER_URL: `file://${server}`,
@@ -646,6 +651,51 @@ describe("generated Pages publishing script", () => {
     expect(run.status).toBe(1);
     expect(run.stdout).toContain("another deploy changed code39/");
     expect(run.stdout + run.stderr).not.toContain("secret-token");
+  });
+
+  it("refuses a symbolic link and publishes nothing", async () => {
+    const server = await pagesServer();
+
+    const run = server.publish({ "index.html": "1" }, { leak: "/etc/hostname" });
+
+    expect(run.status).toBe(1);
+    expect(run.stdout).toContain("symbolic link");
+  });
+
+  it("removes nested .git directories and ignores no file", async () => {
+    const server = await pagesServer();
+
+    const run = server.publish({
+      "sub/.git/HEAD": "ref: refs/heads/main",
+      "sub/page.html": "1",
+      ".gitignore": "*.map",
+      "app.js.map": "{}",
+    });
+
+    expect(run.status).toBe(0);
+    expect(server.files()).toEqual([
+      ".nojekyll",
+      "code39/.gitignore",
+      "code39/app.js.map",
+      "code39/sub/page.html",
+    ]);
+  });
+
+  it("counts a push that landed despite an error as published", async () => {
+    const server = await pagesServer();
+    // A stand-in git: the push happens, then reports failure.
+    const bin = makeRepoRoot();
+    const real = spawnSync("bash", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
+    fs.writeFileSync(
+      path.join(bin, "git"),
+      ["#!/usr/bin/env bash", `"${real}" "$@" || exit $?`, '[ "$1" != push ] || exit 1'].join("\n"),
+      { mode: 0o755 },
+    );
+
+    const run = server.publish({ "index.html": "1" }, {}, bin);
+
+    expect(run.status).toBe(0);
+    expect(run.stdout).not.toContain("another deploy");
   });
 
   it("refuses an empty site", async () => {
