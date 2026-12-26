@@ -263,6 +263,8 @@ jobs:
               'code/packages/typescript/forme-plugin-host/CHANGELOG.d/*.md'
               'code/packages/rust/jit-loader-macos/CHANGELOG.d/*.md'
               'code/packages/rust/twig-aot/CHANGELOG.d/*.md'
+              'code/packages/rust/html-lexer/CHANGELOG.d/*.md'
+              'code/packages/rust/state-machine-tokenizer/CHANGELOG.d/*.md'
               'CHANGELOG.d/*.md'
               'code/packages/typescript/capability-ts-generator/CHANGELOG.d/*.md'
               'code/programs/dotnet/build-tool-csharp/CHANGELOG.d/*.md'
@@ -468,6 +470,8 @@ jobs:
             code/packages/typescript/forme-plugin-host/CHANGELOG.md \
             code/packages/rust/jit-loader-macos/CHANGELOG.md \
             code/packages/rust/twig-aot/CHANGELOG.md \
+            code/packages/rust/html-lexer/CHANGELOG.md \
+            code/packages/rust/state-machine-tokenizer/CHANGELOG.md \
             code/packages/typescript/capability-ts-generator/CHANGELOG.md \
             code/programs/dotnet/build-tool-csharp/CHANGELOG.md \
             code/programs/swift/build-tool/CHANGELOG.md \
