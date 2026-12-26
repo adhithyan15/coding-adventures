@@ -218,6 +218,13 @@ describe("generateElectronWrapper", () => {
       "minimatch@>=7.0.0 <11.0.1": "^11.0.9",
       "semver@>=7.0.0 <7.8.6": "^7.8.6",
       tar: "^8.0.4",
+      // The nested override covers the whole subtree, so the two dependencies
+      // that need the minimatch 3 API are pinned back.
+      "@electron/universal": {
+        minimatch: "^11.0.9",
+        "@electron/asar": { minimatch: "^3.1.5" },
+        "dir-compare": { minimatch: "^3.1.5" },
+      },
     });
     expect(electronMain).toContain(`window.loadFile(path.join(__dirname, "../renderer/index.html"));`);
     expect(workflow).toContain(`code/programs/typescript/code39-visualizer`);

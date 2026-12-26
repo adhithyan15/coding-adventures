@@ -575,7 +575,16 @@ function electronPackageJson(name: string, description: string): string {
     "cross-spawn@>=7.0.0 <7.1.2": "^7.1.2",
     "minimatch@>=7.0.0 <11.0.1": "^11.0.9",
     "semver@>=7.0.0 <7.8.6": "^7.8.6",
-    "tar": "^8.0.4"
+    "tar": "^8.0.4",
+    "@electron/universal": {
+      "minimatch": "^11.0.9",
+      "@electron/asar": {
+        "minimatch": "^3.1.5"
+      },
+      "dir-compare": {
+        "minimatch": "^3.1.5"
+      }
+    }
   },
   "repository": {
     "type": "git",
