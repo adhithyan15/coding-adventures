@@ -88,9 +88,16 @@ decoder, BOM not stripped). Nothing is silently truncated.
   space. `8`, `9`, signs and letters are errors. An all-blank field is an error
   for `size` and `chksum`, and zero elsewhere (some writers leave device fields
   blank).
-- *Base-256* (GNU): first byte `0x80` (non-negative) or `0xFF` (negative), the
-  rest big-endian two's complement. It is accumulated in `bigint` and converted
-  only after a range check. Negative values are allowed for `mtime` only.
+- *Base-256* (GNU), for `uid`, `gid`, `size` and `mtime` only; in any other
+  field a first byte with the high bit set is an error:
+  - the first byte is exactly `0x80` (non-negative) or `0xFF` (negative); any
+    other value with the high bit set is an error;
+  - after `0x80`, the remaining `n-1` bytes are an unsigned big-endian
+    magnitude; after `0xFF` the value is that magnitude minus `256^(n-1)`;
+  - the whole field is consumed, with no terminator;
+  - it is accumulated in `bigint` and converted only after a range check;
+  - negative values are allowed for `mtime` only;
+  - the writer never emits base-256 (it uses PAX).
 
 Every number must satisfy `|n| <= Number.MAX_SAFE_INTEGER` and its own limit.
 
@@ -113,7 +120,9 @@ it is not authentication.
 | `3`, `4`, `6` | char device, block device, FIFO | **refused** | never |
 | `7`, `S`, `V`, `M`, `D`, others | contiguous, sparse, volume, multivolume, dumpdir, unknown | **refused** | never |
 
-A directory, symlink or hard link must have `size == 0`.
+A directory, symlink or hard link must have an **effective** size of 0, that is,
+after the precedence of §2.6 has been applied. A file or directory with a
+non-empty effective linkname is refused (`bad-header`).
 
 ### 2.4 PAX
 
@@ -123,7 +132,8 @@ The payload of an `x` or `g` header is a sequence of records:
 <length> <key>=<value>\n
 ```
 
-`<length>` is the decimal byte length of the **whole record**, including its own
+`<length>` is the decimal byte length of the **whole record**, matching
+`[1-9][0-9]*` (no leading zero, sign or space), including its own
 digits, the space and the newline. Parsing is **length-delimited**: take
 `length` bytes, require the last to be `\n`, split at the first `=`. The payload
 is never split on newlines. Records must consume the payload exactly. A key may
@@ -136,7 +146,7 @@ appear once per header.
 | `uid`, `gid` | `[0-9]+`, within safe-integer range |
 | `mtime`, `atime`, `ctime` | `-?[0-9]+(\.[0-9]+)?`, finite; fraction truncated |
 | `uname`, `gname` | UTF-8 text without NUL |
-| `GNU.sparse.*` | **refused** (it changes what the data bytes mean) |
+| `GNU.sparse.*`, `SCHILY.sparse*`, `SCHILY.realsize`, `SUN.holesdata` | **refused** (they change what the data bytes mean) |
 | any other key | ignored, but still counted toward `maxMetaBytes`, `maxTotalMetaBytes` and `maxMetaRecords` (§8 D4) |
 
 Values stay strings until the key's own rule converts them. `Infinity`, `NaN`,
@@ -165,6 +175,54 @@ file to a scanner and another to the extractor. These rules remove the choices.
   Non-zero bytes after the end marker are an error, so concatenated archives
   are refused.
 - End of input before the end marker is an error.
+- A `g` header that arrives while an `x`, `L` or `K` is pending is
+  `bad-framing`.
+
+### 2.6 Composition and precedence
+
+In the POSIX layout the header's path is `prefix + "/" + name` when `prefix` is
+non-empty, else `name`. `name` must be non-empty either way. In the GNU layout
+it is `name` alone.
+
+Each field of an entry takes its value from the first of these that has one:
+
+1. the pending `x` record, or `L`/`K` for path and linkpath. Both for one field
+   is an error;
+2. the global value, for an allow-listed global key (§2.4);
+3. the header field.
+
+A later `g` header replaces an earlier one **key by key**; keys it does not
+mention keep their value. Path rules (§4.1), limits and type rules apply to the
+composed result.
+
+### 2.7 Canonical output
+
+`create` produces exactly one byte sequence for a given list of entries. Golden
+fixtures pin it.
+
+- **A PAX record is emitted only when its value does not fit the ustar field.**
+  "Fits" means: `path` splits as below; `linkpath` is at most 100 bytes; `uid`
+  and `gid` are at most `0o7777777`; `size` and `mtime` are from 0 to
+  `0o77777777777`; `uname` and `gname` are at most 31 bytes.
+- **Record order** is fixed: `path`, `linkpath`, `size`, `uid`, `gid`, `mtime`,
+  `uname`, `gname`. Each `<length>` is the minimal self-consistent decimal.
+- **The `x` header** is named `PaxHeaders/<entry index>` (decimal, from 0, not
+  counting `x` headers), with mode `0644`, uid, gid and mtime 0, empty owner
+  names, and `size` equal to the payload length.
+- **A ustar field that PAX overrides holds a fixed safe placeholder, never a
+  truncation:** `PaxPlaceholder` (with a trailing `/` for a directory) for
+  name, with an empty prefix; `PaxPlaceholder` for linkname; zero for numbers;
+  empty for `uname` and `gname`.
+- **Prefix split.** A directory's name is written with one trailing `/`. If the
+  written path is at most 100 bytes it goes in `name` and `prefix` is empty.
+  Otherwise split at the rightmost `/` that leaves a `prefix` of 1 to 155 bytes
+  and a `name` of 1 to 100 bytes. If there is none, the path does not fit.
+- **Numbers** are zero-padded octal followed by one NUL (7 digits in an 8-byte
+  field, 11 in a 12-byte field). `devmajor` and `devminor` are zero.
+- **Checksum** is six octal digits, NUL, space. **Magic** and version are
+  `ustar\0` and `00`.
+- **All padding** and unused bytes are zero. The end marker is exactly two zero
+  blocks, with no record-size padding after it.
 
 ## 3. API
 
@@ -178,7 +236,7 @@ function parse(
 /** Extract through an injected capability. */
 function extractTo(
   source: ByteSource,
-  root: ExtractionDirectory,
+  root: ExtractionRoot,                     // branded, single use, §4.2
   options?: ExtractOptions,
 ): Promise<ExtractReport>;
 
@@ -206,6 +264,13 @@ interface TarHeader {
   readonly mtime: number;                   // seconds
 }
 
+interface ExtractReport {                   // frozen
+  readonly entries: number;                 // entries processed
+  readonly files: number;                   // files created
+  readonly directories: number;             // directories created, implied ones too
+  readonly bytes: number;                   // file data bytes written
+}
+
 interface ExtractOptions {
   readonly limits?: TarLimits;
   readonly mtime?: "ignore" | "apply";      // default "ignore"
@@ -220,20 +285,42 @@ interface ExtractOptions {
 - every yielded chunk is a fresh copy of at most 64 KiB, so a source may reuse
   its buffers;
 - memory held by the parser is bounded by one header block, one metadata
-  payload, the global header map and one output chunk. It never allocates from a
-  size the archive declares before that size passes a limit.
+  payload, the global header map, one input chunk and one output chunk;
+- **sizes are checked before buffering.** A metadata size is checked against
+  `maxMetaBytes` and `maxTotalMetaBytes` before anything is allocated for it; a
+  file size against `maxEntryBytes` and `maxTotalBytes` at its header, before
+  any data is delivered; and a chunk against `maxArchiveBytes` on arrival,
+  before it is copied;
+- the end marker and what follows it are validated only if the archive is
+  consumed to the end. A caller who stops early has learned nothing about the
+  rest. `extractTo` always consumes to the end of the source before it reports
+  success.
 
-Inside, the parser is a synchronous push decoder (`push(chunk)`, `finish()`)
-with no I/O. `parse` wraps it. Tests and fuzzing drive the decoder directly. It
-is not part of the public surface.
+Inside, the parser is a synchronous push decoder with no I/O: `push(chunk)`
+hands it input, `next()` returns **one** event or asks for more input, and
+`finish()` declares the end. It never builds a queue of events, and it takes no
+new chunk until the last is used up, so a small input holding many empty entries
+cannot pile up work (GHSA-9hmx-4f52-v64x). `parse` wraps it. Tests and fuzzing
+drive the decoder directly. It is not part of the public surface.
 
 `create` takes `file` entries with a declared `size` and `data` as
 `Uint8Array` or `AsyncIterable<Uint8Array>`, and `directory`, `symlink` and
-`hardlink` entries. A data length that differs from `size` is an error. Paths
-pass the same validation as on read. Defaults make output reproducible: mtime 0,
+`hardlink` entries. Paths pass the same validation as on read, and the archive
+as a whole obeys the tree rules of §4.3 (rules 3, 5 and 6): no duplicate paths,
+no collision-key clashes, and nothing beneath a file or a link. It also refuses:
+
+- a mode outside `0` to `0o777`;
+- an unpaired surrogate in any string (never replaced by U+FFFD);
+- NUL in `uname` or `gname`;
+- a number that is not an integer or is out of range for its field (`size`,
+  `uid`, `gid` non-negative safe integers; `mtime` a safe integer).
+
+Data chunks are copied before they are used, and no byte past the declared
+`size` is ever emitted. A data length that differs from `size` is an error. On
+any error `create` stops and **emits no end marker**, so a partial output is
+`truncated` to every reader. Defaults make output reproducible: mtime 0,
 uid and gid 0, empty owner names, mode `0644` for files and `0755` for
-directories. It writes USTAR when every field fits, and a PAX `x` header only
-for the fields that do not. Everything `create` emits, `parse` accepts under the
+directories. The output is canonical (§2.7). Everything `create` emits, `parse` accepts under the
 same limits.
 
 **Errors** are `TarError { code, entryIndex }` with a closed set of codes:
@@ -259,19 +346,34 @@ A name is accepted only if all of these hold.
 4. No colon. This covers `C:\x`, drive-relative `C:x` and NTFS alternate
    streams (§8 D3).
 5. Does not start with `/` (so no absolute or UNC path).
-6. Split on `/`: no empty component, no `.`, no `..`. A directory may end in one
-   `/`. A *trailing* `/.` is therefore an error too.
+6. Split on `/`: no empty component, no `.`, no `..`. A directory path may end
+   in exactly one `/`; a file or link path, and any link target, may not. A
+   *trailing* `/.` is therefore an error too.
 7. Each component is within `maxComponentBytes`; the count is within
    `maxDepth`.
 
-One concession for real archives: `tar -C dir .` writes `./` and `./a`. A
-single leading `./` is removed before the rules apply, and the entry `./` itself
-denotes the root (§8 D2). Nothing else is normalised.
+One concession for real archives: `tar -C dir .` writes `./` and `./a`
+(§8 D2). The rules, in full:
 
-`extractTo` adds rules that depend on the destination, not on the format: no
-component may end in a dot or space, or be a Windows device name (`CON`, `PRN`,
-`AUX`, `NUL`, `COM0`–`COM9`, `LPT0`–`LPT9`, with or without an extension)
-(§8 D6).
+- exactly one leading `./` is removed, once, before the rules above. `././a`
+  and `.//a` are refused;
+- it applies to entry paths and hard link targets, which are both member names.
+  It does not apply to symlink targets;
+- the entry `./` itself denotes the root. It must be a directory and appear at
+  most once; extraction creates nothing for it;
+- a lone `.` is refused.
+
+Nothing else is normalised.
+
+`extractTo` adds rules that depend on the destination, not on the format
+(§8 D6). No component may:
+
+- contain any of `<` `>` `"` `|` `?` `*`;
+- end in a dot or a space;
+- be a Windows device name. The part before the first dot, with trailing spaces
+  removed, is compared **case-insensitively** with `CON`, `PRN`, `AUX`, `NUL`,
+  `CONIN$`, `CONOUT$`, `COM0`–`COM9`, `LPT0`–`LPT9`, and `COM`/`LPT` followed by
+  a superscript `¹`, `²` or `³`.
 
 All path work is iterative. Nothing recurses on attacker-chosen depth.
 
@@ -301,18 +403,78 @@ chown, chmod or parent operation. What is absent cannot be abused. A handle
 names a directory object, not a path prefix, and cannot be turned back into its
 parent.
 
-**The root handle is empty by construction.** A handle passed to `extractTo`
-must name a directory that was just created, exclusively, for this extraction.
-There is no listing operation to check this afterwards. The adapter package
-therefore mints a root handle only by creating a new directory; it has no way to
-wrap an existing one. That step runs at the application boundary, with the
-consumer's wider authority, which is attenuated to the one new root before it is
-passed in (CLAUDE.md rule 18). The in-memory implementation does the same. A
-handle is accepted by one `extractTo` call only; a second use is refused with
-`root-not-empty`.
+**The root handle is a different type.** `extractTo` accepts only a branded
+`ExtractionRoot`, verified at run time, not only by the type checker (VER00
+§8.6.4). Handles returned by `openDirectory` never carry the brand, so a child
+cannot be passed as a root. `extractTo` claims the root **synchronously, before
+its first await**, so two calls cannot share it; a second claim fails with
+`root-not-empty`. The brand guards against mistakes by the consumer. It is not a
+defense against a hostile provider, which is trusted code.
 
-Implementations **must** reject any name containing `/`, `\`, NUL, or equal to
-`.` or `..`, even though the core never sends one, and must perform each
+**The root is empty by construction.** There is no listing operation, so a root
+is minted only by creating a new directory. The provider has no way to wrap an
+existing one.
+
+#### Minting the root
+
+Minting is a **separate capability** from extraction (§8 D11):
+
+```ts
+/** Authority to create one directory, with one fixed name, once. */
+interface ExtractionRootGrant {
+  mint(): Promise<ExtractionRoot>;
+}
+```
+
+It may create exactly one new directory, with one given name, inside a parent
+handle the consumer supplies, and perform the open and `fstat` calls that
+checking it needs. It can do nothing else. The consumer attenuates its own wider
+authority to this single-name grant before passing it in (CLAUDE.md rule 18).
+The name must be a single valid component.
+
+The Linux adapter mints in this order and refuses at the first failure:
+
+1. The parent must be a directory writable only by the current user or root:
+   owned by the effective uid or by root, with no group or other write bit. A
+   shared directory such as `/tmp` is refused, sticky or not.
+2. Create the root with `mkdir`, mode `0700`. "Already exists" is fatal.
+3. Open it with `O_DIRECTORY | O_NOFOLLOW`.
+4. Refuse unless `fstat` of that descriptor shows a directory, owned by the
+   effective uid, with no group or other write permission.
+
+The effective uid is a value injected at the application boundary; the adapter
+does not ask the process for it. The root keeps mode `0700`: widening it when
+publishing the result is the consumer's act, with the consumer's authority.
+
+**Attacker model.** In scope: the author of the archive, and local processes
+running as other, non-root users. **Out of scope: other processes running as the
+same uid, or as root.** Such a process can rename, replace or delete the root or
+anything under it; create files and links inside it during extraction, including
+a directory between `mkdir` and open; rewrite what was extracted before the
+consumer reads it; and reach the extractor's own descriptors or memory through
+`/proc` or a debugger. No check here prevents that. The exclusive and no-follow
+operations still make many such changes fail loudly, which is not a guarantee.
+
+The in-memory implementation mints the same way, by creating a new directory.
+
+#### Handle rules
+
+- A closed handle rejects every operation **without touching its descriptor
+  number**, which the operating system may already have reused. `close` waits
+  for operations in flight before it releases the descriptor.
+- Descriptors are private. Handles cannot be serialised.
+- Each entry is walked from the root handle, one `openDirectory` per component.
+  No path is re-resolved as a string. At most `maxDepth` directory handles are
+  open besides the root.
+- When the adapter first opens a directory it created, it records the
+  directory's `(dev, ino)`. A later open of the same name that shows a different
+  pair is refused.
+- On **every** exit, success or failure, `extractTo` closes every handle it
+  holds, the root included, and calls `return()` on the source iterator.
+- An empty name is rejected.
+
+Implementations **must** reject any name that is empty, contains `/`, `\` or NUL,
+or equals `.` or `..`, even though the core never sends one, and must perform each
 operation relative to the held directory object without following a link in the
 final component.
 
@@ -330,6 +492,11 @@ and Windows have no equivalent in `node:fs`; the adapter **refuses** there
 rather than fall back to path strings (§8 D5). This relies on a trusted host and
 procfs. Any failure on the procfs route is fatal; there is no fallback.
 
+`/proc/self/fd` lies **outside the path scope any grant declares**, and the
+traversal opens and identity `fstat` calls on the adapter's own directories are
+not among the per-root grant's declared write and create actions. Both are
+recorded as **analyzer gaps** (§11). Neither counts as a clean pass.
+
 ### 4.3 Extraction policy
 
 `extractTo` processes one entry at a time, fully awaited. There is no
@@ -340,23 +507,30 @@ grants permission.
    overwritten or followed (§8 D1).
 2. It keeps an in-memory tree of what **it** created. The tree can only cause a
    refusal; it never replaces a check by the capability.
-3. A parent that the tree records as a file is refused. Missing parents are
-   created, then opened with `openDirectory`.
+3. A parent that the tree records as a file or link is refused. Missing parents
+   are created, and every parent is opened from the root, one component at a
+   time (§4.2).
 4. Every file and directory is created exclusively. "Already exists" is fatal.
 5. A repeated path is refused. The one exception is an explicit directory entry
    for a directory already implied by an earlier path (same spelling), once.
-6. **Collision key.** For each component: drop default-ignorable code points,
-   NFKD, upper-case, lower-case, NFKD (locale-independent). Two different
-   spellings with one key among siblings are refused, so `ß`/`ss`,
-   `ﬀ`/`ff`, `é` composed/decomposed and `A`/`a` collide. Filesystem folding
-   tables differ from any fixed key, so this is the early refusal and **rule 4
-   is the backstop**: the filesystem itself reports what the key missed.
+6. **Collision key.** For each component: NFKD; drop default-ignorable code
+   points; lower-case; upper-case; lower-case; NFKD (all locale-independent).
+   Lower-casing first matters: `ẞ` (U+1E9E) has no upper-case change, so
+   upper-casing first would leave it as `ß` and miss `ss`. Two different
+   spellings with one key among siblings are refused, so `ẞ`/`ß`/`ss`,
+   `ﬀ`/`ff`, `é` composed/decomposed and `A`/`a` collide. A test checks that
+   `key(key(c)) == key(c)` for every code point; if a Unicode version breaks
+   that, the key is iterated to a fixed point. Filesystem folding tables differ
+   from any fixed key, so this is the early refusal and **rule 4 is the
+   backstop**: the filesystem itself reports what the key missed.
 7. `setuid`, `setgid` and sticky bits refuse the entry (`privileged-mode`). No
    option applies them. Devices and FIFOs never reach extraction (§2.3).
 8. **No archive mode bit is applied**, including the executable bit: files are
    `0666` and directories `0777` less the process umask, as an ordinary create.
    Owner, group, ACLs and xattrs are never applied. mtime is applied to files
-   only if `mtime: "apply"`.
+   only if `mtime: "apply"`, and must then be from 0 to 8,640,000,000,000
+   seconds; a value outside that fails (`bad-number`) **before the file is
+   created**. A negative time is never passed to the host.
 9. **Links are refused.** Any symlink or hard link entry fails with
    `link-refused` (§8 D7). No option changes this in v1.
 
@@ -401,7 +575,7 @@ differs only in the hostile detail and must be accepted.
 | T10 | 20 | bad or signed-only checksum, unknown magic | verified first | every header byte flipped |
 | T11 | 436 | parser differential / file smuggling | §2.5 | PAX size before `x`, `g`, `L`, `K`; newline inside a value; data after end marker |
 | T12 | 93 | newline injection forges a PAX record | length-delimited records | value containing `\n30 path=...` |
-| T13 | 176 | Unicode names that the filesystem merges | §4.3 rules 6 and 4 | `ß`/`ss`, ligature, NFC/NFD, ignorable |
+| T13 | 176 | Unicode names that the filesystem merges | §4.3 rules 6 and 4 | `ẞ`/`ß`/`ss`, ligature, NFC/NFD, ignorable; idempotence over every code point |
 | T14 | 178 | case-insensitive collision, including between implied parents | same | `A/x` then `a/y`; `File`/`file` |
 | T15 | 732, 250 | devices, FIFOs, setuid, ownership | §2.3, §4.3 rules 7 and 8 | each type and bit; assert created files are not executable; the interface has no chmod or chown |
 | T16 | 1321 | PAX key `__proto__`, `constructor` | `Map`; fixed-shape headers | prototype unchanged, keys ignored |
@@ -443,15 +617,39 @@ Coverage: at least 95% of lines and of branches, per source file.
 - **Fuzzing** with `@coding-adventures/fuzz` against the push decoder, and
   against `extractTo` on the in-memory filesystem. Seeds are the fixtures. The
   oracle: only `TarError` escapes, limits hold, nothing exists outside the root.
+  It **runs in CI** with:
+
+  | Setting | Value |
+  |---|---|
+  | seed | fixed and recorded |
+  | iterations, per target | at least 100,000 |
+  | input size | at most 64 KiB |
+  | limits | lowered: 1 MiB archive, 1 MiB total, 256 entries, depth 8, 4 KiB metadata |
+  | time per case | 1 s, from a clock the entry file injects |
+  | heap | 256 MiB ceiling |
+  | filesystem | in-memory, with its own bounds on nodes and bytes |
+
+  A crash, a timeout or a breach of any ceiling **fails the run**, and the input
+  is committed as a fixture.
+- **Parser fixtures for NUL handling:** NUL followed by `\n`, `\r`, U+2028 and
+  U+2029, in each of ustar fields, `L`/`K` payloads and PAX values.
 - **The fake filesystem** is an `ExtractionDirectory` that models inodes, symlink
   resolution as a kernel does it (for links an adversary plants during a test),
   and optional case or normalisation folding. It can inject a failure or a concurrent change before
   any call. It is passed in as an argument. No spies, no monkey patching
   ([CI-S16](CI-S16-no-monkey-patching.md)).
-- **Negative controls.** The escape oracle must report an escape when a test
-  drives the fake directly with a known-bad sequence, and a collision when the
-  folding fake is given two merged names. Every hostile fixture has its twin, so
-  a parser that rejects everything fails.
+- **Negative controls.** **Every CWE class in §4.4 has one, injected**: the
+  class's oracle is run against a deliberately unsafe stand-in or a known-bad
+  sequence, passed in as an argument, and must report the failure. Production
+  code gains no switch that turns a defense off. For example, the escape oracle
+  must report an escape when a test drives the fake directly with a known-bad
+  sequence, and a collision when the folding fake is given two merged names.
+  Every hostile fixture also has its twin, so a parser that rejects everything
+  fails.
+- **Advisory fixtures** (§7) are produced by **our own generator** from the
+  described weakness. They are never copied from a proof of concept or from npm
+  `tar`. A test asserts that the set of advisory fixture names **equals** the set
+  of GHSA ids in §7.
 - **Fixtures.** Neutral JSON and binary cases under
   `code/specs/fixtures/tar-v1/`, produced by our own generator so their licence
   is ours. Third-party archives are optional: Go's `archive/tar` testdata
@@ -528,14 +726,14 @@ an implementation choice.
 | D1 | Extraction targets an empty directory only. | No existing file or link can be overwritten or followed; containment does not depend on inspecting prior contents. | A named consumer must merge into an existing tree and brings a reviewed overwrite and link policy. |
 | D2 | One leading `./` is accepted and removed; nothing else is normalised. | `tar -C dir .` output is otherwise unreadable. | The removal is shown to create a parser differential, or producers in use need no `./`. |
 | D3 | Every colon in a name is refused. | Covers drive letters, drive-relative names and NTFS streams with one rule. | A real archive a consumer must read has POSIX names with colons. |
-| D4 | Unknown PAX keys are ignored, but still count toward the PAX header size and record limits. `GNU.sparse.*` stays refused. | Common writers add xattr and vendor keys; none are applied; limits stop them being used to exhaust memory. | An ignored key is found to change framing or names in another reader, or a consumer needs strict refusal (VER35c does). |
+| D4 | Unknown PAX keys are ignored, but still count toward the PAX header size and record limits. Sparse keys (§2.4) stay refused. | Common writers add xattr and vendor keys; none are applied; limits stop them being used to exhaust memory. | An ignored key is found to change framing or names in another reader, or a consumer needs strict refusal (VER35c does). |
 | D5 | macOS and Windows extraction is refused. | `node:fs` offers no handle-relative operations there, and path strings reopen TOCTOU. | A handle-relative native binding exists and passes the same race tests. |
 | D6 | Windows-reserved names are refused on extract on every platform. | One behaviour everywhere; output stays portable. | A consumer must extract such a name (for example `aux.c`) on Linux. |
 | D7 | Links are refused in v1. `links: "contained"` is future work with its own threat notes (§4.3). | Link handling is where most npm `tar` escapes were; no consumer needs it. | A consumer needs links. That is a new decision, with its own review. |
 | D8 | GNU long names are read only; the writer uses PAX. | One write format; matches #22979. | A consumer's reader handles GNU long names but not PAX. |
 | D9 | A repeated path is refused; there is no "last one wins". | Replacement needs delete or truncate authority and helps smuggling. | A consumer must read appended (`tar -r`) archives. |
 | D10 | `parse` rejects unsafe names rather than reporting them. | No consumer of `parse` can join a hostile path by accident. | A consumer needs to inspect hostile archives; then as a separate, clearly unsafe surface. |
-| D11 | The native adapter's `required_capabilities.json` declares filesystem write and mkdir only (`fs` `write` and `create`), scoped to the single extraction-root handle. No read, list, delete, rename, chmod or chown. The consumer attenuates its wider authority to that root before passing it in (rule 18). | Smallest authority that can extract. | A consumer needs mode bits or links, or the analyzer or platform shows another operation is unavoidable. Either is a new decision. |
+| D11 | The native adapter declares **two grants**. (a) **Minting:** create exactly one new directory with one given name inside a consumer-supplied parent handle, plus the open and `fstat` calls minting needs. (b) **Per root:** filesystem write and mkdir (`fs` `write` and `create`) inside that root only; no read, list, delete, rename, chmod or chown. The consumer attenuates its own wider authority to each before passing it in (rule 18). `/proc/self/fd` is an analyzer gap outside the declared path scope, not a clean pass. | Smallest authority that can extract into a directory known to be new. | A consumer needs mode bits or links, or the analyzer or platform shows another operation is unavoidable. Either is a new decision. |
 
 ## 9. Migration
 
@@ -587,18 +785,23 @@ Other archive code in the repository, none of it npm `tar`:
 
 ```
 code/packages/typescript/tar/           capabilities: []   (pure)
-code/packages/typescript/tar-node-fs/   fs write, fs create (mkdir), on the one
-                                        extraction root; hand-written bridge
+code/packages/typescript/tar-node-fs/   (a) mint: create one named directory in
+                                            a supplied parent; open, fstat
+                                        (b) per root: fs write, fs create (mkdir)
+                                        hand-written bridge
 ```
 
-Two gaps to record in the adapter's README, not to paper over:
+Gaps to record in the adapter's README, not to paper over. An unresolved gap is
+**not a clean pass**:
 
 - the manifest schema expresses an `fs` target as a path or glob, not as a
-  runtime handle. The bridge is hand-written, to be generated from Warrant
-  capability contracts;
-- holding a directory descriptor and going through `/proc/self/fd` is how D11 is
-  implemented. If the capability analyzer classes either as `fs` `read`, the
-  adapter does not quietly declare it: that goes back for a new decision.
+  runtime handle or a single-name grant. The bridge is hand-written, to be
+  generated from Warrant capability contracts;
+- `/proc/self/fd` is outside the declared path scope;
+- the traversal opens and identity `fstat` calls inside the root (§4.2) are not
+  among grant (b)'s declared actions. If the analyzer classes them as `fs`
+  `read`, the adapter does not quietly declare it: that goes back for a new
+  decision.
 
 The core has no runtime dependencies. Each package has `BUILD`, `README.md`,
 `CHANGELOG.d/_meta.md` and `required_capabilities.json`, written in literate
