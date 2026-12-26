@@ -163,7 +163,8 @@ pub struct AgentNode {
     pub states: States,
     /// Whether the value is a secret. An agent may be allowed to set it.
     pub sensitive: bool,
-    /// Supported actions with their classes.
+    /// Supported actions with their classes. Empty when the name is
+    /// [`ViewText::Dangling`].
     pub actions: Vec<(ActionKind, RiskClass)>,
     /// Live-region politeness.
     pub live: Option<Politeness>,
@@ -211,6 +212,11 @@ impl SemanticTree {
             }
             Some(Value::Toggle(checked)) => Some(ViewValue::Toggle(*checked)),
         };
+        // Nothing is offered on an element that has lost its name.
+        let actions = match name {
+            Some(ViewText::Dangling) => Vec::new(),
+            _ => node.actions().collect(),
+        };
         let mut states = node.states();
         if sensitive {
             states = states.redacted();
@@ -223,7 +229,7 @@ impl SemanticTree {
             value,
             states,
             sensitive,
-            actions: node.actions().collect(),
+            actions,
             live: node.politeness(),
             modal: node.is_modal(),
             parent: self.parent(id)?,
