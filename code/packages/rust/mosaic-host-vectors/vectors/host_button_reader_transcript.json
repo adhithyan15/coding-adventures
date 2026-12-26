@@ -13,7 +13,8 @@
     "tree": [
       { "present": { "role": "button", "name": "Save" } }
     ],
-    "transcript": [ "Save, button" ]
+    "transcript": [ "Save, button" ],
+    "snapshot": [ { "role": "group" }, { "role": "button", "withheld": true } ]
   },
   "realizable": true,
   "origin": "profile"

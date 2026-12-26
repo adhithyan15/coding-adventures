@@ -90,6 +90,10 @@ pub enum ErrorKind {
     /// transcript. A line says what is heard, not what an element is: text
     /// named "Save, button" sounds like a button. Assert the node too.
     TranscriptOnly,
+    /// A user-interface vector the agent runs, with no `act` step and no
+    /// `expect.snapshot`. The agent would neither do nor see anything, and its
+    /// pass would be read as evidence about the agent surface.
+    AgentUnobserved,
     /// Steps for an app core (`event`) mixed with steps for a user interface
     /// (`act`, `back`). The path names the first step of the second kind.
     MixedClasses,
@@ -468,6 +472,14 @@ fn vector(value: &JsonValue) -> Result<Vector, ParseError> {
     }
     if vector.class() == Class::Ui && only_a_transcript(&vector.expect) {
         return fail("$.expect.transcript", ErrorKind::TranscriptOnly);
+    }
+    let acts = vector.steps.iter().any(|s| matches!(s, Step::Act { .. }));
+    if vector.class() == Class::Ui
+        && vector.requires(DriveMode::Agent)
+        && !acts
+        && vector.expect.snapshot.is_none()
+    {
+        return fail("$.expect.snapshot", ErrorKind::AgentUnobserved);
     }
     Ok(vector)
 }
