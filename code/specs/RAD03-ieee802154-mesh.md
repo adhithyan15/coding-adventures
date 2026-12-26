@@ -10,7 +10,8 @@
 
 Some documents under "Builds on" may merge after this one; until then those
 links do not resolve. Values that must be checked against a standard before code
-relies on them are not stated from memory; they are listed in section 14.
+relies on them are listed in section 14. Statements here about what a standard
+does are from memory until checked against its text and vectors.
 
 ## 1. What and why
 
@@ -435,6 +436,8 @@ scripted fault that never fires fails the test (AIR-F4).
 | M-T6 | old key sequence, forged advertisement, forged router id | ignored | genuine traffic unaffected |
 | M-T7 | commissioning: wrong secret, abort at every step, flood, relay loss | charged attempt, back-off, window closes; no dataset released | right secret joins |
 | M-T8 | joined but cannot attach; power cut at commit | previous state restored | retry succeeds |
+| M-T9 | the leader is lost, also while another node is rebooting | timeout; one new leader per partition; no permanent loop | the old leader returns and the network converges |
+| M-T10 | reboot at every step of a key rotation | the persisted sequence never decreases; current or next accepted | laggard catches up or rejoins |
 
 ### 11.5 Zigbee
 
@@ -489,6 +492,7 @@ Each is a test with a `cfg(test)` mutant that must make it fail.
 | MS-P30 | the key sequence is persisted before use, never decreases and advances only on an authenticated trigger after the guard time | used before persisted; unauthenticated frame advances it |
 | MS-P31 | a forged poll removes no frame held for a secured child; a full pending table sets pending for all | dequeue on any poll; new child left unset |
 | MS-P32 | a key handle of one purpose cannot seal or open for another | one handle type for all purposes |
+| MS-P33 | after leader loss the remaining connected nodes have one leader within a stated bound | no new election after timeout |
 
 Exhaustive or proof candidates: frame addressing combinations, fragment offset
 arithmetic, counter block arithmetic. Fuzz every decoder and byte-decoded
@@ -499,6 +503,10 @@ convergence times; they are evidence about those runs only.
 
 A test that only talks to itself can agree on a wrong reading. Each layer needs
 something independent.
+
+Everything the table says about an implementation, its features or its licence is
+from memory: to verify (V9, V10, V20), and the standard's own vectors (V3, V12,
+V14, V16) are what a brick is accepted against.
 
 | Layer | Oracle | To establish first |
 |---|---|---|
@@ -530,6 +538,16 @@ labelled so. Passing is not certification.
 | V9 | OpenThread simulation interfaces and time control | OpenThread documentation |
 | V10 | Zigbee tables, timers, status codes, trust-centre procedures | Zigbee specification |
 | V11 | fragmentation and compression rules, reassembly time limit | RFC 4944, RFC 6282 and their updates |
+| V12 | MLE nonce construction and associated data | Thread specification and its vectors |
+| V13 | how the extended address is derived from the IPv6 interface identifier | Thread specification; RFC 4944 |
+| V14 | Thread key derivation and key index | Thread specification and vectors |
+| V15 | key switch guard time; whether the previous key sequence is accepted | Thread specification |
+| V16 | Zigbee hashes, key derivations and install-code CRC | Zigbee specification and vectors |
+| V17 | APS frames secured without an extended nonce | Zigbee specification |
+| V18 | the joiner key-encryption step that delivers the network key | Thread specification |
+| V19 | 2015 enhanced acknowledgements | IEEE 802.15.4 |
+| V20 | the licence of any reference implementation, before any use | the implementation's licence text |
+| V21 | every statement in sections 5 to 9 about what a standard does: unsecured frame kinds, trust-centre commands and protection, Zigbee's lack of a freshness handshake, polls, commissioner role | the standard's text and vectors |
 
 **Access and terms.** The RFCs are public. The terms for obtaining and using the
 IEEE, Thread and Zigbee documents are to be confirmed by the owner before the
@@ -577,3 +595,15 @@ update, running Thread and Zigbee at once, certification.
 | which specification revisions | pinned in each brick's first change, after access is confirmed |
 | do D25 and D27 change | their layer names stand; this file governs ports, bounds and security |
 | frame counter block size on real flash | 1,024, revisited with measured endurance |
+
+## 17. Open decisions for the owner
+
+Each default is what the spec does until the owner decides otherwise.
+
+| # | Decision | Default taken | Trade-off |
+|---|---|---|---|
+| 1 | the frame counter record is lost | send nothing secured until the network and link keys are replaced, or take a new extended address where Thread allows one (to verify, V21) | a device can need an operator; guessing a counter would reuse a nonce |
+| 2 | the Zigbee replay table is full | refuse new peers; no forced rekey | a large network needs a larger table; forced rekey would disturb every device |
+| 3 | the well-known link key | not allowed in v1; if allowed later, opt-in per join window and reported as an event | devices without install codes cannot join |
+| 4 | who owns IPv6 and UDP | a separate brick, coordinated with the TCP/IP stack under review (#22797); the mesh defines only a narrow datagram port | the Thread bricks wait for that port |
+| 5 | access to the standards' text | required before the MLE and Zigbee security bricks start; those issues are blocked until then | delays them; building from memory would only agree with itself |
