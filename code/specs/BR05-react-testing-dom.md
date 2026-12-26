@@ -714,3 +714,64 @@ Building the tree and document changed this spec as follows.
 - §7.4 and §9: `resetDocument` belongs to slice 3.
 - §3: an injected, per-environment `meter` counts work.
 
+
+## Amendments from slice 3
+
+Building events changed or settled this spec as follows.
+
+**Scope moved between slices.**
+
+- §4 and §5.4: `checked` and `defaultChecked` moved from slice 4 to slice 3.
+  The default action of a checkbox or radio cannot be observed without them.
+  `value`, `type`, `name`, `disabled`, `form`, `labels` and `click()` stay in
+  slice 4; the default actions read the attributes directly.
+- §5.4: `form.reset()` is built, and restores checkedness. Slice 4 adds values
+  and selectedness to the same reset.
+- §5.4: the `form="id"` attribute is slice 4. Where it would matter (a submit
+  or reset button, a radio group) the click throws `DomNotImplementedError`
+  instead of ignoring it.
+- §5.4: a form's owner is its nearest `form` ancestor. Constraint validation
+  does not exist, so a `required` field does not block `submit`. A radio group
+  is kept to one checked button when `checked` is set or a button is clicked,
+  not when a node is inserted or the `checked` attribute changes (slice 4).
+
+**Settled behaviour.**
+
+- §5.1: listeners are snapshotted per node and per pass, as the DOM standard
+  does. A listener added to a node the event has not reached yet does run.
+  `load` does not travel from the document to the window.
+- §5.1: a listener's error is passed to an injected `reportError`, whose
+  default rethrows it as an unhandled promise rejection.
+- §5.1 and §3: events and nodes are shared classes, so an event that was never
+  dispatched belongs to no environment. It is bound by its first dispatch, and
+  `relatedTarget` and `submitter` are checked then; a second environment gets
+  `WrongDocumentError`. An injected `window` of another environment is a plain
+  object and cannot be recognised.
+- §5.3: init dictionaries and listener options are read as **own** properties
+  only, which is stricter than a browser. `timeStamp` is not a time: there is
+  no clock, so it numbers each event's first dispatch in its environment.
+- The `window` is injected and never written to, so `createDomEnvironment`
+  returns its `addEventListener`, `removeEventListener` and `dispatchEvent`
+  beside the classes, for the runner to install.
+- §5.4: a control's action is read after its click listeners (a checkbox is
+  still toggled before them). A label's control is a `button`, `input`,
+  `select` or `textarea`, so labels cannot send a click round in a circle.
+  `submit` and `reset` do not re-enter while being delivered. A disabled
+  control's click listeners run; only the default action is withheld.
+- Focus: a focusable element is one with a valid `tabindex`, a form control,
+  an `a[href]`, an `iframe` or a `contenteditable` element, and it must be
+  connected and enabled. Removing or moving it drops focus without events. A
+  dispatched `click` does not move focus.
+- §7.4: `resetDocument` also keeps the listeners on `head` and `body`
+  themselves, which are the same elements afterwards.
+
+**Budget (§3).** `maxListenersPerTarget` 1,024, `maxListeners` 200,000 and
+`maxDispatchDepth` 64. `maxListeners` counts registrations until they are
+removed: a listener on a node that is merely dropped keeps its place, because
+a library cannot know the node is gone. Dispatch **depth** is bounded; the
+total number of dispatches a listener can cause by dispatching twice at each
+level is not, and only the injected meter stops that.
+
+**Still open for slice 8.** `window.EventTarget` cannot be constructed with
+`new`, and it replaces Node's (§7.3). The conformance run must show that no
+library needs `new EventTarget()`.
