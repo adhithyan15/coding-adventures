@@ -32,6 +32,7 @@ use crate::sexpr::{expect_get, parse_source, SExpr};
 use crate::WastParseError;
 use std::collections::HashMap;
 use wasm_types::{
+    AbstractHeapType, HeapType,
     ArrayType, DataSegment, Element, Export, ExternalKind, FieldType, FuncType, FunctionBody,
     Global, GlobalType, Import, ImportTypeInfo, Limits, MemoryType, StorageType, StructType,
     TableType, TypeKind, TypeSubtyping, ValueType, WasmModule, FUNCREF,
@@ -524,82 +525,38 @@ fn parse_value_type(expr: &SExpr, type_names: &HashMap<String, u32>, module: &Wa
     }
 }
 
-/// Parse a `ref.null` heap-type immediate keyword (`func`, `extern`, `i31`
-/// -- W20, or a concrete `$t`/numeric type name -- W11 addendum) into its
-/// binary heap-type immediate bytes. The three abstract heap types
-/// (WASM17's `func`/`extern`, W20's `i31`) are each a single byte, exactly
-/// matching their [`ValueType::byte_tag`] encoding; a concrete `$t` is
-/// resolved via `type_names` and encoded as the SAME 2-byte `0x63
-/// <LEB128(idx)>` shape `ValueType::ConcreteFuncRef`'s own `.encode()`
-/// uses (see that variant's doc comment) -- `wasm-execution`'s decoder and
-/// `wasm-validator`'s type-checker both recognize this same `0x63` prefix
-/// on a `ref.null` heap-type immediate.
+/// Parse `ref.null`'s heap type into its binary immediate: an `s33` heap
+/// type (Core Spec 3.0, Binary Instructions, `0xD0 ht:Bheaptype`; #23661).
+///
+/// An abstract tier (`func`, `extern`, `any`, `none`, ...) is its single
+/// byte; a concrete `$t` is resolved via `type_names` and written as a signed
+/// LEB128 index, with **no** `0x63` prefix: that prefix belongs to a
+/// *reference type*, and `ref.null` takes a heap type.
 fn parse_ref_null_heap_type(expr: &SExpr, type_names: &HashMap<String, u32>) -> Result<Vec<u8>, WastParseError> {
     let s = expr.as_atom().ok_or(WastParseError::UnexpectedToken {
         pos: expr.pos(),
         found: "list".to_string(),
         expected: "a heap type (func, extern, i31, or a type name)",
     })?;
-    match s {
-        "func" => Ok(vec![0x70]),
-        "extern" => Ok(vec![0x6F]),
-        "i31" => Ok(vec![0x6C]),
-        // `any` (the GC proposal's top reference type, `ValueType::Anyref`
-        // -- already has a real encoding byte, `0x6E`, wired for W20's
-        // i31ref slice; see `ValueType::encode`) -- real corpus vendoring
-        // pass, `ref_null.wast`'s own `(ref.null any)`/`(assert_return
-        // (invoke "anyref") (ref.null any))`. Represented identically to
-        // every other null reference on this crate's value stack
-        // (`WasmValue::Ref(None)`, no runtime type tag -- see
-        // `wasm-conformance::value_matches_expected`'s own doc comment on
-        // why that's safe for the vendored corpus).
-        "any" => Ok(vec![0x6E]),
-        // `exn` (the exceptions proposal's `exnref`, `ValueType::Exnref` --
-        // already has a real encoding byte, `0x69`, wired since the W21-
-        // W24 exceptions epic; see `ValueType::encode`). Real corpus
-        // vendoring pass, `ref_null.wast`'s own `(ref.null exn)`.
-        "exn" => Ok(vec![0x69]),
-        // The four BOTTOM heap types (`none`/`nofunc`/`noextern`/`noexn`,
-        // W32 first slice: `code/specs/
-        // W32-wasm-non-null-concrete-reference-types.md`; real corpus
-        // vendoring pass -- `ref_null.wast`'s own `(ref.null none)`/
-        // `(ref.null nofunc)`/etc.): unlike an earlier pass's internal,
-        // non-spec-canonical placeholder bytes, these now match the REAL
-        // GC/function-references proposal binary encoding exactly --
-        // verified independently against the reference interpreter's own
-        // `interpreter/binary/decode.ml` (`NoFuncHT = -0x0d`, `NoExternHT
-        // = -0x0e`, `NoneHT = -0x0f`, `NoExnHT = -0x0c`; SLEB128
-        // single-byte encoding of a small negative number is `value mod
-        // 128`, e.g. `-0x0d mod 128 = 0x73`), the same discipline W24's
-        // `exnref` tag-byte bug established -- and match `ValueType::
-        // NullFuncref`/`NullExternref`/`NullRef`/`NullExnref`'s own
-        // `byte_tag()`/`encode()`, so `wasm-validator`'s `0xD0` handler can
-        // recognize these bytes and push the REAL bottom-type `ValueType`
-        // instead of falling back to `Unknown`.
-        "none" => Ok(vec![0x71]),
-        "nofunc" => Ok(vec![0x73]),
-        "noextern" => Ok(vec![0x72]),
-        "noexn" => Ok(vec![0x74]),
-        // `eq` / `struct` (W37: `code/specs/W37-wasm-gc-reftype-tables.md`)
-        // -- `ref.null`'s own heap-type immediate for the two new abstract
-        // hierarchy tops, matching `ValueType::Eqref`/`ValueType::
-        // StructRefAny`'s own `byte_tag()`/`encode()` exactly (`0x6D`/
-        // `0x6B`). Needed independently of the table-declaration fix:
-        // `ref_eq.wast`'s own `(ref.null eq)` and `ref_cast.wast`/
-        // `ref_test.wast`/`br_on_cast*.wast`'s own `(ref.null struct)`
-        // calls are used as ordinary STACK OPERANDS (this function's own
-        // call site), not table declarations -- without this arm they
-        // would fall through to the `_` branch below and be misinterpreted
-        // as an attempt to resolve a type NAMED "eq"/"struct".
-        "eq" => Ok(vec![0x6D]),
-        "struct" => Ok(vec![0x6B]),
-        _ => {
-            let idx = resolve_idx(type_names, expr, "type")?;
-            let mut bytes = vec![0x63u8];
-            bytes.extend(wasm_leb128::encode_unsigned(idx as u64));
-            Ok(bytes)
-        }
-    }
+    use AbstractHeapType as A;
+    let heap = match s {
+        "func" => HeapType::Abstract(A::Func),
+        "extern" => HeapType::Abstract(A::Extern),
+        "i31" => HeapType::Abstract(A::I31),
+        "any" => HeapType::Abstract(A::Any),
+        "exn" => HeapType::Abstract(A::Exn),
+        // The four bottom heap types (W32).
+        "none" => HeapType::Abstract(A::None),
+        "nofunc" => HeapType::Abstract(A::NoFunc),
+        "noextern" => HeapType::Abstract(A::NoExtern),
+        "noexn" => HeapType::Abstract(A::NoExn),
+        // W37: `eq`/`struct` are needed as ordinary `ref.null` operands
+        // (`ref_eq.wast`, `ref_cast.wast`), not only in table declarations.
+        "eq" => HeapType::Abstract(A::Eq),
+        "struct" => HeapType::Abstract(A::Struct),
+        _ => HeapType::Concrete(resolve_idx(type_names, expr, "type")?),
+    };
+    Ok(heap.encode())
 }
 
 /// Whether a `ref.test`/`ref.cast` type-immediate S-expression denotes a
@@ -4888,42 +4845,33 @@ fn parse_gc_reftype_immediate(ty_expr: &SExpr, icx: &InstrCtx) -> Result<(Vec<u8
         Some(vt) => vt,
         None => parse_value_type(ty_expr, &icx.module.type_names, &icx.module.module)?,
     };
-    let (immediate, nullable): (Vec<u8>, bool) = match parsed_ty {
-        ValueType::NonNullConcreteFuncRef(idx) => (wasm_leb128::encode_unsigned(idx as u64), false),
-        ValueType::ConcreteFuncRef(idx) => (wasm_leb128::encode_unsigned(idx as u64), true),
+    use AbstractHeapType as A;
+    use HeapType::{Abstract, Concrete};
+    let nullable_as_written = heap_type_expr_is_nullable(ty_expr);
+    let (heap, nullable) = match parsed_ty {
+        ValueType::NonNullConcreteFuncRef(idx) => (Concrete(idx), false),
+        ValueType::ConcreteFuncRef(idx) => (Concrete(idx), true),
         // W39 slice 2a: concrete struct/array heap types.
-        ValueType::NonNullStructRef(idx) | ValueType::NonNullArrayRef(idx) => (wasm_leb128::encode_unsigned(idx as u64), false),
-        ValueType::StructRef(idx) | ValueType::ArrayRef(idx) => (wasm_leb128::encode_unsigned(idx as u64), true),
-        // W39 slice 2b: genuinely abstract heap types, one single-byte
-        // tag each (`parse_ref_null_heap_type`'s own established
-        // bytes). `NonNullArrayAny` and the four bottom types each have
-        // exactly ONE real spelling (see their own `parse_value_type`
-        // doc comments), so their nullability is a fixed constant, not
-        // read off `ty_expr`; every other abstract variant here
+        ValueType::NonNullStructRef(idx) | ValueType::NonNullArrayRef(idx) => (Concrete(idx), false),
+        ValueType::StructRef(idx) | ValueType::ArrayRef(idx) => (Concrete(idx), true),
+        // W39 slice 2b: genuinely abstract heap types. `NonNullArrayAny`
+        // and the four bottom types each have exactly ONE real spelling, so
+        // their nullability is fixed; every other abstract variant here
         // collapses multiple spellings, so `heap_type_expr_is_nullable`
-        // recovers which one was actually written.
-        ValueType::I31ref => (vec![0x6C], heap_type_expr_is_nullable(ty_expr)),
-        ValueType::Eqref => (vec![0x6D], heap_type_expr_is_nullable(ty_expr)),
-        ValueType::StructRefAny => (vec![0x6B], heap_type_expr_is_nullable(ty_expr)),
-        ValueType::Anyref => (vec![0x6E], heap_type_expr_is_nullable(ty_expr)),
-        ValueType::Funcref => (vec![0x70], heap_type_expr_is_nullable(ty_expr)),
-        ValueType::Externref => (vec![0x6F], heap_type_expr_is_nullable(ty_expr)),
-        ValueType::Exnref => (vec![0x69], heap_type_expr_is_nullable(ty_expr)),
-        // `arrayref` only spells the nullable form (`(ref array)`'s own
-        // non-null form is the DISTINCT `NonNullArrayAny` variant
-        // handled next), so this is unconditionally nullable.
-        ValueType::ArrayRefAny => (vec![0x6A], true),
-        ValueType::NonNullArrayAny => (vec![0x6A], false),
-        // The four bottom heap types (`nullref`/`nullfuncref`/
-        // `nullexternref`/`nullexnref`): each is ONLY ever produced by
-        // `parse_value_type`'s bare-atom match (no `(ref null X)`/
-        // `(ref X)` compound spelling reaches these arms), and each
-        // names the bottom of its hierarchy -- inhabited by the null
-        // reference alone -- so nullable is unconditionally `true`.
-        ValueType::NullRef => (vec![0x71], true),
-        ValueType::NullFuncref => (vec![0x73], true),
-        ValueType::NullExternref => (vec![0x72], true),
-        ValueType::NullExnref => (vec![0x74], true),
+        // recovers which one was written.
+        ValueType::I31ref => (Abstract(A::I31), nullable_as_written),
+        ValueType::Eqref => (Abstract(A::Eq), nullable_as_written),
+        ValueType::StructRefAny => (Abstract(A::Struct), nullable_as_written),
+        ValueType::Anyref => (Abstract(A::Any), nullable_as_written),
+        ValueType::Funcref => (Abstract(A::Func), nullable_as_written),
+        ValueType::Externref => (Abstract(A::Extern), nullable_as_written),
+        ValueType::Exnref => (Abstract(A::Exn), nullable_as_written),
+        ValueType::ArrayRefAny => (Abstract(A::Array), true),
+        ValueType::NonNullArrayAny => (Abstract(A::Array), false),
+        ValueType::NullRef => (Abstract(A::None), true),
+        ValueType::NullFuncref => (Abstract(A::NoFunc), true),
+        ValueType::NullExternref => (Abstract(A::NoExtern), true),
+        ValueType::NullExnref => (Abstract(A::NoExn), true),
         _ => {
             return Err(WastParseError::UnexpectedToken {
                 pos: ty_expr.pos(),
@@ -4932,6 +4880,7 @@ fn parse_gc_reftype_immediate(ty_expr: &SExpr, icx: &InstrCtx) -> Result<(Vec<u8
             });
         }
     };
+    let immediate = heap.encode();
     Ok((immediate, nullable))
 }
 
@@ -8451,20 +8400,18 @@ mod tests {
     }
 
     #[test]
-    fn ref_null_concrete_type_emits_0x63_tag_and_leb128_index() {
+    fn ref_null_concrete_type_emits_a_bare_s33_index() {
         // W11 addendum: `ref.null $t` for a DECLARED concrete function
-        // type now resolves and encodes as `0xD0 0x63 <LEB128(idx)>` --
-        // the same 2-byte heap-type-immediate shape `ValueType::
-        // ConcreteFuncRef`'s own `.encode()` uses for the VALUE-TYPE
-        // position, see that variant's doc comment.
+        // type resolves to `0xD0` followed by the type index as an `s33`
+        // heap type, with no `0x63` (#23661).
         let m = parse_module("(module (type $t (func)) (func (result (ref null $t)) (ref.null $t)))").unwrap();
-        assert_eq!(code_of(&m, 0), &[0xD0, 0x63, 0x00, 0x0B]);
+        assert_eq!(code_of(&m, 0), &[0xD0, 0x00, 0x0B]);
     }
 
     #[test]
     fn ref_null_concrete_type_by_numeric_index_also_resolves() {
         let m = parse_module("(module (type (func)) (func (result (ref null 0)) (ref.null 0)))").unwrap();
-        assert_eq!(code_of(&m, 0), &[0xD0, 0x63, 0x00, 0x0B]);
+        assert_eq!(code_of(&m, 0), &[0xD0, 0x00, 0x0B]);
     }
 
     #[test]

@@ -75,14 +75,8 @@ fn prefixed_reference_types_match_the_specification() {
 }
 
 /// §5.3 heap types: a type index is `x:s33`, a **signed** LEB128. 64 has bit 6
-/// set in its only unsigned byte, so as an s33 it needs a second byte.
-///
-/// Ignored because `ValueType::encode` and the binary readers both use
-/// unsigned LEB128, so they agree with each other and not with the
-/// specification. Fixing it changes the writer and every reader together.
-/// The IIR back end emits no concrete reference types today.
+/// set in its only unsigned byte, so as an s33 it needs a second byte (#23661).
 #[test]
-#[ignore = "known deviation: concrete type indices are written as u32, not s33"]
 fn a_concrete_type_index_is_an_s33() {
     assert_eq!(ValueType::StructRef(64).encode(), vec![0x63, 0xC0, 0x00]);
 }

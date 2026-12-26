@@ -99,6 +99,7 @@
 
 use wasm_leb128::{decode_signed_bounded, decode_unsigned, decode_unsigned_bounded};
 use wasm_types::{
+    AbstractHeapType, HeapType, REF_NULL_PREFIX, REF_PREFIX,
     CustomSection, DataSegment, Element, Export, ExternalKind, FieldType, FuncType, FunctionBody,
     Global, GlobalType, Import, ImportTypeInfo, Limits, MemoryType, StructType, TableType,
     ValueType, WasmModule,
@@ -126,20 +127,6 @@ const SUBTYPE_TAG: u8 = 0x50;
 
 /// The composite-type marker for a **struct** (inside a sub-type entry).
 const STRUCT_TYPE_MARKER: u8 = 0x5F;
-
-/// The leading byte of a nullable concrete reference type (`(ref null $n)`),
-/// e.g. `structref` to a named struct type: `0x63 <typeidx: u32 LEB>`.
-const REF_NULL_CONCRETE_TAG: u8 = 0x63;
-
-/// The leading byte of a NON-NULL concrete reference type (`(ref $n)`, no
-/// `null` keyword) -- `0x64 <typeidx: u32 LEB>`, one more than
-/// [`REF_NULL_CONCRETE_TAG`] (W32 second slice: `code/specs/
-/// W32-wasm-non-null-concrete-reference-types.md`). Independently verified
-/// against the real reference interpreter's `interpreter/binary/decode.ml`
-/// (`ref_type`'s `-0x1c -> (NoNull, heap_type s)` arm: `-28 mod 128 =
-/// 0x64`), same discipline `wasm_types::ValueType::NonNullStructRef`'s own
-/// doc comment uses.
-const REF_NON_NULL_CONCRETE_TAG: u8 = 0x64;
 
 /// An upper bound on how much a length-prefixed vector may **pre-allocate**.
 /// The byte stream is untrusted, so a crafted count (e.g. `0xFFFFFFFF`) must not
@@ -526,20 +513,13 @@ impl<'a> Parser<'a> {
                     let consumed = before.len() - self.data.len();
                     expr.extend_from_slice(&before[..consumed]);
                 }
-                // ref.null <heaptype> -- either a single abstract-heap-type
-                // byte (`funcref`=0x70, `externref`=0x6F, the four W32
-                // bottom types, etc.) or a 2-byte concrete-type-index form
-                // (`0x63`/`0x64 <typeidx: u32 leb128>`), exactly the same
-                // shapes `read_value_type` already knows how to decode for
-                // struct field types -- reused here rather than
-                // reimplementing the tag-byte dispatch a second time. Same
-                // desync bug class as `ref.func` above: the catch-all
-                // previously consumed only `ref.null`'s own opcode byte and
-                // left its heap-type immediate to be misread as the next
-                // instruction.
+                // ref.null <heaptype> -- an `s33` heap type (Core Spec 3.0,
+                // Binary Instructions: `0xD0 ht:Bheaptype`), with no
+                // `0x63`/`0x64` prefix. Same desync bug class as `ref.func`
+                // above: the immediate must be consumed here.
                 0xD0 => {
                     let before = self.data;
-                    read_value_type(self)?;
+                    self.read_heap_type()?;
                     let consumed = before.len() - self.data.len();
                     expr.extend_from_slice(&before[..consumed]);
                 }
@@ -549,6 +529,18 @@ impl<'a> Parser<'a> {
                     // robustness we just continue scanning for END_OPCODE.
                 }
             }
+        }
+    }
+
+    /// Read an `s33` heap type (see `wasm_types::HeapType`).
+    fn read_heap_type(&mut self) -> Result<HeapType, WasmParseError> {
+        match HeapType::decode(self.data, 0) {
+            Ok((heap, consumed)) => {
+                self.data = &self.data[consumed..];
+                self.pos += consumed;
+                Ok(heap)
+            }
+            Err(e) => Err(self.error(e.to_string())),
         }
     }
 
@@ -604,67 +596,46 @@ fn decode_value_type(byte: u8, offset: usize) -> Result<ValueType, WasmParseErro
         // needed a SIMD-aware fix (it's read as raw, undecoded bytes; see
         // `parse_code_section`), only the TYPE-section byte did.
         0x7B => Ok(ValueType::V128),
-        // WasmGC single-byte reference types (LANG77 / McCarthy L3b-3a-3c).
-        // `structref` (`0x63 <typeidx>`) is multi-byte and is handled by
-        // [`read_value_type`], which is why it is absent here.
-        0x6E => Ok(ValueType::Anyref),
-        0x6C => Ok(ValueType::I31ref),
-        // WASM1.0/reference-types-proposal single-byte reference types.
-        // `funcref`/`externref` were previously only recognized in
-        // table-element-type/heap-type-immediate contexts elsewhere in
-        // this crate, never as a plain value-type byte here -- adding
-        // them alongside the four W32 bottom types below (rather than
-        // leaving that pre-existing gap for this addendum to silently
-        // paper over) keeps this decoder able to round-trip every
-        // `ValueType::encode()` output byte-for-byte, matching
-        // `wasm-module-encoder`'s universal `.encode()` call sites.
-        0x70 => Ok(ValueType::Funcref),
-        0x6F => Ok(ValueType::Externref),
-        0x69 => Ok(ValueType::Exnref),
-        // The four W32-first-slice BOTTOM reference types (`code/specs/
-        // W32-wasm-non-null-concrete-reference-types.md`): single-byte,
-        // independently verified against the real reference interpreter's
-        // `interpreter/binary/decode.ml` (see `ValueType::NullFuncref`'s
-        // own doc comment for the derivation), matching `ValueType::
-        // encode()`'s output for these variants exactly.
-        0x73 => Ok(ValueType::NullFuncref),
-        0x72 => Ok(ValueType::NullExternref),
-        0x74 => Ok(ValueType::NullExnref),
-        0x71 => Ok(ValueType::NullRef),
-        _ => Err(WasmParseError {
-            message: format!("unknown value type byte: 0x{:02X}", byte),
-            offset,
-        }),
+        // Every abstract reference type has a one-byte shorthand, the heap
+        // type's own byte (`funcref` 0x70, `anyref` 0x6E, `structref` 0x6B,
+        // the bottom types 0x71..=0x74, ...). `0x63`/`0x64` are multi-byte
+        // and belong to [`read_value_type`].
+        _ => AbstractHeapType::from_byte(byte)
+            .map(AbstractHeapType::nullable_value_type)
+            .ok_or_else(|| WasmParseError {
+                message: format!("unknown value type byte: 0x{:02X}", byte),
+                offset,
+            }),
     }
 }
 
-/// Read one `ValueType` from the stream, handling the **multi-byte** WasmGC
+/// Read one `ValueType` from the stream, handling the **multi-byte**
 /// reference encodings that [`decode_value_type`] cannot (it only sees a single
-/// byte).  Specifically, a nullable concrete struct reference is
-/// `0x63 <typeidx: u32 LEB>`; every other value type is a single byte.
+/// byte): `0x63 ht` is `(ref null ht)` and `0x64 ht` is `(ref ht)`, where `ht`
+/// is an `s33` heap type — abstract or a type index.
 ///
-/// Used when parsing WasmGC struct field types, whose field value types may be
-/// `anyref`, `i31ref`, or a concrete `structref` (LANG77 / McCarthy L3b-3a-3c).
+/// Used when parsing WasmGC struct field types (LANG77 / McCarthy L3b-3a-3c).
+/// This function is only called for field types, so a concrete index is taken
+/// to name a struct type.
 fn read_value_type(p: &mut Parser) -> Result<ValueType, WasmParseError> {
     let byte = p.read_u8()?;
-    if byte == REF_NULL_CONCRETE_TAG {
-        let idx = p.read_u32leb()?;
-        return Ok(ValueType::StructRef(idx));
-    }
-    // W32 second slice: a NON-NULL concrete reference in a struct field
-    // (`(field (ref $t))`, no `null` keyword) -- same 2-byte shape, one
-    // more than `REF_NULL_CONCRETE_TAG`. This function is only ever called
-    // for STRUCT FIELD types (see its own doc comment), so -- exactly like
-    // `REF_NULL_CONCRETE_TAG` immediately above -- the index always names
-    // a struct type here, never a function type: `wasm-wast-parser` has no
-    // struct-type TEXT-format declarations at all, so no real `.wast`
-    // source can produce `NonNullConcreteFuncRef` via THIS path either.
-    if byte == REF_NON_NULL_CONCRETE_TAG {
-        let idx = p.read_u32leb()?;
-        return Ok(ValueType::NonNullStructRef(idx));
-    }
     // `offset()` now points one past `byte`, so the error offset is `- 1`.
-    decode_value_type(byte, p.offset().saturating_sub(1))
+    let offset = p.offset().saturating_sub(1);
+    if byte != REF_NULL_PREFIX && byte != REF_PREFIX {
+        return decode_value_type(byte, offset);
+    }
+    let heap = p.read_heap_type()?;
+    heap.to_value_type(byte == REF_NULL_PREFIX, |index, nullable| {
+        if nullable {
+            ValueType::StructRef(index)
+        } else {
+            ValueType::NonNullStructRef(index)
+        }
+    })
+    .ok_or_else(|| WasmParseError {
+        message: format!("unsupported non-null reference type: (ref {heap:?})"),
+        offset,
+    })
 }
 
 /// Decode a single external-kind byte into an [`ExternalKind`].
@@ -1266,7 +1237,7 @@ fn read_elem_expr_entry(p: &mut Parser) -> Result<Option<u32>, WasmParseError> {
     let value = match opcode {
         0xD2 => Some(p.read_u32leb()?), // ref.func <funcidx>
         0xD0 => {
-            let _heaptype = p.read_u8()?; // ref.null <heaptype> -- byte consumed, value unused
+            p.read_heap_type()?; // ref.null <heaptype> -- validated, value unused
             None
         }
         other => {
@@ -2221,8 +2192,7 @@ mod tests {
     }
 
     /// Same bug class as above, for `ref.null`'s heap-type immediate
-    /// (`0xD0`) in its 2-byte CONCRETE-type-index form (`0x63 <typeidx
-    /// leb128>`) rather than the 1-byte abstract-heap-type form: a type
+    /// (`0xD0`) naming a CONCRETE type index (an `s33`): a type
     /// index whose LEB128 byte equals `0x0B` (11) was misread as `end`
     /// one byte early, leaving the true `end` unconsumed.
     #[test]
@@ -2233,12 +2203,12 @@ mod tests {
             // independent of the concrete type index named inside its
             // init expression)
             0x00, // immutable
-            0xD0, 0x63, 0x0B, 0x0B, // ref.null (struct-type index 11); end
+            0xD0, 0x0B, 0x0B, // ref.null (type index 11); end
         ];
         let data = wasm_with_sections(&[make_section(6, &payload)]);
         let m = WasmModuleParser::parse(&data).unwrap();
         assert_eq!(m.globals.len(), 1);
-        assert_eq!(m.globals[0].init_expr, vec![0xD0, 0x63, 0x0B, 0x0B]);
+        assert_eq!(m.globals[0].init_expr, vec![0xD0, 0x0B, 0x0B]);
     }
 
     /// Task #82 (prioritization scan after task #80, PR #11844): a global's
@@ -3063,5 +3033,42 @@ mod tests {
         let data = wasm_with_sections(&[make_section(3, &func_payload), make_section(10, &code_payload)]);
         let err = WasmModuleParser::parse(&data).unwrap_err();
         assert!(err.message.contains("END opcode expected"), "unexpected error: {}", err.message);
+    }
+}
+
+#[cfg(test)]
+mod heap_type_tests {
+    use super::*;
+
+    /// A module with one `anyref` global whose init expression is
+    /// `ref.null <heap>` (hand-written bytes).
+    fn global_with_ref_null(heap: &[u8]) -> Vec<u8> {
+        let mut payload = vec![0x01, 0x6E, 0x00, 0xD0];
+        payload.extend_from_slice(heap);
+        payload.push(0x0B);
+        let mut module = vec![0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00, 0x06, payload.len() as u8];
+        module.extend(payload);
+        module
+    }
+
+    #[test]
+    fn ref_null_heap_types_are_s33() {
+        // any, type index 64, the largest type index.
+        for heap in [&[0x6E][..], &[0xC0, 0x00], &[0xFF, 0xFF, 0xFF, 0xFF, 0x0F]] {
+            let module = WasmModuleParser::parse(&global_with_ref_null(heap)).expect("valid");
+            let mut expected = vec![0xD0];
+            expected.extend_from_slice(heap);
+            expected.push(0x0B);
+            assert_eq!(module.globals[0].init_expr, expected);
+        }
+    }
+
+    #[test]
+    fn invalid_heap_types_are_parse_errors() {
+        // s33 -64, an over-long index, and an index wider than 32 bits.
+        for heap in [&[0x40][..], &[0x80, 0x80, 0x80, 0x80, 0x80, 0x00], &[0x80, 0x80, 0x80, 0x80, 0x10]] {
+            let error = WasmModuleParser::parse(&global_with_ref_null(heap)).unwrap_err();
+            assert!(error.message.contains("heap type"), "{heap:02X?}: {}", error.message);
+        }
     }
 }
