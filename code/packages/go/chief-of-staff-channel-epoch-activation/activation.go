@@ -502,6 +502,8 @@ func (s *Store) ActivatePreparedEpoch(definition channelstore.ChannelDefinition,
 // unconditional AbandonPending. This Go port has no commit step of its own, so
 // whoever writes the message does so at the header's sequence; before
 // publishing a payload again, check the message slot at that sequence.
+// After a successful write, release it with AbandonPendingAt too: the store is
+// not told about the write, so it keeps reporting pending_append until then.
 //
 // This is the publication half of the shared CAS. If activation wins the race,
 // this loop's Put conflicts, reloads, and rebuilds against E+1. If this wins,
