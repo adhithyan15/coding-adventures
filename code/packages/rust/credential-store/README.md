@@ -64,6 +64,7 @@ match store.open(Wait::NoWait) {
 | Item | For |
 |---|---|
 | `RotatingStore` | open (with recovery), write, reset, format, forced reset |
+| `wipe::wipe` | the owner of a wipe request: bounded attempts, done only on a sealed write, otherwise `NotWiped` |
 | `attempts::open_attempts` | attempt counts: charge a recovered record before the store is open |
 | `counter::CounterRegion` | frame counters: a ceiling raised by `R` at every open; no reset path |
 | `replay::ReplayStore` | replay ceilings per sender and key; admission and retirement; no reset path |
@@ -76,6 +77,36 @@ A slot needs room for the payload, two marks and at least 16 BUSY pairs.
 Cargo features are unified across a build: a firmware image must make sure
 nothing in its dependency graph turns `provisioning` on.
 
+## Wiping a store
+
+A forced reset that finds every BUSY pair spent can put no mark on the record
+it is wiping. If the power goes during it, the next open may say
+`sealed: true` while remains of a record are still at rest
+([RAD02 6.4.6](../../../specs/RAD02-radio-chip-ports.md#646-write-reset-format-and-forced-reset)).
+So a wipe is finished by one thing only, a write that returns
+`Committed { sealed: true }`, and `wipe::wipe` repeats until it sees one or
+its attempts run out. Do not call `forced_reset` and read the result of a
+later `open` as proof.
+
+The caller owns the part the store cannot: record the request durably (not in
+this store) before calling `wipe`, clear it only after `Ok`, and call `wipe`
+again at boot for a request still on record. With nowhere to record it, say
+"not wiped" until `Ok`, and tell the requester to ask again after a power cut.
+
+## What the answers promise
+
+* **Floor** (RAD02 6.4.10): no record older than the last one returned with
+  `sealed: true` comes back (with a fallback, at most the one a write older,
+  reported `recovered: true`). An answer with `sealed: false` sets no floor.
+  A `sealed: true` from an open during an unfinished forced reset sets none
+  either.
+* **Fallback** (RAD02 6.4.7): it is the source of the top record, kept as it
+  is and never read as a second copy while the top is valid. After a scrub it
+  may be the damaged slot, and may stop reading; the next open then scrubs
+  again. "One write old" is promised from the first sealed write after an
+  open, so a caller that depends on the fallback writes once after
+  `recovered: true`.
+
 ## Evidence
 
 All of it is on the fake. **Nothing here has been run on hardware**, and the
@@ -87,9 +118,9 @@ guarantees rest on the flash assumptions F1 to F7 of RAD02 6.4.1.
   stuck blocks, failing, timing out, vanishing and ignored calls. Each search
   asserts a floor on the states visited. Tests that explore are ignored in
   debug builds and run in release.
-* `src/tests/rules.rs`: RS-P1 to RS-P40, each with a `cfg(test)` mutant that
+* `src/tests/rules.rs`: RS-P1 to RS-P42, each with a `cfg(test)` mutant that
   must make it fail. RS-P24 is a `compile_fail` doc test.
-* `src/tests/faults.rs`: RS-F1 to RS-F32.
+* `src/tests/faults.rs`: RS-F1 to RS-F34.
 * `tests/fuzz_targets.rs`: 12,000 seeded damaged images.
 * `tests/errors.rs` and `tests/conformance.rs`: each typed error of the public
   API provoked, and a flawed port found by each conformance check.
@@ -125,17 +156,3 @@ Run together on two threads they took about 18 minutes.
 
 Two cuts with two faults at five opens and two writes did not finish in half
 an hour and is not checked.
-
-## Known limits of the rule, found by the explorer
-
-* **Forced reset with every BUSY pair spent** erases a slot without marking the
-  source. A cut there can let a later open report `sealed: true` while that
-  slot is only part erased (test
-  `forced_reset_without_a_pair_can_leave_an_unsealed_slot`). Repeat a forced
-  reset that was interrupted.
-* **A record returned with `sealed: false` is not yet a floor.** If its erase
-  is then cut and the new slot lost (a media fault), an older record can be
-  returned. RAD02 6.4.10 says "no record older than the last one returned";
-  that holds for sealed answers only.
-* **The kept fallback** can be a slot whose COMMIT was cut or that is part
-  erased: it is the source of the top, not necessarily a reliable copy.

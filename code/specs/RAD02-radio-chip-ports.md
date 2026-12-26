@@ -689,6 +689,10 @@ torn slot from matching a later one; the position lock makes that unnecessary.
   report the wipe done before that answer, and must tell whoever asked that
   after a power cut the request has to be made again.
 
+  The `credential-store` crate provides this owner's loop as `wipe::wipe`
+  (bounded attempts, `NotWiped` otherwise). The durable record of the request
+  stays with the caller.
+
   It is not offered to the counter region or the replay-ceiling store
   (6.4.11).
 - **Format is not cut-safe on a store with a valid slot.** A healthy store is
