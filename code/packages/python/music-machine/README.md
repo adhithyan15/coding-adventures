@@ -226,6 +226,12 @@ Those checks happen before rendering so a huge text file cannot allocate an
 unbounded number of note/rest events before the sample-budget guard has a chance
 to run.
 
+## Injected Ports
+
+`parse_score_file` / `parse_portable_score_file` accept `fs`, the `play_*`
+functions accept `load_module` for the lazy default audio sink, and
+`PortableScore.from_json` accepts `decode`. Each defaults to the real host.
+
 ## How It Fits
 
 `music-machine` does not define instrument timbres itself. It parses a score,

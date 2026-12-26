@@ -1,10 +1,8 @@
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from unittest.mock import patch
 
 from _harness import approx, parametrize, raises
 from pcm_audio import PCMBuffer, PCMFormat
@@ -491,40 +489,41 @@ def test_play_score_text_imports_default_sink_lazily() -> None:
         seen["sample_count"] = buffer.sample_count()
         return "lazy played"
 
-    with patch.dict(
-        sys.modules,
-        {"audio_device_sink": SimpleNamespace(play_pcm_buffer=fake_sink)},
-    ):
-        result = play_score_text(
-            """
-            tempo: 600
-            sample_rate: 100
+    def load_module(name: str) -> object:
+        assert name == "audio_device_sink"
+        return SimpleNamespace(play_pcm_buffer=fake_sink)
 
-            A0/q
-            """,
-        )
+    result = play_score_text(
+        """
+        tempo: 600
+        sample_rate: 100
+
+        A0/q
+        """,
+        load_module=load_module,
+    )
 
     assert result == "lazy played"
     assert seen == {"sample_count": 13}
 
 
 def test_play_score_text_rejects_non_callable_default_sink() -> None:
-    with patch.dict(
-        sys.modules,
-        {"audio_device_sink": SimpleNamespace(play_pcm_buffer="not callable")},
-    ):
-        with raises(ValueError, match="at least one event"):
-            play_score_text("title: empty")
+    def load_module(_name: str) -> object:
+        return SimpleNamespace(play_pcm_buffer="not callable")
 
-        with raises(TypeError, match="must be callable"):
-            play_score_text(
-                """
-                tempo: 600
-                sample_rate: 100
+    with raises(ValueError, match="at least one event"):
+        play_score_text("title: empty", load_module=load_module)
 
-                A0/q
-                """,
-            )
+    with raises(TypeError, match="must be callable"):
+        play_score_text(
+            """
+            tempo: 600
+            sample_rate: 100
+
+            A0/q
+            """,
+            load_module=load_module,
+        )
 
 
 PORTABLE_DUET_TEXT = """
@@ -2450,8 +2449,6 @@ def test_security_review_fixes() -> None:
 
 
 def _run_security_review_fixes(tmp_path: Path) -> None:
-    from unittest.mock import patch
-
     from musical_instruments import MAX_NOTE_DURATION_SECONDS, MAX_PARTIALS
 
     # 1. CWE-22: Symlink rejection
@@ -2563,11 +2560,11 @@ def _run_security_review_fixes(tmp_path: Path) -> None:
         PortableScore.from_dict(bad_tempos_dict)
 
     # RecursionError catch in from_json
-    with (
-        patch("json.loads", side_effect=RecursionError("deep")),
-        raises(ValueError, match="malformed JSON"),
-    ):
-        PortableScore.from_json('{"title": "x"}')
+    def exhausted_decoder(_text: str, **_hooks: object) -> object:
+        raise RecursionError("deep")
+
+    with raises(ValueError, match="malformed JSON"):
+        PortableScore.from_json('{"title": "x"}', decode=exhausted_decoder)
 
     # 4. CWE-407 / CWE-400: Sample rate bounds and drumkit budget validation
     with raises(ValueError, match="exceeds MAX_SAMPLE_RATE_HZ"):

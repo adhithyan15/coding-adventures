@@ -10,7 +10,6 @@ from collections.abc import Iterator
 from fractions import Fraction
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
 
 from _harness import parametrize, raises
 
@@ -27,6 +26,7 @@ from music_machine import (
     MAX_SCORE_BYTES,
     MAX_TRACKS,
     PORTABLE_FORMAT_VERSION,
+    HostScoreFileSystem,
     InstrumentDeclaration,
     MeterEvent,
     PhraseMotif,
@@ -56,6 +56,17 @@ from music_machine.score import (
 from music_machine.score import (
     render_score as render_simple_score,
 )
+
+
+class _FakeStat(HostScoreFileSystem):
+    """The host filesystem, except that ``fstat`` reports a chosen result."""
+
+    def __init__(self, st_mode: int, *, st_size: int) -> None:
+        super().__init__()
+        self._result = os.stat_result((st_mode, 0, 0, 1, 0, 0, st_size, 0, 0, 0))
+
+    def fstat(self, fd: int) -> os.stat_result:
+        return self._result
 
 
 class TestCwe20TypeAndNumericValidation:
@@ -589,33 +600,22 @@ class TestAdditionalHardeningCoverage:
                 with raises(ValueError, match="ancestor"):
                     parse_portable_score_file(junc_dir / "s.txt")
 
-        # Mocked isjunction on ancestor
-        with (
-            patch(
-                "music_machine.music_machine._is_symlink_or_junction",
-                side_effect=lambda p: p == Path(os.path.abspath(real_dir)),
-            ),
-            raises(ValueError, match="ancestor"),
-        ):
-            parse_score_file(real_dir / "s.txt")
+        # Injected junction predicate on an ancestor (cross-platform coverage)
+        junctions = HostScoreFileSystem(
+            isjunction=lambda p: p == Path(os.path.abspath(real_dir))
+        )
+        with raises(ValueError, match="ancestor"):
+            parse_score_file(real_dir / "s.txt", fs=junctions)
 
         # Non-regular file & TOCTOU file growth beyond limit
         with raises(FileNotFoundError):
             parse_score_file(real_dir)
         big_file = real_dir / "big.txt"
         big_file.write_text("C4/q\n" * 20, encoding="utf-8")
-        fake_stat = os.stat_result((0o100644, 0, 0, 1, 0, 0, 5, 0, 0, 0))
-        with (
-            patch("os.fstat", return_value=fake_stat),
-            raises(ValueError, match="exceeds limit"),
-        ):
-            _read_score_file_bounded(big_file, 10)
-        non_reg_stat = os.stat_result((0o040755, 0, 0, 1, 0, 0, 5, 0, 0, 0))
-        with (
-            patch("os.fstat", return_value=non_reg_stat),
-            raises(ValueError, match="not a regular file"),
-        ):
-            _read_score_file_bounded(big_file, 10)
+        with raises(ValueError, match="exceeds limit"):
+            _read_score_file_bounded(big_file, 10, _FakeStat(0o100644, st_size=5))
+        with raises(ValueError, match="not a regular file"):
+            _read_score_file_bounded(big_file, 10, _FakeStat(0o040755, st_size=5))
 
     def test_finding2_generators_and_type_checks_in_events_and_capture(self) -> None:
         from music_machine import ArrangementSectionEvent, PhraseMotifEvent
