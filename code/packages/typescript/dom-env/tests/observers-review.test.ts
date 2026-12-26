@@ -478,16 +478,42 @@ describe("LOW-A to LOW-D: what a reset does clear", () => {
   });
 });
 
-describe("LOW-A: a change made in two parts is refused whole", () => {
-  it("leaves an input's type and value as they were", () => {
-    const { window, body, document } = made({ budget: { maxBytesWhileRecordsWait: 8 } });
-    const input = body.appendChild(document.createElement("input"));
+describe("a change of an input's type is made whole or not at all", () => {
+  function typed(budget: object): any {
+    const made_ = made({ budget });
+    const input = made_.body.appendChild(made_.document.createElement("input"));
     input.type = "text";
     input.value = "x".repeat(30);
-    collect(window, body);
+    const seen = collect(made_.window, made_.body);
+    return { ...made_, input, seen };
+  }
+  const state = (input: any): unknown[] => [input.getAttribute("type"), input.getAttribute("value"), input.value];
+  const whole = ["hidden", "x".repeat(30), "x".repeat(30)];
+
+  for (const [limit, waiting] of [[2, 1], [3, 2], [3, 1], [100_000, 99_999]] as const) {
+    it(`keeps the value with ${waiting} of ${limit} records unread`, () => {
+      const { body, input, seen } = typed({ maxMutationRecords: limit });
+      for (let i = 0; i < waiting; i++) body.setAttribute("lang", "a");
+      input.setAttribute("type", "hidden");
+      expect(state(input)).toEqual(whole);
+      expect(seen.observer.takeRecords().length).toBe(waiting + 2);
+    });
+  }
+
+  it("is refused before anything when the queue is already full", () => {
+    const { body, input } = typed({ maxMutationRecords: 2 });
     body.setAttribute("lang", "a");
-    // Room for the new `type`, and not for the value moved into an attribute too.
-    expect(() => input.setAttribute("type", "hidden")).toThrow("maxBytesWhileRecordsWait");
-    expect([input.getAttribute("type"), input.getAttribute("value"), input.value.length]).toEqual(["text", null, 30]);
+    body.setAttribute("lang", "b");
+    expect(() => input.setAttribute("type", "hidden")).toThrow("maxMutationRecords");
+    expect(state(input)).toEqual(["text", null, "x".repeat(30)]);
+  });
+
+  it("moves a value whatever is left of what may be made", () => {
+    const { body, input } = typed({ maxBytesWhileRecordsWait: 12 });
+    body.setAttribute("lang", "a");
+    input.setAttribute("type", "hidden");
+    expect(state(input)).toEqual(whole);
+    // The move did not use up, or lift, the limit.
+    expect(() => body.setAttribute("title", "y".repeat(30))).toThrow("maxBytesWhileRecordsWait");
   });
 });

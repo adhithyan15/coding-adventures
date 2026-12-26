@@ -120,6 +120,8 @@ export class MutationHub {
   /** Nodes and bytes made since records began to wait (see {@link allocate}). */
   #madeNodes = 0;
   #madeBytes = 0;
+  /** True inside {@link passing}. */
+  #passing = false;
   /** True while callbacks are being run. */
   #delivering = false;
   /** Observers with records, in the order they got their first. */
@@ -135,7 +137,7 @@ export class MutationHub {
 
   /** Refuse a change to an observed node while the queues are full. */
   room(node: Node): void {
-    if (!this.#observing) return;
+    if (!this.#observing || this.#passing) return;
     const { maxMutationRecords, maxMutationRecordBytes } = this.#realm.budget;
     const full: "maxMutationRecords" | "maxMutationRecordBytes" | null =
       this.#units >= maxMutationRecords
@@ -309,21 +311,31 @@ export class MutationHub {
    * are not.
    */
   allocate(nodes: number, bytes: number): void {
-    if (this.#units === 0) return;
-    this.roomToMake(nodes, bytes);
-    this.#madeNodes += nodes;
-    this.#madeBytes += bytes;
-  }
-
-  /** Refuse here what {@link allocate} would refuse, for a caller about to make a change in parts. */
-  roomToMake(nodes: number, bytes: number): void {
-    if (this.#units === 0) return;
+    if (this.#units === 0 || this.#passing) return;
     const { maxNodesWhileRecordsWait, maxBytesWhileRecordsWait } = this.#realm.budget;
     if (this.#madeNodes + nodes > maxNodesWhileRecordsWait) {
       throw new DomBudgetError("maxNodesWhileRecordsWait", maxNodesWhileRecordsWait);
     }
     if (this.#madeBytes + bytes > maxBytesWhileRecordsWait) {
       throw new DomBudgetError("maxBytesWhileRecordsWait", maxBytesWhileRecordsWait);
+    }
+    this.#madeNodes += nodes;
+    this.#madeBytes += bytes;
+  }
+
+  /**
+   * Run the second half of a change already admitted, which refusing would
+   * leave half done: a value moving from a control into its attribute. It is
+   * not held to the queue limits or counted as made, so one change may pass
+   * the limits by what it records, as any change may.
+   */
+  passing(job: () => void): void {
+    const was = this.#passing;
+    this.#passing = true;
+    try {
+      job();
+    } finally {
+      this.#passing = was;
     }
   }
 

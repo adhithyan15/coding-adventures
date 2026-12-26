@@ -27,7 +27,7 @@
  * Every accessor first proves its receiver: a setter borrowed and called on
  * another element throws before anything changes (CWE-843).
  */
-import { HTMLElement, attributeCount, attributeOf } from "./element.js";
+import { HTMLElement, attributeCount, attributeOf, setAttributeOf } from "./element.js";
 import { DomBudgetError, DomError } from "./errors.js";
 import type { LiveList } from "./lists.js";
 import { withinBytes, utf8LengthUpTo } from "./names.js";
@@ -196,10 +196,6 @@ export class HTMLInputElement extends HTMLElement {
         if (old === null) attributes = before === null ? 2 : 1;
       }
       roomFor(input, Math.max(typed, typed + moved));
-      // What waiting records count is what is added, part by part: a value that
-      // moves into the attribute is new there, whatever is freed beside it.
-      const added = mode === "value" ? moved : moved + size(value);
-      realmOf(input).mutations.roomToMake(0, Math.max(typed, 0) + Math.max(added, 0));
       const { maxAttributesPerElement } = budget;
       if (attributes > 0 && attributeCount(input) + attributes > maxAttributesPerElement) {
         throw new DomBudgetError("maxAttributesPerElement", maxAttributesPerElement);
@@ -209,15 +205,19 @@ export class HTMLInputElement extends HTMLElement {
       const type = inputType(attributeOf(input, "type"));
       const mode = modeOf(type);
       if (input.#value === null) return;
-      // Still keeping a value: clean it for the new type, once and for all.
-      if (mode === "value") {
-        input.#value = keep(input, input.#clean(type, input.#value), input.#value);
-        return;
-      }
-      // Leaving "value" mode: a set value moves into the attribute if it can.
-      const kept = input.#value;
-      forgetValue(input);
-      if (mode !== "filename" && kept !== "") input.setAttribute("value", kept);
+      // The new `type` is in place and recorded, so what follows may not be
+      // refused: the value would be lost.
+      realmOf(input).mutations.passing(() => {
+        // Still keeping a value: clean it for the new type, once and for all.
+        if (mode === "value") {
+          input.#value = keep(input, input.#clean(type, input.#value!), input.#value);
+          return;
+        }
+        // Leaving "value" mode: a set value moves into the attribute if it can.
+        const kept = input.#value!;
+        forgetValue(input);
+        if (mode !== "filename" && kept !== "") setAttributeOf(input, "value", kept);
+      });
     };
   }
 
