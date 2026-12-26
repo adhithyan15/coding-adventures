@@ -1,0 +1,200 @@
+# VER04za — Warrant's lexer and parser are generated from its grammar
+
+Parent: [VER04 §5, §11](VER04-warrant-language.md), [VER04c](VER04c-guarded-warrant-parser.md),
+[VER04g](VER04g-typescript-warrant-compiler.md), [VER04j §10](VER04j-warrant-v1-extensions.md).
+
+Status: draft. Owner direction (2026-12-26): "its TypeScript parser must parse all .warrant
+files; the lexer and parser are generated from the tokens and grammar files, compiled ahead of
+time into Rust and TypeScript, and bundled."
+
+## 1. The problem
+
+| | Accepts, of 893 `.warrant` files in the repository |
+|---|---|
+| Rust hand-written guarded parser (`warrant-grammar/src/parser.rs`, 4,194 lines) | 746 (143 of the 147 refusals are negative fixtures) |
+| TypeScript `warrant-compiler` (hand-written, v0 only) | 113 |
+| grammar-tools' generic parser over `warrant.grammar` | 53 (305 with comment lines before the header removed, of which 43 the Rust parser refuses) |
+
+Measured on 2026-12-26 at `2698f60083`. VER04 contradicts itself here:
+
+- **VER04 §5 forbids a hand-written parser.** It says "a handwritten parser inside a backend is
+  forbidden" and "Do not bundle … a handwritten parser". It also requires that the grammar be
+  expressed with the repository's `.tokens`/`.grammar` tools.
+- **VER04 §11, VER04c and VER04g specify hand-written ones.** §11 splits off P006b, the guarded
+  parser. VER04c and VER04g then specify hand-written recursive-descent parsers, because the
+  shared generic parser could not meet the guard requirements.
+
+What actually happened is that the grammar was frozen at P006a. VER04j, k, w and y extended
+`parser.rs` instead of the grammar (VER04w: "a grammar change is a four-lane change"). The grammar
+therefore does not describe:
+
+- `record`, `variant`, tuples, projection and patterns;
+- `vectors`, `Text`, `ensures`, `inout`;
+- `Bits<N>`, `machine`, `refines`;
+- the algorithm-profile refusals.
+
+The generic parser could not replace the hand-written one, for these reasons. It is a runtime
+packrat interpreter. Its depth cap counts rule calls, not tree depth (lesson #21525), and is
+opt-in in Rust. It has no node or work budget. It builds untyped trees. Its errors echo token
+text. And grammar-tools emits grammar *data*, never parser code.
+
+## 2. Decision
+
+1. `warrant.tokens` and `warrant.grammar` describe the whole language VER04 to VER04z define.
+   They are the single source of syntax.
+2. The lexer and parser in every language are **generated code**, emitted ahead of time by
+   grammar-tools from those two files. The output is committed and bundled, and is not
+   interpreted at run time. CI regenerates the output and fails on any byte difference.
+3. Rules a context-free grammar cannot state live in one **validation pass**, written once per
+   language against the typed AST. Its rule table is generated from a shared data file, so its
+   diagnostics agree across languages. These rules are:
+   - version and profile gating;
+   - literal ranges;
+   - `Bits` widths;
+   - duplicate names;
+   - table integrity;
+   - field and constructor limits.
+4. The hand-written parsers become **differential oracles** until §6 passes, and are then
+   removed. No consumer switches to a generated parser before then. VER04 §5 stands as written;
+   VER04 §11's P006b, VER04c's "Parser architecture and consumption contract" and VER04g's parser
+   sections are amended to point here. VER04c's budgets, ceilings and closed error model stay
+   normative after the hand-written parser is gone: they are this spec's §3.
+
+## 3. The generated parser's contract
+
+The generated parser must keep every guarantee VER04c gives, because it parses untrusted input:
+
+- **Entry points.** Every public parse entry runs lexing, parsing and the validation pass
+  (§2 item 3), in that order. An unvalidated AST is never exported, and a refusal returns no
+  partial result.
+  - The lanes of VER04w §9, as extended by VER04y, stay normative. The default entry
+    (`parse_document`) refuses a `profile hardware` or `profile machine` document with W0809.
+  - Only a separately named entry (`parse_hardware_document`, Rust only) accepts one. There is
+    never an options flag.
+  - The TypeScript entries, and any consumer that does not implement a profile, keep refusing
+    profiles as VER04w §9.3 says.
+- **Budgets.** `max_nodes`, `max_depth` and `max_parse_work`, with VER04c's ceilings and the
+  defaults `parser.rs` applies (see Work below). Depth is bounded twice, as in VER04c:
+  - **Call depth.** Every recursive call spends depth before it recurses, so parentheses and
+    precedence ladders, which use stack without adding tree depth, are bounded too.
+  - **Tree depth.** The depth of the **tree built** is bounded, so repetition folds track it as
+    well (#21525). A tree of exactly `max_depth` levels is accepted; one more is refused.
+- **Work.** Work is charged exactly where `parser.rs` charges it: one unit per token consumed
+  (`advance`), and one per step of a bounded lookahead scan (today `is_widths_ahead`). A single
+  `peek` and a rule entry are free; depth and the LL(k) bound already limit them. Rust and
+  TypeScript count the same way, so boundary verdicts agree.
+  - The default is the fixed `DEFAULT_MAX_WORK` = 196,608 that `parser.rs` applies today, and
+    the ceiling stays 3,145,728. This replaces VER04c's "3 * token_count" default, which the
+    code never used.
+  - If the generated code needs more steps per token than the hand-written parser, that is a
+    generator defect, not a reason to raise the budget.
+  - Constructs that look ahead without a fixed bound today (`is_widths_ahead`) are reworked to
+    a bounded k without changing any verdict.
+- **No backtracking.** The generator checks that the grammar is LL(k) for a stated small k, and
+  refuses to emit otherwise. No packrat table, no unbounded lookahead. Parse work is linear in
+  the number of tokens.
+- **Closed errors.** Every failure has a stable code plus a closed kind, with an optional byte
+  span.
+  - The code is W0001, or the specific code VER04j, VER33, VER04w or VER04y fixes. Today those
+    are W0101, W0201, W0708, W0801..W0805, W0808..W0811 and W0814..W0816, with VER04w §9.2's
+    fixed W0809 text.
+  - No token text appears in any message, field or `Debug` output (CWE-209).
+- **Spans.** Every node carries a normalized range or a synthetic zero-width boundary, and maps
+  to original bytes through the VER04a `SourceDocument`.
+- **Admission and layout.**
+  - The generated lexer takes **bytes**, not a decoded string, in both languages, and applies
+    VER04a in full. UTF-8 decoding is fatal (no replacement characters). A BOM, NUL or bare CR is
+    refused. Spans are byte offsets, never UTF-16 units.
+  - It emits INDENT, DEDENT and NEWLINE with VER04b's zero-width origins.
+  - It keeps every VER04a and VER04b budget, ceiling and refusal kind: the source size,
+    owned-buffer (`max_owned_bytes`; in TypeScript, the bytes of every copy the lexer makes),
+    token count, indent depth and scan work limits, and the tab and inconsistent-dedent
+    refusals.
+- **Linear scanning.** The generator emits a scanner that runs in time linear in the input, or it
+  refuses a token pattern it cannot prove linear. No backtracking `RegExp` is used for tokens.
+- **Every limit `parser.rs` enforces is kept, and stays normative after it is removed.** They
+  are:
+
+  | Limit | Value |
+  |---|---|
+  | `MAX_FIELDS` | 32 |
+  | `MAX_CTORS` | 256 |
+  | `MAX_TUPLE` | 8 |
+  | `MAX_PATTERN_DEPTH` | 8 |
+  | `MAX_MACHINE_ROWS` | 64 |
+  | `MAX_REFINES_ROWS` | 256 |
+  | `MAX_CONTROL_PATHS` | 1024 |
+  | `MAX_PATH_SEGMENTS` | 16 |
+
+  So are the table-path rules of VER04j §5.2 (`valid_table_path`): the alphabet
+  `[A-Za-z0-9_./-]`, at most `MAX_PATH_BYTES` = 256 bytes, no leading `/`, and no empty `.`,
+  `..` or all-dot segment. A limit added to `parser.rs` before removal joins this list.
+- **Typed AST.** Grammar rules carry AST-constructor annotations, a new grammar-tools DSL
+  feature. Grammars that do not opt in are unaffected. For a grammar that opts into a typed AST,
+  the parser backend refuses an unknown or missing annotation rather than dropping it.
+  Annotations are identifiers from a closed set, and they are never spliced into the generated
+  code as code. The
+  emitted parser builds the same typed `WarrantFile`/`Expression` structures the hand-written
+  parser does today, so its roughly 120 dependent test files keep working.
+
+## 4. Grammar completeness
+
+A `warrant-syntax-v2` corpus (required by VER04j §10.1, never created) holds:
+
+- one accepted case per construct;
+- one refused case per refusal kind;
+- every `.warrant` file in the repository, each labelled with the hand-written parser's verdict.
+
+Each grammar addition lands with its corpus cases. The 43 files that the plain grammar accepts
+but the Rust parser refuses must be refused by the validation pass.
+
+## 5. Delivery
+
+1. This spec, plus amendments to VER04 §11, VER04c and VER04g. Each amendment names this spec.
+2. Grammar and tokens extended to all of v1, construct by construct, with the v2 corpus. The
+   generic parser's verdicts are measured after each step, but no consumer depends on it.
+3. The grammar-tools Rust backend: per-rule code generation, the LL(k) check, budget counters,
+   annotations and closed errors. This is the riskiest step.
+4. The TypeScript backend, generated from the same grammar, emitted and tested next to the
+   hand-written parsers. **No consumer is switched yet.**
+5. The shared validation pass. Every check runs in linear or O(n log n) time: duplicate names
+   are found by sorting or hashing, never pairwise. Digit-length limits are applied before any
+   numeric conversion, and any recursion is bounded by `max_depth`.
+6. The differential gate (§6).
+7. Only after §6 passes: callers switch over, including the bundles in `warrant-compiler` and
+   `test-bootstrap`. Then the hand-written parsers are removed and the lessons are recorded.
+
+## 6. Acceptance
+
+- **Same verdicts.** On every `.warrant` file in the repository and every v2 corpus case, the
+  generated parsers agree with `parser.rs` (until its removal), **per entry point and lane**.
+  They give the same verdict, the same error code, kind and span on refusal, and the same AST
+  on acceptance.
+  - Rust compares both `parse_document` and `parse_hardware_document`.
+  - TypeScript compares its own entries, which refuse every profile. Algorithm, hardware and
+    machine documents are negative tests there.
+- **TypeScript parses everything its lanes admit.** The TypeScript parser accepts every file
+  that is not a negative fixture and not in a lane it refuses. Today that is the documents
+  `parse_document` accepts **that carry no `profile` clause**. Algorithm-profile documents are
+  refused in TypeScript, as VER04w §9.3 requires, even though `parse_document` accepts them. The
+  count is measured when the gate is built. As TypeScript gains lanes, they join through their
+  own named entries.
+- **Hostile shapes.** Adversarial cases are refused at exactly one past each limit, and accepted
+  at the limit:
+  - depth (call and tree), nodes and work;
+  - token count, indent depth and scan work;
+  - every limit in the §3 list.
+
+  Each table-path rule has its own refused case. In Rust they run on a 2 MiB
+  thread stack in a debug build. In TypeScript they must never surface a `RangeError`.
+- **Every check can fail.** Mutants of the grammar, the generator and the validation pass each
+  fail a test: dropping one depth check, one rule or one refusal.
+- **Byte-exact regeneration.** Regenerating every language's output reproduces the committed
+  bytes.
+
+## 7. Consumers
+
+The owner also asked that a Warrant file define a package's interface, and that the contract
+tests be generated from it: "all that engineers have to do is provide an implementation and we
+will run the tests and point out all the things that failed". That generator is specified
+separately. It needs this spec's typed AST in TypeScript as its input, so this spec comes first.

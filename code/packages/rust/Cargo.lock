@@ -1879,6 +1879,7 @@ name = "cdcl-sat"
 version = "0.3.2"
 dependencies = [
  "drat-check",
+ "lrat-check",
 ]
 
 [[package]]
@@ -8291,6 +8292,7 @@ dependencies = [
  "hnl-aig",
  "hnl-builder",
  "hnl-flat",
+ "lrat-check",
 ]
 
 [[package]]
@@ -10041,6 +10043,10 @@ dependencies = [
 
 [[package]]
 name = "loss-functions"
+version = "0.1.0"
+
+[[package]]
+name = "lrat-check"
 version = "0.1.0"
 
 [[package]]
