@@ -1230,6 +1230,21 @@ spawns a new console (`AllocConsole` or `CREATE_NEW_CONSOLE`) places that
 console host inside the child Job, where it still receives the same membership
 and lifetime checks as other processes.
 
+The pseudo-console's own `conhost.exe` is a child of the supervisor, not of the
+supervised Job. When one supervisor runs inside another (the control runner under
+the outer D174 gate), that host is a member of the outer Job, and
+`ClosePseudoConsole` may return before it exits. Each supervisor therefore opens
+a handle to its console host while the HPCON is still open: exactly one new
+`conhost.exe` child across `CreatePseudoConsole`, still listed as that child
+after opening, with the system directory's `conhost.exe` as its image, else
+refuse the launch. A process-wide lock serialises this window. After
+`ClosePseudoConsole` and the input pipe are closed, the supervisor waits at
+most five seconds for that host to exit before returning. A timeout or failed
+wait is a supervision refusal with incomplete cleanup; it is never ignored or
+retried. This changes only the inner shutdown order. The outer rule is
+unchanged: an additional active process at root exit is still refused, even if
+it would exit later (#22888).
+
 The supervisor retains the private Job object and observes its accounting; a
 signalled harness root is not itself proof that its Job is empty.
 Immediately after observing the owned root handle signalled, take the first

@@ -2356,6 +2356,7 @@ class WindowsJobCompletion(unittest.TestCase):
         wait_errors=None,
         terminate_error=None,
         terminate_errors=None,
+        process=None,
     ):
         stream_pending = [len(stream_bytes)]
 
@@ -2458,7 +2459,7 @@ class WindowsJobCompletion(unittest.TestCase):
                 self.stderr.close()
 
         job = Job()
-        process = Process()
+        process = Process() if process is None else process
         observed = iter(counts)
         last = counts[-1] if counts and isinstance(counts[-1], tuple) else (1, 0)
         query_calls = 0
@@ -2640,6 +2641,69 @@ class WindowsJobCompletion(unittest.TestCase):
         with self.assertRaises(d174.GateError):
             completion.observe_after_release(1, 2)
         self.assertEqual(completion.mode, "root-only-lag")
+
+    def run_inner_supervisor(self, *, host_exits):
+        """Run the inner supervisor over the real launcher and its real teardown.
+
+        Only the Win32 calls are modelled. The console host outlives
+        ``ClosePseudoConsole`` until it is waited for, as ``conhost.exe`` may.
+        In the nested layout it belongs to the outer Job, not the inner one, so
+        the inner counts are a quiescent ``(1, 0)`` either way (issue #22888).
+        """
+        import warrant_process_windows as wp
+        from test_warrant_process_windows import Kernel
+
+        class Stream:
+            def fileno(self):
+                return 3
+
+            def close(self):
+                pass
+
+        kernel = Kernel()
+        kernel.host_exits = host_exits
+        inner = wp._Process(kernel, [r"C:\test.exe"], Stream(), Stream())
+        inner.released = False  # The helper records this on every process.
+        wp._create_in_job(
+            kernel, 900, [10, 11, 12], inner, "test.exe", "C:\\", b"env"
+        )
+        kernel.signaled, kernel.exit_code = True, 0  # The test binary exited.
+        self.assertTrue(kernel.host_running)  # Its console host has not.
+        result, _job, _process = self.run_windows_with_counts(
+            [(1, 0)], process=inner
+        )
+        return result, kernel
+
+    def test_inner_supervisor_waits_so_outer_job_sees_only_the_root(self):
+        (code, _out, _err, error, timed_out, overflow, clean), kernel = (
+            self.run_inner_supervisor(host_exits=True)
+        )
+        self.assertEqual(
+            (code, error, timed_out, overflow, clean), (0, None, False, False, True)
+        )
+        self.assertEqual(
+            kernel.events, ["close_pseudo_console", "wait_console_host"]
+        )
+        # The inner supervisor's process is the outer root. When it exits, the
+        # outer Job's only possible straggler is the console host.
+        outer_active = int(kernel.host_running)
+        self.assertEqual(
+            d174._WindowsJobCompletion().observe_initial(3, outer_active), "normal"
+        )
+
+    def test_inner_supervisor_refuses_when_console_host_never_exits(self):
+        result, kernel = self.run_inner_supervisor(host_exits=False)
+        self.assertIn("conhost.exe) did not exit within 5000 ms", result[3] or "")
+        self.assertFalse(result[6])
+        self.assertEqual(kernel.host_waits, [5000])  # One bounded wait.
+        self.assertTrue(kernel.host_running)
+
+    def test_outer_rule_still_refuses_a_lingering_console_host(self):
+        # The counts reported by job 159863079538: conhost.exe alone survived.
+        with self.assertRaisesRegex(
+            d174.GateError, "additional active processes.*total=3 active=1"
+        ):
+            d174._WindowsJobCompletion().observe_initial(3, 1)
 
     def test_initial_live_descendant_refusal_stays_uncertain_after_cleanup(self):
         result, job, _process = self.run_windows_with_counts([(2, 1), (2, 0), (2, 0)])
