@@ -604,6 +604,10 @@ fn cwe_834_empty_work_is_bounded_by_the_input() {
     // Control: the stream really is nearly all CLEARs.
     assert!(work >= 80_000);
     assert!(work <= bytes.len() as u64 * 8 / 3);
+    // Running out of codes without an EOI ends the loop too; nothing is read
+    // past the data, so no pixel appears.
+    let endless = gif(1, 1, 2, &codes(&[4; 8]));
+    assert_eq!(error(&endless), short(0, 1));
 }
 
 /// A flat image builds the longest string chain the table allows. Rebuilding
