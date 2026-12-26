@@ -99,7 +99,7 @@ fn fuzz_tree_edits_are_total() {
                 } else {
                     mosaic_semantics::authored_name!("n")
                 };
-                let _ = match step[0] % 8 {
+                let _ = match step[0] % 9 {
                     0 => {
                         let parent = tree.root().map(|_| a);
                         tree.insert(parent, Node::button(name)).map(|_| ())
@@ -115,6 +115,7 @@ fn fuzz_tree_edits_are_total() {
                             .map(Value::Text),
                     ),
                     6 => tree.resolve_name(a).map(|_| ()),
+                    7 => tree.rename(a, name).map(|_| ()),
                     _ => tree.agent_view(a, TextClasses::default()).map(|_| ()),
                 };
                 assert!(tree.len() <= 32 && tree.text_bytes() <= 256);

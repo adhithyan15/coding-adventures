@@ -48,7 +48,7 @@ fn edits_preserve_the_invariants() {
         let mut issued = Vec::new();
         let mut dead = HashSet::new();
         for step in program.as_chunks::<3>().0 {
-            let (op, a, b) = (step[0] % 5, step[1] as usize, step[2] as usize);
+            let (op, a, b) = (step[0] % 6, step[1] as usize, step[2] as usize);
             let pick = |i: usize| issued.get(i % issued.len().max(1)).copied();
             let text = "x".repeat(b % 40 + 1);
             let name = NameSlot::declare("label")
@@ -75,6 +75,10 @@ fn edits_preserve_the_invariants() {
                         let value = Text::untrusted(&text, Origin::Remote).unwrap();
                         tree.set_value(id, Some(Value::Text(value)))
                     }
+                    None => Ok(()),
+                },
+                4 => match pick(a) {
+                    Some(id) => tree.rename(id, name).map(|new| issued.push(new)),
                     None => Ok(()),
                 },
                 _ => match (pick(a), pick(b)) {
