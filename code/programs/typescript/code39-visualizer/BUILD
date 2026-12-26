@@ -20,4 +20,5 @@ cd ../../../packages/typescript/lattice-transpiler && npm ci
 cd ../../../packages/typescript/vite-plugin-lattice && npm ci
 cd ../../../programs/typescript/code39-visualizer && npm ci
 npm run build
+node ../../../packages/typescript/vite-plugin-lattice/check-dist-cli.mjs dist
 npx vitest run

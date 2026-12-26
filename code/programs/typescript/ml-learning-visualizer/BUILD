@@ -22,4 +22,5 @@ npm run build --prefix ../../../packages/typescript/test-bootstrap
 (cd ../../../packages/typescript/vite-plugin-lattice && npm ci)
 npm ci
 npm run build
+node ../../../packages/typescript/vite-plugin-lattice/check-dist-cli.mjs dist
 npx vitest run
