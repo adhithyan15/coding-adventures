@@ -680,10 +680,13 @@ reset if it stays `Unknown`. A store with a valid slot is never formatted.
 
 A physical reset is done, and reported done, only when a write of each store
 has returned `Committed { sealed: true }`; until then the device repeats, as
-RAD02 6.4.6 says. After a forced reset, an open that answers `Current` with
-`sealed: true` is not that proof. The device has no place outside these stores
-to keep the request, so if power is cut before the report, the person makes the
-physical reset again, whatever the stores then open as.
+RAD02 6.4.6 says, a bounded number of times per request. A store that never
+gets there is reported as not wiped, never as done, and the request is kept
+while the device stays powered. After a forced reset, an open that answers
+`Current` with `sealed: true` is not that proof. The device has no place
+outside these stores to keep the request, so if power is cut before the report
+of done, the person makes the physical reset again, whatever the stores then
+open as.
 
 So a new device is made usable in one of two ways, both supported: a factory
 format step, or a physical reset at first use. Neither a blank store nor an
