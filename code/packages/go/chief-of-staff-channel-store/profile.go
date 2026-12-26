@@ -87,7 +87,9 @@ func fail(code ErrorCode) error { return &ProfileError{Code: code} }
 // Sequence and could not settle its own reservation (D18P, "One-call append").
 //
 // The channel may still be refusing appends with pending_append. Once storage
-// recovers, abandon the pending append explicitly. Whether the message was
+// recovers, call ChannelStore.AbandonPendingAt with Sequence. Do not recover
+// with the unconditional AbandonPending: another writer may hold a newer
+// reservation by then, and that would consume it. Whether the message was
 // stored may be unknown, so read Sequence before publishing the same payload
 // again.
 //

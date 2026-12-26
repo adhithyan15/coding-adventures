@@ -581,6 +581,8 @@ def test_fixture_originator_public_key_matches_python_crypto() -> None:
 #   "land_then_refuse" perform the write, then report failure (lost reply)
 #   "supersede"        another writer takes over the channel first: ours is
 #                      abandoned and theirs reserved.  Then this call fails.
+#   "race"             the same takeover, then our write is attempted anyway,
+#                      so it loses the compare-and-swap for real
 # ---------------------------------------------------------------------------
 
 _STATE = "/state/next-sequence"
@@ -623,10 +625,13 @@ class _FaultyBackend:
             return self.inner.put(value)
         if effect == "land_then_refuse":
             self.inner.put(value)
-        elif effect == "supersede":
+        elif effect in ("supersede", "race"):
             rival = ChannelStore(self.inner, _CHANNEL_ID)
             rival.abandon_pending()
             rival.reserve_append(_request(99, 99), b"rival")
+            if effect == "race":
+                # The rival moved the revision, so this raises the conflict.
+                return self.inner.put(value)
         raise OSError("injected fault")
 
     def list(
@@ -803,6 +808,54 @@ def test_a_slot_holding_other_bytes_is_not_abandoned() -> None:
     assert _pending_sequence(store) == 0
 
 
+# ---------------------------------------------------------------------------
+# `abandon_pending_at`, the recovery step for a reservation that was not
+# released.  Sequence numbers are never reused, so naming one names exactly one
+# reservation: the caller's own, or nothing.
+# ---------------------------------------------------------------------------
+
+
+def _reserve(store: ChannelStore, byte: int) -> int:
+    return store.reserve_append(_request(byte, byte), bytes([byte])).sequence
+
+
+def test_abandoning_at_the_pending_sequence_clears_it() -> None:
+    _, store = _faulty()
+    assert _reserve(store, 1) == 0
+    assert store.abandon_pending_at(0) is True
+    assert _pending_sequence(store) is None
+    assert store.state().next_sequence == 1
+    _assert_next_append(store, 1)
+
+
+def test_abandoning_at_a_stale_sequence_leaves_the_newer_reservation() -> None:
+    _, store = _faulty()
+    assert _reserve(store, 1) == 0
+    assert store.abandon_pending_at(0) is True
+    assert _reserve(store, 3) == 1
+    newer = store.state()
+    assert store.abandon_pending_at(0) is False
+    assert store.state() == newer
+    assert _pending_sequence(store) == 1
+
+
+def test_abandoning_when_nothing_is_pending_does_nothing() -> None:
+    _, store = _faulty()
+    assert store.abandon_pending_at(0) is False
+    assert store.state().next_sequence == 0
+
+
+def test_a_lost_abandon_race_leaves_the_rivals_reservation() -> None:
+    backend, store = _faulty()
+    assert _reserve(store, 1) == 0
+    backend.faults.append(_Fault("put", _STATE, 0, "race"))
+    assert store.abandon_pending_at(0) is False
+    assert not backend.faults  # the race really happened
+    rival = store.state().pending_header
+    assert rival is not None and rival.message_id == _uuid_v7(99)
+    assert rival.sequence == 1
+
+
 _APPEND_SETTLEMENT_TESTS = (
     test_a_failed_message_write_gives_the_reservation_back,
     test_a_commit_that_cannot_read_the_state_gives_the_reservation_back,
@@ -814,6 +867,10 @@ _APPEND_SETTLEMENT_TESTS = (
     test_a_refused_abandon_reports_both_failures_and_can_be_recovered,
     test_an_unreadable_message_slot_is_not_abandoned,
     test_a_slot_holding_other_bytes_is_not_abandoned,
+    test_abandoning_at_the_pending_sequence_clears_it,
+    test_abandoning_at_a_stale_sequence_leaves_the_newer_reservation,
+    test_abandoning_when_nothing_is_pending_does_nothing,
+    test_a_lost_abandon_race_leaves_the_rivals_reservation,
 )
 
 

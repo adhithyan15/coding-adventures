@@ -368,8 +368,8 @@ func TestSandboxExecHeadSignalInterrupted(t *testing.T) {
 	f := newSandboxFixture(t)
 	// The processor is slow (300 ms per item), so the first notification of the
 	// probe's exec is still unanswered when a signal interrupts it: the kernel
-	// restarts the call (ERESTARTNOINTR) with a NEW notification.  The old one is
-	// no longer valid, is dropped and leaves no line.
+	// restarts the call (ERESTARTSYS; KILN04 D52) with a NEW notification.  The
+	// old one is no longer valid, is dropped and leaves no line.
 	r := f.ehScript(t, `{bin} `+execHeadProbeCommand+` signal`, ehOpt{timing: exechead.Timing{ProcessDelay: 300 * time.Millisecond}})
 	r.clean()
 	if n := len(r.byPath("/nonexistent/sig")); n != 1 {
@@ -378,10 +378,12 @@ func TestSandboxExecHeadSignalInterrupted(t *testing.T) {
 	r.none(exechead.StatusTainted)
 	if r.file.Header.WaitKillable {
 		// SECCOMP_FILTER_FLAG_WAIT_KILLABLE_RECV (Linux 5.19): a signal cannot
-		// interrupt an unanswered notification at all, so there is no restart and
-		// nothing to drop.  The restart path (ERESTARTNOINTR, a second notification,
-		// the first no longer valid) exists only on a kernel that refuses the flag;
-		// it is exercised there, and this branch pins that the flag removes it.
+		// interrupt a notification the supervisor has RECEIVED, so nothing is
+		// dropped.  The drop path (ERESTARTSYS, a second notification, the first
+		// no longer valid) exists only on a kernel that refuses the flag; it is
+		// exercised there, and this branch pins that the flag removes it.  (A
+		// signal BEFORE the receive still restarts the call, but the supervisor
+		// never saw that notification: KILN04 D52.)
 		if r.res.Dropped != 0 {
 			t.Errorf("a killable listener dropped %d notifications", r.res.Dropped)
 		}
@@ -661,7 +663,7 @@ func TestSandboxExecHeadThreadSwapNeverFalselyConfirms(t *testing.T) {
 		r.clean()
 		cut := stracePtraceListenRace(r.exit, []byte(r.straceStderr))
 		run := threadSwapRun{tries: tries, probe: r.bin, a: f.tmp + "/ra", b: f.tmp + "/rb", stdout: r.stdout, lines: r.file.Lines,
-			notified: r.res.Notified, dropped: r.res.Dropped, cutShort: cut}
+			notified: r.res.Notified, dropped: r.res.Dropped, waitKillable: r.file.Header.WaitKillable, cutShort: cut}
 		if problems := judgeThreadSwap(run); len(problems) != 0 {
 			t.Fatalf("attempt %d (strace died: %t):\n%s", attempt, cut, strings.Join(problems, "\n"))
 		}

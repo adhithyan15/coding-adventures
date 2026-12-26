@@ -73,7 +73,7 @@ and the change logs act as an append only log with things like tombstones".
 | D15 | The TypeScript lexer and parser are generated from `code/grammars/warrant/` by the repo's grammar tooling, in their own small package; a separate package emits from the AST. | §3.7, §11 |
 | D16 | "We can have composition in packages as well. So, I won't restrict it to programs. I am fine with *-composition packages being the only one that can import implementations." Correction, same day: "Apps already go through packages as they are just packages. Programs are often test programs. I wouldn't read too much into the naming." So `*-composition` is the only composer role, wherever it lives, and every implementation import still needs a justification. | §2.2 R6 |
 | D17 | "Export a factory in the implementation package and have the interface be in the contracts package." One package per implementation of a contract; concrete classes are not exported. | §6.1, §7.5 |
-| D18 | The canonical `.warrant` source lives in `code/specs/contracts/<contract>/`. | §3.1 |
+| D18 | The canonical `.warrant` source lives in `code/specs/contracts/<contract>/`, or in the package that owns its subject when that package is published as an archive of its own directory (UI95 §2: a Mosaic component's contract is `src/<Export>.warrant`). | §3.1 |
 | D19 | "I want to eventually retire required_capabilities.json but for historical reasons we need it here. But in the future, you would import file::env into Warrant or have Warrant files specifically for that so that the interface you get injected for accessing the file system and others is very narrow and you cannot do anything outside of that." | §12.1 |
 | D20 | "I am definitely interesting in building my own versions of typed Lua dialect and then Perl." Answers r2's Q6: no adopted dialect; our own, Lua first. | §11 L-lua, L-perl |
 
@@ -149,6 +149,12 @@ The canonical source is language-neutral, `code/specs/contracts/<contract>/<cont
 with literal vectors in `vectors/` beside it (specs first, repo standard 8). Every generated
 package carries a byte copy as `contract.warrant`, so a package handed to someone describes itself
 (location: D18).
+
+**Amended 2026-12-25 (UI95 decision Q2).** A contract whose subject lives in a package
+published as an archive of its own directory is kept in that package, so it travels in the
+archive; an outside publisher has no `code/specs`. A Mosaic component's contract is
+`src/<Export>.warrant` beside its `.mil`. The language-neutral rule is the same: one canonical
+source, byte-copied wherever else it is needed.
 
 ### 3.2 A sketch
 

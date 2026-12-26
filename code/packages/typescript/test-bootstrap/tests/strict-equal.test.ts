@@ -30,6 +30,13 @@ function same(a: unknown, b: unknown): void {
   expect(a).toStrictEqual(b);
   expect(b).toStrictEqual(a);
 }
+/** No answer: neither the matcher nor its `.not` may pass, either way round. */
+function uncomparable(a: unknown, b: unknown): void {
+  for (const [x, y] of [[a, b], [b, a]]) {
+    expect(() => expect(x).toStrictEqual(y)).toThrow("uncomparable");
+    expect(() => expect(x).not.toStrictEqual(y)).toThrow("uncomparable");
+  }
+}
 
 describe("toStrictEqual is strict", () => {
   it("strict: null is not undefined", () => {
@@ -140,9 +147,9 @@ describe("toStrictEqual is strict", () => {
   it("strict: opaque objects are equal only to themselves", () => {
     const weak = new WeakMap();
     same(weak, weak);
-    differs(new WeakMap(), new WeakMap());
-    differs(new WeakSet(), new WeakSet());
-    differs(Promise.resolve(1), Promise.resolve(1));
+    uncomparable(new WeakMap(), new WeakMap());
+    uncomparable(new WeakSet(), new WeakSet());
+    uncomparable(Promise.resolve(1), Promise.resolve(1));
     // Same prototype, different built-in tag.
     differs(Object.create(Date.prototype, { [Symbol.toStringTag]: { value: "Other" } }), new Date(0));
   });
@@ -181,8 +188,8 @@ describe("toStrictEqual is strict", () => {
     same(new DOMException("a", "AbortError"), new DOMException("a", "AbortError"));
   });
 
-  // Each pair holds different state where no key shows it.  Each must differ,
-  // and each value must still equal itself.
+  // Each pair holds different state where no key shows it.  Neither "equal" nor
+  // "different" may be claimed, and each value must still equal itself.
   const key = () => webcrypto.subtle.generateKey({ name: "AES-GCM", length: 128 }, true, ["encrypt"]);
   class Secret {
     #value: number;
@@ -224,7 +231,8 @@ describe("toStrictEqual is strict", () => {
   for (const [what, one, other] of hidden) {
     it(`strict: hidden state fails closed: ${what}`, () => {
       const value = one();
-      differs(value, other());
+      // Two `Object.create` calls make two prototypes: that difference is visible.
+      (what === "prototype without a constructor" ? differs : uncomparable)(value, other());
       same(value, value);
       same({ held: [value] }, { held: [value] });
     });
@@ -232,7 +240,7 @@ describe("toStrictEqual is strict", () => {
 
   it("strict: hidden state fails closed: CryptoKey", async () => {
     const value = await key();
-    differs(value, await key());
+    uncomparable(value, await key());
     same(value, value);
   });
 
