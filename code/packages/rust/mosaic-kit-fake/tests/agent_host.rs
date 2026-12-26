@@ -316,7 +316,7 @@ fn a_key_on_agent_placed_focus_says_so_until_one_activation() {
     };
     let marked = (
         "PersonAtAgentFocus".to_owned(),
-        RecordedBy::PersonAtAgentFocus(GrantId(9)),
+        RecordedBy::PersonAtAgentFocus(Some(GrantId(9))),
     );
     let person = ("Person".to_owned(), RecordedBy::Person);
 
@@ -402,4 +402,23 @@ fn relative_navigation_after_agent_focus_is_still_marked() {
         ui.host_mut().key::<AgentStamp>(Key::Enter).unwrap();
         assert_eq!(sink.0.borrow().last().unwrap().1, "Person");
     }
+}
+
+/// Re-review INFO-4: the host's own record says what it was told.
+#[test]
+fn a_dispatch_is_logged_as_the_actor_it_was_given() {
+    let sink = Actors::default();
+    let nodes = [save(false)];
+    let mut screen = Mounted::new(1, Limits::default(), nodes, Clock::default(), sink).unwrap();
+    let id = screen.buttons()[0];
+    let event = screen.binding(id).unwrap();
+    screen
+        .dispatch(id, &event, &Actor::PersonAtAgentFocus)
+        .unwrap();
+    assert_eq!(
+        screen.log().last().unwrap().by,
+        RecordedBy::PersonAtAgentFocus(None)
+    );
+    screen.dispatch(id, &event, &Actor::Person).unwrap();
+    assert_eq!(screen.log().last().unwrap().by, RecordedBy::Person);
 }
