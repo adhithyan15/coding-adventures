@@ -1,0 +1,6 @@
+{
+  "description": "The CI-S19 warehouse script releases only unblocked, up-to-date branches while the queue has room.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ci_warehouse.py"]
+  ]
+}
