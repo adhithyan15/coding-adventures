@@ -515,18 +515,21 @@ fn push_ctrl(
 }
 
 /// Close the innermost control frame: verify its `end_types` are on top of
-/// the stack (dead-code-tolerant), require nothing extra is left over
-/// (skipped while unreachable -- dead code may leave any shape, so it's
-/// simply flushed down to the frame's own floor instead), then pop it.
+/// the stack and that nothing else is left above the frame's floor, then pop
+/// it.
+///
+/// The height check applies in dead code too. `unreachable` makes the stack
+/// polymorphic only *below* what has been pushed since: [`pop_val`] yields the
+/// bottom type at the floor, so missing operands are supplied, but a value
+/// pushed after the branch is real and must be consumed. So
+/// `unreachable; i32.const 1; end` is invalid in a `[] -> []` frame.
 fn pop_ctrl(stack: &mut Vec<StackType>, control_stack: &mut Vec<ControlFrame>, module: TypeContext<'_>) -> Result<ControlFrame, ValidationError> {
     let frame = control_stack
         .last()
         .cloned()
         .ok_or_else(|| ValidationError::Other("unexpected `end`/`else`: no open block".to_string()))?;
     pop_expect_many(stack, &frame, &frame.end_types, module)?;
-    if frame.unreachable {
-        stack.truncate(frame.stack_height);
-    } else if stack.len() != frame.stack_height {
+    if stack.len() != frame.stack_height {
         return Err(ValidationError::Other(format!(
             "{} extra value(s) left on the stack at block end",
             stack.len() - frame.stack_height

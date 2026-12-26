@@ -152,6 +152,11 @@ fn dead_code_still_types_the_values_it_pushes() {
         // `unreachable; f32.const 0; i32.eqz; drop`
         ("real f32 in dead code", function("01 60 00 00", "00 00 43 00 00 00 00 45 1A 0B"), INVALID),
         ("missing operand in dead code", function("01 60 00 00", "00 00 45 1A 0B"), VALID),
+        // `unreachable; i32.const 1`: a value pushed in dead code is still a
+        // value, and nothing consumes it.
+        ("left over after unreachable", function("01 60 00 00", "00 00 41 01 0B"), INVALID),
+        // `block; br 0; i32.const 1; end`
+        ("left over after br", function("01 60 00 00", "00 02 40 0C 00 41 01 0B 0B"), INVALID),
     ]);
 }
 

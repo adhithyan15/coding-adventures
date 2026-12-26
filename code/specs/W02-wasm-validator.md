@@ -630,6 +630,11 @@ def pop_type(stack, frame, expected):
 Earlier versions of this document discarded the types of values pushed by dead
 code, and called `unreachable; f32.const; i64.add` valid. It is not (#23709).
 
+The same holds at `end` and `else`: after popping the frame's result types, the
+stack must be exactly at the frame's height, reachable or not. So
+`unreachable; i32.const 1; end` in a `[] -> []` frame is invalid. The
+implementation used to discard such leftovers in unreachable frames (#23711).
+
 Implemented in `wasm-validator`'s `type_check` module (WASM06) exactly this
 way — the height-only reading above was this doc's own original wording,
 caught and fixed against the `f32.const`/`i64.add` example already used
