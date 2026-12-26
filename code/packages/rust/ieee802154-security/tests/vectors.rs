@@ -14,10 +14,10 @@
 //! `epan/dissectors/packet-zbee-security.c`.
 
 use ieee802154_core::SecurityLevel;
-use ieee802154_security::{
-    build_ccm_star_nonce, ccm_star_decrypt, ccm_star_encrypt, Aes128Key, NonceLayout,
-    SecuredFrameParts, SecurityError,
+use ieee802154_security::hazmat::{
+    build_ccm_star_nonce, ccm_star_decrypt, ccm_star_encrypt, NonceLayout,
 };
+use ieee802154_security::{Aes128Key, SecuredFrameParts, SecurityError};
 
 fn hex(text: &str) -> Vec<u8> {
     let digits: Vec<u8> = text.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
@@ -224,17 +224,24 @@ fn oversized_messages_are_refused_in_both_directions() {
         ANNEX_SOURCE,
         ANNEX_COUNTER,
         NonceLayout::Ieee802154 {
-            security_level: SecurityLevel::Enc,
+            security_level: SecurityLevel::EncMic32,
         },
     );
     let long = vec![0; 65_536];
     let expected = SecurityError::MessageTooLong { len: long.len() };
     assert_eq!(
-        ccm_star_encrypt(&annex_key(), nonce, &[], &long, SecurityLevel::Enc),
+        ccm_star_encrypt(&annex_key(), nonce, &[], &long, SecurityLevel::EncMic32),
         Err(expected.clone())
     );
     assert_eq!(
-        ccm_star_decrypt(&annex_key(), nonce, &[], &long, &[], SecurityLevel::Enc),
+        ccm_star_decrypt(
+            &annex_key(),
+            nonce,
+            &[],
+            &long,
+            &[0; 4],
+            SecurityLevel::EncMic32
+        ),
         Err(expected)
     );
 }
@@ -272,6 +279,23 @@ fn reserved_bits_are_refused_by_name() {
             SecuredFrameParts::parse(&flipped),
             Err(SecurityError::ReservedBitsSet),
             "byte {byte} mask {mask:#x}"
+        );
+    }
+}
+
+#[test]
+fn raw_decryption_refuses_levels_that_verify_nothing() {
+    let nonce = build_ccm_star_nonce(
+        ANNEX_SOURCE,
+        ANNEX_COUNTER,
+        NonceLayout::Ieee802154 {
+            security_level: SecurityLevel::Enc,
+        },
+    );
+    for level in [SecurityLevel::None, SecurityLevel::Enc] {
+        assert_eq!(
+            ccm_star_decrypt(&annex_key(), nonce, b"", b"forged", b"", level),
+            Err(SecurityError::UnauthenticatedSecurityLevel)
         );
     }
 }

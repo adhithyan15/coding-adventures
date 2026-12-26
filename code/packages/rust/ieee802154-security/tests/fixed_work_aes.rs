@@ -5,12 +5,20 @@
 //! item taken from the AES crate must be `aes128_encrypt_block_fixed`, and no
 //! other path into that crate may be spelled out.
 
-const SOURCE: &str = include_str!("../src/lib.rs");
+const SOURCES: [&str; 6] = [
+    include_str!("../src/lib.rs"),
+    include_str!("../src/counters.rs"),
+    include_str!("../src/fake.rs"),
+    include_str!("../src/hazmat.rs"),
+    include_str!("../src/replay.rs"),
+    include_str!("../src/seal.rs"),
+];
 
 #[test]
 fn the_only_aes_item_used_is_the_fixed_work_entry_point() {
-    let mentions: Vec<&str> = SOURCE
-        .lines()
+    let mentions: Vec<&str> = SOURCES
+        .iter()
+        .flat_map(|source| source.lines())
         .filter(|line| line.contains("coding_adventures_aes"))
         .collect();
     assert_eq!(

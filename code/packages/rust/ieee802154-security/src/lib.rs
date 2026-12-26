@@ -11,7 +11,9 @@
 
 mod counters;
 mod fake;
+pub mod hazmat;
 mod replay;
+mod seal;
 
 pub use counters::{
     CounterStoreError, FrameCounterStore, OutgoingFrameCounterLease, OutgoingFrameCounters,
@@ -19,6 +21,7 @@ pub use counters::{
 };
 pub use fake::{CounterWriteFault, InMemoryFrameCounterStore};
 pub use replay::IncomingReplayGuard;
+pub use seal::{seal_frame, seal_zigbee, OutgoingHeader};
 
 use coding_adventures_aes::aes128_encrypt_block_fixed;
 use coding_adventures_ct_compare::ct_eq;
@@ -30,24 +33,56 @@ use ieee802154_core::{
 use std::collections::BTreeMap;
 use std::fmt;
 
+use hazmat::{build_ccm_star_nonce, CcmStarNonce, CcmStarOutput, NonceLayout};
+
 pub const AES_128_KEY_LEN: usize = 16;
-pub const CCM_STAR_NONCE_LEN: usize = 13;
 const AES_BLOCK_LEN: usize = 16;
 const CCM_L: usize = 2;
 const CCM_L_PRIME: u8 = (CCM_L as u8) - 1;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// What a received frame's security header says. It describes input; it is not
+/// a licence to send, and it cannot be cloned:
+///
+/// ```compile_fail,E0599
+/// use ieee802154_core::{
+///     Address, AuxiliarySecurityHeader, FrameCounter, KeyIdentifier, SecurityControl,
+/// };
+/// use ieee802154_security::security_context_from_parts;
+/// let header = AuxiliarySecurityHeader {
+///     security_control: SecurityControl::parse(0x05),
+///     frame_counter: Some(FrameCounter::Counter32(1)),
+///     key_identifier: KeyIdentifier::Implicit,
+/// };
+/// let context = security_context_from_parts(Address::Extended(1), &header).unwrap();
+/// let copy = context.clone();
+/// ```
+#[derive(Debug, PartialEq, Eq)]
 pub struct SecurityContext {
-    pub source_address: u64,
-    pub frame_counter: u32,
-    pub security_level: SecurityLevel,
-    pub key_identifier: NormalizedKeyIdentifier,
+    source_address: u64,
+    frame_counter: u32,
+    security_level: SecurityLevel,
+    key_identifier: NormalizedKeyIdentifier,
 }
 
 impl SecurityContext {
-    /// The IEEE 802.15.4 nonce. Zigbee builds its own with
-    /// [`NonceLayout::Zigbee`].
-    pub fn nonce(&self) -> CcmStarNonce {
+    pub fn source_address(&self) -> u64 {
+        self.source_address
+    }
+
+    pub fn frame_counter(&self) -> u32 {
+        self.frame_counter
+    }
+
+    pub fn security_level(&self) -> SecurityLevel {
+        self.security_level
+    }
+
+    pub fn key_identifier(&self) -> &NormalizedKeyIdentifier {
+        &self.key_identifier
+    }
+
+    /// The IEEE 802.15.4 nonce of the frame this context was read from.
+    fn nonce(&self) -> CcmStarNonce {
         build_ccm_star_nonce(
             self.source_address,
             self.frame_counter,
@@ -56,66 +91,6 @@ impl SecurityContext {
             },
         )
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CcmStarNonce([u8; CCM_STAR_NONCE_LEN]);
-
-impl CcmStarNonce {
-    pub fn new(bytes: [u8; CCM_STAR_NONCE_LEN]) -> Self {
-        Self(bytes)
-    }
-
-    pub fn as_bytes(&self) -> &[u8; CCM_STAR_NONCE_LEN] {
-        &self.0
-    }
-}
-
-/// Which standard's rules build the 13-byte nonce.
-///
-/// Both concatenate *source address, frame counter, one security byte*, but
-/// they disagree about byte order and about what the last byte is:
-///
-/// ```text
-///               source (8)     counter (4)    last byte
-/// 802.15.4      big-endian     big-endian     security level (0..=7)
-/// Zigbee        little-endian  little-endian  whole security control field
-/// ```
-///
-/// Using one for the other fails authentication on every frame, so the choice
-/// is always spelled out.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NonceLayout {
-    /// IEEE 802.15.4 MAC-layer security (2006 and later, not TSCH).
-    Ieee802154 { security_level: SecurityLevel },
-    /// Zigbee network and application-support security. `security_control`
-    /// must already carry the real security level: Zigbee sends those three
-    /// bits as zero and the receiver restores them before this step.
-    Zigbee { security_control: u8 },
-}
-
-pub fn build_ccm_star_nonce(
-    source_address: u64,
-    frame_counter: u32,
-    layout: NonceLayout,
-) -> CcmStarNonce {
-    let (source, counter, last) = match layout {
-        NonceLayout::Ieee802154 { security_level } => (
-            source_address.to_be_bytes(),
-            frame_counter.to_be_bytes(),
-            security_level_bits(security_level),
-        ),
-        NonceLayout::Zigbee { security_control } => (
-            source_address.to_le_bytes(),
-            frame_counter.to_le_bytes(),
-            security_control,
-        ),
-    };
-    let mut nonce = [0u8; CCM_STAR_NONCE_LEN];
-    nonce[..8].copy_from_slice(&source);
-    nonce[8..12].copy_from_slice(&counter);
-    nonce[12] = last;
-    CcmStarNonce(nonce)
 }
 
 pub fn security_context_from_parts(
@@ -152,7 +127,7 @@ pub fn security_context_from_parts(
 ///
 /// Without encryption the whole payload is open. An encrypted data frame has
 /// no open part; a pre-2015 MAC command keeps its command identifier open.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct SecuredFrameParts {
     pub context: SecurityContext,
     pub nonce: CcmStarNonce,
@@ -241,7 +216,7 @@ impl SecuredFrameParts {
     }
 
     fn run_ccm_star(&self, key: &Aes128Key) -> Result<Vec<u8>, SecurityError> {
-        let private = Zeroizing::new(ccm_star_decrypt(
+        let private = Zeroizing::new(ccm_open(
             key,
             self.nonce,
             &self.authenticated_data,
@@ -253,13 +228,9 @@ impl SecuredFrameParts {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CcmStarOutput {
-    pub payload: Vec<u8>,
-    pub mic: Vec<u8>,
-}
-
-pub fn ccm_star_encrypt(
+/// CCM* without any policy. Callers are [`seal_frame`], [`seal_zigbee`] and
+/// [`hazmat`]; each is responsible for the nonce being fresh.
+fn ccm_seal(
     key: &Aes128Key,
     nonce: CcmStarNonce,
     authenticated_data: &[u8],
@@ -287,7 +258,7 @@ pub fn ccm_star_encrypt(
     Ok(CcmStarOutput { payload, mic })
 }
 
-pub fn ccm_star_decrypt(
+fn ccm_open(
     key: &Aes128Key,
     nonce: CcmStarNonce,
     authenticated_data: &[u8],
@@ -472,6 +443,8 @@ pub enum SecurityError {
     UnsupportedFrameCounterSize,
     /// An encrypted frame whose clear payload prefix cannot be located.
     UnsupportedOpenPayload,
+    /// A Zigbee security control field this crate will not send.
+    InvalidSecurityControl,
     PayloadShorterThanMic {
         payload_len: usize,
         mic_len: usize,
@@ -532,6 +505,7 @@ impl fmt::Display for SecurityError {
             Self::UnsupportedOpenPayload => {
                 write!(f, "encrypted frame type has an unsupported open payload")
             }
+            Self::InvalidSecurityControl => write!(f, "invalid security control field"),
             Self::PayloadShorterThanMic {
                 payload_len,
                 mic_len,
@@ -867,6 +841,7 @@ fn validate_mic_len(mic_len: usize) -> Result<(), SecurityError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hazmat::{ccm_star_decrypt, ccm_star_encrypt, CCM_STAR_NONCE_LEN};
     use ieee802154_core::{AddressMode, FrameControl, KeyIdentifierMode, SecurityControl};
 
     fn secured_header() -> AuxiliarySecurityHeader {
@@ -906,10 +881,13 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(context.source_address, 0x8877_6655_4433_2211);
-        assert_eq!(context.frame_counter, 0x0102_0304);
-        assert_eq!(context.security_level, SecurityLevel::EncMic32);
-        assert_eq!(context.key_identifier, NormalizedKeyIdentifier::KeyIndex(2));
+        assert_eq!(context.source_address(), 0x8877_6655_4433_2211);
+        assert_eq!(context.frame_counter(), 0x0102_0304);
+        assert_eq!(context.security_level(), SecurityLevel::EncMic32);
+        assert_eq!(
+            context.key_identifier(),
+            &NormalizedKeyIdentifier::KeyIndex(2)
+        );
     }
 
     #[test]
@@ -1014,7 +992,7 @@ mod tests {
         let parts = SecuredFrameParts::parse(&frame.encode().unwrap()).unwrap();
 
         assert!(parts.has_encrypted_payload());
-        assert_eq!(parts.context.source_address, 0x8877_6655_4433_2211);
+        assert_eq!(parts.context.source_address(), 0x8877_6655_4433_2211);
         assert_eq!(parts.encrypted_payload, vec![0xaa, 0xbb, 0xcc, 0xdd]);
         assert_eq!(parts.mic, vec![0x10, 0x11, 0x12, 0x13]);
         assert_eq!(

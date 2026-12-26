@@ -11,8 +11,9 @@ encryption/decryption, replay checks, and key lookup.
 
 - CCM* nonces for both IEEE 802.15.4 and Zigbee
 - secured-frame byte material extraction
-- AES-128 CCM* encryption/decryption for 13-byte nonces and 32-bit counters
+- send paths for 802.15.4 and Zigbee frames that spend one counter lease each
 - outgoing frame counters that survive resets
+- raw AES-128 CCM* (13-byte nonces, 32-bit counters) under `hazmat`
 - incoming replay protection bound to authentication
 - redacted, self-wiping keys and a small in-memory key store
 
@@ -65,8 +66,9 @@ output must be treated as forgeable.
 Zigbee        little-endian  little-endian  security control field
 ```
 
-`NonceLayout` makes the choice explicit. For Zigbee, restore the security level
-bits (sent as zero) before building the nonce.
+`hazmat::NonceLayout` makes the choice explicit. `seal_zigbee` takes the real
+security level and sends those bits as zero; a receiver restores them before
+building the nonce.
 
 ## Keys
 
@@ -74,10 +76,13 @@ bits (sent as zero) before building the nonce.
 and is wiped on drop. Wiping is best effort: moves can leave stale bytes, and
 the array passed to `new` is the caller's to wipe.
 
-## Outgoing Frame Counters
+## Sending
 
 ```rust
-use ieee802154_security::{InMemoryFrameCounterStore, OutgoingFrameCounters};
+use ieee802154_core::{Address, FrameType, KeyIdentifier, SecurityLevel};
+use ieee802154_security::{
+    seal_frame, Aes128Key, InMemoryFrameCounterStore, OutgoingFrameCounters, OutgoingHeader,
+};
 use std::num::NonZeroU32;
 
 // A fake for tests. Real devices implement `FrameCounterStore` over flash.
@@ -86,19 +91,44 @@ let block = NonZeroU32::new(64).unwrap();
 let mut counters = OutgoingFrameCounters::new(&mut store, block);
 // Once, when fresh keys are installed.
 counters.provision(0x0011_2233_4455_6677, 0).unwrap();
-assert_eq!(counters.reserve_next(0x0011_2233_4455_6677).unwrap().value(), 0);
+
+let header = OutgoingHeader {
+    frame_type: FrameType::Data,
+    frame_pending: false,
+    ack_request: true,
+    pan_id_compression: true,
+    sequence_number: 1,
+    destination_pan_id: Some(0x1234),
+    destination: Some(Address::Short(0x5678)),
+    source_pan_id: None,
+    key_identifier: KeyIdentifier::KeyIndex(1),
+};
+let key = Aes128Key::new([0; 16]);
+let lease = counters.reserve_next(0x0011_2233_4455_6677).unwrap();
+// `lease` is moved here: it cannot be used for a second frame.
+let frame = seal_frame(lease, &header, SecurityLevel::EncMic32, b"reading", &key).unwrap();
+assert!(frame.len() > 7);
 ```
 
-Blocks are reserved durably before use, so a reset skips the rest of a block.
-There is one counter per source address. A missing, unreachable, damaged or
-regressed record, or an exhausted counter space, is a typed error. A record
-restored from an old backup *while the device is off* cannot be detected: the
-store must not be rolled back, or the keys must be replaced.
+**A nonce is used once, by construction.** `seal_frame` and `seal_zigbee` are
+the send paths. Each takes a lease by value and writes the source address and
+counter into the frame itself. A lease cannot be cloned or made by hand, and
+its counter cannot be read. Levels without a MIC are not sent.
 
-**Single use of a nonce is not enforced.** `ccm_star_encrypt` accepts any
-nonce and does not know about leases, and the `SecurityContext` made from a
-lease can be cloned. A sender must take a fresh lease for every frame and
-encrypt exactly once with it.
+Counters are reserved in the store in blocks before use, so a reset skips the
+rest of a block. There is one counter per source address. A missing,
+unreachable, damaged or regressed record, or an exhausted counter space, is a
+typed error. A record restored from an old backup *while the device is off*
+cannot be detected: the store must not be rolled back, or the keys must be
+replaced. The same applies to provisioning a second, empty store for a source
+whose keys are still in use.
+
+## Hazardous Materials
+
+`hazmat` holds raw CCM* and the nonce constructors. It accepts any nonce, so
+reuse is the caller's to prevent: it breaks confidentiality and authenticity.
+It is for conformance vectors, analysers and upper layers that manage nonces
+themselves. Its decryption refuses levels without a MIC.
 
 ## Replay Protection
 

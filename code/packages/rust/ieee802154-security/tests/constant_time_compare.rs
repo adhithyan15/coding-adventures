@@ -1,84 +1,101 @@
 //! MIC and key bytes must only be compared in constant time.
 //!
-//! `==` on two byte strings returns at the first difference, so response time
-//! tells a forger how much of a MIC was right. A black-box test cannot see
-//! that, so this reads the source.
+//! `==` returns at the first difference, so response time tells a forger how
+//! much of a MIC was right. A black-box test cannot see that.
+//!
+//! A rule that looks for suspicious *names* is beaten by renaming a variable.
+//! So this does not look at names: **every** comparison in the crate's code
+//! must be on the list below, each of which was reviewed to compare only public
+//! values. A new or changed comparison fails until someone adds it here.
 
-/// The files that see MIC or key bytes (`counters.rs` and `fake.rs` hold
-/// only counters).
-const SOURCES: [&str; 2] = [
-    include_str!("../src/lib.rs"),
-    include_str!("../src/replay.rs"),
+const SOURCES: [(&str, &str); 6] = [
+    ("counters.rs", include_str!("../src/counters.rs")),
+    ("fake.rs", include_str!("../src/fake.rs")),
+    ("hazmat.rs", include_str!("../src/hazmat.rs")),
+    ("lib.rs", include_str!("../src/lib.rs")),
+    ("replay.rs", include_str!("../src/replay.rs")),
+    ("seal.rs", include_str!("../src/seal.rs")),
 ];
 
-/// Names that hold MIC or key bytes.
-const SECRETS: [&str; 6] = [
-    "mic",
-    "expected",
-    "tag",
-    "key",
-    "bytes",
-    "expose_for_crypto",
+const OPERATORS: [&str; 10] = [
+    "==",
+    "!=",
+    ".eq(",
+    ".ne(",
+    "eq_by(",
+    ".cmp(",
+    "starts_with",
+    "ends_with",
+    "strip_prefix",
+    "contains(",
 ];
 
-/// Code outside comments and the unit-test module.
-fn code_lines(source: &str) -> impl Iterator<Item = &str> {
+/// Lengths, counters, levels and flags. No MIC and no key bytes.
+const REVIEWED: &[(&str, &str)] = &[
+    (
+        "counters.rs",
+        "Ok(Some(stored)) if stored == value => Ok(()),",
+    ),
+    ("fake.rs", "if current != expected {"),
+    ("hazmat.rs", "if security_level.mic_len() == 0 {"),
+    ("lib.rs", "if self.context.security_level.mic_len() == 0 {"),
+    ("lib.rs", "if self.context.security_level.mic_len() != 0 {"),
+    ("lib.rs", "let mic = if mic_len == 0 {"),
+    ("lib.rs", "if mic.len() != mic_len {"),
+    ("lib.rs", "if mic_len != 0 {"),
+    ("lib.rs", "self.key_count == 0"),
+    (
+        "lib.rs",
+        "if frame_control & frame_reserved != 0 || security_control & security_reserved != 0 {",
+    ),
+    ("lib.rs", "let mic_bits = if mic_len == 0 {"),
+    ("replay.rs", "if level.mic_len() == 0 {"),
+    ("seal.rs", "if level.mic_len() == 0 {"),
+    (
+        "seal.rs",
+        "let network_key = security_control & KEY_IDENTIFIER_MASK == NETWORK_KEY;",
+    ),
+    ("seal.rs", "if security_control & EXTENDED_NONCE == 0"),
+    ("seal.rs", "|| security_control & RESERVED_MASK != 0"),
+    ("seal.rs", "|| network_key != key_sequence.is_some()"),
+];
+
+/// Every line of code, outside comments and unit tests, that compares.
+fn comparisons(source: &str) -> Vec<&str> {
     source
         .split("#[cfg(test)]")
         .next()
         .unwrap()
         .lines()
-        .filter(|line| !line.trim_start().starts_with("//"))
+        .map(str::trim)
+        .filter(|line| !line.starts_with("//"))
+        .filter(|line| OPERATORS.iter().any(|operator| line.contains(operator)))
+        .collect()
 }
 
-fn compares_a_secret(line: &str) -> bool {
-    // Lengths are public.
-    let line = ["mic.len() != mic_len", "mic_len == 0", "mic_len != 0"]
+#[test]
+fn every_comparison_in_the_crate_has_been_reviewed() {
+    let found: Vec<(&str, &str)> = SOURCES
         .iter()
-        .fold(line.to_string(), |line, public| line.replace(public, ""));
-    [
-        "==",
-        "!=",
-        ".eq(",
-        ".ne(",
-        ".cmp(",
-        "starts_with",
-        "ends_with",
-    ]
-    .iter()
-    .any(|op| line.contains(op))
-        && line
-            .split(|c: char| !(c.is_alphanumeric() || c == '_'))
-            .any(|word| SECRETS.contains(&word))
+        .flat_map(|&(file, source)| comparisons(source).into_iter().map(move |l| (file, l)))
+        .collect();
+    assert_eq!(found, REVIEWED);
 }
 
 #[test]
 fn the_mic_is_compared_with_ct_eq() {
-    let calls = code_lines(SOURCES[0])
-        .filter(|line| line.contains("!ct_eq(&expected, mic)"))
+    let calls = SOURCES[3]
+        .1
+        .lines()
+        .filter(|line| line.trim() == "if !ct_eq(&expected, mic) {")
         .count();
     assert_eq!(calls, 1);
 }
 
+/// Negative control: renaming the operands does not get a comparison past.
 #[test]
-fn no_secret_is_compared_with_an_ordinary_operator() {
-    for source in SOURCES {
-        let offending: Vec<&str> = code_lines(source)
-            .filter(|line| compares_a_secret(line))
-            .collect();
-        assert!(offending.is_empty(), "{offending:#?}");
-    }
-}
-
-#[test]
-fn the_gate_catches_the_obvious_mistakes() {
-    for line in [
-        "if expected != mic {",
-        "if expected.as_slice() == mic {",
-        "if self.key.expose_for_crypto() == other {",
-        "mic.eq(&expected)",
-    ] {
-        assert!(compares_a_secret(line), "{line}");
-    }
-    assert!(!compares_a_secret("if mic.len() != mic_len {"));
+fn a_renamed_variable_does_not_evade_the_gate() {
+    let bypass = "let a = &expected[..];\nlet b = received;\nif a != b {";
+    assert_eq!(comparisons(bypass), ["if a != b {"]);
+    assert_eq!(comparisons("x.iter().eq(y)"), ["x.iter().eq(y)"]);
 }

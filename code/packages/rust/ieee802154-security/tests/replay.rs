@@ -4,9 +4,9 @@ use ieee802154_core::{
     Address, AddressMode, AuxiliarySecurityHeader, FrameControl, FrameCounter, FrameType,
     FrameVersion, KeyIdentifier, KeyIdentifierMode, MacFrame, SecurityControl, SecurityLevel,
 };
+use ieee802154_security::hazmat::ccm_star_encrypt;
 use ieee802154_security::{
-    ccm_star_encrypt, Aes128Key, IncomingReplayGuard, NormalizedKeyIdentifier, SecuredFrameParts,
-    SecurityError,
+    Aes128Key, IncomingReplayGuard, NormalizedKeyIdentifier, SecuredFrameParts, SecurityError,
 };
 
 const SOURCE: u64 = 0x8877_6655_4433_2211;

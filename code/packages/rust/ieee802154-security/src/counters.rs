@@ -25,8 +25,7 @@
 //! keys. A counter per key *identifier* would repeat nonces whenever two
 //! identifiers named the same key.
 
-use crate::{NormalizedKeyIdentifier, SecurityContext, SecurityError};
-use ieee802154_core::{FrameCounter, SecurityLevel};
+use crate::SecurityError;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::num::NonZeroU32;
@@ -93,44 +92,69 @@ impl<S: FrameCounterStore + ?Sized> FrameCounterStore for &mut S {
     }
 }
 
-/// One counter value, to be used for one frame.
+/// The right to send one frame.
 ///
-/// Only [`OutgoingFrameCounters`] makes these, and they cannot be cloned. That
-/// is as far as single use is enforced: the [`SecurityContext`] it turns into
-/// can be cloned, and the CCM* functions take any nonce. Encrypt one frame per
-/// lease.
-#[derive(Debug, PartialEq, Eq)]
+/// Only [`OutgoingFrameCounters`] makes these. A lease is spent by moving it
+/// into [`seal_frame`](crate::seal_frame) or
+/// [`seal_zigbee`](crate::seal_zigbee). It cannot be cloned, and its counter
+/// cannot be read, so it cannot be turned into a second nonce:
+///
+/// ```compile_fail,E0599
+/// use ieee802154_security::{InMemoryFrameCounterStore, OutgoingFrameCounters};
+/// use std::num::NonZeroU32;
+/// let mut counters =
+///     OutgoingFrameCounters::new(InMemoryFrameCounterStore::new(), NonZeroU32::MIN);
+/// counters.provision(1, 0).unwrap();
+/// let lease = counters.reserve_next(1).unwrap();
+/// let copy = lease.clone();
+/// ```
+///
+/// Spending it twice does not compile:
+///
+/// ```compile_fail,E0382
+/// use ieee802154_security::{
+///     seal_zigbee, Aes128Key, InMemoryFrameCounterStore, OutgoingFrameCounters,
+/// };
+/// use std::num::NonZeroU32;
+/// let mut counters =
+///     OutgoingFrameCounters::new(InMemoryFrameCounterStore::new(), NonZeroU32::MIN);
+/// counters.provision(1, 0).unwrap();
+/// let lease = counters.reserve_next(1).unwrap();
+/// let key = Aes128Key::new([0; 16]);
+/// seal_zigbee(lease, 0x2d, b"", Some(0), b"first", &key);
+/// seal_zigbee(lease, 0x2d, b"", Some(0), b"second", &key);
+/// ```
+///
+/// while spending it once does:
+///
+/// ```
+/// use ieee802154_security::{
+///     seal_zigbee, Aes128Key, InMemoryFrameCounterStore, OutgoingFrameCounters,
+/// };
+/// use std::num::NonZeroU32;
+/// let mut counters =
+///     OutgoingFrameCounters::new(InMemoryFrameCounterStore::new(), NonZeroU32::MIN);
+/// counters.provision(1, 0).unwrap();
+/// let lease = counters.reserve_next(1).unwrap();
+/// let key = Aes128Key::new([0; 16]);
+/// seal_zigbee(lease, 0x2d, b"", Some(0), b"first", &key).unwrap();
+/// ```
+#[derive(PartialEq, Eq)]
 pub struct OutgoingFrameCounterLease {
     source_address: u64,
     frame_counter: u32,
 }
 
+impl fmt::Debug for OutgoingFrameCounterLease {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("OutgoingFrameCounterLease(..)")
+    }
+}
+
 impl OutgoingFrameCounterLease {
-    pub fn source_address(&self) -> u64 {
-        self.source_address
-    }
-
-    pub fn value(&self) -> u32 {
-        self.frame_counter
-    }
-
-    /// The value as it goes into the auxiliary security header.
-    pub fn frame_counter(&self) -> FrameCounter {
-        FrameCounter::Counter32(self.frame_counter)
-    }
-
-    /// Turn the lease into the context of one frame.
-    pub fn into_security_context(
-        self,
-        security_level: SecurityLevel,
-        key_identifier: NormalizedKeyIdentifier,
-    ) -> SecurityContext {
-        SecurityContext {
-            source_address: self.source_address,
-            frame_counter: self.frame_counter,
-            security_level,
-            key_identifier,
-        }
+    /// Consume the lease, yielding the nonce ingredients to a send path.
+    pub(crate) fn spend(self) -> (u64, u32) {
+        (self.source_address, self.frame_counter)
     }
 }
 

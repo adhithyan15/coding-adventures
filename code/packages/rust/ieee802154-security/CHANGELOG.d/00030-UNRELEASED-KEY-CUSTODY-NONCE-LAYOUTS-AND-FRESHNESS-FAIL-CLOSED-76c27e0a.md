@@ -23,5 +23,11 @@ Breaking changes. Refs #23433.
 - `decrypt_and_verify` refuses levels without a MIC; `decrypt_unauthenticated`
   reads them.
 - CBC-MAC input, tags and intermediate plaintext are wiped.
+- `seal_frame` and `seal_zigbee` are the send paths. They consume a lease, whose
+  counter and source can no longer be read; `into_security_context` is gone and
+  `SecurityContext` has private fields and no `Clone`.
+- `ccm_star_encrypt`, `ccm_star_decrypt`, `CcmStarNonce`, `CcmStarOutput`,
+  `NonceLayout` and `build_ccm_star_nonce` move to `hazmat`, whose decryption
+  refuses levels without a MIC.
 - `SecurityError::CryptoFailed` is removed.
 

@@ -56,7 +56,7 @@ impl IncomingReplayGuard {
         minimum_level: SecurityLevel,
     ) -> Result<Vec<u8>, SecurityError> {
         let parts = SecuredFrameParts::parse(received)?;
-        let level = parts.context.security_level;
+        let level = parts.context.security_level();
         if level.mic_len() == 0 {
             return Err(SecurityError::UnauthenticatedSecurityLevel);
         }
@@ -68,8 +68,11 @@ impl IncomingReplayGuard {
         // Wiped if the frame turns out to be a replay.
         let mut payload = Zeroizing::new(parts.decrypt_and_verify(key)?);
 
-        let counter = parts.context.frame_counter;
-        let window = (parts.context.source_address, parts.context.key_identifier);
+        let counter = parts.context.frame_counter();
+        let window = (
+            parts.context.source_address(),
+            parts.context.key_identifier().clone(),
+        );
         let replayed = self
             .highest
             .get(&window)
