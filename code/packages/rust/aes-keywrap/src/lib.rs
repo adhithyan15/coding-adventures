@@ -116,8 +116,12 @@ impl core::error::Error for KeyWrapError {}
 fn units(bytes: u64) -> Result<u64, KeyWrapError> {
     let units = bytes / UNIT as u64;
     let whole = bytes.is_multiple_of(UNIT as u64) || flawed!(partial_units_accepted);
-    let few = units < MIN_UNITS && !flawed!(one_unit_accepted);
-    if !whole || few || units > MAX_UNITS {
+    let fewest = if flawed!(one_unit_accepted) {
+        1
+    } else {
+        MIN_UNITS
+    };
+    if !whole || !(fewest..=MAX_UNITS).contains(&units) {
         return Err(KeyWrapError::InputLength);
     }
     Ok(units)
@@ -222,9 +226,13 @@ impl AesKw {
         if good {
             Ok(())
         } else {
-            if !flawed!(releases_on_failure) {
-                plain.zeroize();
-            }
+            // All of it; the unit-test defect wipes none.
+            let wipe = if flawed!(releases_on_failure) {
+                0
+            } else {
+                plain.len()
+            };
+            plain[..wipe].zeroize();
             Err(KeyWrapError::Integrity)
         }
     }
