@@ -4,6 +4,11 @@ category: Rust
 
 # Any change to the Rust workspace Cargo.lock must refresh the SafeX profile's lockfile pin in the same PR
 
+**Superseded.** SAFEX16 no longer pins input identities, so a `Cargo.lock`
+change needs no edit to the SafeX helper or spec. Do not follow the steps below;
+they are kept as history. See
+[the replacement lesson](a-hand-kept-fingerprint-of-a-shared-file-such-as-a-lockfile.md).
+
 PR #22443 gave `chief-of-staff-net-fetch` three new dependencies, all test-only or already in the workspace. That added three lines to `code/packages/rust/Cargo.lock`. Every local check passed. Then the `SafeX Rust full qualification` job failed in preflight with `pinned profile input identity mismatch: code/packages/rust/Cargo.lock`, and the CI gate went red. The cause: `code/scripts/safex_rust_qualification.py` pins the Git blob of the shared workspace lockfile in `EXPECTED_INPUT_IDENTITIES`. Any lockfile change, from any package, therefore invalidates the pin, even though the regex-engine code that SafeX qualifies did not change.
 
 The fix:
