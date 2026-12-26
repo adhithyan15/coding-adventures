@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/aes-keywrap",
-  "source_digest": "19c0f3fdccd884be5630e0886aa3631d0a1bce162efd0a03fde582c0c568610e",
+  "source_digest": "a3f21fa66cc617438b920e314cc713f700aeb2f2ed53a97ceae2c1415435be87",
   "manifest_digest": "1816c722e35fdd723a2290be18ac12f77af49b2b1c3f2bd3e44e7853bf8d4ffd",
   "declared_effects": [],
   "entry_points": [

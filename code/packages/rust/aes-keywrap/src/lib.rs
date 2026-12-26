@@ -194,6 +194,8 @@ impl AesKw {
     ///
     /// On [`KeyWrapError::Integrity`] the whole of `plain` is zero: no
     /// unwrapped byte is released. On a length error nothing is written.
+    /// Unverified plaintext sits in `plain` while the call runs and all of it
+    /// is zeroed on a refusal, so its previous contents are lost.
     pub fn unwrap(&self, wrapped: &[u8], plain: &mut [u8]) -> Result<(), KeyWrapError> {
         let n = units((wrapped.len() as u64).saturating_sub(UNIT as u64))?;
         if plain.len() != wrapped.len() - UNIT {

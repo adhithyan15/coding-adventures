@@ -29,7 +29,7 @@ assert_eq!(back, [0u8; 16]); // nothing released
 |---|---|
 | `AesKw::new` | holds the key-encryption key; wiped on drop |
 | `wrap` | 16 bytes or more, a multiple of 8, into a buffer 8 bytes longer |
-| `unwrap` | the reverse; a failed check leaves the output all zeros |
+| `unwrap` | the reverse; unverified plaintext is in the output buffer during the call, and a failed check zeroes all of it, losing its previous contents |
 | `KeyWrapError` | input length, output length, integrity |
 
 ## What it is not

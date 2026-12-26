@@ -291,7 +291,7 @@ as dependencies.
 
 `aes-ccm` needs only encryption of one block, which the fixed-work entry point
 already offers for AES-128. Key unwrap needs the inverse cipher in fixed-work
-form, which does not exist yet and is part of C5.
+form; C5 adds it to the `aes` crate (`aes128_decrypt_block_fixed`).
 
 ### 6.6 `aes-keywrap` (C5): contract
 
