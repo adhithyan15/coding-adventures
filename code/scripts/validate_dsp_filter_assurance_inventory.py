@@ -134,13 +134,13 @@ EXPECTED_SOURCE_MIGRATIONS = {
     "code/packages/rust/test-bootstrap/src/fuzz.rs": (
         "d1e92981d0d909e603bc50c4562d29cffc3f7d7c",
         "d1e92981d0d909e603bc50c4562d29cffc3f7d7c",
-        "d3e510d63f1cd9381af3b82bcdb4ca1a54889ec1",
+        "435ed23acfa6a2fbf42f2bb22f5720d11e9d98cc",
         "VER06 section 10 and VER05 section 5.3: Rust fuzz panic capture, execution limits, and property budgets honoured by every entry point (#22650)",
     ),
     "code/packages/rust/test-bootstrap/src/pbt.rs": (
         "4c78da32f9602aa6f6d2263971a71a02c5a1f5de",
         "4c78da32f9602aa6f6d2263971a71a02c5a1f5de",
-        "706c1f5df4a91e1c11c7919747f9e2b781f3c002",
+        "42243737267f17539ab18e97c75c79b28111567e",
         "VER06 section 10 and VER05 section 5.3: Rust fuzz panic capture, execution limits, and property budgets honoured by every entry point (#22650)",
     ),
 }
