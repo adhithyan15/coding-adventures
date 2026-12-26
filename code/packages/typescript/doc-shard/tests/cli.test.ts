@@ -240,7 +240,10 @@ describe("scope", () => {
   it("refuses entry names that mean something else on some file system", () => {
     const { root, directory } = storeRoot();
     const scoped = scopeForPlan(files, root, STORE_PLAN);
-    for (const name of ["x.md.", "x.md ", "...", "CON", "nul.md", "Com1.txt", "lpt9", "a.md:stream"]) {
+    for (const name of [
+      "x.md.", "x.md ", "...", "CON", "nul.md", "Com1.txt", "lpt9", "a.md:stream",
+      "CONIN$", "conout$.md", "CLOCK$", "NUL .md", "COM1 .txt", "NUL.a\nb", "a\\b.md",
+    ]) {
       expect(() => scoped.kind(join(directory, name))).toThrow(/outside the granted scope/);
     }
     expect(() => scoped.kind(`${join(directory, "_meta.md")}/`)).toThrow(/outside the granted scope/);

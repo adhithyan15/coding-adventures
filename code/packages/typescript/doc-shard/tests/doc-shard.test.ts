@@ -1641,13 +1641,18 @@ describe("the CI guard lists are derived from the plans", () => {
 
   it("runs the guard in ci.yml from both lists, with rename detection off", () => {
     const step = guardStep();
-    expect(step).toContain('mapfile -t globs < <(node "$cli" --list append-only-globs)');
-    expect(step).toContain('mapfile -t targets < <(node "$cli" --list render-targets)');
+    // Command substitution, so a failing CLI fails the step under `set -e`;
+    // a process substitution's status would be ignored.
+    expect(step).toContain('globs_out=$(node "$cli" --list append-only-globs)');
+    expect(step).toContain('targets_out=$(node "$cli" --list render-targets)');
+    expect(step).toContain('mapfile -t globs <<<"$globs_out"');
+    expect(step).toContain('mapfile -t targets <<<"$targets_out"');
+    expect(step).not.toContain("< <(");
     expect(step).toContain("git diff --no-renames --diff-filter=D --name-only");
     expect(step).toContain('-- "${globs[@]}")');
     expect(step).toContain('tracked=$(git ls-files -- "${targets[@]}")');
     // An empty list must fail, not pass vacuously.
-    expect(step).toMatch(/"\$\{#globs\[@\]\}" -eq 0 \] \|\| \[ "\$\{#targets\[@\]\}" -eq 0/);
+    expect(step).toContain('[ -z "$globs_out" ] || [ -z "$targets_out" ]');
     // A step-level `if:` would let a PR skip it.
     expect(step).not.toMatch(/^\s+if:/m);
   });

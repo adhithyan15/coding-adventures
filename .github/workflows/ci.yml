@@ -1426,11 +1426,19 @@ jobs:
         run: |
           set -euo pipefail
           cli=code/packages/typescript/doc-shard/dist/cli.js
-          mapfile -t globs < <(node "$cli" --list append-only-globs)
-          mapfile -t targets < <(node "$cli" --list render-targets)
+          # Command substitution, not `< <(...)`: a process substitution's exit
+          # status is ignored even under `set -e`, so a failing CLI would only
+          # be caught if it also printed nothing. This way it fails the step.
+          globs_out=$(node "$cli" --list append-only-globs)
+          targets_out=$(node "$cli" --list render-targets)
+          mapfile -t globs <<<"$globs_out"
+          mapfile -t targets <<<"$targets_out"
           # An empty list would make both git commands below match nothing and
           # pass. Refuse that rather than trusting it.
-          if [ "${#globs[@]}" -eq 0 ] || [ "${#targets[@]}" -eq 0 ]; then
+          # (`<<<` of an empty string yields one empty element, so test the
+          # text as well as the count.)
+          if [ -z "$globs_out" ] || [ -z "$targets_out" ] || \
+             [ "${#globs[@]}" -eq 0 ] || [ "${#targets[@]}" -eq 0 ]; then
             echo "::error::doc-shard-cli --list printed an empty guard list."
             exit 1
           fi

@@ -67,7 +67,8 @@ export interface DocShardCliHost {
  *             any path whose parent is that `.d/` directory
  */
 /** A Windows device name, which no extension makes an ordinary file. */
-const WINDOWS_DEVICE_NAME = /^(?:CON|PRN|AUX|NUL|COM[0-9¹²³]|LPT[0-9¹²³])(?:\..*)?$/iu;
+const WINDOWS_DEVICE_NAME =
+  /^(?:CON|PRN|AUX|NUL|COM[0-9¹²³]|LPT[0-9¹²³]|CONIN\$|CONOUT\$|CLOCK\$)[ .]*(?:\..*)?$/isu;
 
 export function scopeForPlan(files: DocShardFiles, root: string, plan: DocShardPlan): DocShardFiles {
   const lexical = resolve(root, plan.path);
@@ -102,7 +103,8 @@ export function scopeForPlan(files: DocShardFiles, root: string, plan: DocShardP
   // The name must also mean the same thing on every file system. Windows
   // drops a trailing dot or space (`X.d\...` opens `X.d`), opens a device for
   // `CON`, `NUL`, `COM1`... whatever the extension, and reads `a:b` as stream
-  // `b` of file `a`. A trailing separator makes `lstat` follow a final link.
+  // `b` of file `a`, and `a\\b` as a nested path. A trailing separator makes
+  // `lstat` follow a final link.
   const isShardEntry = (path: string): boolean => {
     const name = basename(path);
     return (
@@ -112,6 +114,7 @@ export function scopeForPlan(files: DocShardFiles, root: string, plan: DocShardP
       name !== ".." &&
       !/[. ]$/u.test(name) &&
       !name.includes(":") &&
+      !name.includes("\\") &&
       !WINDOWS_DEVICE_NAME.test(name) &&
       shardDirectories.has(dirname(path))
     );
