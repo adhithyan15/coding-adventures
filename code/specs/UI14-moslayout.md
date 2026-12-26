@@ -564,6 +564,7 @@ Each backend translates the layout IR to its native layout primitives:
 | `LeafHasChildren` | Children inside Text, Image, or Spacer | `Text is a leaf node and cannot have children at line 9` |
 | `UnknownPrimitive` | Unknown identifier in node position | `Unknown primitive 'Divider' at line 20 — valid primitives are: Box, Row, Column, Text, Image, Spacer, Scroll, Grid` |
 | `UnknownComponent` | Component reference not in library | `Component 'FormulaBar' not found in component library at line 25` |
+| `MalformedInterface` | The interface descriptor handed to `validate` is not JSON, or lacks a `slots` or `emits` array, or has a slot or emit without a string `name`. Validation stops: with no trustworthy slot set, nothing can be checked (#22282). Passing no descriptor at all (`None`) still skips interface validation on purpose. | ``MalformedInterface: the interface descriptor is not a valid mosmodel descriptor (missing field `emits` at line 1 column 14); refusing to validate against it`` |
 
 ---
 

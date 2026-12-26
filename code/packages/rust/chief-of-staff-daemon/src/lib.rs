@@ -58,7 +58,8 @@ use chief_of_staff_orchestrator_core::OrchestratorCore;
 use chief_of_staff_pipeline_bindings::PipelineId;
 use chief_of_staff_process_supervisor::{
     ChannelBrokers, DurableHostLaunchBindings, HostProgram, MonotonicClock,
-    ProcessSupervisorConfig, ProcessSupervisorError, SystemMonotonicClock, UuidV7SessionIdSource,
+    ProcessSupervisorConfig, ProcessSupervisorError, SystemMonotonicClock, ThreadPacer,
+    UuidV7SessionIdSource,
 };
 use chief_of_staff_service_reconciler::{ConfigError as ReconcileConfigError, ReconcileConfig};
 use chief_of_staff_smart_home_tools::{
@@ -994,6 +995,8 @@ pub fn run(config: ChiefConfig, home: &Path) -> Result<(), ChiefDaemonError> {
         Arc::new(load_package_keyring(config.keyring(), home).map_err(ChiefDaemonError::Keyring)?);
     // One process clock: restart windows and `net.fetch` deadlines read it.
     let clock: Arc<dyn MonotonicClock> = Arc::new(SystemMonotonicClock::new());
+    // How a host's pump waits when its host is over the frame budget.
+    let pacer = Arc::new(ThreadPacer);
     // V-D1: before anything serves. A vault that fails to load stops startup.
     let agent_tools = AgentToolInputs {
         keyring: Arc::clone(&keyring),
@@ -1184,6 +1187,7 @@ pub fn run(config: ChiefConfig, home: &Path) -> Result<(), ChiefDaemonError> {
         channel_brokers,
         Arc::new(generate_identity_keypair()),
         clock,
+        pacer,
         Box::new(UuidV7SessionIdSource),
         reconcile_config,
         production_wiring_authorizer(config.privilege(), home).map_err(ChiefDaemonError::Policy)?,
