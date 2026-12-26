@@ -93,7 +93,7 @@ limits (`tests/hostile.rs`). Seeded lives of faults, crashes and rot (`tests/ran
 real builds. `tests/arch.rs` checks that the queue names no
 effect, backend or domain. Sampled, not a formal proof.
 
-Branch coverage (`cargo llvm-cov --branch`): 95.1% (310/326) counting each
-source branch once across instantiations, 89.0% as `llvm-cov` totals them.
+Branch coverage (`cargo llvm-cov --branch`): 95.0% (306/322) counting each
+source branch once across instantiations, 90.7% as `llvm-cov` totals them.
 Most unreached source branches are defensive lookups that a checked record
 makes infallible. No E5 proof.
