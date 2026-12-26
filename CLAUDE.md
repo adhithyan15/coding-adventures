@@ -47,7 +47,7 @@
     concurrent PR conflict. New packages start sharded. Before adding an entry
     to a package that still has a monolithic CHANGELOG.md, shard it first with
     the repository's `doc-shard-cli` (byte-exact, its own commit), and do not
-    commit the rendered CHANGELOG.md view. Pick a shard's rank at push time
+    commit the rendered CHANGELOG.md view. Pick a shard's rank when the pull request is opened (CI-S19 WH11)
     and check for repeated ranks after a rebase. See the
     [changelog sharding lesson](lessons.d/a-package-changelog-must-be-sharded-into-changelog-d-before-you-add.md).
 13. **Package READMEs** — Every package must have its own README.md describing what it does, how it fits in the stack, and usage examples.
