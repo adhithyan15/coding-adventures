@@ -61,11 +61,9 @@ fn hidden_elements_stay_hidden_beyond_the_depth_limit() {
         outer.children = vec![node];
         node = outer;
     }
-    let context = HtmlStyleContext::with_author_stylesheets(
-        mosaic_html_theme(),
-        [".gone{display:none;}"],
-    )
-    .unwrap();
+    let context =
+        HtmlStyleContext::with_author_stylesheets(mosaic_html_theme(), [".gone{display:none;}"])
+            .unwrap();
     let layout = html_render_tree_to_layout_with_style_context(
         &BrowserRenderTree {
             children: vec![node],
@@ -136,10 +134,16 @@ fn expensive_tests_and_declarations_cost_more() {
     let work = |html: &str, css: &str| convert(html, css, limits::MAX_MATCH_WORK).1.match_work;
     let short = work("<p>x</p>", "p{a:b;}");
     let long = "v".repeat(6400);
-    assert_eq!(work("<p>x</p>", &format!("p{{a:\"{long}\";}}")), short + 100);
+    assert_eq!(
+        work("<p>x</p>", &format!("p{{a:\"{long}\";}}")),
+        short + 100
+    );
     let attribute = "[title*=q]{a:b;}";
     let small = work("<p title=v>x</p>", attribute);
-    assert_eq!(work(&format!("<p title={long}>x</p>"), attribute), small + 100);
+    assert_eq!(
+        work(&format!("<p title={long}>x</p>"), attribute),
+        small + 100
+    );
     let classes = "c ".repeat(640);
     assert!(
         work(&format!("<p class='{classes}'>x</p>"), ".q{a:b;}")
@@ -208,7 +212,10 @@ fn image_map_bytes_at_one_below_at_and_above_the_limit() {
         )
         .unwrap();
         let first = bytes / 2;
-        set_hrefs(&mut tree.children, &mut [bytes - first - overhead, first - overhead]);
+        set_hrefs(
+            &mut tree.children,
+            &mut [bytes - first - overhead, first - overhead],
+        );
         let layout = html_render_tree_to_layout(&tree, &mosaic_html_theme());
         let (mut records, mut omitted) = (0, 0);
         map_records(&layout, &mut records, &mut omitted);

@@ -11,3 +11,4 @@
 - Numbering list items is linear in the length of the list.
 - Below the nesting limit, elements hidden by CSS stay hidden and a closed
   `details` keeps its summary.
+- `attr()`, `counter()` and `counters()` with no name are not content.

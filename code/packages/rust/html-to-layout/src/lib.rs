@@ -2903,14 +2903,14 @@ fn parse_generated_content(value: &[String]) -> Option<Vec<ContentPart>> {
         let arguments = split_css_arguments(&source[arguments_start..arguments_end]);
         match name.as_str() {
             "attr" => {
-                if let Some(attribute) = arguments.first() {
+                if let Some(attribute) = arguments.first().filter(|name| !name.trim().is_empty()) {
                     parts.push(ContentPart::Attribute(
                         attribute.trim().to_ascii_lowercase(),
                     ));
                 }
             }
             "counter" => {
-                if let Some(counter) = arguments.first() {
+                if let Some(counter) = arguments.first().filter(|name| !name.trim().is_empty()) {
                     parts.push(ContentPart::Counter {
                         name: counter.trim().to_string(),
                         style: arguments
@@ -2921,7 +2921,7 @@ fn parse_generated_content(value: &[String]) -> Option<Vec<ContentPart>> {
                 }
             }
             "counters" => {
-                if let Some(counter) = arguments.first() {
+                if let Some(counter) = arguments.first().filter(|name| !name.trim().is_empty()) {
                     parts.push(ContentPart::Counters {
                         name: counter.trim().to_string(),
                         separator: arguments
@@ -4467,6 +4467,7 @@ fn insert_optional(values: &mut HashMap<String, ExtValue>, key: &str, value: Opt
 #[cfg(test)]
 mod tests {
     mod behaviour;
+    mod branches;
     mod cascade;
     mod complexity;
     mod limit_boundaries;
