@@ -182,6 +182,32 @@ class PythonTests(unittest.TestCase):
                      "sys.stdout = buf", "sys.argv = ['x']", "os.environ = {}"):
             self.assertIn("PY3", detectors("t.py", line + "\n"), line)
 
+    def test_py3_module_table_writes_by_other_names(self) -> None:
+        for line in ("sys.modules.__setitem__('x', m)", "sys.modules.__delitem__('x')",
+                     "sys.modules.popitem()", "sys.modules.setdefault('x', m)",
+                     "sys.modules.update({'x': m})", "sys.modules[parts[0]] = m"):
+            self.assertEqual(detectors("t.py", line + "\n"), ["PY3"], line)
+        for line in ("x = sys.modules[parts[0]]", "sys.modules[parts[0]] == m",
+                     "sys.modules.__getitem__('x')", "sys.modules.keys()"):
+            self.assertNotIn("PY3", detectors("t.py", line + "\n"), line)
+
+    def test_py3_reload_in_tests(self) -> None:
+        for path in ("pkg/tests/t.py", "pkg/test/t.py", "test_a.py", "a_test.py", "conftest.py"):
+            for line in ("importlib.reload(mod)", "imp.reload(mod)",
+                         "from importlib import import_module, reload"):
+                self.assertEqual(detectors(path, line + "\n"), ["PY3"], (path, line))
+
+    def test_py3_reload_negative_controls(self) -> None:
+        for line in ("importlib.import_module('x')", "from importlib import util",
+                     "watcher.reload()", "importlib.reload is not called here"):
+            self.assertNotIn("PY3", detectors("tests/t.py", line + "\n"), line)
+        # Outside tests a reload is a product feature (plugin hosts), not a patch.
+        self.assertEqual(detectors("src/pkg/host.py", "importlib.reload(mod)\n"), [])
+
+    def test_py3_one_finding_per_line(self) -> None:
+        found = policy.scan_text("tests/t.py", "sys.modules.pop(importlib.reload(m))\n")
+        self.assertEqual([f.detector for f in found], ["PY3"])
+
     def test_py3_negative_controls(self) -> None:
         for line in ("sys.path.insert(0, p)", "x = os.environ['A']", "x = os.environ.get('A')",
                      "if sys.argv == []: pass", "x = sys.modules['m']"):

@@ -681,9 +681,10 @@ def detect_py2(path: str, text: str, ctx: ScanContext) -> list[Finding]:
 
 
 _PY3 = [
-    r"\bsys\s*\.\s*modules\s*\[[^\]\n]{0,256}\]\s*(?:[-+|&]?=)(?!=)",
+    # The key may itself hold one level of brackets: sys.modules[parts[0]] = m
+    r"\bsys\s*\.\s*modules\s*\[(?:[^\[\]\n]|\[[^\[\]\n]{0,128}\]){0,256}\]\s*(?:[-+|&]?=)(?!=)",
     r"\bdel\s+sys\s*\.\s*modules\b",
-    r"\bsys\s*\.\s*modules\s*\.\s*(?:pop|update|clear|setdefault)\b",
+    r"\bsys\s*\.\s*modules\s*\.\s*(?:pop|popitem|update|clear|setdefault|__setitem__|__delitem__)\b",
     r"\bbuiltins\s*\.\s*\w+\s*=(?!=)",
     r"\b__builtins__\s*(?:\.\s*\w+|\[[^\]\n]{0,256}\])?\s*=(?!=)",
     r"\bos\s*\.\s*environ\s*\[[^\]\n]{0,256}\]\s*(?:[-+|&]?=)(?!=)",
@@ -693,7 +694,36 @@ _PY3 = [
     r"\bos\s*\.\s*(?:putenv|unsetenv)\b",
     r"\bsys\s*\.\s*(?:stdout|stderr|stdin|argv)\s*=(?!=)",
 ]
-detect_py3 = regex_detector("PY3", _PY3, ("sys", "builtins", "environ", "putenv", "unsetenv"))
+_py3_process = regex_detector("PY3", _PY3, ("sys", "builtins", "environ", "putenv", "unsetenv"))
+
+# Reloading re-runs a module's body in place, so every holder of that module
+# sees new objects. In a test that is a patch of shared state by another name.
+_PY_RELOAD = [
+    r"\b(?:importlib|imp)\s*\.\s*reload\s*\(",
+    r"^\s*from\s+importlib\s+import\b[^#\n]{0,256}\breload\b",
+]
+_py3_reload = regex_detector("PY3", _PY_RELOAD, ("reload",))
+
+
+def is_python_test_path(path: str) -> bool:
+    """``tests/`` and ``test/`` trees, ``test_*.py``, ``*_test.py``, ``conftest.py``."""
+    *folders, name = path.lower().split("/")
+    return (
+        "tests" in folders
+        or "test" in folders
+        or name.startswith("test_")
+        or name.endswith("_test.py")
+        or name == "conftest.py"
+    )
+
+
+def detect_py3(path: str, text: str, ctx: ScanContext) -> list[Finding]:
+    """Process-wide state anywhere, and module reloads in tests, one hit per line."""
+    found = _py3_process(path, text, ctx)
+    if is_python_test_path(path):
+        found += _py3_reload(path, text, ctx)
+    by_line = {f.line: f for f in found}
+    return [by_line[n] for n in sorted(by_line)]
 
 
 # ---------------------------------------------------------------------------
