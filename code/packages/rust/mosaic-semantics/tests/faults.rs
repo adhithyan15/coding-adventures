@@ -848,3 +848,18 @@ fn a_word_may_end_in_a_joiner() {
         ("\u{0915}\u{200D}\u{094D}\u{200D}", 9),
     ]);
 }
+
+/// A mark between two blanks does not separate them: nothing is seen either
+/// way.
+#[test]
+fn a_mark_does_not_separate_blanks() {
+    assert_refused_at(&[
+        ("a\u{3164}\u{0301}\u{3164}\u{0301}\u{3164}b", 6),
+        (
+            "Save\u{3164}\u{13440}\u{3164}\u{13440}\u{3164}\u{13440}.",
+            11,
+        ),
+        ("a\u{3164}\u{0301} b", 6),
+        ("a \u{0301}\u{3164}b", 4),
+    ]);
+}

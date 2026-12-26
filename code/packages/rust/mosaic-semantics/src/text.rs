@@ -194,16 +194,17 @@ const fn is_blank_letter(c: u32) -> bool {
 /// Combining marks allowed in a row.
 const MARK_RUN_MAX: usize = 8;
 
-/// Whether `c` cannot stand where it does, `marks` being the length of the
-/// run of marks that it ends (0 if it is not a mark).
+/// Whether `c` cannot stand where it does. `previous` is the character just
+/// before it, `base` the last one before it that is not a mark, and `marks`
+/// the length of the run of marks that `c` ends (0 if it is not a mark).
 ///
 /// | Refused | Why |
 /// |---|---|
 /// | a mark first | it has nothing to decorate |
 /// | a ninth mark in a row | it buries the text, and can carry data |
 /// | a selector not directly after a visible non-mark | a second selector, or one after a space, only carries data |
-/// | a blank letter beside another blank | the run reads as nothing |
-const fn is_misplaced(previous: Option<u32>, c: u32, marks: usize) -> bool {
+/// | a blank letter beside another blank, marks aside | the run reads as nothing |
+const fn is_misplaced(previous: Option<u32>, base: Option<u32>, c: u32, marks: usize) -> bool {
     let Some(previous) = previous else {
         return is_mark(c);
     };
@@ -213,7 +214,13 @@ const fn is_misplaced(previous: Option<u32>, c: u32, marks: usize) -> bool {
     if is_selector(c) && (is_mark(previous) || is_invisible(previous)) {
         return true;
     }
-    (is_blank_letter(c) && is_invisible(previous)) || (is_blank_letter(previous) && is_invisible(c))
+    // A mark belongs to the character before it, so it separates nothing.
+    let Some(base) = base else {
+        return false;
+    };
+    !is_mark(c)
+        && ((is_blank_letter(c) && is_invisible(base))
+            || (is_blank_letter(base) && is_invisible(c)))
 }
 
 /// Characters that show or say nothing, though they are not forbidden: white
@@ -278,6 +285,8 @@ const fn check_name(text: &str) -> Result<(), TextError> {
     let mut after_visible = false;
     let mut stray: Option<usize> = None;
     let mut previous: Option<u32> = None;
+    // The last character that was not a mark.
+    let mut base: Option<u32> = None;
     // Marks since the last character that was neither a mark nor a joiner.
     let mut marks = 0;
     while at < bytes.len() {
@@ -301,11 +310,13 @@ const fn check_name(text: &str) -> Result<(), TextError> {
         } else if !is_joiner(c) {
             marks = 0;
         }
-        if is_misplaced(previous, c, if is_mark(c) { marks } else { 0 }) && stray.is_none() {
+        let run = if is_mark(c) { marks } else { 0 };
+        if is_misplaced(previous, base, c, run) && stray.is_none() {
             stray = Some(at);
         }
         previous = Some(c);
         if !is_mark(c) {
+            base = Some(c);
             let seen = !is_invisible(c);
             visible = visible || seen;
             if is_joiner(c) && !after_visible && stray.is_none() {
