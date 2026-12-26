@@ -27,13 +27,29 @@
 //!
 //! ## Reference values (seed = 1, first three `next_u32()` calls)
 //!
-//! | Generator  | [0]        | [1]        | [2]       |
+//! | Generator  | 1st        | 2nd        | 3rd       |
 //! |------------|------------|------------|-----------|
 //! | LCG        | 1817669548 | 2187888307 | 2784682393 |
 //! | Xorshift64 | 1082269761 | 201397313  | 1854285353 |
 //! | PCG32      | 1412771199 | 1791099446 | 124312908  |
 //!
 //! These values are cross-checked against the Go reference implementation.
+
+#![forbid(unsafe_code)]
+#![no_std]
+
+// Generated from `required_capabilities.json` (empty: pure computation) and
+// not edited by hand; BUILD fails if the two drift apart.
+#[rustfmt::skip]
+pub mod capabilities;
+
+// ── Why `no_std` ─────────────────────────────────────────────────────────────
+//
+// A generator is a few integers and some arithmetic: nothing here needs an
+// operating system, a heap or any part of `std`. Declaring that lets the crate
+// run on a bare-metal board, and lets `no_std` crates (fault injection, device
+// links, durable logs) depend on it. The unit tests do collect into `Vec`s, so
+// they link `std` for themselves.
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 //
@@ -156,7 +172,7 @@ impl Lcg {
         (self.state >> 32) as u32
     }
 
-    /// Returns a 64-bit value built from two consecutive [`next_u32`] calls:
+    /// Returns a 64-bit value built from two consecutive [`next_u32`](Self::next_u32) calls:
     /// `(hi << 32) | lo`.
     pub fn next_u64(&mut self) -> u64 {
         let hi = self.next_u32() as u64;
@@ -170,7 +186,7 @@ impl Lcg {
     }
 
     /// Returns a uniform random integer in `[min, max]` inclusive, using
-    /// the rejection sampling of [`int_in_range`].
+    /// the rejection sampling described in spec `rng.md`.
     ///
     /// # Panics
     ///
@@ -221,7 +237,7 @@ impl Xorshift64 {
         x as u32
     }
 
-    /// Returns a 64-bit value built from two consecutive [`next_u32`] calls.
+    /// Returns a 64-bit value built from two consecutive [`next_u32`](Self::next_u32) calls.
     pub fn next_u64(&mut self) -> u64 {
         let hi = self.next_u32() as u64;
         let lo = self.next_u32() as u64;
@@ -320,7 +336,7 @@ impl Pcg32 {
         xorshifted.rotate_right(rot)
     }
 
-    /// Returns a 64-bit value built from two consecutive [`next_u32`] calls.
+    /// Returns a 64-bit value built from two consecutive [`next_u32`](Self::next_u32) calls.
     pub fn next_u64(&mut self) -> u64 {
         let hi = self.next_u32() as u64;
         let lo = self.next_u32() as u64;
@@ -346,8 +362,12 @@ impl Pcg32 {
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 #[cfg(test)]
+extern crate std;
+
+#[cfg(test)]
 mod tests {
     use super::*;
+    use std::vec::Vec;
 
     // ── Reference values (cross-checked against Go reference impl) ───────────
     //
