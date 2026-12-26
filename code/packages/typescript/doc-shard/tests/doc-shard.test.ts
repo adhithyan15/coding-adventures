@@ -958,7 +958,16 @@ describe("Markdown shard filename grammar", () => {
     writeFileSync(join(dir, "MISSING-RANK-deadbeef.md"), "## hidden\n");
 
     try {
-      expect(() => runDocShardCli(["--check", plan.path], root)).toThrow(/malformed filename/);
+      let report = "";
+      const code = operations.runDocShardCli({
+        args: ["--check", plan.path],
+        root,
+        files,
+        stdout: { write: () => true },
+        stderr: { write: (text: string) => ((report += text), true) },
+      });
+      expect(code).toBe(1);
+      expect(report).toMatch(/^doc-shard-cli: .*malformed filename/);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

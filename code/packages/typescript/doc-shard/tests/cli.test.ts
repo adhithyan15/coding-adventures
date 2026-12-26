@@ -116,7 +116,30 @@ describe("--check", () => {
   it("fails on a malformed shard filename (negative control)", () => {
     const { root, directory } = storeRoot();
     writeFileSync(join(directory, "Added things.md"), "- x\n");
-    expect(() => run(["--check", STORE], root)).toThrow(/malformed filename/);
+    const result = run(["--check", STORE], root);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toMatch(/^doc-shard-cli: .*malformed filename/);
+    // One line, and no stack: REPO01 1b replaced the uncaught exception, whose
+    // source excerpt and `at ...` frames buried the message.
+    expect(result.stderr.split("\n")).toEqual([expect.stringMatching(/malformed filename/), ""]);
+    expect(result.stderr).not.toMatch(/\bat .*\.ts:\d+/);
+  });
+
+  it("keeps a refusal on one line even when its message carries newlines", () => {
+    // A port is the only way to make a refusal's text contain a newline here,
+    // and a contributor-written name could reach a message the same way. The
+    // report must stay one line, so it cannot forge a second report line.
+    const { root } = storeRoot();
+    const port = { ...files, list: () => { throw new Error("first\nSTORE: forged\r"); } };
+    const result = run(["--check", STORE], root, port);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toBe("doc-shard-cli: first\\nSTORE: forged\\r\n");
+  });
+
+  it("reports a thrown non-Error value as text", () => {
+    const { root } = storeRoot();
+    const port = { ...files, list: () => { throw "plain text"; } };
+    expect(run(["--check", STORE], root, port)).toEqual({ code: 1, stdout: "", stderr: "doc-shard-cli: plain text\n" });
   });
 
   it("fails on a stale local rendered view, and passes a current one (negative control)", () => {
@@ -133,16 +156,27 @@ describe("--check", () => {
   it.skipIf(isWindows)("refuses a rendered view that is a link", () => {
     const { root } = storeRoot();
     symlinkSync(join(root, "elsewhere.md"), join(root, STORE));
-    expect(() => run(["--check", STORE], root)).toThrow(/is a symbolic link/);
+    const result = run(["--check", STORE], root);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toMatch(/^doc-shard-cli: .*is a symbolic link/);
   });
 
-  it("checks every plan when no path is given", () => {
+  it("checks every plan when no path is given, and one failure does not hide the rest", () => {
     // A document whose PARENT directory is absent cannot be canonicalised, so
-    // the run stops with ENOENT rather than reporting it missing. That is the
-    // behaviour this package inherited unchanged in the move (REPO01 1a); a
-    // registered document's parent always exists in a real checkout.
+    // its check is refused with ENOENT rather than reporting it missing; a
+    // registered document's parent always exists in a real checkout. Since
+    // REPO01 1b each refusal is one line and the run goes on to the next
+    // document, so the Store changelog copied into this root is still checked.
     const { root } = storeRoot();
-    expect(() => run(["--check"], root)).toThrow(/ENOENT/);
+    const result = run(["--check"], root);
+    expect(result.code).toBe(1);
+    const lines = result.stderr.trimEnd().split("\n");
+    expect(lines).toHaveLength(DOC_SHARD_PLANS.length - 1);
+    // The repository-root CHANGELOG.md has its parent (the root itself), so it
+    // is reported missing in the ordinary way; every other absent document is
+    // a one-line ENOENT refusal.
+    expect(lines.filter((line) => !/^doc-shard-cli: .*ENOENT/.test(line))).toEqual(["CHANGELOG.md: CHANGELOG.d is missing"]);
+    expect(result.stderr).not.toMatch(/storage-lsm-run-store/);
   });
 
   it("reports a document whose directory is absent but whose parent exists as missing", () => {
@@ -187,13 +221,17 @@ describe("--unshard and --shard", () => {
     run(["--unshard", STORE], root);
     rmSync(directory, { recursive: true });
     writeFileSync(directory, "squatter");
-    expect(() => run(["--shard", STORE], root)).toThrow(/exists but is not a directory/);
+    const result = run(["--shard", STORE], root);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toMatch(/^doc-shard-cli: .*exists but is not a directory[^\n]*\n$/);
   });
 
   it("refuses to render from a document with no shard directory", () => {
     const { root, directory } = storeRoot();
     rmSync(directory, { recursive: true });
-    expect(() => run(["--unshard", STORE], root)).toThrow(/no .*CHANGELOG\.d to rebuild from/);
+    const result = run(["--unshard", STORE], root);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toMatch(/^doc-shard-cli: .*no .*CHANGELOG\.d to rebuild from\n$/);
   });
 });
 
@@ -305,7 +343,9 @@ describe("scope", () => {
     const linked = join(root, "code/packages/go/storage-lsm-run-store");
     rmSync(linked, { recursive: true });
     symlinkSync(outside.root, linked);
-    expect(() => run(["--check", STORE], root)).toThrow(/resolves outside the repository root/);
+    const result = run(["--check", STORE], root);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toMatch(/^doc-shard-cli: .*resolves outside the repository root/);
   });
 
   it("refuses unsafe document paths before resolving them", () => {
@@ -322,7 +362,9 @@ describe("legacy shards", () => {
     roots.push(cleanup);
     copyShardDirectory(REAL_ROOT, root, BACKLOG_PATH);
     expect(run(["--unshard", BACKLOG_PATH], root).code).toBe(0);
-    expect(() => run(["--shard", BACKLOG_PATH], root)).toThrow(/cannot reshard \d+ append-only legacy fragment/);
+    const result = run(["--shard", BACKLOG_PATH], root);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toMatch(/^doc-shard-cli: .*cannot reshard \d+ append-only legacy fragment/);
   });
 });
 
