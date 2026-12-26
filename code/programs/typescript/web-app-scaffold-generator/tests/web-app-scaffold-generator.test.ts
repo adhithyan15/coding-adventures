@@ -215,13 +215,13 @@ describe("generateElectronWrapper", () => {
     expect(manifest.devDependencies["electron-builder"]).toBe("^26.15.3");
     expect(manifest.overrides).toEqual({
       "cross-spawn@>=7.0.0 <7.1.2": "^7.1.2",
-      "minimatch@>=7.0.0 <11.0.1": "^11.0.9",
+      "minimatch@>=7.0.0 <11.0.10": "^11.0.10",
       "semver@>=7.0.0 <7.8.6": "^7.8.6",
       tar: "^8.0.4",
       // The nested override covers the whole subtree, so the two dependencies
       // that need the minimatch 3 API are pinned back.
       "@electron/universal": {
-        minimatch: "^11.0.9",
+        minimatch: "^11.0.10",
         "@electron/asar": { minimatch: "^3.1.5" },
         "dir-compare": { minimatch: "^3.1.5" },
       },

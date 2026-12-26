@@ -544,7 +544,7 @@ ${installLines}
 // "electron" and "electron-builder" are direct, so their ranges name the floor.
 // The packages under "overrides" arrive only through other packages, where a
 // parent's own range can hold them on a vulnerable release.  npm "overrides"
-// replaces that range.  A selector such as "minimatch@>=7.0.0 <11.0.1" touches
+// replaces that range.  A selector such as "minimatch@>=7.0.0 <11.0.10" touches
 // only the affected versions; "tar" is replaced wherever it appears, because
 // electron-builder still asks for tar 7.
 //
@@ -573,11 +573,11 @@ function electronPackageJson(name: string, description: string): string {
   },
   "overrides": {
     "cross-spawn@>=7.0.0 <7.1.2": "^7.1.2",
-    "minimatch@>=7.0.0 <11.0.1": "^11.0.9",
+    "minimatch@>=7.0.0 <11.0.10": "^11.0.10",
     "semver@>=7.0.0 <7.8.6": "^7.8.6",
     "tar": "^8.0.4",
     "@electron/universal": {
-      "minimatch": "^11.0.9",
+      "minimatch": "^11.0.10",
       "@electron/asar": {
         "minimatch": "^3.1.5"
       },
