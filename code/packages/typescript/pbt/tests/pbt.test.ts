@@ -474,7 +474,7 @@ describe("Verification, Shrinking, and Error Handling", () => {
     }
   });
 
-  it("CI privacy reporting hashes counterexample with FNV-1a", () => {
+  it("CI privacy reporting carries neither the counterexample nor a digest", () => {
     const ciVerdict = checkProperty(
       42n,
       { numTests: 10, isCi: true },
@@ -485,8 +485,7 @@ describe("Verification, Shrinking, and Error Handling", () => {
     assert.equal(ciVerdict.status, "fail");
     if (ciVerdict.status === "fail") {
       assert.equal(ciVerdict.failureId, FID_COUNTEREXAMPLE);
-      assert.ok(ciVerdict.message.includes("repro-fnv:"));
-      assert.ok(!ciVerdict.message.includes("initial="));
+      assert.equal(ciVerdict.message, "property falsified after 1 iterations (shrunk in 5 steps)");
     }
   });
 

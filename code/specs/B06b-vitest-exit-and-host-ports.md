@@ -20,6 +20,10 @@ does two things B06 did not:
 B06b is about the Vitest exit, the ratchet, the inventory and the wave
 order. It does not design the capability lane or any DOM interface.
 
+**Revised 2026-12-25 (owner decision "BR04 DomPort").** The DOM interface is
+[BR04](BR04-repo-owned-dom.md)'s `DomPort`. The DOM sections and wave 4 below
+now depend on BR04, not on a `ui` slice of D21a.
+
 The second point is the reason this is not just a mechanical job. About half
 of the remaining packages cannot be moved by swapping a runner, because their
 tests rely on `vi.mock`, on `jsdom`, or on real host access that the new
@@ -221,15 +225,35 @@ A package migrated in this program, and any new package, follows rules 16 to
   program's `main` or entry file).
 - **That lane does not exist for TypeScript yet.** Go and Rust have partial
   lanes (`capability-cage` with its `Backend` interface; Rust is HTTP-only
-  today). The TypeScript lane is specified separately in
+  today). The DOM does not wait for that lane: `typescript/dom-port` exists
+  (BR04 B1). The TypeScript lane is specified separately in
   `code/specs/D21a-typescript-capability-lane.md` (in progress on branch
   `claude/d21a-ts-capability-lane`). B06b does not design it. B06b only
   depends on it, and sequences the host and DOM waves after its first slices.
 - **No module mocking as a substitute.** `vi.mock`, `mock.module`,
   `jest.mock`, monkey-patching of `fs` and loader tricks that swap modules
   are never acceptable. A test that has to mock a module has found a missing
-  capability. `vi.fn` and `vi.spyOn` used as spies on an injected collaborator
-  become recording fakes provided by the simulated host.
+  capability. `vi.fn` and `vi.spyOn` used to stand in for a collaborator
+  become fake implementations of its injected interface.
+- **No spies on real objects (owner, 2026-12-25: "We should always inject.
+  Please do not write any spying tests.").** No `vi.spyOn`, `jest.spyOn`,
+  test-bootstrap `spyOn`, wrapping of an existing method or recording on a real
+  host object or prototype. Every host-facing collaborator is an interface
+  passed as a parameter, wired to the real implementation at the application
+  entry. Tests pass fakes: well-behaved, fault-injecting (a data fault plan,
+  D21a section 6) and, where order matters, recording. A migrated package
+  includes fault tests for every injected interface. See
+  [BR05 section 10](BR05-react-testing-dom.md#10-migration-always-inject-never-spy).
+- **CWE emulation under the faults (owner, 2026-12-25: "Faults should be on top
+  of our attempts to emulate CWE classes of issues and prove to the best of our
+  abilities that our components do not suffer from that").** A migrated
+  package's test deliverables are layered. The base is hostile-input tests for
+  every CWE class that applies to each component, each labelled with its CWE,
+  using the repo's `pbt` and `fuzz` where that fits, with the classes judged not
+  applicable recorded with reasons. Fault-injecting fakes come on top: throw,
+  reject, delay, oversized or malformed results, unavailable API. Tests cannot
+  prove a class absent or the class list complete, and reports say so. See
+  [BR05 section 8.1](BR05-react-testing-dom.md#81-cwe-emulation).
 - **Invert the dependency instead.** Code that needs a collaborator takes a
   dependency on a narrow interface, and a factory or constructor parameter
   supplies the implementation. Production code passes the real one at the
@@ -244,10 +268,10 @@ A package migrated in this program, and any new package, follows rules 16 to
   deterministic fake that the test steps explicitly.
 - **Isolation first, ordering second.** Each component is tested in isolation
   against fakes of its collaborators. When components are composed, tests use
-  spies on the injected collaborators to check that the components call each
-  other in the right order. test-bootstrap provides this as a global
-  invocation sequence recorded on every spy call, plus a call-order assertion
-  across spies.
+  recording fakes to check that the components call each other in the right
+  order; the records are the fakes' own state. test-bootstrap provides a global
+  invocation sequence recorded on every `fn()` call, plus a call-order
+  assertion, which a recording fake may use.
 
 ### Interim bridges
 
@@ -275,12 +299,13 @@ What the rule does and does not prove: see "What the gate does not prove".
 ## DOM requirements for the `ui` capability
 
 The owner directive: tests must not need a real DOM, and neither `jsdom` nor
-`happy-dom` is needed. VER00 section 6.5 designs the answer: a simulated DOM
-built on the repo's own `dom-core`, exposed to TypeScript through WebAssembly,
-reached through the `ui` capability. This section does not design an
-interface. It records **what the 43 DOM-touching packages actually use**, as
-the requirements that capability, its generator and its simulator must cover
-before those packages can leave `jsdom`.
+`happy-dom` is needed. The answer is [BR04](BR04-repo-owned-dom.md): code takes
+a `DomPort`, tests pass its recording or hostile fake
+(`typescript/dom-port`), and the repo's own `dom-core` over WebAssembly is a
+later second implementation (BR04 C6, #22473). The capability declared is `ui`.
+This section does not design an interface. It records **what the 43
+DOM-touching packages actually use**, to be checked against `DomPort` before
+those packages can leave `jsdom`.
 
 A grep over the `src/` of the 43 packages (tests, `dist` and generated output
 excluded; 18 libraries, 25 programs) counts occurrences, with the number of
@@ -303,7 +328,7 @@ To reproduce, list the 43 packages (non-test `src/` matching
 `rg -l 'document\.|window\.|HTMLElement|addEventListener'`) and count each
 API with `rg -c`.
 
-Requirements the lane's `ui` design should address, derived from the table:
+Requirements derived from the table:
 
 - element creation, text, attributes, `dataset`, class and style
   manipulation, child insertion and removal, and selector lookup (a small
@@ -322,17 +347,29 @@ Requirements the lane's `ui` design should address, derived from the table:
 - `innerHTML` (one use) is deliberately not a requirement: it is an injection
   hazard, and the caller can build nodes instead;
 - custom elements appear in a single package (`mosaic-flux-webcomponent`), so
-  they are a candidate for a thin registration shim at the application
-  boundary verified by a browser end-to-end check (existing `@playwright/test`
-  allowlist entry), not a simulator feature.
+  BR04's `components` sub-port covers them; its browser adapter writes the one
+  `HTMLElement` subclass at the application boundary (BR04 §5.1).
+
+BR04 measured its port from the Mosaic web emitters only (BR04 §14), so it does
+not yet cover everything above. Gaps as of 2026-12-25, recorded and not
+designed here:
+
+| Needed by these packages | In `dom-port` today |
+|---|---|
+| 2D canvas, offscreen canvas | no canvas port |
+| `requestAnimationFrame`, `matchMedia`, `devicePixelRatio`, `ResizeObserver`, window size | none (`events` has a host target for listeners only) |
+| `createElementNS` (SVG) | no namespaces |
+| `insertBefore` | not in `tree`; `append` and `replaceChildren` only |
+| `classList`, per-property `style` | whole `class` attribute and `setStyleText` only |
 
 ### React
 
 21 of the 43 DOM-touching packages import React, 17 call `createRoot`, and the
 19 manifests that declare `@testing-library/react` are the ones whose tests
-drive components through `jsdom`. React talks to the DOM itself, so a
-capability port does not help it directly. The honest options, in the order
-this spec applies them:
+drive components through `jsdom`. React talks to the DOM itself, so neither a
+capability port nor `DomPort` helps it directly. The owner considered retiring
+React and decided to keep it (see the decision after this list). The options
+this spec weighed, in the order it applies them:
 
 1. **Extract the logic.** Most visualizers are a reducer or a view-model
    wrapped in thin components. State transitions, formatting and layout math
@@ -353,6 +390,14 @@ How many end up in bucket 3 is not known until buckets 1 and 2 are tried; the
 spec commits to measuring it at the end of the DOM-consumer waves and
 reporting it to the owner (Decision 1).
 
+**Decided 2026-12-25: keep React, and move its tests to `dom-env`.** This
+replaces option 3 and Decision 1. Tests keep React and Testing Library and run
+on the repo-owned DOM of [BR05](BR05-react-testing-dom.md), pilot first.
+`@testing-library/*` therefore stays on the npm allowlist, so the final step of
+the ratchet and of wave 5 removes `jsdom` but not Testing Library; the ratchet
+script changes to match when that step is reached. Options 1 and 2 remain good
+practice. `jsdom` stays in a React package until its BR05 slice lands.
+
 `vite` remains where it builds or serves an app, as stated above.
 
 ## Wave plan
@@ -369,8 +414,8 @@ migration `be5e369bdb7bd` (Wave 36).
    the inventory and fixes the six recently created `vitest` manifests. They
    do not need the capability lane.
 2. **`vi.*` rewrites. Can start now for packages without host access.** The 27
-   packages whose tests use `vi.*`. `vi.fn` and `vi.spyOn` become test-bootstrap
-   spies on injected collaborators. Fake timers become an injected clock or
+   packages whose tests use `vi.*`. `vi.fn` and `vi.spyOn` become fakes of
+   injected interfaces, with fault tests, never spies on real objects. Fake timers become an injected clock or
    scheduler with a deterministic fake, and the 3 `vi.mock` packages are
    rewritten by adding the missing interface parameter and factory. Where the
    interface stands for a host capability, the package either takes a narrow
@@ -382,11 +427,20 @@ migration `be5e369bdb7bd` (Wave 36).
    processes, then network. A package blocked on the lane may take an
    interim bridge (above) to finish its runner migration earlier, with the gap
    recorded.
-4. **DOM waves. After the lane's `ui` slice.** The 18 libraries, then the 25
-   programs, consume the simulated DOM through the `ui` capability, with the
-   real browser backend wired at each app's entry file. The `window-canvas` and
-   `paint-vm-canvas` pair is the pilot. React packages follow the three
-   options above; option 1 and 2 work can start earlier.
+4. **DOM waves. BR04's bricks, not a D21a slice.** The `DomPort` contract and
+   fakes (BR04 B1, done) and, for code that renders markup, the fragment parser
+   (B2, #22462) come first. Then BR04's migration waves: E5 Mosaic hosts and
+   libraries (#22483), E6 Forme and UI packages (#22484), E7 visualizer
+   programs (#22485), E8 remaining apps and direct `JSDOM` imports (#22486).
+   E6 to E8 wait for E5. Migrated code takes a `DomPort`, and the real browser
+   adapter (B6, #22466) is wired at each app's entry file. Packages that touch
+   the DOM without declaring `jsdom` are not in those waves and still need the
+   same change. `@coding-adventures/window-canvas` is already off the legacy
+   inventory. `@coding-adventures/paint-vm-canvas` (in E6) declares `jsdom`,
+   and `DomPort` has no canvas port, so how its code takes a canvas is an
+   unfilled gap; the earlier "pilot pair" plan is withdrawn. React packages
+   follow the three options above (E6 to E8 list several, and a `DomPort`
+   alone does not move them); option 1 and 2 work can start earlier.
 5. **Retiring the tooling.** When the legacy directory holds only deliberate
    React exceptions or nothing, remove `vitest`, `@vitest/coverage-v8`,
    `jsdom`, `happy-dom`, `@testing-library/*`, `jest`, `ts-jest` and
@@ -396,7 +450,8 @@ migration `be5e369bdb7bd` (Wave 36).
    (`.github/dependabot.yml`). B06 Phase 1 is done when the directory is empty
    or contains only the Phase 4 React remainder.
 
-Waves 1 and 2 do not depend on the lane. Waves 3 and 4 depend on it.
+Waves 1 and 2 do not depend on the lane. Wave 3 depends on it. Wave 4 depends
+on BR04.
 
 ## Negative controls and what the gate does NOT prove
 
@@ -424,7 +479,8 @@ What the ratchet does **not** prove:
 - A green gate says nothing about test quality. Wave PRs still must show the
   test count after is at least the count before, that no assertion was
   deleted, skipped or weakened, and that coverage did not drop.
-- The simulated DOM is a model. It will diverge from a browser in cases we
+- The simulated DOM (`dom-port`'s recording fake) is a model. It will diverge
+  from a browser in cases we
   did not model (layout, focus order, IME, `contenteditable`, CSS cascade).
   The generated suites pin what the model guarantees; behavior beyond it
   is not covered, and the real browser backend is verified only by the end-to-end
@@ -435,7 +491,8 @@ What the ratchet does **not** prove:
 
 ## Decisions required
 
-1. **React remainder.** Accept that interactive React components stay on
+1. **React remainder.** *Decided 2026-12-25: keep React and move its tests to
+   `dom-env` (see [React](#react)).* The question as asked: accept that interactive React components stay on
    `@testing-library/react` and `jsdom` until B06 Phase 4, as named shards, or
    require their migration first.
 2. **Gate placement.** Accept the sibling script, or fold it into

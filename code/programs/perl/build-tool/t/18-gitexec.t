@@ -485,6 +485,53 @@ subtest 'relative and empty search entries are skipped' => sub {
     is($none, undef, 'only relative entries: no git');
 };
 
+# A submodule: the root has a ".git" file, the checkout around it a ".git"
+# directory. The outer checkout's git is as planted as its own.
+subtest 'a git elsewhere in the outer checkout is refused' => sub {
+    my ($dir, $repo, $outside) = layout();
+    my $outer = "$dir/work";
+    make_path("$outer/.git");
+    open(my $fh, '>', "$repo/.git") or die "cannot write: $!";
+    print {$fh} "gitdir: ../.git/modules/repo\n";
+    close($fh);
+    fake_git("$outer/tools");
+    my $git = fake_git($outside);
+    is(resolve($repo, "$outer/tools"), undef, 'submodule root');
+    is(resolve($repo, $outside), $git, 'control: outside is found');
+};
+
+# --root names a directory with no ".git" of its own.
+subtest 'a subdirectory root refuses the whole checkout' => sub {
+    my ($dir, $repo, $outside) = layout();
+    make_path("$repo/.git", "$repo/code");
+    fake_git("$repo/tools");
+    my $git = fake_git($outside);
+    is(resolve("$repo/code", "$repo/tools"), undef);
+    is(resolve("$repo/code", $outside), $git, 'control: outside is found');
+};
+
+subtest 'the checkout around the root as given is refused' => sub {
+    my ($dir, $repo, $outside) = layout();
+    make_path("$dir/holder/.git");
+    symlink_or_skip($repo, "$dir/holder/link");
+    fake_git("$dir/holder/tools");
+    my $git = fake_git($outside);
+    is(resolve("$dir/holder/link", "$dir/holder/tools"), undef);
+    is(resolve("$dir/holder/link", $outside), $git, 'control: outside is found');
+};
+
+subtest 'every work tree above the root is listed' => sub {
+    my ($dir) = layout();
+    my $above = \&CodingAdventures::BuildTool::GitExec::_repositories_above;
+    make_path("$dir/outer/inner");
+    is([ $above->("$dir/outer/inner") ], ["$dir/outer/inner"], 'none: the start alone');
+    make_path("$dir/outer/.git");
+    is([ $above->("$dir/outer/inner") ], ["$dir/outer"]);
+    open(my $fh, '>', "$dir/outer/inner/.git") or die "cannot write: $!";
+    close($fh);
+    is([ $above->("$dir/outer/inner") ], [ "$dir/outer/inner", "$dir/outer" ]);
+};
+
 subtest 'nothing to resolve is no git' => sub {
     my ($dir, $repo, $outside) = layout();
     is(resolve($repo, $outside), undef, 'no git on the list');
@@ -623,6 +670,41 @@ subtest 'each spelling check refuses on its own' => sub {
         symlink_or_skip("$repo/tools", "$dir/linkdir");
         is(resolve($repo, "$dir/linkdir"), undef, 'found outside, resolved inside: refused');
     }
+};
+
+# The walk asks the identity question again at the file it reaches, so with
+# the walk in place no real layout shows whether the check on the program
+# still runs. Switch the walk off and answer "inside" for one path at a time.
+subtest 'the identity check on each path refuses on its own' => sub {
+    my ($dir, $repo, $outside) = layout();
+    my $program = fake_git($outside);
+    no warnings 'redefine';
+    local *CodingAdventures::BuildTool::GitExec::_walks_outside = sub { 1 };
+    # Name each path as resolve_git will hand it over: through abs_path. On
+    # Windows that is spelled with "/", while File::Spec->catfile spells
+    # $program with "\", so comparing the planted spelling never matched.
+    for my $only (map { Cwd::abs_path($_) } $program, $outside) {
+        local *CodingAdventures::BuildTool::GitExec::_shares_dir_with =
+            sub { $_[0] eq $only ? 1 : 0 };
+        is(resolve($repo, $outside), undef, "only $only is inside");
+    }
+    local *CodingAdventures::BuildTool::GitExec::_shares_dir_with = sub { 0 };
+    ok(defined resolve($repo, $outside), 'control: nothing inside');
+};
+
+# A search directory whose name differs from the repository's only in case,
+# and is a symlink elsewhere: the walk reads no name from a directory that
+# looks like the repository and the resolved file is outside, so only the
+# check on the path as found refuses.
+subtest 'the spelling check on the found path refuses on its own' => sub {
+    my ($dir, $repo, $outside) = layout();
+    fake_git($outside);
+    # A case-insensitive disk cannot hold "repo" and "Repo" side by side.
+    skip_all('case-insensitive file system') if -e "$dir/work/Repo";
+    symlink_or_skip($outside, "$dir/work/Repo");
+    is(resolve($repo, "$dir/work/Repo"), undef);
+    symlink_or_skip($outside, "$dir/work/other");
+    ok(defined resolve($repo, "$dir/work/other"), 'control');
 };
 
 subtest 'the spelling check ignores case and unifies slashes' => sub {

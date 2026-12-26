@@ -580,6 +580,7 @@ mod tests {
 
     use super::*;
     use crate::SystemUnixTimeClock;
+    use chief_of_staff_agent_manifest::ManifestError;
     use chief_of_staff_channel_endpoints::AgentId as ChannelAgentId;
     use chief_of_staff_host_control_protocol::{
         validate_data_plane_response, DataPlaneResponse, LaunchBindings, LevelOneModelBinding,
@@ -1020,8 +1021,13 @@ mod tests {
             DEVELOPER_KEY,
         );
         assert!(offered(&tools, &binding("weather", &over_ceiling)).is_empty());
+    }
 
-        // A malformed net target is an error, not a skipped entry (V-A1).
+    #[test]
+    fn a_wildcard_net_target_is_refused_at_admission() {
+        let recorder = Recorder::echoing();
+        let tools = tools(None, &recorder);
+        // Correctly signed and within its key's ceiling: only the target is wrong.
         let wildcard = package(
             &manifest(
                 1,
@@ -1031,6 +1037,11 @@ mod tests {
                 "",
             ),
             DEVELOPER_KEY,
+        );
+        let source = std::fs::read_to_string(wildcard.path.join("manifest.json")).unwrap();
+        assert_eq!(
+            parse_manifest(&source),
+            Err(ManifestError::InvalidField("capabilities[].target"))
         );
         assert!(offered(&tools, &binding("weather", &wildcard)).is_empty());
     }

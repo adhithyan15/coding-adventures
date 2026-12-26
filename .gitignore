@@ -190,9 +190,13 @@ build_output.txt
 /code/packages/rust/mosaic-emit-swiftui/CHANGELOG.md
 /code/packages/rust/mosaic-emit-html/CHANGELOG.md
 /code/packages/rust/mosaic-app-bindings/CHANGELOG.md
+/code/packages/rust/mosaic-package-resolver/CHANGELOG.md
+/code/packages/rust/mosaic-package-manifest/CHANGELOG.md
+/code/packages/rust/moslayout-compiler/CHANGELOG.md
 /code/packages/rust/html-parser/CHANGELOG.md
 /code/programs/mosaic/engram-app/CHANGELOG.md
 /code/programs/mosaic/journal-app/CHANGELOG.md
+/code/programs/mosaic/venture-browser/CHANGELOG.md
 /code/sites/products/CHANGELOG.md
 /code/sites/landing-page/CHANGELOG.md
 /code/sites/blog/CHANGELOG.md
@@ -210,6 +214,7 @@ build_output.txt
 /code/packages/ruby/chief-of-staff-channel-epoch-activation/CHANGELOG.md
 /code/packages/ruby/chief-of-staff-channel-store/CHANGELOG.md
 /code/packages/rust/capability-os-sandbox/CHANGELOG.md
+/code/packages/rust/capability-runtime-conformance/CHANGELOG.md
 /code/packages/rust/chief-of-staff-agent-broker/CHANGELOG.md
 /code/packages/rust/chief-of-staff-agent-discovery/CHANGELOG.md
 /code/packages/rust/chief-of-staff-agent-manifest/CHANGELOG.md
