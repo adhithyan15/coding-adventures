@@ -459,13 +459,17 @@ A program whose expected ending a compiled column cannot produce (for example `o
 
 Every `sim/` cell carries `evidence`: `sim-checked`, `sim-checked:spec-suite` (`sim/wasm` only) or
 `sim-unchecked`, after NJ21 and NJ44 for native cells. It is computed only from the digests of this
-run and data in the committed ledger (a `real/` cell that is not run is carried forward unchanged),
-never from which tools the host has.
+run and data in the committed ledger (a `real/` cell that is not run is carried forward, SM44b), not
+from which tools the host has, with one exception: while a `real/` cell is stale or `not-run`, a host
+that can run the column may compute different evidence from one that cannot, until the refresh is
+recorded (SM44d).
 
 | ID | Rule |
 |---|---|
 | SM44a | A `sim/` cell is `sim-checked` (on `sim/wasm`, `sim-checked:spec-suite`) only if SM20a holds for its back end and machine **and** the column's check below holds. Otherwise it is `sim-unchecked`. The summary shows `pass` counts split by this field. |
-| SM44b | **Stale real cells.** A run that does not execute `real/y` keeps the committed `real/y` cell byte for byte, old digest included. If that digest differs from this run's `sim/x` digest, `sim/x` is `sim-unchecked`; nothing fails. A PR may commit that change: SM43's "worse" and "better" order result classes, and `evidence` is not a class, so this downgrade is not worse. It is recorded like any other change (LANG107 §4.5). In the main-only job every `real/` column runs (SM50a), so the run's ledger has fresh real cells. A difference from the committed ledger that consists only of such a refresh (a stale or `not-run` real cell now run, whose class is unchanged, or was `not-run` and is now `pass`, and the `evidence` that follows from it) does not fail the job. Any other difference is judged by SM43 and SM44. The job never pushes: it publishes its `iir-conformance-results.json` as a report artifact and lists the refreshed cells, and a follow-up commit, in an ordinary PR, records that file. The author of the change that made the cells stale opens it; until then the job lists them on every run. |
+| SM44b | **Stale real cells.** A run that does not execute `real/y` keeps the committed `real/y` result byte for byte, old digest included. If that digest differs from this run's `sim/x` digest, the `real/y` cell is **stale**: the run derives `"stale": true` on it (never set by hand, absent otherwise) and `sim/x` is `sim-unchecked`. The summary splits each `real/` column's `pass` count into fresh and stale. A PR may commit this change: SM43's "worse" and "better" order result classes, and neither `stale` nor `evidence` is a class. It is recorded like any other change (LANG107 §4.5). |
+| SM44c | **Staleness is bounded.** Each stale cell carries `refresh_issue`, the number of the open issue that will refresh it (one issue may cover many cells); a stale cell without one fails the check. The author of the change that made the cells stale files it. The main-only job fails if a cell has been stale on `main` for more than `STALE_LIMIT_DAYS`, default 7, set in one committed place, `code/scripts/iir-sim-machines.sh`. Age is the committer date of the tested `main` commit minus that of the first `main` commit in the unbroken run whose ledger marks the cell stale, so it needs `main`'s history and no clock. |
+| SM44d | **Refresh.** A refresh is a stale or `not-run` `real/` cell now run, whose digest equals this run's `sim/x` digest (SM03) and whose class is unchanged, or was `not-run` and is now `pass`. It includes the removal of `stale` and `refresh_issue` and the `evidence` that follows. "Class" means the result class alone (§7.2): a changed `detail` or issue list under the same class is still a refresh, and LANG107 §4.5's issue rule still applies. A `not-run` cell that now runs and fails is **not** a refresh: SM43 and SM44 judge it as a regression. A difference from the committed ledger that consists only of refreshes does not fail a run, main-only or local, despite LANG107 §4.5's "equal exactly". A developer with the tools installed (on a host that satisfies SM03a) MAY record the refresh in their own PR, whoever made the cells stale; it counts as a refresh. Any other difference is judged by SM43 and SM44. In the main-only job every `real/` column runs (SM50a). The job never pushes: it publishes its `iir-conformance-results.json` as a report artifact and lists the refreshed cells, and a follow-up commit, in an ordinary PR, records that file. The author of the change that made the cells stale opens it; until then the job lists them on every run. |
 
 | Column | What makes a cell `sim-checked` |
 |---|---|
@@ -503,6 +507,7 @@ A check that has never failed is not known to work.
 | a helper runtime's source changes | the SM26a digest |
 | a harness gives `sim/x` and `real/y` different artifacts in one run (for example, substitutes the host triple) | SM03 digest equality |
 | a skip site reports with `eprintln!` | SM41a's child-process test |
+| a stale cell has no `refresh_issue`, or is older than the limit | SM44c check |
 
 ## 9. Where checks run
 
@@ -512,7 +517,7 @@ A check that has never failed is not known to work.
 | SM48 | A machine's unit tests, load-check tests, shim tests and SM20 test run in its own package `BUILD`. A back end's golden and shape tests run in that back end's `BUILD`. |
 | SM49 | The existing `op_conformance` and `cil_*` tests in the `lang-aot` `BUILD` MAY execute on the machines, replacing compile-only or lenient arms (D9). No new cross-column test target is added to a `BUILD` (G03). |
 | SM50 | The full matrix, the ledger ratchet, the form-coverage gate (SM40), the negative-control sweep, the shim digests (SM26a) and the real-toolchain differentials run through `code/scripts/iir-sim-machines.sh`, locally and in the one main-only reconciliation job (#22957). `lang_matrix` moves there with them (G05). Native checks stay in LANG109's `iir-sim-verify.sh`. |
-| SM50a | The main-only job names every configured `real/` column (`real/java`, `real/dotnet`, `real/erl`, `real/clang`, and `real/wasm` if one is added) as must-run (LANG107 §4.5). A `not-run` cell in such a column, or a skipped shim differential, fails that job. It refreshes stale `real/` cells as SM44b says. It MUST run on a host compatible with the pinned triple (SM03a). |
+| SM50a | The main-only job names every configured `real/` column (`real/java`, `real/dotnet`, `real/erl`, `real/clang`, and `real/wasm` if one is added) as must-run (LANG107 §4.5). A `not-run` cell in such a column, or a skipped shim differential, fails that job. It refreshes stale `real/` cells as SM44d says and enforces SM44c's age limit. It MUST run on a host compatible with the pinned triple (SM03a). |
 
 ## 10. Rollout
 
@@ -612,8 +617,8 @@ This file does not edit them. They are made when this spec is accepted.
 
 | Spec and section | Amendment |
 |---|---|
-| LANG107 §4.2 | the `sim/<target>` and `real/<tool>` column names; cell fields `artifact_sha256`, `evidence` and `ships` (SM03, §7.3) |
+| LANG107 §4.2 | the `sim/<target>` and `real/<tool>` column names; cell fields `artifact_sha256`, `evidence`, `ships`, `stale` and `refresh_issue` (SM03, §7.3) |
 | LANG107 §4.4 | the `unmodelled` class; `compile-error` detail `load-rejected:<code>` (§7.2) |
-| LANG107 §4.5 | `unmodelled` cells carry an issue like other failing cells; the must-run `real/` columns (SM50a); a `not-run` result keeps the committed cell; stale `real/` digests and the main-only refresh (SM44b) |
+| LANG107 §4.5 | `unmodelled` cells carry an issue like other failing cells; the must-run `real/` columns (SM50a); a `not-run` result keeps the committed cell; stale `real/` cells, their age limit, and refreshes, main-only or local, as an exception to "equal exactly" (SM44b to SM44d) |
 | LANG107 §7.6 | `unmodelled` is a fault-cell outcome for `sim/` columns: a bad outcome that needs an issue, the counterpart of `not-reached` |
 | LANG107 §6.4 (UI10) | reviewed one-time allowlist entries, with reasons, for the crates SM05a creates (and `gc-core` if needed) |
