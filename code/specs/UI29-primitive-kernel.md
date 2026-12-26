@@ -626,6 +626,9 @@ All but the last are the builder's `--backend` names. `compose-android`
 (UI89 §3.12) is accepted only in `host_effects`. `host_assets.files` also
 accepts `*`, every backend; no other table does.
 
+A manifest file is at most 256 KiB (262,144 bytes). The limit is applied
+while reading: at most one byte more is ever read.
+
 A table written as anything but a table is refused too (`kernel = ["1"]`),
 since its values would carry no key names to check. Error messages are at
 most 1024 bytes, however large the offending key or value is.
