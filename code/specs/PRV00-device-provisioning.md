@@ -686,7 +686,8 @@ while the device stays powered. After a forced reset, an open that answers
 `Current` with `sealed: true` is not that proof. The device has no place
 outside these stores to keep the request, so if power is cut before the report
 of done, the person makes the physical reset again, whatever the stores then
-open as.
+open as. While a physical reset is pending and not done, the device does not
+arm.
 
 So a new device is made usable in one of two ways, both supported: a factory
 format step, or a physical reset at first use. Neither a blank store nor an
