@@ -114,9 +114,80 @@ fn forbidden(c: char) -> bool {
         )
 }
 
+/// Superscript, subscript and ordinal letters, and the letter each stands for.
+/// Their code points are scattered, so they are listed.
+const RAISED_LETTERS: [(char, char); 66] = [
+    ('\u{aa}', 'a'),
+    ('\u{ba}', 'o'),
+    ('\u{1d2c}', 'A'),
+    ('\u{1d2e}', 'B'),
+    ('\u{1d30}', 'D'),
+    ('\u{1d31}', 'E'),
+    ('\u{1d33}', 'G'),
+    ('\u{1d34}', 'H'),
+    ('\u{1d35}', 'I'),
+    ('\u{1d36}', 'J'),
+    ('\u{1d37}', 'K'),
+    ('\u{1d38}', 'L'),
+    ('\u{1d39}', 'M'),
+    ('\u{1d3a}', 'N'),
+    ('\u{1d3c}', 'O'),
+    ('\u{1d3e}', 'P'),
+    ('\u{1d3f}', 'R'),
+    ('\u{1d40}', 'T'),
+    ('\u{1d41}', 'U'),
+    ('\u{1d42}', 'W'),
+    ('\u{1d43}', 'a'),
+    ('\u{1d47}', 'b'),
+    ('\u{1d48}', 'd'),
+    ('\u{1d49}', 'e'),
+    ('\u{1d4d}', 'g'),
+    ('\u{1d4f}', 'k'),
+    ('\u{1d50}', 'm'),
+    ('\u{1d52}', 'o'),
+    ('\u{1d56}', 'p'),
+    ('\u{1d57}', 't'),
+    ('\u{1d58}', 'u'),
+    ('\u{1d5b}', 'v'),
+    ('\u{1d62}', 'i'),
+    ('\u{1d63}', 'r'),
+    ('\u{1d64}', 'u'),
+    ('\u{1d65}', 'v'),
+    ('\u{2090}', 'a'),
+    ('\u{2091}', 'e'),
+    ('\u{2092}', 'o'),
+    ('\u{2093}', 'x'),
+    ('\u{2095}', 'h'),
+    ('\u{2096}', 'k'),
+    ('\u{2097}', 'l'),
+    ('\u{2098}', 'm'),
+    ('\u{2099}', 'n'),
+    ('\u{209a}', 'p'),
+    ('\u{209b}', 's'),
+    ('\u{209c}', 't'),
+    ('\u{2071}', 'i'),
+    ('\u{207f}', 'n'),
+    ('\u{2b0}', 'h'),
+    ('\u{2b2}', 'j'),
+    ('\u{2b3}', 'r'),
+    ('\u{2b7}', 'w'),
+    ('\u{2b8}', 'y'),
+    ('\u{2e1}', 'l'),
+    ('\u{2e2}', 's'),
+    ('\u{2e3}', 'x'),
+    ('\u{1d9c}', 'c'),
+    ('\u{1da0}', 'f'),
+    ('\u{1dbb}', 'z'),
+    ('\u{2c7c}', 'j'),
+    ('\u{2c7d}', 'V'),
+    ('\u{a7f2}', 'C'),
+    ('\u{a7f3}', 'F'),
+    ('\u{a7f4}', 'Q'),
+];
+
 /// The plain letter or digit that a compatibility character stands for (never
 /// punctuation, which would add separators): full-width, mathematical,
-/// superscript, subscript, segmented and enclosed (circled, parenthesized,
+/// superscript and subscript (letters and digits), segmented and enclosed (circled, parenthesized,
 /// squared, dingbat) letters and digits. An enclosed number of two digits is
 /// left as it is, one numeric character. Other lookalikes are left too.
 fn plain(c: char) -> char {
@@ -158,7 +229,9 @@ fn plain(c: char) -> char {
         0x1f150..=0x1f169 => from('A', offset(0x1f150)),
         0x1f170..=0x1f189 => from('A', offset(0x1f170)),
         0x1f1e6..=0x1f1ff => from('A', offset(0x1f1e6)),
-        _ => None,
+        _ => RAISED_LETTERS
+            .iter()
+            .find_map(|&(raised, letter)| (raised == c).then_some(letter)),
     }
     .unwrap_or(c)
 }
@@ -166,6 +239,13 @@ fn plain(c: char) -> char {
 /// `text` with compatibility characters made plain.
 fn fold(text: &str) -> String {
     text.chars().map(plain).collect()
+}
+
+/// `text` with its compatibility letters and digits made plain, as this crate
+/// compares it: full-width, mathematical, superscript, subscript, segmented
+/// and enclosed forms. For a caller with a check of its own to make.
+pub fn plain_form(text: &str) -> String {
+    fold(text)
 }
 
 /// Letters and digits only, upper case: the form text is compared in.

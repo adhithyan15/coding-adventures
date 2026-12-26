@@ -210,3 +210,40 @@ fn enclosed_letters_and_digits_are_read_as_plain() {
         assert_eq!(shown(id.as_bytes(), "Box 6789"), None, "{copy}");
     }
 }
+
+#[test]
+fn superscript_and_subscript_letters_are_read_as_plain() {
+    let id = b"SN:ZQXJKWVM;";
+    for copy in [
+        "\u{1dbb}\u{a7f4}\u{2e3}\u{2b2}\u{1d37}\u{1d42}\u{2c7d}\u{1d39}",
+        "Box \u{1d4f}\u{2b7}\u{1d5b}\u{1d50}",
+        "Box \u{2096}\u{2b7}\u{1d65}\u{2098}",
+    ] {
+        assert_eq!(shown(id, copy), None, "{copy}");
+    }
+    // Every one of them, each standing for its letter.
+    let forms = "\u{aa}\u{ba}\u{1d2c}\u{1d2e}\u{1d30}\u{1d31}\u{1d33}\u{1d34}\u{1d35}\u{1d36}\
+                 \u{1d37}\u{1d38}\u{1d39}\u{1d3a}\u{1d3c}\u{1d3e}\u{1d3f}\u{1d40}\u{1d41}\u{1d42}\
+                 \u{1d43}\u{1d47}\u{1d48}\u{1d49}\u{1d4d}\u{1d4f}\u{1d50}\u{1d52}\u{1d56}\u{1d57}\
+                 \u{1d58}\u{1d5b}\u{1d62}\u{1d63}\u{1d64}\u{1d65}\u{2090}\u{2091}\u{2092}\u{2093}\
+                 \u{2095}\u{2096}\u{2097}\u{2098}\u{2099}\u{209a}\u{209b}\u{209c}\u{2071}\u{207f}\
+                 \u{2b0}\u{2b2}\u{2b3}\u{2b7}\u{2b8}\u{2e1}\u{2e2}\u{2e3}\u{1d9c}\u{1da0}\
+                 \u{1dbb}\u{2c7c}\u{2c7d}\u{a7f2}\u{a7f3}\u{a7f4}";
+    let plain = "aoABDEGHIJKLMNOPRTUWabdegkmoptuviruvaeoxhklmnpstinhjrwylsxcfzjVCFQ";
+    assert_eq!(plain_form(forms), plain);
+}
+
+/// The ending of each serial here holds an enclosed zero.
+#[test]
+fn an_enclosed_zero_counts_in_a_serial_ending() {
+    for zero in [
+        '\u{24ea}',
+        '\u{24ff}',
+        '\u{1f100}',
+        '\u{1f10b}',
+        '\u{1f10c}',
+    ] {
+        let id = format!("SN:ZQXJKW{zero}7;");
+        assert_eq!(shown(id.as_bytes(), "Box KW07"), None, "{zero}");
+    }
+}
