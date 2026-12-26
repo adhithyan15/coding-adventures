@@ -13,12 +13,12 @@ use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
+pub use stream_reactor::ConnectionPolicy;
 pub use stream_reactor::{ConnectionId, StopHandle};
 use stream_reactor::{
     StreamConnectionInfo, StreamHandlerResult, StreamMailbox, StreamReactor, StreamReactorOptions,
 };
 use transport_platform::TransportPlatform;
-pub use stream_reactor::ConnectionPolicy;
 pub use transport_platform::{BindAddress, ListenerOptions, PlatformError, StreamOptions};
 
 /// `TcpConnectionInfo` is the TCP-flavored metadata that handlers see for each

@@ -309,8 +309,8 @@ impl HttpConnectionState {
         while !self.closing {
             match self.pop_request(connection) {
                 Ok(Popped::Request(request)) => {
-                    let request_close = request.wants_connection_close()
-                        || self.policy.one_request_per_connection;
+                    let request_close =
+                        request.wants_connection_close() || self.policy.one_request_per_connection;
                     let mut response = handler(request);
                     response.close = response.close || request_close;
                     self.closing = response.close;
@@ -489,10 +489,7 @@ fn is_unambiguous(head: &[u8]) -> bool {
         rest = &rest[i + 2..];
     }
     lines.push(rest);
-    let clean = |line: &&[u8]| {
-        line.iter()
-            .all(|&b| b == b'\t' || (b >= 0x20 && b != 0x7f))
-    };
+    let clean = |line: &&[u8]| line.iter().all(|&b| b == b'\t' || (b >= 0x20 && b != 0x7f));
     let request_line = lines.first().is_some_and(|line| {
         let parts: Vec<&[u8]> = line.split(|&b| b == b' ').collect();
         parts.len() == 3
@@ -1754,7 +1751,11 @@ mod policy_tests {
         let mut state = HttpConnectionState::with_policy(&HttpServerOptions::default(), policy);
         let mut out = Vec::new();
         for chunk in chunks {
-            out.extend(state.receive(connection(), chunk.as_bytes(), &handler).write);
+            out.extend(
+                state
+                    .receive(connection(), chunk.as_bytes(), &handler)
+                    .write,
+            );
         }
         let seen = seen.load(std::sync::atomic::Ordering::SeqCst);
         (String::from_utf8(out).expect("utf8"), seen)
@@ -1766,14 +1767,32 @@ mod policy_tests {
             ("GET / HTTP/1.1\nHost: a\n\n", "malformed request"),
             ("GET  / HTTP/1.1\r\nHost: a\r\n\r\n", "malformed request"),
             ("GET / HTTP/1.1\r\nHost : a\r\n\r\n", "malformed request"),
-            ("GET / HTTP/1.1\r\nHost: a\r\n x\r\n\r\n", "invalid HTTP/1 header"),
-            ("GET / HTTP/1.1\r\nHost: a\u{1}\r\n\r\n", "malformed request"),
+            (
+                "GET / HTTP/1.1\r\nHost: a\r\n x\r\n\r\n",
+                "invalid HTTP/1 header",
+            ),
+            (
+                "GET / HTTP/1.1\r\nHost: a\u{1}\r\n\r\n",
+                "malformed request",
+            ),
             ("GET / HTTP/2.0\r\nHost: a\r\n\r\n", "HTTP/1.0 and"),
-            ("POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: gzip\r\n\r\n", "transfer-encoding"),
-            ("POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 0\r\nContent-Length: 0\r\n\r\n", "repeated content-length"),
-            ("POST / HTTP/1.1\r\nHost: a\r\nContent-Length: +0\r\n\r\n", "bad content-length"),
+            (
+                "POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: gzip\r\n\r\n",
+                "transfer-encoding",
+            ),
+            (
+                "POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 0\r\nContent-Length: 0\r\n\r\n",
+                "repeated content-length",
+            ),
+            (
+                "POST / HTTP/1.1\r\nHost: a\r\nContent-Length: +0\r\n\r\n",
+                "bad content-length",
+            ),
             ("GET / HTTP/1.1\r\n\r\n", "needs a Host"),
-            ("GET / HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n", "repeated host"),
+            (
+                "GET / HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n",
+                "repeated host",
+            ),
         ] {
             let (reply, seen) = run(strict(), &[request]);
             assert!(reply.contains(why), "{request:?}: {reply}");
@@ -1809,7 +1828,8 @@ mod policy_tests {
 
     #[test]
     fn continue_is_sent_once_and_only_one_request_is_served() {
-        let head = "POST / HTTP/1.1\r\nHost: a\r\nExpect: 100-continue\r\nContent-Length: 4\r\n\r\n";
+        let head =
+            "POST / HTTP/1.1\r\nHost: a\r\nExpect: 100-continue\r\nContent-Length: 4\r\n\r\n";
         let next = "bodyGET / HTTP/1.1\r\nHost: a\r\n\r\n";
         let (reply, seen) = run(strict(), &[head, "", next, next]);
         assert_eq!(reply.matches("100 Continue").count(), 1);

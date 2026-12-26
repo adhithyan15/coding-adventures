@@ -1975,7 +1975,15 @@ mod policy_tests {
     }
 
     /// Answers "ok" once a newline has arrived; `big` asks for 4 MiB.
-    fn serve(address: &str, policy: ConnectionPolicy) -> (SocketAddr, StopHandle, std::thread::JoinHandle<()>, Arc<Mutex<Vec<SocketAddr>>>) {
+    fn serve(
+        address: &str,
+        policy: ConnectionPolicy,
+    ) -> (
+        SocketAddr,
+        StopHandle,
+        std::thread::JoinHandle<()>,
+        Arc<Mutex<Vec<SocketAddr>>>,
+    ) {
         let locals = Arc::new(Mutex::new(Vec::new()));
         let seen = Arc::clone(&locals);
         let options = StreamReactorOptions {
@@ -2061,7 +2069,10 @@ mod policy_tests {
         let mut stuck = connect(address);
         stuck.write_all(b"big").expect("write");
         std::thread::sleep(Duration::from_millis(1000));
-        assert!(all(stuck).len() < 4 * 1024 * 1024, "kept for a silent reader");
+        assert!(
+            all(stuck).len() < 4 * 1024 * 1024,
+            "kept for a silent reader"
+        );
         stop.stop();
         thread.join().expect("server");
     }
