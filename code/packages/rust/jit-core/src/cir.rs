@@ -59,6 +59,7 @@
 //! assert!(guard.is_type_guard());
 //! ```
 
+use vm_core::int_ops::{self, IntOp, IntRule};
 use std::fmt;
 
 // ---------------------------------------------------------------------------
@@ -217,6 +218,36 @@ pub struct CIRInstr {
     pub deopt_to: Option<usize>,
 }
 
+/// The type suffixes a CIR mnemonic may carry (`add_u8`, `neg_i64`, …).
+const TYPE_SUFFIXES: &[&str] = &[
+    "u4", "u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64", "bool", "f32", "f64", "str",
+    "any", "void",
+];
+
+/// Split a typed mnemonic into its base and type suffix: `"add_u8"` →
+/// `("add", "u8")`, `"cmp_lt_i64"` → `("cmp_lt", "i64")`. A mnemonic with no
+/// type suffix (`"label"`, `"f64_add"`, `"i64_add_ovf"`) is all base.
+pub(crate) fn split_type_suffix(op: &str) -> (&str, &str) {
+    match op.rsplit_once('_') {
+        Some((base, suffix)) if TYPE_SUFFIXES.contains(&suffix) => (base, suffix),
+        _ => (op, ""),
+    }
+}
+
+/// The two-operand integer op a base mnemonic names, if it names one.
+pub(crate) fn int_op_of(base: &str) -> Option<IntOp> {
+    Some(match base {
+        "add" => IntOp::Add,
+        "sub" => IntOp::Sub,
+        "mul" => IntOp::Mul,
+        "div" => IntOp::Div,
+        "mod" => IntOp::Mod,
+        "shl" => IntOp::Shl,
+        "shr" => IntOp::Shr,
+        _ => return None,
+    })
+}
+
 impl CIRInstr {
     /// Build a simple CIR instruction without a deopt anchor.
     ///
@@ -293,6 +324,50 @@ impl CIRInstr {
         self.op == "call_runtime"
     }
 
+    /// Return `true` if executing this instruction could end the program with
+    /// a trap, as far as the instruction itself can show (LANG108 OP12).
+    ///
+    /// | op | traps when | provably safe when |
+    /// |----|------------|--------------------|
+    /// | `add` `sub` `mul` `neg` `shl` `shr` at a checked width | overflow | every operand is a literal and the result fits |
+    /// | `div` `mod` (any integer width) | zero divisor, `MIN / -1` | the same |
+    /// | the unsigned narrow `add` `sub` `mul` `neg` `shl` `shr` | never (they wrap) | |
+    /// | any `_f32` / `_f64` form | never (IEEE) | |
+    /// | registry ops with a `may_trap` set (`real_to_int_*`, `str_*`, `array_get`, …) | their trap | |
+    /// | `alloc_array`, `alloc_bytes`, byte and field accesses | bad length or index, heap limit | |
+    pub fn may_trap(&self) -> bool {
+        let (base, suffix) = split_type_suffix(&self.op);
+        if matches!(base, "add" | "sub" | "mul" | "neg" | "div" | "mod" | "shl" | "shr") {
+            if matches!(suffix, "f32" | "f64") {
+                return false;
+            }
+            return !self.proven_in_range(base, int_ops::int_rule(suffix));
+        }
+        interpreter_ir::opcodes::may_trap(&self.op)
+            || matches!(
+                self.op.as_str(),
+                "alloc_array" | "alloc_bytes" | "load_byte" | "store_byte" | "array_len"
+                    | "field_load" | "field_store" | "gc_field_load" | "gc_field_store"
+            )
+    }
+
+    /// Does the integer op `base` under `rule` provably produce a value?
+    /// The wrap rule cannot overflow, so only a divisor can fault there.
+    fn proven_in_range(&self, base: &str, rule: IntRule) -> bool {
+        if matches!(rule, IntRule::Wrap { .. }) && !matches!(base, "div" | "mod") {
+            return true;
+        }
+        let literal = |i: usize| match self.srcs.get(i) {
+            Some(CIROperand::Int(v)) => Some(*v),
+            _ => None,
+        };
+        match (int_op_of(base), literal(0), literal(1)) {
+            (Some(op), Some(a), Some(b)) => int_ops::apply(op, rule, a, b).is_ok(),
+            (None, Some(a), _) if base == "neg" => int_ops::neg(rule, a).is_ok(),
+            _ => false,
+        }
+    }
+
     /// Return `true` if this instruction has no observable side effects
     /// (i.e. it is safe to remove if the result is unused).
     ///
@@ -318,25 +393,17 @@ impl CIRInstr {
         if op.starts_with("br_") {
             return false;
         }
+        // A trap is observable even when the result is never read.
+        if self.may_trap() {
+            return false;
+        }
         !matches!(
             op,
-            "call_runtime" | "call" | "call_builtin"
+            "call_runtime" | "call" | "call_builtin" | "call_closure"
             | "io_out" | "store_mem" | "store_reg"
             | "type_assert"
             | "jmp" | "jmp_if_true" | "jmp_if_false"
             | "label"
-            // LANG83 PR1b: a trap is observable, and a floor divide may trap
-            // (`Trap.DivZero` / `Trap.Overflow`), so dead-code elimination must
-            // keep it even when its quotient is never read.
-            | "trap" | "i64_div_floor" | "i64_mod_floor"
-            // LANG83 PR4: the overflow-checked ops trap `Trap.Overflow`, so an
-            // unused checked add is still observable and must survive DCE.
-            | "i64_add_ovf" | "i64_sub_ovf" | "i64_mul_ovf" | "i64_neg_ovf"
-            // LANG83 PR5a: an out-of-range `str_index` / `str_slice` traps
-            // `Trap.Bounds`, and a `str_concat` past the string ceiling traps
-            // `Trap.Overflow`. The read is observable through its trap even
-            // when its result is never used, so DCE must keep it.
-            | "str_index" | "str_slice" | "str_concat"
         )
     }
 }
@@ -407,6 +474,8 @@ mod tests {
 
     #[test]
     fn is_pure_arithmetic() {
+        // The unsigned narrow forms wrap, so they cannot trap; the checked
+        // ones can (see `may_trap`).
         let add = CIRInstr::new("add_u8", Some("v0"), vec![], "u8");
         assert!(add.is_pure());
     }
