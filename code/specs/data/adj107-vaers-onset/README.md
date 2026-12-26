@@ -1497,7 +1497,8 @@ on 2018: until that commit existed, nothing below had been run on 2018 data.
   not on the Apple M2 Max named in 19.13. VAERS is public and de-identified. The
   other settings of 19.13 stand. The session's machine and library versions are
   recorded, and every checkpoint is copied into `~/src/medical-data/weights/`
-  before its container ends (19.12).
+  before its container ends (19.12). **Superseded on 26 December 2026 (19.20):** E trains
+  on a rented x86 Linux machine, and the single test run happens there too.
 - **Cross-year duplicates (19.3 item 2): done** (19.14). The owner supplied the
   2019 zip, which matches the manifest. The primary test population is the 2018
   test bucket without the excluded rows.
@@ -2201,7 +2202,9 @@ evaluator files. This replaces "no runner for E" in 19.16.
 
 - The evaluator needs torch to score a pinned E, and torch is approved for the cloud
   environment only. Where the single test run happens has to be decided before the freeze.
+  **Decided on 26 December 2026 (19.20):** on the rented machine where E trains.
 - The cloud VM offered has fewer cores than the 8 threads of 19.13. The setting is kept.
+  **Superseded by 19.20:** the rented machine has 8 or more cores.
 - The real backend refuses to load unless `HF_HUB_OFFLINE=1` and `TRANSFORMERS_OFFLINE=1`
   are set in the shell; the evaluator's shell needs them too.
 
@@ -2267,3 +2270,104 @@ of rater 2's.
   labels to carry explicit onset wording.** Under that requirement it fails.
 * The gate passes **only under the lenient convention**, and by 1 to 4 items: rater 2
   has one clean item to spare and rater 1 has four.
+
+### 19.20 Amendment: where E trains and where the single test run happens (26 December 2026)
+
+The owner decided this on 26 December 2026. No E run has started, no arm has been scored
+on 2018 test, and no 2018 dev result of E exists. No bar, criterion, model, budget,
+hyperparameter or line of code changes. It replaces "E's five training runs run in a
+cloud CPU session" (the status of 25 December) and settles the first open point of 19.18.
+
+**Decided.**
+
+1. **Training.** E trains on an x86 Linux machine that the owner rents and controls: 8 or
+   more cores, 32 GB of RAM, and disk for about 9 GB of checkpoints plus data. The owner
+   picks and pays the provider. A Claude Code session runs on that machine. The owner
+   copies every checkpoint to `~/src/medical-data/weights/` with `scp` (19.12).
+2. **The single test run** (19.9) happens on that same kind of machine, all of it. The
+   frozen evaluator, every arm's weights (JAX `.npz` for the A arms, the ModernBERT
+   checkpoints for E, the Qwen3-8B and Phi-4-mini GGUFs for B1 and B2) and the 2018 data
+   are moved there, so every arm is scored in one place under one freeze.
+3. **Torch is never installed on the owner's Mac.**
+4. VAERS zips are supplied by the owner (2.2, 19.11). Code never fetches them.
+5. **Dependencies approved on the rented machine only:** the torch 2.12.0 CPU wheel,
+   transformers 5.10.2, tokenizers, safetensors and, for the test run, the JAX stack and
+   llama-cpp-python, with their hash-pinned dependencies and what builds them
+   (scikit-build-core, pathspec; a compiler, CMake and Ninja from apt). Nothing is added
+   to the repository's allowlist.
+
+**Why.** The evaluator needs torch to score a pinned E (19.18), and torch is not to be
+installed on the Mac. Running the test anywhere else would split the single read across
+machines.
+
+**What goes to the rented machine.** The 2018 zip (the reports file is built there), the
+2019 reports file if A+2019-retrained is pinned, the cross-year exclusion list (row ids),
+the label-audit files (narrative excerpts) and weights learned from VAERS narratives go to
+a third party's hardware for the length of the work. The data
+is public and de-identified. None of it is committed or published, and the machine is
+wiped afterwards.
+
+**Cost is reported per hardware** (19.6, 19.13). Every time, memory and money figure
+names the machine it was measured on, and figures from different machines are not
+compared as if from one:
+
+| Figure | Machine |
+|---|---|
+| A+frozen training (2019) | the Linux x86 container of 18.5 |
+| A+2018 training, if run on the Mac | Apple M2 Max |
+| E training, tagging and dev selection | the rented machine |
+| Inference CPU seconds and process RSS of every arm in the test run | the rented machine |
+
+For the rented machine the record states the provider, instance type, CPU model, cores,
+RAM, operating system, hours and price.
+
+**Open: an arm trained on one CPU architecture and scored on another.** This concerns any
+A-arm weights trained on the M2 Max (arm64) and scored on x86. That is the plan for the
+three A+2018 seeds. No A+2018 checkpoint or dev result was in this branch or on the Mac
+when this was written. A+frozen was trained on x86 (18.5).
+
+* **It can change a result.** The weights load bit for bit, and the freeze's parameter
+  digest passes on any machine, so the digests do not show the difference. JAX on CPU
+  compiles float32 arithmetic for the processor it runs on (vector width, fused
+  multiply-add, order of reductions, approximations of `exp` and `erf`), so byte scores
+  can differ in their last digits between arm64 and x86. 6.6 already expects
+  bit-exactness only on the same CPU and JAX version. The grammar, the date reader and
+  the clash rule are integer and string code, so a decision changes only if a candidate's
+  highest candidate score (kept to six places) lies within that difference of the frozen
+  threshold tau, or two candidates' scores lie within it of each other, because the highest
+  one is cited (15.3). Nobody has measured how often that happens here. The replay check
+  of our arms (6.2, 19.7 criterion 1) re-runs the decision on the recorded scores on one
+  machine, so it cannot detect it.
+* **The JAX version differs too.** The 2019 runs and the Mac use jax 0.12.1 and numpy
+  2.5.5, which need Python 3.12 or later. Arm E's code requires Python 3.10 and numpy
+  2.2.6 (19.13), and the evaluator runs every arm in one interpreter. The newest JAX for
+  Python 3.10 is 0.6.2. So, as the code stands, the test run would score the A arms with
+  another JAX version than the one that trained and selected them.
+* **Proposed, not adopted.**
+  (a) *Parity check before the freeze:* on both machines, run each A checkpoint that the
+  freeze will pin over 2018 dev (no test row) at its frozen setting, and compare the
+  decisions row by row and the largest difference in candidate score. The rule for a
+  mismatch is written down before the check is run. One candidate: the rented machine's
+  decisions are the ones of record, each selection is re-run there before the freeze, and
+  the number of differing dev rows is reported beside the results.
+  (b) *Train and select A+2018 on the rented machine,* which removes the difference for
+  A+2018 but not for A+frozen's JAX version.
+  (c) *One Python 3.12 environment for everything:* change arm E's version pins
+  (19.13, `encoder_torch.py`) to Python 3.12 before E trains, keeping jax 0.12.1. This is
+  a code change and needs its own dated amendment. It does not remove the arm64 to x86
+  difference.
+
+**For the owner to decide before the freeze** (the third point of this list before E
+trains, if option (c) is taken):
+
+1. whether to run a parity check, and the rule for a mismatch;
+2. which machine trains A+2018;
+3. which Python and JAX the rented machine uses;
+4. where the private files of the test run go. The adjudication of 19.8 needs the sheet,
+   the key and the verdicts file written during the run. The sheet holds narrative text.
+   Wiping the machine before they are copied to the owner's private directory would make
+   19.8 impossible.
+
+**Also not covered by any code yet:** the per-arm peak RSS of 19.6 and 19.16, and the
+extraction probe for E of 19.12. Both need torch for E, so they need a rented machine.
+The probe must be run before any weights are published, not before the test run.
