@@ -105,6 +105,12 @@ In accordance with the Verified Shipping Program:
 - **Required Capabilities:** `capabilities: []` declared in `required_capabilities.json`
   (pure computation).
 
+## Jitter Source
+
+Seeded variation draws come from `SplitMix64`. `InstrumentSignal` accepts
+`jitter_factory` (a callable from seed to an object with `next_float_signed()`)
+for callers that need a different source.
+
 ## Development
 
 ```bash

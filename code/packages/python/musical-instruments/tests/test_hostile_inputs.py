@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import ast
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from fractions import Fraction
 from pathlib import Path
-from unittest.mock import patch
 
 from _harness import parametrize, raises
 
@@ -28,6 +27,21 @@ from musical_instruments import (
     render_instrument_note,
 )
 from musical_instruments.musical_instruments import _safe_repr
+
+
+class _FixedJitter:
+    """A faulty random source: every draw is the same, possibly out of range."""
+
+    def __init__(self, draw: float) -> None:
+        self._draw = draw
+
+    def next_float_signed(self) -> float:
+        return self._draw
+
+
+def _always(draw: float) -> Callable[[int], _FixedJitter]:
+    """A jitter factory that ignores the seed and always draws ``draw``."""
+    return lambda _seed: _FixedJitter(draw)
 
 
 class TestCwe20TypeAndNumericValidation:
@@ -163,26 +177,22 @@ class TestCwe20TypeAndNumericValidation:
         prof = InstrumentProfile(
             "big", "Big", "additive", 1.0, (HarmonicPartial(1.0, 1.0e308),), env
         )
-        with (
-            patch.object(SplitMix64, "next_float_signed", return_value=2.0),
-            raises(ValueError, match="amplitude_jitter overflows"),
-        ):
+        with raises(ValueError, match="amplitude_jitter overflows"):
             InstrumentSignal(
                 100.0,
                 prof,
                 0.05,
                 amplitude=0.0,
                 variation_profile=VariationProfile(amplitude_jitter=1.5e308, seed=1),
+                jitter_factory=_always(2.0),
             )
-        with (
-            patch.object(SplitMix64, "next_float_signed", return_value=2.0),
-            raises(ValueError, match="harmonic_jitter overflows"),
-        ):
+        with raises(ValueError, match="harmonic_jitter overflows"):
             InstrumentSignal(
                 100.0,
                 prof,
                 0.05,
                 variation_profile=VariationProfile(harmonic_jitter=1.5e308, seed=1),
+                jitter_factory=_always(2.0),
             )
         # Real SplitMix64 harmonic_jitter scaling pushing p_amp -> inf
         with raises(ValueError, match="amplitude must be finite"):
@@ -201,17 +211,13 @@ class TestCwe20TypeAndNumericValidation:
             (HarmonicPartial(1.0, 8e307), HarmonicPartial(2.0, 8e307)),
             env,
         )
-        with (
-            patch.object(SplitMix64, "next_float_signed", return_value=0.8),
-            raises(
-                ValueError, match="effective harmonic amplitude sum overflows"
-            ),
-        ):
+        with raises(ValueError, match="effective harmonic amplitude sum overflows" ):
             InstrumentSignal(
                 100.0,
                 prof2,
                 0.05,
                 variation_profile=VariationProfile(harmonic_jitter=0.5, seed=0),
+                jitter_factory=_always(0.8),
             )
 
     @parametrize(

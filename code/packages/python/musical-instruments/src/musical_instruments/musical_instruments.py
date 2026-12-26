@@ -17,10 +17,11 @@ in compliance with VER15.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sized
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Sized
+from dataclasses import InitVar, dataclass
 from math import floor, isfinite
 from numbers import Integral, Real
+from typing import Protocol
 
 from note_frequency import Note, parse_note
 from oscillator import SampleBuffer, UniformSampler
@@ -198,6 +199,17 @@ class SplitMix64:
         """Return a uniform pseudo-random float in [0.0, 1.0]."""
         val = self.next_u64()
         return val / 18446744073709551615.0
+
+
+class JitterSource(Protocol):
+    """What ``InstrumentSignal`` asks of a random source: draws in [-1, 1]."""
+
+    def next_float_signed(self) -> float: ...
+
+
+# Builds a fresh source from a ``VariationProfile`` seed.  ``SplitMix64`` is
+# itself one, and is the default: the same seed must give the same sound.
+JitterFactory = Callable[[int], JitterSource]
 
 
 # =============================================================================
@@ -520,8 +532,11 @@ class InstrumentSignal:
     amplitude: float = 1.0
     sample_rate_hz: float = DEFAULT_SAMPLE_RATE_HZ
     variation_profile: VariationProfile | None = None
+    # An init-only value: it shapes the effective_* fields and is not stored,
+    # so it takes no part in equality or ``repr``.
+    jitter_factory: InitVar[JitterFactory] = SplitMix64
 
-    def __post_init__(self) -> None:
+    def __post_init__(self, jitter_factory: JitterFactory) -> None:
         fund_hz = _positive_float("fundamental_hz", self.fundamental_hz)
         object.__setattr__(self, "fundamental_hz", fund_hz)
         if not isinstance(self.instrument, InstrumentProfile):
@@ -548,7 +563,7 @@ class InstrumentSignal:
 
         # Deterministic micro-variation via SplitMix64 PRNG
         if var.seed is not None:
-            rng = SplitMix64(var.seed)
+            rng = jitter_factory(var.seed)
 
             # 1. Pitch jitter in cents: f' = f * 2^(cents / 1200)
             pitch_draw = rng.next_float_signed()
