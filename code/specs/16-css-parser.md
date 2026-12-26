@@ -176,6 +176,47 @@ stray `` ` `` or `$`, `#{`) is returned as an error:
 - `try_tokenize_css(source) -> Result<Vec<Token>, LexerError>`
 - `try_create_css_parser(source) -> Result<GrammarParser, LexerError>`
 
+### Error recovery (Rust)
+
+`parse_css_recovering` follows CSS Syntax Level 3, "consume a list of rules"
+and "consume a block's contents": **one construct the parser does not accept
+is dropped alone**, never the stylesheet.
+
+| what is wrong | what is dropped |
+|---|---|
+| a declaration | that declaration, up to and including its `;` |
+| a selector list, or a qualified rule with no block | that rule and its block |
+| an at-rule prelude | that at-rule and its block |
+| a rule nested past the depth limit | that rule |
+| `;` or `}` at the top level | it is part of the next rule's prelude, so that rule |
+
+- **Component values nest.** `{}`, `[]`, `()` and `name(` pair up; a `;` or
+  `}` inside a pair does not end anything, and a closer that matches no open
+  pair is an ordinary token.
+- **End of input closes everything.** An unclosed block, function or bracket,
+  and an at-rule with no `;`, end at end of input and are kept.
+- `<!--` and `-->` between top-level rules are skipped.
+- **Tokenization does not fail.** The recovering lexer
+  (`try_tokenize_css_recovering_with_options`) turns text no token matches
+  into a `DELIM` token, an unterminated string into `BAD_STRING` and a
+  malformed unquoted `url(` into `BAD_URL`. No grammar rule names these, so
+  they drop the construct holding them. The only lexer errors left are the
+  size limits.
+- **The grammar stays the judge.** Recovery only finds where each construct
+  begins and ends. Each selector list, at-rule prelude and declaration is then
+  accepted or refused by the same `css.grammar` rules as the strict parser, at
+  the depth it sits at, and descendant selectors are split the same way.
+- **Agreement.** A stylesheet the strict parser accepts gives the identical
+  tree and drops nothing.
+- **Cost.** Linear in the tokens: brackets are paired once, each construct is
+  cut out once and parsed once, and the walk over nested blocks keeps its own
+  stack instead of recursing.
+
+The tree holds `}`, `)`, `]` tokens that the source did not write only where
+end of input closed something. The result also lists what was dropped (kind,
+line, column, and whether the depth limit was the reason), without quoting the
+source (CWE-209).
+
 ### Resource limits (Rust)
 
 | limit | default | rejected when |
@@ -253,10 +294,11 @@ declarations (`p{;;color:red;;}`). A `;` is still required between two
 declarations: `a{b:c d:e}` is a parse error. The omission is spelled
 `&RBRACE`, a positive lookahead, so `}` still belongs to `block`.
 
-**What is still a parse error.** A parse error rejects the whole stylesheet:
-there is no per-rule recovery yet. Among others these are errors: an unclosed
-block, an unmatched `}`, a `;` at the top level, an empty value (`a{color:}`),
-and parentheses inside a value function (`calc((1px))`).
+**What the strict entry point refuses.** `try_create_css_parser(..).parse()`
+is all-or-nothing: any grammar error rejects the whole stylesheet. Among
+others these are errors: an unclosed block, an unmatched `}`, a `;` at the
+top level, an empty value (`a{color:}`), and a construct this grammar does not
+describe. Untrusted stylesheets use the recovering entry point below.
 
 2. **`!important`**: Parsed as `BANG "important"` — the `BANG` token followed by
    a literal match on the IDENT value `"important"`.
