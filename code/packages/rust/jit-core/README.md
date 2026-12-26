@@ -133,8 +133,9 @@ A VM in `u8_wrap` mode likewise runs nothing compiled
 
 The compiled entry runs only when there is one argument per parameter and each
 is of the declared kind; otherwise the interpreter runs it and the report's
-`entry_fallback` says `EntryArgumentsMismatch`. A function that can run off
-its end is not compiled (`MayFallOffEnd`), nor is one whose `ret`s are not all
+`entry_fallback` says `EntryArgumentsMismatch`. A function where some
+path from the entry can run past the last instruction is not compiled
+(`MayFallOffEnd`; an end that nothing reaches does not count), nor is one whose `ret`s are not all
 provably of the declared return kind (`ReturnKindMismatch`), because compiled
 code converts the result to that kind.
 
