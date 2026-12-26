@@ -79,6 +79,18 @@ impl HostFunction for HeapLimit {
     }
 }
 
+/// `env.__print_str (ptr, len)`: accepts the call and prints nothing.
+struct SilentPrintStr(FuncType);
+
+impl HostFunction for SilentPrintStr {
+    fn func_type(&self) -> &FuncType {
+        &self.0
+    }
+    fn call(&self, _args: &[WasmValue], _memory: Option<&mut LinearMemory>) -> Result<Vec<WasmValue>, TrapError> {
+        Ok(vec![])
+    }
+}
+
 struct ReportHost(Reports);
 
 impl HostInterface for ReportHost {
@@ -92,6 +104,10 @@ impl HostInterface for ReportHost {
                 FuncType { params: vec![], results: vec![] },
                 Rc::clone(&self.0),
             ))),
+            ("env", "__print_str") => Some(Box::new(SilentPrintStr(FuncType {
+                params: vec![ValueType::I32, ValueType::I32],
+                results: vec![],
+            }))),
             _ => None,
         }
     }

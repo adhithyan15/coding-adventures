@@ -168,6 +168,9 @@ use crate::validate::validate_for_wasm;
 /// space.
 const ARRAY_BUMP_GLOBAL: &str = "__array_bump";
 
+/// Bytes before the first element of a byte buffer: its `i64` length header.
+const BYTE_HEADER: i32 = 8;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct WasmStringLiteral {
     offset: u32,
@@ -1321,7 +1324,7 @@ fn has_control_flow(fn_: &IIRFunction) -> bool {
 /// |-------|--------|-----------|---------|
 /// | `write_i64` | `env.__write_i64` | `(i64) -> ()` | `call_builtin "write_i64"` (decimal, no newline) |
 /// | `trap` | `env.__trap` | `(i32) -> ()` | `trap "<kind>"`, and the defined traps of `i64_div_floor` / `i64_mod_floor` |
-/// | `heap_limit` | `env.__heap_limit_exceeded` | `() -> ()` | an `alloc_array` past the heap limit: the `HeapLimitExceeded` ending, not a trap |
+/// | `heap_limit` | `env.__heap_limit_exceeded` | `() -> ()` | an `alloc_array` or `alloc_bytes` past the heap limit: the `HeapLimitExceeded` ending, not a trap |
 ///
 /// `env.__trap` receives the stable `exception_kind::trap_kind_id`. Its call is
 /// always followed by `unreachable`, so the module traps even if a host's
@@ -3939,41 +3942,80 @@ fn emit_instr(
             code.extend(encode_i32_store8());
         }
 
-        // ── alloc_bytes → tape base offset (LANG-MATRIX LM-W Brainfuck) ───────
+        // ── alloc_bytes → bump-allocate a length-prefixed byte buffer ─────────
         //
-        // `alloc_bytes  dest  <-  size`.  The wasm module's linear memory *is*
-        // the Brainfuck tape and it starts at offset 0, so `dest` (the tape
-        // base) is simply the constant address 0.  The `size` operand only
-        // determines how big the memory must be — that is handled module-wide:
-        // `collect_module_features` flags `uses_memory`, and `lower_iir_to_wasm`
-        // emits a fixed 1-page (64 KiB) memory, comfortably larger than the
-        // 30 000-cell default tape.  `dest` is an `i64` register (the widened
-        // BF value model — see `lower_brainfuck_for_aot` Step 5), so we push an
-        // i64 zero; if some caller declared it i32 we push an i32 zero instead.
+        // `alloc_bytes  dest  <-  size`.  A byte buffer (Brainfuck's tape, for
+        // one) is carved off the SAME bump pointer as every array and runtime
+        // string, so no two of them share a byte (#23049; it used to ignore
+        // `size` and hand out address 0 every time):
+        //
+        //   handle → ┌──────────────┬────────┬────────┬───┐
+        //            │ i64 length   │ byte 0 │ byte 1 │ … │
+        //            └──────────────┴────────┴────────┴───┘
+        //             0              8        9
+        //
+        // The handle is the address of the header, as for arrays, and
+        // `load_byte`/`store_byte` skip the 8 header bytes.  The memory is
+        // fresh (the bump pointer never moves back), so the buffer is zeroed.
+        //
+        // The size is checked exactly like an `alloc_array` count with a
+        // 1-byte element (see that arm):
+        //
+        //   size <s 0                  → Trap.Bounds
+        //   size >u i64::MAX - 8       → heap limit (an ending, not a trap)
+        //   memory cannot grow that far → heap limit ($__ensure_capacity)
         "alloc_bytes" => {
             let dest = instr.dest.as_deref().ok_or_else(|| IIRWasmError::InvalidOperand {
                 function: fn_name.to_string(),
                 detail: "alloc_bytes must have a dest".to_string(),
             })?;
             let rd = get_reg(dest)?;
-            if slot_is_i64(rd) {
-                code.extend(encode_i64_const(0));
-            } else {
-                code.extend(encode_i32_const(0));
+            let size_var = match instr.srcs.first() {
+                Some(Operand::Var(v)) => v.as_str(),
+                _ => return Err(IIRWasmError::InvalidOperand {
+                    function: fn_name.to_string(),
+                    detail: "alloc_bytes requires Operand::Var(size) as src[0]".to_string(),
+                }),
+            };
+            let size_slot = get_reg(size_var)?;
+            let bump = *global_map.get(ARRAY_BUMP_GLOBAL).ok_or_else(|| IIRWasmError::UnsupportedOp {
+                function: fn_name.to_string(),
+                op: "alloc_bytes (missing __array_bump global)".to_string(),
+            })?;
+            let ensure_capacity = ensure_capacity_fn_idx.ok_or_else(|| {
+                IIRWasmError::UnsupportedOp {
+                    function: fn_name.to_string(),
+                    op: "alloc_bytes without $__ensure_capacity helper (internal error)"
+                        .to_string(),
+                }
+            })?;
+            // The requested size as an i64, whatever the local's width.
+            let mut count = encode_local_get(size_slot);
+            if !slot_is_i64(size_slot) {
+                count.push(WASM_I64_EXTEND_I32_S);
+            }
+            emit_bump_alloc(
+                code, lang83, BumpBlock { count: &count, elem_size: 1, bump, ensure_capacity },
+                fn_name,
+            )?;
+            // The handle is on the stack; an i32 `dest` takes its low half.
+            if !slot_is_i64(rd) {
+                code.extend(encode_i32_wrap_i64());
             }
             code.extend(encode_local_set(rd));
         }
 
         // ── load_byte → i32.load8_u at base+idx, widened to the cell ─────────
         //
-        // `load_byte  dest  <-  base, idx`.  Reads one tape cell.  `base` (the
-        // tape, = 0) and `idx` are `i64` registers, but a wasm address is i32,
-        // so we wrap each to i32 and add to form the effective address, then
+        // `load_byte  dest  <-  base, idx`.  Reads one tape cell.  `base` (an
+        // `alloc_bytes` handle) and `idx` are `i64` registers, but a wasm
+        // address is i32, so we wrap each to i32, add them and the 8 header
+        // bytes to form the effective address, then
         // `i32.load8_u` (which zero-extends the byte to i32).  The result is
         // widened back to i64 with `i64.extend_i32_u` to match the i64 cell
         // register `dest`.  This is the wasm twin of the LLVM
         // `getelementptr i8 + load i8 + zext` lowering — "byte width only at the
-        // tape boundary."  An out-of-bounds index traps at the wasm layer.
+        // tape boundary."
         "load_byte" => {
             let dest = instr.dest.as_deref().ok_or_else(|| IIRWasmError::InvalidOperand {
                 function: fn_name.to_string(),
@@ -3996,7 +4038,7 @@ fn emit_instr(
             };
             let base_slot = get_reg(base_var)?;
             let idx_slot = get_reg(idx_var)?;
-            // addr = wrap(base) + wrap(idx)
+            // addr = wrap(base) + wrap(idx) + 8
             code.extend(encode_local_get(base_slot));
             if slot_is_i64(base_slot) {
                 code.extend(encode_i32_wrap_i64());
@@ -4005,6 +4047,8 @@ fn emit_instr(
             if slot_is_i64(idx_slot) {
                 code.extend(encode_i32_wrap_i64());
             }
+            code.extend(encode_i32_add());
+            code.extend(encode_i32_const(BYTE_HEADER));
             code.extend(encode_i32_add());
             code.extend(encode_i32_load8_u());
             if slot_is_i64(rd) {
@@ -4016,7 +4060,7 @@ fn emit_instr(
         // ── store_byte → i32.store8 of the low byte at base+idx ──────────────
         //
         // `store_byte  base, idx, val`  (no dest).  Writes one tape cell.  The
-        // effective address is `wrap(base) + wrap(idx)` (i32); the value is
+        // effective address is `wrap(base) + wrap(idx) + 8` (i32); the value is
         // narrowed with `i32.wrap_i64` and `i32.store8` keeps only its low 8
         // bits — which is exactly what enforces Brainfuck's 8-bit cell
         // wrap-around (`255 + 1 == 0`) even though the arithmetic ran at i64
@@ -4058,7 +4102,7 @@ fn emit_instr(
             let base_slot = get_reg(base_var)?;
             let idx_slot = get_reg(idx_var)?;
             let val_slot = get_reg(val_var)?;
-            // addr = wrap(base) + wrap(idx) — pushed first (store8 wants [addr, val]).
+            // addr = wrap(base) + wrap(idx) + 8 — pushed first (store8 wants [addr, val]).
             code.extend(encode_local_get(base_slot));
             if slot_is_i64(base_slot) {
                 code.extend(encode_i32_wrap_i64());
@@ -4067,6 +4111,8 @@ fn emit_instr(
             if slot_is_i64(idx_slot) {
                 code.extend(encode_i32_wrap_i64());
             }
+            code.extend(encode_i32_add());
+            code.extend(encode_i32_const(BYTE_HEADER));
             code.extend(encode_i32_add());
             // value (low byte) — narrowed to i32.
             code.extend(encode_local_get(val_slot));
@@ -4127,47 +4173,13 @@ fn emit_instr(
                         .to_string(),
                 }
             })?;
-            // if count <s 0 { Trap.Bounds }
-            code.extend(encode_local_get(count_slot));
-            code.extend(encode_i64_const(0));
-            code.push(I64_LT_S);
-            code.push(IF);
-            code.push(BLOCK_EMPTY);
-            emit_str_trap(code, lang83, TRAP_BOUNDS, fn_name)?;
-            code.push(END);
-            // if count >u max { heap limit }  — `max * elemsize + 8 <= i64::MAX`.
-            code.extend(encode_local_get(count_slot));
-            code.extend(encode_i64_const((i64::MAX - 8) / i64::from(elem_size)));
-            code.push(I64_GT_U);
-            code.push(IF);
-            code.push(BLOCK_EMPTY);
-            emit_heap_limit(code, lang83, fn_name)?;
-            code.push(END);
-            // size = 8 + count*elemsize, which now cannot wrap.
-            let mut size = encode_local_get(count_slot);
-            size.extend(encode_i64_const(i64::from(elem_size)));
-            size.push(I64_MUL);
-            size.extend(encode_i64_const(8));
-            size.push(I64_ADD);
-            // Grow memory to hold the whole block (header + all elements)
-            // BEFORE the header write; later `array_set` stores land inside
-            // this region. needed_end = bump + size.
-            code.extend(encode_global_get(bump));
-            code.extend_from_slice(&size);
-            code.push(I64_ADD);
-            code.extend(encode_call(ensure_capacity));
-            // mem[wrap(bump) + 0] = count   (i64 length header).
-            code.extend(encode_global_get(bump));
-            code.extend(encode_i32_wrap_i64());
-            code.extend(encode_local_get(count_slot));
-            code.extend(encode_i64_store(0));
-            // Leave the handle (the old bump) on the stack, advance the bump,
-            // and only then assign `dest`: it may be the count's own variable.
-            code.extend(encode_global_get(bump));
-            code.extend(encode_global_get(bump));
-            code.extend_from_slice(&size);
-            code.push(I64_ADD);
-            code.extend(encode_global_set(bump));
+            let count = encode_local_get(count_slot);
+            emit_bump_alloc(
+                code, lang83,
+                BumpBlock { count: &count, elem_size, bump, ensure_capacity },
+                fn_name,
+            )?;
+            // Only now assign `dest`: it may be the count's own variable.
             code.extend(encode_local_set(rd));
         }
 
@@ -4603,6 +4615,82 @@ fn emit_str_trap(
 ) -> Result<(), IIRWasmError> {
     let id = interpreter_ir::exception_kind::trap_kind_id(kind).expect("a registered trap kind");
     emit_lang83_trap(code, lang83, id, fn_name)
+}
+
+/// One block to carve off the bump pointer: an `[i64 count]` header followed by
+/// `count` elements of `elem_size` bytes.
+struct BumpBlock<'a> {
+    /// Instructions that push the element count as an `i64`. They are emitted
+    /// several times, so they must be free of side effects (a `local.get`).
+    count: &'a [u8],
+    elem_size: u32,
+    /// Global index of `__array_bump`.
+    bump: u32,
+    /// Function index of `$__ensure_capacity`.
+    ensure_capacity: u32,
+}
+
+/// Allocate a [`BumpBlock`] and leave its handle (an `i64`) on the stack. The
+/// one place that sizes a block from a run-time count, shared by `alloc_array`
+/// and `alloc_bytes`:
+///
+/// ```text
+///   if count <s 0                        → Trap.Bounds
+///   if count >u (i64::MAX - 8)/elem_size → heap limit
+///   size = 8 + count * elem_size           ; now cannot wrap
+///   $__ensure_capacity(bump + size)        ; heap limit if it cannot grow
+///   mem[bump] = count
+///   push bump ; bump = bump + size
+/// ```
+fn emit_bump_alloc(
+    code: &mut Vec<u8>,
+    lang83: Lang83Imports,
+    block: BumpBlock<'_>,
+    fn_name: &str,
+) -> Result<(), IIRWasmError> {
+    let BumpBlock { count, elem_size, bump, ensure_capacity } = block;
+    // if count <s 0 { Trap.Bounds }
+    code.extend_from_slice(count);
+    code.extend(encode_i64_const(0));
+    code.push(I64_LT_S);
+    code.push(IF);
+    code.push(BLOCK_EMPTY);
+    emit_str_trap(code, lang83, TRAP_BOUNDS, fn_name)?;
+    code.push(END);
+    // if count >u max { heap limit }  — `max * elemsize + 8 <= i64::MAX`.
+    code.extend_from_slice(count);
+    code.extend(encode_i64_const((i64::MAX - 8) / i64::from(elem_size)));
+    code.push(I64_GT_U);
+    code.push(IF);
+    code.push(BLOCK_EMPTY);
+    emit_heap_limit(code, lang83, fn_name)?;
+    code.push(END);
+    // size = 8 + count*elemsize, which now cannot wrap.
+    let mut size = count.to_vec();
+    size.extend(encode_i64_const(i64::from(elem_size)));
+    size.push(I64_MUL);
+    size.extend(encode_i64_const(8));
+    size.push(I64_ADD);
+    // Grow memory to hold the whole block (header + all elements)
+    // BEFORE the header write; later `array_set` stores land inside
+    // this region. needed_end = bump + size, which the helper compares
+    // UNSIGNED (a near-i64::MAX size may pass the sign bit).
+    code.extend(encode_global_get(bump));
+    code.extend_from_slice(&size);
+    code.push(I64_ADD);
+    code.extend(encode_call(ensure_capacity));
+    // mem[wrap(bump) + 0] = count   (i64 length header).
+    code.extend(encode_global_get(bump));
+    code.extend(encode_i32_wrap_i64());
+    code.extend_from_slice(count);
+    code.extend(encode_i64_store(0));
+    // Leave the handle (the old bump) on the stack and advance the bump.
+    code.extend(encode_global_get(bump));
+    code.extend(encode_global_get(bump));
+    code.extend_from_slice(&size);
+    code.push(I64_ADD);
+    code.extend(encode_global_set(bump));
+    Ok(())
 }
 
 /// `call $env.__heap_limit_exceeded; unreachable` — the run ends
@@ -5230,7 +5318,7 @@ fn build_ensure_capacity_helper(heap_limit: Option<u32>) -> FunctionBody {
     c.push(BLOCK_EMPTY);
 
     // What exhaustion does: report the ending if the module imports it (every
-    // module with an `alloc_array` does), and stop either way.
+    // module with an `alloc_array` or `alloc_bytes` does), and stop either way.
     let mut exhausted: Vec<u8> = Vec::new();
     if let Some(fn_idx) = heap_limit {
         exhausted.extend(encode_call(fn_idx));
@@ -5976,8 +6064,16 @@ fn collect_module_features(module: &IIRModule) -> ModuleFeatures {
                 // `alloc_bytes`/`load_byte`/`store_byte` are the lowered AOT/LLVM
                 // form `lower_brainfuck_for_aot` rewrites them into. Either shape
                 // means the module needs a linear memory for the tape.
-                "load_mem" | "store_mem" | "alloc_bytes" | "load_byte" | "store_byte" => {
+                "load_mem" | "store_mem" | "load_byte" | "store_byte" => {
                     uses_memory = true;
+                }
+                // #23049: a byte buffer comes off the same bump pointer as the
+                // arrays, so it needs the same global.
+                "alloc_bytes" => {
+                    uses_memory = true;
+                    if global_names_seen.insert(ARRAY_BUMP_GLOBAL.to_string()) {
+                        global_names.push(ARRAY_BUMP_GLOBAL.to_string());
+                    }
                 }
                 // LANG-FULL E5: array ops live in linear memory too, and they need
                 // a module-level **bump pointer** so successive `alloc_array`s get
@@ -6276,8 +6372,9 @@ pub fn lower_iir_to_wasm(
                     // (So every host that runs a string program provides
                     // `env.__trap`; see the lesson on typed WASM traps.)
                     | "str_index" | "str_slice" | "str_concat"
-                    // #23007: a negative array count traps Trap.Bounds.
-                    | "alloc_array"
+                    // #23007, #23049: a negative array count or byte-buffer
+                    // size traps Trap.Bounds.
+                    | "alloc_array" | "alloc_bytes"
             )
         });
     let mut lang83 = Lang83Imports { str_ceiling: module.str_ceiling(), ..Lang83Imports::default() };
@@ -6291,7 +6388,12 @@ pub fn lower_iir_to_wasm(
     }
     // #23007:  14. env.__heap_limit_exceeded — only for modules that size a
     // block from a run-time count.
-    if module.functions.iter().flat_map(|f| &f.instructions).any(|i| i.op == "alloc_array") {
+    if module
+        .functions
+        .iter()
+        .flat_map(|f| &f.instructions)
+        .any(|i| matches!(i.op.as_str(), "alloc_array" | "alloc_bytes"))
+    {
         lang83.heap_limit = Some(next_import_idx);
         next_import_idx += 1;
     }

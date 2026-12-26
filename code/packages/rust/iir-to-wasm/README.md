@@ -60,9 +60,19 @@ budget ending, not a trap (LANG107 E7a): it has no trap kind id. A module that
 uses `alloc_array` imports both functions, and a host that runs it must provide
 them (see `runtime_with_reports` in `tests/common/mod.rs`).
 
-A module with runtime strings but no `alloc_array` does not import
-`env.__heap_limit_exceeded`; running out of memory there is still a bare
+A module with runtime strings but no `alloc_array` or `alloc_bytes` does not
+import `env.__heap_limit_exceeded`; running out of memory there is still a bare
 `unreachable`.
+
+## Byte buffers
+
+`alloc_bytes size` returns the handle of an `[i64 length][byte 0][byte 1]…`
+block taken from the same bump pointer as arrays and runtime strings, so no two
+of them overlap (#23049). The size is checked like an `alloc_array` count with a
+1-byte element: negative traps `Trap.Bounds`; above `i64::MAX - 8`, or more than
+memory can grow to, ends `HeapLimitExceeded`. A module that uses `alloc_bytes`
+imports `env.__trap` and `env.__heap_limit_exceeded`. The raw `load_mem` /
+`store_mem` ops take absolute addresses and are not allocated or checked here.
 
 ## Features
 
@@ -89,8 +99,8 @@ A module with runtime strings but no `alloc_array` does not import
   plain linear emission for straight-line functions. Branch conditions are
   width-correct: an `i32` guard tests directly / via `i32.eqz`, an `i64` guard
   (a widened Brainfuck cell) via `i64.eqz` (v0.13.0).
-- **Byte-tape memory (v0.13.0 — Brainfuck)**: `alloc_bytes` (tape base in linear
-  memory), `load_byte` (`i32.load8_u` + `i64.extend_i32_u`), `store_byte`
+- **Byte-tape memory (v0.13.0 — Brainfuck)**: `alloc_bytes` (a length-prefixed
+  buffer off the shared bump pointer), `load_byte` (`i32.load8_u` + `i64.extend_i32_u`), `store_byte`
   (`i32.wrap_i64` + `i32.store8`), plus the `env.putchar`/`env.getchar` host
   imports for `.`/`,`. Byte width lives only at the tape boundary; registers in
   between are uniform `i64`. This is the wasm sibling of the LLVM byte-tape
