@@ -410,6 +410,7 @@ func TestCWE178_AnotherSpellingOfAContractPathIsRefused(t *testing.T) {
 		at + "lz77 /lz77.warrant",
 		at + "lz77/LZ77~1.WAR",
 		at + "LZ77~1/x",
+		"code/specs/contra~1/lz77/lz77.warrant",
 		at + "Lz77",
 		at + "LZ77/LZ77.warrant/x",
 	} {
@@ -418,7 +419,7 @@ func TestCWE178_AnotherSpellingOfAContractPathIsRefused(t *testing.T) {
 		refused(t, validate(t, head, repository(t), name), "judge-path-alias", name+" is another spelling")
 	}
 	if got := contractAliases([]string{contractFile, at + "lz77/README.md", at + "lz77/lz77.warrant.bak",
-		at + "lz77-x/lz77.warrant", at + "other/other.warrant", "code/specs/x~y", "a~b"}, contractFile); len(got) != 0 {
+		at + "lz77-x/lz77.warrant", at + "other/other.warrant", "code/x~y", "a~b"}, contractFile); len(got) != 0 {
 		t.Error(got)
 	}
 }

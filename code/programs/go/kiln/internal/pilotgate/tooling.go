@@ -92,8 +92,8 @@ func judgeAliases(files, prefixes []string) []string {
 // contractAliases are the head files that are not the contract as spelled and
 // could be once a file system has read the name: the whole path in another
 // spelling, a file or link standing where the contract or one of its
-// directories is, or a "~" name (a Windows short name) beside the contract or
-// its directory.
+// directories is, or a "~" name (a Windows short name) standing where the
+// contract or any directory from "contracts" down could be.
 func contractAliases(files []string, contract string) []string {
 	parts := strings.Split(contract, "/")
 	var out []string
@@ -106,7 +106,7 @@ func contractAliases(files []string, contract string) []string {
 		for same < len(parts) && same < len(read) && strings.EqualFold(read[same], parts[same]) {
 			same++
 		}
-		short := same >= len(parts)-2 && same < len(parts) && same < len(read) && strings.Contains(read[same], "~")
+		short := same >= len(parts)-3 && same < len(parts) && same < len(read) && strings.Contains(read[same], "~")
 		if same == len(parts) || same == len(read) || short {
 			out = append(out, f)
 		}
