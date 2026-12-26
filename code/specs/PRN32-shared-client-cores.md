@@ -288,7 +288,7 @@ port. Time arrives with each input.
 pub trait Machine {
     type Input; type Effect; type Event;
     fn handle(&mut self, input: Self::Input, now: Ticks, out: &mut Outbox<Self::Effect, Self::Event>);
-    fn lapsed(lapsed: Lapsed<Self::Input>) -> Self::Input;   // Effect: Timed
+    fn lapsed(lapsed: Lapsed<Self::Input>) -> Self::Input;   // Effect: Timed; NotStarted | InDoubt | Abandoned
 }
 pub struct EffectId(pub u64);
 // Outbox::effect(e) -> EffectId      Outbox::event(e)      Outbox::wake_at(ticks)
@@ -433,37 +433,42 @@ Built in `code/packages/rust/`. Where this differs from, or fills in, the text a
   `effect_machine::run_blocking` takes a `Driver` trait (now, perform, wait,
   event), an `Outbox` and a **step budget**, so a stalled clock cannot hang a
   host. `host_ports::effect::run_blocking` runs a machine against the six ports.
+* **A step commits when `handle` returns.** `run_blocking` takes
+  `first: &mut Option<Input>`. Its memory between calls is a phase (idle,
+  performing an id, or handling with the last id issued before and the
+  source of the input), the owed reports (ids only), and the counts
+  `accepted` and `torn`. On entry, without calling anybody: an unwound
+  `perform` becomes `InDoubt`; a torn step counts, its queued effects become
+  `Abandoned`, a torn result becomes `InDoubt` (it goes to a person), a torn
+  report is given again and a torn timer is owed again. Each turn delivers
+  events, picks one input (owed report, then `first`, then timer, expiry,
+  effect or wait), hands it over and commits.
 * **Turns and early timers.** A due wake-up goes ahead of a waiting effect,
-  but never twice in a row: the two take turns, so a machine that asks to be
-  woken "now" cannot starve its own effects. If `wait_until` returns before the
-  instant asked for, the wake-up stays pending and is asked for again, within
-  the step budget.
-* **No automatic retry.** The driver performs each effect at most once. An
-  effect whose outcome is unknown, or during which the host died, is never
-  performed again by the driver; the machine reports it, and only a person
-  decides on a new attempt (I-1).
-* **Properties of `effect-machine`** (each tested with a broken mutant):
-  EM-P1 ids increase and effects are first in, first out; EM-P2 each effect is
-  performed at most once; EM-P3 work is bounded by the step budget; EM-P4 due
-  timers and effects take turns; EM-P5 a wake-up is not forgotten before its
-  instant; EM-P6 `TableMachine` handles every state, event and guard answer by
-  the listed step or by `rejected`; EM-P7 no effect is performed at or after
-  its deadline and each ends in one report.
+  but never twice in a row. A wait that returns early keeps the wake-up.
+* **No automatic retry.** The driver performs each effect at most once and
+  never re-asks an abandoned or doubted one (I-1).
+* **Invariants of `effect-machine`** (each tested with a defect switched on
+  by the test-only feature `mutants`, and by a sweep that makes the Nth, and
+  the Nth and Mth, call into the machine or driver panic): EM-P1 ids increase
+  and effects are first in, first out; EM-P2 performed at most once; EM-P3
+  work bounded by the step budget; EM-P4 due timers and effects take turns;
+  EM-P5 a wake-up is not forgotten before its instant; EM-P6 `TableMachine`
+  handles every state, event and guard answer; EM-P7 every issued id gets one
+  committed report (result, `NotStarted`, `InDoubt`, `Abandoned`); EM-P8 the
+  commit is field writes only; EM-P9 only effects of committed steps are
+  performed; EM-P10 a torn step's effects are `Abandoned`; EM-P11
+  `NotStarted` and `Abandoned` mean never performed, and nothing is performed
+  at or after its deadline; EM-P12 `first` is untouched (`Some`), accepted
+  (`accepted` up by one) or torn (`None`, `torn` up); EM-P13 owed reports and
+  waiting events go before `first`; EM-P14 events leave only after the sink
+  returns; EM-P15 a wake-up is cleared only as its timer is handed to a step.
 * **Deadlines are enforced by the driver.** `Machine::Effect` implements
   `Timed { deadline() -> Ticks }` and `Machine` requires
-  `lapsed(Lapsed<Input>) -> Input` (`TableData` likewise). A queued effect
-  whose deadline is reached is not performed (`NotStarted`); one that comes
-  back at or after it, or during which the host died, is `InDoubt`, carrying
-  any late result as evidence. A shell driver must do the same with
-  `Outbox::take_expired` and its own in-flight effects.
-* **A caught unwind drops nothing owed, but the outbox is memory.** A report,
-  an event and a wake-up stay until handled or delivered (`Driver::event`
-  takes a reference; delivery is at least once). A process crash, abort or
-  power cut loses them: that needs the durable `Began`/`Ended` ledger of I-1,
-  a restored "sending" state mapped to in doubt, and `Outbox::starting_after`.
-  Effects queued by a `handle` that did not return are discarded unperformed,
-  so a redelivered report cannot do work twice; waiting events are delivered
-  before anything new is handled.
+  `lapsed(Lapsed<Input>) -> Input` (`TableData` likewise). A shell driver must
+  give the same guarantees itself: `next_effect` and `take_effects` give none.
+* **The outbox is memory.** A process crash, abort or power cut loses it: that
+  needs the durable `Began`/`Ended` ledger of I-1, a restored "sending" state
+  mapped to in doubt, and `Outbox::starting_after`.
 * **Deadlines.** Every effect is a `PortRequest { call, deadline }`. The
   secret, journal, randomness and fact traits of §5 take no `Wait`, so the
   blocking driver ignores the deadline for them; a shell should honour it.

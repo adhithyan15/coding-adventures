@@ -17,60 +17,70 @@ and the client core are built as machines on top.
 | `Outbox` | `effect(e) -> EffectId`, `event(e)`, `wake_at(t)` |
 | `Driver` | how one host performs effects and waits |
 | `run_blocking` | runs a machine on the calling thread, with a step budget |
+| `Lapsed` | why an effect has no result: `NotStarted`, `InDoubt`, `Abandoned` |
 | `TableMachine` | a compiled control table and its data as a `Machine`; you write `TableData`, no `handle` |
 
 ## What the blocking driver promises
 
+`run_blocking(machine, driver, out, &mut first, max_steps)`. **A step commits
+when `handle` returns.** Each property is tested against a deliberate defect.
+
 | Id | Property |
 |---|---|
 | EM-P1 | effect ids strictly increase; effects leave oldest first |
-| EM-P2 | each effect is performed at most once, whatever fails: the driver never retries |
-| EM-P3 | a call handles at most `max_steps` inputs and never performs an effect whose result it could not hand over |
+| EM-P2 | each effect is performed at most once; the driver never retries |
+| EM-P3 | a call handles at most `max_steps` inputs |
 | EM-P4 | a due timer and a waiting effect take turns, so neither starves |
-| EM-P5 | a wake-up stays pending until the clock reaches it, even if the host's wait returns early |
+| EM-P5 | a wake-up stays pending until the clock reaches it, even if a wait returns early |
 | EM-P6 | `TableMachine` handles every state, event and guard answer: the listed step, or `rejected` |
-| EM-P7 | no effect is performed at or after its deadline, and each ends in one report |
+| EM-P7 | every id issued by a handled or torn step gets exactly one committed report: its result, `NotStarted`, `InDoubt` or `Abandoned` |
+| EM-P8 | a step commits when `handle` returns, and the commit is field writes only |
+| EM-P9 | only effects queued by committed steps are performed, each at most once |
+| EM-P10 | what a torn step queued is `Abandoned`: never performed, and the driver does not ask for it again |
+| EM-P11 | `NotStarted` and `Abandoned` mean `perform` was not called; once it is, only the result or `InDoubt` follows. Nothing is performed at or after its deadline |
+| EM-P12 | after any return or unwind `first` is untouched, accepted or torn, and a handled `first` is never handled again |
+| EM-P13 | owed reports and waiting events go before `first` |
+| EM-P14 | an event leaves only after the sink returns (at least once, in order); `accepted` is written before delivery |
+| EM-P15 | a wake-up is cleared only in the write that hands its timer to a step; a torn timer step owes it again |
+
+**Resending.** Look at `first` after a return or a caught panic:
+
+| `first` | `accepted()` | do |
+|---|---|---|
+| `Some` | unchanged | nothing happened to it: pass it again |
+| `None` | one more | done: never send it again |
+| `None` | unchanged | torn: a person decides |
 
 **In doubt.** If the host cannot say whether an effect happened (an unknown
-outcome, or it died while performing it), nothing here performs it again. The
-machine must report it for a person to resolve; asking for a new effect is that
-person's decision, not an automatic one.
+outcome, a late or lost result), nothing here performs it again. The machine
+reports it; asking for a new effect is a person's decision. A result that was
+being handled when `handle` panicked comes back as `InDoubt`, and so goes to a
+person.
 
 **Deadlines.** Every effect of a `Machine` implements `Timed`; make the
-deadline with `mono_clock`'s `Wait::after` (one extra tick for a nonzero
-duration), so it is never early. It is reached when `now >= deadline`, on the
-driver's clock. Every machine must say what `Lapsed` means to it:
+deadline with `mono_clock`'s `Wait::after`, so it is never early. It is reached
+when `now >= deadline`. Every machine says what `Lapsed` means to it:
 
 | What happened | The machine hears |
 |---|---|
-| the deadline was reached while the effect was queued | `NotStarted`: it was not performed |
+| the deadline was reached while the effect was queued | `NotStarted` |
+| the step that queued it did not return | `Abandoned` |
 | `perform` returned at or after the deadline | `InDoubt` with the late result |
-| something unwound after `perform` began and the host caught it | `InDoubt` with no result, on the next run with the same `Outbox` |
+| an unwind lost the result, and the host caught it | `InDoubt` with no result, on the next run with the same `Outbox` |
 
 The blocking driver cannot interrupt a `perform` that never returns, so
 `Driver::perform` must honour the deadline itself. A clock that stalls expires
-nothing; the step budget ends the run and the queued effects stay in the
-outbox. **This is memory, not a journal.** The last row, and every "stays owed" below,
-holds only for a caught panic with the same `Outbox`. A process crash, abort or
-power cut loses it all. Where that matters, write a durable `Began` before the
-effect and `Ended` after it (PRN32 I-1), map a restored "sending" state to in
-doubt, never back to queued, and restore ids with `Outbox::starting_after`.
+nothing; the step budget ends the run and the work stays in the outbox.
+`next_effect` and `take_effects` take effects by hand and give up every promise
+above (they give nothing while a step is running or torn).
 
-A `handle` that panicked may be asked again with partly updated state; what it
-had queued is discarded unperformed (`Outbox::dropped_effects`), so a redelivered
-report cannot do the work twice. Waiting events are delivered before the next
-input is handled, so a sink that always fails leaves them visible in
-`Outbox::pending_events` without growing.
-
-After a caught panic nothing owed is dropped: a result or lapse the machine had
-not finished handling is reported again, undelivered events are delivered again
-(at least once), and a wake-up stays pending.
-
-A host that takes effects itself (`next_effect`) must call
-`take_expired` and watch the ones in flight; nothing does that for it.
-
-`tests/properties.rs` and `tests/table_totality.rs` check EM-P1 to EM-P7, each
-against a broken mutant; `tests/faults.rs` injects each fault and recovers.
+**Limits.** This is memory, not a journal: a process crash, abort or power cut
+loses the outbox. Where that matters, write a durable `Began` before the effect
+and `Ended` after it (PRN32 I-1), map a restored "sending" state to in doubt,
+never back to queued, and restore ids with `Outbox::starting_after`. Owed
+reports are held as id ranges, so a step torn over and over costs no memory,
+but `owed_reports()` grows by what each torn step queued until the machine can
+handle them.
 
 `mosaic-app-runtime` was considered as a base and not used: it is a UI
 view-model protocol (props, render revisions, colour scheme), needs `std` and
