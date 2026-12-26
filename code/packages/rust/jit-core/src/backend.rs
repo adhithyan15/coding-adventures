@@ -42,7 +42,11 @@
 //! must enforce its own memory-safety invariants.  The `jit-core` crate itself
 //! is safe Rust throughout.
 
+use std::sync::Arc;
+
+use crate::callees::Callees;
 use crate::cir::CIRInstr;
+use vm_core::compiled::Activation;
 use vm_core::dispatch::CompiledContext;
 use vm_core::errors::VMError;
 use vm_core::value::Value;
@@ -139,6 +143,34 @@ pub trait Backend: Send + Sync {
     /// [`Self::compile`] when they have an `IIRFunction` in hand.
     fn compile_function(&self, _ctx: &FunctionContext<'_>, ir: &[CIRInstr]) -> Option<Vec<u8>> {
         self.compile(ir)
+    }
+
+    /// Does this backend's code run as VM frames
+    /// ([`vm_core::compiled`])? If so, `JITCore` compiles with
+    /// [`Self::compile_linked`] from a metered CIR
+    /// ([`crate::specialise::specialise_metered`]) and registers
+    /// [`Self::activate`] with the VM. The default is `false`: the code runs
+    /// to completion through [`Self::run_with_context`].
+    fn resumable(&self) -> bool {
+        false
+    }
+
+    /// Start one call of the code in `binary` with arguments it accepts
+    /// ([`Self::accepts_args`]). Only a [resumable](Self::resumable) backend
+    /// implements this.
+    fn activate(&self, _binary: &Arc<[u8]>, _args: &[Value]) -> Option<Box<dyn Activation>> {
+        None
+    }
+
+    /// [`Self::compile_function`] with what is known about the functions it
+    /// may `call`. The default compiles without that knowledge.
+    fn compile_linked(
+        &self,
+        ctx: &FunctionContext<'_>,
+        ir: &[CIRInstr],
+        _callees: &mut dyn Callees,
+    ) -> Option<Vec<u8>> {
+        self.compile_function(ctx, ir)
     }
 
     /// Take (and clear) the error the most recent [`Self::run`] recorded.

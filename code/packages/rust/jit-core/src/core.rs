@@ -82,9 +82,10 @@ use vm_core::errors::VMError;
 
 use crate::backend::{Backend, FunctionContext};
 use crate::cache::{JITCache, JITCacheEntry};
+use crate::callees::ModuleCallees;
 use crate::errors::{JITError, UnspecializableError};
 use crate::optimizer::CIROptimizer;
-use crate::specialise::specialise;
+use crate::specialise::{specialise, specialise_metered};
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -219,7 +220,7 @@ impl JITCore {
         for name in fully_typed_names {
             if let Some(fn_) = module.get_function(&name) {
                 let fn_ = fn_.clone();
-                self.compile_fn(vm, &fn_);
+                self.compile_fn(vm, module, &fn_);
             }
         }
 
@@ -256,7 +257,7 @@ impl JITCore {
             Some(f) => f.clone(),
             None => return Ok(false),
         };
-        Ok(self.compile_fn(vm, &fn_))
+        Ok(self.compile_fn(vm, module, &fn_))
     }
 
     /// Execute `fn_name` using the compiled binary or the interpreter.
@@ -270,10 +271,13 @@ impl JITCore {
         fn_name: &str,
         args: &[Value],
     ) -> Result<Option<Value>, VMError> {
-        // Arguments the compiled code cannot carry go to the interpreter.
+        // Code that runs as VM frames needs no path of its own: `vm.execute`
+        // below runs it, or interprets a call whose arguments it declines.
+        // Arguments other compiled code cannot carry go to the interpreter.
         let compiled = self
             .cache
             .get(fn_name)
+            .filter(|_| !self.backend.resumable())
             .filter(|entry| self.backend.accepts_args(&entry.binary, args));
         if let Some(entry) = compiled {
             let binary = entry.binary.clone();
@@ -414,7 +418,7 @@ impl JITCore {
             .collect();
 
         for fn_ in to_compile {
-            self.compile_fn(vm, &fn_);
+            self.compile_fn(vm, module, &fn_);
         }
     }
 
@@ -426,7 +430,7 @@ impl JITCore {
     ///    instructions bypass the interpreter.
     ///
     /// Returns `true` on success, `false` on any failure.
-    fn compile_fn(&mut self, vm: &mut VMCore, fn_: &IIRFunction) -> bool {
+    fn compile_fn(&mut self, vm: &mut VMCore, module: &IIRModule, fn_: &IIRFunction) -> bool {
         let t0 = Instant::now();
 
         // LANG83 PR5b (security review L2): a raw-byte literal is a string
@@ -446,12 +450,22 @@ impl JITCore {
         // LANG83 A3: a malformed host byte op, or a write of a string
         // literal (`Trap.Type`, which CIR would read as a register name),
         // stays on the interpreter tier.
-        if fn_.instructions.iter().any(|i| !host_op_is_compilable(i)) {
+        if fn_
+            .instructions
+            .iter()
+            .any(|i| !host_op_is_compilable(i) || !call_is_compilable(i))
+        {
             return false;
         }
 
-        // Specialise: IIRFunction → Vec<CIRInstr>.
-        let raw_cir = specialise(fn_, self.min_observations);
+        // Specialise: IIRFunction → Vec<CIRInstr>. Code that runs as VM
+        // frames also gets the interpreter's instruction accounting.
+        let resumable = self.backend.resumable();
+        let raw_cir = if resumable {
+            specialise_metered(fn_, self.min_observations)
+        } else {
+            specialise(fn_, self.min_observations)
+        };
 
         // Optimise: constant folding + DCE.
         let opt_cir = self.optimizer.run(raw_cir);
@@ -471,7 +485,8 @@ impl JITCore {
             params: &fn_.params,
             return_type: &fn_.return_type,
         };
-        let binary = match self.backend.compile_function(&ctx, &opt_cir) {
+        let mut callees = ModuleCallees::new(module);
+        let binary = match self.backend.compile_linked(&ctx, &opt_cir, &mut callees) {
             Some(b) => b,
             None => return false,
         };
@@ -507,6 +522,20 @@ impl JITCore {
         // the run's placeholder `Value::Null` here instead is the fail-open
         // bug the LANG83 PR1b security review found.)
         let backend = Arc::clone(&self.backend);
+        if resumable {
+            // Each call is a VM frame; one whose arguments the code cannot
+            // carry is interpreted in that frame.
+            let binary: Arc<[u8]> = binary.into();
+            vm.register_compiled_function(&fn_.name, move |args| {
+                if !backend.accepts_args(&binary, args) {
+                    return None;
+                }
+                let activation = backend.activate(&binary, args);
+                exec_arc.fetch_add(u64::from(activation.is_some()), Ordering::Relaxed);
+                activation
+            });
+            return true;
+        }
         vm.register_compiled_handler(&fn_.name, move |ctx, args| {
             // Arguments the code cannot carry are not an error: the VM
             // interprets this one call (nothing has run yet).
@@ -520,6 +549,16 @@ impl JITCore {
 
         true
     }
+}
+
+/// `false` for a `call` the compiled tier must not take: its callee must be a
+/// name and its arguments registers or scalar literals (CIR would read a
+/// string literal as a register name).
+fn call_is_compilable(instr: &interpreter_ir::IIRInstr) -> bool {
+    use interpreter_ir::Operand;
+    instr.op != "call"
+        || matches!(instr.srcs.split_first(), Some((Operand::Var(_), args))
+            if args.iter().all(|a| !matches!(a, Operand::Str(_) | Operand::Bytes(_))))
 }
 
 /// `false` for a host byte instruction the compiled tier must not take: one

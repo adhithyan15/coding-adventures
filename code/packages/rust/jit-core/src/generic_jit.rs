@@ -97,6 +97,11 @@
 //!   `and_*` → `AND_I64`. The streams and globals are vm-core's, borrowed for
 //!   each call through [`Backend::run_with_context`], never the process's
 //!   stdin or stdout.
+//! - **Calls**: `call` → `CALL`. The code does not call anything itself: it
+//!   yields to the VM, which makes the call as the interpreter would, to
+//!   compiled or interpreted code, and resumes it with the result
+//!   (`vm_core::compiled`). A result's kind is worked out from the callee
+//!   ([`crate::callees`]).
 //! - **Optional linear memory**: `load_mem`, `store_mem` (when the
 //!   GenericCirJit was constructed with a non-zero tape size).
 //!
@@ -112,13 +117,16 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
+use vm_core::compiled::{Activation, CompiledStep};
 use vm_core::dispatch::CompiledContext;
 use vm_core::errors::VMError;
 use vm_core::host::HostError;
 use vm_core::value::Value;
 
 use crate::backend::{Backend, FunctionContext};
+use crate::callees::{Callees, KIND_BOOL, KIND_INT, KIND_OTHER};
 use crate::cir::{CIRInstr, CIROperand};
+use crate::specialise::VM_STEP;
 
 // ---------------------------------------------------------------------------
 // Bytecode opcode tags
@@ -247,6 +255,22 @@ pub(crate) mod opcode {
     /// `EXP10_F64 <dst> <a>` — LANG83 PR7b `f64_exp10`: the exponent of that
     /// significand's leading digit (0 unless class 1).
     pub const EXP10_F64: u8 = 0x5F;
+    /// `CALL <dst> <kind> <n> (<reg> <kind>)×n <callee> <dest>` — call
+    /// another function through the VM, compiled or not (the activation
+    /// yields; see `vm_core::compiled`). `dst` is the register for the result
+    /// (255 = none) and its kind says what it may take: `Int`, `Bool`, or
+    /// either (`ARG_EITHER`). Argument kinds are `ARG_INT` / `ARG_BOOL`.
+    /// `callee` and `dest` are `u16 le` length-prefixed names; `dest` is the
+    /// IIR destination, empty if none, whose register the VM reserves.
+    pub const CALL: u8 = 0x90;
+    /// `NAME <len:u16 le> <name>` — one IIR register name, numbered from 0 in
+    /// order. Emitted in the prologue for `STEP_DEF`.
+    pub const NAME: u8 = 0x91;
+    /// `STEP` — one IIR instruction has run (`CompiledContext::step`).
+    pub const STEP: u8 = 0x92;
+    /// `STEP_DEF <name:u16 le>` — `STEP` for an instruction with a `dest`,
+    /// which the interpreter gives a register the first time.
+    pub const STEP_DEF: u8 = 0x93;
     pub const RET_I64:      u8 = 0x60;
     pub const RET_VOID:     u8 = 0x61;
     pub const RET_BOOL:     u8 = 0x62;
@@ -584,30 +608,32 @@ impl Backend for GenericCirJit {
         // Callers that have an `IIRFunction` in hand should use
         // `compile_function` below so a function's parameters are bound.
         let snapshot = self.snapshot_builtins();
-        compile_to_bytecode(ir, &snapshot, self.tape_size > 0, &[])
+        compile_to_bytecode(ir, &snapshot, self.tape_size > 0, &[], None)
     }
 
     fn compile_function(&self, ctx: &FunctionContext<'_>, ir: &[CIRInstr]) -> Option<Vec<u8>> {
-        // #18470: a register holds an `i64` (or a float's bits); it cannot
-        // say whether that word was an integer, `#f`, nil or a symbol. A
-        // function whose signature admits such values — a parameter or
-        // result declared `any`, `str`, … — would drop the kind at the
-        // boundary, so it stays on the interpreter tier
-        // (`register_param_type`).
-        if !ctx.params.iter().all(|(_, ty)| register_param_type(ty))
-            || !register_return_type(ctx.return_type)
-        {
-            return None;
-        }
-        // Same as `compile`, but the function's parameters are pre-bound to
-        // registers `0..params.len()` in declaration order.  At `run` time
-        // the incoming call arguments are seeded into exactly those
-        // registers (see `run`), so a compiled function with parameters —
-        // e.g. Nib's `double(x) -> x + x` — reads its arguments correctly.
-        // This is what makes the JIT *generic*: any frontend whose functions
-        // take arguments compiles and runs here with no per-language code.
-        let snapshot = self.snapshot_builtins();
-        compile_to_bytecode(ir, &snapshot, self.tape_size > 0, ctx.params)
+        // Without knowledge of its callees a function with a `call` is
+        // refused.
+        self.compile_with(ctx, ir, None)
+    }
+
+    fn compile_linked(
+        &self,
+        ctx: &FunctionContext<'_>,
+        ir: &[CIRInstr],
+        callees: &mut dyn Callees,
+    ) -> Option<Vec<u8>> {
+        self.compile_with(ctx, ir, Some(callees))
+    }
+
+    fn resumable(&self) -> bool {
+        true
+    }
+
+    fn activate(&self, binary: &Arc<[u8]>, args: &[Value]) -> Option<Box<dyn Activation>> {
+        let jit = self.share();
+        let registers = jit.load(binary);
+        Some(Box::new(CirActivation { jit, binary: Arc::clone(binary), args: args.to_vec(), registers }))
     }
 
     /// Every declared parameter must be given a value of exactly the kind its
@@ -633,10 +659,11 @@ impl Backend for GenericCirJit {
     }
 
     /// Run with no VM behind the code: no host capability is granted, so a
-    /// host byte op records `host: Denied`, and there are no globals.
+    /// host byte op records `host: Denied`, there are no globals, and a
+    /// `call` fails.
     fn run(&self, binary: &[u8], args: &[Value]) -> Value {
         let mut fault = None;
-        let result = self.execute_bytecode(binary, args, None, &mut fault);
+        let result = self.run_once(binary, args, None, &mut fault);
         if let Some(fault) = fault {
             self.set_error(fault.to_string());
         }
@@ -650,7 +677,7 @@ impl Backend for GenericCirJit {
         ctx: &mut CompiledContext<'_>,
     ) -> Result<Value, VMError> {
         let mut fault = None;
-        let result = self.execute_bytecode(binary, args, Some(ctx), &mut fault);
+        let result = self.run_once(binary, args, Some(ctx), &mut fault);
         // A host failure stays typed (`ReadFailed` / `WriteFailed` /
         // `Denied` with its reason); it never passes through the text slot.
         match fault.or_else(|| self.take_error()) {
@@ -660,22 +687,168 @@ impl Backend for GenericCirJit {
     }
 }
 
+/// One call of compiled code as a VM frame.
+struct CirActivation {
+    jit: GenericCirJit,
+    binary: Arc<[u8]>,
+    args: Vec<Value>,
+    /// `None` when the blob could not be loaded; the error slot says why.
+    registers: Option<Registers>,
+}
+
+impl std::fmt::Debug for CirActivation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CirActivation")
+            .field("pc", &self.registers.as_ref().map(|r| r.pc))
+            .finish_non_exhaustive()
+    }
+}
+
+impl Activation for CirActivation {
+    fn resume(
+        &mut self,
+        cx: &mut CompiledContext<'_>,
+        returned: Option<Value>,
+    ) -> Result<CompiledStep, VMError> {
+        let mut fault = None;
+        let exit = match self.registers.as_mut() {
+            Some(registers) => match registers.receive(returned) {
+                Ok(()) => self.jit.execute_bytecode(
+                    &self.binary,
+                    &self.args,
+                    registers,
+                    Some(cx),
+                    &mut fault,
+                ),
+                Err(e) => return Err(e),
+            },
+            None => Exit::Failed,
+        };
+        if let Some(err) = fault.or_else(|| self.jit.take_error()) {
+            return Err(err);
+        }
+        Ok(match exit {
+            Exit::Call { callee, args, dest } => CompiledStep::Call { callee, args, dest },
+            Exit::Return(value) => CompiledStep::Return(value),
+            Exit::ReturnVoid => CompiledStep::ReturnVoid,
+            Exit::FellOff => CompiledStep::FellOff,
+            Exit::Failed => {
+                return Err(VMError::Custom("generic-cir-jit: run failed with no reason".into()))
+            }
+        })
+    }
+}
+
+/// How a stretch of bytecode ended.
+enum Exit {
+    Call { callee: String, args: Vec<Value>, dest: Option<String> },
+    Return(Value),
+    ReturnVoid,
+    FellOff,
+    /// The error slot, or `fault`, says why.
+    Failed,
+}
+
+/// The state of one call, kept across the calls it makes.
+struct Registers {
+    /// Where to continue, relative to the code's start.
+    pc: usize,
+    code_start: usize,
+    regs: [i64; 256],
+    tape: Vec<u8>,
+    builtins: Vec<BuiltinFn>,
+    /// `NAME`d IIR registers, and whether the VM has reserved each.
+    names: Vec<(String, bool)>,
+    /// Where the pending call's result goes: register and kind.
+    pending: Option<(u8, u8)>,
+}
+
+impl Registers {
+    /// Store a callee's result. The kind was proved from the callee when the
+    /// caller was compiled ([`crate::callees`]); a value of another kind
+    /// (the module was changed since) is refused, never converted.
+    fn receive(&mut self, returned: Option<Value>) -> Result<(), VMError> {
+        let (Some((dst, kind)), Some(value)) = (self.pending.take(), returned) else {
+            return Ok(());
+        };
+        self.regs[usize::from(dst)] = match (kind, &value) {
+            (ARG_INT | ARG_EITHER, Value::Int(n)) => *n,
+            (ARG_BOOL | ARG_EITHER, Value::Bool(b)) => i64::from(*b),
+            _ => return Err(kind_mismatch("call result".into(), kind, &value)),
+        };
+        Ok(())
+    }
+}
+
 impl GenericCirJit {
-    /// The bytecode interpreter behind [`Backend::run`]. `ctx` is what the VM
-    /// lends this call; `fault` receives a typed host failure, which also
-    /// stops the run.
-    fn execute_bytecode(
+    /// Another handle on this backend's shared state, for one activation.
+    fn share(&self) -> GenericCirJit {
+        GenericCirJit {
+            builtins: Arc::clone(&self.builtins),
+            tape_size: self.tape_size,
+            steps: Arc::clone(&self.steps),
+            error: Arc::clone(&self.error),
+            max_steps: self.max_steps,
+        }
+    }
+
+    fn compile_with(
+        &self,
+        ctx: &FunctionContext<'_>,
+        ir: &[CIRInstr],
+        callees: Option<&mut dyn Callees>,
+    ) -> Option<Vec<u8>> {
+        // #18470: a register holds an `i64` (or a float's bits); it cannot
+        // say whether that word was an integer, `#f`, nil or a symbol. A
+        // function whose signature admits such values — a parameter or
+        // result declared `any`, `str`, … — would drop the kind at the
+        // boundary, so it stays on the interpreter tier
+        // (`register_param_type`).
+        if !ctx.params.iter().all(|(_, ty)| register_param_type(ty))
+            || !register_return_type(ctx.return_type)
+        {
+            return None;
+        }
+        // Same as `compile`, but the function's parameters are pre-bound to
+        // registers `0..params.len()` in declaration order.  At `run` time
+        // the incoming call arguments are seeded into exactly those
+        // registers (see `run`), so a compiled function with parameters —
+        // e.g. Nib's `double(x) -> x + x` — reads its arguments correctly.
+        // This is what makes the JIT *generic*: any frontend whose functions
+        // take arguments compiles and runs here with no per-language code.
+        let snapshot = self.snapshot_builtins();
+        compile_to_bytecode(ir, &snapshot, self.tape_size > 0, ctx.params, callees)
+    }
+}
+
+impl GenericCirJit {
+    /// Run code to its end outside a VM frame.
+    fn run_once(
         &self,
         binary: &[u8],
         args: &[Value],
-        mut ctx: Option<&mut CompiledContext<'_>>,
+        ctx: Option<&mut CompiledContext<'_>>,
         fault: &mut Option<VMError>,
     ) -> Value {
+        let Some(mut registers) = self.load(binary) else { return Value::Null };
+        match self.execute_bytecode(binary, args, &mut registers, ctx, fault) {
+            Exit::Return(value) => value,
+            Exit::Call { .. } => {
+                self.set_error("GenericCirJit: a call needs a VM frame");
+                Value::Null
+            }
+            Exit::ReturnVoid | Exit::FellOff | Exit::Failed => Value::Null,
+        }
+    }
+
+    /// Fresh state for one call of `binary`, or `None` (with the error slot
+    /// set) if its builtin table is malformed.
+    fn load(&self, binary: &[u8]) -> Option<Registers> {
         // Decode the builtin name table.
         let mut pc = 0usize;
         if binary.len() < 2 {
             self.set_error("malformed bytecode: missing builtin table header");
-            return Value::Null;
+            return None;
         }
         let n_builtins = u16::from_le_bytes([binary[0], binary[1]]) as usize;
         pc += 2;
@@ -690,19 +863,19 @@ impl GenericCirJit {
             for _ in 0..n_builtins {
                 if pc + 2 > binary.len() {
                     self.set_error("malformed bytecode: truncated name header");
-                    return Value::Null;
+                    return None;
                 }
                 let name_len = u16::from_le_bytes([binary[pc], binary[pc + 1]]) as usize;
                 pc += 2;
                 if pc + name_len > binary.len() {
                     self.set_error("malformed bytecode: truncated name bytes");
-                    return Value::Null;
+                    return None;
                 }
                 let name = match std::str::from_utf8(&binary[pc..pc + name_len]) {
                     Ok(s) => s.to_string(),
                     Err(_) => {
                         self.set_error("malformed bytecode: non-UTF-8 builtin name");
-                        return Value::Null;
+                        return None;
                     }
                 };
                 pc += name_len;
@@ -712,17 +885,39 @@ impl GenericCirJit {
                         self.set_error(format!(
                             "GenericCirJit: builtin {name:?} not registered"
                         ));
-                        return Value::Null;
+                        return None;
                     }
                 }
             }
         }
 
-        let code_start = pc;
-        let code = &binary[code_start..];
+        Some(Registers {
+            pc: 0,
+            code_start: pc,
+            regs: [0; 256],
+            tape: vec![0; self.tape_size],
+            builtins: builtin_table,
+            names: Vec::new(),
+            pending: None,
+        })
+    }
 
-        // Per-call state.
-        let mut regs: [i64; 256] = [0i64; 256];
+    /// The bytecode interpreter: continue `registers` until the code calls,
+    /// returns or fails. `ctx` is what the VM lends this call; `fault`
+    /// receives a typed failure, which also stops the run.
+    fn execute_bytecode(
+        &self,
+        binary: &[u8],
+        args: &[Value],
+        registers: &mut Registers,
+        mut ctx: Option<&mut CompiledContext<'_>>,
+        fault: &mut Option<VMError>,
+    ) -> Exit {
+        let code = binary.get(registers.code_start..).unwrap_or_default();
+        let Registers { pc: resume_at, regs, tape, builtins: builtin_table, names, pending, .. } =
+            registers;
+
+
 
         // The parameter registers are seeded by the prologue: one
         // `PARAM_I64` or `PARAM_F64` per declared parameter, in declaration
@@ -746,13 +941,7 @@ impl GenericCirJit {
         // The last row is the backstop for a direct `run`. `JITCore` asks
         // `accepts_args` first and interprets such a call.
 
-        let mut tape: Vec<u8> = if self.tape_size > 0 {
-            vec![0u8; self.tape_size]
-        } else {
-            Vec::new()
-        };
-
-        let mut pc = 0usize; // pc into `code`, not `binary`
+        let mut pc = *resume_at; // pc into `code`, not `binary`
 
         while pc < code.len() {
             let op = code[pc];
@@ -762,7 +951,7 @@ impl GenericCirJit {
                 opcode::CONST_I64 => {
                     if pc + 9 > code.len() {
                         self.set_error("malformed bytecode: truncated CONST_I64");
-                        return Value::Null;
+                        return Exit::Failed;
                     }
                     let reg = code[pc] as usize;
                     let val = i64::from_le_bytes([
@@ -775,7 +964,7 @@ impl GenericCirJit {
                 opcode::MOV => {
                     if pc + 2 > code.len() {
                         self.set_error("malformed bytecode: truncated MOV");
-                        return Value::Null;
+                        return Exit::Failed;
                     }
                     regs[code[pc] as usize] = regs[code[pc + 1] as usize];
                     pc += 2;
@@ -784,7 +973,7 @@ impl GenericCirJit {
                 | opcode::MUL_I64 | opcode::DIV_I64 => {
                     if pc + 3 > code.len() {
                         self.set_error("malformed bytecode: truncated arith");
-                        return Value::Null;
+                        return Exit::Failed;
                     }
                     let dst = code[pc] as usize;
                     let a = regs[code[pc + 1] as usize];
@@ -797,7 +986,7 @@ impl GenericCirJit {
                         opcode::DIV_I64 => {
                             if b == 0 {
                                 self.set_error(DIV_BY_ZERO_MESSAGE);
-                                return Value::Null;
+                                return Exit::Failed;
                             }
                             a.wrapping_div(b)
                         }
@@ -808,7 +997,7 @@ impl GenericCirJit {
                 opcode::AND_I64 => {
                     if pc + 3 > code.len() {
                         self.set_error("malformed bytecode: truncated AND_I64");
-                        return Value::Null;
+                        return Exit::Failed;
                     }
                     regs[code[pc] as usize] =
                         regs[code[pc + 1] as usize] & regs[code[pc + 2] as usize];
@@ -822,7 +1011,7 @@ impl GenericCirJit {
                 opcode::HOST_READ => {
                     if pc + 9 > code.len() {
                         self.set_error("malformed bytecode: truncated HOST_READ");
-                        return Value::Null;
+                        return Exit::Failed;
                     }
                     let dst = code[pc] as usize;
                     let mut end = [0u8; 8];
@@ -836,14 +1025,14 @@ impl GenericCirJit {
                         Ok(byte) => regs[dst] = byte.map_or(i64::from_le_bytes(end), i64::from),
                         Err(e) => {
                             *fault = Some(VMError::Host(e));
-                            return Value::Null;
+                            return Exit::Failed;
                         }
                     }
                 }
                 opcode::HOST_WRITE => {
                     if pc + 1 > code.len() {
                         self.set_error("malformed bytecode: truncated HOST_WRITE");
-                        return Value::Null;
+                        return Exit::Failed;
                     }
                     let value = regs[code[pc] as usize];
                     pc += 1;
@@ -851,7 +1040,7 @@ impl GenericCirJit {
                     // vm-core.
                     let Ok(byte) = u8::try_from(value) else {
                         self.set_error(trap_message(interpreter_ir::exception_kind::TRAP_OVERFLOW));
-                        return Value::Null;
+                        return Exit::Failed;
                     };
                     let written = match ctx.as_deref_mut() {
                         Some(ctx) => ctx.host.write_byte(byte),
@@ -859,13 +1048,13 @@ impl GenericCirJit {
                     };
                     if let Err(e) = written {
                         *fault = Some(VMError::Host(e));
-                        return Value::Null;
+                        return Exit::Failed;
                     }
                 }
                 opcode::GLOBAL_LOAD | opcode::GLOBAL_STORE => {
                     if pc + 4 > code.len() {
                         self.set_error("malformed bytecode: truncated global op");
-                        return Value::Null;
+                        return Exit::Failed;
                     }
                     let reg = code[pc] as usize;
                     let kind = code[pc + 1];
@@ -874,12 +1063,12 @@ impl GenericCirJit {
                     let name = code.get(pc..pc + len).and_then(|b| std::str::from_utf8(b).ok());
                     let Some(name) = name else {
                         self.set_error("malformed bytecode: bad global name");
-                        return Value::Null;
+                        return Exit::Failed;
                     };
                     pc += len;
                     let Some(ctx) = ctx.as_deref_mut() else {
                         self.set_error("GenericCirJit: no globals outside a VM run");
-                        return Value::Null;
+                        return Exit::Failed;
                     };
                     if op == opcode::GLOBAL_STORE {
                         let value = if kind == ARG_BOOL {
@@ -894,14 +1083,14 @@ impl GenericCirJit {
                         let value = ctx.globals.get(name).cloned().unwrap_or(Value::Int(0));
                         if kind != ARG_EITHER {
                             self.set_error(format!("malformed bytecode: GLOBAL_LOAD kind {kind}"));
-                            return Value::Null;
+                            return Exit::Failed;
                         }
                         regs[reg] = match value {
                             Value::Int(n) => n,
                             Value::Bool(b) => i64::from(b),
                             other => {
                                 *fault = Some(kind_mismatch(format!("global {name:?}"), kind, &other));
-                                return Value::Null;
+                                return Exit::Failed;
                             }
                         };
                     }
@@ -909,7 +1098,7 @@ impl GenericCirJit {
                 opcode::DIV_FLOOR_I64 | opcode::MOD_FLOOR_I64 => {
                     if pc + 3 > code.len() {
                         self.set_error("malformed bytecode: truncated floor div/mod");
-                        return Value::Null;
+                        return Exit::Failed;
                     }
                     let dst = code[pc] as usize;
                     let a = regs[code[pc + 1] as usize];
@@ -919,14 +1108,14 @@ impl GenericCirJit {
                         Ok(r) => regs[dst] = r,
                         Err(kind) => {
                             self.set_error(trap_message(kind));
-                            return Value::Null;
+                            return Exit::Failed;
                         }
                     }
                 }
                 opcode::TRAP => {
                     if pc + 4 > code.len() {
                         self.set_error("malformed bytecode: truncated TRAP");
-                        return Value::Null;
+                        return Exit::Failed;
                     }
                     let id = u32::from_le_bytes([code[pc], code[pc + 1], code[pc + 2], code[pc + 3]]);
                     // Output builtins write through the embedder's sink as they
@@ -936,7 +1125,7 @@ impl GenericCirJit {
                         Some(kind) => self.set_error(trap_message(kind)),
                         None => self.set_error(format!("malformed bytecode: unknown trap kind id {id}")),
                     }
-                    return Value::Null;
+                    return Exit::Failed;
                 }
                 // LANG83 PR4: overflow-checked arithmetic. `checked_*` is
                 // `None` exactly when the mathematically exact result is
@@ -946,7 +1135,7 @@ impl GenericCirJit {
                 opcode::ADD_OVF_I64 | opcode::SUB_OVF_I64 | opcode::MUL_OVF_I64 => {
                     if pc + 3 > code.len() {
                         self.set_error("malformed bytecode: truncated checked arithmetic");
-                        return Value::Null;
+                        return Exit::Failed;
                     }
                     let dst = code[pc] as usize;
                     let a = regs[code[pc + 1] as usize];
@@ -961,14 +1150,14 @@ impl GenericCirJit {
                         Some(v) => regs[dst] = v,
                         None => {
                             self.set_error(trap_message(interpreter_ir::exception_kind::TRAP_OVERFLOW));
-                            return Value::Null;
+                            return Exit::Failed;
                         }
                     }
                 }
                 opcode::NEG_OVF_I64 => {
                     if pc + 2 > code.len() {
                         self.set_error("malformed bytecode: truncated NEG_OVF_I64");
-                        return Value::Null;
+                        return Exit::Failed;
                     }
                     let dst = code[pc] as usize;
                     let a = regs[code[pc + 1] as usize];
@@ -977,7 +1166,7 @@ impl GenericCirJit {
                         Some(v) => regs[dst] = v,
                         None => {
                             self.set_error(trap_message(interpreter_ir::exception_kind::TRAP_OVERFLOW));
-                            return Value::Null;
+                            return Exit::Failed;
                         }
                     }
                 }
@@ -990,7 +1179,7 @@ impl GenericCirJit {
                 opcode::ADD_F64 | opcode::SUB_F64 | opcode::MUL_F64 | opcode::DIV_F64 => {
                     if pc + 3 > code.len() {
                         self.set_error("malformed bytecode: truncated f64 binop");
-                        return Value::Null;
+                        return Exit::Failed;
                     }
                     let a = f64::from_bits(regs[code[pc + 1] as usize] as u64);
                     let b = f64::from_bits(regs[code[pc + 2] as usize] as u64);
@@ -1006,7 +1195,7 @@ impl GenericCirJit {
                 opcode::NEG_F64 => {
                     if pc + 2 > code.len() {
                         self.set_error("malformed bytecode: truncated NEG_F64");
-                        return Value::Null;
+                        return Exit::Failed;
                     }
                     regs[code[pc] as usize] = regs[code[pc + 1] as usize] ^ i64::MIN;
                     pc += 2;
@@ -1014,7 +1203,7 @@ impl GenericCirJit {
                 opcode::I64_TO_F64 => {
                     if pc + 2 > code.len() {
                         self.set_error("malformed bytecode: truncated I64_TO_F64");
-                        return Value::Null;
+                        return Exit::Failed;
                     }
                     regs[code[pc] as usize] = (regs[code[pc + 1] as usize] as f64).to_bits() as i64;
                     pc += 2;
@@ -1022,7 +1211,7 @@ impl GenericCirJit {
                 opcode::F64_TO_I64_TRUNC | opcode::F64_TO_I64_FLOOR => {
                     if pc + 2 > code.len() {
                         self.set_error("malformed bytecode: truncated F64_TO_I64");
-                        return Value::Null;
+                        return Exit::Failed;
                     }
                     let x = f64::from_bits(regs[code[pc + 1] as usize] as u64);
                     let t = if op == opcode::F64_TO_I64_TRUNC { x.trunc() } else { x.floor() };
@@ -1034,11 +1223,11 @@ impl GenericCirJit {
                         Ok(n) => regs[code[pc] as usize] = n,
                         Err(VMError::Trap { kind }) => {
                             self.set_error(trap_message(&kind));
-                            return Value::Null;
+                            return Exit::Failed;
                         }
                         Err(other) => {
                             self.set_error(format!("{other}"));
-                            return Value::Null;
+                            return Exit::Failed;
                         }
                     }
                     pc += 2;
@@ -1046,7 +1235,7 @@ impl GenericCirJit {
                 opcode::SIGNBIT_F64 => {
                     if pc + 2 > code.len() {
                         self.set_error("malformed bytecode: truncated SIGNBIT_F64");
-                        return Value::Null;
+                        return Exit::Failed;
                     }
                     regs[code[pc] as usize] = ((regs[code[pc + 1] as usize] as u64) >> 63) as i64;
                     pc += 2;
@@ -1058,7 +1247,7 @@ impl GenericCirJit {
                 opcode::CLASS_F64 | opcode::DIGITS_F64 | opcode::EXP10_F64 => {
                     if pc + 2 > code.len() {
                         self.set_error("malformed bytecode: truncated f64 digit query");
-                        return Value::Null;
+                        return Exit::Failed;
                     }
                     let x = f64::from_bits(regs[code[pc + 1] as usize] as u64);
                     regs[code[pc] as usize] = match op {
@@ -1071,7 +1260,7 @@ impl GenericCirJit {
                 opcode::NEG_I64 => {
                     if pc + 2 > code.len() {
                         self.set_error("malformed bytecode: truncated NEG_I64");
-                        return Value::Null;
+                        return Exit::Failed;
                     }
                     regs[code[pc] as usize] = regs[code[pc + 1] as usize].wrapping_neg();
                     pc += 2;
@@ -1079,7 +1268,7 @@ impl GenericCirJit {
                 opcode::MASK_WIDTH => {
                     if pc + 2 > code.len() {
                         self.set_error("malformed bytecode: truncated MASK_WIDTH");
-                        return Value::Null;
+                        return Exit::Failed;
                     }
                     let reg = code[pc] as usize;
                     let bits = code[pc + 1] as u32;
@@ -1091,7 +1280,7 @@ impl GenericCirJit {
                     // panicking on `1 << bits`.
                     if !(1..=63).contains(&bits) {
                         self.set_error("malformed bytecode: MASK_WIDTH bits out of range");
-                        return Value::Null;
+                        return Exit::Failed;
                     }
                     let mask = (1i64 << bits) - 1;
                     regs[reg] &= mask;
@@ -1101,7 +1290,7 @@ impl GenericCirJit {
                 | opcode::CMP_GT_I64 | opcode::CMP_GE_I64 => {
                     if pc + 3 > code.len() {
                         self.set_error("malformed bytecode: truncated cmp");
-                        return Value::Null;
+                        return Exit::Failed;
                     }
                     let dst = code[pc] as usize;
                     let a = regs[code[pc + 1] as usize];
@@ -1121,14 +1310,14 @@ impl GenericCirJit {
                 opcode::JMP => {
                     if pc + 2 > code.len() {
                         self.set_error("malformed bytecode: truncated JMP");
-                        return Value::Null;
+                        return Exit::Failed;
                     }
                     let off = i16::from_le_bytes([code[pc], code[pc + 1]]) as isize;
                     pc += 2;
                     if off < 0 {
                         if let Err(m) = self.tick_step() {
                             self.set_error(m);
-                            return Value::Null;
+                            return Exit::Failed;
                         }
                     }
                     pc = (pc as isize + off) as usize;
@@ -1136,7 +1325,7 @@ impl GenericCirJit {
                 opcode::JMP_IF_FALSE | opcode::JMP_IF_TRUE => {
                     if pc + 3 > code.len() {
                         self.set_error("malformed bytecode: truncated cond jmp");
-                        return Value::Null;
+                        return Exit::Failed;
                     }
                     let cond = code[pc] as usize;
                     let off = i16::from_le_bytes([code[pc + 1], code[pc + 2]]) as isize;
@@ -1147,7 +1336,7 @@ impl GenericCirJit {
                         if off < 0 {
                             if let Err(m) = self.tick_step() {
                                 self.set_error(m);
-                                return Value::Null;
+                                return Exit::Failed;
                             }
                         }
                         pc = (pc as isize + off) as usize;
@@ -1156,7 +1345,7 @@ impl GenericCirJit {
                 opcode::LOAD_MEM => {
                     if pc + 2 > code.len() {
                         self.set_error("malformed bytecode: truncated LOAD_MEM");
-                        return Value::Null;
+                        return Exit::Failed;
                     }
                     let dst = code[pc] as usize;
                     let addr = regs[code[pc + 1] as usize];
@@ -1173,7 +1362,7 @@ impl GenericCirJit {
                 opcode::STORE_MEM => {
                     if pc + 2 > code.len() {
                         self.set_error("malformed bytecode: truncated STORE_MEM");
-                        return Value::Null;
+                        return Exit::Failed;
                     }
                     let addr = regs[code[pc] as usize];
                     let v = regs[code[pc + 1] as usize];
@@ -1183,7 +1372,7 @@ impl GenericCirJit {
                             "GenericCirJit: store_mem address {addr} out of bounds [0, {})",
                             tape.len()
                         ));
-                        return Value::Null;
+                        return Exit::Failed;
                     }
                     tape[addr as usize] = (v & 0xFF) as u8;
                 }
@@ -1196,7 +1385,7 @@ impl GenericCirJit {
                     // (CALL_BUILTIN_KINDS, _BOOL and _INT: kind 0 = Int, 1 = Bool).
                     if pc + 4 > code.len() {
                         self.set_error("malformed bytecode: truncated CALL_BUILTIN header");
-                        return Value::Null;
+                        return Exit::Failed;
                     }
                     let idx = u16::from_le_bytes([code[pc], code[pc + 1]]) as usize;
                     let dst = code[pc + 2];
@@ -1205,7 +1394,7 @@ impl GenericCirJit {
                     let stride = if op == opcode::CALL_BUILTIN { 1 } else { 2 };
                     if pc + n_args * stride > code.len() {
                         self.set_error("malformed bytecode: truncated CALL_BUILTIN args");
-                        return Value::Null;
+                        return Exit::Failed;
                     }
                     let mut args: Vec<Value> = Vec::with_capacity(n_args);
                     for i in 0..n_args {
@@ -1218,7 +1407,7 @@ impl GenericCirJit {
                                 self.set_error(format!(
                                     "malformed bytecode: CALL_BUILTIN argument kind {other}"
                                 ));
-                                return Value::Null;
+                                return Exit::Failed;
                             }
                         });
                     }
@@ -1227,7 +1416,7 @@ impl GenericCirJit {
                         self.set_error(format!(
                             "GenericCirJit: builtin index {idx} out of range"
                         ));
-                        return Value::Null;
+                        return Exit::Failed;
                     };
                     let result = cb(&args);
                     // A callback cannot return an error, but it can record
@@ -1238,7 +1427,7 @@ impl GenericCirJit {
                     // placeholder the callback returned: the interpreter tier
                     // stops at its `Err` the same way.
                     if self.error.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
-                        return Value::Null;
+                        return Exit::Failed;
                     }
                     // A boolean register takes a `Bool` and nothing else: an
                     // `Int(5)` or a void builtin's `Null` would reach the
@@ -1248,7 +1437,7 @@ impl GenericCirJit {
                             Value::Bool(b) => regs[dst as usize] = i64::from(b),
                             other => {
                                 *fault = Some(kind_mismatch("builtin result".into(), ARG_BOOL, &other));
-                                return Value::Null;
+                                return Exit::Failed;
                             }
                         }
                     } else if dst != 0xFF && op == opcode::CALL_BUILTIN_INT {
@@ -1256,7 +1445,7 @@ impl GenericCirJit {
                             Value::Int(n) => regs[dst as usize] = n,
                             other => {
                                 *fault = Some(kind_mismatch("builtin result".into(), ARG_INT, &other));
-                                return Value::Null;
+                                return Exit::Failed;
                             }
                         }
                     } else if dst != 0xFF {
@@ -1272,7 +1461,7 @@ impl GenericCirJit {
                                 Some(n) => n,
                                 None => {
                                     *fault = Some(kind_mismatch("builtin result".into(), ARG_INT, other));
-                                    return Value::Null;
+                                    return Exit::Failed;
                                 }
                             },
                         };
@@ -1287,7 +1476,7 @@ impl GenericCirJit {
                     };
                     if pc + 1 > code.len() {
                         self.set_error(format!("malformed bytecode: truncated {name}"));
-                        return Value::Null;
+                        return Exit::Failed;
                     }
                     let reg = code[pc] as usize;
                     pc += 1;
@@ -1301,46 +1490,106 @@ impl GenericCirJit {
                                 self.set_error(format!(
                                     "GenericCirJit: {expected} parameter {reg} received {got}"
                                 ));
-                                return Value::Null;
+                                return Exit::Failed;
                             }
                         },
                     }
                 }
+                opcode::NAME => {
+                    let Some(name) = read_name(code, &mut pc) else {
+                        self.set_error("malformed bytecode: bad register name");
+                        return Exit::Failed;
+                    };
+                    names.push((name, false));
+                }
+                opcode::STEP | opcode::STEP_DEF => {
+                    let dest = if op == opcode::STEP {
+                        None
+                    } else {
+                        let entry = code
+                            .get(pc..pc + 2)
+                            .and_then(|b| names.get_mut(usize::from(u16::from_le_bytes([b[0], b[1]]))));
+                        let Some((name, reserved)) = entry else {
+                            self.set_error("malformed bytecode: bad STEP_DEF");
+                            return Exit::Failed;
+                        };
+                        pc += 2;
+                        (!std::mem::replace(reserved, true)).then_some(name.as_str())
+                    };
+                    if let Some(ctx) = ctx.as_deref_mut() {
+                        if let Err(e) = ctx.step(dest) {
+                            *fault = Some(e);
+                            return Exit::Failed;
+                        }
+                    }
+                }
+                opcode::CALL => {
+                    let Some(&[dst, kind, n_args]) = code.get(pc..pc + 3) else {
+                        self.set_error("malformed bytecode: truncated CALL");
+                        return Exit::Failed;
+                    };
+                    pc += 3;
+                    let mut call_args = Vec::with_capacity(usize::from(n_args));
+                    for _ in 0..n_args {
+                        let value = match code.get(pc..pc + 2) {
+                            Some(&[reg, ARG_INT]) => Value::Int(regs[usize::from(reg)]),
+                            Some(&[reg, ARG_BOOL]) => Value::Bool(regs[usize::from(reg)] != 0),
+                            _ => {
+                                self.set_error("malformed bytecode: bad CALL argument");
+                                return Exit::Failed;
+                            }
+                        };
+                        call_args.push(value);
+                        pc += 2;
+                    }
+                    let names = read_name(code, &mut pc).zip(read_name(code, &mut pc));
+                    let Some((callee, dest)) = names else {
+                        self.set_error("malformed bytecode: bad CALL names");
+                        return Exit::Failed;
+                    };
+                    *pending = (dst != 0xFF).then_some((dst, kind));
+                    *resume_at = pc;
+                    return Exit::Call {
+                        callee,
+                        args: call_args,
+                        dest: (!dest.is_empty()).then_some(dest),
+                    };
+                }
                 opcode::RET_I64 => {
                     if pc + 1 > code.len() {
                         self.set_error("malformed bytecode: truncated RET_I64");
-                        return Value::Null;
+                        return Exit::Failed;
                     }
-                    return Value::Int(regs[code[pc] as usize]);
+                    return Exit::Return(Value::Int(regs[code[pc] as usize]));
                 }
                 opcode::RET_BOOL => {
                     if pc + 1 > code.len() {
                         self.set_error("malformed bytecode: truncated RET_BOOL");
-                        return Value::Null;
+                        return Exit::Failed;
                     }
-                    return Value::Bool(regs[code[pc] as usize] != 0);
+                    return Exit::Return(Value::Bool(regs[code[pc] as usize] != 0));
                 }
                 opcode::RET_F64 => {
                     if pc + 1 > code.len() {
                         self.set_error("malformed bytecode: truncated RET_F64");
-                        return Value::Null;
+                        return Exit::Failed;
                     }
-                    return Value::Float(f64::from_bits(regs[code[pc] as usize] as u64));
+                    return Exit::Return(Value::Float(f64::from_bits(regs[code[pc] as usize] as u64)));
                 }
                 opcode::RET_VOID => {
-                    return Value::Null;
+                    return Exit::ReturnVoid;
                 }
                 _ => {
                     self.set_error(format!(
                         "GenericCirJit: unknown opcode 0x{op:02x} at pc {}",
                         pc - 1
                     ));
-                    return Value::Null;
+                    return Exit::Failed;
                 }
             }
         }
 
-        Value::Null
+        Exit::FellOff
     }
 }
 
@@ -1354,6 +1603,23 @@ fn param_bits(op: u8, arg: &Value) -> Option<i64> {
         (opcode::PARAM_F64, Value::Float(f)) => Some(f.to_bits() as i64),
         _ => None,
     }
+}
+
+/// The `u16 le` length-prefixed UTF-8 name at `*pc`, moving past it.
+fn read_name(code: &[u8], pc: &mut usize) -> Option<String> {
+    let len = code.get(*pc..*pc + 2)?;
+    let start = *pc + 2;
+    let end = start + usize::from(u16::from_le_bytes([len[0], len[1]]));
+    let name = std::str::from_utf8(code.get(start..end)?).ok()?.to_string();
+    *pc = end;
+    Some(name)
+}
+
+/// Append a name in the form [`read_name`] reads.
+fn write_name(code: &mut Vec<u8>, name: &str) -> Option<()> {
+    code.extend_from_slice(&u16::try_from(name.len()).ok()?.to_le_bytes());
+    code.extend_from_slice(name.as_bytes());
+    Some(())
 }
 
 /// Where the instructions start: after the builtin name table. `None` if the
@@ -1568,6 +1834,7 @@ fn kind_mismatch(source: String, kind: u8, value: &Value) -> VMError {
 /// | `call_builtin`, typed `bool` | bool | checked at run time (`CALL_BUILTIN_BOOL`) |
 /// | `call_builtin`, typed `any` | int if declared | [`GenericCirJit::register_int_builtin`]; checked at run time (`CALL_BUILTIN_INT`) |
 /// | `call_builtin`, typed `any` | unknown | otherwise: nothing says what the builtin returns |
+/// | `call` | the callee's, for these arguments | [`crate::callees`]; maybe nothing a register holds |
 /// | `global_load` | unknown | a global holds whatever was stored, whatever the load's hint says: a `Bool` from a comparison, `Int(0)` if never written |
 /// | `bool` parameter | bool | `PARAM_BOOL` |
 /// | everything else (`and_bool`, `add_bool`, …) | int | `mask_result` yields `Value::Int` even under a `bool` hint |
@@ -1581,8 +1848,6 @@ fn kind_mismatch(source: String, kind: u8, value: &Value) -> VMError {
 /// That is fine for arithmetic and branches, which treat `#t` and `1` alike;
 /// if it reaches anything that tells them apart (a global, a builtin, `ret`,
 /// the tape, equality) the whole function is refused, before it has run.
-const KIND_INT: u8 = 1;
-const KIND_BOOL: u8 = 2;
 const KIND_MIXED: u8 = KIND_INT | KIND_BOOL;
 
 /// The kind of an operand: a literal's own, or what its register can hold. A
@@ -1605,6 +1870,7 @@ fn register_kinds<'a>(
     ir: &'a [CIRInstr],
     params: &'a [(String, String)],
     builtins: &HashMap<String, bool>,
+    callees: &mut dyn Callees,
 ) -> HashMap<&'a str, u8> {
     let mut kinds: HashMap<&str, u8> = HashMap::new();
     for (name, ty) in params {
@@ -1615,11 +1881,17 @@ fn register_kinds<'a>(
     // added (two bits a register), so this ends.
     //
     // A `mov` whose source has no known kind yet adds nothing this round.
+    let assigned: HashSet<&str> = params
+        .iter()
+        .map(|(name, _)| name.as_str())
+        .chain(ir.iter().filter_map(|i| i.dest.as_deref()))
+        .collect();
     loop {
         let mut changed = false;
         for i in ir {
             let Some(dest) = i.dest.as_deref() else { continue };
             let written = match i.op.as_str() {
+                "call" => call_result_kinds(i, &kinds, &assigned, callees),
                 op if op.starts_with("cmp_") => KIND_BOOL,
                 op if op.starts_with("const_") || op == "mov" => match i.srcs.first() {
                     Some(CIROperand::Var(v)) => kinds.get(v.as_str()).copied().unwrap_or(0),
@@ -1643,12 +1915,59 @@ fn register_kinds<'a>(
     }
 }
 
+/// The [`Callees`] of a function compiled on its own: nothing is known.
+struct Unlinked;
+
+impl Callees for Unlinked {
+    fn return_kinds(&mut self, _callee: &str, _args: &[u8]) -> u8 {
+        KIND_OTHER
+    }
+
+    fn may_touch_memory(&mut self, _callee: &str) -> bool {
+        true
+    }
+}
+
+/// What a `call` may write: the callee's return kinds for the kinds of the
+/// arguments, or nothing while an argument's kind is still unknown.
+fn call_result_kinds(
+    i: &CIRInstr,
+    kinds: &HashMap<&str, u8>,
+    assigned: &HashSet<&str>,
+    callees: &mut dyn Callees,
+) -> u8 {
+    let Some((callee, args)) = i.srcs.split_first() else { return KIND_OTHER };
+    let Some(callee) = callee.as_var() else { return KIND_OTHER };
+    let args: Vec<u8> = args
+        .iter()
+        .map(|arg| match arg {
+            CIROperand::Var(v) if assigned.contains(v.as_str()) => {
+                kinds.get(v.as_str()).copied().unwrap_or(0)
+            }
+            other => operand_kind(other, kinds),
+        })
+        .collect();
+    if args.contains(&0) {
+        0
+    } else {
+        callees.return_kinds(callee, &args)
+    }
+}
+
 fn compile_to_bytecode(
     ir: &[CIRInstr],
     builtin_snapshot: &HashMap<String, bool>,
     has_linear_memory: bool,
     params: &[(String, String)],
+    callees: Option<&mut dyn Callees>,
 ) -> Option<Vec<u8>> {
+    // Without the module's facts no `call` is compiled.
+    let linked = callees.is_some();
+    let mut unlinked = Unlinked;
+    let callees: &mut dyn Callees = match callees {
+        Some(callees) => callees,
+        None => &mut unlinked,
+    };
     let mut code: Vec<u8> = Vec::with_capacity(ir.len() * 4);
     let mut reg_map: HashMap<String, u8> = HashMap::new();
     let mut next_reg: u16 = 0;
@@ -1681,7 +2000,31 @@ fn compile_to_bytecode(
 
     // What each register holds (#18470 review), so that whatever observes a
     // value's kind sees the one the interpreter would ([`register_kinds`]).
-    let kinds = register_kinds(ir, params, builtin_snapshot);
+    let kinds = register_kinds(ir, params, builtin_snapshot, callees);
+
+    // A call's result that no register can carry (nothing, a float, a
+    // string) is dropped. If anything reads that register, refuse.
+    let read: HashSet<&str> =
+        ir.iter().flat_map(|i| i.srcs.iter()).filter_map(CIROperand::as_var).collect();
+    let unheld = |name: &str| kinds.get(name).is_some_and(|k| k & KIND_OTHER != 0);
+    if ir.iter().filter_map(|i| i.dest.as_deref()).any(|d| unheld(d) && read.contains(d)) {
+        return None;
+    }
+
+    // A tape is private to one activation, the VM's memory is not: a function
+    // with a tape may not call one that uses memory.
+    if ir.iter().any(|i| matches!(i.op.as_str(), "load_mem" | "store_mem")) {
+        for i in ir.iter().filter(|i| i.op == "call") {
+            let callee = i.srcs.first().and_then(CIROperand::as_var)?;
+            if callees.may_touch_memory(callee) {
+                return None;
+            }
+        }
+    }
+
+    // The IIR register names `STEP_DEF` refers to, in `NAME` order.
+    let mut step_names: Vec<&str> = Vec::new();
+    let mut step_ids: HashMap<&str, u16> = HashMap::new();
 
     // Track which builtin names this function actually uses; we'll emit
     // only those in the bytecode prefix.  Maps name → local index.
@@ -1781,6 +2124,26 @@ fn compile_to_bytecode(
             return None;
         }
         let op = instr.op.as_str();
+
+        if op == VM_STEP {
+            let dest = instr.ty.as_str();
+            if dest.is_empty() {
+                code.push(opcode::STEP);
+            } else {
+                let id = match step_ids.get(dest) {
+                    Some(&id) => id,
+                    None => {
+                        let id = u16::try_from(step_names.len()).ok()?;
+                        step_names.push(dest);
+                        step_ids.insert(dest, id);
+                        id
+                    }
+                };
+                code.push(opcode::STEP_DEF);
+                code.extend_from_slice(&id.to_le_bytes());
+            }
+            continue;
+        }
 
         // `const_f64 dest <- Float(x)` → the float's bits in an i64 register.
         if op == "const_f64" {
@@ -2168,6 +2531,40 @@ fn compile_to_bytecode(
             continue;
         }
 
+        if op == "call" {
+            if !linked {
+                return None;
+            }
+            let (callee, args) = instr.srcs.split_first()?;
+            let callee = callee.as_var()?;
+            let n_args = u8::try_from(args.len()).ok()?;
+            let mut operands = Vec::with_capacity(args.len());
+            for arg in args {
+                let kind = arg_kind(operand_kind(arg, &kinds))?;
+                let reg = resolve_operand(arg, &mut reg_map, &mut next_reg, &mut code)?;
+                operands.push((reg, kind));
+            }
+            let (dst, kind) = match instr.dest.as_deref() {
+                Some(d) if !unheld(d) => {
+                    let reg = lookup_or_alloc_var(d, &mut reg_map, &mut next_reg)?;
+                    let kind = match kinds.get(d).copied() {
+                        Some(KIND_BOOL) => ARG_BOOL,
+                        Some(KIND_MIXED) => ARG_EITHER,
+                        _ => ARG_INT,
+                    };
+                    (reg, kind)
+                }
+                _ => (0xFF, ARG_INT),
+            };
+            code.extend_from_slice(&[opcode::CALL, dst, kind, n_args]);
+            for (reg, kind) in operands {
+                code.extend_from_slice(&[reg, kind]);
+            }
+            write_name(&mut code, callee)?;
+            write_name(&mut code, instr.dest.as_deref().unwrap_or_default())?;
+            continue;
+        }
+
         if op == "call_builtin" {
             let name = instr.srcs.first()?.as_var()?.to_string();
             // Look up the builtin in the snapshot to ensure it's
@@ -2273,6 +2670,16 @@ fn compile_to_bytecode(
         code[placeholder] = off16[0];
         code[placeholder + 1] = off16[1];
     }
+
+    // Name the registers after the parameter prologue (two bytes each). Jumps
+    // are relative and the body moves as one, so no offset changes.
+    let mut names: Vec<u8> = Vec::new();
+    for name in step_names {
+        names.push(opcode::NAME);
+        write_name(&mut names, name)?;
+    }
+    let prologue = params.len() * 2;
+    code.splice(prologue..prologue, names);
 
     // Prepend the builtin name table.
     let mut out: Vec<u8> = Vec::with_capacity(code.len() + 2 + builtin_order.len() * 16);

@@ -188,6 +188,37 @@ needs more than 256 registers after optimisation is declined and stays
 interpreted — and `execute_with_jit` then returns the interpreter's typed error.
 Neither tier drops a register silently (`tests/register_limit.rs`).
 
+## Calls between functions
+
+`GenericCirJit` compiles `call` (#23695). Compiled code calls nothing by
+itself. Each compiled function runs as an ordinary frame on the VM's stack
+(`vm_core::compiled`) and yields every `call` to the VM, which makes it exactly
+as the interpreter would:
+
+```text
+  VM frames:  main (compiled) -> f (interpreted) -> g (compiled)
+              one dispatch loop drives all of them
+```
+
+So the callee may be compiled or not, and call depth
+(`FrameOverflow`), the register-slot budget, the step limit
+(`max_instructions`) and traps behave as on the interpreter, with no native
+stack used per level. A call whose argument kinds the compiled callee cannot
+carry is interpreted.
+
+A compiled register does not say whether `1` is `#t`, so the kind of a call's
+result is worked out from the callee's instructions for those argument kinds
+(`callees`). A caller that reads a result no register can hold (a float, a
+string, nothing) stays on the interpreter.
+
+```rust,ignore
+let mut jit = JITCore::new(&mut vm, Box::new(GenericCirJit::new()));
+for name in module.function_names() {
+    jit.compile(&mut vm, &module, &name)?; // Ok(false): stays interpreted
+}
+jit.execute(&mut vm, &mut module, "main", &[])?;
+```
+
 ## CIRInstr mnemonic conventions
 
 | Category | Pattern | Examples |

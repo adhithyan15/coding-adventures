@@ -10,3 +10,4 @@ interpreter-ir = { path = "../interpreter-ir" }
 vm-core        = { path = "../vm-core" }
 
 [dev-dependencies]
+iir-builtin-lowering = { path = "../iir-builtin-lowering" }

@@ -69,6 +69,8 @@
 
 pub mod backend;
 pub mod cache;
+/// The kinds a compiled caller may assume of its callees.
+pub mod callees;
 pub mod cir;
 pub mod core;
 pub mod errors;

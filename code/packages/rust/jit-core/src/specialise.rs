@@ -81,7 +81,7 @@ fn is_passthrough_op(op: &str) -> bool {
     matches!(
         op,
         "label" | "jmp" | "jmp_if_true" | "jmp_if_false"
-        | "call" | "call_builtin"
+        | "call_builtin"
         | "cast" | "type_assert"
         | "load_reg" | "store_reg" | "load_mem" | "store_mem"
         | "io_in" | "io_out"
@@ -138,6 +138,42 @@ pub fn specialise(fn_: &IIRFunction, min_observations: u32) -> Vec<CIRInstr> {
     result
 }
 
+/// The pseudo-instruction [`specialise_metered`] adds for each IIR
+/// instruction. Its `ty` carries the instruction's `dest` (or is empty): it is
+/// not a source, so no optimiser pass rewrites or follows it.
+pub const VM_STEP: &str = "vm_step";
+
+/// [`specialise`] for a backend that accounts for instructions as vm-core
+/// does (see `vm_core::compiled`): one [`VM_STEP`] per IIR instruction.
+///
+/// The interpreter counts an instruction after running it. So the marker
+/// follows the instruction's CIR, except where control leaves first:
+///
+/// | instruction                        | marker |
+/// |------------------------------------|--------|
+/// | `jmp`, `jmp_if_*`, `ret`, `ret_void` | before |
+/// | `call`                             | none: the VM counts the call |
+/// | everything else                    | after  |
+pub fn specialise_metered(fn_: &IIRFunction, min_observations: u32) -> Vec<CIRInstr> {
+    let mut result = Vec::new();
+    for instr in &fn_.instructions {
+        let dest = instr.dest.clone().unwrap_or_default();
+        let step = CIRInstr::new(VM_STEP, None::<&str>, vec![], dest);
+        match instr.op.as_str() {
+            "jmp" | "jmp_if_true" | "jmp_if_false" | "ret" | "ret_void" => {
+                result.push(step);
+                result.extend(translate(instr, min_observations));
+            }
+            "call" => result.extend(translate(instr, min_observations)),
+            _ => {
+                result.extend(translate(instr, min_observations));
+                result.push(step);
+            }
+        }
+    }
+    result
+}
+
 // ---------------------------------------------------------------------------
 // Per-instruction translation
 // ---------------------------------------------------------------------------
@@ -177,10 +213,10 @@ fn translate(instr: &IIRInstr, min_obs: u32) -> Vec<CIRInstr> {
 
     // --- results whose type the profiler must not decide ---
     //
-    // A `global_load` or `call_builtin` result comes from outside the
+    // A `global_load`, `call_builtin` or `call` result comes from outside the
     // function. A backend that trusted an observed `bool` or `u8` would be
     // trusting past runs about the next one, so these keep the static hint.
-    if op == "global_load" || op == "call_builtin" {
+    if op == "global_load" || op == "call_builtin" || op == "call" {
         return vec![CIRInstr::new(
             op,
             instr.dest.clone(),
@@ -573,8 +609,8 @@ mod tests {
     /// A load or builtin result is typed by the frontend alone: an observed
     /// `bool` never reaches a backend as if it had been declared.
     #[test]
-    fn a_profile_never_types_a_load_or_a_builtin_result() {
-        for op in ["global_load", "call_builtin"] {
+    fn a_profile_never_types_a_load_builtin_or_call_result() {
+        for op in ["global_load", "call_builtin", "call"] {
             let mut instr = IIRInstr::new(op, Some("v".into()), vec![Operand::Var("g".into())], "any");
             instr.observed_type = Some("bool".into());
             instr.observation_count = 100;
