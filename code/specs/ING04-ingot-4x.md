@@ -2,6 +2,9 @@
 
 **Status:** Draft, revised after review (2026-12-15). Spec only: no implementation code, no new crates.
 Owner answered the section 14 questions on 2026-12-15 with "Accept all defaults" (recorded per question there).
+Updated 2026-12-26 with the K0 decisions (`ISA-ingot4x-step-model.md` sections 13 and 13.1): F1 is
+fixed (#21593) and its status updated in 3.2 to 3.4, 10.3, 10.5 and 13.1; `TEST` wording fixed in
+10.3.1; the `SRC` and `exec` rules added to 5.2; pointers to the step-model spec added.
 **Parent:** ING00 (the family and the chip contract), ING01 (section 4 bricks, section 5
 microcontrollers), PF46 (Ingot-4, the 21-opcode subset this chip grows from), PF46d
 (its top level), VER18 (hardware proofs), 07d and 07d2 (the two 4004 oracles).
@@ -143,7 +146,7 @@ external documentation; see 3.4).
 
 | # | Finding | Evidence | Status |
 |---|---|---|---|
-| **F1** | **`FIN` and `JIN` on the last byte of a page: the oracles disagree.** `FIN` at `0x0FF` with `P0=0x10`: behavioural reads `ROM[0x110]`, gate-level reads `ROM[0x010]`. `JIN` at `0x0FF` with `P1=0x20`: behavioural jumps to `0x120`, gate-level to `0x020`. Cause: the behavioural `step()` increments `pc` before `execute`, so its `pc & 0xF00` is the page of the *next* byte; the gate-level reads `pc` before incrementing. 07d2 claims a differential over all 256 first bytes, which evidently never put one at a page end. **A netlist gets the next-page reading naturally:** `JIN` executes in its fetch clock, so its page comes from the incrementer output (`pc.next`), exactly as `top.rs` does for `JCN` (the `jcn_tgt` page comes from `pco.next`); `FIN` runs in the clock after the PC advanced | V | **X1 settled: the next page. The behavioural oracle is right and the gate-level oracle is wrong.** Slice O3 corrects `intel4004-gatelevel`. Corpus programs at page ends are tagged until then |
+| **F1** | **`FIN` and `JIN` on the last byte of a page: the oracles disagreed (fixed, #21593).** Before the fix, `FIN` at `0x0FF` with `P0=0x10`: behavioural read `ROM[0x110]`, gate-level read `ROM[0x010]`. `JIN` at `0x0FF` with `P1=0x20`: behavioural jumped to `0x120`, gate-level to `0x020`. Cause: the behavioural `step()` increments `pc` before `execute`, so its `pc & 0xF00` is the page of the *next* byte; the gate-level read `pc` before incrementing. 07d2 claimed a differential over all 256 first bytes, which evidently never put one at a page end. **A netlist gets the next-page reading naturally:** `JIN` executes in its fetch clock, so its page comes from the incrementer output (`pc.next`), exactly as `top.rs` does for `JCN` (the `jcn_tgt` page comes from `pco.next`); `FIN` runs in the clock after the PC advanced | V | **Fixed (#21593).** X1 settled: the next page. The behavioural oracle was right; `intel4004-gatelevel` is corrected, so both oracles agree and page-end corpus programs need no F1 tag |
 | **F2** | **`SRC` drops the chip-select bits.** Both take only `[5:4]` (register) and `[3:0]` (character); `[7:6]` is discarded. The oracles model 4 banks of **one** 4002-equivalent each (1,296 flops = 4 x 324) | S | **X2**, likely settled (a real bank has up to 4 chips selected by `[7:6]`); awaits primary-PDF confirmation. Kept by the `single-chip-per-bank` profile (3.3) |
 | **F3** | **`WMP` writes a per-bank output latch** (`ram_output[bank]`), not per chip. Follows F2 | S | follows F2 |
 | **F4** | **`WRR`/`RDR` use one 4-bit latch**; the ROM chip number (`src[7:4]`) is ignored and **`RDR` returns what `WRR` last wrote** (loop-back; verified `LDM 7; WRR; CLB; RDR` leaves `ACC=7` in both). Real `RDR` reads the port's *input pins* | V | **X3**, likely settled; awaits PDF. Level 1 treats the port as an *environment* (5.2): the lock-step adapter models the loop-back (slice C4), a deployed chip attaches pins |
@@ -162,8 +165,8 @@ external documentation; see 3.4).
 | **F17** | **Stack overflow ring.** Both oracles model a 3-slot ring **plus a separate PC**; the published part has **four address registers with the PC as one of them**. Probe (verified in both oracles): four nested `JMS` then four `BBL` returns to the **fourth return address a second time** (the first return address was overwritten) | V | **X7**, published behaviour unconfirmed. Level 1 follows the oracles. The 4-deep `JMS` and empty-`BBL` corpus programs are tagged `oracle-vs-published` |
 | **F18** | **`SRC` latching.** The oracles latch the `SRC` address (`ram_register`, `ram_character`) in the CPU, so it applies to the next RAM/port instruction **whatever `DCL` selects**, and a later `DCL` does not re-address it. A real 4002 latches `SRC` **only if it is the selected chip at that moment** (its command line asserted during `SRC`). So `SRC; DCL; WRM` differs: the oracles write the address given to `SRC`; a real chip that was not selected during `SRC` would not have latched it | S + X | **X8**. New parameter `src_latch = Broadcast \| Selected` (5.2): the oracles are `Broadcast` (the `single-chip-per-bank` profile), a real 4002 is `Selected`. Corpus program `ram-src-dcl-order` (10.3) |
 
-**Where the oracles cannot vote.** F1 (two oracles disagree), F2 to F6 and F17, F18 (both agree and
-silicon may differ). The corpus tags each affected program `oracle-disagreement` or
+**Where the oracles cannot vote.** F2 to F6 and F17, F18 (both agree and
+silicon may differ). F1, where the two oracles disagreed, is fixed (#21593). The corpus tags each affected program `oracle-disagreement` or
 `oracle-vs-published`, and the harness reports `agree`, `oracle-disagreement` or
 `oracle-vs-published` instead of a bare pass. No tagged program counts toward the three-way claim
 until the owner decides; a decided correction lands in the oracle crate in its own reviewed PR.
@@ -172,17 +175,17 @@ until the owner decides; a decided correction lands in the oracle crate in its o
 
 | Profile | Definition | Used by |
 |---|---|---|
-| **`single-chip-per-bank`** (the oracle profile; **Level 1 default**) | `SRC` drops `[7:6]` (`chip_select = Any`), `src_latch = Broadcast`, `DCL`: `bank = ACC[1:0]` after `& 7` as the oracles do, one 4-bit ROM-port latch with loop-back `RDR`, 3-slot ring + separate PC stack, `TEST` never asserted, `HLT` on. Differs from the oracles in **one** place only: F1, taken as the next page | lock-step, the corpus, Ingot-4M, FPGA |
+| **`single-chip-per-bank`** (the oracle profile; **Level 1 default**) | `SRC` drops `[7:6]` (`chip_select = Any`), `src_latch = Broadcast`, `DCL`: `bank = ACC[1:0]` after `& 7` as the oracles do, one 4-bit ROM-port latch with loop-back `RDR`, 3-slot ring + separate PC stack, `TEST` never asserted, `HLT` on. F1 is taken as the next page, as both oracles now do (#21593) | lock-step, the corpus, Ingot-4M, FPGA |
 | **`published`** (the Level 2 target) | chip select honoured, `src_latch = Selected`, published `DCL` code mapping (`cm_ram` can be multi-hot), `RDR` reads pins, 4-register address stack, `TEST` polarity per the part | ING06; needs a new reference model |
 
 Q7 default (owner accepted, 2026-12-15): keep the oracle behaviour for `DCL`, `SRC` chip select, port loop-back and stack ring as
-the named `single-chip-per-bank` profile, **correct only F1**.
+the named `single-chip-per-bank` profile, **correct only F1** (done, #21593).
 
 ### 3.4 External checks (X items)
 
 | X | Subject | Status (sources were search summaries) |
 |---|---|---|
-| X1 | `FIN`/`JIN` page at the last byte | **Settled:** next page; behavioural oracle right, gate-level wrong |
+| X1 | `FIN`/`JIN` page at the last byte | **Settled:** next page; the gate-level oracle was wrong and is fixed (#21593) |
 | X2 | `SRC` `[7:6]` chip select (F2) | Likely settled; confirm in the primary PDF |
 | X3 | `RDR` reads pins, not the `WRR` latch (F4) | Likely settled; confirm |
 | X4 | `DCL` code mapping (F5) | **Settled** (above) |
@@ -281,7 +284,7 @@ live in the kit, a chip depends on the kit, never the reverse.
 
 | Owned by ING04 | Owned by ING05 (this spec cites it) | Owned by ING06 |
 |---|---|---|
-| the 46-instruction ISA and step model, the oracle ledger and profiles, the `cbus4` **signal semantics** (5.2), the chip: core, decoder, ALU, `acc-cy`, fetch FSM, top level | the brick format, claim receipts, kit crates, every brick builder, the `brick-models` crate (reference models), the `cbus4` **brick, its protocol monitor and its claim**, all brick slices | the Level 2 bus and its `nibble-bus-adapter` |
+| the 46-instruction ISA and step model (step semantics pinned down in `ISA-ingot4x-step-model.md`), the oracle ledger and profiles, the `cbus4` **signal semantics** (5.2), the chip: core, decoder, ALU, `acc-cy`, fetch FSM, top level | the brick format, claim receipts, kit crates, every brick builder, the `brick-models` crate (reference models), the `cbus4` **brick, its protocol monitor and its claim**, all brick slices | the Level 2 bus and its `nibble-bus-adapter` |
 
 ### 5.2 `cbus4`: the inner interface (signal semantics owned here)
 
@@ -292,12 +295,12 @@ parallel image of what the MCS-4 bus carries serially.
 |---|---|---:|---|
 | `src_strobe` | out | 1 | one-clock pulse: latch `src` (executing `SRC`) |
 | `src` | out | 8 | the register pair: `[7:6]` chip, `[5:4]` register, `[3:0]` character; `[7:4]` is also the ROM chip number |
-| `cm_rom` | out | 1 | a ROM-port instruction (`WRR`, `RDR`) |
-| `cm_ram` | out | 4 | command lines from `DCL`, asserted for RAM instructions. One-hot or zero in the `single-chip-per-bank` profile; **multi-hot is legal** in the `published` profile |
-| `opa` | out | 4 | low nibble of the I/O instruction |
+| `cm_rom` | out | 1 | a ROM-port instruction (`WRR`, `RDR`); not asserted during `SRC` (rule 6) |
+| `cm_ram` | out | 4 | command lines from `DCL`, asserted for RAM instructions and during `SRC` (rule 6). One-hot or zero in the `single-chip-per-bank` profile; **multi-hot is legal** in the `published` profile |
+| `opa` | out | 4 | low nibble of the I/O instruction; no slave decodes it during `SRC` (rule 6) |
 | `wdata` | out | 4 | `ACC` |
 | `rdata` | in | 4 | read data, combinational in the same clock |
-| `exec` | out | 1 | the instruction executes this clock (qualifies `cm_*`) |
+| `exec` | out | 1 | the instruction executes this clock (qualifies `cm_*`; rule 7) |
 
 Rules:
 
@@ -316,6 +319,17 @@ Rules:
    `brick-proofs/contracts/rom-cut.md`), `gate.memory.external-rom-combinational` (exists),
    `gate.memory.external-ram-contract` (proposed, ING01 section 9), `gate.port.latch-contract` (new).
    These are **assumptions** about deployed slaves, not checked results.
+6. **During `SRC`**, `cm_ram` is asserted (from `DCL`, so a `Selected` slave can latch) and `cm_rom`
+   is **not**. `src_strobe` takes priority: **no slave decodes `opa` during `SRC`**. The ING05
+   `ram-reg-chip` must follow the same rule. ROM-port chips are chosen by `src[7:4]`, which
+   `src_strobe` carries, so ING06's adapter may drive its ROM pin as `cm_rom OR src_strobe` without
+   changing the core's netlist hash. The historical part's behaviour on this point is **unverified**
+   and is tracked with the X items (3.4).
+7. **`exec = 1` on the executing clock of every instruction**, `NOP`, `HLT` and undefined bytes
+   included. Data fields (`opa`, `wdata`, `src`) that nothing qualifies are don't-care.
+
+The step semantics, including which clock is the executing one, are pinned down in
+`ISA-ingot4x-step-model.md`.
 
 Oracle-identical Level 1 composition: four `ram-reg-chip` bricks, one per bank, `chip_select = Any`,
 `src_latch = Broadcast`. A faithful 16-chip system uses `Id(0..3)` per bank and `Selected`.
@@ -513,7 +527,7 @@ Brick-level proof templates, sabotage sets and claims belong to ING05; the table
   one-hot or zero; in `published`, `cm_ram` may be multi-hot, so this invariant is not asserted
   there (and `rdata` is the defined OR, 5.2).
 - **Whole-CPU refinement** (VER18 5.6): the core with its slaves **cut** refines an extended
-  `ingot4x-isa` step model,
+  `ingot4x-isa` step model (semantics pinned down in `ISA-ingot4x-step-model.md`),
   `step(state, byte0, byte1, fin_byte, rdata, test, core_en) -> (state', io)`, a stuttering
   refinement with `K = 2` for two-byte instructions and for `FIN` (clock 2 observed on `rom_addr`).
   **`core_en` is part of the claim:** with `core_en = 0` the step is the identity (state holds,
@@ -537,7 +551,7 @@ Programs we write ourselves; no third-party ROM images. They live in
 | `DAC`, `IAC`, `TCS`, `TCC`, `STC`, `CMC`, `RAL`, `RAR` | all `ACC` x `CY` values |
 | `ISZ` | wrap through 16 iterations; **crossing cases at `0x0FE` and `0x0FF`** (the instruction straddling the page boundary and its target page); `0x0FD` is the in-page **control** |
 | `JCN` | every condition code with `ACC` and `CY` sweeps; at `0x0FE` and `0x0FF`; `C = 0x1`/`0x9` (TEST, tagged `oracle-vs-published`, F6) |
-| Page boundaries | `FIN` and `JIN` at `0x0FF` and `0x1FF` (tagged `oracle-disagreement` until O3, F1); `FIN` at `0x0FE` (agree). **Nothing at `0xFFF`** (the PC would leave 4 KiB, F8): any such program is tagged F8 and excluded from the three-way claim |
+| Page boundaries | `FIN` and `JIN` at `0x0FF` and `0x1FF` (next page; the oracles agree since #21593, F1); `FIN` at `0x0FE` (agree). **Nothing at `0xFFF`** (the PC would leave 4 KiB, F8): any such program is tagged F8 and excluded from the three-way claim |
 | Stack | 3-deep `JMS`; **4-deep `JMS` and `BBL` on an empty stack, tagged `oracle-vs-published` (F17)**; combined with `JUN` |
 | RAM | an address-derived pattern to all 256 main and 64 status nibbles in each bank 0..3, read back, no aliasing; `SRC` with `[7:6]` set (F2); `DCL` with `ACC` 0..15 (F5); `WMP` in all four banks; `WRR`/`RDR` loop-back (F4) |
 | **`ram-src-dcl-order`** | **`SRC`, then `DCL`, then `WRM/RDM/WRn/RDn/WMP`**, and the reverse order `DCL`, `SRC`, `WRM`, all four banks, to expose `Broadcast` vs `Selected` latching (F18); tagged `oracle-vs-published` |
@@ -556,7 +570,7 @@ the **oracle ledger slice O1 and the ISA-model slice K1 both include** a differe
 the behavioural oracle, the gate-level oracle **and the `ingot4x-isa` model** on random ROMs and
 **random initial states**: PC forced to `xFE` and `xFF` (and the other page ends), the stack, RAM,
 status, ports and registers seeded through the oracles' restore/field interfaces, step limit fixed
-identically for all three (PF46 10.1). **Common-mode limit:** `TEST = 1` (asserted), `RDR` from real
+identically for all three (PF46 10.1). **Common-mode limit:** `TEST` asserted (pin = 0), `RDR` from real
 pins and the illegal bytes cannot be voted by the oracles (they model none of them); those are
 judged **only by the ISA model** and the unit checks.
 
@@ -574,7 +588,7 @@ swap by `ram-src-dcl-order`. The harness must fail within the first affected ins
    classifies it.
 2. It is recorded as a numbered finding in 3.2 and as an `OBSERVED:` test (ING00 9.5) pinning both.
 3. The owner decides using external documentation; the oracle is corrected in its own reviewed PR
-   (F1: slice O3), and the corpus tag is removed.
+   (as was done for F1, #21593), and the corpus tag is removed.
 4. Until then the netlist follows the reading stated in 3.2 and the programs stay out of the claim.
 
 ---
@@ -645,9 +659,9 @@ Collision points with the GPU branch are shared kit crates (`hnl-builder`, the b
 
 | Slice | Content | Acceptance | Size | Model | GPU parallel |
 |---|---|---|---|---|---|
-| **O1** | Oracle fidelity ledger: `OBSERVED:` tests pinning F1 to F8, F17, F18 (both oracles side by side, in a test-only location), **plus the state-randomised differential fuzz of 10.3.1** | every finding has a test that fails if either oracle changes; the fuzz re-finds F1 and F17 | M | S | yes |
+| **O1** | Oracle fidelity ledger: `OBSERVED:` tests pinning F1 to F8, F17, F18 (both oracles side by side, in a test-only location), **plus the state-randomised differential fuzz of 10.3.1** | every finding has a test that fails if either oracle changes; F1 is fixed (#21593), so the fuzz's sensitivity to it is shown by a planted defect (`ISA-ingot4x-step-model.md` section 10); F17, on which the oracles agree, is pinned by a directed test | M | S | yes |
 | **O2** | Owner decisions on X1 to X8 recorded against the primary PDF | section 3.2 and 3.4 updated | S | S (owner input) | yes |
-| **O3** | **Oracle corrections after O2:** the gate-level `FIN`/`JIN` next-page fix (X1 settled); a `DCL`/`SRC`/stack change **only if the owner chooses** | the O1 test for F1 flips from "differ" to "agree"; 07d2 updated | S | S | yes |
+| **O3** | **Oracle corrections after O2:** the gate-level `FIN`/`JIN` next-page fix (X1 settled; done, #21593); a `DCL`/`SRC`/stack change **only if the owner chooses** | the O1 test for F1 expects "agree"; 07d2 updated | S | S | yes |
 | **O4** | **Backend bank encoding** `0/1/2/4`, landing in the same PR as any `DCL` oracle correction (so the backend never targets a convention that no longer exists) | backend output runs on the corrected oracle | S | S | yes |
 | **O5** | **F10 doc fix** in `intel4004-encoder` (`JUN 0x000` is not recognised as a halt) | docs and tests agree with the oracles | S | H | yes |
 | **A1** | Assembler completeness: the 15 missing mnemonics, `ISZ` page check, round-trip over all defined bytes against both oracles' decode | `assemble(disassemble(x)) == x`; cross-page `ISZ` rejected | S | H | yes |
@@ -674,7 +688,7 @@ extraction, then `cbus4`.
 
 | Slice | Content | Acceptance | Size | Model | GPU parallel |
 |---|---|---|---|---|---|
-| **K0** | **`ISA-ingot4x-step-model.md`**: the written step-model spec for `ingot4x-isa` (state, `step` signature incl. `fin_byte`, `rdata`, `core_en`, `io`, halted/illegal/page rules), before any K1 code | reviewed; matches this spec | M | S | yes |
+| **K0** | **`ISA-ingot4x-step-model.md`**: the written step-model spec for `ingot4x-isa` (state, `step` signature incl. `fin_byte`, `rdata`, `core_en`, `io`, halted/illegal/page rules), before any K1 code. That file is where the step semantics are pinned down | reviewed; matches this spec | M | S | yes |
 | **C2** | **Lock-step trace extension** (RAM digest, status, ports, `dcl`, `src`), old tuples stay valid. **Comes before C1 and K3** | a deliberately aliased RAM is caught within its first read-back | M | S | no (shared `cpu-lockstep`) |
 | **K1** | `ingot4x-isa`: the 46-instruction model on `BvDomain`; **acceptance includes the state-randomised fuzz of 10.3.1** | concrete and symbolic; unit tests against both oracles over all defined bytes; fuzz clean except tagged findings | L | S | yes |
 | **K2** | `ingot4x-netlist` core: decoder, ALU ops, second register read, `INC`/`ISZ`, `FIN` clock, `DCL`, `core_en`, `cbus4` master | block tests; core runs G1-G7 unchanged | L | S | yes |
