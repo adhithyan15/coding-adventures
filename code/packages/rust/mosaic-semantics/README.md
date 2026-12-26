@@ -102,8 +102,8 @@ character or choose another label:
 | a space followed by a dependent vowel, to show the vowel alone, at the start or the end of the name | at the start the space leads; at the end the vowel belongs to the space, so the name ends in one |
 | leading, trailing and doubled white space: trim and collapse it | it pads a name with something no one can see the extent of |
 
-A sanctioned stripping helper, which also trims and collapses white space, is a
-brick 7 item. Do not write a looser check in
+The sanctioned stripping helper, which also trims and collapses white space, is
+`mosaic_kit::name_from_host` (brick 7). Do not write a looser check in
 its place.
 
 Strings from a bundled translation catalog are not literals. Brick 7 needs a
@@ -162,7 +162,8 @@ are what keep a tree from reaching it.
 
 ## Not here yet
 
-The kit, checker and reader transcript (brick 7), the agent surface with
+The kit (`mosaic-kit`), checker and reader transcript (`mosaic-a11y-check`)
+are built on this crate (brick 7). Not here: the agent surface with
 grants, budgets and audit (brick 8), language mirrors (brick 9), platform
 mappings, and the publish gate (brick 28). The roster holds `HostButton` only.
 
