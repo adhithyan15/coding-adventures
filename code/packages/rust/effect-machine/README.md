@@ -19,6 +19,29 @@ and the client core are built as machines on top.
 | `run_blocking` | runs a machine on the calling thread, with a step budget |
 | `TableMachine` | a compiled control table and its data as a `Machine`; you write `TableData`, no `handle` |
 
+## What the blocking driver promises
+
+| Id | Property |
+|---|---|
+| EM-P1 | effect ids strictly increase; effects leave oldest first |
+| EM-P2 | each effect is performed at most once, whatever fails: the driver never retries |
+| EM-P3 | a call handles at most `max_steps` inputs and never performs an effect whose result it could not hand over |
+| EM-P4 | a due timer and a waiting effect take turns, so neither starves |
+| EM-P5 | a wake-up stays pending until the clock reaches it, even if the host's wait returns early |
+| EM-P6 | `TableMachine` handles every state, event and guard answer: the listed step, or `rejected` |
+
+**In doubt.** If the host cannot say whether an effect happened (an unknown
+outcome, or it died while performing it), nothing here performs it again. The
+machine must report it for a person to resolve; asking for a new effect is that
+person's decision, not an automatic one.
+
+A machine that turns a duration into a deadline should use `mono_clock`'s
+`Wait::after` rule (one extra tick for a nonzero duration), so the deadline is
+never early.
+
+`tests/properties.rs` and `tests/table_totality.rs` check EM-P1 to EM-P6, each
+against a broken mutant; `tests/faults.rs` injects each fault and recovers.
+
 `mosaic-app-runtime` was considered as a base and not used: it is a UI
 view-model protocol (props, render revisions, colour scheme), needs `std` and
 `serde_json`, and has no time input.
