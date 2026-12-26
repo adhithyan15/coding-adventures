@@ -20,6 +20,15 @@ entities plus the classic Latin-1 set. The scanner preserves case, so callers
 can model legacy names like `Agrave` separately from `agrave` while still adding
 explicit aliases such as `AMP` where the HTML layer needs them.
 
+## Counting work
+
+`Tokenizer::with_work_meter` takes a `WorkMeter` that is told how many input
+and temporary-buffer bytes were scanned, how many bytes the buffers grew by,
+and how many attribute names were compared. Tests use it to show that cost
+grows linearly with input without timing anything. Without a meter each point
+is one `Option` check. It only sees work that reports to it: a new copy or loop
+added elsewhere is invisible to it.
+
 ## Lexer Action Vocabulary
 
 The runtime interprets a bounded portable action vocabulary. Definitions stay
@@ -153,15 +162,6 @@ Wrapper packages can opt into HTML-style input-stream newline preprocessing
 with `Tokenizer::with_normalized_carriage_returns`. That maps CRLF pairs and
 bare carriage returns to a single LF before transition matching while keeping
 raw byte/scalar offsets moving across skipped LF bytes.
-
-## Counting work
-
-`Tokenizer::with_work_meter` takes a `WorkMeter` that is told how many input
-and temporary-buffer bytes were scanned, how many bytes the buffers grew by,
-and how many attribute names were compared. Tests use it to show that cost
-grows linearly with input without timing anything. Without a meter each point
-is one `Option` check. It only sees work that reports to it: a new copy or loop
-added elsewhere is invisible to it.
 
 ## Development
 
