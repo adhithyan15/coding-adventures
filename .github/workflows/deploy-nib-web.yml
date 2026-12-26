@@ -28,6 +28,11 @@ on:
       - "code/packages/typescript/simulator-protocol/**"
       - "code/packages/typescript/state-machine/**"
       - "code/packages/typescript/type-checker-protocol/**"
+      - "code/packages/typescript/lattice-ast-to-css/**"
+      - "code/packages/typescript/lattice-lexer/**"
+      - "code/packages/typescript/lattice-parser/**"
+      - "code/packages/typescript/lattice-transpiler/**"
+      - "code/packages/typescript/vite-plugin-lattice/**"
       - ".github/workflows/deploy-nib-web.yml"
   workflow_dispatch:
 
