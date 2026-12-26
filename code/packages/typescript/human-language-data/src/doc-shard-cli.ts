@@ -353,6 +353,13 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     newestFirst: true,
     entryShape: "bullet",
   },
+  {
+    // `## <version>` sections, newest first, the lang-aot shape. Sharded
+    // before the bcd decimal-adjust fix added an entry (#21473).
+    path: "code/packages/rust/nib-iir-compiler/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
 
   // The remaining contended package changelogs, migrated together rather than
   // one per PR. Every sharding PR edits this list and the two guard lists in
