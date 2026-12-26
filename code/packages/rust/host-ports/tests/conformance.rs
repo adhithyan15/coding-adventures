@@ -145,3 +145,49 @@ fn the_facts_fake_passes() {
     let mut facts = FakeFacts::new(DeviceFacts::default(), vec![UsbFacts::default()]);
     assert_eq!(conformance::hardware_facts(&mut facts), Ok(()));
 }
+
+/// A link may hand over a reply a byte at a time and still conform.
+#[test]
+fn a_link_that_reads_one_byte_at_a_time_conforms() {
+    struct Trickle(MemoryLink);
+    impl ByteLink for Trickle {
+        fn write(&mut self, data: &[u8], wait: Wait) -> Result<(), WriteError> {
+            self.0.write(data, wait)
+        }
+        fn read(&mut self, buf: &mut [u8], wait: Wait) -> Result<usize, LinkError> {
+            let one = buf.len().min(1);
+            self.0.read(&mut buf[..one], wait)
+        }
+        fn properties(&self) -> LinkProperties {
+            self.0.properties()
+        }
+        fn close(&mut self) -> Result<(), LinkError> {
+            self.0.close()
+        }
+    }
+    struct Far;
+    impl host_ports::conformance::Peer<Trickle> for Far {
+        fn say(&mut self, link: &mut Trickle, bytes: &[u8]) {
+            link.0.push_incoming(bytes);
+        }
+        fn heard(&mut self, link: &mut Trickle) -> Vec<u8> {
+            link.0.written().to_vec()
+        }
+    }
+    let clock = mono_clock::SimClock::new();
+    let properties = LinkProperties {
+        direction: Direction::Bidirectional,
+        duplex: Duplex::Full,
+        delivery: device_link::Delivery::Acked,
+        epoch: 1,
+    };
+    let mut link = Trickle(MemoryLink::new(
+        clock.clone(),
+        properties,
+        Default::default(),
+    ));
+    assert_eq!(
+        host_ports::conformance::byte_link(&mut link, &mut Far, &clock),
+        Ok(())
+    );
+}

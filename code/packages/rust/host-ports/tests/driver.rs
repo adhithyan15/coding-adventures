@@ -277,14 +277,56 @@ impl Machine for Once {
     }
 }
 
-/// Inject: an HTTP reply that takes longer than the request had. Handle: the
-/// machine hears `InDoubt`, and the server saw the request once. Recover: the
+/// A wake-up that is already due is delivered without pausing.
+#[test]
+fn a_due_wake_up_needs_no_pause() {
+    struct Due(bool);
+    impl Machine for Due {
+        type Input = Said;
+        type Effect = PortRequest;
+        type Event = ();
+        fn lapsed(lapsed: Lapsed<Said>) -> Said {
+            Said::Lapsed(lapsed)
+        }
+        fn handle(&mut self, _: Said, now: Ticks, out: &mut Outbox<PortRequest, ()>) {
+            if !std::mem::replace(&mut self.0, true) {
+                out.wake_at(now);
+            }
+        }
+    }
+    let mut host = Host::new();
+    let mut pacer = host.sim.clone();
+    let mut ports = Ports {
+        connector: &mut host.connector,
+        http: &mut host.http,
+        secrets: &mut host.secrets,
+        journal: &mut host.journal,
+        clock: &host.sim,
+        pacer: &mut pacer,
+        wall: &host.wall,
+        entropy: &mut host.entropy,
+        facts: &mut host.facts,
+        link: None,
+    };
+    let end = run_blocking(
+        &mut Due(false),
+        &mut ports,
+        &mut Outbox::new(),
+        &mut Some(PortInput::Timer.into()),
+        10,
+        &mut |()| {},
+    );
+    assert_eq!(end, End::Idle);
+    assert_eq!(host.sim.now(), Ticks(0));
+}
+
+/// Inject: a journal append that takes longer than it had. Handle: the
+/// machine hears `InDoubt`, and it was written once. Recover: the
 /// next call is performed and answers normally.
 #[test]
 fn a_late_call_is_in_doubt_once_and_the_next_one_works() {
     let mut host = Host::new();
-    // `echo` succeeds late: the fake itself would report a timeout, so the
-    // time passes in a port that has no deadline of its own.
+    // A port with no deadline of its own: only the driver can notice.
     struct SlowJournal<'a>(&'a mut FakeJournal, SimClock, bool);
     impl JournalStore for SlowJournal<'_> {
         fn load(&mut self) -> Result<Vec<u8>, JournalError> {

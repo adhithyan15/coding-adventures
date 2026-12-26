@@ -255,11 +255,17 @@ a box never paired in this mode and a failing `https` request, and checks that
 nothing is sent and the mode does not turn on.
 
 `Secret` has a hidden `Debug` and one `expose()`. `UsbFacts` has no field for
-the serial number string; the IEEE 1284 device ID may still contain one, so it
-is a `DeviceIdBytes`, hidden from `Debug` in the same way. `UsbFacts`'s own
-`Debug` hides the ID, shows the status reply as a byte count and scrubs the
-declared serial from the manufacturer and product names; `DeviceIdBytes::expose` is the
-only raw accessor, for drivers that parse the ID.
+the serial number string, but a device's own strings may still contain it and
+may be hostile. So the names are `BoundedText` (bounded, no control or direction
+characters, not shown by `Debug`), the IEEE 1284 device ID is a `DeviceIdBytes`
+and the status reply a `StatusBytes` (both bounded and hidden from `Debug`).
+`shown_name()` and `shown_manufacturer()` withhold a name that repeats the
+declared serial. `expose_with_serial()` is the one escape hatch to raw bytes,
+for drivers that parse them. `Debug` of port calls and results shows written,
+read and journal bytes only as counts.
+
+**Deadlines.** A port request is a timed effect (section 6): an expired one is
+never performed and a late result reaches the machine as in doubt.
 Logging is not a port: the core emits `Event::Diagnostic` without secrets, and
 a host prints it or not. Camera pixels are not a port.
 

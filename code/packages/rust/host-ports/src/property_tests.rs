@@ -269,15 +269,12 @@ fn hp_p5_epochs_only_go_up() {
                 1 => connector.inject(IdentityEffect::Swapped(step)),
                 _ => {}
             }
-            match connector.connect(Wait::after(&clock, Duration::from_secs(1))) {
-                Ok(link) => {
-                    let epoch = link.properties().epoch;
-                    if epoch <= last {
-                        return false;
-                    }
-                    last = epoch;
+            if let Ok(link) = connector.connect(Wait::after(&clock, Duration::from_secs(1))) {
+                let epoch = link.properties().epoch;
+                if epoch <= last {
+                    return false;
                 }
-                Err(_) => {}
+                last = epoch;
             }
         }
         true

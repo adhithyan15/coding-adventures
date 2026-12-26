@@ -39,6 +39,10 @@ impl ByteLink for BadLink {
         let past = WriteError::nothing_sent(LinkError::Timeout);
         match self.bug {
             "write_past_deadline_must_time_out_and_send_nothing" => Ok(()),
+            // The second half of the same rule: the wrong error.
+            "write_past_deadline#error" if data == [1, 2, 3] => {
+                Err(WriteError::nothing_sent(LinkError::Busy))
+            }
             // Sends first, then notices the time.
             "an_expired_write_must_not_reach_the_device" => {
                 let late = self.inner.write(data, Wait::NoWait);
@@ -200,6 +204,11 @@ impl HttpTransport for BadHttp {
         }
         let mut reply = conformance::fake_server(&r);
         let path = r.url.rsplit('/').next().unwrap_or("");
+        if (self.bug == "body#status" && path == "echo")
+            || (self.bug == "retry#status" && path == "status")
+        {
+            reply.status = 500;
+        }
         self.jar |= path == "cookie";
         match self.bug {
             "any_status_is_a_response_with_retry_after" => reply.retry_after_s = None,
@@ -267,6 +276,7 @@ impl SecretStore for BadSecrets {
         let at = index(slot);
         let overwrite = self.disk.borrow()[at].is_some();
         match self.bug {
+            "save#second_slot" if slot == Slot::DeviceKey => return Err(SecretError::Full),
             "save_must_succeed" => return Err(SecretError::Full),
             "overwrite_must_succeed" if overwrite => return Err(SecretError::Full),
             "an_overwrite_must_survive_reopening" if overwrite => {
@@ -442,6 +452,10 @@ impl Entropy for Entropic {
         match self.bug {
             "fill_must_succeed" => Err(EntropyError::Unavailable),
             "an_empty_fill_succeeds" if buf.is_empty() => Err(EntropyError::Unavailable),
+            "fills#zero" => {
+                buf.fill(0);
+                Ok(())
+            }
             "fills_must_differ" => {
                 buf.fill(4);
                 Ok(())
@@ -531,5 +545,31 @@ fn the_doubles_pass_with_no_bug() {
         "hardware_facts",
     ] {
         assert_eq!(run(suite, ""), Ok(()), "{suite}");
+    }
+}
+
+/// Rules with two conditions: each half is enough to break them.
+#[test]
+fn the_other_half_of_a_two_part_rule_is_checked_too() {
+    for (suite, bug, rule) in [
+        (
+            "byte_link",
+            "write_past_deadline#error",
+            "byte_link: write_past_deadline_must_time_out_and_send_nothing",
+        ),
+        ("http", "body#status", "http: body_must_arrive_unchanged"),
+        (
+            "http",
+            "retry#status",
+            "http: any_status_is_a_response_with_retry_after",
+        ),
+        (
+            "secret_store",
+            "save#second_slot",
+            "secret_store: save_must_succeed",
+        ),
+        ("entropy", "fills#zero", "entropy: fills_must_differ"),
+    ] {
+        assert_eq!(run(suite, bug), Err(Violation(rule)), "{bug}");
     }
 }

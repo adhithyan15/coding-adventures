@@ -633,3 +633,72 @@ fn a_device_vanishing_between_two_reads() {
     facts.usb.push(UsbFacts::default());
     assert_eq!(facts.usb().unwrap().len(), 1, "plugged back in");
 }
+
+// ---- the fakes' own limits ----------------------------------------------------
+
+fn echo_request() -> HttpRequest {
+    HttpRequest {
+        method: Method::Post,
+        url: "https://x.test/echo".into(),
+        headers: Vec::new(),
+        body: Vec::new(),
+        max_response: 8,
+    }
+}
+
+/// The fake server remembers a bounded number of requests.
+#[test]
+fn the_fake_server_remembers_a_bounded_number_of_requests() {
+    let clock = SimClock::new();
+    let mut http = FakeHttp::new(
+        clock.clone(),
+        Box::new(host_ports::conformance::fake_server),
+    );
+    for _ in 0..4097 {
+        let wait = Wait::after(&clock, Duration::from_secs(1));
+        http.send(&echo_request(), wait).unwrap();
+    }
+    assert_eq!(http.received().len(), 4096);
+    // A slow reply to a caller that would not wait at all is a timeout.
+    http.inject(HttpEffect::Slow(Duration::ZERO));
+    assert_eq!(
+        http.send(&echo_request(), Wait::NoWait),
+        Err(HttpError::Timeout)
+    );
+}
+
+/// A full journal says so and keeps what it had.
+#[test]
+fn a_journal_at_capacity_refuses_and_keeps_its_log() {
+    let mut log = FakeJournal::new();
+    log.append(b"kept").unwrap();
+    let huge = vec![0; 32 * 1024 * 1024 + 1];
+    assert_eq!(log.append(&huge), Err(JournalError::Full));
+    assert_eq!(log.replace(&huge), Err(JournalError::Full));
+    assert_eq!(log.durable(), b"kept");
+    assert_eq!(log.append(b"!"), Ok(()));
+}
+
+/// A link holds a bounded number of late replies; the rest are dropped.
+#[test]
+fn late_replies_are_bounded() {
+    let clock = SimClock::new();
+    let properties = LinkProperties {
+        direction: Direction::Bidirectional,
+        duplex: Duplex::Full,
+        delivery: device_link::Delivery::Acked,
+        epoch: 1,
+    };
+    let mut link = FakeLink::new(clock.clone(), properties, Default::default());
+    for _ in 0..1100 {
+        link.next_reply(ReplyEffect::Late(Duration::from_secs(1)));
+        link.reply(b"x");
+    }
+    clock.advance(Duration::from_secs(2));
+    let mut got = 0;
+    let mut buf = [0; 4096];
+    while let Ok(n @ 1..) = link.read(&mut buf, Wait::NoWait) {
+        got += n;
+    }
+    assert_eq!(got, 1024);
+}
