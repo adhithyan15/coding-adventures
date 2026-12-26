@@ -734,7 +734,7 @@ impl Meter {
     /// The length check a list literal makes before its elements run.
     pub fn list_len(&self, n: usize) {
         if n as i128 > METER_ELEMENTS {
-            meter_refuse(Exhausted::SequenceTooLong);
+            meter_refuse(Exhausted::Work);
         }
     }
     /// A list, tuple or constructor: its data, its work, and (not for a list)
