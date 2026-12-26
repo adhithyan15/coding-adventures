@@ -88,7 +88,9 @@ DQ-Q1, Q2, Q3, Q5 to Q10 and Q13 to Q16, each with a mutant that must fail, in
 `src/property_tests.rs` (the table is in the spec). A seeded reference model,
 crash lives (`tests/model.rs`), fuzzing of the decoder, of media and of
 operation scripts, the state and operation table (`tests/exhaustive.rs`) and
-limits (`tests/hostile.rs`). `tests/arch.rs` checks that the queue names no
+limits (`tests/hostile.rs`). Seeded lives of faults, crashes and rot (`tests/random_lives.rs`;
+`FUZZ_LIVES`, `FUZZ_SEED`). `tests/no_test_hooks.rs` keeps the mutants out of
+real builds. `tests/arch.rs` checks that the queue names no
 effect, backend or domain. Sampled, not a formal proof.
 
 Branch coverage (`cargo llvm-cov --branch`): 95.1% (310/326) counting each

@@ -278,6 +278,13 @@ queue reads none itself.
 recovered medium: nothing told is lost, nothing acknowledged is offered again,
 and after lost records nothing unsettled is offered before `unhold`.
 
+`tests/random_lives.rs` runs seeded lives in which faults, crashes, power cuts
+and rot follow one another on one medium: nothing told is silently lost,
+nothing in doubt is offered again, and no token from before a loss acts.
+
+`tests/no_test_hooks.rs` checks that the deliberate defects used by the
+mutants below exist in test builds only.
+
 `src/lease_tests.rs` interleaves two workers (claim, ack, renew, release,
 sleep, maintain, reopen) and requires that no message has two owners, a lapsed
 token changes nothing and draining loses nothing; its mutant lapses only in
