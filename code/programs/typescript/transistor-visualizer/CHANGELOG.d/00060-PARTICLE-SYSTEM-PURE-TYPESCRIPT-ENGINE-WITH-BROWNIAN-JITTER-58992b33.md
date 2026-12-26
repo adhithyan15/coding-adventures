@@ -1,1 +1,0 @@
-- **Particle system**: Pure TypeScript engine with Brownian jitter, fade-in/out, configurable spawn rate, respects prefers-reduced-motion

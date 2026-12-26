@@ -1,1 +1,0 @@
-- **i18n**: All visible text externalized to en.json, ready for additional languages
