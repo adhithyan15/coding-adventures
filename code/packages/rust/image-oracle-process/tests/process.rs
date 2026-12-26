@@ -704,3 +704,46 @@ fn giftext_empty_comment_is_removed_for_giftext_only() {
         }
     }
 }
+
+/// `pngtopam` rescales to the `sBIT` depth and warns, so it alone is given the
+/// file without that chunk (CWE-125, CWE-190, CWE-400: hostile lengths).
+#[test]
+fn png_sbit_is_removed_for_pngtopam_only() {
+    let chunk = |name: &[u8], data: &[u8]| {
+        let length = u32::try_from(data.len()).unwrap().to_be_bytes();
+        [&length[..], name, data, b"CRC!"].concat()
+    };
+    let signature = b"\x89PNG\r\n\x1a\n".to_vec();
+    let sbit = chunk(b"sBIT", &[2, 2, 2]);
+    // The same letters as data of another chunk stay.
+    let text = chunk(b"tEXt", b"sBIT");
+    let end = chunk(b"IEND", b"");
+    let seen = |input: &[u8]| {
+        let (_, seen) = ask(Format::Png, 1, 1, ToolLimits::default(), exit(0, b""));
+        assert_eq!(seen[0].stdin, b"INPUT");
+        let oracle = OracleReference::new(Fake::new(|_| exit(0, b"")), ToolLimits::default());
+        let _ = oracle.reference(&case(Format::Png, 1, 1), input);
+        let stdin = oracle.runner().seen.borrow()[0].stdin.clone();
+        stdin
+    };
+    let with = [&signature[..], &sbit, &text, &sbit, &end].concat();
+    let without = [&signature[..], &text, &end].concat();
+    assert_eq!(seen(&with), without);
+    // A length past the end: the walk stops and keeps the rest.
+    let huge = [&signature[..], &sbit, b"\xff\xff\xff\xffsBIT"].concat();
+    assert_eq!(
+        seen(&huge),
+        [&signature[..], b"\xff\xff\xff\xffsBIT"].concat()
+    );
+    for same in [&without[..], b"", b"\x89PNG", &signature] {
+        assert_eq!(seen(same), same);
+    }
+    for end in 0..with.len() {
+        assert!(seen(&with[..end]).len() <= end);
+        for value in [0, 0x73, 0xFF] {
+            let mut changed = with.clone();
+            changed[end] = value;
+            assert!(seen(&changed).len() <= changed.len());
+        }
+    }
+}

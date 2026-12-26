@@ -409,6 +409,14 @@ Notes:
 - Seeds and limits are arguments, never environment variables.
 - The only clock use is post timestamps and feed order.
 
+**Named reference workaround: `png-sbit`.** `sBIT` only records how many bits
+of a sample were once meaningful; it does not change the stored samples.
+netpbm 11.05 `pngtopam` rescales to that depth and, when the channels differ,
+warns on standard error (PngSuite `basn3p02` and `basn3p04`), and a tool that
+warns is not believed. So `pngtopam` alone is given the file without `sBIT`.
+No other warning is excused.
+
+
 ### 5.1 Two modes
 
 | | PR (fast) | Nightly (deep) |

@@ -17,6 +17,8 @@ unavailable.
 
 One named workaround, `giftext-empty-comment`, gives `giftext` alone a GIF
 without its empty comment extensions, which giflib 5.2.2 misreads (IC19 4.3).
+A second, `png-sbit`, gives `pngtopam` alone a PNG without its `sBIT` chunk,
+which would make it rescale the samples and warn.
 
 ## Usage
 

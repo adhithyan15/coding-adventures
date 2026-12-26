@@ -46,6 +46,7 @@
 //! as `inconclusive` and which fails the run. It is never read as agreement.
 
 mod giftext;
+mod sbit;
 
 use gallery_corpus::gif::assemble;
 use gallery_corpus::{Case, Format};
@@ -403,12 +404,15 @@ impl<R: ProcessRunner> ReferenceDecoder for OracleReference<R> {
                 ),
             },
             Format::Gif => self.gif(input, max_stdout)?,
-            Format::Png => match self.ask(Tool::PngImage, input, max_stdout)? {
-                None => Reference::Damaged,
-                Some(out) => Reference::Image(
-                    pnm::parse(&out, self.limits.max_pixels).map_err(ReferenceError::Pnm)?,
-                ),
-            },
+            // Without `sBIT`, which makes `pngtopam` rescale and warn.
+            Format::Png => {
+                match self.ask(Tool::PngImage, &sbit::without_sbit(input), max_stdout)? {
+                    None => Reference::Damaged,
+                    Some(out) => Reference::Image(
+                        pnm::parse(&out, self.limits.max_pixels).map_err(ReferenceError::Pnm)?,
+                    ),
+                }
+            }
         };
         match &reference {
             Reference::Image(image) if (image.width, image.height) != (case.width, case.height) => {
