@@ -408,8 +408,9 @@ fn valid_engine_case(rng: &mut coding_adventures_test_bootstrap::prng::SplitMix6
 
 #[test]
 fn ver05_property_engine_checks_reference_with_replayable_seed_and_shrinking() {
+    use coding_adventures_test_bootstrap::Limits;
     use coding_adventures_test_bootstrap::{
-        pbt::{check_property, Gen, PbtOptions},
+        pbt::{check_property_with, Gen, PbtOptions},
         Verdict,
     };
 
@@ -450,7 +451,14 @@ fn ver05_property_engine_checks_reference_with_replayable_seed_and_shrinking() {
         (smallest, steps)
     };
     assert_eq!(
-        check_property(SEED, &options, generator, property, shrink),
+        check_property_with(
+            SEED,
+            &options,
+            Limits::default(),
+            generator,
+            |case, _| property(case),
+            shrink
+        ),
         Verdict::Pass
     );
     let valid_accepts = std::sync::atomic::AtomicUsize::new(0);
@@ -471,12 +479,13 @@ fn ver05_property_engine_checks_reference_with_replayable_seed_and_shrinking() {
         }
     };
     assert_eq!(
-        check_property(
+        check_property_with(
             SEED ^ 0xa5a5_5a5a,
             &options,
+            Limits::default(),
             |rng| valid_gen.sample(rng),
-            valid_property,
-            shrink,
+            |case, _| valid_property(case),
+            shrink
         ),
         Verdict::Pass
     );
@@ -497,14 +506,15 @@ fn ver05_property_engine_checks_reference_with_replayable_seed_and_shrinking() {
         changes: vec![button(0, true), button(0, false)],
     };
     let probe_gen = Gen::new(move |_| Ok(shrink_probe.clone()));
-    let probe_failure = check_property(
+    let probe_failure = check_property_with(
         SEED,
         &PbtOptions {
             num_tests: 1,
             ..options.clone()
         },
+        Limits::default(),
         |rng| probe_gen.sample(rng),
-        |_| false,
+        |_, _| false,
         shrink,
     );
     assert!(

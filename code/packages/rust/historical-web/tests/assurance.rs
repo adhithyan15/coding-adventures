@@ -6,16 +6,17 @@
 //! with an iterative graph walk so the verifier itself tolerates deep trees.
 
 use coding_adventures_historical_web::{
-    Html2ParagraphsError, HtmlDocument, HtmlNodeKind, Http09Address, Http09RequestError,
-    Http09ResponseError, decode_http09_response, encode_http09_request, parse_html_tags_1992,
-    parse_html2_paragraphs_1995, parse_http09_request,
+    decode_http09_response, encode_http09_request, parse_html2_paragraphs_1995,
+    parse_html_tags_1992, parse_http09_request, Html2ParagraphsError, HtmlDocument, HtmlNodeKind,
+    Http09Address, Http09RequestError, Http09ResponseError,
 };
-use coding_adventures_test_bootstrap::Verdict;
 use coding_adventures_test_bootstrap::fuzz::{
-    CoverageBitmap, FuzzOptions, FuzzOutcome, fuzz_target,
+    fuzz_target, CoverageBitmap, FuzzOptions, FuzzOutcome,
 };
-use coding_adventures_test_bootstrap::pbt::{Gen, PbtOptions, check_property, shrink_bytes};
-use serde_json::{Value, json};
+use coding_adventures_test_bootstrap::pbt::{check_property_with, shrink_bytes, Gen, PbtOptions};
+use coding_adventures_test_bootstrap::Limits;
+use coding_adventures_test_bootstrap::Verdict;
+use serde_json::{json, Value};
 use std::collections::VecDeque;
 
 const FIXTURE: &str = "../../../specs/fixtures/historical-web-v1/vectors.json";
@@ -788,21 +789,23 @@ fn hweb41_ver05_raw_and_constructive_properties() {
         is_ci: false,
     };
     let raw = Gen::<Vec<u8>>::bytes_gen(0, 256);
-    let raw_verdict = check_property(
+    let raw_verdict = check_property_with(
         0x4857_4542_3431,
         &options,
+        Limits::default(),
         |rng| raw.sample(rng),
-        |bytes: &Vec<u8>| hweb41_matches_model(&String::from_utf8_lossy(bytes)),
+        |bytes: &Vec<u8>, _| hweb41_matches_model(&String::from_utf8_lossy(bytes)),
         |candidate, property| shrink_bytes(&candidate, |smaller| property(&smaller.to_vec()), 256),
     );
     assert_eq!(raw_verdict, Verdict::Pass, "raw property: {raw_verdict:?}");
 
     let constructive = Gen::<Vec<u8>>::bytes_gen(0, 128);
-    let valid_verdict = check_property(
+    let valid_verdict = check_property_with(
         0x1995_4101,
         &options,
+        Limits::default(),
         |rng| constructive.sample(rng),
-        |bytes: &Vec<u8>| {
+        |bytes: &Vec<u8>, _| {
             let source = hweb41_constructive_source(bytes);
             hweb41_model(&source).is_some() && hweb41_matches_model(&source)
         },

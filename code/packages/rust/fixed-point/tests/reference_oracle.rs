@@ -697,17 +697,19 @@ fn pbt_options() -> coding_adventures_test_bootstrap::pbt::PbtOptions {
 #[test]
 fn canonical_seeded_pbt_checks_three_existing_exports() {
     assert_generated_warrant_is_current();
-    use coding_adventures_test_bootstrap::pbt::{check_property, gen_bounded_int};
+    use coding_adventures_test_bootstrap::pbt::{check_property_with, gen_bounded_int};
     use coding_adventures_test_bootstrap::prng::SplitMix64;
+    use coding_adventures_test_bootstrap::Limits;
     use coding_adventures_test_bootstrap::Verdict;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     let from_calls = AtomicUsize::new(0);
-    let from_verdict = check_property(
+    let from_verdict = check_property_with(
         PROPERTY_SEED,
         &pbt_options(),
+        Limits::default(),
         |rng| Ok(gen_bounded_int(rng, i128::from(i32::MIN), i128::from(i32::MAX)) as i32),
-        |value| {
+        |value, _| {
             from_calls.fetch_add(1, Ordering::Relaxed);
             triple_result(
                 from_integer(*value),
@@ -735,16 +737,17 @@ fn canonical_seeded_pbt_checks_three_existing_exports() {
 
     for (mode_index, rounding) in MODES.into_iter().enumerate() {
         let calls = AtomicUsize::new(0);
-        let verdict = check_property(
+        let verdict = check_property_with(
             PROPERTY_SEED ^ (mode_index as u64 + 1),
             &pbt_options(),
+            Limits::default(),
             |rng: &mut SplitMix64| {
                 Ok(BinaryCase {
                     a: gen_bounded_int(rng, i128::from(i32::MIN), i128::from(i32::MAX)) as i32,
                     b: gen_bounded_int(rng, i128::from(i32::MIN), i128::from(i32::MAX)) as i32,
                 })
             },
-            |case| {
+            |case, _| {
                 calls.fetch_add(1, Ordering::Relaxed);
                 triple_result(
                     checked_div(Q16::from_raw(case.a), Q16::from_raw(case.b), mode(rounding)),
@@ -774,16 +777,17 @@ fn canonical_seeded_pbt_checks_three_existing_exports() {
     }
 
     let add_calls = AtomicUsize::new(0);
-    let add_verdict = check_property(
+    let add_verdict = check_property_with(
         PROPERTY_SEED ^ 0xADD,
         &pbt_options(),
+        Limits::default(),
         |rng: &mut SplitMix64| {
             Ok(BinaryCase {
                 a: gen_bounded_int(rng, i128::from(i32::MIN), i128::from(i32::MAX)) as i32,
                 b: gen_bounded_int(rng, i128::from(i32::MIN), i128::from(i32::MAX)) as i32,
             })
         },
-        |case| {
+        |case, _| {
             add_calls.fetch_add(1, Ordering::Relaxed);
             let checked = checked_add(Q16::from_raw(case.a), Q16::from_raw(case.b));
             let checked_ok = triple_result(
@@ -808,20 +812,22 @@ fn canonical_seeded_pbt_checks_three_existing_exports() {
 #[test]
 fn canonical_pbt_shrinker_has_a_preserving_negative_control() {
     assert_generated_warrant_is_current();
-    use coding_adventures_test_bootstrap::pbt::check_property;
+    use coding_adventures_test_bootstrap::pbt::check_property_with;
     use coding_adventures_test_bootstrap::prng::SplitMix64;
+    use coding_adventures_test_bootstrap::Limits;
     use coding_adventures_test_bootstrap::Verdict;
     use std::sync::atomic::{AtomicUsize, Ordering};
     let initial = BinaryCase { a: 100, b: -25 };
     let actual_calls = AtomicUsize::new(0);
-    let verdict = check_property(
+    let verdict = check_property_with(
         PROPERTY_SEED,
         &coding_adventures_test_bootstrap::pbt::PbtOptions {
             num_tests: 1,
             ..pbt_options()
         },
+        Limits::default(),
         move |_rng: &mut SplitMix64| Ok(initial.clone()),
-        |case| {
+        |case, _| {
             actual_calls.fetch_add(1, Ordering::Relaxed);
             let expected = oracle_saturating_add(case.a, case.b);
             let mut faulty_actual = saturating_add(Q16::from_raw(case.a), Q16::from_raw(case.b));
@@ -1054,23 +1060,25 @@ fn repository_fuzz_engine_runs_typed_export_campaigns() {
 #[test]
 fn canonical_pbt_checks_every_operation_and_rounding_mode() {
     assert_generated_warrant_is_current();
-    use coding_adventures_test_bootstrap::pbt::{check_property, gen_bounded_int};
+    use coding_adventures_test_bootstrap::pbt::{check_property_with, gen_bounded_int};
     use coding_adventures_test_bootstrap::prng::SplitMix64;
+    use coding_adventures_test_bootstrap::Limits;
     use coding_adventures_test_bootstrap::Verdict;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     for (op_index, op) in ["add", "sub"].into_iter().enumerate() {
         let calls = AtomicUsize::new(0);
-        let verdict = check_property(
+        let verdict = check_property_with(
             PROPERTY_SEED ^ (0x100 + op_index as u64),
             &pbt_options(),
+            Limits::default(),
             |rng: &mut SplitMix64| {
                 Ok(BinaryCase {
                     a: gen_bounded_int(rng, i128::from(i32::MIN), i128::from(i32::MAX)) as i32,
                     b: gen_bounded_int(rng, i128::from(i32::MIN), i128::from(i32::MAX)) as i32,
                 })
             },
-            |case| {
+            |case, _| {
                 calls.fetch_add(1, Ordering::Relaxed);
                 let (exact, checked, saturated, checked_model, saturated_model) = if op == "add" {
                     (
@@ -1104,16 +1112,17 @@ fn canonical_pbt_checks_every_operation_and_rounding_mode() {
 
     for (mode_index, rounding) in MODES.into_iter().enumerate() {
         let mul_calls = AtomicUsize::new(0);
-        let mul_verdict = check_property(
+        let mul_verdict = check_property_with(
             PROPERTY_SEED ^ (0x200 + mode_index as u64),
             &pbt_options(),
+            Limits::default(),
             |rng: &mut SplitMix64| {
                 Ok(BinaryCase {
                     a: gen_bounded_int(rng, i128::from(i32::MIN), i128::from(i32::MAX)) as i32,
                     b: gen_bounded_int(rng, i128::from(i32::MIN), i128::from(i32::MAX)) as i32,
                 })
             },
-            |case| {
+            |case, _| {
                 mul_calls.fetch_add(1, Ordering::Relaxed);
                 let exact = rounded(
                     BigInt::from(case.a) * BigInt::from(case.b),
@@ -1148,16 +1157,17 @@ fn canonical_pbt_checks_every_operation_and_rounding_mode() {
         assert_eq!(mul_calls.load(Ordering::Relaxed), PROPERTY_CASES);
 
         let div_calls = AtomicUsize::new(0);
-        let div_verdict = check_property(
+        let div_verdict = check_property_with(
             PROPERTY_SEED ^ (0x300 + mode_index as u64),
             &pbt_options(),
+            Limits::default(),
             |rng: &mut SplitMix64| {
                 Ok(BinaryCase {
                     a: gen_bounded_int(rng, i128::from(i32::MIN), i128::from(i32::MAX)) as i32,
                     b: gen_bounded_int(rng, i128::from(i32::MIN), i128::from(i32::MAX)) as i32,
                 })
             },
-            |case| {
+            |case, _| {
                 div_calls.fetch_add(1, Ordering::Relaxed);
                 let checked =
                     checked_div(Q16::from_raw(case.a), Q16::from_raw(case.b), mode(rounding));
@@ -1204,11 +1214,12 @@ fn canonical_pbt_checks_every_operation_and_rounding_mode() {
         assert_eq!(div_calls.load(Ordering::Relaxed), PROPERTY_CASES);
 
         let to_calls = AtomicUsize::new(0);
-        let to_verdict = check_property(
+        let to_verdict = check_property_with(
             PROPERTY_SEED ^ (0x400 + mode_index as u64),
             &pbt_options(),
+            Limits::default(),
             |rng| Ok(gen_bounded_int(rng, i128::from(i32::MIN), i128::from(i32::MAX)) as i32),
-            |raw| {
+            |raw, _| {
                 to_calls.fetch_add(1, Ordering::Relaxed);
                 let actual = to_integer(Q16::from_raw(*raw), mode(rounding));
                 let oracle = rounded(BigInt::from(*raw), BigInt::from(SCALE), rounding)
