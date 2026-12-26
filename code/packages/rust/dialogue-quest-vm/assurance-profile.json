@@ -1,0 +1,19 @@
+{
+  "schema": "warrant-assurance-profile-v1",
+  "name": "dialogue-quest-vm",
+  "kind": "transform",
+  "rows": {
+    "326": {
+      "applicability": "excluded",
+      "reason": "no keys: the package takes and generates no key material; operands are pure-integer quest flags, i32 counters, bounded ASCII dialogue nodes, and unkeyed FIPS 180-4 SHA-256 integrity digests"
+    },
+    "327": {
+      "applicability": "excluded",
+      "reason": "pure integer dialogue/quest VM with SHA-256 integrity: package implements deterministic dialogue evaluation and GDQ1 serialization using FIPS 180-4 SHA-256 via coding_adventures_sha256, with no legacy hash, cipher, or MAC"
+    },
+    "407": {
+      "applicability": "excluded",
+      "reason": "bounded work per call: nodes capped at MAX_NODES (256), choices at MAX_CHOICES_PER_NODE (6), effects at MAX_EFFECTS_PER_STEP (4), text at MAX_TEXT_LEN (128), auto-advance hops at MAX_AUTO_HOPS (16), and GDQ1 wire frames at MAX_WIRE_BYTES (317772) with linear-time codec/hashing"
+    }
+  }
+}

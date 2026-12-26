@@ -83,5 +83,5 @@ export {
 } from "./grammar-parser.js";
 
 // F12: tokens on demand, re-readable in another lexer mode
-export { LexerTokenSource } from "./token-source.js";
+export { LexerTokenSource, LexerInUseError, LexerMovedError } from "./token-source.js";
 export type { TokenSource, ResumableLexer, RelexUndo } from "./token-source.js";

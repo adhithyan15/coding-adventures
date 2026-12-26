@@ -5,6 +5,10 @@
 //  2. no sentence-like string literal outside messages.go and tokens.go,
 //     which is how "every sentence has one home" is enforced.
 //
+// It also holds the reference ratchet (ratchet.go) that a whole program
+// runs while its packages are still moving off fmt (KILN18 §3.5.1): a
+// count of uses per directory that may only go down.
+//
 // # Capabilities
 //
 // The guards read Go source, but they never open a path themselves: every
@@ -165,11 +169,16 @@ func isLetter(c byte) bool { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 // parse reads and parses one file, turning each failure into this
 // package's problem with the file's name as a field.
 func parse(fsys fs.FS, name string) (*ast.File, error) {
+	return parseWith(fsys, name, parser.SkipObjectResolution)
+}
+
+// parseWith is parse with the parser mode given.
+func parseWith(fsys fs.FS, name string, mode parser.Mode) (*ast.File, error) {
 	src, err := fs.ReadFile(fsys, name)
 	if err != nil {
 		return nil, diagnostics.Wrap(ProblemUnreadable, err, diagnostics.Field{Key: keyFile, Value: name})
 	}
-	parsed, err := parser.ParseFile(token.NewFileSet(), name, src, parser.SkipObjectResolution)
+	parsed, err := parser.ParseFile(token.NewFileSet(), name, src, mode)
 	if err != nil {
 		return nil, diagnostics.Wrap(ProblemUnparsable, err, diagnostics.Field{Key: keyFile, Value: name})
 	}

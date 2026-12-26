@@ -909,6 +909,8 @@ export class GrammarLexer {
    * count) can never hang the lexer or lift the `maxTokens` cap.
    */
   private readonly _issuedSnapshots = new WeakSet<LexerSnapshot>();
+  /** Whether a parser has taken this lexer for its own (`claim()`). */
+  private _claimed = false;
 
   constructor(source: string, grammar: TokenGrammar, options?: GrammarLexerOptions) {
     this._grammar = grammar;
@@ -1281,6 +1283,21 @@ export class GrammarLexer {
    */
   offset(): number {
     return this._pos;
+  }
+
+  /**
+   * Mark the lexer as owned by one parser, for good (F12, #22384). Returns
+   * true the first time it is called and false ever after, so a parser that
+   * pulls tokens on demand can refuse a lexer another parser already pulls
+   * from: two parsers driving one lexer would each move it under the other.
+   * Claiming changes nothing else; `tokenize`, `nextToken`, `snapshot` and
+   * `restore` work as before. (JavaScript runs one call at a time, so the
+   * check and the set cannot interleave.)
+   */
+  claim(): boolean {
+    if (this._claimed) return false;
+    this._claimed = true;
+    return true;
   }
 
   /**

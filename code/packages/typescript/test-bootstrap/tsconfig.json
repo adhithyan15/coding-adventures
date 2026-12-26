@@ -4,5 +4,32 @@
     "outDir": "./dist",
     "rootDir": "./src"
   },
-  "include": ["src/**/*"]
+  "files": [
+    "src/cli_builder.ts",
+    "src/cli_spec.ts",
+    "src/corpus.ts",
+    "src/deep_equal.ts",
+    "src/each.ts",
+    "src/equality.ts",
+    "src/fuzz.ts",
+    "src/harness.ts",
+    "src/host-ports.ts",
+    "src/index.ts",
+    "src/matchers.ts",
+    "src/mock.ts",
+    "src/never-pass.ts",
+    "src/pbt.ts",
+    "src/prng.ts",
+    "src/runner.host.ts",
+    "src/runner.ts",
+    "src/sabotage.host.ts",
+    "src/sabotage.ts",
+    "src/sat.ts",
+    "src/strict_equal.ts",
+    "src/tap-out.ts",
+    "src/tfv.ts",
+    "src/types.ts",
+    "src/verdict.ts",
+    "src/warrant.ts"
+  ]
 }

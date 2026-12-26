@@ -229,6 +229,37 @@ the guard package itself never opens a path.
   calling test also checks that it saw at least the files it expects, so
   a walk that sees nothing cannot pass.
 
+The guard package also holds the KILN18 §3.5.1 reference ratchet, which
+a whole program runs while its packages are still moving off `fmt`:
+
+```go
+func CountImportRefs(fsys fs.FS, importPath, pkgName string) (RefCount, error)
+func CompareBaseline(counts, baseline map[string]int) []Drift
+```
+
+- `CountImportRefs` walks the whole tree, `testdata` included, and counts
+  per directory the references that non-test `.go` files make to
+  `importPath`, exactly as KILN18 §3.5.1 items 1, 6 and 7 describe. It
+  returns the counts and every file it saw. `pkgName` is the name an
+  import without a rename is known by. The caller states it, because a
+  guess from the path (`math/rand/v2` is `rand`) could undercount.
+- It refuses any symlink (`ProblemSymlink`), any other entry that is
+  neither a regular file nor a directory, such as a Windows junction
+  (`ProblemIrregular`), a dot import of the counted package
+  (`ProblemDotImport`) and any `//go:linkname` (`ProblemLinkname`).
+  Refusing irregular entries is stricter than Kiln's first copy, which
+  refused symlinks only: Go reports a junction as irregular, and the walk
+  could skip one. A directory it cannot list is `ProblemUnlistable`.
+  On any error it returns no counts.
+- `CompareBaseline` returns each disagreement, sorted by directory:
+  `DriftAbove` for a count above its entry or a directory with no entry,
+  `DriftBelow` for a count below its entry, and `DriftBadEntry` for an
+  entry that is zero or negative. So the counts must equal the baseline.
+- The program keeps its own baseline, floor, landmark files and failure
+  messages (KILN18 §3.5.1 items 2 to 5). Kiln and the build tool both
+  call this one counter, so they cannot drift apart. It was Kiln's
+  `fmt_ratchet_test.go` until the build tool needed it.
+
 The guard package follows this spec itself: its errors are
 `*diagnostics.Error[guard.Problem]` with its own `tokens.go` and
 `messages.go`.

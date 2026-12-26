@@ -1,0 +1,9 @@
+-- expect: W0301
+-- row: VER04y 3.5 set<nope>
+-- phase: check
+-- message: NoSuchField("Acc.nope")
+warrant t v1 profile hardware
+  record Acc(acc: Bits<4>, cy: Bool)
+  record Pair(lo: Acc, hi: Acc)
+  record Other(zz: Bits<4>)
+  model f(s: Acc, a: Bits<4>) -> Acc = set<nope>(s, a)

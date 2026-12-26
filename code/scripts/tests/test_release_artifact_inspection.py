@@ -10,8 +10,8 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
-from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import release_gate as gate
@@ -325,11 +325,13 @@ class InspectionTests(unittest.TestCase):
         with self.assertRaises(gate.GateError):
             gate.inspect_artifact(hard, expected_root="demo-0.1.0")
         hard.unlink()
-        with (
-            patch.object(gate.os, "supports_dir_fd", set()),
-            self.assertRaises(gate.GateError),
-        ):
-            gate.inspect_artifact(self.path)
+        @contextmanager
+        def unsupported(_path):
+            raise gate.pinned_input.CandidateError("owned unsupported fixture")
+            yield  # pragma: no cover — context protocol for refusing owner
+        with self.assertRaises(gate.GateError):
+            gate._inspect_artifact_with(self.path, expected_root=None, open_regular=unsupported,
+                                        wrap_view=os.fdopen, snapshot=gate._artifact_native_snapshot)
 
     def test_parent_traversal_is_not_normalized_into_a_safe_input(self):
         self.path.write_bytes(archive([regular("demo-0.1.0/a")]))
@@ -345,11 +347,9 @@ class InspectionTests(unittest.TestCase):
             opened.append(descriptor)
             raise OSError("private input detail")
 
-        with (
-            patch.object(gate.os, "fdopen", side_effect=fail),
-            self.assertRaises(gate.GateError) as error,
-        ):
-            gate.inspect_artifact(self.path)
+        with self.assertRaises(gate.GateError) as error:
+            gate._inspect_artifact_with(self.path, expected_root=None, open_regular=gate.pinned_input._open_regular,
+                                        wrap_view=fail, snapshot=gate._artifact_native_snapshot)
         self.assertNotIn("private input detail", str(error.exception))
         self.assertEqual(len(opened), 1)
         with self.assertRaises(OSError):
@@ -361,18 +361,16 @@ class InspectionTests(unittest.TestCase):
         original = os.fstat
         calls = 0
 
-        def changed(fd):
+        def changed(view):
             nonlocal calls
             calls += 1
             if calls == 2:
                 self.path.write_bytes(data + b"changed")
-            return original(fd)
+            return original(view.fileno())
 
-        with (
-            patch.object(gate.os, "fstat", side_effect=changed),
-            self.assertRaises(gate.GateError),
-        ):
-            gate.inspect_artifact(self.path)
+        with self.assertRaises(gate.GateError):
+            gate._inspect_artifact_with(self.path, expected_root=None, open_regular=gate.pinned_input._open_regular,
+                                        wrap_view=os.fdopen, snapshot=changed)
         other = self.root / "data.zip"
         other.write_bytes(data)
         with self.assertRaises(gate.GateError):

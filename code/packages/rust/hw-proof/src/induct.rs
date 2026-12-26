@@ -737,7 +737,7 @@ pub(crate) fn eval_pred(
 
 /// The next states of `is.len()` clocks from `s`, by **both** engines (the AIG evaluator and
 /// `hnl_flat::Machine`); they must agree on every clock or the run is an internal error.
-fn run_clocks(
+pub(crate) fn run_clocks(
     net: &FlatNetlist,
     cut: &CutAig,
     s: &[bool],
@@ -1475,7 +1475,7 @@ pub(crate) fn invariant_row_ids(claim: &Claim<'_>, j: usize) -> [String; 2] {
 
 /// The `spec` digest of a transition claim: the source text, and for `reset` the intended
 /// initial values (so editing `init` alone regenerates the row).
-fn spec_digest(claim: &Claim<'_>) -> String {
+pub(crate) fn spec_digest(claim: &Claim<'_>) -> String {
     let mut bytes = claim.spec_source.clone();
     if claim.kind == Kind::Reset {
         bytes.push(0xff);
@@ -1498,6 +1498,42 @@ fn iface(claim: &Claim<'_>, d: &Digests, clocks: usize) -> String {
     // story for "absent".
     parts.extend(d.rst.iter().map(|r| format!("rst={r}")));
     parts.join(",")
+}
+
+/// The AIG form of every obligation of a transition claim (`reset`, `invariant`, `bmc`), in
+/// the order [`prove_transition`] takes them: `(row id, graph, roots)`, where the roots are the
+/// constraints and then `Bad`, exactly the edges [`Ob::encode`] asserts (VER18 6.7, 6.8).
+///
+/// The same `check_claim`, the same `Ob::build` and the same `row_id` as the prover use, so
+/// the graph handed out is the one whose CNF the prover solves; nothing here is a second
+/// reading of the claim.
+pub(crate) fn obligation_graphs(
+    claim: &Claim<'_>,
+    net: &FlatNetlist,
+    limits: &Limits,
+) -> Result<Vec<(String, Aig, Vec<Edge>)>, Failure> {
+    let cut = import(net).map_err(|e| {
+        hw(
+            Code::Hw01,
+            format!("the netlist cannot be imported: {}", echo(&e.to_string())),
+        )
+    })?;
+    check_claim(claim, &cut, limits)?;
+    let obls: Vec<Obl> = match claim.kind {
+        Kind::Reset => vec![Obl::Reset],
+        Kind::Bmc => vec![Obl::Bmc],
+        _ => (0..claim.invs.len())
+            .flat_map(|j| [Obl::Base(j), Obl::Step(j)])
+            .collect(),
+    };
+    let mut out = Vec::with_capacity(obls.len());
+    for obl in obls {
+        let ob = Ob::build(claim, &cut, obl, Mode::Real, limits)?;
+        let mut roots = ob.constraints.clone();
+        roots.push(ob.bad);
+        out.push((row_id(claim, obl), ob.aig, roots));
+    }
+    Ok(out)
 }
 
 /// Prove a `reset`, `invariant` or `bmc` claim: every gate, fail closed. One row per
@@ -1651,6 +1687,67 @@ pub(crate) fn prove_transition(
         },
         calibration: None,
     })
+}
+
+/// The solver-only check of a transition claim (reset, invariant, bmc) on `net`, for mutation
+/// adequacy (VER18 7.6): build each obligation exactly as [`prove_transition`] does and solve it
+/// with no proof, no controls and no witnesses. SAT is replayed on the concrete predicates and
+/// the cycle model by the same `counterexample` code the real obligation uses, so a kill is a
+/// counterexample that replays; UNSAT is "the obligation still holds" (not a proof: nothing
+/// here writes a row).
+pub(crate) fn light_transition(
+    claim: &Claim<'_>,
+    net: &FlatNetlist,
+    limits: &Limits,
+) -> crate::adequacy::Full {
+    use crate::adequacy::Full;
+    let run = || -> Result<Full, Failure> {
+        let cut = import(net).map_err(|e| {
+            hw(
+                Code::Hw01,
+                format!("the netlist cannot be imported: {}", echo(&e.to_string())),
+            )
+        })?;
+        check_claim(claim, &cut, limits)?;
+        let obls: Vec<Obl> = match claim.kind {
+            Kind::Reset => vec![Obl::Reset],
+            Kind::Bmc => vec![Obl::Bmc],
+            _ => (0..claim.invs.len())
+                .flat_map(|j| [Obl::Base(j), Obl::Step(j)])
+                .collect(),
+        };
+        let first = *obls
+            .first()
+            .ok_or_else(|| hw(Code::Hw10, "a transition claim with no obligation"))?;
+        let reference = Ob::build(claim, &cut, first, Mode::Real, limits)?.digests;
+        let ctx = Ctx {
+            claim,
+            net,
+            cut: &cut,
+            limits,
+            reference,
+        };
+        for obl in obls {
+            let ob = Ob::build(claim, &cut, obl, Mode::Real, limits)?;
+            let enc = ob.encode();
+            check_checker_size(&enc.cnf)?;
+            match solve_cnf(&enc.cnf, limits.max_conflicts, false).verdict {
+                Verdict::Unsat => {}
+                Verdict::Unknown => {
+                    return Ok(Full::Unknown("the conflict budget ran out".to_string()))
+                }
+                Verdict::Sat(model) => {
+                    let id = row_id(claim, obl);
+                    return match counterexample(&ctx, &ob, &enc, &model, obl, &id) {
+                        Failure::Counterexample(_) => Ok(Full::Killed),
+                        other => Ok(Full::Unknown(other.to_string())),
+                    };
+                }
+            }
+        }
+        Ok(Full::Holds)
+    };
+    run().unwrap_or_else(|e| Full::Unknown(e.to_string()))
 }
 
 #[cfg(test)]

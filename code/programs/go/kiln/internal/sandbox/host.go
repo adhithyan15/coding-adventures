@@ -2,7 +2,6 @@ package sandbox
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path"
 	"path/filepath"
@@ -27,10 +26,10 @@ type HostFacts struct {
 // root, not the new one, and put a mount somewhere the plan never meant.
 func (c *Config) CheckHost(action string, h HostFacts) error {
 	if h.Exe != c.KilnExe {
-		return fmt.Errorf("sandbox-exec: the running binary is %q, but the configuration names %q", clip(h.Exe), clip(c.KilnExe))
+		return errRunningBinary(clip(h.Exe), clip(c.KilnExe))
 	}
 	if want := c.PackageDir(action); h.Cwd != want {
-		return fmt.Errorf("sandbox-exec: the working directory %q is not the package directory %q of KILN_ACTION", clip(h.Cwd), clip(want))
+		return errWorkingDir(clip(h.Cwd), clip(want))
 	}
 	if err := checkPath("config path", h.ConfigPath); err != nil {
 		return err
@@ -45,7 +44,7 @@ func (c *Config) CheckHost(action string, h HostFacts) error {
 	// directions.
 	for _, w := range append(append([]string{c.RepoRoot, c.Tmpdir}, c.StateRoots...), c.RoRoots...) {
 		if within(h.ConfigPath, w) || within(w, h.ConfigPath) {
-			return fmt.Errorf("sandbox-exec: the configuration lies inside or over %q, where a step could reach or rewrite it", clip(w))
+			return errConfigExposed(clip(w))
 		}
 	}
 	for _, d := range []struct{ what, p string }{
@@ -79,23 +78,23 @@ func (c *Config) CheckHost(action string, h HostFacts) error {
 	// names; this is the symlink-proof half).
 	real, err := filepath.EvalSymlinks(h.Exe)
 	if err != nil {
-		return fmt.Errorf("sandbox-exec: cannot resolve the kiln binary: %v", err)
+		return withCause(msgResolveBinary, err)
 	}
 	for _, w := range append([]string{c.RepoRoot, c.Tmpdir}, c.StateRoots...) {
 		if within(real, w) {
-			return fmt.Errorf("sandbox-exec: the kiln binary is inside %q", clip(w))
+			return errBinaryInside(clip(w))
 		}
 	}
 	if real != h.Exe {
-		return fmt.Errorf("sandbox-exec: the kiln binary path %q is not canonical (it resolves to %q)", clip(h.Exe), clip(real))
+		return errNotCanonical(msgBinaryPath, clip(h.Exe), clip(real))
 	}
 	// The configuration file: canonical too, and not where a step writes.
 	realCfg, err := filepath.EvalSymlinks(h.ConfigPath)
 	if err != nil {
-		return fmt.Errorf("sandbox-exec: cannot resolve the configuration: %v", err)
+		return withCause(msgResolveConfig, err)
 	}
 	if realCfg != h.ConfigPath {
-		return fmt.Errorf("sandbox-exec: the configuration path %q is not canonical (it resolves to %q)", clip(h.ConfigPath), clip(realCfg))
+		return errNotCanonical(msgConfigPath, clip(h.ConfigPath), clip(realCfg))
 	}
 	return nil
 }
@@ -104,10 +103,10 @@ func (c *Config) CheckHost(action string, h HostFacts) error {
 func canonicalDir(what, p string) error {
 	st, err := os.Lstat(p)
 	if err != nil {
-		return fmt.Errorf("sandbox-exec: %s %q: %v", what, clip(p), err)
+		return errHostPathCause(what, clip(p), err)
 	}
 	if !st.IsDir() {
-		return fmt.Errorf("sandbox-exec: %s %q is not a real directory", what, clip(p))
+		return errHostPath(what, clip(p), msgNotRealDir)
 	}
 	return mustBeCanonical(what, p)
 }
@@ -115,10 +114,10 @@ func canonicalDir(what, p string) error {
 func mustBeCanonical(what, p string) error {
 	real, err := filepath.EvalSymlinks(p)
 	if err != nil {
-		return fmt.Errorf("sandbox-exec: %s %q: %v", what, clip(p), err)
+		return errHostPathCause(what, clip(p), err)
 	}
 	if real != p {
-		return fmt.Errorf("sandbox-exec: %s %q is not canonical (it resolves to %q)", what, clip(p), clip(real))
+		return errNotCanonical(what+msgSpace, clip(p), clip(real))
 	}
 	return nil
 }
@@ -144,7 +143,7 @@ func deepestExisting(p string) (string, error) {
 func canonicalOrCreatable(what, p string) error {
 	near, err := deepestExisting(p)
 	if err != nil {
-		return fmt.Errorf("sandbox-exec: %s %q: %v", what, clip(p), err)
+		return errHostPathCause(what, clip(p), err)
 	}
 	if err := canonicalDir(what, near); err != nil {
 		return err
@@ -158,13 +157,13 @@ func canonicalOrCreatable(what, p string) error {
 func checkMaskTarget(m string) error {
 	st, err := os.Lstat(m)
 	if errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("sandbox-exec: mask %q does not exist", clip(m))
+		return errHostPath(msgMaskSp, clip(m), msgDoesNotExist)
 	}
 	if err != nil {
-		return fmt.Errorf("sandbox-exec: mask %q: %v", clip(m), err)
+		return errHostPathCause(msgMaskSp, clip(m), err)
 	}
 	if st.Mode()&os.ModeSymlink != 0 {
-		return fmt.Errorf("sandbox-exec: mask %q is a symlink", clip(m))
+		return errHostPath(msgMaskSp, clip(m), msgIsSymlink)
 	}
 	return mustBeCanonical("mask", m)
 }
@@ -175,7 +174,7 @@ func checkMaskTarget(m string) error {
 func checkRoRoot(p string) error {
 	st, err := os.Lstat(p)
 	if err != nil {
-		return fmt.Errorf("sandbox-exec: ro root %q: %v", clip(p), err)
+		return errHostPathCause(msgRORootWord, clip(p), err)
 	}
 	if st.Mode()&os.ModeSymlink != 0 {
 		// The entry is recreated under <new root>/<parent>: the parent must not
@@ -194,10 +193,10 @@ func checkRoRoot(p string) error {
 func checkRoRootBeneathHome(p string) error {
 	st, err := os.Lstat(p)
 	if err != nil {
-		return fmt.Errorf("sandbox-exec: ro root %q: %v", clip(p), err)
+		return errHostPathCause(msgRORootWord, clip(p), err)
 	}
 	if st.Mode()&os.ModeSymlink != 0 {
-		return fmt.Errorf("sandbox-exec: ro root %q beneath home is a symlink; a recreated symlink is not a mount point and the step could replace it (list its target directory instead)", clip(p))
+		return errHostPath(msgRORootWord, clip(p), msgBeneathHomeLink)
 	}
 	return nil
 }

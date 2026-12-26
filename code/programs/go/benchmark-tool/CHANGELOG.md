@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The BUILD fuzz passes are bounded by executions, not by a clock (#22702):
+  `FuzzPairedReportIngress` 110000x, `FuzzSummaryImport` 230000x,
+  `FuzzTrialRecordIngress` 200000x. Under Go 1.26.1 a `-fuzztime` duration
+  that expires can fail the run with `context deadline exceeded` and no
+  failing input. A failing input still fails the build.
 - Treat imported `summary.json` and `trials.jsonl` as untrusted data: enforce
   byte, row, record, JSON-value, and measurement-group budgets; reject duplicate
   decoded keys, unknown/missing fields, malformed or trailing JSON, and return

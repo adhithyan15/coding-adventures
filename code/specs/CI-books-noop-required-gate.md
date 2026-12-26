@@ -45,8 +45,11 @@ push, all pull requests targeting main, and workflow dispatch. Preserve every
 detector diff/history/deletion check, output-producing branch, relevant-path
 list, sparse checkout and action pin. Preserve all selected commands/tests,
 worker conditions, dependencies and runner selectors: Ubuntu full books,
-Ubuntu/macOS Bash compatibility with `fail-fast: false`, and Windows shard
-boundary. Preserve concurrency and cancellation policy, permissions, token
+Ubuntu Bash compatibility with `fail-fast: false`, and Windows shard
+boundary. The macOS half of Bash compatibility is not part of this gate:
+hosted macOS runners are too scarce to hold a required check on, so the same
+steps run daily (and on demand) in `human-languages-books-macos.yml`, and a
+test keeps the two step lists byte-identical. Preserve concurrency and cancellation policy, permissions, token
 handling, caches, artifacts, publication preflight, release and Pages behavior.
 Do not add workflow-level path filtering for pull requests, a new permission,
 API check publisher, check mutation, branch-rule change, or superseded-head
@@ -229,7 +232,7 @@ Required hosted cases are:
    terminal skipped/accepted by the repository's existing required-check rule,
    with no gate runner/steps allocated. Observe the real context/app on the
    exact head; a passing model or another head's green badge is insufficient.
-2. A relevant pull request: canonical true, complete existing Ubuntu/macOS/
+2. A relevant pull request: canonical true, complete existing Ubuntu/
    Windows workload and all-books build pass, then verifier and required gate
    succeed. Workflow edits are relevant by the existing detector, so this
    case cannot stand in for case 1. Keep PR and main-push context separation.

@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path"
@@ -97,7 +96,7 @@ func ParseExecArgs(args []string) (*ExecArgs, error) {
 	rest := args[2:]
 	if len(rest) >= 2 && rest[0] == "--config-sha256" {
 		if len(rest[1]) != 64 || !isLowerHex(rest[1]) {
-			return nil, fmt.Errorf("sandbox-exec: --config-sha256 needs 64 lowercase hex digits, got %q", clip(rest[1]))
+			return nil, errConfigSHA(clip(rest[1]))
 		}
 		ea.ConfigSHA256, rest = rest[1], rest[2:]
 	}
@@ -129,7 +128,7 @@ func ParseExecArgs(args []string) (*ExecArgs, error) {
 	// the socket (or the reverse) is a mistake the root would otherwise find
 	// only by the descriptor's type.
 	if ea.ExecNotifyFD != NoFD && (ea.ExecNotifyFD == ea.StdoutFD || ea.ExecNotifyFD == ea.StderrFD) {
-		return nil, fmt.Errorf("sandbox-exec: --exec-notify-fd %d is also an output descriptor", ea.ExecNotifyFD)
+		return nil, errNotifyIsOutput(ea.ExecNotifyFD)
 	}
 	// Both or neither: a recorder that names only one has forgotten the
 	// other, and the step's remaining stream would be strace's own, which the
@@ -158,17 +157,17 @@ func isLowerHex(s string) bool {
 // are what the step gets by default, so naming one is a mistake, not a choice.
 func parseOutputFD(flag, s string) (int, error) {
 	if s == "" || len(s) > 7 {
-		return 0, fmt.Errorf("sandbox-exec: %s needs a descriptor number, got %q", flag, clip(s))
+		return 0, errNeedsDescriptor(flag, clip(s))
 	}
 	n := 0
 	for i := 0; i < len(s); i++ {
 		if s[i] < '0' || s[i] > '9' {
-			return 0, fmt.Errorf("sandbox-exec: %s needs a descriptor number, got %q", flag, clip(s))
+			return 0, errNeedsDescriptor(flag, clip(s))
 		}
 		n = n*10 + int(s[i]-'0')
 	}
 	if n < 3 || n > maxOutputFD {
-		return 0, fmt.Errorf("sandbox-exec: %s %d is out of range (3 to %d; 0, 1 and 2 are the root's own streams)", flag, n, maxOutputFD)
+		return 0, errFDOutOfRange(flag, n, maxOutputFD)
 	}
 	return n, nil
 }
@@ -205,10 +204,10 @@ func CheckOutputFD(what string, mode uint32, flags int) error {
 		if kind == "" {
 			kind = "not a pipe"
 		}
-		return fmt.Errorf("sandbox-exec: %s is %s; the step's output must be a pipe", what, kind)
+		return errOutputKind(what, kind)
 	}
 	if flags&oAccmod != oWronly {
-		return fmt.Errorf("sandbox-exec: %s is not open write-only", what)
+		return errExecSays(what, msgNotWriteOnly)
 	}
 	return nil
 }
@@ -232,16 +231,16 @@ const (
 // protocol; a datagram or seqpacket socket would be a different one.
 func CheckExecNotifySocket(what string, mode uint32, domain, sockType int, connected bool) error {
 	if mode&sIFMT != sIFSOCK {
-		return fmt.Errorf("sandbox-exec: %s is not a socket; the exec listener goes over a connected AF_UNIX stream socket", what)
+		return errExecSays(what, msgNotSocket)
 	}
 	if domain != afUnix {
-		return fmt.Errorf("sandbox-exec: %s is not an AF_UNIX socket (domain %d)", what, domain)
+		return errNotAFUnix(what, domain)
 	}
 	if sockType != sockStrm {
-		return fmt.Errorf("sandbox-exec: %s is not a SOCK_STREAM socket (type %d)", what, sockType)
+		return errNotSockStream(what, sockType)
 	}
 	if !connected {
-		return fmt.Errorf("sandbox-exec: %s is not a connected socket", what)
+		return errExecSays(what, msgNotConnected)
 	}
 	return nil
 }
@@ -388,7 +387,7 @@ func checkArgv(argv []string) error {
 func ReadConfig(p string) ([]byte, string, error) {
 	f, err := os.Open(p)
 	if err != nil {
-		return nil, "", fmt.Errorf("sandbox-exec: %v", err)
+		return nil, "", errExecCause(err)
 	}
 	defer f.Close()
 	st, err := f.Stat()
@@ -397,7 +396,7 @@ func ReadConfig(p string) ([]byte, string, error) {
 	}
 	data, err := io.ReadAll(io.LimitReader(f, MaxConfigBytes+1))
 	if err != nil {
-		return nil, "", fmt.Errorf("sandbox-exec: %v", err)
+		return nil, "", errExecCause(err)
 	}
 	if len(data) > MaxConfigBytes {
 		return nil, "", errors.New("sandbox-exec: the configuration is too large")

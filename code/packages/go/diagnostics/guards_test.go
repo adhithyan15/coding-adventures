@@ -34,7 +34,7 @@ var allowlists = map[string]struct {
 	"guard": {[]string{
 		"go/ast", "go/parser", "go/token", "io/fs", "path", "sort", "strconv", "strings",
 		"github.com/adhithyan15/coding-adventures/code/packages/go/diagnostics",
-	}, 4},
+	}, 5},
 }
 
 func TestImportAllowlist(t *testing.T) {

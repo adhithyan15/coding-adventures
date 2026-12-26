@@ -41,9 +41,14 @@ const LANES = [
   { label: "ir.core, ir.fixed and ir.tuple", levels: ["ir.core", "ir.fixed", "ir.tuple"], expected: ALL_LEVELS },
 ];
 
-for (const { name, dir, lane } of CORPORA.flatMap((c) => LANES.map((lane) => ({ ...c, lane })))) {
+// Loaded at module top level on purpose. Node 22's `node:test` reports a
+// `describe` callback that throws as `not ok` yet counts `fail 0` and exits 0,
+// so a missing or broken fixture read inside one silently drops its tests. A
+// throw during import fails the whole file instead.
+const RUNS = CORPORA.flatMap((c) => LANES.map((lane) => ({ ...c, lane, corpus: loadV2Corpus(c.dir, lane.levels) })));
+
+for (const { name, dir, lane, corpus } of RUNS) {
   describe(`${name}-warrant-v2 at ${lane.label}`, () => {
-  const corpus = loadV2Corpus(dir, lane.levels);
   const [live, notLive, ok, notLiveControls, cases] = lane.expected[name] as [number, number, number, number, number];
 
   it("classifies suites and controls by what they reach", () => {

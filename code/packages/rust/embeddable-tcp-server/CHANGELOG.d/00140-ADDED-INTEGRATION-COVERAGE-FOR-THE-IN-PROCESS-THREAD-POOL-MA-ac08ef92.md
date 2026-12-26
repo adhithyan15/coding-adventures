@@ -1,0 +1,1 @@
+- Added integration coverage for the in-process thread-pool mailbox path.

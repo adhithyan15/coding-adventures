@@ -4,7 +4,7 @@ package source
 
 import (
 	"bytes"
-	"fmt"
+	"errors"
 	"io"
 	"io/fs"
 	"os"
@@ -41,21 +41,21 @@ var nativeInventoryMetadataLimits = inventoryMetadataLimits{
 // separator between prefix and name.
 func (b *inventoryMetadataBudget) charge(prefix, name string, limits inventoryMetadataLimits) error {
 	if b.entries >= limits.entries {
-		return fmt.Errorf("source inventory exceeds %d entries", limits.entries)
+		return errInventoryEntries(limits.entries)
 	}
 	components := uint64(1)
 	if prefix != "" {
 		components += uint64(strings.Count(prefix, "/")) + 1
 	}
 	if components > limits.components {
-		return fmt.Errorf("source inventory path exceeds %d components", limits.components)
+		return errInventoryComponents(limits.components)
 	}
 	pathBytes := uint64(len(name))
 	if prefix != "" {
 		pathBytes += uint64(len(prefix)) + 1
 	}
 	if pathBytes > limits.pathBytes || b.pathBytes > limits.pathBytes-pathBytes {
-		return fmt.Errorf("source inventory paths exceed %d bytes", limits.pathBytes)
+		return errInventoryPathBytes(limits.pathBytes)
 	}
 	b.entries++
 	b.pathBytes += pathBytes
@@ -119,7 +119,7 @@ func openDirectoryPath(dir string) (int, error) {
 	// segment such as link/../package before the descriptor walk can reject it.
 	for _, part := range strings.Split(dir, string(filepath.Separator)) {
 		if part == ".." {
-			return -1, fmt.Errorf("inventory root contains a parent traversal component")
+			return -1, errors.New(msgParentTraversal)
 		}
 	}
 	abs, err := filepath.Abs(dir)
@@ -139,14 +139,16 @@ func openDirectoryPath(dir string) (int, error) {
 		next, e := syscall.Openat(fd, part, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW, 0)
 		syscall.Close(fd)
 		if e != nil {
-			return -1, fmt.Errorf("open root component %s: %w", part, e)
+			return -1, wrapOpenRootComponent(part, e)
 		}
 		fd = next
 	}
 	return fd, nil
 }
 
-func (i *Inventory) Close() error { return i.root.Close() }
+// Close releases the held root.  The handle is named by the caller's dir, so
+// its error is quoted like every other path error.
+func (i *Inventory) Close() error { return wrapPath(i.root.Name(), i.root.Close()) }
 
 func (i *Inventory) readIgnore() ([]string, error) {
 	pin, err := openNativeLeafPinAt(int(i.root.Fd()), IgnoreFile)
@@ -155,7 +157,7 @@ func (i *Inventory) readIgnore() ([]string, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("open %s: %w", IgnoreFile, err)
+		return nil, wrapOpenIgnore(err)
 	}
 	defer pin.Close()
 	st, err := nativeRegularPinStat(pin)
@@ -163,7 +165,7 @@ func (i *Inventory) readIgnore() ([]string, error) {
 		return nil, err
 	}
 	if st.Size < 0 || st.Size > MaxIgnoreBytes {
-		return nil, fmt.Errorf("%s exceeds the %d byte limit", IgnoreFile, MaxIgnoreBytes)
+		return nil, errIgnoreTooLarge()
 	}
 	// Optional absence was decided ONLY at the initial lookup above. A later
 	// ENOENT (for example unavailable procfs) is an error, never fallback.
@@ -183,10 +185,10 @@ func (i *Inventory) readIgnore() ([]string, error) {
 		return nil, err
 	}
 	if !sameNativePinSnapshot(st, after) {
-		return nil, fmt.Errorf("%s changed while being read", IgnoreFile)
+		return nil, errors.New(msgIgnoreChangedRead)
 	}
 	if len(b) > MaxIgnoreBytes {
-		return nil, fmt.Errorf("%s exceeds the %d byte limit", IgnoreFile, MaxIgnoreBytes)
+		return nil, errIgnoreTooLarge()
 	}
 	var pats []string
 	for n, raw := range strings.Split(string(b), "\n") {
@@ -195,10 +197,10 @@ func (i *Inventory) readIgnore() ([]string, error) {
 			continue
 		}
 		if err := ValidatePattern(line); err != nil {
-			return nil, fmt.Errorf("%s line %d: %w", IgnoreFile, n+1, err)
+			return nil, wrapIgnoreLine(n+1, err)
 		}
 		if len(pats) == MaxIgnorePatterns {
-			return nil, fmt.Errorf("%s has more than %d patterns", IgnoreFile, MaxIgnorePatterns)
+			return nil, errTooManyIgnorePatterns()
 		}
 		pats = append(pats, line)
 	}
@@ -210,7 +212,11 @@ func (i *Inventory) walk(parent int, prefix string, pats []string, budget *inven
 	if err != nil {
 		return err
 	}
-	d := os.NewFile(uintptr(dup), prefix)
+	// The file's name is fixed text, not prefix: os errors from Readdirnames
+	// and Close paste the file's name raw into a *fs.PathError, and prefix
+	// is a path the walk read off the disk (#22446). The errors are wrapped
+	// with the quoted prefix below instead.
+	d := os.NewFile(uintptr(dup), inventoryDirName)
 	var names []string
 	for {
 		batch, readErr := d.Readdirnames(inventoryReadBatchSize)
@@ -226,11 +232,11 @@ func (i *Inventory) walk(parent int, prefix string, pats []string, budget *inven
 		}
 		if readErr != nil {
 			_ = d.Close()
-			return readErr
+			return wrapInventory(prefix, readErr)
 		}
 	}
 	if err := d.Close(); err != nil {
-		return err
+		return wrapInventory(prefix, err)
 	}
 	sort.Strings(names)
 	for _, name := range names {
@@ -243,7 +249,7 @@ func (i *Inventory) walk(parent int, prefix string, pats []string, budget *inven
 		}
 		fd, err := syscall.Openat(parent, name, 0x200000|syscall.O_CLOEXEC|syscall.O_NOFOLLOW, 0) // O_PATH
 		if err != nil {
-			return fmt.Errorf("inventory %s: %w", rel, err)
+			return wrapInventory(rel, err)
 		}
 		var st syscall.Stat_t
 		err = syscall.Fstat(fd, &st)
@@ -254,7 +260,7 @@ func (i *Inventory) walk(parent int, prefix string, pats []string, budget *inven
 		e := statEntry(rel, st)
 		if prefix == "" && name == IgnoreFile {
 			if !i.ignorePresent || !sameSnapshot(i.ignoreEntry, e) {
-				return fmt.Errorf("%s changed during inventory", IgnoreFile)
+				return errors.New(msgIgnoreChangedInv)
 			}
 		}
 		if ignored(pats, rel) {
@@ -268,11 +274,11 @@ func (i *Inventory) walk(parent int, prefix string, pats []string, budget *inven
 			}
 			dfd, err := syscall.Openat(parent, name, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW, 0)
 			if err != nil {
-				return fmt.Errorf("open directory %s: %w", rel, err)
+				return wrapOpenDirectory(rel, err)
 			}
 			var dst syscall.Stat_t
 			if err = syscall.Fstat(dfd, &dst); err == nil && (dst.Dev != st.Dev || dst.Ino != st.Ino) {
-				err = fmt.Errorf("directory %s changed during inventory", rel)
+				err = errDirectoryChanged(rel)
 			}
 			if err != nil {
 				syscall.Close(dfd)
@@ -309,12 +315,12 @@ func (i *Inventory) verifyIgnore() error {
 	pin, err := openNativeLeafPinAt(int(i.root.Fd()), IgnoreFile)
 	if err == syscall.ENOENT {
 		if i.ignorePresent {
-			return fmt.Errorf("%s disappeared during inventory", IgnoreFile)
+			return errors.New(msgIgnoreDisappeared)
 		}
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("reopen %s: %w", IgnoreFile, err)
+		return wrapReopenIgnore(err)
 	}
 	defer pin.Close()
 	st, err := nativeRegularPinStat(pin)
@@ -322,7 +328,7 @@ func (i *Inventory) verifyIgnore() error {
 		return err
 	}
 	if st.Mode&syscall.S_IFMT != syscall.S_IFREG || !i.ignorePresent || !sameSnapshot(i.ignoreEntry, statEntry(IgnoreFile, st)) {
-		return fmt.Errorf("%s changed during inventory", IgnoreFile)
+		return errors.New(msgIgnoreChangedInv)
 	}
 	return nil
 }
@@ -387,7 +393,7 @@ func (i *Inventory) SpecialFiles(root string, patterns []string) ([]string, erro
 func (i *Inventory) Open(name string) (io.ReadCloser, error) {
 	e, ok := i.Entry(name)
 	if !ok || !e.Mode.IsRegular() {
-		return nil, fmt.Errorf("%s: not a regular inventory file", name)
+		return nil, errNotInventoryFile(name)
 	}
 	b, err := i.FreezeRegular(name, e, 1<<20)
 	if err != nil {
@@ -408,7 +414,7 @@ func (i *Inventory) Entry(path string) (Entry, bool) {
 // component, verifies the inventory identity, and reads at most max bytes.
 func (i *Inventory) FreezeRegular(path string, expected Entry, max int64) ([]byte, error) {
 	if max < 0 || max == 1<<63-1 {
-		return nil, fmt.Errorf("invalid native read limit")
+		return nil, errors.New(msgInvalidReadLimit)
 	}
 	if err := checkSourcePath(path); err != nil {
 		return nil, err
@@ -426,14 +432,14 @@ func (i *Inventory) FreezeRegular(path string, expected Entry, max int64) ([]byt
 	for _, part := range parts[:len(parts)-1] {
 		next, e := syscall.Openat(parent, part, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW, 0)
 		if e != nil {
-			return nil, fmt.Errorf("open input ancestor %s: %w", path, e)
+			return nil, wrapOpenInputAncestor(path, e)
 		}
 		syscall.Close(parent)
 		parent = next
 	}
 	pin, err := openNativeLeafPinAt(parent, parts[len(parts)-1])
 	if err != nil {
-		return nil, fmt.Errorf("open input %s: %w", path, err)
+		return nil, wrapOpenInput(path, err)
 	}
 	defer pin.Close()
 	st, err := nativeRegularPinStat(pin)
@@ -441,10 +447,10 @@ func (i *Inventory) FreezeRegular(path string, expected Entry, max int64) ([]byt
 		return nil, err
 	}
 	if !expected.Mode.IsRegular() || st.Mode&syscall.S_IFMT != syscall.S_IFREG || uint64(st.Dev) != expected.Dev || st.Ino != expected.Ino || st.Size != expected.Size || st.Mtim.Sec != expected.MtimSec || st.Mtim.Nsec != expected.MtimNsec || st.Ctim.Sec != expected.CtimSec || st.Ctim.Nsec != expected.CtimNsec {
-		return nil, fmt.Errorf("input %s changed since inventory or is not regular", path)
+		return nil, errInputChanged(path)
 	}
 	if st.Size < 0 || st.Size > max {
-		return nil, fmt.Errorf("input %s exceeds %d bytes", path, max)
+		return nil, errInputExceeds(path, max)
 	}
 	f, err := openNativeReadablePin(pin, st)
 	if err != nil {
@@ -456,14 +462,14 @@ func (i *Inventory) FreezeRegular(path string, expected Entry, max int64) ([]byt
 		return nil, err
 	}
 	if int64(len(b)) > max {
-		return nil, fmt.Errorf("input %s exceeds %d bytes", path, max)
+		return nil, errInputExceeds(path, max)
 	}
 	var after syscall.Stat_t
 	if err := syscall.Fstat(int(f.Fd()), &after); err != nil {
 		return nil, err
 	}
 	if !sameNativePinSnapshot(st, after) {
-		return nil, fmt.Errorf("input %s changed while being read", path)
+		return nil, errInputChangedReading(path)
 	}
 	return b, nil
 }

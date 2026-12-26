@@ -55,6 +55,8 @@
 
 import "states-of-matter.adj"
 
+% NOTE (#15199): `word-families.adj`, named in comments here
+% has since been deleted; see git history.
 table heat_direction {
     columns change, direction
 

@@ -909,13 +909,9 @@ impl Parser {
         {
             let is_named_backreference = c == 'k' && self.peek() == Some('<');
             if is_named_backreference {
+                // SAFEX13 fixes the named-backreference discriminator at `\k<`.
+                // Leave its name and optional closing `>` uninspected.
                 self.bump(); // '<'
-                while self.peek().is_some_and(|ch| ch != '>') {
-                    self.bump();
-                }
-                if self.peek() == Some('>') {
-                    self.bump();
-                }
             }
             let is_backreference = c.is_ascii_digit() || is_named_backreference;
             let feature = if is_backreference {

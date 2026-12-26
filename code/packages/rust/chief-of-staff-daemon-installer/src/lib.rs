@@ -676,6 +676,16 @@ mod tests {
         }
     }
 
+    /// A per-process counter for temporary names. Tests run in parallel, and
+    /// the clock is coarse (microseconds on macOS, 100 ns on Windows), so two
+    /// of them can read the same time: process id and clock alone can name one
+    /// path twice. The counter makes every name in this process distinct; the
+    /// time keeps names distinct across runs that reuse a pid.
+    fn unique_suffix() -> u64 {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    }
+
     struct TestDirectory(PathBuf);
 
     impl TestDirectory {
@@ -686,8 +696,9 @@ mod tests {
                 .as_nanos();
             let root = fs::canonicalize(std::env::temp_dir()).unwrap();
             let path = root.join(format!(
-                "chief-installer-{label}-{}-{nonce}",
-                std::process::id()
+                "chief-installer-{label}-{}-{}-{nonce}",
+                std::process::id(),
+                unique_suffix()
             ));
             fs::create_dir(&path).unwrap();
             #[cfg(unix)]

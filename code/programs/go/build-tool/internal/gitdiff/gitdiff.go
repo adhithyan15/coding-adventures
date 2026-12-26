@@ -34,7 +34,11 @@
 // Two follow-up passes still talk to git through internal/gitexec, because
 // the port has no neutral question for them yet: the BUILD-front marker
 // pass below (git's -G line search) and the CI workflow patch
-// (ci_workflow.go). Both only ever add work, and both fail closed.
+// (ci_workflow.go). Both only ever add work, and both fail closed. Neither
+// looks git up or reads the build tool's environment: they run the
+// gitexec.Git the composer passes in (Source.Git here, an argument for the
+// CI patch), the same absolute program as the port's adapter with the same
+// environment built from nothing (issue #22197).
 package gitdiff
 
 import (
@@ -153,6 +157,11 @@ type Source struct {
 	// Recorder receives the port's one structured Event per question. Nil
 	// records nothing.
 	Recorder sc.Recorder
+	// Git is the program and environment for the BUILD-front marker pass,
+	// the one question here the port cannot ask yet. The composer builds
+	// it (gitexec.Git{Program, Env}). The zero value makes that pass fail,
+	// which marks every changed BUILD front ordinary: more work, never less.
+	Git gitexec.Git
 }
 
 // headRevision is the "to" side of every question: the commit checked out.
@@ -224,7 +233,7 @@ func GetChangedFilesWithStatus(ctx context.Context, src Source, repoRoot, diffBa
 		return nil, nil, &DiffError{Base: diffBase, Outcome: outcome, Problem: rec.event.Problem, Err: rec.event.ProviderError}
 	}
 	files, statuses := fromChangeSet(set)
-	return files, withMarkerTouchedFronts(ctx, repoRoot, diffBase, files, statuses), nil
+	return files, withMarkerTouchedFronts(ctx, src.Git, repoRoot, diffBase, files, statuses), nil
 }
 
 // fromChangeSet turns the port's canonical answer into the paths and
@@ -315,8 +324,9 @@ var buildFrontPathspecs = []string{
 // It costs one extra `git diff -G` call, and only when a BUILD front changed.
 //
 // The port has no neutral "which changed lines match?" question, so this
-// pass still asks git, through internal/gitexec's hardened door, and only
-// about the merge-base range, base...HEAD. If that fails for any reason,
+// pass still asks git, through internal/gitexec's hardened door with the
+// program and environment the composer resolved (git), and only about the
+// merge-base range, base...HEAD. If that fails for any reason,
 // every changed BUILD front is marked ordinary: the pass can only ever add
 // work.
 //
@@ -327,7 +337,7 @@ var buildFrontPathspecs = []string{
 // the histories are really unrelated takes the adapter's two checks (KILN19
 // §6.1); repeating them here is not worth it for a case where marking every
 // front ordinary is cheap and always safe.
-func withMarkerTouchedFronts(ctx context.Context, repoRoot, diffBase string, files []string, statuses ChangeStatuses) ChangeStatuses {
+func withMarkerTouchedFronts(ctx context.Context, git gitexec.Git, repoRoot, diffBase string, files []string, statuses ChangeStatuses) ChangeStatuses {
 	if statuses == nil {
 		return nil
 	}
@@ -343,7 +353,7 @@ func withMarkerTouchedFronts(ctx context.Context, repoRoot, diffBase string, fil
 	run := func(revisionRange string) ([]byte, error) {
 		args := []string{"--no-renames", "--name-only", "-z", "-G", pkgmeta.UnsupportedMarker, revisionRange, "--"}
 		args = append(args, buildFrontPathspecs...)
-		return gitexec.CommandContext(ctx, repoRoot, "diff", args...).Output()
+		return git.CommandContext(ctx, repoRoot, "diff", args...).Output()
 	}
 	out, err := run(diffBase + "..." + headRevision)
 	marked := map[string]bool{}

@@ -31,6 +31,14 @@ When `GITHUB_ACTIONS` is exactly `true`, bracket the selected sections with the 
 
 With the option omitted, output must remain byte-for-byte identical to the existing behavior. Do not add command text, environment variables, configuration, or output from any unselected package. The selected successful output itself is shown verbatim: do not filter or redact its contents by matching test-output text. Keep the target fixed to one qualified package per invocation; do not add wildcard, multiple-target, or all-successful-package modes.
 
+## Later change: every package-controlled block is guarded
+
+Issue #22520: failed-package output was still printed raw. The same protocol now also brackets the report's package table and each failed package's section, one fresh token per block. The build tool's own annotations are written after the closing line. A token that occurs in the text it would enclose (ignoring case, as the runner does) is discarded and another drawn; if no safe token can be had, the block is replaced by a plain-text notice. This supersedes "Failed output continues through the existing failure-report path" only in that the path is now guarded.
+
+The reporter no longer reads `GITHUB_ACTIONS` or the random source itself: the entry point injects both as `reporter.LogGuard`.
+
+Issue #22687 extends the rule to the rest of the tool's text. A single value from a package, the repository, git or Starlark has CR and LF printed as `\r` and `\n` and has `::` and `##[` broken with a visible backslash. A multi-line diagnostic (validator errors, git's standard error) is bracketed by the same stop-commands protocol; with no safe token it is printed escaped on one line, not dropped. A Starlark VM panic is reported escaped and still exits 2. Removing problem matchers is deferred: it would outlast the build step, lose annotations for real errors, and depend on owner names that third-party actions control.
+
 ## Required checks
 
 - Test the default reporter/CLI path for byte-identical output when the option is omitted.

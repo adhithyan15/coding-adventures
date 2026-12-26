@@ -31,13 +31,19 @@ on:
       - 'code/specs/OCAML0[13567]-*.md'
       - 'code/specs/fixtures/ocaml-representative-ci-v1/**'
       - 'code/specs/fixtures/ocaml-representative-downstream-v1/**'
+  # Daily: the only automatic run of the macos-arm64 target (see the matrix).
+  # Off the hour and clear of ci.yml's 00:00 UTC cross-OS run.
+  schedule:
+    - cron: '7 8 * * *'
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# The event is part of the group so that a push to main cannot cancel the
+# daily scheduled run, which is the only automatic macOS run.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 env:
@@ -73,22 +79,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - target: linux-x64
-            runner: ubuntu-24.04
-            runner-os: Linux
-            runner-arch: X64
-            build-file: BUILD
-          - target: macos-arm64
-            runner: macos-15
-            runner-os: macOS
-            runner-arch: ARM64
-            build-file: BUILD
-          - target: windows-x64
-            runner: windows-2022
-            runner-os: Windows
-            runner-arch: X64
-            build-file: BUILD_windows
+        # Linux and Windows on every change; macOS (scarce hosted runners)
+        # only on the daily schedule and manual dispatch. The contract builds
+        # this exact expression from the reviewed targets (OCAML07 section 2).
+        include: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '[{"target":"linux-x64","runner":"ubuntu-24.04","runner-os":"Linux","runner-arch":"X64","build-file":"BUILD"},{"target":"macos-arm64","runner":"macos-15","runner-os":"macOS","runner-arch":"ARM64","build-file":"BUILD"},{"target":"windows-x64","runner":"windows-2022","runner-os":"Windows","runner-arch":"X64","build-file":"BUILD_windows"}]' || '[{"target":"linux-x64","runner":"ubuntu-24.04","runner-os":"Linux","runner-arch":"X64","build-file":"BUILD"},{"target":"windows-x64","runner":"windows-2022","runner-os":"Windows","runner-arch":"X64","build-file":"BUILD_windows"}]') }}
     steps:
       - name: Checkout reviewed source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

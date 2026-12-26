@@ -16,7 +16,6 @@ package legacy
 //	a -> ../../../../..       (leaves the repository)  escape
 
 import (
-	"fmt"
 	"path"
 	"strings"
 
@@ -107,7 +106,7 @@ func (pl *planner) resolveLink(l string) (linkResolution, error) {
 			cand := strings.Join(append(append([]string{}, resolved...), c), "/")
 			isl, err := pl.isLink(cand)
 			if err != nil {
-				return bad, fmt.Errorf("%s: %w", short(cand), err)
+				return bad, wrap(short(cand), err)
 			}
 			if !isl {
 				if pl.fileSet[cand] && len(pending) > 0 {
@@ -122,7 +121,7 @@ func (pl *planner) resolveLink(l string) (linkResolution, error) {
 			}
 			t, err := pl.target(cand)
 			if err != nil {
-				return bad, fmt.Errorf("%s: %w", short(cand), err)
+				return bad, wrap(short(cand), err)
 			}
 			if absoluteTarget(t) {
 				return bad, nil

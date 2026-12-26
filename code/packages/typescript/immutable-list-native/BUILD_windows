@@ -1,4 +1,6 @@
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
 npm ci --quiet
 cargo build --release --manifest-path Cargo.toml
 if exist target\release\immutable_list_native_node.dll copy target\release\immutable_list_native_node.dll immutable_list_native_node.node
-npx vitest run --coverage
+npm test

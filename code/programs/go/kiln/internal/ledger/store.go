@@ -4,7 +4,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -89,7 +88,7 @@ const (
 
 // segmentName builds a name; seq must be <= maxSeq and rnd 16 hex characters.
 func segmentName(seq uint64, rnd string) string {
-	return fmt.Sprintf("%0*d-%s%s", seqDigits, seq, rnd, segSuffix)
+	return segmentNameText(seq, rnd)
 }
 
 // parseSegmentName reports whether name is a valid segment name and its
@@ -158,7 +157,7 @@ func checkPlainDir(dir string) error {
 	case err != nil:
 		return err
 	case !li.IsDir():
-		return fmt.Errorf("ledger: %s is not a plain directory", filepath.Base(dir))
+		return errNotPlainDir(filepath.Base(dir))
 	}
 	return nil
 }
@@ -192,10 +191,10 @@ func listSegments(dir string) ([]segInfo, error) {
 				continue
 			}
 			if !e.Type().IsRegular() {
-				return nil, fmt.Errorf("ledger: segment %s is not a regular file", e.Name())
+				return nil, errSegmentNotRegular(e.Name())
 			}
 			if len(out) >= MaxSegments {
-				return nil, fmt.Errorf("ledger: more than %d segments", MaxSegments)
+				return nil, errTooManySegments()
 			}
 			out = append(out, segInfo{e.Name(), seq})
 		}
@@ -229,7 +228,7 @@ func readRecordFile(path string, budget int64) ([]Record, int64, error) {
 		return nil, 0, err
 	}
 	if !li.Mode().IsRegular() {
-		return nil, 0, fmt.Errorf("ledger: %s is not a regular file", name)
+		return nil, 0, errFileNotRegular(name)
 	}
 	f, err := openRead(path)
 	if err != nil {
@@ -241,11 +240,11 @@ func readRecordFile(path string, budget int64) ([]Record, int64, error) {
 		return nil, 0, err
 	}
 	if size > budget {
-		return nil, 0, fmt.Errorf("ledger: %s exceeds the %d byte read budget", name, budget)
+		return nil, 0, errOverBudget(name, budget)
 	}
 	recs, err := ParseSegment(f)
 	if err != nil {
-		return nil, 0, fmt.Errorf("ledger: %s: %w", name, err)
+		return nil, 0, wrapFile(name, err)
 	}
 	return recs, size, nil
 }
@@ -257,7 +256,7 @@ func requireRegular(f *os.File) (int64, error) {
 		return 0, err
 	}
 	if !info.Mode().IsRegular() {
-		return 0, fmt.Errorf("ledger: %s is not a regular file", filepath.Base(f.Name()))
+		return 0, errFileNotRegular(filepath.Base(f.Name()))
 	}
 	return info.Size(), nil
 }
@@ -316,7 +315,7 @@ func loadDirLimits(dir string, maxBytes int64, maxRecords int) ([]entry, error) 
 		}
 		budget -= size
 		if len(all)+len(recs) > maxRecords {
-			return nil, fmt.Errorf("ledger: more than %d records in %s", maxRecords, dir)
+			return nil, errMoreRecordsIn(maxRecords, dir)
 		}
 		all = slices.Grow(all, len(recs))
 		for i, r := range recs {
@@ -371,8 +370,7 @@ func (s *Store) Record(records []Record, auth Authority, now time.Time) error {
 	}
 	for i, r := range records {
 		if r.At.After(now.Add(MaxRecordSkew)) {
-			return fmt.Errorf("ledger: record %d is dated %s, more than %s after now", i+1,
-				r.At.Format(time.RFC3339), MaxRecordSkew)
+			return errRecordFuture(i+1, r.At, MaxRecordSkew)
 		}
 	}
 	data, err := EncodeSegment(records)

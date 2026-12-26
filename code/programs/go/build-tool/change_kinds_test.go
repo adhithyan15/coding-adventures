@@ -133,7 +133,7 @@ func TestTypeChangeThroughThePortStillPropagates(t *testing.T) {
 	git("add", "-A")
 	git("commit", "-qm", "retype the manifest")
 
-	changed, statuses, err := detectChanges(newChangeSource(root, io.Discard), root, "base")
+	changed, statuses, err := detectChanges(newChangeSource(newHostGit(root), root, io.Discard), root, "base")
 	if err != nil {
 		t.Fatal(err)
 	}

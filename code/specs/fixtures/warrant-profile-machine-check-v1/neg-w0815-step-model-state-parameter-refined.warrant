@@ -1,0 +1,18 @@
+-- expect: W0815
+-- row: VER04y 4.2 / Decision 8: a model a row names takes every value of its type: step (state parameter)
+-- phase: check
+-- message: carries a refinement
+warrant t v1 profile machine
+  record S(a: Bits<4>, c: Bool)
+  record I(x: Bits<4>)
+  model s_init(s: S) -> Bool = not s.c
+  model s_step(s: S | s.c, e: I) -> S = S(e.x, s.c)
+  model s_inv(s: S) -> Bool = true
+  model s_out(s: S) -> Bits<4> = s.a
+  machine M:
+    state S
+    inputs I
+    init s_init
+    step s_step
+    inv s_inv
+    out s_out

@@ -85,6 +85,22 @@ raw paths and records them in existing cache/graph/plan metadata. Only owned
 temporary files are mutated by the controls. Runtime guards, actual source/CI
 identity qualification and F13 remain separate.
 
+D21l additionally declares nine exact registry source/config/metadata files for
+one fixed trusted compiler fixture, retaining the two catalog inputs. Their
+complete eleven-path union participates in selection, fallback cache hashing
+and graph/plan exports. The model keeps repository data and TypeScript lane
+source in separate exact-origin rows; no directory or runtime grant is added.
+
+The fixture acquires bounded ordinary files (64KiB each,512KiB aggregate), checks
+actual package/lock/empty capabilities and matching development pins, compiles
+an owned copy of the real registry and exercises only fixed memory/context
+read/close controls. It executes compiled registry source, not generated guard
+code or an arbitrary supplied program. Cooperative source checks are not hostile
+filesystem confinement or authenticated source freezing. Parent generator
+coverage measures its library, not child registry execution. D21k guard emission,
+closed assembly/source/effect/origin adoption and qualification remain blocked.
+See [D21l](../../../specs/D21l-registry-fixture-build-inputs.md) and #22050/#22051.
+
 ## Pure binding metadata
 
 D21g adds `admitSnapshotReadBinding(manifestBytes, catalogBytes, bindingBytes)`.

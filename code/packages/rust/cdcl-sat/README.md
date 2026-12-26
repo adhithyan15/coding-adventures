@@ -39,6 +39,7 @@ its certificate.
 | Conflict budget (`Unknown` instead of running forever) | `Solver::set_conflict_budget` |
 | Strict DIMACS CNF reader and writer | `src/dimacs.rs` |
 | DRAT proof logging, certified by `drat-check` (VER11) | `src/proof.rs`, `Solver::enable_proof` |
+| LRAT proof logging (hints from conflict analysis), certified by `lrat-check` (VER11 section 8) | `src/proof.rs`, `Solver::enable_lrat` |
 
 Every source file is written to be read top to bottom. The module comments
 explain the algorithm before the code implements it.
