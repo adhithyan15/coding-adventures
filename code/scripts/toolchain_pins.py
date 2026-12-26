@@ -33,7 +33,7 @@ workflow input                        action                 canonical name
 ``ghc-version`` / ``cabal-version``   haskell-actions/setup  ``ghc`` / ``cabal``
 ``sdk``                               dart-lang/setup-dart   ``dart``
 ``version``                           astral-sh/setup-uv     ``uv``
-``toolchain``                         dtolnay/rust-toolchain ``rust``
+``toolchain``                         local rust-toolchain   ``rust``
 ``elixir-version`` / ``otp-version``  erlef/setup-beam       pins.json
 ``flutter-version``                   subosito/flutter-action pins.json
 ``dotnet-version``                    actions/setup-dotnet   pins.json
@@ -71,6 +71,9 @@ MISE_TOML = Path("mise.toml")
 PINS_JSON = Path("code/specs/data/toolchain-pins.json")
 WORKFLOWS = Path(".github/workflows")
 
+# Our own composite action, which replaced a third-party Rust setup action.
+RUST_ACTION = "./.github/actions/rust-toolchain"
+
 # (workflow input key, action that owns it or None for "any") -> canonical name.
 # `None` covers inputs that also appear in a job's `strategy.matrix`, where the
 # value is not inside the step that consumes it.
@@ -87,12 +90,12 @@ INPUTS: dict[tuple[str, str | None], str] = {
     ("dotnet-version", None): "dotnet",
     ("sdk", "dart-lang/setup-dart"): "dart",
     ("version", "astral-sh/setup-uv"): "uv",
-    ("toolchain", "dtolnay/rust-toolchain"): "rust",
+    ("toolchain", RUST_ACTION): "rust",
 }
 
 # Actions that install a toolchain and float unless given an explicit version.
 REQUIRED_INPUT = {
-    "dtolnay/rust-toolchain": "toolchain",
+    RUST_ACTION: "toolchain",
     "astral-sh/setup-uv": "version",
 }
 
@@ -122,7 +125,8 @@ KEY_VALUE = re.compile(
     r"^(?P<indent>\s*)(?:-\s+)?(?P<key>[A-Za-z_][\w-]*):\s*"
     r"(?P<quote>['\"]?)(?P<value>[^'\"#]*?)(?P=quote)\s*(?:#.*)?$"
 )
-USES = re.compile(r"^\s*(?:-\s+)?uses:\s*(?P<action>[^@\s]+)@")
+# A remote action is `name@ref`; a local one (`./...`) has no `@ref`.
+USES = re.compile(r"^\s*(?:-\s+)?uses:\s*(?P<action>[^@\s#]+)(?=@|\s|$)")
 LIST_ITEM = re.compile(r"^(?P<indent>\s*)-\s")
 
 

@@ -53,7 +53,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@abc # stable
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.99.1"
       - uses: astral-sh/setup-uv@abc
@@ -194,7 +194,7 @@ class WorkflowTests(RepoCase):
             jobs:
               x:
                 steps:
-                  - uses: dtolnay/rust-toolchain@abc # stable
+                  - uses: ./.github/actions/rust-toolchain
                   - name: uv
                     uses: astral-sh/setup-uv@abc
                     with:
@@ -234,7 +234,7 @@ class WorkflowTests(RepoCase):
             jobs:
               x:
                 steps:
-                  - uses: dtolnay/rust-toolchain@abc
+                  - uses: ./.github/actions/rust-toolchain
                     with:
                       toolchain: nightly
             """)

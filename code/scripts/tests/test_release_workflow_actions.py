@@ -33,7 +33,9 @@ class LiveRepositoryTests(unittest.TestCase):
     def test_live_workflows_satisfy_the_policy(self) -> None:
         workflows = policy.load_workflows(policy.ROOT / ".github/workflows")
         document = json.loads(policy.ALLOWLIST.read_text(encoding="utf-8"))
-        self.assertGreater(policy.check(workflows, document), 0)
+        actions = policy.load_local_actions(policy.ROOT / ".github/actions")
+        self.assertIn("./.github/actions/rust-toolchain", actions)
+        self.assertGreater(policy.check(workflows, document, actions), 0)
 
     def test_every_release_step_uses_our_script_or_gh(self) -> None:
         directory = policy.ROOT / ".github/workflows"
@@ -76,9 +78,15 @@ class LiveRepositoryTests(unittest.TestCase):
 
 
 class PolicyTests(unittest.TestCase):
-    def refused(self, workflows: dict, message: str, document: dict = EMPTY) -> None:
+    def refused(
+        self,
+        workflows: dict,
+        message: str,
+        document: dict = EMPTY,
+        local_actions: dict | None = None,
+    ) -> None:
         with self.assertRaisesRegex(policy.PolicyError, message):
-            policy.check(workflows, document)
+            policy.check(workflows, document, local_actions)
 
     def test_first_party_actions_pass(self) -> None:
         uses = ("actions/checkout@v7", "github/codeql-action/init@v3")
@@ -192,6 +200,38 @@ class PolicyTests(unittest.TestCase):
     def test_quoted_and_flow_yaml_cannot_hide_an_action(self) -> None:
         text = f'permissions: {{}}\njobs: {{j: {{steps: [{{"uses": o/t@{SHA}}}]}}}}'
         self.refused({"release-x.yml": yaml.safe_load(text)}, "not allowed")
+
+    def test_replaced_actions_are_refused_in_any_workflow(self) -> None:
+        for use in (
+            f"dtolnay/rust-toolchain@{SHA}",
+            "DtolNay/Rust-Toolchain@stable",
+            "softprops/action-gh-release@v2",
+        ):
+            with self.subTest(use=use):
+                # ci.yml here is not publishing, and it is refused all the same.
+                self.refused({"ci.yml": workflow(use)}, "is forbidden")
+        with self.assertRaisesRegex(policy.PolicyError, "forbidden"):
+            policy.read_allowlist(allow("dtolnay/rust-toolchain", "release-x.yml"))
+
+    def test_local_actions_are_reviewed(self) -> None:
+        path = "./.github/actions/x"
+        files = {"release-x.yml": workflow(path)}
+
+        def action(*steps: dict, using: str = "composite") -> dict:
+            return {path: {"runs": {"using": using, "steps": list(steps)}}}
+
+        good = action({"run": "echo hi", "shell": "bash"})
+        self.assertEqual(policy.check(files, EMPTY, good), 1)
+        for bad, message in (
+            (action({"uses": f"other/thing@{SHA}"}), "must not use"),
+            (action({"uses": "actions/checkout@v7"}), "must not use"),
+            (action({"uses": f"dtolnay/rust-toolchain@{SHA}"}), "forbidden"),
+            (action({"run": "echo ${{ inputs.a }}"}), "through env"),
+            (action(using="node20"), "must be composite"),
+            ({}, "unreviewable"),
+        ):
+            with self.subTest(message=message):
+                self.refused(files, message, EMPTY, bad)
 
     def test_bad_allowlists_fail(self) -> None:
         for document in (

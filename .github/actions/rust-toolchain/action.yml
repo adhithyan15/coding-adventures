@@ -1,0 +1,115 @@
+# First-party Rust toolchain setup.
+#
+# Why this exists
+# ===============
+#
+# A CI action is a program somebody else wrote, run on our runner. The action
+# that used to do this job ran in our release and publish paths, right before
+# the compiler turned our source into the bytes we ship. Whoever controlled it
+# could choose the compiler. GitHub-hosted runners already ship `rustup`, so
+# the whole job is a few `rustup` commands that we can keep, read and review
+# here.
+#
+# What it does
+# ============
+#
+#   toolchain="1.100.0"  components="clippy, rustfmt"  targets="wasm32-..."
+#        |
+#        v   1. refuse anything that is not an exact version or a plain name
+#        |   2. rustup toolchain install (minimal profile)
+#        |   3. rustup component add / target add
+#        |   4. rustup default  (later `cargo` calls use this toolchain)
+#        |   5. export two cargo defaults the workflows were already getting
+#        v
+#   `cargo`, `rustc`, ... are the requested version for the rest of the job.
+#
+# What we deliberately do not reproduce
+# =====================================
+#
+# The replaced action also published `cachekey` and `name` outputs (no workflow
+# here reads them), installed rustup when missing (every runner we use has it;
+# we fail loudly instead), and patched cargo settings for toolchains older than
+# the ones we pin.
+#
+# This is a local action, so the job must check out the repository (including
+# `.github/actions`) before using it. code/scripts/toolchain_pins.py requires an
+# exact `toolchain:` at every call site, and
+# code/scripts/check_release_workflow_actions.py forbids this action from
+# calling any other action.
+name: Set up a pinned Rust toolchain
+description: Install an exact Rust toolchain with the runner's own rustup.
+
+inputs:
+  toolchain:
+    description: Exact version (x.y.z) or dated nightly (nightly-YYYY-MM-DD).
+    required: true
+  components:
+    description: Extra rustup components, separated by commas or spaces.
+    required: false
+    default: ""
+  targets:
+    description: Extra compilation targets, separated by commas or spaces.
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Install the Rust toolchain with rustup
+      shell: bash
+      # Inputs travel as environment variables, never as `${{ }}` text inside
+      # the script, so a value can only ever be data, not shell source.
+      env:
+        TOOLCHAIN: ${{ inputs.toolchain }}
+        COMPONENTS: ${{ inputs.components }}
+        TARGETS: ${{ inputs.targets }}
+        # Lets rustup finish an update on filesystems that refuse a rename.
+        RUSTUP_PERMIT_COPY_RENAME: "1"
+      run: |
+        set -euo pipefail
+        # No filename expansion: the lists below are split on spaces.
+        set -f
+
+        fail() {
+          echo "::error::rust-toolchain: $*" >&2
+          exit 1
+        }
+
+        # `stable` or a bare `1.100` would let an upstream release change the
+        # compiler under an unchanged commit, so only exact forms pass.
+        exact='^([0-9]+\.[0-9]+\.[0-9]+|nightly-[0-9]{4}-[0-9]{2}-[0-9]{2})$'
+        [[ "$TOOLCHAIN" =~ $exact ]] || fail "toolchain must be exact, got '$TOOLCHAIN'"
+
+        # A name must start with a letter or digit, so it can never be read by
+        # rustup as an option such as `--force`.
+        name='^[A-Za-z0-9][A-Za-z0-9._-]*$'
+        separators=$',\r\n\t'
+        components=${COMPONENTS//[$separators]/ }
+        targets=${TARGETS//[$separators]/ }
+        # Check every name before installing anything.
+        for item in $components $targets; do
+          [[ "$item" =~ $name ]] || fail "invalid component or target '$item'"
+        done
+
+        command -v rustup >/dev/null || fail "rustup is not installed on this runner"
+
+        rustup toolchain install "$TOOLCHAIN" --profile minimal --no-self-update
+        for component in $components; do
+          rustup component add --toolchain "$TOOLCHAIN" "$component"
+        done
+        for target in $targets; do
+          rustup target add --toolchain "$TOOLCHAIN" "$target"
+        done
+        rustup default "$TOOLCHAIN"
+
+        # Two defaults the workflows relied on. A value the workflow or job has
+        # already set wins: `${VAR+set}` is empty only when VAR is unset.
+        if [ -z "${CARGO_INCREMENTAL+set}" ]; then
+          echo "CARGO_INCREMENTAL=0" >> "$GITHUB_ENV"
+        fi
+        if [ -z "${CARGO_TERM_COLOR+set}" ]; then
+          echo "CARGO_TERM_COLOR=always" >> "$GITHUB_ENV"
+        fi
+
+        # Record in the log exactly which compiler the job got.
+        rustc +"$TOOLCHAIN" --version --verbose
