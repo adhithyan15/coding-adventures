@@ -15,8 +15,19 @@ the commit fails the call settles its own reservation before raising:
 - exactly this message stored: the pending mark is cleared and the call succeeds;
 - anything else, an unreadable slot, or a failed abandon or clear: the raised
   `ProfileError` also carries `sequence`, `cause` and `release` (reservation not
-  released). Its `code` is the commit failure's. Read that sequence, then call
-  `ChannelStore.abandon_pending!/1` once storage recovers.
+  released). Its `code` is the commit failure's.
+
+To recover, once storage works again, read the reported sequence and then
+abandon **at that sequence**:
+
+```elixir
+ChannelStore.abandon_pending_at!(store, error.sequence)
+```
+
+It returns `true` if it abandoned that reservation and `false` if it is no
+longer pending. Never recover with the unconditional
+`ChannelStore.abandon_pending!/1`: another writer may hold a newer reservation
+by then, and that call would consume it.
 
 Run the conformance suite with:
 
