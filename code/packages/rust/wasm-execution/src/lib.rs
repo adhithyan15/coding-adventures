@@ -59,11 +59,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use virtual_machine::{
     CodeObject, GenericVM, Instruction, Operand, TypedVMValue, VMError, VMResult, Value,
 };
-use wasm_leb128::{decode_signed, decode_unsigned, decode_unsigned_bounded};
+use wasm_leb128::{decode_signed, decode_signed_bounded, decode_unsigned, decode_unsigned_bounded};
 use wasm_opcodes::get_opcode;
 use wasm_types::{
     AbstractHeapType, CanonicalGroup, FuncType, FunctionBody, GlobalType, HeapType, TypeKind,
-    TypeSubtyping, ValueType, REF_NULL_PREFIX, REF_PREFIX,
+    TypeSubtyping, ValueType, ValueTypeError, REF_NULL_PREFIX, REF_PREFIX,
 };
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -3101,8 +3101,75 @@ pub struct TryTableInfo {
     pub catches: Vec<CatchClause>,
 }
 
+/// Why a `block`/`loop`/`if`/`try_table` blocktype immediate cannot be read.
+///
+/// `wasm-validator` rejects all of these before execution. The decoder can
+/// also be reached by a caller that skipped validation, and it must not guess
+/// an arity for such a module.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BlockTypeError {
+    /// The first byte announces a value type, but none can be read.
+    ValueType(ValueTypeError),
+    /// The type index is not a valid `s33` (too long, or cut off).
+    Index { offset: usize, cause: String },
+    /// A multi-byte negative number. (A single negative byte is read as a
+    /// value type, and reports [`Self::ValueType`] if it is not one.)
+    Negative { offset: usize, value: i64 },
+}
+
+impl std::fmt::Display for BlockTypeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::ValueType(e) => write!(f, "invalid blocktype: {e}"),
+            Self::Index { offset, cause } => write!(f, "invalid blocktype at offset {offset}: {cause}"),
+            Self::Negative { offset, value } => {
+                write!(f, "invalid blocktype at offset {offset}: {value} is not a value type")
+            }
+        }
+    }
+}
+
+impl std::error::Error for BlockTypeError {}
+
+/// Read the blocktype at `code[offset]`, returning its `s33` value (see
+/// [`block_arity`]) and the bytes it occupies.
+///
+/// ```text
+/// 0x40         empty          -64
+/// valtype      one result     the first byte minus 128
+/// s33 >= 0     type index     the index
+/// ```
+///
+/// A body cut off right before the blocktype reads as empty: the missing
+/// `end` is caught elsewhere.
+fn decode_blocktype_immediate(code: &[u8], offset: usize) -> Result<(i64, usize), BlockTypeError> {
+    let Some(&byte) = code.get(offset) else {
+        return Ok((BLOCK_TYPE_EMPTY_S33, 1));
+    };
+    if byte == 0x40 {
+        return Ok((BLOCK_TYPE_EMPTY_S33, 1));
+    }
+    // Every value type starts with a one-byte negative number.
+    if byte & 0xC0 == 0x40 {
+        // Only the length matters here: a single value type is always
+        // (0 params, 1 result).
+        let (_, size) = ValueType::decode(code, offset, |index, _| ValueType::ConcreteFuncRef(index))
+            .map_err(BlockTypeError::ValueType)?;
+        return Ok((block_type_shorthand(byte), size));
+    }
+    let (value, size) = decode_signed_bounded(code, offset, 33)
+        .map_err(|e| BlockTypeError::Index { offset, cause: e.message })?;
+    if value < 0 {
+        return Err(BlockTypeError::Negative { offset, value });
+    }
+    Ok((value, size))
+}
+
 /// Decode all instructions in a function body.
-pub fn decode_function_body(body: &FunctionBody) -> Vec<DecodedInstruction> {
+///
+/// Fails only on a blocktype immediate that cannot be read (see
+/// [`BlockTypeError`]).
+pub fn decode_function_body(body: &FunctionBody) -> Result<Vec<DecodedInstruction>, BlockTypeError> {
     let code = &body.code;
     let mut instructions = Vec::new();
     let mut offset: usize = 0;
@@ -3596,7 +3663,7 @@ pub fn decode_function_body(body: &FunctionBody) -> Vec<DecodedInstruction> {
                 // VALID range differs (0-15 vs 0-7 vs 0-3 vs 0-1, a
                 // validation-time concern, not a decode-time one), so the
                 // one-byte read below is unchanged from PR44/PR45/PR46.
-                let (mem_operand, mem_consumed) = decode_immediates(code, offset, &["memarg"]);
+                let (mem_operand, mem_consumed) = decode_immediates(code, offset, &["memarg"])?;
                 offset += mem_consumed;
                 // `as u32`: SIMD lane loads/stores always execute against
                 // memory 0 (32-bit only -- see the comment on the
@@ -3651,7 +3718,7 @@ pub fn decode_function_body(body: &FunctionBody) -> Vec<DecodedInstruction> {
                 // decode bug; a later PR can widen it to real
                 // multi-memory support the same way WASM92 did for the
                 // scalar family.
-                let (operand, consumed) = decode_immediates(code, offset, &["memarg"]);
+                let (operand, consumed) = decode_immediates(code, offset, &["memarg"])?;
                 offset += consumed;
                 // `as u32`: see the sibling `SimdMemLane` arm's own
                 // comment above -- SIMD loads/stores always execute
@@ -3713,12 +3780,8 @@ pub fn decode_function_body(body: &FunctionBody) -> Vec<DecodedInstruction> {
         // is now built into a real `TryTableInfo` (see that struct's own
         // doc comment) instead of being read-and-thrown-away.
         if opcode_byte == 0x1F {
-            let (blocktype_operand, bt_size) = decode_immediates(code, offset, &["blocktype"]);
+            let (block_type, bt_size) = decode_blocktype_immediate(code, offset)?;
             offset += bt_size;
-            let block_type = match blocktype_operand {
-                DecodedOperand::Int(v) => v,
-                _ => BLOCK_TYPE_EMPTY_S33, // defensive fallback: empty blocktype (never reached -- `decode_immediates(..., &["blocktype"])` always returns `Int`).
-            };
             let (catch_count, cc_size) = decode_leb_u32(code, offset);
             offset += cc_size;
             let mut catches = Vec::new();
@@ -3782,7 +3845,7 @@ pub fn decode_function_body(body: &FunctionBody) -> Vec<DecodedInstruction> {
 
         let info = get_opcode(opcode_byte);
         let operand = if let Some(info) = info {
-            let (op, size) = decode_immediates(code, offset, info.immediates);
+            let (op, size) = decode_immediates(code, offset, info.immediates)?;
             offset += size;
             op
         } else {
@@ -3795,31 +3858,31 @@ pub fn decode_function_body(body: &FunctionBody) -> Vec<DecodedInstruction> {
         });
     }
 
-    instructions
+    Ok(instructions)
 }
 
 /// Decode immediate operands based on the opcode's metadata.
-fn decode_immediates(code: &[u8], offset: usize, immediates: &[&str]) -> (DecodedOperand, usize) {
+fn decode_immediates(code: &[u8], offset: usize, immediates: &[&str]) -> Result<(DecodedOperand, usize), BlockTypeError> {
     if immediates.is_empty() {
-        return (DecodedOperand::None, 0);
+        return Ok((DecodedOperand::None, 0));
     }
 
     // Handle multi-immediate opcodes: call_indirect (typeidx + tableidx).
     if immediates.len() == 2 && immediates[0] == "typeidx" && immediates[1] == "tableidx" {
         let (type_idx, sz1) = decode_leb_u32(code, offset);
         let (table_idx, sz2) = decode_leb_u32(code, offset + sz1);
-        return (
+        return Ok((
             DecodedOperand::CallIndirect {
                 type_idx,
                 table_idx,
             },
             sz1 + sz2,
-        );
+        ));
     }
 
     // Single immediate
     let imm_name = immediates[0];
-    match imm_name {
+    Ok(match imm_name {
         "i32" => {
             let (value, consumed) = decode_signed(code, offset).unwrap_or((0, 1));
             (DecodedOperand::Int(value), consumed)
@@ -3851,111 +3914,10 @@ fn decode_immediates(code: &[u8], offset: usize, immediates: &[&str]) -> (Decode
                 (DecodedOperand::F64(0.0), 0)
             }
         }
+        // See `decode_blocktype_immediate`.
         "blocktype" => {
-            // Security review (task #81's PR): `code[offset]` here was an
-            // unchecked index -- unlike `f32`/`f64` above, which already
-            // guard truncated input with a length check and a safe
-            // default. A module reaching this decoder without first going
-            // through `wasm-validator::validate()` (a real, reachable path:
-            // `wasm-runtime::instantiate()`/`call()` don't call `validate()`
-            // themselves -- only the separate `load_and_run()` convenience
-            // wrapper does) could panic the whole process on a function
-            // body truncated right after a `block`/`loop`/`if` opcode, with
-            // no blocktype byte at all. `0x40` (empty) is a safe, non-
-            // crashing default for the same reason `f32`/`f64` default to
-            // `0.0` on truncation -- the actually-malformed body still gets
-            // caught downstream (by validation, or by a real trap once
-            // execution runs off the end of a too-short instruction
-            // stream), just not via a raw Rust panic here.
-            let byte = code.get(offset).copied().unwrap_or(0x40);
-            match byte {
-                // Single-byte value-type blocktypes -- carried as the RAW
-                // byte (not signed-LEB128-decoded), matching `block_arity`'s
-                // own raw-byte range check below. Originally just the 4 MVP
-                // scalars; `0x7B` (v128, SIMD) and `0x70`/`0x6F` (funcref/
-                // externref, WASM17) were a real, previously-undetected gap
-                // here -- both fell through to the signed-LEB128 type-index
-                // branch below instead, producing a bogus negative "type
-                // index" (e.g. `0x7B` decodes to signed value -5) that a
-                // real module using `(block (result v128) ...)` or
-                // `(block (result funcref) ...)` would then fail structural
-                // validation against (confirmed via the real, pinned-commit
-                // `simd_const.wast` corpus -- see wasm-validator's matching
-                // fix in `decode_blocktype`).
-                // `0x69` (`exnref`, W24): the same real, previously-
-                // undetected gap the doc comment above already fixed once
-                // for v128/funcref/externref -- a single-value `(block
-                // (result exnref) ...)` blocktype (the real corpus's own
-                // shape, e.g. `throw_ref.wast`) fell through to the
-                // signed-LEB128 branch below. Security review (W24): this
-                // crate's `ValueType::Exnref` byte was ORIGINALLY `0xE9`
-                // (the value's two's-complement-mod-256 byte, `-23+256`) --
-                // wrong, since `0xE9`'s LEB128 continuation bit is SET
-                // (`>= 0x80`), making it indistinguishable from the leading
-                // byte of a genuine multi-byte type index (any module
-                // declaring 234+ types could trigger a real, attacker-
-                // reachable decode desync). Fixed at the source
-                // (`wasm-types::ValueType::Exnref::byte_tag`/`encode`, now
-                // `0x69` -- the correct SLEB128 single-byte encoding of
-                // `-0x17`, continuation bit clear, matching how `0x7B`/
-                // `0x70`/`0x6F` are ALSO simultaneously their type's real
-                // spec opcode and a safe single SLEB128 byte).
-                // The four W32-first-slice bottom reference types
-                // (`code/specs/W32-wasm-non-null-concrete-reference-types.md`)
-                // -- `NullFuncref`/`NullExternref`/`NullExnref`/`NullRef`,
-                // bytes `0x73`/`0x72`/`0x74`/`0x71` (105 < n < 118 in
-                // decimal) -- get the SAME explicit-arm treatment `0x69`
-                // needed above: each is a plausible real type-section
-                // index for a large module, and each byte's LEB128
-                // continuation bit is clear (independently verified, see
-                // `ValueType::NullFuncref`'s own doc comment), so each is
-                // safe to special-case here without risking a genuine
-                // multi-byte type-index prefix collision.
-                // W39 slice 4: `eqref`/`i31ref`/`structref`/`arrayref`/
-                // `anyref` (`0x6A`-`0x6E`) join this same explicit-arm
-                // treatment -- the identical real, previously-undetected
-                // gap the rest of this arm's own doc comment already
-                // describes for v128/funcref/externref/exnref/the four
-                // bottom types: each byte's LEB128 continuation bit is
-                // clear (a real, plausible type-section index for a large
-                // module), and until this arm existed each one instead
-                // fell into the generic signed-LEB128 branch below,
-                // producing a bogus negative sentinel `block_arity` can't
-                // recognize (see that function's own matching fix) --
-                // found live via `br_on_cast.wast`'s own `(block (result
-                // structref) ...)` blocktype, newly reachable once
-                // `br_on_cast` itself parses (see `wasm-validator`'s
-                // matching `decode_blocktype` fix for the full account).
-                0x40 | 0x7F | 0x7E | 0x7D | 0x7C | 0x7B | 0x70 | 0x6F | 0x69 | 0x71..=0x74 | 0x6A..=0x6E => {
-                    (DecodedOperand::Int(block_type_shorthand(byte)), 1)
-                }
-                // `(ref null $t)` / `(ref $t)` as a single-value blocktype
-                // result (W32 second slice: same real gap `wasm-validator`'s
-                // `decode_blocktype` fixes for its own copy, see that
-                // function's doc comment on the exact `ref.wast`
-                // `block-result-invalid`/`loop-result-invalid` regression
-                // this closes here too) -- `0x63`/`0x64` are TWO-byte
-                // encodings (tag + LEB128 type index), unlike every sentinel
-                // in the arm above, so this must consume BOTH bytes, not
-                // just the tag -- falling into the generic single-byte
-                // signed-LEB128 branch below would silently desync the rest
-                // of the instruction stream on any module with 99+/100+
-                // declared types (`0x63`/`0x64` decode as standalone SLEB128
-                // values -29/-28 on their own).
-                //
-                // `block_arity` doesn't need the heap type -- a single-value
-                // blocktype is always (0 params, 1 result) -- so it is
-                // skipped and the prefix's own shorthand value is returned.
-                REF_NULL_PREFIX | REF_PREFIX => {
-                    let (_, heap_size) = decode_heap_type_immediate(code, offset + 1);
-                    (DecodedOperand::Int(block_type_shorthand(byte)), 1 + heap_size)
-                }
-                _ => {
-                    // Type index (signed LEB128)
-                    let (value, consumed) = decode_signed(code, offset).unwrap_or((0, 1));
-                    (DecodedOperand::Int(value), consumed)
-                }
-            }
+            let (value, consumed) = decode_blocktype_immediate(code, offset)?;
+            (DecodedOperand::Int(value), consumed)
         }
         "labelidx" | "funcidx" | "typeidx" | "localidx" | "globalidx" | "tableidx" | "memidx" | "tagidx" => {
             let (value, consumed) = decode_leb_u32(code, offset);
@@ -4050,7 +4012,7 @@ fn decode_immediates(code: &[u8], offset: usize, immediates: &[&str]) -> (Decode
             (DecodedOperand::None, pos - offset)
         }
         _ => (DecodedOperand::None, 0),
-    }
+    })
 }
 
 /// Decode an `s33` heap-type immediate, returning it and its length. A
@@ -14268,7 +14230,7 @@ fn call_function_inner(
         ctx.returned = false;
 
         // Decode and build control flow map for callee.
-        let decoded = decode_function_body(&body);
+        let decoded = decode_function_body(&body).map_err(|e| VMError::GenericError(e.to_string()))?;
         ctx.control_flow_map = build_control_flow_map(&decoded);
 
         // Convert to VM instructions, simultaneously building the callee's
@@ -15304,7 +15266,10 @@ impl WasmExecutionEngine {
                                 };
 
                                 // Decode the function body.
-                                let decoded = decode_function_body(&body);
+                                let decoded = match decode_function_body(&body) {
+                                    Ok(decoded) => decoded,
+                                    Err(e) => break Err(VMError::GenericError(e.to_string())),
+                                };
                                 ctx.control_flow_map = build_control_flow_map(&decoded);
 
                                 // Convert to VM instructions, building this function's
@@ -15967,7 +15932,7 @@ mod tests {
             locals: vec![],
             code: vec![0x20, 0x00, 0x20, 0x00, 0x6C, 0x0B],
         };
-        let decoded = decode_function_body(&body);
+        let decoded = decode_function_body(&body).expect("readable blocktypes");
         assert_eq!(decoded.len(), 4);
         assert_eq!(decoded[0].opcode, 0x20); // local.get
         assert_eq!(decoded[2].opcode, 0x6C); // i32.mul
@@ -16039,7 +16004,7 @@ mod tests {
             locals: vec![],
             code: vec![0xFB, 0x1C, 0xFB, 0x1D, 0x0B], // i31.new, i31.get_s, end
         };
-        let instrs = decode_function_body(&body);
+        let instrs = decode_function_body(&body).expect("readable blocktypes");
         assert_eq!(instrs.len(), 3, "0xFB-prefixed pairs must collapse to one instr each");
         assert_eq!(instrs[0].opcode, 0xFB);
         assert!(matches!(instrs[0].operand, DecodedOperand::Gc { sub: 0x1C, .. }));
@@ -16829,7 +16794,7 @@ mod tests {
                 0x0B, // end
             ],
         };
-        let instrs = decode_function_body(&body);
+        let instrs = decode_function_body(&body).expect("readable blocktypes");
         assert_eq!(instrs.len(), 4, "three GC ops + end");
         assert!(matches!(
             instrs[0].operand,
@@ -16851,7 +16816,7 @@ mod tests {
         // ref.null none (0xD0 0x71) must be ONE instruction — the 0x71 heap-type
         // byte must be consumed, not decoded as a separate instruction.
         let body = FunctionBody { locals: vec![], code: vec![0xD0, 0x71, 0xD1, 0x0B] };
-        let instrs = decode_function_body(&body);
+        let instrs = decode_function_body(&body).expect("readable blocktypes");
         assert_eq!(instrs.len(), 3, "ref.null, ref.is_null, end");
         assert_eq!(instrs[0].opcode, 0xD0);
         assert_eq!(instrs[1].opcode, 0xD1, "ref.is_null");
@@ -17591,7 +17556,7 @@ mod tests {
                 0x0B,
             ],
         };
-        let instrs = decode_function_body(&body);
+        let instrs = decode_function_body(&body).expect("readable blocktypes");
         assert_eq!(instrs.len(), 3, "br_on_cast + ref.i31 + end -- a byte-count desync would collapse or corrupt this");
         assert_eq!(instrs[0].opcode, 0xFB);
         assert!(
@@ -24536,7 +24501,7 @@ mod tests {
             locals: vec![],
             code: vec![0x41, 0x2A, 0x0B], // i32.const 42; end
         };
-        let decoded = decode_function_body(&body);
+        let decoded = decode_function_body(&body).expect("readable blocktypes");
         assert_eq!(decoded.len(), 2);
         assert_eq!(decoded[0].opcode, 0x41);
         match &decoded[0].operand {
@@ -24551,7 +24516,7 @@ mod tests {
             locals: vec![],
             code: vec![0x42, 0x2A, 0x0B], // i64.const 42; end
         };
-        let decoded = decode_function_body(&body);
+        let decoded = decode_function_body(&body).expect("readable blocktypes");
         assert_eq!(decoded[0].opcode, 0x42);
         match &decoded[0].operand {
             DecodedOperand::Int(v) => assert_eq!(*v, 42),
@@ -24567,7 +24532,7 @@ mod tests {
             locals: vec![],
             code: vec![0x43, bytes[0], bytes[1], bytes[2], bytes[3], 0x0B],
         };
-        let decoded = decode_function_body(&body);
+        let decoded = decode_function_body(&body).expect("readable blocktypes");
         assert_eq!(decoded[0].opcode, 0x43);
         match &decoded[0].operand {
             DecodedOperand::F32(v) => assert_eq!(*v, 1.5),
@@ -24586,7 +24551,7 @@ mod tests {
             locals: vec![],
             code,
         };
-        let decoded = decode_function_body(&body);
+        let decoded = decode_function_body(&body).expect("readable blocktypes");
         assert_eq!(decoded[0].opcode, 0x44);
         match &decoded[0].operand {
             DecodedOperand::F64(v) => assert_eq!(*v, 2.5),
@@ -24601,7 +24566,7 @@ mod tests {
             locals: vec![],
             code: vec![0x02, 0x40, 0x0B, 0x0B], // block (empty); end; end
         };
-        let decoded = decode_function_body(&body);
+        let decoded = decode_function_body(&body).expect("readable blocktypes");
         assert_eq!(decoded[0].opcode, 0x02);
         match &decoded[0].operand {
             DecodedOperand::Int(v) => assert_eq!(*v, -64),
@@ -24620,7 +24585,7 @@ mod tests {
         // module. Defaults to the same "empty" blocktype (0x40) truncated
         // f32/f64 immediates already default to on short input.
         let body = FunctionBody { locals: vec![], code: vec![0x02] }; // block, then nothing
-        let decoded = decode_function_body(&body); // must not panic
+        let decoded = decode_function_body(&body).expect("readable blocktypes"); // must not panic
         assert_eq!(decoded[0].opcode, 0x02);
         match &decoded[0].operand {
             DecodedOperand::Int(v) => assert_eq!(*v, -64),
@@ -24637,7 +24602,7 @@ mod tests {
         // 0x6F are -5/-16/-17, disjoint from every type index.
         for byte in [0x7Bu8, 0x70, 0x6F] {
             let body = FunctionBody { locals: vec![], code: vec![0x02, byte, 0x0B, 0x0B] };
-            let decoded = decode_function_body(&body);
+            let decoded = decode_function_body(&body).expect("readable blocktypes");
             match &decoded[0].operand {
                 DecodedOperand::Int(v) => assert_eq!(*v, i64::from(byte) - 0x80, "blocktype byte {byte:#x}"),
                 _ => panic!("expected Int operand for blocktype {byte:#x}"),
@@ -24700,7 +24665,7 @@ mod tests {
             locals: vec![],
             code: vec![0x20, 0x03, 0x0B], // local.get 3; end
         };
-        let decoded = decode_function_body(&body);
+        let decoded = decode_function_body(&body).expect("readable blocktypes");
         assert_eq!(decoded[0].opcode, 0x20);
         match &decoded[0].operand {
             DecodedOperand::Int(v) => assert_eq!(*v, 3),
@@ -24715,7 +24680,7 @@ mod tests {
             locals: vec![],
             code: vec![0x28, 0x02, 0x08, 0x0B],
         };
-        let decoded = decode_function_body(&body);
+        let decoded = decode_function_body(&body).expect("readable blocktypes");
         assert_eq!(decoded[0].opcode, 0x28);
         match &decoded[0].operand {
             DecodedOperand::MemArg { _align, offset, memidx } => {
@@ -24733,7 +24698,7 @@ mod tests {
             locals: vec![],
             code: vec![0x01, 0x00, 0x0B], // nop; unreachable; end
         };
-        let decoded = decode_function_body(&body);
+        let decoded = decode_function_body(&body).expect("readable blocktypes");
         assert_eq!(decoded.len(), 3);
         assert_eq!(decoded[0].opcode, 0x01); // nop
         assert_eq!(decoded[1].opcode, 0x00); // unreachable
@@ -24749,7 +24714,7 @@ mod tests {
             locals: vec![],
             code: vec![0x02, 0x40, 0x01, 0x0B, 0x0B], // block; nop; end; end
         };
-        let decoded = decode_function_body(&body);
+        let decoded = decode_function_body(&body).expect("readable blocktypes");
         let map = build_control_flow_map(&decoded);
         // block at index 0, nop at 1, end at 2, end at 3
         // block at index 0 should map to end at index 2
@@ -24772,7 +24737,7 @@ mod tests {
                 0x0B, // end (function)
             ],
         };
-        let decoded = decode_function_body(&body);
+        let decoded = decode_function_body(&body).expect("readable blocktypes");
         let map = build_control_flow_map(&decoded);
         // Verify the decoded instruction count and positions
         assert!(map.contains_key(&0));
@@ -26679,7 +26644,7 @@ mod tests {
         // The decoder must fold all four bytes into ONE instruction carrying the
         // sub-opcode, not mis-read the trailing 0x00s as separate `unreachable`s.
         let body = FunctionBody { locals: vec![], code: vec![0xFC, 0x0A, 0x00, 0x00, 0x0B] };
-        let instrs = decode_function_body(&body);
+        let instrs = decode_function_body(&body).expect("readable blocktypes");
         assert_eq!(instrs.len(), 2, "memory.copy (4 bytes) + end → 2 instrs: {instrs:?}");
         assert_eq!(instrs[0].opcode, 0xFC);
         assert!(
@@ -26722,7 +26687,7 @@ mod tests {
     fn memory_fill_decodes_as_one_0xfc_instruction() {
         // `memory.fill` = 0xFC 0x0B 0x00 (sub-opcode + memory index), task #94.
         let body = FunctionBody { locals: vec![], code: vec![0xFC, 0x0B, 0x00, 0x0B] };
-        let instrs = decode_function_body(&body);
+        let instrs = decode_function_body(&body).expect("readable blocktypes");
         assert_eq!(instrs.len(), 2, "memory.fill (3 bytes) + end → 2 instrs: {instrs:?}");
         assert_eq!(instrs[0].opcode, 0xFC);
         assert!(
@@ -26759,7 +26724,7 @@ mod tests {
         // reads a REAL immediate, not a hardcoded placeholder like memory.
         // copy/fill's discarded memory-index bytes.
         let body = FunctionBody { locals: vec![], code: vec![0xFC, 0x08, 0x02, 0x00, 0x0B] };
-        let instrs = decode_function_body(&body);
+        let instrs = decode_function_body(&body).expect("readable blocktypes");
         assert_eq!(instrs.len(), 2, "memory.init (4 bytes) + end -> 2 instrs: {instrs:?}");
         assert_eq!(instrs[0].opcode, 0xFC);
         assert!(
@@ -26775,7 +26740,7 @@ mod tests {
         // trailing memory-index byte at all (unlike memory.init), since
         // data.drop has no memory concept.
         let body = FunctionBody { locals: vec![], code: vec![0xFC, 0x09, 0x01, 0x0B] };
-        let instrs = decode_function_body(&body);
+        let instrs = decode_function_body(&body).expect("readable blocktypes");
         assert_eq!(instrs.len(), 2, "data.drop (3 bytes) + end -> 2 instrs: {instrs:?}");
         assert_eq!(instrs[0].opcode, 0xFC);
         assert!(
@@ -26795,7 +26760,7 @@ mod tests {
         // own doc comment).
         for (sub, opcode_name) in [(0x0Fu8, "table.grow"), (0x10, "table.size"), (0x11, "table.fill")] {
             let body = FunctionBody { locals: vec![], code: vec![0xFC, sub, 0x01, 0x0B] };
-            let instrs = decode_function_body(&body);
+            let instrs = decode_function_body(&body).expect("readable blocktypes");
             assert_eq!(instrs.len(), 2, "{opcode_name} (3 bytes) + end -> 2 instrs: {instrs:?}");
             assert_eq!(instrs[0].opcode, 0xFC);
             assert!(
