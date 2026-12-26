@@ -97,9 +97,6 @@ pub use seq::{Counter, SeqSource};
 #[cfg(feature = "fake")]
 pub use fake::{FaultySeqSource, SeqFault};
 
-#[cfg(test)]
-mod property_tests;
-
 /// Compiles and runs the README's example with the documentation tests.
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]

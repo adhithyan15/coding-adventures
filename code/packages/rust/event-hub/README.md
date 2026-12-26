@@ -52,8 +52,11 @@ the counting allocator; **not proved** = none of these is a formal proof.
 The specification's Warrant candidate (ring index and `missed` accounting) is
 `not-yet-provable`.
 
-Each runs as a `check_property` test with a fixed seed and fails when one
-switch brings the bug back.
+Each runs as a `check_property` test with a fixed seed
+(`tests/properties.rs`) against the hub as shipped, then against a mutant: a
+wrapper defined in the test that puts the bug between the hub and the observer.
+The hub has no flag, feature or branch that brings a bug back
+(`tests/no_test_hooks.rs`).
 
 | ID | Property | Mutant | Evidence |
 |---|---|---|---|
@@ -129,7 +132,7 @@ One row per class of `weakness-registry-v2.json` (VER15, VER15a), Rust.
 | 367 | Time-of-check Time-of-use (TOCTOU) Race Condition | excluded | no check against outside state that can change between check and use |
 | 502 | Deserialization of Untrusted Data | excluded | nothing is decoded |
 | 1321 | Prototype Pollution | excluded | Rust has no prototype chain |
-| 20 | Improper Input Validation | tested | capacities of zero or too large and unknown subscriber ids are refused: `tests/hostile.rs`, mutants in `property_tests.rs` |
+| 20 | Improper Input Validation | tested | capacities of zero or too large and unknown subscriber ids are refused: `tests/hostile.rs`, mutants in `tests/properties.rs` |
 | 843 | Access of Resource Using Incompatible Type (Type Confusion) | excluded | static types, no `unsafe`, `transmute` or downcasting |
 | 704 | Incorrect Type Conversion or Cast | tested | no narrowing of caller input; no lint enforces it |
 

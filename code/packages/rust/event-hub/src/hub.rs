@@ -103,33 +103,6 @@ impl core::error::Error for HubError {}
 /// half of the word, say).
 pub const MAX_SEQ_PROPOSAL: u64 = 1 << 63;
 
-/// Test-only switches, each bringing back one bug. Production always uses
-/// [`Switches::SOUND`].
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Switches {
-    pub skip_one: bool,
-    pub miscount_drop: bool,
-    pub newest_to_front: bool,
-    pub marker_at_wrong_end: bool,
-    pub ignore_generation: bool,
-    pub unbounded_ring: bool,
-    pub trust_source: bool,
-    pub no_ceiling: bool,
-}
-
-impl Switches {
-    pub(crate) const SOUND: Switches = Switches {
-        skip_one: false,
-        miscount_drop: false,
-        newest_to_front: false,
-        marker_at_wrong_end: false,
-        ignore_generation: false,
-        unbounded_ring: false,
-        trust_source: false,
-        no_ceiling: false,
-    };
-}
-
 struct Sub<E> {
     ring: VecDeque<(u64, E)>,
     capacity: usize,
@@ -157,7 +130,6 @@ pub struct Hub<E: Clone, Q: SeqSource = Counter> {
     last_seq: u64,
     /// Publications for which the source's answer was not used.
     source_faults: u64,
-    switches: Switches,
 }
 
 impl<E: Clone> Hub<E> {
@@ -165,27 +137,17 @@ impl<E: Clone> Hub<E> {
     pub fn new(limits: HubLimits) -> Self {
         Self::with_source(limits, Counter)
     }
-
-    #[cfg(test)]
-    pub(crate) fn with_switches(limits: HubLimits, switches: Switches) -> Self {
-        Self::build(limits, Counter, switches)
-    }
 }
 
 impl<E: Clone, Q: SeqSource> Hub<E, Q> {
     /// An empty hub numbered by `source`.
     pub fn with_source(limits: HubLimits, source: Q) -> Self {
-        Self::build(limits, source, Switches::SOUND)
-    }
-
-    pub(crate) fn build(limits: HubLimits, source: Q, switches: Switches) -> Self {
         Hub {
             limits,
             source,
             slots: Vec::new(),
             last_seq: 0,
             source_faults: 0,
-            switches,
         }
     }
 
@@ -249,40 +211,27 @@ impl<E: Clone, Q: SeqSource> Hub<E, Q> {
         // Nor to leap to where the numbers run out. An answer is used only if
         // it moves forward and stays at or below the ceiling; counting takes
         // over otherwise, and the refusal is recorded.
-        let ceiling = if self.switches.no_ceiling {
-            u64::MAX
-        } else {
-            MAX_SEQ_PROPOSAL.max(floor)
-        };
-        let seq = if self.switches.trust_source || (floor..=ceiling).contains(&proposed) {
+        let ceiling = MAX_SEQ_PROPOSAL.max(floor);
+        let seq = if (floor..=ceiling).contains(&proposed) {
             proposed
         } else {
             self.source_faults = self.source_faults.saturating_add(1);
             floor
         };
         self.last_seq = seq;
-        let switches = self.switches;
         for sub in self.slots.iter_mut().filter_map(|s| s.sub.as_mut()) {
-            if switches.skip_one && seq == 2 {
-                continue;
-            }
-            let full = sub.ring.len() >= sub.capacity && !switches.unbounded_ring;
-            let lost = u64::from(!(switches.miscount_drop && sub.missed > 0));
+            let full = sub.ring.len() >= sub.capacity;
             match sub.overflow {
                 // Once something newer has been refused, keep refusing until
                 // the reader has been told: a later event slipped in behind
                 // the gap would put the note in the wrong place.
                 Overflow::DropNewest if full || sub.missed > 0 => {
-                    sub.missed = sub.missed.saturating_add(lost);
+                    sub.missed = sub.missed.saturating_add(1);
                 }
                 Overflow::DropOldest if full => {
                     sub.ring.pop_front();
-                    sub.missed = sub.missed.saturating_add(lost);
-                    if switches.newest_to_front {
-                        sub.ring.push_front((seq, event.clone()));
-                    } else {
-                        sub.ring.push_back((seq, event.clone()));
-                    }
+                    sub.missed = sub.missed.saturating_add(1);
+                    sub.ring.push_back((seq, event.clone()));
                 }
                 _ => sub.ring.push_back((seq, event.clone())),
             }
@@ -293,13 +242,9 @@ impl<E: Clone, Q: SeqSource> Hub<E, Q> {
     /// The next thing this subscriber has to be told, or `None` when it is up
     /// to date (or the id is unknown or stale).
     pub fn poll(&mut self, id: SubId) -> Option<Delivery<E>> {
-        let switches = self.switches;
         let sub = self.slot(id)?.sub.as_mut()?;
         // Is the gap in front of everything still waiting?
-        let mut gap_is_next = sub.overflow == Overflow::DropOldest || sub.ring.is_empty();
-        if switches.marker_at_wrong_end {
-            gap_is_next = sub.overflow == Overflow::DropNewest || sub.ring.is_empty();
-        }
+        let gap_is_next = sub.overflow == Overflow::DropOldest || sub.ring.is_empty();
         if sub.missed > 0 && gap_is_next {
             let missed = core::mem::take(&mut sub.missed);
             return Some(Delivery::Lagged { missed });
@@ -322,10 +267,9 @@ impl<E: Clone, Q: SeqSource> Hub<E, Q> {
 
     /// The slot an id names, if the id is still current.
     fn slot(&mut self, id: SubId) -> Option<&mut Slot<E>> {
-        let ignore = self.switches.ignore_generation;
         self.slots
             .get_mut(usize::from(id.index))
-            .filter(|s| s.sub.is_some() && (ignore || s.generation == id.generation))
+            .filter(|s| s.sub.is_some() && s.generation == id.generation)
     }
 }
 

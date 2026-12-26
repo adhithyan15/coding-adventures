@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/event-hub",
-  "source_digest": "cb32b3d672e8968d7863a0bb07fc10ee2881689a2d205d1fd37bb28315372c10",
+  "source_digest": "f330de2ad6cf833f228182f0c58f6405c3ac94de8e4badb956aabafc18580e7d",
   "manifest_digest": "dc338ef514f93b4e9df803f7afb2ed14d8fe6e4158c1e20f8714bc5164109762",
   "declared_effects": [],
   "entry_points": [],

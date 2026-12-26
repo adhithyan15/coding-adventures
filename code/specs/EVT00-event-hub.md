@@ -107,6 +107,10 @@ polling, a partial drain after a burst, unsubscribing mid-stream, subscribing
 late, one subscriber too many, and a ring that cannot be allocated. Each is
 followed by a check that the same hub works.
 
+Mutants live in the tests only (a wrapper around the public API per bug); the
+shipped sources carry no switch, feature or `cfg` that brings a bug back, and a
+test checks that.
+
 E4: byte-decoded operation sequences against a `Vec` model, 200,000 cases.
 Hostile: capacity 0 (`InvalidCapacity`), maximum subscribers, `missed` near
 `u64::MAX` (saturates). E5: ring index and `missed` accounting are a Warrant
