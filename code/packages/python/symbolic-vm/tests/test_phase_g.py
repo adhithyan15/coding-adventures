@@ -41,7 +41,7 @@ from symbolic_ir import (
 from symbolic_ir.nodes import LESS
 
 from symbolic_vm import VM, StrictBackend, SymbolicBackend
-from symbolic_vm.handlers import _ReturnSignal
+from symbolic_vm.handlers import MAX_LOOP_ITERATIONS, _loop_limit, _ReturnSignal
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -164,18 +164,23 @@ class TestWhile:
             vm.eval(IRApply(WHILE, (TRUE,)))
 
     def test_while_exceeds_iteration_limit(self) -> None:
-        """While raises RuntimeError when MAX_LOOP_ITERATIONS is exceeded."""
-        import symbolic_vm.handlers as _hmod
-        old_limit = _hmod.MAX_LOOP_ITERATIONS
-        try:
-            _hmod.MAX_LOOP_ITERATIONS = 5  # tiny limit for the test
-            vm = VM(_yb())
-            # `while true do 1` — infinite loop, hits the cap at 5 iters
-            expr = IRApply(WHILE, (TRUE, ONE))
-            with raises(RuntimeError, match="While loop exceeded"):
-                vm.eval(expr)
-        finally:
-            _hmod.MAX_LOOP_ITERATIONS = old_limit
+        """While raises RuntimeError when the loop limit is exceeded."""
+        vm = VM(SymbolicBackend(max_loop_iterations=5))
+        # `while true do 1` — infinite loop, hits the cap at 5 iters
+        expr = IRApply(WHILE, (TRUE, ONE))
+        with raises(RuntimeError, match="While loop exceeded 5 iterations"):
+            vm.eval(expr)
+
+    def test_loop_limit_only_tightens(self) -> None:
+        """Bad limits are refused; a huge one is clamped to the built-in cap."""
+        for backend in (StrictBackend, SymbolicBackend):
+            for bad in (0, -1, True, 2.0):
+                with raises(ValueError, match="max_loop_iterations"):
+                    backend(max_loop_iterations=bad)
+        vm = VM(StrictBackend(max_loop_iterations=1))
+        with raises(RuntimeError, match="While loop exceeded 1 iterations"):
+            vm.eval(IRApply(WHILE, (TRUE, ONE)))
+        assert _loop_limit(MAX_LOOP_ITERATIONS + 1) == MAX_LOOP_ITERATIONS
 
 
 # ---------------------------------------------------------------------------
@@ -280,20 +285,14 @@ class TestForRange:
             vm.eval(IRApply(FOR_RANGE, (IRSymbol("i"), ONE)))
 
     def test_for_range_exceeds_iteration_limit(self) -> None:
-        """ForRange raises RuntimeError when MAX_LOOP_ITERATIONS is exceeded."""
-        import symbolic_vm.handlers as _hmod
-        old_limit = _hmod.MAX_LOOP_ITERATIONS
-        try:
-            _hmod.MAX_LOOP_ITERATIONS = 3
-            vm = VM(_yb())
-            # for i: 1 thru 1000 do i — 1000 iterations, cap is 3
-            var = IRSymbol("i")
-            body = IRSymbol("i")
-            expr = IRApply(FOR_RANGE, (var, ONE, ONE, IRInteger(1000), body))
-            with raises(RuntimeError, match="ForRange loop exceeded"):
-                vm.eval(expr)
-        finally:
-            _hmod.MAX_LOOP_ITERATIONS = old_limit
+        """ForRange raises RuntimeError when the loop limit is exceeded."""
+        vm = VM(SymbolicBackend(max_loop_iterations=3))
+        # for i: 1 thru 1000 do i — 1000 iterations, cap is 3
+        var = IRSymbol("i")
+        body = IRSymbol("i")
+        expr = IRApply(FOR_RANGE, (var, ONE, ONE, IRInteger(1000), body))
+        with raises(RuntimeError, match="ForRange loop exceeded 3 iterations"):
+            vm.eval(expr)
 
 
 # ---------------------------------------------------------------------------

@@ -735,14 +735,36 @@ class _ReturnSignal(BaseException):
 #
 # The value is set to 10,000,000 (ten million) which is more than generous
 # for any legitimate CAS computation and still catches truly runaway loops
-# before they become a problem.  Library consumers that need a different
-# limit can monkey-patch this module attribute at startup.
+# before they become a problem.  A consumer that wants a *lower* limit passes
+# ``max_loop_iterations`` to the backend (or to ``build_handler_table``).  The
+# parameter can only tighten the ceiling, never raise it.
 # ---------------------------------------------------------------------------
 
 MAX_LOOP_ITERATIONS: int = 10_000_000
 
 
-def while_(simplify: bool) -> Handler:  # noqa: ARG001
+def _loop_limit(max_loop_iterations: int | None) -> int:
+    """Resolve a caller's loop limit against the built-in ceiling.
+
+    =======================  ================================
+    ``max_loop_iterations``  effective limit
+    =======================  ================================
+    ``None``                 ``MAX_LOOP_ITERATIONS``
+    positive int             ``min(MAX_LOOP_ITERATIONS, it)``
+    ``<= 0``, bool, other    ``ValueError``
+    =======================  ================================
+    """
+    if max_loop_iterations is None:
+        return MAX_LOOP_ITERATIONS
+    if type(max_loop_iterations) is not int or max_loop_iterations <= 0:
+        raise ValueError("max_loop_iterations must be a positive int")
+    return min(MAX_LOOP_ITERATIONS, max_loop_iterations)
+
+
+def while_(
+    simplify: bool,  # noqa: ARG001
+    max_loop_iterations: int | None = None,
+) -> Handler:
     """Build a While handler.
 
     Evaluates ``condition`` before each iteration; exits when it is
@@ -755,6 +777,8 @@ def while_(simplify: bool) -> Handler:  # noqa: ARG001
     round the loop rather than evaluated once before dispatch.
     """
 
+    limit = _loop_limit(max_loop_iterations)
+
     def handler(vm, expr: IRApply) -> IRNode:
         if len(expr.args) != 2:
             raise TypeError(
@@ -765,9 +789,9 @@ def while_(simplify: bool) -> Handler:  # noqa: ARG001
         iters = 0
         try:
             while True:
-                if iters >= MAX_LOOP_ITERATIONS:
+                if iters >= limit:
                     raise RuntimeError(
-                        f"While loop exceeded {MAX_LOOP_ITERATIONS} iterations"
+                        f"While loop exceeded {limit} iterations"
                     )
                 cond = vm.eval(cond_template)
                 t = _is_truthy(cond)
@@ -786,7 +810,10 @@ def while_(simplify: bool) -> Handler:  # noqa: ARG001
     return handler
 
 
-def for_range_(simplify: bool) -> Handler:  # noqa: ARG001
+def for_range_(
+    simplify: bool,  # noqa: ARG001
+    max_loop_iterations: int | None = None,
+) -> Handler:
     """Build a ForRange handler.
 
     Implements ``for var: start step step thru end do body``.
@@ -797,6 +824,8 @@ def for_range_(simplify: bool) -> Handler:  # noqa: ARG001
 
     All five arguments are held — see :data:`~symbolic_vm.backends._HELD_HEADS`.
     """
+
+    limit = _loop_limit(max_loop_iterations)
 
     def handler(vm, expr: IRApply) -> IRNode:
         if len(expr.args) != 5:
@@ -829,9 +858,9 @@ def for_range_(simplify: bool) -> Handler:  # noqa: ARG001
         try:
             i_val = v_start
             while (v_step > 0 and i_val <= v_end) or (v_step < 0 and i_val >= v_end):
-                if iters >= MAX_LOOP_ITERATIONS:
+                if iters >= limit:
                     raise RuntimeError(
-                        f"ForRange loop exceeded {MAX_LOOP_ITERATIONS} iterations"
+                        f"ForRange loop exceeded {limit} iterations"
                     )
                 vm.backend.bind(var_sym.name, from_number(i_val))
                 try:
@@ -997,7 +1026,9 @@ def return_(_simplify: bool) -> Handler:
 # ---------------------------------------------------------------------------
 
 
-def build_handler_table(simplify: bool) -> dict[str, Handler]:
+def build_handler_table(
+    simplify: bool, max_loop_iterations: int | None = None
+) -> dict[str, Handler]:
     """Produce the full handler table for a backend.
 
     ``simplify=False`` yields a numeric-only evaluator (StrictBackend).
@@ -1010,6 +1041,8 @@ def build_handler_table(simplify: bool) -> dict[str, Handler]:
     nothing to differentiate *with respect to* when no free variables
     exist), so StrictBackend simply doesn't install a D handler, and
     the VM's ``on_unknown_head`` fallback raises.
+
+    ``max_loop_iterations`` may lower the While/ForRange ceiling.
     """
     return {
         ADD.name: add(simplify),
@@ -1051,8 +1084,8 @@ def build_handler_table(simplify: bool) -> dict[str, Handler]:
         DEFINE.name: define(simplify),
         "List": list_(simplify),
         # Control flow (Phase G)
-        WHILE.name: while_(simplify),
-        FOR_RANGE.name: for_range_(simplify),
+        WHILE.name: while_(simplify, max_loop_iterations),
+        FOR_RANGE.name: for_range_(simplify, max_loop_iterations),
         FOR_EACH.name: for_each_(simplify),
         BLOCK.name: block_(simplify),
         RETURN.name: return_(simplify),

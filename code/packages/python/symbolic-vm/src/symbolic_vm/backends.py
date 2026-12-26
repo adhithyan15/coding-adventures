@@ -151,9 +151,11 @@ class StrictBackend(_BaseBackend):
     numeric inputs and get numeric answers out.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *, max_loop_iterations: int | None = None) -> None:
         super().__init__()
-        self._handlers = build_handler_table(simplify=False)
+        self._handlers = build_handler_table(
+            simplify=False, max_loop_iterations=max_loop_iterations
+        )
 
     def on_unresolved(self, symbol: IRSymbol) -> IRNode:
         raise NameError(f"undefined symbol: {symbol.name!r}")
@@ -177,9 +179,13 @@ class SymbolicBackend(_BaseBackend):
     and unknown functions pass through untouched.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *, max_loop_iterations: int | None = None) -> None:
         super().__init__()
-        handlers = dict(build_handler_table(simplify=True))
+        handlers = dict(
+            build_handler_table(
+                simplify=True, max_loop_iterations=max_loop_iterations
+            )
+        )
         handlers["D"] = differentiate()
         handlers["Integrate"] = integrate()
         # Install the universal CAS substrate handlers. Every frontend

@@ -108,6 +108,12 @@ That's the "80% reuse" promise: everything above — the walker, arithmetic
 folding, identity rewrites, calculus handlers, and CAS bridge points — comes
 for free.
 
+## Loop limit
+
+`While` and `ForRange` stop with `RuntimeError` after 10,000,000 iterations.
+Pass `max_loop_iterations` to `StrictBackend` or `SymbolicBackend` to lower the
+limit; it cannot be raised.
+
 ## Dependencies
 
 - `coding-adventures-symbolic-ir` — the IR node types.

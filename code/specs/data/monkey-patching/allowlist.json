@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "category_caps": {
-    "tracked-follow-up": 676,
+    "tracked-follow-up": 675,
     "negative-control": 8,
     "pattern-data": 56,
     "host-boundary": 2
@@ -1055,13 +1055,6 @@
       "count": 1,
       "category": "tracked-follow-up",
       "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/packages/python/symbolic-vm/tests/test_phase_g.py::PY1",
-      "count": 4,
-      "category": "tracked-follow-up",
-      "reason": "PY1 seed (CI-S16 phase 1): assignment to an attribute of an imported module or class; make it an option or inject it (R2, R4).",
       "reference": "unfiled"
     },
     {
