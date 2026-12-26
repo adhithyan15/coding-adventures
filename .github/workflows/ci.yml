@@ -1394,7 +1394,9 @@ jobs:
           # REPO01 1a: the sharder is its own package. Building it needs only
           # its own dependencies, not the curriculum package's.
           cd code/packages/typescript/doc-shard
-          npm ci --quiet
+          # No dependency here needs an install script; refusing them all
+          # matches the books workflow's install of the same package.
+          npm ci --quiet --ignore-scripts
           npm run build --silent
           # Parses every shard set in DOC_SHARD_PLANS and fails if it cannot
           # rebuild a structurally complete document, or if a locally rendered

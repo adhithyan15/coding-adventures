@@ -75,10 +75,21 @@ import { runDocShardCli } from "./operations.js";
  * against `tsconfig.json`, not assumed — a CLI that resolves a different root
  * when compiled than when tested is a bug that only ever appears in CI.
  */
-export function defaultRepoRoot(): string {
-  const here = dirname(fileURLToPath(import.meta.url));
+export function defaultRepoRoot(here: string = dirname(fileURLToPath(import.meta.url))): string {
   // src|dist -> doc-shard -> typescript -> packages -> code -> repo
-  return resolve(here, "..", "..", "..", "..", "..");
+  const root = resolve(here, "..", "..", "..", "..", "..");
+  // Five steps up is only the repository root when the package sits at its
+  // place in the repository. Installed from a tarball
+  // (`node_modules/@coding-adventures/doc-shard/dist`), the same five steps
+  // land on the parent of the consuming project, and the CLI would read and
+  // write registered paths there. Refuse instead.
+  if (resolve(root, "code", "packages", "typescript", "doc-shard") !== resolve(here, "..")) {
+    throw new Error(
+      `doc-shard-cli: '${resolve(here, "..")}' is not code/packages/typescript/doc-shard ` +
+        "inside a repository checkout, so it has no repository root to check",
+    );
+  }
+  return root;
 }
 
 /** Run the CLI against the real process. Returns the exit code. */

@@ -11,6 +11,7 @@
 
 import { createHash } from "node:crypto";
 import { DOC_META_SHARD } from "./doc-shard.js";
+import { stripControlCharacters } from "./report.js";
 
 /** The backlog's document path, relative to the repository root. */
 export const BACKLOG_PATH = "code/learning/human-languages/BACKLOG.md";
@@ -63,7 +64,13 @@ export function backlogIdentityErrors(shards: ReadonlyMap<string, string>): stri
     const expected = backlogIdForSubject(Number(sequence), subject);
     const actual = `HL-C${sequence}-${fingerprint}`;
     if (actual !== expected) {
-      errors.push(`${name}: backlog id '${actual}' must be '${expected}' for subject '${subject}'`);
+      // The subject is contributor-written text. Strip control characters so
+      // an escape sequence or a bidi override in a heading cannot rewrite the
+      // very line that reports it on a maintainer's terminal.
+      errors.push(
+        `${name}: backlog id '${actual}' must be '${expected}' for subject ` +
+          `'${stripControlCharacters(subject)}'`,
+      );
       continue;
     }
     const previous = seen.get(actual);

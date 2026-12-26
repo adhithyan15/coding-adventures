@@ -279,6 +279,21 @@ describe("concurrency-safe backlog ids", () => {
     ]);
   });
 
+  it("strips control characters from a subject it reports", () => {
+    // ESC [2K would erase the report line on a terminal, and U+202E would
+    // reverse it. (A CR or LF cannot get this far: it ends the heading line.)
+    // The heading is contributor-written.
+    const subject = "hidden\u001b[2Kclean \u202eesrever";
+    const shards = new Map([
+      [DOC_META_SHARD, "# Backlog\n"],
+      ["05020-WRONG-22222222.md", `## HL-C413-deadbeef — ${subject}\n`],
+    ]);
+    const [error] = backlogIdentityErrors(shards);
+    expect(error).toMatch(/must be 'HL-C413-[0-9a-f]{8}' for subject 'hidden/);
+    // eslint-disable-next-line no-control-regex
+    expect(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(error!)).toBe(false);
+  });
+
   it("grandfathers the append-only history through rank 05000", () => {
     const shards = new Map([
       [DOC_META_SHARD, "# Backlog\n"],

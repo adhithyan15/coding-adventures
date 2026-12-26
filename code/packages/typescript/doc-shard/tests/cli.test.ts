@@ -226,6 +226,32 @@ describe("scope", () => {
     expect(calls.length).toBe(before);
   });
 
+  it("refuses '.', '..' and unnormalised paths under the shard directory", () => {
+    const { root, directory } = storeRoot();
+    const scoped = scopeForPlan(files, root, STORE_PLAN);
+    // Negative control: a real entry of the directory is in scope.
+    expect(scoped.list(directory).length).toBeGreaterThan(0);
+    expect(() => scoped.list(`${directory}/..`)).toThrow(/outside the granted scope/);
+    expect(() => scoped.kind(`${directory}/.`)).toThrow(/outside the granted scope/);
+    expect(() => scoped.removeFile(`${directory}//_meta.md`)).toThrow(/outside the granted scope/);
+    expect(() => scoped.readText(`${directory}/x/../_meta.md`)).toThrow(/outside the granted scope/);
+  });
+
+  it.skipIf(isWindows)("does not widen the scope to where a linked parent points", () => {
+    const { root } = storeRoot();
+    const outside = tempRoot("doc-shard-widen-");
+    roots.push(outside.cleanup);
+    const linked = join(root, "code/packages/go/storage-lsm-run-store");
+    rmSync(linked, { recursive: true });
+    symlinkSync(outside.root, linked);
+    const scoped = scopeForPlan(files, root, STORE_PLAN);
+    const real = files.realpath(outside.root);
+    expect(() => scoped.kind(join(real, "CHANGELOG.md"))).toThrow(/outside the granted scope/);
+    expect(() => scoped.list(join(real, "CHANGELOG.d"))).toThrow(/outside the granted scope/);
+    // The lexical document stays in scope; `safeDocumentPath` then refuses it.
+    expect(() => safeDocumentPath(scoped, root, STORE)).toThrow(/resolves outside the repository root/);
+  });
+
   it("still scopes a plan whose parent directory does not exist", () => {
     const { root, cleanup } = tempRoot("doc-shard-noparent-");
     roots.push(cleanup);
@@ -328,5 +354,18 @@ describe("the process boundary", () => {
     );
     expect(usage.status).toBe(2);
     expect(usage.stderr).toMatch(/usage: doc-shard-cli/);
+  });
+});
+
+describe("defaultRepoRoot", () => {
+  it("finds the checkout this package sits in", () => {
+    expect(defaultRepoRoot(join(REAL_ROOT, "code/packages/typescript/doc-shard/dist"))).toBe(REAL_ROOT);
+  });
+
+  it("refuses to guess a root when installed somewhere else", () => {
+    // Installed from a tarball, five steps up is the consuming project's
+    // parent, not a repository.
+    const installed = join(REAL_ROOT, "app/node_modules/@coding-adventures/doc-shard/dist");
+    expect(() => defaultRepoRoot(installed)).toThrow(/is not code\/packages\/typescript\/doc-shard inside a repository checkout/);
   });
 });

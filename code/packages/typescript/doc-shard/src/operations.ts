@@ -17,7 +17,7 @@
 // instead of touching it. CLAUDE.md rule 18: the smallest authority the
 // operation needs, granted per binding.
 
-import { basename, dirname, join, normalize, relative as pathRelative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, normalize, relative as pathRelative, resolve } from "node:path";
 import { BACKLOG_PATH, backlogIdentityErrors, nextBacklogIdFrom } from "./backlog.js";
 import {
   type DocShardPlan,
@@ -69,21 +69,37 @@ export interface DocShardCliHost {
 export function scopeForPlan(files: DocShardFiles, root: string, plan: DocShardPlan): DocShardFiles {
   const lexical = resolve(root, plan.path);
   const lexicalParent = dirname(lexical);
-  let canonicalParent = lexicalParent;
+  const documents = new Set([lexical]);
+  // The canonical form joins the scope only when it is still inside the
+  // canonical repository root. A committed parent that links OUT of the
+  // checkout must not widen the scope to the place it points at: then the
+  // scope and `safeDocumentPath` refuse independently, instead of the scope
+  // quietly agreeing and leaving `safeDocumentPath` as the only check.
   try {
-    canonicalParent = files.realpath(lexicalParent);
+    const canonicalParent = files.realpath(lexicalParent);
+    const inside = pathRelative(files.realpath(resolve(root)), canonicalParent);
+    if (inside !== "" && !inside.startsWith("..") && !isAbsolute(inside)) {
+      documents.add(join(canonicalParent, basename(lexical)));
+    }
   } catch {
     // A missing parent fails inside `safeDocumentPath` with its own message;
-    // the scope just falls back to the lexical form.
+    // the scope just keeps the lexical form.
   }
-  const documents = new Set([lexical, join(canonicalParent, basename(lexical))]);
   const shardDirectories = new Set([...documents].map(docShardDirectoryFor));
   const realpathTargets = new Set([root, resolve(root), lexicalParent]);
-  const allowed = (operation: keyof DocShardFiles, path: string): boolean =>
-    (operation === "realpath" && realpathTargets.has(path)) ||
-    documents.has(path) ||
-    shardDirectories.has(path) ||
-    shardDirectories.has(dirname(path));
+  const allowed = (operation: keyof DocShardFiles, path: string): boolean => {
+    // Exact, normalised paths only. `dirname("X.d/..")` is `X.d`, so without
+    // this an entry check would accept `X.d/..` (the document's parent) and
+    // `X.d/.` (the directory itself) as if they were shards.
+    const name = basename(path);
+    if (path !== normalize(path) || name === "." || name === "..") return false;
+    return (
+      (operation === "realpath" && realpathTargets.has(path)) ||
+      documents.has(path) ||
+      shardDirectories.has(path) ||
+      shardDirectories.has(dirname(path))
+    );
+  };
   return scopeDocShardFiles(files, allowed, `the files of ${plan.path}`);
 }
 
