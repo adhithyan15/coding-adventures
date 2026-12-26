@@ -60,7 +60,7 @@ TRUST_RE = re.compile(r"@[ \t\r\n]*trust[ \t\r\n]*\([ \t\r\n]*([a-z_][a-z0-9_]*)
 _ANY_TRUST_RE = re.compile(r"(?<![\w$])trust(?!\w)")
 # "Several independent authorities agree" is its own annotation, not a trust value.
 # Read as `cas_write_gate.declared_tier` reads it. Bare means "true".
-_MULTI_SOCIETY_RE = re.compile(r"@\s*multi_society(?![\w:])(\s*\([^()]*\))?")
+_MULTI_SOCIETY_RE = re.compile(r"@\s*multi_society(?![\w:])(\s*\([^()]*\)|\s*\()?")
 
 
 def trust_text(src: str) -> str:
@@ -78,6 +78,59 @@ def trust_text(src: str) -> str:
     if _ANY_TRUST_RE.search(TRUST_RE.sub(" ", code)):
         raise ValueError("unreadable trust annotation; expected `@trust(word)`")
     return code
+
+
+# A clause owns the annotations written right after its head, and nothing more:
+# the next statement's labels are not its own. These follow `annotation` and
+# `statement` in code/grammars/adj_lang/adj_lang.grammar.
+_STR = r'"(?:[^"\\]|\\.)*"'
+_WORD = r"[a-z_][a-z0-9_]*"
+_NUM = r"-?[0-9.]+(?:[eE][+-]?[0-9]+)?"
+_HEAD_RE = re.compile(
+    r"\s*(?:prior|contributes)\b[^@\"{}]*?\b(?:for|to)\b\s*" + _WORD
+    + r"(?:\s*\((?:[^()\"]|\([^()\"]*\))*\))?"
+)
+_ANNOTATION_RE = re.compile(
+    rf"\s*(?:(?:source|locator)\b\s*{_STR}"
+    rf"|cites\b\s*{_STR}\s*locator\b\s*{_STR}"
+    rf"|quote\b\s*{_STR}\s*at\b\s*{_NUM}\s*snapshot\b\s*{_STR}"
+    rf"|trust\b\s*{_WORD}"
+    rf"|@\s*{_WORD}(?:\s*::\s*{_WORD})?(?:\s*\(\s*(?:{_STR}|{_NUM}|{_WORD})\s*\))?)"
+)
+_NEXT_STATEMENT_RE = re.compile(
+    r"\s*(?:\Z|\}|\?|(?:prior|contributes|interacts|uncertain|observe|relate|rule"
+    r"|functional|context_order|let|symbol|constrain|solve|check|minimize|maximize"
+    r"|dictionary|define|rulebook|formulabook|table|statemachine|argument|use"
+    r"|import)\b)"
+)
+
+
+def _uncommented(src: str) -> str:
+    """``src`` with comments blanked (strings are stepped over), same length."""
+    return re.sub(
+        rf"({_STR})|%[^\n]*",
+        lambda m: m.group(1) or " " * len(m.group()),
+        src,
+    )
+
+
+def _clause_end(code: str, start: int) -> int:
+    """Where the clause starting at ``start`` of uncommented ``code`` ends.
+
+    Raises if the head cannot be read, or if what follows its annotations is
+    not another statement: a label there would otherwise be lost silently.
+    """
+    head = _HEAD_RE.match(code, start)
+    if not head:
+        raise ValueError(f"unreadable clause head: {code[start:start + 60].strip()!r}")
+    end = head.end()
+    while found := _ANNOTATION_RE.match(code, end):
+        end = found.end()
+    if not _NEXT_STATEMENT_RE.match(code, end):
+        raise ValueError(
+            f"unreadable annotation on a clause: {code[end:end + 60].strip()!r}"
+        )
+    return end
 
 
 TRUST_ORDER = ["unattributed", "inferred", "empirical", "authoritative", "secondary"]
@@ -186,12 +239,13 @@ def gate_clause(declared_trust: str, rulebook_lr: float, rec: dict | None,
 def parse_clauses(src: str) -> list[dict]:
     """Extract the gated clauses of a library (priors + contributions) with their
     declared trust tiers. Trust is read from the block following each clause head
-    (the `@trust(<tier>)` on or after the clause line, before the next head).
+    (the `@trust(<tier>)` among the annotations right after its head).
 
     A clause with no trust value but `@multi_society` is recorded as
     "multi_society", as the write gate records it. Two trust annotations on one
     clause raise: picking either would be a guess."""
     code = trust_text(src)
+    statements = _uncommented(src)
     clauses: list[dict] = []
     # Walk line ranges between clause heads so each clause picks up its own trust.
     heads: list[tuple[int, dict]] = []
@@ -202,8 +256,8 @@ def parse_clauses(src: str) -> list[dict]:
         heads.append((m.start(), {"kind": "contributes", "lr": float(m.group(1)),
                                   "finding": m.group(2), "value": m.group(3), "hyp": m.group(4)}))
     heads.sort(key=lambda h: h[0])
-    for i, (pos, c) in enumerate(heads):
-        end = heads[i + 1][0] if i + 1 < len(heads) else len(src)
+    for pos, c in heads:
+        end = _clause_end(statements, pos)
         tiers = TRUST_RE.findall(code, pos, end)
         if len(tiers) > 1:
             raise ValueError(f"several trust annotations on one clause: {tiers}")

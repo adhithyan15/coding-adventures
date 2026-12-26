@@ -184,6 +184,10 @@ def parse_edges(path: Path) -> RelationStore:
         line = raw.rstrip()
         if not line.strip() or line.lstrip().startswith("%"):
             continue
+        # This reader works a line at a time, so a string that runs on to the
+        # next line would have its text read as clauses and labels.
+        if '"' in NOT_CODE_RE.sub(" ", line):
+            raise ValueError(f"{path.name}: string not closed on its line: {line.strip()!r}")
         m = RELATE_RE.match(line)
         if m:
             flush()  # commit the previous edge before starting a new one

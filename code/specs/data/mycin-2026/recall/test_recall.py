@@ -130,6 +130,8 @@ def test_multi_society_is_the_label_and_is_never_dropped() -> None:
             "relate r(a, b) @multi_society\n",
             "@multi_society\n" + relate,
             relate + "}\n@multi_society\n",
+            relate + '    source "x\n@multi_society\n"\n',
+            relate + '    source "50% x\n@trust(authoritative)\n"\n',
         ):
             path.write_text(bad)
             try:

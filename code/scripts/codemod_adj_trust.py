@@ -163,8 +163,9 @@ def rewrite(
 def collect(paths: list[Path], skip: list[Path]) -> tuple[list[Path], list[Path]]:
     """Return ``(files, symlinks)`` for the ``.adj`` files under ``paths``.
 
-    Anything at or under ``skip`` is in neither list. A symlinked file is never
-    rewritten; it is returned apart so that the caller can say so.
+    A file that is, or resolves to, something at or under ``skip`` is in neither
+    list. A symlinked file is never rewritten; it is returned apart so that the
+    caller can say so.
 
     A ``skip`` entry protects files, so one that protects nothing is an error:
     a misspelled name would otherwise let the files it meant be rewritten.

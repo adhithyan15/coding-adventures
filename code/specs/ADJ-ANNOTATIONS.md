@@ -385,8 +385,11 @@ the vignette-linked programs, except that `trust: consensus` reads
 `multi_society: true`. (`adj51/experiment/03a-...` does not lower, before or after,
 because of a negative likelihood ratio; for it only the token-level check applies:
 reversing the substitution reproduces the old text.) Old and new SHA-256 digests
-of every rewritten or re-pinned data file (not code or added prose, except where a
-content manifest lists the file) are in `data/adj-trust-resyntax-2026-12-25.tsv`.
+of the rewritten or re-pinned data files (not code or added prose, except where a
+content manifest lists the file) under `medical-shorthand/`, `adj48/` to `adj51/`,
+ADJ105 and `mycin-prototype/` are in `data/adj-trust-resyntax-2026-12-25.tsv`.
+The standard-library and MYCIN-2026 rewrites and their regenerated build outputs
+are not listed there.
 
 What was re-pinned, and what was not:
 

@@ -43,7 +43,60 @@ _TIER_RE = re.compile(r"(?:@\s*trust\s*\(\s*([a-z_]\w*)\s*\)|(?<![@\w$])trust\s+
 
 # "Several independent authorities agree" is its own annotation, not a trust value.
 # Bare `@multi_society` means "true"; any other value is not this label.
-_MULTI_SOCIETY_RE = re.compile(r"@\s*multi_society(?![\w:])(\s*\([^()]*\))?")
+_MULTI_SOCIETY_RE = re.compile(r"@\s*multi_society(?![\w:])(\s*\([^()]*\)|\s*\()?")
+
+
+# A clause owns the annotations written right after its head, and nothing more:
+# the next statement's labels are not its own. These follow `annotation` and
+# `statement` in code/grammars/adj_lang/adj_lang.grammar.
+_STR = r'"(?:[^"\\]|\\.)*"'
+_WORD = r"[a-z_][a-z0-9_]*"
+_NUM = r"-?[0-9.]+(?:[eE][+-]?[0-9]+)?"
+_HEAD_RE = re.compile(
+    r"\s*(?:prior|contributes)\b[^@\"{}]*?\b(?:for|to)\b\s*" + _WORD
+    + r"(?:\s*\((?:[^()\"]|\([^()\"]*\))*\))?"
+)
+_ANNOTATION_RE = re.compile(
+    rf"\s*(?:(?:source|locator)\b\s*{_STR}"
+    rf"|cites\b\s*{_STR}\s*locator\b\s*{_STR}"
+    rf"|quote\b\s*{_STR}\s*at\b\s*{_NUM}\s*snapshot\b\s*{_STR}"
+    rf"|trust\b\s*{_WORD}"
+    rf"|@\s*{_WORD}(?:\s*::\s*{_WORD})?(?:\s*\(\s*(?:{_STR}|{_NUM}|{_WORD})\s*\))?)"
+)
+_NEXT_STATEMENT_RE = re.compile(
+    r"\s*(?:\Z|\}|\?|(?:prior|contributes|interacts|uncertain|observe|relate|rule"
+    r"|functional|context_order|let|symbol|constrain|solve|check|minimize|maximize"
+    r"|dictionary|define|rulebook|formulabook|table|statemachine|argument|use"
+    r"|import)\b)"
+)
+
+
+def _uncommented(src: str) -> str:
+    """``src`` with comments blanked (strings are stepped over), same length."""
+    return re.sub(
+        rf"({_STR})|%[^\n]*",
+        lambda m: m.group(1) or " " * len(m.group()),
+        src,
+    )
+
+
+def _clause_end(code: str, start: int) -> int:
+    """Where the clause starting at ``start`` of uncommented ``code`` ends.
+
+    Raises if the head cannot be read, or if what follows its annotations is
+    not another statement: a label there would otherwise be lost silently.
+    """
+    head = _HEAD_RE.match(code, start)
+    if not head:
+        raise ValueError(f"unreadable clause head: {code[start:start + 60].strip()!r}")
+    end = head.end()
+    while found := _ANNOTATION_RE.match(code, end):
+        end = found.end()
+    if not _NEXT_STATEMENT_RE.match(code, end):
+        raise ValueError(
+            f"unreadable annotation on a clause: {code[end:end + 60].strip()!r}"
+        )
+    return end
 
 
 def declared_tier(body):
@@ -63,13 +116,12 @@ def declared_tier(body):
         raise ValueError(f"several trust annotations on one clause: {found}")
     if found:
         return found[0]
-    marked = _MULTI_SOCIETY_RE.search(code)
-    if not marked:
-        return "unattributed"
-    value = (marked.group(1) or "(true)").strip()[1:-1].strip()
-    if value not in ("true", '"true"'):
-        raise ValueError("unreadable multi_society annotation in a clause")
-    return "multi_society"
+    marks = list(_MULTI_SOCIETY_RE.finditer(code))
+    for mark in marks:
+        value = (mark.group(1) or "(true)").strip()[1:-1].strip()
+        if value not in ("true", '"true"'):
+            raise ValueError("unreadable multi_society annotation in a clause")
+    return "multi_society" if marks else "unattributed"
 
 
 def parse_declared_tiers():
@@ -80,14 +132,10 @@ def parse_declared_tiers():
 
 def tiers_in(text):
     """`parse_declared_tiers` over rulebook text."""
-    # Comments go first (strings are stepped over): a comment line between two
-    # annotations must not end the clause and hide the second one.
-    text = re.sub(r'("(?:[^"\\]|\\.)*")|%[^\n]*', lambda m: m.group(1) or "", text)
+    code = _uncommented(text)
     tiers = {}
-    # walk statement by statement (split on clause keywords at line start)
-    for m in re.finditer(r"(?m)^(prior|contributes)\b(.*?)(?=^(?:prior|contributes|\?)|\Z)",
-                          text, re.S):
-        body = m.group(2)
+    for m in re.finditer(r"(?m)^[ \t]*(?:prior|contributes)\b", code):
+        body = code[m.start():_clause_end(code, m.start())]
         tier = declared_tier(body)
         hyp_m = re.search(r"\b(?:for|to)\s+([a-z_]+)\b", body)
         ev_m = re.search(r"from\s+([a-z_]+\([a-z_]+\))", body)

@@ -67,6 +67,12 @@ def check_trust_is_never_lost() -> None:
         ("@multi_society @trust(inferred)", "inferred"),
         ('source "@multi_society"  % @multi_society', "unattributed"),
         ("@multi_society_note(x)", "unattributed"),
+        ('source "s"\n% more\ninteracts 2 when a(b) and d(e) for x\n  @multi_society',
+         "unattributed"),
+        ("contributes 2 from score >= 5 to x\n  @multi_society", "unattributed"),
+        ("@trust(inferred)\nrelate r(a, b)\n  @trust(authoritative)", "inferred"),
+        ('cites "a" locator "b" quote "c" at 0 snapshot "d" @trust(empirical)',
+         "empirical"),
     ):
         found = cas_build.parse_clauses(head + text + "\n")[0]["declared_trust"]
         assert found == tier, (text, found)
@@ -81,6 +87,9 @@ def check_trust_is_never_lost() -> None:
         "@trust(inferred)\n  % why\n  @trust(inferred)",
         '@multi_society("false")',
         "@trust(multi_society)",
+        "@multi_society(f(x))",
+        "@multi_society(",
+        'sauce "s" @trust(inferred)',
     ):
         try:
             cas_build.parse_clauses(head + text + "\n")

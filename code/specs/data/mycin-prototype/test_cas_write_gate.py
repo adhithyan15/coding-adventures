@@ -42,6 +42,30 @@ except ValueError:
 else:
     raise AssertionError("a second annotation after a comment was not seen")
 
+# the next statement's label is not this clause's, with or without a comment
+OTHER = "interacts 2 when a(b) and d(e) for x\n  @trust(authoritative)\n"
+assert gate.tiers_in('prior 0.1 for x\n  source "s"\n\n% more\n' + OTHER) == {
+    "x::prior": "unattributed"}
+assert gate.tiers_in(CLAUSE + "% more\n" + OTHER) == {"x::prior": "inferred"}
+assert gate.tiers_in("contributes 2 from a(b) to c\n  " + OTHER) == {
+    "c::a(b)": "unattributed"}
+
+# what cannot be read after a clause is an error, not a lost label
+for tail in ('@multi_society(f(x))', '@multi_society(', '@trust("a" x)',
+             'trust "x"', 'sauce "s" @trust(inferred)'):
+    try:
+        gate.tiers_in("prior 0.1 for x\n  " + tail + "\n")
+    except ValueError:
+        continue
+    raise AssertionError(tail)
+for body in ("@multi_society(f(x))", "@multi_society(",
+             '@multi_society @multi_society("false")'):
+    try:
+        gate.declared_tier(body)
+    except ValueError:
+        continue
+    raise AssertionError(body)
+
 # every clause of the shipped rulebook has a label
 tiers = gate.parse_declared_tiers()
 assert "unattributed" not in tiers.values(), tiers
