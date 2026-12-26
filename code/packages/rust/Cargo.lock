@@ -12285,6 +12285,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "printer-model"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "device-identity",
+ "device-link",
+ "fault-plan",
+ "mono-clock",
+ "print-media",
+ "print-raster",
+ "printer-model",
+]
+
+[[package]]
 name = "proc-macro2"
 version = "1.0.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"

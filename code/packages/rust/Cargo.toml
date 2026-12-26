@@ -16,6 +16,7 @@ members = [
     "print-raster",
     "mono-clock",
     "device-link",
+    "printer-model",
     "ca-capability-analyzer",
     "ca-assurance-report",
     "avr-classic-simulator",
