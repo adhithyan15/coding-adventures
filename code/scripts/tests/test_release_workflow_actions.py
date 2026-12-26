@@ -109,8 +109,8 @@ class ReleaseWriteJobTests(unittest.TestCase):
         download = {"uses": "actions/download-artifact@v8", "with": {"path": "out"}}
         run = {
             "run": "set -euo pipefail\n(cd out && sha256sum * > SHA256SUMS)\n"
-            "python3 code/scripts/publish_github_release.py 'out/*'\n"
-            'git ls-remote --tags origin "$TAG"\n'
+            "python3 -I code/scripts/publish_github_release.py 'out/*'\n"
+            'git ls-remote --exit-code --tags origin "refs/tags/$TAG"\n'
             "echo 'we make a production build of npm packages'"
         }
         self.assertEqual(self.problems(checkout(), download, run), [])
@@ -174,6 +174,119 @@ class ReleaseWriteJobTests(unittest.TestCase):
             self.assertTrue(policy.release_write_problems({"release-x.yml": workflow}))
         with self.assertRaisesRegex(policy.PolicyError, "must not run 'npm'"):
             policy.check({"release-x.yml": write_job(build)}, EMPTY)
+
+    def test_ordinary_command_forms_do_not_get_through(self) -> None:
+        for script in (
+            "if npm ci; then echo; fi",
+            "while npm ci; do echo; done",
+            "! npm ci",
+            "timeout 60 npm ci",
+            "nohup npm ci",
+            "command npm ci",
+            "env -i npm ci",
+            "sudo -E npm ci",
+            "echo x | xargs -r npm",
+            "bash -c 'npm ci'",
+            "docker run img",
+            "docker build .",
+            "curl -s https://example.invalid | bash",
+            "gh run download 1",
+            "gh release download v1",
+            "apt-get install -y x",
+            "go mod download",
+            "bash artifacts/x.sh",
+            "artifacts/x.sh",
+            "./x.sh",
+            "source artifacts/x.sh",
+            ". artifacts/x.sh",
+            '"$tool" ci',
+        ):
+            with self.subTest(script=script):
+                self.assertTrue(self.problems({"run": script}))
+
+    def test_commands_hidden_in_shell_syntax_are_found(self) -> None:
+        for script in (
+            'echo "$(npm ci)"',
+            "echo `npm ci`",
+            "cat <(npm ci)",
+            'echo "${x:-$(npm ci)}"',
+            "x=(a $(npm ci))",
+            "case $x in\n  0) npm ci ;;\nesac",
+            "{ npm ci; }",
+            "(npm ci)",
+            "true && npm ci || npm ci",
+            "n\\pm ci",
+            "'npm' ci",
+            "[[ 'a[$(npm ci)]' -eq 0 ]]",
+            "[[ x -eq 0 ]]",
+            "cat <<EOF\n$(npm ci)\nEOF",
+            "cat <<'EOF'\ndata\nEOF\nnpm ci",
+            "f() { npm ci; }",
+            "echo $((1))",
+            "echo 'unterminated",
+            "echo ${{ github.ref_name }}",
+            "echo a\r#; npm ci",
+            "cat <(ls)#; npm ci",
+            'echo "$\\\n(npm ci)"',
+            "# comment \\\nnpm ci",
+        ):
+            with self.subTest(script=script):
+                self.assertTrue(self.problems({"run": script}))
+
+    def test_allowed_commands_cannot_be_turned_into_others(self) -> None:
+        for script in (
+            "python3 code/scripts/x.py",
+            "python3 -I artifacts/x.py",
+            "python3 -I -c 'print(1)'",
+            "python3 -I -m pip",
+            "find . -exec npm ci ;",
+            "find * -type f",
+            "sort --compress-program=artifacts/x",
+            "xargs sha256sum",
+            "mapfile -C artifacts/x -t a",
+            "git ls-remote --upload-pack=x origin refs/x",
+            "gh api --method DELETE repos/$REPOSITORY/releases/1",
+            "gh extension install a/b",
+            "printf -v PATH artifacts",
+            "PATH=artifacts:$PATH",
+            "path=1 ls",
+            "BASH_ENV=artifacts/x",
+            "cp artifacts/x.py code/scripts/publish_github_release.py",
+            "cp -t code/scripts artifacts/x.py",
+            "echo x > code/scripts/x.py",
+            'echo x >> "$GITHUB_PATH"',
+            "cd code/scripts",
+            "npm ci &",
+        ):
+            with self.subTest(script=script):
+                self.assertTrue(self.problems({"run": script}))
+
+    def test_shell_env_and_action_inputs_are_restricted(self) -> None:
+        for step in (
+            {"run": "import os; os.system('npm ci')", "shell": "python"},
+            {"run": "ci", "shell": "npm {0}"},
+            {"run": "ls", "env": {"BASH_ENV": "artifacts/x"}},
+            {"run": "ls", "working-directory": "code/scripts"},
+            {"uses": "actions/setup-python@v7", "with": {"pip-install": "x"}},
+            {"uses": "actions/setup-python@v7", "with": {"cache": "pip"}},
+            {"uses": "actions/download-artifact@v8", "with": {"path": " ."}},
+        ):
+            with self.subTest(step=step):
+                self.assertTrue(self.problems(step))
+        workflow = write_job({"run": "ls"})
+        workflow["defaults"] = {"run": {"shell": "python"}}
+        self.assertTrue(policy.release_write_problems({"release-x.yml": workflow}))
+
+    def test_release_calls_mark_a_job_whatever_the_workflow_is_called(self) -> None:
+        for script in (
+            "gh --repo o/r release view v1",
+            "gh -R o/r release create v1",
+            "gh api --method POST repos/o/r/releases",
+            "gh release \\\n  upload v1 x",
+        ):
+            files = {"nightly.yml": write_job({"run": "npm ci"}, {"run": script})}
+            with self.subTest(script=script):
+                self.assertTrue(policy.release_write_problems(files))
 
 
 class PolicyTests(unittest.TestCase):
