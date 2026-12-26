@@ -6,7 +6,7 @@ mod support;
 
 use std::collections::HashMap;
 
-use image_codec_gif::decode_gif;
+use image_codec_gif::try_decode_gif;
 use support::{gif, pack, Rng};
 
 /// A reference LZW writer. Widths come from the closed formula applied to the
@@ -83,7 +83,7 @@ fn decoder_reads_every_reference_stream() {
 
         let codes = compress(&pixels, min_code_size, clear_every);
         let file = gif(width, height, min_code_size, &pack(&codes));
-        let image = decode_gif(&file)
+        let image = try_decode_gif(&file)
             .unwrap_or_else(|e| panic!("case {case} (mcs {min_code_size}): {e}"));
         let got: Vec<u8> = image.data.chunks(4).map(|p| p[0]).collect();
         assert_eq!(got, pixels, "case {case} (mcs {min_code_size})");

@@ -3,12 +3,12 @@
 
 mod support;
 
-use image_codec_gif::{decode_gif, encode_gif};
+use image_codec_gif::{try_decode_gif, try_encode_gif};
 use pixel_container::PixelContainer;
 use support::{gif, image, pack, screen, sub_blocks, Rng};
 
 fn error(file: &[u8]) -> String {
-    match decode_gif(file) {
+    match try_decode_gif(file) {
         Ok(_) => panic!("accepted {file:02X?}"),
         Err(e) => e.to_string(),
     }
@@ -57,7 +57,7 @@ fn malformed_lzw_is_rejected() {
     let mut complete = wide(&[4, 1, 1, 1, 1, 1, 1, 1, 1]);
     complete[6] = 8; // screen width
     complete[13 + 768 + 5] = 8; // image width
-    assert!(decode_gif(&complete).is_ok());
+    assert!(try_decode_gif(&complete).is_ok());
     // An 8-bit CLEAR and nothing after it.
     assert!(error(&gif(2, 1, 7, &[128])).contains("decoded 0 indices"));
 }
@@ -70,7 +70,7 @@ fn malformed_lzw_is_rejected() {
 fn repeated_clear_is_a_reset_not_data() {
     let pixels = |width: u16, list: &[u16]| {
         let list: Vec<(u16, u8)> = list.iter().map(|&c| (c, 3)).collect();
-        let image = decode_gif(&gif(width, 1, 2, &pack(&list))).unwrap();
+        let image = try_decode_gif(&gif(width, 1, 2, &pack(&list))).unwrap();
         image.data.chunks(4).map(|p| p[0]).collect::<Vec<u8>>()
     };
     assert_eq!(pixels(1, &[4, 4, 1, 5]), [1]); // at the start
@@ -112,9 +112,9 @@ fn truncated_and_overlong_blocks_are_rejected() {
     // Every proper prefix of a file using most block types.
     let file = featureful();
     for len in 0..file.len() {
-        assert!(decode_gif(&file[..len]).is_err(), "prefix {len}");
+        assert!(try_decode_gif(&file[..len]).is_err(), "prefix {len}");
     }
-    assert!(decode_gif(&file).is_ok());
+    assert!(try_decode_gif(&file).is_ok());
 }
 
 /// A file with extensions, a local color table and interlacing.
@@ -134,7 +134,7 @@ fn featureful() -> Vec<u8> {
 
 #[test]
 fn local_table_and_interlace() {
-    let decoded = decode_gif(&featureful()).unwrap();
+    let decoded = try_decode_gif(&featureful()).unwrap();
     // Index 0 is transparent; 1 is in the local table. Interlaced rows 0, 1
     // of a 2-row image arrive in passes 1 and 4.
     assert_eq!(decoded.pixel_at(0, 0), (10, 10, 10, 0));
@@ -158,9 +158,6 @@ fn structural_errors_are_reported() {
     let one = image(2, 1, 0, 2, &pack(&[(4, 3), (1, 3), (1, 3), (5, 3)]));
     assert!(with(&[&one[..], &one[..], &[0x3B]].concat()).contains("animated"));
 
-    let mut no_table = b"GIF87a\x02\0\x01\0\0\0\0".to_vec();
-    no_table.extend(one);
-    assert!(error(&no_table).contains("no color table"));
     assert!(error(b"GIF87a\x02\0").contains("truncated header"));
 }
 
@@ -176,7 +173,7 @@ fn random_and_mutated_inputs_never_panic() {
             source.set_pixel(x, y, v, v, v, 255);
         }
     }
-    let seeds = [encode_gif(&source).unwrap(), featureful(), codes(&[4, 1, 6, 5])];
+    let seeds = [try_encode_gif(&source).unwrap(), featureful(), codes(&[4, 1, 6, 5])];
     for seed in &seeds {
         for _ in 0..1500 {
             let mut file = seed.clone();
@@ -199,7 +196,7 @@ fn random_and_mutated_inputs_never_panic() {
 }
 
 fn check(file: &[u8]) {
-    if let Ok(decoded) = decode_gif(file) {
+    if let Ok(decoded) = try_decode_gif(file) {
         let expected = decoded.width as usize * decoded.height as usize * 4;
         assert_eq!(decoded.data.len(), expected);
     }
@@ -219,7 +216,7 @@ fn many_colors_are_quantized() {
                 source.set_pixel(x, y, r, g, b, a);
             }
         }
-        let decoded = decode_gif(&encode_gif(&source).unwrap()).unwrap();
+        let decoded = try_decode_gif(&try_encode_gif(&source).unwrap()).unwrap();
         assert_eq!(decoded.pixel_at(0, 0).3, alpha);
         assert_eq!(decoded.pixel_at(1, 0).3, 255);
     }
@@ -234,6 +231,6 @@ fn many_colors_are_quantized() {
                 source.set_pixel(x, y, c[0], c[1], c[2], 255);
             }
         }
-        assert!(decode_gif(&encode_gif(&source).unwrap()).is_ok());
+        assert!(try_decode_gif(&try_encode_gif(&source).unwrap()).is_ok());
     }
 }

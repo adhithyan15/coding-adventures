@@ -1948,10 +1948,10 @@ pub fn decode_image_resource(
 ) -> Result<paint_instructions::PixelContainer, HtmlImageResourceError> {
     match detect_image_format(uri, &fetched) {
         Some(SupportedImageFormat::Gif) => {
-            decode_gif(&fetched.bytes).map_err(|error| HtmlImageResourceError::Decode {
+            decode_gif(&fetched.bytes).map_err(|message| HtmlImageResourceError::Decode {
                 uri: uri.to_string(),
                 format: "GIF",
-                message: error.to_string(),
+                message,
             })
         }
         Some(SupportedImageFormat::Jpeg) => {
@@ -2643,7 +2643,7 @@ mod tests {
 
         let mut source = PixelContainer::new(2, 2);
         source.fill(255, 0, 255, 255);
-        let gif = image_codec_gif::encode_gif(&source).unwrap();
+        let gif = image_codec_gif::encode_gif(&source);
         let resolved = resolve_scene_image_resources(&output.scene, &|uri: &str| {
             assert_eq!(uri, "https://example.test/assets/logo.gif");
             Ok(FetchedImage::new(gif.clone(), Some("image/gif".into())))

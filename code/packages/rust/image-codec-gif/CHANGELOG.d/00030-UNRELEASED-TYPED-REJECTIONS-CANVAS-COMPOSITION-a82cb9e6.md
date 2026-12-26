@@ -1,10 +1,18 @@
 ## [Unreleased] - typed rejections, canvas composition
 
-### Changed (breaking)
+### Added
 
-- `encode_gif` returns `Result<Vec<u8>, GifEncodeError>`, and `decode_gif`
-  returns `Result<PixelContainer, GifDecodeError>`. `ImageCodec::encode`
-  returns an empty `Vec` for a refused image.
+- `try_encode_gif` returns `Result<Vec<u8>, GifEncodeError>` and
+  `try_decode_gif` returns `Result<PixelContainer, GifDecodeError>`.
+  `encode_gif` and `decode_gif` keep their signatures and delegate to them; a
+  refused image still gives an empty `Vec` from `encode_gif` and
+  `ImageCodec::encode` (#23333).
+- `MAX_PIXELS`, `MAX_DIMENSION`, `LzwError`.
+- Property tests, an encoder fuzz test, SAT proofs of the LZW width step and
+  the size arithmetic, and `code/specs/image-codec-gif.warrant`.
+
+### Changed
+
 - The decoded image is the canvas: the frame is placed at its offset on the
   logical screen, which grows to fit it.
 
@@ -17,11 +25,6 @@
   to the transparent slot and vanish.
 - A wrong-length buffer panicked; empty images were written; 0x0 images were
   decoded; over-limit images could be encoded that could not be decoded.
-- Color indices past the table and malformed Graphic Control Extensions are
-  refused.
-
-### Added
-
-- `MAX_PIXELS`, `MAX_DIMENSION`, `LzwError`.
-- Property tests, an encoder fuzz test, SAT proofs of the LZW width step and
-  the size arithmetic, and `code/specs/image-codec-gif.warrant`.
+- Malformed Graphic Control Extensions are refused, as in Chromium.
+- A color index the table does not have, or a file with no color table, is
+  opaque black, as in Chromium, instead of an error.

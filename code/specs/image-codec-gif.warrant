@@ -1,6 +1,8 @@
 -- IC07 -- GIF87a / GIF89a codec: the public API of rust/image-codec-gif.
 --
--- Operations: `decode_gif` (untrusted network bytes in) and `encode_gif`.
+-- Operations: `try_decode_gif` (untrusted network bytes in) and `try_encode_gif`.
+-- `encode_gif` and `decode_gif` delegate to them: an empty Bytes stands for
+-- every refusal of the former, the message text for the latter.
 -- There are no evidence bindings yet: this document is admitted, parsed and
 -- type-checked, and the crate's own tests exercise what it states
 -- (tests/validation.rs, tests/properties.rs, tests/hostile.rs,
@@ -11,10 +13,10 @@
 --     the bare names;
 --   * `output` bounds cannot apply to a record result (W0301), so the
 --     decoder's size limit is stated as rejections and a `heap` row;
---   * `encode_gif` takes a PixelContainer; a binding needs a test-side
+--   * `try_encode_gif` takes a PixelContainer; a binding needs a test-side
 --     adapter from (width, height, rgba).
 warrant image_codec_gif v1
-  error GifDecodeError = TOO_SHORT | NOT_GIF | UNKNOWN_VERSION | TRUNCATED_HEADER | UNEXPECTED_END | GRAPHIC_CONTROL | ANIMATED | ZERO_DIMENSION | TOO_MANY_PIXELS | NO_COLOR_TABLE | COLOR_INDEX | SHORT_IMAGE | LZW | UNKNOWN_BLOCK | NO_IMAGE
+  error GifDecodeError = TOO_SHORT | NOT_GIF | UNKNOWN_VERSION | TRUNCATED_HEADER | UNEXPECTED_END | GRAPHIC_CONTROL | ANIMATED | ZERO_DIMENSION | TOO_MANY_PIXELS | SHORT_IMAGE | LZW | UNKNOWN_BLOCK | NO_IMAGE
   error GifEncodeError = ZERO_DIMENSION | DIMENSION_TOO_LARGE | TOO_MANY_PIXELS | DATA_LENGTH
 
   record Image(width: U32, height: U32, rgba: Bytes)
@@ -48,40 +50,40 @@ warrant image_codec_gif v1
   model rgb(r: U8, g: U8, b: U8) -> Bytes = concat(be_bytes(r), concat(be_bytes(g), be_bytes(b)))
   model rgba_px(r: U8, g: U8, b: U8, a: U8) -> Bytes = concat(rgb(r, g, b), be_bytes(a))
 
-  op decode_gif(data: Bytes) -> Result<Image, GifDecodeError>
-  op encode_gif(width: U32, height: U32, rgba: Bytes) -> Result<Bytes, GifEncodeError>
+  op try_decode_gif(data: Bytes) -> Result<Image, GifDecodeError>
+  op try_encode_gif(width: U32, height: U32, rgba: Bytes) -> Result<Bytes, GifEncodeError>
 
   assume platform:
     none
   assume environment:
     none
 
-  labels decode_gif:
+  labels try_decode_gif:
     data public
-  labels encode_gif:
+  labels try_encode_gif:
     width public
     height public
     rgba public
 
   -- ---- untrusted-input contract --------------------------------------------
-  input decode_gif.data:
+  input try_decode_gif.data:
     hostile
     rejects len(data) < 6 with GifDecodeError.TOO_SHORT
     ensures no_panic, terminates
 
-  input encode_gif.width:
+  input try_encode_gif.width:
     hostile
     rejects width == 0u32 with GifEncodeError.ZERO_DIMENSION
     ensures no_panic, terminates
 
-  input encode_gif.height:
+  input try_encode_gif.height:
     hostile
     rejects width != 0u32 and height == 0u32 with GifEncodeError.ZERO_DIMENSION
     rejects not empty(width, height) and wide(width, height) with GifEncodeError.DIMENSION_TOO_LARGE
     rejects not empty(width, height) and not wide(width, height) and many(width, height) with GifEncodeError.TOO_MANY_PIXELS
     ensures no_panic, terminates
 
-  input encode_gif.rgba:
+  input try_encode_gif.rgba:
     hostile
     rejects admitted(width, height) and len(rgba) != to_nat(width) * to_nat(height) * 4 with GifEncodeError.DATA_LENGTH
     ensures no_panic, terminates
@@ -91,64 +93,75 @@ warrant image_codec_gif v1
   -- heap: the RGBA canvas (4 bytes per pixel), two index buffers (at most 2
   -- bytes per pixel each after Vec growth) and the joined LZW sub-blocks.  A maximum-size image exceeds the evidence
   -- observer's default 64 MiB cap.
-  bound decode_gif:
+  bound try_decode_gif:
     heap <= 134217728 + 4 * len(data) + 1048576
     steps <= 64 * len(data) + 268435456
     depth <= 8
-  bound encode_gif:
+  bound try_encode_gif:
     output <= 2 * len(rgba) + 1024
     depth <= 8
 
   -- ---- known values ---------------------------------------------------------
   example decode_one_red_pixel:
-    decode_gif(one_pixel()) == Ok(Image(1u32, 1u32, b"ff0000ff"))
+    try_decode_gif(one_pixel()) == Ok(Image(1u32, 1u32, b"ff0000ff"))
   example decode_frame_on_larger_screen:
-    decode_gif(concat(head_for(2u16, 1u16), concat(frame1(), trailer()))) == Ok(Image(2u32, 1u32, b"ff0000ff00000000"))
+    try_decode_gif(concat(head_for(2u16, 1u16), concat(frame1(), trailer()))) == Ok(Image(2u32, 1u32, b"ff0000ff00000000"))
   example decode_frame_past_screen_grows_canvas:
-    decode_gif(framed(descriptor_at(1u16, 0u16, 1u16, 1u16))) == Ok(Image(2u32, 1u32, b"00000000ff0000ff"))
+    try_decode_gif(framed(descriptor_at(1u16, 0u16, 1u16, 1u16))) == Ok(Image(2u32, 1u32, b"00000000ff0000ff"))
   example decode_empty_rejected:
-    decode_gif(b"") == Err(GifDecodeError.TOO_SHORT)
+    try_decode_gif(b"") == Err(GifDecodeError.TOO_SHORT)
   example decode_header_only_rejected:
-    decode_gif(concat(head(), trailer())) == Err(GifDecodeError.NO_IMAGE)
+    try_decode_gif(concat(head(), trailer())) == Err(GifDecodeError.NO_IMAGE)
   example decode_second_frame_rejected:
-    decode_gif(concat(head(), concat(frame1(), concat(frame1(), trailer())))) == Err(GifDecodeError.ANIMATED)
+    try_decode_gif(concat(head(), concat(frame1(), concat(frame1(), trailer())))) == Err(GifDecodeError.ANIMATED)
   example decode_missing_trailer_rejected:
-    decode_gif(concat(head(), frame1())) == Err(GifDecodeError.UNEXPECTED_END)
+    try_decode_gif(concat(head(), frame1())) == Err(GifDecodeError.UNEXPECTED_END)
   example decode_bad_min_code_size_rejected:
-    decode_gif(concat(head(), concat(descriptor(1u16, 1u16), concat(b"0902440100", trailer())))) == Err(GifDecodeError.LZW)
+    try_decode_gif(concat(head(), concat(descriptor(1u16, 1u16), concat(b"0902440100", trailer())))) == Err(GifDecodeError.LZW)
   example decode_zero_dimension_rejected:
-    decode_gif(concat(head(), concat(descriptor(0u16, 0u16), concat(b"02012c00", trailer())))) == Err(GifDecodeError.ZERO_DIMENSION)
+    try_decode_gif(concat(head(), concat(descriptor(0u16, 0u16), concat(b"02012c00", trailer())))) == Err(GifDecodeError.ZERO_DIMENSION)
   example decode_cut_code_invents_no_pixel:
-    decode_gif(concat(head(), concat(descriptor(2u16, 1u16), concat(b"02010c00", trailer())))) == Err(GifDecodeError.SHORT_IMAGE)
-  example decode_index_past_table_rejected:
-    decode_gif(concat(head(), concat(descriptor(1u16, 1u16), concat(b"02025c0100", trailer())))) == Err(GifDecodeError.COLOR_INDEX)
+    try_decode_gif(concat(head(), concat(descriptor(2u16, 1u16), concat(b"02010c00", trailer())))) == Err(GifDecodeError.SHORT_IMAGE)
+  -- Source of the two palette rows and the Graphic Control rows: Chromium's
+  -- GIF decoder, Wuffs std/gif/decode_gif.wuffs, which fills undefined
+  -- palette slots with opaque black and demands a 4-byte control block.
+  -- Firefox instead masks the index to the table depth. Index 1 is the last
+  -- entry of gct() (black); 2 is the first past it.
+  example decode_last_table_entry:
+    try_decode_gif(concat(head(), concat(descriptor(1u16, 1u16), concat(b"02024c0100", trailer())))) == Ok(Image(1u32, 1u32, b"000000ff"))
+  example decode_index_past_table_is_black:
+    try_decode_gif(concat(head(), concat(descriptor(1u16, 1u16), concat(b"0202540100", trailer())))) == Ok(Image(1u32, 1u32, b"000000ff"))
+  example decode_without_a_table_is_black:
+    try_decode_gif(concat(sig87(), concat(b"01000100000000", concat(frame1(), trailer())))) == Ok(Image(1u32, 1u32, b"000000ff"))
   example decode_long_graphic_control_rejected:
-    decode_gif(concat(head(), concat(b"21f905000000000000", concat(frame1(), trailer())))) == Err(GifDecodeError.GRAPHIC_CONTROL)
+    try_decode_gif(concat(head(), concat(b"21f905000000000000", concat(frame1(), trailer())))) == Err(GifDecodeError.GRAPHIC_CONTROL)
+  example decode_empty_graphic_control_rejected:
+    try_decode_gif(concat(head(), concat(b"21f900", concat(frame1(), trailer())))) == Err(GifDecodeError.GRAPHIC_CONTROL)
   example decode_max_header_rejected:
-    decode_gif(framed(descriptor(65535u16, 65535u16))) == Err(GifDecodeError.TOO_MANY_PIXELS)
+    try_decode_gif(framed(descriptor(65535u16, 65535u16))) == Err(GifDecodeError.TOO_MANY_PIXELS)
   example decode_one_past_the_pixel_limit_rejected:
-    decode_gif(framed(descriptor(65281u16, 257u16))) == Err(GifDecodeError.TOO_MANY_PIXELS)
+    try_decode_gif(framed(descriptor(65281u16, 257u16))) == Err(GifDecodeError.TOO_MANY_PIXELS)
   example decode_canvas_past_the_pixel_limit_rejected:
-    decode_gif(concat(head_for(65281u16, 257u16), concat(frame1(), trailer()))) == Err(GifDecodeError.TOO_MANY_PIXELS)
+    try_decode_gif(concat(head_for(65281u16, 257u16), concat(frame1(), trailer()))) == Err(GifDecodeError.TOO_MANY_PIXELS)
   example encode_side_past_the_limit_rejected:
-    encode_gif(65536u32, 1u32, b"") == Err(GifEncodeError.DIMENSION_TOO_LARGE)
+    try_encode_gif(65536u32, 1u32, b"") == Err(GifEncodeError.DIMENSION_TOO_LARGE)
   example encode_zero_rejected:
-    encode_gif(0u32, 0u32, b"") == Err(GifEncodeError.ZERO_DIMENSION)
+    try_encode_gif(0u32, 0u32, b"") == Err(GifEncodeError.ZERO_DIMENSION)
   example encode_short_buffer_rejected:
-    encode_gif(1u32, 1u32, b"ff0000") == Err(GifEncodeError.DATA_LENGTH)
+    try_encode_gif(1u32, 1u32, b"ff0000") == Err(GifEncodeError.DATA_LENGTH)
   example encode_one_past_the_pixel_limit_rejected:
-    encode_gif(65281u32, 257u32, b"") == Err(GifEncodeError.TOO_MANY_PIXELS)
+    try_encode_gif(65281u32, 257u32, b"") == Err(GifEncodeError.TOO_MANY_PIXELS)
 
   -- ---- universal claims -----------------------------------------------------
   claim wrong_first_signature_byte_is_rejected:
-    forall c: U8 | c != 71u8. decode_gif(concat(be_bytes(c), one_pixel())) == Err(GifDecodeError.NOT_GIF)
+    forall c: U8 | c != 71u8. try_decode_gif(concat(be_bytes(c), one_pixel())) == Err(GifDecodeError.NOT_GIF)
   claim oversized_dimensions_are_rejected:
-    forall w: U16, h: U16 | too_large(w, h). decode_gif(framed(descriptor(w, h))) == Err(GifDecodeError.TOO_MANY_PIXELS)
+    forall w: U16, h: U16 | too_large(w, h). try_decode_gif(framed(descriptor(w, h))) == Err(GifDecodeError.TOO_MANY_PIXELS)
   claim more_pixels_than_data_is_rejected:
-    forall w: U16 | w > 1u16. decode_gif(framed(descriptor(w, 1u16))) == Err(GifDecodeError.SHORT_IMAGE)
+    forall w: U16 | w > 1u16. try_decode_gif(framed(descriptor(w, 1u16))) == Err(GifDecodeError.SHORT_IMAGE)
   claim unknown_block_introducer_is_rejected:
-    forall x: U8 | x != 33u8 and x != 44u8 and x != 59u8. decode_gif(concat(head(), concat(be_bytes(x), concat(frame1(), trailer())))) == Err(GifDecodeError.UNKNOWN_BLOCK)
+    forall x: U8 | x != 33u8 and x != 44u8 and x != 59u8. try_decode_gif(concat(head(), concat(be_bytes(x), concat(frame1(), trailer())))) == Err(GifDecodeError.UNKNOWN_BLOCK)
   claim opaque_pixel_round_trips:
-    forall r: U8, g: U8, b: U8. match encode_gif(1u32, 1u32, rgba_px(r, g, b, 255u8)) with Ok(f) -> decode_gif(f) == Ok(Image(1u32, 1u32, rgba_px(r, g, b, 255u8))) | Err(e) -> false
+    forall r: U8, g: U8, b: U8. match try_encode_gif(1u32, 1u32, rgba_px(r, g, b, 255u8)) with Ok(f) -> try_decode_gif(f) == Ok(Image(1u32, 1u32, rgba_px(r, g, b, 255u8))) | Err(e) -> false
   claim transparent_pixel_decodes_to_clear:
-    forall r: U8, g: U8, b: U8, a: U8 | a < 128u8. match encode_gif(1u32, 1u32, rgba_px(r, g, b, a)) with Ok(f) -> decode_gif(f) == Ok(Image(1u32, 1u32, b"00000000")) | Err(e) -> false
+    forall r: U8, g: U8, b: U8, a: U8 | a < 128u8. match try_encode_gif(1u32, 1u32, rgba_px(r, g, b, a)) with Ok(f) -> try_decode_gif(f) == Ok(Image(1u32, 1u32, b"00000000")) | Err(e) -> false

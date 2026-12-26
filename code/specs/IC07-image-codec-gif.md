@@ -107,6 +107,17 @@ When decoding to an RGBA pixel buffer:
 - If a Graphic Control Extension sets the transparent index to `t`, then
   pixel with palette index `t` produces `(R[t], G[t], B[t], 0)` (fully transparent)
 - All other pixels are fully opaque
+- An index the table does not have, including every index when there is
+  neither a local nor a global table, produces `(0, 0, 0, 255)`, opaque black.
+  The transparent index stays transparent wherever it points.
+
+The last rule follows what browsers render. Chromium decodes GIF with Skia's
+`SkWuffsCodec`, and Wuffs (`std/gif/decode_gif.wuffs`) sets every palette
+slot the file does not define to opaque black; it does not enable
+`QUIRK_REJECT_EMPTY_PALETTE`. Pillow 13.0.0 gives the same pixel, and
+Pillow and giflib 5.2.2 accept both files. Firefox (`nsGIFDecoder2`) differs:
+it masks the index to the table's bit depth, so it wraps to an earlier entry.
+We follow Chromium.
 
 ---
 
@@ -417,14 +428,19 @@ pub const MAX_PIXELS: usize = 4096 * 4096;   // frame and canvas
 pub const MAX_DIMENSION: u32 = 65535;        // GIF's 16-bit sides
 
 /// A static GIF87a, or GIF89a when a pixel has alpha < 128.
-pub fn encode_gif(pixels: &PixelContainer) -> Result<Vec<u8>, GifEncodeError>;
+pub fn try_encode_gif(pixels: &PixelContainer) -> Result<Vec<u8>, GifEncodeError>;
 
 /// The first (only) frame, composed onto the canvas, as RGBA8.
-pub fn decode_gif(bytes: &[u8]) -> Result<PixelContainer, GifDecodeError>;
+pub fn try_decode_gif(bytes: &[u8]) -> Result<PixelContainer, GifDecodeError>;
 
-/// `ImageCodec` has no encode error channel and a `String` decode error:
-/// a refused image encodes to an empty `Vec` (no file, never a damaged one)
-/// and decode errors are the `Display` text.
+/// Older signatures, delegating to the two above. `encode_gif` yields an
+/// empty `Vec` (not a GIF file) for a refused image and loses the reason;
+/// `decode_gif` gives the error's `Display` text.
+pub fn encode_gif(pixels: &PixelContainer) -> Vec<u8>;
+pub fn decode_gif(bytes: &[u8]) -> Result<PixelContainer, String>;
+
+/// `ImageCodec` behaves as the two older functions: the trait has no encode
+/// error channel, which is a defect of the trait (#23333), not fixed here.
 pub struct GifCodec;
 ```
 
@@ -436,11 +452,12 @@ pub struct GifCodec;
   any allocation.
 * A frame with width or height 0 is refused (Pillow 13.0.0 and giflib 5.2.2
   refuse it too).
-* A palette index past the color table is refused, unless it is the
-  transparent index (its color is never seen). Some decoders paint such a
-  pixel black; we do not invent colors.
+* A palette index past the color table is opaque black (§5.3).
 * A Graphic Control Extension is exactly one 4-byte block and a terminator
-  (§8.1).
+  (§8.1), as in Chromium (Wuffs `decode_gc` reports "bad graphic control"
+  otherwise). Others are looser: Firefox skips an empty one and ignores bytes
+  past the fourth; Pillow 13.0.0 and giflib 5.2.2 accept a 5-byte block, and
+  giflib a 3-byte one. We follow Chromium.
 
 ### 11.1 Encoder algorithm (Phase 1)
 
@@ -460,7 +477,7 @@ For the encoder, a simple palette quantization is acceptable in Phase 1:
 
 ### 11.2 Error cases
 
-`encode_gif`, checked in this order:
+`try_encode_gif`, checked in this order:
 
 | `GifEncodeError` | Condition |
 |------------------|-----------|
@@ -469,7 +486,7 @@ For the encoder, a simple palette quantization is acceptable in Phase 1:
 | `TooManyPixels` | over `MAX_PIXELS` |
 | `DataLength` | `data.len() != width * height * 4` |
 
-`decode_gif`:
+`try_decode_gif`:
 
 | `GifDecodeError` | Condition |
 |------------------|-----------|
@@ -481,8 +498,6 @@ For the encoder, a simple palette quantization is acceptable in Phase 1:
 | `Animated` | a second image |
 | `ZeroDimension` | frame with no pixels |
 | `TooManyPixels` | frame or canvas over `MAX_PIXELS` |
-| `NoColorTable` | neither local nor global table |
-| `ColorIndex` | index past the table (not transparent) |
 | `ShortImage` | data ends before the image is full |
 | `Lzw` | invalid code size, first code or code, or too many pixels |
 | `UnknownBlock` | introducer other than `0x21`, `0x2C`, `0x3B` |
@@ -501,7 +516,7 @@ image-codec-gif/
   README.md
   CHANGELOG.d/
   src/
-    lib.rs          GifCodec, encode_gif, decode_gif, VERSION
+    lib.rs          GifCodec, encode_gif, decode_gif, VERSION, limits
     lzw.rs          GIF-variant LZW encoder + decoder (NOT the generic CMP03 crate)
     error.rs        GifEncodeError, GifDecodeError, LzwError
     decoder.rs      GIF file parser: header, LSD, GCT, blocks, extensions, image data

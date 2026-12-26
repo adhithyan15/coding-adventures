@@ -9,7 +9,7 @@ use std::fmt;
 
 use crate::{MAX_DIMENSION, MAX_PIXELS};
 
-/// Why [`crate::encode_gif`] refused an image.
+/// Why [`crate::try_encode_gif`] refused an image.
 ///
 /// The checks run in the order of the variants.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,7 +89,7 @@ impl fmt::Display for LzwError {
 
 impl std::error::Error for LzwError {}
 
-/// Why [`crate::decode_gif`] refused a byte stream.
+/// Why [`crate::try_decode_gif`] refused a byte stream.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GifDecodeError {
     /// Fewer than 6 bytes.
@@ -110,10 +110,6 @@ pub enum GifDecodeError {
     ZeroDimension { width: u32, height: u32 },
     /// The frame, or the canvas that holds it, is over [`MAX_PIXELS`].
     TooManyPixels { width: u32, height: u32 },
-    /// Neither a local nor a global color table.
-    NoColorTable,
-    /// A pixel names a color the table does not have (and is not transparent).
-    ColorIndex { index: u8, entries: usize },
     /// The LZW data stops before the image is full.
     ShortImage { decoded: usize, expected: usize },
     /// The LZW data itself is invalid.
@@ -149,11 +145,6 @@ impl fmt::Display for GifDecodeError {
             Self::TooManyPixels { width, height } => write!(
                 f,
                 "image dimensions {width}x{height} exceed the {MAX_PIXELS} pixel safety limit"
-            ),
-            Self::NoColorTable => f.write_str("no color table available for image"),
-            Self::ColorIndex { index, entries } => write!(
-                f,
-                "color index {index} is outside the {entries}-entry color table"
             ),
             Self::ShortImage { decoded, expected } => {
                 write!(f, "decoded {decoded} indices but image needs {expected}")

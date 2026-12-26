@@ -3,7 +3,7 @@
 mod support;
 
 use image_codec_gif::{
-    decode_gif, encode_gif, GifCodec, GifDecodeError, GifEncodeError, LzwError, MAX_DIMENSION,
+    decode_gif, encode_gif, try_decode_gif, try_encode_gif, GifCodec, GifDecodeError, GifEncodeError, LzwError, MAX_DIMENSION,
     MAX_PIXELS,
 };
 use pixel_container::{ImageCodec, PixelContainer};
@@ -40,15 +40,15 @@ fn encoder_dimension_limit_is_exact() {
     assert_eq!(MAX_DIMENSION, 65535);
     for side in [MAX_DIMENSION - 1, MAX_DIMENSION] {
         for (w, h) in [(side, 1), (1, side)] {
-            let bytes = encode_gif(&solid(w, h)).unwrap();
-            let decoded = decode_gif(&bytes).unwrap();
+            let bytes = try_encode_gif(&solid(w, h)).unwrap();
+            let decoded = try_decode_gif(&bytes).unwrap();
             assert_eq!((decoded.width, decoded.height), (w, h));
         }
     }
     for side in [MAX_DIMENSION + 1, 70_000] {
         for (width, height) in [(side, 1), (1, side)] {
             let error = GifEncodeError::DimensionTooLarge { width, height };
-            assert_eq!(encode_gif(&solid(width, height)), Err(error));
+            assert_eq!(try_encode_gif(&solid(width, height)), Err(error));
         }
     }
 }
@@ -57,7 +57,7 @@ fn encoder_dimension_limit_is_exact() {
 fn encoder_refuses_images_without_pixels() {
     for (width, height) in [(0, 0), (0, 3), (3, 0)] {
         let error = GifEncodeError::ZeroDimension { width, height };
-        assert_eq!(encode_gif(&PixelContainer::new(width, height)), Err(error));
+        assert_eq!(try_encode_gif(&PixelContainer::new(width, height)), Err(error));
     }
 }
 
@@ -74,7 +74,7 @@ fn encoder_refuses_a_buffer_of_the_wrong_length() {
             expected: 16,
             actual,
         };
-        assert_eq!(encode_gif(&pixels), Err(error));
+        assert_eq!(try_encode_gif(&pixels), Err(error));
     }
 }
 
@@ -84,8 +84,8 @@ fn encoder_refuses_a_buffer_of_the_wrong_length() {
 fn pixel_limit_is_exact_in_both_directions() {
     assert_eq!(MAX_PIXELS, 16_777_216);
     for (width, height) in [(4095, 4097), (4096, 4096)] {
-        let bytes = encode_gif(&solid(width, height)).unwrap();
-        let decoded = decode_gif(&bytes).unwrap();
+        let bytes = try_encode_gif(&solid(width, height)).unwrap();
+        let decoded = try_decode_gif(&bytes).unwrap();
         assert_eq!((decoded.width, decoded.height), (width, height));
     }
     let (width, height) = (65281, 257);
@@ -97,15 +97,26 @@ fn pixel_limit_is_exact_in_both_directions() {
         data: Vec::new(),
     };
     let error = GifEncodeError::TooManyPixels { width, height };
-    assert_eq!(encode_gif(&pixels), Err(error));
-    let got = decode_gif(&file((1, 1), (0, 0), (65281, 257), &[4, 5]));
+    assert_eq!(try_encode_gif(&pixels), Err(error));
+    let got = try_decode_gif(&file((1, 1), (0, 0), (65281, 257), &[4, 5]));
     assert_eq!(got.unwrap_err(), GifDecodeError::TooManyPixels { width, height });
 }
 
+/// The older functions and the trait have no way to report an encoder
+/// refusal: they yield no file. The decoder's reason survives as text.
 #[test]
-fn trait_encode_yields_no_file_for_a_refused_image() {
-    assert!(GifCodec.encode(&PixelContainer::new(0, 0)).is_empty());
-    assert!(GifCodec.decode(&[]).unwrap_err().contains("too short"));
+fn untyped_functions_delegate_to_the_typed_ones() {
+    let pixels = solid(2, 1);
+    let bytes = try_encode_gif(&pixels).unwrap();
+    assert_eq!(encode_gif(&pixels), bytes);
+    assert_eq!(GifCodec.encode(&pixels), bytes);
+    assert_eq!(decode_gif(&bytes).unwrap().data, pixels.data);
+    let refused = PixelContainer::new(0, 0);
+    assert!(encode_gif(&refused).is_empty());
+    assert!(GifCodec.encode(&refused).is_empty());
+    let message = GifDecodeError::TooShort.to_string();
+    assert_eq!(decode_gif(&[]).unwrap_err(), message);
+    assert_eq!(GifCodec.decode(&[]).unwrap_err(), message);
 }
 
 /// A quantized image with transparency used to match dark opaque pixels to the
@@ -124,7 +135,7 @@ fn quantization_never_turns_an_opaque_pixel_transparent() {
         pixels.set_pixel(x.into(), 0, x & 1, x >> 1 & 1, x >> 2, 255);
     }
     pixels.set_pixel(199, 99, 9, 9, 9, 0);
-    let decoded = decode_gif(&encode_gif(&pixels).unwrap()).unwrap();
+    let decoded = try_decode_gif(&try_encode_gif(&pixels).unwrap()).unwrap();
     let lost: Vec<_> = (0..19_999)
         .filter(|i| decoded.pixel_at(i % 200, i / 200).3 == 0)
         .collect();
@@ -138,7 +149,7 @@ fn quantization_never_turns_an_opaque_pixel_transparent() {
 #[test]
 fn decoder_refuses_images_without_pixels() {
     for (width, height) in [(0u16, 0u16), (0, 1), (1, 0)] {
-        let got = decode_gif(&file((1, 1), (0, 0), (width, height), &[4, 5]));
+        let got = try_decode_gif(&file((1, 1), (0, 0), (width, height), &[4, 5]));
         let error = GifDecodeError::ZeroDimension {
             width: width.into(),
             height: height.into(),
@@ -157,7 +168,7 @@ fn a_stream_cut_inside_a_code_invents_no_pixel() {
         decoded: 1,
         expected: 2,
     };
-    assert_eq!(decode_gif(&cut).unwrap_err(), error);
+    assert_eq!(try_decode_gif(&cut).unwrap_err(), error);
 }
 
 /// The frame sits on the logical screen; the rest of the screen is
@@ -172,7 +183,7 @@ fn frame_is_composed_onto_the_canvas() {
         ((0, 0), (0, 0), (1, 1)),
         ((4, 1), (0, 2), (4, 3)),
     ] {
-        let got = decode_gif(&file(screen_size, at, (1, 1), &[4, 1, 5])).unwrap();
+        let got = try_decode_gif(&file(screen_size, at, (1, 1), &[4, 1, 5])).unwrap();
         assert_eq!((got.width, got.height), canvas);
         for y in 0..canvas.1 {
             for x in 0..canvas.0 {
@@ -186,49 +197,79 @@ fn frame_is_composed_onto_the_canvas() {
 #[test]
 fn canvas_limit_is_exact() {
     // A 1x1 frame on a screen at, and one past, the pixel limit.
-    let got = decode_gif(&file((4096, 4096), (0, 0), (1, 1), &[4, 1, 5])).unwrap();
+    let got = try_decode_gif(&file((4096, 4096), (0, 0), (1, 1), &[4, 1, 5])).unwrap();
     assert_eq!((got.width, got.height), (4096, 4096));
     for (screen_size, at, width, height) in [
         ((65281, 257), (0, 0), 65281, 257),
         // Offsets alone push the canvas past the limit.
         ((1, 1), (65535, 65535), 65536, 65536),
     ] {
-        let got = decode_gif(&file(screen_size, at, (1, 1), &[4, 1, 5]));
+        let got = try_decode_gif(&file(screen_size, at, (1, 1), &[4, 1, 5]));
         let error = GifDecodeError::TooManyPixels { width, height };
         assert_eq!(got.unwrap_err(), error);
     }
 }
 
+/// Chromium decodes GIF with Wuffs, which fills every palette slot the file
+/// does not define with opaque black (std/gif/decode_gif.wuffs). Pillow
+/// 13.0.0 does the same. Index 1 is the last entry of the table, 2 the first
+/// past it and 3 the largest the code size can name.
 #[test]
-fn index_past_the_color_table_is_refused_unless_transparent() {
-    let got = decode_gif(&file((1, 1), (0, 0), (1, 1), &[4, 3, 5]));
-    let error = GifDecodeError::ColorIndex {
-        index: 3,
-        entries: 2,
-    };
-    assert_eq!(got.unwrap_err(), error);
-
-    let mut marked = screen(1, 1, 0);
-    marked.extend([0x21, 0xF9, 4, 1, 0, 0, 3, 0]);
-    marked.extend(image(1, 1, 0, 2, &codes(&[4, 3, 5])));
-    marked.push(0x3B);
-    assert_eq!(decode_gif(&marked).unwrap().pixel_at(0, 0), (0, 0, 0, 0));
+fn an_index_past_the_color_table_is_opaque_black() {
+    let mut bytes = screen(4, 1, 0);
+    // Entries 0 and 1 become red and green so that black is unambiguous.
+    bytes[13..19].copy_from_slice(&[255, 0, 0, 0, 255, 0]);
+    bytes.extend(image(4, 1, 0, 2, &pack(&[(4, 3), (0, 3), (1, 3), (2, 3), (3, 4), (5, 4)])));
+    bytes.push(0x3B);
+    let got = try_decode_gif(&bytes).unwrap();
+    let row: Vec<_> = (0..4).map(|x| got.pixel_at(x, 0)).collect();
+    let black = (0, 0, 0, 255);
+    assert_eq!(row, [(255, 0, 0, 255), (0, 255, 0, 255), black, black]);
 }
 
-/// GIF89a fixes the Graphic Control Extension at one 4-byte block.
+/// The transparent index stays transparent on either side of the boundary.
+#[test]
+fn the_transparent_index_is_transparent_wherever_it_points() {
+    for index in [1u8, 2, 3] {
+        let mut bytes = screen(1, 1, 0);
+        bytes.extend([0x21, 0xF9, 4, 1, 0, 0, index, 0]);
+        bytes.extend(image(1, 1, 0, 2, &codes(&[4, index.into(), 5])));
+        bytes.push(0x3B);
+        assert_eq!(try_decode_gif(&bytes).unwrap().pixel_at(0, 0).3, 0);
+    }
+}
+
+/// A file with no color table at all is the zero-entry case of the same rule:
+/// Chromium, Pillow and giflib all accept it.
+#[test]
+fn an_image_without_any_color_table_is_opaque_black() {
+    let mut bytes = b"GIF87a\x01\0\x01\0\0\0\0".to_vec();
+    bytes.extend(image(1, 1, 0, 2, &codes(&[4, 1, 5])));
+    bytes.push(0x3B);
+    assert_eq!(try_decode_gif(&bytes).unwrap().pixel_at(0, 0), (0, 0, 0, 255));
+}
+
+/// Chromium (Wuffs `decode_gc`) refuses a Graphic Control Extension whose
+/// block is not 4 bytes or has no terminator, and so do we. Firefox, Pillow
+/// and giflib are looser for some of these.
 #[test]
 fn graphic_control_extension_has_one_shape() {
-    for extension in [
-        &[3, 0, 0, 0, 0, 0][..],       // short block
-        &[5, 0, 0, 0, 0, 0, 0],        // long block
-        &[4, 0, 0, 0, 0, 1, 9, 0],     // no terminator
-    ] {
+    let file = |extension: &[u8]| {
         let mut bytes = screen(1, 1, 0);
         bytes.extend([0x21, 0xF9]);
         bytes.extend(extension);
         bytes.extend(image(1, 1, 0, 2, &codes(&[4, 1, 5])));
         bytes.push(0x3B);
-        assert_eq!(decode_gif(&bytes).unwrap_err(), GifDecodeError::GraphicControl);
+        try_decode_gif(&bytes)
+    };
+    assert!(file(&[4, 0, 0, 0, 0, 0]).is_ok());
+    for extension in [
+        &[0][..],                      // empty
+        &[3, 0, 0, 0, 0],              // one short
+        &[5, 0, 0, 0, 0, 0, 0],        // one long
+        &[4, 0, 0, 0, 0, 1, 9, 0],     // no terminator
+    ] {
+        assert_eq!(file(extension).unwrap_err(), GifDecodeError::GraphicControl);
     }
 }
 
@@ -238,8 +279,6 @@ fn every_rejection_has_its_variant_and_message() {
     use GifDecodeError as E;
     let one = image(1, 1, 0, 2, &codes(&[4, 1, 5]));
     let with = |tail: &[u8]| [&screen(1, 1, 0)[..], tail].concat();
-    let mut bare = b"GIF87a\x01\0\x01\0\0\0\0".to_vec();
-    bare.extend(&one);
     let cases: Vec<(Vec<u8>, E, &str)> = vec![
         (b"GIF".to_vec(), E::TooShort, "too short"),
         (b"PNG123".to_vec(), E::NotGif, "not a GIF"),
@@ -247,7 +286,6 @@ fn every_rejection_has_its_variant_and_message() {
         (b"GIF89a\x01".to_vec(), E::TruncatedHeader, "truncated header"),
         (with(&[]), E::UnexpectedEnd, "past end of data"),
         (with(&[&one[..], &one[..]].concat()), E::Animated, "animated"),
-        (bare, E::NoColorTable, "no color table"),
         (
             with(&[0x99]),
             E::UnknownBlock { introducer: 0x99, offset: 19 },
@@ -286,7 +324,7 @@ fn every_rejection_has_its_variant_and_message() {
         ),
     ];
     for (bytes, error, message) in cases {
-        assert_eq!(decode_gif(&bytes).unwrap_err(), error);
+        assert_eq!(try_decode_gif(&bytes).unwrap_err(), error);
         assert!(error.to_string().contains(message), "{error}");
     }
     for (error, message) in [
@@ -301,10 +339,6 @@ fn every_rejection_has_its_variant_and_message() {
         (
             E::TooManyPixels { width: 9, height: 8 },
             "9x8 exceed the 16777216 pixel safety limit",
-        ),
-        (
-            E::ColorIndex { index: 3, entries: 2 },
-            "index 3 is outside the 2-entry",
         ),
         (
             E::ShortImage { decoded: 1, expected: 2 },

@@ -1378,7 +1378,7 @@ fn checker_gif() -> Vec<u8> {
             });
         }
     }
-    encode_gif(&pixels).expect("fixture dimensions fit GIF")
+    encode_gif(&pixels)
 }
 
 fn fnv1a64(bytes: &[u8]) -> u64 {

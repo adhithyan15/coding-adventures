@@ -9768,7 +9768,7 @@ mod tests {
     fn redirected_html_and_image_fetch_reach_cairo_pixels() {
         let mut source_pixels = PixelContainer::new(2, 2);
         source_pixels.fill(255, 0, 255, 255);
-        let gif = encode_gif(&source_pixels).unwrap();
+        let gif = encode_gif(&source_pixels);
         let requested = "http://example.test/start";
         let final_url = "http://example.test/guide/index.html";
         let fetched_urls = RefCell::new(Vec::new());
@@ -9889,7 +9889,7 @@ mod tests {
     fn async_images_request_once_and_repaint_from_out_of_order_completions() {
         let mut source_pixels = PixelContainer::new(2, 2);
         source_pixels.fill(255, 0, 255, 255);
-        let gif = encode_gif(&source_pixels).unwrap();
+        let gif = encode_gif(&source_pixels);
         let document_fetches = RefCell::new(Vec::new());
         let fetcher = |url: &str| {
             document_fetches.borrow_mut().push(url.to_string());
@@ -10005,7 +10005,7 @@ mod tests {
 
         let mut pixels = PixelContainer::new(40, 80);
         pixels.fill(255, 0, 255, 255);
-        let gif = encode_gif(&pixels).unwrap();
+        let gif = encode_gif(&pixels);
         let completion = update.requests[0].resolve(&|_: &str| {
             Ok(BrowserFetchResponse::new(
                 "http://example.test/hero.gif",

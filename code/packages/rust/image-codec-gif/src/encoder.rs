@@ -30,7 +30,7 @@ use crate::{lzw, GifEncodeError, MAX_DIMENSION, MAX_PIXELS};
 /// [`GifEncodeError`] for an image with no pixels, a side over
 /// [`MAX_DIMENSION`], more than [`MAX_PIXELS`] pixels, or a `data` buffer
 /// whose length does not match the dimensions.
-pub fn encode_gif(pixels: &PixelContainer) -> Result<Vec<u8>, GifEncodeError> {
+pub fn try_encode_gif(pixels: &PixelContainer) -> Result<Vec<u8>, GifEncodeError> {
     validate(pixels)?;
     let width = pixels.width as usize;
     let height = pixels.height as usize;
@@ -391,7 +391,7 @@ mod tests {
     fn encode_starts_with_gif87a() {
         let mut pc = PixelContainer::new(1, 1);
         pc.set_pixel(0, 0, 255, 0, 0, 255);
-        let bytes = encode_gif(&pc).unwrap();
+        let bytes = try_encode_gif(&pc).unwrap();
         assert_eq!(&bytes[..6], b"GIF87a");
     }
 
@@ -399,7 +399,7 @@ mod tests {
     fn encode_transparent_starts_with_gif89a() {
         let mut pc = PixelContainer::new(1, 1);
         pc.set_pixel(0, 0, 0, 0, 0, 0); // fully transparent
-        let bytes = encode_gif(&pc).unwrap();
+        let bytes = try_encode_gif(&pc).unwrap();
         assert_eq!(&bytes[..6], b"GIF89a");
     }
 
@@ -407,7 +407,7 @@ mod tests {
     fn encode_ends_with_trailer() {
         let mut pc = PixelContainer::new(2, 2);
         pc.fill(100, 150, 200, 255);
-        let bytes = encode_gif(&pc).unwrap();
+        let bytes = try_encode_gif(&pc).unwrap();
         assert_eq!(*bytes.last().unwrap(), 0x3B);
     }
 }

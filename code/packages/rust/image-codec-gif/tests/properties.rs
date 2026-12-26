@@ -4,7 +4,7 @@ mod support;
 
 use std::collections::HashSet;
 
-use image_codec_gif::{decode_gif, encode_gif, GifEncodeError, MAX_PIXELS};
+use image_codec_gif::{try_decode_gif, try_encode_gif, GifEncodeError, MAX_PIXELS};
 use pixel_container::PixelContainer;
 use support::Rng;
 
@@ -50,8 +50,8 @@ fn indexed_images_round_trip_exactly() {
         // Every seventh case sits right on the palette limit.
         let colors = if case % 7 == 0 { limit } else { 1 + rng.below(limit) };
         let image = random_image(&mut rng, colors, holes);
-        let bytes = encode_gif(&image).unwrap();
-        let decoded = decode_gif(&bytes).unwrap();
+        let bytes = try_encode_gif(&image).unwrap();
+        let decoded = try_decode_gif(&bytes).unwrap();
         assert_eq!((decoded.width, decoded.height), (image.width, image.height));
         for y in 0..image.height {
             for x in 0..image.width {
@@ -84,7 +84,7 @@ fn quantized_images_keep_size_mask_and_palette_bound() {
                 *byte = 255;
             }
         }
-        let decoded = decode_gif(&encode_gif(&image).unwrap()).unwrap();
+        let decoded = try_decode_gif(&try_encode_gif(&image).unwrap()).unwrap();
         assert_eq!((decoded.width, decoded.height), (image.width, image.height));
         let mut colors = HashSet::new();
         for (got, want) in decoded.data.chunks(4).zip(image.data.chunks(4)) {
@@ -95,7 +95,7 @@ fn quantized_images_keep_size_mask_and_palette_bound() {
     }
 }
 
-/// Seeded fuzz of `encode_gif` over the container's public fields: it never
+/// Seeded fuzz of `try_encode_gif` over the container's public fields: it never
 /// panics, and what it accepts decodes to an image of the same size.
 /// CWE-20, CWE-129, CWE-190, CWE-197, CWE-789.
 #[test]
@@ -126,10 +126,10 @@ fn encoder_fuzz_over_arbitrary_containers() {
             height,
             data,
         };
-        match encode_gif(&image) {
+        match try_encode_gif(&image) {
             Ok(bytes) => {
                 assert_eq!(len as u64, exact);
-                let decoded = decode_gif(&bytes).unwrap();
+                let decoded = try_decode_gif(&bytes).unwrap();
                 assert_eq!((decoded.width, decoded.height), (width, height));
             }
             Err(GifEncodeError::ZeroDimension { .. }) => assert!(width == 0 || height == 0),
@@ -152,9 +152,9 @@ fn encoder_fuzz_over_arbitrary_containers() {
 fn every_proper_prefix_is_refused() {
     let mut rng = Rng::new(5);
     for holes in [false, true] {
-        let bytes = encode_gif(&random_image(&mut rng, 7, holes)).unwrap();
+        let bytes = try_encode_gif(&random_image(&mut rng, 7, holes)).unwrap();
         for len in 0..bytes.len() {
-            assert!(decode_gif(&bytes[..len]).is_err(), "prefix {len}");
+            assert!(try_decode_gif(&bytes[..len]).is_err(), "prefix {len}");
         }
     }
 }

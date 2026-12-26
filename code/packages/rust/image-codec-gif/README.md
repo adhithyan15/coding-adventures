@@ -36,8 +36,10 @@ The formal contract is
 
 ## Limits and refusals
 
-`encode_gif` returns `Result<Vec<u8>, GifEncodeError>` and `decode_gif`
-returns `Result<PixelContainer, GifDecodeError>`.
+`try_encode_gif` returns `Result<Vec<u8>, GifEncodeError>` and
+`try_decode_gif` returns `Result<PixelContainer, GifDecodeError>`. Use these.
+`encode_gif` and `decode_gif` keep the older signatures for existing callers
+and delegate to them.
 
 | Limit | Value |
 |-------|-------|
@@ -45,29 +47,30 @@ returns `Result<PixelContainer, GifDecodeError>`.
 | `MAX_DIMENSION` (encoder) | 65535 |
 
 Also refused: images with no pixels, a buffer whose length does not match its
-dimensions, color indices past the table (unless transparent), codes cut off
-mid-way and malformed Graphic Control Extensions. A frame smaller than the
-logical screen is placed on a transparent canvas. See IC07 §11.
+dimensions, codes cut off mid-way and malformed Graphic Control Extensions. A
+frame smaller than the logical screen is placed on a transparent canvas. A
+color index the table does not have is opaque black, as in Chromium. See
+IC07 §5.3 and §11.
 
-`ImageCodec::encode` has no error channel: a refused image becomes an empty
-`Vec`.
+`encode_gif` and `ImageCodec::encode` cannot report a refusal: they return an
+empty `Vec` and the reason is lost (#23333 tracks the trait).
 
 ---
 
 ## Quick start
 
 ```rust
-use image_codec_gif::{encode_gif, decode_gif};
+use image_codec_gif::{try_encode_gif, try_decode_gif};
 use pixel_container::PixelContainer;
 
 // Encode a 2×2 red image.
 let mut px = PixelContainer::new(2, 2);
 px.fill(255, 0, 0, 255);
-let bytes = encode_gif(&px).unwrap();
+let bytes = try_encode_gif(&px).unwrap();
 assert!(bytes.starts_with(b"GIF"));
 
 // Decode it back.
-let recovered = decode_gif(&bytes).unwrap();
+let recovered = try_decode_gif(&bytes).unwrap();
 assert_eq!(recovered.width, 2);
 assert_eq!(recovered.height, 2);
 ```

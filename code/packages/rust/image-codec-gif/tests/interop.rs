@@ -14,7 +14,7 @@
 //!
 //! Fixtures are compiled in with `include_bytes!`, so the tests read no files.
 
-use image_codec_gif::{decode_gif, encode_gif};
+use image_codec_gif::{try_decode_gif, try_encode_gif};
 use pixel_container::PixelContainer;
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
@@ -209,7 +209,7 @@ fn assert_tight(name: &str, trace: &Trace) {
 fn decodes_streams_from_independent_encoders() {
     let mut failures = Vec::new();
     for f in fixtures() {
-        match decode_gif(f.independent) {
+        match try_decode_gif(f.independent) {
             Ok(image) => assert_gray(f.name, &image, f.width, f.height, f.gray),
             Err(e) => failures.push(format!("{}: {e}", f.name)),
         }
@@ -220,7 +220,7 @@ fn decodes_streams_from_independent_encoders() {
 #[test]
 fn encoder_output_is_what_independent_decoders_verified() {
     for f in fixtures() {
-        let got = encode_gif(&gray_image(f.width, f.height, f.gray)).unwrap();
+        let got = try_encode_gif(&gray_image(f.width, f.height, f.gray)).unwrap();
         assert!(got == f.encoded, "{}: encoder output changed", f.name);
     }
 }

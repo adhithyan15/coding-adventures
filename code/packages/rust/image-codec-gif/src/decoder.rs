@@ -35,7 +35,7 @@ use crate::{lzw, MAX_PIXELS};
 /// Returns [`GifDecodeError`](crate::GifDecodeError) for data that is not a
 /// GIF, animated GIFs, images with no pixels or more than [`MAX_PIXELS`], and
 /// malformed or truncated data.
-pub fn decode_gif(bytes: &[u8]) -> Result<PixelContainer, Error> {
+pub fn try_decode_gif(bytes: &[u8]) -> Result<PixelContainer, Error> {
     Parser::new(bytes).parse()
 }
 
@@ -208,9 +208,6 @@ impl<'a> Parser<'a> {
         } else {
             &local_ct
         };
-        if color_table.is_empty() {
-            return Err(Error::NoColorTable);
-        }
 
         // Image data: lzw_minimum_code_size, then sub-blocks.
         let min_code_size = self.read_byte()?;
@@ -234,18 +231,14 @@ impl<'a> Parser<'a> {
         let mut canvas = PixelContainer::new(canvas_w, canvas_h);
         for (i, &index) in indices.iter().enumerate() {
             let is_transparent = transparent == Some(index);
-            let (r, g, b) = match color_table.get(usize::from(index)) {
-                Some(&color) => color,
-                // Real files mark transparency with an index past the table;
-                // its color is never seen.
-                None if is_transparent => (0, 0, 0),
-                None => {
-                    return Err(Error::ColorIndex {
-                        index,
-                        entries: color_table.len(),
-                    })
-                }
-            };
+            // An index the table does not have (including every index when
+            // there is no table) is opaque black, as Chromium's GIF decoder
+            // (Wuffs) fills the unused palette entries. The transparent
+            // index stays transparent wherever it points.
+            let (r, g, b) = color_table
+                .get(usize::from(index))
+                .copied()
+                .unwrap_or((0, 0, 0));
             let x = left + (i % width as usize) as u32;
             let y = top + (i / width as usize) as u32;
             canvas.set_pixel(x, y, r, g, b, if is_transparent { 0 } else { 255 });
@@ -300,7 +293,7 @@ mod tests {
 
     #[test]
     fn decode_bad_magic() {
-        let err = decode_gif(b"PNG\x89\x0D\x0A").unwrap_err().to_string();
+        let err = try_decode_gif(b"PNG\x89\x0D\x0A").unwrap_err().to_string();
         assert!(err.contains("not a GIF"), "got: {}", err);
     }
 
@@ -308,13 +301,13 @@ mod tests {
     fn decode_bad_version() {
         let mut data = b"GIF99a".to_vec();
         data.extend_from_slice(&[0; 100]); // pad
-        let err = decode_gif(&data).unwrap_err().to_string();
+        let err = try_decode_gif(&data).unwrap_err().to_string();
         assert!(err.contains("unknown version"), "got: {}", err);
     }
 
     #[test]
     fn decode_too_short() {
-        let err = decode_gif(b"GIF").unwrap_err().to_string();
+        let err = try_decode_gif(b"GIF").unwrap_err().to_string();
         assert!(err.contains("too short") || err.contains("truncated") || err.contains("end of data"), "got: {}", err);
     }
 
