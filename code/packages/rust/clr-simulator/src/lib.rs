@@ -314,7 +314,12 @@ impl CLRSimulator {
         self.input_pos = 0;
     }
 
-    fn read_input_line(&mut self) -> Option<(&[u8], bool)> {
+    /// The bytes up to the next LF, which is consumed but not returned, or up
+    /// to the end of input. `None` once the input is used up.
+    ///
+    /// LF is the only delimiter. A CR before it is content, as on real CoreCLR
+    /// and every other engine: `"last\r\n"` is the line `"last\r"`.
+    fn read_input_line(&mut self) -> Option<&[u8]> {
         if self.input_pos >= self.input.len() {
             return None;
         }
@@ -323,15 +328,14 @@ impl CLRSimulator {
             self.input_pos += 1;
         }
         let end = self.input_pos;
-        let consumed_lf = self.input_pos < self.input.len();
-        if consumed_lf {
+        if self.input_pos < self.input.len() {
             self.input_pos += 1;
         }
-        Some((&self.input[start..end], consumed_lf))
+        Some(&self.input[start..end])
     }
 
     fn read_input_i64(&mut self) -> i64 {
-        let Some((line, _)) = self.read_input_line() else {
+        let Some(line) = self.read_input_line() else {
             return 0;
         };
         std::str::from_utf8(line)
@@ -342,18 +346,7 @@ impl CLRSimulator {
     }
 
     fn read_input_string(&mut self) -> Value {
-        let bytes = self
-            .read_input_line()
-            .map(|(line, consumed_lf)| {
-                // CR belongs to a delimiter only immediately before LF.
-                // At EOF it is content, even when it is the last byte.
-                if consumed_lf {
-                    line.strip_suffix(b"\r").unwrap_or(line).to_vec()
-                } else {
-                    line.to_vec()
-                }
-            })
-            .unwrap_or_default();
+        let bytes = self.read_input_line().map(<[u8]>::to_vec).unwrap_or_default();
         let index = self.strings.len();
         self.strings.push(bytes);
         Value::String(index)

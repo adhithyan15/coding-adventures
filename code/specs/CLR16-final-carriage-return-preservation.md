@@ -1,6 +1,9 @@
 # CLR16: preserve final carriage returns in encoded string input
 
-Status: repair contract, committed before production edits.
+Status: repair contract, committed before production edits. Partly superseded by
+#23323: the CR before a consumed LF is no longer stripped (see CLR15). Every CR
+is content and LF is the only delimiter. The text below records the earlier
+repair.
 
 PR #15809 landed CLR15 as 346fbf47dca84300a864295644485629ad5775bf.
 An independent encoded-call probe shows that a final unterminated CR is

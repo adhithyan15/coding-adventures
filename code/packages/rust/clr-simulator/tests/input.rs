@@ -116,7 +116,7 @@ fn string_input_preserves_bytes_and_consumes_line_delimiters() {
         ],
     );
     assert_eq!(sim.stack[0], Some(Value::Int64(1)));
-    assert_eq!(sim.string_bytes(sim.stack[1].unwrap()), Some(&b"  hi "[..]));
+    assert_eq!(sim.string_bytes(sim.stack[1].unwrap()), Some(&b"  hi \r"[..]));
     assert_eq!(sim.stack[2], Some(Value::Int64(1)));
     assert_eq!(sim.string_bytes(sim.stack[3].unwrap()), Some(&b""[..]));
     assert_eq!(sim.string_bytes(sim.stack[4].unwrap()), Some(&b"\xff\t"[..]));
@@ -130,13 +130,13 @@ fn string_input_preserves_bytes_and_consumes_line_delimiters() {
 }
 
 #[test]
-fn string_input_distinguishes_final_cr_content_from_crlf_delimiters() {
+fn string_input_keeps_every_cr_and_ends_lines_at_lf_only() {
     for (input, expected) in [
         (&b"\r"[..], &b"\r"[..]),
         (&b"last\r"[..], &b"last\r"[..]),
         (&b"last\r\r"[..], &b"last\r\r"[..]),
-        (&b"last\r\n"[..], &b"last"[..]),
-        (&b"last\r\r\n"[..], &b"last\r"[..]),
+        (&b"last\r\n"[..], &b"last\r"[..]),
+        (&b"last\r\r\n"[..], &b"last\r\r"[..]),
         (&b"a\rb\n"[..], &b"a\rb"[..]),
     ] {
         // Literal MemberRef row 8 avoids sharing token assembly with production.
@@ -160,7 +160,7 @@ fn mixed_input_preserves_final_cr_and_integer_trimming() {
         ],
     );
     assert_eq!(sim.stack[0], Some(Value::Int64(42)));
-    assert_eq!(sim.string_bytes(sim.stack[1].unwrap()), Some(&b"first"[..]));
+    assert_eq!(sim.string_bytes(sim.stack[1].unwrap()), Some(&b"first\r"[..]));
     assert_eq!(sim.stack[2], Some(Value::Int64(1)));
     assert_eq!(sim.string_bytes(sim.stack[3].unwrap()), Some(&b"last\r"[..]));
     assert_eq!(sim.stack[4], Some(Value::Int64(0)));

@@ -66,14 +66,14 @@ existing invalid-bytecode panic convention.
 
 Call `set_input` to replace and rewind the simulator-owned byte stream.
 `input_more` returns an Int64 zero or one without consuming input. `input_i64`
-consumes one LF/CRLF/final line, trims ASCII whitespace and parses an exact
-signed i64; EOF, empty, malformed and overflowing lines return zero. Loading a
+consumes one LF-ended or final line, trims ASCII whitespace (a CR included) and
+parses an exact signed i64; EOF, empty, malformed and overflowing lines return zero. Loading a
 program does not clear or rewind input.
 
 `input_str` consumes the same line boundary without trimming content and returns
-a distinct string-arena handle. LF and a preceding CR are excluded; all other
-bytes are preserved exactly, including invalid UTF-8 and a trailing CR on an
-unterminated final line. `string_bytes` provides a
+a distinct string-arena handle. A line ends at LF only, and the LF is excluded;
+all other bytes are preserved exactly, including invalid UTF-8 and every CR, so
+`"last\r\n"` reads as `"last\r"`, as on real CoreCLR. `string_bytes` provides a
 checked read-only view. EOF produces an empty string, and program loads clear
 the value arena without rewinding input.
 
