@@ -49,7 +49,7 @@ JSON, read by the repository's own bounded parser.
 |---|---|
 | `schema` | `1`; any other number is `UnknownVersion` |
 | `vector` | `[a-z][a-z0-9_]*`, at most 64 |
-| `profiles` | `["all"]`, or names from UI96 section 6.2  |
+| `profiles` | `["all"]`, or names from UI96 section 6.2 |
 | `fixture` | `{app, state}` or `{component, props}` |
 | `steps` | each has one key: `event` {name, payload?}, `act` {role, name, action, value?}, `advance` {millis}, `back` {}, `lifecycle` (a transition name). Environment changes and fault-plan entries are not in the format yet |
 | `expect.dispatched`, `expect.portCalls` | required, exact and in order |
@@ -107,6 +107,7 @@ kit (UI96 brick 7) and agent for the agent surface (brick 8), so both report
 | 834 unbounded loop | a driver that never finishes | time budget and poll cap | `run.rs`: `slow_hung_and_frozen_drivers_time_out_on_the_injected_clock` | the timeout; the poll cap (the test then hangs) |
 | 190, 197 integers | `advance`, `escape #n`, time | checked conversions, ranges, saturating subtraction | `parse.rs`: `numbers_are_range_checked_and_never_wrap` | |
 | 117, 150, 532 echo | errors and reports | errors carry a closed kind and a path of our own words; reports escape the name; `DriveError` carries no text | `parse.rs`: `errors_never_repeat_the_input`; `run.rs`: `reports_are_bounded_and_escaped` | quoting the unknown key in the path |
+| 248, 674, 755 hostile panic payload | a caught panic | the payload is leaked, never dropped | `run.rs`: `a_panic_payload_that_panics_on_drop_does_not_escape`, `a_very_deep_panic_payload_does_not_overflow_the_stack` | `mem::forget` (the first test fails, the second aborts) |
 | 248, 129 panics | parser and runner | total; driver panics caught | `fuzz.rs`; `run.rs`: `a_panicking_driver_is_a_failure_and_the_other_mode_still_runs` | `catch_unwind` |
 | 346, 290 actor spoofing | dispatched events | the actor must match the mode; the driver's mode must match its slot | `run.rs`: `a_wrong_actor_is_caught`, `a_driver_in_the_wrong_slot_is_refused_and_never_started` | either check |
 | 359 sensitive data | tree expectations | a `sensitive` node may not carry a value | `parse.rs`: `contradictions_are_refused` | the check |
@@ -123,6 +124,7 @@ kit (UI96 brick 7) and agent for the agent surface (brick 8), so both report
 | no driver, stub driver, unsupported fixture, unlisted profile | `NotLive` |
 | driver slow, pending for ever, clock frozen or backwards | `Fail(TimedOut)` |
 | driver panics | `Fail(Panicked)`, the other mode still runs |
+| driver panics with a payload that panics on drop or is nested 2,000,000 deep | `Fail(Panicked)` |
 | driver refuses or breaks | `Fail(Refused)` or `Fail(Broke)` with the step |
 | driver claims the wrong mode or actor, reports too much | `Fail` |
 | the input and agent modes disagree | `Fail(ModesDisagree)` |
@@ -133,6 +135,10 @@ kit (UI96 brick 7) and agent for the agent surface (brick 8), so both report
 
 ## Known gaps
 
+- In a `panic = "abort"` build nothing is caught: a panicking driver ends the
+  process.
+- A caught panic's payload is leaked on purpose (at most one per mode per
+  vector).
 - A driver call that **blocks** cannot be preempted in-process.
 - A driver that reports exactly what was expected without doing anything cannot
   be detected here. Real drivers need their own negative controls.

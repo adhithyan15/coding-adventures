@@ -37,6 +37,10 @@
 //! and checks that each dispatched event carries the actor of the mode that
 //! drove it, so the input driver cannot stand in for the agent surface.
 //!
+//! A caught panic's payload is leaked rather than dropped (see
+//! `Session::call`). In a program built with `panic = "abort"` there is no
+//! catch at all: a panicking driver ends the process.
+//!
 //! What it cannot do: preempt a call that never returns. A slow driver must
 //! answer [`Progress::Pending`] and be polled. A driver that blocks inside a
 //! call needs a child process around the whole test run.
@@ -374,7 +378,18 @@ impl Session<'_, '_> {
         // `start` resets it for the next, so unwind safety is acceptable.
         let answer = catch_unwind(AssertUnwindSafe(|| action(driver)));
         let fail = |kind| Status::Fail(failure(kind, at));
-        let answer = answer.map_err(|_| fail(FailureKind::Panicked))?;
+        let answer = match answer {
+            Ok(answer) => answer,
+            Err(payload) => {
+                // The payload is the driver's value, and dropping it runs the
+                // driver's code outside `catch_unwind`: its `Drop` may panic,
+                // or recurse until the stack overflows, which aborts. So it is
+                // leaked, on purpose. The leak is bounded: a mode stops at its
+                // first panic, so at most one payload per mode per vector.
+                std::mem::forget(payload);
+                return Err(fail(FailureKind::Panicked));
+            }
+        };
         // A late answer is a timeout even if it is the right one.
         if self.clock.now_millis().saturating_sub(since) > self.limits.step_timeout_millis {
             return Err(fail(FailureKind::TimedOut));

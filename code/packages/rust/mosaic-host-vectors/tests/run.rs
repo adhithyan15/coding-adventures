@@ -552,3 +552,69 @@ fn a_very_deep_value_is_refused_and_dropped_on_a_small_stack() {
     };
     thread.spawn(body).unwrap().join().unwrap();
 }
+
+/// A driver that panics with a payload of its choosing.
+struct Panicker(fn() -> Box<dyn std::any::Any + Send>);
+
+impl Driver for Panicker {
+    fn mode(&self) -> DriveMode {
+        DriveMode::Input
+    }
+    fn start(&mut self, _: &Fixture, _: Profile) -> Result<Progress, DriveError> {
+        std::panic::resume_unwind((self.0)())
+    }
+    fn perform(&mut self, _: &Step) -> Result<Progress, DriveError> {
+        Ok(Progress::Done)
+    }
+    fn poll(&mut self) -> Result<Progress, DriveError> {
+        Ok(Progress::Done)
+    }
+    fn observe(&mut self) -> Result<Observation, DriveError> {
+        Ok(Observation::default())
+    }
+}
+
+/// The input status of a run against `Panicker`, on a 128 KiB stack.
+fn panic_status(payload: fn() -> Box<dyn std::any::Any + Send>) -> Option<Status> {
+    std::thread::Builder::new()
+        .stack_size(128 * 1024)
+        .spawn(move || {
+            let mut driver = Panicker(payload);
+            let drivers = Drivers {
+                core: None,
+                input: Some(&mut driver),
+                agent: None,
+            };
+            run(&full(), PROFILE, drivers, &FakeClock::default(), LIMITS).input
+        })
+        .unwrap()
+        .join()
+        .expect("nothing may unwind out of run")
+}
+
+/// Panics again when dropped.
+struct Bomb;
+
+impl Drop for Bomb {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            panic!("dropping the payload");
+        }
+    }
+}
+
+#[test]
+fn a_panic_payload_that_panics_on_drop_does_not_escape() {
+    assert_eq!(
+        panic_status(|| Box::new(Bomb)),
+        Some(fail(FailureKind::Panicked, None))
+    );
+}
+
+#[test]
+fn a_very_deep_panic_payload_does_not_overflow_the_stack() {
+    let status = panic_status(|| {
+        Box::new((0..2_000_000).fold(JsonValue::Null, |v, _| JsonValue::Array(vec![v])))
+    });
+    assert_eq!(status, Some(fail(FailureKind::Panicked, None)));
+}
