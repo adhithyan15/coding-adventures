@@ -160,9 +160,12 @@ pre-binds the parameters to registers `0..n` in declaration order, and its
 future frontend reuses with zero per-language code. (Before v0.4.0 `run`
 ignored its `args`, so such a function read its parameter as `0`.)
 
-Each parameter's prologue checks its argument against the declared type and
-fails the call closed on a mismatch: `PARAM_I64` takes only an `Int`,
-`PARAM_BOOL` a `Bool` (or an `Int`), `PARAM_F64` a `Float`. A register holds
+Each parameter's prologue takes exactly one kind: `PARAM_I64` an `Int`,
+`PARAM_BOOL` a `Bool`, `PARAM_F64` a `Float`. A type hint does not say what a
+caller passes (Oct types a `bool` parameter `i64`), so `JITCore` asks
+`Backend::accepts_args` before running compiled code, and a call it cannot
+carry is interpreted (`VMError::CompiledHandlerDeclined`, raised before
+anything runs and never seen by the program). A register holds
 an `i64` and cannot say whether it was an integer, `#f`, nil or a symbol, so
 `GenericCirJit` refuses to compile a function whose parameter or result is
 declared `any`, `str`, `symbol` or another kind it would lose (#18470): such a
@@ -171,6 +174,10 @@ function stays on the interpreter tier. Integer widths, `bool`, `f64` and a
 A builtin call hands its arguments over the same way the interpreter would:
 a boolean register (a `bool` parameter, a comparison's result) as
 `Value::Bool`, through `CALL_BUILTIN_KINDS`, and an integer as `Value::Int`.
+
+A builtin's untyped (`any`) result has no known kind, so a function that
+returns or forwards it is refused, unless the builtin was registered with
+`register_int_builtin`, whose callback returns `i64` by signature.
 
 ### Functions too big for a frame
 

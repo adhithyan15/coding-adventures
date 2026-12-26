@@ -116,6 +116,17 @@ pub trait Backend: Send + Sync {
         }
     }
 
+    /// Can the code in `binary` carry these arguments as they are?
+    ///
+    /// Asked **before** the code runs. `false` means the caller must
+    /// interpret this call: compiled code whose registers drop a value's kind
+    /// (a `Bool` handed to an integer parameter) would otherwise have to
+    /// abort or answer differently from the interpreter. The default, for a
+    /// backend that keeps values whole, is `true`.
+    fn accepts_args(&self, _binary: &[u8], _args: &[Value]) -> bool {
+        true
+    }
+
     /// Compile with full function context — name, parameters, return type.
     ///
     /// Native backends (e.g. an ARM64 backend) need this richer signature

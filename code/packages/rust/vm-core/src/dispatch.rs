@@ -142,6 +142,9 @@ pub struct DispatchCtx<'a> {
 /// An earlier design returned a plain `Value` and left the error in a side
 /// slot that nobody on the call path read: the caller got `Value::Null` and
 /// kept running ("fail open").  The `Result` makes that impossible to forget.
+///
+/// One `Err` is not a failure: [`VMError::CompiledHandlerDeclined`], returned
+/// before the handler runs anything, sends that call to the interpreter.
 pub type JitHandler =
     Box<dyn Fn(&mut CompiledContext<'_>, &[Value]) -> Result<Value, VMError> + Send + Sync>;
 
@@ -2086,12 +2089,19 @@ fn handle_call(
         // zero, or runs out of fuel) returns `Err`, and `?` stops the caller
         // right here — the destination is never assigned and the caller's next
         // instruction never runs.  This is the fail-closed contract.
-        *ctx.metrics_jit_hits += 1;
-        let result = handler(&mut CompiledContext { host: ctx.host, globals: ctx.globals }, &args)?;
-        if let Some(dest) = &dest_name {
-            ctx.frames.last_mut().unwrap().assign(dest, result.clone())?;
+        match handler(&mut CompiledContext { host: ctx.host, globals: ctx.globals }, &args) {
+            // Nothing ran: this call's arguments are not ones the compiled
+            // code can carry, so it takes the interpreter path below.
+            Err(VMError::CompiledHandlerDeclined) => {}
+            result => {
+                *ctx.metrics_jit_hits += 1;
+                let result = result?;
+                if let Some(dest) = &dest_name {
+                    ctx.frames.last_mut().unwrap().assign(dest, result.clone())?;
+                }
+                return Ok(Some(result));
+            }
         }
-        return Ok(Some(result));
     }
 
     // Step 3: Interpreter path.

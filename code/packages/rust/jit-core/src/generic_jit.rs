@@ -197,6 +197,12 @@ pub(crate) mod opcode {
     /// Arguments beyond the declared parameters are ignored, as the
     /// interpreter's `handle_call` ignores them.
     ///
+    /// Under `JITCore` the failure is never reached: [`Backend::accepts_args`]
+    /// is asked first, and a call whose argument is not an `Int` is
+    /// interpreted. A parameter's type hint does not say what the caller will
+    /// pass (Oct types every parameter `i64`, and hands a `bool` one the
+    /// `Bool` its comparison produced), and vm-core runs such a program.
+    ///
     /// Until #18470 it also took a `Bool`, as 0 / 1. That folded `#f` into
     /// the integer 0, which is harmless only while every language on the VM
     /// calls 0 false; Twig does not (TW00), so a promoted `(define (id x) x)`
@@ -217,9 +223,19 @@ pub(crate) mod opcode {
     /// any other value fails with `VMError::CompiledKindMismatch` instead of
     /// becoming one.
     pub const CALL_BUILTIN_BOOL: u8 = 0x66;
+    /// `CALL_BUILTIN_INT` — encoded like `CALL_BUILTIN_KINDS`, for an untyped
+    /// (`any`) result of a builtin registered with
+    /// [`GenericCirJit::register_int_builtin`](super::GenericCirJit::register_int_builtin).
+    /// The result must be an `Int`. It can only be anything else if the name
+    /// was registered again after this function was compiled, and then the
+    /// call fails with `VMError::CompiledKindMismatch`.
+    pub const CALL_BUILTIN_INT: u8 = 0x67;
     /// `PARAM_BOOL <reg>` — the prologue entry for a `bool`-typed parameter:
-    /// a `Bool` is stored as 0 / 1, an `Int` as itself (a typed frontend's
-    /// 0 / 1 flag); anything else fails the call closed (#18470).
+    /// a `Bool` is stored as 0 / 1; anything else fails the call closed
+    /// (#18470). That includes an `Int` flag: the register is boolean, so
+    /// `ret` would hand the caller `#t` where vm-core hands back the `Int` it
+    /// was given. [`Backend::accepts_args`] sends such a call to the
+    /// interpreter instead.
     pub const PARAM_BOOL: u8 = 0x64;
     /// `CLASS_F64 <dst> <a>` — LANG83 PR7b `f64_class`: `0` for `±0`, `1` for
     /// a finite non-zero value, `2` for `±Infinity`, `3` for NaN. Like
@@ -266,10 +282,8 @@ pub(crate) mod opcode {
     /// `name` (`Int(0)` if never written, as in vm-core). `kind` says what the
     /// register may take:
     ///
-    /// | kind | emitted for | accepts |
-    /// |------|-------------|---------|
-    /// | `ARG_INT` | nothing this compiler emits (see below) | `Int` |
-    /// | `ARG_EITHER` | every compiled load | `Int` (as itself), `Bool` (0 / 1) |
+    /// Every compiled load has the kind `ARG_EITHER`: it takes an `Int` (as
+    /// itself) or a `Bool` (0 / 1). Any other kind byte is malformed.
     ///
     /// The type hint of a load does not say what the global holds: Oct types
     /// every `global_load` `i64`, and a `static` of type `bool` holds the
@@ -372,13 +386,20 @@ pub type BuiltinFn = Arc<dyn Fn(&[Value]) -> Value + Send + Sync + 'static>;
 // GenericCirJit
 // ---------------------------------------------------------------------------
 
+/// One registry entry: the callback, and whether its registration declared
+/// that it returns an integer ([`GenericCirJit::register_int_builtin`]).
+struct Builtin {
+    call: BuiltinFn,
+    returns_int: bool,
+}
+
 /// A universal bytecode JIT backend that any language with a typed IIR
 /// can plug into.  See the module-level documentation for design notes.
 pub struct GenericCirJit {
     /// Builtin name → callback.  Each language registers its own
     /// builtins (`print_i64`, `putchar`, etc.) here before handing
     /// the backend to `JITCore`.
-    builtins: Arc<Mutex<HashMap<String, BuiltinFn>>>,
+    builtins: Arc<Mutex<HashMap<String, Builtin>>>,
 
     /// Optional linear memory size.  When non-zero, the JIT allocates a
     /// fresh `Vec<u8>` of this size per `run()` call and routes
@@ -430,8 +451,36 @@ impl GenericCirJit {
     where
         F: Fn(&[Value]) -> Value + Send + Sync + 'static,
     {
+        self.insert_builtin(name.into(), Arc::new(callback), false);
+    }
+
+    /// [`Self::register_builtin`] for a builtin whose result is always an
+    /// integer. The signature is the declaration: the callback returns `i64`,
+    /// so it cannot hand back anything else.
+    ///
+    /// A call whose IIR result is untyped (`any`) normally leaves a register of
+    /// unknown kind, and a function that then returns it, stores it or passes
+    /// it on is refused (a register cannot say whether `1` is `#t`). With this
+    /// declaration the register is known to be an integer, so the function
+    /// compiles. Nothing else is believed: not the profile, and not what the
+    /// builtin happened to return before.
+    ///
+    /// ```
+    /// use jit_core::GenericCirJit;
+    /// let j = GenericCirJit::new();
+    /// j.register_int_builtin("answer", |_| 42);
+    /// assert_eq!(j.builtin_names(), ["answer"]);
+    /// ```
+    pub fn register_int_builtin<F>(&self, name: impl Into<String>, callback: F)
+    where
+        F: Fn(&[Value]) -> i64 + Send + Sync + 'static,
+    {
+        self.insert_builtin(name.into(), Arc::new(move |args: &[Value]| Value::Int(callback(args))), true);
+    }
+
+    fn insert_builtin(&self, name: String, call: BuiltinFn, returns_int: bool) {
         let mut map = self.builtins.lock().unwrap_or_else(|e| e.into_inner());
-        map.insert(name.into(), Arc::new(callback));
+        map.insert(name, Builtin { call, returns_int });
     }
 
     /// Every registered builtin name, sorted — so an embedder (or a test)
@@ -506,18 +555,11 @@ impl GenericCirJit {
         Ok(())
     }
 
-    /// Snapshot the current builtin name table.  Used by `compile()` to
-    /// freeze the registry into the bytecode prefix so `run()` doesn't
-    /// re-hash names on each call.
-    fn snapshot_builtins(&self) -> Vec<(String, BuiltinFn)> {
+    /// The registered names and their declarations, as `compile()` sees them:
+    /// `name → returns an integer`.
+    fn snapshot_builtins(&self) -> HashMap<String, bool> {
         let map = self.builtins.lock().unwrap_or_else(|e| e.into_inner());
-        let mut entries: Vec<(String, BuiltinFn)> = map
-            .iter()
-            .map(|(k, v)| (k.clone(), Arc::clone(v)))
-            .collect();
-        // Sort for deterministic indices — makes bytecode reproducible.
-        entries.sort_by(|a, b| a.0.cmp(&b.0));
-        entries
+        map.iter().map(|(name, b)| (name.clone(), b.returns_int)).collect()
     }
 }
 
@@ -566,6 +608,23 @@ impl Backend for GenericCirJit {
         // take arguments compiles and runs here with no per-language code.
         let snapshot = self.snapshot_builtins();
         compile_to_bytecode(ir, &snapshot, self.tape_size > 0, ctx.params)
+    }
+
+    /// Every declared parameter must be given a value of exactly the kind its
+    /// prologue stores ([`param_bits`]). A missing argument is not accepted
+    /// either: what an unset parameter reads as is the interpreter's business.
+    fn accepts_args(&self, binary: &[u8], args: &[Value]) -> bool {
+        // A blob too short to have a prologue is `run`'s to report.
+        let Some(mut pc) = code_start(binary) else { return true };
+        while let Some(&[op @ (opcode::PARAM_I64 | opcode::PARAM_BOOL | opcode::PARAM_F64), reg]) =
+            binary.get(pc..pc + 2)
+        {
+            if args.get(reg as usize).and_then(|a| param_bits(op, a)).is_none() {
+                return false;
+            }
+            pc += 2;
+        }
+        true
     }
 
     fn take_error(&self) -> Option<VMError> {
@@ -648,7 +707,7 @@ impl GenericCirJit {
                 };
                 pc += name_len;
                 match map.get(&name) {
-                    Some(cb) => builtin_table.push(Arc::clone(cb)),
+                    Some(b) => builtin_table.push(Arc::clone(&b.call)),
                     None => {
                         self.set_error(format!(
                             "GenericCirJit: builtin {name:?} not registered"
@@ -676,13 +735,16 @@ impl GenericCirJit {
         // with 2.5, and `int_to_real` of it returned 0.0 where the interpreter
         // raises.
         //
-        // | parameter type | argument          | outcome                    |
-        // |----------------|-------------------|----------------------------|
-        // | not `f64`      | `Int` / `Bool`    | stored as the integer      |
-        // | not `f64`      | anything else     | error, nothing else runs   |
-        // | not `f64`      | missing           | register stays 0           |
-        // | `f64`          | `Float`           | stored as its bits         |
-        // | `f64`          | anything / none   | error, nothing else runs   |
+        // | prologue     | argument                | outcome                  |
+        // |--------------|-------------------------|--------------------------|
+        // | `PARAM_I64`  | `Int`                   | stored as itself         |
+        // | `PARAM_BOOL` | `Bool`                  | stored as 0 / 1          |
+        // | either       | missing                 | register stays 0         |
+        // | `PARAM_F64`  | `Float`                 | stored as its bits       |
+        // | any          | anything else           | error, nothing else runs |
+        //
+        // The last row is the backstop for a direct `run`. `JITCore` asks
+        // `accepts_args` first and interprets such a call.
 
         let mut tape: Vec<u8> = if self.tape_size > 0 {
             vec![0u8; self.tape_size]
@@ -830,15 +892,15 @@ impl GenericCirJit {
                         // The value's kind must be the register's kind. A
                         // never-written global is `Int(0)`, as in vm-core.
                         let value = ctx.globals.get(name).cloned().unwrap_or(Value::Int(0));
-                        regs[reg] = match (value, kind) {
-                            (Value::Int(n), ARG_INT | ARG_EITHER) => n,
-                            (Value::Bool(b), ARG_EITHER) => i64::from(b),
-                            (other, ARG_INT | ARG_EITHER) => {
+                        if kind != ARG_EITHER {
+                            self.set_error(format!("malformed bytecode: GLOBAL_LOAD kind {kind}"));
+                            return Value::Null;
+                        }
+                        regs[reg] = match value {
+                            Value::Int(n) => n,
+                            Value::Bool(b) => i64::from(b),
+                            other => {
                                 *fault = Some(kind_mismatch(format!("global {name:?}"), kind, &other));
-                                return Value::Null;
-                            }
-                            (_, other) => {
-                                self.set_error(format!("malformed bytecode: GLOBAL_LOAD kind {other}"));
                                 return Value::Null;
                             }
                         };
@@ -1125,10 +1187,13 @@ impl GenericCirJit {
                     }
                     tape[addr as usize] = (v & 0xFF) as u8;
                 }
-                opcode::CALL_BUILTIN | opcode::CALL_BUILTIN_KINDS | opcode::CALL_BUILTIN_BOOL => {
+                opcode::CALL_BUILTIN
+                | opcode::CALL_BUILTIN_KINDS
+                | opcode::CALL_BUILTIN_BOOL
+                | opcode::CALL_BUILTIN_INT => {
                     // [builtin_idx:u16_le, dst:u8 (255 = no dest), n_args:u8, args]
                     // where each arg is `reg` (CALL_BUILTIN) or `reg kind`
-                    // (CALL_BUILTIN_KINDS and _BOOL: kind 0 = Int, 1 = Bool).
+                    // (CALL_BUILTIN_KINDS, _BOOL and _INT: kind 0 = Int, 1 = Bool).
                     if pc + 4 > code.len() {
                         self.set_error("malformed bytecode: truncated CALL_BUILTIN header");
                         return Value::Null;
@@ -1186,6 +1251,14 @@ impl GenericCirJit {
                                 return Value::Null;
                             }
                         }
+                    } else if dst != 0xFF && op == opcode::CALL_BUILTIN_INT {
+                        match result {
+                            Value::Int(n) => regs[dst as usize] = n,
+                            other => {
+                                *fault = Some(kind_mismatch("builtin result".into(), ARG_INT, &other));
+                                return Value::Null;
+                            }
+                        }
                     } else if dst != 0xFF {
                         // The generic JIT carries everything as i64 in its
                         // registers: an `Int` or `Bool` result is stored as
@@ -1206,60 +1279,31 @@ impl GenericCirJit {
                         regs[dst as usize] = n;
                     }
                 }
-                opcode::PARAM_I64 => {
+                opcode::PARAM_I64 | opcode::PARAM_BOOL | opcode::PARAM_F64 => {
+                    let (name, expected) = match op {
+                        opcode::PARAM_I64 => ("PARAM_I64", "integer"),
+                        opcode::PARAM_BOOL => ("PARAM_BOOL", "bool"),
+                        _ => ("PARAM_F64", "f64"),
+                    };
                     if pc + 1 > code.len() {
-                        self.set_error("malformed bytecode: truncated PARAM_I64");
+                        self.set_error(format!("malformed bytecode: truncated {name}"));
                         return Value::Null;
                     }
                     let reg = code[pc] as usize;
                     pc += 1;
                     match args.get(reg) {
-                        None => {}
-                        Some(Value::Int(n)) => regs[reg] = *n,
-                        Some(a) => {
-                            self.set_error(format!(
-                                "GenericCirJit: integer parameter {reg} received {}, not an integer",
-                                a.iir_type_name()
-                            ));
-                            return Value::Null;
-                        }
-                    }
-                }
-                opcode::PARAM_BOOL => {
-                    if pc + 1 > code.len() {
-                        self.set_error("malformed bytecode: truncated PARAM_BOOL");
-                        return Value::Null;
-                    }
-                    let reg = code[pc] as usize;
-                    pc += 1;
-                    match args.get(reg) {
-                        None => {}
-                        Some(Value::Bool(b)) => regs[reg] = i64::from(*b),
-                        Some(Value::Int(n)) => regs[reg] = *n,
-                        Some(a) => {
-                            self.set_error(format!(
-                                "GenericCirJit: bool parameter {reg} received {}, not a boolean",
-                                a.iir_type_name()
-                            ));
-                            return Value::Null;
-                        }
-                    }
-                }
-                opcode::PARAM_F64 => {
-                    if pc + 1 > code.len() {
-                        self.set_error("malformed bytecode: truncated PARAM_F64");
-                        return Value::Null;
-                    }
-                    let reg = code[pc] as usize;
-                    pc += 1;
-                    match args.get(reg) {
-                        Some(Value::Float(f)) => regs[reg] = f.to_bits() as i64,
-                        other => {
-                            self.set_error(format!(
-                                "GenericCirJit: f64 parameter {reg} received {other:?}, not a float"
-                            ));
-                            return Value::Null;
-                        }
+                        // A missing integer or boolean leaves the register 0.
+                        None if op != opcode::PARAM_F64 => {}
+                        arg => match arg.and_then(|a| param_bits(op, a)) {
+                            Some(bits) => regs[reg] = bits,
+                            None => {
+                                let got = arg.map_or("nothing", Value::iir_type_name);
+                                self.set_error(format!(
+                                    "GenericCirJit: {expected} parameter {reg} received {got}"
+                                ));
+                                return Value::Null;
+                            }
+                        },
                     }
                 }
                 opcode::RET_I64 => {
@@ -1298,6 +1342,29 @@ impl GenericCirJit {
 
         Value::Null
     }
+}
+
+/// The register word the prologue `op` stores for `arg`, or `None` when the
+/// register cannot carry it. The one rule shared by the prologue and by
+/// [`Backend::accepts_args`].
+fn param_bits(op: u8, arg: &Value) -> Option<i64> {
+    match (op, arg) {
+        (opcode::PARAM_I64, Value::Int(n)) => Some(*n),
+        (opcode::PARAM_BOOL, Value::Bool(b)) => Some(i64::from(*b)),
+        (opcode::PARAM_F64, Value::Float(f)) => Some(f.to_bits() as i64),
+        _ => None,
+    }
+}
+
+/// Where the instructions start: after the builtin name table. `None` if the
+/// table is truncated.
+fn code_start(binary: &[u8]) -> Option<usize> {
+    let u16_at = |at: usize| Some(u16::from_le_bytes(binary.get(at..at + 2)?.try_into().ok()?));
+    let mut pc = 2;
+    for _ in 0..u16_at(0)? {
+        pc += 2 + usize::from(u16_at(pc)?);
+    }
+    (pc <= binary.len()).then_some(pc)
 }
 
 // ---------------------------------------------------------------------------
@@ -1432,7 +1499,7 @@ fn f64_unary(op: &str) -> Option<u8> {
 /// | `u8` … `u64`, `i8` … `i64` | the integer | an integer is all it can be |
 /// | `bool` | 0 / 1 (`PARAM_BOOL`) | a boolean is all it can be |
 /// | `f64` | the float's bits (`PARAM_F64`) | a float is all it can be |
-/// | `ref<…>` | the word (`PARAM_I64`) | on the tagged-word pipelines (McCarthy on the JIT) a reference *is* an `i64` word that carries its own tag; a structural `HeapRef` or `Null` is not an `Int`, so `PARAM_I64` fails the call closed rather than guess |
+/// | `ref<…>` | the word (`PARAM_I64`) | on the tagged-word pipelines (McCarthy on the JIT) a reference *is* an `i64` word that carries its own tag; a structural `HeapRef` or `Null` is not an `Int`, so that call is interpreted rather than guessed at |
 /// | `any`, `str`, `symbol`, `closure`, `f32`, … | — | the value's kind would be lost (`#f` would become 0, nil and a symbol have no integer at all), so the function is refused |
 ///
 /// Before #18470 every non-`f64` parameter was seeded as an integer, which
@@ -1499,7 +1566,8 @@ fn kind_mismatch(source: String, kind: u8, value: &Value) -> VMError {
 /// | `const_*` | the literal's | `const` copies the operand, ignoring the hint |
 /// | `mov` | the source's | `mov` copies the value |
 /// | `call_builtin`, typed `bool` | bool | checked at run time (`CALL_BUILTIN_BOOL`) |
-/// | `call_builtin`, typed `any` | unknown | no static type says what the builtin returns |
+/// | `call_builtin`, typed `any` | int if declared | [`GenericCirJit::register_int_builtin`]; checked at run time (`CALL_BUILTIN_INT`) |
+/// | `call_builtin`, typed `any` | unknown | otherwise: nothing says what the builtin returns |
 /// | `global_load` | unknown | a global holds whatever was stored, whatever the load's hint says: a `Bool` from a comparison, `Int(0)` if never written |
 /// | `bool` parameter | bool | `PARAM_BOOL` |
 /// | everything else (`and_bool`, `add_bool`, …) | int | `mask_result` yields `Value::Int` even under a `bool` hint |
@@ -1527,8 +1595,17 @@ fn operand_kind(op: &CIROperand, kinds: &HashMap<&str, u8>) -> u8 {
     }
 }
 
+/// Does this `call_builtin` name a builtin registered as returning an integer?
+fn declared_int(i: &CIRInstr, builtins: &HashMap<String, bool>) -> bool {
+    i.srcs.first().and_then(CIROperand::as_var).and_then(|n| builtins.get(n)) == Some(&true)
+}
+
 /// The [`KIND_INT`] / [`KIND_BOOL`] set of every register that is written.
-fn register_kinds<'a>(ir: &'a [CIRInstr], params: &'a [(String, String)]) -> HashMap<&'a str, u8> {
+fn register_kinds<'a>(
+    ir: &'a [CIRInstr],
+    params: &'a [(String, String)],
+    builtins: &HashMap<String, bool>,
+) -> HashMap<&'a str, u8> {
     let mut kinds: HashMap<&str, u8> = HashMap::new();
     for (name, ty) in params {
         kinds.insert(name, if ty == "bool" { KIND_BOOL } else { KIND_INT });
@@ -1550,9 +1627,9 @@ fn register_kinds<'a>(ir: &'a [CIRInstr], params: &'a [(String, String)]) -> Has
                     None => 0,
                 },
                 "call_builtin" if i.ty == "bool" => KIND_BOOL,
-                // No static type: the builtin may hand back a `Bool` or an
-                // `Int`, and the register cannot say which.
-                "call_builtin" if i.ty == "any" => KIND_MIXED,
+                // No static type and no declaration: the builtin may hand back
+                // a `Bool` or an `Int`, and the register cannot say which.
+                "call_builtin" if i.ty == "any" && !declared_int(i, builtins) => KIND_MIXED,
                 "global_load" => KIND_MIXED,
                 _ => KIND_INT,
             };
@@ -1568,7 +1645,7 @@ fn register_kinds<'a>(ir: &'a [CIRInstr], params: &'a [(String, String)]) -> Has
 
 fn compile_to_bytecode(
     ir: &[CIRInstr],
-    builtin_snapshot: &[(String, BuiltinFn)],
+    builtin_snapshot: &HashMap<String, bool>,
     has_linear_memory: bool,
     params: &[(String, String)],
 ) -> Option<Vec<u8>> {
@@ -1604,7 +1681,7 @@ fn compile_to_bytecode(
 
     // What each register holds (#18470 review), so that whatever observes a
     // value's kind sees the one the interpreter would ([`register_kinds`]).
-    let kinds = register_kinds(ir, params);
+    let kinds = register_kinds(ir, params, builtin_snapshot);
 
     // Track which builtin names this function actually uses; we'll emit
     // only those in the bytecode prefix.  Maps name → local index.
@@ -2096,10 +2173,7 @@ fn compile_to_bytecode(
             // Look up the builtin in the snapshot to ensure it's
             // registered.  If not, refuse to compile so the interpreter
             // path can handle it.
-            let registered = builtin_snapshot.iter().any(|(n, _)| n == &name);
-            if !registered {
-                return None;
-            }
+            let &returns_int = builtin_snapshot.get(&name)?;
             // Assign a local index for this name.
             let idx = if let Some(&i) = used_builtins.get(&name) {
                 i
@@ -2128,9 +2202,17 @@ fn compile_to_bytecode(
                 return None;
             }
             let bool_result = instr.ty == "bool" && instr.dest.is_some();
-            if bool_result || arg_kinds.contains(&ARG_BOOL) {
+            // A declared-integer builtin typed `bool` contradicts itself; the
+            // interpreter runs it rather than compiled code failing mid-run.
+            if bool_result && returns_int {
+                return None;
+            }
+            let int_result = returns_int && instr.ty == "any" && instr.dest.is_some();
+            if bool_result || int_result || arg_kinds.contains(&ARG_BOOL) {
                 code.push(if bool_result {
                     opcode::CALL_BUILTIN_BOOL
+                } else if int_result {
+                    opcode::CALL_BUILTIN_INT
                 } else {
                     opcode::CALL_BUILTIN_KINDS
                 });
@@ -2836,7 +2918,6 @@ mod tests {
         let bin = j.compile_function(&ctx, &cir).unwrap();
         assert!(bin.contains(&opcode::CALL_BUILTIN_KINDS));
         assert_eq!(j.run(&bin, &[Value::Bool(false)]), Value::Bool(false), "(equal? #f 0) is #f");
-        assert_eq!(j.run(&bin, &[Value::Int(0)]), Value::Bool(false), "a bool parameter is passed as a Bool");
         assert!(j.take_error().is_none());
         assert_eq!(
             seen.lock().unwrap()[..3],
@@ -2875,7 +2956,8 @@ mod tests {
     }
 
     /// `GLOBAL_LOAD` accepts exactly what its kind says, and the refusal is
-    /// typed. There is no boolean-only load, so that kind byte is malformed.
+    /// typed. Every load takes either word, so any other kind byte is
+    /// malformed.
     #[test]
     fn a_global_load_accepts_only_what_its_kind_says() {
         let j = GenericCirJit::new();
@@ -2889,13 +2971,11 @@ mod tests {
                 j.run_with_context(&bin, &[], ctx)
             })
         };
-        assert_eq!(load(ARG_INT, None).unwrap(), Value::Int(0));
         assert_eq!(load(ARG_EITHER, None).unwrap(), Value::Int(0));
         assert_eq!(load(ARG_EITHER, Some(Value::Int(5))).unwrap(), Value::Int(5));
         assert_eq!(load(ARG_EITHER, Some(Value::Bool(true))).unwrap(), Value::Int(1));
         for (kind, bad, register) in [
-            (ARG_INT, Value::Bool(true), "integer"),
-            (ARG_INT, Value::Float(1.0), "integer"),
+            (ARG_EITHER, Value::Float(1.0), "integer or boolean"),
             (ARG_EITHER, Value::Null, "integer or boolean"),
         ] {
             let err = load(kind, Some(bad)).unwrap_err();
@@ -2904,8 +2984,10 @@ mod tests {
                 "{err:?}"
             );
         }
-        let err = load(ARG_BOOL, Some(Value::Bool(true))).unwrap_err();
-        assert!(err.to_string().contains("GLOBAL_LOAD kind 1"), "{err}");
+        for kind in [ARG_INT, ARG_BOOL] {
+            let err = load(kind, Some(Value::Int(1))).unwrap_err();
+            assert!(err.to_string().contains(&format!("GLOBAL_LOAD kind {kind}")), "{err}");
+        }
     }
 
     /// An integer hint on a load says nothing about the global's kind: Oct
@@ -2963,8 +3045,30 @@ mod tests {
         assert!(j.compile(&[call("i64"), ret]).is_some());
     }
 
+    /// Only a declaration made at registration gives an untyped builtin result
+    /// a kind, so it may then be returned. Re-registering the name as
+    /// something else after compiling is caught, not read as an integer.
+    #[test]
+    fn a_declared_integer_builtin_result_may_be_observed() {
+        let j = GenericCirJit::new();
+        j.register_int_builtin("five", |_| 5);
+        let call = |ty: &str| CIRInstr::new("call_builtin", Some("r"), vec![var("five")], ty);
+        let ret = CIRInstr::new("ret_i64", None::<&str>, vec![var("r")], "i64");
+        let bin = j.compile(&[call("any"), ret.clone()]).expect("declared, so it compiles");
+        assert!(bin.contains(&opcode::CALL_BUILTIN_INT));
+        assert_eq!(j.run(&bin, &[]), Value::Int(5));
+        assert!(j.compile(&[call("bool")]).is_none(), "a bool hint contradicts the declaration");
+
+        j.register_builtin("five", |_: &[Value]| Value::Bool(true));
+        assert!(j.compile(&[call("any"), ret]).is_none(), "the declaration went with it");
+        let mut vm = VMCore::new();
+        let err = vm.run_compiled(|ctx| j.run_with_context(&bin, &[], ctx)).unwrap_err();
+        assert!(matches!(&err, VMError::CompiledKindMismatch { register: "integer", .. }), "{err:?}");
+    }
+
     /// #18470: a `bool` parameter is seeded by `PARAM_BOOL` — a `Bool` as
-    /// 0 / 1, an `Int` as itself — and anything else fails closed.
+    /// 0 / 1 — and anything else, an `Int` included, is not accepted (and
+    /// fails closed if run anyway).
     #[test]
     fn bool_parameter_has_its_own_checked_prologue() {
         let j = GenericCirJit::new();
@@ -2975,9 +3079,11 @@ mod tests {
         assert_eq!(bin.iter().filter(|&&b| b == opcode::PARAM_BOOL).count(), 1);
         assert_eq!(j.run(&bin, &[Value::Bool(false)]), Value::Bool(false));
         assert_eq!(j.run(&bin, &[Value::Bool(true)]), Value::Bool(true));
-        assert_eq!(j.run(&bin, &[Value::Int(1)]), Value::Bool(true));
         assert!(j.take_error().is_none());
-        for bad in [Value::Null, Value::Symbol(0), Value::str("x")] {
+        assert!(j.accepts_args(&bin, &[Value::Bool(true)]));
+        assert!(!j.accepts_args(&bin, &[]), "a missing argument is the interpreter's");
+        for bad in [Value::Int(1), Value::Null, Value::Symbol(0), Value::str("x")] {
+            assert!(!j.accepts_args(&bin, std::slice::from_ref(&bad)), "{bad:?}");
             assert_eq!(j.run(&bin, std::slice::from_ref(&bad)), Value::Null, "{bad:?}");
             let err = j.take_error().unwrap_or_else(|| panic!("{bad:?} must fail closed"));
             assert!(format!("{err:?}").contains("bool parameter 0"), "{err:?}");
@@ -2990,7 +3096,7 @@ mod tests {
     /// carry — `any`, a string — is refused, so it stays on the interpreter
     /// tier instead of losing the value's kind at the boundary. A `ref<…>` is
     /// a word (the tagged-word pipelines' values) and still compiles; a
-    /// structural reference that is not an `Int` fails its prologue closed.
+    /// structural reference that is not an `Int` is not accepted.
     #[test]
     fn a_signature_a_register_cannot_carry_is_refused() {
         let j = GenericCirJit::new();

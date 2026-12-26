@@ -270,7 +270,12 @@ impl JITCore {
         fn_name: &str,
         args: &[Value],
     ) -> Result<Option<Value>, VMError> {
-        if let Some(entry) = self.cache.get(fn_name) {
+        // Arguments the compiled code cannot carry go to the interpreter.
+        let compiled = self
+            .cache
+            .get(fn_name)
+            .filter(|entry| self.backend.accepts_args(&entry.binary, args));
+        if let Some(entry) = compiled {
             let binary = entry.binary.clone();
             let fn_name_owned = entry.fn_name.clone();
             // SECURITY (TOCTOU fix): Snapshot the Arc<AtomicU64> counters
@@ -503,6 +508,11 @@ impl JITCore {
         // bug the LANG83 PR1b security review found.)
         let backend = Arc::clone(&self.backend);
         vm.register_compiled_handler(&fn_.name, move |ctx, args| {
+            // Arguments the code cannot carry are not an error: the VM
+            // interprets this one call (nothing has run yet).
+            if !backend.accepts_args(&binary, args) {
+                return Err(VMError::CompiledHandlerDeclined);
+            }
             let result = backend.run_with_context(&binary, args, ctx);
             exec_arc.fetch_add(1, Ordering::Relaxed);
             result
@@ -932,6 +942,70 @@ mod host_byte_tests {
             matches!(&err, VMError::CompiledKindMismatch { register: "integer or boolean", value, .. } if value == "f64"),
             "{err:?}"
         );
+    }
+
+    /// A parameter's type hint does not say what a caller passes: Oct types a
+    /// `bool` parameter `i64`. The compiled code cannot carry the `Bool`, so
+    /// that call is interpreted instead of aborting, and everything that can
+    /// tell `#t` from `1` (a returned value, a global, equality) agrees with
+    /// vm-core. An `Int` argument still runs compiled. A `bool` parameter
+    /// handed an `Int` flag is the mirror case.
+    #[test]
+    fn an_argument_the_compiled_code_cannot_carry_is_interpreted_not_aborted() {
+        use vm_core::value::Value;
+        let ins = |op: &str, dest: Option<&str>, srcs: Vec<Operand>, ty: &str| {
+            IIRInstr::new(op, dest.map(String::from), srcs, ty)
+        };
+        for (hint, arg, compiled_runs) in [
+            ("i64", Operand::Bool(true), 0),
+            ("i64", Operand::Int(1), 1),
+            ("bool", Operand::Int(1), 0),
+            ("bool", Operand::Bool(true), 1),
+        ] {
+            // id(b) = { g = b; return b }: both uses observe b's kind.
+            let id = IIRFunction::new(
+                "id",
+                vec![("b".into(), hint.into())],
+                hint,
+                vec![
+                    ins("global_store", None, vec![Operand::Str("g".into()), var("b")], "void"),
+                    ins("ret", None, vec![var("b")], hint),
+                ],
+            );
+            // main = { a = arg; r = id(a); return r }, called directly by name
+            // (interpreter `call`) and as the entry (`JITCore::execute`).
+            let main = IIRFunction::new(
+                "main",
+                vec![],
+                "any",
+                vec![
+                    ins("const", Some("a"), vec![arg.clone()], "any"),
+                    ins("call", Some("r"), vec![var("id"), var("a")], "any"),
+                    ins("ret", None, vec![var("r")], "any"),
+                ],
+            );
+            let mut module = IIRModule::new("kinds", "test");
+            module.add_or_replace(main);
+            module.add_or_replace(id);
+            let value = match &arg {
+                Operand::Bool(b) => Value::Bool(*b),
+                _ => Value::Int(1),
+            };
+            let interpreted = VMCore::new().execute(&mut module.clone(), "main", &[]).unwrap();
+            assert_eq!(interpreted, Some(value.clone()));
+
+            let mut vm = VMCore::new();
+            let mut jit = JITCore::new(&mut vm, Box::new(GenericCirJit::new()));
+            assert!(matches!(jit.compile(&mut vm, &module, "id"), Ok(true)), "{hint}");
+            let runs = |jit: &JITCore| jit.cache_stats()["id"]["exec_count"].clone();
+            let got = jit.execute(&mut vm, &mut module, "main", &[]).expect("never aborts");
+            assert_eq!(got, interpreted, "{hint} {arg:?}");
+            assert_eq!(runs(&jit), compiled_runs.to_string(), "{hint} {arg:?}");
+            // The entry itself compiled: the same rule.
+            let direct = jit.execute(&mut vm, &mut module, "id", std::slice::from_ref(&value));
+            assert_eq!(direct.expect("never aborts"), Some(value), "{hint} {arg:?}");
+            assert_eq!(runs(&jit), (2 * compiled_runs).to_string(), "{hint} {arg:?}");
+        }
     }
 
     /// An interpreted caller and a compiled callee share one input stream and

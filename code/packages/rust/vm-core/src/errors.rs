@@ -134,6 +134,21 @@ pub enum VMError {
         /// The IIR type name of the value that was refused.
         value: String,
     },
+    /// A compiled handler's answer to a call whose arguments it was not
+    /// compiled for: **not a failure**. The handler returns it *before it
+    /// runs anything*, and [`handle_call`](crate::dispatch) then interprets
+    /// that one call instead.
+    ///
+    /// ```text
+    ///   call f a b ──▶ handler: can my registers carry a and b?
+    ///                    yes ──▶ run compiled code ──▶ result (or a real error)
+    ///                    no  ──▶ Err(CompiledHandlerDeclined) ──▶ interpret f(a, b)
+    /// ```
+    ///
+    /// Returning it after any effect (output, a global write) would run that
+    /// effect twice, so only an entry check may raise it. A program never
+    /// sees it.
+    CompiledHandlerDeclined,
     /// A custom error raised by language-specific opcode handlers.
     Custom(String),
 }
@@ -187,6 +202,9 @@ impl fmt::Display for VMError {
                 "compiled code: {source} gave a {value} value, \
                  which a {register} register cannot carry"
             ),
+            VMError::CompiledHandlerDeclined => {
+                write!(f, "compiled code declined the call's arguments")
+            }
             VMError::Custom(msg) => write!(f, "{msg}"),
         }
     }
