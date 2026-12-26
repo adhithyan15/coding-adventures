@@ -295,14 +295,17 @@ const fn is_invisible(c: u32) -> bool {
 /// particular scripts would refuse honest names, so a name is not proof that
 /// nothing is hidden in it.
 pub(crate) const fn check_name(text: &str) -> Result<(), TextError> {
+    check_bounded(text, NAME_MAX_BYTES)
+}
+
+/// [`check_name`] with another length cap. The character rules do not change.
+const fn check_bounded(text: &str, max: usize) -> Result<(), TextError> {
     let bytes = text.as_bytes();
     if bytes.is_empty() {
         return Err(TextError::Empty);
     }
-    if bytes.len() > NAME_MAX_BYTES {
-        return Err(TextError::TooLong {
-            limit: NAME_MAX_BYTES,
-        });
+    if bytes.len() > max {
+        return Err(TextError::TooLong { limit: max });
     }
     let mut at = 0;
     let mut visible = false;
@@ -381,6 +384,28 @@ pub(crate) const fn check_name(text: &str) -> Result<(), TextError> {
 /// ```
 pub fn check_accessible_name(text: &str) -> Result<(), TextError> {
     check_name(text)
+}
+
+/// The character rules of a name, with the caller's own length cap. For text
+/// that is *built from* a name, such as a line of a reader transcript (the
+/// name, then its role and states), which may be longer than any name.
+///
+/// ```
+/// use mosaic_semantics::{check_spoken_line, NAME_MAX_BYTES};
+/// let line = format!("{}, button", "a".repeat(NAME_MAX_BYTES));
+/// assert!(check_spoken_line(&line, NAME_MAX_BYTES + 8).is_ok());
+/// assert!(check_spoken_line(&line, NAME_MAX_BYTES).is_err());
+/// ```
+pub fn check_spoken_line(text: &str, max_bytes: usize) -> Result<(), TextError> {
+    check_bounded(text, max_bytes)
+}
+
+/// Whether `c` changes the character written before it: a combining mark, a
+/// variation selector or a joiner. Code that removes characters from a string
+/// must not let one of these move onto a new neighbour.
+pub fn attaches_to_previous(c: char) -> bool {
+    let c = c as u32;
+    is_mark(c) || is_selector(c) || is_joiner(c)
 }
 
 /// A [`Name`] from a literal, checked while compiling: an empty or invisible
@@ -507,6 +532,10 @@ pub struct NameSlot(&'static str);
 
 impl NameSlot {
     /// Declare the slot called `slot`.
+    ///
+    /// This is public and takes any `&'static str`. Declaring with a literal
+    /// only is a convention that `mosaic_kit::name_slot!` follows for
+    /// generated code, not something this function enforces.
     pub const fn declare(slot: &'static str) -> NameSlot {
         NameSlot(slot)
     }

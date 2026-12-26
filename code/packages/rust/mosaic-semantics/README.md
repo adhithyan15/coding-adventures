@@ -173,3 +173,10 @@ mappings, and the publish gate (brick 28). The roster holds `HostButton` only.
 cargo test -p mosaic-semantics --locked
 cargo clippy -p mosaic-semantics --locked --all-targets -- -D warnings
 ```
+
+## For other crates
+
+`check_accessible_name` applies the name rule, `check_spoken_line` applies its
+characters under another length cap, and `attaches_to_previous` says whether a
+character changes the one before it. `NameSlot::declare` is public; declaring
+slots with literals is a convention.
