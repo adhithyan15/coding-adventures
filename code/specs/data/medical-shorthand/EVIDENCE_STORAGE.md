@@ -1,10 +1,9 @@
 # Historical runtime storage
 
-A stored evidence set keeps its **complete captured runtime** in
-`runtime-snapshot.zip`, indexed by `RUNTIME_STORAGE.json`. The tool supports four
-sets: `source-million-v1`, `full-million-curriculum-v1` and `layout-repair-v2`,
-which are stored here, and `showcase-v2`, which arrives in a follow-up change.
-All original file bytes, logical paths and original
+The four saved evidence sets (`source-million-v1`, `full-million-curriculum-v1`,
+`layout-repair-v2` and `showcase-v2`) each keep their **complete captured
+runtime** in `runtime-snapshot.zip`, indexed by `RUNTIME_STORAGE.json`. All
+original file bytes, logical paths and original
 inventories are unchanged. The original standalone training, replay and showcase download ZIPs are also unchanged. Current active
 capability package labels were corrected separately; the archived old labels
 remain historical invalid metadata, not retroactively schema-valid applications.
@@ -16,8 +15,7 @@ using only stdlib:
 python3 -S evidence_storage.py --evidence evidence --epoch source-million-v1
 ```
 
-Without `--epoch`, the tool verifies all four sets in turn and fails at the first
-one that is not present:
+Without `--epoch`, the tool verifies all four sets in turn, as CI does:
 
 ```sh
 python3 -S evidence_storage.py --evidence evidence
