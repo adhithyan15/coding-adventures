@@ -87,7 +87,15 @@ npm run check:doc-shards -- path/to/CHANGELOG.md
 npm run unshard:docs -- path/to/CHANGELOG.md  # render the local, ignored view
 npm run shard:docs -- path/to/CHANGELOG.md    # split a document into X.d/
 npm run backlog:id -- "A new subject"         # the next curriculum backlog id
+node dist/cli.js --list append-only-globs     # what CI forbids deleting
+node dist/cli.js --list render-targets        # what CI forbids tracking
 ```
+
+`--check` cannot see a deleted shard or a re-tracked rendered view, because
+both leave a tree that still rebuilds. CI's "Guard sharded documents against
+deletion and re-tracking" step (in `ci.yml`'s contracts job) catches them with
+git, using the two `--list` outputs, so a new plan is guarded as soon as it is
+registered.
 
 A new changelog entry is a new file. Name it with the rank above the current
 highest, the slug and the digest of its first line; the CLI's `--check` refuses
@@ -123,9 +131,12 @@ throwaway repository root with a negative control for each check.
 ## Limitations
 
 - The plan table is compiled in. Registering a document means editing
-  `src/plans.ts`, and the repository's guards (the books workflow's
-  `doc_shard_globs` and `tracked_doc_monoliths`, and `.gitignore`) must list it
-  too; `tests/doc-shard.test.ts` checks that they agree.
+  `src/plans.ts` and adding its rendered view to `.gitignore`;
+  `tests/doc-shard.test.ts` checks that they agree. The CI guards follow the
+  table on their own.
+- The CI guards trust the pull request's own copy of the table: a change that
+  removes a plan and deletes its shards passes them. That is a reviewable edit
+  to `src/plans.ts`, as it was a reviewable edit to the workflow before.
 - The repository root is found from the CLI's own location, so the CLI checks
   the checkout it is installed in, not the current directory.
 - A document whose parent directory does not exist stops the run with `ENOENT`

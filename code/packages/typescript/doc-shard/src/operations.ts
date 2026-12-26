@@ -33,7 +33,7 @@ import {
   readDocumentFile,
 } from "./doc-shard.js";
 import { type DocShardFiles, scopeDocShardFiles } from "./files.js";
-import { DOC_SHARD_PLANS } from "./plans.js";
+import { appendOnlyShardGlobs, DOC_SHARD_PLANS, renderTargets } from "./plans.js";
 import { assertRelativeManifestPath, reportableFilename } from "./report.js";
 
 /** Somewhere to write a line of output: `process.stdout`, or a test's buffer. */
@@ -311,8 +311,26 @@ export function nextBacklogId(files: DocShardFiles, root: string, subject: strin
 export function runDocShardCli(host: DocShardCliHost): number {
   const { args, root, stdout, stderr } = host;
   const usage =
-    "usage: doc-shard-cli (--shard <path> | --unshard <path> | --check [<path>] | --backlog-id <subject>)\n";
+    "usage: doc-shard-cli (--shard <path> | --unshard <path> | --check [<path>] | --backlog-id <subject>" +
+    " | --list append-only-globs|render-targets)\n";
   const mode = args[0];
+  if (mode === "--list") {
+    // Read-only, touches no file: prints what CI must guard, one per line.
+    const list =
+      args.length !== 2
+        ? undefined
+        : args[1] === "append-only-globs"
+          ? appendOnlyShardGlobs()
+          : args[1] === "render-targets"
+            ? renderTargets()
+            : undefined;
+    if (list === undefined) {
+      stderr.write(usage);
+      return 2;
+    }
+    stdout.write(`${list.join("\n")}\n`);
+    return 0;
+  }
   if (mode !== "--shard" && mode !== "--unshard" && mode !== "--check" && mode !== "--backlog-id") {
     stderr.write(usage);
     return 2;

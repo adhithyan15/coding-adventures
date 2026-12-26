@@ -252,6 +252,21 @@ What it showed beyond equality, all of it true of the old code too:
   excerpt and stack, not a one-line message. The exit code (1) is right. 1b
   should make the CLI print the message alone.
 
+**Done at 1a-ii.** Rather than moving the two hand-kept lists, the guard step
+in `ci.yml`'s contracts job (no `if:`) reads them from
+`doc-shard-cli --list append-only-globs` and `--list render-targets`, which
+derive them from `DOC_SHARD_PLANS`. Before the books workflow's copies were
+deleted, the derived lists were compared with them: identical, 147 globs and
+171 paths. Exercised with git plumbing, without touching the working tree:
+a clean pull request passes; one deleting an append-only shard fails and names
+it; one deleting a mutable planning owner passes, as it should; a tracked root
+`CHANGELOG.md` fails; and an empty list fails instead of passing vacuously.
+Moving the guard also showed that three registered documents had no
+`.gitignore` line (`storage-leveldb-read-write`, `storage-lsm-run-store`,
+`dom-core`). They have one now, and every plan is pinned with
+`git check-ignore`. CLAUDE.md rule 12 names the package. One lesson records
+why the lists are generated.
+
 ### 1b. Validate exhaustively, then publish through the release gate
 
 Candidates, in dependency order: `test-bootstrap` (development dependency

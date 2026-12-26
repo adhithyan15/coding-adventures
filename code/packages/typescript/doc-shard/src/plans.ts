@@ -8,10 +8,10 @@
 // an escape.
 //
 // It moved here from `human-language-data` with the rest of the sharder
-// (REPO01 1a). The eight curriculum plans move to the human-languages
+// (REPO01 1a). The 51 curriculum plans move to the human-languages
 // repository at cutover and are removed here then (REPO01 Phase 4).
 
-import type { DocShardPlan } from "./doc-shard.js";
+import { type DocShardPlan, docShardDirectoryFor } from "./doc-shard.js";
 
 /**
  * The Markdown documents HL22 has migrated. Grows one entry per follow-on PR.
@@ -618,3 +618,36 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     }),
   ),
 ];
+
+// ---------------------------------------------------------------------------
+// What CI guards, derived from the table (REPO01 1a-ii)
+// ---------------------------------------------------------------------------
+//
+// `--check` cannot see two failures, because both leave a tree that still
+// rebuilds: a DELETED shard of an append-only history (the remaining shards
+// join fine), and a rendered aggregate that has been committed again (it may
+// be perfectly in sync). CI catches them with git, not with this package:
+//
+//   git diff --no-renames --diff-filter=D <base>...<head> -- <append-only globs>
+//   git ls-files -- <render targets>
+//
+// Both lists used to be typed out by hand in the books workflow, and both
+// drifted: Hindi had a plan and 72 committed shards and appeared in neither,
+// so a pull request deleting its whole history would have passed. They are
+// computed here instead, so a new plan is guarded the moment it exists.
+//
+// Every value is a literal repository path or a literal path plus `/*.md`.
+// None starts with `:`, so git never reads one as pathspec magic; a test pins
+// the character set.
+
+/** One git pathspec glob per append-only document's shard directory. */
+export function appendOnlyShardGlobs(plans: readonly DocShardPlan[] = DOC_SHARD_PLANS): string[] {
+  return plans
+    .filter((plan) => plan.appendOnly !== false)
+    .map((plan) => `${docShardDirectoryFor(plan.path)}/*.md`);
+}
+
+/** Every rendered aggregate path, none of which may ever be tracked. */
+export function renderTargets(plans: readonly DocShardPlan[] = DOC_SHARD_PLANS): string[] {
+  return plans.map((plan) => plan.path);
+}
