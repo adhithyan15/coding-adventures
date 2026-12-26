@@ -1,4 +1,4 @@
-//! A fault-injecting printer for [`StatusPort`](crate::StatusPort).
+//! A fault-injecting printer for [`StatusPort`].
 //!
 //! It answers each request from a script and records what it was asked to
 //! write, so a test can inject a fault, see the answer handled, and see the
