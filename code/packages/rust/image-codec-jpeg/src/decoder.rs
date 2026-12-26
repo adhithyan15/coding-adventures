@@ -26,9 +26,10 @@ use dsp_dct::{idct_2d, DctNorm, DctType};
 
 use crate::color::ycbcr_to_rgb;
 use crate::entropy::{
-    build_decode_table, decode_ac, decode_dc, BitReader,
+    build_decode_table, decode_ac, decode_dc, is_prefix_code, BitReader,
     CHROMA_AC_BITS, CHROMA_AC_HUFFVAL, CHROMA_DC_BITS, CHROMA_DC_HUFFVAL,
     LUMA_AC_BITS, LUMA_AC_HUFFVAL, LUMA_DC_BITS, LUMA_DC_HUFFVAL,
+    MAX_AC_CATEGORY, MAX_DC_CATEGORY,
 };
 use crate::limits::{DecodeLimits, FrameLayout};
 use crate::quantize::{dequantize, IZIGZAG};
@@ -229,6 +230,10 @@ fn parse_sof0(seg: &[u8], limits: &DecodeLimits, state: &mut DecoderState) -> Re
         let comp_id  = seg[base];
         let sampling = seg[base + 1];
         let qt_id    = seg[base + 2];
+        // There are four table slots; the id is later used to pick one.
+        if qt_id > 3 {
+            return Err(format!("SOF0: invalid quantization table ID {qt_id}"));
+        }
         state.components.push((comp_id, sampling, qt_id));
     }
     Ok(())
@@ -287,12 +292,32 @@ fn parse_dht(seg: &[u8], state: &mut DecoderState) -> Result<(), String> {
         }
         let huffval = &seg[i..i + total_symbols];
         i += total_symbols;
+        validate_huffman_table(table_class, &bits, huffval)?;
         let decode_table = build_decode_table(&bits, huffval);
         if table_class == 0 {
             state.dc_tables[table_id] = Some(decode_table);
         } else {
             state.ac_tables[table_id] = Some(decode_table);
         }
+    }
+    Ok(())
+}
+
+/// Refuse a table that is not a prefix code, or that names a category no
+/// 8-bit baseline stream can contain.
+///
+/// A DC symbol is a category. An AC symbol is `run << 4 | category`.
+fn validate_huffman_table(class: usize, bits: &[u8; 16], huffval: &[u8]) -> Result<(), String> {
+    if !is_prefix_code(bits) {
+        return Err("DHT: over-subscribed Huffman code lengths".to_string());
+    }
+    let (kind, mask, max) = if class == 0 {
+        ("DC", 0xFF, MAX_DC_CATEGORY)
+    } else {
+        ("AC", 0x0F, MAX_AC_CATEGORY)
+    };
+    if let Some(category) = huffval.iter().map(|&s| s & mask).find(|&c| c > max) {
+        return Err(format!("DHT: {kind} category {category} out of range"));
     }
     Ok(())
 }
@@ -374,8 +399,10 @@ fn decode_scan(
     // Resolve quantization tables for each component.
     let mut comp_qtables: Vec<&[u16; 64]> = Vec::new();
     for &(_, _, qt_id) in &state.components {
-        let t = state.qtables[qt_id as usize]
-            .as_ref()
+        let t = state
+            .qtables
+            .get(usize::from(qt_id))
+            .and_then(Option::as_ref)
             .ok_or_else(|| format!("JPEG: quantization table {qt_id} not defined"))?;
         comp_qtables.push(t);
     }
@@ -429,7 +456,11 @@ fn decode_scan(
                     Ok(d) => d,
                     Err(_) => break 'outer, // allow short reads near end of stream
                 };
-                let dc = prev_dc[comp_idx] + dc_diff;
+                // The predictor accumulates across the whole scan, so a
+                // file can walk it past 16 bits one legal step at a time.
+                let dc = prev_dc[comp_idx]
+                    .checked_add(dc_diff)
+                    .ok_or_else(|| "JPEG: DC predictor overflow".to_string())?;
                 prev_dc[comp_idx] = dc;
 
                 // ── Decode AC coefficients ───────────────────────────────

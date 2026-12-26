@@ -141,6 +141,40 @@ pub const CHROMA_AC_HUFFVAL: &[u8] = &[
 ];
 
 // ---------------------------------------------------------------------------
+// What a file may put in a Huffman table
+// ---------------------------------------------------------------------------
+//
+// A DHT segment comes from the file, so neither its code lengths nor its
+// symbols can be assumed to describe a sensible table.
+
+/// Largest DC difference category in 8-bit baseline JPEG (T.81 Table F.1).
+pub const MAX_DC_CATEGORY: u8 = 11;
+
+/// Largest AC amplitude size in 8-bit baseline JPEG (T.81 Table F.2).
+pub const MAX_AC_CATEGORY: u8 = 10;
+
+/// Do these code-length counts describe a prefix code?
+///
+/// Picture the binary tree of codes. At the root there is one free slot.
+/// Each step down a level doubles the free slots, and each code of that
+/// length uses one up. Needing more than are free is "over-subscribed": the
+/// canonical assignment would then hand one bit pattern to two symbols.
+///
+/// ```text
+///   counts     free after each level        verdict
+///   [1, 1]     2-1=1,  2-1=1                 ok, one slot unused
+///   [2, 0]     2-2=0,  0                     ok, complete
+///   [2, 1]     2-2=0,  0-1 < 0               over-subscribed
+/// ```
+///
+/// `free` never exceeds 2^16, so a `u32` cannot overflow.
+pub fn is_prefix_code(bits: &[u8; 16]) -> bool {
+    bits.iter()
+        .try_fold(1u32, |free, &count| (free * 2).checked_sub(u32::from(count)))
+        .is_some()
+}
+
+// ---------------------------------------------------------------------------
 // Canonical Huffman code builder
 // ---------------------------------------------------------------------------
 
@@ -435,12 +469,18 @@ pub fn decode_dc(
         let bit = reader.read_bits(1)? as u16;
         code = (code << 1) | bit;
         if let Some(&category) = decode_table.get(&(code, len)) {
+            // The DHT parser refuses such tables; checked again where the
+            // number is used to size a read and a shift.
+            if category > MAX_DC_CATEGORY {
+                return Err(format!("DC decode: category {category} out of range"));
+            }
             if category == 0 {
                 return Ok(0);
             }
             // Read `category` amplitude bits.
             let raw = reader.read_bits(category)? as u16;
-            return Ok(amplitude_to_signed(raw, category));
+            return amplitude_to_signed(raw, category)
+                .ok_or_else(|| "DC decode: bad amplitude".to_string());
         }
     }
     Err("DC decode: no valid Huffman code found".to_string())
@@ -545,6 +585,9 @@ pub fn decode_ac(
         } else {
             let run = (symbol >> 4) as usize;
             let category = symbol & 0x0F;
+            if category > MAX_AC_CATEGORY {
+                return Err(format!("AC decode: category {category} out of range"));
+            }
             // Skip `run` zero coefficients.
             pos += run;
             if pos >= 63 {
@@ -552,7 +595,8 @@ pub fn decode_ac(
             }
             // Read `category` amplitude bits.
             let raw = reader.read_bits(category)? as u16;
-            coeffs[pos] = amplitude_to_signed(raw, category);
+            coeffs[pos] = amplitude_to_signed(raw, category)
+                .ok_or_else(|| "AC decode: bad amplitude".to_string())?;
             pos += 1;
         }
     }
@@ -589,6 +633,11 @@ fn decode_huffman_symbol(
 /// from two's complement): positive values have a leading 1, negative values
 /// have a leading 0.
 ///
+/// The function is total. It answers `None` unless `category <= 15` and `raw`
+/// fits in `category` bits. The sum is done in `i32` because at category 15
+/// the constant `2^15 - 1` is in range for `i16` but `1i16 << 15` is not.
+/// Every accepted result lies in `-32767..=32767`.
+///
 /// # Examples
 ///
 /// ```text
@@ -596,18 +645,22 @@ fn decode_huffman_symbol(
 /// category=2: raw=2 (10b) → +2, raw=1 (01b) → -2, raw=3 → +3, raw=0 → -3
 /// category=3: raw=7 → +7, raw=4 → +4, raw=3 → -4, raw=0 → -7
 /// ```
-fn amplitude_to_signed(raw: u16, category: u8) -> i16 {
-    if category == 0 {
-        return 0;
+fn amplitude_to_signed(raw: u16, category: u8) -> Option<i16> {
+    if category > 15 || u32::from(raw) >> category != 0 {
+        return None;
     }
+    if category == 0 {
+        return Some(0);
+    }
+    let raw = i32::from(raw);
     // If the MSB of the raw value is set, it's a positive number.
-    let msb = raw >> (category - 1);
-    if msb != 0 {
-        raw as i16
+    let value = if raw >> (category - 1) != 0 {
+        raw
     } else {
         // Negative: subtract (2^category - 1).
-        raw as i16 - ((1i16 << category) - 1)
-    }
+        raw - ((1i32 << category) - 1)
+    };
+    i16::try_from(value).ok()
 }
 
 // ---------------------------------------------------------------------------
@@ -617,6 +670,7 @@ fn amplitude_to_signed(raw: u16, category: u8) -> i16 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use coding_adventures_test_bootstrap::prng::SplitMix64;
 
     // ── BitWriter ────────────────────────────────────────────────
 
@@ -722,18 +776,101 @@ mod tests {
     #[test]
     fn amplitude_to_signed_category_1() {
         // category=1: 1 bit. raw=1 → +1, raw=0 → -1
-        assert_eq!(amplitude_to_signed(1, 1), 1);
-        assert_eq!(amplitude_to_signed(0, 1), -1);
+        assert_eq!(amplitude_to_signed(1, 1), Some(1));
+        assert_eq!(amplitude_to_signed(0, 1), Some(-1));
     }
 
     #[test]
     fn amplitude_to_signed_category_2() {
         // raw=3 (11b) → +3, raw=2 (10b) → +2
         // raw=1 (01b) → -2, raw=0 (00b) → -3
-        assert_eq!(amplitude_to_signed(3, 2), 3);
-        assert_eq!(amplitude_to_signed(2, 2), 2);
-        assert_eq!(amplitude_to_signed(1, 2), -2);
-        assert_eq!(amplitude_to_signed(0, 2), -3);
+        assert_eq!(amplitude_to_signed(3, 2), Some(3));
+        assert_eq!(amplitude_to_signed(2, 2), Some(2));
+        assert_eq!(amplitude_to_signed(1, 2), Some(-2));
+        assert_eq!(amplitude_to_signed(0, 2), Some(-3));
+    }
+
+    /// Bounded model check by enumeration: every `(category, raw)` pair the
+    /// types can express, 2^24 of them, against the Rust code itself. This
+    /// runs with overflow checks on in the test profile, so no pair can
+    /// overflow or over-shift.
+    #[test]
+    fn amplitude_to_signed_is_correct_on_its_whole_domain() {
+        for category in 0..=u8::MAX {
+            for raw in 0..=u16::MAX {
+                let got = amplitude_to_signed(raw, category);
+                if category > 15 || u32::from(raw) >= 1u32 << category.min(16) {
+                    assert_eq!(got, None, "category {category} raw {raw}");
+                    continue;
+                }
+                let value = i32::from(got.expect("in domain"));
+                if category == 0 {
+                    assert_eq!(value, 0);
+                    continue;
+                }
+                // The magnitude needs exactly `category` bits, and encoding
+                // the value again gives back the same raw pattern.
+                let magnitude = value.unsigned_abs();
+                assert_eq!(32 - magnitude.leading_zeros(), u32::from(category));
+                let encoded = if value > 0 {
+                    value
+                } else {
+                    value + (1 << category) - 1
+                };
+                assert_eq!(encoded, i32::from(raw), "category {category}");
+            }
+        }
+    }
+
+    /// Accepted counts give codes where none is a prefix of another; refused
+    /// counts are exactly those whose Kraft sum exceeds one.
+    #[test]
+    fn is_prefix_code_agrees_with_the_kraft_sum() {
+        let mut rng = SplitMix64::new(23125);
+        let (mut accepted, mut refused) = (0, 0);
+        for _ in 0..20_000 {
+            let mut bits = [0u8; 16];
+            let used = 1 + rng.bounded(16) as usize;
+            for count in bits.iter_mut().take(used) {
+                *count = rng.bounded(4) as u8;
+            }
+            let kraft: u64 = (0..16).map(|i| u64::from(bits[i]) << (15 - i)).sum();
+            assert_eq!(is_prefix_code(&bits), kraft <= 1 << 16, "{bits:?}");
+            if !is_prefix_code(&bits) {
+                refused += 1;
+                continue;
+            }
+            accepted += 1;
+            let total = bits.iter().map(|&b| usize::from(b)).sum();
+            let symbols: Vec<u8> = (0..total).map(|i: usize| i as u8).collect();
+            let codes = build_huffman_codes(&bits, &symbols);
+            for (i, &(_, a, a_len)) in codes.iter().enumerate() {
+                for &(_, b, b_len) in &codes[i + 1..] {
+                    assert_ne!(u32::from(a), u32::from(b) >> (b_len - a_len), "{bits:?}");
+                }
+            }
+        }
+        assert!(accepted > 1000 && refused > 1000, "{accepted} {refused}");
+    }
+
+    #[test]
+    fn the_standard_tables_are_accepted() {
+        for bits in [LUMA_DC_BITS, LUMA_AC_BITS, CHROMA_DC_BITS, CHROMA_AC_BITS] {
+            assert!(is_prefix_code(&bits));
+        }
+    }
+
+    /// The decode functions refuse an out-of-range category on their own,
+    /// even given a table the DHT parser would never have built.
+    #[test]
+    fn decoders_refuse_out_of_range_categories() {
+        let one_code = |symbol: u8| HashMap::from([((0u16, 1u8), symbol)]);
+        let data = [0u8; 4];
+        let dc = decode_dc(&mut BitReader::new(&data), &one_code(12));
+        assert!(dc.unwrap_err().contains("category 12"));
+        let mut coeffs = [0i16; 63];
+        let ac = decode_ac(&mut BitReader::new(&data), &mut coeffs, &one_code(0x0F));
+        assert!(ac.unwrap_err().contains("category 15"));
     }
 
     #[test]
