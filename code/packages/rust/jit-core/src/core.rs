@@ -489,9 +489,9 @@ fn successors(
     })
 }
 
-/// The most variables [`may_read_undefined`] follows one by one; a function
-/// reading more is far past the backend's registers anyway.
-const MAX_TRACKED_VARIABLES: usize = 1024;
+/// The most work [`may_read_undefined`] does past the straight-line prefix, in
+/// variables times instructions.
+const MAX_READ_CHECK_WORK: usize = 1 << 26;
 
 /// A variable `f` may read before writing it, if any.
 ///
@@ -503,7 +503,8 @@ const MAX_TRACKED_VARIABLES: usize = 1024;
 ///    anywhere, reachable or not;
 /// 2. for each other name read, a walk from the entry that stops at every
 ///    assignment of it: a read the walk still reaches has a path to it on
-///    which the name was never written.
+///    which the name was never written. A name assigned before the first
+///    label, branch or return is written on every path, and is not walked.
 ///
 /// ```text
 ///   0  jmp_if_false c, L          walk for `x`:  0 -> 1 (assigns: stop)
@@ -515,10 +516,24 @@ const MAX_TRACKED_VARIABLES: usize = 1024;
 /// Both ways of every branch are walked whatever its condition, so this can
 /// refuse a function that would never fail; it cannot pass one that would.
 ///
-/// `Err(())` when there are too many names to check.
+/// `Err(())` when there is too much to check.
 fn may_read_undefined(f: &IIRFunction) -> Result<Option<&str>, ()> {
     let params: HashSet<&str> = f.params.iter().map(|(name, _)| name.as_str()).collect();
     let assigned: HashSet<&str> = f.instructions.iter().filter_map(assigns).collect();
+    // Every path runs the straight-line prefix first, in order.
+    let mut written = params.clone();
+    for i in &f.instructions {
+        if matches!(
+            i.op.as_str(),
+            "label" | "jmp" | "jmp_if_true" | "jmp_if_false" | "ret" | "ret_void" | "trap"
+        ) {
+            break;
+        }
+        if let Some(name) = value_reads(i).find(|&name| !written.contains(name)) {
+            return Ok(Some(name));
+        }
+        written.extend(assigns(i));
+    }
     let mut names = Vec::new();
     let mut seen_names = HashSet::new();
     for name in f.instructions.iter().flat_map(value_reads) {
@@ -528,9 +543,11 @@ fn may_read_undefined(f: &IIRFunction) -> Result<Option<&str>, ()> {
         if !assigned.contains(name) {
             return Ok(Some(name));
         }
-        names.push(name);
+        if !written.contains(name) {
+            names.push(name);
+        }
     }
-    if names.len() > MAX_TRACKED_VARIABLES {
+    if names.len().saturating_mul(f.instructions.len()) > MAX_READ_CHECK_WORK {
         return Err(());
     }
     let labels = label_positions(f);
