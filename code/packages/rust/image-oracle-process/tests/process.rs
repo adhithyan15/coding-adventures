@@ -114,6 +114,16 @@ fn exit(status: i32, stdout: &[u8]) -> Result<ProcessOutput, RunError> {
     Ok(ProcessOutput {
         status: Some(status),
         stdout: stdout.to_vec(),
+        stderr: Vec::new(),
+    })
+}
+
+/// A run that exits 0 but says something on standard error.
+fn warned(stdout: &[u8]) -> Result<ProcessOutput, RunError> {
+    Ok(ProcessOutput {
+        status: Some(0),
+        stdout: stdout.to_vec(),
+        stderr: b"Premature end of JPEG file\n".to_vec(),
     })
 }
 
@@ -281,6 +291,7 @@ fn statuses_mean_what_the_table_says() {
     let signal = Ok(ProcessOutput {
         status: None,
         stdout: PPM.to_vec(),
+        stderr: Vec::new(),
     });
     assert_eq!(jpeg(signal), Err(ReferenceError::Unavailable));
 }
@@ -593,4 +604,26 @@ fn every_way_a_control_run_can_fail_is_unavailable() {
             );
         }
     }
+}
+
+#[test]
+fn a_warning_with_a_good_exit_status_is_not_believed() {
+    assert_eq!(jpeg(warned(PPM)), Err(ReferenceError::Warned));
+    // Any of the three GIF programs.
+    let (result, _) = gif_of((1, 1), whole(), warned(PPM), exit(0, OPAQUE));
+    assert_eq!(result, Err(ReferenceError::Warned));
+    let (result, _) = gif_of((1, 1), whole(), exit(0, PPM), warned(OPAQUE));
+    assert_eq!(result, Err(ReferenceError::Warned));
+    assert_eq!(
+        gif(warned(&text((1, 1), (0, 0)))),
+        Err(ReferenceError::Warned)
+    );
+    // A control run that warns does not vouch for the tool either.
+    let mut runner = Fake::new(|_| exit(1, b""));
+    runner.control = Box::new(|_| warned(b"P5 1 1 255 \x80"));
+    let oracle = OracleReference::new(runner, ToolLimits::default());
+    assert_eq!(
+        oracle.reference(&case(Format::Jpeg, 1, 1), b"INPUT"),
+        Err(ReferenceError::Unavailable)
+    );
 }

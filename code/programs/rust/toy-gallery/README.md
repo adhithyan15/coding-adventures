@@ -22,16 +22,28 @@ known list and on any listed row that no longer fails.
 Each row is `case, check, verdict, detail, link`: a failure of today's
 decoders, how bad it is, and the pull request that fixes it. Numbers in the
 detail are ceilings and any other text must match, so a worse or different
-failure in the same place still fails the run. Whoever merges that fix deletes the rows in the same change (the
+failure in the same place still fails the run. When every prefix is tried (the
+default), a number that has dropped below its ceiling also fails the run until
+the row is tightened. Whoever merges that fix deletes the rows in the same change (the
 stale-row rule makes CI insist) and switches `src/codecs.rs` to the decoder's
 damage-reporting entry point.
 
 ## Running decoder programs
 
 Tools must be named by absolute path. They get an empty environment, their own
-process group (killed on timeout) and a bounded output. The gallery directory
-is assumed not to be written by a hostile local process while a command runs;
-see IC19, "What P0 built differently".
+process group (killed on timeout) and bounded output. A tool that exits 0 but
+writes to standard error makes its case `inconclusive`.
+
+Two limits remain:
+
+- **Directory race.** The store checks a name, then the canonical parent
+  directory, then opens. It does not open relative to a directory handle, so
+  another local process that can already write the gallery directory could
+  swap a parent in between. Do not run a command on a directory that someone
+  hostile can write.
+- **`setsid`.** The timeout kills the tool's process group. A child that the
+  tool moves into a new session with `setsid` leaves that group and survives.
+  The run still fails, as `inconclusive`.
 
 ## Contracts
 

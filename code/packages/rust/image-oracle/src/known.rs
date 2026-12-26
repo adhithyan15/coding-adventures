@@ -67,6 +67,18 @@ impl KnownRow {
     pub fn covers(&self, verdict: Verdict, detail: &str) -> bool {
         self.verdict == verdict && within(&self.detail, detail)
     }
+
+    /// Whether a covered failure is now smaller than a number in this row, so
+    /// that the row should be tightened.
+    pub fn loose(&self, detail: &str) -> bool {
+        match (numbers(&self.detail), numbers(detail)) {
+            (Some(limit), Some(found)) => limit
+                .iter()
+                .zip(&found)
+                .any(|((_, max), (_, value))| value < max),
+            _ => false,
+        }
+    }
 }
 
 /// `name=number` words, or `None` if the text is anything else.

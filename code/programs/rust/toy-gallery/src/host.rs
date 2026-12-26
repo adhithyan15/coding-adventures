@@ -9,7 +9,9 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use gallery_corpus::{check_name, ByteStore, StoreError};
-use image_oracle_process::{ProcessOutput, ProcessRequest, ProcessRunner, RunError, Tool};
+use image_oracle_process::{
+    ProcessOutput, ProcessRequest, ProcessRunner, RunError, Tool, MAX_STDERR_BYTES,
+};
 
 use crate::app::{Clock, GalleryStore};
 use crate::cli::{Host, ToolPaths};
@@ -265,7 +267,7 @@ impl ProcessRunner for SystemRunner {
             .env_clear()
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null());
+            .stderr(Stdio::piped());
         // Its own process group, so that whatever it starts can be stopped
         // with it.
         #[cfg(unix)]
@@ -281,16 +283,28 @@ impl ProcessRunner for SystemRunner {
             // status says what happened, so the write result is not needed.
             std::thread::spawn(move || stdin.write_all(&input).is_ok());
         });
+        // Both outputs are read at once, so that neither pipe can fill up
+        // and stall the program while we wait on the other.
         let (send, receive) = mpsc::channel();
         child.stdout.take().into_iter().for_each(|stdout| {
             let (send, max) = (send.clone(), request.max_stdout);
             std::thread::spawn(move || send.send(collect(stdout, max)).is_ok());
         });
         drop(send);
+        let (send_errors, errors) = mpsc::channel();
+        child.stderr.take().into_iter().for_each(|stderr| {
+            let send = send_errors.clone();
+            std::thread::spawn(move || send.send(collect(stderr, MAX_STDERR_BYTES)).is_ok());
+        });
+        drop(send_errors);
         let collected = receive.recv_timeout(deadline);
         let status = wait_for(|| child.try_wait(), || started.elapsed() >= deadline);
-        let outcome = settle(status, collected);
-        let (status, stdout) = match outcome {
+        let warnings = errors.recv_timeout(deadline.saturating_sub(started.elapsed()));
+        let outcome = settle(status, collected).and_then(|(status, stdout)| {
+            let (status, stderr) = settle(Ok(status), warnings)?;
+            Ok((status, stdout, stderr))
+        });
+        let (status, stdout, stderr) = match outcome {
             Ok(done) => done,
             Err(error) => {
                 stop(&mut child);
@@ -303,13 +317,15 @@ impl ProcessRunner for SystemRunner {
         Ok(ProcessOutput {
             status: status.code(),
             stdout,
+            stderr,
         })
     }
 }
 
 /// Kills the program and everything in its process group. Best effort: the run
 /// has already failed. The standard library cannot signal a group, so the
-/// system's `kill` does it.
+/// system's `kill` does it. A child that called `setsid` has left the group and
+/// survives; the run still fails.
 fn stop(child: &mut Child) {
     #[cfg(unix)]
     {

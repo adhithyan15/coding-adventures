@@ -1,5 +1,7 @@
 # Toy Gallery reference fixtures (IC19 P0)
 
+All fixtures are synthetic pictures drawn by this crate and carry no third-party content.
+
 Every input here was written by an **independent encoder**, and every `.ppm`
 (or `.pam`) is what an **independent decoder** read from the file of the same name. None of
 this repository's codecs took part. `manifest.tsv` records the SHA-256 of each

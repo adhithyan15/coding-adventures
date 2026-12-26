@@ -37,7 +37,31 @@
       "category": "proc",
       "action": "exec",
       "target": "*",
-      "justification": "check runs the djpeg, giftext and giftopnm given by absolute path, only when asked; on a timeout /bin/kill stops their process group."
+      "justification": "check runs the djpeg, giftext and giftopnm given by absolute path, only when asked."
+    },
+    {
+      "category": "proc",
+      "action": "exec",
+      "target": "/bin/kill",
+      "justification": "The only fixed program run: it kills the process group of a reference decoder that overran."
+    },
+    {
+      "category": "proc",
+      "action": "signal",
+      "target": "djpeg",
+      "justification": "Kills an overrunning djpeg that this program started, and its process group."
+    },
+    {
+      "category": "proc",
+      "action": "signal",
+      "target": "giftext",
+      "justification": "Kills an overrunning giftext that this program started, and its process group."
+    },
+    {
+      "category": "proc",
+      "action": "signal",
+      "target": "giftopnm",
+      "justification": "Kills an overrunning giftopnm that this program started, and its process group."
     },
     {
       "category": "time",

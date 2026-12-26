@@ -439,7 +439,11 @@ fn known_rows_expect_failures_and_go_stale() {
 
     // A worse failure behind the row is reported: each number is a ceiling.
     for (ceiling, covered) in [
-        ("max=3 sum=13 samples=8", true),
+        ("max=2 sum=12 samples=8", true),
+        ("max=3 sum=12 samples=8", false),
+        ("max=2 sum=13 samples=8", false),
+        // The same numbers under another name are another measurement.
+        ("max=2 sum=12 pixels=8", false),
         ("max=1 sum=12 samples=8", false),
         ("max=2 sum=11 samples=8", false),
         ("max=2 sum=12", false),
@@ -452,6 +456,29 @@ fn known_rows_expect_failures_and_go_stale() {
         assert_eq!(report.passed(), covered, "{ceiling}");
         assert!(report.stale.is_empty());
     }
+    // The same detail under another verdict is another failure.
+    let other = format!("one\tpixels\tfalse-refusal\tmax=2 sum=12 samples=8\t{LINK}\n");
+    let report = run(&wrong, &other);
+    assert!(!report.passed());
+    assert_eq!(report.unexpected().count(), 1);
+    assert!(report.loose.is_empty());
+    // A ceiling above what happens must be brought down to it.
+    let high = format!("one\tpixels\tmismatch\tmax=3 sum=12 samples=8\t{LINK}\n");
+    let report = run(&wrong, &high);
+    assert!(!report.passed());
+    assert_eq!(report.unexpected().count(), 0);
+    assert!(report
+        .render()
+        .contains("one\tpixels\tstale known row: tighten its detail to max=2 sum=12 samples=8\n"));
+    assert!(report.render().contains("stale=1 result=FAIL"));
+    // With a longer step fewer prefixes are tried, so nothing is asked.
+    let coarse = RunLimits {
+        prefix_step: 2,
+        ..RunLimits::default()
+    };
+    let list = KnownList::parse(high.as_bytes()).unwrap();
+    let report = check_corpus(&manifest, &store, &[&wrong], &reference, &list, coarse);
+    assert!(report.passed(), "{}", report.render());
     // A refusal is pinned by its message.
     let refuses =
         Scripted::new(|_, b| Err(Refusal::new(if b == b"IN" { "new bug" } else { "cut" })));
@@ -461,7 +488,7 @@ fn known_rows_expect_failures_and_go_stale() {
     }
     // A known accepted prefix does not excuse more of them.
     let accepts = Scripted::new(|_, b| clean(grey(2, 1, if b == b"IN" { 7 } else { 8 })));
-    for (bad, covered) in [(2, true), (1, false)] {
+    for (bad, covered) in [(3, false), (2, true), (1, false)] {
         let row = format!("one\tprefix\tfalse-accept\tbad={bad} max=1 sum=12\t{LINK}\n");
         assert_eq!(run(&accepts, &row).passed(), covered, "{bad}");
     }

@@ -23,6 +23,7 @@
 mod support;
 
 use gallery_corpus::{ByteStore, StoreError};
+use image_oracle_process::MAX_STDERR_BYTES;
 use image_oracle_process::{ProcessRequest, ProcessRunner, RunError, Tool};
 use support::scratch;
 use toy_gallery::app::{Clock, GalleryStore};
@@ -396,4 +397,33 @@ fn a_file_name_that_is_not_utf8_is_not_one_of_ours() {
     std::fs::write(dir.join(odd), b"").unwrap();
     std::fs::write(dir.join("ours.post"), b"").unwrap();
     assert_eq!(DirStore::new(&dir).list(9).unwrap(), ["ours.post"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn standard_error_is_collected_bounded_and_never_stalls_the_program() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = scratch("stderr");
+    let path = dir.join("warns");
+    // Far more than a pipe holds, then a good exit.
+    let body = "#!/bin/sh\n/usr/bin/head -c 300000 /dev/zero >&2\necho out\n";
+    std::fs::write(&path, body).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let runner = SystemRunner::new(ToolPaths {
+        djpeg: Some(path.to_string_lossy().into_owned()),
+        giftext: None,
+        giftopnm: None,
+    });
+    let mut result = runner.run(&request(Tool::Djpeg, 30_000, 9));
+    // "Text file busy" from a neighbouring test's fork: start it again.
+    for _ in 0..100 {
+        if result != Err(RunError::Spawn) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        result = runner.run(&request(Tool::Djpeg, 30_000, 9));
+    }
+    let output = result.unwrap();
+    assert_eq!(output.stdout, b"out\n");
+    assert_eq!(output.stderr.len(), MAX_STDERR_BYTES + 1);
 }

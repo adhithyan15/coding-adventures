@@ -97,6 +97,9 @@ pub struct Report {
     pub outcomes: Vec<Outcome>,
     /// Known rows that did not happen.
     pub stale: Vec<(String, CheckKind)>,
+    /// Known rows looser than what was observed, with the observed detail.
+    /// Only a run that tries every prefix reports them.
+    pub loose: Vec<(String, CheckKind, String)>,
 }
 
 impl Report {
@@ -109,7 +112,10 @@ impl Report {
 
     /// Whether the run is green.
     pub fn passed(&self) -> bool {
-        !self.outcomes.is_empty() && self.stale.is_empty() && self.unexpected().next().is_none()
+        !self.outcomes.is_empty()
+            && self.stale.is_empty()
+            && self.loose.is_empty()
+            && self.unexpected().next().is_none()
     }
 
     /// A plain-text report: every failure, every stale row, then totals.
@@ -142,10 +148,16 @@ impl Report {
                 check.name()
             ));
         }
+        for (case, check, detail) in &self.loose {
+            text.push_str(&format!(
+                "{case}\t{}\tstale known row: tighten its detail to {detail}\n",
+                check.name()
+            ));
+        }
         text.push_str(&format!(
             "checks={} unexpected={unexpected} known={known} stale={} result={}\n",
             self.outcomes.len(),
-            self.stale.len(),
+            self.stale.len().saturating_add(self.loose.len()),
             if self.passed() { "pass" } else { "FAIL" }
         ));
         text
@@ -245,10 +257,15 @@ pub fn check_corpus(
     let mut happened = BTreeSet::new();
     for case in manifest.cases() {
         for (check, verdict, detail) in run.checks(case, manifest) {
-            let link = known
+            let row = known
                 .expected(&case.id, check)
-                .filter(|row| row.covers(verdict, &detail))
-                .map(|row| row.link.clone());
+                .filter(|row| row.covers(verdict, &detail));
+            // With a longer step fewer prefixes are tried, so smaller numbers
+            // mean nothing.
+            if limits.prefix_step == 1 && row.is_some_and(|row| row.loose(&detail)) {
+                report.loose.push((case.id.clone(), check, detail.clone()));
+            }
+            let link = row.map(|row| row.link.clone());
             // A row with another verdict is not stale: the new failure is
             // reported as unexpected, which is the louder of the two.
             if verdict.is_failure() {

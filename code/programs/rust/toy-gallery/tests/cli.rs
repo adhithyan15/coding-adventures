@@ -389,10 +389,12 @@ fn answer(seed: u64) -> Result<ProcessOutput, RunError> {
         4 => Ok(ProcessOutput {
             status: None,
             stdout: Vec::new(),
+            stderr: Vec::new(),
         }),
         _ => Ok(ProcessOutput {
             status: Some(0),
             stdout: b"short".to_vec(),
+            stderr: Vec::new(),
         }),
     }
 }

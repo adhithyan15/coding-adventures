@@ -180,6 +180,11 @@ program with the same arguments must read a small known-good file that the
 oracle carries. If that control run fails, the answer is "unavailable" and the
 case is `inconclusive`.
 
+A reference that exits 0 but writes anything to standard error is also
+`inconclusive`: its pixels may be a guess. None of the versions in use writes
+anything for any fixture, so there is no list of harmless warnings; adding one
+needs the exact text and a citation.
+
 **Comparison rules** (in `image-oracle`, one table, reviewed):
 
 | Case | Rule |
@@ -408,7 +413,9 @@ is `case, check, verdict, detail, link`. The detail pins how bad the failure
 is: numbers such as `max=2 sum=12 samples=8` or `bad=4 max=255 sum=27` are
 ceilings, any other text (a refusal message) must match exactly, and `-` means
 there is none. A failure with another verdict, a larger number or another
-message is not covered and fails the run. The prefix check tries every prefix
+message is not covered and fails the run. A run that tries every prefix also
+fails on a number below its ceiling ("stale: tighten"), so ceilings cannot stay
+loose. The prefix check tries every prefix
 and reports the worst verdict (`crash`, then `mismatch`, then `false-accept`),
 so a known accepted prefix cannot hide a wrong one. The cases still run. A row whose mismatch no longer reproduces fails the run, so the
 change that fixes a decoder must delete its rows in the same pull request
@@ -450,7 +457,8 @@ After UI88 and a `files.open` that returns bytes.
   restricted and links are refused. The open itself does not block on a pipe
   swapped in, and the opened file must be the one that was checked.
 - A decoder program runs in its own process group, and a run that times out
-  kills the group (Unix only).
+  kills the group (Unix only). A child that called `setsid` is outside the
+  group and survives; the run still fails as `inconclusive`.
 - P0 exports PNG only and never re-reads its own export as evidence.
 - A declared-size guard runs before any decoder, because the decoders on main
   allocate from the header.

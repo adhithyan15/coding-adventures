@@ -26,6 +26,9 @@ pub enum Reference {
 pub enum ReferenceError {
     /// The tool or data is not available.
     Unavailable,
+    /// The tool claimed success but also wrote a warning, so its answer is
+    /// not trusted.
+    Warned,
     /// The stored reference could not be read or did not match its digest.
     Corpus(CorpusError),
     /// The reference output was not understood.
@@ -38,6 +41,7 @@ impl std::fmt::Display for ReferenceError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Unavailable => f.write_str("reference unavailable"),
+            Self::Warned => f.write_str("reference wrote a warning"),
             Self::Corpus(error) => write!(f, "{error}"),
             Self::Pnm(error) => write!(f, "bad reference output: {error:?}"),
             Self::Size => f.write_str("reference size disagrees with the case"),

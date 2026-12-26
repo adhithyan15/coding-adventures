@@ -117,7 +117,13 @@ pub struct ProcessOutput {
     pub status: Option<i32>,
     /// Collected standard output.
     pub stdout: Vec<u8>,
+    /// What it wrote to standard error, at most [`MAX_STDERR_BYTES`] and one.
+    pub stderr: Vec<u8>,
 }
+
+/// How much of standard error a runner keeps. Anything at all on a successful
+/// run disqualifies the answer, so only its presence matters.
+pub const MAX_STDERR_BYTES: usize = 1 << 12;
 
 /// Why the program could not be run to completion.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -287,6 +293,11 @@ impl<R: ProcessRunner> OracleReference<R> {
             return Err(ReferenceError::Unavailable);
         }
         match (tool, output.status) {
+            // A warning with exit status 0 may mean the pixels are a guess.
+            // None of the versions in use writes anything for a good file, so
+            // there is no list of harmless messages; adding one would need the
+            // exact text and where it is documented.
+            (_, Some(0)) if !output.stderr.is_empty() => Err(ReferenceError::Warned),
             (_, Some(0)) => Ok(Some(output.stdout)),
             (Tool::Djpeg, Some(1 | 2))
             | (Tool::GifText | Tool::GifImage | Tool::GifAlpha, Some(1)) => {
@@ -322,7 +333,8 @@ impl<R: ProcessRunner> OracleReference<R> {
             Tool::GifText => placement(&output.stdout).is_some(),
             _ => pnm::parse(&output.stdout, 1).is_ok(),
         };
-        if output.status == Some(0) && output.stdout.len() <= MAX_CONTROL_BYTES && read {
+        let quiet = output.status == Some(0) && output.stderr.is_empty();
+        if quiet && output.stdout.len() <= MAX_CONTROL_BYTES && read {
             Ok(())
         } else {
             Err(ReferenceError::Unavailable)
