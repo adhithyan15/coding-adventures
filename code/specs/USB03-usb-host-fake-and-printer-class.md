@@ -263,3 +263,22 @@ printer".
 (`parse_device_id_response`); the unframed grammar
 (`parse_device_id_text`) is what [DIO06](DIO06-device-identity.md)
 `device-identity` uses. No crate writes a second 1284 parser.
+
+The contract of those two functions ([USB00](USB00-usb-host-core.md) lists the
+rest of `usb-wire`):
+
+- A response under 2 bytes is `TooShort`; a length below 2 is `BadLength`; a
+  length beyond what arrived sets `truncated`; bytes past the length are not
+  parsed.
+- Text over 65,535 bytes is `TooLong`. Only the first 1,024 bytes and 32 pairs
+  are kept, and more sets `truncated`.
+- A part with no colon or an empty key is `BadText`, unless the text is already
+  truncated, when it is skipped. Padding is trimmed from keys and values;
+  control characters, line separators and bidirectional controls inside become U+FFFD; non-UTF-8 bytes become U+FFFD.
+- Serial numbers are looked for in every byte received, including past the
+  announced length, and withheld from `Debug` wherever they appear (DIO06's
+  canonical form), as is any value holding the first four characters of one.
+  If anything was cut (by the sender, the announced length or a limit),
+  `Debug` also redacts the last pair. If there is too much to search, or more than 32 serials,
+  everything is withheld.
+- PC-P1, PC-P2 and PC-P6 above are tested in `usb-wire` for this part.

@@ -93,6 +93,7 @@ skipped and preserved); string descriptors; BOS; printer-class GET_DEVICE_ID
 with its 2-byte big-endian length, which counts itself, and `KEY:VALUE;` text.
 The string and device-id layouts are private: their raw values can hold a
 serial number, so only redacting types leave the crate (USB00 invariant 10).
+The `usb-wire` API contract, including its limits, is in USB00.
 A strict configuration schema checks `bNumInterfaces` and `bNumEndpoints`; a
 tolerant one does not, for devices that miscount. BOS is not mentioned by the
 USB specifications here; it follows USB 3.2 §9.6.2 and is unverified.

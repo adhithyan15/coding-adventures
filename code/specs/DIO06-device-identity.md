@@ -85,7 +85,8 @@ Text is compared in canonical form: letters and digits only, upper case. A
 serial key is one whose canonical form contains `SERIAL` or is `SN`, `SER`,
 `SERN`, `SERNUM`, `SERNO`, `CSN` or `USN`. Its value goes into `serial` (cut to
 `BoundedText`'s limit) and appears in `fields` as `<redacted>`. A serial of at
-least four canonical characters is also withheld wherever else it appears:
+least four canonical characters is also withheld wherever else it, or its first four
+characters (a cut copy), appears:
 `manufacturer` and `model` become `None`, matching command sets are dropped,
 matching field keys and values become `<redacted>`. `Debug` of
 `DeviceIdentity` and `DeviceId1284` checks every text field and the address
