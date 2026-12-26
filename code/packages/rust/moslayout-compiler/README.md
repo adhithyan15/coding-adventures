@@ -27,7 +27,8 @@ pinned by UI29 §2.5). It lists only what an emitter reads.
   container whose `onClick` / `onTap` is an emit also takes that emit's
   parameter names (UI37).
 - Both suggest the nearest valid name. Neither needs an interface.
-- A kernel name wins over a sibling component of the same name.
+- A bare tag that is both a kernel name and a sibling component is an error;
+  write `pkg::P::Name` for the component.
 - Call-site props of `pkg::P::C` are checked by `mosaic-package-resolver`.
 
 | Name     | Children? | Common props                                |

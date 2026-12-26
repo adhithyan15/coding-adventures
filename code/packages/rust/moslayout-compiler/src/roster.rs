@@ -299,15 +299,15 @@ pub(crate) type Payloads = HashMap<String, HashSet<String>>;
 /// Refuse every tag and prop name of `def` that the roster does not list.
 /// `siblings` are the components of the layout's own package; `payloads` is
 /// `None` when there is no interface to read them from.
-pub(crate) fn check_roster(
-    def: &LayoutDef,
-    siblings: &HashSet<String>,
-    interface: Option<Interface<'_>>,
-    errors: &mut Vec<CompileError>,
+pub(crate) fn check_roster<'a>(
+    def: &'a LayoutDef,
+    package: Option<&'a EnclosingPackage<'a>>,
+    interface: Option<Interface<'a>>,
+    errors: &'a mut Vec<CompileError>,
 ) {
     let mut walk = RosterCheck {
         component: &def.component_name,
-        siblings,
+        package,
         interface,
         path: Vec::new(),
         reported: 0,
@@ -327,6 +327,13 @@ pub(crate) fn check_roster(
             ),
         });
     }
+}
+
+/// The package a layout belongs to: its exports may be mounted by bare name.
+pub struct EnclosingPackage<'a> {
+    /// The manifest's package name, as `pkg::<name>::C` writes it.
+    pub name: &'a str,
+    pub exports: &'a HashSet<String>,
 }
 
 /// What the component's `.mil` declares, as far as this walk reads it.
@@ -363,7 +370,7 @@ fn replacement(tag: &str, prop: &str) -> Option<&'static str> {
 
 struct RosterCheck<'a> {
     component: &'a str,
-    siblings: &'a HashSet<String>,
+    package: Option<&'a EnclosingPackage<'a>>,
     interface: Option<Interface<'a>>,
     path: Vec<String>,
     reported: usize,
@@ -386,15 +393,19 @@ impl RosterCheck<'_> {
         // A `slot:` child mount and a `pkg::` call site are checked
         // elsewhere (the validator and the resolver).
         if !node.is_child_slot_mount() && !node.tag.starts_with("pkg::") {
-            // The kernel is asked first: a component that shares a kernel
-            // name is reached only as `pkg::P::Name`.
             match own_props(&node.tag) {
+                // A kernel name that the package also exports could mean
+                // either, so neither is chosen. A component cannot mount
+                // itself, so its own name is not ambiguous in its layout.
+                Some(_) if node.tag != self.component && self.exported(&node.tag) => {
+                    self.ambiguous(&node.tag);
+                }
                 Some(own) if CONTROL_FLOW.contains(&node.tag.as_str()) => {
                     self.control_flow(node, own);
                 }
                 Some(own) => self.props(node, own),
                 // A sibling's props are its slots: the resolver's business.
-                None if self.siblings.contains(&node.tag) => {}
+                None if self.exported(&node.tag) => {}
                 None => self.unknown_tag(&node.tag),
             }
         }
@@ -403,6 +414,23 @@ impl RosterCheck<'_> {
             self.visit(child, Some(index));
         }
         self.path.pop();
+    }
+
+    fn exported(&self, tag: &str) -> bool {
+        self.package.is_some_and(|p| p.exports.contains(tag))
+    }
+
+    fn ambiguous(&mut self, tag: &str) {
+        self.report(ErrorKind::InvalidPrimitiveUsage, |check| {
+            let package = echo(check.package.map_or("", |p| p.name));
+            let tag = echo(tag);
+            format!(
+                "`{}` layout: `{tag}` at {} is both a kernel primitive and this package's \
+                 component; write `pkg::{package}::{tag}` for the component",
+                echo(check.component),
+                shortened(&check.path),
+            )
+        });
     }
 
     /// Every `slot:` and `emit:` value names something the `.mil` declares.
@@ -538,10 +566,12 @@ impl RosterCheck<'_> {
 
     fn unknown_tag(&mut self, tag: &str) {
         self.report(ErrorKind::UnknownPrimitive, |check| {
-            let candidates = NODE_ROSTER
-                .iter()
-                .map(|(name, _)| *name)
-                .chain(check.siblings.iter().map(String::as_str));
+            let candidates = NODE_ROSTER.iter().map(|(name, _)| *name).chain(
+                check
+                    .package
+                    .into_iter()
+                    .flat_map(|p| p.exports.iter().map(String::as_str)),
+            );
             format!(
                 "`{}` layout: unknown node `{}` at {} — no kernel primitive or component of \
                  this package has that name (another package's component is written \

@@ -1,7 +1,9 @@
 //! Every node tag and prop name resolves against a closed roster, and a bare
 //! value resolves only to its declared spelling (UI29 §2.5 and §3.4, #23294).
 
-use moslayout_compiler::{compile, compile_with_components, CompileError, ErrorKind};
+use moslayout_compiler::{
+    compile, compile_with_components, CompileError, EnclosingPackage, ErrorKind,
+};
 
 const MIL: &str = r#"component Card {
   slot title : text ;
@@ -138,7 +140,11 @@ fn a_package_call_site_is_left_to_the_resolver() {
 fn a_sibling_component_is_known_only_when_named() {
     let source = "layout Card { Column { Cell ( value : 1 ) } }";
     let siblings = std::collections::HashSet::from(["Cell".to_string()]);
-    moslayout_compiler::compile_with_components(source, None, &siblings).expect("sibling");
+    let package = EnclosingPackage {
+        name: "mosaic-pkg-lib",
+        exports: &siblings,
+    };
+    compile_with_components(source, None, Some(&package)).expect("sibling");
     assert!(compile(source, None).is_err());
 }
 
@@ -292,16 +298,32 @@ fn an_emit_under_an_unknown_name_is_never_a_payload_prop() {
     assert!(compile("layout C { Column { Box ( row : 1 ) } }", None).is_err());
 }
 
-/// L3: a sibling export that shares a kernel name does not shadow it.
+/// L-a: a bare tag that is both a kernel name and an export of the layout's
+/// package is refused, naming both readings.
 #[test]
-fn a_sibling_named_like_a_primitive_is_still_the_primitive() {
-    let siblings = ["Input".to_string(), "Column".to_string()].into();
-    let source = "layout C { Column { Input ( header : 1 ) } }";
-    let errors = compile_with_components(source, None, &siblings).expect_err("kernel Input");
-    assert!(
-        errors[0].message.contains("`Input` has no prop `header`"),
-        "{errors:?}"
+fn a_tag_that_is_both_a_primitive_and_a_sibling_is_ambiguous() {
+    let exports = ["Input".to_string(), "Column".to_string()].into();
+    let package = EnclosingPackage {
+        name: "mosaic-pkg-grid",
+        exports: &exports,
+    };
+    let source = "layout C { Box { Column } }";
+    let errors = compile_with_components(source, None, Some(&package)).expect_err("ambiguous");
+    assert_eq!(
+        errors[0].message,
+        "`C` layout: `Column` at Box > Column#1 is both a kernel primitive and this \
+         package's component; write `pkg::mosaic-pkg-grid::Column` for the component"
     );
+    // The qualified spelling is the component; a component's own name is the
+    // primitive, since it cannot mount itself.
+    for source in [
+        "layout C { Box { pkg::mosaic-pkg-grid::Column } }",
+        "layout Column { Column { Box } }",
+    ] {
+        compile_with_components(source, None, Some(&package)).expect(source);
+    }
+    // With no enclosing package there is one reading.
+    compile(source, None).expect("kernel Column");
 }
 
 /// L4: every kind of report is cut to size and counted under the cap.

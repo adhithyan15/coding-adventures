@@ -192,6 +192,8 @@ fn every_composed_export_binds_every_bare_name() {
                                 "declares no slot or emit",
                                 // A `state-when-` the stylesheet does not declare.
                                 "declares no `state ",
+                                "neither a built-in state",
+                                "is both a kernel primitive",
                             ];
                             if names.iter().any(|name| error.contains(name)) {
                                 failures.push(format!("{}:\n  {error}", layout_path.display()));

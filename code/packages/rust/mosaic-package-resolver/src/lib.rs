@@ -2467,8 +2467,16 @@ impl LayoutPackageResolver {
         }
         // The package's exports are the bare tags its layouts may mount.
         let exports = self.package_exports(pkg)?;
-        moslayout_compiler::validate_with_components(&def, Some(&model.descriptor_json), &exports)
-            .map_err(nested_error)?;
+        let package = moslayout_compiler::EnclosingPackage {
+            name: pkg,
+            exports: &exports,
+        };
+        moslayout_compiler::validate_with_components(
+            &def,
+            Some(&model.descriptor_json),
+            Some(&package),
+        )
+        .map_err(nested_error)?;
 
         // The layout validator skips the bare NAMEs at call sites (it cannot
         // see the mounted component's `one-of` values; outside call sites it
@@ -5358,9 +5366,10 @@ fn to_camel_case_first_lower(s: &str) -> String {
 }
 
 /// Whether the bare tag `tag`, inside a package with `exports`, mounts a
-/// sibling component. **The kernel wins** (UI29 §2.5): a sibling export that
-/// shares a kernel name (`Column`, `Input`) is mounted only as
-/// `pkg::P::Name`. Every place that reads a bare tag asks this one question.
+/// sibling component. A kernel name never does: a package that exports one
+/// (`Column`, `Input`) has its bare uses refused as ambiguous by the layout
+/// compiler (UI29 §2.5) before any of this runs. Every place that reads a
+/// bare tag asks this one question.
 fn names_a_sibling(tag: &str, exports: &HashSet<String>) -> bool {
     !KERNEL_PRIMITIVES.contains(&tag) && exports.contains(tag)
 }
@@ -6250,9 +6259,9 @@ version = "1"
     }
 
     /// UI29 §2.5: inside a package that exports `Column`, a bare `Column`
-    /// is still the kernel container; the component is `pkg::P::Column`.
+    /// could mean the kernel container or the component, and is refused.
     #[test]
-    fn a_sibling_export_named_like_a_primitive_does_not_shadow_it() {
+    fn a_bare_tag_that_is_both_a_primitive_and_a_sibling_is_refused() {
         let tmp = TempDir::new().unwrap();
         let pkgs = tmp.path().join("packages");
         fs::create_dir_all(&pkgs).unwrap();
@@ -6276,8 +6285,14 @@ version = "1"
         );
         let resolver = LayoutPackageResolver::new(vec![pkgs]);
         let mut layout = consumer_layout("layout App { pkg::mosaic-pkg-lib::Card }");
-        resolver.resolve(&mut layout).expect("resolves");
-        assert_eq!(layout.root.tag, "Column");
+        let error = resolver.resolve(&mut layout).expect_err("ambiguous");
+        assert!(
+            error.to_string().contains(
+                "is both a kernel primitive and this package's component; write \
+                 `pkg::mosaic-pkg-lib::Column` for the component"
+            ),
+            "{error}"
+        );
     }
 
     #[test]

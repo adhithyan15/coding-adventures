@@ -805,10 +805,14 @@ fn compose_component_with_model_and_style_options(
     let siblings: HashSet<String> = local_package
         .map(|(_, exports)| exports.iter().cloned().collect())
         .unwrap_or_default();
+    let package = local_package.map(|(name, _)| moslayout_compiler::EnclosingPackage {
+        name,
+        exports: &siblings,
+    });
     let mut layout = moslayout_compiler::compile_with_components(
         mll_src,
         Some(&model.descriptor_json),
-        &siblings,
+        package.as_ref(),
     )
     .map_err(|errs| pipeline_err(component, &errs[0]))?;
     if let Some((package_name, package_exports)) = local_package {
@@ -819,6 +823,10 @@ fn compose_component_with_model_and_style_options(
             package_exports,
         );
     }
+    let slot_states = slot_state_axes(&model.component);
+    check_state_vocabulary(component, &layout.def.root, &slot_states)?;
+    let mut mounts = MountedRoots::new();
+    record_mounted_roots(&layout.def.root, None, &mut mounts);
     let dependency_style_parts = collect_dependency_style_parts(
         component,
         &layout.def,
@@ -826,6 +834,7 @@ fn compose_component_with_model_and_style_options(
         style_options,
         &mut Vec::new(),
         &mut HashSet::new(),
+        &mut mounts,
     )?;
     let renames = resolve_layout_package_references(
         component,
@@ -834,7 +843,6 @@ fn compose_component_with_model_and_style_options(
         package_search_paths,
         style_options.consumer,
     )?;
-    let slot_states = slot_state_axes(&model.component);
     let own_style = mosstyle_compiler::compile_with_tokens_and_slot_states(
         msl_src,
         Some(&layout.part_map_json),
@@ -844,7 +852,7 @@ fn compose_component_with_model_and_style_options(
     .map_err(|errs| pipeline_err(component, &errs[0]))?;
     let mut style = merge_dependency_styles(own_style.def, dependency_style_parts);
     copy_styles_for_renamed_parts(&mut style, &renames);
-    check_state_predicates(component, &layout.def.root, &style)?;
+    check_state_predicates(component, &layout.def.root, &style, &mounts)?;
 
     // #15169 -- resolve `currentColor` here, at the ONE place both entry
     // points build a `ComposedComponent`, so the answer cannot differ
@@ -865,6 +873,102 @@ fn compose_component_with_model_and_style_options(
     })
 }
 
+/// The part names a caller gives to the root of a component it mounts
+/// (`pkg::P::Card [ a ]`), each with the component, so that a report about
+/// part `a` can say whose layout it came from.
+type MountedRoots = HashMap<String, String>;
+
+fn record_mounted_roots(
+    node: &moslayout_compiler::LayoutNode,
+    package: Option<&moslayout_compiler::EnclosingPackage<'_>>,
+    mounts: &mut MountedRoots,
+) {
+    if let Some(part) = &node.part_name {
+        let target = match node.package_ref() {
+            Some((p, c)) => Some(format!("pkg::{p}::{c}")),
+            None => package
+                .filter(|p| p.exports.contains(&node.tag))
+                .map(|p| format!("pkg::{}::{}", p.name, node.tag)),
+        };
+        if let Some(target) = target {
+            mounts.insert(part.clone(), target);
+        }
+    }
+    for child in &node.children {
+        record_mounted_roots(child, package, mounts);
+    }
+}
+
+/// Layout text, cut before it is echoed into a report.
+fn cut_name(name: &str) -> String {
+    name.chars().take(64).collect()
+}
+
+/// `; did you mean …`, or `; <lead> \`a\`, \`b\``, or `; <none>`.
+fn state_hint(state: &str, states: &BTreeSet<&str>, lead: &str, none: &str) -> String {
+    let hint = moslayout_compiler::did_you_mean(state, states.iter().copied());
+    if !hint.is_empty() {
+        return hint;
+    }
+    let listed: Vec<String> = states
+        .iter()
+        .take(16)
+        .map(|s| format!("`{}`", cut_name(s)))
+        .collect();
+    if listed.is_empty() {
+        format!("; {none}")
+    } else {
+        format!("; {lead} {}", listed.join(", "))
+    }
+}
+
+/// mosstyle's built-in states, for suggestions only: membership is asked of
+/// `mosstyle_compiler::is_built_in_state`, which owns the list.
+const BUILT_IN_STATES: [&str; 9] = [
+    "hover", "pressed", "focused", "disabled", "selected", "editing", "error", "even", "odd",
+];
+
+/// Every `state-when-<state>` of a component's own layout names a state that
+/// exists: one mosstyle builds in, or a value of one of the component's
+/// `one-of` slots. The same vocabulary mosstyle enforces on `state` blocks,
+/// checked here so that a build with no stylesheet refuses a misspelling too.
+///
+/// It runs on each layout before inlining, against that component's model.
+fn check_state_vocabulary(
+    component: &str,
+    root: &moslayout_compiler::LayoutNode,
+    slot_states: &[mosstyle_compiler::SlotStateAxis],
+) -> Result<(), BuildError> {
+    let mut known: BTreeSet<&str> = BUILT_IN_STATES.into_iter().collect();
+    for axis in slot_states {
+        if axis.kind == mosstyle_compiler::SlotStateAxisKind::Enum {
+            known.extend(axis.values.iter().map(String::as_str));
+        }
+    }
+    let mut nodes = vec![root];
+    while let Some(node) = nodes.pop() {
+        for prop in &node.props {
+            let Some(state) = prop.name.strip_prefix("state-when-") else {
+                continue;
+            };
+            if mosstyle_compiler::is_built_in_state(state) || known.contains(state) {
+                continue;
+            }
+            let hint = state_hint(state, &known, "the states are", "there are none");
+            let (name, state) = (component, cut_name(state));
+            return Err(BuildError::PipelineError {
+                component: component.to_string(),
+                error: format!(
+                    "`{name}` layout: `state-when-{state}`, but `{state}` is neither a \
+                     built-in state nor a value of a `one-of` slot of {name}{hint}"
+                ),
+            });
+        }
+        nodes.extend(node.children.iter().rev());
+    }
+    Ok(())
+}
+
 /// Every `state-when-<state>` of a composed layout names a state that the
 /// stylesheet declares for that part (UI29 §2.5).
 ///
@@ -880,6 +984,7 @@ fn check_state_predicates(
     component: &str,
     root: &moslayout_compiler::LayoutNode,
     style: &mosstyle_compiler::StyleDef,
+    mounts: &MountedRoots,
 ) -> Result<(), BuildError> {
     if style.parts.is_empty() {
         return Ok(());
@@ -904,28 +1009,28 @@ fn check_state_predicates(
             if states.contains(state) {
                 continue;
             }
-            // Names are layout text, so each is cut before it is echoed.
-            let cut = |name: &str| name.chars().take(64).collect::<String>();
-            let mut hint = moslayout_compiler::did_you_mean(state, states.iter().copied());
-            if hint.is_empty() {
-                let listed: Vec<String> = states
-                    .iter()
-                    .take(16)
-                    .map(|s| format!("`{}`", cut(s)))
-                    .collect();
-                hint = if listed.is_empty() {
-                    "; it declares no states".to_string()
-                } else {
-                    format!("; it declares {}", listed.join(", "))
-                };
-            }
-            let (component_name, state, part) = (component, cut(state), cut(part));
+            let hint = state_hint(state, states, "it declares", "it declares no states");
+            let (name, state, shown) = (component, cut_name(state), cut_name(part));
+            // A call site cannot carry `state-when-*`, so on a part a caller
+            // named for a mounted root the predicate is the callee's.
+            let error = match mounts.get(part) {
+                Some(target) => {
+                    let target = cut_name(target);
+                    format!(
+                        "`state-when-{state}` on part `{shown}` comes from `{target}`'s layout, \
+                         not from {name}'s: the call site names that component's root \
+                         `{shown}`, and the stylesheet declares no `state {state}` for \
+                         `{shown}`{hint}"
+                    )
+                }
+                None => format!(
+                    "`{name}` layout: `state-when-{state}` on part `{shown}`, but the \
+                     stylesheet declares no `state {state}` for `{shown}`{hint}"
+                ),
+            };
             return Err(BuildError::PipelineError {
                 component: component.to_string(),
-                error: format!(
-                    "`{component_name}` layout: `state-when-{state}` on part `{part}`, but the \
-                     stylesheet declares no `state {state}` for `{part}`{hint}"
-                ),
+                error,
             });
         }
         nodes.extend(node.children.iter().rev());
@@ -1275,7 +1380,8 @@ fn qualify_local_component_references(
 ) {
     if node.package_ref().is_none()
         && node.tag != current_component
-        // The kernel wins over a sibling export of the same name (UI29 §2.5).
+        // A bare kernel name is never a sibling mount; the compiler has
+        // already refused it where the package exports that name (UI29 §2.5).
         && !moslayout_compiler::NODE_ROSTER
             .iter()
             .any(|(kernel, _)| *kernel == node.tag)
@@ -10343,6 +10449,7 @@ fn collect_dependency_style_parts(
     style_options: &StyleCompositionOptions<'_>,
     visiting: &mut Vec<(String, String)>,
     collected: &mut HashSet<(String, String)>,
+    mounts: &mut MountedRoots,
 ) -> Result<Vec<mosstyle_compiler::PartStyle>, BuildError> {
     collect_dependency_style_parts_from_node(
         owner_component,
@@ -10351,6 +10458,7 @@ fn collect_dependency_style_parts(
         style_options,
         visiting,
         collected,
+        mounts,
     )
 }
 
@@ -10361,6 +10469,7 @@ fn collect_dependency_style_parts_from_node(
     style_options: &StyleCompositionOptions<'_>,
     visiting: &mut Vec<(String, String)>,
     collected: &mut HashSet<(String, String)>,
+    mounts: &mut MountedRoots,
 ) -> Result<Vec<mosstyle_compiler::PartStyle>, BuildError> {
     let mut parts = Vec::new();
 
@@ -10373,6 +10482,7 @@ fn collect_dependency_style_parts_from_node(
             style_options,
             visiting,
             collected,
+            mounts,
         )?);
     }
 
@@ -10384,12 +10494,14 @@ fn collect_dependency_style_parts_from_node(
             style_options,
             visiting,
             collected,
+            mounts,
         )?);
     }
 
     Ok(parts)
 }
 
+#[allow(clippy::too_many_arguments)] // one walk's context, as its callers pass it
 fn collect_dependency_component_style_parts(
     owner_component: &str,
     package: &str,
@@ -10398,6 +10510,7 @@ fn collect_dependency_component_style_parts(
     style_options: &StyleCompositionOptions<'_>,
     visiting: &mut Vec<(String, String)>,
     collected: &mut HashSet<(String, String)>,
+    mounts: &mut MountedRoots,
 ) -> Result<Vec<mosstyle_compiler::PartStyle>, BuildError> {
     let key = (package.to_string(), component.to_string());
     if collected.contains(&key) {
@@ -10473,13 +10586,21 @@ fn collect_dependency_component_style_parts(
     let mosmodel_out =
         mosmodel_compiler::compile(&mil_src).map_err(|errs| pipeline_err(component, &errs[0]))?;
     let siblings: HashSet<String> = manifest.components.exports.iter().cloned().collect();
+    let enclosing = moslayout_compiler::EnclosingPackage {
+        name: package,
+        exports: &siblings,
+    };
     let mut layout_out = moslayout_compiler::compile_with_components(
         &mll_src,
         Some(&mosmodel_out.descriptor_json),
-        &siblings,
+        Some(&enclosing),
     )
     .map_err(|errs| pipeline_err(component, &errs[0]))?;
 
+    // The dependency's own predicates name states of its own model.
+    let slot_states = slot_state_axes(&mosmodel_out.component);
+    check_state_vocabulary(component, &layout_out.def.root, &slot_states)?;
+    record_mounted_roots(&layout_out.def.root, Some(&enclosing), mounts);
     let mut dependency_parts = collect_dependency_style_parts(
         owner_component,
         &layout_out.def,
@@ -10487,6 +10608,7 @@ fn collect_dependency_component_style_parts(
         &dependency_style_options,
         visiting,
         collected,
+        mounts,
     )?;
     resolve_layout_package_references(
         component,
@@ -10496,7 +10618,6 @@ fn collect_dependency_component_style_parts(
         dependency_style_options.consumer,
     )?;
 
-    let slot_states = slot_state_axes(&mosmodel_out.component);
     let style_out = mosstyle_compiler::compile_with_tokens_and_slot_states(
         &msl_src,
         Some(&layout_out.part_map_json),
@@ -26031,11 +26152,101 @@ mod state_predicate_tests {
 
     #[test]
     fn a_misspelt_state_is_refused_with_the_declared_one() {
-        let error = compose("state-when-selectd : slot: on", MSL).expect_err("typo");
+        let error = compose("state-when-pressed : slot: on", MSL).expect_err("undeclared");
         assert!(
-            error.contains("declares no `state selectd` for `cell`; did you mean `selected`?"),
+            error.contains("declares no `state pressed` for `cell`; it declares `selected`"),
             "{error}"
         );
+    }
+
+    #[test]
+    fn every_suggested_built_in_state_is_one_mosstyle_accepts() {
+        assert!(BUILT_IN_STATES
+            .iter()
+            .all(|state| mosstyle_compiler::is_built_in_state(state)));
+    }
+
+    #[test]
+    fn a_misspelt_state_is_refused_with_no_stylesheet_at_all() {
+        let error = compose("state-when-selectd : slot: on", "style Cell { }").expect_err("typo");
+        assert!(
+            error.contains("neither a built-in state") && error.contains("did you mean `selected`?"),
+            "{error}"
+        );
+    }
+
+    /// A `one-of` slot's values are states too.
+    #[test]
+    fn a_model_declared_state_is_in_the_vocabulary() {
+        let model = mosmodel_compiler::compile(
+            "component Cell { slot tone : one-of calm loud ; slot on : bool ; }",
+        )
+        .expect("interface");
+        let mll = "layout Cell { Box [ cell ] ( state-when-loud : slot: on ) }";
+        compose_component_with_model("Cell", model, mll, "style Cell { }", &[], None)
+            .expect("declared by the model");
+    }
+
+    /// The caller renames Card's root, so Card's style no longer reaches it:
+    /// the report names Card's layout as the source of the predicate.
+    #[test]
+    fn a_predicate_lost_to_a_renamed_root_is_blamed_on_the_callee() {
+        let tmp = tempfile_dir();
+        let src = tmp.join("mosaic-pkg-card").join("src");
+        fs::create_dir_all(&src).unwrap();
+        fs::write(
+            src.join("../mosaic-package.toml"),
+            "[package]\nname = \"mosaic-pkg-card\"\nversion = \"0.1.0\"\n\
+             description = \"fixture\"\nlicense = \"MIT\"\n\
+             [components]\nexports = [\"Card\"]\n\
+             [dependencies]\n[kernel]\nversion = \"1\"\n",
+        )
+        .unwrap();
+        fs::write(src.join("Card.mil"), "component Card { slot on : bool ; }").unwrap();
+        fs::write(
+            src.join("Card.mll"),
+            "layout Card { Box [ card ] ( state-when-selected : slot: on ) { Box [ body ] } }",
+        )
+        .unwrap();
+        fs::write(
+            src.join("Card.msl"),
+            "style Card { part card { state selected { opacity : 0.5 ; } } \
+             part body { opacity : 1 ; } }",
+        )
+        .unwrap();
+        let compose = |mll: &str| {
+            let model = mosmodel_compiler::compile("component App { slot on : bool ; }").unwrap();
+            compose_component_with_model(
+                "App",
+                model,
+                mll,
+                "style App { }",
+                std::slice::from_ref(&tmp),
+                None,
+            )
+            .map(drop)
+            .map_err(|e| e.to_string())
+        };
+        let call = "pkg::mosaic-pkg-card::Card";
+        compose(&format!("layout App {{ Column {{ {call} ( on : slot: on ) }} }}"))
+            .expect("Card's own name keeps its style");
+        let error = compose(&format!(
+            "layout App {{ Column {{ {call} [ a ] ( on : slot: on ) }} }}"
+        ))
+        .expect_err("renamed root");
+        assert!(
+            error.contains("comes from `pkg::mosaic-pkg-card::Card`'s layout, not from App's"),
+            "{error}"
+        );
+        fs::remove_dir_all(tmp).ok();
+    }
+
+    /// A fresh directory under the system's temporary one.
+    fn tempfile_dir() -> PathBuf {
+        let path = std::env::temp_dir().join(format!("state-mount-{}", std::process::id()));
+        fs::remove_dir_all(&path).ok();
+        fs::create_dir_all(&path).unwrap();
+        path
     }
 
     #[test]

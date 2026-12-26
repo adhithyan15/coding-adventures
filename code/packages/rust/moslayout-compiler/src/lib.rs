@@ -70,7 +70,7 @@ mod _grammar;
 // ===========================================================================
 
 mod roster;
-pub use roster::NODE_ROSTER;
+pub use roster::{EnclosingPackage, NODE_ROSTER};
 
 /// Whether `tag` is a kernel primitive rather than a component reference
 /// (`pkg::P::C`, or a package's sibling export). The bare-name check
@@ -656,15 +656,15 @@ pub fn validate(
     def: &LayoutDef,
     interface_json: Option<&str>,
 ) -> Result<Vec<PartEntry>, Vec<CompileError>> {
-    validate_with_components(def, interface_json, &HashSet::new())
+    validate_with_components(def, interface_json, None)
 }
 
-/// [`validate`] for a layout that belongs to a package: `components` are the
-/// package's exports, which its layouts may mount by bare name (UI34 §5).
+/// [`validate`] for a layout that belongs to `package`, whose exports its
+/// layouts may mount by bare name (UI34 §5).
 pub fn validate_with_components(
     def: &LayoutDef,
     interface_json: Option<&str>,
-    components: &HashSet<String>,
+    package: Option<&EnclosingPackage<'_>>,
 ) -> Result<Vec<PartEntry>, Vec<CompileError>> {
     let mut errors = Vec::new();
 
@@ -728,7 +728,7 @@ pub fn validate_with_components(
         emits: &known_emits,
         payloads: &payloads,
     });
-    roster::check_roster(def, components, interface, &mut errors);
+    roster::check_roster(def, package, interface, &mut errors);
 
     // UI29 §3.4 — every name must be bound, bare or inside an expression.
     // Like `UnknownSlot`, this needs the interface: without one the slots are
@@ -1854,15 +1854,15 @@ pub fn compile(
     source: &str,
     interface_json: Option<&str>,
 ) -> Result<CompileOutput, Vec<CompileError>> {
-    compile_with_components(source, interface_json, &HashSet::new())
+    compile_with_components(source, interface_json, None)
 }
 
-/// [`compile`] for a layout that belongs to a package: `components` are the
-/// package's exports, which its layouts may mount by bare name (UI34 §5).
+/// [`compile`] for a layout that belongs to `package`, whose exports its
+/// layouts may mount by bare name (UI34 §5).
 pub fn compile_with_components(
     source: &str,
     interface_json: Option<&str>,
-    components: &HashSet<String>,
+    package: Option<&EnclosingPackage<'_>>,
 ) -> Result<CompileOutput, Vec<CompileError>> {
     // Parse.
     let ast = parse_layout(source).map_err(|e| {
@@ -1876,7 +1876,7 @@ pub fn compile_with_components(
     let def = analyze(&ast).map_err(|e| vec![e])?;
 
     // Validate.
-    let parts = validate_with_components(&def, interface_json, components)?;
+    let parts = validate_with_components(&def, interface_json, package)?;
 
     // Emit part map JSON.
     let part_map_json = emit_part_map_json(&def.component_name, &parts);
@@ -3127,7 +3127,15 @@ mod tests {
           }
         "#;
         let grid = HashSet::from(["Grid".to_string()]);
-        let result = compile_with_components(src, None, &grid).unwrap();
+        let result = compile_with_components(
+            src,
+            None,
+            Some(&EnclosingPackage {
+                name: "mosaic-pkg-grid",
+                exports: &grid,
+            }),
+        )
+        .unwrap();
         assert_eq!(result.parts.len(), 2);
         let names: Vec<_> = result.parts.iter().map(|p| p.name.as_str()).collect();
         assert!(names.contains(&"root"));
@@ -3206,7 +3214,14 @@ mod tests {
           }
         "#;
         let grid = HashSet::from(["Grid".to_string()]);
-        let result = compile_with_components(src, Some(interface_json), &grid);
+        let result = compile_with_components(
+            src,
+            Some(interface_json),
+            Some(&EnclosingPackage {
+                name: "mosaic-pkg-grid",
+                exports: &grid,
+            }),
+        );
         assert!(result.is_ok(), "{result:?}");
     }
 
@@ -5055,7 +5070,10 @@ mod bare_name_tests {
         compile_with_components(
             &format!("layout Greeting {{\n{body}\n}}\n"),
             Some(&interface(&[])),
-            &HashSet::from(["Badge".to_string()]),
+            Some(&EnclosingPackage {
+                name: "mosaic-pkg-lib",
+                exports: &HashSet::from(["Badge".to_string()]),
+            }),
         )
         .expect("call-site values are not checked here");
     }
