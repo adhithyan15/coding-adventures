@@ -191,6 +191,56 @@ class PythonTests(unittest.TestCase):
                      "sys.modules.__getitem__('x')", "sys.modules.keys()"):
             self.assertNotIn("PY3", detectors("t.py", line + "\n"), line)
 
+    def test_py3_bracket_rule_only_adds(self) -> None:
+        # A "[" inside a quoted key, matched by the original rule.
+        self.assertEqual(detectors("t.py", 'sys.modules["x["] = m\n'), ["PY3"])
+
+    def test_py3_merge_and_from_import(self) -> None:
+        for line in ("sys.modules |= {'x': m}", "from sys import modules",
+                     "from sys import path, modules as table"):
+            self.assertEqual(detectors("t.py", line + "\n"), ["PY3"], line)
+        for line in ("sys.modules | other", "from sys import path", "from system import modules"):
+            self.assertNotIn("PY3", detectors("t.py", line + "\n"), line)
+
+    def test_py3_other_names_and_layouts_in_tests(self) -> None:
+        for text in (
+            "from importlib import (\n    reload,\n)\n",
+            "from sys import (\n    modules,\n)\n",
+            "import importlib as il\nil.reload(m)\n",
+            "import sys as s\ns.modules['x'] = m\n",
+            "import sys as s\ndel s.modules['x']\n",
+            "import sys as s\ns.modules |= extra\n",
+            "import sys as s\ns.modules.pop('x')\n",
+            "import sys\nsys.modules[\n    'x'\n] = m\n",
+            "import operator, sys\noperator.setitem(sys.modules, 'x', m)\n",
+            "import operator as op\nimport sys\nop.delitem(sys.modules, 'x')\n",
+            "from operator import setitem\nimport sys\nsetitem(sys.modules, 'x', m)\n",
+        ):
+            found = policy.scan_text("tests/t.py", text)
+            self.assertEqual([f.detector for f in found if f.detector == "PY3"], ["PY3"], text)
+
+    def test_py3_other_names_negative_controls(self) -> None:
+        for text in (
+            "import sys as s\nx = s.modules['x']\ns.modules.get('x')\n",
+            "import operator, sys\noperator.getitem(sys.modules, 'x')\n",
+            "import operator\noperator.setitem(table, 'x', m)\n",
+            "import plugins as il\nil.reload(m)\n",
+            "s.modules['x'] = m  # s is not an import of sys\n",
+        ):
+            self.assertNotIn("PY3", detectors("tests/t.py", text), text)
+        self.assertEqual(detectors("src/a.py", "import sys as s\ns.modules['x'] = m\n"), [])
+
+    def test_py3_known_limits(self) -> None:
+        # Listed in CI-S16; a change here means the spec needs one too.
+        for text in (
+            "import sys\ngetattr(sys, 'modules')['x'] = m\n",
+            "import sys\nsys.__dict__['modules']['x'] = m\n",
+            "import sys\nvars(sys)['modules']['x'] = m\n",
+            "import sys\ntable = sys.modules\ntable['x'] = m\n",
+            "__import__('sys').modules['x'] = m\n",
+        ):
+            self.assertNotIn("PY3", detectors("tests/t.py", text), text)
+
     def test_py3_reload_in_tests(self) -> None:
         for path in ("pkg/tests/t.py", "pkg/test/t.py", "test_a.py", "a_test.py", "conftest.py"):
             for line in ("importlib.reload(mod)", "imp.reload(mod)",

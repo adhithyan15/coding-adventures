@@ -132,7 +132,7 @@ what the file itself declares.
 | JS3 | TS/JS | Whole-module and global mocking APIs: `vi.mock`, `vi.doMock`, `vi.unmock`, `vi.hoisted`, `vi.resetModules`, `vi.stubGlobal`, `vi.stubEnv`, `vi.spyOn`, `vi.useFakeTimers`, `vi.setSystemTime`; the same members on `jest`; `sinon.stub`/`sinon.replace*`; `node:test`'s `mock.method`, `mock.module`, `mock.timers`; writes to or deletes from `require.cache`; `Module._load`. Test-bootstrap's own `spyOn(` on an object the test did not construct is counted here too. |
 | PY1 | Python | (`ast`) An assignment, augmented assignment or `del` whose target is an attribute (at any depth) of a name the module bound by `import` or `from ... import`, or `setattr`/`delattr` whose first argument is such a name. `mod.FLAG = 3`, `os.environ = {}`, `Path.read_text = fake`, `Layer.__call__ = patched`. A file that does not parse is a PY0 finding: an unresolved analysis is not a pass. |
 | PY2 | Python | Patching APIs: `monkeypatch.<anything>`, `mock.patch`, `patch(`, `@patch`, `patch.object`, `patch.dict`, `patch.multiple`. |
-| PY3 | Python | Process-wide state: `sys.modules[...] =`, `del sys.modules[...]`, `sys.modules.pop/popitem/update/clear/setdefault/__setitem__/__delitem__` (the key of an assignment may hold one level of brackets); in test files only, `importlib.reload(`, `imp.reload(` and `from importlib import reload`; `builtins.x =`, `__builtins__` writes; `os.environ[...] =`, `del os.environ[...]`, `os.environ.update/pop/clear/setdefault/popitem`, `os.putenv`, `os.unsetenv`; `sys.stdout/stderr/stdin/argv =`. `sys.path` setup is not a finding. |
+| PY3 | Python | Process-wide state: `sys.modules[...] =`, `del sys.modules[...]`, `sys.modules |=`, `from sys import modules`, `sys.modules.pop/popitem/update/clear/setdefault/__setitem__/__delitem__` (the key of an assignment may hold one level of brackets); in test files only (a `tests/` or `test/` folder, `test_*.py`, `*_test.py` or `conftest.py`), `importlib.reload(`, `imp.reload(` and `from importlib import reload`, plus an `ast` pass that follows import names and layouts (`import sys as s`, `import importlib as il`, parenthesised imports, `operator.setitem`/`delitem(sys.modules, ...)`); `builtins.x =`, `__builtins__` writes; `os.environ[...] =`, `del os.environ[...]`, `os.environ.update/pop/clear/setdefault/popitem`, `os.putenv`, `os.unsetenv`; `sys.stdout/stderr/stdin/argv =`. `sys.path` setup is not a finding. |
 | RB1 | Ruby | Reopening a core class or module at the top level of a file: `class String`, `class Integer`, `class Array`, `class Hash`, `class Object`, `class Symbol`, `class NilClass`, `class Float`, `class Numeric`, `class Proc`, `class IO`, `class File`, `class Time`, `module Kernel`, `module Enumerable`, `module Comparable`. A class of the same name nested in your own namespace is indented and is not reopened. |
 | RB2 | Ruby | Runtime redefinition: `.stub(`, `Minitest::Mock`, `X.define_singleton_method`, `X.send(:define_method|:alias_method|:remove_method|:undef_method|:remove_const|:const_set|:include|:prepend)`, `X.class_eval`, `X.module_eval`, `X.class_exec`, `X.prepend`, `remove_const` on a constant receiver `X` (a capitalised name, possibly namespaced). |
 | RB3 | Ruby | Process-wide state: `$stdout =`, `$stderr =`, `$stdin =`, `ENV[...] =`, `ENV.delete/update/replace/clear/store/merge!`. |
@@ -290,6 +290,11 @@ follow in phase 2.
 * Python's `ast` finds module attribute writes reliably, but not a patch
   made through an object obtained at runtime (`importlib.import_module(n)`
   then an assignment) or through `vars(mod)[...] =`.
+* PY3 does not see the module table reached by a lookup
+  (`getattr(sys, "modules")`, `sys.__dict__["modules"]`,
+  `vars(sys)["modules"]`), through a variable (`table = sys.modules`), or
+  through `__import__`. Its `ast` pass runs on test files only, and takes
+  names from `import` statements without regard to scope.
 * A per-file count cannot tell one patch from another (see above).
 * Additive extensions (R6) are allowed by omission: there is no detector
   for Kotlin extension functions, C# extension methods or Swift

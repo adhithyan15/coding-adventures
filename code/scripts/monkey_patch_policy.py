@@ -681,9 +681,13 @@ def detect_py2(path: str, text: str, ctx: ScanContext) -> list[Finding]:
 
 
 _PY3 = [
-    # The key may itself hold one level of brackets: sys.modules[parts[0]] = m
+    r"\bsys\s*\.\s*modules\s*\[[^\]\n]{0,256}\]\s*(?:[-+|&]?=)(?!=)",
+    # Added beside the rule above, never in place of it: a key that itself
+    # holds one level of brackets, sys.modules[parts[0]] = m
     r"\bsys\s*\.\s*modules\s*\[(?:[^\[\]\n]|\[[^\[\]\n]{0,128}\]){0,256}\]\s*(?:[-+|&]?=)(?!=)",
     r"\bdel\s+sys\s*\.\s*modules\b",
+    r"\bsys\s*\.\s*modules\s*\|=",
+    r"^\s*from\s+sys\s+import\b[^#\n]{0,256}\bmodules\b",
     r"\bsys\s*\.\s*modules\s*\.\s*(?:pop|popitem|update|clear|setdefault|__setitem__|__delitem__)\b",
     r"\bbuiltins\s*\.\s*\w+\s*=(?!=)",
     r"\b__builtins__\s*(?:\.\s*\w+|\[[^\]\n]{0,256}\])?\s*=(?!=)",
@@ -717,11 +721,84 @@ def is_python_test_path(path: str) -> bool:
     )
 
 
+_TABLE_MUTATORS = frozenset(
+    {"pop", "popitem", "update", "clear", "setdefault", "__setitem__", "__delitem__"}
+)
+
+
+def _py3_test_ast(path: str, text: str) -> list[Finding]:
+    """What a line regex cannot see in a test: other names and other layouts.
+
+    ``import sys as s``, ``from sys import (\\n modules)``,
+    ``import importlib as il``, ``operator.setitem(sys.modules, ...)``. Names
+    come from the file's ``import`` statements, wherever they are; this is not
+    scope-aware. A file that does not parse is already a PY0 finding.
+    """
+    if ("modules" not in text and "reload" not in text) or len(text) > PY_AST_MAX_BYTES:
+        return []
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            tree = ast.parse(text.lstrip("\ufeff"), filename=path)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return []
+    nodes = list(ast.walk(tree))
+    # local name -> what it is, as a dotted origin such as "operator.setitem"
+    origin: dict[str, str] = {}
+    flagged: list[ast.AST] = []
+    for node in nodes:
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name in ("sys", "operator", "importlib", "imp"):
+                    origin[alias.asname or alias.name] = alias.name
+        elif isinstance(node, ast.ImportFrom) and node.level == 0:
+            for alias in node.names:
+                full = f"{node.module}.{alias.name}"
+                if full == "sys.modules" or node.module == "operator":
+                    origin[alias.asname or alias.name] = full
+                if full in ("sys.modules", "importlib.reload", "imp.reload"):
+                    flagged.append(node)
+
+    def dotted(expr: ast.AST) -> str:
+        if isinstance(expr, ast.Name):
+            return origin.get(expr.id, "")
+        if isinstance(expr, ast.Attribute) and isinstance(expr.value, ast.Name):
+            base = origin.get(expr.value.id, "")
+            return f"{base}.{expr.attr}" if base else ""
+        return ""
+
+    def is_table(expr: ast.AST) -> bool:
+        return dotted(expr) == "sys.modules"
+
+    for node in nodes:
+        if isinstance(node, ast.Attribute):
+            if dotted(node) in ("importlib.reload", "imp.reload"):
+                flagged.append(node)
+        elif (
+            isinstance(node, ast.Subscript)
+            and isinstance(node.ctx, (ast.Store, ast.Del))
+            and is_table(node.value)
+        ) or (isinstance(node, ast.AugAssign) and is_table(node.target)):
+            flagged.append(node)
+        elif isinstance(node, ast.Call):
+            func = node.func
+            method = isinstance(func, ast.Attribute) and func.attr in _TABLE_MUTATORS and is_table(func.value)
+            helper = dotted(func) in ("operator.setitem", "operator.delitem")
+            if method or (helper and node.args and is_table(node.args[0])):
+                flagged.append(node)
+    lines = text.split("\n")
+    hits: list[Hit] = []
+    for node in flagged:
+        number = getattr(node, "lineno", 1)
+        hits.append((number, lines[number - 1] if 0 < number <= len(lines) else ""))
+    return _findings(path, "PY3", hits)
+
+
 def detect_py3(path: str, text: str, ctx: ScanContext) -> list[Finding]:
     """Process-wide state anywhere, and module reloads in tests, one hit per line."""
     found = _py3_process(path, text, ctx)
     if is_python_test_path(path):
-        found += _py3_reload(path, text, ctx)
+        found += _py3_reload(path, text, ctx) + _py3_test_ast(path, text)
     by_line = {f.line: f for f in found}
     return [by_line[n] for n in sorted(by_line)]
 
