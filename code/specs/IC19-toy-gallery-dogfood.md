@@ -309,9 +309,64 @@ lane takes a seeded pairwise sample plus the committed set.
 | PR lane | checked-in only; **no network, no external tool** | |
 | nightly fetch | pinned URL + size + SHA-256 per file (MD5 also checked where published), cached | 1 GB cache, ~150 MB for P0/P1 |
 
-Downloading is a CI step (`curl`), not a library. Downloaded archives are
-untrusted input: extracted by `gallery-corpus` through the repo `zip` crate
-with name, count and size limits.
+Downloading is a CI step (`curl`, and `git` for one repository), not a library.
+Every file is listed in `toy-gallery/corpus/corpora.tsv` with its URL, size,
+SHA-256 (and MD5 where the publisher gives one) and licence; a mismatch or an
+unlisted file fails the run. Downloads are untrusted input. Zips, and byte
+ranges of large zips, are read by `gallery-corpus` with name, count and size
+limits.
+
+**The nightly corpus** is about 240 MB, above the 150 MB first estimated and
+within the 1 GB cache:
+
+| Corpus | What it adds | Licence | Use |
+|---|---|---|---|
+| Zenodo 24390823, cauliflower | ~700 baseline 4:2:0 photographs | CC BY 4.0 | checked, derived from |
+| Zenodo 25042713, bioformats EXIF | large camera files, EXIF | CC BY 4.0 | checked |
+| libpng 1.6.43 (PngSuite, testpngs) | every PNG type and depth | PngSuite, libpng | checked; 60 files committed |
+| libjpeg-turbo 2.1.5 testimages | arithmetic, 12-bit | IJG | checked; 4 files committed |
+| OpenGameArt CC0, two byte ranges | GIFs and PNGs from many tools | CC0 1.0 | checked; 5 GIFs committed |
+| giflib 5.2.2 pictures | GIF structures | MIT and mixed | **fetch only** |
+| Pillow 13.0.0 test images | odd and damaged files of all three | MIT-CMU and mixed | **fetch only** |
+| ianare/exif-samples, pinned commit | camera EXIF, orientations | CC BY-SA 4.0 and mixed | **fetch only** |
+
+**Fetch-only corpora** are decode input in the nightly lane and nothing else.
+They are never committed, never redistributed (report artifacts carry no input,
+output or difference image derived from them) and never minimised into a
+fixture. A reproducer found in one is re-created as a synthetic file, or
+derived from a CC0 or CC BY source, before it is committed. This also limits
+steps 1, 2 and 5 of section 6 for these corpora: a finding records corpus, file
+name, digest, verdict and metrics.
+
+**Derived variants.** The photographs hold one structure, so `derive.sh` uses
+the pinned libjpeg-turbo tools to write progressive, restart-marker,
+arithmetic, greyscale, 4:4:4, 4:2:2, 4:4:0, 4:1:1, low-quality, RGB and
+EXIF-orientation versions of a few of them. Restart versions are listed with a
+restart-free twin (relation M9).
+
+**CI-only deviation: system tools.** The repository has no tar or gzip reader.
+The nightly workflow unpacks source tarballs with system `tar`, only after
+their SHA-256 is verified, only named members, and refuses links and special
+files. `derive.sh` likewise uses `unzip` for the photographs it rewrites.
+Nothing outside CI does this.
+
+**The sweep.** `toy-gallery sweep --corpus DIR --list FILE` checks fetched
+files, which have no manifest and no reference pixels. Each file's size and
+support is read from its headers, the external decoders are the only reference,
+and the checks are those of section 3 (pixels, determinism, prefixes capped by
+a byte budget so large photographs stay affordable, restart twins). Every file
+is named in the output before it is decoded. The run reports how many files
+held each structure and fails if a structure listed in
+`required-structures.txt` occurred in none, or if it checked no file.
+
+| Format | A refusal is a bug when the file is |
+|---|---|
+| JPEG | sequential Huffman, 8 bit, 1 or 3 components, one scan |
+| GIF | a single image |
+| PNG | 8 bit, RGB or RGBA, not interlaced |
+
+PNG comparison is exact. Its reference is netpbm's `pngtopam -alphapam`, with
+sixteen-bit and low-depth samples scaled to eight bits, rounding to nearest.
 
 ## 5. Packaging
 
@@ -465,15 +520,33 @@ After UI88 and a `files.open` that returns bytes.
 
 ## 8. Decisions
 
-1. **Apt oracle tools in nightly CI** (`libjpeg-turbo-progs`, `giflib-tools` and
-   the rest of section 3a): pending the owner. Recommended: yes.
-2. **crates.io oracle crates:** decided. By owner direction the ban is lifted
-   for test-only crates; only dependencies that ship to customers are blocked.
-   The checker change is separate work and P0 adds no such crate. Adapters are
-   P1.
-3. **CC BY 4.0 data in nightly runs and as minimized fixtures with
-   attribution**, or only CC0 and generated files in the repository: pending the
-   owner.
+1. **Apt oracle tools in nightly CI** (`libjpeg-turbo-progs`, `giflib-tools`,
+   `netpbm`, `webp`): approved by the owner. They run only as child processes,
+   are never linked, and their versions are pinned in `apt-tools.lock` and
+   recorded in every report.
+2. **crates.io oracle crates:** decided by the owner: allowed as test-only
+   dependencies once the dependency gate that blocks only shipping dependencies
+   lands. The checker change is separate work. P0 and P0b add no such crate;
+   in-process crate oracles come later.
+3. **CC BY 4.0 data:** approved by the owner for nightly runs and as minimised,
+   checked-in reproducers with attribution.
 4. **PNG `<img>` support:** decided. It is filed now and fixed in P1.
+5. **Corpus set:** the table in section 4.3 is adopted. Only PngSuite/libpng
+   PNGs, four libjpeg-turbo files with their notices and five CC0 GIFs are
+   committed; everything else is fetched nightly.
+6. **Fetch-only corpora:** ianare/exif-samples, Pillow and giflib, under the
+   rule in section 4.3.
+7. **Tarballs:** unpacked in the workflow with system `tar` after checksum
+   verification, a CI-only deviation. No Rust tar reader for now.
+8. **raw.pixls.us:** not used; the network policy is not widened for it.
 
-P0 depends on none of the pending items.
+### What P0b built differently
+
+- One command, `sweep`, both checks the files and counts structures; there is
+  no separate profiling step.
+- The report holds names, digests, sizes and verdicts, never file content.
+- **Not met:** cases are not isolated in child processes. A decoder that aborts
+  or overflows its stack ends the run (it fails, and the last `file` line names
+  the input), and the files after it are not checked until it is fixed.
+- There is no nightly known list: while the decoders on main have open bugs,
+  the lane is red.
