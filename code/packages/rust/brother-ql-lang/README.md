@@ -85,7 +85,8 @@ a bound on them passes bounded chunks.
 LG-P1, P2, P4, P5 and QL-P1, P2, P8, P9, P10 are in `src/properties.rs`, each
 with a defect that only the unit tests can switch on (`tests/no_test_hooks.rs`
 checks that). `tests/`: `rules.rs` (one negative job per rule), `golden.rs`
-(hardware jobs), `hostile.rs`, `fuzz_targets.rs` (five targets, 10,000 cases
+(hardware jobs), `hostile.rs`, `sweep.rs` (random models against
+random command streams), `fuzz_targets.rs` (five targets, 10,000 cases
 each in debug and 100,000 in release), `properties.rs`.
 
 ## Fixtures
