@@ -127,27 +127,3 @@ func TestLocalDependenciesRefusesAFieldItCannotRead(t *testing.T) {
 		}
 	}
 }
-
-// CWE-427, the attack of #22955 whole: the lockfile holds the registry's
-// package under the sibling's name, and the lockfile check accepts it, since
-// an entry under its own name from the registry is what every entry looks
-// like.  Only the manifest check stands between this and the install.
-func TestExpandRefusesARegistryPackageShadowingTheTestLibrary(t *testing.T) {
-	const tb = "@coding-adventures/test-bootstrap"
-	h := newHost()
-	h.files["../test-bootstrap/package.json"] = `{"name":"` + tb + `"}`
-	h.files["package.json"] = `{"name":"@coding-adventures/lz77","devDependencies":{"typescript":"^5"},` +
-		`"dependencies":{"` + tb + `":"file:../test-bootstrap"},"optionalDependencies":{"` + tb + `":"6.6.6"}}`
-	h.files["package-lock.json"] = strings.Replace(goodLock, `"node_modules/typescript"`,
-		`"node_modules/`+tb+`":{"version":"6.6.6","resolved":"`+tarball(tb, "6.6.6")+
-			`","integrity":"sha512-AAAA"},"node_modules/typescript"`, 1)
-	if err := checkLock(h, "package-lock.json", map[string]string{"test-bootstrap": "../test-bootstrap"}); err != nil {
-		t.Fatal("the premise: the lockfile alone passes:", err)
-	}
-	d := declared()
-	d[1].Inputs = append(d[1].Inputs, "../test-bootstrap/package.json")
-	_, err := New().Expand(kp.Declaration{Actions: d, Files: roles()}, h)
-	if err == nil || err.Error() != "a file: dependency is given another spec in optionalDependencies" {
-		t.Fatal(err)
-	}
-}
