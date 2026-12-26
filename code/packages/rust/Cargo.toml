@@ -827,6 +827,7 @@ members = [
     "md5-c",
     "lua-bridge",
     "lunar-lander",
+    "sim-air",
     "sim-teletype-asr33",
     "sim-pdp8-ge225-io-bridge",
     "sim-discrete-arcade-logic",

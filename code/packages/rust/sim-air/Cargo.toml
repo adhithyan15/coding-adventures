@@ -1,0 +1,12 @@
+[package]
+name = "coding_adventures_sim_air"
+version = "0.1.0"
+edition = "2021"
+description = "A deterministic, seeded simulated radio medium (RAD01): loss, collisions, interference, faults and a replayable trace. Test builds only"
+license = "MIT"
+publish = false
+
+[dependencies]
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
