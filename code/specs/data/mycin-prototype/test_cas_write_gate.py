@@ -23,6 +23,25 @@ for body in ('  source "g" @multi_society("false")', '  source "g" @multi_societ
         continue
     raise AssertionError(body)
 
+# two trust annotations on one clause are refused, not resolved to the first
+for body in ('  @trust(inferred) @trust(authoritative)',
+             '  trust inferred\n  @trust(inferred)'):
+    try:
+        gate.declared_tier(body)
+    except ValueError:
+        continue
+    raise AssertionError(body)
+
+# a comment line between them does not hide the second one
+CLAUSE = 'prior 0.1 for x\n  @trust(inferred)\n'
+assert gate.tiers_in(CLAUSE + '% @trust(authoritative)\n') == {"x::prior": "inferred"}
+try:
+    gate.tiers_in(CLAUSE + '% note\n  @trust(authoritative)\n')
+except ValueError:
+    pass
+else:
+    raise AssertionError("a second annotation after a comment was not seen")
+
 # every clause of the shipped rulebook has a label
 tiers = gate.parse_declared_tiers()
 assert "unattributed" not in tiers.values(), tiers

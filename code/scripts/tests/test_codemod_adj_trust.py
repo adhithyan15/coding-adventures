@@ -137,6 +137,38 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(run(str(self.root / "nope")), 2)
         self.assertEqual(path.read_bytes(), b"trust consensus\n")
 
+    def test_a_skip_that_protects_nothing_writes_nothing(self) -> None:
+        path = self.write("cas/x.adj", b"trust inferred\n")
+        self.write("empty/notes.txt", b"")
+        for skip in ("csa", "cas/y.adj", "empty"):
+            with self.subTest(skip=skip):
+                self.assertEqual(
+                    run("--skip", str(self.root / skip), str(self.root)), 2
+                )
+                self.assertEqual(path.read_bytes(), b"trust inferred\n")
+
+    def test_a_skip_outside_the_processed_paths_is_refused(self) -> None:
+        inside = self.write("in/a.adj", b"trust inferred\n")
+        outside = self.write("out/b.adj", b"trust inferred\n")
+        self.assertEqual(run("--skip", str(outside), str(self.root / "in")), 2)
+        self.assertEqual(inside.read_bytes(), b"trust inferred\n")
+
+    def test_each_skipped_symlinked_file_is_reported(self) -> None:
+        target = self.write("outside/t.adj", b"trust inferred\n")
+        (self.root / "in").mkdir()
+        link = self.root / "in" / "link.adj"
+        dangling = self.root / "in" / "dangling.adj"
+        link.symlink_to(target)
+        dangling.symlink_to(self.root / "gone.adj")
+        errors = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(
+            errors
+        ):
+            self.assertEqual(codemod.main([str(self.root / "in")]), 0)
+        for name in (link, dangling):
+            self.assertIn(f"skipped symlinked file: {name}\n", errors.getvalue())
+        self.assertEqual(target.read_bytes(), b"trust inferred\n")
+
     def test_multi_society_applies_to_the_named_files_only(self) -> None:
         named = self.write("a.adj", b"trust consensus\n")
         other = self.write("b.adj", b"trust consensus\n")

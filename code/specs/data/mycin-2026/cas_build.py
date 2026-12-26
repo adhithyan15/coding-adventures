@@ -58,6 +58,9 @@ CONTRIB_RE = re.compile(
 _NOT_CODE_RE = re.compile(r'"(?:[^"\\]|\\.)*"|%[^\n]*')
 TRUST_RE = re.compile(r"@[ \t\r\n]*trust[ \t\r\n]*\([ \t\r\n]*([a-z_][a-z0-9_]*)[ \t\r\n]*\)")
 _ANY_TRUST_RE = re.compile(r"(?<![\w$])trust(?!\w)")
+# "Several independent authorities agree" is its own annotation, not a trust value.
+# Read as `cas_write_gate.declared_tier` reads it. Bare means "true".
+_MULTI_SOCIETY_RE = re.compile(r"@\s*multi_society(?![\w:])(\s*\([^()]*\))?")
 
 
 def trust_text(src: str) -> str:
@@ -67,7 +70,11 @@ def trust_text(src: str) -> str:
     quoted value or a bare `@trust` would otherwise be recorded as
     unattributed without a word.
     """
-    code = _NOT_CODE_RE.sub(lambda m: re.sub(r"[^\n]", " ", m.group()), src)
+    # A string spelled "true" is kept: it can be an annotation's value.
+    code = _NOT_CODE_RE.sub(
+        lambda m: m.group() if m.group() == '"true"' else re.sub(r"[^\n]", " ", m.group()),
+        src,
+    )
     if _ANY_TRUST_RE.search(TRUST_RE.sub(" ", code)):
         raise ValueError("unreadable trust annotation; expected `@trust(word)`")
     return code
@@ -179,7 +186,11 @@ def gate_clause(declared_trust: str, rulebook_lr: float, rec: dict | None,
 def parse_clauses(src: str) -> list[dict]:
     """Extract the gated clauses of a library (priors + contributions) with their
     declared trust tiers. Trust is read from the block following each clause head
-    (the next `trust <tier>` on or after the clause line)."""
+    (the `@trust(<tier>)` on or after the clause line, before the next head).
+
+    A clause with no trust value but `@multi_society` is recorded as
+    "multi_society", as the write gate records it. Two trust annotations on one
+    clause raise: picking either would be a guess."""
     code = trust_text(src)
     clauses: list[dict] = []
     # Walk line ranges between clause heads so each clause picks up its own trust.
@@ -193,10 +204,20 @@ def parse_clauses(src: str) -> list[dict]:
     heads.sort(key=lambda h: h[0])
     for i, (pos, c) in enumerate(heads):
         end = heads[i + 1][0] if i + 1 < len(heads) else len(src)
-        tm = TRUST_RE.search(code, pos, end)
-        c["declared_trust"] = tm.group(1) if tm else "unattributed"
-        if c["declared_trust"] not in TRUST_ORDER:
-            raise ValueError(f"unknown trust value: {c['declared_trust']!r}")
+        tiers = TRUST_RE.findall(code, pos, end)
+        if len(tiers) > 1:
+            raise ValueError(f"several trust annotations on one clause: {tiers}")
+        if tiers and tiers[0] not in TRUST_ORDER:
+            raise ValueError(f"unknown trust value: {tiers[0]!r}")
+        marks = list(_MULTI_SOCIETY_RE.finditer(code, pos, end))
+        for mark in marks:
+            value = (mark.group(1) or "(true)").strip()[1:-1].strip()
+            if value not in ("true", '"true"'):
+                raise ValueError("unreadable multi_society annotation in a clause")
+        if tiers:
+            c["declared_trust"] = tiers[0]
+        else:
+            c["declared_trust"] = "multi_society" if marks else "unattributed"
         if c["kind"] == "prior":
             c["key"] = f"{c['hyp']}::prior"
         else:

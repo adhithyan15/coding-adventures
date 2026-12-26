@@ -110,6 +110,35 @@ def test_trust_annotation_is_read_and_other_spellings_are_refused() -> None:
             raise AssertionError(f"{bad!r} was read silently")
 
 
+def test_multi_society_is_the_label_and_is_never_dropped() -> None:
+    relate = "relate r(a, b)\n"
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "edges.adj"
+        for block, label in (
+            ('@multi_society\n    source "s"\n', "multi_society"),
+            ('source "s"\n    @multi_society("true")  % three societies\n', "multi_society"),
+            ('@multi_society\n    source "s"\n    @trust(inferred)\n', "inferred"),
+        ):
+            path.write_text(relate + "    " + block)
+            edge = recall.parse_edges(path).edges[0]
+            assert (edge.source, edge.trust) == ("s", label), (block, edge)
+        for bad in (
+            relate + '    @multi_society("false")\n',
+            relate + '    source "s" @multi_society\n',
+            relate + "    @cite_as(x)\n",
+            relate + "    @trust(inferred)\n    @trust(authoritative)\n",
+            "relate r(a, b) @multi_society\n",
+            "@multi_society\n" + relate,
+            relate + "}\n@multi_society\n",
+        ):
+            path.write_text(bad)
+            try:
+                recall.parse_edges(path)
+            except ValueError:
+                continue
+            raise AssertionError(f"{bad!r} was read silently")
+
+
 def _run() -> int:
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     failed = 0

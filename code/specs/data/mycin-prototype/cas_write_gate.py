@@ -50,16 +50,19 @@ def declared_tier(body):
     """The trust value of one clause, read outside strings and comments.
 
     A clause with no trust value but `@multi_society` reads as "multi_society".
-    A `trust` this cannot read is an error, never "unattributed".
+    A `trust` this cannot read is an error, never "unattributed", and so are two
+    trust annotations on one clause: picking either would be a guess.
     """
     # Strings go (one spelled "true" is kept, as an annotation value) with comments.
     code = re.sub(r'"(?:[^"\\]|\\.)*"|%[^\n]*',
                   lambda m: m.group() if m.group() == '"true"' else " ", body)
     if re.search(r"(?<![\w$])trust(?!\w)", _TIER_RE.sub(" ", code)):
         raise ValueError("unreadable trust annotation in a clause")
-    found = _TIER_RE.search(code)
+    found = [m.group(1) or m.group(2) for m in _TIER_RE.finditer(code)]
+    if len(found) > 1:
+        raise ValueError(f"several trust annotations on one clause: {found}")
     if found:
-        return found.group(1) or found.group(2)
+        return found[0]
     marked = _MULTI_SOCIETY_RE.search(code)
     if not marked:
         return "unattributed"
@@ -71,12 +74,20 @@ def declared_tier(body):
 
 def parse_declared_tiers():
     """key('<hyp>::<evidence|prior>') -> declared trust tier, from the .adj."""
-    text = open(RB).read()
+    with open(RB) as handle:
+        return tiers_in(handle.read())
+
+
+def tiers_in(text):
+    """`parse_declared_tiers` over rulebook text."""
+    # Comments go first (strings are stepped over): a comment line between two
+    # annotations must not end the clause and hide the second one.
+    text = re.sub(r'("(?:[^"\\]|\\.)*")|%[^\n]*', lambda m: m.group(1) or "", text)
     tiers = {}
     # walk statement by statement (split on clause keywords at line start)
-    for m in re.finditer(r"(?m)^(prior|contributes)\b(.*?)(?=^(?:prior|contributes|\?|%)|\Z)",
+    for m in re.finditer(r"(?m)^(prior|contributes)\b(.*?)(?=^(?:prior|contributes|\?)|\Z)",
                           text, re.S):
-        kind, body = m.group(1), m.group(2)
+        body = m.group(2)
         tier = declared_tier(body)
         hyp_m = re.search(r"\b(?:for|to)\s+([a-z_]+)\b", body)
         ev_m = re.search(r"from\s+([a-z_]+\([a-z_]+\))", body)

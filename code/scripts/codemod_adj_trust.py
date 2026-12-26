@@ -37,6 +37,10 @@ file's other tiers are still rewritten to ``@trust(X)``. ``--hold FILE`` leaves
 every ``trust consensus`` in that file exactly as it is, for a file nobody has
 decided about yet. A file cannot be given both.
 
+``--skip PATH`` leaves a file or directory alone. It must exist and must exclude
+at least one file, or the run is refused. Symlinked files are never rewritten;
+each one is reported.
+
 Usage::
 
     codemod_adj_trust.py [--check] [--hold FILE]... [--multi-society FILE]...
@@ -156,22 +160,42 @@ def rewrite(
     return "".join(out), rewritten, held
 
 
-def collect(paths: list[Path], skip: list[Path]) -> list[Path]:
-    """The ``.adj`` files under ``paths``, minus anything at or under ``skip``."""
+def collect(paths: list[Path], skip: list[Path]) -> tuple[list[Path], list[Path]]:
+    """Return ``(files, symlinks)`` for the ``.adj`` files under ``paths``.
+
+    Anything at or under ``skip`` is in neither list. A symlinked file is never
+    rewritten; it is returned apart so that the caller can say so.
+
+    A ``skip`` entry protects files, so one that protects nothing is an error:
+    a misspelled name would otherwise let the files it meant be rewritten.
+    """
     found: set[Path] = set()
     for path in paths:
         if path.is_dir():
-            found.update(p for p in path.rglob("*.adj") if p.is_file())
+            # A dangling link is not a file, but it is still worth reporting.
+            found.update(
+                p for p in path.rglob("*.adj") if p.is_file() or p.is_symlink()
+            )
         elif path.is_file():
             found.add(path)
         else:
             raise Refused(f"{path}: no such file or directory")
-    skipped = [s.resolve() for s in skip]
-    return sorted(
-        p
-        for p in found
-        if not p.is_symlink()
-        and not any(p.resolve() == s or s in p.resolve().parents for s in skipped)
+    regular = {p: p.resolve() for p in found if not p.is_symlink()}
+    skipped: list[Path] = []
+    for entry in skip:
+        if not entry.exists():
+            raise Refused(f"--skip {entry}: no such file or directory")
+        target = entry.resolve()
+        if not any(r == target or target in r.parents for r in regular.values()):
+            raise Refused(f"--skip {entry}: excludes no processed file")
+        skipped.append(target)
+
+    def kept(resolved: Path) -> bool:
+        return not any(resolved == s or s in resolved.parents for s in skipped)
+
+    return (
+        sorted(p for p, resolved in regular.items() if kept(resolved)),
+        sorted(p for p in found if p.is_symlink() and kept(p.resolve())),
     )
 
 
@@ -185,7 +209,9 @@ def main(argv: list[str] | None = None) -> int:
     options = parser.parse_args(argv)
 
     try:
-        files = collect(options.paths, options.skip)
+        files, symlinks = collect(options.paths, options.skip)
+        for link in symlinks:
+            print(f"skipped symlinked file: {link}", file=sys.stderr)
         held_files = {path.resolve() for path in options.hold}
         multi_files = {path.resolve() for path in options.multi_society}
         processed = {path.resolve() for path in files}

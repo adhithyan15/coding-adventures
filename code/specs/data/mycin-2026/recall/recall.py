@@ -67,6 +67,10 @@ RELATE_RE = re.compile(r"^\s*relate\s+([a-z_][a-z0-9_]*)\s*\(([^)]*)\)\s*$")
 ANNOT_RE = re.compile(r'^\s*(source|locator)\s+(.*)$')
 # The author's `@trust(x)` annotation on its own line, optionally with a comment.
 TRUST_RE = re.compile(r'^\s*@trust\(\s*([a-z_][a-z0-9_]*)\s*\)\s*(?:%.*)?$')
+# `@multi_society` is its own annotation: several independent authorities agree.
+# Bare means "true"; any other value is not this label.
+MULTI_SOCIETY_RE = re.compile(
+    r'^\s*@multi_society(?:\s*\(\s*(?:true|"true")\s*\))?\s*(?:%.*)?$')
 # Any other spelling or placement of trust is refused, so an edge never loses its
 # label silently. It is looked for outside strings and comments only.
 NOT_CODE_RE = re.compile(r'"(?:[^"\\]|\\.)*"|%.*')
@@ -154,20 +158,27 @@ class RelationStore:
 def parse_edges(path: Path) -> RelationStore:
     """Read the `relate` clauses from an `.adj` edge file. The prototype reads the
     same surface syntax REL-2 will lower natively, so there is one source of truth for
-    what an edge is. Annotation lines (`source`/`trust`) following a `relate` attach
-    to it until the next clause."""
+    what an edge is. Annotation lines (`source`, `@trust(x)`, `@multi_society`)
+    following a `relate` attach to it until the next clause.
+
+    The label is `trust`: the `@trust` value or, for an edge with none,
+    "multi_society" (as `cas_write_gate.declared_tier` reads it). Anything that
+    could drop or blur a label raises instead: a second `@trust`, and any other
+    `@...` while an edge is pending."""
     store = RelationStore()
     pending: Edge | None = None
     src: str | None = None
     trust: str | None = None
+    multi = False
 
     def flush() -> None:
-        nonlocal pending, src, trust
+        nonlocal pending, src, trust, multi
         if pending is not None:
+            label = trust or ("multi_society" if multi else None)
             store.edges.append(
-                Edge(relation=pending.relation, args=pending.args, source=src, trust=trust)
+                Edge(relation=pending.relation, args=pending.args, source=src, trust=label)
             )
-        pending, src, trust = None, None, None
+        pending, src, trust, multi = None, None, None, False
 
     for raw in path.read_text().splitlines():
         line = raw.rstrip()
@@ -182,10 +193,18 @@ def parse_edges(path: Path) -> RelationStore:
             continue
         t = TRUST_RE.match(line)
         if t and pending is not None:
+            if trust is not None:
+                raise ValueError(f"{path.name}: second trust annotation: {line.strip()!r}")
             trust = t.group(1)
             continue
-        if ANY_TRUST_RE.search(NOT_CODE_RE.sub(" ", line)):
+        if MULTI_SOCIETY_RE.match(line) and pending is not None:
+            multi = True
+            continue
+        code = NOT_CODE_RE.sub(" ", line)
+        if ANY_TRUST_RE.search(code):
             raise ValueError(f"{path.name}: unreadable trust annotation: {line.strip()!r}")
+        if "@" in code and (pending is not None or "multi_society" in code):
+            raise ValueError(f"{path.name}: unreadable annotation: {line.strip()!r}")
         a = ANNOT_RE.match(line)
         if a and pending is not None:
             kind, rest = a.group(1), a.group(2).strip()
