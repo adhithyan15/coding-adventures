@@ -12,3 +12,5 @@ The UI is styled with Lattice and compiled through the TypeScript
 ## Tests
 
 `npm test` first bundles the test files with `vite.test.config.ts`, then runs the bundle with `node --test` on `dom-env`, because the workspace sources it imports cannot be run by Node's type stripping.
+
+The function coverage gate is 100% on purpose: a new function needs a test that runs it.
