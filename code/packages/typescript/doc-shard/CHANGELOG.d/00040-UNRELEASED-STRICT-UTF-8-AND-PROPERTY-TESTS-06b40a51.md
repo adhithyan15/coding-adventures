@@ -10,6 +10,12 @@
   The first run found two such shards in `mosaic-emit-xaml`'s changelog
   (byte 0x97, the Windows-1252 em dash); they are repaired in the same change.
 
+### Changed
+
+- `tsconfig.json` names each source file under `"files"` instead of the
+  `src/**/*` glob, so `check_source_list.py` passes: a build's inputs are
+  written down, not discovered.
+
 ### Added
 
 - `tests/properties.test.ts` and `tests/generators.ts` (REPO01 1b): seeded
