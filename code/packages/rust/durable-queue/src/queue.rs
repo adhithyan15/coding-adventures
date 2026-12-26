@@ -602,6 +602,12 @@ impl<S: RecordStore> Queue<S> {
     /// It is written by compacting, so a crash leaves the old log or the new
     /// one. It guards against opening the wrong queue; it is not
     /// authentication.
+    ///
+    /// A queue without a tag and with an unacknowledged loss answers
+    /// [`QueueError::LossUnacknowledged`]. This includes a new medium whose
+    /// very first open was cut by a power failure: it reports a `Torn` loss on
+    /// an empty queue. Inspect [`losses`](Queue::losses), then call
+    /// [`acknowledge_losses`](Queue::acknowledge_losses) before claiming.
     pub fn claim_owner(&mut self, mark: &[u8]) -> Result<(), S> {
         self.enter()?;
         if mark.is_empty() || mark.len() > MAX_OWNER {
@@ -1295,6 +1301,11 @@ impl<S: RecordStore> Queue<S> {
 
     /// Rewrites the log as just the live state. Appends do this on their own
     /// when space runs out.
+    ///
+    /// Holds survive it. In particular a dead letter held in doubt
+    /// ([`HoldReason::Lapsed`], `Torn` or `Salvaged`) still keeps its compact
+    /// key busy, until [`unhold`](Queue::unhold) or
+    /// [`discard`](Queue::discard).
     pub fn compact(&mut self) -> Result<(), S> {
         self.enter()?;
         self.compact_now()

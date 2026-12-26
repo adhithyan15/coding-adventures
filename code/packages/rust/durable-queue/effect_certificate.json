@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/durable-queue",
-  "source_digest": "ddd8343527f10c002f22328e0a8c7cfb7fc623b1ab802ef09a14ff59be05748f",
+  "source_digest": "8dc8bd9ac0260ee01967f58765fd3bf39bfbfa1f1948aec83adacef2c3a1a2d3",
   "manifest_digest": "124a6aec4c279906edc5ccb76e9b71937125a097134fa31494fc08030c56976e",
   "declared_effects": [],
   "entry_points": [],

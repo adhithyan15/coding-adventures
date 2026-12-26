@@ -46,7 +46,15 @@ The crate documentation in `src/lib.rs` has a runnable example.
   ended messages may be gone after a salvage, so a publisher's retry can
   arrive as a new message.
 - A lease is over at its deadline, on the monotonic clock: `ack` then is
-  `StaleClaim` and the message will come again.
+  `StaleClaim`, and the delivery is held or offered again as above.
+- A power cut during the very first `open` of a new medium leaves a torn
+  record: the next `open` lists a `Torn` loss on an empty queue, and
+  `claim_owner` answers `LossUnacknowledged`. An application that claims at
+  startup stops there until it has inspected `losses()` and called
+  `acknowledge_losses()`; decide in advance when yours may do so.
+- A dead letter held in doubt (`Lapsed`, `Torn` or `Salvaged`) keeps its
+  compact key busy, so newer messages of that key wait until you `unhold` or
+  `discard` it. Compaction keeps the hold.
 - One writer per medium.
 - `open` answers `NoRoom` and writes nothing when what the log holds no longer
   fits the reserve (a smaller geometry, or larger limits than it was written
