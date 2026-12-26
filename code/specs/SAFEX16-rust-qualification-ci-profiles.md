@@ -1016,6 +1016,15 @@ identity below is of the lockfile after merging the #21647 and #22132 changes):
 | --- | --- | --- |
 | `code/packages/rust/Cargo.lock` | `cd98b9cf15d821b9b31fdda2aa1d6a6850570f0f` | `5a049bd740dd7396ba71ff65e7c5bdf56cb615ed8d55edaefaee45eb929b0b90` |
 
+The AArch64 instruction-cache flush fix for the twig-aot and jit-loader-macos
+rewrite path (#22843, PR #22945) changes only the workspace lockfile among the
+profile inputs. Refresh only the lockfile entry (the identity below is of the
+lockfile after merging origin/main into that branch):
+
+| Input | Git blob | SHA-256 |
+| --- | --- | --- |
+| `code/packages/rust/Cargo.lock` | `9728b89caa4f2d0444c7dea547fd49e8f70fc901` | `f5170f1dae5ee2953c52454bc2842a9da09384f8fde9bbf93cc9098d84fcfe55` |
+
 ### Reviewed diagnostic compatibility profile extension
 
 The next diagnostic compatibility change is additive to the current combined
