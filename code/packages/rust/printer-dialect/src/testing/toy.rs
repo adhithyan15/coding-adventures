@@ -468,11 +468,13 @@ impl JobEncoder for ToyEncoder {
         if let Some(error) = self.failed {
             return Err(error);
         }
-        self.write(job, out).inspect_err(|&e| {
-            if !flawed!(failure_forgotten) {
-                self.failed = Some(e);
-            }
-        })
+        // Marked failed before the source is called and cleared after, so
+        // that a panic out of it, caught by the caller, leaves the mark: the
+        // encoder has moved past rows nobody received.
+        self.failed = Some(EncodeError::Source(JobSourceError::Unavailable));
+        let result = self.write(job, out);
+        self.failed = result.err().filter(|_| !flawed!(failure_forgotten));
+        result
     }
 }
 

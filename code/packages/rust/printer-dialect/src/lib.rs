@@ -172,7 +172,11 @@ pub trait JobEncoder {
     ///
     /// DI-P6: after any error but [`EncodeError::BufferTooSmall`] every later
     /// call returns that same error, and after [`Emit::Done`] every later call says `Done`. An
-    /// encoder never resumes past a gap and never writes a job twice.
+    /// encoder never resumes past a gap and never writes a job twice. This
+    /// holds too for a panic out of the job source that the caller catches:
+    /// mark the encoder failed before calling the source and clear the mark
+    /// after, as `testing::toy::ToyEncoder` does. The kit is `no_std` and
+    /// cannot check this; each dialect tests it.
     fn next(&mut self, job: &mut dyn DeviceJob, out: &mut [u8]) -> Result<Emit, EncodeError>;
 }
 

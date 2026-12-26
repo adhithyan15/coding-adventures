@@ -159,7 +159,9 @@ rows like everything else (PRN10). Device-rendered barcodes are
    replies (`Fixture::completion_replies`) in every phase to check this. This matters beyond the
    session: only a reported completion confirms a job by itself (PRN09).
 7. An encoder that failed stays failed: after any error but `BufferTooSmall`
-   (a caller's mistake, nothing moved) every later call fails. After `Done`
+   (a caller's mistake, nothing moved) every later call returns the same error.
+   A panic out of the job source, caught by the caller, also leaves it failed
+   (the kit, being `no_std`, cannot check that; the toy's tests do). After `Done`
    every later call says `Done`. So a job with a gap in it is never finished
    and no job is written twice by one encoder. Printing again is a new job that
    the caller asks for; what happens to a job in doubt is the driver's latch

@@ -8,14 +8,14 @@ use coding_adventures_test_bootstrap::fuzz::{fuzz_target, FuzzOptions, FuzzOutco
 use command_stream::validate::JobValidator;
 use fault_plan::FaultPlan;
 use print_media::{Orientation, Sides};
-use print_raster::{PixelLayout, Raster, RasterLimits, RasterSpec};
+use print_raster::{PixelLayout, Raster, RasterError, RasterLimits, RasterSpec, RowSource};
 use printer_dialect::testing::toy::*;
 use printer_dialect::testing::{drain_encoder, frame_all, DialectEffect, DialectOp, FaultyDialect};
 use printer_dialect::*;
 use printer_model::testing::ScriptedJob;
 use printer_model::{
     BoundedText, ColorMode, Completion, DeviceAddress, DeviceIdentity, DeviceJob, JobSourceError,
-    JobTag, JobTicket,
+    JobTag, JobTicket, PageData,
 };
 
 coding_adventures_test_bootstrap::install_counting_allocator!();
@@ -64,15 +64,20 @@ fn every_fault_of_the_faulty_dialect_is_visible_and_passes() {
         let (mut e, _) = begin(&mut d, &j, &JobTicket::default()).unwrap();
         drain_encoder(&mut e, &mut j, &[512]).unwrap()
     };
-    for effect in [
+    let effects = [
         DialectEffect::Source,
         DialectEffect::SpecChanged,
         DialectEffect::Corrupt { at: 0 },
         DialectEffect::Corrupt { at: 9_999 },
         DialectEffect::Truncate,
-    ] {
+    ];
+    // On the first call, and twice in the middle of the job.
+    for (effect, skip) in effects
+        .into_iter()
+        .flat_map(|effect| [0, 1, 3].map(|skip| (effect, skip)))
+    {
         let mut plan = FaultPlan::new();
-        plan.queue(DialectOp::Encode, effect);
+        plan.queue_after(DialectOp::Encode, skip, effect);
         let mut d = FaultyDialect::new(ToyDialect::default(), plan);
         assert_eq!(d.name(), "toy");
         assert!(d.completion_needs_busy());
@@ -81,28 +86,32 @@ fn every_fault_of_the_faulty_dialect_is_visible_and_passes() {
         let mut j = job();
         let (mut e, expect) = begin(&mut d, &j, &JobTicket::default()).unwrap();
         let mut out = [0; 512];
-        match effect {
-            DialectEffect::Source => assert_eq!(
-                e.next(&mut j, &mut out),
-                Err(EncodeError::Source(JobSourceError::Unavailable))
-            ),
-            DialectEffect::SpecChanged => {
-                assert_eq!(e.next(&mut j, &mut out), Err(EncodeError::SpecChanged))
+        let failure = match effect {
+            DialectEffect::Source => Some(EncodeError::Source(JobSourceError::Unavailable)),
+            DialectEffect::SpecChanged => Some(EncodeError::SpecChanged),
+            _ => None,
+        };
+        match failure {
+            Some(error) => {
+                for _ in 0..skip {
+                    assert!(matches!(e.next(&mut j, &mut out), Ok(Emit::Bytes { .. })));
+                }
+                // The failure, and the same one from then on.
+                for _ in 0..3 {
+                    assert_eq!(e.next(&mut j, &mut out), Err(error), "{effect:?} {skip}");
+                }
             }
             // A lie about the bytes: the second opinion must see it.
-            _ => {
+            None => {
                 let bytes = drain_encoder(&mut e, &mut j, &[512]).unwrap();
-                assert_ne!(bytes, clean, "{effect:?}");
+                assert_ne!(bytes, clean, "{effect:?} {skip}");
                 if effect == (DialectEffect::Corrupt { at: 0 }) || effect == DialectEffect::Truncate
                 {
-                    assert!(!validate(expect, &bytes), "{effect:?}");
+                    assert!(!validate(expect, &bytes), "{effect:?} {skip}");
                 }
             }
         }
         assert_eq!(d.pending(), 0);
-        if matches!(effect, DialectEffect::Source | DialectEffect::SpecChanged) {
-            assert!(e.next(&mut j, &mut out).is_err(), "{effect:?} persists");
-        }
         // Recovery: the next job from the same dialect is clean.
         let mut j = job();
         let (mut e, expect) = begin(&mut d, &j, &JobTicket::default()).unwrap();
@@ -393,4 +402,68 @@ fn the_dialect_never_says_what_is_loaded() {
     let mut v = ToyGate.for_job(&expect).unwrap();
     v.push(&bytes).unwrap();
     assert!(!v.finish().unwrap().media_checked);
+}
+
+/// A job source that panics, on opening the second page or half way down it.
+struct Panics {
+    inner: ScriptedJob,
+    on_open: bool,
+}
+
+struct PanicRows(RasterSpec, u32);
+
+impl RowSource for PanicRows {
+    fn spec(&self) -> RasterSpec {
+        self.0
+    }
+    fn next_row(&mut self, _: &mut [u8]) -> Result<bool, RasterError> {
+        assert!(self.1 > 0, "row source panics");
+        self.1 -= 1;
+        Ok(true)
+    }
+}
+
+impl DeviceJob for Panics {
+    fn tag(&self) -> &JobTag {
+        self.inner.tag()
+    }
+    fn page_count(&self) -> u32 {
+        self.inner.page_count()
+    }
+    fn open_page(&mut self, index: u32) -> Result<PageData, JobSourceError> {
+        if index == 0 {
+            return self.inner.open_page(index);
+        }
+        assert!(!self.on_open, "open_page panics");
+        let spec = RasterSpec::mono(TOY_WIDTH_PX, 30, TOY_DPI);
+        Ok(PageData::Rows(Box::new(PanicRows(spec, 15))))
+    }
+}
+
+/// DI-P6: a panic out of the job source, caught by the caller, leaves the
+/// encoder failed. It does not carry on from where it was.
+#[test]
+fn a_panic_in_the_source_leaves_the_encoder_failed() {
+    for on_open in [true, false] {
+        let mut d = ToyDialect::default();
+        let mut j = Panics {
+            inner: job(),
+            on_open,
+        };
+        let (mut e, _) = begin(&mut d, &j.inner, &JobTicket::default()).unwrap();
+        let mut out = [0; 512];
+        let mut sent = 0;
+        let panicked = loop {
+            match catch_unwind(AssertUnwindSafe(|| e.next(&mut j, &mut out))) {
+                Ok(Ok(Emit::Bytes { len, .. })) => sent += len,
+                Ok(other) => panic!("{other:?}"),
+                Err(_) => break true,
+            }
+        };
+        assert!(panicked && sent > 0, "mid-job");
+        let want = Err(EncodeError::Source(JobSourceError::Unavailable));
+        for _ in 0..3 {
+            assert_eq!(e.next(&mut job(), &mut out), want, "{on_open}");
+        }
+    }
 }
