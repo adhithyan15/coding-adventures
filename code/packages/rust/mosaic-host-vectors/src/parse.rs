@@ -610,8 +610,10 @@ fn expect(value: &JsonValue) -> Result<Expect, ParseError> {
             tree_assertion,
         )?,
     };
-    // A vector that expects nothing would pass a driver that does nothing.
-    if dispatched.is_empty() && port_calls.is_empty() && props.is_none() && tree.is_empty() {
+    // A vector that expects nothing would pass a driver that does nothing, and
+    // so would one that only says what is not there.
+    let present = tree.iter().any(|a| matches!(a, TreeAssertion::Present(_)));
+    if dispatched.is_empty() && port_calls.is_empty() && props.is_none() && !present {
         return fail("$.expect", ErrorKind::Empty);
     }
     Ok(Expect {
