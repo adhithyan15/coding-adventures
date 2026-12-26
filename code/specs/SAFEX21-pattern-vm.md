@@ -446,15 +446,26 @@ exact set), so `safex-vm` keeps `forbid(unsafe_code)` and needs no dependency
 and no host authority. An application may inject another one.
 
 **Scanner work is not metered. It is bounded by the bytes handed over.** The
-text given to a scanner ends at the last character boundary at or below the
+text given to any scanner ends at the last character boundary at or below the
 offset plus the limit (and no later than the search's window), so that even a
-scanner that reads everything it is given reads, **in each call**, no more
-than the budget can still pay for. This holds for the built-in scan and for an
-injected one. It bounds a call to the scanner, not their sum: a scanner may
-stop early, and one that always stops at once is asked again at the next
-position, so one that also reads all it is given does unmetered work of up to
-that bound at every position walked. The built-in scan reads at most one
-32-byte chunk past where it stops.
+scanner that reads everything it is given reads no more than the budget can
+still pay for.
+
+That alone bounds one call, and a scanner may stop early, so it is asked again
+at the next position. So an **injected** scanner is also handed a **growing
+window**: at most `w` bytes past the offset, `w` starting at 64 in each call of
+the VM. After an answer that lands at the end of what was handed, `w` doubles;
+after any other, `w` becomes the larger of 64 and twice the bytes passed. A
+short window is only an early stop, so nothing observable changes. What is
+handed past the offset, summed over a call, is then at most a constant times
+the positions run and the bytes passed, both of which the budgets meter; over
+one search of a text of `N` bytes it is `O(N)`. The built-in scan is handed the
+whole of the budget's cut: it reads at most one 32-byte chunk past where it
+stops.
+
+The bound is on reading **from the offset on**. The text before the offset is
+part of what a scanner is handed and reading it is not bounded by this; no scan
+has a use for it.
 
 The contract of an implementation:
 - the landing is at or after the offset, at most the limit beyond it, not past
@@ -1238,6 +1249,7 @@ For the start skip (§5.2):
 | The built-in byte scan passes no possible match and counts exactly | Against a walk over `char`s and against the byte-at-a-time loop, every set shape, across chunk edges and caps inside characters; five wrong scans as negative controls | `tested` (`skip_scan.rs`) |
 | An injected scanner cannot change a checked search | Scanners that land late, before the offset, past the cap or past the text, inside a character, or miscount, also absurdly; the trusted route rejects all but the late one, which still cannot be charged past a limit | `tested` (`skip_tests.rs`, `conformance`) |
 | A scanner is handed no more than the budget pays for | A recording scanner under a small step budget, on both routes; a skip that ignores the budget and one that hands over the whole window as negative controls | `tested` (`skip_tests.rs`, `hostile.rs`) |
+| What injected scanners are handed past the offset is linear in the text, summed over a call | A recording scanner on a text that makes it be asked once every three bytes, and on one with no member, on both routes; a skip without the growing window as the negative control | `tested` (`skip_tests.rs`); the bound is modelled |
 
 The sweep does not take the workspace, output or result budgets, which the
 skip cannot move: the workspace is admitted before the search; the one charge
