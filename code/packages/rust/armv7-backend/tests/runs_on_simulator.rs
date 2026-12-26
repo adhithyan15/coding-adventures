@@ -175,13 +175,17 @@ fn a_loop_is_refused() {
     assert!(matches!(lower(&program), Err(BackendError::UnsupportedOp(_))));
 }
 
+/// Guard for `ret` (#23041).  Every `ret` here is the halt `SWI 0`, which is right only
+/// while nothing can call a function.  A module with a `call` must therefore be
+/// refused.  If this test fails because calls are now lowered, do not just
+/// delete it: first make a non-entry function's `ret` `BX LR`.
 #[test]
 fn a_call_is_refused() {
     let program = module(vec![
         iir("call", Some("v"), vec![var("callee")], "i64"),
         ret("v"),
     ]);
-    assert!(matches!(lower(&program), Err(BackendError::UnsupportedOp(_))));
+    assert!(matches!(lower(&program), Err(BackendError::UnsupportedOp(op)) if op == "call"));
 }
 
 #[test]

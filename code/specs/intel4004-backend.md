@@ -48,7 +48,8 @@ other code it restarted the program and repeated its RAM writes.
 `call` is not lowered, so the entry function (at address 0) is the only one
 that runs, and halting on its return is the whole contract.  Two limits:
 
-- The real 4004 has no HLT, so on hardware the image does not stop there.
+- `HLT` is defined by the simulators only.  `0x01` is undefined on a real
+  4004, so hardware would not stop there and would need a self-loop.
 - When `JMS` calls are lowered, a non-entry function's `ret` must be `BBL`.
 
 ## Why is `Backend::run` not implemented?

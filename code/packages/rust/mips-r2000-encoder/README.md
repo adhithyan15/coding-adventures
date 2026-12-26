@@ -15,7 +15,8 @@ documented in
 * Register-role constants: `ZERO`, `V0`, `V1`, `A0`, `SP`, `RA`, the
   `TEMP_REGISTERS` pool.
 * Canonical word constant: `RET_WORD = 0x03E0_0008` (i.e. `JR $ra` — the
-  universal MIPS R2000 "return from function").
+  universal MIPS R2000 "return from function"). `mips-r2000-backend` currently
+  ends with `SYSCALL` instead, because its image has no caller (#23041).
 
 No IR knowledge.  `mips-r2000-backend` is the consumer that maps CIR ops
 onto encoder calls.

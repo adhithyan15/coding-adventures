@@ -42,6 +42,10 @@ the output is a flat image started at byte 0 with `$ra` = 0 and no caller, so
 that restarted the program.  `call` is not lowered; once it is, a non-entry
 `ret` must be `JR $ra` again.
 
+`SYSCALL` is a halt only as the simulator defines it.  On hardware or qemu it
+traps to an exception handler the image does not provide, so such an image
+needs a handler or a self-loop.
+
 There is **no real register allocator** — a trivial "last const var"
 scheme tracks which single variable the most recent `const_*` wrote
 into `$v0`; `ret_*` only succeeds if it returns exactly that

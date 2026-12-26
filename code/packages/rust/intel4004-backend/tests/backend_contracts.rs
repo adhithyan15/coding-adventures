@@ -261,3 +261,17 @@ fn auto_slot_collection_reports_ram_capacity_before_emission() {
         "intel4004-backend: global \"g320\" exceeds the 320-nibble RAM capacity"
     );
 }
+
+/// Guard for `ret` (#23041).  Every `ret` here is `HLT`, which is right only
+/// while nothing can call a function.  A module with a `call` must therefore be
+/// refused.  If this test fails because calls are now lowered, do not just
+/// delete it: first make a non-entry function's `ret` `BBL`.
+#[test]
+fn a_call_is_refused_until_ret_is_revisited() {
+    let cir = vec![
+        ci("call", Some("v"), vec![CIROperand::Var("callee".into())]),
+        ci("ret_i64", None, vec![CIROperand::Var("v".into())]),
+    ];
+    let result = compile_with_global_slots(&ctx(), &cir, &HashMap::new());
+    assert!(matches!(result, Err(BackendError::UnsupportedOp(op)) if op == "call"));
+}

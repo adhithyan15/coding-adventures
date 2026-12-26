@@ -22,7 +22,8 @@
 //!    `mips_r2000_simulator/state.py`.
 //! 3. **Canonical word constant** — `RET_WORD` for `JR $ra` (the
 //!    universal MIPS R2000 return-from-function; a fixed encoding since
-//!    it carries no immediate).
+//!    it carries no immediate).  `mips-r2000-backend` does not emit it at
+//!    present: it lowers no calls, so it ends with `SYSCALL` (#23041).
 //!
 //! No IR knowledge lives here.  Consumers map their IR onto encoder calls
 //! + the register table.
@@ -34,9 +35,14 @@
 //! | `addiu rt, rs, imm` (I-type) | `op(9) \| rs \| rt \| imm16` | `rt ← rs + sext(imm)`, no overflow trap |
 //! | `jr rs` (R-type) | `op(0) \| rs \| 0 \| 0 \| 0 \| funct(0x08)` | `pc ← rs` |
 //!
-//! `JR $ra` (i.e. `0x03E0_0008`) is the canonical "return" used at every
-//! function epilogue — unlike RISC-V's `jalr`, it carries no immediate, so
-//! it is a single fixed word.
+//! `JR $ra` (i.e. `0x03E0_0008`) is the canonical "return" from a called
+//! function — unlike RISC-V's `jalr`, it carries no immediate, so it is a
+//! single fixed word.
+//!
+//! `mips-r2000-backend` does **not** end its output with it.  Its image
+//! starts at byte 0 with `$ra` = 0 and no caller, so `JR $ra` restarted the
+//! program; a `ret` lowers to `SYSCALL` instead (#23041).  `RET_WORD` is what
+//! a non-entry function will need once calls are lowered.
 //!
 //! ## Quick start
 //!
@@ -48,7 +54,7 @@
 //! let const_word = encode_addiu(V0, ZERO, 42);
 //! assert_eq!(const_word, 0x2402_002A);
 //!
-//! // ret  lowered to `jr $ra`.
+//! // `jr $ra`, the return from a called function.
 //! let ret_word = encode_jr(RA);
 //! assert_eq!(ret_word, RET_WORD);
 //! assert_eq!(RET_WORD, 0x03E0_0008);
@@ -96,7 +102,7 @@ pub const A0: u32 = 4;
 pub const SP: u32 = 29;
 
 /// `R31` (`$ra`) — return address, set by `JAL`/`JALR` and consumed by
-/// `JR $ra` at every function epilogue.
+/// `JR $ra` to return from a called function.
 pub const RA: u32 = 31;
 
 // ---------------------------------------------------------------------------
