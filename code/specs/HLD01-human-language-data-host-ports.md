@@ -455,6 +455,31 @@ listed as gaps until A4.
 * It gets its own negative controls: one for an added pair, and one for a list
   that was deleted and then recreated.
 
+**As built in A0a.** These fill gaps this section left open.
+
+* The check is `code/scripts/hld_host_imports.py`, registered in
+  `code/scripts/portfolio_checks.d/hld01-host-imports.json` with
+  `--base-ref origin/main`.
+* The violator list is `tests/support/host-violators.json`. A pair is
+  `[file relative to the package, use]`, where a use is a module (`node:fs`), a
+  `process` member (`process.argv`), a global (`setTimeout`, `Date.now`,
+  `new Date()`) or `dynamic-specifier`. A stale pair fails.
+* `tests/support/host-consumers.json` does not exist until A5, so nothing may
+  import the facade or `host-adapters` yet. Its entries are repository paths: a
+  file, or a directory ending `/` inside one program or package.
+* Rules (b) and (c) overlap at the facade, which lives in `src/host/` and which
+  listed consumers import from A5 (section 5.1). The facade is judged by rule
+  (c) only; every other `src/host/` path is refused from outside by rule (b).
+* Type-only imports count. History is consulted only for a list that has
+  entries and is absent at the base ref, so only then can a shallow clone fail.
+* Rule (c) and rule (b) outside the package read only files that mention the
+  package name. Not seen: an alias of `Date` or another global, `eval`, a path
+  alias that hides the name, and a computed specifier outside the package.
+* Still to do: "the workflow runs the base ref's copy" of the checker
+  (section 5.1) can only be wired once this copy has merged.
+* `verbatimModuleSyntax` (section 9) was tried on `src/`: no findings, so no
+  source or `tsconfig.json` change.
+
 ### 5.1 The temporary facade (a rule-17 migration gap)
 
 **Generation gap, recorded explicitly:** the facade binds the node adapters to
