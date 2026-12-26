@@ -28,6 +28,9 @@
 //! |---|---|---|---|---|---|---|---|---|---|---|
 //! | verdict | continue | busy | idle | page done | ready | job done | hold | error | extend | lost |
 //!
+//! Under a status model that does not report completion, events 3 and 5 mean
+//! `continue`.
+//!
 //! `errors` bits: 0 cover open, 1 media out, 2 media jam, 3 cooling (a
 //! warning, not an error). Any of bits 0..2 turns every event except `hold`
 //! and `lost` into an error.
@@ -322,15 +325,17 @@ impl StreamDialect for ToyDialect {
         };
         status.loaded_media = (width == TOY_WIDTH_MM).then(Self::media);
         status.vendor = VendorStatus::new("toy", frame);
+        // Contract 6: only a model that reports completion ever says "done".
+        let reported = self.model.completion == Completion::Reported;
         let verdict = match code {
             event::HOLD => Verdict::Hold,
             event::LOST => Verdict::Lost,
             _ if status.has_error() => Verdict::Error,
             event::BUSY => Verdict::Busy,
             event::IDLE => Verdict::Idle,
-            event::PAGE_DONE => Verdict::PageDone,
+            event::PAGE_DONE if reported => Verdict::PageDone,
             event::READY => Verdict::ReadyForNext,
-            event::JOB_DONE => Verdict::JobDone,
+            event::JOB_DONE if reported => Verdict::JobDone,
             event::EXTEND => Verdict::Extend,
             _ => Verdict::Continue,
         };

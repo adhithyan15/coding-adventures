@@ -14,8 +14,8 @@ use printer_dialect::testing::{drain_encoder, frame_all, DialectEffect, DialectO
 use printer_dialect::*;
 use printer_model::testing::ScriptedJob;
 use printer_model::{
-    BoundedText, ColorMode, DeviceAddress, DeviceIdentity, DeviceJob, JobSourceError, JobTag,
-    JobTicket,
+    BoundedText, ColorMode, Completion, DeviceAddress, DeviceIdentity, DeviceJob, JobSourceError,
+    JobTag, JobTicket,
 };
 
 coding_adventures_test_bootstrap::install_counting_allocator!();
@@ -363,4 +363,20 @@ fn a_failed_encoder_stays_failed_and_a_finished_one_stays_finished() {
     let (mut e, _) = begin(&mut d, &j, &JobTicket::default()).unwrap();
     drain_encoder(&mut e, &mut j, &[512]).unwrap();
     assert_eq!(e.next(&mut j, &mut out), Ok(Emit::Done));
+}
+
+/// PRN03 contract 6: a dialect whose status model does not report completion
+/// never says a page or a job is done, whatever bytes arrive.
+#[test]
+fn without_reported_completion_nothing_is_ever_done() {
+    for completion in [Completion::None, Completion::InferredFromIdle] {
+        let mut model = ToyDialect::REPORTED;
+        model.completion = completion;
+        let mut d = ToyDialect::new(model);
+        for code in [event::PAGE_DONE, event::JOB_DONE] {
+            let reply = toy_reply(TOY_MODEL, code, 0, TOY_WIDTH_MM);
+            let report = d.interpret(&reply, JobPhase::Idle);
+            assert_eq!(report.verdict, Verdict::Continue, "{completion:?} {code}");
+        }
+    }
 }

@@ -154,7 +154,9 @@ rows like everything else (PRN10). Device-rendered barcodes are
 5. `interpret` returns the full current status, accumulated across partial
    replies, not the delta.
 6. A dialect with `completion: Reported` has a way to produce `PageDone` or
-   `JobDone`; one without it never produces either. This matters beyond the
+   `JobDone`; one without it never produces either, whatever bytes arrive
+   (the toy reads them as `Continue`). The kit sends the printer's completion
+   replies (`Fixture::completion_replies`) in every phase to check this. This matters beyond the
    session: only a reported completion confirms a job by itself (PRN09).
 7. An encoder that failed stays failed: after any error but `BufferTooSmall`
    (a caller's mistake, nothing moved) every later call fails. After `Done`

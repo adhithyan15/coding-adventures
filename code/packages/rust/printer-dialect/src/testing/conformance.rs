@@ -94,6 +94,11 @@ pub struct Fixture<D: StreamDialect, V> {
     /// Replies the printer really sends, with their meaning. Must include an
     /// error, and a completion if the status model reports one.
     pub replies: Vec<(Vec<u8>, Verdict)>,
+    /// Every "page done" and "job done" reply the printer can send, whether
+    /// or not the status model says they are reported. The kit requires each
+    /// to mean that under [`Completion::Reported`] and never otherwise. Empty
+    /// only for a printer that has no such reply.
+    pub completion_replies: Vec<Vec<u8>>,
     /// A well-formed reply from a different model.
     pub other_model: Vec<u8>,
     /// Where each command of a job ends, by a decoder of the fixture's own.
@@ -291,6 +296,15 @@ impl<D: StreamDialect, V: ValidatorFactory> Fixture<D, V> {
 
     /// Frames a stream delivered `chunk` bytes at a time, as the engine does.
     fn reports(&self, stream: &[u8], chunk: usize) -> Result<Vec<Report>, Violation> {
+        self.reports_in(stream, chunk, JobPhase::Preflight)
+    }
+
+    fn reports_in(
+        &self,
+        stream: &[u8],
+        chunk: usize,
+        phase: JobPhase,
+    ) -> Result<Vec<Report>, Violation> {
         let mut dialect = (self.make)();
         let mut held: Vec<u8> = Vec::new();
         let mut reports = Vec::new();
@@ -304,7 +318,7 @@ impl<D: StreamDialect, V: ValidatorFactory> Fixture<D, V> {
                     "consumed more than it was given",
                 )?;
                 match framed.frame {
-                    Some(Ok(frame)) => reports.push(dialect.interpret(&frame, JobPhase::Preflight)),
+                    Some(Ok(frame)) => reports.push(dialect.interpret(&frame, phase)),
                     Some(Err(_)) => ensure(
                         framed.consumed >= 1,
                         Check::DiP3,
@@ -523,6 +537,7 @@ impl<D: StreamDialect, V: ValidatorFactory> Fixture<D, V> {
             Check::Completion,
             "completion replies do not match the status model",
         )?;
+        self.check_completion(model.completion == Completion::Reported)?;
         ensure(
             !dialect.completion_needs_busy()
                 || self.replies.iter().any(|(_, v)| *v == Verdict::Busy),
@@ -534,6 +549,47 @@ impl<D: StreamDialect, V: ValidatorFactory> Fixture<D, V> {
             Check::Fixture,
             "the fixture has no error reply",
         )
+    }
+
+    /// PRN03 contract 6, probed with the printer's own completion replies in
+    /// every phase: only a reported completion confirms a job by itself.
+    fn check_completion(&self, reported: bool) -> Checked {
+        ensure(
+            !reported || !self.completion_replies.is_empty(),
+            Check::Completion,
+            "no completion reply to probe",
+        )?;
+        let phases = [
+            JobPhase::Idle,
+            JobPhase::Preflight,
+            JobPhase::Sending { page: 0 },
+            JobPhase::Awaiting {
+                page: 0,
+                final_page: true,
+            },
+        ];
+        let samples = self.replies.iter().map(|(reply, _)| reply);
+        for phase in phases {
+            for (probe, reply) in (self.completion_replies.iter().map(|r| (true, r)))
+                .chain(samples.clone().map(|r| (false, r)))
+            {
+                let got = self.reports_in(reply, reply.len(), phase)?;
+                let done = got
+                    .iter()
+                    .any(|r| matches!(r.verdict, Verdict::PageDone | Verdict::JobDone));
+                ensure(
+                    !done || reported,
+                    Check::Completion,
+                    "done, where the status model reports no completion",
+                )?;
+                ensure(
+                    !probe || (got.len() == 1 && done == reported),
+                    Check::Completion,
+                    "a completion reply means something else",
+                )?;
+            }
+        }
+        Ok(())
     }
 
     fn check_refusals(&self, passed: &mut Passed) -> Checked {

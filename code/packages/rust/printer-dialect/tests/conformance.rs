@@ -80,6 +80,7 @@ fn fixture<D: StreamDialect, V: ValidatorFactory>(
         pages: vec![page(40), page(7)],
         refused_page: RasterSpec::mono(TOY_WIDTH_PX + 1, 8, TOY_DPI),
         replies: replies(completion),
+        completion_replies: vec![reply(event::PAGE_DONE, 0), reply(event::JOB_DONE, 0)],
         other_model: toy_reply(TOY_MODEL + 1, event::CONTINUE, 0, TOY_WIDTH_MM).to_vec(),
         command_ends: toy_command_ends,
     }
@@ -153,6 +154,7 @@ const ENDS_THE_PAGE_THEN_FAILS: u8 = 32;
 const FINISHES_THE_JOB_THEN_FAILS: u8 = 33;
 const CHANGES_ITS_ERROR: u8 = 34;
 const READS_THE_WHOLE_JOB_FIRST: u8 = 35;
+const CLAIMS_COMPLETION_UNREPORTED: u8 = 36;
 
 /// The toy dialect with one thing wrong.
 struct Broken<const FLAW: u8>(ToyDialect);
@@ -439,14 +441,14 @@ impl<const FLAW: u8> StreamDialect for Broken<FLAW> {
         "broken"
     }
     fn completion_needs_busy(&self) -> bool {
-        self.0.completion_needs_busy()
+        FLAW != CLAIMS_COMPLETION_UNREPORTED && self.0.completion_needs_busy()
     }
     fn capabilities(&self, id: &DeviceIdentity) -> PrinterCapabilities {
         self.0.capabilities(id)
     }
     fn status_model(&self, id: &DeviceIdentity) -> StatusModel {
         let mut model = self.0.status_model(id);
-        if FLAW == DENIES_COMPLETION {
+        if FLAW == DENIES_COMPLETION || FLAW == CLAIMS_COMPLETION_UNREPORTED {
             model.completion = Completion::None;
         }
         model
@@ -576,7 +578,7 @@ fn every_broken_dialect_is_rejected_by_its_check() {
         (rejected::<ENDLESS_ROUND>(), Check::DiP5),
         (rejected::<NEVER_ASKS>(), Check::DiP5),
         (rejected::<HOLD_IS_CONTINUE>(), Check::Verdict),
-        (rejected::<NO_COMPLETION>(), Check::Verdict),
+        (rejected::<NO_COMPLETION>(), Check::Completion),
         (rejected::<DENIES_COMPLETION>(), Check::Completion),
         (rejected::<ANY_MODEL>(), Check::Model),
         (rejected::<REFUSES_OWN_MODEL>(), Check::Model),
@@ -660,6 +662,12 @@ fn a_fixture_that_gives_nothing_to_check_is_rejected() {
         run(|f| f.replies.retain(|r| r.1 != Verdict::Busy)),
         Check::Completion
     );
+    // Nothing to probe completion with, or something that is not one.
+    assert_eq!(run(|f| f.completion_replies.clear()), Check::Completion);
+    assert_eq!(
+        run(|f| f.completion_replies = vec![reply(event::IDLE, 0)]),
+        Check::Completion
+    );
     // A status model that reports, with no completion to show.
     assert_eq!(
         run(|f| f
@@ -667,6 +675,18 @@ fn a_fixture_that_gives_nothing_to_check_is_rejected() {
             .retain(|r| !matches!(r.1, Verdict::PageDone | Verdict::JobDone))),
         Check::Completion
     );
+}
+
+/// A status model that reports no completion, and samples that leave the
+/// completion replies out: the kit sends them all the same.
+#[test]
+fn a_dialect_that_claims_completion_it_cannot_report_is_rejected() {
+    let got = check_dialect(&fixture(
+        broken::<CLAIMS_COMPLETION_UNREPORTED>,
+        ToyGate,
+        Completion::None,
+    ));
+    assert_eq!(got.expect_err("passed").check, Check::Completion);
 }
 
 /// A command may be cut in two as long as the chunk says `MidCommand`.
