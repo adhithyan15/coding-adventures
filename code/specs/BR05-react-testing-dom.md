@@ -958,17 +958,52 @@ follows.
 - BR04's brick B2 parser was not found in `dom-port`, so the parser is
   `dom-env`'s own.
 - `&nbsp;` is a sixth named entity, since the serializer writes it.
-- Also refused, beyond §6.4's list: `applet`, `body`, `frame`, `frameset`,
-  `head`, `html`, `math`, `noembed`, `noframes`, `noscript`, `plaintext`,
-  `xmp`. A refusal is `DomRefusedError`; malformed input is `DomSyntaxError`.
-- Valueless attributes and `<br/>` are accepted. `textarea` and `title` content
-  is text. Nesting is taken as written: no `tbody` is added and no `<p>` is
-  closed early.
-- A void element, or `style`, `iframe`, `textarea`, `title` and the other
-  refused elements, takes no `innerHTML` except `""`.
+- The parser is an **allow-list**, replacing §6.4's list of refusals; the
+  tables are in `src/markup-allow.ts`. A refusal is `DomRefusedError`;
+  malformed input is `DomSyntaxError`.
+- **Elements.** A fixed list of HTML elements, and inside `<svg>` only `svg g
+  path rect circle ellipse line polyline polygon text tspan title desc defs use
+  symbol linearGradient radialGradient stop clipPath mask`, spelled exactly.
+  `foreignObject` is refused; SVG `title` and `desc` hold text only; an SVG
+  name outside SVG is refused. `script`, `style`, `iframe`, `math`, SVG
+  animation and custom elements are therefore all refused.
+- **Attributes.** Global ones, `data-*`, `aria-*`, then a list per element, and
+  presentation attributes for SVG. `use` takes an `href` only of the form
+  `#id`.
+- **URLs.** `href`, `xlink:href`, `src`, `action`, `formaction` and `cite` take
+  relative URLs and `http`, `https`, `mailto` and `tel`, judged after entity
+  decoding, ignoring spaces and controls. `url(…)` in a style or presentation
+  attribute is not examined.
+- **Nesting.** What a browser would rearrange is refused: a block inside `p`; a
+  `form`, `a`, `button` or heading inside its own kind; `li`, `dd` and `dt`
+  that would close an earlier one; table parts outside the table structure;
+  `option` outside `select`, `optgroup` or `datalist`. `select` holds only
+  `option`, `optgroup` and `hr`; `option` holds only text. No `tbody` is added.
+- Also refused: `&#13;`, and a `pre` or `textarea` whose text would still begin
+  with a newline after the first is dropped.
+- Valueless attributes and `<br/>` are accepted, and `textarea` content is
+  text. `innerHTML` other than `""` is refused on any target not on the element
+  lists, and on void elements and `textarea`.
+- Tests compare what is accepted with `parse5` (a development dependency only),
+  including on generated strings. That is evidence, not a proof. One known
+  difference: a `pre` or `textarea` whose text begins with a newline (set by
+  script, or in a fragment on the element itself) loses it on being written out
+  and read again, as in a browser.
 - New limits: `maxMarkupBytes` 1 MiB; `maxStyleDeclarations` 1,024;
   `maxMarkupFormReferences` 1,000 elements with a `form` attribute per string,
   because radios naming a form are compared pair by pair (CWE-407).
+
+**Style values, after review.** `display` and `visibility` keywords are stored
+in lower case, and an unknown one is ignored so that an earlier declaration
+stands. `inherit`, `initial`, `unset` and `revert` read as unset. An escaped
+space at the end of a value is kept, and a value that would end in a lone
+backslash is ignored (CWE-74).
+
+**Options.** Options that arrive or leave together are settled once. Adding
+disabled options **one at a time** to a select with nothing to choose still
+reads them all each time: 10,000 take tens of seconds outside a task (inside
+one, `maxWorkPerTask` stops it). An index of the first enabled option would
+have to follow every `disabled` change, and was not built.
 
 **Serializer.** `<` and `>` are escaped in attribute values, as the HTML
 standard now does, and text inside `style` elements is escaped too, which a
