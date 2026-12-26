@@ -569,13 +569,14 @@ narrowest reading:
 | Point | Choice |
 |---|---|
 | The kernel roster | UI92 B0 does not exist yet, so the roster starts in `mosaic-semantics` with `HostButton` |
-| Names | refuse emptiness, controls, line separators, noncharacters and every bidirectional override, isolate and mark; refuse text made only of spaces, format characters, combining marks or private use; 1,024 bytes at most |
+| Names | refuse emptiness, controls, line separators, noncharacters and every format character (Unicode Cf) but ZWNJ and ZWJ, which need a visible character on each side; refuse text made only of spaces, blank characters, combining marks or private use; 1,024 bytes at most. The visible format signs, such as the Arabic number signs, are refused with the rest |
 | `labelled-by` | a name source only. The label must have a text name of its own, so a chain is one hop and cannot cycle |
 | Value provenance | text and numbers carry it; a toggle state does not. A number from the user or the network is withheld like text |
-| Changes | value and states change in place. `rename` changes the name, raises the generation and moves inbound references with it. Anything else replaces the node: new generation, its own relations and sensitivity kept |
-| Nameless elements | containers and decorative images are a separate type with no action, value or secret, and the tree refuses one that has any |
+| Changes | value and states change in place. `rename` changes the name and raises the generation of the element and of everything that then reads differently (elements labelled by it, and elements described by it or by one of those), moving inbound references along. Anything else replaces the node: new generation, its own relations and sensitivity kept |
+| Nameless elements | containers and decorative images are a separate type with no action, value or secret, and the tree refuses one that has any. No nameless node value exists outside the crate |
 | Secrets | a sensitive value has its own size cap and is not in the shared text budget; the states that follow from it (checked, selected, expanded, invalid) are withheld |
-| Authored | only from a literal, through a macro |
+| Authored | only from a constant of the program: the macros pass the value as an associated constant |
+| Lost label | the element reads as dangling and offers no actions |
 | Tree and window | every id carries its tree's tag, chosen by the caller; a foreign id is refused |
 
 **Owed by bricks 7 and 8**, which the tree cannot do for them:
@@ -583,9 +584,10 @@ narrowest reading:
 | Owed | Why |
 |---|---|
 | Bundled catalogs (brick 7) | translated strings shipped with an app are not literals. They need a route of their own, for example a `Bundled` provenance, and must not be laundered into `authored` |
-| One refusal for a bad id (brick 8) | `Stale`, `UnknownNode` and `ForeignTree` differ, so an agent could probe what exists. The surface answers all three alike |
-| Scope every id (brick 8) | including parent, child and relation ids in a view |
-| Re-check at act time (brick 8) | hidden and disabled nodes are in the view, so the action path must refuse them |
+| One refusal for a bad id (brick 8) | `Stale`, `UnknownNode` and `ForeignTree` differ, so an agent could probe what exists. The surface collapses the three into one error before an agent sees it |
+| Scope every id (brick 8) | `agent_view` returns parent, child and relation ids without scoping them; the surface filters them to what the grant covers |
+| Filter and re-check (brick 8) | `agent_view` includes hidden and disabled nodes, so the surface filters them out and the action path refuses them |
+| Literal slot names (brick 7) | `NameSlot::declare` takes any `&'static str` and `Debug` prints it, so generated code declares slots with literals only, never with run-time data |
 | Keep error detail inside (brick 8) | `TextError::Forbidden { at }` says where a character was, and is not relayed to an agent |
 | Own the tree (brick 8) | `AgentNode` fields are public and it is a copy. The surface holds the tree privately, and each transport escapes `ViewText::Shown` |
 
