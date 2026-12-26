@@ -8,7 +8,8 @@
 - `tests/brainfuck_conformance/ledger.json`: today's result per cell, with the
   issue behind every divergence. It must equal a fresh run, so a regression and
   an unrecorded fix both fail. A JIT cell whose `main` was interpreted is
-  `interpreted-fallback`, never a pass.
+  `interpreted-fallback`, never a pass. The check fails while the ledger holds
+  an `unfiled-divergence` cell.
 - Negative controls: a reference interpreter with one injected fault (wrong
   wrap, no bounds trap, extra newline, UTF-8-decoded input) must turn cells red.
 - `BRAINFUCK_CONFORMANCE_REQUIRE_TOOLS` names the engines that may not skip.
