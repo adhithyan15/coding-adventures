@@ -79,8 +79,14 @@
 //! A container that owns a secret should hold it as `Zeroizing<…>` so that
 //! every normal exit path — including panics — wipes the secret automatically.
 
+#![cfg_attr(not(test), no_std)]
 #![deny(unsafe_op_in_unsafe_fn)]
 
+// `Vec` and `String` come from `alloc`, so the crate builds without `std`.
+extern crate alloc;
+
+use alloc::string::String;
+use alloc::vec::Vec;
 use core::ptr;
 use core::sync::atomic::{compiler_fence, Ordering};
 
