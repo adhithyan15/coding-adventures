@@ -288,6 +288,7 @@ port. Time arrives with each input.
 pub trait Machine {
     type Input; type Effect; type Event;
     fn handle(&mut self, input: Self::Input, now: Ticks, out: &mut Outbox<Self::Effect, Self::Event>);
+    fn lapsed(lapsed: Lapsed<Self::Input>) -> Self::Input;   // Effect: Timed
 }
 pub struct EffectId(pub u64);
 // Outbox::effect(e) -> EffectId      Outbox::event(e)      Outbox::wake_at(ticks)
@@ -446,7 +447,15 @@ Built in `code/packages/rust/`. Where this differs from, or fills in, the text a
   performed at most once; EM-P3 work is bounded by the step budget; EM-P4 due
   timers and effects take turns; EM-P5 a wake-up is not forgotten before its
   instant; EM-P6 `TableMachine` handles every state, event and guard answer by
-  the listed step or by `rejected`.
+  the listed step or by `rejected`; EM-P7 no effect is performed at or after
+  its deadline and each ends in one report.
+* **Deadlines are enforced by the driver.** `Machine::Effect` implements
+  `Timed { deadline() -> Ticks }` and `Machine` requires
+  `lapsed(Lapsed<Input>) -> Input` (`TableData` likewise). A queued effect
+  whose deadline is reached is not performed (`NotStarted`); one that comes
+  back at or after it, or during which the host died, is `InDoubt`, carrying
+  any late result as evidence. A shell driver must do the same with
+  `Outbox::take_expired` and its own in-flight effects.
 * **Deadlines.** Every effect is a `PortRequest { call, deadline }`. The
   secret, journal, randomness and fact traits of §5 take no `Wait`, so the
   blocking driver ignores the deadline for them; a shell should honour it.

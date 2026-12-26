@@ -13,7 +13,7 @@ and the client core are built as machines on top.
 
 | Item | What it is |
 |---|---|
-| `Machine` | `handle(input, now, &mut Outbox)` |
+| `Machine` | `handle(input, now, &mut Outbox)` and `lapsed(..)`; its effects are `Timed` |
 | `Outbox` | `effect(e) -> EffectId`, `event(e)`, `wake_at(t)` |
 | `Driver` | how one host performs effects and waits |
 | `run_blocking` | runs a machine on the calling thread, with a step budget |
@@ -29,17 +29,31 @@ and the client core are built as machines on top.
 | EM-P4 | a due timer and a waiting effect take turns, so neither starves |
 | EM-P5 | a wake-up stays pending until the clock reaches it, even if the host's wait returns early |
 | EM-P6 | `TableMachine` handles every state, event and guard answer: the listed step, or `rejected` |
+| EM-P7 | no effect is performed at or after its deadline, and each ends in one report |
 
 **In doubt.** If the host cannot say whether an effect happened (an unknown
 outcome, or it died while performing it), nothing here performs it again. The
 machine must report it for a person to resolve; asking for a new effect is that
 person's decision, not an automatic one.
 
-A machine that turns a duration into a deadline should use `mono_clock`'s
-`Wait::after` rule (one extra tick for a nonzero duration), so the deadline is
-never early.
+**Deadlines.** Every effect of a `Machine` implements `Timed`; make the
+deadline with `mono_clock`'s `Wait::after` (one extra tick for a nonzero
+duration), so it is never early. It is reached when `now >= deadline`, on the
+driver's clock. Every machine must say what `Lapsed` means to it:
 
-`tests/properties.rs` and `tests/table_totality.rs` check EM-P1 to EM-P6, each
+| What happened | The machine hears |
+|---|---|
+| the deadline was reached while the effect was queued | `NotStarted`: it was not performed |
+| `perform` returned at or after the deadline | `InDoubt` with the late result |
+| the host died inside `perform` | `InDoubt` with no result, on the next run |
+
+The blocking driver cannot interrupt a `perform` that never returns, so
+`Driver::perform` must honour the deadline itself. A clock that stalls expires
+nothing; the step budget ends the run and the queued effects stay in the
+outbox. A host that takes effects itself (`next_effect`) must call
+`take_expired` and watch the ones in flight; nothing does that for it.
+
+`tests/properties.rs` and `tests/table_totality.rs` check EM-P1 to EM-P7, each
 against a broken mutant; `tests/faults.rs` injects each fault and recovers.
 
 `mosaic-app-runtime` was considered as a base and not used: it is a UI

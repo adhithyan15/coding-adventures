@@ -6,7 +6,7 @@
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use coding_adventures_test_bootstrap::verdict::Verdict;
-use effect_machine::{Machine, Outbox, TableData, TableMachine};
+use effect_machine::{Lapsed, Machine, Outbox, TableData, TableMachine, Timed};
 use mono_clock::Ticks;
 use state_machine::table::{vectors, ErrorOf, Row, Symbol, Table, TableError, TableSpec};
 
@@ -23,6 +23,14 @@ struct Input {
     token_is_current: bool,
 }
 
+/// An effect by name, with no hurry.
+pub struct Named(&'static str);
+impl Timed for Named {
+    fn deadline(&self) -> Ticks {
+        Ticks(u64::MAX)
+    }
+}
+
 #[derive(Default)]
 struct Data {
     rejected: u32,
@@ -32,9 +40,12 @@ struct Data {
 
 impl TableData<Spec> for Data {
     type Input = Input;
-    type Effect = &'static str;
+    type Effect = Named;
     type Event = ();
 
+    fn lapsed(_: Lapsed<Input>) -> Input {
+        unreachable!("no effect here has a deadline to miss")
+    }
     fn event(input: &Input) -> Event {
         input.event
     }
@@ -44,10 +55,10 @@ impl TableData<Spec> for Data {
             Guard::TokenIsCurrent => |_, input| input.token_is_current,
         }
     }
-    fn effect(name: Effect) -> fn(&mut Self, &Input, &mut Outbox<&'static str, ()>) {
-        fn run(data: &mut Data, name: Effect, out: &mut Outbox<&'static str, ()>) {
+    fn effect(name: Effect) -> fn(&mut Self, &Input, &mut Outbox<Named, ()>) {
+        fn run(data: &mut Data, name: Effect, out: &mut Outbox<Named, ()>) {
             assert!(data.dies_in != Some(name), "injected: effect function died");
-            out.effect(name.name());
+            out.effect(Named(name.name()));
         }
         match name {
             Effect::IssueToken => |d, _, o| run(d, Effect::IssueToken, o),
@@ -56,7 +67,7 @@ impl TableData<Spec> for Data {
             Effect::DeadLetter => |d, _, o| run(d, Effect::DeadLetter, o),
         }
     }
-    fn rejected(&mut self, _: ErrorOf<Spec>, _: &Input, _: &mut Outbox<&'static str, ()>) {
+    fn rejected(&mut self, _: ErrorOf<Spec>, _: &Input, _: &mut Outbox<Named, ()>) {
         self.rejected += 1;
     }
 }
@@ -68,7 +79,7 @@ fn real(state: State, input: Input) -> (State, Vec<&'static str>, u32) {
     let mut machine = TableMachine::<Spec, _>::resume(state, Data::default());
     let mut out = Outbox::new();
     machine.handle(input, Ticks(0), &mut out);
-    let effects = out.take_effects().into_iter().map(|(_, e)| e).collect();
+    let effects = out.take_effects().into_iter().map(|(_, e)| e.0).collect();
     (machine.state(), effects, machine.data().rejected)
 }
 
@@ -193,20 +204,23 @@ mod broken {
     pub struct Log(pub Vec<ErrorOf<Broken>>);
     impl TableData<Broken> for Log {
         type Input = Name;
-        type Effect = ();
+        type Effect = Named;
         type Event = ();
+        fn lapsed(_: Lapsed<Name>) -> Name {
+            Name::Only
+        }
         fn event(input: &Name) -> Name {
             *input
         }
         fn guard(_: Name) -> fn(&Self, &Name) -> bool {
             |_, _| false
         }
-        fn effect(_: Name) -> fn(&mut Self, &Name, &mut Outbox<(), ()>) {
+        fn effect(_: Name) -> fn(&mut Self, &Name, &mut Outbox<Named, ()>) {
             |_, _, out| {
-                out.effect(());
+                out.effect(Named("only"));
             }
         }
-        fn rejected(&mut self, error: ErrorOf<Broken>, _: &Name, _: &mut Outbox<(), ()>) {
+        fn rejected(&mut self, error: ErrorOf<Broken>, _: &Name, _: &mut Outbox<Named, ()>) {
             self.0.push(error);
         }
     }

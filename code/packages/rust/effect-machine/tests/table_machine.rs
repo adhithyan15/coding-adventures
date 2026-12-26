@@ -1,7 +1,7 @@
 //! `TableMachine` over the shared lease table (compiled by the source
 //! compiler, whose own tests keep the file current).
 
-use effect_machine::{Machine, Outbox, TableData, TableMachine};
+use effect_machine::{Lapsed, Machine, Outbox, TableData, TableMachine, Timed};
 use mono_clock::Ticks;
 use state_machine::table::{ErrorOf, TableError};
 
@@ -10,6 +10,12 @@ use state_machine::table::{ErrorOf, TableError};
 mod lease;
 
 use lease::{Effect, Event, Guard, Spec, State};
+
+impl Timed for Effect {
+    fn deadline(&self) -> Ticks {
+        Ticks(u64::MAX)
+    }
+}
 
 enum Input {
     Claim,
@@ -32,6 +38,11 @@ impl TableData<Spec> for Data {
 
     fn arrived(&mut self, _: &Input, now: Ticks) {
         self.now = now.0;
+    }
+
+    /// A lapsed lease effect is treated as the lease running out.
+    fn lapsed(_: Lapsed<Input>) -> Input {
+        Input::Expire
     }
 
     fn event(input: &Input) -> Event {

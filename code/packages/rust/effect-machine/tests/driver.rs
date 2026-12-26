@@ -3,7 +3,9 @@
 
 use std::time::Duration;
 
-use effect_machine::{run_blocking, Driver, EffectId, End, Machine, Outbox, MAX_EFFECT_ID};
+use effect_machine::{
+    run_blocking, Driver, EffectId, End, Lapsed, Machine, Outbox, Timed, MAX_EFFECT_ID,
+};
 use mono_clock::{MonoClock, SimClock, Ticks, Wait};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -11,6 +13,16 @@ enum Input {
     Go(Vec<u32>),
     Done(EffectId, u32),
     Timer,
+    Lapsed(Lapsed<Input>),
+}
+
+/// An effect of these tests never runs out of time; deadlines are tested in
+/// `deadlines.rs`.
+struct Ask(u32);
+impl Timed for Ask {
+    fn deadline(&self) -> Ticks {
+        Ticks(u64::MAX)
+    }
 }
 
 /// Emits the requested effects, optionally a wake-up, and logs what it hears.
@@ -25,14 +37,17 @@ struct Recorder {
 
 impl Machine for Recorder {
     type Input = Input;
-    type Effect = u32;
+    type Effect = Ask;
     type Event = usize;
-    fn handle(&mut self, input: Input, now: Ticks, out: &mut Outbox<u32, usize>) {
+    fn lapsed(lapsed: Lapsed<Input>) -> Input {
+        Input::Lapsed(lapsed)
+    }
+    fn handle(&mut self, input: Input, now: Ticks, out: &mut Outbox<Ask, usize>) {
         self.heard.push((input.clone(), now));
         match input {
             Input::Go(effects) => {
                 for e in effects {
-                    out.effect(e);
+                    out.effect(Ask(e));
                 }
                 if let Some(at) = self.wake.take() {
                     out.wake_at(at);
@@ -74,7 +89,7 @@ impl Driver<Recorder> for Host {
     fn now(&mut self) -> Ticks {
         self.clock.now()
     }
-    fn perform(&mut self, id: EffectId, effect: u32) -> Input {
+    fn perform(&mut self, id: EffectId, Ask(effect): Ask) -> Input {
         self.performed.push(effect);
         self.clock.advance(self.takes);
         Input::Done(id, effect)

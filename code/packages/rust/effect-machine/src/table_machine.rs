@@ -15,7 +15,7 @@
 //! each name exactly one function, and the compiler says so if one is missing.
 //!
 //! ```
-//! use effect_machine::{Machine, Outbox, TableData, TableMachine};
+//! use effect_machine::{Lapsed, Machine, Outbox, TableData, TableMachine, Timed};
 //! use mono_clock::Ticks;
 //! use state_machine::table::{ErrorOf, Row, Symbol, Table, TableSpec};
 //!
@@ -46,17 +46,22 @@
 //!     const TABLE: &'static Table<State, Name, Name, Name> = &TABLE;
 //! }
 //!
+//! struct Light(Ticks);
+//! impl Timed for Light {
+//!     fn deadline(&self) -> Ticks { self.0 }
+//! }
 //! struct Count(u32);
 //! impl TableData<Lamp> for Count {
 //!     type Input = ();
-//!     type Effect = &'static str;
+//!     type Effect = Light;
 //!     type Event = ();
+//!     fn lapsed(_: Lapsed<()>) {}
 //!     fn event(_: &()) -> Name { Name::Press }
 //!     fn guard(_: Name) -> fn(&Self, &()) -> bool { |_, _| true }
-//!     fn effect(_: Name) -> fn(&mut Self, &(), &mut Outbox<&'static str, ()>) {
-//!         |count, _, out| { count.0 += 1; out.effect("light"); }
+//!     fn effect(_: Name) -> fn(&mut Self, &(), &mut Outbox<Light, ()>) {
+//!         |count, _, out| { count.0 += 1; out.effect(Light(Ticks(1_000))); }
 //!     }
-//!     fn rejected(&mut self, _: ErrorOf<Lamp>, _: &(), _: &mut Outbox<&'static str, ()>) {}
+//!     fn rejected(&mut self, _: ErrorOf<Lamp>, _: &(), _: &mut Outbox<Light, ()>) {}
 //! }
 //!
 //! let mut machine = TableMachine::<Lamp, _>::new(Count(0));
@@ -68,7 +73,7 @@
 //! Leaving a name without a function does not compile (check 3, "closed"):
 //!
 //! ```compile_fail
-//! use effect_machine::{Machine, Outbox, TableData, TableMachine};
+//! use effect_machine::{Lapsed, Machine, Outbox, TableData, TableMachine, Timed};
 //! use mono_clock::Ticks;
 //! use state_machine::table::{ErrorOf, Row, Symbol, Table, TableSpec};
 //!
@@ -99,17 +104,22 @@
 //!     const TABLE: &'static Table<State, Name, Name, Name> = &TABLE;
 //! }
 //!
+//! struct Light(Ticks);
+//! impl Timed for Light {
+//!     fn deadline(&self) -> Ticks { self.0 }
+//! }
 //! struct Count(u32);
 //! impl TableData<Lamp> for Count {
 //!     type Input = ();
-//!     type Effect = &'static str;
+//!     type Effect = Light;
 //!     type Event = ();
+//!     fn lapsed(_: Lapsed<()>) {}
 //!     fn event(_: &()) -> Name { Name::Press }
 //!     fn guard(_: Name) -> fn(&Self, &()) -> bool { |_, _| true }
-//!     fn effect(name: Name) -> fn(&mut Self, &(), &mut Outbox<&'static str, ()>) {
+//!     fn effect(name: Name) -> fn(&mut Self, &(), &mut Outbox<Light, ()>) {
 //!         match name { Name::Press => |_, _, _| {} } // `Release` has no function
 //!     }
-//!     fn rejected(&mut self, _: ErrorOf<Lamp>, _: &(), _: &mut Outbox<&'static str, ()>) {}
+//!     fn rejected(&mut self, _: ErrorOf<Lamp>, _: &(), _: &mut Outbox<Light, ()>) {}
 //! }
 //!
 //! let mut machine = TableMachine::<Lamp, _>::new(Count(0));
@@ -121,7 +131,7 @@
 use mono_clock::Ticks;
 use state_machine::table::{ErrorOf, TableRun, TableSpec};
 
-use crate::{Machine, Outbox};
+use crate::{Lapsed, Machine, Outbox, Timed};
 
 /// What a crate supplies beside its table: the extended data and the functions
 /// behind the event, guard and effect names.
@@ -129,13 +139,16 @@ pub trait TableData<T: TableSpec>: Sized {
     /// The machine's input.
     type Input;
     /// Work the host is asked to do.
-    type Effect;
+    type Effect: Timed;
     /// Things the host is told.
     type Event;
 
     /// Called first with every input and its instant, so guards and effects
     /// can see the time without reading a clock.
     fn arrived(&mut self, _input: &Self::Input, _now: Ticks) {}
+
+    /// The input that reports a lapsed effect (see [`Machine::lapsed`]).
+    fn lapsed(lapsed: Lapsed<Self::Input>) -> Self::Input;
 
     /// The table event this input stands for.
     fn event(input: &Self::Input) -> T::Event;
@@ -212,6 +225,10 @@ impl<T: TableSpec, D: TableData<T>> Machine for TableMachine<T, D> {
     type Input = D::Input;
     type Effect = D::Effect;
     type Event = D::Event;
+
+    fn lapsed(lapsed: Lapsed<D::Input>) -> D::Input {
+        D::lapsed(lapsed)
+    }
 
     fn handle(&mut self, input: D::Input, now: Ticks, out: &mut Outbox<D::Effect, D::Event>) {
         self.data.arrived(&input, now);

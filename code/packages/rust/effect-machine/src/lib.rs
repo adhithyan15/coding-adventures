@@ -44,22 +44,29 @@
 //! lives in another crate and needs nothing from this one beyond [`Outbox`].
 //!
 //! ```
-//! use effect_machine::{run_blocking, Driver, EffectId, End, Machine, Outbox};
+//! use effect_machine::{run_blocking, Driver, EffectId, End, Lapsed, Machine, Outbox, Timed};
 //! use mono_clock::Ticks;
 //!
 //! /// Asks for one number, then announces its double.
 //! struct Doubler;
-//! enum Input { Start, Got(u32) }
+//! enum Input { Start, Got(u32), Late }
+//! /// "Read a number, and give up at this instant."
+//! struct Ask(Ticks);
+//! impl Timed for Ask {
+//!     fn deadline(&self) -> Ticks { self.0 }
+//! }
 //! impl Machine for Doubler {
 //!     type Input = Input;
-//!     type Effect = &'static str;
+//!     type Effect = Ask;
 //!     type Event = u32;
-//!     fn handle(&mut self, input: Input, _now: Ticks, out: &mut Outbox<&'static str, u32>) {
+//!     fn lapsed(_: Lapsed<Input>) -> Input { Input::Late }
+//!     fn handle(&mut self, input: Input, _now: Ticks, out: &mut Outbox<Ask, u32>) {
 //!         match input {
 //!             Input::Start => {
-//!                 out.effect("number");
+//!                 out.effect(Ask(Ticks(1_000)));
 //!             }
 //!             Input::Got(n) => out.event(n * 2),
+//!             Input::Late => {}
 //!         }
 //!     }
 //! }
@@ -67,7 +74,7 @@
 //! struct Host(Vec<u32>);
 //! impl Driver<Doubler> for Host {
 //!     fn now(&mut self) -> Ticks { Ticks(0) }
-//!     fn perform(&mut self, _id: EffectId, _effect: &'static str) -> Input { Input::Got(21) }
+//!     fn perform(&mut self, _id: EffectId, _effect: Ask) -> Input { Input::Got(21) }
 //!     fn wait_until(&mut self, _at: Ticks) -> Input { Input::Start }
 //!     fn event(&mut self, event: u32) { self.0.push(event) }
 //! }
@@ -86,10 +93,11 @@ extern crate alloc;
 #[rustfmt::skip]
 pub mod capabilities;
 
+use alloc::boxed::Box;
 use alloc::collections::VecDeque;
 use alloc::vec::Vec;
 
-use mono_clock::Ticks;
+use mono_clock::{Ticks, Wait};
 
 mod table_machine;
 pub use table_machine::{TableData, TableMachine};
@@ -103,14 +111,56 @@ pub const MAX_EFFECT_ID: u64 = (1 << 53) - 1;
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct EffectId(pub u64);
 
+/// What every effect of a [`Machine`] must say: when it stops being worth
+/// doing. There is no default, so an effect without a deadline does not
+/// compile.
+///
+/// Make it with `mono_clock`'s [`Wait::after`](mono_clock::Wait::after) rule
+/// (one extra tick for a nonzero duration), so it is never early. It is reached
+/// when `now >= deadline`.
+pub trait Timed {
+    /// The instant at which this effect is too late.
+    fn deadline(&self) -> Ticks;
+}
+
+/// What became of an effect whose deadline passed, or whose result was lost.
+/// The machine is always told; the driver never tries again.
+///
+/// ```text
+///   queued ──(deadline reached)──────────────► NotStarted   nothing happened
+///   queued ──► performing ──(returns late)───► InDoubt      may have happened
+///                        └──(never returns)──► InDoubt      may have happened
+/// ```
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Lapsed<Input> {
+    /// It was never performed.
+    NotStarted {
+        /// The effect.
+        id: EffectId,
+    },
+    /// It was performed and the deadline passed, or the host died while doing
+    /// it. Only a person may decide to do it again.
+    InDoubt {
+        /// The effect.
+        id: EffectId,
+        /// The result that came back too late, if one came back at all. It is
+        /// evidence for the person; it is not a result in time.
+        late: Option<Box<Input>>,
+    },
+}
+
 /// A state machine that does no I/O.
 pub trait Machine {
     /// Commands, effect results and timer ticks.
     type Input;
     /// Work the host is asked to do.
-    type Effect;
+    type Effect: Timed;
     /// Things the host is told.
     type Event;
+
+    /// The input that reports a lapsed effect. Required, so that no machine
+    /// forgets to decide what a timeout means.
+    fn lapsed(lapsed: Lapsed<Self::Input>) -> Self::Input;
 
     /// Reacts to one input. Must not block, sleep, read a clock or call a
     /// port: everything it wants goes into `out`. A timer input may arrive
@@ -135,6 +185,9 @@ pub struct Outbox<Effect, Event> {
     /// while an effect was waiting. It lives here, not in the loop, so that a
     /// host which lends a few steps at a time still gets its turns.
     timer_jumped: bool,
+    /// The effect [`run_blocking`] is performing. Still set on the next call
+    /// only if the host died in the middle, so the doubt is not forgotten.
+    in_flight: Option<EffectId>,
 }
 
 impl<Effect, Event> Default for Outbox<Effect, Event> {
@@ -157,6 +210,7 @@ impl<Effect, Event> Outbox<Effect, Event> {
             events: Vec::new(),
             wake: None,
             timer_jumped: false,
+            in_flight: None,
         }
     }
 
@@ -191,6 +245,22 @@ impl<Effect, Event> Outbox<Effect, Event> {
         self.effects.pop_front()
     }
 
+    /// Removes the oldest queued effect whose deadline has been reached at
+    /// `now`, wherever it is in the queue. It must not be performed; tell the
+    /// machine [`Lapsed::NotStarted`].
+    ///
+    /// A host that takes effects itself, instead of using [`run_blocking`],
+    /// calls this before [`Outbox::next_effect`] and watches the deadlines of
+    /// the effects it has taken.
+    pub fn take_expired(&mut self, now: Ticks) -> Option<(EffectId, Effect)>
+    where
+        Effect: Timed,
+    {
+        let late = |(_, e): &(EffectId, Effect)| Wait::Until(e.deadline()).is_expired(now);
+        let at = self.effects.iter().position(late)?;
+        self.effects.remove(at)
+    }
+
     /// All effects not yet taken, oldest first.
     pub fn take_effects(&mut self) -> Vec<(EffectId, Effect)> {
         self.effects.drain(..).collect()
@@ -220,7 +290,9 @@ impl<Effect, Event> Outbox<Effect, Event> {
 pub trait Driver<M: Machine> {
     /// The current instant, from a clock that never goes back.
     fn now(&mut self) -> Ticks;
-    /// Performs one effect, blocking, and returns its result as an input.
+    /// Performs one effect, blocking, and returns its result as an input. It
+    /// should give up at the effect's deadline: the loop cannot interrupt it,
+    /// only mark what comes back late as [`Lapsed::InDoubt`].
     fn perform(&mut self, id: EffectId, effect: M::Effect) -> M::Input;
     /// Waits until `at` (or gives up trying) and returns the timer input.
     /// If the clock has not reached `at` by then, [`run_blocking`] keeps the
@@ -233,7 +305,8 @@ pub trait Driver<M: Machine> {
 /// Why [`run_blocking`] returned.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum End {
-    /// Nothing left to do: no effect pending and no wake-up asked for.
+    /// Nothing left to do: no effect pending or unreported, and no wake-up
+    /// asked for.
     Idle,
     /// The step budget ran out. Undelivered effects stay in the outbox.
     OutOfSteps,
@@ -246,8 +319,10 @@ pub enum End {
 ///
 /// | waiting                  | next input                        |
 /// |--------------------------|-----------------------------------|
-/// | a wake-up now due \*      | the timer                         |
-/// | else an effect           | the result of the oldest effect   |
+/// | an effect the host died in | [`Lapsed::InDoubt`], no result  |
+/// | else a wake-up now due \* | the timer                         |
+/// | else a queued effect past its deadline | [`Lapsed::NotStarted`] |
+/// | else an effect           | its result, or [`Lapsed::InDoubt`] if it came back at or after the deadline |
 /// | else a wake-up           | wait for it, then the timer       |
 /// | else nothing             | return [`End::Idle`]              |
 ///
@@ -278,19 +353,33 @@ pub fn run_blocking<M: Machine, D: Driver<M> + ?Sized>(
         }
         // Do not perform an effect whose result nobody will be handed.
         if step == max_steps {
-            let idle = out.effects.is_empty() && out.wake.is_none();
+            let idle = out.effects.is_empty() && out.wake.is_none() && out.in_flight.is_none();
             return if idle { End::Idle } else { End::OutOfSteps };
         }
         let now = driver.now();
         let due = out.wake.is_some_and(|at| at <= now);
         let effects_turn = out.timer_jumped && !out.effects.is_empty();
-        input = if due && !effects_turn {
+        input = if let Some(id) = out.in_flight.take() {
+            M::lapsed(Lapsed::InDoubt { id, late: None })
+        } else if due && !effects_turn {
             out.wake = None;
             out.timer_jumped = !out.effects.is_empty();
             driver.wait_until(now)
+        } else if let Some((id, _)) = out.take_expired(now) {
+            out.timer_jumped = false;
+            M::lapsed(Lapsed::NotStarted { id })
         } else if let Some((id, effect)) = out.next_effect() {
             out.timer_jumped = false;
-            driver.perform(id, effect)
+            let deadline = Wait::Until(effect.deadline());
+            out.in_flight = Some(id);
+            let result = driver.perform(id, effect);
+            out.in_flight = None;
+            if deadline.is_expired(driver.now()) {
+                let late = Some(Box::new(result));
+                M::lapsed(Lapsed::InDoubt { id, late })
+            } else {
+                result
+            }
         } else if let Some(at) = out.take_wake() {
             let timer = driver.wait_until(at);
             // The driver gave up early: the wake-up is still owed.

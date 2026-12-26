@@ -9,8 +9,8 @@
 
 use std::time::Duration;
 
-use effect_machine::{Driver, EffectId, End, Machine, Outbox};
-use mono_clock::{MonoClock, SimClock, Ticks};
+use effect_machine::{Driver, EffectId, End, Lapsed, Machine, Outbox, Timed};
+use mono_clock::{MonoClock, SimClock, Ticks, Wait};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Reply {
@@ -23,18 +23,51 @@ pub enum In {
     Start(u32),
     Done(u32, Reply),
     Timer,
+    Lapsed(Lapsed<In>),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Job {
+    pub job: u32,
+    pub deadline: Ticks,
+}
+
+impl Timed for Job {
+    fn deadline(&self) -> Ticks {
+        self.deadline
+    }
+}
+
+/// A deadline `within` of `now`, made by the clock crate's never-early rule.
+fn after(now: Ticks, within: Duration) -> Ticks {
+    struct At(Ticks);
+    impl MonoClock for At {
+        fn now(&self) -> Ticks {
+            self.0
+        }
+    }
+    match Wait::after(&At(now), within) {
+        Wait::Until(deadline) => deadline,
+        Wait::NoWait => now,
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Note {
     Done(u32),
     NeedsPerson(u32),
+    /// Too late to start: it did not happen.
+    NotDone(u32),
 }
 
 #[derive(Default)]
 pub struct Jobs {
     /// Asked for and not yet answered: visible to a person if it stays here.
     pub outstanding: Vec<u32>,
+    /// Which effect id asked for which job.
+    pub asked: Vec<(EffectId, u32)>,
+    /// How long each job stays worth doing; `None` for no hurry.
+    pub within: Option<Duration>,
     /// The deadline to arm with the first input, and again while it is early.
     pub deadline: Option<Ticks>,
     pub deadline_seen: Option<Ticks>,
@@ -45,16 +78,22 @@ pub struct Jobs {
 
 impl Machine for Jobs {
     type Input = In;
-    type Effect = u32;
+    type Effect = Job;
     type Event = Note;
 
-    fn handle(&mut self, input: In, now: Ticks, out: &mut Outbox<u32, Note>) {
+    fn lapsed(lapsed: Lapsed<In>) -> In {
+        In::Lapsed(lapsed)
+    }
+
+    fn handle(&mut self, input: In, now: Ticks, out: &mut Outbox<Job, Note>) {
         self.handled += 1;
         match input {
             In::Start(n) => {
                 for job in 0..n {
                     self.outstanding.push(job);
-                    out.effect(job);
+                    let deadline = self.within.map_or(Ticks(u64::MAX), |d| after(now, d));
+                    let id = out.effect(Job { job, deadline });
+                    self.asked.push((id, job));
                 }
                 if let Some(at) = self.deadline {
                     out.wake_at(at);
@@ -68,6 +107,19 @@ impl Machine for Jobs {
                 out.event(match reply {
                     Reply::Confirmed => Note::Done(job),
                     Reply::Unknown => Note::NeedsPerson(job),
+                });
+            }
+            In::Lapsed(lapsed) => {
+                let (id, in_doubt) = match lapsed {
+                    Lapsed::NotStarted { id } => (id, false),
+                    Lapsed::InDoubt { id, .. } => (id, true),
+                };
+                let job = self.asked.iter().find(|(i, _)| *i == id).expect("asked").1;
+                self.outstanding.retain(|&j| j != job);
+                out.event(if in_doubt {
+                    Note::NeedsPerson(job)
+                } else {
+                    Note::NotDone(job)
                 });
             }
             In::Timer => {
@@ -95,6 +147,10 @@ pub struct Host {
     pub gives_up: u32,
     /// A clock that never moves.
     pub stalled: bool,
+    /// How long each call to `perform` takes; zero means one tick.
+    pub takes: Duration,
+    /// The instants at which jobs left.
+    pub left_at: Vec<Ticks>,
     /// The ground truth: every job that left, with its effect id.
     pub performed: Vec<(EffectId, u32)>,
     pub notes: Vec<Note>,
@@ -110,10 +166,13 @@ impl Driver<Jobs> for Host {
     fn now(&mut self) -> Ticks {
         self.clock.now()
     }
-    fn perform(&mut self, id: EffectId, job: u32) -> In {
+    fn perform(&mut self, id: EffectId, Job { job, .. }: Job) -> In {
         let call = self.performed.len();
         self.performed.push((id, job));
-        self.clock.advance(Duration::from_micros(1));
+        self.left_at.push(self.clock.now());
+        if !self.stalled {
+            self.clock.advance(self.takes.max(Duration::from_micros(1)));
+        }
         assert!(self.panic_at != Some(call), "injected: the host died");
         let reply = if self.unknown_at.contains(&call) {
             Reply::Unknown
@@ -137,4 +196,4 @@ impl Driver<Jobs> for Host {
 
 /// The signature of [`effect_machine::run_blocking`], so that a property can
 /// be handed a deliberately broken loop instead. Nothing is patched.
-pub type Run = fn(&mut Jobs, &mut Host, &mut Outbox<u32, Note>, In, usize) -> End;
+pub type Run = fn(&mut Jobs, &mut Host, &mut Outbox<Job, Note>, In, usize) -> End;

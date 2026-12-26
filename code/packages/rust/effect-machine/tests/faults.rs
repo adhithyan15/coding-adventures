@@ -8,10 +8,10 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use effect_machine::{run_blocking, End, Outbox};
 use mono_clock::Ticks;
-use support::{Host, In, Jobs, Note};
+use support::{Host, In, Job, Jobs, Note};
 
 /// Recovery: the fault is gone, and the same machine and outbox carry on.
-fn carry_on(machine: &mut Jobs, host: &mut Host, out: &mut Outbox<u32, Note>) -> End {
+fn carry_on(machine: &mut Jobs, host: &mut Host, out: &mut Outbox<Job, Note>) -> End {
     host.unknown_at.clear();
     host.panic_at = None;
     host.stalled = false;
@@ -48,10 +48,11 @@ fn a_host_that_dies_mid_effect_does_not_get_the_effect_again() {
         }));
         assert!(died.is_err());
         assert_eq!(carry_on(&mut machine, &mut host, &mut out), End::Idle);
-        // The later jobs went; the doubtful one did not go twice, and it is
-        // still visibly unanswered.
+        // The later jobs went; the doubtful one did not go twice, and a
+        // person is told about it rather than it staying pending.
         assert_each_job_left_once(&host, 3);
-        assert_eq!(machine.outstanding, vec![doubtful as u32]);
+        assert!(host.notes.contains(&Note::NeedsPerson(doubtful as u32)));
+        assert!(machine.outstanding.is_empty());
     }
 }
 

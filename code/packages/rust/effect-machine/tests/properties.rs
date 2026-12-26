@@ -1,18 +1,19 @@
 //! The numbered properties of the outbox and the blocking driver (PRN32
-//! section 13, EM-P1 to EM-P5; EM-P6 is in `table_totality.rs`), each run by
+//! section 13, EM-P1 to EM-P5 and EM-P7; EM-P6 is in `table_totality.rs`), each run by
 //! the property engine with a fixed seed, once against the real code and once
 //! against a deliberately broken mutant that the property must reject.
 
 mod support;
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::time::Duration;
 
 use coding_adventures_test_bootstrap::pbt::{check_property, PbtOptions};
 use coding_adventures_test_bootstrap::prng::SplitMix64;
 use coding_adventures_test_bootstrap::verdict::Verdict;
 use effect_machine::{run_blocking, Driver, EffectId, End, Machine, Outbox};
 use mono_clock::Ticks;
-use support::{Host, In, Jobs, Note, Reply, Run};
+use support::{Host, In, Job, Jobs, Note, Reply, Run};
 
 const SEED: u64 = 0x0E55_0001;
 
@@ -31,7 +32,7 @@ where
     check_property(SEED, &options, |rng| Ok(gen(rng)), prop, |v, _| (v, 0))
 }
 
-fn real(j: &mut Jobs, h: &mut Host, o: &mut Outbox<u32, Note>, first: In, max: usize) -> End {
+fn real(j: &mut Jobs, h: &mut Host, o: &mut Outbox<Job, Note>, first: In, max: usize) -> End {
     run_blocking(j, h, o, first, max)
 }
 
@@ -60,7 +61,7 @@ fn flawed(
     flaws: Flaws,
     j: &mut Jobs,
     h: &mut Host,
-    o: &mut Outbox<u32, Note>,
+    o: &mut Outbox<Job, Note>,
     first: In,
     max: usize,
 ) -> End {
@@ -358,6 +359,63 @@ fn em_p5_a_wake_up_is_not_forgotten() {
             i,
             m
         )),
+        Verdict::Pass
+    );
+}
+
+// --- EM-P7 ----------------------------------------------------------------
+
+/// EM-P7: no effect leaves at or after its deadline, and each one ends in
+/// exactly one report: done, needs a person, or not done.
+fn em_p7(run: Run) -> Verdict {
+    check(
+        |rng| {
+            (
+                rng.bounded(5) as u32,
+                rng.bounded(6),
+                rng.bounded(4),
+                1 + rng.bounded(5) as usize,
+                (rng.bounded(3) == 0).then(|| rng.bounded(4) as usize),
+            )
+        },
+        move |&(n, within, takes, budget, panic_at)| {
+            let mut jobs = Jobs {
+                within: Some(Duration::from_micros(within)),
+                ..Jobs::default()
+            };
+            let mut host = Host {
+                takes: Duration::from_micros(takes),
+                panic_at,
+                ..Host::default()
+            };
+            let mut out = Outbox::new();
+            let mut input = In::Start(n);
+            for budget in [budget, budget, 100, 100] {
+                let _ = catch_unwind(AssertUnwindSafe(|| {
+                    run(&mut jobs, &mut host, &mut out, input.clone(), budget)
+                }));
+                input = In::Timer;
+            }
+            // Asked at tick 0, so `Wait::after` puts the deadline here.
+            let deadline = Ticks(if within == 0 { 0 } else { within + 1 });
+            host.left_at.iter().all(|&at| at < deadline)
+                && jobs.outstanding.is_empty()
+                && (0..n).all(|job| {
+                    let about = |note: &&Note| {
+                        matches!(note, Note::Done(j) | Note::NeedsPerson(j) | Note::NotDone(j) if *j == job)
+                    };
+                    host.notes.iter().filter(about).count() == 1
+                })
+        },
+    )
+}
+
+#[test]
+fn em_p7_deadlines_are_enforced_and_every_effect_is_reported() {
+    assert_eq!(em_p7(real), Verdict::Pass);
+    // Mutant: a loop that never looks at a deadline.
+    assert_ne!(
+        em_p7(|j, h, o, i, m| flawed(SOUND, j, h, o, i, m)),
         Verdict::Pass
     );
 }
