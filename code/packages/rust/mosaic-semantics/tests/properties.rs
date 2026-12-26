@@ -402,5 +402,8 @@ fn a_component_can_declare_its_button() {
         let button =
             Node::button(authored_name!("Save")).with_declared_action(ActionKind::Invoke, class);
         assert_eq!(button.risk(ActionKind::Invoke), Some(class));
+        // Naming the action again without a class does not undeclare it.
+        let again = button.with_action(ActionKind::Invoke);
+        assert_eq!(again.risk(ActionKind::Invoke), Some(class));
     }
 }

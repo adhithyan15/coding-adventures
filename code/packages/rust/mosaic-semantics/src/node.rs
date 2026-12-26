@@ -377,7 +377,9 @@ impl Node {
         self
     }
 
-    /// Support `kind` without declaring a class: it counts as irreversible.
+    /// Support `kind` without declaring a class. It reads as irreversible,
+    /// unless a class has been declared for it: that declaration stays, so
+    /// `.with_declared_action(Invoke, Safe).with_action(Invoke)` is `Safe`.
     pub fn with_action(mut self, kind: ActionKind) -> Node {
         self.declare(kind, None);
         self
