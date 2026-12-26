@@ -208,6 +208,28 @@ class SelectorsEventLoop:
 
 ---
 
+## Stopping the loop
+
+`stop()` may be called from any thread, or from a signal handler, at any time,
+including **before** `run()` has started. The contract:
+
+- A `stop()` stays pending until one `run()` honours it. A `run()` that finds a
+  pending stop returns without accepting or serving anyone.
+- `run()` consumes the request as it returns, so the same loop object can be run
+  again afterwards.
+- So a `stop()` made after a `run()` has already returned is also kept, and
+  ends the next `run()` at once. Call `stop()` only for a run you mean to end.
+
+`run()` must never clear the stop request on the way *in*. A program installs
+its SIGINT/SIGTERM handlers and then calls `run()`, and a signal that lands
+between the two would be silently lost: the server would keep serving after
+being told to shut down (CWE-364, signal handler race condition).
+
+The sketch below shows the dispatch structure; its `_running` flag is not a
+substitute for this contract.
+
+---
+
 ## Event Loop Internals
 
 ```python

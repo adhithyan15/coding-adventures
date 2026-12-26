@@ -227,6 +227,11 @@ On SIGINT or SIGTERM:
 
 The `ERROR` message is required by RFC 1459 when a server disconnects a client.
 
+A signal may arrive after the handlers are installed but before `run()` starts.
+It must still shut the server down: `stop()` stays pending until a `run()`
+honours it (see [irc-net-selectors.md](irc-net-selectors.md), "Stopping the
+loop").
+
 ---
 
 ## Startup Validation
