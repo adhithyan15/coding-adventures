@@ -54,7 +54,7 @@ These statements were checked against `main` while drafting.
 | The kernel has a select control | **No.** There is no `HostSelect` primitive; UI29-3 surveys it as not yet in the toolkit. UI64 is the browser engine's controls, not a Mosaic primitive. |
 | The kernel has multi-line input | **Yes**, `HostInput` with `multiline: true` (UI29 §2.1); Qt lowers it to `TextArea`. |
 | Rust versions of the demos' logic exist | The **core** logic does (`code39`, `caesar-cipher`, `atbash-cipher`, `intel4004-simulator`, `nib-compiler`). The **demo-model glue** in `App.tsx` does not. Parity with TypeScript is unverified. |
-| The Rust `code39` crate is self-contained | No. It depends on `barcode-layout-1d`, which depends on `text-interfaces` and `text-native` (platform text libraries). Whether that closure builds for `wasm32-unknown-unknown` with no imports is unverified, and §11 makes it the first thing to settle. |
+| The Rust `code39` crate is self-contained | No. It depends on `barcode-layout-1d`, which depends on `text-interfaces` and `text-native` (platform text libraries). Whether that closure builds for `wasm32-unknown-unknown` with no imports is unverified, and M1.1 settles it first (§11.1). |
 | A paint stack exists | P2D00 types in TypeScript and Rust; SVG and Canvas backends; `paint-vm-ascii`; native Rust backends. |
 
 So Forme has the *vocabulary* of interactivity and not yet a *runtime*.
@@ -443,8 +443,12 @@ circle, line, curve and arc only, and a pile of `Box`es imitating bars is not
 acceptable. Other toolkits report `drawing-unsupported`.
 
 **Prose spike.** Before the lowering is built out, a spike MUST show Qt prose
-that is selectable and navigable by screen reader. If it cannot, the fallback is
-Mosaic controls plus a paint surface for prose. No new paint renderer is written.
+that is selectable and navigable by screen reader. **If it cannot, milestone 1
+stops at the native-controls proof:** surface, controls and drawing. Prose then
+stays out of the native profile, the route reports a `prose-unsupported`
+degradation, and the prose route is re-planned with the owner. This is the one
+case where the strict profile omits content with a record instead of failing.
+There is no paint-rendered prose fallback, and no new paint renderer.
 
 A **webview** is allowed only as a labelled interim preview. It keeps a browser
 engine and is never native proof.
@@ -537,14 +541,33 @@ security review.
 
 | Slice | Content | Acceptance |
 |---|---|---|
-| M1.1 | `code39-demo` crate, one `model` export, integer-only output, vectors; import-free build | settle the `text-native` dependency (§2), for example by feature-gating text in `barcode-layout-1d`; SEC-3, SEC-4, SEC-5; size gate measured; `wasm-runtime` runs the vectors |
+| M1.1 | **first** the dependency and engine proof of §11.1, then the `code39-demo` crate: one `model` export, integer-only output, vectors, import-free build | §11.1; SEC-3, SEC-4, SEC-5; size gate measured; vectors run on the recorded engines |
 | M1.2 | `region` in TypeScript and Rust `document-ast` | shared fixture; consumers render children or fail loudly |
 | M1.3 | IR v2 subset and shared trace suite | v1 bytes unchanged; hostile-key, limit and persistence tests (SEC-8) |
 | M1.4 | scene profile v0 and SVG | golden scenes; SEC-9 |
 | M1.5 | web: build-time evaluation, TypeScript evaluator, one route | SEC-1, SEC-6; trace suite; no-script output; PF02 from 320 px; budgets |
 | M1.6 | Rust evaluator crate implementing `MosaicApp`, headless | trace suite, rendering through `paint-vm-ascii` or SVG to golden output |
-| M1.7 | prose spike, lowering, rect-list leaf, Qt application | launches in CI; typing updates the drawing; strict profile rejects other content; SEC-2, SEC-7; no hand-written host code |
+| M1.7 | prose spike, lowering, rect-list leaf, Qt application | launches in CI; typing updates the drawing; strict profile rejects other content; SEC-2, SEC-7; no hand-written host code; prose is shown, or `prose-unsupported` is reported (§8.2) |
 | M1.8 | cutover | only after M1.5 **and** M1.7 pass: publish at `code39/`, delete the React app |
+
+### 11.1 The first task of M1.1
+
+Nothing else in milestone 1 starts until this is done and recorded.
+
+1. **Cut the text dependency.** `code39` depends on `barcode-layout-1d`, which
+   imports `text-interfaces` and `text-native`. Either:
+   - put text measurement behind a Cargo feature that is **off** for the WASM
+     build, with fixed metrics for the demo (`barcode-layout-1d` uses
+     `text-native` for human-readable text, which `code39` leaves off); or
+   - have the demo model compute its geometry without text measurement.
+2. **Prove a zero-import build.** Parse the built module with the repository's
+   `wasm-module-parser` and assert that the import section is empty. This is a
+   test, not a manual inspection.
+3. **Check the engine.** Run the module built by `rustc` 1.100.0 on the
+   repository's `wasm-runtime`. Record which engine the build-time path uses and
+   which the native path uses. If `wasm-runtime` cannot run it, record that and
+   what both paths use instead; a new third-party engine is a new dependency and
+   needs a decision before it is added.
 
 The React app stays until M1.8, so the non-web proof lands before anything is
 deleted. The pilot is **one route in an existing Forme site**, published at the
@@ -570,7 +593,7 @@ beyond TypeScript and Rust, and the larger demos.
 | # | Decision |
 |---|---|
 | D1 | One Rust demo-model crate per demo, one import-free WASM module, run everywhere (§6). Fallback on size: embedded JS engine, never two implementations. |
-| D2 | Lower Forme to Mosaic; one toolkit (Qt); strict prose subset; no new paint renderer (§8.2). |
+| D2 | Lower Forme to Mosaic; one toolkit (Qt); strict prose subset; no new paint renderer. If Qt prose fails its spike, milestone 1 proves controls and drawing only, reports `prose-unsupported`, and prose is re-planned with the owner (§8.2). |
 | D3 | `derived` now; `update` with nib, never from `timer` or `visible` (§5.3, §5.5). |
 | D4 | `region` node in TypeScript and Rust `document-ast` (§5.1). |
 | D5 | No islands for these demos. |
@@ -580,6 +603,7 @@ beyond TypeScript and Rust, and the larger demos.
 | D9 | One demos site eventually; v1 is one route in an existing Forme site. |
 
 **Still to be settled by evidence,** not yet decided: whether the model's
-dependency closure builds import-free; its size; whether `wasm-runtime` runs it;
+dependency closure builds import-free and whether `wasm-runtime` runs it
+(§11.1); its size;
 whether Qt prose passes the spike; and the token names in §8.3, pending
 agreement with `.msl`.
