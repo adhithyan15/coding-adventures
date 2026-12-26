@@ -278,6 +278,34 @@ describe("readDocShards against hostile and failing directories", () => {
     expect(message.includes("\r")).toBe(false);
   });
 
+  it("refuses a subdirectory or other non-file entry instead of skipping what is inside it", () => {
+    const document = shardedDocument("NESTED", { "_meta.md": "# t\n" });
+    for (const kind of ["directory", "other"] as const) {
+      const hostile = "old\u001b[2K";
+      const listing: DocShardFiles = {
+        ...files,
+        list: () => [
+          { name: "_meta.md", kind: "file" },
+          { name: hostile, kind },
+        ],
+      };
+      let message = "";
+      try {
+        listDocShardNames(listing, document, PLAN);
+      } catch (cause) {
+        message = (cause as Error).message;
+      }
+      expect(message).toMatch(/which is not a file — shards are read only from the directory itself/);
+      expect(message.includes("\u001b")).toBe(false);
+    }
+  });
+
+  it("refuses a real subdirectory on disk (negative control through the node port)", () => {
+    const document = shardedDocument("NESTED-REAL", { "_meta.md": "# t\n" });
+    mkdirSync(join(document.replace(/\.md$/, ".d"), "old"));
+    expect(() => listDocShardNames(files, document, PLAN)).toThrow(/holds "old", which is not a file/);
+  });
+
   it("returns null for a document that is not sharded", () => {
     expect(readDocShards(files, join(scratch.root, "NOT-SHARDED.md"), PLAN)).toBeNull();
   });

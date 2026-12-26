@@ -427,6 +427,17 @@ export function listDocShardNames(
           `a shard must be a real file inside its shard directory`,
       );
     }
+    // A subdirectory (or a socket, FIFO or device) is refused for the same
+    // reason: shards are read from the directory itself, never below it, so
+    // a shard placed in `CHANGELOG.d/old/` would drop out of the rendered
+    // document without a word. Decided at REPO01 1b; no registered `.d/` had
+    // one when the rule was added, so it refuses only future mistakes.
+    if (entry.kind === "directory" || entry.kind === "other") {
+      throw new Error(
+        `doc shard directory '${dir}' holds ${reportableFilename(entry.name)}, which is not a file — ` +
+          `shards are read only from the directory itself, so nothing may be nested in it`,
+      );
+    }
   }
   const names = entries
     .filter((entry) => entry.kind === "file" && entry.name.endsWith(".md"))

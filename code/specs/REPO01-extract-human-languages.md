@@ -356,6 +356,36 @@ writes files:
   in CI for at least four weeks, and across every PR that adds a shard in
   that time, with no fix to its behaviour. A fix restarts the clock.
 
+**Done at 1b, for `doc-shard`.** Evidence is in the package's tests and
+`CHANGELOG.d` (shards 00030-00050):
+
+- *Differential*: done. The extracted code was compared with the pre-move
+  code (`human-language-data/src/doc-shard.ts` at `1c68bcf486`) on the same
+  inputs: 64,177 comparisons of the pure functions over 4,000 generated and
+  arbitrary documents, and 704 of the file-reading functions over all 176
+  registered documents (173 sharded, about 8.5 MB). There were no
+  mismatches. Each harness reports a mismatch when one side is perturbed by a
+  single character.
+- *Property tests and fuzzing*: done (`tests/properties.test.ts`, seeded):
+  - file-name safety over 20,000 generated headings;
+  - round trips over 2,000 documents for each of five plans;
+  - fuzzing over 3,000 arbitrary texts for each of five plans, with no crash;
+  - the real file port in scope over 60 documents.
+- *Found and fixed*:
+  - The file port decoded leniently, so invalid UTF-8 was rewritten to
+    U+FFFD and `--check` passed on the changed text. It is now refused. The
+    first strict run found two `mosaic-emit-xaml` shards holding a
+    Windows-1252 byte, now repaired.
+  - Refusals are one line, as 1a asked.
+  - `--check` reports every failing document, not just the first.
+- *Decided*: a subdirectory (or any non-file entry) in a `.d/` is refused,
+  because whatever it holds would drop out of the rendered document without
+  a word. No registered document had one.
+- *Coverage*: 99.71% lines and 98.60% branches, on 957 tests.
+- *Still open*:
+  - the macOS and Windows runs, which need CI;
+  - the four weeks of use before release, which start when 1a merges.
+
 **Beyond the floor, for the paint chain and `pixel-container`.** They
 produce the book figures, so their output must be deterministic:
 
