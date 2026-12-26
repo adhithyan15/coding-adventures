@@ -73,13 +73,18 @@ fn attribute(column: &str, case: &Case, o: &Observed) -> Vec<&'static str> {
     // untyped way instead of trapping.
     let silent = o.ending == Ending::Returned;
     let untyped = matches!(o.ending, Ending::Crash { .. });
+    // What an unchecked access can do to a native process: run on, or die on a
+    // signal.  A timeout, a harness panic or a spawn failure is also a `Crash`,
+    // but says nothing about the access, so no issue explains it.
+    let signalled = matches!(&o.ending,
+        Ending::Crash { stage: "native-run" | "llvm-run", what } if what.starts_with("signal"));
     let too_large = matches!(&o.ending, Ending::CompileError { stage: "jvm-emit", what } if what.contains("ClassFileLimit"));
     let registers = matches!(&o.ending, Ending::CompileError { stage: "beam-emit", what } if what.contains("distinct variables"));
     match column {
         "jvm" if too_large => vec!["#23326"],
         // The x-register limit; filed for Nib, the same code refuses Brainfuck.
         "beam" if registers => vec!["#21505"],
-        "native" | "llvm" if off_tape && (silent || untyped) => vec!["#22958"],
+        "native" | "llvm" if off_tape && (silent || signalled) => vec!["#22958"],
         "vm" | "jit" if off_tape && silent => vec!["#22978", "#23055"],
         "wasm" if off_tape && (silent || untyped) => vec!["#22995", "#23055"],
         "jvm" | "clr" | "beam" if off_tape && (silent || untyped) => vec!["#22995"],
@@ -175,6 +180,22 @@ pub fn diff(committed: &Value, fresh: &Value) -> (Vec<String>, Vec<String>) {
         }
     }
     (problems, skips)
+}
+
+/// Every `unfiled-divergence` cell in a ledger.  The ratchet fails on any, so a
+/// divergence cannot be recorded without an issue that explains it.
+pub fn unfiled(ledger: &Value) -> Vec<String> {
+    let empty = Map::new();
+    let name = Class::Unfiled.name();
+    let mut found = vec![];
+    for (id, cols) in ledger["cases"].as_object().unwrap_or(&empty) {
+        for (col, cell) in cols.as_object().unwrap_or(&empty) {
+            if cell["class"] == name.as_str() {
+                found.push(format!("{id} [{col}]"));
+            }
+        }
+    }
+    found
 }
 
 /// Counts of each class per column, and every cell that is not a pass.

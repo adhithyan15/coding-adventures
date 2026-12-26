@@ -75,12 +75,11 @@ fn on_path(name: &str) -> bool {
 fn dotnet_has_runtime_9() -> bool {
     static ANSWER: OnceLock<bool> = OnceLock::new();
     *ANSWER.get_or_init(|| {
-        Command::new("dotnet")
-            .arg("--list-runtimes")
-            .env("DOTNET_CLI_TELEMETRY_OPTOUT", "1")
-            .env("DOTNET_NOLOGO", "1")
-            .output()
-            .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).lines().any(|l| l.starts_with("Microsoft.NETCore.App 9.")))
+        let mut dotnet = Command::new("dotnet");
+        dotnet.arg("--list-runtimes").env("DOTNET_CLI_TELEMETRY_OPTOUT", "1").env("DOTNET_NOLOGO", "1");
+        probe(dotnet).is_ok_and(|p| {
+            String::from_utf8_lossy(&p.stdout).lines().any(|l| l.starts_with("Microsoft.NETCore.App 9."))
+        })
     })
 }
 
@@ -182,6 +181,17 @@ fn run_proc(mut cmd: Command, dir: &Path, stdin: &[u8]) -> Result<Proc, String> 
     })
 }
 
+/// Run a toolchain query or helper build, under the same timeout and group
+/// kill as every other process here.
+fn probe(cmd: Command) -> Result<Proc, String> {
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let p = run_proc(cmd, dir.path(), b"")?;
+    if p.timed_out {
+        return Err("timeout".into());
+    }
+    Ok(p)
+}
+
 /// The first `…Exception`/`…Error` name in a tool's report: stable across runs,
 /// unlike the paths and addresses around it.
 fn error_name(text: &str) -> String {
@@ -269,11 +279,12 @@ fn run_native(module: IIRModule, stdin: &[u8]) -> Observed {
 }
 
 fn run_llvm(module: IIRModule, stdin: &[u8]) -> Observed {
-    let triple = Command::new("clang")
-        .arg("-dumpmachine")
-        .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .unwrap_or_default();
+    let mut query = Command::new("clang");
+    query.arg("-dumpmachine");
+    let triple = match probe(query) {
+        Ok(p) => String::from_utf8_lossy(&p.stdout).trim().to_string(),
+        Err(m) => return crash("llvm-clang", m),
+    };
     let ll = match lang_aot::compile_iir_to_llvm(module, "lm", &triple) {
         Ok(ll) => ll,
         Err(e) => return compile_failed("llvm-emit", e),
@@ -437,8 +448,10 @@ fn bf_runtime() -> Result<PathBuf, String> {
         std::fs::create_dir(dir.path().join("env")).map_err(|e| e.to_string())?;
         let src = dir.path().join("env/BFRuntime.java");
         std::fs::write(&src, BF_RUNTIME_JAVA).map_err(|e| e.to_string())?;
-        let ok = java_cmd("javac").arg("-d").arg(dir.path()).arg(&src).status().map_err(|e| e.to_string())?;
-        ok.success().then_some(dir).ok_or_else(|| "javac failed".to_string())
+        let mut javac = java_cmd("javac");
+        javac.arg("-d").arg(dir.path()).arg(&src);
+        let p = probe(javac).map_err(|e| format!("javac: {e}"))?;
+        (p.exit == Exit::Code(0)).then_some(dir).ok_or_else(|| "javac failed".to_string())
     });
     built.as_ref().map(|d| d.path().to_path_buf()).map_err(Clone::clone)
 }
