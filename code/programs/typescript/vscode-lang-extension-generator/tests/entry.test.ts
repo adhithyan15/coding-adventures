@@ -109,11 +109,10 @@ describe("entry point", () => {
     expect(result.stderr).toContain("larger than 1048576 bytes");
   });
 
-  it("CWE-703: a real failed write removes the staging directory", () => {
-    // An extension too long for a file name: the last write fails for real.
-    const args = flags(path.join(root, "out"));
-    args[args.indexOf(".x")] = `.${"x".repeat(300)}`;
-    const result = run(...args);
+  it("CWE-703: a real filesystem error exits 1 and leaves nothing", () => {
+    // The name itself fits in a file name; the staging name built on it does
+    // not.  (A failed *write* and its cleanup: see security.test.ts.)
+    const result = run(...flags(path.join(root, "o".repeat(240))));
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("ENAMETOOLONG");
     expect(fs.readdirSync(root)).toEqual([]);

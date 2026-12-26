@@ -202,8 +202,12 @@ describe("validateOptions", () => {
       validateOptions(fullOpts({ fileExtensions: [".twig", ".tw"] })),
     ).not.toThrow();
     expect(() =>
-      validateOptions(fullOpts({ fileExtensions: [".cpp", ".c++", ".h"] })),
+      validateOptions(fullOpts({ fileExtensions: [".cpp", ".h"] })),
     ).not.toThrow();
+    // `+` is outside `[A-Za-z0-9]`: tightened by the security review.
+    expect(() => validateOptions(fullOpts({ fileExtensions: [".c++"] }))).toThrow(
+      ValidationError,
+    );
     expect(() =>
       validateOptions(fullOpts({ fileExtensions: [".tar.gz"] })),
     ).not.toThrow();

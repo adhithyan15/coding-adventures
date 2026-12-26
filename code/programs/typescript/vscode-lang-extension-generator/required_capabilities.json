@@ -40,5 +40,5 @@
       "justification": "Prints help, version, success and error messages to stdout and stderr."
     }
   ],
-  "justification": "Command-line generator. Only src/index.ts touches the host. Generation gap: the ReadText, ExtensionFiles and Reporter ports in src/generator.ts and their adapters are a hand-written bridge, to be generated once the TypeScript capability lane exists."
+  "justification": "Command-line generator. Only src/node-host.ts touches the host (src/index.ts wires it in). Generation gap: the ReadText, ExtensionFiles and Reporter ports in src/generator.ts and their adapters are a hand-written bridge, to be generated once the TypeScript capability lane exists."
 }

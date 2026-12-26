@@ -67,10 +67,20 @@ async function runWithSpec(spec: string) {
 
 const base = { languageId: "x", languageName: "X", fileExtensions: ["x"] };
 
-/** A string drawn from an alphabet chosen to break out of literals. */
-const HOSTILE = [..."aZ9 .-_/\\\"'`${}()*;<>\n\r\u2028\u0000é"];
-const hostileText = Gen.list(1, 12, Gen.integer(0, HOSTILE.length - 1)).filter(() => true);
-const text = (indices: bigint[]): string => indices.map((i) => HOSTILE[Number(i)]).join("");
+/** Characters chosen to break out of literals and paths. */
+const HOSTILE = [..." -_/\\\"'`${}()*;<>\n\r\u2028\u0000é"];
+
+/**
+ * Strings that are mostly what a validator accepts, with a hostile character
+ * now and then, so that both sides of each check are exercised.
+ */
+function mostly(accepted: string, repeat: number): Gen<string> {
+  const good = [...accepted.repeat(repeat)];
+  const alphabet = [...good, ...HOSTILE];
+  return Gen.list(1, 12, Gen.integer(0, alphabet.length - 1)).map((indices) =>
+    indices.map((i) => alphabet[Number(i)]).join(""),
+  );
+}
 
 /** Syntax errors TypeScript reports for one generated module. */
 function syntaxErrors(source: string): number {
@@ -124,41 +134,51 @@ describe("CWE-22: no input writes outside --output-dir", () => {
   });
 
   it("CWE-22: every accepted extension stays inside the output directory", () => {
-    assertProperty(hostileText, (indices) => {
+    let accepted = 0;
+    let runs = 0;
+    assertProperty(mostly("abcxyzABC0189abcxyzABC0189.", 20), (value) => {
       const disk = new MemoryFiles();
+      runs += 1;
       try {
-        generate(options({ fileExtensions: [`.${text(indices)}`] }), disk);
+        generate(options({ fileExtensions: [`.${value}`] }), disk);
       } catch {
         return disk.mutations.length === 0;
       }
+      accepted += 1;
       return [...disk.files.keys()].every((p) => path.resolve(p).startsWith(`${OUT}/`));
     }, { numTests: 300, seed: 22n });
+    expect(accepted * 2).toBeGreaterThanOrEqual(runs);
   });
 });
 
 describe("CWE-94: values cannot become code in the generated extension", () => {
-  it("CWE-94: any accepted language name or description still parses as TypeScript", () => {
-    assertProperty(hostileText, (indices) => {
-      const value = options({ languageName: text(indices) });
+  const parses = (generated: Gen<string>, set: (v: string) => Partial<GeneratorOptions>, seed: bigint) => {
+    let accepted = 0;
+    let runs = 0;
+    assertProperty(generated, (value) => {
+      const candidate = options(set(value));
+      runs += 1;
       try {
-        validateOptions(value);
+        validateOptions(candidate);
       } catch {
         return true;
       }
-      return syntaxErrors(buildLspTs(value)) === 0 && syntaxErrors(buildDapTs(value)) === 0;
-    }, { numTests: 300, seed: 94n });
+      accepted += 1;
+      return syntaxErrors(buildLspTs(candidate)) === 0 && syntaxErrors(buildDapTs(candidate)) === 0;
+    }, { numTests: 300, seed });
+    expect(accepted * 2).toBeGreaterThanOrEqual(runs);
+  };
+
+  it("CWE-94: any accepted language name still parses as TypeScript", () => {
+    parses(mostly("abcTXZ019abcTXZ019 .+#-_", 20), (v) => ({ languageName: v }), 94n);
+  });
+
+  it("CWE-94: any accepted description still parses as TypeScript", () => {
+    parses(mostly("abcTXZ019 .,:!?-", 20), (v) => ({ description: v }), 96n);
   });
 
   it("CWE-94: any accepted binary name still parses as TypeScript", () => {
-    assertProperty(hostileText, (indices) => {
-      const value = options({ lspBinary: text(indices), dapBinary: text(indices) });
-      try {
-        validateOptions(value);
-      } catch {
-        return true;
-      }
-      return syntaxErrors(buildLspTs(value)) === 0 && syntaxErrors(buildDapTs(value)) === 0;
-    }, { numTests: 300, seed: 95n });
+    parses(mostly("abcTXZ019_./-", 20), (v) => ({ lspBinary: v, dapBinary: v }), 95n);
   });
 
   it("CWE-94: the syntax check can fail", () => {
@@ -219,7 +239,9 @@ describe("CWE-1333 and CWE-674: long and deep hostile input ends", () => {
       { lspBinary: `${"a/".repeat(long)} ` },
       { languageName: `${"$".repeat(long)}{` },
     ]) {
-      expect(() => validateOptions(options(bad))).toThrow();
+      // Without the length ceilings, so that the patterns themselves run.
+      const limits = { ...DEFAULT_LIMITS, maxLanguageIdLength: long * 3, maxExtensionLength: long * 3 };
+      expect(() => validateOptions(options(bad), limits)).toThrow();
     }
   });
 
@@ -384,11 +406,17 @@ describe("CWE-400 and CWE-770: untrusted input has ceilings", () => {
     expect(host.disk.mutations).toEqual([]);
   });
 
-  for (const field of ["keywords", "lineComment", "blockCommentStart", "blockCommentEnd"] as const) {
-    it(`CWE-770: ${field} is capped at 256 characters`, () => {
-      const value = (n: number) =>
-        options({ [field]: field === "keywords" ? ["k".repeat(n)] : ";".repeat(n) });
-      validateOptions(value(256));
+  it("CWE-770: keywords are capped at 256 characters", () => {
+    const value = (n: number) => options({ keywords: ["k".repeat(n)] });
+    validateOptions(value(256));
+    expect(() => validateOptions(value(257))).toThrow(/longer than 256 characters/);
+  });
+
+  for (const field of ["lineComment", "blockCommentStart", "blockCommentEnd"] as const) {
+    it(`CWE-770: ${field} is capped at 8 characters, and sized before it is parsed`, () => {
+      const value = (n: number) => options({ [field]: ";".repeat(n) });
+      validateOptions(value(8));
+      expect(() => validateOptions(value(9))).toThrow(/1 to 8 punctuation/);
       expect(() => validateOptions(value(257))).toThrow(/longer than 256 characters/);
     });
   }

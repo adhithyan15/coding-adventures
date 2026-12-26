@@ -31,8 +31,8 @@
  *
  * Nothing in this module does.  Every file it reads or writes, and every line
  * it prints, goes through one of the small interfaces below (`ReadText`,
- * `ExtensionFiles`, `Reporter`), which the caller must supply.  `index.ts` is
- * the only file that wires them to Node; tests wire them to in-memory fakes,
+ * `ExtensionFiles`, `Reporter`), which the caller must supply.  `node-host.ts`
+ * is the only file that wires them to Node; tests wire them to in-memory fakes,
  * including ones that fail on purpose.
  *
  * @module vscode-lang-extension-generator
@@ -152,12 +152,19 @@ export interface Limits {
   maxKeywords: number;
   /** Length of one keyword or comment marker. */
   maxTokenLength: number;
+  maxLanguageIdLength: number;
+  /** Length of one file extension, its dot included. */
+  maxExtensionLength: number;
+  maxExtensions: number;
 }
 
 export const DEFAULT_LIMITS: Readonly<Limits> = Object.freeze({
   maxSpecBytes: 1024 * 1024,
   maxKeywords: 10_000,
   maxTokenLength: 256,
+  maxLanguageIdLength: 64,
+  maxExtensionLength: 16,
+  maxExtensions: 32,
 });
 
 /** Refuse a keyword list or comment marker that is over its ceiling. */
@@ -197,27 +204,18 @@ export class ValidationError extends Error {
 const LANGUAGE_ID_RE = /^[a-z][a-z0-9-]*$/;
 
 /**
- * A file extension shape — leading dot, then one or more "filename
- * character" runs.  Tightly drawn so a malicious `--language-spec`
- * JSON cannot smuggle path separators or `..` segments through the
- * generator and onto disk.
- *
- * Pre-LS04.1 the validator only checked "starts with `.`, no
- * whitespace".  That let `"./../../etc"` slip past;
- * since `fileExtensions[0]` flows into `path.join(outputDir,
- * "examples/sample" + ext)`, an attacker-controlled spec file could
- * coerce the generator into writing the sample file outside
- * `outputDir`.  This regex closes that.
- *
- * The character class covers every real-world file extension I know
- * of: `.c`, `.cpp`, `.c++`, `.h`, `.rs`, `.ts`, `.tsx`, `.f90`,
- * `.r6`, `.go`, `.py`, `.twig`, `.tw`, `.tar.gz` (multi-dot is
- * permitted; embedded dots are fine).
- *
- * The shape `^\.[alnum_+-][alnum_+.-]*$` enforces a non-dot leading
- * character so values like `".."` and `"..."` are rejected.
+ * A file extension: one or more `.segment`s of ASCII letters and digits, such
+ * as `.twig` or `.tar.gz`.  `fileExtensions[0]` names a file the generator
+ * writes (`examples/sample<ext>`), so nothing that could be a path fits: no
+ * separators, no empty segment and therefore no `..`.
  */
-const FILE_EXTENSION_RE = /^\.[A-Za-z0-9_+-][A-Za-z0-9_+.-]*$/;
+const FILE_EXTENSION_RE = /^(?:\.[A-Za-z0-9]+)+$/;
+
+/**
+ * Segments that make test runners collect a file.  `sample.test.ts` would be
+ * executed by `vitest` in the generated extension (CWE-94).
+ */
+const TEST_SEGMENT_RE = /^(?:test|spec)$/i;
 
 /**
  * Binary names — alphanumeric plus hyphens, underscores, dots, and
@@ -254,6 +252,40 @@ const LANGUAGE_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9 _.+#-]{0,63}$/;
 const LINE_BREAK_RE = /[\r\n\u2028\u2029]/;
 
 /**
+ * A comment marker starts a line of the generated sample file, so it must not
+ * be able to spell code.  One to eight punctuation characters, without
+ * brackets, parentheses, `+`, quotes, backtick or backslash; or BASIC's `REM`.
+ */
+const COMMENT_MARKER_RE = /^(?:[!#$%&*,\-./:;<=>?@^_{|}~]{1,8}|REM)$/;
+
+/** The grammar of semantic versions, as published at semver.org. */
+const SEMVER_RE =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\+([0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?$/;
+
+/** Longer than any real version; checked before the pattern runs. */
+const MAX_VERSION_LENGTH = 256;
+
+/**
+ * Show a value from a spec or a flag inside a message.  As a JSON string its
+ * newlines and escape codes are spelled out, so it cannot start a line of its
+ * own in a log (`::error::` is a command to GitHub Actions).
+ */
+function quoted(value: unknown): string {
+  return JSON.stringify(value) ?? String(value);
+}
+
+/**
+ * Escape whatever control characters are left in a message, such as those in
+ * the snippet of a file that `JSON.parse` quotes back.
+ */
+function oneLine(text: string): string {
+  return text.replace(
+    /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g,
+    (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
+}
+
+/**
  * Throws `ValidationError` if `opts` violates any spec rule.  Otherwise
  * returns silently.  Pure — does not touch the filesystem.
  */
@@ -267,12 +299,25 @@ export function validateOptions(
     [opts.lineComment, opts.blockCommentStart, opts.blockCommentEnd],
     limits,
   );
+  if (opts.fileExtensions.length > limits.maxExtensions) {
+    throw new ValidationError(`more than ${limits.maxExtensions} file extensions`);
+  }
+  if (opts.fileExtensions.some((e) => e.length > limits.maxExtensionLength)) {
+    throw new ValidationError(
+      `a fileExtension is longer than ${limits.maxExtensionLength} characters`,
+    );
+  }
+  if (opts.languageId.length > limits.maxLanguageIdLength) {
+    throw new ValidationError(
+      `languageId is longer than ${limits.maxLanguageIdLength} characters`,
+    );
+  }
   if (!opts.languageId) {
     throw new ValidationError("languageId is required");
   }
   if (!LANGUAGE_ID_RE.test(opts.languageId)) {
     throw new ValidationError(
-      `languageId '${opts.languageId}' must match ${LANGUAGE_ID_RE} ` +
+      `languageId ${quoted(opts.languageId)} must match ${LANGUAGE_ID_RE} ` +
         `(lowercase, starts with a letter, hyphens allowed inside)`,
     );
   }
@@ -293,13 +338,13 @@ export function validateOptions(
   }
   if (opts.lspBinary && !BINARY_NAME_RE.test(opts.lspBinary)) {
     throw new ValidationError(
-      `lspBinary '${opts.lspBinary}' must match ${BINARY_NAME_RE} ` +
+      `lspBinary ${quoted(opts.lspBinary)} must match ${BINARY_NAME_RE} ` +
         `(alphanumerics, dots, underscores, hyphens, forward slashes)`,
     );
   }
   if (opts.dapBinary && !BINARY_NAME_RE.test(opts.dapBinary)) {
     throw new ValidationError(
-      `dapBinary '${opts.dapBinary}' must match ${BINARY_NAME_RE} ` +
+      `dapBinary ${quoted(opts.dapBinary)} must match ${BINARY_NAME_RE} ` +
         `(alphanumerics, dots, underscores, hyphens, forward slashes)`,
     );
   }
@@ -309,23 +354,19 @@ export function validateOptions(
   for (const ext of opts.fileExtensions) {
     if (!ext.startsWith(".")) {
       throw new ValidationError(
-        `fileExtension '${ext}' must start with a dot (e.g. '.twig')`,
+        `fileExtension ${quoted(ext)} must start with a dot (e.g. '.twig')`,
       );
     }
     if (!FILE_EXTENSION_RE.test(ext)) {
       throw new ValidationError(
-        `fileExtension '${ext}' must match ${FILE_EXTENSION_RE} ` +
-          `(leading dot, then alphanumerics, underscore, plus, dot, hyphen). ` +
-          `Path separators and '..' are rejected to prevent the spec-driven ` +
-          `flow from writing files outside --output-dir.`,
+        `fileExtension ${quoted(ext)} must be '.segment's of letters and digits ` +
+          `(path separators and '..' would write outside --output-dir)`,
       );
     }
-    // Belt-and-braces: even though FILE_EXTENSION_RE excludes them,
-    // call out `..` segments explicitly so the error message is clear
-    // when the input is a malicious extension like ".." or ".a.b..c".
-    if (ext.split(".").includes("..")) {
+    if (ext.slice(1).split(".").some((part) => TEST_SEGMENT_RE.test(part))) {
       throw new ValidationError(
-        `fileExtension '${ext}' contains a '..' path segment`,
+        `fileExtension ${quoted(ext)} has a 'test' or 'spec' segment, which ` +
+          `would make test runners execute the sample file`,
       );
     }
   }
@@ -349,9 +390,24 @@ export function validateOptions(
     if (LINE_BREAK_RE.test(marker)) {
       throw new ValidationError("comment markers must not contain line breaks");
     }
+    if (marker !== "" && !COMMENT_MARKER_RE.test(marker)) {
+      throw new ValidationError(
+        `comment marker ${quoted(marker)} must be 1 to 8 punctuation characters ` +
+          `(none of [ ] ( ) + quotes backtick backslash) or REM`,
+      );
+    }
   }
   if (!opts.extensionVersion) {
     throw new ValidationError("extensionVersion is required");
+  }
+  if (
+    opts.extensionVersion.length > MAX_VERSION_LENGTH ||
+    !SEMVER_RE.test(opts.extensionVersion)
+  ) {
+    throw new ValidationError(
+      `extensionVersion ${quoted(opts.extensionVersion.slice(0, 80))} is not a ` +
+        `semantic version such as 1.2.3`,
+    );
   }
 }
 
@@ -493,6 +549,9 @@ export function buildPackageJson(opts: GeneratorOptions): string {
   if (hasLsp) {
     configurationProperties[`${id}.serverPath`] = {
       type: "string",
+      // Only the user's own settings may say what gets executed: a workspace's
+      // `.vscode/settings.json` arrives with a cloned repository (CWE-426).
+      scope: "machine",
       default: opts.lspBinary,
       description: `Path to the ${opts.languageName} language server binary.`,
     };
@@ -506,6 +565,7 @@ export function buildPackageJson(opts: GeneratorOptions): string {
   if (hasDap) {
     configurationProperties[`${id}.adapterPath`] = {
       type: "string",
+      scope: "machine",
       default: opts.dapBinary,
       description: `Path to the ${opts.languageName} debug adapter binary.`,
     };
@@ -563,7 +623,8 @@ export function buildPackageJson(opts: GeneratorOptions): string {
     contributes,
     scripts: {
       build: "tsc -p .",
-      test: "vitest run",
+      // Only `tests/`: a bare run would also collect `examples/`.
+      test: "vitest run --dir tests --passWithNoTests",
     },
   };
   if (dependencies) pkg.dependencies = dependencies;
@@ -616,6 +677,11 @@ export function buildExtensionTs(opts: GeneratorOptions): string {
   return lines.join("\n");
 }
 
+/** Keep a value from ending the block comment it is written into. */
+function inComment(value: string): string {
+  return value.replace(/\*\//g, "* /");
+}
+
 // =========================================================================
 // lsp.ts (only if LSP wired)
 // =========================================================================
@@ -637,7 +703,7 @@ export function buildLspTs(opts: GeneratorOptions): string {
   const nameLit = JSON.stringify(`${opts.languageName} Language Server`);
   const binLit = JSON.stringify(opts.lspBinary);
   const id = opts.languageId; // safe per LANGUAGE_ID_RE
-  const lspBinary = opts.lspBinary; // safe per BINARY_NAME_RE
+  const lspBinary = inComment(opts.lspBinary);
   return `// Generated by vscode-lang-extension-generator (LS04).
 // Edit at your own risk; re-running the generator overwrites this file.
 
@@ -715,7 +781,7 @@ export function buildDapTs(opts: GeneratorOptions): string {
   const nameLit = JSON.stringify(opts.languageName);
   const binLit = JSON.stringify(opts.dapBinary);
   const id = opts.languageId; // safe per LANGUAGE_ID_RE
-  const dapBinary = opts.dapBinary; // safe per BINARY_NAME_RE
+  const dapBinary = inComment(opts.dapBinary);
   const cls = pascalCase(id);
   return `// Generated by vscode-lang-extension-generator (LS04).
 // Edit at your own risk; re-running the generator overwrites this file.
@@ -1240,12 +1306,12 @@ export function loadLanguageSpec(
     raw = source.readText(specPath, limits.maxSpecBytes);
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
-    throw new Error(`failed to read --language-spec ${specPath}: ${msg}`);
+    throw new Error(`failed to read --language-spec ${quoted(specPath)}: ${msg}`);
   }
   // The reader is asked to stop at the limit; check what it gave us anyway.
   if (new TextEncoder().encode(raw).length > limits.maxSpecBytes) {
     throw new Error(
-      `--language-spec ${specPath} is larger than ${limits.maxSpecBytes} bytes`,
+      `--language-spec ${quoted(specPath)} is larger than ${limits.maxSpecBytes} bytes`,
     );
   }
   let parsed: LanguageSpecJson;
@@ -1253,16 +1319,16 @@ export function loadLanguageSpec(
     parsed = JSON.parse(raw) as LanguageSpecJson;
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
-    throw new Error(`--language-spec ${specPath} is not valid JSON: ${msg}`);
+    throw new Error(`--language-spec ${quoted(specPath)} is not valid JSON: ${msg}`);
   }
   // `null`, a number or an array are all valid JSON and none is a spec.
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    throw new Error(`--language-spec ${specPath} must contain a JSON object`);
+    throw new Error(`--language-spec ${quoted(specPath)} must contain a JSON object`);
   }
   // Refuse a list or pair holding anything but strings, naming the field.
   const strings = (field: string, values: unknown[]): string[] => {
     if (!values.every((v): v is string => typeof v === "string")) {
-      throw new Error(`--language-spec ${specPath}: ${field} must hold only strings`);
+      throw new Error(`--language-spec ${quoted(specPath)}: ${field} must hold only strings`);
     }
     return values.slice() as string[];
   };
@@ -1271,7 +1337,7 @@ export function loadLanguageSpec(
     parsed.$schemaVersion !== 1
   ) {
     throw new Error(
-      `--language-spec ${specPath} has unsupported $schemaVersion ${parsed.$schemaVersion} ` +
+      `--language-spec ${quoted(specPath)} has unsupported $schemaVersion ${quoted(parsed.$schemaVersion)} ` +
         `(this generator understands version 1 only)`,
     );
   }
@@ -1307,7 +1373,12 @@ export function loadLanguageSpec(
  * reported and give a non-zero exit status; nothing is thrown.
  */
 export async function main(userArgv: string[], host: CliHost): Promise<number> {
-  const { files, source, report } = host;
+  const { files, source } = host;
+  // Every message on stderr is one line, whatever it quotes.
+  const report: Reporter = {
+    out: (text) => host.report.out(text),
+    err: (text) => host.report.err(`${oneLine(text.replace(/\n$/, ""))}\n`),
+  };
   const limits: Limits = { ...DEFAULT_LIMITS, ...host.limits };
   // cli-builder's parser is designed against `process.argv` and strips the
   // first two entries (node + script).  Synthesise that prefix so callers

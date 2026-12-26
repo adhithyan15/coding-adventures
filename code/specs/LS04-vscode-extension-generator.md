@@ -218,7 +218,7 @@ Fields are described in `code/packages/rust/grammar-tools/src/dump_spec.rs`.
   },
   "scripts": {
     "build": "tsc -p .",
-    "test": "vitest run"
+    "test": "vitest run --dir tests --passWithNoTests"
   },
   "dependencies": {
     "vscode-languageclient": "^9.0.1"   // iff LSP
@@ -284,14 +284,28 @@ The generator MUST:
    sort keys with deterministic stringify).
    `--language-name` matches `^[A-Za-z0-9][A-Za-z0-9 _.+#-]{0,63}$` and is
    escaped where written into Markdown. A spec file is at most 1 MiB, with at
-   most 10,000 keywords; each keyword and comment marker is at most 256
-   characters. The limits are injectable.
-3. Validate that `--language-id` matches `^[a-z][a-z0-9-]*$`.
-4. Validate that each `--file-extensions` entry starts with `.` and
-   contains no whitespace.
-5. Emit only the files matching the wired capabilities (no orphan
+   most 10,000 keywords of at most 256 characters each. The limits are
+   injectable.
+3. Validate that `--language-id` matches `^[a-z][a-z0-9-]*$` and is at most
+   64 characters.
+4. Validate that each `--file-extensions` entry is one or more `.segment`s of
+   `[A-Za-z0-9]+`, none of them `test` or `spec` (any case), at most 16
+   characters with the dots; at most 32 entries. These limits are injectable
+   too.
+5. Validate that each comment marker is 1 to 8 punctuation characters other
+   than `[ ] ( ) + ' " \` and backtick, or the word `REM`.
+6. Validate that `--ext-version` is a semantic version (semver.org).
+7. Run generated tests only from `tests/`:
+   `vitest run --dir tests --passWithNoTests`. A bare `vitest run` also
+   collects `examples/`, whose file name and first characters come from the
+   language spec, so a spec could have planted code that `npm test` executed.
+8. Mark the `serverPath` and `adapterPath` settings `"scope": "machine"`, so
+   that a cloned workspace cannot choose the program the extension starts.
+9. Quote spec-derived values in messages as JSON strings and escape control
+   characters, so that a value cannot forge a line of a CI log.
+10. Emit only the files matching the wired capabilities (no orphan
    `lsp.ts` if LSP is not wired).
-6. Produce a `package.json` whose `activationEvents`,
+11. Produce a `package.json` whose `activationEvents`,
    `contributes.debuggers`, and `contributes.configuration.properties`
    match the wired capabilities exactly.
 
