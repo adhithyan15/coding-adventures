@@ -25,6 +25,12 @@
 //! A budget of `N` allows exactly `N` steps: the function above succeeds with
 //! `Limited(3)` and fails with `Limited(2)`.
 //!
+//! A step is not a unit of time. One instruction can do a lot of work:
+//! `memory.fill`, `memory.copy`, `table.fill` and `array.new` touch as many
+//! elements as their operands ask for. That work is bounded, because the
+//! memory size, the table size or the engine's array-length cap limits it, so
+//! it can make a run slow but cannot make it hang.
+//!
 //! ## What a budget covers
 //!
 //! One budget covers one top-level
