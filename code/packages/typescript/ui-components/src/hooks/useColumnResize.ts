@@ -177,26 +177,14 @@ export function useColumnResize({
       setIsResizing(false);
     };
 
-    const release = () => {
-      try {
-        dragTarget.removeEventListener("mousemove", onMouseMove);
-        dragTarget.removeEventListener("mouseup", onMouseUp);
-      } catch {
-        // The target is gone; there is nothing left listening to take off.
-      }
-    };
-    try {
-      dragTarget.addEventListener("mousemove", onMouseMove);
-      dragTarget.addEventListener("mouseup", onMouseUp);
-    } catch {
-      // Without the pointer there is no drag. The keyboard still resizes.
-      release();
-      dragRef.current = null;
-      setIsResizing(false);
-      return undefined;
-    }
+    // A target that throws is a fault in the host: it is left to propagate.
+    dragTarget.addEventListener("mousemove", onMouseMove);
+    dragTarget.addEventListener("mouseup", onMouseUp);
 
-    return release;
+    return () => {
+      dragTarget.removeEventListener("mousemove", onMouseMove);
+      dragTarget.removeEventListener("mouseup", onMouseUp);
+    };
   }, [isResizing, dragTarget]);
 
   // -------------------------------------------------------------------------

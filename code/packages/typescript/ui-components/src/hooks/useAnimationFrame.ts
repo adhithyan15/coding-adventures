@@ -45,14 +45,8 @@ export function useAnimationFrame(
     const scheduler = framesRef.current;
     let frameId = 0;
     let stopped = false;
-    // A host that cannot give a frame stops the loop, not the component.
-    const request = (callback: (time: number) => void): void => {
-      try {
-        frameId = scheduler.request(callback);
-      } catch {
-        stopped = true;
-      }
-    };
+    // A scheduler that throws is left to propagate; having given no next
+    // frame, it has also ended the loop.
 
     const tick = (timestamp: number) => {
       // A frame that could not be withdrawn may still arrive.
@@ -61,19 +55,16 @@ export function useAnimationFrame(
       const delta = passed > 0 ? Math.min(passed, MAX_FRAME_DELTA_MS) : 0;
       lastTimeRef.current = timestamp;
       callbackRef.current(delta);
-      request(tick);
+      frameId = scheduler.request(tick);
     };
 
     lastTimeRef.current = 0;
-    request(tick);
+    frameId = scheduler.request(tick);
 
     return () => {
+      // Set first, so that a cancel which throws still leaves the loop ended.
       stopped = true;
-      try {
-        scheduler.cancel(frameId);
-      } catch {
-        // See `stopped`.
-      }
+      scheduler.cancel(frameId);
     };
   }, [active]);
 }

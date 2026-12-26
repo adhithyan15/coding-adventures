@@ -1,7 +1,7 @@
 /**
  * Fault and CWE emulation tests for the ports the hooks take (BR05 §8.1,
  * §10.2). Each fake implements the port and misbehaves; the test states what
- * the caller sees and that nothing is left running.
+ * the caller sees: what a port throws reaches the caller, never swallowed.
  */
 import { describe, it, expect, afterEach } from "@coding-adventures/test-bootstrap";
 import { renderHook, act, cleanup } from "@testing-library/react";
@@ -58,18 +58,17 @@ describe("frames: useAnimatedNumber", () => {
     expect(frames.pending()).toBe(0);
   });
 
-  it("CWE-755: a scheduler that throws shows the target at once", () => {
-    const { result, rerender } = animate({ now: lost, request: lost, cancel: lost });
-    rerender({ target: 3 });
-    expect(result.current).toBe(3);
+  it("CWE-755: a request that throws reaches the caller", () => {
+    expect(() => animate({ ...fakeFrames(), request: lost })).toThrow("unavailable");
   });
 
-  it("CWE-755: a clock that throws still arrives", () => {
-    const frames = fakeFrames();
-    const { result, rerender } = animate({ now: lost, request: frames.request, cancel: lost });
-    rerender({ target: 3 });
-    act(() => frames.step(1));
-    expect(result.current).toBe(3);
+  it("CWE-755: a clock that throws reaches the caller", () => {
+    expect(() => animate({ ...fakeFrames(), now: lost })).toThrow("unavailable");
+  });
+
+  it("CWE-755: a cancel that throws reaches the caller", () => {
+    const { unmount } = animate({ ...fakeFrames(), cancel: lost });
+    expect(() => unmount()).toThrow("unavailable");
   });
 });
 
@@ -92,37 +91,41 @@ describe("frames: useAnimationFrame", () => {
     expect(steps).toBe(100);
   });
 
-  it("CWE-672: a frame run after unmount, past a cancel that throws, does nothing", () => {
+  it("CWE-672, CWE-755: a cancel that throws is seen, and a late frame does nothing", () => {
     const frames = fakeFrames();
     let calls = 0;
     const { unmount } = renderHook(() =>
       useAnimationFrame({ now: frames.now, request: frames.request, cancel: lost }, () => calls++, true));
-    unmount();
+    expect(() => unmount()).toThrow("unavailable");
     act(() => frames.step(16));
     expect([calls, frames.pending()]).toEqual([0, 0]);
   });
 
-  it("CWE-755: a scheduler that gives no frame stops the loop", () => {
+  it("CWE-755: a request that throws at the start reaches the caller", () => {
+    expect(() => renderHook(() => useAnimationFrame({ ...fakeFrames(), request: lost }, () => {}, true))).toThrow(
+      "unavailable",
+    );
+  });
+
+  it("CWE-755, CWE-835: a request that throws part way is seen, and ends the loop", () => {
+    const frames = fakeFrames();
+    let requests = 0;
     let calls = 0;
-    const { unmount } = renderHook(() =>
-      useAnimationFrame({ now: lost, request: lost, cancel: () => {} }, () => calls++, true));
-    unmount();
-    expect(calls).toBe(0);
+    const request = (callback: (time: number) => void): number => (++requests === 2 ? lost() : frames.request(callback));
+    renderHook(() => useAnimationFrame({ ...frames, request }, () => calls++, true));
+    expect(() => act(() => frames.step(16))).toThrow("unavailable");
+    expect([calls, frames.pending()]).toEqual([1, 0]);
   });
 });
 
 describe("matchMedia: useReducedMotion", () => {
-  it("CWE-755: where it throws, motion is not reduced", () => {
-    const { result, unmount } = renderHook(() => useReducedMotion(lost));
-    expect(result.current).toBe(false);
-    unmount();
+  it("CWE-755: what it throws reaches the caller", () => {
+    expect(() => renderHook(() => useReducedMotion(lost))).toThrow("unavailable");
   });
 
-  it("CWE-755: a listener that cannot be added leaves the first answer", () => {
-    const match: MatchMedia = () => ({ matches: true, addEventListener: lost, removeEventListener: lost });
-    const { result, unmount } = renderHook(() => useReducedMotion(match));
-    expect(result.current).toBe(true);
-    unmount();
+  it("CWE-755: a listener that cannot be added reaches the caller", () => {
+    const match: MatchMedia = () => ({ matches: true, addEventListener: lost, removeEventListener: () => {} });
+    expect(() => renderHook(() => useReducedMotion(match))).toThrow("unavailable");
   });
 
   it("CWE-20: only true counts as true", () => {
@@ -137,26 +140,17 @@ describe("matchMedia: useReducedMotion", () => {
 });
 
 describe("dragTarget: useColumnResize", () => {
-  it("CWE-755: a target that refuses listeners ends the drag and keeps none", () => {
-    const kept = fakeDragTarget();
-    let added = 0;
-    const target = {
-      addEventListener: (type: "mousemove" | "mouseup", listener: (event: MouseEvent) => void) => {
-        if (++added === 2) lost();
-        kept.addEventListener(type, listener);
-      },
-      removeEventListener: kept.removeEventListener,
-    };
+  it("CWE-755: a target that refuses listeners reaches the caller", () => {
+    const target = { ...fakeDragTarget(), addEventListener: lost };
     const { result } = renderHook(() => useColumnResize({ dragTarget: target }));
-    act(() => result.current.startResize("a", 0, 100));
-    expect([result.current.isResizing, kept.count()]).toEqual([false, 0]);
+    expect(() => act(() => result.current.startResize("a", 0, 100))).toThrow("unavailable");
   });
 
-  it("CWE-755: a target that cannot remove does not break unmount", () => {
-    const target = { addEventListener: () => {}, removeEventListener: lost };
+  it("CWE-755: a target that cannot remove reaches the caller", () => {
+    const target = { ...fakeDragTarget(), removeEventListener: lost };
     const { result, unmount } = renderHook(() => useColumnResize({ dragTarget: target }));
     act(() => result.current.startResize("a", 0, 100));
-    unmount();
+    expect(() => unmount()).toThrow("unavailable");
   });
 
   it("CWE-400: a drag follows the target it was given, to the minimum", () => {

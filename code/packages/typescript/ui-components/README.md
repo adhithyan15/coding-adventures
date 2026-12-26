@@ -44,7 +44,8 @@ npm install
 ## Usage
 
 Whatever a component needs from the browser, the application passes in (see
-`src/ports.ts`). Make these once, outside any component:
+`src/ports.ts`). The library has no defaults and catches nothing they throw.
+Make these once, outside any component:
 
 ```ts
 const frames = {

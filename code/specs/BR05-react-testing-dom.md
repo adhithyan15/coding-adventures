@@ -1182,8 +1182,10 @@ Known gaps the pilot's tests did not need:
   ratio, drag target, frames, media query, clock), all required. A library has
   no default. The three apps that use a changed component pass the browser's
   implementations; they are not yet migrated, so theirs are imported, not
-  injected. `getComputedStyle` and `ResizeObserver` in the two tables are still
-  read from the browser: no test needs to replace them.
+  injected. What a port throws propagates to the caller: the library catches
+  nothing, so it needs no error-reporting port.
+- **Follow-up.** `getComputedStyle` (both tables) and `ResizeObserver`
+  (`CanvasTable`) are still read from the browser. They should become ports.
 - **`nib-web`** takes no host capability: it uses no clipboard, canvas or pixel
   ratio, so there was nothing to inject.
 - **§7.6 for an app.** Workspace sources import types without saying `type`,

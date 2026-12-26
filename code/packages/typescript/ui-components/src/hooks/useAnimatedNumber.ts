@@ -20,25 +20,8 @@ export function useAnimatedNumber(
     const fromValue = valueRef.current;
     const toValue = target;
     const scheduler = framesRef.current;
-    // A host that cannot animate still has to show the right number.
-    const arrive = () => {
-      valueRef.current = toValue;
-      setAnimatedValue(toValue);
-    };
-    const request = (callback: (time: number) => void): number => {
-      try {
-        return scheduler.request(callback);
-      } catch {
-        arrive();
-        return 0;
-      }
-    };
-    let start = 0;
-    try {
-      start = scheduler.now();
-    } catch {
-      start = Number.NaN; // goes to the end at the first frame
-    }
+    // A scheduler or clock that throws is left to propagate.
+    const start = scheduler.now();
 
     let frameId = 0;
 
@@ -53,20 +36,14 @@ export function useAnimatedNumber(
       setAnimatedValue(nextValue);
 
       if (rawT < 1) {
-        frameId = request(tick);
+        frameId = scheduler.request(tick);
       } else {
         valueRef.current = toValue;
       }
     };
 
-    frameId = request(tick);
-    return () => {
-      try {
-        scheduler.cancel(frameId);
-      } catch {
-        // A frame that cannot be withdrawn finds its component gone.
-      }
-    };
+    frameId = scheduler.request(tick);
+    return () => scheduler.cancel(frameId);
   }, [target, durationMs]);
 
   return animatedValue;

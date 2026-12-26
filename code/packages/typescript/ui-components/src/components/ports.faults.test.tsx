@@ -5,7 +5,7 @@
  * CWE-79 and CWE-1333 do not arise from what they are given.
  */
 import { describe, it, expect, afterEach } from "@coding-adventures/test-bootstrap";
-import { render, screen, cleanup } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import { CanvasTable } from "./CanvasTable.js";
 import { Table } from "./Table.js";
 import { CalendarView } from "./CalendarView.js";
@@ -35,17 +35,15 @@ describe("canvas surface faults", () => {
     shown({ context: () => null, pixelRatio: () => 1 });
   });
 
-  it("CWE-755: a surface that throws leaves the grid", () => {
-    shown({ context: lost, pixelRatio: () => 1 });
-    cleanup();
-    shown({ context: fakeCanvas().canvas.context, pixelRatio: lost });
-  });
-
-  it("CWE-755: a drawing call that throws part way leaves the grid", () => {
-    const host = fakeCanvas({ failOn: "fillText" });
-    shown(host.canvas);
-    expect(host.calls.some(([name]) => name === "fillText")).toBe(false);
-    expect(host.calls.length > 0).toBe(true);
+  it("CWE-755: what the surface throws reaches the caller", () => {
+    for (const canvas of [
+      { context: lost, pixelRatio: () => 1 },
+      { context: fakeCanvas().canvas.context, pixelRatio: lost },
+      fakeCanvas({ failOn: "fillText" }).canvas,
+    ]) {
+      expect(() => shown(canvas)).toThrow("surface lost");
+      cleanup();
+    }
   });
 
   it("CWE-20, CWE-1284: a pixel ratio of 0, NaN or a billion keeps the canvas bounded", () => {
@@ -73,10 +71,8 @@ describe("clock faults: CalendarView", () => {
     return text;
   };
 
-  it("CWE-20, CWE-755: an invalid or throwing clock shows the epoch, not NaN", () => {
-    const epoch = heading(() => new Date(0));
-    expect(heading(() => new Date(Number.NaN))).toBe(epoch);
-    expect(heading(lost)).toBe(epoch);
+  it("CWE-755: what the clock throws reaches the caller", () => {
+    expect(() => heading(lost)).toThrow("surface lost");
   });
 
   it("CWE-682: a clock that jumps does not move the month being read", () => {
@@ -87,5 +83,30 @@ describe("clock faults: CalendarView", () => {
     time = new Date(1999, 0, 1);
     rerender(ui());
     expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("March 2026");
+  });
+});
+
+describe("CalendarView week and agenda navigation on an injected clock", () => {
+  const heading = () => screen.getByRole("heading", { level: 2 }).textContent;
+  const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+
+  it("moves by the week and returns to the clock's day", () => {
+    for (const [granularity, start, back, today] of [
+      ["week", "Mar – Apr 2026", "March 2026", "March 2026"],
+      ["agenda", "Week of 2026-03-31", "Week of 2026-03-24", "Week of 2026-03-10"],
+    ] as const) {
+      render(
+        <CalendarView items={[]} granularity={granularity} renderItem={() => null} initialDate="2026-03-31"
+          now={() => new Date(2026, 2, 10, 12)} />,
+      );
+      expect(heading()).toBe(start);
+      press("Previous week");
+      expect(heading()).toBe(back);
+      press("Next week");
+      expect(heading()).toBe(start);
+      press("Go to today");
+      expect(heading()).toBe(today);
+      cleanup();
+    }
   });
 });

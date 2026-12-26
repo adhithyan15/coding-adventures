@@ -8,3 +8,7 @@ generated program inside the TypeScript Intel 4004 simulator.
 
 The UI is styled with Lattice and compiled through the TypeScript
 `vite-plugin-lattice` pipeline during Vite dev/build.
+
+## Tests
+
+`npm test` first bundles the test files with `vite.test.config.ts`, then runs the bundle with `node --test` on `dom-env`, because the workspace sources it imports cannot be run by Node's type stripping.

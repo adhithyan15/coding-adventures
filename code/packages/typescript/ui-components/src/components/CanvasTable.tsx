@@ -522,40 +522,34 @@ export function CanvasTable<T>({
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    // The picture is decoration over the ARIA grid below, which holds the same
-    // cells. A surface that fails leaves the grid working, and no more drawn
-    // (CWE-703, CWE-755).
-    try {
-      const ctx = host.canvas.context(canvas);
-      if (!ctx) return;
+    // What the surface throws is left to propagate.
+    const ctx = host.canvas.context(canvas);
+    if (!ctx) return;
 
-      const dpr = safePixelRatio(host.canvas.pixelRatio());
-      const widths = resolveWidths(columns, getColumnWidth, resizable);
-      const layouts = computeColumnLayout(widths, widthRef.current);
-      const logicalW = Math.max(
-        layouts.reduce((s, l) => s + l.width, 0),
-        widthRef.current,
-      );
-      const logicalH = ROW_HEIGHT + data.length * ROW_HEIGHT;
+    const dpr = safePixelRatio(host.canvas.pixelRatio());
+    const widths = resolveWidths(columns, getColumnWidth, resizable);
+    const layouts = computeColumnLayout(widths, widthRef.current);
+    const logicalW = Math.max(
+      layouts.reduce((s, l) => s + l.width, 0),
+      widthRef.current,
+    );
+    const logicalH = ROW_HEIGHT + data.length * ROW_HEIGHT;
 
-      // Set canvas dimensions for DPR
-      canvas.width = logicalW * dpr;
-      canvas.height = logicalH * dpr;
-      canvas.style.width = `${logicalW}px`;
-      canvas.style.height = `${logicalH}px`;
+    // Set canvas dimensions for DPR
+    canvas.width = logicalW * dpr;
+    canvas.height = logicalH * dpr;
+    canvas.style.width = `${logicalW}px`;
+    canvas.style.height = `${logicalH}px`;
 
-      // Scale for DPR, then let paint-vm-canvas handle the rest. The VM will
-      // clear the viewport and paint the scene background itself; the extra
-      // clearRect below is defensive in case the scene omits a background.
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, logicalW, logicalH);
+    // Scale for DPR, then let paint-vm-canvas handle the rest. The VM will
+    // clear the viewport and paint the scene background itself; the extra
+    // clearRect below is defensive in case the scene omits a background.
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, logicalW, logicalH);
 
-      // Build the scene and dispatch it through the paint VM.
-      const scene = buildTableScene(columns, data, layouts, logicalW, theme);
-      canvasPaintVM.execute(scene, ctx);
-    } catch {
-      // Nothing to put right: the next change draws again from the start.
-    }
+    // Build the scene and dispatch it through the paint VM.
+    const scene = buildTableScene(columns, data, layouts, logicalW, theme);
+    canvasPaintVM.execute(scene, ctx);
   }, [columns, data, theme, getColumnWidth, resizable, host.canvas]);
 
   useEffect(() => {
