@@ -35,7 +35,8 @@ assert_eq!(seen, [b"record 7".to_vec()]);
 
 When `append` answers `Full`, call `compact` with a `SnapshotSource` that yields
 the live state. Choose `reserve_segments` at least as large as the number of
-segments that state needs.
+segments that state needs, **plus one** if compaction must still work after a
+salvage.
 
 `Tail::Torn` is repeated by every `open` until a record has been appended after
 the discard, so a user that answers it with a hold cannot lose the warning to a
@@ -51,16 +52,21 @@ until the caller's next `append` is durable. A user that guards an irreversible
 effect appends its hold first. `tests/salvage_hold.rs` crashes salvage at every
 medium call and checks that no later open succeeds unmarked.
 
-The mark is that header plus a mark record after it, so that one damaged byte
+The mark is that header plus a seal record after it, so that one damaged byte
 cannot make the header pass for an interrupted segment creation
-(`tests/rot_and_numbers.rs`). The record also carries the highest sequence number
-dropped, so numbers are not issued twice.
+(`tests/rot_and_numbers.rs`). Every segment header also carries the highest
+sequence number issued, so acknowledged numbers are not issued twice. The one
+exception: numbers given to `placed` by a compaction that did not complete may
+recur if the process dies again before writing anything.
+
+Only `append`, `compact` and salvage's mark ever start a segment, so crashes do
+not use up room (`tests/recovery_room.rs` crashes a full log three deep). A
+salvage that erases something costs no segment net, otherwise one; a second such
+salvage before any compaction may take the reserve.
 
 The mark needs one erased segment. Without one the answer is `Full` and nothing
-changes. This can happen if the only free segment is the one that rotted, or if
-rewriting a damaged snapshot's end tore there. Copy the segments to a medium with
-more of them (the count is not stored) and salvage there; `reserve_segments >= 2`
-makes it less likely.
+changes. Copy the segments to a medium with more of them (the count is not
+stored) and salvage there.
 
 ## The store seam
 
@@ -127,9 +133,9 @@ Nothing here is proved; recovery is `not-yet-provable` and rests on testing.
   format), impossible geometries, exhausted counters.
 - `tests/salvage_hold.rs`, `tests/torn_warning.rs`: the salvage mark and the
   torn-tail warning, under a fault at every medium call.
-- Coverage of `src/` (`cargo llvm-cov --branch`, all tests): lines 97.7%,
-  branches 90.9% (320/352) as `llvm-cov` counts them, short of the 95% bar
-  (335/352 counting each source branch once across instantiations). No CRC miter
+- Coverage of `src/` (`cargo llvm-cov --branch`, all tests): lines 97.8%,
+  branches 91.9% (329/358) as `llvm-cov` counts them, short of the 95% bar
+  (96.1%, 344/358, counting each source branch once across instantiations). No CRC miter
   or Warrant proof (DQ00 E5) exists: a labelled exemption.
 - Owner-only file modes (DQ00) belong to a file adapter, `record-log-fs`, which
   does not exist yet. This crate has no file I/O and enforces no modes.

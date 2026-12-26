@@ -45,7 +45,7 @@ first read. Media: `MemoryMedium` and `FaultyMedium` (in this crate),
 
 ```rust
 pub struct LogLimits { pub max_record: u32, pub reserve_segments: u16 }
-pub struct Lsn(pub u64);                      // strictly increasing, never reused (see mark records)
+pub struct Lsn(pub u64);                      // strictly increasing (see Numbers)
 pub struct Position { pub lsn: Lsn, pub segment: u16, pub offset: u32 }
 pub enum Entry<'a> { Snapshot(&'a [u8]), Record(&'a [u8]) }
 pub struct Recovery { pub records: u64, pub tail: Tail, pub discarded_bytes: u32, pub salvaged: bool }
@@ -132,12 +132,13 @@ init and xor-out `0xFFFFFFFF`) is implemented in the crate (the repo has no CRC
 crate and none is on the allowlist).
 
 ```text
-segment header (32 bytes)
-   0  magic "RLG1"          4  version u16 = 1      6  flags u16 (bit 0 SNAPSHOT,
+segment header (40 bytes)
+   0  magic "RLG1"          4  version u16 = 2      6  flags u16 (bit 0 SNAPSHOT,
                                                        bit 1 FIRST of a snapshot,
                                                        bit 2 SALVAGED)
    8  generation u64       16  prev_generation u64 (0 = none)
-  24  prev_valid_end u32   28  header_crc u32 over bytes 0..28
+  24  prev_valid_end u32   28  lsn_floor u64 (highest number issued when written)
+  36  header_crc u32 over bytes 0..36
 record
    0  length u32 (payload)  4  kind u8 (1 DATA, 2 SNAP_PART, 3 SNAP_END, 4 MARK)
    5  zero [3]              8  lsn u64
@@ -244,76 +245,91 @@ record), `Tail::Torn` outranks `Tail::AbandonedSnapshot`. A compaction writes
 records and so also ends the warning: a guarding user appends its hold before
 anything else, a `compact` included.
 
-`open_salvage` cuts the log at the first damage, erases what follows, and if
-damaged bytes remain in the last kept segment fences them off with a new
-segment header (needing one free segment, else `Full`). A damaged snapshot with
-no older state behind it keeps its readable part, closed with a new
+`open_salvage` cuts the log at the first damage and erases what follows. If
+damaged bytes remain in the last kept segment, it fences them off with a new
+segment header. If that segment keeps no valid record at all, it is erased and
+the new header takes its place, linked to the segment before. A damaged snapshot
+with no older state behind it keeps its readable part, closed with a new
 `SNAP_END`. A log whose beginning is lost has an empty valid prefix.
 `Recovery::discarded_bytes` reports what was dropped. `Unformatted` and
 `VersionUnsupported` media are never salvaged.
 
 **A salvaged log counts as torn, or worse, for every guarding user**: any
 number of records may be gone, so commit records prove nothing about the ones
-that are missing. Before it erases or discards anything, `open_salvage` writes
-and syncs a new segment header flagged `SALVAGED` (header flags bit 2; needing a
-free segment, else `Full` with the medium unchanged). `Recovery::salvaged` is
-true from `open_salvage` and from every later `open` until a record **the caller
-appends through `append`** (kind `DATA`) follows that header, so a crash cannot
-turn a salvaged log into a clean one. Records that salvage or recovery write
-themselves, such as the new `SNAP_END` of a damaged snapshot, do not clear it,
-and a `compact` made while still salvaged flags its new segments too. A guarding user that sees `salvaged` takes its **salvage hold** as its
-first append, however the log was opened: [DQ05](DQ05-effect-ledger.md),
-[DQ02](DQ02-durable-queue.md), [PRN09](PRN09-print-queue.md),
-[IDM00](IDM00-idempotency-store.md) and PRN24's intake log. No guarding user
-opens through salvage without that hold. A test crashes salvage at every medium
-call, including the damaged-snapshot case with its new `SNAP_END`, and checks
-that no reopen is both successful and unflagged.
+that are missing. **A log is salvaged while no `DATA` record follows the newest
+segment header flagged `SALVAGED`** (flags bit 2); segments started while it is
+salvaged, a compaction's included, carry the flag. Records that salvage or
+recovery write themselves do not clear it. So `Recovery::salvaged` is true from
+`open_salvage` and from every later `open` until the caller's next `append`, and
+a crash cannot turn a salvaged log into a clean one. A guarding user that sees
+`salvaged` takes its **salvage hold** as its first append, however the log was
+opened: [DQ05](DQ05-effect-ledger.md), [DQ02](DQ02-durable-queue.md),
+[PRN09](PRN09-print-queue.md), [IDM00](IDM00-idempotency-store.md) and PRN24's
+intake log. No guarding user opens through salvage without that hold.
 
-**Ordering rules that keep the mark.**
+### Writers, room and order
 
-- Salvage writes a mark only when it has damage to cut. It first syncs every
-  kept segment, then writes and syncs the flagged header, then a `MARK` record
-  after it, then the `SNAP_END` of a damaged snapshot if one is needed, and only
-  then erases. The `MARK` gives a damaged header bytes beyond its own end, so it
-  can never pass for an interrupted segment creation; a damaged `MARK` under an
-  intact header is a torn tail and still reads as salvaged. An `open` that finds
-  a flagged header with nothing after it writes the `MARK` before erasing.
-- `open` likewise syncs every kept segment before it erases anything: a process
-  that died between an append and its sync leaves bytes a later power cut can
-  still take.
-- **Numbers.** The `MARK` salvage writes is numbered above every record readable
-  anywhere on the medium, the dropped ones included. After erasing an interrupted
-  snapshot, `open` writes a `MARK` above its numbers. Only a second crash between
-  that erase and that write, or rot that hides a number, can let one be issued
-  again; no acknowledged record ever had one of the former.
-- A number or generation running out is found before the first write or erase,
-  so `Full` leaves the medium unchanged.
-- A flagged segment with no `DATA` record can be followed only by a flagged
-  segment, and if it is entirely empty (no record and no discarded bytes) only
-  by a flagged compaction (its `FIRST` segment). Anything else was written
-  before the salvage and would clear the mark with old records: it is `Corrupt`
-  to `open`, and salvage cuts it.
-- **Retry.** A flagged segment with no `DATA` record at the end of the kept log,
-  left by an interrupted salvage, is reused as the mark (its `MARK` is added if
-  missing). One whose `MARK` tore is replaced while a segment is free, and
-  accepted as it is otherwise, unless a snapshot still has to be closed. With no erased segment, the
-  remnant of an interrupted segment creation may be erased and reused, since it
-  holds nothing of the log; this is done only if it is the sole such remnant or
-  there is other damage, so that erasing it cannot by itself make the log
-  openable.
-- With no valid prefix, the mark has `prev_generation` 0, `prev_valid_end` 0 and
-  the newest valid generation plus one; a retry reuses a non-snapshot flagged
-  segment of that shape that holds at most its `MARK`. Between two segments of equal generation,
-  which only an interrupted salvage leaves, the flagged one is taken first.
+1. **Only three writers start a segment**: `append` (leaving at least
+   `reserve_segments` erased), compaction (which may use any erased segment) and
+   salvage's mark. `open` never starts one.
+2. **A crash costs no room.** An unfinished segment header or an abandoned
+   snapshot is erased by the next `open`; a segment whose creation completed is
+   the active one, and the next record goes into it.
+3. **The mark** is one flagged header carrying the number floor, synced, and then
+   a **seal**: a `MARK` record after it. Any non-erased byte after a flagged
+   header with no data counts as the seal, torn or not. A retry reuses such a
+   mark. A second one is written only if the first lacks room for what is still
+   missing (a higher number, or a damaged snapshot's `SNAP_END`). The seal gives
+   a damaged header bytes beyond its own end, so a sealed header that rots can
+   never pass for an interrupted creation: it is foreign, and the log is
+   `Corrupt`.
+4. **Durable before erase.** Salvage syncs every kept segment, then writes the
+   mark and seal (and the `SNAP_END` of a damaged snapshot), and only then
+   erases, newest first. `open` likewise syncs every kept segment before it
+   erases anything (a process that died between an append and its sync leaves
+   bytes a later power cut can still take), and completes a missing seal in
+   place before erasing.
+5. A flagged segment with no `DATA` record can be followed only by a flagged
+   segment, and if it is entirely empty (no record and no discarded bytes) only
+   by a flagged compaction (its `FIRST` segment). Anything else was written
+   before the salvage and would clear the mark with old records: it is `Corrupt`
+   to `open`, and salvage cuts it.
+6. With no erased segment, salvage may erase and reuse the remnant of an
+   interrupted segment creation, only if it is the sole such remnant or there is
+   other damage, so that erasing it cannot by itself make the log openable.
+7. With no valid prefix, the mark has `prev_generation` 0, `prev_valid_end` 0 and
+   the newest valid generation plus one; a retry reuses a non-snapshot flagged
+   segment of that shape that holds at most its seal. Between two segments of
+   equal generation, which only an interrupted salvage leaves, the flagged one is
+   taken first.
+
+### Numbers
+
+Every header stores `lsn_floor`, the highest number issued when it was written.
+The next number is one more than the highest floor or record number of the kept
+log. **Acknowledged numbers are never issued again**: those returned by a
+successful `append`, those of the records of a completed compaction, and those of
+anything readable when a salvage ran (the mark's floor is above them, the dropped
+ones included). The one exception: numbers passed to `placed` by a compaction
+that did not complete may recur if the process dies again before any segment
+start or append. Those positions were never valid. Numbers hidden by rot cannot
+be recovered. A number or generation running out is found before the first write
+or erase, so `Full` leaves the medium unchanged.
+
+### What salvage costs
+
+A salvage that erases any segment (a later one, or a damaged one with nothing
+worth keeping) costs no segment net. Otherwise it costs one, for the mark.
+Compaction is therefore guaranteed across one such salvage per compaction cycle
+only if `reserve_segments` is at least the number of segments a snapshot needs
+**plus one**. A second salvage that erases nothing, before any compaction, may
+take the reserve: access to the data comes first.
 
 **No room for the mark.** Salvage fails closed: `Full`, with the medium
 unchanged. This includes the case where the only erased segment is itself the
-damaged one, and no salvage is then possible on that medium. To recover, copy
-every segment to a medium of the same segment size with more segments (the count
-is not stored on the medium) and salvage there. Choosing `reserve_segments >= 2`
-lowers the risk, since `append` then leaves two segments erased. The same holds
-if rewriting a damaged snapshot's `SNAP_END` tears in the only free segment:
-salvage then answers `Full` on that medium for good.
+damaged one and holds a valid prefix. To recover, copy every segment to a medium
+of the same segment size with more segments (the count is not stored on the
+medium) and salvage there.
 
 ## Append, poison, compaction
 
@@ -325,9 +341,10 @@ salvage then answers `Full` on that medium for good.
   because after a failed sync the state of the medium is unknown. The record of a
   failed append may or may not be there after reopen.
 - `Full` is returned when fewer than `reserve_segments` erased segments would
-  remain. Compaction may use the reserve, so it is always possible provided the
-  reserve has at least as many segments as a snapshot of the live state needs
-  (torn tails waste space in appendable segments, never in the reserve).
+  remain. Compaction may use the reserve, so it is always possible, however many
+  crashes came before, provided the reserve has at least as many segments as a
+  snapshot of the live state needs (torn tails waste space in appendable
+  segments, never in the reserve); see What salvage costs for the extra one.
 - `compact` writes the snapshot into new segments flagged `SNAPSHOT`, ends with
   `SNAP_END`, syncs, and only then erases older segments. A crash at any point
   leaves either the old chain or the complete new one. A snapshot always starts a new segment; any

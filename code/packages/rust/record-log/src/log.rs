@@ -113,7 +113,9 @@ pub trait SnapshotSource<E> {
         out: &mut Vec<u8>,
     ) -> Result<bool, LogError<E>>;
 
-    /// Where the record just produced was written.
+    /// Where the record just produced was written. The position is valid only
+    /// if the compaction returns `Ok`; its number may otherwise be issued again
+    /// if the process dies once more before anything is written.
     fn placed(&mut self, at: Position);
 }
 
