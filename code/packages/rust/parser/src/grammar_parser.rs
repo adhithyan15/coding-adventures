@@ -46,6 +46,7 @@
 //!    | AdjacencyPredicate | Test the gap before the next token (F11) |
 //!    | AutoInsert    | Insert a zero-width token at a line break, closer or end (F11 `@asi`) |
 
+use lexer::grammar_lexer::LEX_ERROR;
 use lexer::token::{
     Token, TokenType, string_to_token_type, TOKEN_PRECEDED_BY_NEWLINE, TOKEN_PRECEDED_BY_SPACE,
     TOKEN_SYNTHETIC,
@@ -54,6 +55,15 @@ use grammar_tools::parser_grammar::{AdjacencyPredicate, GrammarElement, ParserGr
 use std::collections::HashMap;
 use std::fmt;
 use std::rc::Rc;
+
+mod relex;
+
+use relex::{Lazy, Memo};
+pub use relex::{
+    RelexStats, INPUT_DOES_NOT_LEX_MESSAGE, LAZY_PARSER_REUSED_MESSAGE, LAZY_PRE_PARSE_HOOKS_MESSAGE,
+    LEXER_FAILED_MESSAGE, RELEX_BUDGET_MESSAGE, RELEX_CAP_BASE, RELEX_CAP_FACTOR, RELEX_CHAR_FACTOR,
+    RELEX_LIMIT_MESSAGE, RELEX_WORK_BASE, RELEX_WORK_FACTOR,
+};
 
 // ===========================================================================
 // AST types for grammar-driven parsing
@@ -164,6 +174,10 @@ struct MemoEntry {
     node: Option<Rc<BuiltNode>>,
     /// The position after the match (or where we gave up).
     end_pos: usize,
+    /// F12: the highest token index the computation looked at, lookahead
+    /// included. Re-reading any token up to it makes the entry stale.
+    /// Tracked only by lazy parsers ([`GrammarParser::with_lexer`]); 0 else.
+    max_examined: usize,
 }
 
 // ===========================================================================
@@ -240,6 +254,8 @@ struct RuleInfo {
 struct Checkpoint {
     pos: usize,
     undo_len: usize,
+    /// F12: the re-read undo log's length (always 0 for token vectors).
+    relex_len: usize,
 }
 
 // ===========================================================================
@@ -275,7 +291,7 @@ pub struct GrammarParser {
     /// just to look up an already-cached `(rule, pos)` pair was pure
     /// overhead a tuple key avoids entirely (`usize` hashes and compares in
     /// O(1) with no allocation).
-    memo: HashMap<(usize, usize), MemoEntry>,
+    memo: Memo,
 
     /// Furthest position reached during parsing.
     furthest_pos: usize,
@@ -371,6 +387,11 @@ pub struct GrammarParser {
     /// computed lazily on the first cap hit, so uncapped parsers (and capped
     /// parsers that never reach the cap) pay nothing.
     first_sets: Option<Vec<Option<Rc<[GrammarElement]>>>>,
+
+    /// F12: the lazy token source and its re-read bookkeeping, for a parser
+    /// built with [`GrammarParser::with_lexer`]; `None` for token vectors,
+    /// which then behave exactly as before F12.
+    lazy: Option<Box<Lazy>>,
 }
 
 /// Default recursion-depth cap for the grammar-driven parser.
@@ -524,7 +545,7 @@ impl GrammarParser {
             rules,
             newlines_significant,
             uses_auto_insert,
-            memo: HashMap::new(),
+            memo: Memo::new(false),
             furthest_pos: 0,
             furthest_expected: Vec::new(),
             in_progress: std::collections::HashSet::new(),
@@ -554,6 +575,7 @@ impl GrammarParser {
             max_depth: usize::MAX,
             depth_exceeded: false,
             first_sets: None,
+            lazy: None,
         }
     }
 
@@ -589,12 +611,24 @@ impl GrammarParser {
         self.post_parse_hooks.push(hook);
     }
 
-    /// Get the current token without consuming it.
-    fn current(&self) -> &Token {
-        if self.pos < self.tokens.len() {
-            &self.tokens[self.pos]
-        } else {
-            &self.tokens[self.tokens.len() - 1]
+    /// Get the current token without consuming it (lexing up to it first,
+    /// for a lazy parser).
+    fn current(&mut self) -> &Token {
+        let pos = self.pos;
+        self.fill(pos);
+        self.token_ref(pos)
+    }
+
+    /// The token at `index` once [`Self::fill`] has run; past the end, the
+    /// last token (EOF). A lazy parse that has failed reads a stand-in past
+    /// the end, so no loop can run on.
+    fn token_ref(&self, index: usize) -> &Token {
+        if index < self.tokens.len() {
+            return &self.tokens[index];
+        }
+        match &self.lazy {
+            Some(lazy) if lazy.fatal.is_some() || self.tokens.is_empty() => &lazy.stand_in,
+            _ => &self.tokens[self.tokens.len() - 1],
         }
     }
 
@@ -622,6 +656,8 @@ impl GrammarParser {
     ///
     /// Uses the first rule in the grammar as the entry point (start symbol).
     pub fn parse(&mut self) -> Result<GrammarASTNode, GrammarParseError> {
+        // F12: a lazy parser is single-use and takes no pre-parse hooks.
+        self.lazy_prelude()?;
         // Pre-parse hooks: transform the token list before parsing begins.
         if !self.pre_parse_hooks.is_empty() {
             let mut tokens = std::mem::take(&mut self.tokens);
@@ -641,6 +677,12 @@ impl GrammarParser {
 
         let entry_rule_name = self.grammar.rules[0].name.clone();
         let result = self.parse_rule(&entry_rule_name);
+
+        // F12: a lazy parse that hit its cap, its budget or a lexer failure
+        // fails closed, whatever the entry rule returned.
+        if let Some(error) = self.lazy_failure() {
+            return Err(error);
+        }
 
         // FAIL CLOSED on depth exhaustion (LGE-PARSER-DEPTH).
         //
@@ -671,6 +713,7 @@ impl GrammarParser {
         match result {
             None => {
                 let tok = self.current().clone();
+                self.fill(self.furthest_pos);
                 if !self.furthest_expected.is_empty() {
                     let expected = self.furthest_expected.join(" or ");
                     let furthest_tok = if self.furthest_pos < self.tokens.len() {
@@ -695,11 +738,17 @@ impl GrammarParser {
                 }
             }
             Some(node) => {
-                // Skip trailing newlines.
-                while self.pos < self.tokens.len()
-                    && self.current().type_ == TokenType::Newline
-                {
+                // Skip trailing newlines. (`fill` first: a lazy parser's
+                // token vector holds only what has been lexed.)
+                loop {
+                    self.fill(self.pos);
+                    if !(self.pos < self.tokens.len()
+                        && self.current().type_ == TokenType::Newline)
+                    {
+                        break;
+                    }
                     self.pos += 1;
+                    self.charge(1);
                 }
 
                 // Check that we consumed all tokens.
@@ -707,6 +756,7 @@ impl GrammarParser {
                     && self.current().type_ != TokenType::Eof
                 {
                     let tok = self.current().clone();
+                    self.fill(self.furthest_pos);
                     if !self.furthest_expected.is_empty() && self.furthest_pos > self.pos {
                         let expected = self.furthest_expected.join(" or ");
                         let furthest_tok = if self.furthest_pos < self.tokens.len() {
@@ -733,6 +783,12 @@ impl GrammarParser {
                     });
                 }
 
+                // F12: the checks above may have read on; a lazy parse must
+                // still be within budget and must have ended at a real EOF.
+                if let Some(error) = self.lazy_failure() {
+                    return Err(error);
+                }
+                self.lazy_ended_at_eof()?;
                 self.check_insertion_budget(&node)?;
                 // Refuse a tree whose owned copy would be out of proportion
                 // to the input before copying it (see
@@ -860,8 +916,10 @@ impl GrammarParser {
         let key = (rule.index, self.pos);
         // (a) memo
         if let Some(entry) = self.memo.get(&key) {
-            let node = entry.node.clone();
-            self.pos = entry.end_pos;
+            let (node, end, examined) = (entry.node.clone(), entry.end_pos, entry.max_examined);
+            self.pos = end;
+            self.note_examined(examined);
+            self.charge(1);
             return Some(node);
         }
         // (b) left recursion
@@ -877,6 +935,7 @@ impl GrammarParser {
             _ => return None,
         };
         let checkpoint = self.checkpoint();
+        let outer_examined = self.begin_examine(self.pos);
         let mut can_start = false;
         for leaf in leaves.iter() {
             // Run the real leaf matchers (newline skipping, the String
@@ -889,6 +948,7 @@ impl GrammarParser {
                 break;
             }
         }
+        let max_examined = self.end_examine(outer_examined);
         if can_start {
             return None;
         }
@@ -897,7 +957,7 @@ impl GrammarParser {
         // failure. Sound because rules on or above a prefix cycle never get a
         // FIRST set (see `compute_first_sets`), so this result does not
         // depend on which ancestors happen to be in progress.
-        self.memo.insert(key, MemoEntry { node: None, end_pos: self.pos });
+        self.memo.insert(key, MemoEntry { node: None, end_pos: self.pos, max_examined });
         Some(None)
     }
 
@@ -911,7 +971,11 @@ impl GrammarParser {
     /// arm, a lookahead predicate, a failed rule) so an abandoned attempt
     /// undoes everything it touched, not just `self.pos`.
     fn checkpoint(&self) -> Checkpoint {
-        Checkpoint { pos: self.pos, undo_len: self.split_undo_log.len() }
+        Checkpoint {
+            pos: self.pos,
+            undo_len: self.split_undo_log.len(),
+            relex_len: self.relex_log_len(),
+        }
     }
 
     /// Roll back to a [`Checkpoint`]: restores `self.pos` and reverts any
@@ -942,8 +1006,15 @@ impl GrammarParser {
             self.tokens[pos] = original;
             min_touched_pos = Some(min_touched_pos.map_or(pos, |m| m.min(pos)));
         }
+        // F12: then undo the re-reads made since the checkpoint, newest
+        // first. A re-read never touches a split token, so splits-then-
+        // re-reads gives the same tokens as time order; the split's memo
+        // invalidation goes last so it also covers what the undo put back.
+        if self.relex_log_len() > checkpoint.relex_len {
+            self.rollback(checkpoint.relex_len);
+        }
         if let Some(pos) = min_touched_pos {
-            self.memo.retain(|_, entry| entry.end_pos < pos);
+            self.invalidate_split(pos);
         }
         self.pos = checkpoint.pos;
     }
@@ -994,7 +1065,7 @@ impl GrammarParser {
     /// occurrences.
     fn set_token_and_invalidate_memo(&mut self, pos: usize, new_token: Token) {
         self.tokens[pos] = new_token;
-        self.memo.retain(|_, entry| entry.end_pos < pos);
+        self.invalidate_split(pos);
     }
 
     /// Try to match a named grammar rule with memoization. The depth guard
@@ -1005,8 +1076,10 @@ impl GrammarParser {
 
         // Check memo cache.
         if let Some(entry) = self.memo.get(&key) {
-            let node = entry.node.clone();
-            self.pos = entry.end_pos;
+            let (node, end, examined) = (entry.node.clone(), entry.end_pos, entry.max_examined);
+            self.pos = end;
+            self.note_examined(examined);
+            self.charge(1);
             return node;
         }
 
@@ -1023,16 +1096,15 @@ impl GrammarParser {
 
         let start_checkpoint = self.checkpoint();
         let start_pos = start_checkpoint.pos;
+        // F12: track how far this rule looks, apart from its caller.
+        let outer_examined = self.begin_examine(start_pos);
 
         // Capture trace info BEFORE mutating self.pos via match_element.
         // We snapshot the token at start_pos so the trace line shows the
         // token the rule is attempting to match at the moment of the attempt.
         let trace_token_info = if self.trace {
-            let tok = if start_pos < self.tokens.len() {
-                &self.tokens[start_pos]
-            } else {
-                &self.tokens[self.tokens.len() - 1]
-            };
+            self.fill(start_pos);
+            let tok = self.token_ref(start_pos);
             // Prefer the string type_name (grammar-driven tokens like "IDENT",
             // "NUMBER") over the enum variant name for readability.
             let type_label = if let Some(ref tn) = tok.type_name {
@@ -1065,9 +1137,11 @@ impl GrammarParser {
                 children,
             })
         });
+        let max_examined = self.end_examine(outer_examined);
         self.memo.insert(key, MemoEntry {
             node: node.clone(),
             end_pos: self.pos,
+            max_examined,
         });
 
         if node.is_none() {
@@ -1082,6 +1156,14 @@ impl GrammarParser {
     // =========================================================================
 
     fn match_element(&mut self, element: &GrammarElement) -> Option<Vec<Built>> {
+        // F12: every element match is charged once anything was re-read,
+        // and once a lazy parse has failed for good, nothing matches.
+        if self.lazy.is_some() {
+            self.charge(1);
+            if self.is_fatal() {
+                return None;
+            }
+        }
         let checkpoint = self.checkpoint();
 
         match element {
@@ -1168,6 +1250,7 @@ impl GrammarParser {
                 if !self.newlines_significant {
                     while self.current().type_ == TokenType::Newline {
                         self.pos += 1;
+                        self.charge(1);
                     }
                 }
 
@@ -1193,7 +1276,15 @@ impl GrammarParser {
                 // arbitrary string-literal content, so this can only fix
                 // previously-incorrect matches, never reject a
                 // previously-correct one.
-                if self.current().type_ != TokenType::String && self.current().value == *value {
+                //
+                // F12: a LEX_ERROR token is text the lexer could not lex.
+                // Its `value` is that raw text, so `x.enum` read with
+                // `enum` reserved would otherwise satisfy a `"enum"`
+                // literal. It must never be consumed.
+                if self.current().type_ != TokenType::String
+                    && !is_lex_error(self.current())
+                    && self.current().value == *value
+                {
                     let tok = self.current().clone();
                     self.pos += 1;
                     Some(vec![Built::Token(tok)])
@@ -1364,13 +1455,16 @@ impl GrammarParser {
     ///
     /// Past the end of the stream the last token (EOF) stands in, exactly as
     /// [`Self::current`] does. Returns `(index, bits)`.
-    fn next_token_gap(&self, from: usize) -> (usize, u32) {
+    fn next_token_gap(&mut self, from: usize) -> (usize, u32) {
         let mut index = from;
         let mut bits = 0;
+        self.fill(index);
         if !self.newlines_significant {
             while index < self.tokens.len() && self.tokens[index].type_ == TokenType::Newline {
                 bits |= TOKEN_PRECEDED_BY_SPACE | TOKEN_PRECEDED_BY_NEWLINE;
                 index += 1;
+                self.fill(index);
+                self.charge(1);
             }
         }
         // `get` rather than indexing: an empty stream (possible through a
@@ -1394,7 +1488,7 @@ impl GrammarParser {
     /// change except through the `>>` split (whose memo invalidation already
     /// covers the split position), so the packrat key `(rule, position)`
     /// still determines every result.
-    fn adjacency_holds(&self, predicate: AdjacencyPredicate) -> bool {
+    fn adjacency_holds(&mut self, predicate: AdjacencyPredicate) -> bool {
         let (next, mut bits) = self.next_token_gap(self.pos);
         if predicate.reads_after_next() {
             bits = self.next_token_gap(next + 1).1;
@@ -1426,10 +1520,13 @@ impl GrammarParser {
     ///
     /// Like the predicates, this reads only the token stream at the cursor,
     /// so the packrat key `(rule, position)` still determines the result.
-    fn auto_insert(&self, token: &str, closers: &[String]) -> Option<Token> {
+    fn auto_insert(&mut self, token: &str, closers: &[String]) -> Option<Token> {
         let (next, bits) = self.next_token_gap(self.pos);
         let next_token = self.tokens.get(next.min(self.tokens.len().saturating_sub(1)));
-        let at_end = next >= self.tokens.len() || next_token.is_some_and(|t| t.type_ == TokenType::Eof);
+        // F12: a lazy stream may end at a LEX_ERROR, so only a real EOF
+        // is the end there; a token vector keeps its old rule.
+        let past_end = next >= self.tokens.len() && self.lazy.is_none();
+        let at_end = past_end || next_token.is_some_and(|t| t.type_ == TokenType::Eof);
         // In a newline-significant grammar the NEWLINE token is not stepped
         // over, so a NEWLINE *as* the next token is the line break.
         let line_break = bits & TOKEN_PRECEDED_BY_NEWLINE != 0
@@ -1495,17 +1592,37 @@ impl GrammarParser {
     // Token reference matching
     // =========================================================================
 
+    /// Match a token reference; for a lazy parser, on a mismatch, try the
+    /// grammar's relex rules (F12).
+    fn match_token_reference(&mut self, expected_type: &str) -> Option<Vec<Built>> {
+        let matched = self.match_token_exactly(expected_type);
+        if matched.is_some() || self.lazy.is_none() {
+            return matched;
+        }
+        self.try_relex(expected_type)
+    }
+
     /// Match a token reference, handling string-based type names and
     /// newline skipping.
-    fn match_token_reference(&mut self, expected_type: &str) -> Option<Vec<Built>> {
+    fn match_token_exactly(&mut self, expected_type: &str) -> Option<Vec<Built>> {
         // Skip newlines when matching non-NEWLINE tokens (if insignificant).
         if !self.newlines_significant && expected_type != "NEWLINE" {
             while self.current().type_ == TokenType::Newline {
                 self.pos += 1;
+                self.charge(1);
             }
         }
 
-        let token = self.current();
+        let pos = self.pos;
+        self.fill(pos);
+        let token = self.token_ref(pos);
+
+        // F12: a LEX_ERROR token matches no reference, not even one named
+        // `LEX_ERROR`: the parser fails on it if it needs it.
+        if is_lex_error(token) {
+            self.record_failure(expected_type);
+            return None;
+        }
 
         // First, check string-based type_name for custom token types.
         if let Some(ref type_name) = token.type_name {
@@ -1624,7 +1741,10 @@ impl GrammarParser {
 /// effects (no `>>` split, no recorded expectation): `type_name` first, then
 /// the built-in `TokenType`, where a bare `NAME` matches only a name token
 /// with no custom `type_name`.
-fn token_has_type(token: &Token, name: &str) -> bool {
+pub(crate) fn token_has_type(token: &Token, name: &str) -> bool {
+    if is_lex_error(token) {
+        return false;
+    }
     if token.type_name.as_deref() == Some(name) {
         return true;
     }
@@ -1632,6 +1752,13 @@ fn token_has_type(token: &Token, name: &str) -> bool {
         TokenType::Name => name == "NAME" && token.type_name.is_none() && token.type_ == TokenType::Name,
         expected => token.type_ == expected,
     }
+}
+
+/// Whether `token` is an F12 [`LEX_ERROR`] token: text the lexer could not
+/// lex, deferred so the parse fails only if it needs that token. No grammar
+/// element ever consumes one, by type or by value.
+fn is_lex_error(token: &Token) -> bool {
+    token.type_name.as_deref() == Some(LEX_ERROR)
 }
 
 /// Whether a token is one a `@asi` element inserted.

@@ -35,9 +35,15 @@ use std::env;
 use std::path::{Path, PathBuf};
 
 use cli_builder::{load_spec_from_file, Parser, ParserOutput};
-use grammar_tools::compiler::{compile_combined_grammar, compile_parser_grammar, compile_token_grammar};
+use grammar_tools::compiler::{
+    compile_combined_grammar, compile_parser_grammar, compile_parser_grammar_with_relex,
+    compile_token_grammar,
+};
 use grammar_tools::cross_validator::cross_validate;
-use grammar_tools::parser_grammar::{parse_parser_grammar, validate_parser_grammar};
+use grammar_tools::parser_grammar::{
+    parse_parser_grammar, parse_parser_grammar_with_relex, validate_parser_grammar,
+};
+use grammar_tools::relex::{cross_validate_relex, validate_relex_rules};
 use grammar_tools::token_grammar::{parse_token_grammar, token_names, validate_token_grammar};
 
 // ===========================================================================
@@ -174,7 +180,8 @@ pub fn validate_command(tokens_path: &str, grammar_path: &str) -> i32 {
         }
     };
 
-    let parser_grammar = match parse_parser_grammar(&grammar_source) {
+    // F12: a `relex:` section is read beside the grammar and checked too.
+    let (parser_grammar, relex) = match parse_parser_grammar_with_relex(&grammar_source) {
         Ok(g) => g,
         Err(e) => {
             println!("PARSE ERROR");
@@ -182,9 +189,11 @@ pub fn validate_command(tokens_path: &str, grammar_path: &str) -> i32 {
             return 1;
         }
     };
+    let relex = relex.unwrap_or_default();
 
     let tnames = token_names(&token_grammar);
-    let parser_issues = validate_parser_grammar(&parser_grammar, Some(&tnames));
+    let mut parser_issues = validate_parser_grammar(&parser_grammar, Some(&tnames));
+    parser_issues.extend(validate_relex_rules(&relex, &tnames));
     let parser_errors = count_errors(&parser_issues);
     let n_rules = parser_grammar.rules.len();
 
@@ -201,7 +210,8 @@ pub fn validate_command(tokens_path: &str, grammar_path: &str) -> i32 {
     // -----------------------------------------------------------------------
     print!("Cross-validating ... ");
 
-    let cross_issues = cross_validate(&token_grammar, &parser_grammar);
+    let mut cross_issues = cross_validate(&token_grammar, &parser_grammar);
+    cross_issues.extend(cross_validate_relex(&token_grammar, &relex));
     let cross_errors = count_errors(&cross_issues);
     let cross_warnings = cross_issues.len() - cross_errors;
 
@@ -301,8 +311,9 @@ pub fn validate_grammar_only(grammar_path: &str) -> i32 {
         }
     };
 
-    let parser_grammar = match parse_parser_grammar(&grammar_source) {
-        Ok(g) => g,
+    // F12: the relex section must parse; its names need a `.tokens` file.
+    let parser_grammar = match parse_parser_grammar_with_relex(&grammar_source) {
+        Ok((g, _)) => g,
         Err(e) => {
             println!("PARSE ERROR");
             println!("  {}", e);
@@ -365,12 +376,20 @@ fn compile_tokens_source(tokens_path: &str, force: bool) -> Result<String, Strin
     Ok(compile_token_grammar(&token_grammar, tokens_filename))
 }
 
-fn compile_grammar_source(grammar_path: &str, force: bool) -> Result<String, String> {
+/// Compile one `.grammar` file. With `allow_relex`, an F12 `relex:` section
+/// becomes a `relex_rules()` function beside `parser_grammar()`; without it
+/// (versioned and release families, whose selectors expose only the
+/// grammar) such a file is refused rather than compiled without its rules.
+fn compile_grammar_source(grammar_path: &str, force: bool, allow_relex: bool) -> Result<String, String> {
     let grammar_source = std::fs::read_to_string(grammar_path)
         .map_err(|e| format!("Failed to read {}: {}", grammar_path, e))?;
 
-    let parser_grammar = parse_parser_grammar(&grammar_source)
-        .map_err(|e| format!("Failed to parse {}: {}", grammar_path, e))?;
+    let (parser_grammar, relex) = if allow_relex {
+        parse_parser_grammar_with_relex(&grammar_source)
+    } else {
+        parse_parser_grammar(&grammar_source).map(|g| (g, None))
+    }
+    .map_err(|e| format!("Failed to parse {}: {}", grammar_path, e))?;
 
     if !force {
         let issues = validate_parser_grammar(&parser_grammar, None::<&HashSet<String>>);
@@ -389,7 +408,7 @@ fn compile_grammar_source(grammar_path: &str, force: bool) -> Result<String, Str
         .and_then(|n| n.to_str())
         .unwrap_or(grammar_path);
 
-    Ok(compile_parser_grammar(&parser_grammar, grammar_filename))
+    Ok(compile_parser_grammar_with_relex(&parser_grammar, relex.as_deref(), grammar_filename))
 }
 
 /// Compile a `.tokens` file to Rust source code.
@@ -591,7 +610,7 @@ pub fn compile_grammar_command(grammar_path: &str, output_path: Option<&str>, fo
         .unwrap_or(grammar_path);
 
     eprint!("Compiling {} ... ", grammar_filename);
-    let code = match compile_grammar_source(grammar_path, force) {
+    let code = match compile_grammar_source(grammar_path, force, true) {
         Ok(code) => code,
         Err(e) => {
             eprintln!("ERROR");
@@ -1377,7 +1396,7 @@ fn render_release_rust_target(
     out.push_str("        _ => None,\n    }\n}\n\n");
 
     if let Some(legacy) = &family.legacy_input {
-        let code = compile_rust_input_source(target.kind, legacy, force)?;
+        let code = compile_rust_input_source(target.kind, legacy, force, false)?;
         out.push_str("/// The unversioned pair, kept for consumers that have not moved to a release.\n");
         out.push_str("/// It is not reachable through the release selector above.\n");
         out.push_str(&format!(
@@ -1421,7 +1440,7 @@ fn render_release_rust_target(
         }
         out.push_str("            _ => None,\n        }\n    }\n}\n\n");
         for source in &family.legacy_versions {
-            let code = compile_rust_input_source(target.kind, &source.input_path, force)?;
+            let code = compile_rust_input_source(target.kind, &source.input_path, force, false)?;
             out.push_str(&format!("mod {} {{\n", source.module_name));
             out.push_str(&indent_rust_code(&code, 4));
             out.push_str("}\n\n");
@@ -1626,11 +1645,12 @@ fn compile_rust_input_source(
     kind: RustGrammarKind,
     input_path: &Path,
     force: bool,
+    allow_relex: bool,
 ) -> Result<String, String> {
     match kind {
         RustGrammarKind::Tokens => compile_tokens_source(input_path.to_string_lossy().as_ref(), force),
         RustGrammarKind::Grammar => {
-            compile_grammar_source(input_path.to_string_lossy().as_ref(), force)
+            compile_grammar_source(input_path.to_string_lossy().as_ref(), force, allow_relex)
         }
         RustGrammarKind::Combined => {
             let grammar_path = input_path.with_extension("grammar");
@@ -1726,14 +1746,14 @@ fn render_versioned_rust_target(
     output.push_str("}\n\n");
 
     if let Some(generic_input) = &family.generic_input {
-        let code = compile_rust_input_source(target.kind, generic_input, force)?;
+        let code = compile_rust_input_source(target.kind, generic_input, force, false)?;
         output.push_str("mod generic {\n");
         output.push_str(&indent_rust_code(&code, 4));
         output.push_str("}\n\n");
     }
 
     for source in &family.versions {
-        let code = compile_rust_input_source(target.kind, &source.input_path, force)?;
+        let code = compile_rust_input_source(target.kind, &source.input_path, force, false)?;
         output.push_str(&format!("mod {} {{\n", source.module_name));
         output.push_str(&indent_rust_code(&code, 4));
         output.push_str("}\n\n");
@@ -1744,7 +1764,7 @@ fn render_versioned_rust_target(
 
 fn compile_rust_target_to_string(target: &RustCompileTarget, force: bool) -> Result<String, String> {
     match &target.inputs {
-        RustCompileInputs::Flat { input_path } => compile_rust_input_source(target.kind, input_path, force),
+        RustCompileInputs::Flat { input_path } => compile_rust_input_source(target.kind, input_path, force, true),
         RustCompileInputs::Versioned(family) => render_versioned_rust_target(target, family, force),
         RustCompileInputs::Release(family) => render_release_rust_target(target, family, force),
     }
@@ -2173,6 +2193,32 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("gt-release-{}-{}", tag, std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    // -----------------------------------------------------------------------
+    // F12 relex sections
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn relex_sections_compile_when_flat_validate_and_are_refused_when_nested() {
+        let dir = scratch_dir("relex");
+        let grammar = dir.join("toy.grammar");
+        let tokens = dir.join("toy.tokens");
+        std::fs::write(&grammar, "relex:\n  SLASH from REGEX in mode div\nexpr = NAME { SLASH NAME } REGEX ;\n").unwrap();
+        std::fs::write(&tokens, "NAME = /[a-z]+/\nREGEX = /\\/[a-z]+\\//\nSLASH = \"/\"\ngroup div:\n  SLASH = \"/\"\n").unwrap();
+        let (g, t) = (grammar.to_str().unwrap(), tokens.to_str().unwrap());
+
+        let flat = compile_grammar_source(g, false, true).unwrap();
+        assert!(flat.contains("pub fn relex_rules() -> Vec<RelexRule>"), "{flat}");
+        let nested = compile_grammar_source(g, false, false).unwrap_err();
+        assert!(nested.contains("parse_parser_grammar_with_relex"), "{nested}");
+        assert_eq!(validate_command(t, g), 0);
+        assert_eq!(validate_grammar_only(g), 0);
+
+        // Negative control: a mode the tokens file lacks fails validation.
+        std::fs::write(&grammar, "relex:\n  SLASH from REGEX in mode nope\nexpr = NAME { SLASH NAME } REGEX ;\n").unwrap();
+        assert_eq!(validate_command(t, g), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

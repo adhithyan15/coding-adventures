@@ -2,6 +2,40 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased] - F12 phase 2: the `relex:` section
+
+### Added
+- **`relex:` section** ([F12](../../../specs/F12-parser-driven-lexical-goals.md)).
+  New module `relex` with `RelexRule { target, from, mode, line_number }`.
+  A rule reads `TARGET from SOURCE [| SOURCE ...] in mode MODE`: where the
+  parser expects `TARGET` and finds one of the `SOURCE` tokens, it re-reads
+  that token in lexer mode `MODE`.
+- `parse_parser_grammar_with_relex(source)` returns the grammar and, when
+  the file has the section, its rules (`None` otherwise). The section is
+  blanked before the rules are read, so line numbers in rule errors are
+  unchanged. Refused: a second section; more than 4,096 rules
+  (`MAX_RELEX_RULES`); a line over 4,096 bytes (`MAX_RELEX_LINE`); more than
+  64 sources (`MAX_RELEX_FROM`); a missing `from` or `in mode`; a name that
+  is not an UPPERCASE terminal or a mode identifier; stray or trailing `|`;
+  a source listed twice or equal to the target; `EOF` or `LEX_ERROR` on
+  either side (`RELEX_RESERVED`); and a (target, source) pair declared
+  twice.
+- `validate_relex_rules(rules, token_names)` and
+  `cross_validate_relex(token_grammar, rules)` report undefined tokens and
+  modes that are neither `default` nor a `group`.
+- `compile_parser_grammar_with_relex(grammar, relex, source_file)`: with
+  `None` it returns exactly what `compile_parser_grammar` returns; with
+  rules it adds a `relex_rules()` function beside `parser_grammar()`.
+
+### Changed
+- `parse_parser_grammar` refuses a grammar with a `relex:` section
+  (`RELEX_NEEDS_SIDE_TABLE_MESSAGE`) instead of silently dropping it: the
+  rules change what the parser accepts, and `ParserGrammar` cannot carry
+  them (it is built by struct literal in about 70 files, generated ones
+  included, and stable Rust has no default field values). Grammars without
+  the section parse exactly as before, and every committed compiled grammar
+  regenerates byte-identically.
+
 ## [Unreleased] - LANG84 E6 automatic insertion (`@asi`)
 
 ### Added

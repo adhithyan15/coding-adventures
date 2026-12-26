@@ -1201,6 +1201,21 @@ impl Parser {
 /// assert_eq!(grammar.rules[0].name, "expression");
 /// ```
 pub fn parse_parser_grammar(source: &str) -> Result<ParserGrammar, ParserGrammarError> {
+    // F12: the `relex:` section is not EBNF. This entry point has nowhere
+    // to put its rules, and dropping them would silently parse a different
+    // language, so a grammar with the section is refused here.
+    if let Some(line_number) = crate::relex::relex_section_line(source) {
+        return Err(ParserGrammarError {
+            message: crate::relex::RELEX_NEEDS_SIDE_TABLE_MESSAGE.to_string(),
+            line_number,
+        });
+    }
+    parse_rules(source, source)
+}
+
+/// The EBNF part of parsing: magic comments from `source`, rules from
+/// `ebnf` (the source with any `relex:` section blanked out).
+fn parse_rules(source: &str, ebnf: &str) -> Result<ParserGrammar, ParserGrammarError> {
     // --- Pre-pass: scan source lines for magic comments ---
     //
     // Magic comments have the form `# @key value`. They must be processed
@@ -1233,10 +1248,36 @@ pub fn parse_parser_grammar(source: &str) -> Result<ParserGrammar, ParserGrammar
         }
     }
 
-    let tokens = tokenize_grammar(source)?;
+    let tokens = tokenize_grammar(ebnf)?;
     let mut parser = Parser::new(tokens);
     let rules = parser.parse()?;
     Ok(ParserGrammar { rules, version })
+}
+
+/// Parse a `.grammar` file that may carry an F12 `relex:` section.
+///
+/// Returns the grammar and its relex rules: `None` when the file has no
+/// section (the grammar is then exactly what [`parse_parser_grammar`]
+/// returns), `Some(rules)` when it has one. The rules sit beside the
+/// grammar rather than in it; see [`crate::relex`] for why.
+///
+/// ```
+/// use grammar_tools::parser_grammar::parse_parser_grammar_with_relex;
+///
+/// let (grammar, relex) = parse_parser_grammar_with_relex(
+///     "relex:\n  SLASH from REGEX in mode div\nexpr = NAME { SLASH NAME } ;",
+/// ).unwrap();
+/// assert_eq!(grammar.rules.len(), 1);
+/// assert_eq!(relex.unwrap()[0].mode, "div");
+/// ```
+pub fn parse_parser_grammar_with_relex(
+    source: &str,
+) -> Result<(ParserGrammar, Option<Vec<crate::relex::RelexRule>>), ParserGrammarError> {
+    let (rest, relex) = crate::relex::extract_relex_section(source)?;
+    // Blanking keeps every line, so the EBNF parser reports the same line
+    // numbers as before.
+    let grammar = parse_rules(source, &rest)?;
+    Ok((grammar, relex))
 }
 
 // ===========================================================================

@@ -58,6 +58,13 @@ Known validator gaps that are already handled safely by the consuming crates
 are encoded in the Rust command itself, so repo regeneration does not require a
 shell wrapper.
 
+## F12 `relex:` sections
+
+`validate`, `validate-grammar`, `compile-grammar` and the flat layout of
+`generate-rust-compiled-grammars` accept a grammar with a `relex:` section;
+the compiled module then also has `relex_rules()`. The versioned, release
+and combined layouts refuse such a grammar instead of dropping its rules.
+
 ## Exit codes
 
 | Code | Meaning |

@@ -103,6 +103,68 @@ assert!(GrammarLexer::new("a /b", &g).tokenize().is_err()); // refused
 
 A lexer ported in slices uses this to fail closed on what a later slice owns.
 
+### One token at a time: snapshot, restore and mode overrides (F12)
+
+`tokenize()` decides every context-dependent token before the parser
+starts: is the `/` in `a / b / c` a division or the start of a regular
+expression? F12 lets the parser correct a wrong guess. It pulls tokens one
+at a time, takes a snapshot before each, and when the grammar expects a
+different reading it rewinds and lexes that one token in another mode:
+
+```rust
+use lexer::grammar_lexer::{GrammarLexer, LEX_ERROR};
+
+let mut lexer = GrammarLexer::new("a / b / c", &grammar);
+let a = lexer.next_token_in_mode(None)?;          // NAME a
+let before_slash = lexer.snapshot()?;
+let guess = lexer.next_token_in_mode(None)?;      // REGEX "/ b /"
+lexer.restore(&before_slash)?;
+let slash = lexer.next_token_in_mode(Some("div"))?; // SLASH "/"
+let b = lexer.next_token_in_mode(None)?;          // NAME b, mode unchanged
+```
+
+- `next_token_in_mode(None)` until EOF yields exactly `tokenize()`'s tokens,
+  flags included: both run the same per-token step. After the end it keeps
+  returning EOF.
+- `Some(mode)` replaces the active group for that one token (and wins over
+  the ES template-substitution override). The F10 transitions then run as
+  usual on the real group stack.
+- A `LexerSnapshot` holds the cursor, group stack, skip flag, lookbehind
+  token, bracket depths, template-substitution depths, the pending F11 gap
+  flags and whether a `LEX_ERROR` ended the stream. It is opaque, and a
+  snapshot from another lexer is refused. Taking or restoring one is O(1)
+  in time and memory: both stacks are persistent (snapshots share their
+  nodes) and the lookbehind token is an `Rc`, so a parser can keep one per
+  token even inside deeply nested `${ … }`.
+- Text that does not lex is not an error here: one unmatched `char`, or a
+  whole reserved word, comes back as a token whose `type_name` is
+  `LEX_ERROR`. The parser fails only if it needs that token (the `parser`
+  crate never consumes one). A `LEX_ERROR` ends the stream: every later
+  call returns EOF just after it, without scanning, until a `restore`.
+  Lexing on would be quadratic: in `'\'\'\…` each failed string attempt
+  scans to the end of the source.
+- An E8 `refuse` is still an error, and any error leaves the lexer as it
+  was before the call, so asking again gives the same error instead of the
+  token after the refused one.
+- Standard mode only. Indentation and layout modes, on-token callbacks and
+  post-tokenize hooks are refused, and one lexer cannot mix `tokenize()` (or
+  `tokenize_with_ranges()`) with this API. Pre-tokenize hooks run once, on
+  first use. The refusal messages are public constants
+  (`INCREMENTAL_UNSUPPORTED_MESSAGE` and friends).
+
+- `offset()` is the number of characters consumed so far, skipped trivia
+  included; the parser's re-lexing source charges its work by it.
+  `GrammarLexer::new_owned(String, &grammar)` builds a lexer that owns its
+  source (`GrammarLexer<'static>`), for a parser that keeps the lexer.
+- Rewinding is cheap: this API caches what each scan found, by position
+  and group (and skip matches by position), so a parser that restores and
+  re-lexes the same text never makes the regex engine read it again. A
+  pattern that reads far ahead and fails (an unterminated string or
+  comment) costs its scan once per group, not once per rewind.
+  `tokenize()` does not use the cache.
+
+See `code/specs/F12-parser-driven-lexical-goals.md` §2.
+
 ## Token types
 
 The lexer recognizes these token types:
