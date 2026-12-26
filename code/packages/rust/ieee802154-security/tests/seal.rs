@@ -282,14 +282,70 @@ fn unsendable_zigbee_frames_are_refused_without_spending_the_counter() {
     }
 }
 
-/// A failure after the counter is taken does not hand it back.
+/// The largest message and authenticated data CCM* takes with L = 2.
+const LONGEST_MESSAGE: usize = 0xffff;
+const LONGEST_AUTHENTICATED: usize = 0xfeff;
+
+/// Too long is refusable, so it must not cost a counter. Each limit is tried
+/// at the last length that fits and the first that does not.
 #[test]
-fn an_oversized_payload_spends_the_counter() {
-    let long = vec![0; 65_536];
-    let refused = seal_zigbee(lease(1, 0), 0x25, b"", None, &long, &key(ANNEX_KEY)).unwrap_err();
-    assert_eq!(
-        refused.error,
-        SecurityError::MessageTooLong { len: long.len() }
+fn oversized_input_is_refused_without_spending_the_counter() {
+    let k = key(ANNEX_KEY);
+    // Zigbee: control, counter and source add 13 authenticated bytes.
+    let header = vec![0; LONGEST_AUTHENTICATED - 13 + 1];
+    let mut kept = lease(1, 0);
+    kept = assert_refused(
+        seal_zigbee(kept, 0x25, &header, None, b"", &k),
+        SecurityError::AuthenticatedDataTooLong {
+            len: LONGEST_AUTHENTICATED + 1,
+        },
     );
-    assert!(refused.unspent.is_none());
+    kept = assert_refused(
+        seal_zigbee(kept, 0x25, b"", None, &vec![0; LONGEST_MESSAGE + 1], &k),
+        SecurityError::MessageTooLong {
+            len: LONGEST_MESSAGE + 1,
+        },
+    );
+    assert!(seal_zigbee(kept, 0x25, &header[1..], None, b"", &k).is_ok());
+    assert!(seal_zigbee(lease(1, 0), 0x25, b"", None, &vec![0; LONGEST_MESSAGE], &k).is_ok());
+
+    // 802.15.4: the same two limits. Without encryption the payload is
+    // authenticated data, after the frame header.
+    let header_len = seal_frame(
+        lease(ANNEX_SOURCE, 0),
+        &command_header(),
+        SecurityLevel::Mic32,
+        b"",
+        &k,
+    )
+    .unwrap()
+    .len()
+        - 4;
+    let fits = vec![1; LONGEST_AUTHENTICATED - header_len];
+    let kept = assert_refused(
+        seal_frame(
+            lease(ANNEX_SOURCE, 0),
+            &command_header(),
+            SecurityLevel::Mic32,
+            &vec![1; fits.len() + 1],
+            &k,
+        ),
+        SecurityError::AuthenticatedDataTooLong {
+            len: LONGEST_AUTHENTICATED + 1,
+        },
+    );
+    // Encrypted, the command identifier stays open and the rest is message.
+    let kept = assert_refused(
+        seal_frame(
+            kept,
+            &command_header(),
+            SecurityLevel::EncMic32,
+            &vec![1; LONGEST_MESSAGE + 2],
+            &k,
+        ),
+        SecurityError::MessageTooLong {
+            len: LONGEST_MESSAGE + 1,
+        },
+    );
+    assert!(seal_frame(kept, &command_header(), SecurityLevel::Mic32, &fits, &k).is_ok());
 }

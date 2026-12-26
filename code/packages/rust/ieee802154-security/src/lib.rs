@@ -588,6 +588,32 @@ fn ccm_inputs<'m>(
     (Zeroizing::new(a), m)
 }
 
+/// Refuse what CCM* cannot encode, from lengths alone, so that a sender can
+/// check before it commits a counter. `header_len` counts everything sent in
+/// the clear before `message_len` bytes; without encryption the message is
+/// authenticated data too.
+fn validate_lengths(
+    header_len: usize,
+    message_len: usize,
+    security_level: SecurityLevel,
+) -> Result<(), SecurityError> {
+    validate_message_len(message_len)?;
+    let authenticated_len = if security_level.encrypts() {
+        header_len
+    } else {
+        header_len.saturating_add(message_len)
+    };
+    validate_authenticated_len(authenticated_len)
+}
+
+/// The two-byte length encoding of authenticated data stops short of `0xff00`.
+fn validate_authenticated_len(len: usize) -> Result<(), SecurityError> {
+    if len >= 0xff00 {
+        return Err(SecurityError::AuthenticatedDataTooLong { len });
+    }
+    Ok(())
+}
+
 /// With L = 2 the message length, and the CTR block counter, are 16 bits.
 fn validate_message_len(len: usize) -> Result<(), SecurityError> {
     if len > u16::MAX as usize {
@@ -804,11 +830,7 @@ fn ccm_star_auth_only_bit(_security_level: SecurityLevel) -> u8 {
 }
 
 fn encode_authenticated_data(authenticated_data: &[u8]) -> Result<Vec<u8>, SecurityError> {
-    if authenticated_data.len() >= 0xff00 {
-        return Err(SecurityError::AuthenticatedDataTooLong {
-            len: authenticated_data.len(),
-        });
-    }
+    validate_authenticated_len(authenticated_data.len())?;
 
     let mut encoded = Vec::with_capacity(2 + authenticated_data.len());
     encoded.extend_from_slice(&(authenticated_data.len() as u16).to_be_bytes());

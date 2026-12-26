@@ -15,7 +15,10 @@
 //! it is gone, whatever happens next.
 
 use crate::hazmat::{build_ccm_star_nonce, NonceLayout};
-use crate::{ccm_seal, open_payload_len, Aes128Key, OutgoingFrameCounterLease, SecurityError};
+use crate::{
+    ccm_seal, open_payload_len, validate_lengths, Aes128Key, OutgoingFrameCounterLease,
+    SecurityError,
+};
 use ieee802154_core::{
     Address, AddressMode, AuxiliarySecurityHeader, FrameControl, FrameCounter, FrameType,
     FrameVersion, KeyIdentifier, MacFrame, SecurityControl, SecurityLevel,
@@ -112,9 +115,9 @@ fn check_frame(
         return Err(SecurityError::IncompleteDestination);
     }
     let draft = draft_frame(0, 0, header, level);
-    encode(&draft)?;
-    open_payload_len(&draft, level, payload)?;
-    Ok(())
+    let header_len = encode(&draft)?.len();
+    let open_len = open_payload_len(&draft, level, payload)?;
+    validate_lengths(header_len + open_len, payload.len() - open_len, level)
 }
 
 fn encode(frame: &MacFrame) -> Result<Vec<u8>, SecurityError> {
@@ -219,7 +222,8 @@ pub fn seal_zigbee(
     payload: &[u8],
     key: &Aes128Key,
 ) -> Result<Vec<u8>, SealError> {
-    let level = match check_zigbee(security_control, key_sequence) {
+    let checked = check_zigbee(security_control, header.len(), key_sequence, payload.len());
+    let level = match checked {
         Ok(level) => level,
         Err(error) => return Err(SealError::refused(error, lease)),
     };
@@ -245,9 +249,14 @@ pub fn seal_zigbee(
     Ok(bytes)
 }
 
+/// Control byte, frame counter and extended source address.
+const ZIGBEE_AUX_LEN: usize = 1 + 4 + 8;
+
 fn check_zigbee(
     security_control: u8,
+    header_len: usize,
     key_sequence: Option<u8>,
+    payload_len: usize,
 ) -> Result<SecurityLevel, SecurityError> {
     let level = match security_control & LEVEL_MASK {
         1 => SecurityLevel::Mic32,
@@ -265,5 +274,8 @@ fn check_zigbee(
     {
         return Err(SecurityError::InvalidSecurityControl);
     }
+    let authenticated_header =
+        header_len.saturating_add(ZIGBEE_AUX_LEN + usize::from(key_sequence.is_some()));
+    validate_lengths(authenticated_header, payload_len, level)?;
     Ok(level)
 }
