@@ -114,9 +114,10 @@ late, one subscriber too many, a ring that cannot be allocated, and a panic in
 the event's `clone`, its destructor or the source. Each is
 followed by a check that the same hub works.
 
-Mutants live in the tests only (a wrapper around the public API per bug); the
-shipped sources carry no switch, feature or `cfg` that brings a bug back, and a
-test checks that.
+Mutants live in the tests only (a wrapper around the public API per bug). A
+test allows only listed `cfg` lines in the sources and only the features
+`default` and `fake`, so no build option brings a bug back. It cannot detect a
+flag tested by an ordinary `if`.
 
 E4: byte-decoded operation sequences against a `Vec` model, 200,000 cases.
 Hostile: capacity 0 (`InvalidCapacity`), maximum subscribers, `missed` near

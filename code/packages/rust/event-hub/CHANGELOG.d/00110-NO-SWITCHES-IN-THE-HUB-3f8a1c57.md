@@ -5,4 +5,6 @@
 - The properties moved to `tests/properties.rs`; each mutant is a test-local
   wrapper around the public API, and counts as caught only when the property
   reports a counterexample (a panic no longer passes for one).
-- `tests/no_test_hooks.rs` fails if a test hook returns to the sources.
+- `tests/no_test_hooks.rs` allows only listed `cfg` lines and the features
+  `default` and `fake`, with a negative control. A runtime flag tested by an
+  ordinary `if` is outside what it can see.

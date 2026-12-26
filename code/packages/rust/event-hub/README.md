@@ -59,8 +59,9 @@ The specification's Warrant candidate (ring index and `missed` accounting) is
 Each runs as a `check_property` test with a fixed seed
 (`tests/properties.rs`) against the hub as shipped, then against a mutant: a
 wrapper defined in the test that puts the bug between the hub and the observer.
-The hub has no flag, feature or branch that brings a bug back
-(`tests/no_test_hooks.rs`).
+`tests/no_test_hooks.rs` allows only the listed `cfg` lines in `src/` and only
+the features `default` and `fake`, so no build option brings a bug back. It
+cannot see a flag tested by an ordinary `if`; review covers that.
 
 | ID | Property | Mutant | Evidence |
 |---|---|---|---|
