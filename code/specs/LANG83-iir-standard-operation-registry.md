@@ -1047,7 +1047,7 @@ default. Clock and file calls are later amendments, each behind its own
 capability.
 
 **Embedder functions.** `host_call` is how a program calls a function that the embedding
-application owns. The rules are LANG108 §17 HF01 to HF07.
+application owns. The rules are LANG108 §17 HC01 to HC09.
 
 | Name | Operand codes | `dest` | `may_trap` | `can_trap` | `has_effect` | `feature` |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -1066,7 +1066,7 @@ arguments and the result follow the declaration (LANG107 V30). It calls the inje
 | `BadResult` | the result does not match the declared result type, including a value for `void` or none for a non-`void` result |
 
 A name in the `__prelude_` namespace, one that is a registry op or builtin, or one in
-`REMOVED_BUILTINS` is refused. No language builtin is ever a host function (LANG108 HF08).
+`REMOVED_BUILTINS` is refused. No language builtin is ever a host function (LANG108 HC08).
 
 **Ports.** `io_in` and `io_out` keep their A2 meaning and are reclassed `host`.
 They are not streams and do no printing.

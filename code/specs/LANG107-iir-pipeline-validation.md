@@ -197,7 +197,7 @@ Each `OpSpec` (`op_registry.rs:258`) gains:
 | `lowered_only` | `true` if a `Portable` module MUST NOT hold the op (LANG108 §6.5) |
 | `can_trap`, `has_effect` | read by optimizer passes (LANG108 §7.4, §11.3) |
 | `tier` | `core`, `host` or `rich` (LANG83 A3) |
-| `capabilities` | the set of host capabilities a `host` row needs, empty for all others. `host_call` is the one row whose set is per module: one entry for each declared function (LANG108 §17 DE12, HF03) |
+| `capabilities` | the set of host capabilities a `host` row needs, empty for all others. `host_call` is the one row whose set is per module: one entry for each declared function (LANG108 §17 DE12, HC03) |
 
 The registry gains `REGISTRY_VERSION`.
 
@@ -449,7 +449,7 @@ T := "u4" | "u8" | "u16" | "u32" | "u64" | "i8" | "i16" | "i32" | "i64"
 | V26 | The `type_hint` of `alloc_array` is `array<T>`. |
 | V27 | The target `T` of `cast` and `type_assert` is `srcs[1]` (`Operand::Str`) when present, else the `type_hint`. When both are present they are equal. `T` is in A2's list for that op. |
 | V28 | A `const` with a narrow hint (`u4 u8 u16 u32 i8 i16 i32`) has a literal inside that type's range. A `const` with a `ref<…>` hint has no integer literal other than `0`, which means `Null`. |
-| V29 | Host-function declarations are well formed: each name matches the grammar of LANG108 HF02, is at most 4,096 bytes, is unique, does not start with `__prelude_`, is not a registry name and is not in `REMOVED_BUILTINS`, the frozen list written at the cutover (LANG108 HF08); each parameter type and the result type is one HF02 allows. At most 65,536 declarations. |
+| V29 | Host-function declarations are well formed: each name matches the grammar of LANG108 HC02, is at most 4,096 bytes, is unique, does not start with `__prelude_`, is not a registry name and is not in `REMOVED_BUILTINS`, the frozen list written at the cutover (LANG108 HC08); each parameter type and the result type is one HC02 allows. At most 65,536 declarations. |
 | V30 | `host_call` `srcs[0]` is a `Var` naming a declared host function. The number of the other operands equals the declared parameter count, a literal operand fits its parameter type, and `dest` is present exactly when the declared result is not `void`, with the result type as its hint. |
 
 **Disagreement.** `CONCRETE_TYPES` (`opcodes.rs:93-98`) omits `u4`, which `vm-core` masks
@@ -528,7 +528,7 @@ impl<S: Stage> VerifiedModule<S> {
 }
 
 impl VerifiedModule<Core> {
-    /// Derived from the host ops and host-function declarations present (LANG108 §17 DE12, HF03).
+    /// Derived from the host ops and host-function declarations present (LANG108 §17 DE12, HC03).
     pub fn required_capabilities(&self) -> CapabilitySet;
 }
 
@@ -702,7 +702,7 @@ pub struct HostSignature { pub params: Vec<HostType>, pub result: Option<HostTyp
 /// One variant for each existing type hint (§2.9) that may cross: "u8" to "u64", "i8" to "i64",
 /// "f64", "bool", "str" and "dyn".
 pub enum HostType { U8, U16, U32, U64, I8, I16, I32, I64, F64, Bool, Str, Dyn }
-/// `IIRModule::host_functions: Vec<HostFunctionDecl>` (LANG108 §4.1, §17 HF02).
+/// `IIRModule::host_functions: Vec<HostFunctionDecl>` (LANG108 §4.1, §17 HC02).
 pub struct HostFunctionDecl { pub name: String, pub signature: HostSignature }
 pub enum HostError {                                     // LANG83 A3
     ReadFailed, WriteFailed, Denied, Unbound, SignatureMismatch, CallFailed, BadResult,
