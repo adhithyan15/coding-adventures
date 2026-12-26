@@ -1317,7 +1317,8 @@ format version (`1`; any other number is refused), and `vector`, the name.
 above leaves open, made narrowly:
 
 - A step is an object with one key: `event` (to an app core), `act` (role,
-  name and semantic action; never a coordinate), `advance`, `back` or
+  name and semantic action; never a coordinate), `remove` (brick 8: the
+  application takes an element off the screen), `advance`, `back` or
   `lifecycle`. Environment changes and fault-plan entries are refused until the
   bricks that own their vocabularies (3 and 4) add them.
 - `expect` has `dispatched` and `portCalls` (required, exact, ordered), and
@@ -1326,7 +1327,7 @@ above leaves open, made narrowly:
   exact node is `present`, or that one is `absent`. A vector needs at least one
   positive expectation; `absent` alone is refused.
 - Profile names are exactly those listed in §6.2.
-- **Classes and `core` mode.** A vector whose steps include `act` or `back` is
+- **Classes and `core` mode.** A vector whose steps include `act`, `remove` or `back` is
   a **UI vector**: it requires input and agent, and `core` is not run. A vector
   whose steps include `event` is a **core vector**: it requires `core` only,
   which hands events straight to the app core. Mixing the two kinds is refused
@@ -1360,10 +1361,23 @@ the name limit (1,024 bytes) plus the longest suffix the reader adds (92).
 A line does not prove a role: a text node named "Save, button" is heard like a
 button. A UI vector whose only positive expectation is a transcript is refused.
 
-**The actor is not yet evidence.** In brick 1 the driver reports the actor, so
-checking it detects a mis-wired or mislabelled driver and nothing more. In
-brick 8 the actor comes from the host under test's own dispatch or audit
-record, stamped from the grant (§5.5), never from the driver's report.
+**Where the actor comes from.** The runner believes a driver's report, so by
+itself checking it detects a mis-wired or mislabelled driver and nothing more.
+Since brick 8 both drivers read the actor from the host's own record of the
+dispatch call, stamped by the agent surface from the grant (§5.5). A driver
+that presses like a person and calls itself an agent fails with `WrongActor`.
+
+**Agent additions (brick 8).** All additive, `schema` stays `1`:
+
+- `act` may carry `outcome`: `done` (the default), `refused-disabled`, `stale`,
+  `blocked`, `needs-confirmation`, `out-of-grant` or `budget-exceeded`. A step
+  that ends otherwise fails.
+- `grant` (`text`, `actions`, `maxRisk`, `acts`) is the authority the agent
+  asks under. Left out: authored text, `invoke` and `focus`, `safe`, 64 acts.
+- `expect.snapshot` lists the agent's snapshot exactly (role, name or
+  `withheld`, states). It is compared in agent mode only, so it is not a
+  positive expectation and two modes are not compared on it.
+- `grant` and `expect.snapshot` are refused on a vector with no agent run.
 
 **Growing the format.**
 
@@ -1373,8 +1387,7 @@ record, stamped from the grant (§5.5), never from the driver's report.
 - `mosaic-host-vectors` owns the `Profile` list, and brick 3's profile tables
   depend on it for that list.
 - Planned additive extensions: containment, focus order, reader transcripts, a
-  disambiguator for targets that share a role and name, and the agent outcomes
-  `Stale`, `Blocked` and `NeedsConfirmation`.
+  disambiguator for targets that share a role and name.
 - Rust drivers build numbers with `JsonValue::from`, which gives each number
   its one canonical form.
 
@@ -1912,6 +1925,26 @@ The same list applies to section 5.1.
 | The dispatch path | the agent's path is its own entry point above the kit, and the agent never holds `&mut Mounted`. It checks in this order: budget, audit sink, reference (one collapsed error), grant scope, action and risk, then hidden, disabled, dangling and modal; then it dispatches and records. It shares one eligibility function with `press` |
 | The actor | `DispatchSink::dispatch` gains an actor in brick 8's **first commit**, as a type whose `Agent` value only the surface can construct. The vector actor then comes from the audit record |
 | Transcripts stay local | the reader's lines hold every name, user and remote text included, and are never served through the agent surface |
+
+**As built in brick 8.** The surface is `mosaic-agent`; the drivers are in
+`mosaic-kit-fake`. All three `HostButton` vectors pass with input and agent
+live. What differs from, or narrows, the lists above and section 5:
+
+| Point | As built |
+|---|---|
+| The actor type | `Actor<A>` in `mosaic-kit`, with `DispatchSink<A>`. Rust cannot let one crate alone construct another's variant, so the privacy is in `A`: `mosaic-agent`'s `AgentStamp` has no public constructor and is not `Clone`. A person's path is generic over `A` and can only say `Person`. The sink is lent the actor by reference |
+| Where the vector actor comes from | the host's own record of the dispatch call, which holds the grant id |
+| Collapsed reference | `Stale`, one answer for removed, renamed, replaced, forged, foreign, **and also hidden or outside the grant's subtree**, so these are decided at the reference step and not after scope |
+| Audit order | "audit sink, then reference" is built as: decide without changing anything, write the record, and only then act. A refusal is one write with its answer; an allowed action is written as `Started` and completed afterwards. If the first write fails the agent is told only `Unrecorded`. A request refused by budget is still recorded |
+| Outcomes beyond the list | vectors also name `out-of-grant` and `budget-exceeded`, which the flood and grant-scope vectors need |
+| `Mutating` above the ceiling | `OutOfGrant`; only `Irreversible` above it is `NeedsConfirmation`. No tickets or `Confirmation` port yet |
+| Disabled in a snapshot | **kept**, marked disabled, offering no action, as a screen reader says "dimmed". Hidden elements are removed |
+| Names from outside a subtree | withheld |
+| Budgets | acts and snapshots in a sliding window, snapshot node count and text bytes (past them: a typed refusal). **No depth budget** beyond the tree's own limit |
+| Grant | sealed once issued; revoked by dropping it. It keeps the latest time it was used, so a clock wound back renews nothing. No narrowing of an issued grant, and no change stream |
+| What a transport gets | `AgentPort`, a surface bound to one grant: `snapshot` and `act`. It takes no text and no actor |
+| Modal refusals | covered by `mosaic-agent`'s own tests; there is no dialog primitive, so no vector says `blocked` |
+| Agent-only vectors | the flood, grant-scope and confirmation vectors narrow `drive` to `agent`, with reasons in the exception table |
 
 ### 15.1 The pilot: one button, on our own engine and then on iOS
 
