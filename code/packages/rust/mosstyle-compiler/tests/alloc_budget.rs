@@ -43,5 +43,5 @@ fn an_unknown_palette_version_is_refused_within_budget() {
     let error = palette.expect_err("refused");
     assert!(error.message.contains("schema_version"), "wrong refusal");
     // Measured 326 bytes on Linux x86-64, rustc 1.100.
-    assert!(bytes <= 1 * 1024, "{bytes} bytes");
+    assert!(bytes <= 1024, "{bytes} bytes");
 }

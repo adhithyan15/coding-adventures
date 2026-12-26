@@ -57,7 +57,7 @@ fn a_small_tree_is_walked_within_budget() {
     let (result, bytes) = allocated(|| vm.run(Count::default()));
     assert_eq!(result.expect("run").output, "2");
     // Measured 362 bytes on Linux x86-64, rustc 1.100.
-    assert!(bytes <= 1 * 1024, "{bytes} bytes");
+    assert!(bytes <= 1024, "{bytes} bytes");
 }
 
 /// A property naming a slot that does not exist stops the walk with an

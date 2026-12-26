@@ -43,9 +43,14 @@ fn a_small_component_parses_within_budget() {
 fn deep_nesting_is_refused_within_budget() {
     let (open, close) = ("Box { ".repeat(2000), "} ".repeat(2000));
     let source = format!("component C {{ {open}{close} }}");
-    let (outcome, bytes) = allocated(|| create_mosaic_parser(&source).parse());
-    let error = outcome.expect_err("refused");
-    assert!(error.message.contains("nests deeper"), "not the depth cap");
+    // Keep only the message: moving it out allocates nothing.
+    let (outcome, bytes) = allocated(|| {
+        create_mosaic_parser(&source)
+            .parse()
+            .map_err(|error| error.message)
+    });
+    let message = outcome.expect_err("refused");
+    assert!(message.contains("nests deeper"), "not the depth cap");
     // Measured 4075964 bytes on Linux x86-64, rustc 1.100.
     assert!(bytes <= 10 * 1024 * 1024, "{bytes} bytes");
 }
