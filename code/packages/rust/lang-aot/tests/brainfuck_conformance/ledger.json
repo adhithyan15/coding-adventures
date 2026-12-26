@@ -1,0 +1,483 @@
+{
+  "spec": "BF08",
+  "cases": {
+    "bounds-far-left": {
+      "beam": {"class":"known-divergence","issues":["#22995"],"observed":{"ending":"crash beam-run: badarg","exit":"nonzero","stdout_hex":""}},
+      "clr": {"class":"known-divergence","issues":["#22995"],"observed":{"ending":"crash clr-run: System.IndexOutOfRangeException","exit":"nonzero","stdout_hex":""}},
+      "jit": {"class":"interpreted-fallback","issues":["#22950","#22978","#23055"],"matches":false,"observed":{"ending":"returned","exit":0,"stdout_hex":"01"}},
+      "jvm": {"class":"known-divergence","issues":["#22995"],"observed":{"ending":"crash jvm-run: java.lang.ArrayIndexOutOfBoundsException","exit":"nonzero","stdout_hex":""}},
+      "llvm": {"class":"known-divergence","issues":["#22958"],"observed":{"ending":"no trap: unchecked access, result undefined"}},
+      "native": {"class":"known-divergence","issues":["#22958"],"observed":{"ending":"no trap: unchecked access, result undefined"}},
+      "vm": {"class":"known-divergence","issues":["#22978","#23055"],"observed":{"ending":"returned","exit":0,"stdout_hex":"01"}},
+      "wasm": {"class":"known-divergence","issues":["#22995","#23055"],"observed":{"ending":"crash wasm-run: TrapError: Error: out of bounds memory access","exit":null,"stdout_hex":""}}
+    },
+    "bounds-input-left": {
+      "beam": {"class":"known-divergence","issues":["#22995"],"observed":{"ending":"crash beam-run: badarg","exit":"nonzero","stdout_hex":""}},
+      "clr": {"class":"known-divergence","issues":["#22995"],"observed":{"ending":"crash clr-run: System.IndexOutOfRangeException","exit":"nonzero","stdout_hex":""}},
+      "jit": {"class":"interpreted-fallback","issues":["#22950","#22978","#23055"],"matches":false,"observed":{"ending":"returned","exit":0,"stdout_hex":""}},
+      "jvm": {"class":"known-divergence","issues":["#22995"],"observed":{"ending":"crash jvm-run: java.lang.ArrayIndexOutOfBoundsException","exit":"nonzero","stdout_hex":""}},
+      "llvm": {"class":"known-divergence","issues":["#22958"],"observed":{"ending":"no trap: unchecked access, result undefined"}},
+      "native": {"class":"known-divergence","issues":["#22958"],"observed":{"ending":"no trap: unchecked access, result undefined"}},
+      "vm": {"class":"known-divergence","issues":["#22978","#23055"],"observed":{"ending":"returned","exit":0,"stdout_hex":""}},
+      "wasm": {"class":"known-divergence","issues":["#22995","#23055"],"observed":{"ending":"crash wasm-run: TrapError: Error: out of bounds memory access","exit":null,"stdout_hex":""}}
+    },
+    "bounds-loop-test-left": {
+      "beam": {"class":"known-divergence","issues":["#22995"],"observed":{"ending":"crash beam-run: badarg","exit":"nonzero","stdout_hex":""}},
+      "clr": {"class":"known-divergence","issues":["#22995"],"observed":{"ending":"crash clr-run: System.IndexOutOfRangeException","exit":"nonzero","stdout_hex":""}},
+      "jit": {"class":"interpreted-fallback","issues":["#22950","#22978","#23055"],"matches":false,"observed":{"ending":"returned","exit":0,"stdout_hex":""}},
+      "jvm": {"class":"known-divergence","issues":["#22995"],"observed":{"ending":"crash jvm-run: java.lang.ArrayIndexOutOfBoundsException","exit":"nonzero","stdout_hex":""}},
+      "llvm": {"class":"known-divergence","issues":["#22958"],"observed":{"ending":"no trap: unchecked access, result undefined"}},
+      "native": {"class":"known-divergence","issues":["#22958"],"observed":{"ending":"no trap: unchecked access, result undefined"}},
+      "vm": {"class":"known-divergence","issues":["#22978","#23055"],"observed":{"ending":"returned","exit":0,"stdout_hex":""}},
+      "wasm": {"class":"known-divergence","issues":["#22995","#23055"],"observed":{"ending":"crash wasm-run: TrapError: Error: out of bounds memory access","exit":null,"stdout_hex":""}}
+    },
+    "bounds-output-before-trap": {
+      "beam": {"class":"known-divergence","issues":["#22995"],"observed":{"ending":"crash beam-run: badarg","exit":"nonzero","stdout_hex":"01"}},
+      "clr": {"class":"known-divergence","issues":["#22995"],"observed":{"ending":"crash clr-run: System.IndexOutOfRangeException","exit":"nonzero","stdout_hex":"01"}},
+      "jit": {"class":"interpreted-fallback","issues":["#22950","#22978","#23055"],"matches":false,"observed":{"ending":"returned","exit":0,"stdout_hex":"0100"}},
+      "jvm": {"class":"known-divergence","issues":["#22995"],"observed":{"ending":"crash jvm-run: java.lang.ArrayIndexOutOfBoundsException","exit":"nonzero","stdout_hex":"01"}},
+      "llvm": {"class":"known-divergence","issues":["#22958"],"observed":{"ending":"no trap: unchecked access, result undefined"}},
+      "native": {"class":"known-divergence","issues":["#22958"],"observed":{"ending":"no trap: unchecked access, result undefined"}},
+      "vm": {"class":"known-divergence","issues":["#22978","#23055"],"observed":{"ending":"returned","exit":0,"stdout_hex":"0100"}},
+      "wasm": {"class":"known-divergence","issues":["#22995","#23055"],"observed":{"ending":"crash wasm-run: TrapError: Error: out of bounds memory access","exit":null,"stdout_hex":"01"}}
+    },
+    "bounds-read-30000-straight": {
+      "beam": {"class":"known-divergence","issues":["#22995"],"observed":{"ending":"crash beam-run: badarg","exit":"nonzero","stdout_hex":""}},
+      "clr": {"class":"known-divergence","issues":["#22995"],"observed":{"ending":"crash clr-run: System.IndexOutOfRangeException","exit":"nonzero","stdout_hex":""}},
+      "jit": {"class":"interpreted-fallback","issues":["#22950","#22978","#23055"],"matches":false,"observed":{"ending":"returned","exit":0,"stdout_hex":"00"}},
+      "jvm": {"class":"known-divergence","issues":["#23326"],"observed":{"ending":"compile-error jvm-emit: ClassFileLimit","exit":null,"stdout_hex":""}},
+      "llvm": {"class":"known-divergence","issues":["#22958"],"observed":{"ending":"no trap: unchecked access, result undefined"}},
+      "native": {"class":"known-divergence","issues":["#22958"],"observed":{"ending":"no trap: unchecked access, result undefined"}},
+      "vm": {"class":"known-divergence","issues":["#22978","#23055"],"observed":{"ending":"returned","exit":0,"stdout_hex":"00"}},
+      "wasm": {"class":"known-divergence","issues":["#22995","#23055"],"observed":{"ending":"returned","exit":0,"stdout_hex":"00"}}
+    },
+    "bounds-read-30000-walk": {
+      "beam": {"class":"known-divergence","issues":["#22995"],"observed":{"ending":"crash beam-run: badarg","exit":"nonzero","stdout_hex":"01"}},
+      "clr": {"class":"known-divergence","issues":["#22995"],"observed":{"ending":"crash clr-run: System.IndexOutOfRangeException","exit":"nonzero","stdout_hex":"01"}},
+      "jit": {"class":"interpreted-fallback","issues":["#22950","#22978","#23055"],"matches":false,"observed":{"ending":"returned","exit":0,"stdout_hex":"0100"}},
+      "jvm": {"class":"known-divergence","issues":["#22995"],"observed":{"ending":"crash jvm-run: java.lang.ArrayIndexOutOfBoundsException","exit":"nonzero","stdout_hex":"01"}},
+      "llvm": {"class":"known-divergence","issues":["#22958"],"observed":{"ending":"no trap: unchecked access, result undefined"}},
+      "native": {"class":"known-divergence","issues":["#22958"],"observed":{"ending":"no trap: unchecked access, result undefined"}},
+      "vm": {"class":"known-divergence","issues":["#22978","#23055"],"observed":{"ending":"returned","exit":0,"stdout_hex":"0100"}},
+      "wasm": {"class":"known-divergence","issues":["#22995","#23055"],"observed":{"ending":"returned","exit":0,"stdout_hex":"0100"}}
+    },
+    "bounds-read-left": {
+      "beam": {"class":"known-divergence","issues":["#22995"],"observed":{"ending":"crash beam-run: badarg","exit":"nonzero","stdout_hex":""}},
+      "clr": {"class":"known-divergence","issues":["#22995"],"observed":{"ending":"crash clr-run: System.IndexOutOfRangeException","exit":"nonzero","stdout_hex":""}},
+      "jit": {"class":"interpreted-fallback","issues":["#22950","#22978","#23055"],"matches":false,"observed":{"ending":"returned","exit":0,"stdout_hex":"00"}},
+      "jvm": {"class":"known-divergence","issues":["#22995"],"observed":{"ending":"crash jvm-run: java.lang.ArrayIndexOutOfBoundsException","exit":"nonzero","stdout_hex":""}},
+      "llvm": {"class":"known-divergence","issues":["#22958"],"observed":{"ending":"no trap: unchecked access, result undefined"}},
+      "native": {"class":"known-divergence","issues":["#22958"],"observed":{"ending":"no trap: unchecked access, result undefined"}},
+      "vm": {"class":"known-divergence","issues":["#22978","#23055"],"observed":{"ending":"returned","exit":0,"stdout_hex":"00"}},
+      "wasm": {"class":"known-divergence","issues":["#22995","#23055"],"observed":{"ending":"crash wasm-run: TrapError: Error: out of bounds memory access","exit":null,"stdout_hex":""}}
+    },
+    "bounds-write-30000-straight": {
+      "beam": {"class":"known-divergence","issues":["#22995"],"observed":{"ending":"crash beam-run: badarg","exit":"nonzero","stdout_hex":""}},
+      "clr": {"class":"known-divergence","issues":["#22995"],"observed":{"ending":"crash clr-run: System.IndexOutOfRangeException","exit":"nonzero","stdout_hex":""}},
+      "jit": {"class":"interpreted-fallback","issues":["#22950","#22978","#23055"],"matches":false,"observed":{"ending":"returned","exit":0,"stdout_hex":"01"}},
+      "jvm": {"class":"known-divergence","issues":["#23326"],"observed":{"ending":"compile-error jvm-emit: ClassFileLimit","exit":null,"stdout_hex":""}},
+      "llvm": {"class":"known-divergence","issues":["#22958"],"observed":{"ending":"no trap: unchecked access, result undefined"}},
+      "native": {"class":"known-divergence","issues":["#22958"],"observed":{"ending":"no trap: unchecked access, result undefined"}},
+      "vm": {"class":"known-divergence","issues":["#22978","#23055"],"observed":{"ending":"returned","exit":0,"stdout_hex":"01"}},
+      "wasm": {"class":"known-divergence","issues":["#22995","#23055"],"observed":{"ending":"returned","exit":0,"stdout_hex":"01"}}
+    },
+    "bounds-write-30000-walk": {
+      "beam": {"class":"known-divergence","issues":["#22995"],"observed":{"ending":"crash beam-run: badarg","exit":"nonzero","stdout_hex":""}},
+      "clr": {"class":"known-divergence","issues":["#22995"],"observed":{"ending":"crash clr-run: System.IndexOutOfRangeException","exit":"nonzero","stdout_hex":""}},
+      "jit": {"class":"interpreted-fallback","issues":["#22950","#22978","#23055"],"matches":false,"observed":{"ending":"returned","exit":0,"stdout_hex":"01"}},
+      "jvm": {"class":"known-divergence","issues":["#22995"],"observed":{"ending":"crash jvm-run: java.lang.ArrayIndexOutOfBoundsException","exit":"nonzero","stdout_hex":""}},
+      "llvm": {"class":"known-divergence","issues":["#22958"],"observed":{"ending":"no trap: unchecked access, result undefined"}},
+      "native": {"class":"known-divergence","issues":["#22958"],"observed":{"ending":"no trap: unchecked access, result undefined"}},
+      "vm": {"class":"known-divergence","issues":["#22978","#23055"],"observed":{"ending":"returned","exit":0,"stdout_hex":"01"}},
+      "wasm": {"class":"known-divergence","issues":["#22995","#23055"],"observed":{"ending":"returned","exit":0,"stdout_hex":"01"}}
+    },
+    "bounds-write-left": {
+      "beam": {"class":"known-divergence","issues":["#22995"],"observed":{"ending":"crash beam-run: badarg","exit":"nonzero","stdout_hex":""}},
+      "clr": {"class":"known-divergence","issues":["#22995"],"observed":{"ending":"crash clr-run: System.IndexOutOfRangeException","exit":"nonzero","stdout_hex":""}},
+      "jit": {"class":"interpreted-fallback","issues":["#22950","#22978","#23055"],"matches":false,"observed":{"ending":"returned","exit":0,"stdout_hex":"01"}},
+      "jvm": {"class":"known-divergence","issues":["#22995"],"observed":{"ending":"crash jvm-run: java.lang.ArrayIndexOutOfBoundsException","exit":"nonzero","stdout_hex":""}},
+      "llvm": {"class":"known-divergence","issues":["#22958"],"observed":{"ending":"no trap: unchecked access, result undefined"}},
+      "native": {"class":"known-divergence","issues":["#22958"],"observed":{"ending":"no trap: unchecked access, result undefined"}},
+      "vm": {"class":"known-divergence","issues":["#22978","#23055"],"observed":{"ending":"returned","exit":0,"stdout_hex":"01"}},
+      "wasm": {"class":"known-divergence","issues":["#22995","#23055"],"observed":{"ending":"crash wasm-run: TrapError: Error: out of bounds memory access","exit":null,"stdout_hex":""}}
+    },
+    "cat-until-eof": {
+      "beam": {"class":"pass"},
+      "clr": {"class":"known-divergence","issues":["#23323"],"observed":{"ending":"returned","exit":0,"stdout_hex":"0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f"}},
+      "jit": {"class":"interpreted-fallback","issues":["#22950"],"matches":true},
+      "jvm": {"class":"pass"},
+      "llvm": {"class":"pass"},
+      "native": {"class":"pass"},
+      "vm": {"class":"pass"},
+      "wasm": {"class":"pass"}
+    },
+    "comments-ignored": {
+      "beam": {"class":"pass"},
+      "clr": {"class":"pass"},
+      "jit": {"class":"interpreted-fallback","issues":["#22950"],"matches":true},
+      "jvm": {"class":"pass"},
+      "llvm": {"class":"pass"},
+      "native": {"class":"pass"},
+      "vm": {"class":"pass"},
+      "wasm": {"class":"pass"}
+    },
+    "count-digits": {
+      "beam": {"class":"pass"},
+      "clr": {"class":"pass"},
+      "jit": {"class":"interpreted-fallback","issues":["#22950"],"matches":true},
+      "jvm": {"class":"pass"},
+      "llvm": {"class":"pass"},
+      "native": {"class":"pass"},
+      "vm": {"class":"pass"},
+      "wasm": {"class":"pass"}
+    },
+    "echo-all-256": {
+      "beam": {"class":"known-divergence","issues":["#21505"],"observed":{"ending":"compile-error beam-emit: too many distinct variables","exit":null,"stdout_hex":""}},
+      "clr": {"class":"known-divergence","issues":["#23323"],"observed":{"ending":"returned","exit":0,"stdout_hex":"000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"}},
+      "jit": {"class":"interpreted-fallback","issues":["#22950"],"matches":true},
+      "jvm": {"class":"pass"},
+      "llvm": {"class":"pass"},
+      "native": {"class":"pass"},
+      "vm": {"class":"pass"},
+      "wasm": {"class":"pass"}
+    },
+    "echo-one": {
+      "beam": {"class":"pass"},
+      "clr": {"class":"pass"},
+      "jit": {"class":"interpreted-fallback","issues":["#22950"],"matches":true},
+      "jvm": {"class":"pass"},
+      "llvm": {"class":"pass"},
+      "native": {"class":"pass"},
+      "vm": {"class":"pass"},
+      "wasm": {"class":"pass"}
+    },
+    "empty-program": {
+      "beam": {"class":"pass"},
+      "clr": {"class":"pass"},
+      "jit": {"class":"pass"},
+      "jvm": {"class":"pass"},
+      "llvm": {"class":"pass"},
+      "native": {"class":"pass"},
+      "vm": {"class":"pass"},
+      "wasm": {"class":"pass"}
+    },
+    "eof-after-input": {
+      "beam": {"class":"pass"},
+      "clr": {"class":"pass"},
+      "jit": {"class":"interpreted-fallback","issues":["#22950"],"matches":true},
+      "jvm": {"class":"pass"},
+      "llvm": {"class":"pass"},
+      "native": {"class":"pass"},
+      "vm": {"class":"pass"},
+      "wasm": {"class":"pass"}
+    },
+    "eof-empty-input": {
+      "beam": {"class":"pass"},
+      "clr": {"class":"pass"},
+      "jit": {"class":"interpreted-fallback","issues":["#22950"],"matches":true},
+      "jvm": {"class":"pass"},
+      "llvm": {"class":"pass"},
+      "native": {"class":"pass"},
+      "vm": {"class":"pass"},
+      "wasm": {"class":"pass"}
+    },
+    "fibonacci-bytes": {
+      "beam": {"class":"pass"},
+      "clr": {"class":"pass"},
+      "jit": {"class":"interpreted-fallback","issues":["#22950"],"matches":true},
+      "jvm": {"class":"pass"},
+      "llvm": {"class":"pass"},
+      "native": {"class":"pass"},
+      "vm": {"class":"pass"},
+      "wasm": {"class":"pass"}
+    },
+    "hello-world": {
+      "beam": {"class":"pass"},
+      "clr": {"class":"pass"},
+      "jit": {"class":"interpreted-fallback","issues":["#22950"],"matches":true},
+      "jvm": {"class":"pass"},
+      "llvm": {"class":"pass"},
+      "native": {"class":"pass"},
+      "vm": {"class":"pass"},
+      "wasm": {"class":"pass"}
+    },
+    "increment-bytes": {
+      "beam": {"class":"pass"},
+      "clr": {"class":"known-divergence","issues":["#23323"],"observed":{"ending":"returned","exit":0,"stdout_hex":"49424d"}},
+      "jit": {"class":"interpreted-fallback","issues":["#22950"],"matches":true},
+      "jvm": {"class":"pass"},
+      "llvm": {"class":"pass"},
+      "native": {"class":"pass"},
+      "vm": {"class":"pass"},
+      "wasm": {"class":"pass"}
+    },
+    "input-0xff-is-not-eof": {
+      "beam": {"class":"pass"},
+      "clr": {"class":"known-divergence","issues":["#23323"],"observed":{"ending":"returned","exit":0,"stdout_hex":"0141"}},
+      "jit": {"class":"interpreted-fallback","issues":["#22950"],"matches":true},
+      "jvm": {"class":"pass"},
+      "llvm": {"class":"pass"},
+      "native": {"class":"pass"},
+      "vm": {"class":"pass"},
+      "wasm": {"class":"pass"}
+    },
+    "input-crlf": {
+      "beam": {"class":"pass"},
+      "clr": {"class":"pass"},
+      "jit": {"class":"interpreted-fallback","issues":["#22950"],"matches":true},
+      "jvm": {"class":"pass"},
+      "llvm": {"class":"pass"},
+      "native": {"class":"pass"},
+      "vm": {"class":"pass"},
+      "wasm": {"class":"pass"}
+    },
+    "input-invalid-utf8": {
+      "beam": {"class":"pass"},
+      "clr": {"class":"known-divergence","issues":["#23323"],"observed":{"ending":"returned","exit":0,"stdout_hex":"000000"}},
+      "jit": {"class":"interpreted-fallback","issues":["#22950"],"matches":true},
+      "jvm": {"class":"pass"},
+      "llvm": {"class":"pass"},
+      "native": {"class":"pass"},
+      "vm": {"class":"pass"},
+      "wasm": {"class":"pass"}
+    },
+    "input-utf8": {
+      "beam": {"class":"pass"},
+      "clr": {"class":"known-divergence","issues":["#23323"],"observed":{"ending":"returned","exit":0,"stdout_hex":"e900"}},
+      "jit": {"class":"interpreted-fallback","issues":["#22950"],"matches":true},
+      "jvm": {"class":"pass"},
+      "llvm": {"class":"pass"},
+      "native": {"class":"pass"},
+      "vm": {"class":"pass"},
+      "wasm": {"class":"pass"}
+    },
+    "input-zero-byte": {
+      "beam": {"class":"pass"},
+      "clr": {"class":"pass"},
+      "jit": {"class":"interpreted-fallback","issues":["#22950"],"matches":true},
+      "jvm": {"class":"pass"},
+      "llvm": {"class":"pass"},
+      "native": {"class":"pass"},
+      "vm": {"class":"pass"},
+      "wasm": {"class":"pass"}
+    },
+    "last-cell-straight": {
+      "beam": {"class":"pass"},
+      "clr": {"class":"pass"},
+      "jit": {"class":"interpreted-fallback","issues":["#22950"],"matches":true},
+      "jvm": {"class":"known-divergence","issues":["#23326"],"observed":{"ending":"compile-error jvm-emit: ClassFileLimit","exit":null,"stdout_hex":""}},
+      "llvm": {"class":"pass"},
+      "native": {"class":"pass"},
+      "vm": {"class":"pass"},
+      "wasm": {"class":"pass"}
+    },
+    "last-cell-walk": {
+      "beam": {"class":"pass"},
+      "clr": {"class":"pass"},
+      "jit": {"class":"interpreted-fallback","issues":["#22950"],"matches":true},
+      "jvm": {"class":"pass"},
+      "llvm": {"class":"pass"},
+      "native": {"class":"pass"},
+      "vm": {"class":"pass"},
+      "wasm": {"class":"pass"}
+    },
+    "many-loops": {
+      "beam": {"class":"known-divergence","issues":["#21505"],"observed":{"ending":"compile-error beam-emit: too many distinct variables","exit":null,"stdout_hex":""}},
+      "clr": {"class":"pass"},
+      "jit": {"class":"interpreted-fallback","issues":["#22950"],"matches":true},
+      "jvm": {"class":"pass"},
+      "llvm": {"class":"pass"},
+      "native": {"class":"pass"},
+      "vm": {"class":"pass"},
+      "wasm": {"class":"pass"}
+    },
+    "move-off-left-and-back": {
+      "beam": {"class":"pass"},
+      "clr": {"class":"pass"},
+      "jit": {"class":"interpreted-fallback","issues":["#22950"],"matches":true},
+      "jvm": {"class":"pass"},
+      "llvm": {"class":"pass"},
+      "native": {"class":"pass"},
+      "vm": {"class":"pass"},
+      "wasm": {"class":"pass"}
+    },
+    "move-off-right-and-back": {
+      "beam": {"class":"pass"},
+      "clr": {"class":"pass"},
+      "jit": {"class":"interpreted-fallback","issues":["#22950"],"matches":true},
+      "jvm": {"class":"pass"},
+      "llvm": {"class":"pass"},
+      "native": {"class":"pass"},
+      "vm": {"class":"pass"},
+      "wasm": {"class":"pass"}
+    },
+    "multiply-input": {
+      "beam": {"class":"pass"},
+      "clr": {"class":"pass"},
+      "jit": {"class":"interpreted-fallback","issues":["#22950"],"matches":true},
+      "jvm": {"class":"pass"},
+      "llvm": {"class":"pass"},
+      "native": {"class":"pass"},
+      "vm": {"class":"pass"},
+      "wasm": {"class":"pass"}
+    },
+    "nested-arithmetic": {
+      "beam": {"class":"pass"},
+      "clr": {"class":"pass"},
+      "jit": {"class":"interpreted-fallback","issues":["#22950"],"matches":true},
+      "jvm": {"class":"pass"},
+      "llvm": {"class":"pass"},
+      "native": {"class":"pass"},
+      "vm": {"class":"pass"},
+      "wasm": {"class":"pass"}
+    },
+    "nesting-at-limit": {
+      "beam": {"class":"pass"},
+      "clr": {"class":"pass"},
+      "jit": {"class":"interpreted-fallback","issues":["#22950"],"matches":true},
+      "jvm": {"class":"pass"},
+      "llvm": {"class":"pass"},
+      "native": {"class":"pass"},
+      "vm": {"class":"pass"},
+      "wasm": {"class":"pass"}
+    },
+    "nesting-past-limit": {
+      "frontend": {"class":"pass"}
+    },
+    "no-output": {
+      "beam": {"class":"pass"},
+      "clr": {"class":"pass"},
+      "jit": {"class":"interpreted-fallback","issues":["#22950"],"matches":true},
+      "jvm": {"class":"pass"},
+      "llvm": {"class":"pass"},
+      "native": {"class":"pass"},
+      "vm": {"class":"pass"},
+      "wasm": {"class":"pass"}
+    },
+    "output-crlf-and-trailing-space": {
+      "beam": {"class":"pass"},
+      "clr": {"class":"pass"},
+      "jit": {"class":"interpreted-fallback","issues":["#22950"],"matches":true},
+      "jvm": {"class":"pass"},
+      "llvm": {"class":"pass"},
+      "native": {"class":"pass"},
+      "vm": {"class":"pass"},
+      "wasm": {"class":"pass"}
+    },
+    "output-high-bytes": {
+      "beam": {"class":"pass"},
+      "clr": {"class":"pass"},
+      "jit": {"class":"interpreted-fallback","issues":["#22950"],"matches":true},
+      "jvm": {"class":"pass"},
+      "llvm": {"class":"pass"},
+      "native": {"class":"pass"},
+      "vm": {"class":"pass"},
+      "wasm": {"class":"pass"}
+    },
+    "output-newlines-only": {
+      "beam": {"class":"pass"},
+      "clr": {"class":"pass"},
+      "jit": {"class":"interpreted-fallback","issues":["#22950"],"matches":true},
+      "jvm": {"class":"pass"},
+      "llvm": {"class":"pass"},
+      "native": {"class":"pass"},
+      "vm": {"class":"pass"},
+      "wasm": {"class":"pass"}
+    },
+    "output-utf8-bytes": {
+      "beam": {"class":"pass"},
+      "clr": {"class":"pass"},
+      "jit": {"class":"interpreted-fallback","issues":["#22950"],"matches":true},
+      "jvm": {"class":"pass"},
+      "llvm": {"class":"pass"},
+      "native": {"class":"pass"},
+      "vm": {"class":"pass"},
+      "wasm": {"class":"pass"}
+    },
+    "reverse-input": {
+      "beam": {"class":"pass"},
+      "clr": {"class":"pass"},
+      "jit": {"class":"interpreted-fallback","issues":["#22950"],"matches":true},
+      "jvm": {"class":"pass"},
+      "llvm": {"class":"pass"},
+      "native": {"class":"pass"},
+      "vm": {"class":"pass"},
+      "wasm": {"class":"pass"}
+    },
+    "triangle": {
+      "beam": {"class":"pass"},
+      "clr": {"class":"pass"},
+      "jit": {"class":"interpreted-fallback","issues":["#22950"],"matches":true},
+      "jvm": {"class":"pass"},
+      "llvm": {"class":"pass"},
+      "native": {"class":"pass"},
+      "vm": {"class":"pass"},
+      "wasm": {"class":"pass"}
+    },
+    "unmatched-close": {
+      "frontend": {"class":"pass"}
+    },
+    "unmatched-close-line-3": {
+      "frontend": {"class":"pass"}
+    },
+    "unmatched-close-middle": {
+      "frontend": {"class":"pass"}
+    },
+    "unmatched-open": {
+      "frontend": {"class":"pass"}
+    },
+    "unmatched-open-outer": {
+      "frontend": {"class":"pass"}
+    },
+    "wrap-down": {
+      "beam": {"class":"pass"},
+      "clr": {"class":"pass"},
+      "jit": {"class":"interpreted-fallback","issues":["#22950"],"matches":true},
+      "jvm": {"class":"pass"},
+      "llvm": {"class":"pass"},
+      "native": {"class":"pass"},
+      "vm": {"class":"pass"},
+      "wasm": {"class":"pass"}
+    },
+    "wrap-ends-loop": {
+      "beam": {"class":"pass"},
+      "clr": {"class":"pass"},
+      "jit": {"class":"interpreted-fallback","issues":["#22950"],"matches":true},
+      "jvm": {"class":"pass"},
+      "llvm": {"class":"pass"},
+      "native": {"class":"pass"},
+      "vm": {"class":"pass"},
+      "wasm": {"class":"pass"}
+    },
+    "wrap-max": {
+      "beam": {"class":"pass"},
+      "clr": {"class":"pass"},
+      "jit": {"class":"interpreted-fallback","issues":["#22950"],"matches":true},
+      "jvm": {"class":"pass"},
+      "llvm": {"class":"pass"},
+      "native": {"class":"pass"},
+      "vm": {"class":"pass"},
+      "wasm": {"class":"pass"}
+    },
+    "wrap-past": {
+      "beam": {"class":"pass"},
+      "clr": {"class":"pass"},
+      "jit": {"class":"interpreted-fallback","issues":["#22950"],"matches":true},
+      "jvm": {"class":"pass"},
+      "llvm": {"class":"pass"},
+      "native": {"class":"pass"},
+      "vm": {"class":"pass"},
+      "wasm": {"class":"pass"}
+    },
+    "wrap-up": {
+      "beam": {"class":"pass"},
+      "clr": {"class":"pass"},
+      "jit": {"class":"interpreted-fallback","issues":["#22950"],"matches":true},
+      "jvm": {"class":"pass"},
+      "llvm": {"class":"pass"},
+      "native": {"class":"pass"},
+      "vm": {"class":"pass"},
+      "wasm": {"class":"pass"}
+    }
+  }
+}
