@@ -46,6 +46,9 @@ ircd --host 127.0.0.1 --port 6668 --server-name irc.example.com \
      --oper-password s3cr3t
 ```
 
+SIGINT (Ctrl-C) or SIGTERM shuts the server down, including when the signal
+arrives while it is still starting up.
+
 Connect with any IRC client (e.g. `irssi`, `weechat`, `netcat`):
 
 ```

@@ -669,6 +669,72 @@ class TestMainEntryPoint:
 
 
 # ---------------------------------------------------------------------------
+# A signal that beats loop.run() still shuts the server down (CWE-364)
+# ---------------------------------------------------------------------------
+
+
+def _main_returns(fire: int | None) -> bool:
+    """Run ``main()`` on a real loop and loopback listener, in a thread.
+
+    The injected signal installer stands in for the operating system.  When it
+    is asked to register a handler for ``fire`` it calls that handler at once:
+    the earliest moment a real signal could arrive, before ``loop.run()``.
+    ``fire=None`` delivers nothing.  No process-wide handler is touched.
+
+    Returns whether ``main()`` came back on its own within two seconds; the
+    loop is stopped afterwards either way.  A ``main()`` that died with an
+    exception has not "come back", so a crash can never pass for a shutdown.
+    """
+    from irc_net_selectors import SelectorsEventLoop
+
+    from ircd import main
+
+    loops: list[SelectorsEventLoop] = []
+
+    def _loop_factory() -> SelectorsEventLoop:
+        loops.append(SelectorsEventLoop())
+        return loops[0]
+
+    def _install(signum: int, handler: Callable[[int, object], None]) -> None:
+        if signum == fire:
+            handler(signum, None)
+
+    completed: list[bool] = []
+
+    def _serve() -> None:
+        main(
+            ["--port", "0", "--host", "127.0.0.1"],
+            loop_factory=_loop_factory,
+            install_signal=_install,
+        )
+        completed.append(True)
+
+    server = threading.Thread(target=_serve, daemon=True)
+    server.start()
+    server.join(timeout=2.0)
+    returned = not server.is_alive()
+    if not returned:
+        loops[0].stop()
+        server.join(timeout=2.0)
+    assert completed == [True], "main() did not finish cleanly"
+    return returned
+
+
+class TestSignalBeforeRun:
+    """Issue #23281."""
+
+    def test_sigterm_during_install_makes_main_return(self) -> None:
+        assert _main_returns(signal.SIGTERM), "SIGTERM before run() was lost"
+
+    def test_sigint_during_install_makes_main_return(self) -> None:
+        assert _main_returns(signal.SIGINT), "SIGINT before run() was lost"
+
+    def test_without_a_signal_main_keeps_serving(self) -> None:
+        """Negative control: the helper can tell a running server apart."""
+        assert not _main_returns(None)
+
+
+# ---------------------------------------------------------------------------
 # Smoke: the default signal wiring, in a real child process
 # ---------------------------------------------------------------------------
 

@@ -443,7 +443,9 @@ def main(
     handler = DriverHandler(server, loop)
 
     # Graceful shutdown: SIGINT (Ctrl-C) and SIGTERM both call loop.stop(),
-    # which closes the listener and lets loop.run() return cleanly.
+    # which makes loop.run() return.  A signal may land before loop.run() has
+    # even started; the loop keeps that request pending, so run() then returns
+    # at once instead of losing it.
     def _shutdown(signum: int, frame: object) -> None:  # noqa: ARG001
         loop.stop()
 
@@ -469,6 +471,5 @@ def main(
     # from a test).
     loop.run(listener, handler)
 
-    # The listener was already closed by loop.stop() → listener.close(), but
-    # calling close() twice is safe (it is idempotent).
+    # loop.stop() only ends the loop; closing the listening socket is our job.
     listener.close()
