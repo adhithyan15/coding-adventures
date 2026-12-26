@@ -2402,6 +2402,35 @@ const PROGRAMS: &[Prog] = &[
         release: None,
         case: None,
     },
+    // Oct — a `static` of type `bool` holding a comparison's result. Oct types every
+    // `global_load`/`global_store` `i64`, so the hint does not say what the global
+    // holds: it holds vm-core's `Bool(true)`. Compiled code that trusted the hint
+    // aborted on the load (`CompiledKindMismatch`); the answer is 7 on every tier.
+    Prog {
+        lang: Language::Oct,
+        ext: "oct",
+        src: "static f: bool = false; \
+               fn check() -> u8 { let x: u8 = 1; f = x < 2; if f { return 7; } return 9; } \
+               fn main() { out(1, check()); }",
+        expect: Expect::Stdout("7"),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Oct — the same, with the loaded `bool` copied into a second static. The copy
+    // observes the value's kind, which compiled code cannot know, so the JIT
+    // refuses `check` and it runs interpreted.
+    Prog {
+        lang: Language::Oct,
+        ext: "oct",
+        src: "static f: bool = false; static g: bool = false; \
+               fn check() -> u8 { let x: u8 = 1; f = x < 2; g = f; if g { return 7; } return 9; } \
+               fn main() { out(1, check()); }",
+        expect: Expect::Stdout("7"),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
     // Oct — the `out` intrinsic prints to stdout (LANG-FULL O-OUT). The 8008 writes a
     // value to an I/O port; on the general backends all ports collapse to stdout via
     // `call_builtin "print_i64"`. This is Oct's FIRST observable output — until now an

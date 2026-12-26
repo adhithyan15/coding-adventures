@@ -236,14 +236,18 @@ A register is one word; it cannot say whether `1` is the integer one or `#t`,
 and `cmp_eq`, a global and a builtin can tell. So the compiler derives each
 register's kind from what vm-core's handler for the writing instruction would
 produce, not from the type hint: `and_bool` yields an `Int`, `const` and `mov`
-keep their source's kind, `cmp_*` yields a `Bool`.
+keep their source's kind, `cmp_*` yields a `Bool`. A `global_load`'s hint says
+nothing about what the global holds (Oct types every load `i64`), so its
+register's kind is unknown; so is an `any`-typed builtin result's. Both ops are
+typed by the frontend's `type_hint` alone, never by the profile.
 
 | case | what happens |
 |------|--------------|
 | kind known | `global_store`, builtin arguments and `ret` hand on that kind |
-| `bool`-typed `global_load` (the global may hold `Int` or `Bool`), used only by branches and arithmetic | compiled |
+| `global_load` hinted integer or `bool` (the global may hold `Int` or `Bool`), used only by branches and arithmetic | compiled |
+| `global_load` hinted `f64`, `str` or `any` | function not compiled |
 | kind unknown and observed (global, builtin, `ret`, tape, equality) | function not compiled; the interpreter runs it |
-| run time: an integer load meets a non-`Int`, a `bool`-typed load meets neither `Int` nor `Bool`, or a `bool`-typed builtin result is not a `Bool` | the run fails with `VMError::CompiledKindMismatch` |
+| run time: a load meets neither `Int` nor `Bool`, or a `bool`-typed builtin result is not a `Bool` | the run fails with `VMError::CompiledKindMismatch` |
 
 The last row can happen after the program has produced output. It takes a
 global or builtin used at a type it does not hold. One known gap: `cmp_eq` of

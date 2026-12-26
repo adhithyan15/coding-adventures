@@ -128,7 +128,8 @@ pub enum VMError {
     CompiledKindMismatch {
         /// Where the value came from, e.g. `global "g"`.
         source: String,
-        /// What the register holds: `"integer"` or `"boolean"`.
+        /// What the register holds: `"integer"`, `"boolean"`, or
+        /// `"integer or boolean"` (a `global_load`, which takes either).
         register: &'static str,
         /// The IIR type name of the value that was refused.
         value: String,

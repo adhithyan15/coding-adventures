@@ -268,9 +268,13 @@ pub(crate) mod opcode {
     ///
     /// | kind | emitted for | accepts |
     /// |------|-------------|---------|
-    /// | `ARG_INT` | an integer-typed dest | `Int` |
-    /// | `ARG_EITHER` | a `bool`-typed dest, never observed by kind | `Int` (as itself), `Bool` (0 / 1) |
+    /// | `ARG_INT` | nothing this compiler emits (see below) | `Int` |
+    /// | `ARG_EITHER` | every compiled load | `Int` (as itself), `Bool` (0 / 1) |
     ///
+    /// The type hint of a load does not say what the global holds: Oct types
+    /// every `global_load` `i64`, and a `static` of type `bool` holds the
+    /// `Bool` its comparison produced. So a compiled load takes either word
+    /// and its register is of unknown kind (`register_kinds`).
     /// Anything else fails with `VMError::CompiledKindMismatch`.
     pub const GLOBAL_LOAD: u8 = 0x82;
     /// `GLOBAL_STORE <src> <kind> <len:u16 le> <name>`.
@@ -1434,10 +1438,12 @@ fn f64_unary(op: &str) -> Option<u8> {
 /// Before #18470 every non-`f64` parameter was seeded as an integer, which
 /// read a dynamically-typed `#f` as 0 — true under TW00 — and refused nil.
 fn register_param_type(ty: &str) -> bool {
-    matches!(
-        ty,
-        "u8" | "u16" | "u32" | "u64" | "i8" | "i16" | "i32" | "i64" | "bool" | "f64"
-    ) || ty.starts_with("ref<")
+    integer_type(ty) || matches!(ty, "bool" | "f64") || ty.starts_with("ref<")
+}
+
+/// The integer types a register holds as themselves.
+fn integer_type(ty: &str) -> bool {
+    matches!(ty, "u8" | "u16" | "u32" | "u64" | "i8" | "i16" | "i32" | "i64")
 }
 
 /// [`register_param_type`] for a function's result, which may also be
@@ -1493,12 +1499,17 @@ fn kind_mismatch(source: String, kind: u8, value: &Value) -> VMError {
 /// | `const_*` | the literal's | `const` copies the operand, ignoring the hint |
 /// | `mov` | the source's | `mov` copies the value |
 /// | `call_builtin`, typed `bool` | bool | checked at run time (`CALL_BUILTIN_BOOL`) |
-/// | `global_load`, typed `bool` | unknown | a global holds whatever was stored: `Int(1)` from a `bool`-hinted `const`, `Int(0)` if never written |
+/// | `call_builtin`, typed `any` | unknown | no static type says what the builtin returns |
+/// | `global_load` | unknown | a global holds whatever was stored, whatever the load's hint says: a `Bool` from a comparison, `Int(0)` if never written |
 /// | `bool` parameter | bool | `PARAM_BOOL` |
 /// | everything else (`and_bool`, `add_bool`, …) | int | `mask_result` yields `Value::Int` even under a `bool` hint |
 ///
-/// A register whose kind is not fixed at compile time (a `bool`-typed
-/// `global_load`, or a join of a comparison and an `and`) is [`KIND_MIXED`].
+/// The `ty` of a `call_builtin` or `global_load` is the frontend's static
+/// hint, never a type the profiler observed (`specialise`): an observation
+/// describes past runs, not what the next one will hand back.
+///
+/// A register whose kind is not fixed at compile time (a `global_load`, or a
+/// join of a comparison and an `and`) is [`KIND_MIXED`].
 /// That is fine for arithmetic and branches, which treat `#t` and `1` alike;
 /// if it reaches anything that tells them apart (a global, a builtin, `ret`,
 /// the tape, equality) the whole function is refused, before it has run.
@@ -1539,7 +1550,10 @@ fn register_kinds<'a>(ir: &'a [CIRInstr], params: &'a [(String, String)]) -> Has
                     None => 0,
                 },
                 "call_builtin" if i.ty == "bool" => KIND_BOOL,
-                "global_load" if i.ty == "bool" => KIND_MIXED,
+                // No static type: the builtin may hand back a `Bool` or an
+                // `Int`, and the register cannot say which.
+                "call_builtin" if i.ty == "any" => KIND_MIXED,
+                "global_load" => KIND_MIXED,
                 _ => KIND_INT,
             };
             let kind = kinds.entry(dest).or_insert(0);
@@ -1889,17 +1903,19 @@ fn compile_to_bytecode(
             let name = instr.srcs.first()?.as_var()?;
             let len = u16::try_from(name.len()).ok()?;
             let (opc, reg, kind) = if op == "global_load" {
-                // Not `f64`: a loaded value's register is never a float
-                // register, so float globals stay on the interpreter tier.
-                if instr.ty == "f64" || !register_param_type(&instr.ty) {
+                // Only a load hinted integer or boolean. `f64` (a loaded
+                // value's register is never a float register), `str` and
+                // `any` — which is also what a type seen only by the
+                // profiler becomes — stay on the interpreter tier.
+                if instr.ty != "bool" && !integer_type(&instr.ty) {
                     return None;
                 }
                 let dest = instr.dest.as_deref()?;
                 let reg = lookup_or_alloc_var(dest, &mut reg_map, &mut next_reg)?;
-                // A `bool`-typed load takes either word; `register_kinds`
-                // marks it unknown, so nothing below can observe its kind.
-                let kind = if instr.ty == "bool" { ARG_EITHER } else { ARG_INT };
-                (opcode::GLOBAL_LOAD, reg, kind)
+                // A load takes either word, whatever its hint (see
+                // `opcode::GLOBAL_LOAD`); `register_kinds` marks it unknown,
+                // so nothing below can observe its kind.
+                (opcode::GLOBAL_LOAD, reg, ARG_EITHER)
             } else {
                 let value = instr.srcs.get(1)?;
                 let kind = arg_kind(operand_kind(value, &kinds))?;
@@ -2890,6 +2906,61 @@ mod tests {
         }
         let err = load(ARG_BOOL, Some(Value::Bool(true))).unwrap_err();
         assert!(err.to_string().contains("GLOBAL_LOAD kind 1"), "{err}");
+    }
+
+    /// An integer hint on a load says nothing about the global's kind: Oct
+    /// types every load `i64`, `static f: bool` included. So a compiled load
+    /// takes a `Bool`, and anything that would observe the loaded register's
+    /// kind refuses the function before it runs.
+    #[test]
+    fn an_integer_hinted_load_takes_a_bool_and_is_never_observed_by_kind() {
+        let j = GenericCirJit::new();
+        j.register_builtin("record", |_: &[Value]| Value::Null);
+        let load = CIRInstr::new("global_load", Some("v"), vec![var("g")], "i64");
+        let branch = vec![
+            load.clone(),
+            CIRInstr::new("const_i64", Some("yes"), vec![CIROperand::Int(7)], "i64"),
+            CIRInstr::new("const_i64", Some("no"), vec![CIROperand::Int(9)], "i64"),
+            CIRInstr::new("jmp_if_false", None::<&str>, vec![var("v"), var("else")], "void"),
+            CIRInstr::new("ret_i64", None::<&str>, vec![var("yes")], "i64"),
+            CIRInstr::new("label", None::<&str>, vec![var("else")], "void"),
+            CIRInstr::new("ret_i64", None::<&str>, vec![var("no")], "i64"),
+        ];
+        let bin = j.compile(&branch).expect("branching on a load is fine");
+        for (stored, expect) in [(Value::Bool(true), 7), (Value::Bool(false), 9), (Value::Int(1), 7)] {
+            let got = VMCore::new().run_compiled(|ctx| {
+                ctx.globals.insert("g".into(), stored.clone());
+                j.run_with_context(&bin, &[], ctx)
+            });
+            assert_eq!(got.unwrap(), Value::Int(expect), "{stored:?}");
+        }
+        let observers = [
+            CIRInstr::new("ret_i64", None::<&str>, vec![var("v")], "i64"),
+            CIRInstr::new("global_store", None::<&str>, vec![var("h"), var("v")], "i64"),
+            CIRInstr::new("call_builtin", None::<&str>, vec![var("record"), var("v")], "void"),
+            CIRInstr::new("cmp_eq_i64", Some("c"), vec![var("v"), CIROperand::Int(1)], "bool"),
+        ];
+        for observer in observers {
+            let cir = [load.clone(), observer.clone()];
+            assert!(j.compile(&cir).is_none(), "{observer:?}");
+        }
+        for ty in ["f64", "str", "any"] {
+            let cir = [CIRInstr::new("global_load", Some("v"), vec![var("g")], ty)];
+            assert!(j.compile(&cir).is_none(), "a {ty} load stays interpreted");
+        }
+    }
+
+    /// A builtin result with no static type may be a `Bool` or an `Int`, so
+    /// nothing may observe which.
+    #[test]
+    fn an_untyped_builtin_result_is_never_observed_by_kind() {
+        let j = GenericCirJit::new();
+        j.register_builtin("yes", |_: &[Value]| Value::Bool(true));
+        let call = |ty: &str| CIRInstr::new("call_builtin", Some("r"), vec![var("yes")], ty);
+        let ret = CIRInstr::new("ret_i64", None::<&str>, vec![var("r")], "i64");
+        assert!(j.compile(&[call("any"), ret.clone()]).is_none());
+        assert!(j.compile(&[call("any")]).is_some(), "unobserved, it compiles");
+        assert!(j.compile(&[call("i64"), ret]).is_some());
     }
 
     /// #18470: a `bool` parameter is seeded by `PARAM_BOOL` — a `Bool` as

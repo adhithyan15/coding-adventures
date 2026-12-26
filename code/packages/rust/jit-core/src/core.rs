@@ -893,7 +893,9 @@ mod host_byte_tests {
     }
 
     /// Compiled code reads and writes the VM's own globals. A value its
-    /// integer register cannot carry fails the run rather than reading as 0.
+    /// register cannot carry fails the run rather than reading as 0. A loaded
+    /// value is never returned by compiled code (its kind is unknown), so the
+    /// callee here writes it out instead.
     #[test]
     fn globals_are_the_vms_and_a_non_integer_one_fails_closed() {
         let global = || Operand::Str("g".into());
@@ -915,14 +917,19 @@ mod host_byte_tests {
             "get",
             vec![],
             "i64",
-            vec![load("v"), IIRInstr::new("ret", None, vec![var("v")], "i64")],
+            vec![
+                load("v"),
+                write(var("v")),
+                IIRInstr::new("const", Some("z".into()), vec![Operand::Int(0)], "i64"),
+                IIRInstr::new("ret", None, vec![var("z")], "i64"),
+            ],
         ));
         let mut vm = VMCore::new();
         let mut jit = JITCore::new(&mut vm, Box::new(GenericCirJit::new()));
         assert!(matches!(jit.compile(&mut vm, &module, "get"), Ok(true)));
         let err = jit.execute(&mut vm, &mut module, "main", &[]).unwrap_err();
         assert!(
-            matches!(&err, VMError::CompiledKindMismatch { register: "integer", value, .. } if value == "f64"),
+            matches!(&err, VMError::CompiledKindMismatch { register: "integer or boolean", value, .. } if value == "f64"),
             "{err:?}"
         );
     }
