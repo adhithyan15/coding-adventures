@@ -70,7 +70,7 @@ sub token_grammar {
             }, 'CodingAdventures::GrammarTools::TokenDefinition'),
             bless({
                 name => 'NUMBER_EXP',
-                pattern => '[0-9]+\\.?[0-9]*[eE][-+]?[0-9]+',
+                pattern => '[0-9]+(?:\\.[0-9]*)?[eE][-+]?[0-9]+',
                 is_regex => 1,
                 line_number => 28,
                 alias => 'NUMBER',

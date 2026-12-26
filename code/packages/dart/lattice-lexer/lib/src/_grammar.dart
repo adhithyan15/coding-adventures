@@ -33,13 +33,13 @@ final tokenGrammar = TokenGrammar(
         alias: null),
     TokenDefinition(
         name: "DIMENSION",
-        pattern: "-?[0-9]*\\.?[0-9]+([eE][+-]?[0-9]+)?[a-zA-Z]+",
+        pattern: "-?(?:[0-9]*\\.)?[0-9]+([eE][+-]?[0-9]+)?[a-zA-Z]+",
         isRegex: true,
         lineNumber: 102,
         alias: null),
     TokenDefinition(
         name: "PERCENTAGE",
-        pattern: "-?[0-9]*\\.?[0-9]+([eE][+-]?[0-9]+)?%",
+        pattern: "-?(?:[0-9]*\\.)?[0-9]+([eE][+-]?[0-9]+)?%",
         isRegex: true,
         lineNumber: 103,
         alias: null),

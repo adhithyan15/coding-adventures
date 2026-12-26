@@ -46,14 +46,14 @@ TOKEN_GRAMMAR = TokenGrammar(
         ),
         TokenDefinition(
             name='DIMENSION',
-            pattern='-?[0-9]*\\.?[0-9]+([eE][+-]?[0-9]+)?[a-zA-Z]+',
+            pattern='-?(?:[0-9]*\\.)?[0-9]+([eE][+-]?[0-9]+)?[a-zA-Z]+',
             is_regex=True,
             line_number=102,
             alias=None,
         ),
         TokenDefinition(
             name='PERCENTAGE',
-            pattern='-?[0-9]*\\.?[0-9]+([eE][+-]?[0-9]+)?%',
+            pattern='-?(?:[0-9]*\\.)?[0-9]+([eE][+-]?[0-9]+)?%',
             is_regex=True,
             line_number=103,
             alias=None,

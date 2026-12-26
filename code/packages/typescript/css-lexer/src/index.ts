@@ -17,8 +17,8 @@ const skipPatterns: RegExp[] = [/^\/\*[\s\S]*?\*\//, /^[ \t\r\n]+/];
 const tokenPatterns: Pattern[] = [
   { type: "STRING", regex: /^"([^"\\\n]|\\.)*"/, transform: stripQuotes },
   { type: "STRING", regex: /^'([^'\\\n]|\\.)*'/, transform: stripQuotes },
-  { type: "DIMENSION", regex: /^-?[0-9]*\.?[0-9]+([eE][+-]?[0-9]+)?[a-zA-Z]+/ },
-  { type: "PERCENTAGE", regex: /^-?[0-9]*\.?[0-9]+([eE][+-]?[0-9]+)?%/ },
+  { type: "DIMENSION", regex: /^-?(?:[0-9]*\.)?[0-9]+([eE][+-]?[0-9]+)?[a-zA-Z]+/ },
+  { type: "PERCENTAGE", regex: /^-?(?:[0-9]*\.)?[0-9]+([eE][+-]?[0-9]+)?%/ },
   { type: "NUMBER", regex: /^-?[0-9]*\.?[0-9]+([eE][+-]?[0-9]+)?/ },
   { type: "HASH", regex: /^#[a-zA-Z0-9_-]+/ },
   { type: "AT_KEYWORD", regex: /^@-?[a-zA-Z][a-zA-Z0-9-]*/ },

@@ -1443,6 +1443,63 @@ local function expand_trailing_optional(s)
     return { before .. inner, before }
 end
 
+--- Expand each top-level `(?:A)?` into "with A" and "without A".
+--
+-- Lua patterns cannot make a group optional. A number is written
+--
+--     (?:[0-9]*\.)?[0-9]+
+--
+-- so that a backtracking engine reads a run of digits once, and Lua gets the
+-- same language from two patterns, tried in the order a regex would:
+--
+--     [0-9]*\.[0-9]+      then      [0-9]+
+--
+-- Groups nested in another group, or with an alternation inside, are left
+-- for pcre_to_lua().
+--
+-- @param s string  PCRE pattern string (a single alternative).
+-- @return table    Array of PCRE pattern strings, most specific first.
+local function expand_optional_groups(s)
+    local depth, in_class, open_pos, has_alt = 0, false, nil, false
+    local i = 1
+    while i <= #s do
+        local c = s:sub(i, i)
+        if c == "\\" then
+            i = i + 1
+        elseif in_class then
+            in_class = c ~= "]"
+        elseif c == "[" then
+            in_class = true
+            if s:sub(i + 1, i + 1) == "^" then i = i + 1 end
+            if s:sub(i + 1, i + 1) == "]" then i = i + 1 end
+        elseif c == "(" then
+            if depth == 0 then
+                open_pos, has_alt = nil, false
+                if s:sub(i + 1, i + 2) == "?:" then open_pos = i end
+            end
+            depth = depth + 1
+        elseif c == "|" and depth == 1 then
+            has_alt = true
+        elseif c == ")" then
+            depth = depth - 1
+            if depth == 0 and open_pos and not has_alt
+                    and s:sub(i + 1, i + 1) == "?"
+                    and s:sub(i + 2, i + 2) ~= "?" then
+                local before = s:sub(1, open_pos - 1)
+                local inner = s:sub(open_pos + 3, i - 1)
+                local after = s:sub(i + 2)
+                local out = expand_optional_groups(before .. inner .. after)
+                for _, rest in ipairs(expand_optional_groups(before .. after)) do
+                    out[#out + 1] = rest
+                end
+                return out
+            end
+        end
+        i = i + 1
+    end
+    return {s}
+end
+
 --
 -- @param defn table Token definition with name, pattern, is_regex, alias.
 -- @return table Array of compiled patterns (each with name, pattern, alias).
@@ -1454,9 +1511,10 @@ local function compile_pattern(defn)
         -- Step 2: for each alternative, expand any trailing (A)? optional group.
         local expanded = {}
         for _, alt in ipairs(alts) do
-            local sub = expand_trailing_optional(alt)
-            for _, sa in ipairs(sub) do
-                expanded[#expanded + 1] = sa
+            for _, variant in ipairs(expand_optional_groups(alt)) do
+                for _, sa in ipairs(expand_trailing_optional(variant)) do
+                    expanded[#expanded + 1] = sa
+                end
             end
         end
         -- Step 3: convert each expanded alternative to a Lua pattern.

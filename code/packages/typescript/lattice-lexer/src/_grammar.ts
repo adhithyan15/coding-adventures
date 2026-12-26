@@ -41,13 +41,13 @@ export const TOKEN_GRAMMAR: TokenGrammar = {
     },
     {
       name: "DIMENSION",
-      pattern: "-?[0-9]*\\.?[0-9]+([eE][+-]?[0-9]+)?[a-zA-Z]+",
+      pattern: "-?(?:[0-9]*\\.)?[0-9]+([eE][+-]?[0-9]+)?[a-zA-Z]+",
       isRegex: true,
       lineNumber: 102,
     },
     {
       name: "PERCENTAGE",
-      pattern: "-?[0-9]*\\.?[0-9]+([eE][+-]?[0-9]+)?%",
+      pattern: "-?(?:[0-9]*\\.)?[0-9]+([eE][+-]?[0-9]+)?%",
       isRegex: true,
       lineNumber: 103,
     },

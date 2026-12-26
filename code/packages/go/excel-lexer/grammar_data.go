@@ -24,7 +24,7 @@ var TokenGrammarData = &gt.TokenGrammar{
 		gt.TokenDefinition{Name: `ERROR_CONSTANT`, Pattern: `#[a-z0-9\/\?!]*[a-z0-9\?!]`, IsRegex: true, LineNumber: 20, Alias: ``},
 		gt.TokenDefinition{Name: `NUMBER_DOT_EXP`, Pattern: `\.[0-9]+[eE][-+]?[0-9]+`, IsRegex: true, LineNumber: 26, Alias: `NUMBER`},
 		gt.TokenDefinition{Name: `NUMBER_DOT`, Pattern: `\.[0-9]+`, IsRegex: true, LineNumber: 27, Alias: `NUMBER`},
-		gt.TokenDefinition{Name: `NUMBER_EXP`, Pattern: `[0-9]+\.?[0-9]*[eE][-+]?[0-9]+`, IsRegex: true, LineNumber: 28, Alias: `NUMBER`},
+		gt.TokenDefinition{Name: `NUMBER_EXP`, Pattern: `[0-9]+(?:\.[0-9]*)?[eE][-+]?[0-9]+`, IsRegex: true, LineNumber: 28, Alias: `NUMBER`},
 		gt.TokenDefinition{Name: `NUMBER`, Pattern: `[0-9]+\.?[0-9]*`, IsRegex: true, LineNumber: 29, Alias: ``},
 		gt.TokenDefinition{Name: `STRUCTURED_KEYWORD`, Pattern: `\[#[a-z ]+\]`, IsRegex: true, LineNumber: 31, Alias: ``},
 		gt.TokenDefinition{Name: `STRUCTURED_COLUMN`, Pattern: `\[[^\[\]]+\]`, IsRegex: true, LineNumber: 32, Alias: ``},

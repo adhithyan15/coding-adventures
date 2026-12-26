@@ -13,8 +13,8 @@ tokenGrammarData =
         , tokenGrammarDefinitions = [
         TokenDefinition "STRING_DQ" "\"([^\"\\\\\\n]|\\\\.)*\"" True 67 (Just "STRING"),
         TokenDefinition "STRING_SQ" "'([^'\\\\\\n]|\\\\.)*'" True 68 (Just "STRING"),
-        TokenDefinition "DIMENSION" "-?[0-9]*\\.?[0-9]+([eE][+-]?[0-9]+)?[a-zA-Z]+" True 94 (Nothing),
-        TokenDefinition "PERCENTAGE" "-?[0-9]*\\.?[0-9]+([eE][+-]?[0-9]+)?%" True 95 (Nothing),
+        TokenDefinition "DIMENSION" "-?([0-9]*\\.)?[0-9]+([eE][+-]?[0-9]+)?[a-zA-Z]+" True 94 (Nothing),
+        TokenDefinition "PERCENTAGE" "-?([0-9]*\\.)?[0-9]+([eE][+-]?[0-9]+)?%" True 95 (Nothing),
         TokenDefinition "NUMBER" "-?[0-9]*\\.?[0-9]+([eE][+-]?[0-9]+)?" True 96 (Nothing),
         TokenDefinition "HASH" "#[a-zA-Z0-9_-]+" True 109 (Nothing),
         TokenDefinition "AT_KEYWORD" "@-?[a-zA-Z][a-zA-Z0-9-]*" True 123 (Nothing),

@@ -7,7 +7,7 @@ import 'package:test/test.dart';
 
 const int _maxFixtureBytes = 2097152; // 2 MB ceiling
 const String _expectedExcelTokensSha256 =
-    'ee2b33352b7f4c9cd45a51a88aaebd89e37506dd8d1e93f91ee574b1ad84e88f';
+    'a1b9f90b1073dc415147b94292a8814c14a9452a96e01156d9da3de29381b046';
 
 File _locateFixture(String relativePath) {
   var dir = Directory.current;

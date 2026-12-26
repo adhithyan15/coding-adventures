@@ -68,7 +68,7 @@ local function token_grammar()
         },
         {
           name="NUMBER_EXP",
-          pattern="[0-9]+\\.?[0-9]*[eE][-+]?[0-9]+",
+          pattern="[0-9]+(?:\\.[0-9]*)?[eE][-+]?[0-9]+",
           is_regex=true,
           line_number=28,
           alias="NUMBER",

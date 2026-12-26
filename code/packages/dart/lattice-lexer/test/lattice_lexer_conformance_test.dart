@@ -7,7 +7,7 @@ import 'package:test/test.dart';
 
 const int _maxFixtureBytes = 2097152; // 2 MB ceiling
 const String _expectedLatticeTokensSha256 =
-    'ac85aab853dd4f9bcf76d6bdd019ebc71cd75fbb3bca3bd47e3f5127ec7f8416';
+    '3499e2c6b01e416e380f3ccf3cfc218c8accccea6739243a3a671da0715f230e';
 
 File _locateFixture(String relativePath) {
   var dir = Directory.current;

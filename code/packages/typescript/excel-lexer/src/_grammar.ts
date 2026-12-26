@@ -68,7 +68,7 @@ export const TOKEN_GRAMMAR: TokenGrammar = {
     },
     {
       name: "NUMBER_EXP",
-      pattern: "[0-9]+\\.?[0-9]*[eE][-+]?[0-9]+",
+      pattern: "[0-9]+(?:\\.[0-9]*)?[eE][-+]?[0-9]+",
       isRegex: true,
       lineNumber: 28,
       alias: "NUMBER",

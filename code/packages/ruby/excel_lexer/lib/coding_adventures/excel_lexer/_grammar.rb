@@ -74,7 +74,7 @@ TOKEN_GRAMMAR = GT::TokenGrammar.new(
       ),
       GT::TokenDefinition.new(
         name: "NUMBER_EXP",
-        pattern: "[0-9]+\\.?[0-9]*[eE][-+]?[0-9]+",
+        pattern: "[0-9]+(?:\\.[0-9]*)?[eE][-+]?[0-9]+",
         is_regex: true,
         line_number: 28,
         alias_name: "NUMBER",

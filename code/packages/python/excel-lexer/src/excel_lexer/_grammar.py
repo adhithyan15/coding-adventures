@@ -74,7 +74,7 @@ TOKEN_GRAMMAR = TokenGrammar(
         ),
         TokenDefinition(
             name='NUMBER_EXP',
-            pattern='[0-9]+\\.?[0-9]*[eE][-+]?[0-9]+',
+            pattern='[0-9]+(?:\\.[0-9]*)?[eE][-+]?[0-9]+',
             is_regex=True,
             line_number=28,
             alias='NUMBER',

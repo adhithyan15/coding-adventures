@@ -2132,7 +2132,7 @@ final tokenGrammarRadar = TokenGrammar(
     TokenDefinition(
         name: "CURVE_STATEMENT",
         pattern:
-            "curve[ \\t]+[^{}\\r\\n;%]+\\{[^}]+\\}(?:[ \\t]*,[ \\t]*[^{}\\r\\n;%]+\\{[^}]+\\})*",
+            "curve[ \\t][^{}\\r\\n;%]+\\{[^}]+\\}(?:[ \\t]*,[^{}\\r\\n;%]+\\{[^}]+\\})*",
         isRegex: true,
         lineNumber: 21,
         alias: null),
@@ -2829,7 +2829,7 @@ final tokenGrammarSwimlane = TokenGrammar(
     TokenDefinition(
         name: "DOTTED_LABEL_EDGE_LINE",
         pattern:
-            "[ \\t]*[A-Za-z_][^\\r\\n]*[xo<]?-\\.[^\\r\\n]+\\.+-[xo>]?[^\\r\\n]+",
+            "[ \\t]*[A-Za-z_](?:[^\\r\\n-]|-+[^\\r\\n.-])*-+\\.[^\\r\\n]+\\.-[^\\r\\n]+",
         isRegex: true,
         lineNumber: 20,
         alias: null),
@@ -3744,7 +3744,7 @@ final tokenGrammarRequirement = TokenGrammar(
     TokenDefinition(
         name: "RELATIONSHIP",
         pattern:
-            "(?:\"[^\"]+\"|[^\\r\\n<>{},:=-]+?)[ \\t]*(?:-[ \\t]*(?:[cC][oO][nN][tT][aA][iI][nN][sS]|[cC][oO][pP][iI][eE][sS]|[dD][eE][rR][iI][vV][eE][sS]|[sS][aA][tT][iI][sS][fF][iI][eE][sS]|[vV][eE][rR][iI][fF][iI][eE][sS]|[rR][eE][fF][iI][nN][eE][sS]|[tT][rR][aA][cC][eE][sS])[ \\t]*->|<-[ \\t]*(?:[cC][oO][nN][tT][aA][iI][nN][sS]|[cC][oO][pP][iI][eE][sS]|[dD][eE][rR][iI][vV][eE][sS]|[sS][aA][tT][iI][sS][fF][iI][eE][sS]|[vV][eE][rR][iI][fF][iI][eE][sS]|[rR][eE][fF][iI][nN][eE][sS]|[tT][rR][aA][cC][eE][sS])[ \\t]*-)[ \\t]*(?:\"[^\"]+\"|[^\\r\\n<>{},:=-]+)",
+            "(?:\"[^\"]+\"[ \\t]*|[^\\r\\n<>{},:=-]+)(?:-[ \\t]*(?:[cC][oO][nN][tT][aA][iI][nN][sS]|[cC][oO][pP][iI][eE][sS]|[dD][eE][rR][iI][vV][eE][sS]|[sS][aA][tT][iI][sS][fF][iI][eE][sS]|[vV][eE][rR][iI][fF][iI][eE][sS]|[rR][eE][fF][iI][nN][eE][sS]|[tT][rR][aA][cC][eE][sS])[ \\t]*->|<-[ \\t]*(?:[cC][oO][nN][tT][aA][iI][nN][sS]|[cC][oO][pP][iI][eE][sS]|[dD][eE][rR][iI][vV][eE][sS]|[sS][aA][tT][iI][sS][fF][iI][eE][sS]|[vV][eE][rR][iI][fF][iI][eE][sS]|[rR][eE][fF][iI][nN][eE][sS]|[tT][rR][aA][cC][eE][sS])[ \\t]*-)[ \\t]*(?:\"[^\"]+\"|[^\\r\\n<>{},:=-]+)",
         isRegex: true,
         lineNumber: 27,
         alias: null),

@@ -19,7 +19,7 @@ tokenGrammarData =
         TokenDefinition "ERROR_CONSTANT" "#[a-z0-9\\/\\?!]*[a-z0-9\\?!]" True 20 (Nothing),
         TokenDefinition "NUMBER_DOT_EXP" "\\.[0-9]+[eE][-+]?[0-9]+" True 26 (Just "NUMBER"),
         TokenDefinition "NUMBER_DOT" "\\.[0-9]+" True 27 (Just "NUMBER"),
-        TokenDefinition "NUMBER_EXP" "[0-9]+\\.?[0-9]*[eE][-+]?[0-9]+" True 28 (Just "NUMBER"),
+        TokenDefinition "NUMBER_EXP" "[0-9]+(\\.[0-9]*)?[eE][-+]?[0-9]+" True 28 (Just "NUMBER"),
         TokenDefinition "NUMBER" "[0-9]+\\.?[0-9]*" True 29 (Nothing),
         TokenDefinition "STRUCTURED_KEYWORD" "\\[#[a-z ]+\\]" True 31 (Nothing),
         TokenDefinition "STRUCTURED_COLUMN" "\\[[^\\[\\]]+\\]" True 32 (Nothing),

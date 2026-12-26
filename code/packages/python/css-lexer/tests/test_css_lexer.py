@@ -14,6 +14,8 @@ The primary stress tests are:
 
 from __future__ import annotations
 
+import re
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -26,6 +28,7 @@ from coding_adventures_test_bootstrap import (
 )
 
 from css_lexer import tokenize_css
+from css_lexer._grammar import TOKEN_GRAMMAR
 
 
 def _types(source: str) -> list[str]:
@@ -596,6 +599,41 @@ class TestComplexInputs:
         assert len(tokens) == 1
 
 
+# ---------------------------------------------------------------------------
+# Linear matching
+#
+# A lexer tries each pattern at each position. A pattern that reads a long run
+# again for every place it could have stopped is quadratic, and a crafted file
+# then stalls the lexer. Ten times the input should cost about ten times as
+# long; a quadratic pattern costs about a hundred times.
+# ---------------------------------------------------------------------------
+
+
+def _best_seconds(regex: re.Pattern[str], text: str) -> float:
+    """The quickest of several timings, which is the least disturbed one."""
+    best = float("inf")
+    for _ in range(3):
+        start = time.perf_counter()
+        for _ in range(3):
+            regex.match(text)
+        best = min(best, time.perf_counter() - start)
+    return best
+
+
+def _assert_linear(name: str, unit: str) -> None:
+    (pattern,) = [d.pattern for d in TOKEN_GRAMMAR.definitions if d.name == name]
+    regex = re.compile(pattern)
+    short = _best_seconds(regex, unit * (2_000 // len(unit)))
+    long = _best_seconds(regex, unit * (20_000 // len(unit)))
+    assert long < 40 * max(short, 2e-6), f"{name}: {short:.6f}s then {long:.6f}s"
+
+
+class TestLinearMatching:
+    def test_long_digit_runs(self) -> None:
+        _assert_linear("DIMENSION", "1")
+        _assert_linear("PERCENTAGE", "1")
+
+
 def _wrap_test(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
     """Adapt a zero-argument test method to a ``Suite`` callback."""
 
@@ -624,6 +662,7 @@ def build_suite() -> Suite:
         TestErrorTokens,
         TestWhitespace,
         TestComplexInputs,
+        TestLinearMatching,
     )
     for test_cls in test_classes:
         for name in sorted(dir(test_cls)):

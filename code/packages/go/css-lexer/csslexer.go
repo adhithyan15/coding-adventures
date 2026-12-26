@@ -46,8 +46,8 @@ var skipPatterns = []*regexp.Regexp{
 var tokenPatterns = []pattern{
 	{tokenType: "STRING", regex: regexp.MustCompile(`^"([^"\\\n]|\\.)*"`), strip: true},
 	{tokenType: "STRING", regex: regexp.MustCompile(`^'([^'\\\n]|\\.)*'`), strip: true},
-	{tokenType: "DIMENSION", regex: regexp.MustCompile(`^-?[0-9]*\.?[0-9]+([eE][+-]?[0-9]+)?[a-zA-Z]+`)},
-	{tokenType: "PERCENTAGE", regex: regexp.MustCompile(`^-?[0-9]*\.?[0-9]+([eE][+-]?[0-9]+)?%`)},
+	{tokenType: "DIMENSION", regex: regexp.MustCompile(`^-?(?:[0-9]*\.)?[0-9]+([eE][+-]?[0-9]+)?[a-zA-Z]+`)},
+	{tokenType: "PERCENTAGE", regex: regexp.MustCompile(`^-?(?:[0-9]*\.)?[0-9]+([eE][+-]?[0-9]+)?%`)},
 	{tokenType: "NUMBER", regex: regexp.MustCompile(`^-?[0-9]*\.?[0-9]+([eE][+-]?[0-9]+)?`)},
 	{tokenType: "HASH", regex: regexp.MustCompile(`^#[a-zA-Z0-9_-]+`)},
 	{tokenType: "AT_KEYWORD", regex: regexp.MustCompile(`^@-?[a-zA-Z][a-zA-Z0-9-]*`)},

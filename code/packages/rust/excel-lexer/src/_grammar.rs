@@ -79,7 +79,7 @@ pub fn token_grammar() -> TokenGrammar {
             },
             TokenDefinition {
                 name: r#"NUMBER_EXP"#.to_string(),
-                pattern: r#"[0-9]+\.?[0-9]*[eE][-+]?[0-9]+"#.to_string(),
+                pattern: r#"[0-9]+(?:\.[0-9]*)?[eE][-+]?[0-9]+"#.to_string(),
                 is_regex: true,
                 line_number: 28,
                 alias: Some(r#"NUMBER"#.to_string()),

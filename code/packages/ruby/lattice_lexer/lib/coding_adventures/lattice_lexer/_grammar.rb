@@ -46,14 +46,14 @@ TOKEN_GRAMMAR = GT::TokenGrammar.new(
       ),
       GT::TokenDefinition.new(
         name: "DIMENSION",
-        pattern: "-?[0-9]*\\.?[0-9]+([eE][+-]?[0-9]+)?[a-zA-Z]+",
+        pattern: "-?(?:[0-9]*\\.)?[0-9]+([eE][+-]?[0-9]+)?[a-zA-Z]+",
         is_regex: true,
         line_number: 102,
         alias_name: nil,
       ),
       GT::TokenDefinition.new(
         name: "PERCENTAGE",
-        pattern: "-?[0-9]*\\.?[0-9]+([eE][+-]?[0-9]+)?%",
+        pattern: "-?(?:[0-9]*\\.)?[0-9]+([eE][+-]?[0-9]+)?%",
         is_regex: true,
         line_number: 103,
         alias_name: nil,

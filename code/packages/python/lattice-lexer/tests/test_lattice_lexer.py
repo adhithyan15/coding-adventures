@@ -7,11 +7,14 @@ EQUALS_EQUALS, NOT_EQUALS, GREATER_EQUALS, LESS_EQUALS.
 
 from __future__ import annotations
 
+import re
+import time
 from collections.abc import Callable
 from typing import Any
 
 from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from lattice_lexer import __version__, create_lattice_lexer, tokenize_lattice
+from lattice_lexer._grammar import TOKEN_GRAMMAR
 
 
 # ---------------------------------------------------------------------------
@@ -366,6 +369,40 @@ class TestFullSource:
             "IDENT", "COLON", "DIMENSION", "SEMICOLON",
             "RBRACE",
         ]
+
+
+# ---------------------------------------------------------------------------
+# Linear matching
+#
+# A lexer tries each pattern at each position. A pattern that reads a long run
+# again for every place it could have stopped is quadratic, and a crafted file
+# then stalls the lexer. Ten times the input should cost about ten times as
+# long; a quadratic pattern costs about a hundred times.
+# ---------------------------------------------------------------------------
+
+
+def _best_seconds(regex: re.Pattern[str], text: str) -> float:
+    """The quickest of several timings, which is the least disturbed one."""
+    best = float("inf")
+    for _ in range(3):
+        start = time.perf_counter()
+        for _ in range(3):
+            regex.match(text)
+        best = min(best, time.perf_counter() - start)
+    return best
+
+
+def _assert_linear(name: str, unit: str) -> None:
+    (pattern,) = [d.pattern for d in TOKEN_GRAMMAR.definitions if d.name == name]
+    regex = re.compile(pattern)
+    short = _best_seconds(regex, unit * (2_000 // len(unit)))
+    long = _best_seconds(regex, unit * (20_000 // len(unit)))
+    assert long < 40 * max(short, 2e-6), f"{name}: {short:.6f}s then {long:.6f}s"
+
+
+def test_long_digit_runs_match_in_linear_time() -> None:
+    _assert_linear("DIMENSION", "1")
+    _assert_linear("PERCENTAGE", "1")
 
 
 def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:

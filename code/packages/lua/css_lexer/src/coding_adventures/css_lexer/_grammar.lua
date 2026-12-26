@@ -26,14 +26,14 @@ local function token_grammar()
         },
         {
           name="DIMENSION",
-          pattern="-?[0-9]*\\.?[0-9]+([eE][+-]?[0-9]+)?[a-zA-Z]+",
+          pattern="-?(?:[0-9]*\\.)?[0-9]+([eE][+-]?[0-9]+)?[a-zA-Z]+",
           is_regex=true,
           line_number=94,
           alias="",
         },
         {
           name="PERCENTAGE",
-          pattern="-?[0-9]*\\.?[0-9]+([eE][+-]?[0-9]+)?%",
+          pattern="-?(?:[0-9]*\\.)?[0-9]+([eE][+-]?[0-9]+)?%",
           is_regex=true,
           line_number=95,
           alias="",

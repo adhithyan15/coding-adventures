@@ -31,7 +31,7 @@ pub fn token_grammar() -> TokenGrammar {
             },
             TokenDefinition {
                 name: r#"DIMENSION"#.to_string(),
-                pattern: r#"-?[0-9]*\.?[0-9]+([eE][+-]?[0-9]+)?[a-zA-Z]+"#.to_string(),
+                pattern: r#"-?(?:[0-9]*\.)?[0-9]+([eE][+-]?[0-9]+)?[a-zA-Z]+"#.to_string(),
                 is_regex: true,
                 line_number: 94,
                 alias: None,
@@ -39,7 +39,7 @@ pub fn token_grammar() -> TokenGrammar {
             },
             TokenDefinition {
                 name: r#"PERCENTAGE"#.to_string(),
-                pattern: r#"-?[0-9]*\.?[0-9]+([eE][+-]?[0-9]+)?%"#.to_string(),
+                pattern: r#"-?(?:[0-9]*\.)?[0-9]+([eE][+-]?[0-9]+)?%"#.to_string(),
                 is_regex: true,
                 line_number: 95,
                 alias: None,

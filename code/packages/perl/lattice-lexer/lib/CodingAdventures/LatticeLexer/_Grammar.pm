@@ -42,14 +42,14 @@ sub token_grammar {
             }, 'CodingAdventures::GrammarTools::TokenDefinition'),
             bless({
                 name => 'DIMENSION',
-                pattern => '-?[0-9]*\\.?[0-9]+([eE][+-]?[0-9]+)?[a-zA-Z]+',
+                pattern => '-?(?:[0-9]*\\.)?[0-9]+([eE][+-]?[0-9]+)?[a-zA-Z]+',
                 is_regex => 1,
                 line_number => 102,
                 alias => '',
             }, 'CodingAdventures::GrammarTools::TokenDefinition'),
             bless({
                 name => 'PERCENTAGE',
-                pattern => '-?[0-9]*\\.?[0-9]+([eE][+-]?[0-9]+)?%',
+                pattern => '-?(?:[0-9]*\\.)?[0-9]+([eE][+-]?[0-9]+)?%',
                 is_regex => 1,
                 line_number => 103,
                 alias => '',

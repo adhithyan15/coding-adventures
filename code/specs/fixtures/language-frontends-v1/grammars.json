@@ -182,7 +182,7 @@
       "version": "excel",
       "kind": "tokens",
       "path": "code/grammars/excel/excel.tokens",
-      "sha256": "ee2b33352b7f4c9cd45a51a88aaebd89e37506dd8d1e93f91ee574b1ad84e88f"
+      "sha256": "a1b9f90b1073dc415147b94292a8814c14a9452a96e01156d9da3de29381b046"
     },
     {
       "family": "java",
@@ -546,7 +546,7 @@
       "version": "lattice",
       "kind": "tokens",
       "path": "code/grammars/lattice/lattice.tokens",
-      "sha256": "ac85aab853dd4f9bcf76d6bdd019ebc71cd75fbb3bca3bd47e3f5127ec7f8416"
+      "sha256": "3499e2c6b01e416e380f3ccf3cfc218c8accccea6739243a3a671da0715f230e"
     },
     {
       "family": "python",

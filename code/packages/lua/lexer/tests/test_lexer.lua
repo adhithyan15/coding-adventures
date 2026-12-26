@@ -1378,6 +1378,31 @@ describe("GrammarLexer triple-quoted strings", function()
 end)
 
 -- =========================================================================
+-- Optional non-capturing groups
+-- =========================================================================
+
+describe("optional non-capturing group", function()
+    local function values(pattern, source)
+        local grammar = {
+            definitions = { { name = "NUMBER", pattern = pattern, is_regex = true } },
+            skip_definitions = { { name = "WS", pattern = "[ ]+", is_regex = true } },
+        }
+        local out = {}
+        for _, token in ipairs(GrammarLexer.new(source, grammar):tokenize()) do
+            if token.value ~= "" then out[#out + 1] = token.value end
+        end
+        return out
+    end
+
+    it("matches with and without the group", function()
+        assert.are.same({ "1.5", ".5", "42" },
+            values("(?:[0-9]*\\.)?[0-9]+", "1.5 .5 42"))
+        assert.are.same({ "1.e5", "2e5", "3.25e5" },
+            values("[0-9]+(?:\\.[0-9]*)?e[0-9]+", "1.e5 2e5 3.25e5"))
+    end)
+end)
+
+-- =========================================================================
 -- Module-level metadata
 -- =========================================================================
 
