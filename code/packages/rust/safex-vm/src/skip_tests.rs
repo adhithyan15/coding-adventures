@@ -744,6 +744,113 @@ fn what_one_position_costs_is_read_from_the_program() {
     );
 }
 
+// --- The work of building it -------------------------------------------------
+
+/// `count` ranges of one character each, none touching the next, from `from`.
+fn scattered(from: u32, count: u32) -> Vec<(char, char)> {
+    (0..count)
+        .filter_map(|i| char::from_u32(from + 3 * i))
+        .map(|c| (c, c))
+        .collect()
+}
+
+/// `(?:C?){n}...z` for each class C of `classes` in turn: every copy of every
+/// class is in the start closure, and all copies of one share its table.
+/// Optional copies are ambiguous, so this compiles as the regex front end
+/// does, leftmost-first and reporting.
+fn optional_copies(classes: &[Vec<(char, char)>], n: u32) -> CheckedPattern {
+    let mut ir = Ir::new();
+    let mut parts: Vec<NodeId> = classes
+        .iter()
+        .map(|ranges| {
+            let set = ir.set(ranges);
+            let optional = ir.repeat(set, 0, Some(1));
+            ir.repeat(optional, n, Some(n))
+        })
+        .collect();
+    parts.push(ir.literal("z"));
+    let root = ir.seq(&parts);
+    let mut pattern = ir.finish(root, Extent::Search);
+    pattern.policies.match_policy = MatchPolicy::LeftmostFirst;
+    pattern.policies.ambiguity = AmbiguityPolicy::Report;
+    CheckedPattern::compile(&pattern, Limits::default()).unwrap()
+}
+
+/// Was each distinct class of `pattern`, `ranges` in all, read exactly once?
+fn reads_each_class_once(pattern: &CheckedPattern, mode: SkipMode, ranges: u64) -> bool {
+    let built = pattern.with_skip(mode);
+    built.start_skip().expect("skips").ranges_inserted == ranges
+}
+
+#[test]
+fn a_class_is_read_once_however_often_it_is_named() {
+    for n in [1, 2, 200] {
+        let one = optional_copies(&[scattered(0x1000, 1_000)], n);
+        let skip = one.start_skip().expect("skips");
+        // Every instruction still counts: its thread and its charge.
+        assert_eq!(skip.threads, n as usize + 1);
+        // n Splits, n classes of 1 + 1,000, and the `z`.
+        assert_eq!(skip.per_position, u64::from(n) * 1_002 + 1);
+        assert!(reads_each_class_once(&one, SkipMode::Exact, 1_000), "{n}");
+        // Two classes: the work is that of both, once each.
+        let two = optional_copies(&[scattered(0x1000, 1_000), scattered(0x61, 7)], n);
+        assert!(reads_each_class_once(&two, SkipMode::Exact, 1_007), "{n}");
+    }
+}
+
+/// The negative control: reading a class for every instruction, as the first
+/// version did, is seen by the same assertion.
+#[test]
+fn reading_a_class_for_every_instruction_is_caught() {
+    let pattern = optional_copies(&[scattered(0x1000, 1_000)], 200);
+    assert!(reads_each_class_once(&pattern, SkipMode::Exact, 1_000));
+    assert!(!reads_each_class_once(
+        &pattern,
+        SkipMode::ReinsertsClasses,
+        1_000
+    ));
+    assert!(reads_each_class_once(
+        &pattern,
+        SkipMode::ReinsertsClasses,
+        200 * 1_000
+    ));
+}
+
+/// Reading each class once builds what reading it every time built: the same
+/// set, in the same order, the same charge and the same threads.
+#[test]
+fn reading_a_class_once_builds_the_same_skip() {
+    let mut repeated = 0_u64;
+    let mut same = |pattern: &CheckedPattern| {
+        let once = pattern.with_skip(SkipMode::Exact);
+        let every = pattern.with_skip(SkipMode::ReinsertsClasses);
+        let (once, every) = (once.start_skip(), every.start_skip());
+        let parts = |s: &StartSkip| (s.lead, s.per_position, s.threads);
+        assert_eq!(once.map(parts), every.map(parts));
+        repeated += u64::from(
+            once.zip(every)
+                .is_some_and(|(a, b)| a.ranges_inserted < b.ranges_inserted),
+        );
+    };
+    for (pattern, _) in (0..CASES).filter_map(case) {
+        same(&pattern);
+    }
+    // The generator above rarely names one class twice in a start closure, so
+    // make patterns that always do.
+    let mut rng = SplitMix64::new(SEED ^ 0xC1A55);
+    for _ in 0..200 {
+        let classes: Vec<Vec<(char, char)>> = (0..1 + rng.bounded(3))
+            .map(|_| {
+                // One- to three-byte characters, and classes that overlap.
+                let from = [0x30, 0x61, 0x7E, 0x7F0, 0x1000][rng.bounded(5) as usize];
+                scattered(from, 1 + rng.bounded(40) as u32)
+            })
+            .collect();
+        same(&optional_copies(&classes, 2 + rng.bounded(4) as u32));
+    }
+    assert!(repeated >= 200, "{repeated} named a class twice");
+}
+
 // --- What disables it at run time --------------------------------------------
 
 /// Both runs end in the same error, and nothing was skipped.

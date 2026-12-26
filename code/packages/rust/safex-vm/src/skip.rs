@@ -84,6 +84,10 @@ pub(crate) enum SkipMode {
     /// Broken on purpose: the byte scan is wrong.
     #[cfg(test)]
     Scanner(Fault),
+    /// Broken on purpose: reads a class's ranges again for every instruction
+    /// that names it. The result is the same; the work is not.
+    #[cfg(test)]
+    ReinsertsClasses,
 }
 
 /// What a program needs to skip.
@@ -95,6 +99,10 @@ pub(crate) struct StartSkip {
     pub per_position: u64,
     /// The threads the start closure leaves waiting.
     pub threads: usize,
+    /// The class ranges read to build `lead`, so that a test can tell how
+    /// much work that was.
+    #[cfg(test)]
+    pub ranges_inserted: u64,
 }
 
 /// The first byte of the UTF-8 form of the scalar `value`. It never goes down
@@ -135,7 +143,10 @@ impl StartSkip {
     /// [`Self::of`]; `mode` matters only for the broken variants of tests.
     ///
     /// One walk of the start closure with an explicit stack, each instruction
-    /// once: the VM runs each at most once at a position, too.
+    /// once: the VM runs each at most once at a position, too. Each class is
+    /// read once as well. Copies of a set share one class, so the compile
+    /// budgets count its ranges once however many instructions name it, and
+    /// reading them for each of those would be work no budget sees.
     pub(crate) fn build(program: &Program, mode: SkipMode) -> Option<Self> {
         #[cfg(not(test))]
         let _ = mode;
@@ -147,6 +158,10 @@ impl StartSkip {
         let mut per_position = 0_u64;
         let mut threads = 0_usize;
         let mut visited = vec![false; program.insts.len()];
+        // Bit per class: are its lead bytes in the set already?
+        let mut inserted = vec![false; program.classes.len()];
+        #[cfg(test)]
+        let mut ranges_inserted = 0_u64;
         let mut stack = vec![0_usize];
         while let Some(pc) = stack.pop() {
             let seen = visited.get_mut(pc)?;
@@ -169,9 +184,20 @@ impl StartSkip {
                     lead_set.insert(lead(u32::from(c)));
                 }
                 Inst::Class(class) => {
+                    // A thread and its charge for every instruction; the
+                    // ranges for the first one only, a set being a union.
                     threads += 1;
-                    for &(low, high) in program.classes.get(class)?.iter() {
-                        insert_range(&mut lead_set, low, high);
+                    let done = std::mem::replace(inserted.get_mut(class)?, true);
+                    #[cfg(test)]
+                    let done = done && mode != SkipMode::ReinsertsClasses;
+                    if !done {
+                        for &(low, high) in program.classes.get(class)?.iter() {
+                            insert_range(&mut lead_set, low, high);
+                            #[cfg(test)]
+                            {
+                                ranges_inserted += 1;
+                            }
+                        }
                     }
                 }
                 Inst::Switch(table) => {
@@ -210,6 +236,8 @@ impl StartSkip {
             lead: lead_set,
             per_position,
             threads,
+            #[cfg(test)]
+            ranges_inserted,
         })
     }
 }
