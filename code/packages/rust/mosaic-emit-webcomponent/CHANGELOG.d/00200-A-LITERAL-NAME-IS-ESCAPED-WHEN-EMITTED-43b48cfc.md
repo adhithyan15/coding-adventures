@@ -1,0 +1,1 @@
+- a literal name is escaped when emitted;

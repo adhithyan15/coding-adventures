@@ -503,6 +503,34 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     entryShape: "bullet",
   },
   {
+    // The compose shape: an `## Unreleased` block above one released `##`
+    // section. Sharded before adding the name-mismatch entry (#23592).
+    path: "code/packages/rust/mosaic-emit-paint/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    // Dated `##` sections inserted at the top, the compose shape. Level 3
+    // would put every dated section into `_meta.md`.
+    path: "code/packages/rust/mosaic-emit-qt/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    // Dated `##` sections inserted at the top, the compose shape.
+    path: "code/packages/rust/mosaic-emit-react/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    // The html shape: bare top-level bullets under `## [Unreleased]`, with
+    // older `###` headings riding at the end of the bullet above them.
+    path: "code/packages/rust/mosaic-emit-webcomponent/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+    entryShape: "bullet",
+  },
+  {
     // 19 `###` entries under `## Unreleased`; the last 8 commits each insert
     // a `###` entry at line 5. 10 touches.
     path: "code/packages/rust/mosaic-app-bindings/CHANGELOG.md",

@@ -1,0 +1,1 @@
+- `pub struct EmitOptions { emit_project: bool }`

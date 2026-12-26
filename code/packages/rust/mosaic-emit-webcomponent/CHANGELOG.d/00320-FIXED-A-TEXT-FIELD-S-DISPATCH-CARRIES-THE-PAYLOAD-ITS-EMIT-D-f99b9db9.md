@@ -1,0 +1,2 @@
+- **Fixed: a text field's dispatch carries the payload its emit declares.** `onCommit` dispatched `{type}` alone, so a `( value : text )` commit reached listeners without its text, and `onChange` always wrote `value` whatever the parameter was called. Both now follow the declaration, as the element's own `onX(param)` methods do: the declared field name, with the field's text read as the parameter's type (`Number(...)||0` for a number, `toLowerCase()==='true'` for a bool), and nothing for a void emit. An undeclared or multi-parameter emit keeps its old shape.
+

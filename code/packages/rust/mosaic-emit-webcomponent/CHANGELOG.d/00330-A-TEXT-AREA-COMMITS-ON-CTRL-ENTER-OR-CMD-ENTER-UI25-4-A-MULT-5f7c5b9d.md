@@ -1,0 +1,1 @@
+- **A text area commits on Ctrl+Enter or Cmd+Enter (UI25 §4).** A multiline `HostInput` or `Input`'s `onkeydown` commits on `event.key==='Enter'&&(event.ctrlKey||event.metaKey)` and calls `event.preventDefault()`; bare Enter stays its line break. Single-line fields keep bare Enter.

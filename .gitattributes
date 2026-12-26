@@ -122,3 +122,7 @@ code/packages/typescript/forme-plugin-host/CHANGELOG.d/*.md whitespace=-blank-at
 code/programs/dotnet/build-tool-csharp/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/programs/swift/build-tool/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/programs/typescript/web-app-scaffold-generator/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/mosaic-emit-paint/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/mosaic-emit-qt/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/mosaic-emit-react/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/mosaic-emit-webcomponent/CHANGELOG.d/*.md whitespace=-blank-at-eof
