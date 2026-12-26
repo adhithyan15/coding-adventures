@@ -332,6 +332,12 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     newestFirst: true,
   },
   {
+    // Sharded with the #22950 language-opcode refusal, which adds an accessor.
+    path: "code/packages/rust/vm-core/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
     // Sharded with the #22950 entry-dispatch fix, so that JIT work in flight
     // adds separate shard files instead of colliding on one "newest first"
     // insertion point.
