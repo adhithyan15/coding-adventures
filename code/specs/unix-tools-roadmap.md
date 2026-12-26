@@ -4616,7 +4616,7 @@ It applies to the TypeScript package first; the other languages do not claim it.
 | Path traversal (CWE-22) | A name the tool *derives* (a directory entry, a source's last segment, a `split` suffix) is one path component: no `/`, not `..`. Operands are never normalised as text (`link/../x` must mean what the kernel says it means). |
 | Link following (CWE-59) | No traversal follows a symbolic link. A file is never written *through* a symbolic link. |
 | TOCTOU (CWE-367) | A directory is opened once and held; entries are reached relative to the held handle. The object is opened (or pinned) first, then inspected, then changed through the same handle. A destination is truncated only after the opened file is known not to be the source. |
-| Argument injection (CWE-88) | No tool here starts a program. The first `--` ends option parsing wherever it appears, including after `chmod`'s mode or `chown`'s owner: it is never taken for a file name. In `chmod` and `chown`, whose options must come first, a file operand that begins with `-` (including `-` alone) before the first `--` is an error (exit 1): it may be an option typed late, or a file planted to pass for one. Write `./-name`, or put `--` before it. `cp`, `mv` and `split` read options anywhere, as GNU does, so there a late option is an option; a name from a glob is protected by `--` or `./`. A mode, owner or count is matched whole against its grammar; partial numbers (`12abc`) are errors. |
+| Argument injection (CWE-88) | No tool here starts a program. The first `--` ends option parsing wherever it appears, including after `chmod`'s mode or `chown`'s owner: it is never taken for a file name. In `chmod` and `chown`, whose options must come first, a file operand that begins with `-` (including `-` alone) before the first `--` is an error (exit 1): it may be an option typed late, or a file planted to pass for one. The message says to put options first, and to write `./-name` only if a file is really named that. The one word that may start with `-` is `chmod`'s mode (below). `cp`, `mv` and `split` read options anywhere, as GNU does, so there a late option is an option; a name from a glob is protected by `--` or `./`. A mode, owner or count is matched whole against its grammar; partial numbers (`12abc`) are errors. |
 | File names | A name or path that is not valid UTF-8, or contains U+FFFD, is refused: decoding would make it name some other file. Link targets are copied byte for byte. |
 | Messages | Control characters in printed names are escaped, and no message shows a `/proc` path. |
 | Permissions and ownership | New files are private until complete, then get the source's permission bits less the umask. Set-id bits are never copied unless the ownership was preserved too. |
@@ -4641,8 +4641,9 @@ A file created by this run is not overwritten by a later operand.
 the first look is kept. Modes are set through the handles used to fill the
 copy, never by looking the name up again, and a new directory keeps a set-group-ID
 bit inherited from its parent. A directory `-R` has just made is used only if,
-once held, it belongs to the effective user, grants nothing to group or others
-and is empty; its final mode is applied through that handle. `-t`, `-T`,
+once held, it belongs to the effective user and grants nothing to group or
+others (checked first), then is made 0700 and is empty (so a umask that takes
+away owner read or search does not stop the copy); its final mode is applied through that handle. `-t`, `-T`,
 `-u`, `-n`, `-d` work. Refused: `-a`, `-i`, `-l`, `-s`, `--preserve`,
 `--no-preserve`, `-R` with `-L`. Devices, FIFOs and sockets are refused.
 
@@ -4657,7 +4658,17 @@ exclusively; with `-n` a non-directory is published by hard link, which cannot
 replace. So what was copied is removed, anything added since is left, and a
 failure leaves the source intact. Refused: `-i`.
 
-**chmod.** A command-line link is followed, as GNU does; links met under `-R`
+**chmod.** A mode may start with `-`, as in GNU: the first such word among the
+leading options that parses completely as a mode (`-x`, `-rwx`, `-w,u+x`,
+`-X`, `-s`, `-t`, `-0`, `-u+x`) is the mode, and every operand after the
+options is a file. `-R`, `-c`, `-f` and `-v` are options; lower-case `-r` is a
+mode (remove read), as in GNU. A second dash mode is refused (write
+`-x,-w`); GNU would join them. As in GNU, when such a mode leaves a permission
+that it would have removed with an empty umask, that is reported and the exit
+status is 1. Modes follow GNU's grammar, including several actions in one
+clause, copying (`g=u`) and octal after an operator (`+111`).
+
+A command-line link is followed, as GNU does; links met under `-R`
 are skipped. A symbolic mode with no `ugoa` respects the umask. An octal mode
 of four digits or fewer keeps a directory's set-id bits. Refused:
 `--reference`.
