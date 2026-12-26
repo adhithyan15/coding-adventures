@@ -4616,10 +4616,12 @@ It applies to the TypeScript package first; the other languages do not claim it.
 | Path traversal (CWE-22) | A name the tool *derives* (a directory entry, a source's last segment, a `split` suffix) is one path component: no `/`, not `..`. Operands are never normalised as text (`link/../x` must mean what the kernel says it means). |
 | Link following (CWE-59) | No traversal follows a symbolic link. A file is never written *through* a symbolic link. |
 | TOCTOU (CWE-367) | A directory is opened once and held; entries are reached relative to the held handle. The object is opened (or pinned) first, then inspected, then changed through the same handle. A destination is truncated only after the opened file is known not to be the source. |
-| Argument injection (CWE-88) | No tool here starts a program. Operands after `--` are data. A mode, owner or count is matched whole against its grammar; partial numbers (`12abc`) are errors. |
+| Argument injection (CWE-88) | No tool here starts a program. The first `--` ends option parsing wherever it appears, including after `chmod`'s mode or `chown`'s owner: it is never taken for a file name. A mode, owner or count is matched whole against its grammar; partial numbers (`12abc`) are errors. |
+| File names | A name or path that is not valid UTF-8, or contains U+FFFD, is refused: decoding would make it name some other file. Link targets are copied byte for byte. |
+| Messages | Control characters in printed names are escaped, and no message shows a `/proc` path. |
 | Permissions and ownership | New files are private until complete, then get the source's permission bits less the umask. Set-id bits are never copied unless the ownership was preserved too. |
 | Ignored options | An option the tool does not implement is refused (exit 2) before anything is touched. |
-| Unsupported platform | The handle-relative operations need Linux (`/proc/self/fd`). Elsewhere the five tools refuse (exit 2) after answering `--help` and `--version`. |
+| Unsupported platform | The handle-relative operations need Linux with `/proc/self/fd`, and that is verified (`/proc/self/fd/N/.` of `/` must be `/`), not assumed. Elsewhere the five tools refuse (exit 2) after answering `--help` and `--version`. |
 
 The filesystem is an injected capability. The cores receive a small
 `SafeFs`/`Dir` contract; only one adapter module implements it with the
@@ -4634,7 +4636,11 @@ error, with or without `-f`. A directory is never copied into itself, and a
 destination that contains the source is refused. No directory tree is ever
 removed: `-R` merges. `-R` copies symbolic links as links, text unchanged.
 `-f` unlinks one non-directory destination, and only when it cannot be opened.
-A file created by this run is not overwritten by a later operand. `-t`, `-T`,
+A file created by this run is not overwritten by a later operand.
+`-n` and `-u` are decided again on the opened file, so one that appears after
+the first look is kept. Modes are set through the handles used to fill the
+copy, never by looking the name up again, and a new directory keeps a set-group-ID
+bit inherited from its parent. `-t`, `-T`,
 `-u`, `-n`, `-d` work. Refused: `-a`, `-i`, `-l`, `-s`, `--preserve`,
 `--no-preserve`, `-R` with `-L`. Devices, FIFOs and sockets are refused.
 
@@ -4643,7 +4649,10 @@ errors. `-n` does not replace a file even if it appears during the run (hard
 link then unlink; directories have only a check, and `rename` can replace
 nothing but an empty directory). Across devices the source is copied into a
 private staging directory beside the destination, renamed into place, and only
-then removed: what was copied is removed, anything added since is left, and a
+then removed. The staging directory is used only if, once opened, it belongs to
+the effective user, has mode 0700 and is empty; everything in it is created
+exclusively; with `-n` a non-directory is published by hard link, which cannot
+replace. So what was copied is removed, anything added since is left, and a
 failure leaves the source intact. Refused: `-i`.
 
 **chmod.** A command-line link is followed, as GNU does; links met under `-R`
@@ -4656,12 +4665,15 @@ follows a link (it changes the link's own owner); without `-R`, `-h` does the
 same for a link operand. Refused: `--reference`, `-R --dereference`,
 `OWNER:` (needs the user database).
 
-**split.** An output that is the input file (by device and inode, including
-standard input redirected from it) is an error, found before anything is
-written. An output that is a symbolic link or not a regular file is refused.
-Counts and the suffix length are positive integers. `--additional-suffix`
-contains no `/`. A named input must be a regular file: named FIFOs and devices
-are refused (standard input, `-`, may be a pipe).
+**split.** The input is streamed, not held in memory. An output that is the
+input file (by device and inode, including standard input redirected from it)
+is an error, found on the opened file before it is truncated; pieces already
+written stay, as with GNU. An output that is a symbolic link or not a regular
+file is refused. Existing files are opened with `O_CREAT`, so the kernel's
+`protected_regular` rule still applies. Counts and the suffix length are
+positive integers, and the suffix length is at most 32. `--additional-suffix`
+contains no `/`. A named input must be a regular file, and so must the input
+of `-n`, whose size has to be known.
 
 ### Refused, in one place
 
@@ -4675,7 +4687,7 @@ which fail that operand with status 1.
 | `mv` | `-i`; devices, FIFOs, sockets when moving across devices |
 | `chmod` | `--reference` |
 | `chown` | `--reference`, `-R --dereference`, `OWNER:` |
-| `split` | a named FIFO or device as input; a link or non-regular file as output |
+| `split` | a named FIFO or device as input; `-n` on a pipe; `-a` above 32; a link or non-regular file as output |
 
 ### Out of scope
 
