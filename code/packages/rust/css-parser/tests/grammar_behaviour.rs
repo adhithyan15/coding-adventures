@@ -170,3 +170,12 @@ fn split_compounds_report_their_own_positions() {
         .collect();
     assert_eq!(spans, [(Some(1), Some(2)), (Some(4), Some(5))]);
 }
+
+/// Issue #23119: `html-to-layout` wraps a style attribute as `* {<attr>;}`, so
+/// an attribute that ends in `;` reaches the parser as `;;`.
+#[test]
+fn a_doubled_semicolon_is_accepted() {
+    for source in ["p{color:red;;}", "* {color:red;;}", "* {color:red; ;}"] {
+        assert_eq!(declarations(source), ["color:red"], "{source:?}");
+    }
+}
