@@ -1,0 +1,17 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/print-session",
+  "source_digest": "b8e05782fd9fa2c062681970df3d956ac3c2dc14db6684006f5bb29f46dad531",
+  "manifest_digest": "15683c09ba98b9b7570174c82aeec3ef60d8178b202f2231344c9323fe63bb27",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "brother_ql",
+      "signature": "pub fn brother_ql() -> Self",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

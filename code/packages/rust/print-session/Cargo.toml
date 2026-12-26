@@ -1,0 +1,28 @@
+[package]
+name = "print-session"
+version = "0.1.0"
+edition = "2021"
+description = "One engine for every byte-stream printer: preflight, send once, say what is known"
+license = "MIT"
+
+[dependencies]
+printer-dialect = { path = "../printer-dialect" }
+printer-model = { path = "../printer-model" }
+print-media = { path = "../print-media" }
+print-raster = { path = "../print-raster" }
+command-stream = { path = "../command-stream" }
+device-link = { path = "../device-link" }
+mono-clock = { path = "../mono-clock" }
+effect-machine = { path = "../effect-machine" }
+host-ports = { path = "../host-ports" }
+
+[dev-dependencies]
+brother-ql-raster = { path = "../brother-ql-raster" }
+brother-ql-lang = { path = "../brother-ql-lang" }
+fault-plan = { path = "../fault-plan" }
+device-link = { path = "../device-link", features = ["fake"] }
+host-ports = { path = "../host-ports", features = ["fake", "conformance"] }
+mono-clock = { path = "../mono-clock", features = ["sim"] }
+printer-dialect = { path = "../printer-dialect", features = ["testing"] }
+printer-model = { path = "../printer-model", features = ["testing"] }
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }

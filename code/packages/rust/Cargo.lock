@@ -12336,6 +12336,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "print-session"
+version = "0.1.0"
+dependencies = [
+ "brother-ql-lang",
+ "brother-ql-raster",
+ "coding_adventures_test_bootstrap",
+ "command-stream",
+ "device-link",
+ "effect-machine",
+ "fault-plan",
+ "host-ports",
+ "mono-clock",
+ "print-media",
+ "print-raster",
+ "printer-dialect",
+ "printer-model",
+]
+
+[[package]]
 name = "printer-dialect"
 version = "0.1.0"
 dependencies = [
