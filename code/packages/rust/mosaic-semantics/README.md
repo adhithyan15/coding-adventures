@@ -36,18 +36,25 @@ assert!(tree.get(save).is_err()); // the old reference is stale
 
 A button with no name does not compile; neither does `authored_name!("")`.
 Run-time strings enter through `NameSlot::name` and `Text::untrusted`, which
-return typed errors and cannot claim to be authored.
+return typed errors and cannot claim to be authored. Developer strings come
+from `authored_name!`, `authored_text!` and `authored_number!`, which take
+literals.
 
 | Rule | Where |
 |---|---|
 | An undeclared action class reads as `Irreversible`; of two declarations the riskier stays | `Node::with_action` |
 | Authored text only, unless the grant adds user or remote text | `TextClasses` |
-| A sensitive value and check mark are absent from the agent view | `SemanticTree::agent_view` |
-| Removing or replacing a node makes old ids stale | `SemanticTree` |
+| A sensitive value, and `checked`, `selected`, `expanded` and `invalid`, are absent from the agent view | `SemanticTree::agent_view` |
+| Removing, replacing or renaming a node makes old ids stale; `rename` moves references along | `SemanticTree` |
 | Every roster entry carries a semantics table, or the build fails | `Primitive::semantics` |
 
-`authored` rests on the type `&'static str`. It stops run-time strings by
-accident, not a program that leaks a `String` on purpose.
+The macros stop honest code from passing a cached or downloaded string off as
+authored. They are not a boundary against code that calls the hidden functions
+behind them.
+
+Strings from a bundled translation catalog are not literals. Brick 7 needs a
+route of their own for them (for example a `Bundled` provenance); they must not
+be laundered into `authored`.
 
 ## Weakness matrix (UI96 F13)
 
@@ -55,20 +62,30 @@ Each negative control was run: the check was removed and the named test failed.
 
 | CWE | Where it could bite | Test | Negative control |
 |---|---|---|---|
-| 74, 117, 150, 451 injection and spoofing through names | a name with a newline, escape or bidi override | `faults::hostile_names_are_refused_without_being_echoed` | allow controls; allow invisible-only |
-| 770, 400 huge input | names, text | same test; `alloc_budget::refusals_cost_nothing` | remove each size cap; copy before checking |
+| 74, 117, 150, 451 injection and spoofing through names | controls, bidi overrides, isolates and marks | `faults::hostile_names_are_refused_without_being_echoed` | allow controls; allow isolates and marks |
+| 451, 20 names nobody can hear | invisible, combining-only, private use | `faults::unspeakable_names_are_refused` | count marks as visible; allow noncharacters |
+| 862, 1021 operating the nameless | containers, decorative images | `faults::a_nameless_element_cannot_be_made_actionable` | drop the check on insert, replace or `set_value` |
+| 345, 290 forged provenance | run-time text or numbers claiming `authored` | compile-fail tests on the macros and `Number` | accept any expression in a macro |
+| 770, 400 huge input | names, text, secrets | `hostile_names...`; `alloc_budget::refusals_cost_nothing`; `faults::a_secret_has_its_own_cap` | remove each size cap; copy before checking |
 | 770, 400 unbounded tree | nodes, depth, text, relations | `faults::every_limit_refuses_and_leaves_the_tree_as_it_was` | remove each limit; let dead relations count |
 | 674 recursion | deep tree | `faults::a_very_deep_tree_costs_no_stack` | recursive `preorder` overflows the stack |
-| 835 cycles | `labelled-by` | `faults::a_chain_or_cycle_of_labels_cannot_be_built` | accept an unnamed label |
-| 835 cycles | `controls`, `described-by`, `owner` | `faults::loops_of_relations_terminate_everywhere` | allow self reference (`self_references_and_nameless_labels_are_refused`) |
-| 672 stale reference | removed, replaced, reused slot | `faults::a_removed_or_replaced_node_is_refused_everywhere` | ignore the generation |
+| 835 cycles | `labelled-by`, also through `rename` | `faults::a_chain_or_cycle_of_labels_cannot_be_built`; `a_rename_that_would_break...` | accept an unnamed label; let a label take a label |
+| 835 cycles | `controls`, `described-by`, `owner` | `faults::loops_of_relations_terminate_everywhere` | allow self reference |
+| 672 stale reference | removed, replaced, renamed, reused slot | `faults::a_removed_or_replaced_node_is_refused_everywhere`; `a_rename_takes_its_references_with_it` | ignore the generation; rename without raising it |
+| 639 another window's id | two trees | `faults::an_id_from_another_tree_is_refused` | ignore the tag |
 | 190 generation overflow | slot reuse at `u32::MAX` | `tree::tests::a_generation_never_wraps` | wrap the counter |
 | 125, 129, 248 forged ids | `NodeId::from_parts` | `faults::a_forged_id_is_unknown...`; `fuzz::fuzz_tree_edits_are_total` | none of its own: indexing goes through `slice::get` |
-| 200 secret to an agent | sensitive value, check mark, replacement | `properties::a_sensitive_value_never_shows`; `faults::a_replacement_of_a_secret...` | show either in the view; drop stickiness |
+| 200 secret to an agent | value, states that follow from it, replacement | `properties::a_sensitive_value_never_shows`; `faults::a_replacement_of_a_secret...` | show any of them; drop stickiness |
+| 203, 208 secret length by probing | the shared text budget | `faults::a_secrets_length_does_not_move_the_shared_budget` | count secrets in the budget |
 | 532 text in logs | `Debug` of any type | `faults::debug_output_never_holds_text`; `a_sensitive_value_never_shows` | print the content; print the tree's text total |
 | 200, 863 too much text by default | user and remote text | `properties::every_provenance_under_every_grant` | show user text by default |
-| 269 lowering a risk class | actions | `properties::risk_never_goes_down` | treat undeclared as safe; let a later declaration win; let "undeclared" block a declaration |
+| 269 lowering a risk class | actions | `properties::risk_never_goes_down`; `a_component_can_declare_its_button` | treat undeclared as safe; let a later declaration win |
 | 20 invalid values | NaN, inverted range, zero step | `faults::impossible_numbers_are_refused` | remove the finite check |
+
+Residuals: the name rule does not know which code points are unassigned, nor
+every glyph a font may draw blank, so a name of only those is accepted. The
+mark table (`src/marks.rs`) is a copy of `unicode-normalize`'s, with no check
+that the two still agree.
 
 Not applicable: 22 and 59 (no path type and no filesystem use; the capability
 manifest is empty); 79 and 94 (nothing is emitted as markup or code); 362 and
