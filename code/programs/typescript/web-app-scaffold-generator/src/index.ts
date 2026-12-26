@@ -583,14 +583,10 @@ ${installLines}
 
       # Needs the app's committed package-lock.json.
       - name: Install app dependencies
-        run: |
-          cd code/programs/typescript/${name}
-          npm ci --ignore-scripts
+        run: (cd code/programs/typescript/${name} && npm ci --ignore-scripts)
 
       - name: Build
-        run: |
-          cd code/programs/typescript/${name}
-          npm run build
+        run: (cd code/programs/typescript/${name} && npm run build)
 
       # Fails if the Lattice compiler or an injected style reached the bundle.
       - name: Check the built output

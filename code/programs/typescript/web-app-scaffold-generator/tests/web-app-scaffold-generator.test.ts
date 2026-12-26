@@ -275,7 +275,7 @@ describe("generated app styles", () => {
     expect(workflow).not.toContain("npm install");
     const positions = [
       "(cd code/packages/typescript/vite-plugin-lattice && npm ci --ignore-scripts)",
-      "cd code/programs/typescript/a\n          npm ci --ignore-scripts\n",
+      "(cd code/programs/typescript/a && npm ci --ignore-scripts)",
       "npm run build",
       "cd code/programs/typescript/a\n          node ../../../packages/typescript/vite-plugin-lattice/check-dist-cli.mjs dist\n",
       "uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",

@@ -108,6 +108,9 @@ jobs:
         with:
           toolchain: "1.100.0"
 
+      - name: Validate complete neural fixture catalog
+        run: python3 code/scripts/validate_reference_fixture_catalog.py
+
       - name: Validate cross-language neural fixture consumers
         run: python3 code/scripts/validate_cross_language_fixture_consumers.py
 
@@ -133,43 +136,36 @@ jobs:
         with:
           node-version: "20.20.2"
 
-      - name: Validate complete neural fixture catalog
-        run: python3 code/scripts/validate_reference_fixture_catalog.py
-
+      # vite-plugin-lattice is the build-time Lattice compiler.
       - name: Install local source dependencies
         run: |
-          cd code/packages/typescript/directed-graph && npm ci --omit=dev --ignore-scripts
-          cd ../state-machine && npm ci --omit=dev --ignore-scripts
-          cd ../cli-builder && npm ci --omit=dev --ignore-scripts
-          cd ../grammar-tools && npm ci --omit=dev --ignore-scripts
-          cd ../lexer && npm ci --omit=dev --ignore-scripts
-          cd ../parser && npm ci --omit=dev --ignore-scripts
-          cd ../lattice-lexer && npm ci --omit=dev --ignore-scripts
-          cd ../lattice-parser && npm ci --omit=dev --ignore-scripts
-          cd ../lattice-ast-to-css && npm ci --omit=dev --ignore-scripts
-          cd ../lattice-transpiler && npm ci --omit=dev --ignore-scripts
-          # Build-time Lattice compiler; it keeps its dev dependency on vite.
-          cd ../vite-plugin-lattice && npm ci --ignore-scripts
-          cd ../matrix-rust-napi && npm ci --omit=dev --ignore-scripts
-          cd ../matrix && npm ci --omit=dev --ignore-scripts
-          cd ../multi-directed-graph && npm ci --omit=dev --ignore-scripts
-          cd ../neural-network && npm ci --omit=dev --ignore-scripts
-          cd ../neural-graph-vm && npm ci --omit=dev --ignore-scripts
-          cd ../pixel-container && npm ci --omit=dev --ignore-scripts
-          cd ../paint-instructions && npm ci --omit=dev --ignore-scripts
-          cd ../paint-vm && npm ci --omit=dev --ignore-scripts
-          cd ../paint-vm-svg && npm ci --omit=dev --ignore-scripts
-          cd ../two-layer-network && npm ci --omit=dev --ignore-scripts
+          (cd code/packages/typescript/directed-graph && npm ci --ignore-scripts)
+          (cd code/packages/typescript/state-machine && npm ci --ignore-scripts)
+          (cd code/packages/typescript/cli-builder && npm ci --ignore-scripts)
+          (cd code/packages/typescript/grammar-tools && npm ci --ignore-scripts)
+          (cd code/packages/typescript/lexer && npm ci --ignore-scripts)
+          (cd code/packages/typescript/parser && npm ci --ignore-scripts)
+          (cd code/packages/typescript/lattice-lexer && npm ci --ignore-scripts)
+          (cd code/packages/typescript/lattice-parser && npm ci --ignore-scripts)
+          (cd code/packages/typescript/lattice-ast-to-css && npm ci --ignore-scripts)
+          (cd code/packages/typescript/lattice-transpiler && npm ci --ignore-scripts)
+          (cd code/packages/typescript/vite-plugin-lattice && npm ci --ignore-scripts)
+          (cd code/packages/typescript/matrix-rust-napi && npm ci --ignore-scripts)
+          (cd code/packages/typescript/matrix && npm ci --ignore-scripts)
+          (cd code/packages/typescript/multi-directed-graph && npm ci --ignore-scripts)
+          (cd code/packages/typescript/neural-network && npm ci --ignore-scripts)
+          (cd code/packages/typescript/neural-graph-vm && npm ci --ignore-scripts)
+          (cd code/packages/typescript/pixel-container && npm ci --ignore-scripts)
+          (cd code/packages/typescript/paint-instructions && npm ci --ignore-scripts)
+          (cd code/packages/typescript/paint-vm && npm ci --ignore-scripts)
+          (cd code/packages/typescript/paint-vm-svg && npm ci --ignore-scripts)
+          (cd code/packages/typescript/two-layer-network && npm ci --ignore-scripts)
 
       - name: Install app dependencies
-        run: |
-          cd code/programs/typescript/ml-learning-visualizer
-          npm ci --ignore-scripts
+        run: (cd code/programs/typescript/ml-learning-visualizer && npm ci --ignore-scripts)
 
       - name: Build
-        run: |
-          cd code/programs/typescript/ml-learning-visualizer
-          npm run build
+        run: (cd code/programs/typescript/ml-learning-visualizer && npm run build)
 
       # Fails if the Lattice compiler or an injected style reached the bundle.
       - name: Check the built output

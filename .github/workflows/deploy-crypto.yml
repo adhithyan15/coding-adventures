@@ -87,29 +87,25 @@ jobs:
 
       - name: Install dependencies (packages, leaf → root)
         run: |
-          cd code/packages/typescript/directed-graph && npm ci --ignore-scripts
-          cd ../state-machine && npm ci --ignore-scripts
-          cd ../cli-builder && npm ci --ignore-scripts
-          cd ../grammar-tools && npm ci --ignore-scripts
-          cd ../lexer && npm ci --ignore-scripts
-          cd ../parser && npm ci --ignore-scripts
-          cd ../lattice-lexer && npm ci --ignore-scripts
-          cd ../lattice-parser && npm ci --ignore-scripts
-          cd ../lattice-ast-to-css && npm ci --ignore-scripts
-          cd ../lattice-transpiler && npm ci --ignore-scripts
-          cd ../vite-plugin-lattice && npm ci --ignore-scripts
-          cd ../atbash-cipher && npm ci --ignore-scripts
-          cd ../caesar-cipher && npm ci --ignore-scripts
+          (cd code/packages/typescript/directed-graph && npm ci --ignore-scripts)
+          (cd code/packages/typescript/state-machine && npm ci --ignore-scripts)
+          (cd code/packages/typescript/cli-builder && npm ci --ignore-scripts)
+          (cd code/packages/typescript/grammar-tools && npm ci --ignore-scripts)
+          (cd code/packages/typescript/lexer && npm ci --ignore-scripts)
+          (cd code/packages/typescript/parser && npm ci --ignore-scripts)
+          (cd code/packages/typescript/lattice-lexer && npm ci --ignore-scripts)
+          (cd code/packages/typescript/lattice-parser && npm ci --ignore-scripts)
+          (cd code/packages/typescript/lattice-ast-to-css && npm ci --ignore-scripts)
+          (cd code/packages/typescript/lattice-transpiler && npm ci --ignore-scripts)
+          (cd code/packages/typescript/vite-plugin-lattice && npm ci --ignore-scripts)
+          (cd code/packages/typescript/atbash-cipher && npm ci --ignore-scripts)
+          (cd code/packages/typescript/caesar-cipher && npm ci --ignore-scripts)
 
       - name: Install dependencies (app)
-        run: |
-          cd code/programs/typescript/cryptography-visualizer
-          npm ci --ignore-scripts
+        run: (cd code/programs/typescript/cryptography-visualizer && npm ci --ignore-scripts)
 
       - name: Build
-        run: |
-          cd code/programs/typescript/cryptography-visualizer
-          npm run build
+        run: (cd code/programs/typescript/cryptography-visualizer && npm run build)
 
       # Fails if the Lattice compiler or an injected style reached the bundle.
       - name: Check the built output
