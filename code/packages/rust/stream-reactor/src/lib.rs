@@ -349,6 +349,9 @@ pub struct StreamReactor<P, S = ()> {
     accept_retry_at: Option<Instant>,
     /// Failed `accept` calls since the last one that worked.
     accept_failures: u32,
+    /// Test-only defect: let a failed adoption end `serve`, as it once did.
+    #[cfg(test)]
+    adopt_errors_are_fatal: bool,
     state_init: StateInit<S>,
     handler: StatefulHandler<S>,
     on_close: CloseHandler<S>,
@@ -446,6 +449,8 @@ impl<P: TransportPlatform, S: Send + 'static> StreamReactor<P, S> {
             policy: ConnectionPolicy::default(),
             accept_retry_at: None,
             accept_failures: 0,
+            #[cfg(test)]
+            adopt_errors_are_fatal: false,
             state_init: Arc::new(init),
             handler: Arc::new(handler),
             on_close: Arc::new(on_close),
@@ -723,7 +728,9 @@ impl<P: TransportPlatform, S: Send + 'static> StreamReactor<P, S> {
     /// control, so the connection cap is enforced here: if the reactor is full the
     /// `fd` is dropped (closing the socket) rather than admitted.  A failed adopt
     /// drops just this one connection — `adopt_stream` already consumed/closed the
-    /// `fd` — instead of tearing down the reactor.
+    /// `fd` — instead of tearing down the reactor.  So does a failure to set the
+    /// adopted stream up (the client may have reset it meanwhile): it is closed,
+    /// as `accept_ready` closes one of its own.
     fn adopt_connection(
         &mut self,
         fd: AdoptableFd,
@@ -732,7 +739,16 @@ impl<P: TransportPlatform, S: Send + 'static> StreamReactor<P, S> {
         match self.platform.adopt_stream(fd) {
             Ok(stream) => match self.refusal(peer_addr) {
                 Some(reply) => self.refuse(stream, &reply),
-                None => self.register_connection(stream, peer_addr),
+                None => {
+                    if let Err(_error) = self.register_connection(stream, peer_addr) {
+                        #[cfg(test)]
+                        if self.adopt_errors_are_fatal {
+                            return Err(_error);
+                        }
+                        self.close_stream_raw(stream)?;
+                    }
+                    Ok(())
+                }
             },
             Err(_) => Ok(()),
         }
@@ -2313,6 +2329,7 @@ mod interrupted_call_tests {
         writes: VecDeque<Result<usize, PlatformError>>,
         written: Arc<Mutex<Vec<u8>>>,
         closed: Arc<Mutex<Vec<StreamId>>>,
+        configures: VecDeque<PlatformError>,
         /// Lets `serve` return once every scripted event has been delivered.
         stop: Option<StopHandle>,
     }
@@ -2349,7 +2366,15 @@ mod interrupted_call_tests {
         }
 
         fn configure_stream(&mut self, _: StreamId, _: StreamOptions) -> Result<(), PlatformError> {
-            Ok(())
+            self.configures.pop_front().map_or(Ok(()), Err)
+        }
+
+        #[cfg(unix)]
+        fn adopt_stream(
+            &mut self,
+            _: transport_platform::AdoptableFd,
+        ) -> Result<StreamId, PlatformError> {
+            Ok(STREAM)
         }
 
         fn set_stream_interest(
@@ -2496,6 +2521,38 @@ mod interrupted_call_tests {
         assert!(reactor.platform.accepts.is_empty());
         assert!(reactor.platform.reads.is_empty());
         assert_eq!(*reactor.platform.closed.lock().unwrap(), vec![STREAM]);
+    }
+
+    /// Any descriptor will do: the scripted platform never looks at it.
+    #[cfg(unix)]
+    fn some_descriptor() -> transport_platform::AdoptableFd {
+        std::net::TcpListener::bind("127.0.0.1:0")
+            .expect("bind")
+            .into()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_adopted_stream_that_cannot_be_set_up_is_closed_and_serving_goes_on() {
+        let dead = || {
+            let mut platform = ScriptedPlatform::default();
+            platform
+                .configures
+                .push_back(PlatformError::InvalidResource);
+            echo_reactor(platform)
+        };
+
+        let mut reactor = dead();
+        assert_eq!(reactor.adopt_connection(some_descriptor(), peer()), Ok(()));
+        assert!(reactor.connections.is_empty());
+        assert_eq!(*reactor.platform.closed.lock().unwrap(), vec![STREAM]);
+
+        let mut broken = dead();
+        broken.adopt_errors_are_fatal = true;
+        assert_eq!(
+            broken.adopt_connection(some_descriptor(), peer()),
+            Err(PlatformError::InvalidResource)
+        );
     }
 
     #[test]
