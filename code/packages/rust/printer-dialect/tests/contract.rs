@@ -1,6 +1,6 @@
 //! The contract's shape: a dialect can be wrapped and used through the trait,
 //! and the faulty wrapper injects each of its faults. Behaviour properties
-//! live with each dialect (`brother-ql-raster`).
+//! live with each dialect.
 
 use printer_dialect::testing::drain_encoder;
 use printer_dialect::{Emit, EncodeError, JobEncoder, MIN_CHUNK};

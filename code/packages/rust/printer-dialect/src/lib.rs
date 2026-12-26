@@ -1,6 +1,6 @@
 //! # printer-dialect
 //!
-//! What differs between byte-stream printer languages (Brother raster,
+//! What differs between byte-stream printer languages (raster languages,
 //! ESC/POS, ZPL, PCL): how a job is encoded and what a reply means
 //! (specs `code/specs/PRN03-printer-dialect.md` and, for the validator seam,
 //! `PRN26-printer-language-parsers.md`).
