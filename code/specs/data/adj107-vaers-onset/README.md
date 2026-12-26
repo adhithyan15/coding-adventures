@@ -1502,7 +1502,9 @@ on 2018: until that commit existed, nothing below had been run on 2018 data.
   2019 zip, which matches the manifest. The primary test population is the 2018
   test bucket without the excluded rows.
 - **Label gate (19.3 item 3): passed** (19.17). 184 clean, 13 partial and 3 wrong
-  of 200; the lower Wilson bound is 0.874.
+  of 200; the lower Wilson bound is 0.874. This holds under the lenient
+  convention only: a second Claude rating under the strict reading (156 / 41 / 3, lower
+  bound 0.718) fails it (19.19).
 - **B1 and B2: set up, not run** (19.17).
 
 ### 19.0 Why, and what is fixed
@@ -2105,7 +2107,8 @@ or test row. Committed: `results/2018/audit_round1.json` (counts and digests).
 
 * **One AI reviewer.** 4.4 asks for no second rating of this sample, so there is
   no agreement figure. The second rating of 19.8 is of the test run's wrong
-  answers and is still to come.
+  answers and is still to come. (A second Claude instance has since rated this
+  sample, and the convention is now fixed: see the dated amendment, 19.19.)
 * **The convention the pass rests on.** A symptom given at an interval from
   vaccination, with no other event that the interval evidently times (a later
   symptom, a call, a visit, a recovery), was counted as stating its onset, even
@@ -2121,7 +2124,9 @@ or test row. Committed: `results/2018/audit_round1.json` (counts and digests).
   fail.** The verdicts were not changed after the count was seen. A second rating
   by a person would test the convention; it would be reported beside the gate,
   not replace it. The auditor's six and the item categories are noted beside the
-  sheet, outside the repository.
+  sheet, outside the repository. **Amended on 26 December 2026 (19.19):** the
+  convention is lenient, and the strict reading, which fails the gate, is
+  reported beside it.
 
 **B1 and B2 (12.4).** Approved by the owner. The files are the ones `arms/llm_arm.py`
 already pins, taken from the repository revisions that ADJ105 and ADJ106 used.
@@ -2199,3 +2204,66 @@ evaluator files. This replaces "no runner for E" in 19.16.
 - The cloud VM offered has fewer cores than the 8 threads of 19.13. The setting is kept.
 - The real backend refuses to load unless `HF_HUB_OFFLINE=1` and `TRANSFORMERS_OFFLINE=1`
   are set in the shell; the evaluator's shell needs them too.
+
+### 19.19 Amendment: the label-audit convention is lenient, and the strict reading is reported beside it (26 December 2026)
+
+The owner decided this on 26 December 2026. No arm has been scored on 2018 test. The
+gate's bound (0.85), the sample, rater 1's verdicts, the evaluator and every arm are
+unchanged.
+
+**The convention (lenient).** A symptom given at an interval from vaccination counts as
+stating its onset, unless the text shows that the interval times something else (a later
+symptom, a call, a visit or a recovery). The **strict** reading requires onset wording;
+the onset verbs of 4.2 step 5, such as "experienced", "noticed" and "woke", count as such
+wording. The strict reading is reported beside the lenient one wherever the audit is
+cited.
+
+**Why lenient.**
+
+* 4.2 step 5 accepts a span that is anchored to vaccination, with no onset verb.
+* Builder rule R4 (`builder/onset.py`) keeps an anchored "after" phrase that has no other
+  cue, as in "symptom N days after vaccination".
+* The 2019 model was trained on labels built this way.
+* The 2019 audit counts (round 2: 14 of 200 not clean; round 3: 4 of 100) only make sense
+  under the lenient reading. **This is an inference**, not a recorded convention: about
+  16% of the 2019 train labels have no onset verb of the builder's list in their sentence
+  (673 of 4,235, searched within the builder's sentence bounds; 1,163, about 27%, with
+  only the eight verbs written in 4.2 step 5), which is well above either round's
+  not-clean share. A missing verb is only a proxy for a strict "partial". Those figures
+  are for the final G2 label set, while round 2 sampled the set before G2 and round 3
+  only labels that G2 had added or changed.
+
+**The two ratings.** Rater 1 is the Claude worker of 19.17. Rater 2 is a separate Claude
+instance that judged the same 200 items, under both readings, blind to rater 1's
+verdicts. The sheet shows `NUMDAYS`, so neither rating is claimed to be blind to it.
+Counts only:
+
+| Rating | Clean / partial / wrong | Wilson 95% lower bound on clean | Gate (lower >= 0.85) |
+|---|---|---:|---|
+| Rater 1 (the gate of record) | 184 / 13 / 3 | 0.874 | **pass** |
+| Rater 2, lenient | 181 / 16 / 3 | 0.856 | **pass**, by one item (it needs 180) |
+| Rater 2, strict | 156 / 41 / 3 | 0.718 | **fail** |
+
+| Agreement with rater 1 (clean / partial / wrong) | Same verdict | Cohen's kappa |
+|---|---:|---:|
+| Rater 2, lenient | 193 / 200 | 0.784 |
+| Rater 2, strict | 170 / 200 | 0.442 |
+
+Both raters marked the same 3 items wrong. Rater 2's verdicts are kept beside the sheet,
+outside the repository (sha256
+`513b7eea183f92bcb293b29d179b370655abf955ead1cf15e3bd6f487ef55527`). The evaluator's
+label gate (19.16) still reads rater 1's verdicts file and the frozen counts, and nothing
+of rater 2's.
+
+**What this does and does not show.**
+
+* The convention was written down **after** the audit counts had been seen.
+* 4.4 does not settle the question on its own: it does not say whether an interval from
+  vaccination, with no onset wording, states an onset.
+* Both raters are Claude instances. This is a sample review, not human adjudication, and
+  their agreement may reflect errors they share. The adjudication by a person in 19.8 is
+  of the test run's wrong answers, not of this sample.
+* **This audit does not support any claim, in a paper or elsewhere, that requires the
+  labels to carry explicit onset wording.** Under that requirement it fails.
+* The gate passes **only under the lenient convention**, and by 1 to 4 items: rater 2
+  has one clean item to spare and rater 1 has four.
