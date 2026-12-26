@@ -71,6 +71,13 @@ match store.open(Wait::NoWait) {
 | `provision` (feature `provisioning`) | erase, format, first write; for a tool, never firmware |
 | `fake::FakeFlash`, `conformance` (feature `fake`) | fault-injecting flash; checks a port must pass |
 
+The replay table matches an entry on the sender and the key's **check value**,
+not on the key identifier. This is stricter than going by the identifier: a new
+key that reuses one inherits no old entry, and the same key under a new one
+gets no fresh window. RAD02 6.4.11 names the identifier and the check value in
+an entry's identity, and requires a recorded check value to reuse its entries;
+comparing the check value alone does that.
+
 A slot needs room for the payload, two marks and at least 16 BUSY pairs.
 `Config::workspace_len` says how large the caller's buffer must be.
 

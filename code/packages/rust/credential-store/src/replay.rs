@@ -298,6 +298,11 @@ impl<'a, F: FlashRegion, const E: usize, const K: usize> ReplayStore<'a, F, E, K
             .any(|k| k.check == key.check)
     }
 
+    /// An entry belongs to a sender **and the key itself**: it is matched on
+    /// the check value, not on `key.id`. That is stricter than going by the
+    /// spec's "key identifier": a new key that reuses one does not inherit the
+    /// old key's entry, and the same key under another one does not get a
+    /// fresh window (RAD02 6.4.11: a recorded check value reuses its entries).
     fn find(&self, sender: Sender, key: KeyRef) -> Option<usize> {
         self.table
             .entries

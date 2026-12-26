@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/credential-store",
-  "source_digest": "4ea596e4fe3799b7a6d0f858b72be505e9ac28d0c2ffead2b33bbba53edf0ccc",
+  "source_digest": "c932744f284d422e87ec01828c5fb2c5937ed30025f0c6829bdf7ba8eecb2110",
   "manifest_digest": "4d51578708405370f961c2660cb2c7b3f78fbda24070cdb31f7bedc34828e86a",
   "declared_effects": [],
   "entry_points": [],
