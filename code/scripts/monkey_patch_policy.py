@@ -117,7 +117,11 @@ CATEGORIES = ("tracked-follow-up", "negative-control", "pattern-data", "host-bou
 # The one exempted file (CI-S16, "The runner-realm exception").  Its bytes are
 # pinned, so editing it needs an edit here, in view of the same review.
 REALM_PRELOAD_PATH = "code/packages/typescript/test-bootstrap/src/dom-preload.host.ts"
-REALM_PRELOAD_SHA256 = "e43df938336da8c80fa254a1041066d42846fb89aa281cc47030c2e6dc16b1fa"
+REALM_PRELOAD_SHA256 = "0de11a7a1ebfe80a7effcc5106504bf7d46ea8d74b15ab7d61f25a08662bb76f"
+# The preload imports this file, so it runs in the same realm with the same
+# authority, and is pinned the same way.
+REALM_HELPER_PATH = "code/packages/typescript/test-bootstrap/src/dom-realm.ts"
+REALM_HELPER_SHA256 = "c066887804a734a3015b7560e00917d2c9075586c9e75d3eb211027a7387b989"
 REALM_KEY = f"{REALM_PRELOAD_PATH}::JS2"
 REALM_STATEMENT = "Object.defineProperties(globalThis, realmDescriptors);"
 # The one string that may name the preload: the CLI building its URL.
@@ -1652,8 +1656,17 @@ def evaluate(
 # ---------------------------------------------------------------------------
 
 
-def realm_problems(data: bytes | None, allow: Allowlist) -> list[str]:
-    """Hold the preload to its pin and shape.  ``data`` is None if it is absent."""
+@dataclass(frozen=True)
+class RealmPins:
+    """The digests the two realm files must have."""
+
+    preload: str = REALM_PRELOAD_SHA256
+    helper: str = REALM_HELPER_SHA256
+
+
+def realm_problems(data: bytes | None, helper: bytes | None, allow: Allowlist,
+                   pins: RealmPins = RealmPins()) -> list[str]:
+    """Hold the preload and its helper to their pins.  ``None`` means absent."""
 
     listed = REALM_KEY in allow.entries
     problems = [] if allow.caps["runner-realm"] <= 1 else ["the runner-realm cap is 0 or 1."]
@@ -1661,11 +1674,15 @@ def realm_problems(data: bytes | None, allow: Allowlist) -> list[str]:
         if listed:
             problems.append(f"{REALM_PRELOAD_PATH}: listed but not readable, so it cannot be checked.")
         return problems
-    if hashlib.sha256(data).hexdigest() != REALM_PRELOAD_SHA256:
-        problems.append(
-            f"{REALM_PRELOAD_PATH}: its bytes differ from REALM_PRELOAD_SHA256. A change to the preload "
-            f"needs the pin changed in the same reviewed change."
-        )
+    for path, found_bytes, digest, name in (
+            (REALM_PRELOAD_PATH, data, pins.preload, "REALM_PRELOAD_SHA256"),
+            (REALM_HELPER_PATH, helper, pins.helper, "REALM_HELPER_SHA256")):
+        if found_bytes is None:
+            problems.append(f"{path}: not readable, so it cannot be checked.")
+        elif hashlib.sha256(found_bytes).hexdigest() != digest:
+            problems.append(
+                f"{path}: its bytes differ from {name}. A change to it needs the pin changed "
+                f"in the same reviewed change.")
     found = detect_js2(REALM_PRELOAD_PATH, decode(data), ScanContext())
     if [f.text for f in found] != [REALM_STATEMENT]:
         problems.append(f"{REALM_PRELOAD_PATH}: must hold exactly one global write, {REALM_STATEMENT!r}.")
@@ -1674,11 +1691,13 @@ def realm_problems(data: bytes | None, allow: Allowlist) -> list[str]:
     return problems
 
 
-def check_realm(source: Source, allow: Allowlist, base: Allowlist | None) -> Verdict:
+def check_realm(source: Source, allow: Allowlist, base: Allowlist | None,
+                pins: RealmPins = RealmPins()) -> Verdict:
     """The preload, the runner-realm ratchet and JS4: no legacy backlog."""
 
     verdict = Verdict()
     preload: bytes | None = None
+    helper: bytes | None = None
     for path in source.paths():
         if PurePosixPath(path).suffix.lower() not in JS_EXTS or is_excluded(path):
             continue
@@ -1687,9 +1706,11 @@ def check_realm(source: Source, allow: Allowlist, base: Allowlist | None) -> Ver
             continue
         if path == REALM_PRELOAD_PATH:
             preload = data
+        elif path == REALM_HELPER_PATH:
+            helper = data
         for finding in detect_js4(path, decode(data), ScanContext()):
             verdict.problems.append(f"{finding.key}: line {finding.line} would load the DOM preload: {finding.text}")
-    verdict.problems.extend(realm_problems(preload, allow))
+    verdict.problems.extend(realm_problems(preload, helper, allow, pins))
     if base is not None:
         old = [k for k, e in base.entries.items() if e["category"] == "runner-realm"]
         new = [k for k, e in allow.entries.items() if e["category"] == "runner-realm"]
@@ -1788,7 +1809,7 @@ def classify_seed(path: str, detector: str) -> tuple[str, str]:
     """Category and reason for a seeded key."""
 
     if f"{path}::{detector}" == REALM_KEY:
-        return "runner-realm", "The pinned DOM preload defines one new realm's globals once (CI-S16 R7)."
+        return "runner-realm", "The pinned DOM preload, with its pinned checks, defines one new realm's globals once (CI-S16 R7)."
     if detector == "XX0" and ("/generated/" in f"/{path}" or "_vectors" in path.rsplit("/", 1)[-1]):
         return "pattern-data", _GENERATED_DATA_REASON
     if (detector == "PL1" and path.startswith(_NEGATIVE_CONTROL_PERL_PREFIX)) or (
@@ -1960,16 +1981,21 @@ def _run(args: argparse.Namespace, root: Path) -> int:
         return 0
     verdict = evaluate(result.findings, allow, base, relative_path_for_message(allow_path, root), only)
     if _in_scope(REALM_PRELOAD_PATH, only):
-        preload = root / REALM_PRELOAD_PATH
-        data = preload.read_bytes() if args.rev is None and preload.is_file() else None
-        if args.rev is not None:
+        found: dict[str, bytes | None] = {REALM_PRELOAD_PATH: None, REALM_HELPER_PATH: None}
+        if args.rev is None:
+            for path in found:
+                if (root / path).is_file():
+                    found[path] = (root / path).read_bytes()
+        else:
             source = GitRevision(root, args.rev)
             try:
-                found = source.read(REALM_PRELOAD_PATH) if REALM_PRELOAD_PATH in source.paths() else None
-                data = found if isinstance(found, bytes) else None
+                listed = set(source.paths())
+                for path in found:
+                    data = source.read(path) if path in listed else None
+                    found[path] = data if isinstance(data, bytes) else None
             finally:
                 source.close()
-        verdict.problems.extend(realm_problems(data, allow))
+        verdict.problems.extend(realm_problems(found[REALM_PRELOAD_PATH], found[REALM_HELPER_PATH], allow))
     if not verdict.ok:
         print(render_failure(verdict), file=sys.stderr)
         return 1

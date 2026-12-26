@@ -1,40 +1,54 @@
 /**
  * # What the DOM preload checks before it furnishes a realm (BR05 §7.2)
  *
- * The DOM preload is the one file allowed to define globals, and CI
- * pins its bytes. Everything here is a plain function of its arguments, so
- * each refusal can be tested with a fake. None of them can widen what the
- * preload installs: the list of names and the shape of every descriptor stay
- * in the pinned file.
+ * The DOM preload is the one file allowed to define globals. These are its
+ * checks, each a plain function of its arguments, so that each can be tried
+ * with a fake. Each returns nothing, or throws an error with fixed text.
  *
- * Messages are fixed text, apart from names taken from the preload's own list.
+ * **This file is as trusted as the preload, and CI pins its exact bytes too**
+ * (`monkey_patch_policy.py check-realm`). The preload imports it, so it runs
+ * in the realm before any test, and nothing about the shape of these functions
+ * would stop code here from doing whatever it liked. As defence in depth they
+ * are given no realm to write to and the preload reads nothing back from
+ * them.
+ *
+ * It must have no effect when imported, beyond freezing its own functions.
  */
 
 const DOM_ENV = "@coding-adventures/dom-env";
+const ISOLATION: readonly string[] = ["--experimental-test-isolation", "--test-isolation"];
 
 /**
  * Without a process per test file, files would share one document. Node takes
- * the flag as `--x=none` or `--x none`.
+ * the flag as `--x=none` or `--x none`, and reads `_` in its name as `-`.
  */
 export function refuseSharedRealm(execArgv: readonly string[]): void {
-  const flags = ["--experimental-test-isolation", "--test-isolation"];
-  const shared = execArgv.some(
-    (arg, i) => flags.some((flag) => arg === `${flag}=none` || (arg === flag && execArgv[i + 1] === "none")),
-  );
+  const shared = execArgv.some((arg, i) => {
+    const at = arg.indexOf("=");
+    const flag = (at < 0 ? arg : arg.slice(0, at)).replaceAll("_", "-");
+    return ISOLATION.includes(flag) && (at < 0 ? execArgv[i + 1] : arg.slice(at + 1)) === "none";
+  });
   if (shared) throw new Error("--dom needs a realm for each test file: remove test isolation 'none'");
 }
 
 /** Globals are defined once; a DOM already there is someone else's. */
-export function refuseExistingDom(global: object): void {
-  if ("window" in global || "document" in global) throw new Error("--dom: a window or document is already defined");
+export function refuseExistingDom(hasWindow: boolean, hasDocument: boolean): void {
+  if (hasWindow || hasDocument) throw new Error("--dom: a window or document is already defined");
 }
 
 /**
  * The package under test must itself depend on the sibling `dom-env`, by a
- * `file:` path. `resolve` turns that path into an absolute one.
+ * `file:` path. `resolve` turns that path into an absolute one. A manifest
+ * that does not parse lacks it too, and none of its text is repeated: it may
+ * not be a manifest at all.
  */
 export function requireDomEnvDependency(manifest: string, sibling: string, resolve: (path: string) => string): void {
-  const parsed: unknown = JSON.parse(manifest);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(manifest);
+  } catch {
+    parsed = undefined;
+  }
   const specifier = [own(parsed, "dependencies"), own(parsed, "devDependencies")]
     .map((table) => own(table, DOM_ENV))
     .find((value) => value !== undefined);
@@ -50,26 +64,21 @@ function own(table: unknown, key: string): unknown {
 }
 
 /**
- * The values of `names` in `environment`, which must hold exactly those and
- * `withheld`, each as a data property: no getter is run, and nothing new
- * arrives unnoticed.
+ * `environment` must offer nothing but `names` and `withheld`, and each of
+ * `names` as a data property: nothing new arrives unnoticed, and no getter is
+ * run.
  */
-export function valuesOf(
-  environment: object,
-  names: readonly string[],
-  withheld: readonly string[],
-): readonly (readonly [string, unknown])[] {
+export function refuseOtherNames(environment: object, names: readonly string[], withheld: readonly string[]): void {
   const expected = new Set([...names, ...withheld]);
-  const extra = Reflect.ownKeys(environment).filter((key) => typeof key !== "string" || !expected.has(key));
-  if (extra.length > 0) throw new Error(`--dom: dom-env offers ${extra.length} name(s) the preload does not list`);
-  return names.map((name) => {
-    const found = Object.getOwnPropertyDescriptor(environment, name);
-    if (found === undefined || !("value" in found)) throw new Error(`--dom: dom-env has no plain value for ${name}`);
-    return [name, found.value] as const;
-  });
+  if (
+    Reflect.ownKeys(environment).some((key) => typeof key !== "string" || !expected.has(key)) ||
+    !names.every((name) => "value" in (Object.getOwnPropertyDescriptor(environment, name) ?? {}))
+  ) {
+    throw new Error("--dom: dom-env does not offer exactly the names the preload lists, as plain values");
+  }
 }
 
 Object.freeze(refuseSharedRealm);
 Object.freeze(refuseExistingDom);
 Object.freeze(requireDomEnvDependency);
-Object.freeze(valuesOf);
+Object.freeze(refuseOtherNames);

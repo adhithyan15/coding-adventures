@@ -121,6 +121,17 @@ runs, much as it chooses the program's entry point.
 and only for one statement that defines a closed list of names with
 non-writable, non-configurable descriptors.
 
+**Its helper is pinned with it.** The preload imports
+`test-bootstrap/src/dom-realm.ts`, which therefore runs in the same realm, with
+the same authority, before any test. It holds no exempted statement and needs
+no entry of its own, but `check-realm` pins its bytes exactly as it does the
+preload's.
+
+**What the pins do not cover.** Every value the preload installs comes from
+`dom-env`'s built output, which `check-realm` does not pin; neither are the
+compiler's settings or the built copies of the two pinned files. Those rest on
+ordinary review and the build.
+
 **Still forbidden:**
 
 | Who or what | Example | Stopped by |
@@ -154,6 +165,8 @@ allowlist parsing:
 1. Two constants: `REALM_PRELOAD_PATH` (the path above) and
    `REALM_PRELOAD_SHA256`, the SHA-256 of that file's bytes. Any edit to the
    preload then needs an edit to the gate, in view of the same review.
+   `REALM_HELPER_PATH` and `REALM_HELPER_SHA256` do the same for
+   `dom-realm.ts`; a missing or changed helper fails while the preload exists.
 2. A category `runner-realm` in `CATEGORIES`. An entry in it is valid only if
    its key is exactly `<REALM_PRELOAD_PATH>::JS2` with count 1; that key is
    valid only in this category; its cap is 0 or 1.
@@ -183,14 +196,14 @@ allowlist parsing:
    entry, a cap of 2, a `runner-realm` entry for another key under
    `--base-ref`, a changed key when the base has one, a `::JS4` allowlist
    key, and a JS4 import written each way.
-8. `.github/CODEOWNERS` names the preload and `monkey_patch_policy.py`
+8. `.github/CODEOWNERS` names the preload, its helper and `monkey_patch_policy.py`
    (added with this spec), so that changing the exemption or its gate asks for
    the owner's review where the branch ruleset requires code-owner review.
    `.github/workflows/ci.yml`, which could drop the `check-realm` step, is not
    code-owned; code-owner review is effective only if the branch ruleset
    requires it, and neither point has been verified.
-9. `.gitattributes` pins the preload to `eol=lf` (added with this spec), so the
-   content hash is the same on every checkout.
+9. `.gitattributes` pins the preload and its helper to `eol=lf`, so the content
+   hashes are the same on every checkout.
 
 The limits of the lexical scanner still apply to every other file.
 

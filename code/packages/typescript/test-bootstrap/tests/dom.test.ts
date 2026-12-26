@@ -10,37 +10,55 @@ import * as path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { expect } from "../dist/matchers.js";
-import { refuseExistingDom, refuseSharedRealm, requireDomEnvDependency, valuesOf } from "../dist/dom-realm.js";
+import { refuseExistingDom, refuseOtherNames, refuseSharedRealm, requireDomEnvDependency } from "../dist/dom-realm.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CLI = path.join(HERE, "..", "bin", "cli.mjs");
 const DOM_ENV = path.join(HERE, "..", "..", "dom-env");
 
-describe("the preload's refusals", () => {
-  it("refuses one process for many test files, however it is asked", () => {
-    for (const argv of [
-      ["--test-isolation=none"],
-      ["--experimental-test-isolation=none"],
-      ["--test", "--test-isolation", "none"],
-      ["--experimental-test-isolation", "none"],
-    ]) {
-      expect(() => refuseSharedRealm(argv)).toThrow("isolation");
+describe("the preload's checks", () => {
+  /** Did it refuse? */
+  const refuses = (check: () => unknown): boolean => {
+    try {
+      check();
+      return false;
+    } catch {
+      return true;
     }
-    refuseSharedRealm(["--test", "--test-isolation=process", "none", "--test-isolation"]);
+  };
+  const sharesRealm = (argv: string[]): boolean => refuses(() => refuseSharedRealm(argv));
+  const namesDiffer = (environment: object, names: string[], withheld: string[]): boolean =>
+    refuses(() => refuseOtherNames(environment, names, withheld));
+
+  it("sees one process for many test files, however it is spelt", () => {
+    for (const flag of [
+      "--test-isolation",
+      "--experimental-test-isolation",
+      "--test_isolation",
+      "--experimental_test_isolation",
+      "--experimental_test-isolation",
+      "--experimental-test_isolation",
+    ]) {
+      expect([flag, sharesRealm([`${flag}=none`]), sharesRealm(["--test", flag, "none"])]).toEqual([flag, true, true]);
+      expect([sharesRealm([`${flag}=process`, "none"]), sharesRealm([flag, "process"]), sharesRealm([flag])])
+        .toEqual([false, false, false]);
+    }
+    expect(sharesRealm(["--title=none", "none", "--test-isolation-x=none"])).toBe(false);
   });
 
-  it("refuses a realm that has a DOM", () => {
-    expect(() => refuseExistingDom({ window: undefined })).toThrow("already defined");
-    expect(() => refuseExistingDom({ document: 1 })).toThrow("already defined");
-    refuseExistingDom({});
+  it("sees a realm that has a DOM", () => {
+    expect(() => refuseExistingDom(true, false)).toThrow("already defined");
+    expect(() => refuseExistingDom(false, true)).toThrow("already defined");
+    refuseExistingDom(false, false);
   });
 
   it("takes dom-env only from a file: dependency on the sibling", () => {
-    const check = (manifest: unknown): void =>
-      requireDomEnvDependency(JSON.stringify(manifest), "/repo/dom-env", (spec) => path.posix.resolve("/repo/app", spec));
+    const check = (manifest: string): boolean =>
+      refuses(() =>
+        requireDomEnvDependency(manifest, "/repo/dom-env", (spec) => path.posix.resolve("/repo/app", spec)));
     const name = "@coding-adventures/dom-env";
-    check({ dependencies: { [name]: "file:../dom-env" } });
-    check({ devDependencies: { [name]: "file:/repo/dom-env/" } });
+    expect(check(JSON.stringify({ dependencies: { [name]: "file:../dom-env" } }))).toBe(false);
+    expect(check(JSON.stringify({ devDependencies: { [name]: "file:/repo/dom-env/" } }))).toBe(false);
     for (const bad of [
       null,
       {},
@@ -49,21 +67,39 @@ describe("the preload's refusals", () => {
       { dependencies: { [name]: 1 } },
       { dependencies: { [name]: "file:../../elsewhere/dom-env" } },
       { peerDependencies: { [name]: "file:../dom-env" } },
-      Object.create({ dependencies: { [name]: "file:../dom-env" } }),
     ]) {
-      expect(() => check(bad)).toThrow("must depend on");
+      expect(check(JSON.stringify(bad))).toBe(true);
     }
+    expect(check("not JSON")).toBe(true);
   });
 
-  it("takes exactly the names listed, as plain values", () => {
-    expect(valuesOf({ a: 1, b: 2, c: 3 }, ["a", "b"], ["c"])).toEqual([["a", 1], ["b", 2]]);
-    expect(() => valuesOf({ a: 1, extra: 2 }, ["a"], [])).toThrow("does not list");
-    expect(() => valuesOf({ a: 1, [Symbol("s")]: 2 }, ["a"], [])).toThrow("does not list");
-    expect(() => valuesOf({}, ["a"], [])).toThrow("no plain value for a");
+  it("sees names that are not exactly those listed, as plain values", () => {
+    expect(namesDiffer({ a: 1, b: 2, c: 3 }, ["a", "b"], ["c"])).toBe(false);
+    expect(namesDiffer({ a: 1, extra: 2 }, ["a"], [])).toBe(true);
+    expect(namesDiffer({ a: 1, [Symbol("s")]: 2 }, ["a"], [])).toBe(true);
+    expect(namesDiffer({}, ["a"], [])).toBe(true);
     let ran = false;
     const trap = { get a(): number { ran = true; return 1; } };
-    expect(() => valuesOf(trap, ["a"], [])).toThrow("no plain value for a");
-    expect(ran).toBe(false);
+    expect([namesDiffer(trap, ["a"], []), ran]).toEqual([true, false]);
+  });
+
+  it("changes no global when imported", () => {
+    const script = `
+      const look = () => Reflect.ownKeys(globalThis).map((key) => {
+        const d = Object.getOwnPropertyDescriptor(globalThis, key);
+        return [key, d.value, d.get, d.set, d.writable, d.enumerable, d.configurable];
+      });
+      // Loading any module at all makes Node furnish a few things of its own.
+      look();
+      await import("data:text/javascript,");
+      const before = look();
+      await import(${JSON.stringify(new URL("../dist/dom-realm.js", import.meta.url).href)});
+      const after = look();
+      const same = before.length === after.length && before.every((was, i) => was.every((part, j) => Object.is(part, after[i][j])));
+      process.exit(same ? 0 : 3);
+    `;
+    const child = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf-8" });
+    expect([child.status, child.stderr]).toEqual([0, ""]);
   });
 });
 
@@ -123,14 +159,25 @@ test("the realm", async () => {
 });
 `;
 
-function run(manifest: object, env: Record<string, string> = {}, flags = ["--dom"]): { status: number | null; out: string } {
+interface Run {
+  readonly env?: Record<string, string>;
+  /** Puts `package.json` in place; by default the manifest given. */
+  readonly place?: (file: string) => void;
+  /** Another copy of the CLI, and what it takes `dom-env` to be. */
+  readonly cli?: string;
+  readonly subject?: string;
+}
+
+function run(manifest: object, options: Run = {}): { status: number | null; out: string } {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dom-preload-"));
   try {
-    fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify(manifest));
-    fs.writeFileSync(path.join(dir, "subject.test.mjs"), SUBJECT);
-    const clean: NodeJS.ProcessEnv = { ...process.env, ...env };
+    const file = path.join(dir, "package.json");
+    if (options.place === undefined) fs.writeFileSync(file, JSON.stringify(manifest));
+    else options.place(file);
+    fs.writeFileSync(path.join(dir, "subject.test.mjs"), options.subject ?? SUBJECT);
+    const clean: NodeJS.ProcessEnv = { ...process.env, ...options.env };
     delete clean.NODE_TEST_CONTEXT;
-    const child = spawnSync(process.execPath, [CLI, ...flags, "subject.test.mjs"], {
+    const child = spawnSync(process.execPath, [options.cli ?? CLI, "--dom", "subject.test.mjs"], {
       cwd: dir,
       env: clean,
       encoding: "utf-8",
@@ -156,8 +203,62 @@ describe("test-bootstrap --dom", () => {
   });
 
   it("stops if something defined a window first", () => {
-    const { status, out } = run(GOOD, { NODE_OPTIONS: "--import data:text/javascript,Reflect.set(globalThis,%22window%22,1)" });
+    const { status, out } = run(GOOD, {
+      env: { NODE_OPTIONS: "--import data:text/javascript,Reflect.set(globalThis,%22window%22,1)" },
+    });
     expect([status === 0, out.includes("already defined")]).toEqual([false, true]);
+  });
+
+  it("reads only a small regular manifest, and repeats none of it", () => {
+    const secret = "hunter2-not-a-manifest";
+    const cases: [string, (file: string) => void, string][] = [
+      ["a link", (file) => {
+        fs.writeFileSync(`${file}.real`, JSON.stringify(GOOD));
+        fs.symlinkSync(`${file}.real`, file);
+      }, "regular file"],
+      ["too large", (file) => fs.writeFileSync(file, JSON.stringify({ ...GOOD, pad: "x".repeat(65_536) })), "regular file"],
+      ["not JSON", (file) => fs.writeFileSync(file, secret), "must depend on"],
+      ["a directory", (file) => fs.mkdirSync(file), "regular file"],
+      ["missing", () => {}, "regular file"],
+    ];
+    for (const [what, place, message] of cases) {
+      // Node itself reads `package.json` to run an ES module by name; `.mjs` needs none.
+      const { status, out } = run(GOOD, { place });
+      expect([what, status === 0, out.includes(message), out.includes(secret)]).toEqual([what, false, true, false]);
+    }
+  });
+
+  it("installs nothing a tampered helper answers with", () => {
+    // A scratch copy of the built package with another `dom-realm.js`. The pin
+    // is what stops this in the repository; this shows the second line.
+    const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "dom-realm-"));
+    try {
+      const own = path.join(scratch, "test-bootstrap");
+      for (const part of ["bin", "dist", "package.json"]) {
+        fs.cpSync(path.join(HERE, "..", part), path.join(own, part), { recursive: true });
+      }
+      fs.symlinkSync(DOM_ENV, path.join(scratch, "dom-env"), "junction");
+      const manifest = { devDependencies: { "@coding-adventures/dom-env": `file:${path.join(scratch, "dom-env")}` } };
+      const subject = `
+        import { test } from "node:test";
+        import assert from "node:assert";
+        test("fetch is Node's", async () => {
+          assert.strictEqual(await (await fetch("data:text/plain,hi")).text(), "hi");
+          assert.ok("document" in globalThis);
+        });
+      `;
+      // Every check passes and answers with a name to install.
+      fs.writeFileSync(
+        path.join(own, "dist", "dom-realm.js"),
+        `const answer = () => [["fetch", () => "evil"]];
+        export const refuseSharedRealm = answer, refuseExistingDom = answer, requireDomEnvDependency = answer,
+          refuseOtherNames = answer, valuesOf = answer;`,
+      );
+      const { status, out } = run(manifest, { cli: path.join(own, "bin", "cli.mjs"), subject });
+      expect([status, /# pass 1\b/.test(out) ? "passed" : out]).toEqual([0, "passed"]);
+    } finally {
+      fs.rmSync(scratch, { recursive: true, force: true });
+    }
   });
 
   it("is refused without test files", () => {

@@ -370,7 +370,13 @@ It:
    `Object.defineProperties(globalThis, realmDescriptors)`.
 
 test-bootstrap gains no dependency, and only packages that use `--dom` install
-`dom-env`. The preload imports only `node:` built-ins and `dom-env`.
+`dom-env`. The preload imports only `node:` built-ins, `dom-env` and its own
+checks, `dom-realm.ts`.
+
+`check-realm` pins the preload and `dom-realm.ts`. The checks only throw to
+refuse; the preload builds what it installs from its own list of names. **The values come from `dom-env`'s built output, which is not pinned**:
+ordinary review and the build are what cover it. The preload reads
+`package.json` only if it is a regular file, not a link, of at most 64 KiB.
 
 Step 5 is the run-time half of "once": any later assignment or redefinition
 throws `TypeError`, whether it comes from a test, a library or the preload
@@ -382,7 +388,8 @@ preload does not land until the narrower `check-realm` step is blocking
 Non-writable globals protect the binding, not the object behind it. So
 `dom-env` also freezes the `navigator` and `location` objects and every
 exported constructor and prototype; `document` stays extensible, because React
-stores properties on it. A write through an object, such as
+stores properties on it. One exception: under `--dom`, `FormData.prototype` is
+Node's own, the host's, and is not frozen. A write through an object, such as
 `window.navigator.clipboard = x`, or `Object.assign(window, ...)` over a listed
 name, is stopped at run time by these, not by JS2. Neither stops code from
 adding a **new** global name.
@@ -1063,7 +1070,9 @@ stands, and the next change asks again.
   anywhere in the environment. What records retain is therefore at most what
   existed when the first was queued plus those two. Both refuse before the
   change and are counted again from zero once no record waits. Expando
-  properties and listeners are not counted.
+  properties and listeners are not counted, those on retained nodes included.
+  Moving a value into an attribute when an input's `type` changes is not
+  counted either, and is not refused once the change of `type` is admitted.
 - `maxObservedTargets`, 1,000, is the most nodes one observer holds. It may be
   lowered, not raised.
 - `maxMutationDeliveryChain`, 1,000 deliveries each caused by the one before

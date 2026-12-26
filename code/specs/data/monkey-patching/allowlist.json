@@ -2896,7 +2896,7 @@
       "key": "code/packages/typescript/test-bootstrap/src/dom-preload.host.ts::JS2",
       "count": 1,
       "category": "runner-realm",
-      "reason": "The pinned DOM preload defines one new realm's globals once (CI-S16 R7).",
+      "reason": "The pinned DOM preload, with its pinned checks, defines one new realm's globals once (CI-S16 R7).",
       "reference": "unfiled"
     },
     {

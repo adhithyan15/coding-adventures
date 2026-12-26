@@ -127,7 +127,11 @@ takes it as a parameter.
 
 Observer queues are bounded, and so is what may be created while a record is
 unread, because a record can keep whole trees alive. A test that observes and
-never takes its records meets `maxNodesWhileRecordsWait`. A
+never takes its records meets `maxNodesWhileRecordsWait`. Listeners and
+expando properties, on retained nodes too, are not counted. When a caller
+supplies its own `FormData` class (as `--dom` does with Node's),
+`window.FormData.prototype` is that class's prototype: the host's, not frozen.
+A
 chain of callbacks that keep changing what they watch is cut at
 `maxMutationDeliveryChain`, dropping the records of those that fed it.
 `resetDocument` forgets observations, records and pending frames.

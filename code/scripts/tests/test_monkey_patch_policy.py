@@ -1221,6 +1221,7 @@ class RunnerRealmTests(unittest.TestCase):
 
     PRELOAD = ('const realmDescriptors = {};\n'
                'Object.defineProperties(globalThis, realmDescriptors);\n').encode()
+    HELPER = b"export const sharesRealm = () => false;\n"
 
     def allow(self, entries: list[dict[str, object]] | None = None, cap: int = 1,
               base: bool = False) -> policy.Allowlist:
@@ -1231,19 +1232,34 @@ class RunnerRealmTests(unittest.TestCase):
 
     def problems(self, preload: bytes | None, allow: policy.Allowlist | None = None,
                  base: policy.Allowlist | None = None, pin: bytes | None = None,
-                 files: dict[str, bytes] | None = None) -> str:
+                 files: dict[str, bytes] | None = None, helper: bytes | None = HELPER) -> str:
         source = FakeSource(dict(files or {}))
         if preload is not None:
             source.files[policy.REALM_PRELOAD_PATH] = preload
-        digest = hashlib.sha256(self.PRELOAD if pin is None else pin).hexdigest()
-        with unittest.mock.patch.object(policy, "REALM_PRELOAD_SHA256", digest):
-            return "\n".join(policy.check_realm(source, allow or self.allow(), base).problems)
+        if helper is not None:
+            source.files[policy.REALM_HELPER_PATH] = helper
+        pins = policy.RealmPins(
+            preload=hashlib.sha256(self.PRELOAD if pin is None else pin).hexdigest(),
+            helper=hashlib.sha256(self.HELPER).hexdigest())
+        return "\n".join(policy.check_realm(source, allow or self.allow(), base, pins).problems)
 
     def test_the_exempted_shape_passes(self) -> None:
         self.assertEqual(self.problems(self.PRELOAD), "")
 
     def test_a_changed_byte_fails(self) -> None:
         self.assertIn("bytes differ", self.problems(self.PRELOAD + b" "))
+
+    def test_a_tampered_or_missing_helper_fails(self) -> None:
+        tampered = self.HELPER + b'globalThis.fetch = evil;\n'
+        self.assertIn("dom-realm.ts: its bytes differ", self.problems(self.PRELOAD, helper=tampered))
+        self.assertIn("dom-realm.ts: not readable", self.problems(self.PRELOAD, helper=None))
+
+    def test_the_real_pins_refuse_a_scratch_copy_of_the_real_helper_with_a_byte_more(self) -> None:
+        root = Path(__file__).resolve().parents[3]
+        preload, helper = ((root / p).read_bytes() for p in (policy.REALM_PRELOAD_PATH, policy.REALM_HELPER_PATH))
+        self.assertEqual(policy.realm_problems(preload, helper, self.allow()), [])
+        found = policy.realm_problems(preload, helper + b" ", self.allow())
+        self.assertIn("REALM_HELPER_SHA256", "\n".join(found))
 
     def test_a_second_statement_fails_even_when_pinned(self) -> None:
         for extra in (b"window.x = 1;\n", b"Object.defineProperties(globalThis, realmDescriptors);\n"):

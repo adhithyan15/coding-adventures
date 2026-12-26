@@ -22,7 +22,8 @@ const ALLOWED: ReadonlyMap<string, readonly string[]> = new Map([
 // The DOM preload is the one composition point that reads the working
 // directory's manifest and loads its sibling (BR05 §7.2). Each allowance is
 // for that one file.
-const isPreload = (name: string): boolean => name.startsWith("dom-preload.") && name.endsWith(".ts");
+// Exactly that file. A pattern, not a string, which would read as loading it.
+const isPreload = (name: string): boolean => /^dom-preload\.host\.ts$/.test(name);
 const PRELOAD_MODULES: readonly string[] = ["node:fs", "node:path", "node:process", "node:url"];
 const PRELOAD_WORDS: readonly string[] = ["process", "import("];
 
@@ -138,6 +139,7 @@ describe("src/ is free of ambient host services", () => {
       ["after-string.ts", 'const u = "http://x"; const v = process.env;', "process"],
       ["after-regex.ts", "const r = /[/]*'/; console.log(r);", "console"],
       // The preload's allowances reach no further than themselves.
+      ["dom-preload.x.ts", 'import { readFileSync } from "node:fs";', "import node:fs"],
       ["dom-preload.x.ts", 'import { spawnSync } from "node:child_process";', "import node:child_process"],
       ["dom-preload.x.ts", "console.log(1);", "console"],
       ["dom-realm.ts", "const v = process.cwd();", "process"],
