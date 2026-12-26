@@ -19,7 +19,9 @@ cd ..\..\..\packages\typescript\paint-instructions && call npm ci --quiet
 cd ..\..\..\packages\typescript\paint-vm && call npm ci --quiet
 cd ..\..\..\packages\typescript\paint-vm-canvas && call npm ci --quiet
 cd ..\..\..\packages\typescript\ui-components && call npm ci --quiet
+cd ..\..\..\packages\typescript\vite-plugin-lattice && call npm ci --quiet
 cd ..\..\..\packages\typescript\test-bootstrap && call npm ci --quiet && call npm run build
 call npm ci --quiet
 call npm run build
+call node ../../../packages/typescript/vite-plugin-lattice/check-dist-cli.mjs dist
 call npm test

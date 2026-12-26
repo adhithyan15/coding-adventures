@@ -1,8 +1,9 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { latticePlugin } from "../../../packages/typescript/vite-plugin-lattice/src/plugin.ts";
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [latticePlugin(), react()],
   resolve: {
     preserveSymlinks: true,
     // Force ONE copy of React into the bundle.
