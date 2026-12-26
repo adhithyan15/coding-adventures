@@ -118,6 +118,9 @@ wasm-types = { path = "../wasm-types" }
 # zero-external-dep (no `java` needed for the scalar path).
 jvm-class-file = { path = "../jvm-class-file" }
 jvm-simulator = { path = "../jvm-simulator" }
+# The strict LLVM IR machine (LANG110): the `sim/llvm` conformance column runs
+# the text `clang` gets.  Dev-only, and it depends on nothing (SM20).
+llvm-ir-machine = { path = "../llvm-ir-machine" }
 # In-repo CLR (CIL) bytecode simulator — used to RUN the emitted CIL in tests and
 # assert the computed result (LANG77 / McCarthy W6a), mirroring jvm-simulator.
 clr-simulator = { path = "../clr-simulator" }

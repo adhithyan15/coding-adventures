@@ -9593,6 +9593,7 @@ dependencies = [
  "jit-core",
  "jvm-class-file",
  "jvm-simulator",
+ "llvm-ir-machine",
  "m68k-backend",
  "m68k-encoder",
  "macsyma-iir-compiler",

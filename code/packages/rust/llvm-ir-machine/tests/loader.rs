@@ -54,8 +54,14 @@ fn block_structure() {
     rejects(&body("  br label %a\na:\nb:\n  ret i64 0"), LoadCode::Terminator);
 }
 
-/// The entry block has no label, so a branch cannot name it: a label that
-/// only a branch names is missing.
+/// The entry block may be labelled, so a `phi` can name it, but nothing may
+/// branch to it.
+#[test]
+fn a_labelled_entry_block() {
+    assert!(load(&body("entry:\n  br label %a\na:\n  %x = phi i64 [ 1, %entry ]\n  ret i64 %x")).is_ok());
+    rejects(&body("entry:\n  br label %entry"), LoadCode::Label);
+}
+
 #[test]
 fn dominance_on_every_path_even_unreachable_code_is_checked() {
     // Defined on one arm, used at the join.

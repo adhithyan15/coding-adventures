@@ -825,7 +825,7 @@ fn parse_body(
         types: Vec::new(),
         names: Vec::new(),
         labels: HashMap::new(),
-        // Block 0 is the unnamed entry; no label can name it.
+        // Block 0 is the entry, unnamed unless the body starts with a label.
         blocks: vec![Block::default()],
         defined: vec![true],
         max_values: 1 << 16,
@@ -853,6 +853,12 @@ fn parse_body(
                 let Tok::Word(label) = cur.toks[0] else {
                     return Err(cur.err("bad label"));
                 };
+                // A label before any instruction names the entry block.
+                if b.blocks.len() == 1 && b.blocks[0].insts.is_empty() && b.blocks[0].label.is_empty() {
+                    b.blocks[0].label = label.to_string();
+                    b.labels.insert(label.to_string(), 0);
+                    return Ok(());
+                }
                 let block = b.block(label.to_string(), line)?;
                 if std::mem::replace(&mut b.defined[block as usize], true) {
                     return Err(reject(LoadCode::Redefinition, "", line, "label defined twice"));
