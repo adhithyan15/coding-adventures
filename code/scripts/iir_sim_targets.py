@@ -12,7 +12,9 @@ script fails when
 * a row names a crate or test that does not exist;
 * a listed test does not look like it runs that back end on that simulator;
 * a row's optional ``entry_point_test`` does not look like it lays the image
-  out with ``lang-aot`` and runs it on that simulator (#23023);
+  out with ``lang-aot`` and runs it on that simulator (#23023); it is written
+  ``<path>::<test function>``, and that ``#[test]`` function must exist;
+* a row lost a test field that the table at ``--base-ref`` had;
 * a ``*-backend`` crate that emits machine code has no row;
 * the gap list grew, or a closed gap is still on the baseline;
 * there are gaps, or more of them, than in the table at ``--base-ref``
@@ -135,6 +137,11 @@ def _check_test(root: Path, row: dict, key: str = "execution_test") -> list[str]
     back end's own simulator runner (RV32I's ``run_binary``).
     """
     label, test = row["id"], row[key]
+    name = None
+    if key == ENTRY_TEST:
+        test, separator, name = test.partition("::")
+        if not separator or not name:
+            return [f"{label}: {key} must be <path>::<test function>"]
     path = root / test
     parts = Path(test).parts
     if (
@@ -160,6 +167,8 @@ def _check_test(root: Path, row: dict, key: str = "execution_test") -> list[str]
         problems.append(f"{label}: {test} has no #[test]")
     if not RUNS.search(code):
         problems.append(f"{label}: {test} never runs or steps anything")
+    if name is not None and not _has_test(code, name):
+        problems.append(f"{label}: {test} has no #[test] fn {name}")
     if key == ENTRY_TEST:
         used = [
             c
@@ -181,6 +190,15 @@ def _check_test(root: Path, row: dict, key: str = "execution_test") -> list[str]
         if crate != owner and package not in declared:
             problems.append(f"{label}: {owner} does not depend on {package}")
     return problems
+
+
+def _has_test(code: str, name: str) -> bool:
+    """Is ``name`` a ``#[test]`` function in ``code``, and not ``#[ignore]``d?"""
+    for match in re.finditer(rf"((?:#\[[^\]]*\]\s*)+)fn\s+{re.escape(name)}\s*\(", code):
+        attributes = match.group(1)
+        if "#[test]" in attributes and "#[ignore" not in attributes:
+            return True
+    return False
 
 
 def _used(root: Path, crate: str, code: str) -> bool:
@@ -243,6 +261,22 @@ def _check_growth(table: dict, base: dict) -> list[str]:
     ]
     if len(now) > len(before):
         problems.append(f"gap count rose from {len(before)} to {len(now)}")
+    return problems
+
+
+def _check_lost_tests(table: dict, base: dict) -> list[str]:
+    """A row may not drop a test field that the base table had."""
+    now = {
+        r.get("id"): r for r in table.get("targets", []) if isinstance(r, dict)
+    }
+    problems = []
+    for before in base.get("targets", []):
+        if not isinstance(before, dict) or before.get("id") not in now:
+            continue  # a dropped row is reported by the coverage checks
+        label = before["id"]
+        for key in ("execution_test", ENTRY_TEST):
+            if before.get(key) is not None and now[label].get(key) is None:
+                problems.append(f"{label}: {key} was removed; the base ref had one")
     return problems
 
 
@@ -326,6 +360,7 @@ def check(
                 note("no table at the base ref; using the in-file gap_baseline only")
             else:
                 problems.extend(_check_growth(table, base))
+                problems.extend(_check_lost_tests(table, base))
     return problems
 
 
@@ -335,7 +370,7 @@ def test_targets(root: Path, table: dict) -> list[tuple[str, str]]:
     for row in table["targets"]:
         for test in (row["execution_test"], row.get(ENTRY_TEST)):
             if test is not None:
-                path = Path(test)
+                path = Path(test.partition("::")[0])
                 manifest = _crate_manifest(root, path.parts[3]) or ""
                 found.add((_names(manifest)[0], path.stem))
     return sorted(found)

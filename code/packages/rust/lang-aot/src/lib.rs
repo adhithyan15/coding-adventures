@@ -86,10 +86,10 @@ use interpreter_ir::module::IIRModule;
 pub mod jit_lisp;
 pub use jit_lisp::{run_macsyma_on_jit, run_mccarthy_on_jit};
 
+pub mod flat_image;
 /// LANG83: the nine backend columns and the compile-time standard-operation
 /// check every code-generation entry point runs first.
 pub mod op_check;
-pub mod flat_image;
 
 pub use flat_image::{lower_iir_to_flat_image, FlatImage, FlatTarget};
 pub use op_check::{check_module_for, Backend, OpRefusal, UnsupportedOps};
@@ -593,6 +593,12 @@ pub enum LangAotError {
     /// (`check_module_for`). Raised before any lowering pass runs, so a refused
     /// op is never miscompiled.
     UnsupportedOps(UnsupportedOps),
+    /// The module's entry function does not exist (LANG107 V02), or it names
+    /// none and has several functions with no `main` among them.
+    MissingEntryPoint {
+        /// The entry name that was looked for.
+        name: String,
+    },
 }
 
 impl fmt::Display for LangAotError {
@@ -644,6 +650,11 @@ impl fmt::Display for LangAotError {
             LangAotError::Intel8086BackendError(m) => write!(f, "intel8086: {m}"),
             LangAotError::SparcV8BackendError(m) => write!(f, "sparc-v8: {m}"),
             LangAotError::UnsupportedOps(e) => write!(f, "{e}"),
+            LangAotError::MissingEntryPoint { name } => write!(
+                f,
+                "entry point \"{}\" is not a function of the module",
+                neutralize(name)
+            ),
         }
     }
 }

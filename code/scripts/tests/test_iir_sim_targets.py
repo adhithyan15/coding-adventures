@@ -25,6 +25,7 @@ import iir_sim_targets as checker
 TABLE = json.loads((ROOT / checker.TABLE).read_text("utf-8"))
 TABLE_ENTRY_TEST = (
     "code/packages/rust/flat-image-conformance/tests/entry_point_on_simulator.rs"
+    "::z80_starts_in_main"
 )
 
 
@@ -67,7 +68,10 @@ class CommittedTable(unittest.TestCase):
 
     def test_an_entry_point_test_that_skips_lang_aot_fails(self):
         # Runs the back end on the simulator, but never lays out an image.
-        planted = "code/packages/rust/z80-backend/tests/test_backend.rs"
+        planted = (
+            "code/packages/rust/z80-backend/tests/test_backend.rs"
+            "::word03b_executes_a_forward_jmp_if_true"
+        )
         self.assert_reports(
             self.mutate("z80", entry_point_test=planted), "does not use lang_aot"
         )
@@ -80,10 +84,30 @@ class CommittedTable(unittest.TestCase):
         )
 
     def test_a_missing_entry_point_test_fails(self):
-        planted = "code/packages/rust/z80-backend/tests/no_such_test.rs"
+        planted = "code/packages/rust/z80-backend/tests/no_such_test.rs::a"
         self.assert_reports(
             self.mutate("z80", entry_point_test=planted), "does not exist"
         )
+
+    def test_a_deleted_entry_point_test_function_fails(self):
+        # The file stays and still has other tests; only the named one is gone.
+        planted = TABLE_ENTRY_TEST + "_deleted"
+        self.assert_reports(
+            self.mutate("z80", entry_point_test=planted),
+            "has no #[test] fn z80_starts_in_main_deleted",
+        )
+
+    def test_an_entry_point_test_without_a_function_name_fails(self):
+        planted = TABLE_ENTRY_TEST.partition("::")[0]
+        self.assert_reports(
+            self.mutate("z80", entry_point_test=planted), "<path>::<test function>"
+        )
+
+    def test_only_a_live_test_function_counts(self):
+        code = "#[test]\n#[ignore]\nfn skipped() {}\nfn helper() {}\n#[test]\nfn live() {}"
+        self.assertTrue(checker._has_test(code, "live"))
+        self.assertFalse(checker._has_test(code, "skipped"))
+        self.assertFalse(checker._has_test(code, "helper"))
 
     def test_entry_point_tests_are_listed(self):
         self.assertIn(
@@ -118,6 +142,27 @@ class AgainstTheBaseRef(unittest.TestCase):
         row.update(status="gap", execution_test=None)
         table["gap_baseline"].append("z80")
         return table
+
+    def lost(self, key: str) -> list[str]:
+        table = copy.deepcopy(TABLE)
+        row = next(r for r in table["targets"] if r["id"] == "z80")
+        if key == checker.ENTRY_TEST:
+            del row[key]
+        else:
+            row.update({key: None, "status": "gap"})
+        return checker.check(ROOT, table, load_base=lambda: TABLE)
+
+    def test_a_row_that_loses_its_entry_point_test_fails(self):
+        self.assertIn(
+            "z80: entry_point_test was removed; the base ref had one",
+            self.lost("entry_point_test"),
+        )
+
+    def test_a_row_that_loses_its_execution_test_fails(self):
+        self.assertIn(
+            "z80: execution_test was removed; the base ref had one",
+            self.lost("execution_test"),
+        )
 
     def test_the_in_file_baseline_alone_is_fooled(self):
         self.assertEqual(checker.check(ROOT, self.with_new_gap()), [])
