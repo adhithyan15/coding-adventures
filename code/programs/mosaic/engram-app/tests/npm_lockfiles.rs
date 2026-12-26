@@ -457,20 +457,52 @@ fn electron_lock_excludes_vulnerable_packaging_dependencies() {
         );
     }
 
+    let mut checked = std::collections::BTreeSet::new();
     for (key, entry) in lock_packages("electron") {
         if key.is_empty() {
             continue;
         }
         let name = package_name(&key, &entry);
-        let floor = match name {
-            "tar" => (8, 0, 0),
-            "cross-spawn" => (7, 1, 2),
-            _ => continue,
-        };
         let version = entry["version"].as_str().unwrap_or_default();
+        let Some(floor) = patched_floor(name, version) else {
+            continue;
+        };
         assert!(
             parse_semver_tuple(version) >= floor,
             "npm/electron: {key} resolved vulnerable {name}@{version}"
         );
+        checked.insert(name.to_string());
+    }
+    // A renamed or vanished package must not turn the loop into a no-op.
+    for name in ["cross-spawn", "minimatch", "semver", "tar"] {
+        assert!(checked.contains(name), "no {name} entry was checked");
+    }
+}
+
+/// The lowest version of `name` that carries no known advisory on the line
+/// `version` belongs to, or `None` for a package this test does not cover.
+/// minimatch is fixed per major, and old globbing tools still pull in old
+/// lines:
+///
+/// ```text
+///   minimatch major   up to 3   4, 5    6 and later
+///   floor             3.1.5     5.1.9   11.0.8
+/// ```
+///
+/// GHSA-c859-jr93-m5j4 covers `>=7.4.0 <=11.0.7`, so 9.x and 10.x have no
+/// patched release of their own: every version on those lines fails.
+fn patched_floor(name: &str, version: &str) -> Option<(u64, u64, u64)> {
+    // Match the name before parsing: other packages may carry prerelease
+    // versions, which `parse_semver_tuple` rejects.
+    match name {
+        "tar" => Some((8, 0, 0)),
+        "cross-spawn" => Some((7, 1, 2)),
+        "semver" if parse_semver_tuple(version).0 == 7 => Some((7, 8, 6)),
+        "minimatch" => Some(match parse_semver_tuple(version).0 {
+            0..=3 => (3, 1, 5),
+            4 | 5 => (5, 1, 9),
+            _ => (11, 0, 8),
+        }),
+        _ => None,
     }
 }

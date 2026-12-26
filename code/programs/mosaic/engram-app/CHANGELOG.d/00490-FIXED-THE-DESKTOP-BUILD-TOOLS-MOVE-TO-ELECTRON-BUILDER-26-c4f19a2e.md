@@ -13,3 +13,9 @@
   writing update metadata, even with `--publish never`.
 - `electron-winstaller` joins the reviewed install-script packages. Installs
   run with `--ignore-scripts`, so its script does not run.
+- `--package` deletes the environment variables that would make electron-builder
+  run a local tool with no hash check, reuse another tool cache, or download its
+  tools from somewhere else. The README now says where those tools come from and
+  how they are verified.
+- The lock test checks resolved floors for every `minimatch` copy and for
+  `semver` 7, as well as `tar` and `cross-spawn`.

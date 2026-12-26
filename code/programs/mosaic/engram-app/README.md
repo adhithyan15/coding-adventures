@@ -309,6 +309,27 @@ checks the downloaded zip against `checksums.json` inside the lock-pinned
 `electron` tarball, and points electron-builder at that copy (`electronDist`)
 instead of letting it download one of its own.
 
+electron-builder's helper tools are **not** covered by the lock. From version 26
+they are not npm packages: at package time it downloads them from the GitHub
+releases of `electron-userland/electron-builder-binaries`:
+
+| Building on/for | Downloaded archives |
+|---|---|
+| all platforms | 7-Zip (`7zip-<os>-<arch>.tar.gz`) |
+| Linux AppImage | `appimage-12.0.1.7z` |
+| Windows portable | NSIS, NSIS resources and winCodeSign |
+
+Each archive is checked, before it is extracted, against a sha256 written into
+the lock-pinned `app-builder-lib` (for 7-Zip, `out/toolsets/7zip.js`), so a
+changed download fails the build. What remains: packaging needs GitHub to be
+reachable, and the binaries are whatever upstream built and published, which
+the hash does not vouch for. An already extracted tool in electron-builder's
+cache is reused without being hashed again.
+
+The `--package` step deletes the environment variables that would run a local
+tool instead, point at another cache, or download from somewhere else (the list
+is in `build-electron.sh`).
+
 ## Android
 
 CI builds Engram for Android and runs it on an x86_64 emulator (UI89 §3.10).

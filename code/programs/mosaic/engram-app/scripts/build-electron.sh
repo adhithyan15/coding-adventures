@@ -273,8 +273,29 @@ if [[ "$RUN_PACKAGE" -eq 1 ]]; then
     exit 1
   fi
 
+  # electron-builder 26 downloads its helper tools (7-Zip, the AppImage tools,
+  # NSIS, winCodeSign) and checks each archive against a sha256 inside the
+  # lock-pinned app-builder-lib. Environment variables skip or move that check,
+  # so they are deleted first, the same way as for install.js above:
+  #
+  #   ELECTRON_BUILDER_*_PATH / _DIR, APPIMAGE_TOOLS_PATH, CUSTOM_*_PATH,
+  #   LINUX_TOOLS_MAC_PATH, SIGNTOOL_PATH, MKSQUASHFS_PATH
+  #                                 run a local tool with no hash check
+  #   USE_SYSTEM_*                  run whatever tool is on PATH
+  #   ELECTRON_BUILDER_CACHE        a pre-filled cache is not hashed again
+  #   ..._ELECTRON_BUILDER_BINARIES_* (also npm_config_ / npm_package_config_)
+  #                                 download from somewhere else, or over HTTP
+  #
+  # The list is from app-builder-lib, dmg-builder and builder-util 26.15.3;
+  # read their source again when moving that pin. electron-builder is started
+  # from Node rather than through npx, which would turn .npmrc entries back
+  # into npm_config_* variables after the deletion.
   echo "[+] Packaging with electron-builder..."
-  ( cd "$APP" && npx --no-install electron-builder --publish never )
+  ( cd "$APP" && node -e '
+    const unsafe = /^((npm_config_|npm_package_config_)?electron_builder_binaries_.*|electron_builder_(7zip_path|windows_kits_path|ossl_signcode_path|rcedit_path|nsis_dir|nsis_resources_dir|icons_toolset_dir|wine_toolset_dir|cache)|appimage_tools_path|custom_fpm_path|custom_dmgbuild_path|linux_tools_mac_path|signtool_path|mksquashfs_path|use_system_(fpm|wine|signcode|osslsigncode))$/i;
+    for (const name of Object.keys(process.env)) if (unsafe.test(name)) { console.error(`  ignoring ${name}`); delete process.env[name]; }
+    process.argv = [process.execPath, "electron-builder", "--publish", "never"];
+    require("./node_modules/electron-builder/cli.js");' )
 
   # Verify the engine actually reached the packaged app.
   #
