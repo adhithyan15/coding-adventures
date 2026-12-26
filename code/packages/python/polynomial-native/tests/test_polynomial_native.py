@@ -15,11 +15,9 @@ Polynomials are represented as list[float] where index == degree:
 At least 25 tests are included to ensure thorough coverage.
 """
 
-import math
-import pytest
+from coding_adventures_test_bootstrap import Suite, raises, register_namespace, run_main
 
 import polynomial_native as pn
-
 
 # =========================================================================
 # Normalize tests
@@ -245,12 +243,12 @@ class TestDivision:
 
     def test_divmod_zero_divisor_raises(self) -> None:
         # Division by zero polynomial must raise ValueError.
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             pn.divmod_poly([1.0, 2.0], [0.0])
 
     def test_divmod_empty_divisor_raises(self) -> None:
         # Empty list is also the zero polynomial.
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             pn.divmod_poly([1.0, 2.0], [])
 
     def test_divide_basic(self) -> None:
@@ -259,7 +257,7 @@ class TestDivision:
         assert result == [1.0, 1.0]
 
     def test_divide_by_zero_raises(self) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             pn.divide([1.0, 2.0], [0.0])
 
     def test_modulo_basic(self) -> None:
@@ -273,7 +271,7 @@ class TestDivision:
         assert result == [1.0]
 
     def test_modulo_by_zero_raises(self) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             pn.modulo([1.0, 2.0], [0.0])
 
 
@@ -386,7 +384,7 @@ class TestErrors:
 
     def test_non_list_argument_raises(self) -> None:
         # Passing a non-list raises ValueError.
-        with pytest.raises((ValueError, TypeError)):
+        with raises((ValueError, TypeError)):
             pn.normalize((1.0, 2.0))  # tuple, not list
 
     def test_mixed_type_list_works(self) -> None:
@@ -396,7 +394,7 @@ class TestErrors:
 
     def test_divmod_type_error(self) -> None:
         # Passing a string instead of a list raises an error.
-        with pytest.raises((ValueError, TypeError)):
+        with raises((ValueError, TypeError)):
             pn.divmod_poly("hello", [1.0])
 
     def test_evaluate_returns_float(self) -> None:
@@ -409,3 +407,14 @@ class TestErrors:
         result = pn.divmod_poly([1.0, 1.0], [1.0])
         assert isinstance(result, tuple)
         assert len(result) == 2
+
+
+def register_tests(suite: Suite) -> None:
+    """Register every test in this module into ``suite``."""
+    register_namespace(suite, "polynomial-native", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

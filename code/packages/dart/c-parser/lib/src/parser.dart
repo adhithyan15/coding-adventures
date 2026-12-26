@@ -11,12 +11,31 @@ import 'package:coding_adventures_parser/parser.dart';
 
 import '_grammar.dart';
 
-/// Recursion-depth cap for the C [GrammarParser.
+/// Recursion-depth cap for the C [GrammarParser].
 ///
-/// An interim, broad safety net shared with the reference: the
-/// engine's own default cap of 128, not yet a bespoke value measured
-/// from this grammar (tracked as a follow-up in the reference).
-const int maxRuleDepth = 128;
+/// The reference uses the engine's broad default of 128. Here it is
+/// 358, because the shared Dart engine's `maxDepth` also bounds the
+/// height of the returned tree (issue #22210), and a C tree is much
+/// taller than the descent that builds it.
+///
+/// Why the tree outgrows the descent: at every `(` the grammar first
+/// tries the operand speculatively, at a shallow depth, and then
+/// replays that result from the packrat memo at a deeper level in the
+/// final tree. So the parser never has more than about 128 rules open,
+/// but the finished tree for 21 nested parentheses is 358 nodes tall:
+///
+///     nesting   tree height
+///         1          38
+///         6         118
+///         7         134      (the first refused at a cap of 128)
+///        21         358
+///
+/// 358 is the smallest cap at which 21 levels parse again, so the
+/// measured boundary (21 parses, 22 is refused) is kept exactly. It
+/// is well inside the engine's ceiling of 1,024. The stack is still
+/// bounded by the engine's frame limit, which no cap raises: even at
+/// 1,024 the deepest nesting this grammar reaches is 60 levels.
+const int maxRuleDepth = 358;
 
 /// Token-input budget: at most this many tokens per call.
 const int maxInputTokens = 2000000;

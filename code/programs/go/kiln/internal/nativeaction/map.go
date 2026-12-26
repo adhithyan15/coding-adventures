@@ -3,8 +3,9 @@
 package nativeaction
 
 import (
-	"fmt"
+	"errors"
 	"math"
+	"strconv"
 	"unicode/utf8"
 
 	ak "github.com/adhithyan15/coding-adventures/code/packages/go/action-key"
@@ -31,7 +32,7 @@ func (w *writer) put(p []byte) {
 		return
 	}
 	if uint64(len(p)) > math.MaxUint64-w.n {
-		w.err = fmt.Errorf("encoded length overflow")
+		w.err = errors.New(msgEncodedLengthOverflow)
 		return
 	}
 	w.n += uint64(len(p))
@@ -42,7 +43,7 @@ func (w *writer) put(p []byte) {
 func (w *writer) raw(s string) { w.put([]byte(s)) }
 func (w *writer) quoted(s string) {
 	if !utf8.ValidString(s) {
-		w.err = fmt.Errorf("invalid UTF-8")
+		w.err = errors.New(msgInvalidUTF8)
 		return
 	}
 	w.raw(`"`)
@@ -81,10 +82,10 @@ func (w *writer) quoted(s string) {
 }
 func (w *writer) integer(n int64) {
 	if n < 0 {
-		w.err = fmt.Errorf("negative integer")
+		w.err = errors.New(msgNegativeInteger)
 		return
 	}
-	w.raw(fmt.Sprintf("%d", n))
+	w.raw(strconv.FormatInt(n, 10))
 }
 func (w *writer) identity(i nativecapture.Identity) {
 	w.raw(`{"size":`)
@@ -161,7 +162,7 @@ func recipe(w *writer, s nativecapture.Snapshot, phase string, p nativecapture.P
 		}
 		f, ok := findSource(s.SourceFiles, x.Path)
 		if !ok {
-			w.err = fmt.Errorf("unjoined source input")
+			w.err = errors.New(msgUnjoinedSourceInput)
 			return
 		}
 		w.sourceInput(x, f)
@@ -221,13 +222,13 @@ func validateCompleted(s nativecapture.Snapshot, snapshot []byte) error {
 	if s.Schema != nativecapture.SnapshotSchema || s.Profile != nativecapture.Profile ||
 		s.Platform.OS != "linux" || s.Platform.Arch != "amd64" ||
 		len(s.Tools) != 0 || len(s.Phases) != 2 || len(snapshot) == 0 {
-		return fmt.Errorf("snapshot eligibility")
+		return errors.New(msgSnapshotEligibility)
 	}
 	if !validID(s.FrozenBuild, 1<<20, false) ||
 		!validID(s.ExpandedPlan, 16<<20, false) ||
 		!validID(s.Runner.Identity, 64<<20, true) ||
 		s.Runner.Mode != 320 {
-		return fmt.Errorf("snapshot identity")
+		return errors.New(msgSnapshotIdentity)
 	}
 	for i, p := range s.Phases {
 		want := "build"
@@ -235,15 +236,15 @@ func validateCompleted(s nativecapture.Snapshot, snapshot []byte) error {
 			want = "test"
 		}
 		if p.Name != want || len(p.SourceInputs) > 4096 || len(p.ProductInputs) > 256 || len(p.Steps) > 256 {
-			return fmt.Errorf("phase structure")
+			return errors.New(msgPhaseStructure)
 		}
 		if i == 0 && len(p.ProductInputs) != 0 {
-			return fmt.Errorf("build products")
+			return errors.New(msgBuildProducts)
 		}
 		for _, st := range p.Steps {
 			if st.Kind != "builtin" || st.Action != "" || st.Configuration != nil ||
 				!validID(st.Argv, 16<<20, false) || !validID(st.Cwd, 4096, false) {
-				return fmt.Errorf("step eligibility")
+				return errors.New(msgStepEligibility)
 			}
 		}
 	}
@@ -253,16 +254,16 @@ func validateCompleted(s nativecapture.Snapshot, snapshot []byte) error {
 func validateMappedPhase(s nativecapture.Snapshot, p nativecapture.Phase) error {
 	for _, x := range p.SourceInputs {
 		if x.Mode < 0 || x.Mode > 4095 {
-			return fmt.Errorf("source input mode")
+			return errors.New(msgSourceInputMode)
 		}
 		f, ok := findSource(s.SourceFiles, x.Path)
 		if !ok || !validID(f.Identity, 16<<20, false) {
-			return fmt.Errorf("source input join")
+			return errors.New(msgSourceInputJoin)
 		}
 	}
 	for _, x := range p.ProductInputs {
 		if x.Mode < 0 || x.Mode > 4095 || !validID(x.Identity, 16<<20, false) {
-			return fmt.Errorf("product input")
+			return errors.New(msgProductInput)
 		}
 	}
 
@@ -277,7 +278,7 @@ func measureMappedPhase(s nativecapture.Snapshot, phase string, p nativecapture.
 	recipe(counter, s, phase, p)
 	counter.raw("\n")
 	if counter.err != nil || counter.n > maxRecipeBytes {
-		return 0, fmt.Errorf("recipe size")
+		return 0, errors.New(msgRecipeSize)
 	}
 	rlen := counter.n
 
@@ -285,20 +286,20 @@ func measureMappedPhase(s nativecapture.Snapshot, phase string, p nativecapture.
 	if !add(&total, uint64(len(s.Target))) ||
 		!add(&total, uint64(len(phase))) ||
 		!add(&total, rlen) {
-		return 0, fmt.Errorf("preimage size overflow")
+		return 0, errors.New(msgPreimageSizeOverflow)
 	}
 	for _, x := range p.SourceInputs {
 		if !add(&total, 50) || !add(&total, uint64(len(x.Path))) {
-			return 0, fmt.Errorf("preimage size overflow")
+			return 0, errors.New(msgPreimageSizeOverflow)
 		}
 	}
 	for _, x := range p.ProductInputs {
 		if !add(&total, 50) || !add(&total, uint64(len(x.Path))) {
-			return 0, fmt.Errorf("preimage size overflow")
+			return 0, errors.New(msgPreimageSizeOverflow)
 		}
 	}
 	if total > maxPreimage || rlen > maxPreimage-total {
-		return 0, fmt.Errorf("preimage size")
+		return 0, errors.New(msgPreimageSize)
 	}
 
 	return rlen, nil
@@ -313,7 +314,7 @@ func keyFromCompletedPhase(s nativecapture.Snapshot, phase string, p nativecaptu
 	recipe(emitter, s, phase, p)
 	emitter.raw("\n")
 	if emitter.err != nil || emitter.n != rlen {
-		return zero, fmt.Errorf("recipe encoding")
+		return zero, errors.New(msgRecipeEncoding)
 	}
 
 	inputs := make([]ak.FileEntry, 0, len(p.SourceInputs))
@@ -384,10 +385,10 @@ func keyFromCompletedPhase(s nativecapture.Snapshot, phase string, p nativecaptu
 func MapNativeAction(prepared *nativecapture.Prepared, products []nativecapture.ProductInput, phase string) ([32]byte, error) {
 	var zero [32]byte
 	if phase != "build" && phase != "test" {
-		return zero, fmt.Errorf("invalid phase")
+		return zero, errors.New(msgInvalidPhase)
 	}
 	if prepared == nil {
-		return zero, fmt.Errorf("nil prepared")
+		return zero, errors.New(msgNilPrepared)
 	}
 	s, snapshot, _, err := prepared.Complete(products)
 	if err != nil {

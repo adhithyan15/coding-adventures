@@ -316,9 +316,28 @@ where
                     DataPlaneResponse::ToolExecuted { result, .. } if result.call == wire_call => {
                         *result
                     }
-                    DataPlaneResponse::Failed { failure, .. } => {
-                        return Err(HostError::DataPlane(failure));
+                    // What stays fatal, and why. `Unavailable`: the service
+                    // this loop depends on is gone, so there is nothing to
+                    // continue against; the input is unacknowledged and a
+                    // supervised restart replays it once the service is back.
+                    // A wrong response shape, a result for a different call,
+                    // and an authenticated-control failure (the `?` above,
+                    // including termination): the session or the local state
+                    // cannot be trusted. Any other `Failed` is a property of
+                    // this one call, and exiting on it would make the replay
+                    // repeat the same call and die the same way (a
+                    // poison-message loop), so the model sees it instead.
+                    DataPlaneResponse::Failed {
+                        failure: DataPlaneFailure::Unavailable,
+                        ..
+                    } => {
+                        return Err(HostError::DataPlane(DataPlaneFailure::Unavailable));
                     }
+                    DataPlaneResponse::Failed { failure, .. } => WireModelToolResult {
+                        call: wire_call.clone(),
+                        output: tool_failure_output(failure),
+                        is_error: true,
+                    },
                     _ => return Err(HostError::ResponseShape),
                 };
                 results.push(ModelToolResult {
@@ -330,6 +349,24 @@ where
         }
     }
     Err(HostError::ToolTurnLimit)
+}
+
+/// The bounded, secret-free `is_error` output the model sees when a tool
+/// execution fails: the D18V V-D6 shape, with the failure class as `reason`.
+fn tool_failure_output(failure: DataPlaneFailure) -> serde_json::Value {
+    let reason = match failure {
+        DataPlaneFailure::InvalidRequest => "invalid_request",
+        DataPlaneFailure::Unauthorized => "unauthorized",
+        DataPlaneFailure::Channel => "channel",
+        DataPlaneFailure::Completion => "completion",
+        DataPlaneFailure::Unavailable => "unavailable",
+        DataPlaneFailure::Internal => "internal",
+    };
+    serde_json::json!({
+        "kind": "tool_failed",
+        "message": "tool execution failed",
+        "details": { "reason": reason },
+    })
 }
 
 fn require_tool_execution_budget(turn: usize) -> Result<(), HostError> {
@@ -755,6 +792,23 @@ mod tests {
             &tools,
             &WireModelToolChoice::Named("smart_home.list_entities".to_string())
         ));
+    }
+
+    #[test]
+    fn tool_failure_output_is_bounded_and_names_only_the_class() {
+        for (failure, reason) in [
+            (DataPlaneFailure::InvalidRequest, "invalid_request"),
+            (DataPlaneFailure::Unauthorized, "unauthorized"),
+            (DataPlaneFailure::Channel, "channel"),
+            (DataPlaneFailure::Completion, "completion"),
+            (DataPlaneFailure::Unavailable, "unavailable"),
+            (DataPlaneFailure::Internal, "internal"),
+        ] {
+            let output = tool_failure_output(failure);
+            assert_eq!(output["kind"], "tool_failed");
+            assert_eq!(output["details"]["reason"], reason);
+            assert!(output.to_string().len() < 256);
+        }
     }
 
     #[test]

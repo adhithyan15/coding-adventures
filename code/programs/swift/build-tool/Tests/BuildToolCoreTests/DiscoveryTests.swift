@@ -3,6 +3,16 @@ import Foundation
 import Testing
 
 struct DiscoveryTests {
+    // ADJ rulebook packages are named by their whole path below packages/adj.
+    @Test
+    func adjPackagesAreNamedByWholePath() {
+        for name in ["facts/physics", "formulas/physics", "facts/python"] {
+            let path = "/repo/code/packages/adj/\(name)"
+            #expect(Discovery.inferLanguage(path: path) == "adj")
+            #expect(Discovery.inferPackageName(path: path, language: "adj") == "adj/\(name)")
+        }
+    }
+
     @Test
     func inferLanguageIncludesSwift() {
         #expect(Discovery.inferLanguage(path: "/repo/code/packages/swift/trig") == "swift")

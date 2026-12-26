@@ -1,0 +1,1 @@
+- Flattened last-checkpoint presence flags in supervisor drain run summaries.

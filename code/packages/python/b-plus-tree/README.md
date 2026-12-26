@@ -105,7 +105,7 @@ uv pip install -e .
 ## Running Tests
 
 ```bash
-uv run python -m pytest tests/ -v
+PYTHONPATH="src:../test-bootstrap/src" python3 tests/test_b_plus_tree.py
 ```
 
 ## Time Complexity

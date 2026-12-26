@@ -78,10 +78,12 @@
 %   k → orange         ... "K (orange)"
 %   m → red            ... "M (red)"
 %
-% An ADJ `table` carries ONE provenance envelope, so the `source`/`locator`/
-% `trust` below hold that single sentence, which fixes all seven rows at once.
-% NASA (science.nasa.gov) is a primary U.S. government (National Aeronautics and
-% Space Administration) science resource, so `trust authoritative`.
+% An ADJ `table` has one envelope `source`; further sentences belong in `cites`
+% clauses, and a row may carry its own `{ … }` block (ADJ-TABLES RS-5e). Here,
+% the `source`/`locator`/`trust` below hold that single sentence, which fixes
+% all seven rows at once. NASA (science.nasa.gov) is a primary U.S. government
+% (National Aeronautics and Space Administration) science resource, so `trust
+% authoritative`.
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

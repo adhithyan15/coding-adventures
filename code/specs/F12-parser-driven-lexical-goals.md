@@ -200,6 +200,12 @@ is no longer trusted. The parser is the authority.
   whitespace before the token, a pattern that scans to the end and fails)
   is done once. (Fifth security review: without it, the grow loop's retry at
   one position redid that work each time; 1 MB took 24 s.)
+- **A source that failed stays failed** (#22384). An error part-way through
+  an operation can leave the lexer, the buffer and the overrides out of
+  step: a peek whose lexer raised left the lexer at the peeked token, and
+  the next read repeated part of the input. `peek_at` puts the lexer back in
+  a `finally`, and after any error every later call on the source raises
+  (the first error again, or one naming it).
 - Positions stay token indices. AST positions come from token line and column
   as today.
 
@@ -300,6 +306,20 @@ into code.
   - Work before the first re-read is not charged: it is the ordinary
     packrat parse every token-array parser does too.
 - A lazy parser is single-use; a second `parse()` is refused.
+- **One lexer, one parser** (#22360, #22384). A lazy parser takes a fresh
+  lexer: its offset must be 0, and the parser claims it for good (an
+  interface method in Go and TypeScript, a weak identity table in Python),
+  so no second parser can drive it. The token source also tracks the offset
+  it left the lexer at, keeps every saved state with its offset, and fails
+  the parse when the lexer is anywhere else before it lexes or saves a
+  state. Without these, a lexer left partway through its input by a failed
+  parse gave a second parser a tree for a suffix of the source.
+- **Per-token work that is not charged must not grow with the grammar.**
+  Checking whether a token may be re-read, finding the mode for a mismatch
+  and finding a cached reading are hash lookups, never scans of the
+  `relex:` section or of the modes tried. A section holds at most 4096
+  (target, from) pairs in all (`MAX_RELEX_PAIRS`), and the parser holds a
+  grammar built in code to the same caps.
 - **Lookahead and re-reads.** A lookahead's re-reads are undone with it, so
   `&(X)` succeeds when the token *could* be re-read as X, even if the
   stream the parse keeps does not have X there; `!(X)` fails in the same
@@ -539,7 +559,7 @@ reads real modules. One PR each:
   |---|---|
   | Rust | next (Decision 3); `typescript-warrant-ir` pins AST indices |
   | Go | `go/parser` golden test reads `ts5.8` at test time |
-  | Python | reads `.tokens`/`.grammar` at runtime: no compiled copy |
+  | Python | packages embed 71 `compile-grammar` copies (`_grammar*.py`); 30 of them are already stale against their sources on main |
   | Ruby | CI's `ruby-grammar-regen-check` covers its compiled copies; compiler drops transitions (fixed in its lexer PR) |
   | Dart | conformance tests pin source hashes |
   | Lua | compiler drops transitions (fixed in its lexer PR) |
@@ -549,6 +569,124 @@ reads real modules. One PR each:
   Until a port lands, its grammar-tools reject a `relex:` section with an
   error that names it (Decision 3); today all nine fail with a bare
   "Unexpected character ':'".
+
+  **Go port (T1 and T2, issue #21952).** Same design and limits as
+  TypeScript and Rust; F13's overread counter is not part of it. Where Go
+  differs:
+  - API: `parser.NewGrammarParserWithLexer[S](lx ResumableLexer[S], …)`,
+    generic over the lexer's snapshot type (Go does not infer `S` from a
+    concrete lexer, so callers write `[lexer.LexerSnapshot]`), and
+    `RelexStats()`. Refusals are sentinel errors (`ErrRelexLimit`,
+    `ErrRelexBudget`, …) matched with `errors.Is`; the texts are the
+    reference ones.
+  - `ParserGrammar.Relex` is a field, nil without a section. The line cap
+    is in bytes, as in Rust (TypeScript counts characters).
+  - `LEX_ERROR` has its own `lexer.TokenLexError` type besides its type
+    name, and the parser refuses a token with either mark. End of input is
+    recognised by type name, so hand-built token streams work too.
+  - The lexer's scan cache is keyed by position and pattern table.
+  - Memo entries stay in the token-slice engine's per-position chains;
+    invalidation unlinks them (charged per link walked) and the stash links
+    them back, so trees, heights and the flat tree are shared code. The
+    leading-token alternative run (a token-slice optimisation) is off in a
+    lazy parse.
+  - `compile-grammar-twig` refuses a grammar with the section: a Twig
+    parser reads a pre-lexed token list.
+  - Seeds of growing left-recursive rules (the Go engine grows seeds,
+    Warth-style; in Rust's a left-recursive call just fails). A hit on a
+    seed depends on the tokens the seed looked at, as TypeScript records:
+    Go marks each seed before every growth attempt and raises the caller's
+    mark to it. A growth attempt can also re-read a token inside its own
+    seed before something hits that seed; the seed cannot be recomputed in
+    place, so such a hit fails. (The first gap was found by the Go
+    security review, the second by the random test written for it. Each
+    let a stale tree through, such as `a(Y, Q)` for `a = … | Y Z`.)
+  - What a lazy parse now guarantees: a successful parse's leaves spell the
+    source, in order, and every node's children derive from its rule.
+    Random tests check both over indirect left recursion with gated first
+    calls. It does not guarantee the tree a token-slice parse of the final
+    tokens would give: with indirect left recursion, an entry built inside
+    a growing rule depends on when it was computed (in the token-slice
+    engine too), so which entries a re-read invalidates, or a stale seed
+    hit failing, can change the outcome. Without re-reads the result is
+    byte-identical to the token-slice parse.
+  - The frame budget charges a lazy rule level `2 × weight + 1` (lazy
+    matching has about twice the frames per element), so a lazy parse at
+    `HardMaxFrames` fits the same 64 MB stack as a token-slice parse.
+  - Hardened after the Python port's security review (#22360):
+    - The relex tables are hashed: a set of `from` names and one of their
+      built-in types, and per target a `from -> mode` table keyed both
+      ways, so "may this token be re-read" and "which mode re-reads it" are
+      at most two lookups each, not a scan of the section. A token can match
+      one source by name and another by built-in type; the earlier declared
+      wins, as the scan did.
+    - grammar-tools caps a section at 4096 (target, from) pairs in all
+      (`MaxRelexPairs`), and the parser holds hand-built grammars to all
+      three caps.
+    - The reading cache is keyed by mode.
+    - `ResumableLexer` gains `Claim() bool` (`GrammarLexer`'s is atomic).
+      `NewGrammarParserWithLexer` refuses a lexer whose `Offset` is not 0,
+      or that another parser has claimed (`ErrLexerInUse`, returned by
+      `Parse`). The offset is checked first, so a refused lexer stays
+      unclaimed.
+    - The token source tracks the offset it left the lexer at (saved with
+      every state it keeps) and fails the parse (`ErrLexerFailed`, text
+      `ErrLexerMoved`) when the lexer is anywhere else before it lexes or
+      saves a state.
+
+  **Python port (T1 and T2, issue #21952).** Same design and limits as Go;
+  F13's overread counter is not part of it. Where Python differs:
+  - API: `GrammarParser.with_lexer(lexer, grammar)` over any object with
+    `snapshot`, `restore`, `next_token(mode=None)` and an `offset` property
+    (the `ResumableLexer` protocol), and `relex_stats()`. Refusals are
+    `GrammarParseError` subclasses (`RelexLimitError`, `RelexBudgetError`,
+    `LexerFailedError`, `LazyParserReusedError`, `LazyPreParseHooksError`,
+    `InputDoesNotLexError`) with the reference texts.
+  - `ParserGrammar.relex` is None without a section. The line cap counts
+    characters, as in TypeScript. `LEX_ERROR` is a string type name only.
+  - The lexer's scan cache is keyed by position and pattern group.
+  - The memo stays the engine's `(rule, position)` dict; the examined marks,
+    buckets and seed marks are side tables. `with_lexer` installs lazy twins
+    of the three matching methods on the instance, so the token-list path
+    runs exactly its old code, and a lazy parse uses the same Python frames
+    per grammar level (no frame budget: deep input reaches the recursion
+    limit within a few levels of a token-list parse).
+  - The Python engine runs a growth attempt after every successful rule,
+    not only left-recursive ones, so a grammar can make more re-read
+    attempts than in Go for the same input. Seeds are marked, noted and
+    checked for staleness as in Go.
+  - Trees hold `Token` objects, not token indexes, so a stale replay shows
+    up as a token of another reading (same text and column, another type),
+    which "the leaves spell the source" and "every node derives" both miss.
+    The Python random tests add a third check: a successful parse's leaves
+    are exactly the tokens the parse kept. (Without the stale-seed check,
+    `yzzzz` on the seed regression grammar parses to such a tree.)
+  - The Python CLI has no Twig command, so there is nothing to refuse.
+  - The relex tables are hashed: a `frozenset` of `from` kinds and
+    `alts[target][from] -> mode` (first mode wins), so checking whether a
+    token may be re-read, and finding the mode on a mismatch, is O(1) per
+    token, not O(kinds), and neither is charged to the budget. grammar-tools
+    also caps a section at 4096 (target, from) pairs in all
+    (`MAX_RELEX_PAIRS`; the rule and per-rule caps alone allow 262,144),
+    and the parser holds hand-built grammars to the same cap. Go has the
+    same tables and cap since #22360 (above).
+  - `LexerTokenSource` requires a fresh lexer: `offset == 0`, and not
+    already claimed by another source (`LexerInUseError` at construction).
+    The claim is kept in a weak, identity-keyed table, not written onto
+    the lexer. Without it, a lexer left part-way by a failed parse let a
+    second parse succeed on a suffix of the input. Since the caller still
+    holds the lexer, the source also keeps an expected offset (0, then
+    each token's end, and the saved offset on every restore; each saved
+    state and cached reading carries its offset) and checks it before
+    lexing from the current state, before snapshotting, and before a
+    peek. A lexer moved by anything else, before `parse()` or during it,
+    is a `TokenSourceError`, reported as `LexerFailedError`. The check is
+    by offset, so a move undone exactly is not seen (and changes nothing).
+    Go checks the same (#22360, above).
+  - The reading cache at each token index is keyed by mode (one hashed
+    probe), not a list searched by mode: every mode tried at a token
+    leaves a reading there, and a grammar may declare thousands of
+    groups, so the search was uncharged work growing with the grammar.
 - Grammar-only changes do not trigger consumer package builds in CI
   (build-tool maps `code/grammars/**` to no package), so each T3 step runs
   the consumers' tests explicitly and lists them in its PR.

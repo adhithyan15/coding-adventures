@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Ported the test suite (190 tests, unchanged) off `pytest` / `pytest-cov` onto the
+  zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_laplace.py` and `tests/test_internals.py`, combined by `tests/run_tests.py`;
+  shared `raises` / `register_namespace` helpers come from `coding_adventures_test_bootstrap`). Dropped the
+  pytest dev dependencies and `[tool.pytest.ini_options]`.
+
 ## 0.2.0 — 2026-05-16
 
 **Extended ILT engine: complex conjugate poles, repeated poles, improper fractions.

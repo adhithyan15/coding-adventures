@@ -1,0 +1,19 @@
+{
+  "schema": "warrant-assurance-profile-v1",
+  "name": "particles2d-pool",
+  "kind": "transform",
+  "rows": {
+    "326": {
+      "applicability": "excluded",
+      "reason": "no keys: the package takes and generates no key material; operands are bounded Q24.8 particle kinematics, TTL ticks, RGBA32 colors, deterministic SplitMix64 seeds, and unkeyed FIPS 180-4 SHA-256 state digests"
+    },
+    "327": {
+      "applicability": "excluded",
+      "reason": "pure deterministic 2D particle simulation transform with SHA-256 state digest: package implements Q24.8 fixed-point kinematics, pure integer RGBA32 color interpolation, and FIPS 180-4 SHA-256 via coding_adventures_sha256, with no legacy hash, cipher, or MAC"
+    },
+    "407": {
+      "applicability": "excluded",
+      "reason": "bounded work per call: pool capacity is capped at MAX_PARTICLES (4096), burst emission at MAX_BURST (256), drag shift at MAX_DRAG_SHIFT (8), with O(1) slot allocation/eviction and O(live_count) linear step/snapshot/digest"
+    }
+  }
+}

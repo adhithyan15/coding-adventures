@@ -4276,3 +4276,289 @@ fn a_rewritten_string_variable_never_reads_its_stale_literal() {
         assert!(!ll.contains("ret i64 1\n") && !ll.contains("ret i64 16\n"), "{hint}: a folded length:\n{ll}");
     }
 }
+
+// ===========================================================================
+// bool values at function / global boundaries (#21478)
+// ===========================================================================
+//
+// A comparison keeps two shapes in this backend: a word-width `i64` 0/1 (the
+// `zext`) and its `i1` twin.  A `bool` return, `bool` parameter or `bool`
+// global is an `i1`, so each boundary must be handed the twin, never the
+// `i64` — clang says "value doesn't match function result type 'i1'" otherwise.
+
+fn two_fn_module(callee: IIRFunction, main: IIRFunction) -> IIRModule {
+    IIRModule {
+        name: "test".into(),
+        functions: vec![callee, main],
+        entry_point: Some("main".into()),
+        language: "test".into(),
+        exports: vec![],
+        imports: vec![],
+        release: None,
+        str_max_bytes: None,
+    }
+}
+
+fn gt_returning_bool() -> IIRFunction {
+    IIRFunction::new(
+        "gt",
+        vec![("a".into(), "i64".into()), ("b".into(), "i64".into())],
+        "bool",
+        vec![
+            // `type_hint` of a comparison names its operands (i64), as Nib emits it.
+            IIRInstr::new("cmp_gt", Some("c".into()),
+                vec![Operand::Var("a".into()), Operand::Var("b".into())], "i64"),
+            IIRInstr::new("ret", None, vec![Operand::Var("c".into())], "bool"),
+        ],
+    )
+}
+
+#[test]
+fn bool_return_of_a_comparison_returns_the_i1_form() {
+    let ll = lower(&module_with(gt_returning_bool()));
+    assert!(ll.contains("define i1 @gt(i64 %a, i64 %b)"), "{ll}");
+    assert!(ll.contains("ret i1 %c.i1"), "ret must use the i1 twin:\n{ll}");
+    assert!(!ll.contains("ret i1 %c\n"), "ret i1 of the i64 zext is invalid IR:\n{ll}");
+}
+
+#[test]
+fn bool_return_of_a_plain_i64_value_is_compared_against_zero() {
+    let f = IIRFunction::new("f", vec![("x".into(), "i64".into())], "bool", vec![
+        IIRInstr::new("ret", None, vec![Operand::Var("x".into())], "bool"),
+    ]);
+    let ll = lower(&module_with(f));
+    assert!(ll.contains("icmp ne i64 %x, 0"), "{ll}");
+    assert!(ll.contains("ret i1 %__tobool"), "{ll}");
+}
+
+#[test]
+fn bool_parameter_receives_the_i1_form_of_a_comparison_argument() {
+    let callee = IIRFunction::new("pick", vec![("b".into(), "bool".into())], "i64", vec![
+        IIRInstr::new("jmp_if_false", None,
+            vec![Operand::Var("b".into()), Operand::Var("no".into())], "bool"),
+        IIRInstr::new("const", Some("one".into()), vec![Operand::Int(1)], "i64"),
+        IIRInstr::new("ret", None, vec![Operand::Var("one".into())], "i64"),
+        IIRInstr::new("label", None, vec![Operand::Var("no".into())], "void"),
+        IIRInstr::new("const", Some("zero".into()), vec![Operand::Int(0)], "i64"),
+        IIRInstr::new("ret", None, vec![Operand::Var("zero".into())], "i64"),
+    ]);
+    let main = IIRFunction::new("main", vec![], "i64", vec![
+        IIRInstr::new("const", Some("x".into()), vec![Operand::Int(200)], "i64"),
+        IIRInstr::new("const", Some("y".into()), vec![Operand::Int(100)], "i64"),
+        IIRInstr::new("cmp_gt", Some("c".into()),
+            vec![Operand::Var("x".into()), Operand::Var("y".into())], "i64"),
+        IIRInstr::new("call", Some("r".into()),
+            vec![Operand::Var("pick".into()), Operand::Var("c".into())], "i64"),
+        IIRInstr::new("ret", None, vec![Operand::Var("r".into())], "i64"),
+    ]);
+    let ll = lower(&two_fn_module(callee, main));
+    assert!(ll.contains("define internal i64 @pick(i1 %b)"), "{ll}");
+    assert!(ll.contains("call i64 @pick(i1 %c.i1)"), "argument must be the i1 twin:\n{ll}");
+}
+
+#[test]
+fn bool_global_is_loaded_and_stored_as_i1() {
+    let main = IIRFunction::new("main", vec![], "i64", vec![
+        IIRInstr::new("const", Some("x".into()), vec![Operand::Int(1)], "i64"),
+        IIRInstr::new("const", Some("y".into()), vec![Operand::Int(2)], "i64"),
+        IIRInstr::new("cmp_lt", Some("c".into()),
+            vec![Operand::Var("x".into()), Operand::Var("y".into())], "i64"),
+        IIRInstr::new("global_store", None,
+            vec![Operand::Str("f".into()), Operand::Var("c".into())], "bool"),
+        IIRInstr::new("global_load", Some("g".into()), vec![Operand::Str("f".into())], "bool"),
+        IIRInstr::new("jmp_if_false", None,
+            vec![Operand::Var("g".into()), Operand::Var("no".into())], "void"),
+        IIRInstr::new("const", Some("one".into()), vec![Operand::Int(1)], "i64"),
+        IIRInstr::new("ret", None, vec![Operand::Var("one".into())], "i64"),
+        IIRInstr::new("label", None, vec![Operand::Var("no".into())], "void"),
+        IIRInstr::new("const", Some("zero".into()), vec![Operand::Int(0)], "i64"),
+        IIRInstr::new("ret", None, vec![Operand::Var("zero".into())], "i64"),
+    ]);
+    let ll = lower(&module_with(main));
+    assert!(ll.contains("store i1 %c.i1, ptr @__twig_global_0"), "store the i1 twin:\n{ll}");
+    assert!(ll.contains("%g = load i1, ptr @__twig_global_0"), "{ll}");
+    assert!(ll.contains("br i1 %g,"), "branch on the loaded bit directly:\n{ll}");
+    assert!(!ll.contains("icmp ne i64 %g"), "an i1 must not be compared as i64:\n{ll}");
+}
+
+#[test]
+fn word_width_mov_of_a_bool_call_result_widens_the_i1() {
+    // `r = mov big(x)` as a short-circuit `&&` emits it: the destination is
+    // word-width, the source a bare `i1` call result.
+    let main = IIRFunction::new("main", vec![], "i64", vec![
+        IIRInstr::new("const", Some("x".into()), vec![Operand::Int(200)], "i64"),
+        IIRInstr::new("call", Some("b".into()), vec![Operand::Var("gt".into()), Operand::Var("x".into()), Operand::Var("x".into())], "bool"),
+        IIRInstr::new("mov", Some("r".into()), vec![Operand::Var("b".into())], "i64"),
+        IIRInstr::new("ret", None, vec![Operand::Var("r".into())], "i64"),
+    ]);
+    let ll = lower(&two_fn_module(gt_returning_bool(), main));
+    assert!(ll.contains("zext i1 %b to i64"), "{ll}");
+    assert!(ll.contains("ret i64 %__bwide"), "{ll}");
+}
+
+// ===========================================================================
+// The C entry `main` extends a narrow result to a C `int` exit status
+// ===========================================================================
+//
+// The C start-up code reads all 32 bits of `main`'s result as the exit status.
+// x86-64 does not make a callee extend an `i1`/`i8`/`i16` result, so
+// `ret i1 true` is `movb $1, %al` and Windows reported an exit status of
+// 1827912449 for `fn main() -> bool { return true; }` (Linux keeps only the
+// low 8 bits, so it passed there by luck). A `zeroext` return attribute is not
+// enough: off Darwin LLVM widens such a result only to 8 bits. So the body is
+// emitted as an internal `@__iir_c_entry_main` and the exported `main` is an
+// `i32` wrapper that widens the result in IR.
+
+/// `main` returning `ret_type`, with the constant `value` as its result.
+fn narrow_main(name: &str, ret_type: &str, value: Operand) -> IIRFunction {
+    IIRFunction::new(
+        name,
+        vec![],
+        ret_type,
+        vec![
+            IIRInstr::new("const", Some("v".into()), vec![value], ret_type),
+            IIRInstr::new("ret", None, vec![Operand::Var("v".into())], ret_type),
+        ],
+    )
+}
+
+/// The wrapper `define i32 @main()` that calls the body and widens with `ext`.
+fn wrapper(ret_ty: &str, ext: &str) -> String {
+    format!(
+        "define i32 @main() {{\n  %.cmain.r = call {ret_ty} @__iir_c_entry_main()\n  %.cmain.w = {ext} {ret_ty} %.cmain.r to i32\n  ret i32 %.cmain.w\n}}\n"
+    )
+}
+
+#[test]
+fn c_entry_main_zero_extends_a_bool_or_unsigned_result() {
+    for (ty, value, llvm) in [
+        ("bool", Operand::Bool(true), "i1"),
+        ("u8", Operand::Int(200), "i8"),
+        ("u4", Operand::Int(9), "i8"),
+        ("u16", Operand::Int(60000), "i16"),
+    ] {
+        let ll = lower(&module_with(narrow_main("main", ty, value)));
+        let body = format!("define internal {llvm} @__iir_c_entry_main()");
+        assert!(ll.contains(&body), "{ty}: expected `{body}` in:\n{ll}");
+        assert!(ll.contains(&wrapper(llvm, "zext")), "{ty}: expected the zext wrapper in:\n{ll}");
+        assert!(!ll.contains(&format!("define {llvm} @main(")), "{ty}: no narrow exported main:\n{ll}");
+        assert!(!ll.contains("zeroext") && !ll.contains("signext"), "{ty}: no return attribute:\n{ll}");
+    }
+}
+
+#[test]
+fn c_entry_main_sign_extends_a_signed_narrow_result() {
+    for (ty, llvm) in [("i8", "i8"), ("i16", "i16")] {
+        let ll = lower(&module_with(narrow_main("main", ty, Operand::Int(-3))));
+        assert!(ll.contains(&format!("define internal {llvm} @__iir_c_entry_main()")), "{ty}:\n{ll}");
+        assert!(ll.contains(&wrapper(llvm, "sext")), "{ty}: expected the sext wrapper in:\n{ll}");
+    }
+}
+
+#[test]
+fn c_entry_main_of_c_int_width_or_wider_is_not_wrapped() {
+    for (ty, want) in [("i32", "define i32 @main()"), ("u32", "define i32 @main()"), ("i64", "define i64 @main()")] {
+        let ll = lower(&module_with(narrow_main("main", ty, Operand::Int(7))));
+        assert!(ll.contains(want), "{ty}: expected `{want}` in:\n{ll}");
+        assert!(!ll.contains("__iir_c_entry_main"), "{ty}: no wrapper:\n{ll}");
+    }
+}
+
+/// A call to `main` from inside the program goes to the body, so it still sees
+/// the narrow value (and the IR stays well typed).
+#[test]
+fn a_call_to_a_wrapped_main_targets_the_body() {
+    let caller = IIRFunction::new(
+        "helper",
+        vec![],
+        "bool",
+        vec![
+            IIRInstr::new("call", Some("x".into()), vec![Operand::Var("main".into())], "bool"),
+            IIRInstr::new("ret", None, vec![Operand::Var("x".into())], "bool"),
+        ],
+    );
+    let module = IIRModule {
+        name: "test".into(),
+        functions: vec![narrow_main("main", "bool", Operand::Bool(true)), caller],
+        entry_point: Some("main".into()),
+        language: "test".into(),
+        exports: vec![],
+        imports: vec![],
+        release: None,
+        str_max_bytes: None,
+    };
+    let ll = lower(&module);
+    assert!(ll.contains("call i1 @__iir_c_entry_main()"), "helper calls the body:\n{ll}");
+    assert!(!ll.contains("call i1 @main("), "nothing calls the i32 wrapper as i1:\n{ll}");
+}
+
+/// The bug this guards against is in the generated machine code, so check it
+/// there: compiled for Windows, the exported `main` must widen to all of `eax`.
+/// Skipped if `llc` is absent.
+#[test]
+fn wrapped_main_widens_eax_in_windows_machine_code() {
+    use std::process::Command;
+    if Command::new("llc").arg("--version").output().map(|o| !o.status.success()).unwrap_or(true) {
+        eprintln!("llc not available — skipping wrapped_main_widens_eax_in_windows_machine_code");
+        return;
+    }
+    // A fresh directory of our own: `create_dir` refuses one that already
+    // exists (or a planted symlink), and the guard removes it even if an
+    // assertion below fails.
+    struct Cleanup(std::path::PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let dir = std::env::temp_dir().join(format!("iir-llvm-cmain-{}-{nanos}", std::process::id()));
+    std::fs::create_dir(&dir).expect("create a fresh temp dir");
+    let _cleanup = Cleanup(dir.clone());
+    for (ty, value, want) in [
+        ("bool", Operand::Bool(true), "movzbl"),
+        ("u16", Operand::Int(60000), "movzwl"),
+        ("i8", Operand::Int(-3), "movsbl"),
+    ] {
+        let cfg = IIRLlvmConfig { target_triple: "x86_64-pc-windows-msvc".into(), ..IIRLlvmConfig::default() };
+        let ll = lower_iir_to_llvm(&module_with(narrow_main("main", ty, value)), &cfg).expect("lower");
+        let ll_path = dir.join(format!("{ty}.ll"));
+        std::fs::write(&ll_path, &ll).expect("write .ll");
+        let out = Command::new("llc").arg("-O0").arg("-o").arg("-").arg(&ll_path).output().expect("run llc");
+        assert!(out.status.success(), "llc failed for {ty}:\n{}\n{ll}", String::from_utf8_lossy(&out.stderr));
+        let asm = String::from_utf8_lossy(&out.stdout);
+        let main_asm = asm.split("\nmain:").nth(1).unwrap_or_else(|| panic!("{ty}: no `main:` in\n{asm}"));
+        let main_asm = main_asm.split("retq").next().unwrap_or("");
+        assert!(main_asm.contains(want), "{ty}: expected `{want}` in exported main:\n{main_asm}");
+    }
+}
+
+/// Only the C entry is wrapped: an entry under another name is not what the
+/// C start-up code calls, a non-entry `main` is internal, and a library (no
+/// entry point) keeps its declared ABI.
+#[test]
+fn only_the_c_entry_main_is_wrapped() {
+    let ll = lower(&module_with(narrow_main("answer", "bool", Operand::Bool(true))));
+    assert!(ll.contains("define i1 @answer()"), "a non-`main` entry is unchanged:\n{ll}");
+
+    let module = IIRModule {
+        name: "test".into(),
+        functions: vec![narrow_main("main", "bool", Operand::Bool(true)), narrow_main("f", "i64", Operand::Int(1))],
+        entry_point: Some("f".into()),
+        language: "test".into(),
+        exports: vec![],
+        imports: vec![],
+        release: None,
+        str_max_bytes: None,
+    };
+    let ll = lower(&module);
+    assert!(ll.contains("define internal i1 @main()"), "a non-entry `main` is unchanged:\n{ll}");
+
+    let mut library = module_with(narrow_main("main", "u8", Operand::Int(1)));
+    library.entry_point = None;
+    let ll = lower(&library);
+    assert!(ll.contains("define i8 @main()"), "a library keeps its declared ABI:\n{ll}");
+}

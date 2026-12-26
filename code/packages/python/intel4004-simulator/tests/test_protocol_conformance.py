@@ -25,11 +25,10 @@ from __future__ import annotations
 
 import dataclasses
 
-import pytest
-
-from intel4004_simulator import Intel4004Simulator, Intel4004State
+from coding_adventures_test_bootstrap import raises
 from simulator_protocol import ExecutionResult, StepTrace
 
+from intel4004_simulator import Intel4004Simulator, Intel4004State
 
 # ===========================================================================
 # Helpers
@@ -69,19 +68,19 @@ class TestIntel4004State:
     def test_state_is_frozen(self) -> None:
         """Intel4004State is immutable — mutations raise FrozenInstanceError."""
         state = self._make_state(accumulator=5)
-        with pytest.raises(dataclasses.FrozenInstanceError):
+        with raises(dataclasses.FrozenInstanceError):
             state.accumulator = 99  # type: ignore[misc]
 
     def test_state_registers_frozen(self) -> None:
         """registers tuple is immutable."""
         state = self._make_state()
-        with pytest.raises((dataclasses.FrozenInstanceError, TypeError)):
+        with raises((dataclasses.FrozenInstanceError, TypeError)):
             state.registers = tuple([1] * 16)  # type: ignore[misc]
 
     def test_state_carry_frozen(self) -> None:
         """carry field is immutable."""
         state = self._make_state(carry=False)
-        with pytest.raises(dataclasses.FrozenInstanceError):
+        with raises(dataclasses.FrozenInstanceError):
             state.carry = True  # type: ignore[misc]
 
     def test_state_fields_accessible(self) -> None:
@@ -199,7 +198,7 @@ class TestGetState:
         """State snapshot is immutable — mutations raise FrozenInstanceError."""
         sim = Intel4004Simulator()
         state = sim.get_state()
-        with pytest.raises(dataclasses.FrozenInstanceError):
+        with raises(dataclasses.FrozenInstanceError):
             state.accumulator = 99  # type: ignore[misc]
 
 

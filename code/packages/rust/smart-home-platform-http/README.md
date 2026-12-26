@@ -68,8 +68,11 @@ stable local API responses for:
 - `/api/smart_home/automation_audit`
 
 `POST /api/services/:domain/:service` accepts Home Assistant-style JSON targets
-and dispatches through `SmartHomeRuntime::execute_command_tool`, so runtime
+and goes through `SmartHomeRuntime::execute_command_tool_with`, so runtime
 capability grants still decide whether a local API caller can mutate devices.
+The API has no device transport of its own. Unless the application injects a
+`CommandDispatcher` with `with_command_dispatcher`, each result is
+`not_dispatched` and device state is unchanged.
 Targets can use either the D23 entity ids, such as `entity-light-1`, or the
 Home Assistant-style aliases exposed in state attributes, such as
 `light.entity_light_1`.

@@ -2,6 +2,12 @@
 
 import { types as utilTypes } from "node:util";
 import { parseFragment } from "parse5";
+import {
+  boundedTreeAdapter,
+  emptyParseSpend,
+  HtmlNodeBudgetExceededError,
+  type ParseSpend,
+} from "./bounded-tree-adapter.js";
 import type { Node } from "@coding-adventures/document-ast";
 import {
   createOutputProvenance,
@@ -35,6 +41,8 @@ import {
   type TerminalDegradation,
 } from "@coding-adventures/forme-types";
 
+export { HtmlAttributeBudgetExceededError, HtmlNodeBudgetExceededError } from "./bounded-tree-adapter.js";
+
 export interface RouteInteractivity {
   readonly route: string;
   readonly document: unknown;
@@ -62,9 +70,13 @@ interface RenderState {
   readonly used: Set<string>;
   readonly degradations: TerminalDegradation[];
   readonly htmlIds: Map<string, number>;
+  readonly htmlIdByAttrs: WeakMap<object, string | undefined>;
   visitedNodes: number;
   rawHtmlBytes: number;
-  htmlNodes: number;
+  /** What the parser has built for this document's raw HTML, all blocks. */
+  readonly parsed: ParseSpend;
+  /** Nodes the text walk has visited, fragment roots included. */
+  walkedNodes: number;
 }
 
 interface SnapshotBudget {
@@ -144,9 +156,11 @@ const renderTerminal = defineStage({
         used: new Set(),
         degradations: [],
         htmlIds: new Map(),
+        htmlIdByAttrs: new WeakMap(),
         visitedNodes: 0,
         rawHtmlBytes: 0,
-        htmlNodes: 0,
+        parsed: emptyParseSpend(),
+        walkedNodes: 0,
       };
       const main: MatchNode = { type: "main", parent: { type: "body", parent: { type: "html", parent: null } } };
       let text = boundedConcat([renderNode(node.document, [], main, state).replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trimEnd(), "\n"]);
@@ -378,7 +392,13 @@ function renderRaw(format: string, value: string, path: readonly number[], block
   if (value.length > MAX_RAW_HTML_BYTES) throw new Error("forme-render-terminal: raw HTML exceeds the 1 MiB per-document limit");
   state.rawHtmlBytes += new TextEncoder().encode(value).byteLength;
   if (state.rawHtmlBytes > MAX_RAW_HTML_BYTES) throw new Error("forme-render-terminal: raw HTML exceeds the 1 MiB per-document limit");
-  const fragment = parseFragment(value) as unknown as HtmlNode;
+  // The parse adds to this document's node and attribute totals and stops as
+  // soon as a budget is spent: a short input can ask for millions of nodes (see
+  // bounded-tree-adapter.ts). htmlFallback keeps its own count as it walks, as
+  // a second check that also includes each fragment root; the two counts are
+  // separate, so no node is counted twice.
+  const treeAdapter = boundedTreeAdapter(MAX_HTML_NODES, state.parsed);
+  const fragment = parseFragment(value, { treeAdapter }) as unknown as HtmlNode;
   const text = htmlFallback(fragment, state, 0).trim();
   return text.length === 0 ? "" : boundedConcat([text, block ? "\n\n" : ""]);
 }
@@ -386,9 +406,17 @@ function renderRaw(format: string, value: string, path: readonly number[], block
 interface HtmlNode { readonly nodeName?: string; readonly value?: string; readonly attrs?: readonly { name: string; value: string }[]; readonly childNodes?: readonly HtmlNode[] }
 
 function htmlFallback(node: HtmlNode, state: RenderState, depth: number): string {
-  if (depth > MAX_AST_DEPTH || ++state.htmlNodes > MAX_HTML_NODES) throw new Error("forme-render-terminal: raw HTML exceeds the structural limit");
+  if (depth > MAX_AST_DEPTH) throw new Error("forme-render-terminal: raw HTML exceeds the structural limit");
+  if (++state.walkedNodes > MAX_HTML_NODES) throw new HtmlNodeBudgetExceededError();
   if (node.nodeName === "script" || node.nodeName === "style") return "";
-  for (const attribute of node.attrs ?? []) if (attribute.name === "id") state.htmlIds.set(attribute.value, (state.htmlIds.get(attribute.value) ?? 0) + 1);
+  if (node.attrs !== undefined) {
+    // Every clone parse5 makes of one start tag shares that tag's attribute
+    // list, so search each list once: otherwise many attributes on a tag that
+    // is rebuilt many times cost their product.
+    if (!state.htmlIdByAttrs.has(node.attrs)) state.htmlIdByAttrs.set(node.attrs, node.attrs.find(attribute => attribute.name === "id")?.value);
+    const id = state.htmlIdByAttrs.get(node.attrs);
+    if (id !== undefined) state.htmlIds.set(id, (state.htmlIds.get(id) ?? 0) + 1);
+  }
   if (node.nodeName === "#text") return safeText(node.value ?? "");
   const content = boundedJoin((node.childNodes ?? []).map(child => htmlFallback(child, state, depth + 1)));
   return ["p", "div", "li", "section", "article"].includes(node.nodeName ?? "") ? boundedConcat([content, "\n"]) : content;
