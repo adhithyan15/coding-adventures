@@ -1,5 +1,3 @@
-# Changelog
-
 ## 0.1.0 — unreleased
 
 - **Debug-only compilation conditions (UI89 §4.4).**
