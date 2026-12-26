@@ -442,6 +442,30 @@ report credits or hides. The Spanish mock audit itself now uses that same
 bounded read for each pre-A1, A1, and A2 report and end-to-end `--check`;
 it still rejects a linked Spanish track and checks the canonical source bytes.
 
+## Host ports (HLD01)
+
+The package is moving so that library code receives the filesystem, child
+processes, time and output as parameters instead of reaching for them
+([HLD01](../../../specs/HLD01-human-language-data-host-ports.md)). The shapes
+are in `src/ports.ts` (types only; no adapter exists yet) and the in-memory and
+fault fakes in `tests/support/fakes/`.
+
+```ts
+const fs = memoryFs();
+fs.addFile("/c/a.txt", "hola");
+fs.fail("readText", "PermissionDenied", { path: "/c/a.txt" });
+const read = fs.readFs(); // a reader gets no writing method
+```
+
+`code/scripts/hld_host_imports.py` fails on new direct host access in `src/`.
+The access that already exists is listed in
+`tests/support/host-violators.json`, which may only shrink.
+
+**Recorded generation gap:** the ports are hand-written interim bridges, to be
+generated from capability contracts. They take host paths, so they do not
+attenuate authority and are not a sandbox. `required_capabilities.json` still
+omits process access; that correction is slice A0b and needs signed approval.
+
 ## Scope note
 
 Script/character-breakdown data (`data/scripts/*.json`, the "learn to write, piece
