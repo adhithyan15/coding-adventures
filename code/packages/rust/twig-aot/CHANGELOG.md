@@ -12,8 +12,7 @@
 - `call_arm64_function_in_process` no longer reports a bad `(code, offsets)`
   pair as a backend refusal: the new variants are `MissingFunctionOffset` and
   `FunctionOffsetOutOfRange`. The offset is now checked before memory is mapped.
-- Object bytes are unchanged. `tests::object_bytes_match_the_pins` (ignored by
-  default) pins five programs on three targets, recorded before the change.
+- No code generation change: object bytes are unchanged.
 
 ## Unreleased — Rust 1.100 toolchain pin: link `synchronization.lib` on Windows
 
