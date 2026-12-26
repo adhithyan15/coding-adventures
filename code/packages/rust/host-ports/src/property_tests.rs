@@ -447,7 +447,7 @@ fn word(rng: &mut SplitMix64) -> String {
         .collect()
 }
 
-/// HP-P8: `Debug` of a request shows no user name, password, query or
+/// HP-P8: `Debug` of a request shows no user name, password, path, query or
 /// fragment. The defect keeps the user information.
 #[test]
 fn hp_p8_a_url_is_shown_without_its_secrets() {
@@ -456,7 +456,7 @@ fn hp_p8_a_url_is_shown_without_its_secrets() {
         let (secret, host) = input;
         let request = HttpRequest {
             method: Method::Get,
-            url: format!("https://u:{secret}@{host}.test/p?{secret}#{secret}"),
+            url: format!("https://u:{secret}@{host}.test/{secret}?{secret}#{secret}"),
             headers: Vec::new(),
             body: Vec::new(),
             max_response: 0,
@@ -486,7 +486,7 @@ fn hp_p9_a_shown_name_withholds_the_declared_serial() {
         };
         [usb.shown_manufacturer(), usb.shown_name()]
             .iter()
-            .all(|shown| shown.is_some_and(|text| !text.contains(serial.as_str())))
+            .all(|shown| shown.is_none_or(|text| !text.contains(serial.as_str())))
     }
     holds_and_kills(word, prop, on(|f| f.names_not_scrubbed = true));
 }

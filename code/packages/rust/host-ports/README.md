@@ -41,13 +41,14 @@ A device writes its own strings, so they are treated as hostile:
 | `status` | `StatusBytes`: cut at `MAX_STATUS_BYTES` | a byte count |
 
 `shown_manufacturer()` and `shown_name()` give a name to show a person,
-withheld when it repeats a serial the device ID declares. A serial the ID does
-not declare cannot be recognised, so these are not for logs.
+or `None` when it may identify the unit: `device_identity::admit_name` decides,
+with or without a device ID. A short or word-like serial the ID does not
+declare cannot be recognised, so these are not for logs.
 `expose_with_serial()` is the one escape hatch to the raw bytes, for a driver
 that parses them; what it returns is never logged or stored.
 
-`Debug` also hides `Secret`, random bytes, HTTP headers and bodies, URL queries
-and `user:password@`, and shows the bytes of port writes, reads and the journal
+`Debug` also hides `Secret`, random bytes, HTTP headers and bodies, everything of a
+URL but `scheme://host[:port]` (`<url>` when even that is unclear), and shows the bytes of port writes, reads and the journal
 only as counts.
 
 ## Deadlines and lapsed calls
@@ -84,8 +85,8 @@ defect switched on (`src/property_tests.rs`). The switches exist under
 | HP-P5 | connection epochs strictly increase | counts again after a failure |
 | HP-P6 | random requests above `MAX_RANDOM` are refused | forgets the limit |
 | HP-P7 | an expired call is not made; a late one is in doubt and not repeated | requests have no deadline |
-| HP-P8 | a shown URL has no user information, query or fragment | keeps the user information |
-| HP-P9 | a shown name never repeats the declared serial | does not look |
+| HP-P8 | a shown URL is at most `scheme://host[:port]` | keeps the user information |
+| HP-P9 | a shown name never identifies the declared serial | does not look |
 | HP-P10 | bytes kept from a device are bounded | keeps all |
 
 No formal (E5) evidence and no VER01 report: these are contracts over

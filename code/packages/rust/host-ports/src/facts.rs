@@ -27,7 +27,7 @@ use core::fmt;
 
 pub use device_capabilities::DeviceFacts;
 pub use device_identity::BoundedText;
-use device_identity::{Serials, MAX_DEVICE_ID_BYTES};
+use device_identity::{admit_name, MAX_DEVICE_ID_BYTES};
 
 /// One USB interface, as its descriptor says it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -123,30 +123,11 @@ pub struct UsbFacts {
 }
 
 impl UsbFacts {
-    /// The serial numbers the device ID declares, for code that must keep them
-    /// out of text it makes from these facts.
-    ///
-    /// Read from the raw bytes, not from a parsed ID, so that an ID a parser
-    /// refuses still hides them; and read with and without the two length
-    /// bytes, which would otherwise join the first key.
-    pub fn serials(&self) -> Serials {
-        let raw = self
-            .device_id
-            .as_ref()
-            .map_or(&[][..], |id| id.expose_with_serial());
-        // Read as if cut short: a transfer may have been, and treating a whole
-        // serial as a prefix only hides more.
-        let mut found = Serials::from_id_text(raw, true);
-        found.merge(Serials::from_id_text(
-            raw.get(2..).unwrap_or_default(),
-            true,
-        ));
-        found
-    }
-
-    /// The manufacturer's name as it may be shown to a person: withheld if it
-    /// repeats a serial number the device ID declares. A serial that the ID
-    /// does not declare cannot be recognised, so this is not for logs.
+    /// The manufacturer's name as it may be shown to a person, or `None` if
+    /// it may identify the unit: [`device_identity::admit_name`] decides,
+    /// from the raw device ID if there is one. A short or word-like serial
+    /// that the ID does not declare cannot be recognised, so this is not for
+    /// logs.
     pub fn shown_manufacturer(&self) -> Option<&str> {
         self.shown(&self.manufacturer)
     }
@@ -161,7 +142,12 @@ impl UsbFacts {
         if flawed!(names_not_scrubbed) {
             return Some(text);
         }
-        Some(self.serials().scrub(text))
+        let id = self
+            .device_id
+            .as_ref()
+            .map(DeviceIdBytes::expose_with_serial);
+        // An admitted `BoundedText` comes back unchanged.
+        admit_name(id, text).map(|_| text)
     }
 }
 

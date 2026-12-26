@@ -233,6 +233,60 @@ fn every_call_and_result_prints_its_name_and_no_bytes() {
     }
 }
 
+/// HP-P9's known cases: every way a review found to get the serial into a shown
+/// name.
+#[test]
+fn a_shown_name_withholds_the_serial_however_the_id_spells_it() {
+    const SERIAL: &str = "ZQXJ48213977";
+    let shown = |id: &[u8], name: &str| {
+        let usb = UsbFacts {
+            device_id: (!id.is_empty()).then(|| DeviceIdBytes::new(id)),
+            manufacturer: Some(BoundedText::cut(name)),
+            name: Some(BoundedText::cut(name)),
+            ..UsbFacts::default()
+        };
+        assert_eq!(usb.shown_name(), usb.shown_manufacturer());
+        usb.shown_name().map(String::from)
+    };
+    let utf16 = |little: bool| -> Vec<u8> {
+        format!("SN:{SERIAL};")
+            .encode_utf16()
+            .flat_map(|u| match little {
+                true => u.to_le_bytes(),
+                false => u.to_be_bytes(),
+            })
+            .collect()
+    };
+    let plain = format!("SN:{SERIAL};").into_bytes();
+    let framed = |length: u16| [&length.to_be_bytes()[..], &plain].concat();
+    let box_serial = format!("Box {SERIAL}");
+    let cases: [(&[u8], &str); 17] = [
+        (&plain, &box_serial),
+        (b"", "Box SN ZQXJ48213977"),
+        (&plain, "Box 3977"),
+        ("ＳＮ:ZQXJ48213977;".as_bytes(), &box_serial),
+        ("SN:ＺＱＸＪ４８２１３９７７;".as_bytes(), &box_serial),
+        (&plain, "Box ＺＱＸＪ４８２１３９７７"),
+        (b"SNO:ZQXJKWVM;", "Box ZQXJKWVM"),
+        (&utf16(true), &box_serial),
+        (&utf16(false), &box_serial),
+        // Two length bytes: exact, both letters, and one letter.
+        (&framed(18), "Box ZQXJ"),
+        (&framed(0x4142), "Box ZQXJ"),
+        (&framed(0x0041), "Box ZQXJ"),
+        (&framed(0x4142), "Box 3977"),
+        // Cut to fewer than four characters of the serial.
+        (b"SN:ZQ", "Box ZQ"),
+        (b"\x00\x28MDL:Box;SN:ZQ", "Box ZQ"),
+        (b"MDL:Box;SN:", "Box"),
+        (b"", "a\u{206a}\u{34f}\u{3164}ZQXJ48213977"),
+    ];
+    for (id, name) in cases {
+        assert_eq!(shown(id, name), None, "{id:?} {name}");
+    }
+    assert_eq!(shown(&plain, "Box LP-800").as_deref(), Some("Box LP-800"));
+}
+
 /// HP-P8's known cases: nothing after the authority, and nothing at all of a
 /// URL that is not plainly `scheme://host`.
 #[test]

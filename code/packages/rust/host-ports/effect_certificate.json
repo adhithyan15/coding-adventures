@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/host-ports",
-  "source_digest": "404d5ddf3288d18504cdc9001c8a497ac2c293671ad9ab336c09420a1af8d705",
+  "source_digest": "284f5e1557e81197150f191f32382b8199e587f9b8dc5151a47a744fb3398716",
   "manifest_digest": "10cddfc54e4bd3eef36d0897e1e75151ec9d5e74e6daf7afcd7255895f2576f8",
   "declared_effects": [],
   "entry_points": [],

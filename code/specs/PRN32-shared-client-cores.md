@@ -259,8 +259,10 @@ the serial number string, but a device's own strings may still contain it and
 may be hostile. So the names are `BoundedText` (bounded, no control or direction
 characters, not shown by `Debug`), the IEEE 1284 device ID is a `DeviceIdBytes`
 and the status reply a `StatusBytes` (both bounded and hidden from `Debug`).
-`shown_name()` and `shown_manufacturer()` withhold a name that repeats the
-declared serial. `expose_with_serial()` is the one escape hatch to raw bytes,
+`shown_name()` and `shown_manufacturer()` return nothing for a name that may
+identify the unit, by the device-identity check (DIO06), with or without a
+device ID. `Debug` of an HTTP request shows `scheme://host[:port]` at most.
+`expose_with_serial()` is the one escape hatch to raw bytes,
 for drivers that parse them. `Debug` of port calls and results shows written,
 read and journal bytes only as counts.
 
