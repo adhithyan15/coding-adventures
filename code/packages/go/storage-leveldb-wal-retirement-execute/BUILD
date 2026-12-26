@@ -1,5 +1,5 @@
 go test -count=1 ./... -cover
 go test -race -count=1 ./...
 go vet ./...
-go test -run '^$' -fuzz '^FuzzExecuteFailureCuts$' -fuzztime=5s -parallel=2 -timeout=30s
-go test -run '^$' -fuzz '^FuzzExecuteColdBoundedPartitionsAndCuts$' -fuzztime=2s -parallel=1 -timeout=30s
+go test -run '^$' -fuzz '^FuzzExecuteFailureCuts$' -fuzztime=210000x -parallel=2 -timeout=30s
+go test -run '^$' -fuzz '^FuzzExecuteColdBoundedPartitionsAndCuts$' -fuzztime=35000x -parallel=1 -timeout=30s

@@ -23,7 +23,8 @@ npm test   # after the installs in BUILD
 ```
 
 The run fails unless the package's own `src/` reaches 95 % line **and** 95 %
-branch coverage.
+branch coverage, in total (Node's thresholds) and in every single file (the
+coverage guard).
 
 The same run writes `lcov.info`. A release of the package runs this
 program's `BUILD` in `publish.yml` and passes that file to the release gate.
@@ -35,7 +36,7 @@ program's `BUILD` in `publish.yml` and passes that file to the release gate.
 | `tests/` | the tests; they import `@coding-adventures/state-machine/src/...` |
 | `hooks/resolve-ts.mjs` | lets Node follow a `.js` import to the `.ts` source |
 | `hooks/load-package.mjs` | loads the package entry point, so an untested module is still counted |
-| `hooks/coverage-guard.mjs` | fails the run if any listed source file is missing from the coverage report |
+| `hooks/coverage-guard.mjs` | fails the run if any listed source file is missing from the coverage report, or is under 95 % |
 
 The guard exists because Node treats a coverage report that matched no files as
 100 %, and leaves a file nothing imports out of the report altogether. The guard
@@ -49,7 +50,7 @@ files.
 
 ## Limits
 
-- The gate is on line and branch totals. A small uncovered function in a
-  well-covered package can stay under the 5 % allowance.
+- The gate is on lines and branches, per file. A small uncovered function in a
+  well-covered file can stay under the 5 % allowance.
 
 Warrant contract: pending (`code/specs/contracts/state-machine/`).

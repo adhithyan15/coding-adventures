@@ -266,7 +266,7 @@ cargo run -p venture-browser-visual-fixtures --example capture -- target/venture
 ```
 
 React and Electron run their production builds; HTML and Web Components run
-JavaScript syntax checks plus one shared package-owned jsdom interaction gate;
+JavaScript syntax checks plus one shared package-owned jsdom 31.3.0 interaction gate (to be replaced by an injected DOM interface, UI92);
 SwiftUI, Qt, XAML, Flutter, and Compose invoke their native toolchains. React
 and Electron also run the same package-owned DOM
 interaction gate against their shared generated renderer, covering disabled

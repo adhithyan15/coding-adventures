@@ -122,6 +122,72 @@
       "action": "read",
       "target": "*",
       "justification": "Only go_contract_probe_native measures monotonic time for the fixed discovery/compile/link/run timeouts. Pure compiler_contract and byte runner orchestration read no clock."
+    },
+    {
+      "category": "proc",
+      "action": "exec",
+      "target": "the programs a compiled-in pack declares as tools",
+      "justification": "`kiln pilot run` starts them through internal/pilothost with argument vectors, no shell and an environment built from nothing. The programs run code from the package under test; nothing here sandboxes it. Hand-written bridge; to be generated from Warrant capability contracts."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "fresh directories under one private OS temp directory",
+      "justification": "The pilot stages each action's declared inputs there, through os.Root, without overwriting."
+    },
+    {
+      "category": "fs",
+      "action": "delete",
+      "target": "the pilot's own private temp directory",
+      "justification": "It is removed when the run ends."
+    },
+    {
+      "category": "fs",
+      "action": "list",
+      "target": "the raw coverage directory in the pilot's own private temp directory",
+      "justification": "The range judge's input: the .json files the test processes wrote there, read without following links, at most 256 files and 64 MiB. Hand-written bridge; to be generated from Warrant capability contracts."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "the --report path of kiln pilot run",
+      "justification": "The JSON report."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "SystemRoot, SystemDrive, windir, ComSpec, PATHEXT, PATH; for a fetch also the proxy variables and the names a pack lists",
+      "justification": "Only these reach a pilot command."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "the --head and --base checkouts",
+      "justification": "`kiln pilot validate` and `kiln pilot gate` read the tracked files of the two checkouts, and the files a BUILD line left under --head."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "the report and coverage files in the pilot gate's own private temp directory",
+      "justification": "What a BUILD line's test runner wrote, opened without following a link and only if it is a regular file."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "every variable of the job, less GITHUB_*, ACTIONS_*, RUNNER_*, INPUT_*, GIT_* and names holding TOKEN or SECRET",
+      "justification": "The pilot gate hands the rest to the package's own BUILD lines, which expect the environment the build tool gives them. The scrub prevents accidents; it is not a boundary against a line that looks for the values."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "the --summary, --report and --engine-output paths",
+      "justification": "The pilot gate replaces the job summary file with its own text, appends the engine_changed output, and writes its report."
+    },
+    {
+      "category": "proc",
+      "action": "exec",
+      "target": "sh, or cmd on Windows",
+      "justification": "The pilot gate runs the package's own BUILD lines, to compare them with Kiln's result (KILN22 section 9)."
     }
   ],
   "justification": "Kiln's key encoder is pure computation; the CLI reads a vector file and prints results; the Source and Host adapters run git, read the CI environment and walk the source tree. KILN09 explicitly selects the named trusted Linux/amd64 native fixture adapter for SDK, private filesystem, process and clock effects; its narrow byte runner ports are a manual bridge with no manifest-to-interface generation or hermetic-read attestation, and independent analysis remains a separate review obligation."

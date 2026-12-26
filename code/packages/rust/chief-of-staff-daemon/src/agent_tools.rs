@@ -2,10 +2,12 @@
 //!
 //! D18V's daemon composition rules (V-D2 to V-D6), in one model-tool source.
 //!
-//! The smart-home source offers the same ten tools to every host and leaves
-//! authorization to capability grants at call time. This source is the
-//! opposite: **what a host is offered is computed from that host's own signed
-//! manifest**, so two hosts on the same daemon see different surfaces.
+//! **What a host is offered is computed from that host's own signed
+//! manifest**, so two hosts on the same daemon see different surfaces. The
+//! smart-home source follows the same rule through [`ManifestAdmission`]
+//! below, and then asks for an operator capability grant on top (#22148). One
+//! lookup, [`verify_host`], serves both, so there is one reading of the
+//! manifest and it cannot drift between them.
 //!
 //! ```text
 //!   HostPipelineBinding
@@ -42,15 +44,14 @@
 //!
 //! This source can only *add* tools to a host's surface. When anything about
 //! the package is wrong it therefore offers nothing, rather than failing the
-//! whole composite: smart-home authorization does not depend on this
-//! manifest, and refusing it too would turn "this host cannot fetch" into
-//! "this host cannot do anything" for no security gain.
+//! whole composite. The other sources make the same decision for themselves,
+//! and a host with no usable tools can still complete text without any.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use chief_of_staff_agent_manifest::{parse_manifest, VaultAccess};
+use chief_of_staff_agent_manifest::{parse_manifest, AgentManifest, VaultAccess};
 use chief_of_staff_host_control_protocol::{
     DataPlaneFailure, ModelToolCall, ModelToolDefinition, ModelToolResult,
 };
@@ -119,13 +120,141 @@ struct SurfaceKey {
     package_hash: [u8; 32],
 }
 
+impl SurfaceKey {
+    fn of(binding: &HostPipelineBinding) -> Self {
+        let registration = binding.registration();
+        Self {
+            host_name: registration.host_name().as_str().to_string(),
+            package_path: registration.package_path().as_str().to_string(),
+            package_hash: *registration.package_hash(),
+        }
+    }
+}
+
+/// Values derived from verified packages, one per registration (see "Why the
+/// cache is safe" above).
+struct SurfaceCache<T>(Mutex<HashMap<SurfaceKey, Arc<T>>>);
+
+impl<T> SurfaceCache<T> {
+    fn new() -> Self {
+        Self(Mutex::new(HashMap::new()))
+    }
+
+    /// The cached value, or a freshly derived one. `derive` returning `None`
+    /// is a failure, which is passed on and never cached.
+    fn get_or_derive(
+        &self,
+        key: &SurfaceKey,
+        derive: impl FnOnce() -> Option<T>,
+    ) -> Result<Option<Arc<T>>, DataPlaneFailure> {
+        if let Some(hit) = self
+            .0
+            .lock()
+            .map_err(|_| DataPlaneFailure::Internal)?
+            .get(key)
+        {
+            return Ok(Some(Arc::clone(hit)));
+        }
+        // Derived outside the lock: verification reads the whole package, and
+        // holding the lock across that would serialize every host behind the
+        // slowest disk read. Two threads racing here derive the same value
+        // from the same verified bytes, so either insert is correct.
+        let Some(value) = derive() else {
+            return Ok(None);
+        };
+        let value = Arc::new(value);
+        let mut values = self.0.lock().map_err(|_| DataPlaneFailure::Internal)?;
+        if values.len() >= MAX_CACHED_SURFACES {
+            values.clear();
+        }
+        values.insert(key.clone(), Arc::clone(&value));
+        Ok(Some(value))
+    }
+}
+
+/// V-D2 steps 1 to 4's inputs: verify the package, pin it to the registered
+/// digest, parse the signed manifest, apply the signing key's ceiling, and
+/// hand back the host runtime's own registration check.
+///
+/// `None` means "offer nothing": no package, an unreadable or altered one, a
+/// manifest that does not parse, a tier above the key's ceiling, or a
+/// manifest that declares no tools at all.
+fn verify_host(
+    keyring: &PackageKeyring,
+    key: &SurfaceKey,
+) -> Option<(AgentManifest, HostProfileRuntime)> {
+    let package = verify_agent_package(Path::new(&key.package_path), keyring).ok()?;
+    if package.digest() != key.package_hash {
+        return None;
+    }
+    let manifest = parse_manifest(std::str::from_utf8(package.manifest_bytes()).ok()?).ok()?;
+    let profile = HostProfile::from_manifest("chief-daemon-agent-tools", &manifest).ok()?;
+    // The signing key caps the tier a package may claim. The supervisor
+    // refuses such a package at spawn (D18V V-D2a), so this only trips if
+    // the package changed since; a tool check against the manifest's own
+    // claim would quietly skip the ceiling.
+    if profile.max_tier > package.maximum_tier() {
+        return None;
+    }
+    let checker = HostProfileRuntime::new(profile).ok()?;
+    Some((manifest, checker))
+}
+
+/// Which of a fixed set of tools a host's signed manifest admits.
+///
+/// For a source whose definitions do not depend on the host, but whose *use*
+/// must: the smart-home source (#22148). A tool is admitted only when the host
+/// runtime's `check_registration` accepts it, which means it is named exactly
+/// in `allowed_tools`, its tier is within `privilege_tier`, and each of its
+/// `required_capabilities` is in `tool_capabilities`. There is no wildcard or
+/// namespace form.
+///
+/// An admitted tool is not an authorized call. The source's own authority
+/// (grants, approvals) still applies, so the result is an intersection.
+pub(crate) struct ManifestAdmission {
+    keyring: Arc<PackageKeyring>,
+    admitted: SurfaceCache<BTreeSet<String>>,
+}
+
+impl ManifestAdmission {
+    /// The keyring is injected: it decides which packages are believed.
+    pub(crate) fn new(keyring: Arc<PackageKeyring>) -> Self {
+        Self {
+            keyring,
+            admitted: SurfaceCache::new(),
+        }
+    }
+
+    /// The ids among `candidates` the binding's manifest admits; empty when
+    /// the package cannot be verified. The result is cached per binding, so
+    /// one instance must always be asked about the same candidates.
+    pub(crate) fn admitted<'a>(
+        &self,
+        binding: &HostPipelineBinding,
+        candidates: impl IntoIterator<Item = &'a ToolDefinition>,
+    ) -> Result<Arc<BTreeSet<String>>, DataPlaneFailure> {
+        let key = SurfaceKey::of(binding);
+        let admitted = self.admitted.get_or_derive(&key, || {
+            let (_, checker) = verify_host(&self.keyring, &key)?;
+            Some(
+                candidates
+                    .into_iter()
+                    .filter(|definition| checker.check_registration(definition).is_ok())
+                    .map(|definition| definition.tool_id.clone())
+                    .collect(),
+            )
+        })?;
+        Ok(admitted.unwrap_or_default())
+    }
+}
+
 /// The `net.fetch` + `vault.request_lease` model-tool source.
 pub(crate) struct AgentModelTools {
     keyring: Arc<PackageKeyring>,
     vault: Option<Arc<ChiefVaultRuntime>>,
     fetch: Arc<dyn Fetcher>,
     clock: Arc<dyn UnixTimeClock>,
-    surfaces: Mutex<HashMap<SurfaceKey, Arc<AgentSurface>>>,
+    surfaces: SurfaceCache<AgentSurface>,
 }
 
 impl AgentModelTools {
@@ -142,7 +271,7 @@ impl AgentModelTools {
             vault,
             fetch,
             clock,
-            surfaces: Mutex::new(HashMap::new()),
+            surfaces: SurfaceCache::new(),
         }
     }
 
@@ -151,56 +280,17 @@ impl AgentModelTools {
         &self,
         binding: &HostPipelineBinding,
     ) -> Result<Arc<AgentSurface>, DataPlaneFailure> {
-        let registration = binding.registration();
-        let key = SurfaceKey {
-            host_name: registration.host_name().as_str().to_string(),
-            package_path: registration.package_path().as_str().to_string(),
-            package_hash: *registration.package_hash(),
-        };
-        if let Some(hit) = self
+        let key = SurfaceKey::of(binding);
+        Ok(self
             .surfaces
-            .lock()
-            .map_err(|_| DataPlaneFailure::Internal)?
-            .get(&key)
-        {
-            return Ok(Arc::clone(hit));
-        }
-        // Derived outside the lock: verification reads the whole package, and
-        // holding the lock across that would serialize every host behind the
-        // slowest disk read. Two threads racing here derive the same value
-        // from the same verified bytes, so either insert is correct.
-        let Some(surface) = self.derive(&key) else {
-            return Ok(Arc::new(AgentSurface::empty(key.host_name)));
-        };
-        let surface = Arc::new(surface);
-        let mut surfaces = self
-            .surfaces
-            .lock()
-            .map_err(|_| DataPlaneFailure::Internal)?;
-        if surfaces.len() >= MAX_CACHED_SURFACES {
-            surfaces.clear();
-        }
-        surfaces.insert(key, Arc::clone(&surface));
-        Ok(surface)
+            .get_or_derive(&key, || self.derive(&key))?
+            .unwrap_or_else(|| Arc::new(AgentSurface::empty(key.host_name.clone()))))
     }
 
-    /// V-D2: verify, pin, parse, and run every candidate through the host
-    /// runtime's own registration check. `None` means "offer nothing".
+    /// V-D2: verify the host's package, then run every candidate through the
+    /// host runtime's own registration check. `None` means "offer nothing".
     fn derive(&self, key: &SurfaceKey) -> Option<AgentSurface> {
-        let package = verify_agent_package(Path::new(&key.package_path), &self.keyring).ok()?;
-        if package.digest() != key.package_hash {
-            return None;
-        }
-        let manifest = parse_manifest(std::str::from_utf8(package.manifest_bytes()).ok()?).ok()?;
-        let profile = HostProfile::from_manifest("chief-daemon-agent-tools", &manifest).ok()?;
-        // The signing key caps the tier a package may claim. The supervisor
-        // refuses such a package at spawn (D18V V-D2a), so this only trips if
-        // the package changed since; a tool check against the manifest's own
-        // claim would quietly skip the ceiling.
-        if profile.max_tier > package.maximum_tier() {
-            return None;
-        }
-        let checker = HostProfileRuntime::new(profile).ok()?;
+        let (manifest, checker) = verify_host(&self.keyring, key)?;
         // A malformed `net` target is an error in the signed manifest, not an
         // entry to skip (V-A1), so it withholds the whole source.
         let allowlist = NetAllowlist::from_capabilities(&manifest.capabilities).ok()?;
@@ -490,6 +580,7 @@ mod tests {
 
     use super::*;
     use crate::SystemUnixTimeClock;
+    use chief_of_staff_agent_manifest::ManifestError;
     use chief_of_staff_channel_endpoints::AgentId as ChannelAgentId;
     use chief_of_staff_host_control_protocol::{
         validate_data_plane_response, DataPlaneResponse, LaunchBindings, LevelOneModelBinding,
@@ -930,8 +1021,13 @@ mod tests {
             DEVELOPER_KEY,
         );
         assert!(offered(&tools, &binding("weather", &over_ceiling)).is_empty());
+    }
 
-        // A malformed net target is an error, not a skipped entry (V-A1).
+    #[test]
+    fn a_wildcard_net_target_is_refused_at_admission() {
+        let recorder = Recorder::echoing();
+        let tools = tools(None, &recorder);
+        // Correctly signed and within its key's ceiling: only the target is wrong.
         let wildcard = package(
             &manifest(
                 1,
@@ -941,6 +1037,11 @@ mod tests {
                 "",
             ),
             DEVELOPER_KEY,
+        );
+        let source = std::fs::read_to_string(wildcard.path.join("manifest.json")).unwrap();
+        assert_eq!(
+            parse_manifest(&source),
+            Err(ManifestError::InvalidField("capabilities[].target"))
         );
         assert!(offered(&tools, &binding("weather", &wildcard)).is_empty());
     }

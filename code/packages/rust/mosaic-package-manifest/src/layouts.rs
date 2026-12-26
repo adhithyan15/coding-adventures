@@ -233,9 +233,17 @@ mod tests {
             axes: mosaic_app_runtime::EnvironmentAxes::default(),
         };
         let wire = serde_json::to_value(environment).unwrap();
-        let mut keys: Vec<&str> = wire.as_object().unwrap().keys().map(String::as_str).collect();
+        let mut keys: Vec<&str> = wire
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
         keys.sort_unstable();
-        let mut names: Vec<&str> = EnvironmentAxis::ALL.iter().map(|axis| axis.wire_name()).collect();
+        let mut names: Vec<&str> = EnvironmentAxis::ALL
+            .iter()
+            .map(|axis| axis.wire_name())
+            .collect();
         names.sort_unstable();
         assert_eq!(keys, names);
     }

@@ -3,5 +3,5 @@
   "version": 1,
   "package": "typescript/cli-builder-test-cli",
   "capabilities": [],
-  "justification": "Test program. Its own test and hook code calls no filesystem, network, process, environment or console API; loading modules, running tests, measuring coverage and printing results are done by the Node runtime. The package under test reads the committed files in tests/fixtures and stats the test files, under its own declaration."
+  "justification": "Test program. Its own test and hook code calls no filesystem, network, process, environment or console API; loading modules, running tests, measuring coverage and printing results are done by the Node runtime. The package under test reads the committed files in tests/fixtures and stats the test files through its Node adapters, under its own declaration."
 }

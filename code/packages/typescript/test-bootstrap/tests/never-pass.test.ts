@@ -261,6 +261,38 @@ describe("never-pass sabotage mode (P19)", () => {
     await expect(import(hidden)).rejects.toThrow("is not defined by");
   });
 
+  /** `not ok` lines for the stand-in test, and node's own count of failures. */
+  const throwing = (root: string, file: string, sabotage: boolean) => {
+    const target = path.join(root, "tests", "fixtures", "never-pass", file);
+    const preload = sabotage ? ["--import", moduleUrl(root, "never-pass.js")] : [];
+    const child = node(["--experimental-strip-types", ...preload, "--test", "--test-reporter=tap", target]);
+    const out = String(child.stdout);
+    return {
+      status: child.status,
+      failed: Number(/^# fail (\d+)$/m.exec(out)?.[1]),
+      stoodIn: out.split("\n").filter((line) => /^\s*not ok \d+ - describe body threw$/.test(line)).length,
+    };
+  };
+
+  it("a describe body that throws fails the run, in both modes", () => {
+    for (const sabotage of [false, true]) {
+      // Alone, before any test is registered: the case node:test lets exit 0.
+      expect(throwing(PACKAGE, "describe-throws-empty.ts", sabotage)).toEqual({ status: 1, failed: 1, stoodIn: 1 });
+      const many = throwing(PACKAGE, "describe-throws.ts", sabotage);
+      expect([many.status, many.stoodIn]).toEqual([1, 6]);
+      expect(many.failed).toBeGreaterThanOrEqual(6);
+    }
+  });
+
+  it("negative control: without the catch, the run exits 0", () => {
+    const root = mutant("runner.js", "failOnThrow(guarded, failed)", "guarded");
+    try {
+      expect(throwing(root, "describe-throws-empty.ts", false)).toEqual({ status: 0, failed: 0, stoodIn: 0 });
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("negative control: a marker that claims everything is caught", () => {
     const root = mutant("sabotage.js", "if (scope.assertions === 0)", "if (false)");
     try {
@@ -271,7 +303,7 @@ describe("never-pass sabotage mode (P19)", () => {
   });
 
   it("negative control: a never-pass that does nothing is caught", () => {
-    const root = mutant("never-pass.js", 'armSabotage("never-pass")', 'armSabotage("none")');
+    const root = mutant("never-pass.js", 'armSabotage("never-pass", asyncHost)', 'armSabotage("none")');
     try {
       const found = problems(root);
       expect(found).toContain("suite.ts: exit 0");
@@ -295,6 +327,7 @@ describe("never-pass sabotage mode (P19)", () => {
     const imports = `
       const { armSabotage } = await import(${JSON.stringify(moduleUrl(PACKAGE, "sabotage.js"))});
       const api = await import(${JSON.stringify(moduleUrl(PACKAGE, "index.js"))});
+      const { asyncHost } = await import(${JSON.stringify(moduleUrl(PACKAGE, "sabotage.host.js"))});
       const attempt = (action) => { try { action(); return "accepted"; } catch { return "refused"; } };
     `;
     const armed = preload ? ["--import", moduleUrl(PACKAGE, "never-pass.js")] : [];
@@ -308,14 +341,24 @@ describe("never-pass sabotage mode (P19)", () => {
   });
 
   it("the mode can be armed only once, and not after it has been used", () => {
-    const twice = `console.log(attempt(() => armSabotage("none")), attempt(() => armSabotage("never-pass")));`;
+    const twice = `console.log(attempt(() => armSabotage("none")), attempt(() => armSabotage("never-pass", asyncHost)));`;
     expect(snippet(twice, false)).toBe("accepted refused");
-    const afterAssert = `api.expect(1).toBe(1); console.log(attempt(() => armSabotage("never-pass")));`;
+    const afterAssert = `api.expect(1).toBe(1); console.log(attempt(() => armSabotage("never-pass", asyncHost)));`;
     expect(snippet(afterAssert, false)).toBe("refused");
-    const afterTest = `api.it("t", () => {}); console.log(attempt(() => armSabotage("never-pass")));`;
+    const afterTest = `api.it("t", () => {}); console.log(attempt(() => armSabotage("never-pass", asyncHost)));`;
     expect(snippet(afterTest, false).split("\n")).toContain("refused");
-    const unknown = `console.log(attempt(() => armSabotage("never_pass")), attempt(() => armSabotage("never-pass")));`;
+    const unknown = `console.log(attempt(() => armSabotage("never_pass")), attempt(() => armSabotage("never-pass", asyncHost)));`;
     expect(snippet(unknown, false)).toBe("refused accepted");
+  });
+
+  it("never-pass without its async host is refused and leaves the mode open", () => {
+    const body = `console.log(attempt(() => armSabotage("never-pass")), attempt(() => armSabotage("never-pass", asyncHost)));`;
+    expect(snippet(body, false)).toBe("refused accepted");
+  });
+
+  it("the async host subpath is closed like the switch itself", async () => {
+    const hidden = "@coding-adventures/test-bootstrap/sabotage.host";
+    await expect(import(hidden)).rejects.toThrow("is not defined by");
   });
 
   it("Level 0 Ctx checks pass normally and fail under never-pass", () => {

@@ -41,13 +41,13 @@
  * Internal storage
  * ----------------
  *
- * The labels are stored in a Map keyed by a composite string:
+ * The labels are stored in a Map of Maps:
  *
- *   key = `${fromNode}\0${toNode}`
+ *   labels.get(fromNode).get(toNode)  ->  Set of labels on that edge
  *
- * We use the null byte (\0) as a separator because it cannot appear in
- * normal string node names, guaranteeing no collisions.  Each key maps
- * to a Set<string> of labels on that edge.
+ * Two lookups rather than one joined string key: a separator, NUL included,
+ * can occur inside a node name, and then two different edges would share one
+ * key and each other's labels (CWE-1289).
  *
  * The inner Graph handles node storage and adjacency.  The labels Map
  * adds the extra dimension of *which* labels exist on each edge.
@@ -62,17 +62,6 @@ import {
 
 // Re-export errors so consumers can import from labeled-graph directly.
 export { CycleError, NodeNotFoundError, EdgeNotFoundError };
-
-/**
- * Build the composite key for the labels map.
- *
- * We use the null byte as separator because it's guaranteed not to
- * appear in normal string node names.  This pattern matches the
- * state-machine package's approach.
- */
-function edgeKey(fromNode: string, toNode: string): string {
-  return `${fromNode}\0${toNode}`;
-}
 
 /**
  * A directed graph where every edge carries one or more string labels.
@@ -100,13 +89,13 @@ export class LabeledDirectedGraph {
   private readonly _graph: Graph;
 
   /**
-   * Maps "fromNode\0toNode" -> Set of labels on that edge.
+   * Maps fromNode -> toNode -> Set of labels on that edge.
    *
    * This is the "extra dimension" that turns a plain graph into a
    * labeled graph.  The inner Graph tracks connectivity; this Map
    * tracks what labels each connection carries.
    */
-  private readonly _labels: Map<string, Set<string>>;
+  private readonly _labels: Map<string, Map<string, Set<string>>>;
 
   constructor() {
     this._graph = new Graph({ allowSelfLoops: true });
@@ -137,18 +126,13 @@ export class LabeledDirectedGraph {
       throw new NodeNotFoundError(node);
     }
 
-    // Clean up label entries for outgoing edges.
-    for (const succ of this._graph.successors(node)) {
-      this._labels.delete(edgeKey(node, succ));
-    }
+    // Drop every label on an outgoing edge (a self-loop included).
+    this._labels.delete(node);
 
-    // Clean up label entries for incoming edges.
+    // Drop the labels on incoming edges.
     for (const pred of this._graph.predecessors(node)) {
-      this._labels.delete(edgeKey(pred, node));
+      this._labels.get(pred)?.delete(node);
     }
-
-    // Clean up self-loop (may already be deleted above, but safe to call).
-    this._labels.delete(edgeKey(node, node));
 
     this._graph.removeNode(node);
   }
@@ -195,11 +179,17 @@ export class LabeledDirectedGraph {
       this._graph.addEdge(fromNode, toNode);
     }
 
-    const key = edgeKey(fromNode, toNode);
-    if (!this._labels.has(key)) {
-      this._labels.set(key, new Set());
+    let targets = this._labels.get(fromNode);
+    if (targets === undefined) {
+      targets = new Map();
+      this._labels.set(fromNode, targets);
     }
-    this._labels.get(key)!.add(label);
+    let labelSet = targets.get(toNode);
+    if (labelSet === undefined) {
+      labelSet = new Set();
+      targets.set(toNode, labelSet);
+    }
+    labelSet.add(label);
   }
 
   /**
@@ -219,8 +209,7 @@ export class LabeledDirectedGraph {
       throw new NodeNotFoundError(toNode);
     }
 
-    const key = edgeKey(fromNode, toNode);
-    const labelSet = this._labels.get(key);
+    const labelSet = this._labelSet(fromNode, toNode);
     if (!labelSet || !labelSet.has(label)) {
       throw new EdgeNotFoundError(fromNode, toNode);
     }
@@ -229,7 +218,7 @@ export class LabeledDirectedGraph {
 
     // If no labels remain, remove the structural edge too.
     if (labelSet.size === 0) {
-      this._labels.delete(key);
+      this._labels.get(fromNode)!.delete(toNode);
       this._graph.removeEdge(fromNode, toNode);
     }
   }
@@ -244,9 +233,7 @@ export class LabeledDirectedGraph {
     if (label === undefined) {
       return this._graph.hasEdge(fromNode, toNode);
     }
-    const key = edgeKey(fromNode, toNode);
-    const labelSet = this._labels.get(key);
-    return labelSet !== undefined && labelSet.has(label);
+    return this._labelSet(fromNode, toNode)?.has(label) ?? false;
   }
 
   /**
@@ -258,12 +245,11 @@ export class LabeledDirectedGraph {
    */
   edges(): [string, string, string][] {
     const result: [string, string, string][] = [];
-    for (const [key, labelSet] of this._labels) {
-      const parts = key.split("\0");
-      const from = parts[0];
-      const to = parts[1];
-      for (const label of labelSet) {
-        result.push([from, to, label]);
+    for (const [from, targets] of this._labels) {
+      for (const [to, labelSet] of targets) {
+        for (const label of labelSet) {
+          result.push([from, to, label]);
+        }
       }
     }
     result.sort((a, b) => {
@@ -289,9 +275,7 @@ export class LabeledDirectedGraph {
       throw new NodeNotFoundError(toNode);
     }
 
-    const key = edgeKey(fromNode, toNode);
-    const labelSet = this._labels.get(key);
-    return labelSet ? new Set(labelSet) : new Set();
+    return new Set(this._labelSet(fromNode, toNode));
   }
 
   // ------------------------------------------------------------------
@@ -318,9 +302,7 @@ export class LabeledDirectedGraph {
 
     const result: string[] = [];
     for (const succ of this._graph.successors(node)) {
-      const key = edgeKey(node, succ);
-      const labelSet = this._labels.get(key);
-      if (labelSet && labelSet.has(label)) {
+      if (this._labelSet(node, succ)?.has(label)) {
         result.push(succ);
       }
     }
@@ -347,13 +329,16 @@ export class LabeledDirectedGraph {
 
     const result: string[] = [];
     for (const pred of this._graph.predecessors(node)) {
-      const key = edgeKey(pred, node);
-      const labelSet = this._labels.get(key);
-      if (labelSet && labelSet.has(label)) {
+      if (this._labelSet(pred, node)?.has(label)) {
         result.push(pred);
       }
     }
     return result.sort();
+  }
+
+  /** The labels on fromNode -> toNode, or undefined if there is no edge. */
+  private _labelSet(fromNode: string, toNode: string): Set<string> | undefined {
+    return this._labels.get(fromNode)?.get(toNode);
   }
 
   // ------------------------------------------------------------------
@@ -379,7 +364,7 @@ export class LabeledDirectedGraph {
   }
 
   /**
-   * Return all nodes reachable downstream from `node`.
+   * Return all nodes reachable downstream from `node`, never `node` itself.
    * Throws `NodeNotFoundError` if the node doesn't exist.
    */
   transitiveClosure(node: string): Set<string> {

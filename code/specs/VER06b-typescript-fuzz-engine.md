@@ -267,3 +267,143 @@ checker. The checker verifies those current IDs and contains negative controls
 that perturb producer and checker identities. The squash-merge anchor remains
 pending until integration; it must be set to the actual squash commit after
 merge, with the migrated blobs checked against that commit.
+
+## 9. The standalone `@coding-adventures/fuzz` package (#22716)
+
+`code/packages/typescript/fuzz` is the separate implementation that §8 excludes.
+This section states what it guarantees. It takes its report shape from §8.2 and
+its mutator and reporting rules from VER06 §9.2 and §9.3. It takes the numeric
+option ranges of §8.1 (§9.0). Its seed and corpus checks and its crash-record
+caps (§9.2, §9.3) are its own: unlike §8.1 it has no corpus seed-count limit and
+no bound on the active corpus of admitted mutants, and it truncates oversized
+crash details where §8.1 refuses them. `test-bootstrap` is not changed by it.
+
+### 9.0 Numeric options
+
+`fuzzTarget` checks these before the first target call and throws `RangeError`
+unless each is a safe integer in range. Strings and other types are not
+coerced. An absent (or `null`) option takes its default.
+
+| option          | range          | default |
+|-----------------|----------------|---------|
+| `maxIterations` | 0 to 100,000   | 1,000   |
+| `maxInputLen`   | 0 to 1,048,576 | 4,096   |
+| `baseEnergy`    | 0 to 65,536    | 10      |
+
+`maxMinimizeCalls` is checked the same way (§9.4).
+
+An energy of `NaN` would never let the mutation loop advance.
+
+### 9.1 Returned outcomes
+
+- `FuzzReport` carries `triage` and `mutation` ledgers, each with `calls`,
+  `pass`, `crash`, `timeout` and `oom`; `calls` equals the sum of the other
+  four. `iterations` equals `mutation.calls`.
+- The status is read once per callback. A status outside the four throws
+  `TypeError`; a target exception propagates unchanged.
+- `usedFallbackSeed` is true when the caller's corpus was empty.
+- `clean` is true only if the caller supplied a seed, at least one mutation
+  call returned, and every call in both phases returned `pass`.
+
+### 9.2 Bounded crash records
+
+| constant                      | value     | bounds                                    |
+|-------------------------------|-----------|-------------------------------------------|
+| `MAX_RECORDED_CRASHES`        | 1,024     | distinct signatures retained              |
+| `MAX_CRASH_FRAMES`            | 64        | frames kept per record (the first ones)   |
+| `MAX_CRASH_TEXT_UNITS`        | 256       | UTF-16 code units of `kind` and of a frame |
+| `MAX_CRASH_INPUT_BYTES`       | 1 MiB     | input bytes saved per record              |
+| `MAX_CRASH_INPUT_TOTAL_BYTES` | 32 MiB    | input bytes saved by all records together |
+| `MAX_SEED_BYTES`              | 1 MiB     | one initial seed                          |
+| `MAX_CORPUS_BYTES`            | 16 MiB    | all initial seeds together                |
+
+**Seeds.** Before the first target call, `fuzzTarget` requires the initial
+corpus to be an array of typed arrays within `MAX_SEED_BYTES` each and
+`MAX_CORPUS_BYTES` together: otherwise `TypeError` (wrong type) or `RangeError`
+(too large). Lengths are read with the typed-array intrinsic, not the seed's own
+`length`. The array and each seed's bytes are
+copied first, so a target that appends to the caller's array cannot extend
+triage, and a target that grows a resizable buffer cannot enlarge a seed after
+it was measured. The target is handed the copies. Mutants are already bounded
+by `maxInputLen`.
+
+**Frames and kind.** `kind` and every frame must be strings, and `frames` an
+array (`TypeError` otherwise). The engine only reads the target's array: its
+`length` once, then each of the first 64 elements once. It calls no method on
+it, not even a captured `Array.prototype.slice`, which would build its result
+with `frames.constructor[Symbol.species]`. A `length` that throws or is not a
+non-negative safe integer (possible through a `Proxy`), and a hole among the
+first 64 elements, are a `TypeError`; a hole is never looked up on the
+prototype chain. The record's `frames` is a new plain `Array` whose elements
+are defined, not assigned. `crashSignature` hashes the bounded details (the
+first 64 frames, each and `kind` cut to 256 code units), joining them by hand
+and encoding with the `TextEncoder` method captured at load, and a record
+stores exactly what was hashed, so
+`record.signature == crashSignature(record.kind, record.frames)`.
+Crashes that differ only beyond the caps share one record. The retained strings
+are rebuilt unit by unit, so they cannot keep a huge parent string alive.
+
+**Inputs.** A record saves its input only while it fits both input caps. When it
+does not, the record is still kept, with an empty `minimalInput` and
+`inputOmitted: true`; a later, shorter input for that signature may fill it.
+
+Both lengths used in this accounting are read with the typed-array intrinsic,
+so redefining `length` cannot walk the total down.
+
+A crash whose signature is new once the table is full is counted in
+`unrecordedCrashOutcomes` (a count of crash outcomes, not of distinct
+signatures) and in its phase ledger. Retained signatures keep counting `hits`.
+
+### 9.3 Mutators, seeds and TAP
+
+- `bitFlip`, `byteFlip`, `byteArithmetic` and `boundaryInsert` require their
+  offset (and, for the flips, `count`) to be non-negative safe integers
+  (`RangeError` otherwise, also for an empty or too-short buffer). The flips
+  apply wrapped windows by parity, so the cost is O(length) for any count.
+- A seed (`fuzzTarget`, `mutateSequence`, `SplitMix64`) is a `bigint`, taken
+  modulo 2^64, or a safe integer; anything else is a `RangeError` naming `seed`.
+- `formatTapFailure` reduces each id to `[A-Za-z0-9._/-]` and the signature to
+  lowercase hex, replacing every other character with `_`; a test number that
+  is not a non-negative safe integer prints as 0. An id or signature that is not
+  a string primitive prints as `_`; its own methods are never called. No
+  argument can add a TAP line or a `#` directive. It works character by
+  character with built-ins captured when the module loads, so patching
+  `String.prototype.replace`, `charCodeAt` or `RegExp` afterwards changes nothing.
+
+**How the captures are tested (CI-S16 R2).** The captured built-ins form one
+frozen record, `INTRINSICS`. The code that guards a report or a limit is built
+by a factory that takes the record as a parameter (`createCrashReader`,
+`createTapFormatter`, `createInputKeeper`; `admitSeeds` takes it directly).
+The source module exports these for tests; the package index does not. Tests
+pass a fake record and check that behaviour follows it, and check that the
+production record is frozen and holds the originals. They patch no global.
+
+### 9.4 Minimisation (VER06 §5.3)
+
+`fuzzTarget` minimises retained crashes itself, within its own budget.
+
+| option             | range        | default |
+|--------------------|--------------|---------|
+| `maxMinimizeCalls` | 0 to 100,000 | 1,000   |
+
+- **When.** After the mutation loop, so the budget never changes which mutants
+  the campaign generates. Records are taken in first-seen order.
+- **Budget.** One budget for the whole campaign, counted in target calls and
+  separate from `maxIterations`. When it is spent, `minimizeCrashingInput`
+  (which takes the limit as its optional fourth argument) stops at once and
+  keeps the best input so far. Later records keep the shortest input seen, so
+  `minimization.calls == maxMinimizeCalls` means reduction may be incomplete.
+  Zero turns minimisation off.
+- **Accounting.** `FuzzReport.minimization` is a ledger like the other two
+  (§9.1), and an unknown status or a target exception behaves the same way.
+  `iterations`, `hits` and coverage do not include these calls.
+- **Another crash.** A minimisation call that crashes with a different
+  signature is a real finding: it is recorded under that signature (with
+  `hits: 0` unless triage or mutation also saw it) and is minimised in turn if
+  budget remains. It never replaces the input being reduced.
+- **Omitted input.** A record with `inputOmitted` has nothing to reduce.
+
+The target receives its own copy of each candidate. `minimalInput` is the
+result of the reduction, or the shortest input seen where none ran. The reducer
+of §5 is unchanged; in particular it does not try to delete the only byte of a
+one-byte input.

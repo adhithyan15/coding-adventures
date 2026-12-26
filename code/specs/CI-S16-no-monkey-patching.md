@@ -5,7 +5,9 @@
 Phase 1 (detectors JS1-SH1, exact per-file count ratchet, CI wiring, frozen
 TypeScript test-bootstrap) is implemented in `code/scripts/monkey_patch_policy.py`,
 seeded from the tree it was written against, and wired into the "Repo-wide
-metadata contracts" job. Phases 2-4 are specified here and **not
+metadata contracts" job. **Its repository-wide check is currently disabled
+there** (#21974); only the script's unit tests run. Phases 2-4 are specified
+here and **not
 implemented**. The "Coverage and honest gaps" section lists what
 the gate cannot see. A check that does not exist is not a passing check.
 
@@ -94,10 +96,105 @@ later, and in someone else's change.
   add names without changing what existing code sees. They are allowed.
   Reopening a class you do not own to change or add behaviour globally is
   not.
+* **R7. A test runner may set up its own realm, once.** The one exception to
+  R1, approved by the owner on 2026-12-25 for
+  [BR05](BR05-react-testing-dom.md): a test runner may define the globals of
+  the realm it creates, once, before any tested module loads, from a single
+  named preload module in the runner's own package. Nothing else is excused:
+  see [The runner-realm exception](#the-runner-realm-exception).
 
 What is out of scope: toolchain instrumentation the test runner itself
 applies (coverage counters, the Node test runner's module loader), and
 code generators that emit a class's members into the class's own file.
+
+## The runner-realm exception
+
+**Why it exists.** React DOM decides at import time whether a DOM exists, and
+Testing Library binds `document.body` at import time. A DOM passed in later is
+silently wrong. The process that `node --test` starts for one test file is a
+realm the runner created, so the runner may furnish it before anything else
+runs, much as it chooses the program's entry point.
+
+**The only exempted file** is
+`code/packages/typescript/test-bootstrap/src/dom-preload.host.ts`
+([BR05 §7](BR05-react-testing-dom.md#7-the-runner-option-test-bootstrap---dom)),
+and only for one statement that defines a closed list of names with
+non-writable, non-configurable descriptors.
+
+**Still forbidden:**
+
+| Who or what | Example | Stopped by |
+|---|---|---|
+| Tests | `window.matchMedia = fake` | `TypeError` at run time; JS2 where the CI-S16 check runs |
+| Libraries, including `dom-env` | `globalThis.document = doc` | `TypeError` under `--dom`; JS2 where the CI-S16 check runs. `dom-env` returns values and never installs them |
+| Any later redefinition, the preload's own included | a second `defineProperties` | the preload throws if a DOM exists; descriptors are non-configurable |
+| A second exempted file | another preload in another package | `check-realm` rejects a second `runner-realm` entry. An unlisted preload elsewhere is only a JS2 finding, caught only by the full check, which is disabled until #21974 |
+| Widening the one exempted file | a new global, a second statement | the pinned content hash, where `check-realm` runs |
+| Loading the preload as a module | `import "@coding-adventures/test-bootstrap/dom"` | JS4 (below), where `check-realm` runs |
+| Writing through an object | `window.navigator.clipboard = x` | the object is frozen ([BR05 §7.2](BR05-react-testing-dom.md#72-mechanism)); JS2 does not see it |
+
+Writable objects such as `document`, and **new** global names (for example
+through `Object.assign(window, ...)`), are not stopped by either.
+
+### The script change (not made yet)
+
+`code/scripts/monkey_patch_policy.py` does not implement this today, and the
+preload does not exist. **Nothing enforces the static half today:**
+`.github/workflows/ci.yml` has `monkey_patch_policy.py check` commented out
+("TEMPORARILY DISABLED 2026-12-19", #21974), so JS2, a hash pin, a cap or a new
+detector added to that command would run nowhere. The slice that adds the
+preload (BR05 slice 8) therefore makes these changes first, each with a
+negative-control test:
+
+0. A `check-realm` mode covering the preload's hash and shape, `runner-realm`
+   validation and its ratchet, and JS4. It runs as a blocking step in the
+   "Repo-wide metadata contracts" job with `--base-ref origin/main`. It has no
+   legacy backlog, so it does not wait for #21974. **The preload does not land
+   until this step is blocking.** JS2 elsewhere stays unenforced until the full
+   check returns.
+
+1. Two constants: `REALM_PRELOAD_PATH` (the path above) and
+   `REALM_PRELOAD_SHA256`, the SHA-256 of that file's bytes. Any edit to the
+   preload then needs an edit to the gate, in view of the same review.
+2. A category `runner-realm` in `CATEGORIES`. An entry in it is valid only if
+   its key is exactly `<REALM_PRELOAD_PATH>::JS2` with count 1; that key is
+   valid only in this category; its cap is 0 or 1.
+3. For the pinned path, the scan fails unless the hash matches and the single
+   JS2 finding's line is exactly
+   `Object.defineProperties(globalThis, realmDescriptors);`. Any other finding
+   in the file is unlisted and fails as usual. An unresolved check is not a
+   pass.
+4. `--base-ref`: a new key is still rejected, **except** this exact entry, and
+   that exception applies only when the base has no `runner-realm` entry;
+   otherwise the key must equal the base's key. A cap may rise only for `runner-realm`, from 0 to 1. A base allowlist with
+   no `runner-realm` cap is read as cap 0; today's validator requires the
+   exact category set, so without this the base fails to parse.
+5. `seed` never assigns `runner-realm` to any other file.
+6. A detector JS4 for any quoted or backtick string in a JavaScript or
+   TypeScript file that ends in `test-bootstrap/dom` or contains
+   `dom-preload.host`. This covers `export * from` and imports split over
+   lines. The only exemption is the CLI's one line that builds the preload's
+   URL, matched by exact path and line; tests of the preload go through the
+   CLI's `--dom`. `validate_allowlist` rejects any `::JS4` key and `seed` fails
+   on a JS4 finding. A computed or concatenated specifier stays unseen. A
+   `node --import` in a BUILD file or `package.json` is not a JavaScript string
+   and is not matched.
+7. Tests: the exempted shape passes; each of these fails: the same statement
+   at another path (a full-check test, run only once #21974 is resolved), a
+   changed byte in the preload, a second statement, a second `runner-realm`
+   entry, a cap of 2, a `runner-realm` entry for another key under
+   `--base-ref`, a changed key when the base has one, a `::JS4` allowlist
+   key, and a JS4 import written each way.
+8. `.github/CODEOWNERS` names the preload and `monkey_patch_policy.py`
+   (added with this spec), so that changing the exemption or its gate asks for
+   the owner's review where the branch ruleset requires code-owner review.
+   `.github/workflows/ci.yml`, which could drop the `check-realm` step, is not
+   code-owned; code-owner review is effective only if the branch ruleset
+   requires it, and neither point has been verified.
+9. `.gitattributes` pins the preload to `eol=lf` (added with this spec), so the
+   content hash is the same on every checkout.
+
+The limits of the lexical scanner still apply to every other file.
 
 ## Sanctioned replacements
 
@@ -107,6 +204,7 @@ code generators that emit a class's members into the class's own file.
 | `vi.mock("./fs")`, `jest.mock`, `mock.patch("pkg.mod.fn")`, `:meck.new`, `Test::MockModule`, `mockStatic` | Inject the collaborator through a parameter typed by a narrow interface; pass `fn()` spies or a hand-written fake |
 | `vi.useFakeTimers`, `Date.now = ...`, `time.time = ...` | Inject a `Clock`/`Scheduler`; the test advances its fake explicitly |
 | `globalThis.fetch = ...`, `window.x = ...` | Inject a `Fetch`/host interface; the DOM goes behind a wrapper interface |
+| Installing `jsdom` globals by hand for React tests | `test-bootstrap --dom` (R7) |
 | `os.environ[...] = ...`, `local $ENV{X}`, `t.Setenv` | Pass an environment map to the unit; the application boundary reads the real environment once |
 | `local $Pkg::FLAG = 1`, `module.FLAG = True`, `pkg.nowFn = fake` | Make it an option with a production default |
 | Reopening `String`, `Array`, `Hash`, `Kernel` in Ruby | A module function, a refinement, or a value object |

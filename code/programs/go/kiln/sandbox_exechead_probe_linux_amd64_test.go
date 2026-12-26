@@ -60,7 +60,8 @@ func sleepMS(n int) { time.Sleep(time.Duration(n) * time.Millisecond) }
 //	chain <path>                  exec <path>
 //	chain-completion <path> <fifo> <round>  exec <path>, retaining a completion FIFO
 //	await-completion <fd> <round> report identity, then wait for the harness token
-//	race <a> <b>                  exec a path whose last byte another thread flips between a's and b's
+//	race <a> <b> <k>              print try=<k>, exec a path whose last byte another thread flips
+//	                              between a's and b's; the new image reports ino=<inode of its exe>
 //	hold [ms]                     stay alive (default 1000 ms): a tmpfs binary that outlives the poller.
 //	                              (Not `cp /bin/sleep`: on Ubuntu 26.04 /bin/sleep is a multi-call
 //	                              binary that dispatches on argv[0] and exits when copied.)
@@ -148,6 +149,7 @@ func ehProbe(args []string, out *os.File) int {
 		say("completion-done=%s", args[2])
 		return 0
 	case "race":
+		say("try=%s", args[3])
 		a, b := args[1], args[2]
 		last := len(a) - 1
 		buf := append([]byte(a), 0)

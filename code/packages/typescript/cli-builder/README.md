@@ -21,8 +21,6 @@ The commands and output below were checked with Node 22.23.5 on Linux.
 From the repository root, install the locked dependencies in dependency order:
 
 ```bash
-npm ci --ignore-scripts --prefix code/packages/typescript/test-bootstrap
-npm run build --prefix code/packages/typescript/test-bootstrap
 npm ci --ignore-scripts --prefix code/packages/typescript/directed-graph
 npm ci --ignore-scripts --prefix code/packages/typescript/state-machine
 npm ci --ignore-scripts --prefix code/packages/typescript/cli-builder
@@ -115,7 +113,7 @@ npx --no-install tsx src/head.ts --bogus
 Standard error:
 
 ```text
-head: Unknown flag '--bogus'
+head: Unknown flag at argument 1 (name not shown; 7 characters)
 ```
 
 The command exits with status `1`. CLI Builder reports the unknown flag; the
@@ -253,6 +251,21 @@ console.log("input:", args["input"]);        // string
 
 ### 3. Handle errors
 
+No `message` contains a value the person typed: it is in the error's `value`
+field, raw, so escape it (`escapeText`) before showing or logging it, and do
+not log it at all if it can be a secret. An unknown flag is named only as far
+as is safe, since a mistyped flag often has a value stuck to it:
+
+| Typed | Message |
+|---|---|
+| `-Phunter2` | `Unknown flag '-P'` |
+| `--pasword=hunter2` | `Unknown flag '--pasword'` |
+| `--pasword` | `Unknown flag '--pasword'. Did you mean '--password'?` |
+| `--passwordhunter2` | `Unknown flag at argument 1 (name not shown; 17 characters)` |
+
+An unknown command that follows an unknown flag is not quoted either.
+At most 16 errors are reported; `ParseErrors.truncated` says there were more.
+
 ```typescript
 import { ParseErrors, SpecError } from "@coding-adventures/cli-builder";
 
@@ -306,9 +319,10 @@ for the full specification.
 | `id` | yes | Unique identifier within scope |
 | `short` | one of | Single character: `"v"` → `-v` |
 | `long` | one of | Word: `"verbose"` → `--verbose` |
+| `long_aliases` | no | Other `--` spellings of `long`, written without the dashes |
 | `single_dash_long` | one of | Multi-char with single dash: `"classpath"` → `-classpath` |
 | `description` | yes | Help text |
-| `type` | yes | `boolean`, `string`, `integer`, `float`, `path`, `file`, `directory`, `enum` |
+| `type` | yes | `boolean`, `count`, `string`, `integer`, `float`, `path`, `file`, `directory`, `enum` |
 | `required` | no | Default: `false` |
 | `default` | no | Value when absent |
 | `value_name` | no | Display name in help: `--output <FILE>` |
@@ -316,7 +330,75 @@ for the full specification.
 | `conflicts_with` | no | IDs of conflicting flags |
 | `requires` | no | IDs of required dependencies (transitive) |
 | `required_unless` | no | Required unless one of these IDs is present |
-| `repeatable` | no | If true, may appear multiple times → array result |
+| `repeatable` | no | If true, may appear multiple times → array result (a `count` flag stays one number) |
+
+### Specs the loader refuses
+
+Besides the structural rules in the specification, loading throws `SpecError` when:
+
+- two flags of one effective scope share an id or a spelling (short, long, long
+  alias, `single_dash_long`), built-in `--help` / `--version` included;
+- an id, long name, long alias or command name is `__proto__`, `prototype` or
+  `constructor`;
+- `requires` has a cycle, a flag requiring itself and a cycle among global flags
+  included;
+- a string or key holds a control, text-direction or invisible character (every
+  default-ignorable one, variation selectors included) or a lone surrogate
+  (`SpecUnsafeTextError`). TAB, LF and CR are allowed inside a `default`, and
+  help shows them as `\t`, `\n`, `\r`;
+- it is over a limit (`SpecLimitError`, with `code` and `limit`).
+
+## Using it without host access
+
+The core takes the spec as **text** and judges `file` and `directory` values
+only through an injected `pathKind`. Import `src/core.ts` to link no file
+system access into a program:
+
+```typescript
+import { Parser, SpecLoader } from "@coding-adventures/cli-builder/src/core.js";
+import type { PathKindFn } from "@coding-adventures/cli-builder/src/core.js";
+
+const pathKind: PathKindFn = (path) => myFiles.kind(path); // "file" | "directory" | "missing" | "other"
+const parser = new Parser(new SpecLoader(specText), argv, { pathKind });
+```
+
+Without `pathKind`, a `file` or `directory` value is refused with
+`path_check_unavailable`. A function that throws counts as `missing`.
+
+The package root exports the same classes as `CoreParser` and `CoreSpecLoader`,
+and also path-taking versions under the names they have always had: `Parser`,
+`SpecLoader`, `PositionalResolver`, `coerceValue` and `validateSpec` read spec
+files and look at paths with the Node adapters `readSpecFile` and
+`nodePathKind`. Those two, in `src/node.host.ts`, are the only host calls in the
+package. They are a hand-written bridge, to be generated from Warrant
+capability contracts; `required_capabilities.json` declares them.
+
+## Limits
+
+Every input is bounded. The defaults are those of the
+[contract](../../../specs/contracts/cli-builder/), far above the largest spec
+in this repository:
+
+| Limit (`Limits` field) | Default |
+|---|---|
+| `maxSpecBytes` | 262144 |
+| `maxJsonDepth` / `maxCommandDepth` | 32 / 8 |
+| `maxStringBytes` / `maxNameBytes` | 1024 / 64 |
+| `maxCommands` / `maxFlagsPerScope` / `maxFlags` | 512 / 256 / 2048 |
+| `maxArgumentsPerScope` / `maxExclusiveGroups` | 32 / 32 |
+| `maxEnumValues` / `maxAliases` / `maxIdReferences` | 64 / 16 / 64 |
+| `maxArgs` / `maxArgBytes` / `maxArgvBytes` | 4096 / 32768 / 1048576 |
+| `maxDiagnostics` | 16 |
+| `maxSuggestionBytes` / `maxSuggestionCandidates` | 66 / 1024 |
+
+Raise one when a program needs it, for example a tool given very many files:
+
+```typescript
+new Parser("./my-tool.json", process.argv, { limits: { maxArgs: 100000 } });
+```
+
+A command line over a limit throws `ParseErrors` with one error of type
+`argv_limit_exceeded`.
 
 ---
 
@@ -350,13 +432,14 @@ Parser
 
 ### Parsing Phases
 
-**Phase 1 — Routing**: Walk argv, match subcommand tokens against G_cmd.
-Builds the `command_path` and identifies the leaf `CommandDef`.
-
-**Phase 2 — Scanning**: Re-walk argv, skip command tokens. Classify each token
-with `TokenClassifier`. Drive `ModalStateMachine` for mode switching. Accumulate
-`parsedFlags` and `positionalTokens`. Return `HelpResult`/`VersionResult` early
-if builtin flags are encountered.
+**Phases 1 and 2 — Routing and scanning, one pass**: read each argument once.
+Classify it with a `TokenClassifier` built from the flags of the scope where it
+stands (global flags plus the commands named so far), and drive
+`ModalStateMachine` for mode switching. A command name before the first
+positional extends the scope. So an argument is a flag, a value, a command or a
+positional, never two of them. A flag typed before a command that does not have
+it (a root flag, say) is an `unknown_flag`. `--version` returns at once;
+`--help` returns at the end, for the command the whole line names.
 
 **Phase 3 — Validation**:
 - `PositionalResolver` partitions positional tokens into argument slots
@@ -372,7 +455,7 @@ optional `suggestion` (fuzzy match for typos), and `context` (command_path).
 
 | Error Type | Cause |
 |---|---|
-| `unknown_command` | Token matches no known subcommand |
+| `unknown_command` | In `subcommand_first` mode, the first non-flag token is no command |
 | `unknown_flag` | Flag token matches no known flag in scope |
 | `missing_required_flag` | `required: true` flag absent |
 | `missing_required_argument` | `required: true` argument absent |
@@ -385,8 +468,11 @@ optional `suggestion` (fuzzy match for typos), and `context` (command_path).
 | `exclusive_group_violation` | Multiple flags in exclusive group present |
 | `missing_exclusive_group` | Required exclusive group has no flag present |
 | `duplicate_flag` | Non-repeatable flag appears more than once |
+| `unexpected_value` | A boolean or count flag has an attached value (`--verbose=false`) |
 | `invalid_stack` | Unknown character in stacked flags |
 | `spec_error` | The JSON spec itself is invalid |
+| `argv_limit_exceeded` | Too many arguments, or too many bytes |
+| `path_check_unavailable` | A `file` or `directory` value, and no `pathKind` was injected |
 
 ---
 
@@ -412,10 +498,5 @@ The tests live in
 [`code/programs/typescript/cli-builder-test-cli`](../../../programs/typescript/cli-builder-test-cli);
 this package's `BUILD` only builds and type-checks. See that program's `README.md`.
 
-Warrant contract: pending (`code/specs/contracts/cli-builder/`).
-
-### Known gap: direct host calls
-
-`spec-loader.ts` calls `readFileSync` and `positional-resolver.ts` calls `statSync`, instead of receiving
-injected interfaces. `required_capabilities.json` declares these reads for now.
-Moving them behind narrow host interfaces belongs to spec VER38.
+Warrant contract: [`code/specs/contracts/cli-builder/`](../../../specs/contracts/cli-builder/).
+The package does not conform to all of it yet; its README lists what is open.

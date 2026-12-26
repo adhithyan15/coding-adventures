@@ -4,10 +4,10 @@
  * === Why a standalone validator? ===
  *
  * The SpecLoader class is designed around a "load or throw" model: you give
- * it a file path, call load(), and either get a fully parsed CliSpec object
+ * it the spec text, call load(), and either get a fully parsed CliSpec object
  * or a SpecError exception blows up in your face. This is perfect for the
  * normal parse-and-run workflow, but sometimes you just want to check
- * whether a spec file is valid -- without parsing it into the internal type,
+ * whether a spec is valid -- without parsing it into the internal type,
  * and without catching exceptions.
  *
  * Common use cases for standalone validation:
@@ -23,7 +23,7 @@
  *
  * === How it works ===
  *
- * Under the hood, both validateSpec() and validateSpecObject() delegate to
+ * Under the hood, validateSpecText() and validateSpecObject() delegate to
  * SpecLoader. The validation logic lives in exactly one place -- SpecLoader's
  * private _parseSpec method. The validate functions simply wrap the
  * exception-throwing API in a result-returning API:
@@ -32,8 +32,8 @@
  *   2. Call load() or loadFromObject() inside a try block
  *   3. If it succeeds, return { valid: true, errors: [] }
  *   4. If it throws SpecError, return { valid: false, errors: [message] }
- *   5. If it throws anything else (e.g., file not found), still capture
- *      the error message and return { valid: false, errors: [message] }
+ *   5. If it throws anything else (a getter on a hand-built object can),
+ *      still capture the error message and return { valid: false, errors: [message] }
  *
  * This "adapter pattern" means validation rules are never duplicated.
  * When SpecLoader learns a new check, validateSpec() inherits it for free.
@@ -43,6 +43,7 @@
 
 import { SpecLoader } from "./spec-loader.js";
 import { SpecError } from "./errors.js";
+import type { Limits } from "./limits.js";
 
 // ---------------------------------------------------------------------------
 // ValidationResult -- the return type for both validation functions
@@ -67,47 +68,48 @@ export interface ValidationResult {
   errors: string[];
 }
 
+/**
+ * Turn whatever the loader threw into a failed result. JavaScript can throw
+ * any value, not only an Error (a getter on a hand-built spec object can).
+ */
+function refusal(e: unknown): ValidationResult {
+  return { valid: false, errors: [e instanceof Error ? e.message : String(e)] };
+}
+
 // ---------------------------------------------------------------------------
-// validateSpec -- validate from a file path
+// validateWithLoader / validateSpecText
 // ---------------------------------------------------------------------------
 
 /**
- * Validate a CLI Builder JSON spec file at the given path.
- *
- * This function reads the file, parses it as JSON, and runs all of
- * SpecLoader's validation checks. It never throws -- all failures are
- * captured in the returned ValidationResult.
- *
- * Possible error scenarios:
- * - The file does not exist or cannot be read
- * - The file contains invalid JSON
- * - The JSON is valid but fails spec validation rules (see spec-loader.ts)
- *
- * @param specFilePath - Absolute or relative path to the JSON spec file.
- * @returns A ValidationResult with valid=true if the spec is good,
- *          or valid=false with error messages if it is not.
- *
- * @example
- * ```typescript
- * const result = validateSpec("./my-tool.json");
- * if (!result.valid) {
- *   for (const err of result.errors) {
- *     console.error("Spec error:", err);
- *   }
- *   process.exit(1);
- * }
- * ```
+ * Run a loader and report what happened instead of throwing. `validateSpec`
+ * (the file variant, in `api.host.ts`) and `validateSpecText` share it.
  */
-export function validateSpec(specFilePath: string): ValidationResult {
-  const loader = new SpecLoader(specFilePath);
+export function validateWithLoader(loader: SpecLoader): ValidationResult {
   try {
     loader.load();
     return { valid: true, errors: [] };
   } catch (e: unknown) {
-    const message =
-      e instanceof Error ? e.message : String(e);
-    return { valid: false, errors: [message] };
+    return refusal(e);
   }
+}
+
+/**
+ * Validate the text of a CLI Builder JSON spec. It never throws: invalid JSON
+ * and every rule in spec-loader.ts are reported in the result.
+ *
+ * @example
+ * ```typescript
+ * const result = validateSpecText(text);
+ * if (!result.valid) {
+ *   for (const err of result.errors) reporter.problem(err);
+ * }
+ * ```
+ */
+export function validateSpecText(
+  specText: string,
+  options: { limits?: Partial<Limits> } = {},
+): ValidationResult {
+  return validateWithLoader(new SpecLoader(specText, options));
 }
 
 // ---------------------------------------------------------------------------
@@ -121,7 +123,7 @@ export function validateSpec(specFilePath: string): ValidationResult {
  * from an API response, an embedded literal, or a test fixture), and you
  * want to check whether it conforms to the CLI Builder spec format.
  *
- * Like validateSpec(), this never throws. All validation failures are
+ * Like validateSpecText(), this never throws. All validation failures are
  * captured in the returned ValidationResult.
  *
  * @param raw - The parsed JSON object to validate.
@@ -140,16 +142,14 @@ export function validateSpec(specFilePath: string): ValidationResult {
  */
 export function validateSpecObject(
   raw: Record<string, unknown>,
+  options: { limits?: Partial<Limits> } = {},
 ): ValidationResult {
-  // We use a dummy file path since loadFromObject() never reads the file.
-  // The path is only stored for error messages in load(), which we bypass.
-  const loader = new SpecLoader("<in-memory>");
+  // loadFromObject() never looks at the text, so there is none to give.
+  const loader = new SpecLoader("", options);
   try {
     loader.loadFromObject(raw);
     return { valid: true, errors: [] };
   } catch (e: unknown) {
-    const message =
-      e instanceof Error ? e.message : String(e);
-    return { valid: false, errors: [message] };
+    return refusal(e);
   }
 }

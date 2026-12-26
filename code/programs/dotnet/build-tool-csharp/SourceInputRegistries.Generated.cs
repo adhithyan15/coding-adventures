@@ -16,6 +16,17 @@ internal static class SourceInputRegistryProjection
   },
   "languages": [
     {
+      "language": "adj",
+      "recursive_suffixes": [".adj"],
+      "recursive_exact_basenames": ["adj-lock.json", "adj-package.json"],
+      "root_exact_basenames": [],
+      "root_variable_suffixes": [],
+      "root_exact_relative_paths": [],
+      "package_exact_inputs": [],
+      "case_alias_groups": [],
+      "scoped_inputs": []
+    },
+    {
       "language": "c",
       "recursive_suffixes": [".S", ".c", ".h", ".s"],
       "recursive_exact_basenames": ["CMakeLists.txt", "meson.build"],
@@ -1042,7 +1053,7 @@ internal static class SourceInputRegistryProjection
     internal const string RepositoryBoundaryJson = """
 {
   "schema_version": 1,
-  "language_source_input_registry_sha256": "dd4c5c02625d1ee106222b28fd1c3f44468804e927d153902f6d77e04453928b",
+  "language_source_input_registry_sha256": "18d5d0d34389471f8830e93c6e9008b425e28eef6da3aaf885135c66c264ac25",
   "boundaries": [
     {
       "id": "dart-hash-map-v1-corpus-input",
@@ -1991,7 +2002,6 @@ internal static class SourceInputRegistryProjection
         "exact_roots": [
           "code/packages/rust/adj-constraint-solver",
           "code/packages/rust/adjudication-adversarial",
-          "code/packages/rust/adjudication-audit-trail",
           "code/packages/rust/adjudication-clarification",
           "code/packages/rust/adjudication-clinical-demo",
           "code/packages/rust/adjudication-connector",
@@ -2249,6 +2259,7 @@ internal static class SourceInputRegistryProjection
           "code/packages/typescript/document-ast-sanitizer",
           "code/packages/typescript/document-ast-to-html",
           "code/packages/typescript/document-ast-to-layout",
+          "code/packages/typescript/dom-port",
           "code/packages/typescript/dot-parser",
           "code/packages/typescript/electronics",
           "code/packages/typescript/excel-lexer",

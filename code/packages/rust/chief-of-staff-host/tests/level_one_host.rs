@@ -31,6 +31,7 @@ use chief_of_staff_process_supervisor::DurableHostLaunchBindings;
 use chief_of_staff_process_supervisor::{
     HostLaunchBindingProvider, HostProgram, LaunchBindingProviderError, MonotonicClock,
     ProcessHostSupervisor, ProcessSupervisorConfig, ProcessSupervisorError, SessionIdSource,
+    ThreadPacer,
 };
 use chief_of_staff_secure_host_channel::SessionId;
 use chief_of_staff_service_reconciler::{HostSupervisor, SupervisorObservation, SupervisorPhase};
@@ -103,7 +104,7 @@ fn seatbelt_shim_lines() -> String {
     #[cfg(not(target_os = "macos"))]
     String::new()
 }
-const SKILL: &str = "---\nagent: weather-reporter\ndescription: Reports a forecast for a requested city.\nprivilege_tier: 0\nreads: [weather-requests]\nwrites: [weather-reports]\nmessage_schema_versions: [weather-requests=1, weather-reports=1]\n---\n# Weather Reporter\n\nReport a brief forecast for the requested city.\n\n## Capabilities needed\n- none\n\n## Tools needed\n- none\n\n## Tool capabilities needed\n- none\n";
+const SKILL: &str = "---\nagent: weather-reporter\ndescription: Reports a forecast for a requested city.\nprivilege_tier: 0\nreads: [weather-requests]\nwrites: [weather-reports]\nmessage_schema_versions: [weather-requests=1, weather-reports=1]\n---\n# Weather Reporter\n\nReport a brief forecast for the requested city.\n\n## Capabilities needed\n- none\n\n## Tools needed\n- smart_home.list_devices\n\n## Tool capabilities needed\n- smart_home:read\n";
 
 fn uuid_v7(last: u8) -> [u8; 16] {
     let mut bytes = [0; 16];
@@ -609,6 +610,7 @@ fn real_level_one_host_runs_one_authenticated_turn_and_terminates_cleanly() {
         Arc::new(TestLaunchBindings),
         Arc::new(generate_identity_keypair()),
         Arc::new(TestClock::default()),
+        Arc::new(ThreadPacer),
         Box::new(TestSessions(0)),
     )
     .with_data_plane_dispatcher(dispatcher.clone());
@@ -670,6 +672,7 @@ fn a_failed_tool_execution_reaches_the_model_and_the_host_keeps_running() {
         Arc::new(TestLaunchBindings),
         Arc::new(generate_identity_keypair()),
         Arc::new(TestClock::default()),
+        Arc::new(ThreadPacer),
         Box::new(TestSessions(0)),
     )
     .with_data_plane_dispatcher(dispatcher.clone());
@@ -733,6 +736,7 @@ fn an_unavailable_data_plane_during_tool_execution_stays_terminal() {
         Arc::new(TestLaunchBindings),
         Arc::new(generate_identity_keypair()),
         Arc::new(TestClock::default()),
+        Arc::new(ThreadPacer),
         Box::new(TestSessions(0)),
     )
     .with_data_plane_dispatcher(dispatcher.clone());
@@ -920,7 +924,7 @@ state_dir = "~/state"
 credential_path = "~/run/operator.credential"
 
 [keyring]
-trusted_keys = [{{ id = "dev", path = "~/keys/dev.pub", type = "developer" }}]
+trusted_keys = [{{ id = "{TEST_KEY_ID}", path = "~/keys/dev.pub", type = "developer" }}]
 
 [hosts.defaults]
 restart_policy = "on-failure"
@@ -985,6 +989,7 @@ ollama_models = [
         launch_bindings,
         Arc::new(generate_identity_keypair()),
         clock,
+        Arc::new(ThreadPacer),
         Box::new(TestSessions(0)),
     )
     .with_data_plane_dispatcher(dispatcher)

@@ -64,6 +64,64 @@ Rules:
 `--filter`, `--reporter` and `--bail` are still ignored when the CLI is given
 test files.
 
+## toEqual and toStrictEqual
+
+`toEqual` compares data: a class instance equals a plain object with the same
+fields, a `Buffer` equals its bytes, and `null` equals `undefined`.
+`toStrictEqual` also compares prototypes, tells `null` from `undefined`, sees
+array holes, compares only own enumerable keys (symbols included), and compares
+`Date`, `RegExp`, `URL`, buffers, errors (and `DOMException`), maps and sets by
+content.
+
+It fails closed. Comparing keys decides only for plain objects, arrays,
+`arguments` and instances of user classes. Every other built-in or host value
+(iterators, `WeakMap`, `Promise`, `Headers`, `CryptoKey`, `KeyObject`, `Intl`
+objects) keeps state no key shows, and so does an instance of a class that
+declares `#private` fields. Such a value equals itself; compared with a
+**different** value of the same prototype, the matcher throws
+`UncomparableError`, so neither `toStrictEqual` nor `.not.toStrictEqual` passes.
+Functions and symbols are simply different. A `Symbol.toStringTag` that the
+value or a user class chose is not believed. An `Array` subclass does not equal
+an `Array`. These are stricter than Vitest. One limit remains: state that a user
+class keeps outside the object (a `WeakMap`, a closure) cannot be seen.
+
+Both `toEqual` and `toStrictEqual` honour asymmetric matchers among the members
+of a `Set` and the keys and values of a `Map`, and find a pairing whenever one
+exists. Where a matcher is involved, an expected `{}` matches no `Set`, `Map` or
+bytes. A custom matcher that compares values receives the running comparison as
+the second argument of `asymmetricMatch`.
+
+The cost is bounded (for `toEqual` and `toMatchObject`, when a matcher or a
+subset match makes them walk the value). The assertion throws
+`ComparisonLimitError`, with or without `.not`, past any of these, matchers
+included:
+
+- 10,000,000 units of work (a pair of values or a pairing step is one unit; so
+  are 16 typed-array elements compared, or listed to find extra properties);
+- 1,000 levels of nesting, where a `Set` or `Map` level counts as two;
+- 1,000 matchers as direct members of one `Set` or `Map`;
+- the call stack.
+
+A large unordered `Set` of objects, or of large typed arrays, in very different
+orders can reach the work limit.
+
+## A `describe` body that throws
+
+`node:test` alone counts no failed test for it, and exits 0 if no test had been
+registered. This package's `describe` registers a failing test, `describe body
+threw`, so the run fails. `node:test`'s own `describe` is not covered: read
+fixtures at module top level there. A `--test-name-pattern` that filters out the
+stand-in test filters out its failure too.
+
+## Coverage gate
+
+`BUILD` and `BUILD_windows` require 95% of lines and of branches in every `src/`
+file on its own (`tests/coverage_gate.mjs`). An empty report, a missing file, a
+coverage-ignore comment or a report that contradicts itself (more hits than
+found, a repeated count, a count outside a record, one file under two spellings)
+fails. `bin/cli.mjs` is not yet gated. `BUILD` also checks that the `files` list
+in `tsconfig.json` matches `src/`.
+
 ## Host services
 
 `src/` reads no environment and owns no output stream. The sabotage mode arrives
@@ -79,8 +137,19 @@ text of anything thrown, which may quote the input. To see them while debugging
 on your own machine, pass `revealCounterexamples: true` to `checkProperty`,
 `assertProperty` or `executeWarrantModule`. Do not turn it on where output is
 public. No environment variable is read.
-A self-test allows `src/` to import only its own files, `node:test` (in
-`runner.ts`) and `node:async_hooks` (in `sabotage.ts`), and bans host globals.
+The two node modules the library needs stay in host files, and the core takes
+them as arguments (KILN22 P28):
+
+| host file              | imports            | core it serves                               |
+|------------------------|--------------------|----------------------------------------------|
+| `src/runner.host.ts`   | `node:test`        | `createRunner(host: TestHost)` in runner.ts  |
+| `src/sabotage.host.ts` | `node:async_hooks` | `armSabotage(mode, host: AsyncHost)`         |
+
+Only `index.ts` and the `./runner` subpath (both serve `runner.host`) and the
+`./never-pass` preload wire them in, so existing imports work unchanged. A
+self-test holds `src/` to this and bans host globals. These are hand-written
+bridges, to be generated from Warrant capability contracts.
+
 `bin/cli.mjs` wires stdout and stderr in. It still calls the host directly and
 declares none of that authority; rebuilding it as a composition package is
 separate work.

@@ -1,0 +1,1 @@
+- `StreamReactor` generic over `transport-platform`

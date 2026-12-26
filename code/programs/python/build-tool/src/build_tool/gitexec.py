@@ -81,6 +81,7 @@ start a program. It holds exactly::
     GIT_CONFIG_GLOBAL=/dev/null
                                skip ~/.gitconfig
     GIT_PAGER=cat              never start a pager
+    LC_ALL=C                   untranslated messages, byte-order sorting
     GIT_CEILING_DIRECTORIES=<parent of the repository root>
                                git never walks above the root looking for
                                a repository: a root that is not one fails,
@@ -132,7 +133,10 @@ the current directory, which is usually the repository root), and only
 ``cmd.exe``). It runs the file with every symlink resolved, and refuses a
 git inside the repository being built: a checked-in or planted ``git``
 would otherwise answer questions about its own repository. The inside check
-has three layers, and any one saying "inside" refuses:
+has three layers, and any one saying "inside" refuses. "The repository"
+is every enclosing work tree, not the root alone (see
+``_repositories_above``): a submodule, a nested worktree or a ``--root``
+subdirectory leaves no part of the outer checkout trusted.
 
 1. Spellings, case ignored: the program as found and as resolved, against
    the root as given and as resolved, compared on whole path components
@@ -222,6 +226,9 @@ HARDENED_ENV: dict[str, str] = {
     "GIT_CONFIG_NOSYSTEM": "1",
     "GIT_CONFIG_GLOBAL": _NULL_DEVICE,
     "GIT_PAGER": "cat",
+    # Untranslated messages and byte-order sorting, so what a caller reads
+    # back does not depend on the operator's language (as the Go adapter).
+    "LC_ALL": "C",
     "GIT_NO_LAZY_FETCH": "1",
     "GIT_ALLOW_PROTOCOL": "",
     "GIT_TERMINAL_PROMPT": "0",
@@ -345,6 +352,36 @@ def _shares_dir_with(program: str, root: str) -> bool:
         if parent == current:
             return False
         current = parent
+
+
+def _repositories_above(start: str) -> list[str]:
+    """Every work tree holding ``start`` (absolute), innermost first.
+
+    A directory is a work tree when it has a ``.git`` entry: a directory,
+    or the file a submodule or linked worktree has. ``start`` alone when
+    none has one. The repository being built can be nested (a submodule, a
+    worktree inside another checkout, a ``--root`` subdirectory), and a
+    build step there can write the outer checkout too, so a git in any of
+    them is refused. The same walk as the TypeScript tool's
+    ``repositoriesAbove``.
+
+        /work/outer/.git, /work/outer/sub/.git  (start /work/outer/sub)
+        -> ["/work/outer/sub", "/work/outer"]
+        /work/plain                             (no .git above it)
+        -> ["/work/plain"]
+    """
+    found = []
+    directory = start
+    while True:
+        # exists() follows symlinks and answers False on an error, so a
+        # dangling ".git" link marks nothing.
+        if os.path.exists(os.path.join(directory, ".git")):
+            found.append(directory)
+        parent = os.path.dirname(directory)
+        if parent == directory:
+            break
+        directory = parent
+    return found or [start]
 
 
 # _MAX_SYMLINK_HOPS bounds _walks_outside, as the kernel bounds a lookup
@@ -526,22 +563,28 @@ def resolve_git(repo_root: Path | str, path_value: str | None = None) -> str | N
         home = os.path.realpath(os.path.dirname(spelled), strict=True)
         given_root = os.path.abspath(repo_root)
         root = os.path.realpath(given_root, strict=True)
-        for p in (spelled, program, home):
-            for d in (given_root, root):
-                if _inside(p, d):
-                    return None
-        if _shares_dir_with(program, root) or _shares_dir_with(home, root):
+        # Every enclosing work tree, found from the resolved root (compared
+        # by spelling and identity) and from the root as given (spelling
+        # only: a PATH entry written through the same alias is inside).
+        roots = _repositories_above(root)
+        spellings = roots + _repositories_above(given_root)
+
+        def spelled_inside(path: str) -> bool:
+            return any(_inside(path, d) for d in spellings)
+
+        def same_as_inside(path: str) -> bool:
+            return any(_shares_dir_with(path, r) for r in roots)
+
+        if any(spelled_inside(p) for p in (spelled, program, home)):
+            return None
+        if same_as_inside(program) or same_as_inside(home):
             return None
 
         # Every directory the lookup reads a name from, one hop at a time:
         # a chain through the repository that ends outside was still chosen
         # by the repository.
         def inside_root(directory: str) -> bool:
-            return (
-                _inside(directory, given_root)
-                or _inside(directory, root)
-                or _shares_dir_with(directory, root)
-            )
+            return spelled_inside(directory) or same_as_inside(directory)
 
         if not _walks_outside(spelled, inside_root):
             return None

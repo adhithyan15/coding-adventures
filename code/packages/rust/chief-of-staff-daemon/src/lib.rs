@@ -56,7 +56,8 @@ use chief_of_staff_orchestrator_core::OrchestratorCore;
 use chief_of_staff_pipeline_bindings::PipelineId;
 use chief_of_staff_process_supervisor::{
     ChannelBrokers, DurableHostLaunchBindings, HostProgram, MonotonicClock,
-    ProcessSupervisorConfig, ProcessSupervisorError, SystemMonotonicClock, UuidV7SessionIdSource,
+    ProcessSupervisorConfig, ProcessSupervisorError, SystemMonotonicClock, ThreadPacer,
+    UuidV7SessionIdSource,
 };
 use chief_of_staff_service_reconciler::{ConfigError as ReconcileConfigError, ReconcileConfig};
 use chief_of_staff_smart_home_tools::{
@@ -67,7 +68,7 @@ use chief_of_staff_smart_home_tools::{
     SMART_HOME_LIST_DEVICES_TOOL_ID, SMART_HOME_OBSERVE_SUPERVISION_TOOL_ID,
     SMART_HOME_PAIR_BRIDGE_TOOL_ID,
 };
-use chief_of_staff_tool_api::{RequestedBy, ToolInvocationRequest};
+use chief_of_staff_tool_api::{RequestedBy, ToolDefinition, ToolInvocationRequest};
 use chief_of_staff_vault_runtime::ChiefVaultRuntime;
 use chief_of_staff_vault_secret_store::{ChiefSecretStore, StoreError};
 use coding_adventures_json_serializer::serialize as serialize_json;
@@ -131,6 +132,7 @@ use smart_home_zoneminder_pairing_service::{
     OwnerOnlyZoneMinderCredentialInput, ZoneMinderPairingRequest,
     ZoneMinderPairingServiceActorState, ZoneMinderPairingServiceError,
 };
+use std::collections::BTreeSet;
 use std::convert::Infallible;
 use std::env;
 use std::ffi::OsString;
@@ -404,6 +406,14 @@ pub enum ChiefDaemonError {
 
 impl Display for ChiefDaemonError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        // The entry point prints only this line, so a refusal the operator has
+        // to fix carries its reason here. That reason is fixed text, no path.
+        if let Self::Credential(error @ CredentialFileError::UnsafeParentDirectory(_)) = self {
+            return write!(
+                formatter,
+                "chief daemon: operator credential failed: {error}"
+            );
+        }
         formatter.write_str(match self {
             Self::InvalidInvocation => "chief daemon: invalid invocation",
             Self::HomeUnavailable => "chief daemon: home directory unavailable",
@@ -988,6 +998,8 @@ pub fn run(config: ChiefConfig, home: &Path) -> Result<(), ChiefDaemonError> {
         Arc::new(load_package_keyring(config.keyring(), home).map_err(ChiefDaemonError::Keyring)?);
     // One process clock: restart windows and `net.fetch` deadlines read it.
     let clock: Arc<dyn MonotonicClock> = Arc::new(SystemMonotonicClock::new());
+    // How a host's pump waits when its host is over the frame budget.
+    let pacer = Arc::new(ThreadPacer);
     // V-D1: before anything serves. A vault that fails to load stops startup.
     let agent_tools = AgentToolInputs {
         keyring: Arc::clone(&keyring),
@@ -1178,6 +1190,7 @@ pub fn run(config: ChiefConfig, home: &Path) -> Result<(), ChiefDaemonError> {
         channel_brokers,
         Arc::new(generate_identity_keypair()),
         clock,
+        pacer,
         Box::new(UuidV7SessionIdSource),
         reconcile_config,
         production_wiring_authorizer(config.privilege(), home).map_err(ChiefDaemonError::Policy)?,
@@ -1506,14 +1519,14 @@ fn compose_data_plane_service_with_controller(
     // today and makes adding the second an addition rather than a rewrite.
     //
     // The second source is `net.fetch` and `vault.request_lease` (D18V
-    // V-D2). Unlike smart home it offers each host a different surface,
-    // computed from that host's own signed manifest.
+    // V-D2). Both sources offer each host only what that host's own signed
+    // manifest admits, read through the same keyring.
     let model_tools: Vec<Arc<dyn ModelToolDispatcher>> = vec![
-        Arc::new(D18dSmartHomeModelTools {
+        Arc::new(D18dSmartHomeModelTools::new(
             bridge,
-            clock: Arc::clone(&unix_clock),
-            offered: OnceLock::new(),
-        }),
+            Arc::clone(&unix_clock),
+            Arc::clone(&agent_tools.keyring),
+        )),
         Arc::new(agent_tools::AgentModelTools::new(
             agent_tools.keyring,
             agent_tools.vault,
@@ -3293,22 +3306,83 @@ fn production_smart_home_bridge<B: StorageBackend + 'static>(
     .with_approval_provider(Arc::new(DenyAllToolApprovals))
 }
 
+/// The smart-home model-tool source.
+///
+/// Running a tool here needs **both** of two independent authorities:
+///
+/// ```text
+///   signed manifest (the agent asked)  ──┐
+///                                        ├─ AND ─▶ tier approval ─▶ run
+///   operator grant (the owner allowed) ──┘
+/// ```
+///
+/// A grant alone used to be enough, and grants are keyed by host *name*, so a
+/// grant meant for one agent reached any package later registered under that
+/// name (#22148). The manifest is checked first, both when tools are listed
+/// and when one is executed: listing keeps an undeclared tool out of the
+/// model's view, and the execute check holds even for a caller that never
+/// listed, or that invents a tool name.
 struct D18dSmartHomeModelTools<B> {
     bridge: SmartHomeToolBridge<B>,
     clock: Arc<dyn UnixTimeClock>,
-    /// Memoized offered set.
+    manifests: agent_tools::ManifestAdmission,
+    /// The production definitions, built once.
     ///
-    /// `definitions` ignores the binding, and every call rebuilt the whole
-    /// 322-entry smart-home catalog once per production tool id --
-    /// `smart_home_tool_definition` builds the catalog and linear-scans it --
-    /// so one call constructed roughly 3,220 definitions plus ten JSON round
-    /// trips. Measured at 17ms.
-    ///
-    /// `ListModelTools` and `CompleteWithTools` already paid that. Routing a
-    /// composite by tool name made `ExecuteTool` pay it too, on a path whose
-    /// rate a child controls and where the previous gate was a ten-element
-    /// `&str` scan. Computed once instead.
-    offered: OnceLock<Vec<ModelToolDefinition>>,
+    /// `smart_home_tool_definition` builds the whole 322-entry catalog and
+    /// linear-scans it, so doing that per tool per call cost about 17ms on
+    /// `ListModelTools`, and on `ExecuteTool`, a path whose rate a child
+    /// controls. Which of these a host sees is decided per host, from the
+    /// manifest; only the constants are memoized here.
+    catalog: OnceLock<Vec<(ToolDefinition, ModelToolDefinition)>>,
+}
+
+impl<B> D18dSmartHomeModelTools<B> {
+    fn new(
+        bridge: SmartHomeToolBridge<B>,
+        clock: Arc<dyn UnixTimeClock>,
+        keyring: Arc<PackageKeyring>,
+    ) -> Self {
+        Self {
+            bridge,
+            clock,
+            manifests: agent_tools::ManifestAdmission::new(keyring),
+            catalog: OnceLock::new(),
+        }
+    }
+
+    fn catalog(&self) -> Result<&[(ToolDefinition, ModelToolDefinition)], DataPlaneFailure> {
+        if let Some(catalog) = self.catalog.get() {
+            return Ok(catalog);
+        }
+        let catalog = PRODUCTION_SMART_HOME_MODEL_TOOLS
+            .iter()
+            .map(|tool_id| {
+                let definition =
+                    smart_home_tool_definition(tool_id).ok_or(DataPlaneFailure::Internal)?;
+                let input_schema_json = serialize_json(&definition.input_json_schema())
+                    .map_err(|_| DataPlaneFailure::Internal)?;
+                let offered = ModelToolDefinition {
+                    name: definition.tool_id.clone(),
+                    description: definition.description.clone(),
+                    input_schema: serde_json::from_str(&input_schema_json)
+                        .map_err(|_| DataPlaneFailure::Internal)?,
+                };
+                Ok((definition, offered))
+            })
+            .collect::<Result<Vec<_>, DataPlaneFailure>>()?;
+        // A racing thread may win the init; both computed the same set from
+        // constants, so either is correct.
+        Ok(self.catalog.get_or_init(|| catalog))
+    }
+
+    /// The tools this host's signed manifest admits.
+    fn admitted(
+        &self,
+        binding: &chief_of_staff_pipeline_bindings::HostPipelineBinding,
+    ) -> Result<Arc<BTreeSet<String>>, DataPlaneFailure> {
+        let candidates = self.catalog()?.iter().map(|(definition, _)| definition);
+        self.manifests.admitted(binding, candidates)
+    }
 }
 
 trait UnixTimeClock: Send + Sync {
@@ -3410,29 +3484,15 @@ fn production_smart_home_tool(tool_id: &str) -> Option<SmartHomeTool> {
 impl<B: StorageBackend + 'static> ModelToolDispatcher for D18dSmartHomeModelTools<B> {
     fn definitions(
         &self,
-        _binding: &chief_of_staff_pipeline_bindings::HostPipelineBinding,
+        binding: &chief_of_staff_pipeline_bindings::HostPipelineBinding,
     ) -> Result<Vec<ModelToolDefinition>, DataPlaneFailure> {
-        if let Some(offered) = self.offered.get() {
-            return Ok(offered.clone());
-        }
-        let offered = PRODUCTION_SMART_HOME_MODEL_TOOLS
+        let admitted = self.admitted(binding)?;
+        Ok(self
+            .catalog()?
             .iter()
-            .map(|tool_id| {
-                let definition =
-                    smart_home_tool_definition(tool_id).ok_or(DataPlaneFailure::Internal)?;
-                let input_schema_json = serialize_json(&definition.input_json_schema())
-                    .map_err(|_| DataPlaneFailure::Internal)?;
-                Ok(ModelToolDefinition {
-                    name: definition.tool_id,
-                    description: definition.description,
-                    input_schema: serde_json::from_str(&input_schema_json)
-                        .map_err(|_| DataPlaneFailure::Internal)?,
-                })
-            })
-            .collect::<Result<Vec<_>, DataPlaneFailure>>()?;
-        // A racing thread may win the init; both computed the same set from
-        // constants, so either is correct.
-        Ok(self.offered.get_or_init(|| offered).clone())
+            .filter(|(definition, _)| admitted.contains(&definition.tool_id))
+            .map(|(_, offered)| offered.clone())
+            .collect())
     }
 
     fn execute(
@@ -3440,7 +3500,11 @@ impl<B: StorageBackend + 'static> ModelToolDispatcher for D18dSmartHomeModelTool
         binding: &chief_of_staff_pipeline_bindings::HostPipelineBinding,
         call: &ModelToolCall,
     ) -> Result<ModelToolResult, DataPlaneFailure> {
-        if !PRODUCTION_SMART_HOME_MODEL_TOOLS.contains(&call.name.as_str()) {
+        // Checked again here, not inferred from what was listed, and before
+        // the clock, the grant lookup, the approval and the tool itself. The
+        // admitted set holds production tool ids only, so this one test also
+        // refuses every other name.
+        if !self.admitted(binding)?.contains(&call.name) {
             return Err(DataPlaneFailure::Unauthorized);
         }
         let arguments_json =

@@ -4,12 +4,15 @@ import base64
 import json
 import re
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 from typing import Any
 
-from coding_adventures_chief_of_staff_channel_crypto import message_serialize
+from coding_adventures_chief_of_staff_channel_crypto import (
+    D18Message,
+    message_serialize,
+)
 from coding_adventures_ed25519 import generate_keypair  # type: ignore[import-untyped]
 from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
@@ -37,6 +40,10 @@ from coding_adventures_chief_of_staff_channel_store import (
     MessageMetadata,
     OriginatorIdentity,
     ReceiverIdentity,
+    ReservationNotReleasedError,
+    StoragePage,
+    StoragePut,
+    StorageRecord,
     channel_definition_deserialize,
     channel_definition_record_key,
     channel_definition_serialize,
@@ -561,6 +568,312 @@ def test_fixture_originator_public_key_matches_python_crypto() -> None:
     )
 
 
+# ---------------------------------------------------------------------------
+# A failed commit inside `append` (D18P, "One-call append").
+#
+# `append` owns its reservation: the caller never sees the header.  The backend
+# below is the real in-memory one, injected behind the storage protocol, except
+# that chosen calls fail.  Each fault names a call by its operation and key,
+# lets `skip` matching calls through, and then fires once.
+#
+# Effects:
+#   "refuse"           fail without touching storage
+#   "land_then_refuse" perform the write, then report failure (lost reply)
+#   "supersede"        another writer takes over the channel first: ours is
+#                      abandoned and theirs reserved.  Then this call fails.
+#   "race"             the same takeover, then our write is attempted anyway,
+#                      so it loses the compare-and-swap for real
+# ---------------------------------------------------------------------------
+
+_STATE = "/state/next-sequence"
+_MESSAGE = "/messages/"
+
+
+@dataclass
+class _Fault:
+    call: str
+    key: str
+    skip: int
+    effect: str
+
+
+class _FaultyBackend:
+    def __init__(self) -> None:
+        self.inner = MemoryChannelStorage()
+        self.faults: list[_Fault] = []
+
+    def _due(self, call: str, key: str) -> str | None:
+        for index, fault in enumerate(self.faults):
+            if fault.call == call and fault.key in key:
+                if fault.skip > 0:
+                    fault.skip -= 1
+                    return None
+                return self.faults.pop(index).effect
+        return None
+
+    def initialize(self) -> None:
+        self.inner.initialize()
+
+    def get(self, namespace: str, key: str) -> StorageRecord | None:
+        if self._due("get", key) is not None:
+            raise OSError("injected fault")
+        return self.inner.get(namespace, key)
+
+    def put(self, value: StoragePut) -> StorageRecord:
+        effect = self._due("put", value.key)
+        if effect is None:
+            return self.inner.put(value)
+        if effect == "land_then_refuse":
+            self.inner.put(value)
+        elif effect in ("supersede", "race"):
+            rival = ChannelStore(self.inner, _CHANNEL_ID)
+            rival.abandon_pending()
+            rival.reserve_append(_request(99, 99), b"rival")
+            if effect == "race":
+                # The rival moved the revision, so this raises the conflict.
+                return self.inner.put(value)
+        raise OSError("injected fault")
+
+    def list(
+        self,
+        namespace: str,
+        *,
+        prefix: str,
+        recursive: bool,
+        page_size: int,
+        cursor: str | None = None,
+    ) -> StoragePage:
+        return self.inner.list(
+            namespace,
+            prefix=prefix,
+            recursive=recursive,
+            page_size=page_size,
+            cursor=cursor,
+        )
+
+
+def _faulty() -> tuple[_FaultyBackend, ChannelStore]:
+    backend = _FaultyBackend()
+    store = ChannelStore(backend, _CHANNEL_ID)
+    store.initialize()
+    return backend, store
+
+
+def _append(store: ChannelStore, byte: int) -> D18Message:
+    return store.append(
+        _request(byte, byte), bytes([byte]), _CHANNEL_MASTER_KEY, _SIGNING_SECRET_KEY
+    )
+
+
+def _append_error(store: ChannelStore, byte: int) -> ChannelProfileError:
+    try:
+        _append(store, byte)
+    except ChannelProfileError as raised:
+        return raised
+    raise AssertionError("expected the append to fail")
+
+
+def _assert_next_append(store: ChannelStore, sequence: int) -> None:
+    """The channel is free: the next append takes `sequence` and commits."""
+    assert _append(store, 2).sequence == sequence
+    assert store.state().pending_header is None
+
+
+def _pending_sequence(store: ChannelStore) -> int | None:
+    header = store.state().pending_header
+    return None if header is None else header.sequence
+
+
+def test_a_failed_message_write_gives_the_reservation_back() -> None:
+    backend, store = _faulty()
+    backend.faults.append(_Fault("put", _MESSAGE, 0, "refuse"))
+    error = _append_error(store, 1)
+    assert type(error) is ChannelProfileError and error.code == "storage_error"
+    assert _pending_sequence(store) is None
+    assert not store.read_messages(0, 10).messages
+    # The failed sequence stays consumed.
+    _assert_next_append(store, 1)
+
+
+def test_a_commit_that_cannot_read_the_state_gives_the_reservation_back() -> None:
+    backend, store = _faulty()
+    # Read 0 is the reservation's; read 1 is the commit's.
+    backend.faults.append(_Fault("get", _STATE, 1, "refuse"))
+    assert _append_error(store, 1).code == "storage_error"
+    _assert_next_append(store, 1)
+
+
+def test_a_stored_message_is_finished_not_abandoned_when_clearing_fails() -> None:
+    for effect in ("refuse", "land_then_refuse"):
+        backend, store = _faulty()
+        # Put 0 reserves; put 1 clears the pending header.
+        backend.faults.append(_Fault("put", _STATE, 1, effect))
+        message = _append(store, 1)
+        assert store.read_messages(0, 10).messages == (message,)
+        assert _pending_sequence(store) is None
+        store.acknowledge(_BINARY_RECEIVER_ID, 0)
+        _assert_next_append(store, 1)
+
+
+def test_a_message_write_that_lands_but_reports_failure_is_finished() -> None:
+    backend, store = _faulty()
+    backend.faults.append(_Fault("put", _MESSAGE, 0, "land_then_refuse"))
+    message = _append(store, 1)
+    assert store.read_messages(0, 10).messages == (message,)
+    _assert_next_append(store, 1)
+
+
+def test_a_different_pending_header_on_retry_means_success() -> None:
+    backend, store = _faulty()
+    backend.faults.append(_Fault("put", _STATE, 1, "supersede"))
+    message = _append(store, 1)
+    assert store.read_messages(0, 10).messages == (message,)
+    rival = store.state().pending_header
+    assert rival is not None and rival.message_id == _uuid_v7(99)
+
+
+def test_a_stored_message_that_cannot_be_finished_stays_readable_and_pending() -> None:
+    backend, store = _faulty()
+    backend.faults += [
+        _Fault("put", _STATE, 1, "refuse"),
+        _Fault("put", _STATE, 0, "refuse"),
+    ]
+    error = _append_error(store, 1)
+    assert isinstance(error, ReservationNotReleasedError) and error.sequence == 0
+    assert _pending_sequence(store) == 0
+    assert len(store.read_messages(0, 10).messages) == 1
+    # Recovery: clearing the marker loses nothing.
+    assert store.abandon_pending() is not None
+    assert len(store.read_messages(0, 10).messages) == 1
+    _assert_next_append(store, 1)
+
+
+def test_another_writers_reservation_is_left_alone() -> None:
+    backend, store = _faulty()
+    backend.faults.append(_Fault("put", _MESSAGE, 0, "supersede"))
+    error = _append_error(store, 1)
+    assert type(error) is ChannelProfileError and error.code == "storage_error"
+    rival = store.state().pending_header
+    assert rival is not None and rival.message_id == _uuid_v7(99)
+    # And an append that never got a reservation touches nothing.
+    assert _append_error(store, 3).code == "pending_append"
+    assert store.state().pending_header == rival
+
+
+def test_a_refused_abandon_reports_both_failures_and_can_be_recovered() -> None:
+    backend, store = _faulty()
+    backend.faults += [
+        _Fault("put", _MESSAGE, 0, "refuse"),
+        _Fault("put", _STATE, 1, "refuse"),
+    ]
+    error = _append_error(store, 1)
+    assert isinstance(error, ReservationNotReleasedError)
+    assert error.code == "storage_error"
+    assert "sequence 0 was not released" in str(error)
+    assert isinstance(error.cause, ChannelProfileError)
+    assert isinstance(error.release, ChannelProfileError)
+    assert error.cause is not error.release
+    assert _pending_sequence(store) == 0
+    assert store.abandon_pending() is not None
+    _assert_next_append(store, 1)
+
+
+def test_an_unreadable_message_slot_is_not_abandoned() -> None:
+    backend, store = _faulty()
+    backend.faults += [
+        _Fault("put", _MESSAGE, 0, "land_then_refuse"),
+        _Fault("get", _MESSAGE, 0, "refuse"),
+    ]
+    assert isinstance(_append_error(store, 1), ReservationNotReleasedError)
+    assert _pending_sequence(store) == 0
+    assert len(store.read_messages(0, 10).messages) == 1
+
+
+def test_a_slot_holding_other_bytes_is_not_abandoned() -> None:
+    backend, store = _faulty()
+    backend.put(
+        StoragePut(
+            CHANNEL_STORAGE_NAMESPACE,
+            message_record_key(_CHANNEL_ID, 0),
+            CHANNEL_MESSAGE_CONTENT_TYPE,
+            b"someone else's",
+            if_absent=True,
+        )
+    )
+    error = _append_error(store, 1)
+    assert isinstance(error, ReservationNotReleasedError)
+    assert error.code == "conflicting_record"
+    assert isinstance(error.release, ChannelProfileError)
+    assert error.release.code == "conflicting_record"
+    assert _pending_sequence(store) == 0
+
+
+# ---------------------------------------------------------------------------
+# `abandon_pending_at`, the recovery step for a reservation that was not
+# released.  Sequence numbers are never reused, so naming one names exactly one
+# reservation: the caller's own, or nothing.
+# ---------------------------------------------------------------------------
+
+
+def _reserve(store: ChannelStore, byte: int) -> int:
+    return store.reserve_append(_request(byte, byte), bytes([byte])).sequence
+
+
+def test_abandoning_at_the_pending_sequence_clears_it() -> None:
+    _, store = _faulty()
+    assert _reserve(store, 1) == 0
+    assert store.abandon_pending_at(0) is True
+    assert _pending_sequence(store) is None
+    assert store.state().next_sequence == 1
+    _assert_next_append(store, 1)
+
+
+def test_abandoning_at_a_stale_sequence_leaves_the_newer_reservation() -> None:
+    _, store = _faulty()
+    assert _reserve(store, 1) == 0
+    assert store.abandon_pending_at(0) is True
+    assert _reserve(store, 3) == 1
+    newer = store.state()
+    assert store.abandon_pending_at(0) is False
+    assert store.state() == newer
+    assert _pending_sequence(store) == 1
+
+
+def test_abandoning_when_nothing_is_pending_does_nothing() -> None:
+    _, store = _faulty()
+    assert store.abandon_pending_at(0) is False
+    assert store.state().next_sequence == 0
+
+
+def test_a_lost_abandon_race_leaves_the_rivals_reservation() -> None:
+    backend, store = _faulty()
+    assert _reserve(store, 1) == 0
+    backend.faults.append(_Fault("put", _STATE, 0, "race"))
+    assert store.abandon_pending_at(0) is False
+    assert not backend.faults  # the race really happened
+    rival = store.state().pending_header
+    assert rival is not None and rival.message_id == _uuid_v7(99)
+    assert rival.sequence == 1
+
+
+_APPEND_SETTLEMENT_TESTS = (
+    test_a_failed_message_write_gives_the_reservation_back,
+    test_a_commit_that_cannot_read_the_state_gives_the_reservation_back,
+    test_a_stored_message_is_finished_not_abandoned_when_clearing_fails,
+    test_a_message_write_that_lands_but_reports_failure_is_finished,
+    test_a_different_pending_header_on_retry_means_success,
+    test_a_stored_message_that_cannot_be_finished_stays_readable_and_pending,
+    test_another_writers_reservation_is_left_alone,
+    test_a_refused_abandon_reports_both_failures_and_can_be_recovered,
+    test_an_unreadable_message_slot_is_not_abandoned,
+    test_a_slot_holding_other_bytes_is_not_abandoned,
+    test_abandoning_at_the_pending_sequence_clears_it,
+    test_abandoning_at_a_stale_sequence_leaves_the_newer_reservation,
+    test_abandoning_when_nothing_is_pending_does_nothing,
+    test_a_lost_abandon_race_leaves_the_rivals_reservation,
+)
+
+
 def _wrap_test(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
     def _run(_ctx: Ctx) -> HarnessVerdict:
         try:
@@ -621,6 +934,8 @@ def register_tests(suite: Suite) -> None:
         "d18p/test_fixture_originator_public_key_matches_python_crypto",
         _wrap_test(test_fixture_originator_public_key_matches_python_crypto),
     )
+    for test in _APPEND_SETTLEMENT_TESTS:
+        suite.add(f"d18p/append_settlement/{test.__name__}", _wrap_test(test))
 
 
 if __name__ == "__main__":

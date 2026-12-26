@@ -91,8 +91,12 @@ PER_ROW_WINDOWS_STEPS = (
     "Re-promote the compatible Visual Studio Clang after Swift setup",
     "Disable long-lived Gradle services on Windows CI",
     "Set up .NET",
+    # Every shard that builds TypeScript runs npm, and the Kiln npm plugin
+    # pins npm 11.13.0 beside node (KILN22), so each row needs the swap.
+    "Replace the npm beside node.exe (Windows)",
     "Restore selected Ruby to Windows PATH",
     "Normalize Windows PATH before build steps",
+    "Verify the Windows C toolchain for cgo",
     "Diagnose tracked root Cargo config after setup (Windows)",
     "Diagnose tracked root Cargo config before Go tests (Windows)",
 )

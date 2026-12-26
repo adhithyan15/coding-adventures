@@ -296,6 +296,36 @@ On Windows, use the compiled `.exe`:
 | `-emit-results` | (none) | After the run, write the `kiln-legacy-results/1` record (status and step counts per package) to this path |
 | `-show-success-output` | (none) | Print captured stdout and stderr for one exact package after the report, only when it built successfully |
 
+### Package output on GitHub Actions
+
+Failed-package output, the report's package table and `-show-success-output`
+sections are chosen by packages, so on GitHub Actions each is printed between
+`::stop-commands::<token>` and `::<token>::`, with a fresh random token per
+block. The runner prints what is inside and obeys none of it. The tool's own
+`::error` annotations come after the closing line. If no token can be had that
+is absent from the text, the block is replaced by a plain-text notice.
+
+Everything else the tool prints from a package, the repository, git or Starlark
+is covered too. The runner obeys `::command::` at the start of a line and
+`##[command]` anywhere in one:
+
+- **Single values** (names in the progress bar, one-line errors and warnings)
+  go through `logtext.Inert`, which prints CR and LF as `\r` and `\n`, `::`
+  as `:\:` and `##[` as `##\[`. These escapes are visible so a reader can tell
+  the log differs from the real name.
+- **Multi-line diagnostics** (validator errors, git's standard error) keep
+  their layout inside a `stop-commands` block (`reporter.LogGuard.Block`).
+- **A Starlark runtime error**, which the VM raises as a panic, stops the run
+  with exit code 2 and an escaped message instead of Go's raw panic text.
+
+**Not covered: problem matchers.** `setup-go`, `setup-node`, `setup-dotnet`
+and other setup steps register patterns that scan every line, quoted or not, so
+a package can still raise a file annotation. The tool deliberately does not
+emit `::remove-matcher`: the change would last for the rest of the job and also
+drop the annotations for real compile errors, and the list of owners belongs to
+third-party actions, so it would silently fall behind as they change. A matcher
+cannot mask, mute or set outputs (#22687).
+
 ### Command timeout
 
 Every BUILD command runs under a timer (`-command-timeout`, default 90 minutes,
@@ -783,21 +813,25 @@ reader paths rather than claiming a recursive hash of every document selected
 by that guard.
 
 A third guard is the crate's **own spec**. Every Rust crate whose BUILD runs
-`gen_evidence -- --check <crate>` checks its committed evidence against
-`code/specs/<crate>.warrant`, a file outside the package. An edit to exactly
-that path (no lookalike, no `.warrant.draft`) selects `rust/<crate>`, in
-addition to whatever else the spec already selected (the grammar guard above,
-the corpus-v2 generator and oracle for the four corpus-v2 adopters, the lane
-registry rows). Before this rule (CV2-F13) a spec-only edit selected at most
-those consumers but not the crate itself, so the check first ran in some later
-unrelated PR. The rows are nine inline `warrantEvidenceRow` entries in the
-repository-input table (arithmetic, ct-compare, gf256, hash-functions,
-logic-gates, lzw, wasm-leb128, x25519, zeroize), next to the four VOS crates,
-which carry the same rule through `vosImplementationRow`.
+`gen_evidence -- --check <crate>` checks its committed evidence against the
+Warrant document on the `spec` line of its `evidence.bindings`, a file outside
+the package. That is either `code/specs/<crate>.warrant` or the contract
+`code/specs/contracts/<crate>/<crate>.warrant`. An edit to exactly that path (no
+lookalike, no `.warrant.draft`) selects `rust/<crate>`, in addition to whatever
+else the spec already selected (the grammar guard above, the corpus-v2 generator
+and oracle for the four corpus-v2 adopters, the lane registry rows). Before this
+rule (CV2-F13) a spec-only edit selected at most those consumers but not the
+crate itself, so the check first ran in some later unrelated PR. The rows are
+inline `warrantEvidenceRow` entries in the repository-input table, next to the
+VOS crates, which carry the same rule through `vosImplementationRow`. The table
+is static, so selection and the Kiln export first bind each row to its `spec`
+line through an injected reader (`warrant_evidence_rows.go`). A `spec` line of
+any other shape stops selection with an error.
 
 `TestWarrantEvidenceRowsCoverEveryEvidenceCrate` keeps the rows complete. It
 reads `code/packages/rust/*/evidence.bindings` and `BUILD*`, and requires a row
-named `rust/<dir>` that matches `code/specs/<dir>.warrant` for every directory
+named `rust/<dir>` that matches the bound document (`code/specs/<dir>.warrant`
+when only a BUILD line names the crate) for every directory
 with a bindings file or a `gen_evidence ... --check` line (argument order does
 not matter); it also fails on a `warrantEvidenceRow` whose crate directory
 exists but is no longer an adopter. Because that test reads those files, a PR
@@ -979,8 +1013,8 @@ Kiln runs, on the same counter (`guard.CountImportRefs` from
 `diagnostics/guard`). Per directory, it counts the references to `fmt`
 (`fmt.Errorf`, `fmt.Sprintf`, ...) in non-test files, `testdata` included,
 and compares them with `fmtBaseline` (`fmt_ratchet_baseline_test.go`). The
-baseline was 587 references in 11 directories, from 30 of the 53 non-test
-files:
+baseline started at 587 references in 11 directories, from 30 of the 53
+non-test files; the table shows the current entries:
 
 | Directory | References |
 |---|---:|
@@ -990,7 +1024,7 @@ files:
 | `internal/plan` | 34 |
 | `internal/resolver` | 31 |
 | `internal/cigates` | 29 |
-| `internal/reporter` | 20 |
+| `internal/reporter` | 11 |
 | `internal/starlark` | 7 |
 | `internal/cmdrender` | 6 |
 | `internal/executor` | 6 |

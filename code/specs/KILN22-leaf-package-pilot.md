@@ -2,6 +2,9 @@
 
 Status: **draft r5 for owner review.** Specification only; no code lands with it.
 The trust rule (§7.2) and the judge rule (§5) are confirmed by the owner.
+Revision r6: slice 2 as built (§9.1). The macOS leg runs daily, not per
+change, because the repository now refuses a macOS runner on a pull request or
+a push (§14, Q11); the sabotage run is not yet in the marker.
 Revision r5: owner decisions P28-P30. Kiln's inputs and outputs are listed
 explicitly, with tombstones for removed files (§3.4, §3.6); the compiler gets
 exactly that list; slice 1d's host-side differences are written in (§3.2, §4).
@@ -179,7 +182,8 @@ type Pack interface {
   (host directories the tools may read), `dependency_roots` (directories a
   fetch fills) and `actions`: `{name, rule, kind: fetch|exec, argv, env,
   inputs, absent, uses, outputs, network}`.
-- `Judge` turns a `TestRunResult` `{status, tap, lcov}` and the package's
+- `Judge` turns a `TestRunResult` `{status, tap, lcov}` (with §4.5's raw
+  range coverage and built files) and the package's
   sources into `{passed, tests, failures, line_coverage, branch_coverage}`.
   Parsing output is language-specific, so it lives in the plugin. It is the one
   canonical judge (P23). An output it cannot parse is a failure, never a pass.
@@ -589,6 +593,161 @@ It holds only under three conditions, which the core must meet:
 Not traced: test-bootstrap, the `never-pass` preload, and §4.3's include and
 `lcov` flags. Slice 1's traced run covers them.
 
+### 4.5 The range judge (issue #22620)
+
+**The gap in §4.3.** Line, branch and function counts are per line or per
+block, not per amount of code. A large block that is never taken, written on
+one line inside a function that is called, counts as one covered line and costs
+one branch. In a file with 20 or more covered branches it passes 95/95.
+
+The range judge closes this. It is part of the same `Judge`, for every
+`ts-node-test` action, and it is **only additive**: every rule of §4.2 and
+§4.3 stays, and the range rules can add failures but never remove one.
+
+**Input.** The last step (the test run) gets `NODE_V8_COVERAGE` set to a
+directory in the run's scratch space. Node 22's runner keeps its own temporary
+directory while it works and then moves the raw files there, so one run gives
+both `lcov` and the raw coverage (observed on 22.23.5). Each
+`coverage-*.json` file is one process's V8 precise block coverage: per script
+`url`, a list of functions, each a list of ranges
+`{startOffset, endOffset, count}`; the first range is the function.
+
+**Which script, and which offsets.** Tests run the JavaScript that `tsc` wrote
+(`node --test dist-unit/tests/*.js`); Node does not transform it. So the ranges
+refer to the emitted `.js` file, and offsets are **UTF-16 code units** of that
+file's text. The `Judge` requires each entry for a measured script to hold a
+range from 0 to exactly that length. The script is matched by its whole path
+(the staged work directory plus the output path), never by suffix, so a copy
+elsewhere covers nothing.
+
+**Built files are captured before the tests run.** For each declared source
+except the barrel, the core reads the emitted `.js` and `.js.map` after the
+compile step and before the test step, and hands those bytes to the `Judge`.
+If either differs after the test step, the action fails. So a test that
+rewrites a map does not change what is judged.
+
+**Intervals.** Within one process, ranges nest: a range's count replaces its
+parent's over its own extent. Ranges that overlap without nesting are refused.
+A code unit is **executed**, meaning **V8 reports it as executed**, if in at
+least one process the innermost range holding it has a non-zero count. That is
+not the same as having run: V8 gives no range of its own to some skipped code,
+which then takes the enclosing count (see the end of this section). Two ranges with the same extent take the
+smaller count. A function is **uncalled** if no process gives its first range a
+non-zero count.
+
+**The source map.** There is no earlier map parser to reuse. What slice 1d
+validates, and what this rests on, is that only the compiler writes maps
+(`"sourceMap": true` in the configuration; no `sourceMappingURL` or
+`sourceURL` in any source or test) and that sources are plain text every tool
+reads alike (`source-text-encoding`, now applied to the emitted `.js` too). The
+`Judge` also requires: version 3; exactly one entry in `sources`, resolving to
+the declared source; no `sections`; every position inside its file; and the
+`.js` ending with the `sourceMappingURL` of its own map.
+
+**The metric: source positions.** A *position* is a distinct (line, column) of
+the TypeScript source that the map names. ("Covered" and "not run" are V8's report,
+as above.) A segment covers the generated text
+from its column to the next segment's column on the same line, or to the end of
+the line. A segment whose text is blank, only `{ } ( ) ; ,`, or a comment
+carries no code and is ignored. A position is **covered** only if every code
+unit of every segment naming it, white space aside, was executed.
+
+Positions follow the compiler's syntax nodes, not the layout: joining lines,
+adding comments or adding types does not change the count. Source bytes were
+rejected as the unit, because comments and erased types would dilute an
+uncovered block unless the `Judge` lexed TypeScript.
+
+**Code with no mapping counts against the file.** Unexecuted generated text
+that no segment covers is never dropped: each white-space separated run of it
+that carries code adds one position that is not covered. Comments are not code,
+including the inner lines of a block comment that a mapped segment opens.
+
+**Thresholds, per source file.**
+
+| Code | Fails when |
+|---|---|
+| `range-coverage` | covered positions are under 95% of all positions (integers: `covered*100 < total*95`) |
+| `range-uncalled-function` | any function of the script is uncalled |
+| `range-not-measured` | the script appears in no process, or the file has code but no position |
+| `range-unreadable` | raw coverage, built file or map is absent, malformed, inconsistent or over a limit |
+| `built-file-changed` | a captured file differs after the test step (the core's rule) |
+
+95% is P11's number and, like the other two floors, a constant in the plugin.
+The barrel stays exempt because it may hold only re-exports.
+
+**Bounds (CWE-400).** Each is an error, never a truncation:
+
+| What | Limit |
+|---|---|
+| raw coverage files; bytes, all together | 256; 64 MiB |
+| scripts; functions; ranges, all files together | 100,000; 1,000,000; 2,000,000 |
+| one built `.js` or map | 4 MiB |
+| nesting inside a raw coverage value that is not read | 64 deep |
+| map segments, one file | 500,000 |
+
+The interval work sorts the ranges and sweeps them once per function list, so
+it is `O(n log n)` and never `ranges × file length`. The directory is read
+without following links, and anything in it that is not a regular `.json` file
+is refused.  Raw coverage is decoded token by token, so a limit applies before
+what it limits is held in memory, and as strictly as configurations are: a key
+is spelled exactly, appears once, and is one the runtime writes.
+
+**Trust.** The raw coverage directory is written by the processes under test,
+so it has exactly the standing of the `lcov` file, which Node derives from the
+same directory: ordinary code cannot shape it, and hostile test code can. It
+may forge a coverage file, or rewrite the script before loading it. That is the
+run-time forgery limit of §5.4, unchanged, until the tracer and sandbox slices.
+Because the range rules are additive, a forgery can at worst bring the verdict
+back to what §4.3 alone would give.
+
+**What it still does not show.**
+
+*Skipped code that V8 reports as executed.* V8 block coverage counts at certain
+constructs only (conditionals, loops, `switch`, `try`, `return`, `throw`,
+`await`, `yield`, `&&`, `||`, `??`, `?:`, optional chaining). Where skipped
+code has no counter, it inherits the enclosing count and reads as covered. The
+amount is **not bounded** by the 95% threshold or by anything else: a whole
+function body can read as covered. Observed on Node 22.23.5 with `tsc` ES2022
+output, each pinned by the `gaps` fixture:
+
+| Skipped, and reported as executed | Example |
+|---|---|
+| the rest of a block after a call (or any expression) that throws, also inside `try` | `boom(); a(); b();` |
+| the right side of `??=`, `\|\|=`, `&&=` when not needed | `c.v ??= [a(), b()]` |
+| a parameter default when the argument is supplied | `f(x = a() + b())` |
+| a destructuring default when the value is there | `const { x = a() } = o` |
+| the arguments after one that throws | `g(boom(), a())` |
+| the update of a loop that always leaves from its body | `for (;; i += a()) { return i; }` |
+| the update of a loop whose body never runs | `for (let i = 0; i < 0; i += a()) {}` |
+| the condition of a `do`-`while` that the body always leaves | `do { return 1 } while (a())` |
+
+The fixtures hold what one runtime version reported, and each records it
+(`node-version`). A test compares that with the plugin's pin, so moving the pin
+fails until `testdata/range/generate.sh` has been run with the new version.
+The blind spots are therefore looked at again on every pin change, not on their
+own.
+
+The list is what was looked for and found, not a proof that there is nothing
+else. Code after an `if` or a loop that an exception leaves, code after
+`yield` or an `await` that does not return, and optional-call arguments are
+reported correctly.
+
+No mode of the runtime closes this: the runner and `NODE_V8_COVERAGE` already
+collect block-granularity ("detailed") coverage, which is where these ranges
+come from. A rewrite of the compiled output before the run could make most of
+it observable: an empty block `{}` after each expression statement gets a
+continuation count of 0 when the statement threw (observed, also with
+`if (0);`); `a ??= e` written as `a ?? (a = e)` counts its right side
+(observed for `||`); a default written as `if (a === undefined) a = e` counts
+it. That changes what runs, needs the maps rewritten with it, and does not help
+with a throw inside one expression, so it is not done here. The **tracer slice**
+is where execution is to be observed independently of these counters.
+
+*Other limits.* Positions are a proxy for amount of code: one long literal is
+one position. Code under 5% of a file can stay unexecuted, and covered code
+added to a file raises the share. As in §5.4, the gate finds code that was not
+run, not tests that assert too little.
+
 ## 5. Who judges a pull request (P13)
 
 A pull request's content never judges itself.
@@ -678,6 +837,9 @@ Say this plainly, because every pull request self-merges:
   assert too little.
 - **A hostile test can forge a sabotage marker** by printing a look-alike line.
   The markers catch mistakes.
+- **A hostile test can forge coverage at run time** (`eval` or `vm` with an
+  assembled `sourceURL`, an assembled loader name, or writing into the raw
+  coverage directory of §4.5).
 
 ### 5.5 A check outside the pull request (P17, P20)
 
@@ -865,8 +1027,9 @@ resolved. In native, a red Kiln result still fails the build.
 
 **Before 5b, 20 consecutive clean comparisons on each host, spanning at least
 7 days**, counted from runs on `main` (push and schedule), where nothing is
-skipped. Four schedules a day reach 20 in about five days; the seven-day floor
-is so that at least one runner image update is likely to fall inside. A
+skipped. Four schedules a day reach 20 in about five days on Linux and Windows;
+macOS runs once a day (§9.1), so it reaches 20 in about twenty. The seven-day
+floor is so that at least one runner image update is likely to fall inside. A
 separate job, `kiln-pilot-history`, runs only on a state-change pull request,
 executes no head code, holds `actions: read`, reads those runs' reports and
 fails if they are not all clean.
@@ -937,8 +1100,9 @@ must name the plugin's tests explicitly.
 
 `kiln-pilot` in `ci.yml`:
 
-- no `if:`, matrix `ubuntu-latest`, `macos-latest`, `windows-2025`, the labels
-  the build matrix uses (`ci.yml:585-587`);
+- no `if:`, matrix `ubuntu-latest` and `windows-2025` on every run, plus
+  `macos-latest` on the daily cross-OS run and on a dispatch that asks for it
+  (§9.1), the labels the build matrix uses (`ci.yml:585-587`);
 - in `ci-gate`'s `needs` (`ci.yml:7611`);
 - **not** added to the roll-up loop that accepts `success|skipped`
   (`ci.yml:7761`). It has its own case accepting only `success`.
@@ -959,6 +1123,95 @@ is local, from the fixed seed.
 job, so it does not depend on change detection selecting lz77. It compares:
 overall result, test names with each pass or fail, line and branch coverage,
 and the digests of `dist/`.
+
+### 9.1 Slice 2 as built
+
+**The files.** `ci.yml` has the `kiln-pilot` job, which only calls the reusable
+workflow `.github/workflows/kiln-pilot.yml`. The gate script is Kiln itself:
+`kiln pilot validate` (§8.2) and `kiln pilot gate` (validate, run, compare,
+report).
+
+**The macOS leg.** `kiln-pilot` `needs: detect` for one value,
+`cross_os_full`, which adds `macos-latest` to the matrix. It still has no
+`if:`. If `detect` fails the job is skipped, and `skipped` fails "CI gate".
+The calling job's text is fixed: rule 6 of §8.2 compares it, comments and
+blank lines aside, with the forms the base validator knows. So changing it
+takes two pull requests, the validator first.
+
+**The judge is built from base (P13, P18).**
+
+1. The head is checked out in `head/` with two commits. The base commit is
+   `HEAD^1`, on every event: for a pull request's merge commit, the target
+   branch. On a push the job assumes a squash or merge commit, and fails
+   unless `github.event.before` is `HEAD^1`: a push of several commits would
+   otherwise let one of them build the judge. It fails closed, a new branch's
+   all-zero `before` included.
+2. The base commit is checked out again in `base/`, and Kiln is built there,
+   with `GOWORK=off`, no build cache and `-buildvcs=true`.
+3. The gate refuses to judge unless the commit stamped into its own binary and
+   the commit of `base/` both equal the head's first parent.
+4. The test tooling is read from `base/`, not from the head: the pack names the
+   repository paths that belong to the judge, and the gate serves those from
+   the base tree when it runs the actions. So that the tooling used is the one
+   at those paths, the validator also refuses a head path that is another
+   spelling of one (`judge-path-alias`: letter case, trailing dots or spaces,
+   a `~` beside a judge path), a declared input or output outside both the
+   package and the judge (`input-outside-judge`), a directory dependency
+   outside the judge (`dependency-outside-judge`) and a base directory
+   dependency that head no longer takes from the same place
+   (`dependency-replaced`). The package is still head's, its tests included: a
+   test may import whatever the package itself holds, and Unicode spellings
+   a file system equates by other rules than case folding are not caught.
+
+So an edit at head to Kiln, to the plugin or to test-bootstrap does not take
+part in the verdict. The workflow file itself is still head content until the
+guard of §5.5 is on `main` (slice 6, P17); §5.4 says what that leaves open.
+
+**One-time bootstrap.** In the pull request that adds the gate, base has no
+gate to build. The workflow then builds from the head and passes
+`--bootstrap`; the job summary says so. The condition is read from the base
+tree alone (`base/code/programs/go/kiln/pilotgatecmd.go` is absent), a
+base-built gate refuses the flag, and the validator refuses a pull request
+that removes the gate's source or workflow. With an unmodified workflow it
+cannot happen again; until slice 6 the workflow is head content.
+
+**Order, and what head code can do.** The validator runs no head code. The
+declared actions then run head's tests through the runtime; §5.4's Linux tracer
+does not apply in this slice, so nothing observes or confines them. The `BUILD`
+lines run last. Kiln's verdicts are values in the gate's memory before the
+first of them, and the exit code follows from those. Head code runs as the same
+user with no sandbox, so that is all that holds: it can change files, the
+checkouts and the runner's command files among them. The command files and
+tokens are left out of the `BUILD` lines' environment, which prevents
+accidents and not a line that looks for them, and a hosted runner's
+passwordless `sudo` reaches the gate process itself.
+
+**The job summary** is replaced, not appended to, after the last `BUILD` line,
+so that nothing written there before can hide or forge the gate's text. A
+process that outlives the gate can still write to it afterwards: nothing kills
+a command's children on Windows yet, and `setsid` leaves the group on Unix.
+
+**The comparison.** For each package in `shadow` or `native` the gate runs the
+host's `BUILD` lines and compares: whether everything passed; each test name
+with pass or fail; line and branch coverage of every file Kiln measured; and
+the bytes of every file a compile action declares. The pack supplies the
+environment that makes the `BUILD`'s test runner also write its report to
+files, and reads them. Anything that differs or cannot be read is a finding.
+A finding fails the job only in a pull request that moves a state above
+`shadow` ("blocks 5a"). A red Kiln result always fails it.
+
+**Removing a marker is its own change** (§8.2 rule 3): only from `shadow`, and
+the pull request changes no file of that package.
+
+**Engine tests (§5.1).** When a pull request changes a gate path, each leg also
+runs, from the head, the tests of `kiln-plugin`, of the npm plugin by name, and
+Kiln's pilot tests. Gate paths are read from Kiln's `go.mod` in both trees,
+with the fixed directories of §5.1.
+
+**Required actions today.** The `sabotage` action of §3.5 is not wired yet: the
+preload is in test-bootstrap, but no rule of the plugin runs it. lz77's marker
+lists the actions that exist. Wiring it, and adding it to the marker, is owed
+from slice 1.
 
 ## 10. lz77 climbs the VER ladder (P5)
 
@@ -1352,4 +1605,4 @@ numbers are kept.
 | Q9 | A change to the analyzer makes lz77's records stale, so that author must re-record lz77. A change to `test-bootstrap`, `pbt` or `fuzz` leaves lz77 unrecorded until a later pull request records it (§5.1) | Accept for one package; before scaling, key on published artifact digests (VER37 §8.3) |
 | Q10 | Which rungs can be declared live, and where is that policy? | None until VER01's policy data exists |
 | Q12 | P30 asks for explicit inputs and outputs. Two things are still not listed file by file: the fetched `node_modules` tree, and the engine sources of §5.2, which come from `go.mod` and directory patterns until those packages are on Kiln | Accept both for the pilot: the lockfile lists every fetched package with its hash; the engine digest only ever causes more runs. The owner has not confirmed this |
-| Q11 | Open PR #22552 moves per-change macOS jobs to the daily build. Does `kiln-pilot` follow? | Keep all three per change until the flip is done |
+| Q11 | **Answered by the repository (r6):** #22552 merged, and `test_macos_daily_only_ci.py` refuses a macOS runner on a pull request or a push. `kiln-pilot` follows (§9.1) | Closed |

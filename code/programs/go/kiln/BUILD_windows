@@ -1,4 +1,6 @@
+# The pilot tests run the pinned Node toolchain (KILN22).
+# needs-toolchain: typescript
 # Windows runs the same tests; recordcmd_test.go builds its paths with absPath so they are absolute here too.
 go build -o kiln.exe .
 go vet ./...
-go test ./... -cover -count=1
+go test ./... -cover -timeout=30m -count=1

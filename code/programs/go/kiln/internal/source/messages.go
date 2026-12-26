@@ -22,7 +22,8 @@ package source
 // Every %s value in this package is already a string: a path or pattern
 // passed through short() (which drops control characters and clips to 40
 // runes), a git mode read from the index (describe.go keeps the index as
-// map[string][2]string), a subcommand name, or git's trimmed stderr.
+// map[string][2]string), or a subcommand name.  git's stderr is not pasted
+// as it is: see stderrText.
 //
 // This file has no build tag, so it compiles everywhere.  Some builders
 // are used only by the linux/amd64 descriptor walk (inventory_linux_amd64.go,
@@ -35,8 +36,10 @@ package source
 
 import (
 	"errors"
+	"io/fs"
 	"strconv"
 	"time"
+	"unicode/utf8"
 )
 
 // wrapped is what fmt.Errorf builds for a format with exactly one %w: the
@@ -45,6 +48,7 @@ import (
 //
 //	"<prefix>: %w"           wrap, below
 //	"git %s: %w: %s"         wrapGit: the cause in the middle
+//	"<op> %q: %w"            wrapPath: a *fs.PathError, rewritten
 //
 // errors.Is and errors.As walk through Unwrap, so a caller still finds the
 // syscall.Errno, *exec.ExitError or fs.ErrNotExist underneath.  Every
@@ -96,6 +100,7 @@ const (
 
 	// git.go
 	msgTimedOutAfter    = "timed out after "
+	msgTruncated        = " [output truncated]" // also limitedBuffer's marker
 	msgGit              = "git "
 	msgGitPrintedMore   = "git printed more than "
 	msgEmptyRevision    = "empty revision"
@@ -167,6 +172,29 @@ const (
 
 // --- shared ----------------------------------------------------------------
 
+// wrapPath rewrites an error from os or os.Root (#22449).  Those return a
+// *fs.PathError whose text is "<op> <path>: <cause>" with the path pasted
+// raw, and a name on disk may hold newlines, terminal escapes or bidi
+// overrides.  The rewritten error writes p through pathText and keeps only
+// the BARE cause underneath, so errors.Is(err, fs.ErrNotExist) and
+// errors.Is(err, fs.ErrPermission) answer as before, while nothing in the
+// chain still carries the raw path (errors.As for *fs.PathError no longer
+// finds one, on purpose):
+//
+//	before   openat a<LF>b: permission denied
+//	after    openat "ab": permission denied
+//
+// p is the name the caller knows the file by (normally repo-relative, so the
+// 40 runes pathText keeps are the informative ones), not pe.Path.  Anything
+// that is not a *fs.PathError, nil and io.EOF included, is returned as it is.
+func wrapPath(p string, err error) error {
+	pe, ok := err.(*fs.PathError)
+	if !ok {
+		return err
+	}
+	return &wrapped{msg: pe.Op + " " + pathText(p) + msgSep + pe.Err.Error(), err: pe.Err}
+}
+
 // errNotRegularFile is "%q: not a regular file" of pathText(p)
 // (describe.go's Folder.Describe and git.go's openRegularIn).
 func errNotRegularFile(p string) error { return errors.New(pathText(p) + msgNotRegular) }
@@ -215,13 +243,43 @@ func wrapTimedOut(d time.Duration, err error) error {
 	return wrap(msgTimedOutAfter+d.String(), err)
 }
 
-// wrapGit is "git %s: %w: %s" of (subcommand, err, trimmed stderr).  The
+// MaxGitStderrText is how many bytes of git's stderr one error message
+// repeats.  MaxGitStderr (git.go) bounds what is kept in memory, 1 MiB, which
+// is far too much to paste into one log line.
+const MaxGitStderrText = 1 << 10
+
+// stderrText writes git's stderr for an error message.  That text is not
+// ours: git echoes file names, ref names and object contents that the
+// repository chooses (`git fsck` is the clearest case).  So it is cut to
+// MaxGitStderrText bytes, never in the middle of a UTF-8 sequence, and
+// written through strconv.Quote, which turns every control character, bidi
+// override and stray byte into a printable escape:
+//
+//	stderr                      message text
+//	fatal: bad<LF><ESC>[2J      "fatal: bad\n\x1b[2J"
+//	(2000 bytes of x)           "xxx...x" [output truncated]     1024 bytes
+//
+// The marker sits OUTSIDE the quotes, so stderr cannot forge it.
+func stderrText(s string) string {
+	if len(s) <= MaxGitStderrText {
+		return quote(s)
+	}
+	cut := MaxGitStderrText
+	// Back up to the start of a rune; at most utf8.UTFMax-1 steps, so that a
+	// run of stray continuation bytes cannot walk the cut back to nothing.
+	for back := 1; back < utf8.UTFMax && !utf8.RuneStart(s[cut]); back++ {
+		cut--
+	}
+	return quote(s[:cut]) + msgTruncated
+}
+
+// wrapGit is "git %s: %w: %s" of (subcommand, err, stderrText(stderr)).  The
 // cause sits in the middle of the text, which is why wrapped keeps the whole
 // message rather than a prefix.  It unwraps to err only: when the call timed
 // out, err is itself wrapTimedOut's error, so the chain is
 // wrapGit -> wrapTimedOut -> the *exec.ExitError (or context error).
 func wrapGit(sub string, err error, stderr string) error {
-	return &wrapped{msg: msgGit + sub + msgSep + err.Error() + msgSep + stderr, err: err}
+	return &wrapped{msg: msgGit + sub + msgSep + err.Error() + msgSep + stderrText(stderr), err: err}
 }
 
 // errGitPrintedMore is "git printed more than %d bytes" of limitedBuffer's
