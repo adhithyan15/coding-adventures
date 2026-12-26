@@ -275,6 +275,8 @@ pub struct MEntry {
     pub confirm_by: Option<u64>,
     pub reason: Vec<u8>,
     pub checkpoint: Vec<u8>,
+    /// When the publisher says the message was published.
+    pub published: u64,
     deadline: Option<u64>,
 }
 
@@ -308,9 +310,9 @@ pub struct Model {
     pub wall: u64,
     pub clock: bool,
     pub mono: u64,
-    pub held: Option<HoldCause>,
-    /// The greatest time a record has carried.
-    pub floor: Option<u64>,
+    pub held: Option<HoldReason>,
+    /// The latest completion time of any forgotten message key.
+    pub forgotten: Option<u64>,
     completions: u64,
     /// `(epoch, message, attempt)`, in the order the driver got them.
     tokens: Vec<(u64, u8, u8)>,
@@ -328,7 +330,7 @@ impl Default for Model {
             clock: true,
             mono: 0,
             held: None,
-            floor: None,
+            forgotten: None,
             completions: 0,
             tokens: Vec::new(),
         }
@@ -356,11 +358,6 @@ impl Model {
         self.clock.then_some(self.wall)
     }
 
-    /// The ledger's time: the clock, but never less than it has written.
-    pub fn now(&self) -> Option<u64> {
-        self.wall_now().max(self.floor)
-    }
-
     /// Where `entries()` says everything is.
     pub fn views(&self) -> Vec<EntryView> {
         let live = self.entries.iter().map(|(&k, e)| view_of(k, e));
@@ -384,7 +381,6 @@ impl Model {
     pub fn reopened(&self) -> Model {
         let mut m = self.clone();
         m.epoch += 1;
-        m.floor = m.now();
         for e in m.entries.values_mut() {
             if e.state == EntryState::Began {
                 e.state = EntryState::InDoubt;
@@ -395,7 +391,7 @@ impl Model {
     }
 
     /// What a torn or salvaged open does on top.
-    pub fn lost(mut self, cause: HoldCause) -> Model {
+    pub fn lost(mut self, cause: HoldReason) -> Model {
         for e in self.entries.values_mut() {
             if matches!(e.state, EntryState::Began | EntryState::Rearmed) {
                 e.state = EntryState::InDoubt;
@@ -403,7 +399,7 @@ impl Model {
                 e.deadline = None;
             }
         }
-        if self.held != Some(HoldCause::Salvaged) {
+        if self.held != Some(HoldReason::Salvaged) {
             self.held = Some(cause);
         }
         self
@@ -413,9 +409,9 @@ impl Model {
     pub fn recovered(&self, found: &Reopened) -> Model {
         let m = self.reopened();
         if found.recovery.salvaged {
-            m.lost(HoldCause::Salvaged)
+            m.lost(HoldReason::Salvaged)
         } else if found.recovery.tail == Tail::Torn {
-            m.lost(HoldCause::Torn)
+            m.lost(HoldReason::Torn)
         } else {
             m
         }
@@ -433,8 +429,9 @@ impl Model {
     fn finish(&mut self, k: u8, state: EntryState, conf: Option<ConfirmKind>, r: &[u8]) {
         let e = self.entries.remove(&k).unwrap();
         self.completions += 1;
-        self.floor = self.now();
-        let done = Some((state, self.floor, self.completions));
+        // Never before the message was published.
+        let at = self.wall_now().max(Some(e.published));
+        let done = Some((state, at, self.completions));
         self.keys.get_mut(&k).unwrap().done = done;
         self.past.push_back(Past {
             k,
@@ -458,7 +455,7 @@ impl Model {
         done.sort_unstable();
         done.iter()
             .filter(|&&(_, _, at)| {
-                at.zip(self.now())
+                at.zip(self.wall_now())
                     .is_some_and(|(at, now)| now.saturating_sub(at) >= MAX_AGE)
             })
             .map(|&(_, k, _)| k)
@@ -579,6 +576,12 @@ impl Model {
                     return Ok(Answer::Blocked(by));
                 }
                 let retried = self.entries.get(&k).and_then(|e| e.retried);
+                // The publisher stamps every delivery, whatever clock the
+                // ledger has; a later attempt never lowers the stamp.
+                let published = self
+                    .entries
+                    .get(&k)
+                    .map_or(self.wall, |e| e.published.max(self.wall));
                 if !self.entries.contains_key(&k) {
                     if self.entries.len() >= MAX_ENTRIES {
                         return Err(Answer::Full);
@@ -598,10 +601,10 @@ impl Model {
                     confirm_by: None,
                     reason: Vec::new(),
                     checkpoint: Vec::new(),
+                    published,
                     deadline: deadline(within, self.mono),
                 };
                 self.entries.insert(k, e);
-                self.floor = self.now();
                 self.tokens.push((self.epoch, k, attempt));
                 Ok(Answer::Begun(attempt))
             }
@@ -619,8 +622,7 @@ impl Model {
             }
             Act::Ended { t, how } => {
                 let k = self.valid(t)?;
-                let wall = self.now();
-                self.floor = wall;
+                let wall = self.wall_now();
                 let e = self.entries.get_mut(&k).unwrap();
                 e.deadline = None;
                 let state = match how {
@@ -668,10 +670,9 @@ impl Model {
                     return Err(Answer::NotAllowed(e.state));
                 }
                 let next = [Done, Rearmed, Dead][usize::from(how)];
-                self.floor = self.now();
                 if let Some((ev, f)) = event {
                     self.completions += 1;
-                    let done = Some((next, self.floor, self.completions));
+                    let done = Some((next, self.wall_now(), self.completions));
                     self.events.insert(ev, MKey { fp: f, k, done });
                 }
                 match next {
@@ -712,15 +713,15 @@ impl Model {
         for (&k, e) in &self.entries {
             let overdue = e
                 .confirm_by
-                .zip(self.now())
+                .zip(self.wall_now())
                 .is_some_and(|(by, now)| now >= by);
             if overdue && e.state == Awaiting {
                 notices.push(Notice::ConfirmationOverdue(key(k)));
             }
         }
         for k in self.expired(&self.keys) {
-            self.keys.remove(&k);
-            self.floor = self.now();
+            let done = self.keys.remove(&k).and_then(|x| x.done);
+            self.forgotten = self.forgotten.max(done.and_then(|d| d.1));
             between.push(self.clone());
         }
         for e in self.expired(&self.events) {
@@ -728,7 +729,6 @@ impl Model {
                 continue;
             }
             self.events.remove(&e);
-            self.floor = self.now();
             between.push(self.clone());
         }
         notices
@@ -785,7 +785,7 @@ where
                     OnInDoubt::Continue
                 },
                 policy_rev: u64::from(rev),
-                published: model.now().map(WallSecs),
+                published: Some(WallSecs(model.wall)),
                 within_secs: within.map(u32::from),
                 confirm_within: confirm.map(u32::from),
                 meta: &meta,

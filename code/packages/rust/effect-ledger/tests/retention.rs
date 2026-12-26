@@ -50,11 +50,11 @@ fn a_repeated_decision_never_re_arms_a_live_message_twice() {
     );
 }
 
-/// A redelivery older than the queue's window may have been done and
-/// forgotten, so it is never begun; neither is one of unknown age, and a clock
-/// stepped back or lost changes nothing.
+/// A redelivery of a forgotten message is refused whatever the clock says:
+/// stepped back, lost or far ahead. A message the ledger has never held is
+/// held to the age limit by the clock as it is now.
 #[test]
-fn a_message_too_old_to_be_sure_of_is_never_begun() {
+fn a_message_that_may_have_been_forgotten_or_is_too_old_is_never_begun() {
     let mut medium = medium();
     let clocks = Clocks::default();
     clocks.wall.set(Some(1_000));
@@ -66,6 +66,12 @@ fn a_message_too_old_to_be_sure_of_is_never_begun() {
     let t = token(ledger.begin(old(0, Some(1_000))).unwrap());
     ledger.ended(&t, confirmed()).unwrap();
     // Forgotten at age 200, and only then.
+    clocks.wall.set(Some(1_199));
+    ledger.maintain().unwrap();
+    assert_eq!(
+        ledger.delivered(&key(0)),
+        Ok(Delivered::Ended(EntryState::Done))
+    );
     clocks.wall.set(Some(1_200));
     ledger.maintain().unwrap();
     assert_eq!(ledger.get(&key(0)).map(|v| v.state), Some(EntryState::Done));
@@ -74,16 +80,19 @@ fn a_message_too_old_to_be_sure_of_is_never_begun() {
         Ok(Delivered::Begin { attempt: 1 })
     );
     drop(ledger);
-    for wall in [Some(1_000), Some(0), None] {
+    for wall in [Some(1_000), Some(0), None, Some(4_000_000_000)] {
         clocks.wall.set(wall);
         let mut ledger = open(&mut medium, &clocks);
+        // At or before the forgotten mark, or of unknown publication.
         assert_eq!(ledger.begin(old(0, Some(1_000))), Ok(Begun::TooOld));
-        assert_eq!(ledger.begin(old(1, Some(1_100))), Ok(Begun::TooOld));
+        assert_eq!(ledger.begin(old(1, Some(999))), Ok(Begun::TooOld));
         assert_eq!(ledger.begin(old(1, None)), Ok(Begun::TooOld));
-        // Further ahead than retention can cover.
-        assert_eq!(ledger.begin(old(1, Some(1_301))), Ok(Begun::TooOld));
     }
+    clocks.wall.set(Some(1_200));
     let mut ledger = open(&mut medium, &clocks);
+    // Over the age limit, and further ahead than retention can cover.
+    assert_eq!(ledger.begin(old(1, Some(1_100))), Ok(Begun::TooOld));
+    assert_eq!(ledger.begin(old(1, Some(1_301))), Ok(Begun::TooOld));
     token(ledger.begin(old(1, Some(1_101))).unwrap());
 }
 

@@ -119,8 +119,10 @@ pub struct LedgerConfig {
     /// Most messages (live and ended together), and most event keys,
     /// remembered at once. A full table answers `Full`; nothing is evicted.
     pub max_keys: u32,
-    /// Ended messages and event keys are forgotten when this old, never by
-    /// count. Must exceed `max_message_age_secs`.
+    /// An ended message is forgotten when the wall clock says this many
+    /// seconds have passed since the later of its end and its publication (an
+    /// event key: since its decision), never by count. Must exceed
+    /// `max_message_age_secs`.
     pub retention_secs: u64,
     /// The longest time after publication at which the queue may still deliver
     /// a message (redelivery, expiry and dead-letter replay included).
@@ -142,8 +144,8 @@ pub struct Begin<'a> {
     pub on_in_doubt: OnInDoubt,
     /// The revision of the policy this attempt is committed under.
     pub policy_rev: u64,
-    /// When the message was published, on the wall clock. Required once the
-    /// ledger has a wall clock.
+    /// When the message was **first** published, in wall seconds: the same on
+    /// every delivery of it. Required once the ledger has a wall clock.
     pub published: Option<WallSecs>,
     /// Seconds (monotonic) the backend has to answer; `None` for ever.
     pub within_secs: Option<u32>,
@@ -188,9 +190,9 @@ pub enum Begun {
     Conflict,
     /// Records may have been lost; see [`crate::Ledger::held`].
     Held,
-    /// A message the ledger does not hold whose age is over the limit, or
-    /// cannot be established: it may have been done and forgotten. A person
-    /// decides.
+    /// A message the ledger does not hold that may have been done and
+    /// forgotten (published at or before the forgotten mark), or whose age is
+    /// over the limit or cannot be established. A person decides.
     TooOld,
 }
 
@@ -199,7 +201,8 @@ pub enum Begun {
 pub struct Token {
     /// The message.
     pub message: Key,
-    /// Which run of the ledger gave it out.
+    /// Which run of the ledger gave it out: the log sequence number of that
+    /// run's opening record, which is never issued twice.
     pub epoch: u64,
     /// Which attempt.
     pub attempt: u8,
@@ -292,6 +295,19 @@ pub enum Notice {
     WithinPassed(Key),
     /// Confirmation is overdue (nothing changed).
     ConfirmationOverdue(Key),
+}
+
+/// Why nothing may begin. In order of severity.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum HoldReason {
+    /// An interrupted or rotted last write: at most one record is gone,
+    /// assuming only the last write is damaged (DQ00).
+    Torn,
+    /// A person reset the forgotten mark: a message that was done and
+    /// forgotten may be accepted again.
+    MarkReset,
+    /// The log was salvaged: any number of records may be gone.
+    Salvaged,
 }
 
 /// What `open` found and did.

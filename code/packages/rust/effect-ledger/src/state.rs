@@ -26,14 +26,15 @@
 use alloc::collections::{BTreeMap, VecDeque};
 use alloc::vec::Vec;
 
-use idempotency_store::{Begin as KeyBegin, HoldCause, Key, Note, Op, Outcome, Retention, Table};
+use idempotency_store::{Begin as KeyBegin, Key, Note, Op, Outcome, Retention, Table};
 use mono_clock::Wait;
 
 use crate::record::{state_byte, state_of, Decided, EntryRec, How, Record, Summary, MESSAGE_KEYS};
-use crate::types::{ConfirmKind, EntryState, EntryView, Scope};
+use crate::types::{ConfirmKind, EntryState, EntryView, HoldReason, Scope};
 
-/// Test-only switches, each reintroducing one bug. Production always uses
-/// [`Switches::SOUND`].
+/// Test-only switches, each reintroducing one bug. They exist only in this
+/// crate's own unit tests: no build a consumer can ask for has them.
+#[cfg(test)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Switches {
     pub split_key: bool,
@@ -51,11 +52,12 @@ pub(crate) struct Switches {
     pub ignore_loss: bool,
     pub hold_in_memory: bool,
     pub accept_short_retention: bool,
-    pub raw_wall_age: bool,
-    pub expire_untimed: bool,
+    pub ignore_published: bool,
+    pub unmarked_forget: bool,
     pub evict_by_count: bool,
 }
 
+#[cfg(test)]
 impl Switches {
     pub(crate) const SOUND: Switches = Switches {
         split_key: false,
@@ -73,11 +75,24 @@ impl Switches {
         ignore_loss: false,
         hold_in_memory: false,
         accept_short_retention: false,
-        raw_wall_age: false,
-        expire_untimed: false,
+        ignore_published: false,
+        unmarked_forget: false,
         evict_by_count: false,
     };
 }
+
+/// Whether the test-only switch is on. Without `cfg(test)` there is no switch
+/// to read and the answer is the constant `false`.
+macro_rules! flaw {
+    ($state:expr, $name:ident) => {{
+        #[cfg(test)]
+        let on = $state.switches.$name;
+        #[cfg(not(test))]
+        let on = false;
+        on
+    }};
+}
+pub(crate) use flaw;
 
 /// A live (non-terminal) entry: everything durable about it, and how long this
 /// run's backend still has.
@@ -140,14 +155,17 @@ pub(crate) struct State {
     pub keys: Table,
     /// Confirmation event keys.
     pub events: Table,
-    pub epoch: u64,
-    /// The greatest wall time any record carries. It never goes down, so a
-    /// clock stepped back or lost cannot make an old message look young.
-    pub floor: Option<u64>,
-    /// Which losses nobody has accounted for yet.
+    /// The forgotten mark: the latest completion time of any message key that
+    /// has been forgotten. A completion is never before its publication, so a
+    /// forgotten message was published at or before this. Only forgetting
+    /// raises it (no clock reading does) and only a person lowers it.
+    pub forgotten: Option<u64>,
+    /// Which holds nobody has cleared yet.
     pub held_torn: bool,
     pub held_salvaged: bool,
+    pub held_reset: bool,
     history_cap: usize,
+    #[cfg(test)]
     pub switches: Switches,
 }
 
@@ -171,28 +189,31 @@ pub(crate) fn note() -> Note {
 }
 
 impl State {
-    pub(crate) fn new(retention: Retention, history: u16, switches: Switches) -> Self {
+    pub(crate) fn new(retention: Retention, history: u16) -> Self {
         State {
             entries: BTreeMap::new(),
             history: VecDeque::new(),
             keys: Table::new(retention),
             events: Table::new(retention),
-            epoch: 0,
-            floor: None,
+            forgotten: None,
             held_torn: false,
             held_salvaged: false,
+            held_reset: false,
             history_cap: usize::from(history),
-            switches,
+            #[cfg(test)]
+            switches: Switches::SOUND,
         }
     }
 
-    /// The worst loss still held.
-    pub(crate) fn held(&self) -> Option<HoldCause> {
-        if self.held_salvaged {
-            Some(HoldCause::Salvaged)
-        } else {
-            self.held_torn.then_some(HoldCause::Torn)
-        }
+    /// The most severe hold not yet cleared.
+    pub(crate) fn held(&self) -> Option<HoldReason> {
+        [
+            (self.held_salvaged, HoldReason::Salvaged),
+            (self.held_reset, HoldReason::MarkReset),
+            (self.held_torn, HoldReason::Torn),
+        ]
+        .into_iter()
+        .find_map(|(held, reason)| held.then_some(reason))
     }
 
     /// Whether the event `key` decided a message that is still live. Such a
@@ -265,7 +286,7 @@ impl State {
             false => Err(Illegal::Bad),
         };
         match record {
-            Record::Open { epoch, .. } => need(*epoch > self.epoch),
+            Record::Open | Record::MarkReset => Ok(()),
             Record::Began(a) => match self.entries.get(&a.message) {
                 None => need(a.attempt == 1 && !self.keys.contains(&a.message)),
                 Some(e) => {
@@ -289,7 +310,7 @@ impl State {
                 // A re-armed entry may still be ended by a decision, or
                 // nobody could ever remove it once nothing redelivers it.
                 let rearmed =
-                    !matches!(how, Decided::Retry(_)) && !self.switches.rearmed_unresolvable;
+                    !matches!(how, Decided::Retry(_)) && !flaw!(self, rearmed_unresolvable);
                 let allowed: &[EntryState] = match rearmed {
                     true => &[Awaiting, InDoubt, Rearmed],
                     false => &[Awaiting, InDoubt],
@@ -337,20 +358,9 @@ impl State {
     pub(crate) fn apply(&mut self, record: Record) -> Result<(), Illegal> {
         use EntryState::*;
         self.check(&record)?;
-        let at = match &record {
-            Record::Open { floor, .. } | Record::Meta { floor, .. } => *floor,
-            Record::Began(a) => a.at,
-            Record::Ended { at, .. }
-            | Record::Resolved { at, .. }
-            | Record::ExpireKey { at, .. } => *at,
-            _ => None,
-        };
-        // `None` sorts below every time.
-        self.floor = self.floor.max(at);
         match record {
-            Record::Open { epoch, .. } => {
-                self.epoch = epoch;
-                let to = match self.switches.began_recovers_rearmed {
+            Record::Open => {
+                let to = match flaw!(self, began_recovers_rearmed) {
                     true => Rearmed,
                     false => InDoubt,
                 };
@@ -362,7 +372,7 @@ impl State {
                 }
             }
             Record::Began(a) => {
-                if !self.entries.contains_key(&a.message) && !self.switches.split_key {
+                if !self.entries.contains_key(&a.message) && !flaw!(self, split_key) {
                     let begin = Op::Begin {
                         key: a.message.clone(),
                         fp: a.fp,
@@ -370,7 +380,10 @@ impl State {
                     };
                     self.keys.replay(&begin).map_err(|_| Illegal::Bad)?;
                 }
-                let retried_by = self.entries.get(&a.message).and_then(|e| e.rec.retried_by);
+                let earlier = self.entries.get(&a.message);
+                let retried_by = earlier.and_then(|e| e.rec.retried_by);
+                let mut a = a;
+                a.published = a.published.max(earlier.and_then(|e| e.rec.begin.published));
                 let rec = EntryRec {
                     state: Began,
                     retried_by,
@@ -388,7 +401,7 @@ impl State {
                 How::Confirmed(kind, evidence) => {
                     self.finish(&message, Done, Some(kind), evidence, at)?;
                 }
-                How::Sent(outcome, _) if self.switches.sent_is_done => {
+                How::Sent(outcome, _) if flaw!(self, sent_is_done) => {
                     self.finish(&message, Done, None, outcome, at)?;
                 }
                 How::Sent(outcome, confirm_by) => self.change(&message, |e| {
@@ -444,13 +457,18 @@ impl State {
                 }
             }
             Record::Lapsed { message } => self.change(&message, |e| e.state = InDoubt),
-            Record::ExpireKey { table, key, .. } => {
+            Record::ExpireKey { table, key, done } => {
+                if table == MESSAGE_KEYS {
+                    // `None` sorts below every time.
+                    self.forgotten = self.forgotten.max(done);
+                }
                 self.table_mut(table)
                     .replay(&Op::Expire { key })
                     .map_err(|_| Illegal::Bad)?;
             }
             Record::Entry(rec) => self.insert(rec),
-            Record::Meta { epoch, .. } => self.epoch = epoch,
+            Record::Meta { forgotten } => self.forgotten = forgotten,
+            Record::MarkReset => self.forgotten = None,
             Record::Key { table, op } => {
                 self.table_mut(table)
                     .replay(&op)
@@ -458,11 +476,11 @@ impl State {
             }
             Record::History(s) => self.remember(s),
             Record::BeganCommit { .. } | Record::ResolvedCommit { .. } => {}
-            Record::Hold { cause, set, epoch } => {
-                self.epoch = self.epoch.max(epoch);
+            Record::Hold { cause, set } => {
                 match cause {
-                    HoldCause::Torn => self.held_torn = set,
-                    HoldCause::Salvaged => self.held_salvaged = set,
+                    HoldReason::Torn => self.held_torn = set,
+                    HoldReason::Salvaged => self.held_salvaged = set,
+                    HoldReason::MarkReset => self.held_reset = set,
                 }
                 if set {
                     // Whatever was lost may have been about any of these.
@@ -515,6 +533,13 @@ impl State {
     ) -> Result<(), Illegal> {
         let entry = self.entries.remove(message).ok_or(Illegal::NotFound)?;
         let a = entry.rec.begin;
+        // Never before the publication: a clock that was behind at the end
+        // must not make the key old enough to forget while the message could
+        // still be taken for new.
+        let at = match flaw!(self, ignore_published) {
+            true => at,
+            false => at.max(a.published),
+        };
         let done = Op::Complete {
             key: a.message.clone(),
             fp: a.fp,

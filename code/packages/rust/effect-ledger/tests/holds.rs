@@ -84,7 +84,7 @@ fn a_hold_is_visible_and_every_unsettled_effect_is_listed() {
     let mut medium = torn_medium();
     let clocks = Clocks::default();
     let (ledger, found) = Ledger::open(&mut medium, LIMITS, config(), Box::new(clocks)).unwrap();
-    assert_eq!(ledger.held(), Some(HoldCause::Torn));
+    assert_eq!(ledger.held(), Some(HoldReason::Torn));
     // The re-armed message is now in doubt; the awaiting one still awaits.
     assert_eq!(found.in_doubt, vec![key(0)]);
     assert_eq!(ledger.get(&key(0)).unwrap().state, EntryState::InDoubt);
@@ -96,14 +96,14 @@ fn a_hold_survives_reopen_and_compaction_and_only_its_own_clear_releases_it() {
     let clocks = Clocks::default();
     let mut medium = salvaged_medium();
     let mut ledger = open(&mut medium, &clocks);
-    assert_eq!(ledger.held(), Some(HoldCause::Salvaged));
+    assert_eq!(ledger.held(), Some(HoldReason::Salvaged));
     assert_eq!(ledger.delivered(&key(3)), Ok(Delivered::Held));
     assert_eq!(ledger.begin(request(3)), Ok(Begun::Held));
     ledger.compact().unwrap();
     drop(ledger);
     let mut ledger = open(&mut medium, &clocks);
     assert_eq!(ledger.clear_torn_hold(), Ok(()));
-    assert_eq!(ledger.held(), Some(HoldCause::Salvaged));
+    assert_eq!(ledger.held(), Some(HoldReason::Salvaged));
     // A person may retry while held; nothing begins until the hold is cleared,
     // and compaction does not undo the decision.
     let doubted: Vec<Key> = ledger
@@ -150,8 +150,8 @@ fn a_crash_while_taking_a_hold_never_loses_it() {
     ];
     let mut cases = 0;
     for (start, cause) in [
-        (torn_medium(), HoldCause::Torn),
-        (salvaged_medium(), HoldCause::Salvaged),
+        (torn_medium(), HoldReason::Torn),
+        (salvaged_medium(), HoldReason::Salvaged),
     ] {
         for effect in effects {
             for op in ops {

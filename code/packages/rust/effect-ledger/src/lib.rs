@@ -1,7 +1,7 @@
 //! # effect-ledger
 //!
 //! The durable record of an effect that cannot be undone: a label printed, a
-//! payment sent. PRN32 section 2 I-1 and DQ05
+//! valve opened. PRN32 section 2 I-1 and DQ05
 //! (`code/specs/DQ05-effect-ledger.md`); the code was moved here from
 //! `durable-queue`, which now only delivers.
 //!
@@ -84,13 +84,15 @@ mod property_tests;
 mod replay_tests;
 #[cfg(test)]
 mod resolvable_tests;
+#[cfg(test)]
+mod salvaging;
 
 pub use crate::ledger::Ledger;
 pub use crate::types::*;
 
 // The vocabulary of the crates this one is built from, so that a consumer
 // needs only one import list.
-pub use idempotency_store::{Fingerprint, HoldCause, Key, Outcome};
+pub use idempotency_store::{Fingerprint, Key, Outcome};
 pub use mono_clock::Ticks;
 
 /// Compiles and runs the README's example with the documentation tests.

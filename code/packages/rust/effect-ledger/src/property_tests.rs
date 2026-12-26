@@ -398,7 +398,7 @@ fn held_after_a_second_open(switches: Switches) -> bool {
         let (q, _) = Mutant(switches)
             .open(&mut medium, LIMITS, config(), clocks)
             .unwrap();
-        q.held() == Some(crate::HoldCause::Salvaged)
+        q.held() == Some(crate::HoldReason::Salvaged)
     })
 }
 
@@ -445,8 +445,14 @@ fn published<'a>(k: u8, at: u64) -> crate::Begin<'a> {
 
 /// Finishes message 0 at time 1,000, finishes `others` more, forgets what may
 /// be forgotten at `later`, then offers message 0 again with the clock at
-/// `then`. True if it is not begun.
-fn not_begun_twice(tuned: &Tuned, others: u8, later: u64, then: u64) -> bool {
+/// `then`. `answer` says what counts as holding.
+fn after_forgetting(
+    tuned: &Tuned,
+    others: u8,
+    later: u64,
+    then: u64,
+    answer: impl FnOnce(&mut Ledger<record_log::Log<&mut MemoryMedium>>) -> bool,
+) -> bool {
     let mut medium = MemoryMedium::new(GEOMETRY);
     let clocks = Clocks::default();
     clocks.wall.set(Some(1_000));
@@ -472,42 +478,123 @@ fn not_begun_twice(tuned: &Tuned, others: u8, later: u64, then: u64) -> bool {
     drop(q);
     clocks.wall.set(Some(then));
     let mut q = tuned.open(&mut medium, &clocks).unwrap();
-    !matches!(q.begin(published(0, 1_000)), Ok(crate::Begun::Token(_)))
+    answer(&mut q)
+}
+
+/// A redelivery inside the queue's window is still answered "ended".
+fn still_remembered(tuned: &Tuned, others: u8, later: u64) -> bool {
+    after_forgetting(tuned, others, later, later, |q| {
+        q.delivered(&key(0)) == Ok(crate::Delivered::Ended(crate::EntryState::Dead))
+    })
 }
 
 #[test]
 fn dq_q19_nothing_the_queue_can_still_deliver_is_forgotten() {
     // Retention shorter than the 100 seconds the queue may redeliver.
-    assert!(not_begun_twice(
-        &Tuned(Switches::SOUND, 50),
-        0,
-        1_060,
-        1_060
-    ));
+    assert!(still_remembered(&Tuned(Switches::SOUND, 50), 0, 1_060));
     let mutant = with(|s| s.accept_short_retention = true);
-    assert!(!not_begun_twice(&Tuned(mutant, 50), 0, 1_060, 1_060));
+    assert!(!still_remembered(&Tuned(mutant, 50), 0, 1_060));
 }
 
 #[test]
 fn dq_q22_a_stepped_back_clock_never_revives_a_message() {
-    let sound = Tuned(Switches::SOUND, 200);
-    assert!(not_begun_twice(&sound, 0, 1_200, 1_000));
-    // Mutant: age on the raw clock, and the forgetting carries no time.
-    let mutant = with(|s| {
-        s.raw_wall_age = true;
-        s.expire_untimed = true;
-    });
-    assert!(!not_begun_twice(&Tuned(mutant, 200), 0, 1_200, 1_000));
+    let not_begun = |switches| {
+        after_forgetting(&Tuned(switches, 200), 0, 1_200, 1_000, |q| {
+            !matches!(q.begin(published(0, 1_000)), Ok(crate::Begun::Token(_)))
+        })
+    };
+    assert!(not_begun(Switches::SOUND));
+    // Mutant: forgetting does not raise the forgotten mark.
+    assert!(!not_begun(with(|s| s.unmarked_forget = true)));
 }
 
 #[test]
 fn dq_q23_nothing_is_forgotten_by_count() {
-    assert!(not_begun_twice(
-        &Tuned(Switches::SOUND, 200),
-        5,
-        1_001,
-        1_001
-    ));
+    assert!(still_remembered(&Tuned(Switches::SOUND, 200), 5, 1_001));
     let mutant = with(|s| s.evict_by_count = true);
-    assert!(!not_begun_twice(&Tuned(mutant, 200), 5, 1_001, 1_001));
+    assert!(!still_remembered(&Tuned(mutant, 200), 5, 1_001));
+}
+
+// ── DQ-Q24: whatever the clock does, at most one perform per key ────────────
+
+/// Six messages, each with the publication time it keeps for ever, under a
+/// wall clock that is missing, behind, right, ahead or absurdly ahead from one
+/// step to the next. Nothing is ever retried. Returns the number of tokens
+/// given for each message, and how many were refused as too old.
+fn under_any_clock(switches: Switches, case: u64) -> ([u32; 6], u32) {
+    let mut rng = SplitMix64::new(0xC10C_0000 ^ case);
+    let tuned = Tuned(switches, 200);
+    let mut medium = MemoryMedium::new(GEOMETRY);
+    let clocks = Clocks::default();
+    let (mut given, mut too_old) = ([0u32; 6], 0);
+    let mut time = 1_000u64;
+    let mut token: Option<crate::Token> = None;
+    for _life in 0..8 {
+        let Some(mut q) = tuned.open(&mut medium, &clocks) else {
+            panic!("opens");
+        };
+        for _step in 0..30 {
+            match rng.bounded(12) {
+                0 => clocks.wall.set(None),
+                1 => clocks.wall.set(Some(time.saturating_sub(600))),
+                2 => clocks.wall.set(Some(time + 500)),
+                3 => clocks.wall.set(Some(4_000_000_000)),
+                4 => {
+                    time += rng.bounded(90);
+                    clocks.wall.set(Some(time));
+                }
+                5..=7 => {
+                    let k = rng.bounded(6) as u8;
+                    let at = 1_000 + u64::from(k) * 40;
+                    if at > time {
+                        continue;
+                    }
+                    match q.begin(published(k, at)) {
+                        Ok(crate::Begun::Token(t)) => {
+                            given[usize::from(k)] += 1;
+                            token = Some(t);
+                        }
+                        Ok(crate::Begun::TooOld) => too_old += 1,
+                        _ => {}
+                    }
+                }
+                8 | 9 => {
+                    if let Some(t) = &token {
+                        let _ = q.ended(
+                            t,
+                            crate::Ended::Failed {
+                                retry: false,
+                                reason: crate::Outcome::empty(),
+                            },
+                        );
+                    }
+                }
+                10 => {
+                    q.maintain().unwrap();
+                }
+                _ => q.compact().unwrap(),
+            }
+        }
+    }
+    (given, too_old)
+}
+
+#[test]
+fn dq_q24_no_clock_sequence_gives_a_message_two_tokens() {
+    let twice = |switches: Switches| {
+        (0..3_000).any(|case| under_any_clock(switches, case).0.iter().any(|&n| n > 1))
+    };
+    assert!(!twice(Switches::SOUND));
+    // Mutants: a completion may be earlier than its publication; forgetting
+    // does not raise the mark.
+    assert!(twice(with(|s| s.ignore_published = true)));
+    assert!(twice(with(|s| s.unmarked_forget = true)));
+    // Not vacuous.
+    let (mut given, mut old) = (0, 0);
+    for case in 0..3_000 {
+        let (g, o) = under_any_clock(Switches::SOUND, case);
+        given += g.iter().sum::<u32>();
+        old += o;
+    }
+    assert!(given > 6_000 && old > 1_000, "{given} {old}");
 }

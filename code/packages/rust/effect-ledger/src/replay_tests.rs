@@ -10,7 +10,7 @@ use std::vec::Vec;
 use idempotency_store::{Fingerprint, Key, Op, Outcome, Retention};
 
 use crate::record::{Attempt, EntryRec, Record, Summary, MESSAGE_KEYS};
-use crate::state::{Illegal, State, Switches};
+use crate::state::{Illegal, State};
 use crate::types::*;
 
 fn key(name: &[u8]) -> Key {
@@ -29,7 +29,7 @@ fn entry(name: &[u8], state: EntryState, attempt: u8) -> Record {
             within_secs: None,
             confirm_within: None,
             meta: Vec::new(),
-            at: None,
+            published: None,
         },
         state,
         retried_by: None,
@@ -60,16 +60,13 @@ fn records_that_cannot_follow_are_refused() {
         max_age: None,
         min_age: None,
     };
-    let mut state = State::new(retention, 4, Switches::SOUND);
+    let mut state = State::new(retention, 4);
     state.apply(entry(b"a", EntryState::InDoubt, 1)).unwrap();
     let cases = [
         entry(b"a", EntryState::InDoubt, 1),
         entry(b"b", EntryState::Done, 1),
         entry(b"b", EntryState::Began, 0),
-        Record::Meta {
-            epoch: 5,
-            floor: None,
-        },
+        Record::Meta { forgotten: None },
         history(EntryState::Began),
         Record::Key {
             table: MESSAGE_KEYS,
@@ -78,7 +75,7 @@ fn records_that_cannot_follow_are_refused() {
         Record::ExpireKey {
             table: MESSAGE_KEYS,
             key: key(b"x"),
-            at: None,
+            done: None,
         },
     ];
     for (n, record) in cases.into_iter().enumerate() {

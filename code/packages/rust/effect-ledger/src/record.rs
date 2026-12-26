@@ -7,9 +7,9 @@
 
 use alloc::vec::Vec;
 
-use idempotency_store::{decode_op, encode_op, Fingerprint, HoldCause, Key, Op, Outcome};
+use idempotency_store::{decode_op, encode_op, Fingerprint, Key, Op, Outcome};
 
-use crate::types::{ConfirmKind, EntryState, Scope, Source, WallSecs};
+use crate::types::{ConfirmKind, EntryState, HoldReason, Scope, Source, WallSecs};
 
 const VERSION: u8 = 1;
 
@@ -18,7 +18,7 @@ pub(crate) const MESSAGE_KEYS: u8 = 0;
 /// The table of confirmation event keys.
 pub(crate) const EVENT_KEYS: u8 = 1;
 /// The encoded length of a hold.
-pub(crate) const HOLD: usize = 12;
+pub(crate) const HOLD: usize = 4;
 
 /// How an attempt ended. `Failed` records the decision already taken, so that
 /// replay does not depend on `max_attempts`.
@@ -50,8 +50,9 @@ pub(crate) struct Attempt {
     pub within_secs: Option<u32>,
     pub confirm_within: Option<u32>,
     pub meta: Vec<u8>,
-    /// The ledger's time when it began.
-    pub at: Option<u64>,
+    /// When the message was first published, as the latest caller said. Never
+    /// lower on a later attempt.
+    pub published: Option<u64>,
 }
 
 /// A whole live entry, in a snapshot.
@@ -78,15 +79,12 @@ pub(crate) struct Summary {
     pub meta: Vec<u8>,
 }
 
-/// One record. `at` is the wall time a key completes, if the transition is
-/// terminal and a clock is present.
+/// One record. `at` is the wall clock's reading at a transition that may
+/// complete a key.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) enum Record {
-    Open {
-        epoch: u64,
-        /// The time floor (see [`crate::state::State::floor`]).
-        floor: Option<u64>,
-    },
+    /// The first record of a run. Its sequence number names the run.
+    Open,
     Began(Attempt),
     Checkpoint {
         message: Key,
@@ -109,29 +107,31 @@ pub(crate) enum Record {
     ExpireKey {
         table: u8,
         key: Key,
-        /// The time that showed it to be old enough.
-        at: Option<u64>,
+        /// When the forgotten key completed. For a message key this raises the
+        /// forgotten mark (see [`crate::state::State::forgotten`]).
+        done: Option<u64>,
     },
     Entry(EntryRec),
     Meta {
-        epoch: u64,
-        floor: Option<u64>,
+        forgotten: Option<u64>,
     },
     Key {
         table: u8,
         op: Op,
     },
     History(Summary),
+    /// Records may have been lost, or the forgotten mark was reset. Taking a
+    /// hold puts every `Began` and `Rearmed` entry in doubt. Also in a
+    /// snapshot.
+    Hold {
+        cause: HoldReason,
+        set: bool,
+    },
+    /// A person lowered the forgotten mark to nothing. Written only under a
+    /// [`HoldReason::MarkReset`] hold.
+    MarkReset,
     /// Changes nothing. Follows `Began` in an append of its own, so that
     /// `Began` is never the last record when its token is handed out.
-    /// Records may have been lost. Taking a hold puts every `Began` and
-    /// `Rearmed` entry in doubt; `epoch` raises the ledger's run number past
-    /// any that a lost record could have carried. Also in a snapshot.
-    Hold {
-        cause: HoldCause,
-        set: bool,
-        epoch: u64,
-    },
     BeganCommit {
         message: Key,
         attempt: u8,
@@ -244,7 +244,7 @@ impl Writer<'_> {
         self.opt32(a.within_secs);
         self.opt32(a.confirm_within);
         self.medium(&a.meta);
-        self.opt64(a.at);
+        self.opt64(a.published);
     }
 }
 
@@ -254,11 +254,7 @@ impl Record {
         let mut w = Writer(&mut out);
         w.u8(VERSION);
         match self {
-            Record::Open { epoch, floor } => {
-                w.u8(1);
-                w.u64(*epoch);
-                w.opt64(*floor);
-            }
+            Record::Open => w.u8(1),
             Record::Began(a) => {
                 w.u8(2);
                 w.attempt(a);
@@ -332,9 +328,9 @@ impl Record {
                 w.u8(6);
                 w.short(message.as_bytes());
             }
-            Record::ExpireKey { table, key, at } => {
+            Record::ExpireKey { table, key, done } => {
                 w.u8(7);
-                w.opt64(*at);
+                w.opt64(*done);
                 w.u8(*table);
                 encode_op(&Op::Expire { key: key.clone() }, w.0);
             }
@@ -350,25 +346,25 @@ impl Record {
                 w.medium(e.reason.as_bytes());
                 w.medium(&e.checkpoint);
             }
-            Record::Meta { epoch, floor } => {
+            Record::Meta { forgotten } => {
                 w.u8(9);
-                w.u64(*epoch);
-                w.opt64(*floor);
+                w.opt64(*forgotten);
             }
             Record::Key { table, op } => {
                 w.u8(10);
                 w.u8(*table);
                 encode_op(op, w.0);
             }
-            Record::Hold { cause, set, epoch } => {
+            Record::Hold { cause, set } => {
                 w.u8(12);
                 w.u8(match cause {
-                    HoldCause::Torn => 1,
-                    HoldCause::Salvaged => 2,
+                    HoldReason::Torn => 1,
+                    HoldReason::Salvaged => 2,
+                    HoldReason::MarkReset => 3,
                 });
                 w.u8(u8::from(*set));
-                w.u64(*epoch);
             }
+            Record::MarkReset => w.u8(15),
             Record::BeganCommit { message, attempt } => {
                 w.u8(13);
                 w.short(message.as_bytes());
@@ -508,7 +504,7 @@ impl<'a> Reader<'a> {
             within_secs: self.opt32()?,
             confirm_within: self.opt32()?,
             meta: self.medium()?,
-            at: self.opt64()?,
+            published: self.opt64()?,
         })
     }
     /// The rest of the record, as one idempotency op.
@@ -524,10 +520,7 @@ impl<'a> Reader<'a> {
 
     fn body(&mut self, kind: u8) -> Result<Record, DecodeError> {
         Ok(match kind {
-            1 => Record::Open {
-                epoch: self.u64()?,
-                floor: self.opt64()?,
-            },
+            1 => Record::Open,
             2 => Record::Began(self.attempt()?),
             3 => Record::Checkpoint {
                 message: self.key()?,
@@ -575,9 +568,9 @@ impl<'a> Reader<'a> {
                 message: self.key()?,
             },
             7 => {
-                let at = self.opt64()?;
+                let done = self.opt64()?;
                 match self.table_op()? {
-                    (table, Op::Expire { key }) => Record::ExpireKey { table, key, at },
+                    (table, Op::Expire { key }) => Record::ExpireKey { table, key, done },
                     _ => return Err(DecodeError::Bad),
                 }
             }
@@ -593,8 +586,7 @@ impl<'a> Reader<'a> {
                 checkpoint: self.medium()?,
             }),
             9 => Record::Meta {
-                epoch: self.u64()?,
-                floor: self.opt64()?,
+                forgotten: self.opt64()?,
             },
             10 => match self.table_op()? {
                 (table, op @ (Op::Begin { .. } | Op::Complete { .. })) => Record::Key { table, op },
@@ -615,12 +607,12 @@ impl<'a> Reader<'a> {
             }),
             12 => Record::Hold {
                 cause: match self.u8()? {
-                    1 => HoldCause::Torn,
-                    2 => HoldCause::Salvaged,
+                    1 => HoldReason::Torn,
+                    2 => HoldReason::Salvaged,
+                    3 => HoldReason::MarkReset,
                     _ => return Err(DecodeError::Bad),
                 },
                 set: self.flag()?,
-                epoch: self.u64()?,
             },
             13 => Record::BeganCommit {
                 message: self.key()?,
@@ -629,6 +621,7 @@ impl<'a> Reader<'a> {
             14 => Record::ResolvedCommit {
                 message: self.key()?,
             },
+            15 => Record::MarkReset,
             _ => return Err(DecodeError::Unknown),
         })
     }
@@ -665,4 +658,4 @@ pub(crate) fn worst_history(max_meta: usize) -> usize {
 pub(crate) const WORST_KEY: usize = 178;
 
 /// The meta record.
-pub(crate) const META: usize = 19;
+pub(crate) const META: usize = 11;

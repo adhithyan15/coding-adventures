@@ -45,7 +45,7 @@ fn a_partly_salvaged_snapshot_never_revives_a_message_it_shows() {
             let at = format!("{segment}:{offset}");
             let mut ledger = open(&mut medium, &Clocks::default());
             salvaged += 1;
-            assert_eq!(ledger.held(), Some(HoldCause::Salvaged), "{at}");
+            assert_eq!(ledger.held(), Some(HoldReason::Salvaged), "{at}");
             ledger.clear_salvage_hold().unwrap();
             for n in [0, 1] {
                 if ledger.get(&key(n)).is_some() {

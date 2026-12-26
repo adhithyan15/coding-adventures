@@ -20,7 +20,7 @@ use record_log::{
     FaultyMedium, LogError, LogMedium, MediumEffect, MediumError, MediumOp, MemoryMedium,
 };
 
-use effect_ledger::{EntryView, HoldCause, LedgerError, Token};
+use effect_ledger::{EntryView, HoldReason, LedgerError, Token};
 
 /// Runs the whole script fault-free and says how often each call is made.
 fn calls() -> [u32; 4] {
@@ -222,7 +222,7 @@ fn second_crash_during_recovery() {
                     reopened.extend(
                         candidates
                             .iter()
-                            .map(|c| c.reopened().lost(HoldCause::Torn)),
+                            .map(|c| c.reopened().lost(HoldReason::Torn)),
                     );
                     recover(&Public, &medium.reboot(), &reopened).expect("recovers");
                 }

@@ -336,8 +336,8 @@ fn numbered(kind: u8, numbers: &[u64]) -> Vec<u8> {
     for n in numbers {
         r.extend_from_slice(&n.to_le_bytes());
     }
-    // Open and Meta also carry a time floor; here there is none.
-    if matches!(kind, 1 | 9) {
+    // Meta carries the forgotten mark; here there is none.
+    if kind == 9 {
         r.push(0);
     }
     r
@@ -354,19 +354,14 @@ fn a_log_of_bad_records_is_refused() {
     assert_eq!(open(&[], &[vec![2, 1]]), unknown);
     assert_eq!(open(&[], &[vec![1, 99]]), unknown);
     assert_eq!(open(&[], &[vec![]]), bad);
-    // An epoch that does not advance.
-    assert_eq!(open(&[], &[numbered(1, &[0])]), bad);
     // A lapse of what never began, and trailing bytes.
     assert_eq!(open(&[], &[vec![1, 6, 1, b'a']]), bad);
-    let mut long = numbered(1, &[1]);
+    let mut long = numbered(1, &[]);
     long.push(0);
     assert_eq!(open(&[], &[long]), bad);
     // A snapshot record among the others, and the reverse.
-    assert_eq!(open(&[], &[numbered(9, &[1])]), bad);
-    assert_eq!(open(&[numbered(1, &[1])], &[]), bad);
-    // The last epoch there is cannot be followed.
-    assert_eq!(
-        open(&[numbered(9, &[u64::MAX])], &[]),
-        Err(LedgerError::Full)
-    );
+    assert_eq!(open(&[], &[numbered(9, &[])]), bad);
+    assert_eq!(open(&[numbered(1, &[])], &[]), bad);
+    // A hold of a kind nobody knows.
+    assert_eq!(open(&[], &[vec![1, 12, 4, 1]]), bad);
 }

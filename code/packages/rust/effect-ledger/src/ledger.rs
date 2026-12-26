@@ -16,13 +16,14 @@
 //! change is refused until it is reopened: the reopened state is the truth.
 
 use alloc::boxed::Box;
+use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 
-use idempotency_store::{Begin as KeyBegin, HoldCause, Key, Op, Retention};
+use idempotency_store::{Begin as KeyBegin, Key, Op, Retention};
 use mono_clock::{MonoClock, Ticks, Wait};
 use record_log::{
     Entry, Geometry, Log, LogError, LogLimits, LogMedium, LogSource, Position, RecordReader,
-    RecordSource, RecordStore, Recovery, SnapshotSource, Tail,
+    RecordSource, RecordStore, SnapshotSource, Tail,
 };
 
 use crate::record::{
@@ -30,7 +31,9 @@ use crate::record::{
     MESSAGE_KEYS, WORST_KEY,
 };
 use crate::space::Packer;
-use crate::state::{note, outcome_of, read_outcome, Illegal, State, Switches};
+#[cfg(test)]
+use crate::state::Switches;
+use crate::state::{flaw, note, outcome_of, read_outcome, Illegal, State};
 use crate::types::*;
 
 /// One reading of the injected clock, in the shape [`Wait::after`] takes.
@@ -53,6 +56,8 @@ pub struct Ledger<S: RecordStore> {
     config: LedgerConfig,
     time: Box<dyn TimeSource>,
     pub(crate) state: State,
+    /// This run's number: the sequence number of its opening record.
+    run: u64,
     poisoned: bool,
 }
 
@@ -74,25 +79,26 @@ fn damage<E>(error: LogError<E>) -> LedgerError<E> {
     }
 }
 
-/// How far a lossy open moves the run number.
-const LOSS_STRIDE: u64 = 1 << 32;
-
 /// What `open` answers.
 type Opened<S> =
     core::result::Result<(Ledger<S>, Reopened), LedgerError<<S as RecordStore>::Error>>;
 
 impl<M: LogMedium> Ledger<Log<M>> {
-    /// Recovers the ledger from `medium` and starts a new epoch: tokens given
+    /// Recovers the ledger from `medium` and starts a new run: tokens given
     /// out before are void and every attempt that had begun is `InDoubt`.
     pub fn open(
         medium: M,
-        log: LogLimits,
+        limits: LogLimits,
         config: LedgerConfig,
         time: Box<dyn TimeSource>,
     ) -> Opened<Log<M>> {
-        Self::open_with(medium, log, config, time, Switches::SOUND)
+        Self::open_on(LogSource { medium, limits }, config, time)
     }
+}
 
+#[cfg(test)]
+impl<M: LogMedium> Ledger<Log<M>> {
+    /// [`open`](Ledger::open) with bugs switched back on.
     pub(crate) fn open_with(
         medium: M,
         limits: LogLimits,
@@ -100,23 +106,32 @@ impl<M: LogMedium> Ledger<Log<M>> {
         time: Box<dyn TimeSource>,
         switches: Switches,
     ) -> Opened<Log<M>> {
-        if switches.salvage {
-            let source = Salvaging { medium, limits };
-            return Ledger::recover(source, config, time, switches);
+        let mut retention = Self::retention(&config);
+        if switches.evict_by_count {
+            retention.max_completed = 4;
+            retention.min_age = None;
         }
-        let source = LogSource { medium, limits };
-        Ledger::recover(source, config, time, switches)
+        let mut state = State::new(retention, config.history);
+        state.switches = switches;
+        if switches.salvage {
+            let source = crate::salvaging::Salvaging { medium, limits };
+            return Ledger::recover(source, config, time, state);
+        }
+        Ledger::recover(LogSource { medium, limits }, config, time, state)
     }
 }
 
 impl<S: RecordStore> Ledger<S> {
-    /// [`open`](Ledger::open) over any [`RecordSource`].
+    /// [`open`](Ledger::open) over any [`RecordSource`]. Its store must never
+    /// issue the sequence number of an acknowledged append again: run numbers
+    /// are those numbers.
     pub fn open_on<R: RecordSource<Store = S, Error = S::Error>>(
         source: R,
         config: LedgerConfig,
         time: Box<dyn TimeSource>,
     ) -> Opened<S> {
-        Self::recover(source, config, time, Switches::SOUND)
+        let state = State::new(Self::retention(&config), config.history);
+        Self::recover(source, config, time, state)
     }
 
     /// The space rules of [`open`](Self::open), in one place.
@@ -136,18 +151,12 @@ impl<S: RecordStore> Ledger<S> {
 
     /// Both key tables: nothing is evicted by count, and nothing younger than
     /// the retention time is ever offered for expiry.
-    fn retention(config: &LedgerConfig, switches: Switches) -> Retention {
+    fn retention(config: &LedgerConfig) -> Retention {
         Retention {
             max_entries: config.max_keys,
-            max_completed: match switches.evict_by_count {
-                true => 4,
-                false => 0,
-            },
+            max_completed: 0,
             max_age: None,
-            min_age: match switches.evict_by_count {
-                true => None,
-                false => Some(config.retention_secs),
-            },
+            min_age: Some(config.retention_secs),
         }
     }
 
@@ -155,17 +164,15 @@ impl<S: RecordStore> Ledger<S> {
         source: R,
         config: LedgerConfig,
         time: Box<dyn TimeSource>,
-        switches: Switches,
+        mut state: State,
     ) -> Opened<S> {
         let geometry = source.geometry();
         let limits = source.limits();
-        let remembers =
-            switches.accept_short_retention || config.retention_secs > config.max_message_age_secs;
+        let remembers = flaw!(state, accept_short_retention)
+            || config.retention_secs > config.max_message_age_secs;
         if !remembers || !Self::configured(geometry, limits, &config) {
             return Err(LedgerError::BadConfig);
         }
-        let retention = Self::retention(&config, switches);
-        let mut state = State::new(retention, config.history, switches);
         let mut failure = None;
         let mut visit = |_: Position, entry: Entry<'_>| {
             if failure.is_some() {
@@ -180,7 +187,7 @@ impl<S: RecordStore> Ledger<S> {
                 Err(DecodeError::Unknown) => return failure = Some(LedgerError::UnknownRecord),
                 Err(DecodeError::Bad) => return failure = Some(LedgerError::BadRecord),
             };
-            let two_record_mutant = switches.split_key || switches.split_event;
+            let two_record_mutant = flaw!(state, split_key) || flaw!(state, split_event);
             // A hold is written when it is taken and again in every snapshot.
             let placed_well = matches!(record, Record::Hold { .. })
                 || record.is_snapshot() == in_snapshot
@@ -203,14 +210,15 @@ impl<S: RecordStore> Ledger<S> {
             config,
             time,
             state,
+            run: 0,
             poisoned: false,
         };
         // A torn open may have lost one record and a salvaged one any number.
         // A salvage is the worse of the two and covers a tear after it.
         let lost = match () {
-            _ if ledger.state.switches.ignore_loss => None,
-            _ if recovery.salvaged => Some(HoldCause::Salvaged),
-            _ => (recovery.tail == Tail::Torn).then_some(HoldCause::Torn),
+            _ if flaw!(ledger.state, ignore_loss) => None,
+            _ if recovery.salvaged => Some(HoldReason::Salvaged),
+            _ => (recovery.tail == Tail::Torn).then_some(HoldReason::Torn),
         };
         let in_doubt = ledger
             .state
@@ -223,67 +231,79 @@ impl<S: RecordStore> Ledger<S> {
             })
             .map(|e| e.rec.begin.message.clone())
             .collect();
-        // The hold is the first append: it ends the log's own warning. It
-        // moves the run number past any that lost records could have used, so
-        // that a token from before can never match an attempt made after.
+        // The hold is the first append: it ends the log's own warning.
         if let Some(cause) = lost {
-            let epoch = ledger.state.epoch.saturating_add(LOSS_STRIDE);
-            ledger.hold(cause, epoch)?;
+            ledger.hold(cause)?;
         }
-        let epoch = ledger.state.epoch.checked_add(1).ok_or(LedgerError::Full)?;
-        let floor = ledger.now();
-        ledger.commit(Record::Open { epoch, floor })?;
+        // The run is named after its opening record: no other run that was
+        // ever acknowledged can have had that number, whatever was salvaged.
+        ledger.run = ledger.commit(Record::Open)?.lsn.0;
         Ok((ledger, Reopened { in_doubt, recovery }))
     }
 
     // ── Holds ───────────────────────────────────────────────────────────────
 
     /// Takes a hold, durably.
-    fn hold(&mut self, cause: HoldCause, epoch: u64) -> Result<(), S> {
-        let record = Record::Hold {
-            cause,
-            set: true,
-            epoch,
-        };
+    fn hold(&mut self, cause: HoldReason) -> Result<(), S> {
+        let record = Record::Hold { cause, set: true };
         // In memory first: if the log is full, the compaction that makes room
         // writes a snapshot, and that snapshot must already carry the hold.
         self.state.apply(record.clone()).map_err(refusal)?;
-        if self.state.switches.hold_in_memory {
+        if flaw!(self.state, hold_in_memory) {
             return Ok(());
         }
-        self.commit(record)
+        self.commit(record).map(|_| ())
     }
 
-    /// Why records may be missing, the worst cause first; `None` if nothing is
-    /// held.
-    pub fn held(&self) -> Option<HoldCause> {
+    /// The most severe hold; `None` if nothing is held.
+    pub fn held(&self) -> Option<HoldReason> {
         self.state.held()
     }
 
-    /// A person has checked what a torn write may have cost. A salvage hold
-    /// stays. **Never call this from a retry loop.**
+    /// A person has checked what a torn write may have cost. Other holds
+    /// stay. **Never call this from a retry loop.**
     pub fn clear_torn_hold(&mut self) -> Result<(), S> {
-        self.release(HoldCause::Torn, self.state.held_torn)
+        self.release(HoldReason::Torn, self.state.held_torn)
     }
 
-    /// A person has checked everything a salvage may have cut. A torn hold
-    /// stays. **Never call this from a retry loop.**
+    /// A person has checked everything a salvage may have cut. Other holds
+    /// stay. **Never call this from a retry loop.**
     pub fn clear_salvage_hold(&mut self) -> Result<(), S> {
-        self.release(HoldCause::Salvaged, self.state.held_salvaged)
+        self.release(HoldReason::Salvaged, self.state.held_salvaged)
     }
 
-    fn release(&mut self, cause: HoldCause, held: bool) -> Result<(), S> {
+    /// **For a person only, never for code.** Lowers the forgotten mark, when a
+    /// wall clock that ran far ahead has left it above every real publication
+    /// time and so every new message answers [`Begun::TooOld`].
+    ///
+    /// The ledger can no longer tell a forgotten message from a new one, so it
+    /// first takes a [`HoldReason::MarkReset`] hold: nothing begins until the
+    /// person has checked what may be redelivered and calls
+    /// [`clear_mark_reset_hold`](Self::clear_mark_reset_hold). Does nothing if
+    /// there is no mark.
+    pub fn reset_forgotten_mark(&mut self) -> Result<(), S> {
+        self.usable()?;
+        if self.state.forgotten.is_none() {
+            return Ok(());
+        }
+        // The hold first: a crash between the two leaves the mark in place.
+        self.hold(HoldReason::MarkReset)?;
+        self.commit(Record::MarkReset).map(|_| ())
+    }
+
+    /// A person has checked what may be redelivered after a mark reset. Other
+    /// holds stay. **Never call this from a retry loop.**
+    pub fn clear_mark_reset_hold(&mut self) -> Result<(), S> {
+        self.release(HoldReason::MarkReset, self.state.held_reset)
+    }
+
+    fn release(&mut self, cause: HoldReason, held: bool) -> Result<(), S> {
         self.usable()?;
         if !held {
             return Ok(());
         }
-        let epoch = self.state.epoch;
         // Unlike `hold`, nothing changes in memory until the log has it.
-        self.commit(Record::Hold {
-            cause,
-            set: false,
-            epoch,
-        })
+        self.commit(Record::Hold { cause, set: false }).map(|_| ())
     }
 
     // ── Plumbing ────────────────────────────────────────────────────────────
@@ -295,34 +315,38 @@ impl<S: RecordStore> Ledger<S> {
         }
     }
 
-    /// The time every age is measured against: the wall clock, but never less
-    /// than a time the log already holds.
-    fn now(&mut self) -> Option<u64> {
-        let wall = self.time.wall().map(|w| w.0);
-        match self.state.switches.raw_wall_age {
-            true => wall,
-            false => wall.max(self.state.floor),
-        }
+    fn wall(&mut self) -> Option<u64> {
+        self.time.wall().map(|w| w.0)
     }
 
     /// Whether a message the ledger does not hold may have been done and
-    /// forgotten. Forgetting happens `retention_secs` after the end, the queue
-    /// stops `max_message_age_secs` after publication, and so a publisher's
-    /// clock may run ahead by at most the difference.
+    /// forgotten, or is too old to take.
+    ///
+    /// The first test is the safety rule, and reads no clock: a key is only
+    /// forgotten by raising the forgotten mark to at least its publication
+    /// time, so its redelivery is refused here whatever any clock says. The
+    /// rest is the age limit, judged by the wall clock as it is now; the
+    /// check on publications in the future keeps a publisher that runs far
+    /// ahead from later raising the mark past everybody else.
     fn too_old(&mut self, published: Option<WallSecs>) -> bool {
-        let Some(now) = self.now() else {
-            // No clock has ever been seen: nothing is ever forgotten.
-            return false;
+        let wall = self.wall();
+        let mark = self.state.forgotten;
+        let Some(p) = published else {
+            // With no publication time, only a ledger that has never seen a
+            // clock or forgotten anything can say the message is new.
+            return wall.is_some() || mark.is_some();
         };
         let max_age = self.config.max_message_age_secs;
         let ahead = self.config.retention_secs.saturating_sub(max_age);
-        published
-            .is_none_or(|p| now.saturating_sub(p.0) >= max_age || p.0 > now.saturating_add(ahead))
+        mark.is_some_and(|mark| p.0 <= mark)
+            || wall.is_some_and(|now| {
+                now.saturating_sub(p.0) >= max_age || p.0 > now.saturating_add(ahead)
+            })
     }
 
     /// Appends one record (compacting first if the log is full) and applies
-    /// it.
-    fn commit(&mut self, record: Record) -> Result<(), S> {
+    /// it. Returns where it was written.
+    fn commit(&mut self, record: Record) -> Result<Position, S> {
         self.usable()?;
         let bytes = record.encode();
         let mut result = self.log.append(&bytes);
@@ -331,29 +355,33 @@ impl<S: RecordStore> Ledger<S> {
             self.compact_now()?;
             result = self.log.append(&bytes);
         }
-        if let Err(e) = result {
-            self.poisoned = true;
-            return Err(LedgerError::Log(e));
-        }
+        let at = match result {
+            Ok(at) => at,
+            Err(e) => {
+                self.poisoned = true;
+                return Err(LedgerError::Log(e));
+            }
+        };
         // The record was checked before it was written.
         self.state.apply(record).map_err(|_| {
             self.poisoned = true;
             LedgerError::BadRecord
-        })
+        })?;
+        Ok(at)
     }
 
     /// Checks, then commits.
     fn transition(&mut self, record: Record) -> Result<(), S> {
         self.state.check(&record).map_err(refusal)?;
-        self.commit(record)
+        self.commit(record).map(|_| ())
     }
 
     fn token_entry(&self, token: &Token) -> Result<&crate::state::Entry, S> {
         match self.state.entries.get(&token.message) {
-            Some(e) if self.state.switches.accept_stale => Ok(e),
+            Some(e) if flaw!(self.state, accept_stale) => Ok(e),
             Some(e)
                 if e.rec.state == EntryState::Began
-                    && token.epoch == self.state.epoch
+                    && token.epoch == self.run
                     && token.attempt == e.rec.begin.attempt =>
             {
                 Ok(e)
@@ -495,17 +523,17 @@ impl<S: RecordStore> Ledger<S> {
             within_secs: within,
             confirm_within: b.confirm_within,
             meta: b.meta.to_vec(),
-            at: self.now(),
+            published: b.published.map(|p| p.0),
         });
         let deadline = self.deadline_from_now(within);
         self.transition(record)?;
-        if !self.state.switches.no_commit {
+        if !flaw!(self.state, no_commit) {
             self.transition(Record::BeganCommit {
                 message: b.message.clone(),
                 attempt,
             })?;
         }
-        if fresh && self.state.switches.split_key {
+        if fresh && flaw!(self.state, split_key) {
             self.commit(Record::Key {
                 table: MESSAGE_KEYS,
                 op: key_begin,
@@ -516,7 +544,7 @@ impl<S: RecordStore> Ledger<S> {
         }
         Ok(Begun::Token(Token {
             message: b.message,
-            epoch: self.state.epoch,
+            epoch: self.run,
             attempt,
         }))
     }
@@ -549,7 +577,7 @@ impl<S: RecordStore> Ledger<S> {
     pub fn ended(&mut self, token: &Token, ended: Ended) -> Result<EntryState, S> {
         self.usable()?;
         let message = token.message.clone();
-        if self.state.switches.accept_stale && !self.state.entries.contains_key(&message) {
+        if flaw!(self.state, accept_stale) && !self.state.entries.contains_key(&message) {
             // The mutant: a late report rewrites a finished entry.
             let state = match ended {
                 Ended::Confirmed(_) => EntryState::Done,
@@ -562,10 +590,10 @@ impl<S: RecordStore> Ledger<S> {
         }
         let entry = self.token_entry(token)?;
         let (attempt, within) = (entry.rec.begin.attempt, entry.rec.begin.confirm_within);
-        let at = self.now();
+        let at = self.wall();
         let wall = at.map(WallSecs);
         let (how, next) = match ended {
-            Ended::Confirmed(c) if self.state.switches.split_confirm => {
+            Ended::Confirmed(c) if flaw!(self.state, split_confirm) => {
                 // The mutant: one transition written as two records.
                 let how = How::Sent(c.evidence.clone(), None);
                 self.transition(Record::Ended {
@@ -596,8 +624,7 @@ impl<S: RecordStore> Ledger<S> {
             // and leave the entry wedged. The last one is recorded as a final
             // failure, so replay needs no limit to agree.
             Ended::NotStarted(reason) => {
-                if attempt < self.config.max_attempts || self.state.switches.not_started_never_dies
-                {
+                if attempt < self.config.max_attempts || flaw!(self.state, not_started_never_dies) {
                     (How::NotStarted(reason), EntryState::Rearmed)
                 } else {
                     let how = How::Failed {
@@ -657,7 +684,7 @@ impl<S: RecordStore> Ledger<S> {
             Resolve::Retry(source) => Decided::Retry(source),
             Resolve::Abandon(reason) => Decided::Abandon(reason),
         };
-        let at = self.now();
+        let at = self.wall();
         let mut record = Record::Resolved {
             message: message.clone(),
             how,
@@ -677,7 +704,7 @@ impl<S: RecordStore> Ledger<S> {
                 .check(done)
                 .map_err(|_| LedgerError::KeyTableFull)?;
         }
-        if self.state.switches.split_event {
+        if flaw!(self.state, split_event) {
             // The mutant: the event key in a record of its own.
             if let Record::Resolved { event, .. } = &mut record {
                 *event = None;
@@ -692,12 +719,12 @@ impl<S: RecordStore> Ledger<S> {
             .get(message)
             .is_some_and(|e| e.rec.state == EntryState::Rearmed);
         self.transition(record)?;
-        if rearmed && next.is_terminal() && !self.state.switches.no_commit {
+        if rearmed && next.is_terminal() && !flaw!(self.state, no_commit) {
             self.transition(Record::ResolvedCommit {
                 message: message.clone(),
             })?;
         }
-        if let (true, Some(op)) = (self.state.switches.split_event, done) {
+        if let (true, Some(op)) = (flaw!(self.state, split_event), done) {
             self.commit(Record::Key {
                 table: EVENT_KEYS,
                 op,
@@ -714,7 +741,7 @@ impl<S: RecordStore> Ledger<S> {
     pub fn maintain(&mut self) -> Result<Vec<Notice>, S> {
         self.usable()?;
         let mono = self.time.mono();
-        let now = self.now();
+        let now = self.wall();
         let wall = now.map(WallSecs);
         let lapsed: Vec<Key> = self
             .state
@@ -745,16 +772,25 @@ impl<S: RecordStore> Ledger<S> {
                 MESSAGE_KEYS => &self.state.keys,
                 _ => &self.state.events,
             };
-            for op in held.expire_ops(now, usize::MAX) {
+            let ops = held.expire_ops(now, usize::MAX);
+            // When each key completed, for the forgotten mark.
+            let completed: BTreeMap<Key, Option<u64>> = held
+                .snapshot_ops()
+                .filter_map(|op| match op {
+                    Op::Complete { key, at, .. } => Some((key, at)),
+                    _ => None,
+                })
+                .collect();
+            for op in ops {
                 let Op::Expire { key } = op else { continue };
                 if table == EVENT_KEYS && self.state.decided_a_live_message(&key) {
                     continue;
                 }
-                let at = match self.state.switches.expire_untimed {
+                let done = match flaw!(self.state, unmarked_forget) {
                     true => None,
-                    false => now,
+                    false => completed.get(&key).copied().flatten(),
                 };
-                self.commit(Record::ExpireKey { table, key, at })?;
+                self.commit(Record::ExpireKey { table, key, done })?;
             }
         }
         if self.log.free_bytes() < u64::from(self.geometry.segment_bytes) {
@@ -776,8 +812,9 @@ impl<S: RecordStore> Ledger<S> {
         // Holds go before the entries: replaying one here must not move an
         // entry that was re-armed since it was taken.
         for (cause, held) in [
-            (HoldCause::Torn, self.state.held_torn),
-            (HoldCause::Salvaged, self.state.held_salvaged),
+            (HoldReason::Torn, self.state.held_torn),
+            (HoldReason::Salvaged, self.state.held_salvaged),
+            (HoldReason::MarkReset, self.state.held_reset),
         ] {
             if held {
                 plan.push(Step::Hold(cause));
@@ -861,7 +898,7 @@ impl Completed for idempotency_store::Table {
 /// One record of a snapshot, to be produced.
 enum Step {
     Meta,
-    Hold(HoldCause),
+    Hold(HoldReason),
     Entry(Key),
     History(usize),
     Key(u8, Op),
@@ -885,20 +922,15 @@ impl<E, I: Iterator<Item = Step>> SnapshotSource<E> for Snapshot<'_, I> {
         let damaged = LogError::BadPosition;
         let record = match step {
             Step::Meta => Record::Meta {
-                epoch: self.state.epoch,
-                floor: self.state.floor,
+                forgotten: self.state.forgotten,
             },
-            Step::Hold(cause) => Record::Hold {
-                cause,
-                set: true,
-                epoch: self.state.epoch,
-            },
+            Step::Hold(cause) => Record::Hold { cause, set: true },
             Step::Entry(message) => {
                 let mut rec = self.state.entries.get(&message).ok_or(damaged)?.rec.clone();
-                if self.state.switches.snapshot_drops_block {
+                if flaw!(self.state, snapshot_drops_block) {
                     rec.begin.blocks = false;
                 }
-                if self.state.switches.snapshot_drops_checkpoint {
+                if flaw!(self.state, snapshot_drops_checkpoint) {
                     rec.checkpoint.clear();
                 }
                 Record::Entry(rec)
@@ -911,34 +943,4 @@ impl<E, I: Iterator<Item = Step>> SnapshotSource<E> for Snapshot<'_, I> {
     }
 
     fn placed(&mut self, _: Position) {}
-}
-
-/// The mutant of "damage is detected, never applied": keeps what can be kept of
-/// a damaged log. Only a test switch reaches it.
-struct Salvaging<M: LogMedium> {
-    medium: M,
-    limits: LogLimits,
-}
-
-impl<M: LogMedium> RecordSource for Salvaging<M> {
-    type Error = M::Error;
-    type Store = Log<M>;
-
-    fn geometry(&self) -> Geometry {
-        self.medium.geometry()
-    }
-
-    fn limits(&self) -> LogLimits {
-        self.limits
-    }
-
-    fn replay(
-        mut self,
-        visit: &mut dyn FnMut(Position, Entry<'_>),
-    ) -> core::result::Result<(Log<M>, Recovery), LogError<M::Error>> {
-        match Log::open(&mut self.medium, self.limits, &mut |_, _| {}) {
-            Ok(_) => Log::open(self.medium, self.limits, visit),
-            Err(_) => Log::open_salvage(self.medium, self.limits, visit),
-        }
-    }
 }

@@ -59,7 +59,7 @@ struct World {
     confirmed: [bool; KEYS],
     /// The strongest hold any successful open has shown and no person has
     /// cleared.
-    seen: Option<HoldCause>,
+    seen: Option<HoldReason>,
 }
 
 impl World {
@@ -267,7 +267,7 @@ fn operator_opens(medium: &mut MemoryMedium, world: &mut World, what: &str) -> b
     let Ok((ledger, _)) = Ledger::open(&mut *medium, LIMITS, config(), clocks()) else {
         return false;
     };
-    assert_eq!(ledger.held(), Some(HoldCause::Salvaged), "{what}");
+    assert_eq!(ledger.held(), Some(HoldReason::Salvaged), "{what}");
     world.check_open(&ledger, what);
     true
 }
