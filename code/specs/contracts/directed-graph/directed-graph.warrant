@@ -129,17 +129,21 @@
 -- href), written in ascending order of the DOT name.  The start marker is
 -- the node "", which no name can equal.
 --
--- DOT and the ASCII table also write the invisible and text-reordering characters as escapes,
--- so that a diagram cannot read differently from what it says: U+00AD, U+034F, U+061C, U+180E,
--- U+200B..U+200F, U+202A..U+202E, U+2060..U+2064, U+2066..U+2069, U+FEFF as `\uXXXX` (four
--- lowercase hex digits), and the tag characters U+E0000..U+E007F as `\u{XXXXX}`.  The variation
--- selectors are written as they are.  Section 3 accepts all of these in names.
+-- DOT and the ASCII table also write every invisible or text-reordering code point as an escape,
+-- so that a diagram cannot read differently from what it says: every code point of general
+-- category Cc, Cf, Zl, Zp or Cs, or with the property Default_Ignorable_Code_Point or
+-- Bidi_Control (variation selectors and Hangul fillers included).  A BMP code point is written
+-- `\uXXXX` (four lowercase hex digits), one above it `\u{X..}`, and LF and CR as `\n` and `\r`.
+-- Section 3 accepts the ones it does not refuse.  (The classes follow the Unicode version of the
+-- implementation's runtime; a lane records it.)
 --
 -- DOT's graph name and attribute values are well-formed text of at most 4096 UTF-8 bytes;
 -- anything else is INVALID_OPTION.
 --
 -- One arrow is drawn per (src, dst) pair.  A labeled pair's labels, in canonical order, are
--- joined with ", " into that arrow's one label, which is then escaped as below.  The budget is
+-- joined with ", " into that arrow's one label, which is then escaped as below.  Inside each
+-- label `\` and `,` are first preceded by `\`, so one label "a, b" never draws like the two
+-- labels "a" and "b".  The budget is
 -- checked as each label is escaped, so refusing never costs more than the budget's worth of
 -- escaping, however many labels a pair has (CWE-400).
 --
@@ -147,8 +151,10 @@
 -- label.  Inside a label every code point outside [A-Za-z0-9 _.-] is written `#<decimal>;`.
 -- Every node is declared, isolated ones too.  The start marker is `start(( ))`.
 --
--- ASCII table: in names and labels `\`, `|` and `,` are preceded by `\`, and a name that is
--- exactly `-` is written `\-`.  Column width counts code points.
+-- ASCII table: in names and labels `\`, `|` and `,` are preceded by `\`; a cell that then
+-- starts with `-` gets a leading `\` (so no name can pose as the empty-cell marker `-` or the
+-- separator row); and spaces at the start or end of a name are written `\u0020` (padding would
+-- hide them).  Column width counts code points.
 --
 -- ============================================================================================
 -- 8. CWE MAP (status is in README.md; nothing here is "passed")

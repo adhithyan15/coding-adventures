@@ -121,6 +121,20 @@ export let readDfa: (dfa: DFA) => DfaReading;
  * turnstile.accepts(["coin", "push", "coin"]); // true
  * ```
  */
+/**
+ * The items of `items`, read one at a time. After each, `check(count)` runs;
+ * it throws the limit's error once the count passes the limit, so nothing
+ * past one item beyond the limit is ever read.
+ */
+function copyBounded<T>(items: Iterable<T>, check: (count: number) => void): T[] {
+  const out: T[] = [];
+  for (const item of items) {
+    out.push(item);
+    check(out.length);
+  }
+  return out;
+}
+
 export class DFA {
   static {
     readDfa = (dfa) => ({
@@ -222,11 +236,27 @@ export class DFA {
     // -- validation, the stored fields and the graph -- uses these copies, so
     // a Set or Map subclass whose iterator answers differently each time
     // cannot slip an unchecked state or transition past validation (CWE-367).
-    states = new Set(states);
-    alphabet = new Set(alphabet);
-    transitions = new Map(transitions);
-    accepting = new Set(accepting);
-    actions = actions === undefined ? undefined : new Map(actions);
+    //
+    // Each copy is BOUNDED: it stops one item past its limit, so an endless
+    // or enormous iterator is refused with the limit's error instead of being
+    // read until memory runs out.
+    const maxTransitions = MAX_STATES * MAX_SYMBOLS;
+    const checkTransitionCount = (count: number): void => {
+      if (count > maxTransitions) {
+        throw new StateMachineError(
+          SmError.TRANSITION_LIMIT_EXCEEDED,
+          `A machine may have at most ${maxTransitions} transitions here`,
+          count,
+        );
+      }
+    };
+    const checkStates = (count: number): void => checkStateCount(count);
+    const checkSymbols = (count: number): void => checkSymbolCount(count);
+    states = new Set(copyBounded(states, checkStates));
+    alphabet = new Set(copyBounded(alphabet, checkSymbols));
+    transitions = new Map(copyBounded(transitions, checkTransitionCount));
+    accepting = new Set(copyBounded(accepting, checkStates));
+    actions = actions === undefined ? undefined : new Map(copyBounded(actions, checkTransitionCount));
 
     // --- Validate states ---
     if (states.size === 0) {

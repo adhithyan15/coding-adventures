@@ -42,23 +42,33 @@
  *    `compareText` walks code points, so every language agrees.
  */
 
+import { InvalidNameError } from "./errors.js";
+
 /** A character no name or label may hold (section 3). The `u` flag keeps a
  * surrogate PAIR from matching the lone-surrogate class below. */
 // eslint-disable-next-line no-control-regex
 const FORBIDDEN = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]|[\ud800-\udfff]/u;
 
-/** The number of bytes `text` takes in UTF-8. */
+/** The number of bytes `text` takes in UTF-8. A surrogate pair is one
+ * four-byte character; a LONE surrogate is written as U+FFFD, three bytes,
+ * so it counts three (counting it two let a budget be passed by a third).
+ * Not a string: InvalidNameError. */
 export function utf8Length(text: string): number {
+  if (typeof text !== "string") throw new InvalidNameError();
   let bytes = 0;
   for (let i = 0; i < text.length; i++) {
     const unit = text.charCodeAt(i);
     if (unit < 0x80) bytes += 1;
     else if (unit < 0x800) bytes += 2;
-    else if (unit >= 0xd800 && unit <= 0xdfff) bytes += 2; // half of a pair
-    else bytes += 3;
+    else if (unit >= 0xd800 && unit <= 0xdbff && isLow(text.charCodeAt(i + 1))) {
+      bytes += 4; // a pair
+      i += 1;
+    } else bytes += 3; // the rest of the BMP, and a lone surrogate
   }
   return bytes;
 }
+
+const isLow = (unit: number): boolean => unit >= 0xdc00 && unit <= 0xdfff;
 
 /** True when `text` is a string of 1..`max` UTF-8 bytes with no forbidden
  * character and no lone surrogate. */
@@ -81,6 +91,7 @@ export function isWellFormed(text: string): boolean {
 /** Compares two strings by code point, which is UTF-8 byte order. For use
  * with `Array.prototype.sort`. */
 export function compareText(a: string, b: string): number {
+  if (typeof a !== "string" || typeof b !== "string") throw new InvalidNameError();
   const n = Math.min(a.length, b.length);
   for (let i = 0; i < n; i++) {
     const x = a.charCodeAt(i);

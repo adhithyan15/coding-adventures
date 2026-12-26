@@ -53,3 +53,9 @@
 - Error checks look at hidden fields too: `Reflect.ownKeys` is exactly
   code, codeName, message, name and stack; there is no `cause`; and
   `util.inspect` with `showHidden` shows no caller text.
+- `tests/red-team.test.ts`: 19 regression tests, one or more per break an
+  independent red team and a second review demonstrated (forged errors, a
+  meter that mutates the graph, overridden renderer inputs and tampered
+  internal maps, ambiguous tables and labels, 4,000+ unescaped invisible
+  code points, polluted options, text helpers on non-strings). All 19 fail
+  against the package before the fix.

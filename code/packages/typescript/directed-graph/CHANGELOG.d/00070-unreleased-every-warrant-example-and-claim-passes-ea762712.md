@@ -84,6 +84,41 @@ are closed.
   mark, a Bidi_Control), U+180E, U+2060..U+2064 and the tag characters
   U+E0000..U+E007F (written `\u{XXXXX}`). Variation selectors are kept.
 
+### Red team
+
+An independent red team, given only this package and its contract, and a
+second security review of the fixes, demonstrated these; each is now a test
+in `tests/red-team.test.ts`:
+
+- A caller's getter, Proxy trap or iterator could throw an object built on
+  `CycleError.prototype` -- or a real `new CycleError()` -- and it passed
+  straight out with the caller's message, code and fields. Every throw from
+  caller code now becomes the documented error; the package's own limit
+  errors travel inside an unexported marker. `new DirectedGraphError(x)`
+  takes only a real case.
+- A step meter that changed the graph broke the algorithm it was counting
+  (TypeErrors, removed nodes in results, and a five-node closure that ran
+  until killed). The meter is now called once per algorithm, after it ends.
+- Renderers called `nodes()`/`edges()` by ordinary dispatch, so an override
+  on an instance or a subclass -- or a tampered internal map -- could inject
+  DOT statements, draw undeclared nodes, emit `undefined --> undefined` or
+  throw TypeErrors. Renderers now read one snapshot through the frozen
+  prototype methods and validate every name, label and edge end.
+- `utf8Length` counted a lone surrogate as 2 bytes; it is written as 3.
+  It and `compareText` refuse non-strings (one never returned on a fake
+  string of length Infinity).
+- The ASCII table drew different graphs identically ("- " as the empty
+  marker, "pay " as "pay", "-----" as the separator): leading `-` and edge
+  spaces are escaped. One label "a, b" drew like two labels in DOT and
+  Mermaid: `\` and `,` inside labels are escaped.
+- The hand-written escape list missed 4,054 invisible code points; it is now
+  built from Unicode properties (Cc, Cf, Zl, Zp, Cs,
+  Default_Ignorable_Code_Point, Bidi_Control), variation selectors included.
+- Options were read through the prototype chain (a polluted
+  `Object.prototype` reconfigured every graph); only own properties count.
+  A property bag must be an array or a plain object. `maxOutputBytes: null`
+  is refused.
+
 ### Migration
 
 Callers whose names can hold anything (state-machine, cli-builder) now give

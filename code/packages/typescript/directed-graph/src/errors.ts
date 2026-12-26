@@ -76,6 +76,11 @@ export class DirectedGraphError extends Error {
   readonly codeName: GraphErrorName;
 
   constructor(codeName: GraphErrorName) {
+    // An own key only: `new DirectedGraphError("constructor")` used to find
+    // Object's constructor on the prototype chain and use it as the code.
+    if (typeof codeName !== "string" || !Object.hasOwn(MESSAGES, codeName)) {
+      throw new TypeError("not a directed-graph error case");
+    }
     super(MESSAGES[codeName]);
     this.code = GraphErrorCode[codeName];
     this.codeName = codeName;

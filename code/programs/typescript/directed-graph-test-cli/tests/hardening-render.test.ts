@@ -383,9 +383,11 @@ describe("security review: invisible and bidi characters are shown", () => {
     }
   });
 
-  it("but not the variation selectors, which only choose how an emoji looks", () => {
+  it("and the variation selectors too, which a red team showed can hide data", () => {
     const g = new Graph();
     g.addNode("\u2764\ufe0f");
-    expect(toDot(g)).toContain('"\u2764\ufe0f"');
+    g.addNode("x\u{e0100}y");
+    expect(toDot(g)).toContain('"\u2764\\ufe0f"');
+    expect(toDot(g)).toContain('"x\\u{e0100}y"');
   });
 });
