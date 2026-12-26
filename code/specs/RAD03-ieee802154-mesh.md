@@ -189,41 +189,60 @@ Thread and Zigbee see only these two interfaces.
   proven counter.
 - Ceilings are kept through the injected `ReplayCeilingStore`, the
   **replay-ceiling profile** of [RAD02](RAD02-radio-chip-ports.md) section
-  6.4.11. **One record holds the whole table**: an entry per source and key
-  generation, with the retired-key floor and list below, so a retirement and
-  its entries change together. It uses `keep_fallback = false` and its own
+  6.4.11. **One record holds the whole table**: an entry per sender, key
+  identifier and key check value, with the check values of accepted and retired
+  keys and the floors below, so a retirement and its entries change together. It uses `keep_fallback = false` and its own
   sub-region, withheld from reset code. Per entry the ceiling never decreases.
   An entry is removed only by a committed retirement write, and its ceiling is
   enforced until then. After an open that reports `recovered: true`, every
   ceiling it holds is advanced by a whole block before anything is received
   (RAD-I13).
-- **A source with no entry is refused.** The replay check never accepts it. It
-  gets an entry only by an **admission write**, and nothing from it is
-  delivered until that write returns `Committed { sealed: true }`:
-  - Thread: admission follows a successful freshness proof, and the entry
+- A sender with no entry is refused. The replay check never accepts it. The only
+  way to an entry is admission, and all of these hold: (a) the frame
+  authenticates under a key that is accepted and not retired; (b) no retirement
+  record in the same record covers that key; (c) where the protocol has a
+  freshness exchange, it has succeeded, and the entry starts at the proven
+  counter; otherwise the entry starts at the frame's counter; (d) the table has
+  room (and, for a neighbor-scoped key, so does the neighbor table); (e) the
+  table with the new entry and every other entry returned
+  `Committed { sealed: true }` before anything from the sender is delivered. A
+  full table refuses. The caller's policy decides when an entry may be created;
+  it never creates one for a retired key. Keys are identified by a one-way check
+  value of the key itself, not by a sequence number that wraps; a window and its
+  entry are identified by sender, key identifier and that key's check value, so
+  installing a key whose check value is already recorded reuses its entries, also
+  after leave, factory reset and rejoin. Retirement is always of a whole key: one
+  write removes all its entries and adds its retirement record, so neither exists
+  without the other. No entry is removed while its key is accepted, not even for
+  a removed peer. A protocol layer that bounds the retired list states what it
+  gives up. Without a freshness exchange, a device with no entry accepts any
+  captured frames of that sender replayed in rising counter order, each once,
+  until the genuine sender's counter passes them.
+  - Thread: admission also needs a successful freshness proof, and the entry
     starts at the proven counter.
-  - Zigbee: there is no freshness handshake, so admission is offered to the
-    first frame that authenticates under an accepted, not retired key
-    generation, when the neighbor table and the replay table have room.
-  A source whose entry was retired is not admitted again under that key: the
-  retirement is of the key, recorded in the same record, and frames under a
-  retired key are refused before admission is considered. So no entry is ever
-  removed while its key is still accepted, not even for a removed peer.
+  - Zigbee: admission rests on the first authenticated frame, with the residual
+    stated above.
 - A window in memory may be dropped only if that source must then prove
   freshness before anything is delivered; its stored entry and ceiling remain.
 - Thread: until a source proves freshness, only the MLE challenge and response
   from it are processed; they lead to admission and deliver nothing else. An
   advertisement from an unproven source may trigger a rate-limited challenge;
-  nothing else in it is used. Zigbee: because admission rests on the first
-  authenticated frame, a captured frame may be accepted once by a device that
-  has not heard that source (stated residual). Zigbee entries are never dropped while their key is accepted, including across
+  nothing else in it is used. Zigbee: admission rests on the first
+  authenticated frame. Until a higher genuine counter is accepted, an attacker
+  may replay every captured frame of that source under that key, in increasing
+  counter order, each once. Zigbee entries are never dropped while their key is accepted, including across
   factory reset. Zigbee's table is sized per key generation, and a full table
   refuses new peers. That Zigbee has no freshness handshake is to verify (V21).
 - A corrupt, unreadable or unexpectedly blank ceiling store means nothing
   secured is accepted from any source until it is re-provisioned (RAD02 6.4.11,
-  re-provisioning), which needs a new extended address or an attestation that
-  every key is replaced (RAD-F2). The first table has a header and no entries,
-  so it is not the empty record.
+  re-provisioning; RAD-F2). The first table has a header and no entries, so it
+  is not the empty record.
+  For the replay-ceiling store, re-provisioning requires the operator's
+  attestation that every key under which this device accepted a secured frame,
+  including the link keys that protect key transport, is replaced; a new extended
+  address alone is not enough. The tool removes those keys before it erases the
+  region, and the retirement records are lost with it, so the old keys, and any
+  link key that could deliver them again, must not be installed again.
 - **Radio hardware encryption is never used.** Frames are sealed and opened only
   by `ieee802154-security`, so nonces and counters have one owner.
 - The minimum level has no default. Levels without integrity are refused where
@@ -232,10 +251,18 @@ Thread and Zigbee see only these two interfaces.
   attestation, or when the key sequence has moved past it so that it is no
   longer accepted. Before its ceilings are dropped, the retirement is committed
   to the ceiling store, which reset never touches, and a retired key is never
-  installed again. A window is identified by source, key identifier and key
-  generation, so a new key under a reused identifier starts a new window.
+  installed again. A window and its entry are identified by sender, key
+  identifier and that key's check value, so a new key under a reused identifier
+  starts a new window.
+- A link-key update after join does not retire the install-code link key; its
+  entry is kept, so the device can rejoin after factory reset. Retirement by
+  sequence applies to network keys only.
 - Thread: the ceiling store holds a floor on the full key sequence; a key below
-  the floor is refused. That enforces "never installed again".
+  the floor is refused. That enforces "never installed again". The floor is kept
+  per network-key check value, in a bounded list like Zigbee's; a new network
+  key starts its own floor. Residual: a network key that has fallen off the
+  list can be reinstalled with no floor, and frames captured under it can then
+  be accepted again.
 - Zigbee: the key sequence number wraps, so the ceiling store keeps a bounded
   list (at most 8) of check values of retired keys, one-way values that do not
   reveal the key. A Transport-Key that matches one is refused, also after a
@@ -309,6 +336,7 @@ The lease API is used as it is. These are gaps to be closed **in that crate**
 | S5 | 2015 frames with information elements and encrypted command frames are refused | Counter suppression and 5-byte counters stay refused. | Thread features using them |
 | S6 | the crate is `std` | `no_std` | bare metal |
 | S7 | no key derivation | Thread MAC and MLE keys, and Zigbee key-transport, key-load and install-code keys, are derived in the security crate. | Thread, Zigbee |
+| S8 | `IncomingReplayGuard::open_frame` currently accepts an absent source and must change | an absent window is refused; authentication without admission, and a separate admit that the caller invokes only after the admission write committed | Thread MLE, Zigbee |
 
 Keys are handed to layers as **handles per purpose** (MAC, MLE, NWK, APS, key
 transport, key load, install code); a handle for one purpose cannot be used for
@@ -493,10 +521,11 @@ scripted fault that never fires fails the test (AIR-F4).
 | M-S7 | entropy failure | no key, challenge or join | healthy source works |
 | M-S8 | leave, factory reset, rekey, recommissioning; counter record blank, empty, corrupt or exhausted | the record is untouched by every reset path; lost or exhausted: `CounterUnavailable`, nothing secured sent | a new extended address where allowed, or the operator attests that every key this address sent under is replaced |
 | M-S9 | a stale older slot with an unreadable newest slot; a failed scrub; chip erase or reflash | every open raises by one block and reserves by one before use; an erased region reads `Unformatted` and nothing secured is sent | sends above every earlier value; after erase: new address or attestation |
-| M-S10 | a captured Zigbee frame from a source never heard; factory reset, then a replay | the first authenticated frame creates window and ceiling (may be accepted once: stated residual); entries survive factory reset, so the replay is refused | genuine later frames delivered |
-| M-S11 | ceiling store corrupt, unreadable or unexpectedly blank | nothing secured accepted from any source | re-provisioning, under a new extended address or attested key replacement |
+| M-S10 | a captured Zigbee frame from a source never heard; factory reset, then a replay | the first authenticated frame is admitted: until a higher genuine counter is accepted, an attacker may replay every captured frame of that source under that key, in increasing counter order, each once (stated residual); entries survive factory reset, so an admitted replay is refused | genuine later frames delivered |
+| M-S11 | ceiling store corrupt, unreadable or unexpectedly blank | nothing secured accepted from any source | re-provisioning, only after attested replacement of every key, key-transport link keys included; a new extended address is not enough |
 | M-S12 | ceiling store or table full | a new source is refused; a ceiling that cannot be persisted means no delivery; nothing evicted | room after a key is retired: operator attestation, or the key sequence moving past it |
 | M-S13 | three key rotations with no operator | each key passed by is committed as retired before its ceilings are dropped; the table does not fill | the node keeps hearing secured traffic |
+| M-S14 | leave or factory reset, then a rejoin that installs the same key; captured frames replayed | the key's check value finds its entries, which are reused; the captured frames are refused | genuine later frames delivered |
 
 ### 11.3 6LoWPAN
 
@@ -583,7 +612,7 @@ Each is a test with a `cfg(test)` mutant that must make it fail.
 | MS-P35 | Zigbee replay entries last as long as their key is accepted, across factory reset; they are dropped only after the retirement is committed, and a retired key on the list is never installed again | entries cleared by factory reset; dropped before the commit; an old Transport-Key reinstalls a retired key |
 | MS-P36 | a corrupt, unreadable or unexpectedly blank ceiling store accepts nothing secured | read as no ceilings |
 | MS-P37 | the initial Transport-Key is accepted only under the install-code link key and only while no network key is held | accepted again while a key is held |
-| MS-P38 | a source with no entry is delivered nothing until its admission write has committed, and a retired key is never admitted | the replay check accepts an absent source with ceiling zero; delivered before the commit |
+| MS-P38 | a source with no entry is delivered nothing until its admission write has committed, and a retired key is never admitted | the replay check accepts an absent source with ceiling zero; delivered before the commit; reinstall gets a fresh generation |
 
 Exhaustive or proof candidates: frame addressing combinations, fragment offset
 arithmetic, counter block arithmetic. Fuzz every decoder and byte-decoded
