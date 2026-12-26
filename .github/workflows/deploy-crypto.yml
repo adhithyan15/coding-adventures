@@ -85,29 +85,35 @@ jobs:
 
       - name: Install dependencies (packages, leaf → root)
         run: |
-          cd code/packages/typescript/directed-graph && npm install
-          cd ../state-machine && npm install
-          cd ../cli-builder && npm install
-          cd ../grammar-tools && npm install
-          cd ../lexer && npm install
-          cd ../parser && npm install
-          cd ../lattice-lexer && npm install
-          cd ../lattice-parser && npm install
-          cd ../lattice-ast-to-css && npm install
-          cd ../lattice-transpiler && npm install
-          cd ../vite-plugin-lattice && npm install
-          cd ../atbash-cipher && npm install
-          cd ../caesar-cipher && npm install
+          cd code/packages/typescript/directed-graph && npm install --ignore-scripts
+          cd ../state-machine && npm install --ignore-scripts
+          cd ../cli-builder && npm install --ignore-scripts
+          cd ../grammar-tools && npm install --ignore-scripts
+          cd ../lexer && npm install --ignore-scripts
+          cd ../parser && npm install --ignore-scripts
+          cd ../lattice-lexer && npm install --ignore-scripts
+          cd ../lattice-parser && npm install --ignore-scripts
+          cd ../lattice-ast-to-css && npm install --ignore-scripts
+          cd ../lattice-transpiler && npm install --ignore-scripts
+          cd ../vite-plugin-lattice && npm install --ignore-scripts
+          cd ../atbash-cipher && npm install --ignore-scripts
+          cd ../caesar-cipher && npm install --ignore-scripts
 
       - name: Install dependencies (app)
         run: |
           cd code/programs/typescript/cryptography-visualizer
-          npm install
+          npm install --ignore-scripts
 
       - name: Build
         run: |
           cd code/programs/typescript/cryptography-visualizer
           npm run build
+
+      # Fails if the Lattice compiler or an injected style reached the bundle.
+      - name: Check the built output
+        run: |
+          cd code/programs/typescript/cryptography-visualizer
+          node ../../../packages/typescript/vite-plugin-lattice/check-dist-cli.mjs dist
 
       - name: Deploy to GitHub Pages (crypto/ subdirectory)
         uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4.1.0

@@ -164,12 +164,18 @@ jobs:
       - name: Install app dependencies
         run: |
           cd code/programs/typescript/ml-learning-visualizer
-          npm install
+          npm install --ignore-scripts
 
       - name: Build
         run: |
           cd code/programs/typescript/ml-learning-visualizer
           npm run build
+
+      # Fails if the Lattice compiler or an injected style reached the bundle.
+      - name: Check the built output
+        run: |
+          cd code/programs/typescript/ml-learning-visualizer
+          node ../../../packages/typescript/vite-plugin-lattice/check-dist-cli.mjs dist
 
       - name: Deploy to GitHub Pages (ml-learning/ subdirectory)
         uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4.1.0

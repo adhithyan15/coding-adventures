@@ -55,35 +55,41 @@ jobs:
 
       - name: Install dependencies (compiler chain)
         run: |
-          cd code/packages/typescript/directed-graph && npm install
-          cd ../grammar-tools && npm install
-          cd ../lexer && npm install
-          cd ../state-machine && npm install
-          cd ../parser && npm install
-          cd ../type-checker-protocol && npm install
-          cd ../nib-lexer && npm install
-          cd ../compiler-ir && npm install
-          cd ../compiler-source-map && npm install
-          cd ../nib-parser && npm install
-          cd ../nib-type-checker && npm install
-          cd ../nib-ir-compiler && npm install
-          cd ../ir-optimizer && npm install
-          cd ../intel-4004-ir-validator && npm install
-          cd ../ir-to-intel-4004-compiler && npm install
-          cd ../intel-4004-assembler && npm install
-          cd ../intel-4004-packager && npm install
-          cd ../simulator-protocol && npm install
-          cd ../intel4004-simulator && npm install
+          cd code/packages/typescript/directed-graph && npm install --ignore-scripts
+          cd ../grammar-tools && npm install --ignore-scripts
+          cd ../lexer && npm install --ignore-scripts
+          cd ../state-machine && npm install --ignore-scripts
+          cd ../parser && npm install --ignore-scripts
+          cd ../type-checker-protocol && npm install --ignore-scripts
+          cd ../nib-lexer && npm install --ignore-scripts
+          cd ../compiler-ir && npm install --ignore-scripts
+          cd ../compiler-source-map && npm install --ignore-scripts
+          cd ../nib-parser && npm install --ignore-scripts
+          cd ../nib-type-checker && npm install --ignore-scripts
+          cd ../nib-ir-compiler && npm install --ignore-scripts
+          cd ../ir-optimizer && npm install --ignore-scripts
+          cd ../intel-4004-ir-validator && npm install --ignore-scripts
+          cd ../ir-to-intel-4004-compiler && npm install --ignore-scripts
+          cd ../intel-4004-assembler && npm install --ignore-scripts
+          cd ../intel-4004-packager && npm install --ignore-scripts
+          cd ../simulator-protocol && npm install --ignore-scripts
+          cd ../intel4004-simulator && npm install --ignore-scripts
 
       - name: Install dependencies (app)
         run: |
           cd code/programs/typescript/nib-web
-          npm install
+          npm install --ignore-scripts
 
       - name: Build
         run: |
           cd code/programs/typescript/nib-web
           npm run build
+
+      # Fails if the Lattice compiler or an injected style reached the bundle.
+      - name: Check the built output
+        run: |
+          cd code/programs/typescript/nib-web
+          node ../../../packages/typescript/vite-plugin-lattice/check-dist-cli.mjs dist
 
       - name: Deploy to GitHub Pages (nib-web/ subdirectory)
         uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4.1.0
