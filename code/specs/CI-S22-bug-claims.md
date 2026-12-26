@@ -79,6 +79,7 @@ For these, the owner's ruling of 2026-12-26 applies: "You can use the Github Iss
 - Tell the owner in the session as well.
 - Copy nothing from a private issue into this repository: no issue, PR, comment, commit message, branch name or changelog shard that describes the bug. A public reference gives only the bare number, `adhithyan15/coding-adventures-security#<n>`.
 - A pushed branch is public at once. So a fix stays local, stored as `git format-patch` output in the private repository for durability, until the owner approves pushing it here.
+- For such a fix, BC26 steps 5–6 and BC28a's "review and push" mean pushing the patch to the private repository. The public push waits for the owner.
 - Never write a secret's value anywhere, the private issue included.
 - If you are unsure whether a bug is exploitable, or whether the affected code is live, treat it as both and file it privately.
 
