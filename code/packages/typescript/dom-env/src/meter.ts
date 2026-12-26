@@ -14,10 +14,12 @@
  * | characters split | parsing a `class` value |
  * | path length | before a dispatch |
  * | a node's listeners, then one per listener called | dispatch |
- * | tree nodes visited | finding a label's control or a radio group, resetting a form |
+ * | tree nodes visited | finding labels, a form named by id, a radio group or a select's options; resetting a form |
  *
  * `step` is called before the operation changes anything, so a meter that
- * throws stops it and leaves the tree as it was. It is a counter, and that is
+ * throws stops it and leaves the tree as it was. The exception is a walk that
+ * finishes a change already made (settling radios and selects, a reset): a
+ * meter that throws there stops it part way. It is a counter, and that is
  * enforced: while it runs, every change to a tree, a text, an attribute, a
  * listener, checkedness or focus of its environment, and every dispatch,
  * throws `DomRefusedError`. Reads it makes are not reported

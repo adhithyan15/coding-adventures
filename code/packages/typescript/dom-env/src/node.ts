@@ -80,7 +80,7 @@ export let work: (node: Node, amount: number) => void;
 /** Remove every child of a node. */
 let removeAllChildren: (node: Node) => void;
 /** A text node's stored data. */
-let textOf: (node: Node) => string;
+export let textOf: (node: Node) => string;
 /**
  * The node after `node` in document order, staying inside `root`: first
  * child, else next sibling, else an ancestor's next sibling.
@@ -93,6 +93,14 @@ export let rootOf: (node: Node) => Node;
 let tallyListeners: Tally;
 /** A child of `node` that `find` picks, kept until `node`'s children change. */
 export let remembered: (node: Node, find: (node: Node) => Node | null) => Node | null;
+/** A node's children now, read from the private links. */
+export let childrenOf: (node: Node) => IterableIterator<Node>;
+/** Mark a new element as a form control the tree has to watch. */
+export let markFormPart: (node: Node, part: "input" | "option" | "select") => void;
+/** Inputs in the subtree rooted at `node`. */
+export let markedInputs: (node: Node) => number;
+/** A number that changes whenever anything is linked or unlinked below. */
+export let versionOf: (node: Node) => number;
 
 export class Node extends EventTarget {
   readonly #type: NodeType;
@@ -115,6 +123,11 @@ export class Node extends EventTarget {
   #listening = 0;
   /** Those of them that have a signal. */
   #signalled = 0;
+  /** Inputs and options in the subtree rooted here. */
+  #inputs = 0;
+  #options = 0;
+  #isSelect = false;
+  #version = 0;
   /** What {@link remembered} last found among the children. */
   #remembered: Node | null | undefined;
   /** The child last read by index, and that index. */
@@ -153,6 +166,16 @@ export class Node extends EventTarget {
         if (signalled) at.#signalled += delta;
       }
     };
+    childrenOf = function* (node) {
+      for (let child = node.#first; child !== null; child = child.#next) yield child;
+    };
+    markFormPart = (node, part) => {
+      if (part === "input") node.#inputs = 1;
+      else if (part === "option") node.#options = 1;
+      else node.#isSelect = true;
+    };
+    markedInputs = (node) => node.#inputs;
+    versionOf = (node) => node.#version;
     remembered = (node, find) => {
       if (node.#remembered === undefined) node.#remembered = find(node);
       return node.#remembered;
@@ -167,6 +190,7 @@ export class Node extends EventTarget {
       for (let at: Node | null = node; at !== null; at = at.#parent) at.#bytes += delta;
     };
     removeAllChildren = (node) => {
+      if (node.#options > 0) node.#realm.ready(); // not once half way
       while (node.#first !== null) node.#detach(node.#first);
     };
   }
@@ -345,6 +369,7 @@ export class Node extends EventTarget {
   removeChild<T extends Node>(child: T): T {
     const node = Node.#check(child, "removeChild");
     if (node.#parent !== this) throw new DomError("NotFoundError", "removeChild");
+    if (node.#options > 0) this.#realm.ready(); // the select settles after
     this.#detach(node);
     return child;
   }
@@ -398,10 +423,29 @@ export class Node extends EventTarget {
       }
     }
 
+    this.#roomForOptions(child);
+    // A form control arriving may settle others: not once the task is spent.
+    if (child.#inputs + child.#options > 0) this.#realm.ready();
+
     // Inserting a node before itself means "leave it where it is".
     const next = before === child ? child.#next : before;
     if (child.#parent !== null) child.#parent.#detach(child);
     this.#attach(child, next);
+    if (child.#inputs + child.#options > 0) this.#realm.behaviour.inserted(this.#realm, child);
+  }
+
+  /** A select, directly or through an optgroup, takes only so many options. */
+  #roomForOptions(child: Node): void {
+    if (child.#options === 0) return;
+    const select = this.#isSelect ? this : this.#parent !== null && this.#parent.#isSelect ? this.#parent : null;
+    if (select === null) return;
+    for (let at: Node | null = child; at !== null; at = at.#parent) {
+      if (at === select) return; // already counted
+    }
+    const { maxOptionsPerSelect } = this.#budget;
+    if (select.#options + child.#options > maxOptionsPerSelect) {
+      throw new DomBudgetError("maxOptionsPerSelect", maxOptionsPerSelect);
+    }
   }
 
   /**
@@ -453,6 +497,7 @@ export class Node extends EventTarget {
     else before.#previous = child;
     this.#shiftCursorForInsert(previous, before);
     this.#changed(1, child.#size, child.#bytes, child.#listening, child.#signalled);
+    this.#countParts(child.#inputs, child.#options);
   }
 
   /** A child was linked in between `previous` and `before`. */
@@ -488,6 +533,8 @@ export class Node extends EventTarget {
     else child.#next.#previous = child.#previous;
     child.#parent = child.#previous = child.#next = null;
     this.#changed(-1, -child.#size, -child.#bytes, -child.#listening, -child.#signalled);
+    this.#countParts(-child.#inputs, -child.#options);
+    if (child.#options > 0) this.#realm.behaviour.removed(this.#realm, this);
   }
 
   /**
@@ -500,6 +547,15 @@ export class Node extends EventTarget {
       this.#realm.focused = null;
       this.#realm.focusChanges++;
       return;
+    }
+  }
+
+  /** Carry a subtree's form controls up, and note that something changed. */
+  #countParts(inputs: number, options: number): void {
+    for (let node: Node | null = this; node !== null; node = node.#parent) {
+      node.#inputs += inputs;
+      node.#options += options;
+      node.#version++;
     }
   }
 
@@ -624,6 +680,7 @@ Object.freeze(parentOf);
 Object.freeze(rootOf);
 Object.freeze(tallyListeners);
 Object.freeze(remembered);
+for (const helper of [childrenOf, markFormPart, markedInputs, versionOf, textOf]) Object.freeze(helper);
 for (const exported of [NodeList, Node, Text]) {
   Object.freeze(exported.prototype);
   Object.freeze(exported);

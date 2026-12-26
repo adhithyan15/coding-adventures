@@ -1,6 +1,6 @@
 /** Default actions (BR05 §5.4), focus, and `resetDocument` (§7.4). */
 import { describe, expect, it } from "@coding-adventures/test-bootstrap";
-import { DomNotImplementedError, resetDocument } from "../src/index.js";
+import { resetDocument } from "../src/index.js";
 import type { DomEnvironment, Event, HTMLElement, HTMLFormElement, HTMLInputElement } from "../src/index.js";
 import { env, nest, reporting } from "./support.js";
 
@@ -283,15 +283,14 @@ describe("submit and reset", () => {
     expect(other.checked).toBe(false);
   });
 
-  it("says so when the `form` attribute, a slice 4 member, would matter", () => {
+  it("reads the form named by the `form` attribute for buttons and radios", () => {
     const made = env();
-    const button = make(made, made.document.body!, "button", { form: "elsewhere" });
-    expect(() => click(made, button)).toThrow(DomNotImplementedError);
-    // A radio needs its form before the listeners run; nothing is left behind.
-    const radio = input(made, made.document.body!, "radio", { name: "n", form: "elsewhere" });
-    const event = new made.MouseEvent("click");
-    for (let i = 0; i < 100; i++) expect(() => radio.dispatchEvent(event)).toThrow(DomNotImplementedError);
-    expect([radio.checked, event.eventPhase, event.composedPath()]).toEqual([false, 0, []]);
+    const body = made.document.body!;
+    // No such form: a submit button has nothing to submit, a radio no owner.
+    click(made, make(made, body, "button", { form: "elsewhere" }));
+    const radio = input(made, body, "radio", { name: "n", form: "elsewhere" });
+    click(made, radio);
+    expect((radio as unknown as { checked: boolean }).checked).toBe(true);
   });
 });
 

@@ -23,15 +23,15 @@
  * Every test here reads private state, never a public getter, which an
  * instance could shadow (CWE-693).
  */
-import { attributeOf, checkedState, isHTML, localNameOf, setCheckedState } from "./element.js";
+import { checkedness, isInput, setCheckedness } from "./controls.js";
+import type { Checkedness, HTMLInputElement } from "./controls.js";
+import { attributeOf, isHTML, localNameOf } from "./element.js";
 import type { Element } from "./element.js";
-import { DomNotImplementedError } from "./errors.js";
 import { Event, MouseEvent, SubmitEvent } from "./events.js";
-import { following, parentOf, remembered, rootOf } from "./node.js";
+import { CONTROLS, firstLabelable, formOwner, isDisabled, isLabelable, radioGroup, restoreDefaults, typeOf } from "./forms.js";
+import { following, parentOf, rootOf } from "./node.js";
 import type { Node } from "./node.js";
-import { asciiLower } from "./names.js";
 import type { Realm } from "./realm.js";
-import { realmOf } from "./target.js";
 import type { EventTarget } from "./target.js";
 
 /** What a click on an element does. */
@@ -44,98 +44,23 @@ export interface Activation {
 const nothing = (): void => {};
 const INERT: Activation = Object.freeze({ before: nothing, cancelled: nothing, activate: nothing });
 
-const CONTROLS: ReadonlySet<string> = new Set(["button", "input", "select", "textarea"]);
-
-/** The `type` of an input or button, ASCII lower case. */
-export function typeOf(element: Element): string {
-  return asciiLower(attributeOf(element, "type") ?? "");
-}
-
-const firstLegend = Object.freeze((fieldset: Node, visit: () => void): Node | null => {
-  let child = fieldset.firstChild;
-  for (; child !== null && !isHTML(child, "legend"); child = child.nextSibling) visit();
-  return child;
-});
-
-/**
- * A control is disabled by its own attribute, or by a disabled `fieldset`
- * around it, unless it sits in that fieldset's first `legend`. Which child
- * that is, is remembered until the fieldset's children change. `mustFinish` is
- * passed to {@link Realm.work} by a change already under way.
- */
-export function isDisabled(element: Element, mustFinish = false): boolean {
-  if (!CONTROLS.has(localNameOf(element) ?? "")) return false;
-  if (attributeOf(element, "disabled") !== null) return true;
-  let visited = 0;
-  let disabled = false;
-  let child: Node = element;
-  for (let at = parentOf(element); at !== null && !disabled; child = at, at = parentOf(at)) {
-    visited++;
-    if (!isHTML(at, "fieldset") || attributeOf(at, "disabled") === null) continue;
-    disabled = remembered(at, (fieldset) => firstLegend(fieldset, () => visited++)) !== child;
-  }
-  realmOf(element).work(visited, mustFinish);
-  return disabled;
-}
-
-/**
- * The nearest `form` ancestor. The `form="id"` attribute belongs to slice 4;
- * meeting it here says so, so that a submit is never silently dropped.
- */
-function formOf(element: Element): Element | null {
-  if (attributeOf(element, "form") !== null) throw new DomNotImplementedError("the form attribute", 4);
-  let visited = 0;
-  let at = parentOf(element);
-  for (; at !== null && !isHTML(at, "form"); at = parentOf(at)) visited++;
-  realmOf(element).work(visited);
-  return at as Element | null;
-}
-
-/** The other radio buttons that share a tree, a form and a non-empty name. */
-function radioGroup(realm: Realm, radio: Element): Element[] {
-  const name = attributeOf(radio, "name");
-  const group: Element[] = [];
-  if (name === null || name === "") return group;
-  const form = formOf(radio);
-  const root = rootOf(radio);
-  let visited = 0;
-  for (let node: Node | null = root; node !== null; node = following(node, root)) {
-    visited++;
-    if (node === radio || !isHTML(node, "input")) continue;
-    const other = node as Element;
-    if (typeOf(other) === "radio" && attributeOf(other, "name") === name && formOf(other) === form) {
-      group.push(other);
-    }
-  }
-  realm.work(visited);
-  return group;
-}
-
-/** Set checkedness, keeping at most one radio of a group checked. */
-export function setChecked(realm: Realm, input: Element, checked: boolean): void {
-  realm.refuseWhileMetering();
-  const others = checked && typeOf(input) === "radio" ? radioGroup(realm, input) : [];
-  for (const other of others) setCheckedState(other, false);
-  setCheckedState(input, checked);
-}
-
 /** Dispatch one of dom-env's own events. */
 function fire(realm: Realm, target: EventTarget, event: Event, reserved = false): boolean {
   return realm.behaviour.dispatch(realm, target, event, reserved);
 }
 
-function toggle(realm: Realm, input: Element, radio: boolean): Activation {
-  let saved: [Element, boolean | null][] = [];
+function toggle(realm: Realm, input: HTMLInputElement, radio: boolean): Activation {
+  let saved: [HTMLInputElement, Checkedness][] = [];
   realm.take(2); // `input` and `change`
   return {
     before() {
       const group = radio ? radioGroup(realm, input) : [];
-      saved = [input, ...group].map((element) => [element, checkedState(element).dirty]);
-      for (const other of group) setCheckedState(other, false);
-      setCheckedState(input, radio || !checkedState(input).checked);
+      saved = [input, ...group].map((element) => [element, checkedness(element)]);
+      for (const other of group) setCheckedness(other, { checked: false, dirty: checkedness(other).dirty });
+      setCheckedness(input, { checked: radio || !checkedness(input).checked, dirty: true });
     },
     cancelled() {
-      for (const [element, dirty] of saved) setCheckedState(element, dirty);
+      for (const [element, state] of saved) setCheckedness(element, state);
     },
     activate() {
       if (rootOf(input).nodeType !== 9) return;
@@ -180,16 +105,10 @@ export function formActions(): {
     reset(realm: Realm, form: Element): void {
       realm.refuseWhileMetering();
       realm.task(() => once(busy, form, "reset", () => {
-        if (!fire(realm, form, new Event("reset", { bubbles: true, cancelable: true }))) return;
-        const inputs: Element[] = [];
-        let visited = 0;
-        for (let node = following(form, form); node !== null; node = following(node, form)) {
-          visited++;
-          if (isHTML(node, "input")) inputs.push(node);
-        }
+        realm.take(1);
+        if (!fire(realm, form, new Event("reset", { bubbles: true, cancelable: true }), true)) return;
         // The `reset` event is already out: finish what it announced.
-        realm.work(visited, true);
-        for (const input of inputs) setCheckedState(input, null);
+        restoreDefaults(realm, form);
       }));
     },
   });
@@ -198,22 +117,17 @@ export function formActions(): {
 /** The first control `label` names: by `for`, or the first one inside it. */
 function labelled(realm: Realm, label: Element): Element | null {
   const wanted = attributeOf(label, "for");
-  const root = wanted === null ? label : rootOf(label);
+  if (wanted === null) return firstLabelable(realm, label);
+  if (wanted === "") return null;
+  const root = rootOf(label);
   let visited = 0;
-  let found: Element | null = null;
-  for (let node = following(root, root); node !== null && found === null; node = following(node, root)) {
+  let node = following(root, root);
+  for (; node !== null; node = following(node, root)) {
     visited++;
-    const name = localNameOf(node);
-    if (name === null) continue;
-    const element = node as Element;
-    const matches = wanted === null || (wanted !== "" && attributeOf(element, "id") === wanted);
-    if (!matches) continue;
-    const control = CONTROLS.has(name) && !(name === "input" && typeOf(element) === "hidden");
-    if (control) found = element;
-    else if (wanted !== null) break; // the id names something else
+    if (node.nodeType === 1 && attributeOf(node as Element, "id") === wanted) break;
   }
   realm.work(visited);
-  return found;
+  return node !== null && isLabelable(node as Element) ? (node as Element) : null;
 }
 
 function inside(node: EventTarget, ancestor: Element): boolean {
@@ -244,8 +158,28 @@ function behaviourOf(realm: Realm, forms: ReturnType<typeof formActions>, elemen
   if (!CONTROLS.has(name)) return null;
   if (isDisabled(element) || name === "select" || name === "textarea") return INERT;
   const type = typeOf(element);
-  if (name === "input" && (type === "checkbox" || type === "radio")) return toggle(realm, element, type === "radio");
+  if (isInput(element) && (type === "checkbox" || type === "radio")) return toggle(realm, element, type === "radio");
   return { ...INERT, activate: () => press(realm, forms, element) };
+}
+
+/**
+ * HTML's `click()`: a synthetic click, which has the default actions of any
+ * other. A disabled control ignores it, and an element already being clicked
+ * is not clicked again.
+ */
+export function clicker(): (realm: Realm, element: Element) => void {
+  const busy = new WeakSet<Element>();
+  return Object.freeze((realm: Realm, element: Element): void => {
+    realm.refuseWhileMetering();
+    if (busy.has(element) || isDisabled(element)) return;
+    busy.add(element);
+    try {
+      const init = { bubbles: true, cancelable: true, composed: true, view: realm.window };
+      fire(realm, element, new MouseEvent("click", init));
+    } finally {
+      busy.delete(element);
+    }
+  });
 }
 
 /**
@@ -259,7 +193,7 @@ function press(realm: Realm, forms: ReturnType<typeof formActions>, button: Elem
   // A button submits unless it says otherwise; an input only if it says so.
   const submits =
     localNameOf(button) === "button" ? !resets && type !== "button" : type === "submit" || type === "image";
-  const form = resets || submits ? formOf(button) : null;
+  const form = resets || submits ? formOwner(realm, button) : null;
   if (form === null) return;
   if (resets) forms.reset(realm, form);
   else forms.submit(realm, form, button);
@@ -280,6 +214,6 @@ export function activationFinder(
   });
 }
 
-for (const exported of [typeOf, firstLegend, isDisabled, formOf, radioGroup, setChecked, fire, toggle, once, formActions, labelled, inside, clickControl, behaviourOf, press, activationFinder, nothing]) {
+for (const exported of [fire, toggle, once, formActions, labelled, inside, clickControl, behaviourOf, clicker, press, activationFinder, nothing]) {
   Object.freeze(exported);
 }

@@ -115,7 +115,8 @@ describe("CWE-1321 prototype pollution", () => {
 
   it("nodes cannot be forged or constructed by a caller (CWE-843)", () => {
     const made = env();
-    const { document, ...classes } = made;
+    // `FormData` is the one class a caller may construct.
+    const { document, FormData: _data, ...classes } = made;
     for (const Class of Object.values(classes)) {
       expect(() => Reflect.construct(Class, [])).toThrow(TypeError);
     }
@@ -746,8 +747,9 @@ describe("CWE-918: nothing is fetched or followed", () => {
       element.setAttribute(attribute, "http://169.254.169.254/latest/meta-data/");
       expect(element.getAttribute(attribute)).toBe("http://169.254.169.254/latest/meta-data/");
       for (const member of [attribute, "submit", "load"]) expect(member in element).toBe(false);
-      // `click` is reserved and refuses; `onload` holds only what code assigns.
-      expect(() => (element as unknown as Record<string, unknown>).click).toThrow("is not implemented");
+      // A click has no action that follows a URL; `onload` holds only what
+      // code assigns.
+      (element as unknown as { click(): void }).click();
       expect((element as unknown as Record<string, unknown>).onload).toBeNull();
     }
   });

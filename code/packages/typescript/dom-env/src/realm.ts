@@ -30,6 +30,8 @@ import type { DomEnvBudget } from "./budget.js";
 import type { Step } from "./meter.js";
 import type { Element } from "./element.js";
 import type { EventTarget } from "./target.js";
+import type { HTMLOptionsCollection } from "./forms.js";
+import type { Node, NodeList } from "./node.js";
 
 export interface Behaviour {
   /** `reserved` marks an event whose room in the task was taken beforehand. */
@@ -37,8 +39,19 @@ export interface Behaviour {
   focus(realm: Realm, element: Element): void;
   blur(realm: Realm, element: Element): void;
   tabIndex(element: Element): number;
+  click(realm: Realm, element: Element): void;
   setChecked(realm: Realm, input: Element, checked: boolean): void;
+  setSelected(realm: Realm, option: Element, selected: boolean): void;
+  selectValue(realm: Realm, select: Element): string;
+  setSelectValue(realm: Realm, select: Element, value: string): void;
+  options(realm: Realm, select: Element): HTMLOptionsCollection;
+  formOf(realm: Realm, element: Element): Element | null;
+  labels(realm: Realm, control: Element): NodeList;
   reset(realm: Realm, form: Element): void;
+  attributeChanging(realm: Realm, element: Element, name: string): void;
+  attributeChanged(realm: Realm, element: Element, name: string): void;
+  inserted(realm: Realm, node: Node): void;
+  removed(realm: Realm, parent: Node): void;
 }
 
 /**
@@ -111,6 +124,17 @@ export class Realm {
       throw error;
     }
     return result;
+  }
+
+  /**
+   * Refuse a change whose walk must finish once it starts, if the task's work
+   * is already spent.
+   */
+  ready(): void {
+    const { maxWorkPerTask } = this.budget;
+    if (this.#running > 0 && this.#worked > maxWorkPerTask) {
+      throw new DomBudgetError("maxWorkPerTask", maxWorkPerTask);
+    }
   }
 
   /**

@@ -5,8 +5,8 @@ A repo-owned DOM for testing React apps, specified in
 `jsdom` under React DOM and Testing Library. It executes nothing, fetches
 nothing and persists nothing.
 
-**Status: slices 2 and 3 of BR05 §9: the node tree, `Document` and events.**
-Forms (slice 4), selectors (5), style and markup (6), mutation observation (7)
+**Status: slices 2 to 4 of BR05 §9: the node tree, `Document`, events and
+forms.** Selectors (5), style and markup (6), mutation observation (7)
 and the `test-bootstrap --dom` runner option (8) are not built. React has not
 been run against it: that is slice 8.
 
@@ -88,12 +88,28 @@ default action navigates or fetches.
 | Events | `Event`, `UIEvent`, `MouseEvent`, `KeyboardEvent`, `FocusEvent`, `InputEvent`, `SubmitEvent`, `CustomEvent`; `composedPath`, `preventDefault`, both `stop…` |
 | Default actions | checkbox and radio (`checked`, `defaultChecked`), `label`, submit and reset buttons, `form.reset()` |
 | Focus | `focus`, `blur`, `activeElement`, `tabIndex`, `resetDocument` |
+| Form controls | `value`, `defaultValue`, `checked`, `defaultChecked`, `type`, `name`, `disabled`, `multiple`, `min`, `max`, `step`, `options`, `selected`, `defaultSelected`, `form`, `labels`, `click()`, `FormData` |
 
-A member that BR05 §4 gives to a later slice (`value`, `click`,
-`querySelector`, `style`, `innerHTML`, and so on) throws
+A member that BR05 §4 gives to a later slice (`querySelector`, `style`, `innerHTML`, and so on) throws
 `DomNotImplementedError`, naming that slice, for reading and for writing:
 assigning to an absent property would silently do nothing. Any other name is
 absent, and nodes stay extensible, so React's `__reactFiber$…` expandos work.
+
+## Forms
+
+`value` and `checked` are accessors on each control's own prototype, so
+React's value tracker can define its own on the instance and call through
+(BR05 §6.2). Nothing is ever submitted: `submit` fires and that is all, and
+`FormData` is a list in memory.
+
+```ts
+const { document, FormData } = createDomEnvironment({ window: {} });
+const form = document.body!.appendChild(document.createElement("form"));
+const input = form.appendChild(document.createElement("input"));
+input.setAttribute("name", "who");
+(input as import("@coding-adventures/dom-env").HTMLInputElement).value = "Ada";
+new FormData(form as import("@coding-adventures/dom-env").HTMLFormElement).get("who"); // "Ada"
+```
 
 ## Errors and limits
 
@@ -121,7 +137,8 @@ differences known by design.
 | Members of later slices throw | until those slices |
 | Event init dictionaries and listener options are read as own properties only | CWE-1321 |
 | `timeStamp` numbers the dispatch; it is not a time | no clock |
-| No constraint validation; the `form` attribute throws | slice 4 |
+| No constraint validation, text selection, `selectedIndex` or `form.elements` | not in BR05 §4 |
+| `labels` is not live; a radio group is not re-checked when a form's `id` changes | BR05 amendments, slice 4 |
 | `new EventTarget()` is refused | a target belongs to an environment |
 | `maxNodes`, `maxTreeBytes` and `maxListeners` are per tree, not per document lifetime | live nodes cannot be counted |
 

@@ -31,14 +31,16 @@ export type {
 export type { EventHandler } from "./handlers.js";
 export type { AbortState, EventListenerValue, EventTarget, ListenerOptions } from "./target.js";
 export type {
-  Element,
-  ElementNamespace,
-  HTMLElement,
+  HTMLButtonElement,
   HTMLFormElement,
-  HTMLIFrameElement,
   HTMLInputElement,
-  SVGElement,
-} from "./element.js";
+  HTMLOptionElement,
+  HTMLSelectElement,
+  HTMLTextAreaElement,
+} from "./controls.js";
+export type { Element, ElementNamespace, HTMLElement, HTMLIFrameElement, SVGElement } from "./element.js";
+export type { FormData } from "./formdata.js";
+export type { HTMLOptionsCollection } from "./forms.js";
 export type { Node, NodeList, Text } from "./node.js";
 export type { DomEnvBudget } from "./budget.js";
 export type { DomEnvironment, DomEnvironmentOptions } from "./environment.js";

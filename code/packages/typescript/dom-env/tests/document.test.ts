@@ -158,15 +158,7 @@ describe("members of later slices", () => {
   it("throw on read and on write, naming their slice", () => {
     const { document } = env();
     const make = (tag: string): object => document.createElement(tag);
-    const control = ["value", "type", "name", "disabled", "form", "labels"];
     const table: [object, number, string[]][] = [
-      [make("div"), 4, ["click"]],
-      [make("input"), 4, [...control, "defaultValue", "multiple", "min", "max", "step"]],
-      [make("textarea"), 4, [...control, "defaultValue"]],
-      [make("select"), 4, [...control, "multiple", "options"]],
-      [make("button"), 4, control],
-      [make("option"), 4, ["value", "disabled", "form", "selected", "defaultSelected"]],
-      [make("form"), 4, ["name"]],
       [make("div"), 5, ["matches", "closest", "querySelector", "querySelectorAll"]],
       [document, 5, ["querySelector", "querySelectorAll"]],
       [make("div"), 6, ["innerHTML", "outerHTML", "style", "hidden"]],
@@ -177,11 +169,11 @@ describe("members of later slices", () => {
     for (const [node, slice, members] of table) for (const member of members) refuses(node, member, slice);
   });
 
-  it("assigning input.value throws instead of storing a silent expando", () => {
-    const input = env().document.createElement("input") as unknown as { value: string };
+  it("assigning canvas.width throws instead of storing a silent expando", () => {
+    const canvas = env().document.createElement("canvas") as unknown as { width: number };
     expect(() => {
-      input.value = "x";
-    }).toThrow("value is not implemented in dom-env slice 4");
+      canvas.width = 1;
+    }).toThrow("width is not implemented in dom-env slice 7");
   });
 
   it("leaves React's expandos working on every kind of node", () => {

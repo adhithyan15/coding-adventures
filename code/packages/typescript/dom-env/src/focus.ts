@@ -18,10 +18,10 @@
  * budget refuses the whole change and never leaves half of it. (The injected
  * meter may still throw part way.)
  */
-import { isDisabled, typeOf } from "./activation.js";
 import { attributeOf, localNameOf } from "./element.js";
 import type { Element } from "./element.js";
 import { FocusEvent } from "./events.js";
+import { isDisabled, typeOf } from "./forms.js";
 import { rootOf } from "./node.js";
 import type { Realm } from "./realm.js";
 

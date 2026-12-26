@@ -8,7 +8,7 @@
     "declaration": false
   },
   "files": [
-    "src/index.ts", "src/errors.ts", "src/later.ts", "src/meter.ts", "src/budget.ts", "src/names.ts", "src/lists.ts", "src/realm.ts", "src/events.ts", "src/target.ts", "src/handlers.ts", "src/node.ts", "src/attributes.ts", "src/element.ts", "src/activation.ts", "src/dispatch.ts", "src/focus.ts", "src/document.ts", "src/environment.ts",
-    "tests/support.ts", "tests/tree.test.ts", "tests/document.test.ts", "tests/attributes.test.ts", "tests/security.test.ts", "tests/events.test.ts", "tests/default-actions.test.ts", "tests/events-security.test.ts", "tests/fixtures/listener-throws.ts", "tests/fixtures/listener-quiet.ts", "tests/no-capability.test.ts"
+    "src/index.ts", "src/errors.ts", "src/later.ts", "src/meter.ts", "src/budget.ts", "src/names.ts", "src/lists.ts", "src/realm.ts", "src/events.ts", "src/target.ts", "src/handlers.ts", "src/node.ts", "src/attributes.ts", "src/element.ts", "src/values.ts", "src/controls.ts", "src/forms.ts", "src/formdata.ts", "src/registry.ts", "src/activation.ts", "src/dispatch.ts", "src/focus.ts", "src/document.ts", "src/environment.ts",
+    "tests/support.ts", "tests/tree.test.ts", "tests/document.test.ts", "tests/attributes.test.ts", "tests/security.test.ts", "tests/events.test.ts", "tests/default-actions.test.ts", "tests/forms.test.ts", "tests/forms-security.test.ts", "tests/events-security.test.ts", "tests/fixtures/listener-throws.ts", "tests/fixtures/listener-quiet.ts", "tests/no-capability.test.ts"
   ]
 }

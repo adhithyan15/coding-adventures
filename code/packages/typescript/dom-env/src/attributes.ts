@@ -65,23 +65,27 @@ export class AttributeStore {
   readonly #foldsCase: boolean;
   readonly #charge: (delta: number) => void;
   readonly #changed: (name: string) => void;
+  readonly #changing: (name: string) => void;
   #array: Attr[] | null = null;
   #map: NamedNodeMap | null = null;
 
   /**
    * `charge` counts bytes against the tree, and throws if it is full.
-   * `changed` hears the name of each attribute set or removed.
+   * `changed` hears the name of each attribute set or removed, and `changing`
+   * hears it first, when it can still refuse.
    */
   constructor(
     budget: DomEnvBudget,
     foldsCase: boolean,
     charge: (delta: number) => void,
     changed: (name: string) => void,
+    changing: (name: string) => void,
   ) {
     this.#budget = budget;
     this.#foldsCase = foldsCase;
     this.#charge = charge;
     this.#changed = changed;
+    this.#changing = changing;
   }
 
   /** The stored size of a name or value that is already within its limit. */
@@ -116,6 +120,7 @@ export class AttributeStore {
     const checked = attributeName(text, this.#budget);
     const key = this.#foldsCase ? asciiLower(checked) : checked;
     withinBytes(data, this.#budget, "maxValueBytes");
+    this.#changing(key);
     const existing = this.#byName.get(key);
     if (existing !== undefined) {
       this.#charge(this.#size(data) - this.#size(Attr.read(CONSTRUCT, existing).value));
@@ -139,6 +144,7 @@ export class AttributeStore {
     // Charged first, like every change: the charge is also where a change
     // made from inside the meter is refused.
     const stored = Attr.read(CONSTRUCT, found);
+    this.#changing(stored.name);
     this.#charge(-this.#size(stored.name) - this.#size(stored.value));
     this.#byName.delete(stored.name);
     this.#array = null;

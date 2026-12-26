@@ -16,13 +16,14 @@
  * | `maxTextBytes` | 4 MiB | huge text nodes | 770 |
  * | `maxTextOutputBytes` | 16 MiB | one `textContent` result, however many nodes share a stored string | 400, 770 |
  * | `maxTreeBytes` | 64 MiB | all text, attribute names and attribute values stored in one tree | 400, 770 |
- *
- * The values are BR04's (`dom-port`), whose depth is the one Blink allows.
  * | `maxListenersPerTarget` | 1,024 | listeners and `on…` handlers on one target | 770 |
  * | `maxListeners` | 200,000 | those of one tree, counted as `maxNodes` is | 400, 770 |
  * | `maxDispatchDepth` | 64 | a listener that dispatches, again and again | 674, 835 |
  * | `maxDispatchesPerTask` | 10,000 | listeners that dispatch more than once each | 400 |
  * | `maxWorkPerTask` | 10,000,000 | a task that walks a large tree again and again | 400, 407 |
+ *
+ * The tree values are BR04's (`dom-port`), whose depth is the one Blink allows.
+ * A value set by script counts as attribute bytes do.
  *
  * Later slices add their own fields (selectors, markup, records).
  *
@@ -46,6 +47,7 @@ export const DEFAULT_DOM_ENV_BUDGET: DomEnvBudget = Object.freeze({
   maxDispatchDepth: 64,
   maxDispatchesPerTask: 10_000,
   maxWorkPerTask: 10_000_000,
+  maxOptionsPerSelect: 10_000,
 });
 
 /** Every limit of one environment. */
@@ -63,6 +65,7 @@ export interface DomEnvBudget {
   readonly maxDispatchDepth: number;
   readonly maxDispatchesPerTask: number;
   readonly maxWorkPerTask: number;
+  readonly maxOptionsPerSelect: number;
 }
 
 /**
