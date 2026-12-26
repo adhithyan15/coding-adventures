@@ -1,8 +1,8 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/effect-ledger",
-  "source_digest": "00e3a25d4006c3b86c9ecb2bf8f63ec44e939374e85b366590df27c422bc0fcd",
-  "manifest_digest": "b2c99070d3994bbeccee4c9d7b801d5a8031fd027720f956d3378e7812091442",
+  "source_digest": "b0d784010bd0eb0ddef5f44a676c48be316a296d6078f02c4b41915592822356",
+  "manifest_digest": "56ed6abb69a122fc69e69ea7427f50c9a320a508dd9e60a8aa5f7c6a33e61d1d",
   "declared_effects": [],
   "entry_points": [],
   "unconditional_roots": [],

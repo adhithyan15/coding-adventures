@@ -28,6 +28,11 @@ use effect_ledger::*;
 use record_log::{Geometry, LogLimits, MemoryMedium};
 
 struct NoClock;
+/// A stand-in: real code draws from the operating system's random source.
+struct Counter(u64);
+impl NonceSource for Counter {
+    fn nonce(&mut self) -> Option<u64> { self.0 += 1; Some(self.0) }
+}
 impl TimeSource for NoClock {
     fn mono(&mut self) -> Ticks { Ticks(0) }
     fn wall(&mut self) -> Option<WallSecs> { None }
@@ -40,7 +45,7 @@ let config = LedgerConfig {
     max_keys: 16, retention_secs: 200, max_message_age_secs: 100, history: 8,
 };
 let mut medium = MemoryMedium::new(geometry);
-let (mut ledger, _) = Ledger::open(&mut medium, limits, config, Box::new(NoClock)).unwrap();
+let (mut ledger, _) = Ledger::open(&mut medium, limits, config, Box::new(NoClock), &mut Counter(0)).unwrap();
 let message = Key::new(b"m1").unwrap();
 // 1. Ask. 2. Record Began. 3. Act. 4. Record how it ended.
 assert_eq!(ledger.delivered(&message), Ok(Delivered::Begin { attempt: 1 }));
@@ -77,6 +82,10 @@ assert_eq!(ledger.delivered(&message), Ok(Delivered::Ended(EntryState::Done)));
   `clear_mark_reset_hold`. Never from a retry loop.
 - If a clock that stayed far ahead has left every new message `TooOld`, a person
   (never code) may call `reset_forgotten_mark`, which holds everything first.
+- A clock that is **behind** by more than `retention_secs - max_message_age_secs`
+  answers `TooOld` to fresh messages: they look published in the future.
+- Give `open` a `NonceSource` backed by the operating system's random source,
+  never a counter or a seeded generator: it names the run in every token.
 - Get a token from `begin` **before** touching the outside world.
 - A log error means **unknown**: drop the ledger, reopen and read what is true.
 - An ended message is remembered for `retention_secs`, which must exceed
@@ -122,7 +131,10 @@ assert_eq!(ledger.delivered(&message), Ok(Delivered::Ended(EntryState::Done)));
 | process crash, then power cut; rot after recovery | as above | never performed twice | `never_twice.rs` |
 | clock behind, ahead, jumping or missing | publication times against the forgotten mark; `TooOld` | messages published after the mark go on | `clocks.rs`, `retention.rs`, `review_fuzz.rs` |
 | clock far ahead long enough to raise the mark | new messages `TooOld` | a person resets the mark, under a hold | `clocks.rs` |
-| salvage, twice over, then a kept token | `Stale` | the new token works | `tokens.rs` |
+| salvage, twice over, then a kept token | `StaleToken` | the new token works | `tokens.rs` |
+| one rotted bit hides a segment, its sequence numbers are issued again | the token's nonce does not match: `StaleToken` | the new token works | `rot_run.rs` |
+| no usable nonce | `NoNonce`, no run; a hold already taken stays | open again with a working source | `tokens.rs` |
+| clock behind by more than `retention_secs - max_message_age_secs` | fresh messages answer `TooOld` | correct the clock | `retention.rs` |
 
 With `effect-machine` (PRN32): `NotStarted` is `Ended::NotStarted`, `Cancelled`
 is `Failed { retry: false }`, `Abandoned` and `InDoubt` are `Unknown`.

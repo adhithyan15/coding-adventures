@@ -87,6 +87,10 @@ cannot later raise the mark past everybody else). A message without
 behind or absent therefore lets through a message that is old but **was never
 held or forgotten** here; nothing this ledger did is repeated.
 
+It cuts both ways: a clock **behind** by more than
+`retention_secs - max_message_age_secs` takes a fresh message for one from the
+future and answers `TooOld` until it is corrected.
+
 * **Checked at construction:** `open` and `open_on` answer `BadConfig`, and
   write nothing, unless `retention_secs > max_message_age_secs`, so that a
   redelivery inside the queue's window is answered with how the message ended.
@@ -132,13 +136,20 @@ taken. A person, having checked the output, clears each cause; nothing clears
 one automatically, a salvage is never downgraded to torn, and holds survive
 reopen and compaction. If the hold cannot be appended, `open` fails.
 
-**Run numbers.** A run is numbered by the log sequence number of its `Open`
-record. `record-log` never issues the number of an acknowledged append again,
-also after a salvage that drops the record (DQ00, "Numbers"), and no token is
-given out before `Open` is acknowledged, so a token from before can never match
-an attempt of a later run. The limit is DQ00's: rot that leaves every record
-and header of that run unreadable also hides its number. A store given to
-`open_on` must keep the same promise.
+**Naming the run.** A token carries two names of the run that gave it out, and
+`renew`, `checkpoint` and `ended` require both, else `StaleToken`:
+
+* a **nonce** drawn at every open from the injected `NonceSource` (a random
+  source; declared in `required_capabilities.json`, not granted), written in
+  `Open`, in every `Began` and in the snapshot's `Meta`. 0, the last run's
+  value and any value a live attempt carries are refused; with nothing usable
+  `open` answers `NoNonce` and starts no run (a hold already due is taken
+  first, durably).
+* the log **sequence number** of the run's `Open` record.
+
+The sequence number alone is not enough. One rotted bit in the newest segment's
+header hides the whole segment from a salvage, which then issues its numbers
+again (DQ00, "Numbers"), so an old token could match a later attempt.
 
 A salvage may keep only the front of a damaged snapshot (DQ00). Snapshots
 therefore write the two key tables before entries and history: no entry or
@@ -149,8 +160,8 @@ until the log is replaced, which is the safe side.
 ## API
 
 ```rust
-open(medium, LogLimits, LedgerConfig, Box<dyn TimeSource>) -> (Ledger, Reopened { in_doubt, recovery })
-open_on(RecordSource, LedgerConfig, Box<dyn TimeSource>)
+open(medium, LogLimits, LedgerConfig, Box<dyn TimeSource>, &mut dyn NonceSource) -> (Ledger, Reopened { in_doubt, recovery })
+open_on(RecordSource, LedgerConfig, Box<dyn TimeSource>, &mut dyn NonceSource)
 delivered(&Key) -> Delivered            // Begin { attempt } | InDoubt | Awaiting | Ended(state) | Held
 begin(Begin) -> Begun                   // Token | Blocked { by } | NotBeginnable(state) | Conflict
                                         // | TooOld | Held
@@ -173,15 +184,15 @@ compact(); get(&Key); entries(); awaiting(); in_doubt(&Scope)
 * `begin` is durable, commit record included, **before** the effect. It is refused if an `InDoubt` entry
   with `Block` holds the scope, if the message is not beginnable, or if the
   fingerprint differs.
-* A `Token` names message, attempt and the ledger's run (`epoch`, the run number). `renew`, `checkpoint` and `ended` accept only the token of the
-  `Began` attempt of this run; anything else is `Stale` and changes nothing.
+* A `Token` names message, attempt and the ledger's run (`nonce` and `epoch`, "Naming the run"). `renew`, `checkpoint` and `ended` accept only the token of the
+  `Began` attempt of this run; anything else is `StaleToken` and changes nothing.
 * `resolve` with an `EventKey` applies that event once; a repeat answers
   `AlreadyApplied`, the key for another message or digest `Conflict`.
 * `Began` records `policy_rev`; `Retry` records its `Source` (person or policy).
 
 Errors (`LedgerError<E>`): `Log` (outcome unknown: the ledger is poisoned,
 reopen), `Full`, `TooLarge`, `BadConfig`, `NotFound`,
-`NotAllowed { state }`, `Stale`, `KeyTableFull`, `UnknownRecord`, `BadRecord`.
+`NotAllowed { state }`, `StaleToken`, `NoNonce`, `KeyTableFull`, `UnknownRecord`, `BadRecord`.
 All but `Log` change nothing.
 
 ## Clocks
@@ -224,7 +235,7 @@ A consumer built on PRN32's effect machine reports: a result as `Confirmed`,
 `Sent` or `Failed`; `NotStarted` as `NotStarted`; `Cancelled` (never
 performed, not to be asked again) as `Failed { retry: false }`; `Abandoned`
 (never performed, but a person decides) and `InDoubt` as `Unknown`. A second
-report for an attempt is `Stale` and changes nothing.
+report for an attempt is `StaleToken` and changes nothing.
 
 ## Verification
 
