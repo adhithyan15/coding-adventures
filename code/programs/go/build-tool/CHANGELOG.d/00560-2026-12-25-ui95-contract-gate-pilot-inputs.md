@@ -6,3 +6,6 @@ repository-wide check.
 
 A test also pins the `ci.yml` step "Reconcile component contracts" (UI95 7.2),
 which runs on full builds of `main`.
+
+Selection is by prefix, so new themes and pilot directories are seen. A change
+to `ci.yml` also selects `go/programs/build-tool`, so the pin test runs.

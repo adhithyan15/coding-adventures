@@ -7601,9 +7601,10 @@ jobs:
       # can judge, and the exhaustive typo walk that the gate's own BUILD only
       # samples. Full builds of main, one Linux shard; no job of its own. About
       # 5 minutes from an empty target (release build 50 s, walk 4 minutes).
+      # !cancelled(): a red package elsewhere on this shard must not skip it.
       - name: Reconcile component contracts
-        if: needs.detect.outputs.full_build == 'true' && github.ref == 'refs/heads/main' && matrix.os == 'ubuntu-latest' && matrix.shard_index == 0
-        timeout-minutes: 10
+        if: ${{ !cancelled() && needs.detect.outputs.full_build == 'true' && github.ref == 'refs/heads/main' && matrix.os == 'ubuntu-latest' && matrix.shard_index == 0 }}
+        timeout-minutes: 20
         shell: bash
         run: |
           cargo run --locked --manifest-path code/packages/rust/Cargo.toml -p mosaic-warrant-gate -- --reconcile .

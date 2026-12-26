@@ -1136,7 +1136,17 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		name: "rust/mosaic-warrant-gate", language: "rust",
 		inputs:  "the Mosaic pilot contracts and the piloted toolkit components",
 		matches: isMosaicPilotContractInput,
-		paths:   mosaicPilotContractInputPaths(),
+		paths:   []string{mosaicPilotManifestPath},
+		globs:   mosaicPilotContractInputGlobs,
+	},
+	// The same gate's exhaustive walk and reconcile pass run only as a ci.yml
+	// step, and a test in this package pins that step: an edit to ci.yml must
+	// run it.
+	{
+		name: "go/programs/build-tool", language: "go",
+		inputs:  "ci.yml, whose component-contract step a test here pins",
+		matches: exactRepositoryPath(ciWorkflowPath),
+		paths:   []string{ciWorkflowPath},
 	},
 	// NETSIM-001: the Python deterministic-link tests read these exact shared
 	// schema and conformance vectors. Keep selection and fallback cache inputs
@@ -3470,26 +3480,39 @@ func historicalUnixBuildOcamlSwiftRow(language string) repositoryInputConsumer {
 	}
 }
 
-// mosaicPilotContractInputPaths lists what mosaic-warrant-gate's tests read:
-// the toolkit manifest, and each pilot's contract, sources and stories.
-func mosaicPilotContractInputPaths() []string {
-	const toolkit = "code/packages/mosaic/mosaic-pkg-toolkit/"
-	paths := []string{toolkit + "mosaic-package.toml"}
-	for _, pilot := range [][2]string{
-		{"Button", "mosaic-pilot-button"},
-		{"SegmentedControl", "mosaic-pilot-segmented-control"},
-		{"Accordion", "mosaic-pilot-accordion"},
-	} {
-		paths = append(paths, "code/specs/contracts/"+pilot[1]+"/"+pilot[1]+".warrant")
-		for _, suffix := range []string{".mil", ".mll", ".light.msl", ".dark.msl", ".stories.json"} {
-			paths = append(paths, toolkit+"src/"+pilot[0]+suffix)
+const (
+	ciWorkflowPath          = ".github/workflows/ci.yml"
+	mosaicPilotManifestPath = "code/packages/mosaic/mosaic-pkg-toolkit/mosaic-package.toml"
+	mosaicPilotSourcePrefix = "code/packages/mosaic/mosaic-pkg-toolkit/src/"
+	mosaicPilotSpecPrefix   = "code/specs/contracts/mosaic-pilot-"
+)
+
+// mosaicPilotExports are the components whose pilot contracts
+// mosaic-warrant-gate checks.
+var mosaicPilotExports = []string{"Button", "SegmentedControl", "Accordion"}
+
+// mosaicPilotContractInputGlobs is isMosaicPilotContractInput, without the
+// manifest, as globs.
+var mosaicPilotContractInputGlobs = func() []string {
+	globs := []string{mosaicPilotSpecPrefix + "*/**"}
+	for _, export := range mosaicPilotExports {
+		globs = append(globs, mosaicPilotSourcePrefix+export+".*")
+	}
+	return globs
+}()
+
+// isMosaicPilotContractInput selects by prefix, so a new theme, a hostile
+// stories file or a new pilot directory is seen without editing this list.
+func isMosaicPilotContractInput(changed string) bool {
+	if changed == mosaicPilotManifestPath || strings.HasPrefix(changed, mosaicPilotSpecPrefix) {
+		return true
+	}
+	for _, export := range mosaicPilotExports {
+		if strings.HasPrefix(changed, mosaicPilotSourcePrefix+export+".") {
+			return true
 		}
 	}
-	return paths
-}
-
-func isMosaicPilotContractInput(changed string) bool {
-	return slices.Contains(mosaicPilotContractInputPaths(), changed)
+	return false
 }
 
 func exactRepositoryPath(expected string) func(string) bool {
