@@ -9,6 +9,7 @@
 //! | `wrong-result` | it built and ran, and `r` or a static differs |
 //! | `compile-error` | the frontend refused a valid program, or a backend failed to emit, assemble, link or load it |
 //! | `crash` | it built and then died: a signal, an exception, a timeout, or a panic in a compiler |
+//! | `budget-exhausted` | the harness stopped the run when it used up its step budget (WASM); no defect rule matches this class, so it is always `NEW` |
 //! | `interpreted` | (JIT only) the value is right but **no function was compiled**: the interpreter ran it |
 //! | `partial-jit` | (JIT only) the value is right but only some functions were compiled |
 //! | `pass-8bit` | an exit-code column where `r` could only be checked modulo 256 (the in-source check could not be built); never plain `pass` |
@@ -54,6 +55,9 @@ pub enum Class {
     WrongResult,
     CompileError,
     Crash,
+    /// Stopped by the harness's step budget: a program that loops, not one
+    /// that died.  No rule in `defects.rs` lists it.
+    BudgetExhausted,
     Interpreted,
     PartialJit,
     /// Reserved: no row produces it (every row is observed in full), but the
@@ -80,6 +84,7 @@ impl fmt::Display for Class {
             Class::WrongResult => f.write_str("wrong-result"),
             Class::CompileError => f.write_str("compile-error"),
             Class::Crash => f.write_str("crash"),
+            Class::BudgetExhausted => f.write_str("budget-exhausted"),
             Class::Interpreted => f.write_str("interpreted"),
             Class::PartialJit => f.write_str("partial-jit"),
             Class::Pass8Bit => f.write_str("pass-8bit"),
@@ -236,7 +241,7 @@ pub fn reason(stage: &str, message: &str) -> String {
     out
 }
 
-fn outcome_to_cell(o: &RunOutcome) -> Option<Cell> {
+pub fn outcome_to_cell(o: &RunOutcome) -> Option<Cell> {
     match o {
         RunOutcome::CompileError { stage, message } => Some(failing_with(
             Class::CompileError,
@@ -245,6 +250,11 @@ fn outcome_to_cell(o: &RunOutcome) -> Option<Cell> {
         )),
         RunOutcome::Crash { stage, message } => Some(failing_with(
             Class::Crash,
+            format!("stage {stage}: {}", reason(stage, message)),
+            message.clone(),
+        )),
+        RunOutcome::BudgetExhausted { stage, message } => Some(failing_with(
+            Class::BudgetExhausted,
             format!("stage {stage}: {}", reason(stage, message)),
             message.clone(),
         )),
@@ -299,7 +309,10 @@ pub fn eval_run(e: &Entry, p: &Prepared, backend: Backend) -> Cell {
         if let Some(mut c) = outcome_to_cell(&run.outcome) {
             // The original built and ran but the observer variant did not: the
             // extra function or the comparisons tripped a defect.  Say so.
-            if problems.is_empty() {
+            // An exhausted budget is reported as itself even when the original
+            // was already wrong: folded into `wrong-result`, a rule about
+            // wrong results would absorb it.
+            if problems.is_empty() || c.class == Class::BudgetExhausted {
                 c.detail = format!("{} (static observer variant only)", c.detail);
                 return c;
             }
