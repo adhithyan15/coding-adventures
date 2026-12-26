@@ -1,0 +1,16 @@
+[package]
+name = "coding_adventures_aes_cmac"
+version = "0.1.0"
+edition = "2021"
+description = "AES-CMAC (RFC 4493, NIST SP 800-38B) and AES-CMAC-PRF-128 (RFC 4615) on the fixed-work AES-128 block"
+license = "MIT"
+
+[dependencies]
+coding_adventures_aes = { path = "../aes", default-features = false }
+coding_adventures_ct_compare = { path = "../ct-compare" }
+coding_adventures_zeroize = { path = "../zeroize" }
+
+[dev-dependencies]
+# With default features, for the table-based block the fuzz reference uses.
+coding_adventures_aes = { path = "../aes" }
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }

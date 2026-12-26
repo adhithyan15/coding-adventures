@@ -6,11 +6,12 @@ fn test_parse_ct_compare_source() {
     let result = parse_rust_file(source);
     let file = result.expect("Failed to parse ct-compare/src/lib.rs");
 
-    assert_eq!(file.inner_attrs.len(), 2);
+    assert_eq!(file.inner_attrs.len(), 3);
     assert_eq!(file.inner_attrs[0].name, "deny");
     assert_eq!(file.inner_attrs[0].args, vec!["unsafe_code"]);
     assert_eq!(file.inner_attrs[1].name, "deny");
     assert_eq!(file.inner_attrs[1].args, vec!["unsafe_op_in_unsafe_fn"]);
+    assert_eq!(file.inner_attrs[2].name, "no_std");
 
     // Find volatile_barrier module
     let mut found_volatile_barrier = false;

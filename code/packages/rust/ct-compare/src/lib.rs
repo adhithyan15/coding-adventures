@@ -78,9 +78,14 @@
 
 #![deny(unsafe_code)]
 #![deny(unsafe_op_in_unsafe_fn)]
+#![no_std]
 
 pub mod capabilities;
+// `Vec` comes from `alloc`, so the crate builds without `std`.
+mod heap;
 
+use heap::vec;
+use heap::Vec;
 use core::hint::black_box;
 
 /// Audited compiler-observability boundary for equality scans.
