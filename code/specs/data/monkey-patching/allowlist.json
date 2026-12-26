@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "category_caps": {
-    "tracked-follow-up": 709,
+    "tracked-follow-up": 708,
     "negative-control": 8,
     "pattern-data": 56,
     "host-boundary": 2
@@ -3692,13 +3692,6 @@
     {
       "key": "code/programs/python/heap-construction-benchmark/tests/test_driver.py::PY2",
       "count": 4,
-      "category": "tracked-follow-up",
-      "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/programs/python/ircd/tests/test_ircd.py::PY2",
-      "count": 6,
       "category": "tracked-follow-up",
       "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
       "reference": "unfiled"

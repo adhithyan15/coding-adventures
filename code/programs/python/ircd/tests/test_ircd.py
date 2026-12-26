@@ -25,11 +25,13 @@ than hanging indefinitely if the server does not respond.
 
 from __future__ import annotations
 
+import signal
 import socket
 import threading
 import time
+from collections.abc import Callable
 from typing import TYPE_CHECKING
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 from _harness import raises
 
@@ -559,45 +561,106 @@ class TestDriverHandlerUnit:
 
 
 # ---------------------------------------------------------------------------
-# Unit: main() with patched loop
+# Unit: main() with injected fakes
 # ---------------------------------------------------------------------------
+
+
+class _FakeListener:
+    def __init__(self) -> None:
+        self.closed = 0
+
+    def close(self) -> None:
+        self.closed += 1
+
+
+class _FakeLoop:
+    """An event loop that returns from ``run`` at once and records its calls."""
+
+    def __init__(self) -> None:
+        self.runs: list[tuple[object, object]] = []
+        self.stops = 0
+
+    def run(self, listener: object, handler: object) -> None:
+        self.runs.append((listener, handler))
+
+    def stop(self) -> None:
+        self.stops += 1
+
+
+class _Host:
+    """The fake host that ``main()`` wires itself to."""
+
+    def __init__(self) -> None:
+        self.listener = _FakeListener()
+        self.loop = _FakeLoop()
+        self.listened: list[tuple[str, int]] = []
+        self.handlers: dict[int, Callable[[int, object], None]] = {}
+
+    def listen(self, host: str, port: int) -> _FakeListener:
+        self.listened.append((host, port))
+        return self.listener
+
+    def install_signal(
+        self, signum: int, handler: Callable[[int, object], None]
+    ) -> None:
+        self.handlers[signum] = handler
+
+    def run_main(self, argv: list[str]) -> None:
+        from ircd import main
+
+        main(
+            argv,
+            listener_factory=self.listen,
+            loop_factory=lambda: self.loop,
+            install_signal=self.install_signal,
+        )
 
 
 class TestMainEntryPoint:
     """Verify that main() wires everything up and calls loop.run()."""
 
     def test_main_calls_loop_run(self) -> None:
-        """main() should call loop.run() exactly once before returning."""
-        # We patch SelectorsEventLoop so the server never actually binds a socket
-        # or blocks waiting for connections.  The mock loop's run() returns
-        # immediately.
-        with (
-            patch("ircd.SelectorsEventLoop") as MockLoop,
-            patch("ircd.create_listener") as mock_listener,
-            patch("ircd.IRCServer"),
-        ):
-            mock_loop_inst = MockLoop.return_value
-            mock_loop_inst.run = MagicMock()
-            mock_loop_inst.stop = MagicMock()
-            mock_listener.return_value = MagicMock()
+        """main() runs the loop once on the listener, then closes it."""
+        host = _Host()
 
-            from ircd import main
+        host.run_main(["--port", "0", "--host", "127.0.0.1"])
 
-            main(["--port", "0", "--host", "127.0.0.1"])
-
-            mock_loop_inst.run.assert_called_once()
+        assert [listener for listener, _ in host.loop.runs] == [host.listener]
+        assert host.listener.closed == 1
 
     def test_main_uses_config_port(self) -> None:
-        """main() passes the configured port to create_listener."""
-        with (
-            patch("ircd.SelectorsEventLoop") as MockLoop,
-            patch("ircd.create_listener") as mock_listener,
-            patch("ircd.IRCServer"),
-        ):
-            MockLoop.return_value.run = MagicMock()
+        """main() passes the configured port to the listener factory."""
+        host = _Host()
 
-            from ircd import main
+        host.run_main(["--port", "7777", "--host", "127.0.0.1"])
 
-            main(["--port", "7777", "--host", "127.0.0.1"])
+        assert host.listened == [("127.0.0.1", 7777)]
 
-            mock_listener.assert_called_once_with("127.0.0.1", 7777)
+    def test_shutdown_signals_stop_the_loop(self) -> None:
+        """SIGINT and SIGTERM are both wired to ``loop.stop()``."""
+        host = _Host()
+        host.run_main(["--port", "0", "--host", "127.0.0.1"])
+
+        assert set(host.handlers) == {signal.SIGINT, signal.SIGTERM}
+        for signum, handler in host.handlers.items():
+            handler(signum, None)
+        assert host.loop.stops == 2
+
+    def test_listen_failure_propagates_before_the_loop_exists(self) -> None:
+        """A port already in use is an error; nothing else is started."""
+        from ircd import main
+
+        host = _Host()
+
+        def _port_in_use(_host: str, _port: int) -> _FakeListener:
+            raise OSError("address already in use")
+
+        with raises(OSError, match="already in use"):
+            main(
+                ["--port", "6667"],
+                listener_factory=_port_in_use,
+                loop_factory=lambda: host.loop,
+                install_signal=host.install_signal,
+            )
+        assert host.loop.runs == []
+        assert host.handlers == {}

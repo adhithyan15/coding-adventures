@@ -48,7 +48,9 @@ import logging
 import os
 import sys
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import Any
 
 # Use a module-level logger so operators can configure log level and output
 # destination independently of stdout.  In production, redirect to a file or
@@ -366,7 +368,15 @@ def parse_args(argv: list[str]) -> Config:
 # ---------------------------------------------------------------------------
 
 
-def main(argv: list[str] | None = None) -> None:
+def main(
+    argv: list[str] | None = None,
+    *,
+    listener_factory: Callable[[str, int], Any] = create_listener,
+    loop_factory: Callable[[], EventLoop] = SelectorsEventLoop,
+    server_factory: Callable[..., IRCServer] = IRCServer,
+    install_signal: Callable[[int, Callable[[int, object], None]], object]
+    | None = None,
+) -> None:
     """Parse arguments, wire up all components, and run the IRC server.
 
     This function:
@@ -390,8 +400,18 @@ def main(argv: list[str] | None = None) -> None:
 
         # As a console script (after ``pip install``):
         ircd --port 6667
+
+    Everything that touches the host is a keyword parameter whose default is
+    the real thing: ``listener_factory`` opens the socket, ``loop_factory``
+    builds the event loop, ``server_factory`` builds the IRC state machine
+    and ``install_signal`` (``signal.signal`` when ``None``) registers the
+    shutdown handler.  A test passes fakes and no socket or process-wide
+    signal handler is ever touched.
     """
     import signal
+
+    if install_signal is None:
+        install_signal = signal.signal
 
     # Configure basic logging if no handlers are attached yet.  This ensures
     # security-relevant warnings (e.g. binding to 0.0.0.0) are visible in a
@@ -408,12 +428,12 @@ def main(argv: list[str] | None = None) -> None:
 
     # Create the listening socket.  ``create_listener`` sets ``SO_REUSEADDR``
     # so the port is available immediately after the previous server exits.
-    listener = create_listener(config.host, config.port)
+    listener = listener_factory(config.host, config.port)
 
-    loop: SelectorsEventLoop = SelectorsEventLoop()
+    loop = loop_factory()
 
     # The IRC state machine — knows nothing about sockets or threads.
-    server = IRCServer(
+    server = server_factory(
         server_name=config.server_name,
         motd=config.motd,
         oper_password=config.oper_password,
@@ -427,8 +447,8 @@ def main(argv: list[str] | None = None) -> None:
     def _shutdown(signum: int, frame: object) -> None:  # noqa: ARG001
         loop.stop()
 
-    signal.signal(signal.SIGINT, _shutdown)
-    signal.signal(signal.SIGTERM, _shutdown)
+    install_signal(signal.SIGINT, _shutdown)
+    install_signal(signal.SIGTERM, _shutdown)
 
     # SECURITY: warn when binding to all interfaces — this exposes the server
     # on every network the host is connected to, including the public internet
