@@ -296,7 +296,7 @@ defmodule CodingAdventures.ChiefOfStaffChannelStore.ChannelStore do
 
   "Both failures" is a `ProfileError` carrying `sequence`, `cause` and
   `release`, also raised when the abandon or the clear itself fails. Each is
-  tried once.
+  tried once. To recover, pass that `sequence` to `abandon_pending_at!/2`.
 
   A failed reservation is not settled: without the header there is nothing this
   call can safely claim as its own.
@@ -332,9 +332,34 @@ defmodule CodingAdventures.ChiefOfStaffChannelStore.ChannelStore do
   @doc """
   Clears whatever append is pending, permanently consuming its sequence.
   Returns the abandoned header, or `nil` if nothing was pending.
+
+  "Whatever is pending" may be a reservation another writer has taken since you
+  last looked. To recover from a particular failed append, use
+  `abandon_pending_at!/2` instead.
   """
   def abandon_pending!(%__MODULE__{} = store) do
     abandon_attempt!(store, fn _header -> true end, Profile.max_store_cas_attempts())
+  end
+
+  @doc """
+  Abandons the pending append only if it is at `sequence` (D18S P2.6d).
+
+  Use this to recover from "reservation not released", passing the error's
+  `sequence`. You abandon the reservation you know about and no other: if a
+  different append is pending by the time this runs, it is left alone.
+
+  | pending header     | effect                            | returns |
+  |--------------------|-----------------------------------|---------|
+  | at `sequence`      | cleared; the sequence stays spent | `true`  |
+  | at another sequence| nothing                           | `false` |
+  | none               | nothing                           | `false` |
+
+  Like a ticket stub: you may cancel only the booking whose number you hold,
+  not whichever booking happens to be on the desk.
+  """
+  def abandon_pending_at!(%__MODULE__{} = store, sequence) do
+    owned? = &(&1.sequence == sequence)
+    abandon_attempt!(store, owned?, Profile.max_store_cas_attempts()) != nil
   end
 
   def read_messages!(%__MODULE__{} = store, start, page_size) do

@@ -7,7 +7,7 @@
   "types": "dist/index.d.ts",
   "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } },
   "bin": { "array-microbenchmark": "dist/array-driver.js" },
-  "files": ["dist", "README.md", "CHANGELOG.md", "testdata"],
+  "files": ["dist", "README.md", "CHANGELOG.d", "testdata"],
   "scripts": { "build": "tsc", "test": "vitest run --coverage" },
   "license": "MIT",
   "engines": { "node": ">=22.15.0" },
