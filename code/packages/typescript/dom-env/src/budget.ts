@@ -31,9 +31,9 @@
  * | `maxMarkupBytes` | 1 MiB | a huge `innerHTML` string | 400, 770 |
  * | `maxStyleDeclarations` | 1,024 | a `style` of very many properties | 400 |
  * | `maxMarkupFormReferences` | 1,000 | markup whose `form="id"` radios are compared pair by pair | 407 |
- * | `maxMutationObservers` | 1,000 | observed nodes, which every change below them looks at | 407, 770 |
- * | `maxMutationRecords` | 100,000 | records, and the nodes they list, that nobody reads | 400, 770 |
- * | `maxMutationOldValueBytes` | 16 MiB | old values kept by those records | 400, 770 |
+ * | `maxMutationObservers` | 1,000 | observed nodes on one tree, which changes below them look at | 407, 770 |
+ * | `maxMutationRecords` | 100,000 | unread records, the nodes they list and all below a removed one | 400, 770 |
+ * | `maxMutationRecordBytes` | 16 MiB | old values and removed text kept by those records | 400, 770 |
  * | `maxMutationDeliveryChain` | 1,000 | callbacks that change what they observe, for ever | 835 |
  * | `maxAnimationFrames` | 1,000 | frames requested and never run | 400, 770 |
  *
@@ -74,7 +74,7 @@ export const DEFAULT_DOM_ENV_BUDGET: DomEnvBudget = Object.freeze({
   maxMarkupFormReferences: 1000,
   maxMutationObservers: 1000,
   maxMutationRecords: 100_000,
-  maxMutationOldValueBytes: 16 * 1024 * 1024,
+  maxMutationRecordBytes: 16 * 1024 * 1024,
   maxMutationDeliveryChain: 1000,
   maxAnimationFrames: 1000,
 });
@@ -106,7 +106,7 @@ export interface DomEnvBudget {
   readonly maxMarkupFormReferences: number;
   readonly maxMutationObservers: number;
   readonly maxMutationRecords: number;
-  readonly maxMutationOldValueBytes: number;
+  readonly maxMutationRecordBytes: number;
   readonly maxMutationDeliveryChain: number;
   readonly maxAnimationFrames: number;
 }

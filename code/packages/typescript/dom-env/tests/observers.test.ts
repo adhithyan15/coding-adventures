@@ -425,11 +425,11 @@ describe("MutationObserver: CWE-400, CWE-770 and CWE-835, its budgets", () => {
   });
 
   it("bounds the old values it keeps", () => {
-    const { window, body } = watched({ maxMutationOldValueBytes: 8 });
+    const { window, body } = watched({ maxMutationRecordBytes: 8 });
     const seen = observe(window, body, { attributes: true, attributeOldValue: true });
     body.setAttribute("title", "123456789");
     body.setAttribute("title", "x"); // keeps nine bytes: one past, by one change
-    over("maxMutationOldValueBytes", () => body.setAttribute("title", "no"));
+    over("maxMutationRecordBytes", () => body.setAttribute("title", "no"));
     seen.observer.takeRecords();
     body.setAttribute("title", "yes");
   });

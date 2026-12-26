@@ -87,8 +87,12 @@ export class Element extends Node {
       (delta) => charge(this, delta),
       (name, old) => {
         if (name === "class") this.#classList?.forget();
-        realm.behaviour.attributeChanged(realm, this, name, old);
-        realm.mutations.attributes(this, name, old);
+        // The change is committed, so it gets its record first; what a meter
+        // throws from here on is heard once both are done (CWE-755).
+        realm.finishing(() => {
+          realm.mutations.attributes(this, name, old);
+          realm.behaviour.attributeChanged(realm, this, name, old);
+        });
       },
       (name, data) => {
         realm.mutations.room(this);

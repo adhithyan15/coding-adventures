@@ -112,6 +112,19 @@ export class AnimationFrames {
     return id;
   }
 
+  /** Withdraw every pending frame. One that will not go is reported. */
+  reset(): void {
+    const pending = [...this.#pending.values()];
+    this.#pending.clear();
+    for (const withdraw of pending) {
+      try {
+        this.#realm.guard(withdraw);
+      } catch (error) {
+        this.#realm.defer(error);
+      }
+    }
+  }
+
   cancel(handle: unknown): void {
     requireArgument(arguments.length, "cancelAnimationFrame");
     this.#realm.refuseWhileMetering();

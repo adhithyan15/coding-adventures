@@ -32,6 +32,7 @@ import type { Step } from "./meter.js";
 import type { Element } from "./element.js";
 import { RadioIndex } from "./radios.js";
 import { MutationHub } from "./observers.js";
+import { AnimationFrames } from "./window.js";
 import type { Scheduler } from "./scheduler.js";
 import type { EventTarget } from "./target.js";
 import type { HTMLOptionsCollection } from "./forms.js";
@@ -104,6 +105,12 @@ export class Realm {
   readonly radios = new RadioIndex<Element, Node>();
   /** What this environment observes, and the records waiting to be read. */
   readonly mutations: MutationHub = new MutationHub(this);
+  /** The animation frames asked for and not yet run. */
+  readonly frames: AnimationFrames = new AnimationFrames(this);
+  /** Errors met half way through a change, to report once it is whole. */
+  readonly #deferred: unknown[] = [];
+  /** True while {@link unbounded} runs. */
+  #unbounded = false;
   /** Where "later" comes from; `null` if none was injected. */
   readonly scheduler: Scheduler | null;
   /** Entries into {@link finishing} not yet finished. */
@@ -164,7 +171,7 @@ export class Realm {
    */
   ready(): void {
     const { maxWorkPerTask } = this.budget;
-    if (this.#running > 0 && this.#worked > maxWorkPerTask) {
+    if (!this.#unbounded && this.#running > 0 && this.#worked > maxWorkPerTask) {
       throw new DomBudgetError("maxWorkPerTask", maxWorkPerTask);
     }
   }
@@ -198,11 +205,51 @@ export class Realm {
       // The change's own error stands; a held one goes with it.
       const held = this.#finished();
       if (held !== null) attachCause(error, held.error);
+      try {
+        this.#flush();
+      } catch (reporter) {
+        attachCause(error, reporter);
+      }
       throw error;
     }
     const held = this.#finished();
+    try {
+      this.#flush();
+    } catch (reporter) {
+      if (held === null) throw reporter;
+      attachCause(held.error, reporter);
+    }
     if (held !== null) throw held.error;
     return result;
+  }
+
+  /** Report `error` once the change under way is whole. */
+  defer(error: unknown): void {
+    this.#deferred.push(error);
+  }
+
+  /**
+   * Report what was deferred, now that no change is half made. The reporter
+   * may change nothing: a change from it could fail, and be reported, for ever.
+   */
+  #flush(): void {
+    if (this.#finishing > 0 || this.#deferred.length === 0) return;
+    const errors = this.#deferred.splice(0);
+    this.task(() => this.guard(() => errors.forEach((error) => this.deliver(error))));
+  }
+
+  /**
+   * Run clean-up that must not stop half way: `maxWorkPerTask` counts it but
+   * does not refuse it.
+   */
+  unbounded<T>(run: () => T): T {
+    const before = this.#unbounded;
+    this.#unbounded = true;
+    try {
+      return run();
+    } finally {
+      this.#unbounded = before;
+    }
   }
 
   /** Leave {@link finishing}; hand over what was held if that was the last. */
@@ -229,7 +276,7 @@ export class Realm {
     if (this.#running === 0) return;
     this.#worked += amount;
     const { maxWorkPerTask } = this.budget;
-    if (!mustFinish && this.#worked > maxWorkPerTask) throw new DomBudgetError("maxWorkPerTask", maxWorkPerTask);
+    if (!mustFinish && !this.#unbounded && this.#worked > maxWorkPerTask) throw new DomBudgetError("maxWorkPerTask", maxWorkPerTask);
   }
 
   /** Give a listener's error to `report`, with no `this`. */

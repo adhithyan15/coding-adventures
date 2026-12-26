@@ -132,20 +132,30 @@ export class Document extends Node {
 installHandlers(Document.prototype);
 
 /**
- * For use between tests in one file (BR05 §7.4): empties `head` and `body` and
- * clears focus, silently. Listeners on the document and the window stay,
- * because React registers some once and never again; so do those on `head` and
- * `body`, which are the same elements afterwards.
+ * For use between tests in one file (BR05 §7.4): empties `head` and `body`,
+ * clears focus, forgets every observation with its queued records, and
+ * withdraws pending frames, all silently. It is not stopped by a budget half
+ * way. Listeners on the document and the window stay, because React registers
+ * some once and never again; so do those on `head` and `body`, which are the
+ * same elements afterwards.
  */
 export function resetDocument(document: Document): void {
   if (!(document instanceof Document)) throw new TypeError("resetDocument: not a dom-env document");
   const realm = realmOf(document);
   realm.refuseWhileMetering();
-  realm.focused = null;
-  realm.focusChanges++;
-  for (const section of [document.head, document.body]) {
-    if (section !== null) section.textContent = "";
-  }
+  realm.unbounded(() => {
+    // Looked up before anything changes.
+    const sections = [document.head, document.body];
+    realm.finishing(() => {
+      realm.focused = null;
+      realm.focusChanges++;
+      realm.mutations.reset(document);
+      realm.frames.reset();
+      for (const section of sections) {
+        if (section !== null) section.textContent = "";
+      }
+    });
+  });
 }
 
 Object.freeze(resetDocument.prototype);

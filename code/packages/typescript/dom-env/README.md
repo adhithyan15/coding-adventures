@@ -125,6 +125,11 @@ The rest is inert: no media query matches, a canvas has no context, geometry
 is zero and `navigator` has no clipboard. A component that needs any of these
 takes it as a parameter.
 
+Observer queues are bounded, counting what removed subtrees keep alive. A
+chain of callbacks that keep changing what they watch is cut at
+`maxMutationDeliveryChain`, dropping the records of those that fed it.
+`resetDocument` forgets observations, records and pending frames.
+
 ## Forms
 
 `value` and `checked` are accessors on each control's own prototype, so

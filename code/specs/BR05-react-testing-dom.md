@@ -1048,14 +1048,27 @@ stands, and the next change asks again.
   watched until the next delivery, as a browser would watch it.
 - Each delivery is one task. A callback that throws is reported and the others
   still run.
-- New limits: `maxMutationObservers` 1,000 observed (observer, node) pairs;
-  `maxMutationRecords` 100,000 records and listed nodes waiting;
-  `maxMutationOldValueBytes` 16 MiB; `maxMutationDeliveryChain` 1,000
-  deliveries each caused by the one before, after which the records are dropped
-  and a `DomBudgetError` reported (CWE-835). The two queue limits refuse a
-  change to a watched node **before** it is made, and one change may pass them
-  by what it records itself. A removed node that a record lists stays in memory
-  until the record is read.
+- New limits. `maxMutationObservers`, 1,000 observed (observer, node) pairs
+  **on one tree**, as `maxListeners` is counted, so a dropped tree takes its
+  pairs with it. `maxMutationRecords`, 100,000: each waiting record, each node
+  it lists, and every node below a removed one. `maxMutationRecordBytes`,
+  16 MiB: old values, and the text and attributes of removed subtrees. The two
+  queue limits refuse a change to a watched node **before** it is made, and one
+  change may pass them by what it records itself. A subtree is measured when it
+  is removed; what is added to it afterwards is not counted.
+- `maxMutationDeliveryChain`, 1,000 deliveries each caused by the one before
+  (CWE-835). Past it, the records of observers whose callbacks fed the chain
+  are dropped and a `DomBudgetError` is reported; the others are still told. At
+  twice the limit, which takes a new observer at every turn, all are dropped.
+- **A committed change always has its record**, and no caller's code runs in
+  the middle of one: a scheduler failure is reported after the change is whole,
+  with the reporter unable to change anything.
+- `reportError` defaults to a rejected promise nobody handles. That deferral is
+  deliberate: it is the language's way to throw later, and `node:test` fails on
+  it. It takes no host capability and is not the observer queue.
+- **`resetDocument`** (§7.4) also forgets every observation and queued record,
+  on detached trees too, and withdraws pending frames. `maxWorkPerTask` does
+  not stop it half way.
 
 **Window extras.**
 

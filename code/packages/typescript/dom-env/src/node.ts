@@ -117,6 +117,10 @@ export let versionOf: (node: Node) => number;
 /** The observers of this node, `null` if none; `undefined` if not a node. */
 export let watchersOf: (node: Node) => readonly Watcher[] | null | undefined;
 export let setWatchers: (node: Node, watchers: readonly Watcher[] | null) => void;
+/** Observed (observer, node) pairs on the whole tree `node` is in. */
+export let watchedIn: (node: Node) => number;
+/** What a subtree would keep alive: its nodes, and the bytes they store. */
+export let weightOf: (node: Node) => { nodes: number; bytes: number };
 
 export class Node extends EventTarget {
   readonly #type: NodeType;
@@ -158,12 +162,18 @@ export class Node extends EventTarget {
   #height = 0;
   #list: NodeList | null = null;
   #watchers: readonly Watcher[] | null = null;
+  /** Those of the whole subtree rooted here, counted. */
+  #watching = 0;
 
   static {
     watchersOf = (node) => (#watchers in node ? node.#watchers : undefined);
     setWatchers = (node, watchers) => {
+      const delta = (watchers?.length ?? 0) - (node.#watchers?.length ?? 0);
       node.#watchers = watchers;
+      for (let at: Node | null = node; at !== null; at = at.#parent) at.#watching += delta;
     };
+    watchedIn = (node) => Node.#rootOf(node).#watching;
+    weightOf = (node) => ({ nodes: node.#size, bytes: node.#bytes });
     following = (node, root) => {
       if (node.#first !== null) return node.#first;
       for (let at: Node | null = node; at !== null && at !== root; at = at.#parent) {
@@ -507,6 +517,10 @@ export class Node extends EventTarget {
       if (root.#size + child.#size > maxNodes) throw new DomBudgetError("maxNodes", maxNodes);
       const { maxTreeBytes } = this.#budget;
       if (root.#bytes + child.#bytes > maxTreeBytes) throw new DomBudgetError("maxTreeBytes", maxTreeBytes);
+      const { maxMutationObservers } = this.#budget;
+      if (root.#watching + child.#watching > maxMutationObservers) {
+        throw new DomBudgetError("maxMutationObservers", maxMutationObservers);
+      }
       const { maxListeners } = this.#budget;
       if (root.#listening + child.#listening > maxListeners) {
         Node.#sweepTree(root);
@@ -610,7 +624,7 @@ export class Node extends EventTarget {
     if (before === null) this.#last = child;
     else before.#previous = child;
     this.#shiftCursorForInsert(previous, before);
-    this.#changed(1, child.#size, child.#bytes, child.#listening, child.#signalled);
+    this.#changed(1, child);
     this.#countParts(child.#inputs, child.#options, child.#forms);
   }
 
@@ -658,7 +672,7 @@ export class Node extends EventTarget {
     if (child.#next === null) this.#last = child.#previous;
     else child.#next.#previous = child.#previous;
     child.#parent = child.#previous = child.#next = null;
-    this.#changed(-1, -child.#size, -child.#bytes, -child.#listening, -child.#signalled);
+    this.#changed(-1, child);
     this.#countParts(-child.#inputs, -child.#options, -child.#forms);
     if (child.#inputs > 0) this.#realm.behaviour.detached(this.#realm, child);
     if (settle && child.#options > 0) this.#realm.behaviour.removed(this.#realm, this);
@@ -687,17 +701,19 @@ export class Node extends EventTarget {
     }
   }
 
-  #changed(children: number, nodes: number, bytes: number, listeners: number, signalled: number): void {
-    this.#count += children;
+  /** `child`'s subtree has joined (`sign` 1) or left (-1) this node. */
+  #changed(sign: 1 | -1, child: Node): void {
+    this.#count += sign;
     this.#remembered = undefined;
     this.#walked = 0;
     this.#snapshot = null;
     for (let node: Node | null = this; node !== null; node = node.#parent) {
       node.#height = 0;
-      node.#size += nodes;
-      node.#bytes += bytes;
-      node.#listening += listeners;
-      node.#signalled += signalled;
+      node.#size += sign * child.#size;
+      node.#bytes += sign * child.#bytes;
+      node.#listening += sign * child.#listening;
+      node.#signalled += sign * child.#signalled;
+      node.#watching += sign * child.#watching;
     }
   }
 

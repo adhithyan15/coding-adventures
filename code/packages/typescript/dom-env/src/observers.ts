@@ -14,9 +14,9 @@
  *
  * | limit | what it stops | CWE |
  * |---|---|---|
- * | `maxMutationObservers` | observed (observer, node) pairs, which each change looks at | 407, 770 |
- * | `maxMutationRecords` | records and the nodes they list, waiting to be read | 400, 770 |
- * | `maxMutationOldValueBytes` | old values kept by those records | 400, 770 |
+ * | `maxMutationObservers` | observed (observer, node) pairs on one tree, which changes look at | 407, 770 |
+ * | `maxMutationRecords` | waiting records, the nodes they list, and all below a removed one | 400, 770 |
+ * | `maxMutationRecordBytes` | old values and removed subtrees' bytes those records keep | 400, 770 |
  * | `maxMutationDeliveryChain` | callbacks that change what they observe, for ever | 835 |
  *
  * The queue limits are checked **before** a change, so a refused change leaves
@@ -28,7 +28,7 @@
 import { DomBudgetError, DomError, DomRefusedError } from "./errors.js";
 import { makeLive } from "./lists.js";
 import { utf8LengthUpTo, withinBytes } from "./names.js";
-import { NodeList, parentOf, setWatchers, watchersOf } from "./node.js";
+import { following, NodeList, parentOf, setWatchers, watchedIn, watchersOf, weightOf } from "./node.js";
 import type { Node } from "./node.js";
 import type { Realm } from "./realm.js";
 import { realmOf } from "./target.js";
@@ -71,6 +71,8 @@ interface Options {
 export interface Watcher {
   readonly observer: MutationObserver;
   readonly options: Options;
+  /** The hub's when this was made; an older one has been reset away. */
+  readonly epoch: number;
 }
 
 /** A queued record, with what it costs against the limits. */
@@ -78,6 +80,7 @@ interface Entry {
   readonly record: MutationRecord;
   readonly units: number;
   readonly bytes: number;
+  readonly epoch: number;
 }
 
 /** What one change did; the same for every observer but for `oldValue`. */
@@ -101,8 +104,14 @@ let notify: (observer: MutationObserver, records: MutationRecord[]) => void;
 
 export class MutationHub {
   readonly #realm: Realm;
-  /** Observed (observer, node) pairs. */
-  #watched = 0;
+  /** Has anything been observed since the last reset? */
+  #observing = false;
+  /** Bumped by a reset. */
+  #epoch = 0;
+  /** Records queued so far, ever. */
+  #recorded = 0;
+  /** Observers whose callbacks caused records during the chain under way. */
+  readonly #looping = new Set<MutationObserver>();
   /** What the queued records cost. */
   #units = 0;
   #bytes = 0;
@@ -119,32 +128,34 @@ export class MutationHub {
 
   /** Refuse a change to an observed node while the queues are full. */
   room(node: Node): void {
-    if (this.#watched === 0) return;
-    const { maxMutationRecords, maxMutationOldValueBytes } = this.#realm.budget;
-    const full: "maxMutationRecords" | "maxMutationOldValueBytes" | null =
+    if (!this.#observing) return;
+    const { maxMutationRecords, maxMutationRecordBytes } = this.#realm.budget;
+    const full: "maxMutationRecords" | "maxMutationRecordBytes" | null =
       this.#units >= maxMutationRecords
         ? "maxMutationRecords"
-        : this.#bytes > maxMutationOldValueBytes
-          ? "maxMutationOldValueBytes"
+        : this.#bytes > maxMutationRecordBytes
+          ? "maxMutationRecordBytes"
           : null;
     if (full === null) return;
     for (let at: Node | null = node; at !== null; at = parentOf(at)) {
-      if (watchersOf(at) !== null) throw new DomBudgetError(full, this.#realm.budget[full]);
+      if (watchersOf(at)?.some((watcher) => watcher.epoch === this.#epoch)) {
+        throw new DomBudgetError(full, this.#realm.budget[full]);
+      }
     }
   }
 
   childList(target: Node, added: readonly Node[], removed: readonly Node[], previous: Node | null, next: Node | null): void {
-    if (this.#watched === 0 || added.length + removed.length === 0) return;
+    if (!this.#observing || added.length + removed.length === 0) return;
     this.#record({ type: "childList", target, added, removed, previous, next, name: null, old: null });
   }
 
   attributes(target: Node, name: string, old: string | null): void {
-    if (this.#watched === 0) return;
+    if (!this.#observing) return;
     this.#record({ type: "attributes", target, added: [], removed: [], previous: null, next: null, name, old });
   }
 
   characterData(target: Node, old: string): void {
-    if (this.#watched === 0) return;
+    if (!this.#observing) return;
     this.#record({ type: "characterData", target, added: [], removed: [], previous: null, next: null, name: null, old });
   }
 
@@ -157,8 +168,9 @@ export class MutationHub {
       const interested = new Map<MutationObserver, boolean>();
       let visited = 0;
       for (let at: Node | null = target; at !== null; at = parentOf(at)) {
-        for (const { observer, options } of watchersOf(at) ?? []) {
+        for (const { observer, options, epoch } of watchersOf(at) ?? []) {
           visited++;
+          if (epoch !== this.#epoch) continue;
           if ((at !== target && !options.subtree) || !options[type]) continue;
           if (name !== null && options.attributeFilter !== null && !options.attributeFilter.has(name)) continue;
           const wantsOld =
@@ -172,6 +184,17 @@ export class MutationHub {
       if (interested.size === 0) return;
       const added = staticList(change.added);
       const removed = staticList(change.removed);
+      // What a record costs, worked out once. A removed subtree is kept alive
+      // by its record, so all of it counts.
+      const { maxMutationRecordBytes } = this.#realm.budget;
+      let units = 1 + change.added.length;
+      let kept = 0;
+      for (const node of change.removed) {
+        const weight = weightOf(node);
+        units += weight.nodes;
+        kept += weight.bytes;
+      }
+      const old = change.old === null ? 0 : utf8LengthUpTo(change.old, maxMutationRecordBytes);
       for (const [observer, wantsOld] of interested) {
         const oldValue = wantsOld ? change.old : null;
         const record: MutationRecord = Object.freeze({
@@ -185,12 +208,12 @@ export class MutationHub {
           attributeNamespace: null,
           oldValue,
         });
-        const units = 1 + change.added.length + change.removed.length;
-        const bytes = oldValue === null ? 0 : utf8LengthUpTo(oldValue, this.#realm.budget.maxMutationOldValueBytes);
+        const bytes = oldValue === null ? kept : kept + old;
         this.#units += units;
         this.#bytes += bytes;
-        queueOf(observer).push({ record, units, bytes });
+        queueOf(observer).push({ record, units, bytes, epoch: this.#epoch });
         this.#pending.add(observer);
+        this.#recorded++;
       }
       this.#schedule();
     });
@@ -216,8 +239,9 @@ export class MutationHub {
       // If it ran the job early and kept quiet, the next change asks again.
       this.#owed = early ? null : job;
     } catch (error) {
-      // The change stands; the next one asks again.
-      this.#realm.deliver(error);
+      // The change stands, and is finished before anyone is told: the reporter
+      // is the caller's code too. The next change asks again.
+      this.#realm.defer(error);
     } finally {
       asking = false;
     }
@@ -232,51 +256,92 @@ export class MutationHub {
     this.#pending.clear();
     this.#realm.task(() => {
       const { maxMutationDeliveryChain } = this.#realm.budget;
-      if (this.#chain >= maxMutationDeliveryChain) {
-        this.#chain = 0;
-        for (const observer of observers) this.release(observer);
-        this.#realm.deliver(new DomBudgetError("maxMutationDeliveryChain", maxMutationDeliveryChain));
-        return;
-      }
+      // A chain too long stops the observers that have been feeding it, and
+      // only them. Past twice that, as when each turn brings a new observer,
+      // it stops everyone.
+      const long = this.#chain >= maxMutationDeliveryChain;
+      const endless = this.#chain >= 2 * maxMutationDeliveryChain;
+      let dropped = false;
       for (const observer of observers) {
         const records = this.release(observer);
-        if (records.length === 0) continue; // taken, or disconnected
+        if (records.length === 0) continue; // taken, disconnected or reset
+        if (endless || (long && this.#looping.has(observer))) {
+          dropped = true;
+          continue;
+        }
+        const before = this.#recorded;
         try {
           notify(observer, records);
         } catch (error) {
           this.#realm.deliver(error);
         }
+        if (this.#recorded !== before) this.#looping.add(observer);
+      }
+      if (dropped) {
+        this.#realm.deliver(new DomBudgetError("maxMutationDeliveryChain", maxMutationDeliveryChain));
       }
       // Changes made by those callbacks ask for another turn.
-      this.#chain = this.#owed === null ? 0 : this.#chain + 1;
+      if (this.#owed === null) {
+        this.#chain = 0;
+        this.#looping.clear();
+      } else this.#chain++;
     });
   }
 
   /** Empty an observer's queue and give back what it cost. */
   release(observer: MutationObserver): MutationRecord[] {
-    return queueOf(observer)
-      .splice(0)
-      .map(({ record, units, bytes }) => {
-        this.#units -= units;
-        this.#bytes -= bytes;
-        return record;
-      });
+    const records: MutationRecord[] = [];
+    for (const { record, units, bytes, epoch } of queueOf(observer).splice(0)) {
+      if (epoch !== this.#epoch) continue; // reset has written it off
+      this.#units -= units;
+      this.#bytes -= bytes;
+      records.push(record);
+    }
+    return records;
   }
 
-  /** Count one more observed pair, or refuse. */
-  admit(): void {
+  /**
+   * Make `watcher` for a new or renewed observation of `target`. The count of
+   * observed pairs is of one tree, as `maxListeners` is, so a tree that is
+   * dropped takes its observations with it.
+   */
+  admit(target: Node, observer: MutationObserver, options: Options): void {
+    const others = (watchersOf(target) ?? []).filter((watcher) => watcher.observer !== observer);
     const { maxMutationObservers } = this.#realm.budget;
-    if (this.#watched >= maxMutationObservers) {
+    const renewed = others.length < (watchersOf(target)?.length ?? 0);
+    if (!renewed && watchedIn(target) >= maxMutationObservers) {
       throw new DomBudgetError("maxMutationObservers", maxMutationObservers);
     }
-    this.#watched++;
+    this.#observing = true;
+    setWatchers(target, [...others, Object.freeze({ observer, options, epoch: this.#epoch })]);
   }
 
-  /** Forget a disconnected observer's `pairs`. */
-  dismiss(observer: MutationObserver, pairs: number): void {
+  get epoch(): number {
+    return this.#epoch;
+  }
+
+  /** Forget a disconnected observer. */
+  dismiss(observer: MutationObserver): void {
     this.release(observer);
     this.#pending.delete(observer);
-    this.#watched -= pairs;
+    this.#looping.delete(observer);
+  }
+
+  /**
+   * Forget every observation, record and owed delivery. Observers of `root`'s
+   * tree are taken off it; any left on a detached tree are written off.
+   */
+  reset(root: Node): void {
+    for (let node: Node | null = root; node !== null; node = following(node, root)) {
+      if (watchersOf(node) !== null) setWatchers(node, null);
+    }
+    for (const observer of this.#pending) queueOf(observer).length = 0;
+    this.#pending.clear();
+    this.#looping.clear();
+    this.#epoch++;
+    this.#observing = false;
+    this.#owed = null;
+    this.#units = this.#bytes = this.#chain = 0;
   }
 }
 
@@ -334,6 +399,8 @@ export class MutationObserver {
   #hub: MutationHub | null = null;
   readonly #targets = new Set<Node>();
   readonly #queue: Entry[] = [];
+  /** The hub's epoch when the targets were observed. */
+  #epoch = 0;
 
   static {
     queueOf = (observer) => observer.#queue;
@@ -357,22 +424,28 @@ export class MutationObserver {
     if (this.#hub !== null && this.#hub !== realm.mutations) throw new DomError("WrongDocumentError", "observe");
     if (realm.scheduler === null) throw new DomRefusedError("an observer without an injected scheduler");
     const read = readOptions(options, realm);
-    const others = (watchersOf(target) ?? []).filter((watcher) => watcher.observer !== this);
-    if (!this.#targets.has(target)) realm.mutations.admit();
+    // Since a reset, what was observed before it is gone.
+    if (this.#hub !== null && this.#epoch !== this.#hub.epoch) this.#forget();
+    realm.mutations.admit(target, this, read);
     this.#hub = realm.mutations;
+    this.#epoch = realm.mutations.epoch;
     this.#targets.add(target);
-    setWatchers(target, [...others, Object.freeze({ observer: this, options: read })]);
   }
 
   disconnect(): void {
     const hub = this.#hub;
     if (hub === null) return;
+    for (const target of this.#targets) realmOf(target).refuseWhileMetering();
+    this.#forget();
+    hub.dismiss(this);
+  }
+
+  /** Come off every node observed. */
+  #forget(): void {
     for (const target of this.#targets) {
-      realmOf(target).refuseWhileMetering();
-      const others = watchersOf(target)!.filter((watcher) => watcher.observer !== this);
+      const others = (watchersOf(target) ?? []).filter((watcher) => watcher.observer !== this);
       setWatchers(target, others.length === 0 ? null : others);
     }
-    hub.dismiss(this, this.#targets.size);
     this.#targets.clear();
   }
 

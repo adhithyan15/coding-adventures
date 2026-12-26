@@ -52,7 +52,7 @@ import { stepOf } from "./meter.js";
 import type { DomEnvMeter } from "./meter.js";
 import { schedulerOf } from "./scheduler.js";
 import type { DomEnvScheduler } from "./scheduler.js";
-import { AnimationFrames, LOCATION, matchMedia, NAVIGATOR } from "./window.js";
+import { LOCATION, matchMedia, NAVIGATOR } from "./window.js";
 import type { MediaQueryList } from "./window.js";
 import { Comment, CONSTRUCT, Node, Text } from "./node.js";
 import { MutationObserver } from "./observers.js";
@@ -151,7 +151,6 @@ export function createDomEnvironment(options: DomEnvironmentOptions): DomEnviron
   });
   const realm = new Realm(createDomEnvBudget(budget), stepOf(meter), window, report, behaviour, scheduler);
   windowTarget = new EventTarget(CONSTRUCT, realm, window);
-  const frames = new AnimationFrames(realm);
   return Object.freeze({
     document: new Document(CONSTRUCT, realm),
     EventTarget,
@@ -165,8 +164,8 @@ export function createDomEnvironment(options: DomEnvironmentOptions): DomEnviron
     location: LOCATION,
     devicePixelRatio: 1,
     matchMedia: Object.freeze((query: string): MediaQueryList => matchMedia(realm, query)),
-    requestAnimationFrame: Object.freeze((callback: (time: number) => void): number => frames.request(callback)),
-    cancelAnimationFrame: Object.freeze((...handle: [number]): void => frames.cancel(...handle)),
+    requestAnimationFrame: Object.freeze((callback: (time: number) => void): number => realm.frames.request(callback)),
+    cancelAnimationFrame: Object.freeze((...handle: [number]): void => realm.frames.cancel(...handle)),
     getComputedStyle: Object.freeze((element: Element, pseudo?: string | null): CSSStyleDeclaration => {
       // This environment's elements only: it is this budget that pays.
       if (typeof element !== "object" || element === null || !isElement(element)) {
