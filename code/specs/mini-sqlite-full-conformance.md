@@ -1,5 +1,10 @@
 # Mini-SQLite → Full SQLite Replacement: Conformance Roadmap
 
+> **Rust engine architecture:** [DB33](DB33-rust-embedded-sql-engine.md) now
+> defines the layers, ports, durability protocol and milestones for the Rust
+> engine. Where this roadmap differs (for example, a single `storage-sqlite`
+> crate holding the pager), DB33 governs. The levels and the oracle below stand.
+
 ## Purpose
 
 `mini-sqlite` is a from-scratch reimplementation of SQLite. This document is the
