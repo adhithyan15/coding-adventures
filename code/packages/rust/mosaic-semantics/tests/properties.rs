@@ -3,9 +3,9 @@
 use coding_adventures_test_bootstrap::pbt::{check_property, gen_bytes_slice, PbtOptions};
 use coding_adventures_test_bootstrap::Verdict;
 use mosaic_semantics::{
-    authored_name, ActionKind, Checked, Limits, Name, NameSlot, Node, Number, Origin, Primitive,
-    Provenance, RiskClass, Role, SemanticTree, States, Text, TextClasses, TreeError, Value,
-    ViewText, ViewValue,
+    authored_name, authored_text, ActionKind, Checked, Limits, Name, NameSlot, Node, Number,
+    Origin, Primitive, Provenance, RiskClass, Role, SemanticTree, States, Text, TextClasses,
+    TreeError, Value, ViewText, ViewValue,
 };
 use std::collections::HashSet;
 
@@ -177,7 +177,7 @@ fn a_sensitive_value_never_shows() {
             Some(Value::Text(
                 Text::untrusted(&secret, Origin::Remote).unwrap(),
             )),
-            Some(Value::Text(Text::authored("built in"))),
+            Some(Value::Text(authored_text!("built in"))),
             Some(Value::Number(number)),
             Some(Value::Toggle(Checked::On)),
         ];
@@ -234,7 +234,7 @@ fn every_provenance_under_every_grant() {
                 Provenance::Remote => remote,
             };
             let text = match provenance {
-                Provenance::Authored => Text::authored("words"),
+                Provenance::Authored => authored_text!("words"),
                 Provenance::User => Text::untrusted("words", Origin::User).unwrap(),
                 Provenance::Remote => Text::untrusted("words", Origin::Remote).unwrap(),
             };

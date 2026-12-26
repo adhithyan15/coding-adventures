@@ -4,11 +4,15 @@
 //!
 //! | Provenance | Written by | How it gets in |
 //! |---|---|---|
-//! | `Authored` | the app's developer | only from a `&'static str`, a literal in the program |
+//! | `Authored` | the app's developer | [`authored_name!`](crate::authored_name) and [`authored_text!`](crate::authored_text), which take a literal |
 //! | `User` | typed or loaded by the user | a run-time constructor with [`Origin::User`] |
 //! | `Remote` | the network or a file | a run-time constructor with [`Origin::Remote`] |
 //!
-//! Run-time strings cannot claim to be authored: [`Origin`] has no `Authored`.
+//! The run-time constructors cannot claim `Authored`: [`Origin`] has no such
+//! member. The macros take only a literal written at the call. That stops
+//! honest code from laundering a cached or downloaded string; it is not a
+//! security boundary against code that calls the hidden functions behind the
+//! macros.
 //!
 //! ## What a name may contain
 //!
@@ -176,12 +180,14 @@ const fn check_name(text: &str) -> Result<(), TextError> {
 
 /// A literal that has passed the name rule. Built by
 /// [`authored_name!`](crate::authored_name) at compile time.
+#[doc(hidden)]
 #[derive(Clone, Copy)]
 pub struct StaticName(&'static str);
 
 impl StaticName {
-    /// `Some` if `text` is a valid name.
-    pub const fn new(text: &'static str) -> Option<StaticName> {
+    /// For [`authored_name!`](crate::authored_name) only.
+    #[doc(hidden)]
+    pub const fn __new(text: &'static str) -> Option<StaticName> {
         match check_name(text) {
             Ok(()) => Some(StaticName(text)),
             Err(_) => None,
@@ -190,15 +196,60 @@ impl StaticName {
 }
 
 /// A [`Name`] from a literal, checked while compiling: an empty or invisible
-/// literal is a build error.
+/// literal is a build error. Only a literal is taken:
+///
+/// ```
+/// use mosaic_semantics::authored_name;
+/// let name = authored_name!("Save");
+/// ```
+///
+/// ```compile_fail
+/// use mosaic_semantics::authored_name;
+/// const CACHED: &str = "from somewhere else";
+/// let name = authored_name!(CACHED);
+/// ```
+///
+/// A run-time string held in a `static` cannot claim to be authored:
+///
+/// ```compile_fail
+/// use mosaic_semantics::Name;
+/// static CACHE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+/// let name = Name::authored(CACHE.get_or_init(|| String::from("downloaded")));
+/// ```
+///
+/// ```compile_fail
+/// use mosaic_semantics::Text;
+/// static CACHE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+/// let text = Text::authored(CACHE.get_or_init(|| String::from("downloaded")));
+/// ```
 #[macro_export]
 macro_rules! authored_name {
-    ($text:expr) => {{
-        const CHECKED: $crate::StaticName = match $crate::StaticName::new($text) {
+    ($text:literal) => {{
+        const CHECKED: $crate::StaticName = match $crate::StaticName::__new($text) {
             Some(name) => name,
             None => panic!("not a valid accessible name"),
         };
         $crate::Name::from(CHECKED)
+    }};
+}
+
+/// Developer [`Text`] from a literal.
+///
+/// ```
+/// use mosaic_semantics::authored_text;
+/// let hint = authored_text!("Search");
+/// ```
+///
+/// ```compile_fail
+/// use mosaic_semantics::authored_text;
+/// const CACHED: &str = "from somewhere else";
+/// let hint = authored_text!(CACHED);
+/// ```
+#[macro_export]
+macro_rules! authored_text {
+    ($text:literal) => {{
+        const TEXT: $crate::Text = $crate::Text::__authored($text);
+        TEXT
     }};
 }
 
@@ -210,14 +261,9 @@ pub struct Text {
 }
 
 impl Text {
-    /// Developer text. Only a literal (`&'static str`) can be authored.
-    ///
-    /// ```compile_fail,E0597
-    /// use mosaic_semantics::Text;
-    /// let typed = String::from("from the user");
-    /// let text = Text::authored(&typed);
-    /// ```
-    pub const fn authored(content: &'static str) -> Text {
+    /// For [`authored_text!`](crate::authored_text) only.
+    #[doc(hidden)]
+    pub const fn __authored(content: &'static str) -> Text {
         Text {
             content: Cow::Borrowed(content),
             provenance: Provenance::Authored,
@@ -299,17 +345,11 @@ pub struct Name(pub(crate) NameRepr);
 
 impl From<StaticName> for Name {
     fn from(name: StaticName) -> Name {
-        Name(NameRepr::Authored(Text::authored(name.0)))
+        Name(NameRepr::Authored(Text::__authored(name.0)))
     }
 }
 
 impl Name {
-    /// The fallible form of [`authored_name!`](crate::authored_name).
-    pub fn authored(text: &'static str) -> Result<Name, TextError> {
-        check_name(text)?;
-        Ok(Name(NameRepr::Authored(Text::authored(text))))
-    }
-
     /// Named by another node. The tree checks on insert that the node is live
     /// and has a text name of its own.
     pub fn labelled_by(label: NodeId) -> Name {

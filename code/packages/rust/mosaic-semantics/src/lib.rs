@@ -72,8 +72,8 @@
 //! O21):
 //!
 //! ```compile_fail,E0308
-//! use mosaic_semantics::{Node, Role, Text};
-//! let placeholder = Text::authored("Search");
+//! use mosaic_semantics::{authored_text, Node, Role};
+//! let placeholder = authored_text!("Search");
 //! let field = Node::named(Role::TextField, placeholder);
 //! ```
 //!
@@ -99,8 +99,8 @@
 //! no `Display`:
 //!
 //! ```compile_fail,E0277
-//! use mosaic_semantics::Text;
-//! println!("{}", Text::authored("hello"));
+//! use mosaic_semantics::authored_text;
+//! println!("{}", authored_text!("hello"));
 //! ```
 //!
 //! This crate is pure: no host service, no global, no `unsafe`.

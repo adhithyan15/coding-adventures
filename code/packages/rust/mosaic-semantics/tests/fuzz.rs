@@ -88,7 +88,7 @@ fn fuzz_tree_edits_are_total() {
                 let name = if step[2] & 1 == 0 {
                     Name::labelled_by(b)
                 } else {
-                    Name::from(mosaic_semantics::StaticName::new("n").unwrap())
+                    mosaic_semantics::authored_name!("n")
                 };
                 let _ = match step[0] % 8 {
                     0 => {
