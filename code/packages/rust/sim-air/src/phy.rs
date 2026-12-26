@@ -5,6 +5,7 @@
 //! margin, clear-channel threshold, the 802.15.4 channel width and the error
 //! tables have not been checked against any standard.
 
+use crate::air::MAX_TIME;
 use crate::AirError;
 
 /// A slice of spectrum.
@@ -83,9 +84,13 @@ impl Airtime {
                 bits_per_symbol,
                 extension_ns,
             } => {
-                20_000
-                    + 4_000 * (22 + 8 * n).div_ceil(u64::from(bits_per_symbol.max(1)))
-                    + u64::from(extension_ns)
+                // Saturating: `n` is the caller's and may be anything.
+                let bits = n.saturating_mul(8).saturating_add(22);
+                let symbols = bits.div_ceil(u64::from(bits_per_symbol.max(1)));
+                symbols
+                    .saturating_mul(4_000)
+                    .saturating_add(20_000)
+                    .saturating_add(u64::from(extension_ns))
             }
         }
     }
@@ -202,12 +207,12 @@ pub enum Pattern {
     Periodic {
         /// Time on in each period.
         on_ns: u64,
-        /// At least 10,000.
+        /// At least 10,000 and below 2^63.
         period_ns: u64,
     },
     /// Each slot is on or off by a seeded draw.
     Bursty {
-        /// At least 10,000.
+        /// At least 10,000 and below 2^63.
         slot_ns: u64,
         /// Chance that a slot is on, in parts per billion.
         on_ppb: u32,
@@ -216,10 +221,13 @@ pub enum Pattern {
 
 impl Pattern {
     pub(crate) fn check(&self) -> Result<(), AirError> {
+        // Below the end of time, so that an edge cannot pass `u64::MAX`.
+        let length =
+            |ns: u64| ns >= MIN_SLOT_NS && ((ns < MAX_TIME) | flawed!(accepts_endless_periods));
         let sound = match *self {
             Self::Constant => true,
-            Self::Periodic { on_ns, period_ns } => period_ns >= MIN_SLOT_NS && on_ns <= period_ns,
-            Self::Bursty { slot_ns, on_ppb } => slot_ns >= MIN_SLOT_NS && on_ppb <= 1_000_000_000,
+            Self::Periodic { on_ns, period_ns } => length(period_ns) && on_ns <= period_ns,
+            Self::Bursty { slot_ns, on_ppb } => length(slot_ns) && on_ppb <= 1_000_000_000,
         };
         match sound {
             true => Ok(()),

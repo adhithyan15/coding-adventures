@@ -22,7 +22,7 @@ use alloc::vec::Vec;
 use crate::clock::{DeviceClock, MAX_DRIFT_PPB};
 use crate::draw::{draw, happens, purpose};
 use crate::port::{Port, RadioEvent};
-use crate::power::{beats, linear, sir_db};
+use crate::power::{beats, linear, sir_db, Levels};
 use crate::trace::RECORD_LEN;
 use crate::{
     Action, AirError, Channel, Effect, Fault, Limit, Pattern, Profile, Reason, Record, Rule,
@@ -32,7 +32,7 @@ use crate::{
 /// The tie of a held frame's deadline: above any copy number.
 const RELEASE: u64 = 17;
 /// Times stay below this.
-const MAX_TIME: u64 = 1 << 63;
+pub(crate) const MAX_TIME: u64 = 1 << 63;
 /// The longest link delay.
 const MAX_DELAY_NS: u32 = 10_000_000;
 /// A finished transmission older than this can disturb nothing any more: it is
@@ -40,6 +40,8 @@ const MAX_DELAY_NS: u32 = 10_000_000;
 const HORIZON_NS: u64 = 100_000_000;
 /// Alarms one device may have set or unread.
 const MAX_ALARMS: usize = 8;
+/// Stretches of other power looked at for one reception.
+pub(crate) const MAX_INTERVALS: u64 = 200_000;
 
 /// Names a device in one [`Air`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -207,7 +209,19 @@ struct Held {
     id: u64,
     after: u8,
     frame: Handover,
+    /// How late, and how many times, to hand it over once released.
+    delay: u64,
+    copies: u8,
+    /// Rules that have fired only when it is released.
+    pending: Vec<usize>,
 }
+
+/// Stretches `(start, end, power)`, and how many were looked at for them.
+type Stretches = (Vec<(u64, u64, u128)>, u64);
+
+/// One effect really done to a frame: by which rule, what the trace calls it,
+/// and the bit, for a flip.
+type Done = (usize, Fault, Option<usize>);
 
 struct RuleState {
     rule: Rule,
@@ -745,8 +759,17 @@ impl Air {
         power * u128::from(emitted.overlap_khz(heard)) / u128::from(emitted.width_khz.max(1))
     }
 
+    /// Refuse, and end the run, when one reception would look at too many
+    /// stretches.
+    fn bounded(&mut self, looked: u64) -> Result<(), AirError> {
+        match (looked <= MAX_INTERVALS) | flawed!(uncapped_reception) {
+            true => Ok(()),
+            false => Err(self.fail(AirError::LimitReached(Limit::Intervals))),
+        }
+    }
+
     /// Everything else heard by `receiver` on `channel` during `[from, to)`,
-    /// as intervals of constant power.
+    /// as intervals of constant power; and how many were looked at.
     fn others(
         &mut self,
         receiver: u16,
@@ -754,8 +777,9 @@ impl Air {
         from: u64,
         to: u64,
         except: u64,
-    ) -> Vec<(u64, u64, u128)> {
+    ) -> Result<Stretches, AirError> {
         let mut found = Vec::new();
+        let mut looked = 0u64;
         for t in &self.history {
             let Some((power, delay)) = self.level_at(t.sender, receiver) else {
                 continue;
@@ -774,6 +798,7 @@ impl Air {
                 start < to && from < end
             };
             if touches {
+                looked += 1;
                 found.push((start, end, Self::share(power, emitted, channel)));
             }
         }
@@ -786,40 +811,41 @@ impl Air {
             };
             let power = Self::share(power, emitted, channel);
             let (from, to) = (from.saturating_sub(delay), to.saturating_sub(delay));
+            // How many there are is known, and bounded, before any is made.
+            let slots = match pattern {
+                Pattern::Constant => 1,
+                Pattern::Periodic { period_ns: ns, .. } | Pattern::Bursty { slot_ns: ns, .. } => {
+                    to / ns - from / ns + 1
+                }
+            };
+            looked = looked.saturating_add(slots);
+            self.bounded(looked)?;
+            let begins = |k: u64, ns: u64| k.saturating_mul(ns).saturating_add(delay);
             match pattern {
                 Pattern::Constant => found.push((0, MAX_TIME, power)),
                 Pattern::Periodic { on_ns, period_ns } => {
                     for k in from / period_ns..=to / period_ns {
-                        let start = k * period_ns + delay;
-                        found.push((start, start + on_ns, power));
+                        let start = begins(k, period_ns);
+                        found.push((start, start.saturating_add(on_ns), power));
                     }
                 }
                 Pattern::Bursty { slot_ns, on_ppb } => {
                     for k in from / slot_ns..=to / slot_ns {
                         if self.chance([purpose::BURST, i as u64, k, 0, 0], on_ppb) {
-                            let start = k * slot_ns + delay;
-                            found.push((start, start + slot_ns, power));
+                            let start = begins(k, slot_ns);
+                            found.push((start, start.saturating_add(slot_ns), power));
                         }
                     }
                 }
             }
         }
-        found
-    }
-
-    /// The sum of noise and everything else at instant `t`.
-    fn sum_at(others: &[(u64, u64, u128)], noise: u128, t: u64) -> u128 {
-        others
-            .iter()
-            .filter(|(start, end, _)| {
-                *start <= t && (t < *end || flawed!(closed_intervals) && t == *end)
-            })
-            .fold(noise, |sum, (_, _, power)| sum.saturating_add(*power))
+        self.bounded(looked)?;
+        Ok((found, looked))
     }
 
     /// Why the medium does not give this arrival to its radio, or the bytes it
     /// gives and whether they are undamaged.
-    fn hear(&mut self, arrival: &Arrival) -> Heard {
+    fn hear(&mut self, arrival: &Arrival) -> Result<Heard, AirError> {
         let sent = &arrival.sent;
         let (sequence, sender, number) = (sent.sequence, sent.sender, sent.number);
         let (sent_at, channel) = (sent.start, sent.channel);
@@ -830,7 +856,7 @@ impl Air {
         let start = sent_at + arrival.delay;
         let end = start + profile.airtime.of(frame.len());
         let khz = channel.center_khz;
-        let lost = |reason| (Err(reason), khz);
+        let lost = |reason| Ok((Err(reason), khz));
 
         if arrival.cut && !flawed!(partition_at_transmit_only) {
             return lost(Reason::Partitioned);
@@ -859,16 +885,17 @@ impl Air {
         if arrival.rssi < profile.sensitivity_cdbm {
             return lost(Reason::TooWeak);
         }
-        let others = self.others(arrival.receiver, channel, start, end, sequence);
+        let (others, looked) = self.others(arrival.receiver, channel, start, end, sequence)?;
+        // The work counts as events do, so a run's budget bounds it all.
+        if !flawed!(work_not_counted) {
+            self.processed = self.processed.saturating_add(looked);
+        }
+        if self.processed > self.limits.budget {
+            return Err(self.fail(AirError::BudgetExhausted));
+        }
         let (signal, noise) = (linear(arrival.rssi), linear(profile.noise_cdbm));
-        let edges = others
-            .iter()
-            .flat_map(|(s, e, _)| [*s, *e])
-            .filter(|t| *t > start && (*t < end || flawed!(closed_intervals) && *t == end));
-        let captured = core::iter::once(start)
-            .chain(edges)
-            .all(|t| beats(signal, Self::sum_at(&others, noise, t), profile.capture_cdb));
-        if !captured {
+        let levels = Levels::new(&others, noise);
+        if !levels.all(start, end, |sum| beats(signal, sum, profile.capture_cdb)) {
             return lost(Reason::Collision);
         }
 
@@ -885,7 +912,7 @@ impl Air {
         };
         for (i, byte) in bytes.iter_mut().enumerate() {
             let t = start + profile.airtime.byte_start(i);
-            let ratio = sir_db(signal, Self::sum_at(&others, noise, t));
+            let ratio = sir_db(signal, levels.at(t));
             let ppb = profile
                 .errors
                 .iter()
@@ -899,12 +926,12 @@ impl Air {
         }
         match damaged && !accepts_bad {
             true => lost(Reason::BitErrors),
-            false => (Ok((bytes, !damaged)), khz),
+            false => Ok((Ok((bytes, !damaged)), khz)),
         }
     }
 
     fn arrive(&mut self, arrival: Arrival) -> Result<(), AirError> {
-        let (heard, khz) = self.hear(&arrival);
+        let (heard, khz) = self.hear(&arrival)?;
         let tag = (arrival.sent.sequence, arrival.receiver, khz, arrival.rssi);
         let (bytes, fcs_ok) = match heard {
             Ok(heard) => heard,
@@ -925,8 +952,9 @@ impl Air {
         self.apply_rules(frame)
     }
 
-    /// Which rules act on this frame, in the order they were added.
-    fn firing(&mut self, frame: &Handover) -> Vec<Effect> {
+    /// Which rules match this frame, in the order they were added. Matching is
+    /// not yet firing.
+    fn firing(&mut self, frame: &Handover) -> Vec<(usize, Effect)> {
         let sent = &frame.sent;
         let (sent_at, number, sender) = (sent.start, sent.number, sent.sender);
         let mut effects = Vec::new();
@@ -955,64 +983,124 @@ impl Air {
                 i as u64,
             ];
             if self.chance(words, rule.chance_ppb) {
-                self.rules[i].fired = true;
-                effects.push(rule.effect);
+                // The defect of SA-2: matching taken for doing.
+                self.rules[i].fired |= flawed!(fires_without_effect);
+                effects.push((i, rule.effect));
             }
         }
         effects
     }
 
+    fn fired(&mut self, rules: &[usize]) {
+        for &i in rules {
+            self.rules[i].fired = true;
+        }
+    }
+
     fn apply_rules(&mut self, mut frame: Handover) -> Result<(), AirError> {
         let sequence = frame.sent.sequence;
         let tag = (sequence, frame.receiver, frame.center_khz, frame.rssi);
+        let matched = self.firing(&frame);
+        // A lost frame shows no other effect.
+        if let Some(&(i, _)) = matched.iter().find(|(_, e)| *e == Effect::Drop) {
+            self.fired(&[i]);
+            return self.note(tag, TraceEvent::Lost(Reason::Injected), Vec::new());
+        }
+        // Of several `Copies` or `Reorder`, the last one added decides.
+        let last = |wanted: fn(&Effect) -> bool| {
+            let found = matched.iter().rev().find(|(_, e)| wanted(e));
+            found.map(|(i, _)| *i)
+        };
+        let last_copies = last(|e| matches!(e, Effect::Copies(_)));
+        let last_reorder = last(|e| matches!(e, Effect::Reorder { .. }));
         let (mut delay, mut copies, mut reorder) = (0u64, 1u8, None);
-        for effect in self.firing(&frame) {
-            let fault = match effect {
-                Effect::Drop => {
-                    return self.note(tag, TraceEvent::Lost(Reason::Injected), Vec::new())
-                }
+        let mut done: Vec<Done> = Vec::new();
+        for &(i, effect) in &matched {
+            match effect {
+                Effect::Drop => {}
                 Effect::Delay(ns) => {
                     delay = delay.saturating_add(ns);
-                    Fault::Delay
+                    done.push((i, Fault::Delay, None));
                 }
                 Effect::Copies(k) => {
-                    copies = k;
-                    Fault::Copies
+                    if Some(i) == last_copies {
+                        copies = k;
+                        done.push((i, Fault::Copies, None));
+                    }
                 }
                 Effect::Reorder { after, deadline_ns } => {
-                    reorder = Some((after, deadline_ns));
-                    Fault::Reorder
+                    if Some(i) == last_reorder {
+                        reorder = Some((i, after, deadline_ns));
+                        done.push((i, Fault::Reorder, None));
+                    }
                 }
                 Effect::FlipBit(offset) => {
                     // A delivered frame is never empty unless cut to nothing.
-                    let bits = (frame.bytes.len() * 8).max(1);
+                    let bits = frame.bytes.len() * 8;
+                    if bits == 0 {
+                        continue;
+                    }
                     let bit = offset as usize % bits;
                     if let Some(byte) = frame.bytes.get_mut(bit / 8) {
                         *byte ^= 1 << (bit % 8);
                     }
-                    Fault::FlipBit
+                    // A second flip of a bit undoes the first: neither is left.
+                    match done.iter().position(|d| d.2 == Some(bit)) {
+                        Some(earlier) => {
+                            done.remove(earlier);
+                        }
+                        None => done.push((i, Fault::FlipBit, Some(bit))),
+                    }
                 }
                 Effect::Truncate(len) => {
-                    frame.bytes.truncate(usize::from(len));
-                    Fault::Truncate
+                    let len = usize::from(len);
+                    if len < frame.bytes.len() {
+                        frame.bytes.truncate(len);
+                        // Flips in what was cut off are gone with it.
+                        done.retain(|d| d.2.is_none_or(|bit| bit / 8 < len));
+                        done.push((i, Fault::Truncate, None));
+                    }
                 }
-            };
-            if !flawed!(silent_alteration) {
+            }
+        }
+        if !flawed!(silent_alteration) {
+            for &(_, fault, _) in &done {
                 self.note(tag, TraceEvent::Fault(fault), Vec::new())?;
             }
         }
-        if let Some((after, deadline_ns)) = reorder {
+        if let Some((rule, after, deadline_ns)) = reorder {
+            // Holding is done now; the rest only when the frame is let go.
+            self.fired(&[rule]);
+            let pending = done.iter().map(|d| d.0).filter(|&i| i != rule).collect();
             self.held_count += 1;
             let id = self.held_count;
             let due = self.now.saturating_add(deadline_ns);
-            self.held.push(Held { id, after, frame });
+            self.held.push(Held {
+                id,
+                after,
+                frame,
+                delay,
+                copies,
+                pending,
+            });
             // After every copy number, so it never shares a key.
             let tie = [tag.0, RELEASE, u64::from(tag.1)];
             return self.push(due, 1, tie, Event::Release(id));
         }
+        let rules: Vec<usize> = done.iter().map(|d| d.0).collect();
+        self.fired(&rules);
+        self.schedule(&frame, delay, copies)
+    }
+
+    /// Queue the handing over of a frame, `copies` times, `delay` from now.
+    fn schedule(&mut self, frame: &Handover, delay: u64, copies: u8) -> Result<(), AirError> {
         for copy in 0..copies {
             let due = self.now.saturating_add(delay);
-            let tie = [sequence, u64::from(copy) + 1, u64::from(frame.receiver)];
+            let tie = [
+                frame.sent.sequence,
+                u64::from(copy) + 1,
+                u64::from(frame.receiver),
+            ];
             self.push(due, 1, tie, Event::Hand(frame.clone()))?;
         }
         Ok(())
@@ -1052,14 +1140,15 @@ impl Air {
             }
             let keep = held.after > 0;
             if !keep {
-                freed.push(held.frame.clone());
+                let pending = core::mem::take(&mut held.pending);
+                freed.push((held.frame.clone(), held.delay, held.copies, pending));
             }
             keep
         });
         // Frames held only for later ones count frames sent after them.
-        for frame in freed {
-            let tie = [frame.sent.sequence, 1, u64::from(frame.receiver)];
-            self.push(self.now, 1, tie, Event::Hand(frame))?;
+        for (frame, delay, copies, pending) in freed {
+            self.fired(&pending);
+            self.schedule(&frame, delay, copies)?;
         }
         Ok(())
     }
@@ -1126,7 +1215,11 @@ impl Air {
             Event::Release(id) => {
                 if let Some(i) = self.held.iter().position(|h| h.id == id) {
                     let held = self.held.remove(i);
-                    self.hand(held.frame)?;
+                    self.fired(&held.pending);
+                    match held.delay == 0 && held.copies == 1 {
+                        true => self.hand(held.frame)?,
+                        false => self.schedule(&held.frame, held.delay, held.copies)?,
+                    }
                 }
             }
             Event::Alarm {
@@ -1186,8 +1279,8 @@ impl Air {
         let channel = device.channel.ok_or(AirError::Off)?;
         let profile = device.spec.profile;
         let now = self.now;
-        let others = self.others(d.0, channel, now, now + 1, 0);
-        let sum = Self::sum_at(&others, linear(profile.noise_cdbm), now);
+        let (others, _) = self.others(d.0, channel, now, now + 1, 0)?;
+        let sum = Levels::new(&others, linear(profile.noise_cdbm)).at(now);
         Ok(sum < linear(profile.cca_cdbm))
     }
 

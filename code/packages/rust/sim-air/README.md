@@ -76,9 +76,25 @@ platform can be checked by running the tests.
 
 Every collection has a limit (`Limits`, and fixed ones: 256 devices, 8 alarms
 per device, frames of at most 4,096 bytes). A refused call changes nothing. A
-full trace, a spent event budget, work without end at one instant, or a queue
-that fills while handing frames over ends the run: every later call returns the
+full trace, a spent event budget, work without end at one instant, a queue
+that fills while handing frames over, or a reception under too much
+interference ends the run: every later call returns the
 same error, so a cut run cannot pass.
+
+**Interference.** For one reception at one radio at most 200,000 stretches of
+other power are looked at (other frames, and every period or slot of each
+interferer that the frame's airtime touches). More ends the run with
+`LimitReached(Intervals)`. They are summed by one sweep over their sorted
+edges, and each counts as one event against `budget`. A period or slot is at
+least 10,000 ns and below 2^63 ns.
+
+## When a fault has fired
+
+`finish` reports every rule that is not `optional` and never did anything. A
+rule that matched a frame but changed nothing has not fired: a `Drop` beside it
+won, a later `Copies` or `Reorder` replaced it, a `Truncate` cut nothing, a
+flipped bit was cut off or flipped back. A frame held by `Reorder` still gets
+its `Delay` and `Copies`, and those rules fire when it is released.
 
 ## The port is provisional
 

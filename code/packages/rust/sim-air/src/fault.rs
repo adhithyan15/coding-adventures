@@ -3,6 +3,18 @@
 //! A *rule* acts on frames of one directed link (or of many) while it is in
 //! force. It applies after the medium: a frame the air already lost is not
 //! there to drop. Every rule must say when it ends.
+//!
+//! A rule has **fired** only once what it asks for is really done to a frame
+//! (see [`crate::Air::finish`]). Rules that match one frame combine like this:
+//!
+//! | rules | what counts |
+//! |---|---|
+//! | a `Drop` with anything | only the `Drop` |
+//! | several `Delay` | all: the delays add |
+//! | several `Copies`, or several `Reorder` | the one added last |
+//! | `Reorder` with `Delay` or `Copies` | all, the last two when the held frame is released |
+//! | `Truncate` that cuts nothing | not it |
+//! | `FlipBit` of an empty frame, of a bit later cut off, or undone by a second flip | not it |
 
 use alloc::vec::Vec;
 
@@ -28,7 +40,7 @@ pub enum Until {
 pub enum Effect {
     /// Lose it.
     Drop,
-    /// Hand it over this many nanoseconds late.
+    /// Hand it over this many nanoseconds late, at least 1.
     Delay(u64),
     /// Hand it over this many times in all, 2 to 16.
     Copies(u8),
@@ -87,6 +99,7 @@ impl Rule {
         let effect = match self.effect {
             Effect::Copies(k) => (2..=16).contains(&k),
             Effect::Reorder { after, .. } => after >= 1,
+            Effect::Delay(ns) => ns >= 1,
             _ => true,
         };
         effect && self.chance_ppb <= 1_000_000_000

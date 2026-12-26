@@ -689,3 +689,121 @@ fn edges_of_rules_holding_and_time() {
     events(&mut air, a);
     assert_eq!(air.port(a).transmit(&[5]), Err(AirError::InvalidValue));
 }
+
+/// Run one frame through these rules; what `b` got, and the rules left unfired
+/// (by `finish`, which must agree).
+fn combined(effects: &[Effect], until: u64) -> (Vec<Vec<u8>>, usize) {
+    let (mut air, a, b) = pair(Limits::default());
+    for &effect in effects {
+        air.add_rule(Rule::always(effect)).expect("sound");
+    }
+    air.port(a).transmit(&[0x11; 4]).expect("free");
+    air.run_until(until).expect("runs");
+    let unfired = air.unfired();
+    let ended = match unfired {
+        0 => Ok(()),
+        count => Err(AirError::Unfired { count }),
+    };
+    assert_eq!(air.finish(), ended);
+    (frames(&mut air, b), unfired)
+}
+
+const HOLD: Effect = Effect::Reorder {
+    after: 1,
+    deadline_ns: 1_000_000,
+};
+
+/// A held frame still gets its delay and its copies, and their rules fire when
+/// it is let go; until then they are reported.
+#[test]
+fn a_held_frame_keeps_its_delay_and_copies() {
+    let late = Effect::Delay(5_000_000);
+    let frame = vec![0x11; 4];
+    for order in [[HOLD, late], [late, HOLD]] {
+        // Released by its deadline at about 1.3 ms, delivered 5 ms later.
+        assert_eq!(combined(&order, 500_000), (vec![], 1), "still held");
+        assert_eq!(combined(&order, 5_000_000), (vec![], 0), "late");
+        assert_eq!(combined(&order, 9_000_000), (vec![frame.clone()], 0));
+    }
+    assert_eq!(
+        combined(&[HOLD, Effect::Copies(3)], 9_000_000),
+        (vec![frame.clone(); 3], 0)
+    );
+    assert_eq!(
+        combined(&[Effect::Copies(2), HOLD, late], 9_000_000),
+        (vec![frame.clone(); 2], 0)
+    );
+    // Released by a later frame instead of by time.
+    let (mut air, a, b) = pair(Limits::default());
+    let first = Rule {
+        until: Until::At(1),
+        ..Rule::always(Effect::Reorder {
+            after: 1,
+            deadline_ns: 1_000_000_000,
+        })
+    };
+    let twice = Rule {
+        until: Until::At(1),
+        ..Rule::always(Effect::Copies(2))
+    };
+    air.add_rule(first).unwrap();
+    air.add_rule(twice).unwrap();
+    assert!(send(&mut air, a, b, &[1]).is_empty());
+    assert_eq!(air.unfired(), 1);
+    assert_eq!(send(&mut air, a, b, &[2]), [vec![2], vec![1], vec![1]]);
+    assert_eq!(air.finish(), Ok(()));
+}
+
+/// A rule that changes nothing has not fired.
+#[test]
+fn a_fault_without_an_effect_is_reported() {
+    let at = 9_000_000;
+    let frame = vec![0x11; 4];
+    let flip = Effect::FlipBit(0);
+    for effects in [[Effect::Drop, flip], [flip, Effect::Drop]] {
+        assert_eq!(combined(&effects, at), (vec![], 1));
+    }
+    assert_eq!(combined(&[Effect::Drop, Effect::Drop], at), (vec![], 1));
+    assert_eq!(
+        combined(&[Effect::Copies(3), Effect::Copies(2)], at),
+        (vec![frame.clone(); 2], 1)
+    );
+    assert_eq!(combined(&[HOLD, HOLD], at), (vec![frame.clone()], 1));
+    // Nothing to cut, nothing to flip.
+    assert_eq!(
+        combined(&[Effect::Truncate(4)], at),
+        (vec![frame.clone()], 1)
+    );
+    assert_eq!(
+        combined(&[Effect::Truncate(2), Effect::Truncate(3)], at),
+        (vec![vec![0x11; 2]], 1)
+    );
+    assert_eq!(
+        combined(&[Effect::Truncate(0), flip], at),
+        (vec![vec![]], 1)
+    );
+    // Flipped and then cut off, or flipped back.
+    assert_eq!(
+        combined(&[Effect::FlipBit(24), Effect::Truncate(2)], at),
+        (vec![vec![0x11; 2]], 1)
+    );
+    assert_eq!(
+        combined(&[flip, Effect::Truncate(2)], at),
+        (vec![vec![0x10, 0x11]], 0)
+    );
+    assert_eq!(combined(&[flip, flip], at), (vec![frame], 2));
+    assert_eq!(
+        Air::new(1, Limits::default()).add_rule(Rule::always(Effect::Delay(0))),
+        Err(AirError::InvalidValue)
+    );
+}
+
+/// Airtime of any length saturates and does not overflow.
+#[test]
+fn airtime_of_a_huge_frame_saturates() {
+    for n in [usize::MAX, usize::MAX / 8, usize::MAX / 1_000] {
+        let time = Profile::wifi_ofdm(1, true).airtime.of(n);
+        assert_eq!(time, u64::MAX, "{n}");
+    }
+    assert_eq!(Profile::ieee802154().airtime.of(usize::MAX), u64::MAX);
+}

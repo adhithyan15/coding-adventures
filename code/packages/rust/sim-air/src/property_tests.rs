@@ -11,11 +11,12 @@ use coding_adventures_test_bootstrap::pbt::{check_property, PbtOptions};
 use coding_adventures_test_bootstrap::prng::SplitMix64;
 use coding_adventures_test_bootstrap::verdict::Verdict;
 
+use crate::air::{MAX_INTERVALS, MAX_TIME};
 use crate::clock::DeviceClock;
 use crate::draw::{draw, happens};
 use crate::flaws::{with_flaws, Flaws};
 use crate::port::{FrameRadioPort, RadioEvent};
-use crate::power::{beats, linear, sir_db};
+use crate::power::{beats, linear, sir_db, Levels};
 use crate::*;
 
 const CASES: usize = 500;
@@ -672,4 +673,298 @@ fn fuzz_operation_sequences() {
         operations += 100;
     }
     assert!(operations >= 10_000);
+}
+
+/// SA-1: an interferer's period or slot is below 2^63, so none of its edges can
+/// pass the end of `u64`; the longest legal one still disturbs.
+#[test]
+fn sa1_periods_are_below_the_end_of_time() {
+    holds_and_kills(
+        |&c| {
+            let length = [MAX_TIME - 1, MAX_TIME, u64::MAX - 1, u64::MAX][(c % 4) as usize];
+            let pattern = match c & 4 {
+                0 => Pattern::Periodic {
+                    on_ns: length,
+                    period_ns: length,
+                },
+                _ => Pattern::Bursty {
+                    slot_ns: length,
+                    on_ppb: 1_000_000_000,
+                },
+            };
+            let (mut air, ids) = mesh(c, 2, 6_000, 10);
+            let added = air.add_device(DeviceSpec::interferer(channel(), pattern, 0));
+            let Ok(noise) = added else {
+                return length >= MAX_TIME && added == Err(AirError::InvalidValue);
+            };
+            let link = Link {
+                loss_cdb: 3_000,
+                delay_ns: 10_000_000,
+            };
+            air.set_link(noise, ids[1], Some(link)).expect("valid");
+            // Late enough for the interferer's delayed start, and at the very
+            // end of time.
+            air.run_until(MAX_TIME - 20_000_000).expect("runs");
+            air.port(ids[0]).transmit(&[1; 8]).expect("free");
+            air.run_until(MAX_TIME - 1).expect("runs");
+            length < MAX_TIME && count(&air, TraceEvent::Lost(Reason::Collision)) == 1
+        },
+        on(|f| f.accepts_endless_periods = true),
+    );
+}
+
+/// One rule of each shape that can fail to do anything.
+fn effect_of(r: &mut SplitMix64) -> Effect {
+    match r.next_u64() % 6 {
+        0 => Effect::Drop,
+        1 => Effect::Delay(1 + r.next_u64() % 1_000),
+        2 => Effect::Copies(2 + (r.next_u64() % 3) as u8),
+        3 => Effect::Reorder {
+            after: 1,
+            deadline_ns: 1_000_000,
+        },
+        4 => Effect::FlipBit((r.next_u64() % 4) as u32 * 8),
+        _ => Effect::Truncate((r.next_u64() % 6) as u16),
+    }
+}
+
+/// SA-2: with any three rules on one frame, a rule counts as fired only if
+/// taking it away would change what happens to that frame.
+#[test]
+fn sa2_a_fault_fires_only_when_it_does_something() {
+    holds_and_kills(
+        |&c| {
+            let mut r = SplitMix64::new(c);
+            let rules = [effect_of(&mut r), effect_of(&mut r), effect_of(&mut r)];
+            // What arrives, and when, with these rules; and how many of them
+            // did not fire.
+            let run = |rules: &[Effect]| {
+                let (mut air, ids) = mesh(c, 2, 6_000, 10);
+                for &effect in rules {
+                    air.add_rule(Rule::always(effect)).expect("sound");
+                }
+                air.port(ids[0]).transmit(&[0x55; 4]).expect("free");
+                air.run_until(50_000_000).expect("runs");
+                let heard: Vec<(u64, Vec<u8>)> = air
+                    .trace()
+                    .iter()
+                    .filter(|r| r.event == TraceEvent::Rx)
+                    .map(|r| (r.at, r.bytes.clone()))
+                    .collect();
+                (heard, air.unfired())
+            };
+            let (heard, unfired) = run(&rules);
+            // Rules that can be left out without any difference.
+            let idle = (0..3)
+                .filter(|&out| {
+                    let rest: Vec<Effect> =
+                        (0..3).filter(|&i| i != out).map(|i| rules[i]).collect();
+                    run(&rest).0 == heard
+                })
+                .count();
+            // Two equal rules, or two cuts, may each be spare while one of
+            // them is needed. Those cases have their own examples in
+            // `scenario_tests`; in every other the two counts are one.
+            let equal = (0..3).any(|i| (0..i).any(|j| rules[i] == rules[j]));
+            let cuts = rules
+                .iter()
+                .filter(|e| matches!(e, Effect::Truncate(_)))
+                .count();
+            // A lost frame has exactly one rule that fired.
+            let dropped = rules.contains(&Effect::Drop);
+            (equal || cuts > 1 || unfired == idle) && (!dropped || unfired == 2)
+        },
+        on(|f| f.fires_without_effect = true),
+    );
+}
+
+/// SA-3: the work of one reception is bounded, and counted against the budget.
+#[test]
+fn sa3_the_work_of_a_reception_is_bounded_and_counted() {
+    let run = |interferers: u64, budget: u64| {
+        let limits = Limits {
+            budget,
+            ..Limits::default()
+        };
+        let mut air = Air::new(1, limits);
+        let spec = DeviceSpec::radio(Profile::ieee802154());
+        let a = air.add_device(spec).expect("room");
+        let b = air.add_device(spec).expect("room");
+        let link = Some(Link {
+            loss_cdb: 3_000,
+            delay_ns: 0,
+        });
+        air.set_link(a, b, link).expect("valid");
+        let quiet = Pattern::Periodic {
+            on_ns: 1,
+            period_ns: 10_000,
+        };
+        for _ in 0..interferers {
+            let noise = air
+                .add_device(DeviceSpec::interferer(channel(), quiet, -10_000))
+                .expect("room");
+            air.set_link(noise, b, link).expect("valid");
+        }
+        for d in [a, b] {
+            air.port(d).set_channel(Some(channel())).expect("radio");
+        }
+        air.port(a).transmit(&[7; 127]).expect("free");
+        let ran = air.run_until(10_000_000);
+        (ran, count(&air, TraceEvent::Rx), air.run_until(20_000_000))
+    };
+    // 50 bytes of a slow profile are 50 ms: 5,001 periods of each interferer.
+    // 39 interferers are 195,039 stretches and fit; 40 are 200,040.
+    assert_eq!((39 * 5_001 <= MAX_INTERVALS, 40 * 5_001), (true, 200_040));
+    assert_eq!(run_wide(39), (Ok(()), 1, Ok(())));
+    holds_and_kills(
+        |&c| {
+            // One case in fifty does the large run.
+            let end = Err(AirError::LimitReached(Limit::Intervals));
+            c % 50 != 0 || run_wide(40) == (end, 0, end)
+        },
+        on(|f| f.uncapped_reception = true),
+    );
+    // 127 bytes are 4,256,000 ns: 426 periods of each interferer.
+    holds_and_kills(
+        |&c| {
+            let n = 1 + c % 4;
+            let spent = Err(AirError::BudgetExhausted);
+            // The intervals, the arrival and the handing over.
+            run(n, 426 * n - 1) == (spent, 0, spent) && run(n, 426 * n + 10) == (Ok(()), 1, Ok(()))
+        },
+        on(|f| f.work_not_counted = true),
+    );
+    // Many interferers below the bound: the frame is still heard.
+    assert_eq!(run(250, 10_000_000), (Ok(()), 1, Ok(())));
+}
+
+/// One 50 ms frame heard under this many interferers of 10 us periods.
+fn run_wide(interferers: u64) -> (Result<(), AirError>, usize, Result<(), AirError>) {
+    let mut slow = Profile::ieee802154();
+    slow.airtime = Airtime::Linear {
+        overhead_bytes: 0,
+        byte_ns: 1_000_000,
+    };
+    slow.max_frame = 50;
+    let mut air = Air::new(1, Limits::default());
+    let spec = DeviceSpec::radio(slow);
+    let a = air.add_device(spec).expect("room");
+    let b = air.add_device(spec).expect("room");
+    let link = Some(Link {
+        loss_cdb: 3_000,
+        delay_ns: 0,
+    });
+    air.set_link(a, b, link).expect("valid");
+    let quiet = Pattern::Periodic {
+        on_ns: 1,
+        period_ns: 10_000,
+    };
+    for _ in 0..interferers {
+        let noise = air
+            .add_device(DeviceSpec::interferer(channel(), quiet, -10_000))
+            .expect("room");
+        air.set_link(noise, b, link).expect("valid");
+    }
+    for d in [a, b] {
+        air.port(d).set_channel(Some(channel())).expect("radio");
+    }
+    air.port(a).transmit(&[7; 50]).expect("free");
+    let ran = air.run_until(100_000_000);
+    (ran, count(&air, TraceEvent::Rx), air.run_until(200_000_000))
+}
+
+/// SA-4: the swept sum is the sum of what is on, at every instant.
+#[test]
+fn sa4_the_sweep_adds_what_is_on() {
+    holds_and_kills(
+        |&c| {
+            let mut r = SplitMix64::new(c);
+            let others: Vec<(u64, u64, u128)> = (0..r.next_u64() % 12)
+                .map(|_| {
+                    let start = r.next_u64() % 40;
+                    (
+                        start,
+                        start + r.next_u64() % 15,
+                        u128::from(r.next_u64() % 9),
+                    )
+                })
+                .collect();
+            let levels = Levels::new(&others, 1_000);
+            let naive = |t: u64| {
+                others
+                    .iter()
+                    .filter(|(s, e, _)| *s <= t && t < *e)
+                    .fold(1_000, |sum, o| sum + o.2)
+            };
+            let (from, to) = (r.next_u64() % 40, 40 + r.next_u64() % 20);
+            let limit = 1_000 + u128::from(r.next_u64() % 30);
+            (0..60).all(|t| levels.at(t) == naive(t))
+                && levels.all(from, to, |sum| sum <= limit) == (from..to).all(|t| naive(t) <= limit)
+        },
+        on(|f| f.forgets_ended_power = true),
+    );
+}
+
+/// Bounded, seeded fuzzing with extreme values: patterns, delays and times at
+/// their limits are refused or run, and nothing panics or wraps.
+#[test]
+fn fuzz_extreme_values() {
+    const VALUES: [u64; 8] = [
+        0,
+        9_999,
+        10_000,
+        1 << 62,
+        MAX_TIME - 1,
+        MAX_TIME,
+        u64::MAX - 1,
+        u64::MAX,
+    ];
+    let mut outcomes = [0u32; 2];
+    for case in 0..3_000u64 {
+        let mut r = SplitMix64::new(case ^ 0xE0E);
+        let mut pick = |n: u64| (r.next_u64() % n) as usize;
+        let (long, short) = (VALUES[pick(8)], VALUES[pick(8)]);
+        let pattern = match pick(2) {
+            0 => Pattern::Periodic {
+                on_ns: short,
+                period_ns: long,
+            },
+            _ => Pattern::Bursty {
+                slot_ns: long,
+                on_ppb: [0, 1_000_000_000, u32::MAX][pick(3)],
+            },
+        };
+        let sound = (10_000..MAX_TIME).contains(&long)
+            && match pattern {
+                Pattern::Periodic { on_ns, .. } => on_ns <= long,
+                Pattern::Bursty { on_ppb, .. } => on_ppb <= 1_000_000_000,
+                Pattern::Constant => true,
+            };
+        let (mut air, ids) = mesh(case, 2, 6_000, 10);
+        let added = air.add_device(DeviceSpec::interferer(channel(), pattern, 0));
+        assert_eq!(added.is_ok(), sound, "{pattern:?}");
+        outcomes[usize::from(sound)] += 1;
+        if let Ok(noise) = added {
+            let link = Link {
+                loss_cdb: 7_000,
+                delay_ns: [0, 10_000_000][pick(2)],
+            };
+            air.set_link(noise, ids[1], Some(link)).expect("valid");
+        }
+        let delay = VALUES[1 + pick(7)];
+        let rule = Rule {
+            optional: true,
+            ..Rule::always(Effect::Delay(delay))
+        };
+        air.add_rule(rule).expect("sound");
+        let when = [0, MAX_TIME - 20_000_000, MAX_TIME - 1][pick(3)];
+        air.run_until(when).expect("runs");
+        let _ = air.port(ids[0]).transmit(&[3; 20]);
+        let ran = air.run_until(MAX_TIME - 1);
+        assert!(
+            matches!(ran, Ok(()) | Err(AirError::TimeOverflow)),
+            "case {case}: {ran:?}"
+        );
+    }
+    assert!(outcomes.iter().all(|&n| n >= 100), "{outcomes:?}");
 }

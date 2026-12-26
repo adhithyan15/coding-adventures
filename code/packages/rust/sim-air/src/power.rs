@@ -10,6 +10,8 @@
 //!   power = table[k] * 10^decades / 10^9
 //! ```
 
+use alloc::vec::Vec;
+
 use crate::table::TEN_TO_THE;
 
 /// The fixed-point scale of the table.
@@ -47,4 +49,68 @@ pub(crate) fn sir_db(signal: u128, sum: u128) -> u8 {
         .take_while(|&k| beats(signal, sum, u32::from(k) * 100))
         .last()
         .unwrap_or(0)
+}
+
+/// The sum of noise and other power as it changes over time.
+///
+/// Built from the stretches of constant power by one sweep over their sorted
+/// edges with a running sum, so `n` stretches cost `n log n` to build and
+/// `log n` to read at an instant, however they overlap.
+///
+/// ```text
+///   stretches   |---- 3 ----|
+///                     |-- 2 --------|
+///   sum         0 --3-5-------2-----0      (plus the noise)
+/// ```
+pub(crate) struct Levels {
+    noise: u128,
+    /// `(from, sum from then on)`, times ascending and distinct.
+    steps: Vec<(u64, u128)>,
+}
+
+impl Levels {
+    /// `others` are `(start, end, power)`, on from `start` and off at `end`.
+    pub(crate) fn new(others: &[(u64, u64, u128)], noise: u128) -> Self {
+        let mut edges = Vec::with_capacity(others.len() * 2);
+        for &(start, end, power) in others {
+            // The defect of AIR-P16: a stretch that still holds at its end.
+            let end = end.saturating_add(u64::from(flawed!(closed_intervals)));
+            if start < end {
+                edges.push((start, false, power));
+                edges.push((end, true, power));
+            }
+        }
+        // At one instant, what starts is added before what ends is taken away.
+        edges.sort_unstable();
+        let mut steps: Vec<(u64, u128)> = Vec::new();
+        let mut sum = noise;
+        for (at, ends, power) in edges {
+            sum = match ends {
+                false => sum.saturating_add(power),
+                true if flawed!(forgets_ended_power) => sum,
+                true => sum.saturating_sub(power),
+            };
+            match steps.last_mut() {
+                Some(last) if last.0 == at => last.1 = sum,
+                _ => steps.push((at, sum)),
+            }
+        }
+        Self { noise, steps }
+    }
+
+    /// The sum at instant `t`.
+    pub(crate) fn at(&self, t: u64) -> u128 {
+        let after = self.steps.partition_point(|step| step.0 <= t);
+        after.checked_sub(1).map_or(self.noise, |i| self.steps[i].1)
+    }
+
+    /// Whether `holds` for every sum there is during `[start, end)`.
+    pub(crate) fn all(&self, start: u64, end: u64, holds: impl Fn(u128) -> bool) -> bool {
+        let first = self.steps.partition_point(|step| step.0 <= start);
+        holds(self.at(start))
+            && self.steps[first..]
+                .iter()
+                .take_while(|step| step.0 < end || flawed!(closed_intervals) && step.0 == end)
+                .all(|step| holds(step.1))
+    }
 }

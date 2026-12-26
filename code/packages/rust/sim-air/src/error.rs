@@ -15,12 +15,14 @@ pub enum Limit {
     Script,
     /// Alarms of one device.
     Alarms,
+    /// Stretches of other power over one reception. Ends the run.
+    Intervals,
 }
 
 /// Why something was refused. A refused call changes nothing.
 ///
-/// [`AirError::TraceFull`], [`AirError::BudgetExhausted`], [`AirError::Livelock`]
-/// and [`AirError::TimeOverflow`] end the run: every later call returns the
+/// [`AirError::TraceFull`], [`AirError::BudgetExhausted`], [`AirError::Livelock`],
+/// [`AirError::TimeOverflow`] and `LimitReached(Limit::Intervals)` end the run: every later call returns the
 /// same error, so a partial run cannot pass for a whole one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AirError {

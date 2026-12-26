@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/sim-air",
-  "source_digest": "9012ee7bed48d1d13138388b58a048c2d483c60dfbe9d39c75786ea42940dff8",
+  "source_digest": "94ee0076f0274cd7bbb37f3a840f8c037f1d4d10e53f93bab8872762c835dfcf",
   "manifest_digest": "38c3c4372bdd569719f6380a6eb223f650a6577c07797c1ded13350c764ab2d7",
   "declared_effects": [],
   "entry_points": [],

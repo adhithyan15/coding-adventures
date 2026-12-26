@@ -38,6 +38,16 @@ pub(crate) struct Flaws {
     pub(crate) closed_intervals: bool,
     /// AIR-P17.
     pub(crate) clear_ignored: bool,
+    /// SA-1.
+    pub(crate) accepts_endless_periods: bool,
+    /// SA-2.
+    pub(crate) fires_without_effect: bool,
+    /// SA-3.
+    pub(crate) uncapped_reception: bool,
+    /// SA-3.
+    pub(crate) work_not_counted: bool,
+    /// SA-4.
+    pub(crate) forgets_ended_power: bool,
 }
 
 std::thread_local! {
