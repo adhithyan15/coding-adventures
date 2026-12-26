@@ -62,7 +62,11 @@ fn an_unsafe_component_name_is_refused_without_emitting() {
     let (mut interface, layout, style) = front_end(MLL);
     interface.component = "Card { }".to_string();
     let (output, bytes) = allocated(|| from_pipeline(&interface, &layout, &style));
-    assert!(matches!(output, Err(PipelineEmitError::UnsafeSlotName(_))));
+    // Several checks raise this variant; the payload says it was this one.
+    assert!(matches!(
+        output,
+        Err(PipelineEmitError::UnsafeSlotName(name)) if name == "Card { }"
+    ));
     // Measured 203 bytes on Linux x86-64, rustc 1.100.
     assert!(bytes <= 512, "{bytes} bytes");
 }

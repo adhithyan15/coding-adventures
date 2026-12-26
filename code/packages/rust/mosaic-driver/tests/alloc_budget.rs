@@ -44,31 +44,15 @@ fn the_three_stage_pipeline_stays_within_budget() {
     assert!(bytes <= 16 * 1024 * 1024, "{bytes} bytes");
 }
 
-/// A broken interface stops the pipeline at the first stage. Chained with
-/// `?`, as `main` chains them with `exit`, the later stages never see their
-/// input: 8 MiB of layout and style cost what empty ones cost.
-#[test]
-fn a_broken_interface_stops_before_the_later_stages() {
-    let run = |other: &str| {
-        allocated(|| {
-            let model = mosmodel_compiler::compile("not an interface").ok()?;
-            let layout = moslayout_compiler::compile(other, Some(&model.descriptor_json)).ok()?;
-            mosstyle_compiler::compile(other, Some(&layout.part_map_json)).ok()
-        })
-    };
-    let huge = "{".repeat(8 * 1024 * 1024);
-    let (empty_outcome, empty_bytes) = run("");
-    let (outcome, bytes) = run(&huge);
-    assert!(empty_outcome.is_none() && outcome.is_none());
-    // Measured 1926750 bytes both ways on Linux x86-64, rustc 1.100.
-    assert!(bytes <= empty_bytes + 4 * 1024, "{bytes} vs {empty_bytes}");
-}
-
 /// A style that names a part the layout never declared is refused by the
-/// third stage's validation, before it emits anything: it costs no more
-/// than accepting the same sheet with the part declared.
+/// third stage's validation: it costs no more than accepting the same sheet
+/// with the part declared.
+///
+/// A compiler's first call can pay a one-off, deterministic cost that later
+/// calls do not, so one unmeasured call goes first and neither measurement
+/// depends on which of them runs first.
 #[test]
-fn an_undeclared_part_is_refused_before_emitting() {
+fn an_undeclared_part_costs_no_more_than_accepting() {
     let model = mosmodel_compiler::compile(MIL).expect("MIL compiles");
     let layout =
         moslayout_compiler::compile(MLL, Some(&model.descriptor_json)).expect("MLL compiles");
@@ -76,15 +60,16 @@ fn an_undeclared_part_is_refused_before_emitting() {
         let source = format!("style Card {{ part {part} {{ color: #ffffff ; }} }}");
         allocated(|| mosstyle_compiler::compile(&source, Some(&layout.part_map_json)))
     };
+    let _warm_up = style("root");
     let (accepted, accepted_bytes) = style("root");
     let (refused, refused_bytes) = style("nope");
     assert!(accepted.is_ok());
     let errors = refused.expect_err("refused");
     assert_eq!(errors[0].kind, mosstyle_compiler::ErrorKind::UnknownPart);
     // Measured 2201488 bytes refused, 2202118 accepted, on Linux x86-64,
-    // rustc 1.100. The slack absorbs allocator-request jitter.
+    // rustc 1.100. No slack: after the warm-up the figures repeat exactly.
     assert!(
-        refused_bytes <= accepted_bytes + 1024,
+        refused_bytes <= accepted_bytes,
         "{refused_bytes} vs {accepted_bytes}"
     );
 }

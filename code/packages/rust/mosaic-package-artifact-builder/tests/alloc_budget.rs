@@ -43,16 +43,27 @@ fn a_small_component_composes_within_budget() {
 /// large, are never read. The proof is a comparison: with 8 MiB of each the
 /// call costs what it costs with both empty. Reading either, even once to
 /// copy it, would add at least 8 MiB.
+///
+/// A compiler's first call can pay a one-off, deterministic cost that later
+/// calls do not, so one unmeasured call goes first and neither measurement
+/// depends on running first.
 #[test]
 fn a_broken_interface_stops_the_pipeline_early() {
     let huge = "{".repeat(8 * 1024 * 1024);
     let compose = |other: &str| {
         allocated(|| compose_component("Card", "not an interface", other, other, &[], None))
     };
+    let _warm_up = compose("");
     let (empty_outcome, empty_bytes) = compose("");
     let (outcome, bytes) = compose(&huge);
     for composed in [empty_outcome, outcome] {
-        assert!(matches!(composed, Err(BuildError::PipelineError { .. })));
+        // The builder reports the interface stage's own error, `mosmodel`'s
+        // parse failure. A layout or style failure would read differently.
+        let Err(BuildError::PipelineError { component, error }) = composed else {
+            panic!("not refused by the pipeline");
+        };
+        assert_eq!(component, "Card");
+        assert!(error.contains("component_def"), "{error}");
     }
     // Measured 1927126 bytes both ways on Linux x86-64, rustc 1.100.
     assert!(bytes <= empty_bytes + 4 * 1024, "{bytes} vs {empty_bytes}");
