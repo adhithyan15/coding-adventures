@@ -84,8 +84,21 @@ fn model(host: &Host, spec: &GrantSpec, target: NodeId, action: ActionKind) -> A
         }
         tree.get(id).unwrap().is_modal()
     });
-    if lost || modal.is_some_and(|m| !around.contains(&m)) {
+    if lost {
         return ActOutcome::Blocked;
+    }
+    if let Some(modal) = modal.filter(|m| !around.contains(m)) {
+        let mut at = Some(modal);
+        let mut mine = spec.subtree.is_none();
+        while let Some(up) = at {
+            mine |= spec.subtree == Some(up);
+            at = tree.parent(up).unwrap();
+        }
+        return if mine {
+            ActOutcome::Blocked
+        } else {
+            ActOutcome::Stale
+        };
     }
     if action == ActionKind::Invoke && !host.events.contains_key(&target) {
         return ActOutcome::OutOfGrant;

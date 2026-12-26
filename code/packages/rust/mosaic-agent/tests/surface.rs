@@ -414,3 +414,39 @@ fn focus_is_judged_by_the_riskiest_activation() {
         Ok(ActOutcome::OutOfGrant)
     );
 }
+
+/// Review L4: a subtree grant is not told that a modal elsewhere is what
+/// stands in the way.
+#[test]
+fn a_modal_outside_the_subtree_is_not_named() {
+    let mut host = Host::new(1, Limits::default());
+    let root = host.root();
+    let mine = host.group(root);
+    let go = host.button(mine, Node::button(authored_name!("Go")), "onGo");
+    let (mut ui, _, _) = surface(host);
+    let mut spec = full();
+    spec.subtree = Some(mine);
+    let mut narrow = grant(spec);
+    let dialog = |ui: &mut Surface, under| {
+        ui.host_mut().add(
+            under,
+            Node::named(Role::Dialog, authored_name!("Pay?")).modal(),
+        )
+    };
+    let outside = dialog(&mut ui, root);
+    for action in [Invoke, Focus] {
+        assert_eq!(ui.act(&mut narrow, go, action), Ok(ActOutcome::Stale));
+    }
+    let view = ui.snapshot(&mut narrow).unwrap();
+    assert!(view.nodes.iter().all(|n| n.actions.is_empty()));
+    assert!(ui.host().sent.is_empty() && ui.host().focused.is_empty());
+    // The whole-window grant sees the dialog, and is told it is in the way.
+    assert_eq!(
+        ui.act(&mut grant(full()), go, Invoke),
+        Ok(ActOutcome::Blocked)
+    );
+    // A modal inside the subtree is the agent's own business.
+    ui.host_mut().tree.remove(outside).unwrap();
+    dialog(&mut ui, mine);
+    assert_eq!(ui.act(&mut narrow, go, Invoke), Ok(ActOutcome::Blocked));
+}

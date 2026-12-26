@@ -86,6 +86,11 @@ impl<'t> Eligibility<'t> {
         }
     }
 
+    /// The modal everything outside of which is blocked, if there is one.
+    pub fn modal(&self) -> Option<NodeId> {
+        self.modal
+    }
+
     /// `Ok(Ok(()))` when `id` may be operated now, `Ok(Err(why))` when it may
     /// not, and the tree's error when `id` is not a live element.
     pub fn check(&self, id: NodeId) -> Result<Result<(), Ineligible>, TreeError> {
