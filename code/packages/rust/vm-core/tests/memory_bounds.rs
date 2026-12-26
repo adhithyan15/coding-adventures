@@ -225,5 +225,69 @@ fn a_non_integer_address_is_not_cell_zero() {
 #[test]
 fn byte_buffers_are_capped() {
     let body = vec![konst("n", i64::MAX), ins("alloc_bytes", Some("m"), &[var("n")], "i64")];
-    assert!(matches!(run(body), Err(VMError::Custom(_))));
+    let result = run(body);
+    assert!(
+        matches!(
+            result,
+            Err(VMError::HeapLimitExceeded { resource: "byte-buffer bytes", live: 0, .. })
+        ),
+        "{result:?}"
+    );
+}
+
+/// `max_memory_entries` bounds the number of byte buffers.
+#[test]
+fn the_number_of_byte_buffers_is_capped() {
+    let body = vec![
+        konst("n", 1),
+        ins("alloc_bytes", Some("a"), &[var("n")], "i64"),
+        ins("alloc_bytes", Some("b"), &[var("n")], "i64"),
+    ];
+    let mut module = IIRModule::new("cap", "test");
+    module.add_or_replace(IIRFunction::new("main", vec![], "i64", body));
+    let mut vm = VMCore::new();
+    vm.max_memory_entries = 1;
+    let result = vm.execute(&mut module, "main", &[]);
+    assert!(
+        matches!(
+            result,
+            Err(VMError::HeapLimitExceeded { resource: "byte buffers", live: 1, limit: 1, .. })
+        ),
+        "{result:?}"
+    );
+}
+
+/// A `Bool` is neither an index nor a handle: every op that takes one refuses
+/// it as a type error rather than reading `true` as `1`.
+#[test]
+fn a_bool_is_not_an_address_index_or_handle() {
+    let flag = |name: &str| ins("const", Some(name), &[Operand::Bool(true)], "bool");
+    let buffer = || vec![konst("n", 4), ins("alloc_bytes", Some("m"), &[var("n")], "i64")];
+    let bodies = [
+        vec![flag("i"), ins("load_mem", Some("got"), &[var("i")], "i64")],
+        vec![flag("i"), konst("v", 1), ins("store_mem", None, &[var("i"), var("v")], "i64")],
+        vec![flag("n"), ins("alloc_bytes", Some("m"), &[var("n")], "i64")],
+        [buffer(), vec![flag("i"), ins("load_byte", Some("got"), &[var("m"), var("i")], "i64")]].concat(),
+        vec![flag("m"), konst("i", 0), ins("load_byte", Some("got"), &[var("m"), var("i")], "i64")],
+        vec![flag("i"), ins("load_reg", Some("got"), &[var("i")], "i64")],
+        vec![flag("i"), konst("v", 1), ins("store_reg", None, &[var("i"), var("v")], "i64")],
+    ];
+    for body in bodies {
+        let result = run(body);
+        assert!(matches!(result, Err(VMError::TypeError { .. })), "{result:?}");
+    }
+}
+
+/// A non-integer register index used to be read as `0`.
+#[test]
+fn a_non_integer_register_index_is_not_register_zero() {
+    let float = || ins("const", Some("i"), &[Operand::Float(1.5)], "f64");
+    let bodies = [
+        vec![float(), ins("load_reg", Some("got"), &[var("i")], "i64")],
+        vec![float(), konst("v", 1), ins("store_reg", None, &[var("i"), var("v")], "i64")],
+    ];
+    for body in bodies {
+        let result = run(body);
+        assert!(matches!(result, Err(VMError::TypeError { .. })), "{result:?}");
+    }
 }
