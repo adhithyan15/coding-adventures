@@ -6,6 +6,9 @@
 //! There is deliberately no `unwrap`-style convenience wrapper: a panicking
 //! shortcut is how one stray `$` in a stylesheet used to take a page down.
 //!
+//! Size is bounded too: more than [`MAX_CSS_SOURCE_BYTES`] bytes or
+//! [`MAX_CSS_TOKENS`] tokens is an error, never a truncated token list.
+//!
 //! ```
 //! use coding_adventures_css_lexer::{decode_css_escapes, try_tokenize_css};
 //!
@@ -24,6 +27,31 @@ use lexer::token::{LexerError, Token};
 
 mod _grammar;
 
+/// The longest source [`try_tokenize_css`] accepts, in bytes (2 MiB). Large
+/// production stylesheets are a few hundred kilobytes. This also bounds the
+/// lexer's memory, since a token is at least one byte.
+pub const MAX_CSS_SOURCE_BYTES: usize = 2 * 1024 * 1024;
+
+/// The most tokens (not counting EOF) [`try_tokenize_css`] returns. A parser
+/// needs about 1.6 KB per token at its peak, so this is what bounds the cost
+/// of parsing one stylesheet, and the number of rules in it.
+pub const MAX_CSS_TOKENS: usize = 256 * 1024;
+
+/// The `message` of the [`LexerError`] for a source over the byte limit.
+pub const SOURCE_TOO_LARGE_MESSAGE: &str = "CSS source is larger than the supported limit";
+
+/// The `message` of the [`LexerError`] for a source over the token limit.
+pub const TOO_MANY_TOKENS_MESSAGE: &str = "CSS source has more tokens than the supported limit";
+
+/// A refusal of the whole input, so it points at its start.
+fn limit_error(message: &str) -> LexerError {
+    LexerError {
+        message: message.to_string(),
+        line: 1,
+        column: 1,
+    }
+}
+
 /// The UTF-8 byte order mark, once decoded.
 const BYTE_ORDER_MARK: char = '\u{feff}';
 
@@ -33,6 +61,9 @@ const BYTE_ORDER_MARK: char = '\u{feff}';
 /// `String::from_utf8_lossy` keeps it. Left in place it would become part of
 /// the first identifier. Only the first one is a signature: a second is an
 /// ordinary non-ASCII code point.
+///
+/// This gives the raw lexer, which applies no size limits. Untrusted input
+/// goes through [`try_tokenize_css`].
 pub fn create_css_lexer(source: &str) -> GrammarLexer<'_> {
     let source = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
     GrammarLexer::new(source, &grammar_for(source))
@@ -75,9 +106,19 @@ fn narrow_to_ascii(grammar: &mut TokenGrammar) {
 /// # Errors
 ///
 /// Returns the position of the first text that is not a CSS token, such as an
-/// unterminated string.
+/// unterminated string. A source over [`MAX_CSS_SOURCE_BYTES`] or
+/// [`MAX_CSS_TOKENS`] is an error with [`SOURCE_TOO_LARGE_MESSAGE`] or
+/// [`TOO_MANY_TOKENS_MESSAGE`], at line 1, column 1.
 pub fn try_tokenize_css(source: &str) -> Result<Vec<Token>, LexerError> {
-    create_css_lexer(source).tokenize()
+    if source.len() > MAX_CSS_SOURCE_BYTES {
+        return Err(limit_error(SOURCE_TOO_LARGE_MESSAGE));
+    }
+    let tokens = create_css_lexer(source).tokenize()?;
+    // The lexer always ends with EOF, which is not counted.
+    if tokens.len() > MAX_CSS_TOKENS + 1 {
+        return Err(limit_error(TOO_MANY_TOKENS_MESSAGE));
+    }
+    Ok(tokens)
 }
 
 /// Replace CSS escapes in an identifier with the code points they stand for
