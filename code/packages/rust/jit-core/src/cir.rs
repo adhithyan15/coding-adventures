@@ -322,6 +322,8 @@ impl CIRInstr {
             op,
             "call_runtime" | "call" | "call_builtin"
             | "io_out" | "store_mem" | "store_reg"
+            // LANG83 A3: a read consumes input and a write is output.
+            | "host_read_byte" | "host_write_byte"
             | "type_assert"
             | "jmp" | "jmp_if_true" | "jmp_if_false"
             | "label"
@@ -414,7 +416,7 @@ mod tests {
     #[test]
     fn is_pure_side_effect_ops() {
         for op in &["call_runtime", "call", "ret_void", "jmp", "label", "type_assert", "io_out",
-                    "trap", "i64_div_floor", "i64_mod_floor",
+                    "trap", "i64_div_floor", "i64_mod_floor", "host_read_byte", "host_write_byte",
                     "i64_add_ovf", "i64_sub_ovf", "i64_mul_ovf", "i64_neg_ovf",
                     // LANG83 PR5a: the string ops that may trap.
                     "str_index", "str_slice", "str_concat"] {

@@ -120,6 +120,9 @@ pub const OP_SUPPORT: &[(&str, OpSupport)] = &[
     ("dyn_symbol", Refused(NO_TAGGED_WORD_RUNTIME)),
     // ── Errors ──────────────────────────────────────────────────────────────
     ("trap", Lowered),
+    // ── Host byte I/O (LANG83 A3) ───────────────────────────────────────────
+    ("host_read_byte", Lowered),
+    ("host_write_byte", Lowered),
 ];
 
 /// What this backend does with the standard operation `name` (LANG83).

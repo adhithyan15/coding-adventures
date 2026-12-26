@@ -103,6 +103,9 @@ pub const OP_SUPPORT: &[(&str, OpSupport)] = &[
     ("dyn_symbol", Refused(SYMBOLS_ARE_INTERNED_CONSTANTS)),
     // ── Errors ──────────────────────────────────────────────────────────────
     ("trap", Lowered),
+    // ── Host byte I/O (LANG83 A3) ───────────────────────────────────────────
+    ("host_read_byte", Lowered),
+    ("host_write_byte", Lowered),
 ];
 
 /// What this backend does with the standard operation `name` (LANG83).

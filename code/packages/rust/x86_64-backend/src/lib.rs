@@ -1661,6 +1661,37 @@ fn emit_instr(
     if op == "i64_div_floor" || op == "i64_mod_floor" {
         return emit_floor_divmod(asm, alloc, instr, abi, op == "i64_mod_floor");
     }
+    // --- LANG83 A3: the host byte ops ---
+    //
+    // Both are calls into `twig_runtime.c`, which owns the stream rules
+    // (binary mode, flush before read, sticky end of input, typed failure
+    // and the `Trap.Overflow` of an out-of-range write).
+    if op == "host_read_byte" {
+        let dest = require_dest(instr)?;
+        let end = match instr.srcs.as_slice() {
+            [] => interpreter_ir::host_ops::END_OF_INPUT,
+            [CIROperand::Int(n)] => *n,
+            _ => return Err(BackendError::MalformedInstr(
+                "host_read_byte takes no operand, or one integer literal".into(),
+            )),
+        };
+        asm.mov_r64_imm64(abi.arg_regs()[0], end as u64);
+        asm.call_rel32("__twig_host_read_byte", ExternalRelocKind::PltRel32);
+        let slot = alloc.slot_of(dest);
+        asm.mov_mem_r64(Reg::Rbp, RegAlloc::rbp_offset(slot), Reg::Rax);
+        return Ok(());
+    }
+    if op == "host_write_byte" {
+        let value = match instr.srcs.as_slice() {
+            [v @ (CIROperand::Var(_) | CIROperand::Int(_) | CIROperand::Bool(_))] => v,
+            _ => return Err(BackendError::MalformedInstr(
+                "host_write_byte takes one integer operand".into(),
+            )),
+        };
+        load_operand(asm, alloc, abi.arg_regs()[0], value);
+        asm.call_rel32("__twig_host_write_byte", ExternalRelocKind::PltRel32);
+        return Ok(());
+    }
     // --- LANG83 PR4: overflow-checked arithmetic ---
     //
     // Matched by full name before the `add_`/`sub_`/`mul_`/`neg_` prefix arms

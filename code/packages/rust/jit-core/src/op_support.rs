@@ -27,6 +27,7 @@
 //! | `i64_add_ovf`, `i64_sub_ovf`, `i64_mul_ovf`, `i64_neg_ovf` | `ADD_OVF_I64` … `NEG_OVF_I64` (`checked_*`; `Trap.Overflow`) | Lowered |
 //! | `f64_add` `f64_sub` `f64_mul` `f64_div` `f64_neg` `f64_signbit` (LANG83 PR6c) | `ADD_F64` … `SIGNBIT_F64` on float registers (the float's bits; IEEE, never a trap); `ret_f64` → `RET_F64` | Lowered |
 //! | `f64_class` `f64_digits` `f64_exp10` (LANG83 PR7b) | `CLASS_F64` / `DIGITS_F64` / `EXP10_F64`: a float register in, an integer register out; the digits are `vm_core::float_format`'s | Lowered |
+//! | `host_read_byte`, `host_write_byte` (LANG83 A3) | — | Refused (interpreter tier only: the capabilities live in vm-core) |
 //! | `mod`, strings, `f64` math (`f64_sqrt` … `f64_pow`), conversions, `print_str` | — | Refused (interpreter tier only) |
 //! | `dyn_*` (LANG83 PR7f) | `CALL_BUILTIN` only to an embedder-registered handler; the harnesses register no tagged-word runtime | Refused |
 //!
@@ -50,6 +51,11 @@ pub const OP_SUPPORT: &[(&str, OpSupport)] = &[
     ("putchar", Lowered),
     ("print_str", Refused(INTERPRETER_TIER_ONLY)),
     ("write_i64", Lowered),
+    // ── Host byte I/O (LANG83 A3) ───────────────────────────────────────────
+    // The generic JIT has no injected `ByteInput` / `ByteOutput`: a function
+    // using them runs on the vm-core tier, which holds the capabilities.
+    ("host_read_byte", Refused(INTERPRETER_TIER_ONLY)),
+    ("host_write_byte", Refused(INTERPRETER_TIER_ONLY)),
     // No float writer: LANG83 PR7e removed `write_f64_py` / `write_f64_js`
     // (and the `CALL_BUILTIN_F64` bytecode that served them). A compiler's
     // float-layout helper is integer code over `f64_digits` / `f64_exp10`.

@@ -1187,6 +1187,34 @@ fn emit_instr(
     if matches!(op, "i64_add_ovf" | "i64_sub_ovf" | "i64_mul_ovf" | "i64_neg_ovf") {
         return emit_checked_arith(asm, alloc, instr);
     }
+    // LANG83 A3: the host byte ops are calls into `twig_runtime.c`, which owns
+    // the stream rules and the `Trap.Overflow` of an out-of-range write.
+    if op == "host_read_byte" {
+        let dest = require_dest(instr)?;
+        let end = match instr.srcs.as_slice() {
+            [] => interpreter_ir::host_ops::END_OF_INPUT,
+            [CIROperand::Int(n)] => *n,
+            _ => return Err(BackendError::MalformedInstr(
+                "host_read_byte takes no operand, or one integer literal".into(),
+            )),
+        };
+        asm.mov_imm64(Reg::X0, end as u64);
+        asm.bl_external("__twig_host_read_byte");
+        let slot = alloc.slot_of(dest);
+        asm.str_(Reg::X0, Reg::Sp, slot)?;
+        return Ok(());
+    }
+    if op == "host_write_byte" {
+        let value = match instr.srcs.as_slice() {
+            [v @ (CIROperand::Var(_) | CIROperand::Int(_) | CIROperand::Bool(_))] => v,
+            _ => return Err(BackendError::MalformedInstr(
+                "host_write_byte takes one integer operand".into(),
+            )),
+        };
+        load_operand(asm, alloc, Reg::X0, value)?;
+        asm.bl_external("__twig_host_write_byte");
+        return Ok(());
+    }
     if op == "trap" {
         // IIR `trap "<kind>"` arrives as `trap Var("<kind>")`; only a kind in
         // the closed table has a stable id.

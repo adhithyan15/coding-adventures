@@ -112,6 +112,8 @@ fn is_passthrough_op(op: &str) -> bool {
         | "cast" | "type_assert"
         | "load_reg" | "store_reg" | "load_mem" | "store_mem"
         | "io_in" | "io_out"
+        // LANG83 A3: the machine backends lower these by name.
+        | "host_read_byte" | "host_write_byte"
     )
 }
 

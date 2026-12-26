@@ -858,3 +858,73 @@ int64_t __twig_str_cmp(int64_t a, int64_t b) {
     if (la > lb) return 1;
     return 0;
 }
+
+/* ------------------------------------------------------------------------
+ * LANG83 A3 — the two host byte ops, `host_read_byte` and `host_write_byte`.
+ *
+ * Both work on the same stdio streams as every other input and output
+ * helper here, so a program that mixes them sees one ordered output stream
+ * and one input position.  The contract (LANG108 DE11-DE13):
+ *
+ *   - bytes pass unchanged (binary mode, no newline translation);
+ *   - stdout and stderr are flushed before a read can block;
+ *   - end of input is a value and is sticky;
+ *   - a failed read, write or flush ends the run with `host: <code>` on
+ *     stderr and a non-zero exit: never silently, never as success, and
+ *     never by dying on SIGPIPE.
+ * ------------------------------------------------------------------------ */
+#include <signal.h>
+
+static int twig_host_ready = 0;
+static int twig_host_at_end = 0;
+
+/* `_Exit` skips `atexit` and stdio flushing: after a failed write the run
+ * makes no further write. */
+static void twig_host_fail(const char *code) {
+    fprintf(stderr, "host: %s\n", code);
+    fflush(stderr);
+    _Exit(1);
+}
+
+/* Output still buffered when the program returns must reach the sink, or the
+ * run must not report success. */
+static void twig_host_at_exit(void) {
+    if (ferror(stdout) || fflush(stdout) != 0) twig_host_fail("WriteFailed");
+}
+
+static void twig_host_init(void) {
+    if (twig_host_ready) return;
+    twig_host_ready = 1;
+    twig_runtime_ensure_stdout_binary();
+#ifdef _WIN32
+    _setmode(_fileno(stdin), _O_BINARY);
+#endif
+#ifdef SIGPIPE
+    /* A closed pipe then surfaces as a write error we can report. */
+    signal(SIGPIPE, SIG_IGN);
+#endif
+    if (atexit(twig_host_at_exit) != 0) abort();
+}
+
+/* `host_write_byte v`: `v` in 0..=255, else the registered `Trap.Overflow`
+ * (a non-integer never gets here: the lowering layer turns it into
+ * `trap "Trap.Type"`). */
+void __twig_host_write_byte(int64_t v) {
+    twig_host_init();
+    if (v < 0 || v > 255) __twig_trap(TWIG_TRAP_OVERFLOW);
+    if (fputc((unsigned char)v, stdout) == EOF) twig_host_fail("WriteFailed");
+}
+
+/* `host_read_byte`: the next byte, or `end` at (sticky) end of input. */
+int64_t __twig_host_read_byte(int64_t end) {
+    twig_host_init();
+    if (ferror(stdout) || fflush(stdout) != 0) twig_host_fail("WriteFailed");
+    fflush(stderr);
+    if (!twig_host_at_end) {
+        int c = fgetc(stdin);
+        if (c != EOF) return (int64_t)(unsigned char)c;
+        if (ferror(stdin)) twig_host_fail("ReadFailed");
+        twig_host_at_end = 1;
+    }
+    return end;
+}
