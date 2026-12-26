@@ -281,7 +281,6 @@ impl<H: AgentHost, C: AgentClock, L: AuditSink> AgentSurface<H, C, L> {
     /// what the clock itself said.
     fn now(&mut self, grant: &mut Grant) -> Option<(u64, u64)> {
         let read = self.clock.now_millis().ok()?;
-        grant.clock_read();
         Some((grant.advance(read), read))
     }
 

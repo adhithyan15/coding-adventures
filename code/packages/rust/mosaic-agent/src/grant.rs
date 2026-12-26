@@ -157,8 +157,9 @@ pub(crate) enum Repeat {
 
 /// What has been left out of the log.
 ///
-/// A refusal of each [`Repeat`] kind is recorded once per budget window (for
-/// the clock, once per outage). Repeats are only counted, and the count goes
+/// A refusal of each [`Repeat`] kind is recorded once per budget window, by
+/// the latest time the grant has seen: a clock that comes and goes does not
+/// make each failure new. Repeats are only counted, and the count goes
 /// out with the next record that is written.
 #[derive(Debug, Default)]
 struct Folded {
@@ -166,8 +167,8 @@ struct Folded {
     act: Option<u64>,
     /// When a snapshot refusal was last written.
     snapshot: Option<u64>,
-    /// Whether this clock outage has been written.
-    clock: bool,
+    /// When a clock failure was last written.
+    clock: Option<u64>,
     /// Requests counted and not yet reported.
     count: u32,
 }
@@ -238,7 +239,7 @@ impl Grant {
         let folded = match kind {
             Repeat::Act => recent(self.folded.act),
             Repeat::Snapshot => recent(self.folded.snapshot),
-            Repeat::Clock => self.folded.clock,
+            Repeat::Clock => recent(self.folded.clock),
         };
         if folded {
             self.folded.count = self.folded.count.saturating_add(1);
@@ -253,14 +254,9 @@ impl Grant {
         match kind {
             Some(Repeat::Act) => self.folded.act = Some(self.latest),
             Some(Repeat::Snapshot) => self.folded.snapshot = Some(self.latest),
-            Some(Repeat::Clock) => self.folded.clock = true,
+            Some(Repeat::Clock) => self.folded.clock = Some(self.latest),
             None => {}
         }
-    }
-
-    /// The clock reads again: the next failure is news.
-    pub(crate) fn clock_read(&mut self) {
-        self.folded.clock = false;
     }
 
     /// `now`, or the latest time seen if that is later.

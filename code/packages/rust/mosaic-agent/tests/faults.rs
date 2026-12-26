@@ -214,7 +214,7 @@ fn a_flood_leaves_a_bounded_number_of_records() {
     assert_eq!(suppressed(&audit)[6..], [0, 0]);
 }
 
-/// A broken clock is recorded once until it reads again.
+/// A broken clock is recorded once in a window.
 #[test]
 fn a_broken_clock_is_recorded_once() {
     let (host, save) = one_button();
@@ -228,6 +228,8 @@ fn a_broken_clock_is_recorded_once() {
         }
         clock.broken.set(false);
         assert_eq!(ui.act(&mut all, save, Invoke), Ok(ActOutcome::Done));
+        // The next outage is a window later.
+        clock.now.set(clock.now.get() + 1_000);
         assert_eq!(audit.records.borrow().len(), 2 * (round + 1));
         assert_eq!(suppressed(&audit)[2 * round + 1], 199);
     }
@@ -296,4 +298,39 @@ fn a_clock_regression_is_on_the_record() {
             at(600, 600)
         ]
     );
+}
+
+/// A clock that fails every second time it is read.
+#[derive(Clone, Default)]
+struct Flapping(std::rc::Rc<std::cell::Cell<u64>>);
+
+impl AgentClock for Flapping {
+    fn now_millis(&mut self) -> Result<u64, ClockFault> {
+        let reads = self.0.get() + 1;
+        self.0.set(reads);
+        if reads % 2 == 0 {
+            Err(ClockFault)
+        } else {
+            Ok(0)
+        }
+    }
+}
+
+/// Re-review LOW-2: a clock that comes and goes does not write without limit.
+#[test]
+fn a_flapping_clock_leaves_a_bounded_number_of_records() {
+    let (host, save) = one_button();
+    let audit = Audit::default();
+    let mut ui = AgentSurface::new(host, Flapping::default(), audit.clone());
+    let mut spec = full();
+    spec.budget.acts = 0;
+    let mut none = grant(spec);
+    for _ in 0..10_000 {
+        let _ = ui.act(&mut none, save, Invoke);
+    }
+    // One budget refusal and one clock failure in the window.
+    let records = audit.records.borrow();
+    assert_eq!(records.len(), 2);
+    let counted: u64 = records.iter().map(|r| u64::from(r.suppressed)).sum();
+    assert_eq!(counted + u64::from(none.suppressed()) + 2, 10_000);
 }
