@@ -1176,23 +1176,48 @@ rather than a test-only copy.
 ##### ADJ rulebook packages
 
 `adj` is the bucket for ADJ rulebook packages (design: `ADJ-PACKAGES.md`,
-section 7.1). Two things differ from every other bucket.
+section 7.1). Its rules differ from every other bucket, and all of them fail
+closed.
 
 - **Identity is the whole path below `code/packages/adj`.**
   `code/packages/adj/facts/physics` is `adj/facts/physics`. Basename identity
   would give `adj/physics` to both `facts/physics` and `formulas/physics` and
   stop discovery with `DUPLICATE_PACKAGE_IDENTITY`. A namespace or name that
   spells another language does not change the bucket. `code/programs/adj`
-  keeps the ordinary program identity. One known gap: a segment below `adj`
-  that is literally `packages` or `programs` is itself read as a bucket
-  boundary by some ports, so `adj-pack verify` must refuse those two segments.
-  It must also refuse segments that discovery skips (such as `build`, `dist`,
-  `target`, `vendor` or `specs`) and a package nested inside another package,
-  because discovery does not report either.
-- **Its inputs are `*.adj`, `adj-package.json` and `adj-lock.json` at any
-  depth**, plus the universal BUILD fronts and root
-  `required_capabilities.json`. README, changelog and other files do not change
-  the digest.
+  keeps the ordinary program identity.
+- **Every `adj-package.json` must belong to a package that is built.**
+  Discovery reports nothing about a directory it never reaches, so the manifests
+  are searched for separately: `code/packages/adj` in full (skipped and ignored
+  directories included), and the rest of the repository through version
+  control's list of tracked and non-ignored files (a full walk when there is no
+  such list). The run stops with `ADJ_PACKAGE_UNBUILDABLE`, exit 2, naming each
+  path, when a manifest is outside `code/packages/adj/<...>/`; has a segment
+  below `adj` that discovery skips (such as `build`, `dist`, `target`, `vendor`
+  or `specs`) or that is literally `packages` or `programs`; is below a
+  directory that has a BUILD file; has no BUILD file beside it that each of Linux, macOS and Windows would run;
+  or is spelled in another letter case. A symbolic link inside
+  `code/packages/adj` is refused the same way. This check does not depend on
+  `-validate-build-files`.
+- **Dependencies are checked, not filtered.** The run stops with
+  `ADJ_DEPENDENCY_INVALID`, exit 2, naming the package and the entry, when a
+  `# build-tool: deps=` entry of an ADJ package names no discovered package,
+  when `rust/adj-lang-cli` is not among the entries, or when a key of
+  `adj-package.json` `dependencies` has no matching `adj/<key>` entry. A
+  manifest that is not one JSON object, or repeats a key, is an error too.
+  So are a `# build-tool:` line that is not a readable `deps=` line and a
+  Starlark BUILD, whose declared `srcs` would narrow change detection.
+- **Its inputs are every regular file of the package**, golden files of any
+  suffix included, except the root `README.md`, `CHANGELOG.md` and
+  `CHANGELOG.d/`, and except generated-artifact directories such as `target/`.
+  A file named in the manifest's `files` is always an input, documentation and
+  generated-directory names included; a listed file that is missing, linked or
+  outside the package fails the hash. The registry row (`*.adj`,
+  `adj-package.json`, `adj-lock.json`, the universal BUILD fronts and root
+  `required_capabilities.json`) still defines source evidence.
+
+The location, dependency and input rules above are implemented by the Go tool,
+which CI runs. The ports still hash only the registry row and do not perform
+either check.
 
 `adj` is also a canonical CLI language (`-language adj`), because the registry
 must cover every canonical CLI language exactly once.
@@ -1201,11 +1226,8 @@ An ADJ package is data. Its toolchain is `rust`, because its BUILD runs the
 Rust ADJ tooling. Its BUILD declares that in the usual way for a
 cross-language BUILD: `# needs-toolchain: rust` and
 `# build-tool: deps=rust/adj-lang-cli`, followed by any `adj/<ns>/<name>` it
-imports. The build tool does **not** yet read `adj-package.json`
-`dependencies`, so an import that is missing from `deps=` adds no graph edge.
-A file that a package lists but that matches none of the selectors above, or
-that sits under a generated-artifact directory name such as `build/`, is not
-hashed; `adj-pack verify` must refuse both.
+imports. The build tool does not turn `adj-package.json` `dependencies` into
+graph edges itself; it requires `deps=` to list them.
 
 The registry has seven non-overlapping input roles:
 

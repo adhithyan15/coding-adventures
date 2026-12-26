@@ -48,11 +48,13 @@ import (
 
 	directedgraph "github.com/adhithyan15/coding-adventures/code/packages/go/directed-graph"
 	progress "github.com/adhithyan15/coding-adventures/code/packages/go/progress-bar"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/adjpkg"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/cache"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/cigates"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/executor"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/gitdiff"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/gitexec"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/hasher"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/logtext"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/plan"
@@ -113,6 +115,10 @@ func formatResolverError(err error) (string, int) {
 	if errors.As(err, &selfEdgeError) {
 		return selfEdgeError.Error(), 2
 	}
+	var adjError *resolver.AdjDependencyError
+	if errors.As(err, &adjError) {
+		return adjError.Error(), 2
+	}
 	return fmt.Sprintf("Error: %v", err), 1
 }
 
@@ -122,6 +128,29 @@ func formatDiscoveryError(err error) (string, int) {
 		return duplicateError.Error(), 2
 	}
 	return fmt.Sprintf("Error: %v", err), 1
+}
+
+// adjManifestLister asks git for every ADJ manifest it tracks or would add.
+// It answers only for a repository rooted at repoRoot; anywhere else it
+// fails, and adjpkg.CheckLocations then walks the tree itself.
+func adjManifestLister(git gitexec.Git, repoRoot string) adjpkg.Lister {
+	return func() ([]string, error) {
+		if _, err := os.Lstat(filepath.Join(repoRoot, ".git")); err != nil {
+			return nil, err
+		}
+		output, err := git.Command(repoRoot, "ls-files", "-z", "--cached", "--others", "--exclude-standard",
+			"--", ":(icase,glob)**/"+adjpkg.ManifestName).Output()
+		if err != nil {
+			return nil, err
+		}
+		var paths []string
+		for _, path := range strings.Split(string(output), "\x00") {
+			if path != "" {
+				paths = append(paths, path)
+			}
+		}
+		return paths, nil
+	}
 }
 
 // expandAffectedSetWithPrereqs ensures all transitive prerequisites of the
@@ -1980,6 +2009,13 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 			message, exitCode := formatDiscoveryError(err)
 			fmt.Fprintln(os.Stderr, logtext.Inert(message))
 			return exitCode
+		}
+		// The walk above says nothing about an ADJ package it never reaches,
+		// so ask where the manifests are. Not behind -validate-build-files:
+		// a plan made without them would silently test fewer rulebooks.
+		if err := adjpkg.CheckLocations(repoRoot, adjManifestLister(hostGit, repoRoot)); err != nil {
+			_, _ = io.WriteString(os.Stderr, logtext.Inert(err.Error())+"\n")
+			return 2
 		}
 		if len(packages) == 0 {
 			fmt.Fprintln(os.Stderr, "No packages found.")
