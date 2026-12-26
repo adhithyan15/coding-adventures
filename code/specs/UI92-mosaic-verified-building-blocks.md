@@ -398,7 +398,7 @@ The alternatives are in §10, D3.
 | `mosaic-driver` (no tests, no consumer) | Delete, or test it and give it a consumer | — |
 | `toolkit-xaml-showcase`, `toolkit-multi-demo`, `hello-dialog-xaml` (stale copies with no BUILD) | Delete once per-component demos exist | — |
 | `mosaic-emit-win32` (spec only) | Leave as a draft spec | — |
-| Markdown backlogs in `task-app/BACKLOG.md`, `venture-browser/ACCEPTANCE-BACKLOG.md` and UI38 §11 | Migrate to GitHub Issues, as `MOSAIC-BACKLOG.md` was | — |
+| Markdown backlogs in `task-app/BACKLOG.md` and UI38 §11 (`venture-browser/ACCEPTANCE-BACKLOG.md` was retired on 2026-12-26) | Migrate to GitHub Issues, as `MOSAIC-BACKLOG.md` was | — |
 
 ## 9. Order of work
 
