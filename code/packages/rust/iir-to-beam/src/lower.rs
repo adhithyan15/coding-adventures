@@ -1489,6 +1489,8 @@ pub fn lower_iir_to_beam(
                     // `call` to '__iir_f64_digits'/1 / '__iir_f64_exp10'/1,
                     // which clobbers every X register like a call_ext.
                     | "f64_digits" | "f64_exp10"
+                    // LANG83 A3: each host byte op is a local `call` too.
+                    | "host_read_byte" | "host_write_byte"
                     // BEAM08/issue #15332: `global_store` emits `erlang:put/2`
                     // via `call_ext` (previously `gc_bif2` — see the
                     // `"global_store"` match arm below for the full
@@ -1599,6 +1601,58 @@ pub fn lower_iir_to_beam(
             floor_tmp,
         });
     }
+
+    // ── Step 4a: LANG83 A3 host byte helpers ───────────────────────────────
+    //
+    // Like the digit queries below: interned only when used, labels reserved
+    // now, bodies appended after the last user function.
+    let host_beam: Option<lang83_host::HostBeam> = {
+        let uses = |op: &str| module.functions.iter().flat_map(|f| &f.instructions).any(|i| i.op == op);
+        let (reads, writes) = (uses("host_read_byte"), uses("host_write_byte"));
+        if !(reads || writes) {
+            None
+        } else {
+            if let Some(f) = module.functions.iter().find(|f| lang83_host::HELPER_NAMES.contains(&f.name.as_str())) {
+                return Err(IIRBeamError::InvalidOperand {
+                    function: f.name.clone(),
+                    detail: "a module function may not take a synthetic host helper's name".into(),
+                });
+            }
+            let mut helper = |name: &str| -> Result<lang83_f64::Helper, IIRBeamError> {
+                let overflow = || IIRBeamError::UnsupportedOp {
+                    function: name.to_string(),
+                    op: "label counter overflow — module has too many labels".into(),
+                };
+                let fi_label = label_counter.checked_add(1).ok_or_else(overflow)?;
+                let entry_label = fi_label.checked_add(1).ok_or_else(overflow)?;
+                label_counter = entry_label;
+                Ok(lang83_f64::Helper { atom: atoms.intern(name), arity: 1, fi_label, entry_label })
+            };
+            let read = if reads { Some(helper(lang83_host::HELPER_NAMES[0])?) } else { None };
+            let write = if writes { Some(helper(lang83_host::HELPER_NAMES[1])?) } else { None };
+            let setopts = atoms.intern("setopts");
+            Some(lang83_host::HostBeam {
+                read,
+                write,
+                lit_latin1: literal_pool.intern_term(lang83_host::etf_latin1_options()),
+                imp_setopts: imports.intern(io_atom, setopts, 1),
+                imp_get_chars: import_get_chars,
+                imp_put_chars: import_put_chars,
+                imp_hd: import_hd,
+                imp_put: import_put,
+                imp_get: import_get,
+                imp_error: import_error,
+                atom_empty,
+                atom_eof,
+                atom_true: atoms.intern("true"),
+                atom_ok: atoms.intern("ok"),
+                atom_ended_key: atoms.intern("$iir_host_input_ended"),
+                atom_read_failed: atoms.intern("host: ReadFailed"),
+                atom_overflow: atoms.intern(interpreter_ir::exception_kind::TRAP_OVERFLOW),
+                atom_type: atoms.intern(interpreter_ir::exception_kind::TRAP_TYPE),
+            })
+        }
+    };
 
     // ── Step 4b: LANG83 PR7b digit queries ─────────────────────────────────
     //
@@ -3454,6 +3508,52 @@ pub fn lower_iir_to_beam(
                         BEAMOperand::u(1), BEAMOperand::f(entry),
                     ]));
                     if rd != 0 {
+                        instrs.push(BEAMInstruction::new(OP_MOVE, vec![
+                            BEAMOperand::x(0), BEAMOperand::x(rd),
+                        ]));
+                    }
+                    restore_live_across_imported_call!(cur_idx);
+                }
+
+                // ── LANG83 A3: the host byte ops ────────────────────────────
+                //
+                //   move  End | V  -> x0
+                //   call  1, '__iir_host_read_byte'/1 | '__iir_host_write_byte'/1
+                //   move  x0 -> rd                     (reads only)
+                "host_read_byte" | "host_write_byte" => {
+                    let reads = instr.op == "host_read_byte";
+                    let bad = |fault: interpreter_ir::host_ops::HostOpFault| IIRBeamError::InvalidOperand {
+                        function: fn_name.clone(),
+                        detail: format!("{} {fault}", instr.op),
+                    };
+                    let argument = if reads {
+                        BEAMOperand::i(
+                            interpreter_ir::host_ops::read_byte_end_value(instr).map_err(bad)? as u64,
+                        )
+                    } else {
+                        match interpreter_ir::host_ops::write_byte_operand(instr).map_err(bad)? {
+                            Operand::Bool(b) => BEAMOperand::i(u64::from(*b)),
+                            operand => integer_operand!(operand),
+                        }
+                    };
+                    let rd = match (&instr.dest, reads) {
+                        (Some(name), true) => Some(var_reg!(name)),
+                        _ => None,
+                    };
+                    let helper = host_beam.as_ref().and_then(|b| {
+                        if reads { b.read.as_ref() } else { b.write.as_ref() }
+                    });
+                    let entry = helper.map(|h| h.entry_label).ok_or_else(|| IIRBeamError::UnsupportedOp {
+                        function: fn_name.clone(),
+                        op: format!("{}: no host helper (internal error)", instr.op),
+                    })?;
+                    let cur_idx = instr_idx - 1;
+                    save_live_across_imported_call!(cur_idx);
+                    instrs.push(BEAMInstruction::new(OP_MOVE, vec![argument, BEAMOperand::x(0)]));
+                    instrs.push(BEAMInstruction::new(OP_CALL, vec![
+                        BEAMOperand::u(1), BEAMOperand::f(entry),
+                    ]));
+                    if let Some(rd) = rd.filter(|&rd| rd != 0) {
                         instrs.push(BEAMInstruction::new(OP_MOVE, vec![
                             BEAMOperand::x(0), BEAMOperand::x(rd),
                         ]));
@@ -5937,6 +6037,16 @@ pub fn lower_iir_to_beam(
         }
     }
 
+    // LANG83 A3: the host byte helpers.
+    if let Some(b) = &host_beam {
+        lang83_host::emit(b, mod_atom, &mut label_counter, &mut instrs).map_err(|op| {
+            IIRBeamError::UnsupportedOp { function: "__iir_host".into(), op }
+        })?;
+        for h in b.helpers() {
+            exports.push(BEAMExport { function_atom_index: h.atom, arity: h.arity, label: h.entry_label });
+        }
+    }
+
     instrs.push(BEAMInstruction::new(OP_INT_CODE_END, vec![]));
 
     // ── Step 7: assemble the BEAMModule ───────────────────────────────────
@@ -6307,6 +6417,156 @@ mod lang83_f64 {
         }
         a.ins(OP_DEALLOCATE, vec![BEAMOperand::u(0)]);
         a.ins(OP_RETURN, vec![]);
+        Ok(())
+    }
+}
+
+/// LANG83 A3 — the two synthetic functions behind the host byte ops.
+///
+/// ```erlang
+/// '__iir_host_read_byte'(End) ->
+///     case get('$iir_host_input_ended') of
+///         true -> End;                              % end of input is sticky
+///         _ ->
+///             io:setopts([{encoding, latin1}]),     % bytes, never UTF-8
+///             case io:get_chars('', 1) of
+///                 eof -> put('$iir_host_input_ended', true), End;
+///                 [Byte] -> Byte;
+///                 _ -> error('host: ReadFailed')
+///             end
+///     end.
+///
+/// '__iir_host_write_byte'(V) when is_integer(V), V >= 0, 255 >= V ->
+///     io:setopts([{encoding, latin1}]), io:put_chars([V]), ok;
+/// '__iir_host_write_byte'(V) -> error('Trap.Overflow' | 'Trap.Type').
+/// ```
+mod lang83_host {
+    use super::lang83_f64::Helper;
+    use super::*;
+
+    /// The names a module function may not take: read, then write.
+    pub(super) const HELPER_NAMES: &[&str] = &["__iir_host_read_byte", "__iir_host_write_byte"];
+
+    pub(super) struct HostBeam {
+        pub read: Option<Helper>,
+        pub write: Option<Helper>,
+        pub lit_latin1: u32,
+        pub imp_setopts: u32,
+        pub imp_get_chars: u32,
+        pub imp_put_chars: u32,
+        pub imp_hd: u32,
+        pub imp_put: u32,
+        pub imp_get: u32,
+        pub imp_error: u32,
+        pub atom_empty: u32,
+        pub atom_eof: u32,
+        pub atom_true: u32,
+        pub atom_ok: u32,
+        pub atom_ended_key: u32,
+        pub atom_read_failed: u32,
+        pub atom_overflow: u32,
+        pub atom_type: u32,
+    }
+
+    impl HostBeam {
+        pub(super) fn helpers(&self) -> impl Iterator<Item = &Helper> {
+            self.read.iter().chain(self.write.iter())
+        }
+    }
+
+    /// ETF of `[{encoding, latin1}]`.
+    pub(super) fn etf_latin1_options() -> Vec<u8> {
+        let mut out = vec![131, 108, 0, 0, 0, 1, 104, 2];
+        for atom in ["encoding", "latin1"] {
+            out.extend_from_slice(&[119, atom.len() as u8]);
+            out.extend_from_slice(atom.as_bytes());
+        }
+        out.push(106);
+        out
+    }
+
+    pub(super) fn emit(
+        b: &HostBeam,
+        mod_atom: u32,
+        labels: &mut u32,
+        out: &mut Vec<BEAMInstruction>,
+    ) -> Result<(), String> {
+        let (x, y, atom) = (BEAMOperand::x, BEAMOperand::y, BEAMOperand::a);
+        let mut label = || -> Result<u32, String> {
+            *labels = labels.checked_add(1).ok_or("label counter overflow")?;
+            Ok(*labels)
+        };
+        let mut ins = |op: u8, operands: Vec<BEAMOperand>| out.push(BEAMInstruction::new(op, operands));
+        let u = |n: u32| BEAMOperand::u(u64::from(n));
+        let call_ext = |arity: u32, import: u32| vec![u(arity), u(import)];
+        let set_latin1 = || {
+            let mut operands = literal_operand(b.lit_latin1).to_vec();
+            operands.push(x(0));
+            operands
+        };
+
+        if let Some(h) = &b.read {
+            let (have_byte, at_end, failed) = (label()?, label()?, label()?);
+            let read = label()?;
+            ins(OP_LABEL, vec![u(h.fi_label)]);
+            ins(OP_FUNC_INFO, vec![atom(mod_atom), atom(h.atom), u(h.arity)]);
+            ins(OP_LABEL, vec![u(h.entry_label)]);
+            ins(OP_ALLOCATE, vec![u(1), u(1)]);
+            ins(OP_MOVE, vec![x(0), y(0)]);
+            ins(OP_MOVE, vec![atom(b.atom_ended_key), x(0)]);
+            ins(OP_CALL_EXT, call_ext(1, b.imp_get));
+            // A test falls through when it holds, else jumps.
+            ins(OP_IS_EQ_EXACT, vec![BEAMOperand::f(read), x(0), atom(b.atom_true)]);
+            ins(OP_JUMP, vec![BEAMOperand::f(at_end)]);
+            ins(OP_LABEL, vec![u(read)]);
+            ins(OP_MOVE, set_latin1());
+            ins(OP_CALL_EXT, call_ext(1, b.imp_setopts));
+            ins(OP_MOVE, vec![atom(b.atom_empty), x(0)]);
+            ins(OP_MOVE, vec![BEAMOperand::i(1), x(1)]);
+            ins(OP_CALL_EXT, call_ext(2, b.imp_get_chars));
+            ins(OP_IS_EQ_EXACT, vec![BEAMOperand::f(have_byte), x(0), atom(b.atom_eof)]);
+            ins(OP_MOVE, vec![atom(b.atom_ended_key), x(0)]);
+            ins(OP_MOVE, vec![atom(b.atom_true), x(1)]);
+            ins(OP_CALL_EXT, call_ext(2, b.imp_put));
+            ins(OP_JUMP, vec![BEAMOperand::f(at_end)]);
+            ins(OP_LABEL, vec![u(have_byte)]);
+            ins(OP_IS_NONEMPTY_LIST, vec![BEAMOperand::f(failed), x(0)]);
+            ins(OP_GC_BIF1, vec![BEAMOperand::f(0), u(1), u(b.imp_hd), x(0), x(0)]);
+            ins(OP_DEALLOCATE, vec![u(1)]);
+            ins(OP_RETURN, vec![]);
+            ins(OP_LABEL, vec![u(at_end)]);
+            ins(OP_MOVE, vec![y(0), x(0)]);
+            ins(OP_DEALLOCATE, vec![u(1)]);
+            ins(OP_RETURN, vec![]);
+            ins(OP_LABEL, vec![u(failed)]);
+            ins(OP_MOVE, vec![atom(b.atom_read_failed), x(0)]);
+            ins(OP_CALL_EXT, call_ext(1, b.imp_error));
+        }
+
+        if let Some(h) = &b.write {
+            let (not_integer, out_of_range) = (label()?, label()?);
+            ins(OP_LABEL, vec![u(h.fi_label)]);
+            ins(OP_FUNC_INFO, vec![atom(mod_atom), atom(h.atom), u(h.arity)]);
+            ins(OP_LABEL, vec![u(h.entry_label)]);
+            ins(OP_ALLOCATE, vec![u(1), u(1)]);
+            ins(OP_MOVE, vec![x(0), y(0)]);
+            ins(OP_IS_INTEGER, vec![BEAMOperand::f(not_integer), x(0)]);
+            ins(OP_IS_GE, vec![BEAMOperand::f(out_of_range), x(0), BEAMOperand::i(0)]);
+            ins(OP_IS_GE, vec![BEAMOperand::f(out_of_range), BEAMOperand::i(255), x(0)]);
+            ins(OP_MOVE, set_latin1());
+            ins(OP_CALL_EXT, call_ext(1, b.imp_setopts));
+            ins(OP_TEST_HEAP, vec![u(2), u(0)]);
+            ins(OP_PUT_LIST, vec![y(0), atom(0), x(0)]);
+            ins(OP_CALL_EXT, call_ext(1, b.imp_put_chars));
+            ins(OP_MOVE, vec![atom(b.atom_ok), x(0)]);
+            ins(OP_DEALLOCATE, vec![u(1)]);
+            ins(OP_RETURN, vec![]);
+            for (at, kind) in [(not_integer, b.atom_type), (out_of_range, b.atom_overflow)] {
+                ins(OP_LABEL, vec![u(at)]);
+                ins(OP_MOVE, vec![atom(kind), x(0)]);
+                ins(OP_CALL_EXT, call_ext(1, b.imp_error));
+            }
+        }
         Ok(())
     }
 }
