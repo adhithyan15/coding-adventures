@@ -393,31 +393,35 @@ impl BitWriter {
 /// Returns the marker code and whether bytes had to be skipped, or `None` if
 /// the data ends first. Extra `FF` fill bytes are legal and not "skipped";
 /// `FF 00` is a stuffed data byte, not a marker.
-pub fn next_marker(data: &[u8], pos: &mut usize) -> Option<(u8, bool)> {
-    next_marker_metered(data, pos, &NoMeter)
-}
-
-/// [`next_marker`], telling `meter` about every byte it looks at.
-fn next_marker_metered(data: &[u8], pos: &mut usize, meter: &dyn WorkMeter) -> Option<(u8, bool)> {
-    let mut skipped = false;
-    loop {
-        while *data.get(*pos)? != 0xFF {
-            meter.scanned(1);
+pub fn next_marker(data: &[u8], pos: &mut usize, meter: &dyn WorkMeter) -> Option<(u8, bool)> {
+    let start = *pos;
+    // However the search ends, what it looked at is reported once, below.
+    let found = 'search: {
+        let mut skipped = false;
+        loop {
+            loop {
+                match data.get(*pos) {
+                    Some(&0xFF) => break,
+                    Some(_) => *pos = pos.saturating_add(1),
+                    None => break 'search None,
+                }
+                skipped = true;
+            }
+            while data.get(*pos) == Some(&0xFF) {
+                *pos = pos.saturating_add(1);
+            }
+            let Some(&code) = data.get(*pos) else {
+                break 'search None;
+            };
             *pos = pos.saturating_add(1);
+            if code != 0x00 {
+                break 'search Some((code, skipped));
+            }
             skipped = true;
         }
-        while *data.get(*pos)? == 0xFF {
-            meter.scanned(1);
-            *pos = pos.saturating_add(1);
-        }
-        let code = *data.get(*pos)?;
-        meter.scanned(1);
-        *pos = pos.saturating_add(1);
-        if code != 0x00 {
-            return Some((code, skipped));
-        }
-        skipped = true;
-    }
+    };
+    meter.scanned(pos.saturating_sub(start));
+    found
 }
 
 /// End of image.
@@ -475,8 +479,13 @@ impl<'a> BitReader<'a> {
         if byte != 0xFF {
             return Some(byte);
         }
+        // Any further `FF` bytes are fill: a search too, and reported.
+        let start = self.pos;
         while self.data.get(self.pos) == Some(&0xFF) {
             self.pos = self.pos.saturating_add(1);
+        }
+        if self.pos > start {
+            self.meter.scanned(self.pos.saturating_sub(start));
         }
         let code = *self.data.get(self.pos)?;
         self.pos = self.pos.saturating_add(1);
@@ -525,7 +534,7 @@ impl<'a> BitReader<'a> {
         if let Some(marker) = self.marker.take() {
             return marker;
         }
-        match next_marker_metered(self.data, &mut self.pos, self.meter) {
+        match next_marker(self.data, &mut self.pos, self.meter) {
             Some((marker, skipped)) => {
                 self.corrupt |= skipped;
                 marker
@@ -963,7 +972,7 @@ mod tests {
 
     #[test]
     fn markers_are_found_past_anything_else() {
-        let find = |data: &[u8]| next_marker(data, &mut 0);
+        let find = |data: &[u8]| next_marker(data, &mut 0, &NoMeter);
         assert_eq!(find(&[0xFF, 0xD9]), Some((0xD9, false)));
         assert_eq!(find(&[0xFF, 0xFF, 0xFF, 0xD3]), Some((0xD3, false)));
         assert_eq!(find(&[0x12, 0xFF, 0x00, 0xFF, 0xD9]), Some((0xD9, true)));

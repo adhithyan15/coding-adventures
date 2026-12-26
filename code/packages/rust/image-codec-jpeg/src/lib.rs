@@ -229,8 +229,13 @@ pub fn decode_jpeg_detailed(bytes: &[u8], limits: &DecodeLimits) -> Result<Decod
     decode_jpeg_metered(bytes, limits, &NoMeter)
 }
 
-/// [`decode_jpeg_detailed`], reporting the marker search work to `meter`.
-/// The result is the same whatever the meter does.
+/// [`decode_jpeg_detailed`], telling `meter` how many bytes each marker
+/// search looked at: every search for the next marker (before, during and
+/// after the scan) and each run of `FF` fill bytes in the scan. See
+/// [`WorkMeter`].
+///
+/// A meter that returns does not change the result. A panic in the meter
+/// propagates to the caller; the decoder holds no state across calls.
 pub fn decode_jpeg_metered(
     bytes: &[u8],
     limits: &DecodeLimits,

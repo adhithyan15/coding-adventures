@@ -71,7 +71,11 @@ impl Idct {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::as_conversions,
+    clippy::cast_possible_truncation
+)]
 mod tests {
     use super::*;
     use dsp_dct::{idct_2d, DctNorm, DctType};
@@ -84,7 +88,11 @@ mod tests {
         let frequencies = [0.0f32, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0];
         for (row, position) in BASIS.iter().zip(positions) {
             for (&value, u) in row.iter().zip(frequencies) {
-                let cos = (position * u * std::f32::consts::PI / 16.0).cos();
+                // The cosine is taken in f64, where any libm's error is far
+                // below half an f32 step, and rounded to f32 once. So the
+                // platform's `cosf` has no say.
+                let angle = position * u * std::f32::consts::PI / 16.0;
+                let cos = f64::from(angle).cos() as f32;
                 let expected = if u < 0.5 {
                     1.0
                 } else if (u - 4.0).abs() < 0.5 {

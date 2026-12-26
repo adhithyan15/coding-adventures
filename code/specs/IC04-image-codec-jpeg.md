@@ -872,10 +872,15 @@ pub const VERSION: &str = "0.1.0";
 ```
 
 `decode_jpeg_metered(bytes, limits, meter: &dyn WorkMeter)` is
-`decode_jpeg_detailed` with a meter told how many bytes restart resync looks
-at; it exists so that a test can hold that search linear (CWE-407). The other
-decode calls pass `NoMeter`, which does nothing, and a meter cannot change the
-result.
+`decode_jpeg_detailed` with a meter told how many bytes marker searching
+looked at; it exists so that a test can hold that searching linear (CWE-407).
+Reported, once per search: every search for the next marker (before the scan,
+at restart resync, at the end of the scan and after it) and each run of `FF`
+fill bytes met while reading the scan's bits. Segments skipped by their length
+and bytes read as bits are not reported. The other decode calls pass
+`NoMeter`, which does nothing. A meter that returns cannot change the result.
+A panic in the meter propagates to the caller; the decoder holds no state
+across calls.
 
 The inverse DCT's basis is written out as literals in `src/idct.rs`, so pixel
 values do not depend on the platform's `cos()`.

@@ -38,7 +38,7 @@
     {"id": 1287, "status": "discharged", "control": "reference-succeeds"}
   ],
   "collaborators": [
-    { "trait": "WorkMeter", "kind": "meter", "enumerated": false, "seeded": false, "lies": false }
+    { "trait": "WorkMeter", "kind": "meter", "enumerated": true, "seeded": false, "lies": true }
   ],
   "expects": [
     {"file": "src/color.rs", "item": "clamp_u8", "lints": ["as_conversions", "cast_possible_truncation", "cast_sign_loss"], "test": "cwe_682_extreme_coefficients_give_defined_samples"},

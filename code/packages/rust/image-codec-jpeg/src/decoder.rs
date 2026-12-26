@@ -156,12 +156,14 @@ struct DecoderState {
 struct Stream<'a> {
     data: &'a [u8],
     pos: usize,
+    /// Told about the bytes read while searching for a marker.
+    meter: &'a dyn WorkMeter,
 }
 
 impl<'a> Stream<'a> {
     /// The next marker, noting any bytes that had to be skipped to find it.
     fn marker(&mut self, warnings: &mut JpegWarnings) -> Option<u8> {
-        let (marker, skipped) = next_marker(self.data, &mut self.pos)?;
+        let (marker, skipped) = next_marker(self.data, &mut self.pos, self.meter)?;
         warnings.corrupt |= skipped;
         Some(marker)
     }
@@ -199,12 +201,22 @@ impl<'a> Stream<'a> {
 // Main decoder entry point
 // ---------------------------------------------------------------------------
 
-/// Counts the work of searching the scan for markers, so that a test can
-/// hold restart resync linear in the file (CWE-407). A wall clock is too
+/// Counts the work of searching the file for markers, so that a test can
+/// hold those searches linear in the file (CWE-407). A wall clock is too
 /// noisy for that.
 ///
-/// The search after the scan's start reports every byte it looks at. Nothing
-/// is read back, so a meter cannot change what the decoder does.
+/// These searches report how many bytes they looked at, once per search:
+///
+/// - each search for the next marker, before the scan, at restart resync, at
+///   the end of the scan and after it;
+/// - each run of `FF` fill bytes met while reading the scan's bits.
+///
+/// Segments skipped by their length, the bytes read as bits and the
+/// identifiers looked at in a segment are not searches and are not reported.
+///
+/// Nothing is read back, so a meter cannot change the result. A panic in the
+/// meter propagates to the caller; the decoder holds no state across calls,
+/// so the next call is unaffected.
 pub trait WorkMeter {
     /// `bytes` of the scan have just been looked at.
     fn scanned(&self, bytes: usize);
@@ -226,10 +238,10 @@ pub fn decode_jpeg_inner(data: &[u8]) -> Result<(u32, u32, Vec<u8>), JpegError> 
 }
 
 /// Decode with the caller's resource limits.
-pub(crate) fn decode_within(
-    data: &[u8],
+pub(crate) fn decode_within<'a>(
+    data: &'a [u8],
     limits: &DecodeLimits,
-    meter: &dyn WorkMeter,
+    meter: &'a dyn WorkMeter,
 ) -> Result<Raster, JpegError> {
     if data.len() > limits.max_input_bytes {
         return Err(JpegError::InputTooLarge {
@@ -243,7 +255,11 @@ pub(crate) fn decode_within(
     }
 
     let mut state = DecoderState::default();
-    let mut stream = Stream { data, pos: 2 }; // Skip past SOI
+    let mut stream = Stream {
+        data,
+        pos: 2, // Skip past SOI
+        meter,
+    };
 
     // Parse segments until we hit SOS.
     loop {
@@ -256,7 +272,7 @@ pub(crate) fn decode_within(
             M_SOS => {
                 let header = stream.segment()?;
                 // `stream.pos` is now the first byte of entropy-coded data.
-                return decode_scan(header, stream, state, meter);
+                return decode_scan(header, stream, state);
             }
             _ => parse_misc(marker, &mut stream, &mut state)?,
         }
@@ -577,7 +593,6 @@ fn decode_scan(
     header: &[u8],
     mut stream: Stream,
     mut state: DecoderState,
-    meter: &dyn WorkMeter,
 ) -> Result<Raster, JpegError> {
     let frame = state
         .frame
@@ -610,7 +625,7 @@ fn decode_scan(
     }
 
     let scan = stream.data.get(stream.pos..).unwrap_or_default();
-    let mut reader = BitReader::new(scan).with_meter(meter);
+    let mut reader = BitReader::new(scan).with_meter(stream.meter);
     let idct = Idct::new();
     let mcus = layout.mcus_wide.saturating_mul(layout.mcus_tall);
     for mcu in 0..mcus {

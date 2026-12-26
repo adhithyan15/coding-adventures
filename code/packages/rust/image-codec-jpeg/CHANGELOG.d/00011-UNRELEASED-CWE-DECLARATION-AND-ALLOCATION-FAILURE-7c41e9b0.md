@@ -22,5 +22,5 @@
   conversion), and the largest difference from libjpeg-turbo is still 3.
 - `AllocationFailed` reports the size that was asked for.
 - `decode_jpeg_metered`, `WorkMeter` and `NoMeter`: a test can count the
-  bytes restart resync reads.
+  bytes every marker search looks at, reported once per search.
 - The inverse DCT's basis is literals, not computed with libm at run time.
