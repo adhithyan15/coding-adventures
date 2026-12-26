@@ -23,7 +23,10 @@
 //!   the runner never calls it then.
 //! * `state()` and `ext_state()` must be pure reads.
 //! * A wrapper oracle must forward `ext_state()` as well as `state()`, or it
-//!   silently stops voting (visible as a zero in `Run::ext_compared`).
+//!   silently stops voting.  The run still agrees; only
+//!   [`Run::require_ext_compared`](crate::Run::require_ext_compared) refuses it.
+//! * An oracle that models extended state should also say so in `ext_claims()`,
+//!   so that [`mutation_sweep`](crate::mutation_sweep) can require it.
 //! * An adapter must derive the mnemonic it reports in [`Retired`] from **its own
 //!   fetched byte** (what *its* machine decoded), never from the reference
 //!   oracle or from the program image it was given.  A mnemonic copied from the
@@ -33,7 +36,7 @@
 //!   that executes the instruction (PF46 section 10.1), so its clock count
 //!   differs from the oracles' by design.  `step()` hides that.
 
-use crate::ext::ExtState;
+use crate::ext::{ExtFieldSet, ExtState};
 use crate::state::ArchState;
 
 /// A failure reported by an oracle, carried as text so oracles with different
@@ -88,5 +91,16 @@ pub trait Oracle {
     /// fields; it must never fill in a default for state it does not model.
     fn ext_state(&self) -> Result<ExtState, OracleError> {
         Ok(ExtState::NONE)
+    }
+    /// The extended fields this oracle undertakes to vote on at *every* row.
+    ///
+    /// [`mutation_sweep`](crate::mutation_sweep) requires a field claimed by
+    /// both of its oracles to have been compared throughout the healthy
+    /// baseline.  The default claims nothing.  A claim is only as good as the
+    /// adapter that makes it (a wrapper that forwards neither method claims
+    /// nothing), so a caller that *depends* on a field names it itself with
+    /// [`Run::require_ext_compared`](crate::Run::require_ext_compared).
+    fn ext_claims(&self) -> ExtFieldSet {
+        ExtFieldSet::EMPTY
     }
 }

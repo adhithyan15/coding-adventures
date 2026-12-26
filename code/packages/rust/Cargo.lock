@@ -6090,6 +6090,7 @@ version = "0.1.0"
 name = "cpu-lockstep"
 version = "0.2.0"
 dependencies = [
+ "cpu-lockstep",
  "intel4004-gatelevel",
  "intel4004-simulator",
 ]

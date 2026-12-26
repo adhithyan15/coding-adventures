@@ -14,8 +14,16 @@ license = "MIT"
 default = ["simulator", "gatelevel"]
 simulator = ["dep:intel4004-simulator"]
 gatelevel = ["simulator", "dep:intel4004-gatelevel"]
+# NOT default: lets a test rewrite an oracle's machine (`SimulatorOracle::simulator_mut`).
+# Only this crate's tests turn it on, through the self dev-dependency below.
+fault-injection = []
 
 [dependencies]
 intel4004-simulator = { path = "../intel4004-simulator", optional = true }
 intel4004-gatelevel = { path = "../intel4004-gatelevel", optional = true }
 
+# Test-only self-reference: switches `fault-injection` on for this crate's own test builds,
+# so a plain `cargo test` still runs `tests/extended_state.rs`.  It adds no other feature
+# (and so no dependency to the `--no-default-features` test run).
+[dev-dependencies]
+cpu-lockstep = { path = ".", default-features = false, features = ["fault-injection"] }

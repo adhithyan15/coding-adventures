@@ -9,7 +9,7 @@
 mod common;
 
 use common::*;
-use cpu_lockstep::{Termination, Verdict};
+use cpu_lockstep::{ExtFieldSet, Run, Termination, Verdict};
 use ingot4_oracles::stimulus::{random_program, random_program_in_page};
 use ingot4_oracles::NetlistOracle;
 
@@ -56,9 +56,17 @@ fn every_golden_program_agrees_three_ways_at_both_widths() {
             );
             assert!(run.final_state.halted && run.final_state.acc == 0 && !run.final_state.carry);
             assert_eq!(run.oracles.len(), 3);
+            assert_ext_covered(&run);
             assert_eq!(run.oracles[2], format!("ingot4-netlist-w{w}"));
         }
     }
+}
+
+/// The two 4004 oracles vote on RAM, ports and selectors (the netlist has no RAM),
+/// so a three-way agreement must have compared every field at every row.
+fn assert_ext_covered(run: &Run) {
+    run.require_ext_compared(ExtFieldSet::ALL, run.steps + 1)
+        .unwrap();
 }
 
 fn verdict_text(v: &Verdict) -> String {
@@ -102,8 +110,14 @@ fn seeded_random_valid_programs_agree_three_ways() {
         ] {
             match three_way(w, &rom, 5_000).unwrap() {
                 // Every fourth seed pops an empty stack and loops: bounded, not halted.
-                Verdict::Agree(r) if seed % 4 == 3 => assert!(r.steps > 0),
-                Verdict::Agree(r) => assert_eq!(r.termination, Termination::Halted, "seed {seed}"),
+                Verdict::Agree(r) => {
+                    assert_ext_covered(&r);
+                    if seed % 4 == 3 {
+                        assert!(r.steps > 0);
+                    } else {
+                        assert_eq!(r.termination, Termination::Halted, "seed {seed}");
+                    }
+                }
                 d => panic!("seed {seed} W={w}: {}", verdict_text(&d)),
             }
         }
@@ -132,6 +146,7 @@ fn a_four_deep_call_chain_wraps_the_stack_like_the_oracles() {
         };
         assert_eq!(run.termination, Termination::BoundReached, "the wrap loops");
         assert_eq!(run.steps, 60);
+        assert_ext_covered(&run);
     }
 }
 

@@ -18,7 +18,7 @@
 //! is checked once, in the compiler's own test suite.
 
 use cpu_lockstep::adapters::{GateLevelOracle, SimulatorOracle};
-use cpu_lockstep::{run_lockstep, Termination, Verdict};
+use cpu_lockstep::{run_lockstep, ExtFieldSet, Termination, Verdict};
 
 /// (name, committed expect.json, image bytes, steps, non-zero registers)
 type Case = (
@@ -120,6 +120,8 @@ fn every_golden_image_runs_on_both_oracles_and_lands_on_the_predicted_state() {
         };
         assert_eq!(run.termination, Termination::Halted, "{name}");
         assert_eq!(run.steps, steps, "{name}: step count");
+        run.require_ext_compared(ExtFieldSet::ALL, steps + 1)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
 
         let mut expected = [0u8; 16];
         for &(i, v) in regs {
@@ -157,6 +159,8 @@ fn g5_takes_the_then_arm_and_g5e_the_else_arm() {
         let Verdict::Agree(r) = run_lockstep(&mut [&mut a, &mut b], &bin, 1000).unwrap() else {
             panic!()
         };
+        r.require_ext_compared(ExtFieldSet::ALL, r.steps + 1)
+            .unwrap();
         r.final_state.regs[3]
     };
     assert_eq!(run(CASES[4].1), 9, "a == 3: then arm, b = 9");

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Changed: the lock-step must have compared RAM, ports and selectors (issue #21557)
+
+- `pipeline::run_all` now calls `Run::require_ext_compared(ExtFieldSet::ALL, steps + 1)` after each
+  agreement, so a 4004 adapter that stops voting on extended state fails `check` with
+  `GoldenError::Lockstep` instead of passing silently.
+
 ### Added: three-way lock-step (issue #20807, plan item 8)
 
 - `check` and `gen` now run **three** models in lock step on every corpus program: the behavioural

@@ -8,6 +8,7 @@
 mod common;
 use common::Rng;
 use cpu_lockstep::adapters::{GateLevelOracle, SimulatorOracle};
+use cpu_lockstep::ExtFieldSet;
 use cpu_lockstep::{
     mutation_sweep, run_lockstep, ArchState, LockstepError, Oracle, Termination, Verdict,
 };
@@ -144,6 +145,9 @@ fn the_model_agrees_with_both_oracles_step_by_step_on_the_corpus() {
             assert_eq!(run.termination, Termination::Halted, "{name}");
             assert_eq!(run.steps, json_num(expect, "steps"), "{name}");
             assert_eq!(run.oracles.len(), 3);
+            // The two 4004 oracles vote on RAM, ports and selectors; hold them to it.
+            run.require_ext_compared(ExtFieldSet::ALL, run.steps + 1)
+                .unwrap_or_else(|e| panic!("{name} W={w}: {e}"));
         }
     }
 }
@@ -186,7 +190,11 @@ fn lockstep_random(w: usize, size: usize, seeds: std::ops::Range<u64>, bound: u6
         let mut gate = GateLevelOracle::new();
         let mut model = IsaOracle::new(w).unwrap();
         match run_lockstep(&mut [&mut sim, &mut gate, &mut model], &prog, bound).unwrap() {
-            Verdict::Agree(run) => total += run.steps,
+            Verdict::Agree(run) => {
+                run.require_ext_compared(ExtFieldSet::ALL, run.steps + 1)
+                    .unwrap_or_else(|e| panic!("seed {seed} W={w}: {e}"));
+                total += run.steps;
+            }
             Verdict::Diverged(d) => panic!("seed {seed} W={w}: {d}"),
         }
     }

@@ -51,7 +51,7 @@ match run_lockstep(&mut [&mut sim, &mut gate], &program, 1_000).unwrap() {
 
 | Piece | Module | Notes |
 |---|---|---|
-| `Oracle` trait | `oracle` | `name`, `reset`, `load`, `step`, `state`, and the optional `ext_state`. Five required methods, so a netlist adapter fits without any change to the core. |
+| `Oracle` trait | `oracle` | `name`, `reset`, `load`, `step`, `state`, and the optional `ext_state` and `ext_claims`. Five required methods, so a netlist adapter fits without any change to the core. |
 | Extended state | `ext` | `ExtState`: what the PF46 tuple lacks, compared between voting oracles only (below). |
 | Trace normaliser | `state` | `normalise` folds an oracle's report into PF46's tuple `(pc_before, mnemonic, acc, carry, r0..r15, stack_ptr, stack_slots, halted)`. |
 | Runner | `runner` | `run_lockstep`; `Verdict`, `Divergence` (step, disagreeing oracles, `FieldDiff`s, ring-buffer history of the last 5 rows per oracle). |
@@ -66,6 +66,11 @@ features: `simulator` (the behavioural oracle) and `gatelevel` (implies
 `simulator`).  Both are on by default so a plain `cargo test` covers them; a
 consumer that only wants the harness uses `default-features = false`, and the future
 netlist adapter lives in the chip crate and never pays for oracles it does not use.
+
+A third feature, `fault-injection`, is **not** on by default: it exposes
+`SimulatorOracle::simulator_mut`, which lets a sabotage control rewrite the
+simulator between steps. Only this crate's tests enable it (a self
+dev-dependency, so a plain `cargo test` still runs them; it adds no crate).
 
 ### The normaliser, exactly
 
@@ -100,6 +105,27 @@ until a program reads the damage back. `Oracle::ext_state` reports the rest
 * `DCL`'s third bit and `SRC`'s chip-select bits `[7:6]` are modelled by neither
   4004 oracle, so no field holds them.
 * A wrapper oracle must forward `ext_state` or it stops voting.
+
+#### An agreement is not coverage
+
+**A lock-step agreement says nothing about an extended field unless
+`Run::require_ext_compared` passed for it.**  A run whose counters are all 0 is
+still `Verdict::Agree`.  Name what you rely on:
+
+```rust,ignore
+let run = run_lockstep(&mut [&mut sim, &mut gate], &program, 1_000)?.into_agreement()?;
+// Every field, at every row (the power-on row included).
+run.require_ext_compared(ExtFieldSet::ALL, run.steps + 1)?;
+```
+
+A short field is `LockstepError::ExtNotCompared { required, fields }`, which
+names each one with the number of comparisons it got (a `min` of 0 counts as 1).
+
+`Oracle::ext_claims` lets an adapter declare what it votes on (both 4004
+adapters claim all six). `mutation_sweep` requires every field claimed by
+**both** of its oracles to have been compared at every row of the healthy
+baseline. A wrapper that forwards neither method claims nothing, so only the
+caller's explicit `require_ext_compared` catches that.
 
 ### The `Oracle` contract an adapter must honour
 
@@ -143,7 +169,7 @@ reach the rung `tested`, or `bounded` where a stated limit is hit.
 
 | Gate | Status |
 |---|---|
-| G1 unit tests, line and branch >= 95% | met: line 99.10% (663 lines, 6 missed), branch 98.72% (78 branches, 1 missed), regions 97.57%; 84 tests including doc tests. Measured at 0.2.0 with the llvm-cov method of `gate-netlist-format/README.md` (`RUSTC_BOOTSTRAP=1 RUSTFLAGS="-C instrument-coverage -Z coverage-options=branch"`, `llvm-profdata merge`, `llvm-cov report --show-branch-summary --sources src` over the test binaries). |
+| G1 unit tests, line and branch >= 95% | met: line 98.64% (734 lines, 10 missed), branch 98.81% (84 branches, 1 missed), regions 97.26%; 88 tests including doc tests. Measured at 0.2.0 with the llvm-cov method of `gate-netlist-format/README.md` (`RUSTC_BOOTSTRAP=1 RUSTFLAGS="-C instrument-coverage -Z coverage-options=branch"`, `llvm-profdata merge`, `llvm-cov report --show-branch-summary --sources src` over the test binaries). |
 | G2 hostile and fuzz tests | met: `tests/hostile_input.rs`, `hostile_oracles.rs`, `hostile_fuzz.rs` (seeded xorshift, 100 ISA programs + 120 arbitrary-byte programs through both real oracles). No VER05/VER06 engine is wired for Rust yet; property tests of algebraic laws: pending. |
 | G-sec weakness matrix | pending: every row below names an attack test and none is "proved"; the assurance report needs a Warrant document (W-track) |
 | G3 integration | met: `tests/integration_golden.rs` (committed golden images -> both oracles through this harness -> PF46 final state, G1-G7 and G5e; that the images are what `nib-compiler` emits is checked in `nib-compiler/tests/ingot4_golden.rs`) |
@@ -155,7 +181,7 @@ reach the rung `tested`, or `bounded` where a stated limit is hit.
 | `required_capabilities.json` empty | met |
 | Capability analyzer `--dir .`, `--check-module`, `--verify-cert effect_certificate.json` (BUILD and BUILD_windows) | met: `PASS ... capability check succeeded`, `unsafe_code=absent inline_assembly=absent foreign_linkage=absent ffi=absent`; 2 unanalyzed dependencies (the two oracle crates, optional) |
 | clippy `--all-targets -D warnings`, rustfmt, `cargo doc -D warnings` | met |
-| Zero third-party runtime dependencies (VER31 F8) | met for this crate (in-repo path dependencies only, and no dev-dependencies) |
+| Zero third-party runtime dependencies (VER31 F8) | met for this crate (in-repo path dependencies only; the one dev-dependency is the crate itself) |
 | Miri | not applicable: no `unsafe` |
 | Benchmarks, assurance report, security review record (VER31 F4/F6/F10) | pending |
 

@@ -12,7 +12,7 @@
 //!   `hostile_input.rs`, `observed_4_kib_of_nops_diverges_at_the_pc_wrap`).
 
 use cpu_lockstep::adapters::{GateLevelOracle, SimulatorOracle};
-use cpu_lockstep::{run_lockstep, LockstepError, Verdict};
+use cpu_lockstep::{run_lockstep, ExtFieldSet, LockstepError, Run, Verdict};
 
 struct XorShift(u64);
 impl XorShift {
@@ -28,6 +28,12 @@ fn real(prog: &[u8], bound: u64) -> Result<Verdict, LockstepError> {
     let mut a = SimulatorOracle::new();
     let mut b = GateLevelOracle::new();
     run_lockstep(&mut [&mut a, &mut b], prog, bound)
+}
+
+/// An agreement counts only if every extended field was compared at every row.
+fn assert_ext_covered(run: &Run) {
+    run.require_ext_compared(ExtFieldSet::ALL, run.steps + 1)
+        .unwrap();
 }
 
 /// Opcodes of the Ingot-4 ISA (PF46 section 4) with assorted operands.
@@ -46,7 +52,7 @@ fn hostile_fuzz_isa_programs_never_split_the_oracles() {
             .map(|_| ISA_BYTES[(rng.next() % ISA_BYTES.len() as u64) as usize])
             .collect();
         match real(&prog, 60).unwrap_or_else(|e| panic!("case {case} {prog:02x?}: {e}")) {
-            Verdict::Agree(_) => {}
+            Verdict::Agree(run) => assert_ext_covered(&run),
             Verdict::Diverged(d) => panic!("case {case} {prog:02x?}:\n{d}"),
         }
     }
@@ -60,7 +66,10 @@ fn hostile_fuzz_arbitrary_bytes_end_in_clean_values() {
         let len = 1 + (rng.next() % 40) as usize;
         let prog: Vec<u8> = (0..len).map(|_| (rng.next() >> 8) as u8).collect();
         match real(&prog, 60) {
-            Ok(Verdict::Agree(_)) => agreed += 1,
+            Ok(Verdict::Agree(run)) => {
+                assert_ext_covered(&run);
+                agreed += 1;
+            }
             Err(LockstepError::AllOraclesFailed { .. }) => refused += 1,
             Ok(Verdict::Diverged(d)) => {
                 // Only the documented PC-wrap disagreement is allowed.

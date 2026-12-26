@@ -31,6 +31,12 @@
 //! | [`mutation`] | [`GateMutable`] and [`mutation_sweep`], the hook the netlist adapter implements |
 //! | `adapters` | `SimulatorOracle` and `GateLevelOracle` (cargo features) |
 //!
+//! ## What an agreement does and does not say
+//!
+//! Extended state is compared only where two oracles vote on it, and a run in
+//! which nothing was compared still agrees.  **A lock-step agreement says nothing
+//! about an extended field unless [`Run::require_ext_compared`] passed for it.**
+//!
 //! ## Why the adapters are behind cargo features
 //!
 //! The harness core is a kit crate: pure, dependency-free, publishable on its
@@ -41,6 +47,10 @@
 //! not here) never pays for oracles it does not use.  Features are additive:
 //! `gatelevel` implies `simulator` because the gate-level crate re-exports the
 //! simulator's error type.
+//!
+//! A third, non-default feature, `fault-injection`, exposes
+//! `SimulatorOracle::simulator_mut` so that sabotage controls can corrupt a
+//! machine between steps.  Only this crate's tests enable it.
 //!
 //! ## Bounds (hostile-input rule, VER00 section 7.4.1)
 //!
@@ -63,7 +73,7 @@ pub mod state;
 #[cfg(feature = "simulator")]
 pub mod adapters;
 
-pub use ext::{ExtState, SrcLatch, EXT_FIELD_COUNT, EXT_FIELD_NAMES};
+pub use ext::{ExtFieldSet, ExtState, SrcLatch, EXT_FIELD_COUNT, EXT_FIELD_NAMES};
 pub use mutation::{mutation_sweep, GateMutable, MutationOutcome, MAX_MUTANTS, MAX_SWEEP_STEPS};
 pub use oracle::{Oracle, OracleError, Retired};
 pub use runner::{

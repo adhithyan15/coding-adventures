@@ -33,7 +33,7 @@
 //! disagreeing.  With two oracles that is just "the second one"; with three it
 //! points at the single dissenter, which is what you want when triaging.
 
-use crate::ext::{ExtState, DOES_NOT_VOTE, EXT_FIELD_COUNT, EXT_FIELD_NAMES};
+use crate::ext::{ExtFieldSet, ExtState, DOES_NOT_VOTE, EXT_FIELD_COUNT, EXT_FIELD_NAMES};
 use crate::oracle::{Oracle, OracleError, Retired};
 use crate::state::{normalise, ArchState, TraceRow, FIELD_COUNT, FIELD_NAMES};
 use std::collections::VecDeque;
@@ -79,6 +79,13 @@ pub enum LockstepError {
     /// The run stopped at the step bound without halting (from
     /// [`Run::require_halted`]).
     DidNotHalt { steps: u64 },
+    /// The run agreed, but some required extended fields were compared fewer
+    /// than `required` times (from [`Run::require_ext_compared`]).  `fields`
+    /// holds each such field's name and the number of comparisons it got.
+    ExtNotCompared {
+        required: u64,
+        fields: Vec<(&'static str, u64)>,
+    },
     /// The oracles diverged (from [`Verdict::into_agreement`]).
     Diverged(Box<Divergence>),
     /// A mutation sweep ran the *healthy* design first and it already
@@ -129,6 +136,16 @@ impl std::fmt::Display for LockstepError {
                 Ok(())
             }
             Self::DidNotHalt { steps } => write!(f, "did not halt within {steps} steps"),
+            Self::ExtNotCompared { required, fields } => {
+                write!(
+                    f,
+                    "extended state compared fewer than {required} times:"
+                )?;
+                for (name, count) in fields {
+                    write!(f, " {name} ({count})")?;
+                }
+                Ok(())
+            }
             Self::Diverged(d) => write!(f, "{d}"),
             Self::BaselineDiverged { step } => write!(
                 f,
@@ -254,6 +271,7 @@ pub struct Run {
     /// For each extended field ([`EXT_FIELD_NAMES`] order), the number of rows,
     /// the power-on row included, at which at least two oracles voted on it and
     /// so it was actually compared.  0 means the run says nothing about it.
+    /// Check it with [`Run::require_ext_compared`].
     pub ext_compared: [u64; EXT_FIELD_COUNT],
 }
 
@@ -263,6 +281,34 @@ impl Run {
         match self.termination {
             Termination::Halted => Ok(self),
             Termination::BoundReached => Err(LockstepError::DidNotHalt { steps: self.steps }),
+        }
+    }
+
+    /// `Ok(self)` if every field in `fields` was compared at least `min` times,
+    /// else [`LockstepError::ExtNotCompared`] naming each field that was not.
+    ///
+    /// Agreement alone says nothing about an extended field: an oracle that does
+    /// not vote (on purpose, or because a wrapper forgot to forward
+    /// `ext_state`) is never compared.  A `min` of 0 is treated as 1, so the
+    /// check cannot be vacuous for a named field.  To require every row, the
+    /// power-on row included, pass `run.steps + 1`.
+    pub fn require_ext_compared(
+        &self,
+        fields: ExtFieldSet,
+        min: u64,
+    ) -> Result<&Run, LockstepError> {
+        let required = min.max(1);
+        let short: Vec<(&'static str, u64)> = (0..EXT_FIELD_COUNT)
+            .filter(|&i| fields.contains_index(i) && self.ext_compared[i] < required)
+            .map(|i| (EXT_FIELD_NAMES[i], self.ext_compared[i]))
+            .collect();
+        if short.is_empty() {
+            Ok(self)
+        } else {
+            Err(LockstepError::ExtNotCompared {
+                required,
+                fields: short,
+            })
         }
     }
 }
@@ -278,6 +324,9 @@ pub enum Verdict {
 
 impl Verdict {
     /// Turn a divergence into an `Err`, for callers that want `?`.
+    ///
+    /// `Ok` covers the PF46 tuple and whatever extended state happened to have
+    /// two voters; use [`Run::require_ext_compared`] on the result for the rest.
     pub fn into_agreement(self) -> Result<Run, LockstepError> {
         match self {
             Verdict::Agree(run) => Ok(run),

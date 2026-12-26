@@ -12,7 +12,9 @@
 //!   GateMutable::active_mutation()   which one is on now (None = healthy)
 //!   mutation_sweep(reference, mutant, program, bound)
 //!        0. baseline: with no mutation, run lock step; if the healthy design
-//!           already diverges, stop (BaselineDiverged) and run no mutant
+//!           already diverges, stop (BaselineDiverged) and run no mutant;
+//!           if an extended field both oracles claim was not compared at every
+//!           row, stop (ExtNotCompared) and run no mutant
 //!        for each i: switch it on, check reset() kept it, run lock step against
 //!        the healthy reference, record the first divergence step (killed) or
 //!        none (survived)
@@ -112,7 +114,11 @@ impl MutationOutcome {
 ///
 /// The healthy design is restored before returning, also on error.  Before any
 /// mutant runs, the healthy design is run against `reference`; if it does not
-/// agree the sweep returns [`LockstepError::BaselineDiverged`].  The number of
+/// agree the sweep returns [`LockstepError::BaselineDiverged`].  Every extended
+/// field that *both* oracles claim ([`Oracle::ext_claims`]) must also have been
+/// compared at every row of that run, else [`LockstepError::ExtNotCompared`]:
+/// a sweep that silently stopped looking at RAM would report false survivors
+/// and prove nothing about it.  The number of
 /// mutants is the oracle's own but capped at [`MAX_MUTANTS`], and each run is
 /// bounded by `max_steps`; the whole sweep, baseline included, is refused
 /// up front unless `(mutants + 1) * max_steps` is at most [`MAX_SWEEP_STEPS`].
@@ -173,10 +179,13 @@ fn sweep_inner(
     // Baseline: the healthy design must agree with the reference, or "killed"
     // would mean nothing.
     set(mutant, None)?;
-    if let Verdict::Diverged(d) =
-        run_lockstep(&mut [&mut *reference, &mut *mutant], program, max_steps)?
-    {
-        return Err(LockstepError::BaselineDiverged { step: d.step });
+    let claimed = reference.ext_claims() & mutant.ext_claims();
+    match run_lockstep(&mut [&mut *reference, &mut *mutant], program, max_steps)? {
+        Verdict::Diverged(d) => return Err(LockstepError::BaselineDiverged { step: d.step }),
+        // `steps + 1`: the power-on row is compared too.  An empty claim passes.
+        Verdict::Agree(run) => {
+            run.require_ext_compared(claimed, run.steps + 1)?;
+        }
     }
     let mut outcomes = Vec::new();
     for index in 0..count {

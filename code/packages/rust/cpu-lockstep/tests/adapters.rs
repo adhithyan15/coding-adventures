@@ -1,12 +1,18 @@
 //! The two real oracle adapters, and OBSERVED pins of how they behave.
 
 use cpu_lockstep::adapters::{GateLevelOracle, SimulatorOracle};
-use cpu_lockstep::{run_lockstep, Oracle, Termination, Verdict};
+use cpu_lockstep::{run_lockstep, ExtFieldSet, Oracle, Termination, Verdict};
 
 fn both(prog: &[u8], bound: u64) -> Verdict {
     let mut a = SimulatorOracle::default();
     let mut b = GateLevelOracle::default();
-    run_lockstep(&mut [&mut a, &mut b], prog, bound).unwrap()
+    let verdict = run_lockstep(&mut [&mut a, &mut b], prog, bound).unwrap();
+    // Every agreement these tests rely on covers the extended state at every row.
+    if let Verdict::Agree(run) = &verdict {
+        run.require_ext_compared(ExtFieldSet::ALL, run.steps + 1)
+            .unwrap();
+    }
+    verdict
 }
 
 #[test]

@@ -7,8 +7,9 @@
 use cpu_lockstep::adapters::{GateLevelOracle, SimulatorOracle};
 use cpu_lockstep::ext::{nibble_digest, DOES_NOT_VOTE};
 use cpu_lockstep::{
-    mutation_sweep, run_lockstep, ArchState, Divergence, ExtState, GateMutable, LockstepError,
-    Oracle, OracleError, Retired, SrcLatch, Verdict, EXT_FIELD_COUNT, EXT_FIELD_NAMES,
+    mutation_sweep, run_lockstep, ArchState, Divergence, ExtFieldSet, ExtState, GateMutable,
+    LockstepError, Oracle, OracleError, Retired, SrcLatch, Verdict, EXT_FIELD_COUNT,
+    EXT_FIELD_NAMES,
 };
 
 // ---------------------------------------------------------------- programs --
@@ -108,6 +109,11 @@ impl Oracle for Faulty {
     }
     fn state(&self) -> Result<ArchState, OracleError> {
         self.inner.state()
+    }
+    /// Claims what the wrapped oracle claims, even when `votes` is false: that
+    /// is the "forgot to forward `ext_state`" bug.
+    fn ext_claims(&self) -> ExtFieldSet {
+        self.inner.ext_claims()
     }
     fn ext_state(&self) -> Result<ExtState, OracleError> {
         if self.votes {
@@ -312,6 +318,10 @@ fn without_the_extended_state_a_wrong_port_goes_unnoticed() {
         panic!("{v:?}")
     };
     assert_eq!(run.ext_compared, [0; EXT_FIELD_COUNT], "and it says so");
+    assert_eq!(
+        run.require_ext_compared(ExtFieldSet::ALL, 1),
+        Err(nothing_compared(1))
+    );
 }
 
 #[test]
@@ -323,6 +333,7 @@ fn both_4004_oracles_vote_on_every_field_and_agree() {
         panic!("{v:?}")
     };
     run.require_halted().unwrap();
+    run.require_ext_compared(ExtFieldSet::ALL, 29).unwrap();
     assert_eq!(run.steps, 28);
     assert_eq!(run.ext_compared, [29; EXT_FIELD_COUNT]);
     let ext = sim.ext_state().unwrap();
@@ -362,7 +373,10 @@ fn fuzzed_memory_programs_never_split_the_two_oracles() {
         let mut sim = SimulatorOracle::new();
         let mut gate = GateLevelOracle::new();
         match run_lockstep(&mut [&mut sim, &mut gate], &program, 40).unwrap() {
-            Verdict::Agree(run) => assert!(run.ext_compared.iter().all(|&n| n > 0)),
+            Verdict::Agree(run) => {
+                run.require_ext_compared(ExtFieldSet::ALL, run.steps + 1)
+                    .unwrap();
+            }
             Verdict::Diverged(d) => panic!("case {case} {program:02x?}:\n{d}"),
         }
     }
@@ -417,6 +431,71 @@ fn a_field_with_one_voter_is_not_compared_and_is_counted_as_such() {
         panic!("{v:?}")
     };
     assert_eq!(run.ext_compared, [0; EXT_FIELD_COUNT]);
+    assert_eq!(
+        run.require_ext_compared(ExtFieldSet::ALL, 1),
+        Err(nothing_compared(1))
+    );
+}
+
+/// The error for a run in which none of the six fields was ever compared.
+fn nothing_compared(required: u64) -> LockstepError {
+    LockstepError::ExtNotCompared {
+        required,
+        fields: EXT_FIELD_NAMES.iter().map(|&name| (name, 0)).collect(),
+    }
+}
+
+#[test]
+fn require_ext_compared_names_only_the_short_fields() {
+    let mut a = Fixed("a", bank(3), false);
+    let mut b = Fixed("b", bank(3), false);
+    let run = run_lockstep(&mut [&mut a, &mut b], &[0x01], 5)
+        .unwrap()
+        .into_agreement()
+        .unwrap();
+    // Power-on row plus HLT: two comparisons of `dcl`, none of anything else.
+    assert!(run.require_ext_compared(ExtFieldSet::DCL, 2).is_ok());
+    assert!(run.require_ext_compared(ExtFieldSet::EMPTY, 100).is_ok());
+    let e = run
+        .require_ext_compared(ExtFieldSet::DCL | ExtFieldSet::RAM, 3)
+        .unwrap_err();
+    assert_eq!(
+        e,
+        LockstepError::ExtNotCompared {
+            required: 3,
+            fields: vec![("ram", 0), ("dcl", 2)],
+        }
+    );
+    assert_eq!(
+        e.to_string(),
+        "extended state compared fewer than 3 times: ram (0) dcl (2)"
+    );
+    // A minimum of 0 cannot make the check vacuous.
+    assert_eq!(
+        run.require_ext_compared(ExtFieldSet::SRC, 0),
+        Err(LockstepError::ExtNotCompared {
+            required: 1,
+            fields: vec![("src", 0)],
+        })
+    );
+    assert!(!ExtFieldSet::ALL.contains_index(EXT_FIELD_COUNT));
+    assert!(ExtFieldSet::EMPTY.is_empty() && !ExtFieldSet::ALL.is_empty());
+    let ports = ExtFieldSet::OUTPUTS | ExtFieldSet::ROM_PORT;
+    assert_eq!(ports.names(), ["outputs", "rom_port"]);
+    assert_eq!(ports & ExtFieldSet::ALL, ports);
+    assert_eq!(ports & ExtFieldSet::STATUS, ExtFieldSet::default());
+}
+
+/// A mutable oracle that claims the state but does not deliver it is refused
+/// before any mutant runs, and left healthy.
+#[test]
+fn a_sweep_refuses_a_baseline_that_compared_no_claimed_state() {
+    let mut reference = SimulatorOracle::new();
+    let mut mutant = Faulty::new(None);
+    mutant.votes = false;
+    let e = mutation_sweep(&mut reference, &mut mutant, &ALL_MEMORY_OPS, 100).unwrap_err();
+    assert_eq!(e, nothing_compared(29));
+    assert_eq!(mutant.active_mutation(), None);
 }
 
 #[test]

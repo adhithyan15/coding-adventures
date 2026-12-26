@@ -33,7 +33,7 @@
 //! Neither crate exposes the PC *before* a step except through the trace, so the
 //! adapters take `pc_before` from the trace (`address`) of the step they ran.
 
-use crate::ext::{nibble_digest, ExtState, SrcLatch};
+use crate::ext::{nibble_digest, ExtFieldSet, ExtState, SrcLatch};
 use crate::oracle::{Oracle, OracleError, Retired};
 use crate::state::{ArchState, REGISTER_COUNT, STACK_DEPTH};
 
@@ -132,6 +132,11 @@ impl SimulatorOracle {
 
     /// The wrapped simulator, for fault injection: a test can corrupt it
     /// between steps and check that the harness notices.
+    ///
+    /// Only with the non-default `fault-injection` feature: an oracle whose
+    /// state anyone can rewrite is not independent evidence.
+    #[cfg(feature = "fault-injection")]
+    #[doc(hidden)]
     pub fn simulator_mut(&mut self) -> &mut intel4004_simulator::Intel4004Simulator {
         &mut self.cpu
     }
@@ -140,6 +145,9 @@ impl SimulatorOracle {
 impl Oracle for SimulatorOracle {
     fn name(&self) -> &str {
         "intel4004-simulator"
+    }
+    fn ext_claims(&self) -> ExtFieldSet {
+        ExtFieldSet::ALL
     }
     fn reset(&mut self) {
         self.cpu.reset();
@@ -186,6 +194,12 @@ impl Oracle for SimulatorOracle {
 /// the adapter takes one after each operation that changes the machine and both
 /// [`Oracle::state`] and [`Oracle::ext_state`] read that copy.  The CPU is
 /// private, so nothing else can change it behind the copy's back.
+///
+/// **Invariant:** `snapshot == cpu.snapshot()` after every public operation.
+/// Any future mutator of `cpu` (a `GateMutable` impl's `set_mutation`, a fault
+/// injection hook) MUST refresh `snapshot` before returning, or `state` and
+/// `ext_state` report a machine that no longer exists.  There is none today;
+/// `gate_level_cache_is_fresh_after_every_public_operation` pins the invariant.
 #[cfg(feature = "gatelevel")]
 pub struct GateLevelOracle {
     cpu: intel4004_gatelevel::Intel4004GateLevel,
@@ -213,6 +227,9 @@ impl GateLevelOracle {
 impl Oracle for GateLevelOracle {
     fn name(&self) -> &str {
         "intel4004-gatelevel"
+    }
+    fn ext_claims(&self) -> ExtFieldSet {
+        ExtFieldSet::ALL
     }
     fn reset(&mut self) {
         self.cpu.reset();
@@ -273,6 +290,32 @@ mod tests {
         for selectors in [[256, 0, 0], [0, 256, 0], [0, 0, 256]] {
             assert!(build_ext(&[0; 256], &[0; 64], &[0; 4], 0, selectors).is_err());
         }
+    }
+
+    #[cfg(feature = "gatelevel")]
+    #[test]
+    fn gate_level_cache_is_fresh_after_every_public_operation() {
+        fn fresh(o: &GateLevelOracle, after: &str) {
+            assert!(o.snapshot == o.cpu.snapshot(), "stale after {after}");
+        }
+        let mut o = GateLevelOracle::new();
+        fresh(&o, "new");
+        // FIM P0,0x25; LDM 1; DCL; SRC P0; LDM 9; WRM; WMP; WRR; WR0; HLT.
+        let program = [
+            0x20, 0x25, 0xD1, 0xFD, 0x21, 0xD9, 0xE0, 0xE1, 0xE2, 0xE4, 0x01,
+        ];
+        o.load(&program).unwrap();
+        fresh(&o, "load");
+        while !o.state().unwrap().halted {
+            o.step().unwrap();
+            fresh(&o, "step");
+        }
+        assert!(o.step().is_err());
+        fresh(&o, "a failed step");
+        o.reset();
+        fresh(&o, "reset");
+        assert!(o.load(&[0; 5000]).is_err());
+        fresh(&o, "a failed load");
     }
 
     #[test]

@@ -18,7 +18,18 @@ was invisible unless a program read it back into `ACC`.
   two voters).
 - Both 4004 adapters vote on all six fields. `dcl[2]` and `src[7:6]` are modelled
   by neither oracle and are in no field.
-- `SimulatorOracle::simulator_mut`, for fault injection in tests.
+- `SimulatorOracle::simulator_mut`, for fault injection in tests. It is
+  `#[doc(hidden)]` and exists only with the non-default `fault-injection`
+  feature, which this crate's own tests switch on through a self
+  dev-dependency.
+- `ExtFieldSet`, `Run::require_ext_compared(fields, min)` and
+  `LockstepError::ExtNotCompared`: a checked refusal of a run that agreed
+  without comparing the fields the caller relies on (security review).
+- `Oracle::ext_claims` (provided, claims nothing). `mutation_sweep` requires
+  every field claimed by both oracles to have been compared at every row of the
+  healthy baseline.
+- A test pinning that `GateLevelOracle`'s cached snapshot equals a fresh one
+  after every public operation.
 - `tests/extended_state.rs`: eight memory-system mutants (RAM address alias,
   read-path alias, bank alias, wrong `WMP` port, wrong `WRR` port, wrong status
   character, wrong `SRC` latch, wrong `DCL` bank), a PF46-only sabotage control,

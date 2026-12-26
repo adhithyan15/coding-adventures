@@ -39,7 +39,7 @@ use crate::error::GoldenError;
 use crate::store::Store;
 use cpu_lockstep::adapters::{GateLevelOracle, SimulatorOracle};
 use cpu_lockstep::{
-    run_lockstep, Oracle, Run, Termination, Verdict, MAX_PROGRAM_BYTES, MAX_STEP_BOUND,
+    run_lockstep, ExtFieldSet, Oracle, Run, Termination, Verdict, MAX_PROGRAM_BYTES, MAX_STEP_BOUND,
 };
 use ingot4_oracles::NetlistOracle;
 
@@ -244,6 +244,10 @@ pub fn run_all(name: &str, image: &[u8]) -> Result<Run, GoldenError> {
             Verdict::Agree(run) => run,
             d @ Verdict::Diverged(_) => return Err(wrap(d.into_agreement().unwrap_err())),
         };
+        // The two 4004 oracles model RAM, ports and selectors (the netlist has none):
+        // agreement means nothing about those unless they were compared at every row.
+        run.require_ext_compared(ExtFieldSet::ALL, run.steps + 1)
+            .map_err(wrap)?;
         if run.termination == Termination::BoundReached {
             return Err(GoldenError::NotHalted {
                 name: name.to_string(),
