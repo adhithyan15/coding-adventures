@@ -632,6 +632,43 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     headingLevel: 2,
     newestFirst: true,
   },
+  // The s33 heap-type fix (#23661) adds an entry to each of these.
+  {
+    path: "code/packages/rust/wasm-execution/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/iir-to-wasm/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/wasm-module-parser/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/wasm-module-encoder/CHANGELOG.md",
+    headingLevel: 2,
+    entryShape: "bullet",
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/wasm-validator/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/wasm-wast-parser/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/dart/wasm-types/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
   {
     path: "code/programs/dotnet/build-tool-csharp/CHANGELOG.md",
     headingLevel: 2,
