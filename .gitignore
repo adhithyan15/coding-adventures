@@ -198,6 +198,7 @@ build_output.txt
 /code/packages/rust/mosaic-lexer/CHANGELOG.md
 /code/packages/rust/mosaic-analyzer/CHANGELOG.md
 /code/packages/rust/mosaic-app-capi/CHANGELOG.md
+/code/packages/rust/mosaic-app-conformance/CHANGELOG.md
 /code/packages/rust/html-parser/CHANGELOG.md
 /code/programs/mosaic/engram-app/CHANGELOG.md
 /code/programs/mosaic/journal-app/CHANGELOG.md
