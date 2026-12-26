@@ -330,7 +330,8 @@ against the parsed file. The format is unchanged until then.
 **References in layouts.** `moslayout-compiler` does not check names inside an
 expression (`( bodies[i] )`, `slot: lab.el`), so the gate checks them itself:
 each must be a slot, an event or a `For` binding, and no expression may read a
-member (`bodies[i].length`), since no admitted slot shape has one. Property names are not a
+member (`bodies[i].length`, or spelt as an index, `bodies[i]["length"]`), since
+no admitted slot shape has one. Property names are not a
 roster (section 4.2) and remain unchecked here.
 
 ## 5. How the file drives stories and tests on every backend
@@ -544,10 +545,8 @@ mosaic-warrant-gate --reconcile <repo-root>          # the full build of main
 A package adopts it by adding `mosaic-warrant-gate` as a dev-dependency (so the
 build tool sees the edge) and the first line to its `BUILD`. No package has yet.
 A package `BUILD` that adopts `[contracts]` (brick W2) **must** pass
-`--require-base`: without it a missing merge base leaves the shrink-only check
-"not run" and the command still succeeds.
-The pilots are checked by the gate crate's own tests, and the build tool
-selects that crate when a pilot or a piloted component changes.
+`--require-base`, which makes a run without `--base` a usage error (exit 2):
+with no merge base a removed `[contracts]` would go unseen.
 
 **It is not a global check** (owner rule, 2026-12-25: global checks consume
 runners and stall the queue). It runs as part of a Mosaic package's own build,
