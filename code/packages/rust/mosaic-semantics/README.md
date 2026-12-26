@@ -64,7 +64,7 @@ Each negative control was run: the check was removed and the named test failed.
 |---|---|---|---|
 | 74, 117, 150, 451 injection and spoofing through names | controls, bidi overrides, isolates and marks | `faults::hostile_names_are_refused_without_being_echoed` | allow controls; allow isolates and marks |
 | 451, 20 names nobody can hear | invisible, combining-only, private use | `faults::unspeakable_names_are_refused` | count marks as visible; allow noncharacters |
-| 862, 1021 operating the nameless | containers, decorative images | `faults::a_nameless_element_cannot_be_made_actionable` | drop the check on insert, replace or `set_value` |
+| 862, 1021 operating the nameless | containers, decorative images | no nameless `Node` value exists outside the crate (compile-fail tests); `tree::tests::a_nameless_actionable_node_is_refused`; `faults::a_nameless_element_cannot_be_given_a_value` | drop the check on insert, replace or `set_value` |
 | 345, 290 forged provenance | run-time text or numbers claiming `authored` | guaranteed by the type system: compile-fail doc tests in `lib.rs`, `text.rs`, `node.rs` | accept any expression in a macro |
 | 770, 400 huge input | names, text, secrets | `hostile_names...`; `alloc_budget::refusals_cost_nothing`; `faults::a_secret_has_its_own_cap` | remove each size cap; copy before checking |
 | 770, 400 unbounded tree | nodes, depth, text, relations | `faults::every_limit_refuses_and_leaves_the_tree_as_it_was` | remove each limit; let dead relations count |
