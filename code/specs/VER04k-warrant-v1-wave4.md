@@ -2130,6 +2130,14 @@ vacuous or ambiguous, the note says which reading is implemented.
    `take`, `drop`, `slice`, `replicate` or `to_bytes` (WX-D1 slice S2a is not merged), so a
    row that uses them type-checks and is refused with W0701 at generation. The zeroize pilot
    states the same properties with a model built from `if` and `concat`.
+   **Update (2026-12-26).** The generator now emits `take`, `drop`, `slice`, `replicate` and
+   `to_bytes`; `range`, `to_list` and the five D2 names are still W0701. The last two were added
+   for the UI95 pilot contracts, whose hostile-input models state limit values with them.
+   Generated code checks the element cap (65,536) and the data budget (64 MiB) on each
+   `replicate`/`to_bytes` call before allocating, and a refusal fails the case. It does not yet
+   keep the cumulative work and data meters of the ground evaluator (slice S2b, 8.1). An error
+   value in generated code keeps only its case name, so its type name is charged at the
+   128-byte identifier cap: never less than the ground evaluator charges.
 10. **Corpus (4.9).** The corpus compiler of VER04i (`warrant-corpus-v1`, WD-003) is the v0
     `ct_compare` profile and refuses every v1-only form, so there is no v1 corpus to extend.
     This slice provides the descriptor 4.9 requires as a function (`inout_descriptor`: the
