@@ -1261,6 +1261,11 @@ fn op_rule(op: &str) -> IntRule {
 /// | wrap (`_u4` … `_u32`) | `MASK_WIDTH reg bits` |
 /// | checked, narrower than 64 (`_i8` `_i16` `_i32`) | `CHECK_SIGNED reg bits` |
 /// | checked i64 | nothing: the op itself traps |
+///
+/// `CHECK_SIGNED` runs after the op has already written `reg`, so a narrow
+/// overflow leaves the out-of-range value there. Nothing can see it, because
+/// a trap ends the run. If traps ever become catchable, the op must check
+/// the width before it writes.
 fn emit_narrowing(code: &mut Vec<u8>, reg: u8, rule: IntRule) {
     match rule {
         IntRule::Wrap { mask } => {
