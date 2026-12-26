@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/ct-compare",
-  "source_digest": "5e4ab1b722d20b6ada132b17b5df293d0ef7e3d72ef1d4f017c40be6528d003f",
+  "source_digest": "55c5c6d4a02fb3f3fff033e4bbce0213cb02ff73521071aa8dd230c5a2043c16",
   "manifest_digest": "d05abc674f26ccb41669d21c35adb9802ec8f8c1a2bca114ec232c215e41e0f9",
   "declared_effects": [],
   "entry_points": [

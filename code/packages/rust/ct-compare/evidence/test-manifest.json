@@ -2,7 +2,7 @@
   "evidence_seed": "6287397068022371361",
   "module": "ct_compare",
   "schema": "warrant-test-evidence-v1",
-  "source_sha256": "75fe30bb062e55414d935757c37acf7be78e823904eb33d060a7e84e3a2ac23d",
+  "source_sha256": "bfe14f503d11f288d4103f93dacdcbe6dcfed055c7894995ec8dda5f3cbfa4f1",
   "spec": "code/specs/ct-compare.warrant",
   "spec_sha256": "45eaa88e9d65524c62f9262883278202a3cc33792d73e58d1884dba31d2013c0",
   "tests": [

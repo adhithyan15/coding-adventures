@@ -2,7 +2,7 @@
   "hw_instruction_counters": "not-live",
   "module": "ct_compare",
   "schema": "warrant-bench-evidence-v1",
-  "source_sha256": "75fe30bb062e55414d935757c37acf7be78e823904eb33d060a7e84e3a2ac23d",
+  "source_sha256": "bfe14f503d11f288d4103f93dacdcbe6dcfed055c7894995ec8dda5f3cbfa4f1",
   "tests": [
     {
       "id": "bench/alloc/counting_allocator_is_live",

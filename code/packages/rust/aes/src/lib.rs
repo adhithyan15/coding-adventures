@@ -64,10 +64,16 @@
 //! assert_eq!(decrypt_block(&ct, &key).unwrap(), plain);
 //! ```
 
+#![cfg_attr(all(not(test), not(feature = "std")), no_std)]
 #![deny(unsafe_code)]
+// Without the default `std` feature the crate is `no_std` and offers only
+// [`aes128_encrypt_block_fixed`]: the table-based, all-key-size interface needs
+// `std` for its lazily built tables.
 
 use coding_adventures_zeroize::Zeroizing;
+#[cfg(feature = "std")]
 use gf256::Field;
+#[cfg(feature = "std")]
 use std::sync::OnceLock;
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -81,9 +87,11 @@ use std::sync::OnceLock;
 ///
 /// `OnceLock` provides thread-safe one-time initialization. Both tables are
 /// computed together since INV_SBOX is just the inverse of SBOX.
+#[cfg(feature = "std")]
 static SBOXES: OnceLock<([u8; 256], [u8; 256])> = OnceLock::new();
 
 /// Get a reference to the global SBOX pair, initializing if needed.
+#[cfg(feature = "std")]
 fn get_sboxes() -> &'static ([u8; 256], [u8; 256]) {
     SBOXES.get_or_init(build_sboxes)
 }
@@ -94,6 +102,7 @@ fn get_sboxes() -> &'static ([u8; 256], [u8; 256]) {
 /// encrypt/decrypt function (which triggers initialization).
 ///
 /// `SBOX[0x00] == 0x63`, `SBOX[0x01] == 0x7c`, etc. (FIPS 197 Figure 7)
+#[cfg(feature = "std")]
 pub fn sbox() -> &'static [u8; 256] {
     &get_sboxes().0
 }
@@ -101,6 +110,7 @@ pub fn sbox() -> &'static [u8; 256] {
 /// The AES inverse S-box (256 bytes).
 ///
 /// `INV_SBOX[SBOX[b]] == b` for all b in 0..256.
+#[cfg(feature = "std")]
 pub fn inv_sbox() -> &'static [u8; 256] {
     &get_sboxes().1
 }
@@ -140,6 +150,7 @@ fn affine_transform(b: u8) -> u8 {
 ///   2. Apply the AES affine transformation.
 ///
 /// The inverse S-box is: INV_SBOX[SBOX[b]] = b.
+#[cfg(feature = "std")]
 fn build_sboxes() -> ([u8; 256], [u8; 256]) {
     let field = Field::new(0x11B);
     let mut sbox = [0u8; 256];
@@ -166,6 +177,7 @@ fn build_sboxes() -> ([u8; 256], [u8; 256]) {
 /// Index 0 is unused (NIST is 1-indexed); indices 1..14 cover AES-256.
 ///
 /// Rcon[i] = x^{i-1} in GF(2^8) with polynomial 0x11B.
+#[cfg(feature = "std")]
 const RCON: [u8; 15] = [
     0x00, // index 0 unused
     0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1B, 0x36, 0x6C, 0xD8, 0xAB, 0x4D,
@@ -193,6 +205,7 @@ const RCON: [u8; 15] = [
 /// ## Errors
 ///
 /// Returns `Err` if `key.len()` is not 16, 24, or 32.
+#[cfg(feature = "std")]
 pub fn expand_key(key: &[u8]) -> Result<Vec<[[u8; 4]; 4]>, String> {
     let key_len = key.len();
     if key_len != 16 && key_len != 24 && key_len != 32 {
@@ -284,6 +297,7 @@ pub fn expand_key(key: &[u8]) -> Result<Vec<[[u8; 4]; 4]>, String> {
 /// block[2]  block[6]  block[10] block[14]
 /// block[3]  block[7]  block[11] block[15]
 /// ```
+#[cfg(feature = "std")]
 fn bytes_to_state(block: &[u8; 16]) -> [[u8; 4]; 4] {
     let mut state = [[0u8; 4]; 4];
     for col in 0..4 {
@@ -295,6 +309,7 @@ fn bytes_to_state(block: &[u8; 16]) -> [[u8; 4]; 4] {
 }
 
 /// Convert AES state back to 16 bytes (column-major).
+#[cfg(feature = "std")]
 fn state_to_bytes(state: &[[u8; 4]; 4]) -> [u8; 16] {
     let mut out = [0u8; 16];
     for col in 0..4 {
@@ -306,6 +321,7 @@ fn state_to_bytes(state: &[[u8; 4]; 4]) -> [u8; 16] {
 }
 
 /// XOR state with round key (AddRoundKey step).
+#[cfg(feature = "std")]
 fn add_round_key(state: &[[u8; 4]; 4], round_key: &[[u8; 4]; 4]) -> [[u8; 4]; 4] {
     let mut out = [[0u8; 4]; 4];
     for r in 0..4 {
@@ -317,6 +333,7 @@ fn add_round_key(state: &[[u8; 4]; 4], round_key: &[[u8; 4]; 4]) -> [[u8; 4]; 4]
 }
 
 /// Replace each byte with its S-box value (SubBytes step).
+#[cfg(feature = "std")]
 fn sub_bytes(state: &[[u8; 4]; 4]) -> [[u8; 4]; 4] {
     let sb = &get_sboxes().0;
     let mut out = [[0u8; 4]; 4];
@@ -329,6 +346,7 @@ fn sub_bytes(state: &[[u8; 4]; 4]) -> [[u8; 4]; 4] {
 }
 
 /// Inverse SubBytes — apply inverse S-box.
+#[cfg(feature = "std")]
 fn inv_sub_bytes(state: &[[u8; 4]; 4]) -> [[u8; 4]; 4] {
     let isb = &get_sboxes().1;
     let mut out = [[0u8; 4]; 4];
@@ -349,6 +367,7 @@ fn inv_sub_bytes(state: &[[u8; 4]; 4]) -> [[u8; 4]; 4] {
 ///
 /// This ensures that after MixColumns, each output column is a function of
 /// all four input columns — providing diffusion across the full state.
+#[cfg(feature = "std")]
 fn shift_rows(state: &[[u8; 4]; 4]) -> [[u8; 4]; 4] {
     let mut out = [[0u8; 4]; 4];
     for r in 0..4 {
@@ -360,6 +379,7 @@ fn shift_rows(state: &[[u8; 4]; 4]) -> [[u8; 4]; 4] {
 }
 
 /// Inverse ShiftRows — shift row i right by i positions.
+#[cfg(feature = "std")]
 fn inv_shift_rows(state: &[[u8; 4]; 4]) -> [[u8; 4]; 4] {
     let mut out = [[0u8; 4]; 4];
     for r in 0..4 {
@@ -374,6 +394,7 @@ fn inv_shift_rows(state: &[[u8; 4]; 4]) -> [[u8; 4]; 4] {
 /// Multiply b by x (= 2) in GF(2^8) with AES polynomial 0x11B.
 /// Equivalent to left-shift by 1, XOR 0x1B if bit 7 was set.
 #[inline]
+#[cfg(feature = "std")]
 fn xtime(b: u8) -> u8 {
     let hi = b & 0x80;
     let shifted = b << 1;
@@ -394,6 +415,7 @@ fn xtime(b: u8) -> u8 {
 /// [3 1 1 2]   [s3]
 /// ```
 /// where 2·x = xtime(x) and 3·x = xtime(x) XOR x.
+#[cfg(feature = "std")]
 fn mix_col(col: [u8; 4]) -> [u8; 4] {
     let [s0, s1, s2, s3] = col;
     [
@@ -413,6 +435,7 @@ fn mix_col(col: [u8; 4]) -> [u8; 4] {
 /// [13   9  14  11]
 /// [11  13   9  14]
 /// ```
+#[cfg(feature = "std")]
 fn inv_mix_col(col: [u8; 4]) -> [u8; 4] {
     let [s0, s1, s2, s3] = col;
     // Use Russian-peasant (xtime chain) to compute multiplications
@@ -443,6 +466,7 @@ fn inv_mix_col(col: [u8; 4]) -> [u8; 4] {
 }
 
 /// Apply MixColumns to all 4 columns of the state.
+#[cfg(feature = "std")]
 fn mix_columns(state: &[[u8; 4]; 4]) -> [[u8; 4]; 4] {
     let mut out = [[0u8; 4]; 4];
     for col in 0..4 {
@@ -456,6 +480,7 @@ fn mix_columns(state: &[[u8; 4]; 4]) -> [[u8; 4]; 4] {
 }
 
 /// Apply InvMixColumns to all 4 columns of the state.
+#[cfg(feature = "std")]
 fn inv_mix_columns(state: &[[u8; 4]; 4]) -> [[u8; 4]; 4] {
     let mut out = [[0u8; 4]; 4];
     for col in 0..4 {
@@ -692,6 +717,7 @@ pub fn aes128_encrypt_block_fixed(plaintext: &[u8; 16], key: &[u8; 16], output: 
 /// let ct = encrypt_block(&plain, &key).unwrap();
 /// assert_eq!(ct.len(), 16);
 /// ```
+#[cfg(feature = "std")]
 pub fn encrypt_block(block: &[u8; 16], key: &[u8]) -> Result<[u8; 16], String> {
     let round_keys = expand_key(key)?;
     let nr = round_keys.len() - 1;
@@ -725,6 +751,7 @@ pub fn encrypt_block(block: &[u8; 16], key: &[u8]) -> Result<[u8; 16], String> {
 /// ## Errors
 ///
 /// Returns `Err` if `block.len() != 16` or key length is not 16, 24, or 32.
+#[cfg(feature = "std")]
 pub fn decrypt_block(block: &[u8; 16], key: &[u8]) -> Result<[u8; 16], String> {
     let round_keys = expand_key(key)?;
     let nr = round_keys.len() - 1;
@@ -751,7 +778,7 @@ pub fn decrypt_block(block: &[u8; 16], key: &[u8]) -> Result<[u8; 16], String> {
 // Tests
 // ─────────────────────────────────────────────────────────────────────────────
 
-#[cfg(test)]
+#[cfg(all(test, feature = "std"))]
 mod tests {
     use super::*;
 
