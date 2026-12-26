@@ -13,3 +13,5 @@
 ### Added
 - Round-trip, token-conservation, depth-limit and fuzz tests, and a Warrant
   file, `code/specs/css-parser.warrant`.
+
+- `CssParserOptions` and `try_create_css_parser_with_options`.

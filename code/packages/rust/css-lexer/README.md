@@ -72,3 +72,7 @@ list. `create_css_lexer` is the raw lexer and applies no limits.
 
 The contract is stated in
 [`css-lexer.warrant`](../../../specs/css-lexer.warrant).
+
+Both limits are defaults. `try_tokenize_css_with_options` takes a
+`CssLexerOptions` to raise or lower them; a parser needs about 1.6 KB of memory
+per token at its peak.

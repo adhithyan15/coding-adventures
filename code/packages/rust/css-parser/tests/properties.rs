@@ -13,7 +13,9 @@ use coding_adventures_css_lexer::{
     try_tokenize_css, MAX_CSS_SOURCE_BYTES, MAX_CSS_TOKENS, SOURCE_TOO_LARGE_MESSAGE,
     TOO_MANY_TOKENS_MESSAGE,
 };
-use coding_adventures_css_parser::try_create_css_parser;
+use coding_adventures_css_parser::{
+    try_create_css_parser, try_create_css_parser_with_options, CssParserOptions,
+};
 use lexer::token::TokenType;
 use parser::grammar_parser::{ASTNodeOrToken, GrammarASTNode};
 
@@ -296,4 +298,43 @@ fn the_depth_limit_is_exact_for_every_shape() {
             }
         }
     }
+}
+
+/// The parser's options move the same two limits, and the defaults are the
+/// lexer's.
+#[test]
+fn parser_options_move_the_limits() {
+    let defaults = CssParserOptions::default();
+    assert_eq!(defaults.max_source_bytes, MAX_CSS_SOURCE_BYTES);
+    assert_eq!(defaults.max_tokens, MAX_CSS_TOKENS);
+
+    let refused = |source: &str, options: CssParserOptions| {
+        try_create_css_parser_with_options(source, &options)
+            .err()
+            .map(|error| error.message)
+    };
+    // "a{b:c}" is 6 bytes and 6 tokens.
+    for (max_source_bytes, expected) in [(5, Some(SOURCE_TOO_LARGE_MESSAGE)), (6, None)] {
+        let options = CssParserOptions { max_source_bytes, ..defaults };
+        assert_eq!(refused("a{b:c}", options).as_deref(), expected);
+    }
+    for (max_tokens, expected) in [(5, Some(TOO_MANY_TOKENS_MESSAGE)), (6, None)] {
+        let options = CssParserOptions { max_tokens, ..defaults };
+        assert_eq!(refused("a{b:c}", options).as_deref(), expected);
+    }
+
+    // Raised past the default, the sheet parses, descendant split included.
+    let big = format!(".a .b{{c:d}}{}", " ".repeat(MAX_CSS_SOURCE_BYTES));
+    assert!(try_create_css_parser(&big).is_err());
+    let raised = CssParserOptions {
+        max_source_bytes: big.len(),
+        ..defaults
+    };
+    let tree = try_create_css_parser_with_options(&big, &raised)
+        .expect("within the raised limit")
+        .parse()
+        .expect("parses");
+    let mut found = Vec::new();
+    summary(&tree, &mut found);
+    assert_eq!(found, ["S .a .b", "D c:d"]);
 }

@@ -13,3 +13,6 @@
 ### Added
 - Token-boundary properties, large-input fuzzing and a Warrant file,
   `code/specs/css-lexer.warrant`.
+
+- `CssLexerOptions` and `try_tokenize_css_with_options`: the size limits are
+  configurable defaults.

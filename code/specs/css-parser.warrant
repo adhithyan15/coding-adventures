@@ -21,6 +21,11 @@ warrant css_parser v1
 
   op parse_css(source: Bytes) -> Result<Summary, CssParseError>
 
+  -- The byte and token limits are caller options. `parse_css` is the same
+  -- operation with the defaults: 2097152 bytes and 262144 tokens. The depth
+  -- limit is not an option.
+  op parse_css_with_options(source: Bytes, max_source_bytes: Nat, max_tokens: Nat) -> Result<Summary, CssParseError>
+
   assume platform:
     none
   assume environment:
@@ -32,6 +37,16 @@ warrant css_parser v1
   input parse_css.source:
     hostile
     rejects len(source) > 2097152 with CssParseError.REFUSED_BY_LEXER
+    ensures no_panic, terminates
+
+  labels parse_css_with_options:
+    source public
+    max_source_bytes public
+    max_tokens public
+
+  input parse_css_with_options.source:
+    hostile
+    rejects len(source) > max_source_bytes with CssParseError.REFUSED_BY_LEXER
     ensures no_panic, terminates
 
   bound parse_css:
@@ -71,3 +86,7 @@ warrant css_parser v1
     forall source: Bytes | len(source) > 2097152. parse_css(source) == Err(CssParseError.REFUSED_BY_LEXER)
   claim every_counted_item_has_its_own_bytes:
     forall source: Bytes. match parse_css(source) with Ok(s) -> (match s with Summary(compounds, declarations) -> compounds <= len(source) and declarations <= len(source)) | Err(e) -> true
+  claim the_defaults_are_two_mebibytes_and_262144_tokens:
+    forall source: Bytes. parse_css(source) == parse_css_with_options(source, 2097152, 262144)
+  claim a_lower_byte_limit_refuses:
+    forall source: Bytes, max_source_bytes: Nat, max_tokens: Nat | len(source) > max_source_bytes. parse_css_with_options(source, max_source_bytes, max_tokens) == Err(CssParseError.REFUSED_BY_LEXER)

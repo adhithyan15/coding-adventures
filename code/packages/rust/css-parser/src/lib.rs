@@ -1,6 +1,6 @@
 //! CSS parser backed by compiled parser grammar.
 
-use coding_adventures_css_lexer::try_tokenize_css;
+use coding_adventures_css_lexer::{try_tokenize_css_with_options, CssLexerOptions};
 use lexer::token::{LexerError, Token, TOKEN_PRECEDED_BY_SPACE};
 use parser::grammar_parser::{ASTNodeOrToken, GrammarASTNode, GrammarParser};
 
@@ -150,7 +150,15 @@ fn split_descendant_compounds(mut node: GrammarASTNode) -> GrammarASTNode {
     node
 }
 
-/// Lex `source` and build a depth-capped parser over its tokens.
+/// How much input [`try_create_css_parser_with_options`] accepts: the lexer's
+/// byte and token limits, with the same defaults (2 MiB and 262144 tokens).
+///
+/// The nesting limit is not here. It protects the native stack, and no caller
+/// can make that safe by asking.
+pub type CssParserOptions = CssLexerOptions;
+
+/// Lex `source` and build a depth-capped parser over its tokens, within the
+/// default size limits.
 ///
 /// The tree the parser returns has one `compound_selector` per compound the
 /// source wrote: `.a .b` has two, `.a.b` has one.
@@ -163,10 +171,22 @@ fn split_descendant_compounds(mut node: GrammarASTNode) -> GrammarASTNode {
 ///
 /// # Errors
 ///
-/// Returns the lexer's error for text that is not a CSS token. Grammar errors
-/// come later, from [`GrammarParser::parse`].
+/// Returns the lexer's error for text that is not a CSS token, or for a source
+/// over a size limit. Grammar errors come later, from [`GrammarParser::parse`].
 pub fn try_create_css_parser(source: &str) -> Result<GrammarParser, LexerError> {
-    let tokens = try_tokenize_css(source)?;
+    try_create_css_parser_with_options(source, &CssParserOptions::default())
+}
+
+/// [`try_create_css_parser`] with the caller's size limits.
+///
+/// # Errors
+///
+/// As [`try_create_css_parser`], with the limits taken from `options`.
+pub fn try_create_css_parser_with_options(
+    source: &str,
+    options: &CssParserOptions,
+) -> Result<GrammarParser, LexerError> {
+    let tokens = try_tokenize_css_with_options(source, options)?;
     let grammar = _grammar::parser_grammar();
     let mut parser = GrammarParser::new(tokens, grammar).with_max_depth(MAX_RULE_DEPTH);
     parser.add_post_parse(Box::new(split_descendant_compounds));

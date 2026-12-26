@@ -58,3 +58,7 @@ limits apply, and nesting is capped.
 
 The contract is stated in
 [`css-parser.warrant`](../../../specs/css-parser.warrant).
+
+The byte and token limits are defaults (2 MiB, 262144 tokens).
+`try_create_css_parser_with_options` takes a `CssParserOptions` to change them,
+at about 1.6 KB of peak memory per token. The nesting limit is fixed.

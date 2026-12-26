@@ -3,7 +3,8 @@
 //! limit+1, and a refusal is an error, never a truncated token list.
 
 use coding_adventures_css_lexer::{
-    try_tokenize_css, MAX_CSS_SOURCE_BYTES, MAX_CSS_TOKENS, SOURCE_TOO_LARGE_MESSAGE,
+    try_tokenize_css, try_tokenize_css_with_options, CssLexerOptions, MAX_CSS_SOURCE_BYTES,
+    MAX_CSS_TOKENS, SOURCE_TOO_LARGE_MESSAGE,
     TOO_MANY_TOKENS_MESSAGE,
 };
 use lexer::token::TokenType;
@@ -45,4 +46,41 @@ fn the_token_limit_is_exact() {
     let error = try_tokenize_css(&";".repeat(MAX_CSS_TOKENS + 1)).unwrap_err();
     assert_eq!(error.message, TOO_MANY_TOKENS_MESSAGE);
     assert_eq!((error.line, error.column), (1, 1));
+}
+
+/// The defaults are the constants, and every limit can be moved. Each moved
+/// limit is exact too.
+#[test]
+fn options_move_both_limits() {
+    let defaults = CssLexerOptions::default();
+    assert_eq!(defaults.max_source_bytes, MAX_CSS_SOURCE_BYTES);
+    assert_eq!(defaults.max_tokens, MAX_CSS_TOKENS);
+
+    let bytes = CssLexerOptions { max_source_bytes: 8, ..defaults };
+    for length in [7, 8] {
+        assert!(try_tokenize_css_with_options(&" ".repeat(length), &bytes).is_ok());
+    }
+    let error = try_tokenize_css_with_options(&" ".repeat(9), &bytes).unwrap_err();
+    assert_eq!(error.message, SOURCE_TOO_LARGE_MESSAGE);
+
+    let tokens = CssLexerOptions { max_tokens: 3, ..defaults };
+    for count in [2, 3] {
+        assert!(try_tokenize_css_with_options(&";".repeat(count), &tokens).is_ok());
+    }
+    let error = try_tokenize_css_with_options(";;;;", &tokens).unwrap_err();
+    assert_eq!(error.message, TOO_MANY_TOKENS_MESSAGE);
+}
+
+/// A consumer with a large sheet raises the limits past the defaults.
+#[test]
+fn options_can_raise_the_limits_past_the_defaults() {
+    let raised = CssLexerOptions {
+        max_source_bytes: usize::MAX,
+        max_tokens: usize::MAX,
+    };
+    let long = " ".repeat(MAX_CSS_SOURCE_BYTES + 1);
+    assert!(try_tokenize_css_with_options(&long, &raised).is_ok());
+    let many = ";".repeat(MAX_CSS_TOKENS + 1);
+    let tokens = try_tokenize_css_with_options(&many, &raised).unwrap();
+    assert_eq!(tokens.len(), MAX_CSS_TOKENS + 2);
 }
