@@ -536,6 +536,11 @@ manifest row; it is a recorded gap, existence check only.
 **No slice adds a host operation the code does not already perform, other than
 those listed in this section.**
 
+**Allowed: the containment checks of section 4.3.** The filesystem adapters
+resolve real paths (`realpath`) and stat links (`lstat`) before an operation,
+which the code does not do before every operation today. These are read-only
+metadata reads inside roots already granted.
+
 Paths are relative to the package root. The current entries write
 `../../learning/...`, which is one level short from there; A0b rewrites them as
 `../../../learning/...`. The additions, with `S` standing for
