@@ -533,6 +533,10 @@ fn run_llvm(src: &str) -> Run {
 // WASM
 // ---------------------------------------------------------------------------
 
+/// Instructions one Wasm run may dispatch before it is judged to be looping.
+/// Nib corpus programs are tiny; reaching this means a miscompiled loop.
+const WASM_STEP_BUDGET: u64 = 100_000_000;
+
 fn run_wasm(src: &str) -> Run {
     let module = match frontend(src) {
         Ok(m) => m,
@@ -545,7 +549,9 @@ fn run_wasm(src: &str) -> Run {
         }
     };
     // Nib has no output, so the module imports nothing and no host is needed.
-    let rt = wasm_runtime::WasmRuntime::new();
+    // LANG110 SM18: a looping module ends as a typed `wasm-run` crash, not a hang.
+    let rt = wasm_runtime::WasmRuntime::new()
+        .with_step_budget(wasm_runtime::StepBudget::Limited(WASM_STEP_BUDGET));
     let module = match rt.load(&wasm) {
         Ok(m) => m,
         Err(e) => return Run::of(RunOutcome::CompileError { stage: "wasm-load", message: first_line(&e) }),
