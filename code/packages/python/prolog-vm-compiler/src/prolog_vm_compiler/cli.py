@@ -93,8 +93,12 @@ class CliArgs:
     initialize: bool
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    """Run the Prolog VM command-line interface."""
+def main(argv: Sequence[str] | None = None, *, stdin: TextIO | None = None) -> int:
+    """Run the Prolog VM command-line interface.
+
+    ``stdin`` is the stream that ``--source-stdin`` and ``--interactive``
+    read. ``None`` means the process's own standard input.
+    """
 
     try:
         parsed = _parse_argv(argv)
@@ -111,7 +115,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     output_format = _output_format_from_result(parsed)
     try:
-        args = _cli_args_from_result(parsed)
+        args = _cli_args_from_result(parsed, stdin=stdin)
     except ValueError as error:
         _print_error(
             error_type="validation_error",
@@ -121,7 +125,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
 
     try:
-        status = _run_cli(args)
+        status = _run_cli(args, stdin=stdin)
     except Exception as error:  # noqa: BLE001 - CLI should render failures plainly.
         _print_error(
             error_type="runtime_error",
@@ -141,7 +145,11 @@ def _parse_argv(
     return Parser(str(spec_path), actual_argv).parse()
 
 
-def _cli_args_from_result(result: ParseResult) -> CliArgs:
+def _cli_args_from_result(
+    result: ParseResult,
+    *,
+    stdin: TextIO | None = None,
+) -> CliArgs:
     flags = result.flags
     files = tuple(
         Path(value)
@@ -230,7 +238,7 @@ def _cli_args_from_result(result: ParseResult) -> CliArgs:
         msg = "--source-stdin cannot be combined with --interactive"
         raise ValueError(msg)
     if source_stdin:
-        source = sys.stdin.read()
+        source = (sys.stdin if stdin is None else stdin).read()
     if source is None and not files:
         msg = "provide --source or at least one Prolog file"
         raise ValueError(msg)
@@ -609,7 +617,7 @@ def _required_int(value: object, *, name: str) -> int:
     return parsed
 
 
-def _run_cli(args: CliArgs) -> int:
+def _run_cli(args: CliArgs, *, stdin: TextIO | None = None) -> int:
     if args.dump_capabilities:
         return _run_dump_capabilities(args)
     if args.check:
@@ -633,7 +641,8 @@ def _run_cli(args: CliArgs) -> int:
                 streaming=args.interactive,
             )
         if args.interactive:
-            saw_failure = _run_interactive(args, runtime=runtime) or saw_failure
+            interactive_failed = _run_interactive(args, runtime=runtime, stdin=stdin)
+            saw_failure = interactive_failed or saw_failure
         return 1 if saw_failure else 0
 
     if args.all_source_queries:
@@ -1048,10 +1057,16 @@ def _create_runtime(args: CliArgs) -> PrologVMRuntime:
     )
 
 
-def _run_interactive(args: CliArgs, *, runtime: PrologVMRuntime) -> bool:
+def _run_interactive(
+    args: CliArgs,
+    *,
+    runtime: PrologVMRuntime,
+    stdin: TextIO | None = None,
+) -> bool:
     saw_failure = False
 
-    for query in _iter_interactive_queries(sys.stdin, stdout=sys.stdout):
+    source = sys.stdin if stdin is None else stdin
+    for query in _iter_interactive_queries(source, stdout=sys.stdout):
         results = _query_runtime(runtime, query, args=args)
         _print_result_records(
             [_result_record(results, values=args.values, query=query)],

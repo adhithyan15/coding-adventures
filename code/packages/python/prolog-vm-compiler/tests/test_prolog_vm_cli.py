@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import io
 import json
-import sys
 from pathlib import Path
 
-from _harness import CaptureFixture, MonkeyPatch, parametrize
+from _harness import CaptureFixture, parametrize
 
 from prolog_vm_compiler.cli import main
 
@@ -61,22 +60,15 @@ def test_cli_runs_inline_ad_hoc_query_with_bytecode_values(
 
 
 def test_cli_reads_source_from_stdin_for_ad_hoc_queries(
-    monkeypatch: MonkeyPatch,
     capsys: CaptureFixture[str],
 ) -> None:
-    monkeypatch.setattr(
-        sys,
-        "stdin",
-        io.StringIO("parent(homer, bart). parent(homer, lisa)."),
-    )
-
     status = main([
         "--source-stdin",
         "--query",
         "parent(homer, Who)",
         "--backend",
         "bytecode",
-    ])
+    ], stdin=io.StringIO("parent(homer, bart). parent(homer, lisa)."))
 
     assert status == 0
     assert capsys.readouterr().out.splitlines() == [
@@ -86,16 +78,10 @@ def test_cli_reads_source_from_stdin_for_ad_hoc_queries(
 
 
 def test_cli_reads_source_queries_from_stdin(
-    monkeypatch: MonkeyPatch,
     capsys: CaptureFixture[str],
 ) -> None:
-    monkeypatch.setattr(
-        sys,
-        "stdin",
-        io.StringIO("parent(homer, bart). ?- parent(homer, Who)."),
-    )
-
-    status = main(["--source-stdin"])
+    stdin = io.StringIO("parent(homer, bart). ?- parent(homer, Who).")
+    status = main(["--source-stdin"], stdin=stdin)
 
     assert status == 0
     assert capsys.readouterr().out == "Who = bart.\n"
@@ -795,33 +781,23 @@ def test_cli_summary_rejects_compile_only_dump_modes(
 
 
 def test_cli_interactive_loop_runs_queries_from_stdin(
-    monkeypatch: MonkeyPatch,
     capsys: CaptureFixture[str],
 ) -> None:
-    monkeypatch.setattr(
-        sys,
-        "stdin",
-        io.StringIO("parent(homer, Who)\nhalt.\n"),
-    )
-
     status = main([
         "--source",
         "parent(homer, bart).",
         "--interactive",
         "--backend",
         "bytecode",
-    ])
+    ], stdin=io.StringIO("parent(homer, Who)\nhalt.\n"))
 
     assert status == 0
     assert capsys.readouterr().out == "Who = bart.\n"
 
 
 def test_cli_interactive_loop_preserves_committed_setup_queries(
-    monkeypatch: MonkeyPatch,
     capsys: CaptureFixture[str],
 ) -> None:
-    monkeypatch.setattr(sys, "stdin", io.StringIO("memo(Value)\n:q\n"))
-
     status = main([
         "--source",
         ":- dynamic(memo/1).",
@@ -829,7 +805,7 @@ def test_cli_interactive_loop_preserves_committed_setup_queries(
         "assertz(memo(saved))",
         "--interactive",
         "--commit",
-    ])
+    ], stdin=io.StringIO("memo(Value)\n:q\n"))
 
     assert status == 0
     assert capsys.readouterr().out.splitlines() == [
@@ -951,7 +927,6 @@ def test_cli_runs_project_file_graph_with_query_module(
 
 def test_cli_interactive_project_file_graph_uses_query_module(
     tmp_path: Path,
-    monkeypatch: MonkeyPatch,
     capsys: CaptureFixture[str],
 ) -> None:
     family_path = tmp_path / "family.pl"
@@ -966,8 +941,6 @@ def test_cli_interactive_project_file_graph_uses_query_module(
         ":- use_module(family, [ancestor/2]).\n",
         encoding="utf-8",
     )
-    monkeypatch.setattr(sys, "stdin", io.StringIO("ancestor(homer, Who)\nhalt.\n"))
-
     status = main([
         str(app_path),
         str(family_path),
@@ -976,7 +949,7 @@ def test_cli_interactive_project_file_graph_uses_query_module(
         "--interactive",
         "--backend",
         "bytecode",
-    ])
+    ], stdin=io.StringIO("ancestor(homer, Who)\nhalt.\n"))
 
     assert status == 0
     assert capsys.readouterr().out == "Who = bart.\n"
