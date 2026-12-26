@@ -151,3 +151,39 @@ Each step is its own PR and shrinks the expected-failure list.
 - Byte decoding (BR02 P3).
 - Whether `html-parser` keeps its name once it becomes a thin wrapper over
   `html-lexer` and `html-tree-builder`.
+
+## 7. Resource limits, in both parsers
+
+Page markup is hostile input. Both `html-parser`, which Venture uses today, and
+`html-tree-builder`, which is to replace it, bound what one page can make them
+spend. The HTML standard allows implementations to impose such limits.
+
+| limit | default | past it |
+|---|---|---|
+| input, in **decoded** UTF-8 bytes (`source.len()`) | 64 MiB | a typed `InputTooLarge` error before anything is parsed |
+| depth of the element tree (`html` is 1) | 512, as in Blink | deeper elements become siblings, in document order |
+| stored diagnostics, lexer and parser each | 4,096 | counted in `diagnostics_dropped` / `lexer_diagnostics_dropped` |
+
+The input limit applies to the decoded text because that is what a parser is
+handed; the limit on raw response bytes belongs to the fetcher. The two differ:
+a lossy UTF-8 decode turns each invalid byte into three bytes, so a body under
+the fetch limit can decode past the parser's and be refused.
+
+Depth rules:
+
+- An element at the limit keeps its own text and comments, so the contents of a
+  `<script>` or `<style>` never become visible text. Only its element children
+  move up.
+- A caller may lower the depth limit but not raise it: recursive walks over the
+  result, here and downstream, rely on it.
+- The parser's own walks must fit a 1 MiB stack in a debug build at this depth.
+  Walks over a caller's tree must not recurse, or must bound the tree first.
+- `html-parser` also bounds the stack of open elements to the same number,
+  which bounds what each later token costs.
+- `html-parser` reconstructs at most the 64 innermost pending formatting
+  elements, so that elements do not grow with the product of formatting tags
+  and blocks (CWE-776). The standard's Noah's Ark clause limits identical
+  entries only; this is a deliberate departure.
+
+After the tokenizer refuses input with `LimitExceeded`, it refuses every later
+chunk until `reset`, so the token stream never has a hole.
