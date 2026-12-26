@@ -57,7 +57,26 @@
 //! `fn(&self, &[u8], &[Value]) -> Value` — there is no way to return a
 //! `Result`.  To surface errors (malformed bytecode, division by zero,
 //! step-cap exhaustion) back to the caller, the backend captures an
-//! `Arc<Mutex<Option<String>>>` error slot at construction.
+//! `Arc<Mutex<Option<String>>>` error slot at construction.  `JITCore`
+//! drains that slot through [`Backend::take_error`] after **every** run and
+//! turns it into an `Err`, so a failed run never passes for a finished one.
+//!
+//! # No loop cap unless asked for
+//!
+//! A long loop must end the same way whichever tier runs it, and the
+//! interpreter runs one for as long as the program asks.  So there is no
+//! backward-jump cap by default.  An embedder that wants one passes
+//! `Some(n)` as `max_steps` to [`BasicCirJit::new`]:
+//!
+//! ```text
+//!   max_steps = None     loop runs to completion, like the interpreter
+//!   max_steps = Some(n)  jump n+1 of one run is an Err, and JITCore::report()
+//!                        names it TierLimit::BackwardJumps { cap: n }
+//! ```
+//!
+//! The count restarts with each program run ([`Backend::begin_run`]).
+//! Untrusted programs are better bounded on the VM (`max_instructions`):
+//! `JITCore` then keeps them off this tier altogether.
 //!
 //! # Threading
 //!
@@ -70,6 +89,8 @@ use std::sync::{Arc, Mutex};
 
 use jit_core::backend::Backend;
 use jit_core::cir::{CIRInstr, CIROperand};
+use jit_core::TierLimit;
+use vm_core::errors::VMError;
 use vm_core::value::Value;
 
 // ---------------------------------------------------------------------------
@@ -110,10 +131,17 @@ pub(crate) mod opcode {
 /// against pathological compile inputs.
 const MAX_BYTECODE_BYTES: usize = 1 << 20;
 
-/// Default fuel cap: 100 million backward jumps.  Hit by infinite-loop
-/// programs; gives ordinary programs roughly four orders of magnitude
-/// of headroom over typical run-counts.
+/// A suggested fuel cap for embedders that want one: 100 million backward
+/// jumps, passed as `max_steps` to [`BasicCirJit::new`].
+///
+/// It is **not** applied by default.  It once was, which ended a long but
+/// legitimate program on this tier and on no other (#23050).
 pub const DEFAULT_STEP_CAP: u64 = 100_000_000;
+
+/// What the bytecode loop records for `10 / 0`.  Named so that
+/// [`Backend::take_error`] can hand it on as [`VMError::DivisionByZero`],
+/// the same variant the interpreter raises.
+const DIV_BY_ZERO_MESSAGE: &str = "BasicJIT: division by zero";
 
 /// Default output cap: 64 KiB worth of i64 entries (8192 entries).
 pub const DEFAULT_OUTPUT_CAP: usize = 8_192;
@@ -134,18 +162,22 @@ pub struct BasicCirJit {
     /// mirroring BASIC's traditional "treat blank input as zero" rule.
     input: Arc<Mutex<VecDeque<i64>>>,
 
-    /// Step counter — bumped on each backward jump (loop iteration).
-    /// Cross-references the fuel cap to bound runaway loops.
+    /// Backward jumps (loop iterations) taken in the current program run,
+    /// compared against the fuel cap.  Reset by [`Backend::begin_run`].
     steps: Arc<Mutex<u64>>,
 
     /// Error slot — set by the bytecode interpreter on malformed
     /// bytecode, divide-by-zero, or step-cap exhaustion.  Read by the
-    /// VM wrapper after `JITCore::execute_with_jit` returns.
+    /// `JITCore` after every run, through [`Backend::take_error`].
     error: Arc<Mutex<Option<String>>>,
 
     /// Optional fuel cap.  When `Some(n)`, the interpreter errors out
-    /// after `n` backward jumps.
+    /// after `n` backward jumps.  `None`, the default, means unlimited.
     max_steps: Option<u64>,
+
+    /// Set when a run stops at `max_steps`, so the failure can be reported
+    /// as this tier's limit and not as something the program did.
+    limit_hit: Mutex<Option<TierLimit>>,
 
     /// Output-buffer cap.  When the JIT path's `PRINT_I64` would push
     /// past this, the byte is silently dropped (matching common BASIC
@@ -157,8 +189,10 @@ impl BasicCirJit {
     /// Construct a JIT backend that shares I/O buffers and the error
     /// slot with a surrounding harness.
     ///
-    /// Defaults: [`DEFAULT_STEP_CAP`] and [`DEFAULT_OUTPUT_CAP`] when
-    /// passed `None`s.
+    /// `max_steps` caps the backward jumps of one program run; `None` means
+    /// no cap (see [`DEFAULT_STEP_CAP`]).  `output_cap` defaults to
+    /// [`DEFAULT_OUTPUT_CAP`].  Whatever `steps` holds is overwritten when a
+    /// run starts.
     pub fn new(
         output: Arc<Mutex<Vec<i64>>>,
         input: Arc<Mutex<VecDeque<i64>>>,
@@ -172,9 +206,15 @@ impl BasicCirJit {
             input,
             steps,
             error,
-            max_steps: max_steps.or(Some(DEFAULT_STEP_CAP)),
+            max_steps,
+            limit_hit: Mutex::new(None),
             output_cap: output_cap.unwrap_or(DEFAULT_OUTPUT_CAP),
         }
+    }
+
+    /// The cap on backward jumps per run, if any.
+    pub fn step_cap(&self) -> Option<u64> {
+        self.max_steps
     }
 
     /// Set the shared error slot if it hasn't already been set.  Later
@@ -194,6 +234,8 @@ impl BasicCirJit {
         *s = s.saturating_add(1);
         if let Some(cap) = self.max_steps {
             if *s > cap {
+                *self.limit_hit.lock().unwrap_or_else(|e| e.into_inner()) =
+                    Some(TierLimit::BackwardJumps { cap });
                 return Err(format!("BasicJIT: step cap exceeded ({cap} backward jumps)"));
             }
         }
@@ -208,6 +250,26 @@ impl Backend for BasicCirJit {
 
     fn compile(&self, ir: &[CIRInstr]) -> Option<Vec<u8>> {
         compile_to_bytecode(ir)
+    }
+
+    fn begin_run(&self) {
+        *self.steps.lock().unwrap_or_else(|e| e.into_inner()) = 0;
+        *self.limit_hit.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
+    fn take_limit_hit(&self) -> Option<TierLimit> {
+        self.limit_hit.lock().unwrap_or_else(|e| e.into_inner()).take()
+    }
+
+    fn take_error(&self) -> Option<VMError> {
+        let mut slot = self.error.lock().unwrap_or_else(|e| e.into_inner());
+        slot.take().map(|msg| {
+            if msg == DIV_BY_ZERO_MESSAGE {
+                VMError::DivisionByZero
+            } else {
+                VMError::Custom(msg)
+            }
+        })
     }
 
     fn run(&self, binary: &[u8], _args: &[Value]) -> Value {
@@ -271,7 +333,7 @@ impl Backend for BasicCirJit {
                         opcode::MUL_I64 => av.wrapping_mul(bv),
                         opcode::DIV_I64 => {
                             if bv == 0 {
-                                self.set_error("BasicJIT: division by zero");
+                                self.set_error(DIV_BY_ZERO_MESSAGE);
                                 return Value::Null;
                             }
                             // i64::MIN / -1 overflows; use wrapping_div
