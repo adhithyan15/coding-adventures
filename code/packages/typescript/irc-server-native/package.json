@@ -19,7 +19,7 @@
     "build:ts": "tsc",
     "typecheck": "tsc --noEmit",
     "test": "npm run test:coverage",
-    "test:coverage": "node --experimental-strip-types --import ./tests/resolve-ts.mjs --test --test-concurrency=1 --test-timeout=120000 --experimental-test-coverage --test-coverage-lines=95 --test-coverage-branches=95 --test-coverage-include=src/index.ts --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=node_modules/.lcov.info tests/server.test.ts && node -e \"if(!/^SF:src.index.ts$/m.test(require('fs').readFileSync('node_modules/.lcov.info','utf8')))throw new Error('src/index.ts is missing from the coverage report')\""
+    "test:coverage": "node --experimental-strip-types --import ./tests/resolve-ts.mjs --test --test-concurrency=1 --test-timeout=120000 --experimental-test-coverage --test-coverage-lines=95 --test-coverage-branches=95 --test-coverage-include=src/index.ts --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=node_modules/.lcov.info tests/server.test.ts tests/engine-guard.test.ts && node -e \"if(!/^SF:src.index.ts$/m.test(require('fs').readFileSync('node_modules/.lcov.info','utf8')))throw new Error('src/index.ts is missing from the coverage report')\""
   },
   "keywords": [
     "irc",

@@ -249,6 +249,31 @@ fn cwe400_join_replies_are_bounded() {
     assert!(out.iter().all(|(_, l)| !l.contains(" 403 ")), "{out:?}");
 }
 
+/// `INVITE` of a registered nick produces two lines: `341 RPL_INVITING` to
+/// the inviter and the `INVITE` itself to the target, and nothing to anyone
+/// else.  Both names are matched case-insensitively; the channel is relayed
+/// lower-cased and the nick as the inviter typed it.
+///
+/// This pins what the engine does today.  It does **not** check that the
+/// inviter is in the channel or is its operator, although `irc-server.md`
+/// says `INVITE` requires operator status.
+#[test]
+fn cwe20_invite_of_a_registered_nick_reaches_only_the_two_parties() {
+    let mut s = two_in_a_channel();
+    join(&mut s, 3, "carol");
+    let out = say(&mut s, 1, "INVITE", &["CAROL", "#C"]);
+    assert_eq!(
+        out,
+        vec![
+            (1, ":irc.test 341 alice #c CAROL\r\n".to_string()),
+            (3, ":alice!alice@10.0.0.1 INVITE CAROL #c\r\n".to_string()),
+        ]
+    );
+    // An invitation is only a notification: carol has not joined.
+    let names = say(&mut s, 1, "NAMES", &["#c"]);
+    assert!(names.iter().all(|(_, l)| !l.contains("carol")), "{names:?}");
+}
+
 /// A leading colon is part of the value, not something to strip.
 #[test]
 fn cwe20_leading_colons_in_trailing_text_are_preserved() {

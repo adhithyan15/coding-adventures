@@ -8,3 +8,4 @@
 - `KICK` names the victim as registered, not as typed.
 - `JOIN` skips empty names and acts on the first `MAX_JOIN_TARGETS` (10),
   answering `407` once for the rest (CWE-400).
+- A test pins what `INVITE` of a registered nick sends today.

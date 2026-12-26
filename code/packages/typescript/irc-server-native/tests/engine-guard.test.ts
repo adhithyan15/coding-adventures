@@ -3,9 +3,9 @@
 // These tests call the compiled addon directly, below the TypeScript wrapper,
 // so they exercise the Rust engine and node-bridge themselves.
 
-import { createRequire } from "module";
-import { connect } from "net";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
+import { createRequire } from "node:module";
+import { connect } from "node:net";
 
 interface Native {
   newServer(...args: unknown[]): {
