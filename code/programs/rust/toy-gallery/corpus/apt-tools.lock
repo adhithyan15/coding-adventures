@@ -8,5 +8,6 @@ giflib-tools=5.2.2-1ubuntu1.2
 libgif7=5.2.2-1ubuntu1.2
 netpbm=2:11.05.02-1.1build1
 libnetpbm11t64=2:11.05.02-1.1build1
+# webp: approved, and nothing uses it yet. IC19 P2 uses it for WebP.
 webp=1.3.2-0.4build3
 libwebp7=1.3.2-0.4build3
