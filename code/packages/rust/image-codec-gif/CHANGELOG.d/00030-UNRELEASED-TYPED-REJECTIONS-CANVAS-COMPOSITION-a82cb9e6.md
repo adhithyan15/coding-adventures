@@ -7,7 +7,8 @@
   `encode_gif` and `decode_gif` keep their signatures and delegate to them; a
   refused image still gives an empty `Vec` from `encode_gif` and
   `ImageCodec::encode` (#23333).
-- `MAX_PIXELS`, `MAX_DIMENSION`, `LzwError`.
+- `MAX_PIXELS` (decoder only), `MAX_DIMENSION`, `LzwError`. The encoder
+  refuses only what GIF cannot hold, and its peak heap is measured.
 - Property tests, an encoder fuzz test, SAT proofs of the LZW width step and
   the size arithmetic, and `code/specs/image-codec-gif.warrant`.
 
@@ -24,7 +25,8 @@
 - In a quantized image with transparency, dark opaque pixels could be matched
   to the transparent slot and vanish.
 - A wrong-length buffer panicked; empty images were written; 0x0 images were
-  decoded; over-limit images could be encoded that could not be decoded.
+  decoded; the encoder kept oversized copies of the pixels while
+  quantizing.
 - Malformed Graphic Control Extensions are refused, as in Chromium.
 - A color index the table does not have, or a file with no color table, is
   opaque black, as in Chromium, instead of an error.

@@ -43,7 +43,7 @@ and delegate to them.
 
 | Limit | Value |
 |-------|-------|
-| `MAX_PIXELS` (frame and canvas, both directions) | 4096 x 4096 |
+| `MAX_PIXELS` (decoder only: frame and canvas) | 4096 x 4096 |
 | `MAX_DIMENSION` (encoder) | 65535 |
 
 Also refused: images with no pixels, a buffer whose length does not match its
@@ -51,6 +51,10 @@ dimensions, codes cut off mid-way and malformed Graphic Control Extensions. A
 frame smaller than the logical screen is placed on a transparent canvas. A
 color index the table does not have is opaque black, as in Chromium. See
 IC07 §5.3 and §11.
+
+The encoder refuses only what GIF cannot hold (no pixels, a side over 65535,
+a wrong buffer length), so it can write an image larger than this decoder
+reads. Its peak heap is under three times the pixel buffer plus 256 KiB.
 
 `encode_gif` and `ImageCodec::encode` cannot report a refusal: they return an
 empty `Vec` and the reason is lost (#23333 tracks the trait).
@@ -156,6 +160,7 @@ image-codec-gif/
     property.rs — every stream that follows the width rule decodes
     hostile.rs  — malformed and mutated inputs, seeded decoder fuzz
     validation.rs — every error variant and limit
+    encoder_limits.rs — encoder memory and the decoder-only pixel limit
     properties.rs — round trips, prefixes, seeded encoder fuzz
     proofs.rs   — SAT proofs of the width rule and size arithmetic
     fixtures/   — see fixtures/README.md for provenance

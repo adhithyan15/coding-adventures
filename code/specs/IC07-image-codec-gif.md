@@ -425,7 +425,7 @@ Phase 2 (future): add `decode_gif_animated()` returning `Vec<(PixelContainer, Du
 ## 11. API
 
 ```rust
-pub const MAX_PIXELS: usize = 4096 * 4096;   // frame and canvas
+pub const MAX_PIXELS: usize = 4096 * 4096;   // decoder only: frame and canvas
 pub const MAX_DIMENSION: u32 = 65535;        // GIF's 16-bit sides
 
 /// A static GIF87a, or GIF89a when a pixel has alpha < 128.
@@ -484,8 +484,15 @@ For the encoder, a simple palette quantization is acceptable in Phase 1:
 |------------------|-----------|
 | `ZeroDimension` | width or height is 0 |
 | `DimensionTooLarge` | width or height over 65535 |
-| `TooManyPixels` | over `MAX_PIXELS` |
-| `DataLength` | `data.len() != width * height * 4` |
+| `DataLength` | `data.len() != width * height * 4` (compared as `u64`) |
+
+The encoder refuses only what GIF cannot hold. `MAX_PIXELS` is the decoder's
+budget against hostile files and is not applied: the caller already holds the
+pixels, and older callers of `encode_gif` rely on large images being written.
+So the encoder can produce a valid GIF that `try_decode_gif` declines.
+
+**Encoder memory.** Peak working heap, output included, is at most
+`3 * data.len() + 256 KiB` (`tests/encoder_limits.rs` measures it).
 
 `try_decode_gif`:
 

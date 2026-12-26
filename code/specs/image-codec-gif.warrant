@@ -17,7 +17,7 @@
 --     adapter from (width, height, rgba).
 warrant image_codec_gif v1
   error GifDecodeError = TOO_SHORT | NOT_GIF | UNKNOWN_VERSION | TRUNCATED_HEADER | UNEXPECTED_END | GRAPHIC_CONTROL | ANIMATED | ZERO_DIMENSION | TOO_MANY_PIXELS | SHORT_IMAGE | LZW | UNKNOWN_BLOCK | NO_IMAGE
-  error GifEncodeError = ZERO_DIMENSION | DIMENSION_TOO_LARGE | TOO_MANY_PIXELS | DATA_LENGTH
+  error GifEncodeError = ZERO_DIMENSION | DIMENSION_TOO_LARGE | DATA_LENGTH
 
   record Image(width: U32, height: U32, rgba: Bytes)
 
@@ -45,8 +45,7 @@ warrant image_codec_gif v1
   -- Encoder admission, in the order the crate checks.
   model empty(w: U32, h: U32) -> Bool = w == 0u32 or h == 0u32
   model wide(w: U32, h: U32) -> Bool = w > 65535u32 or h > 65535u32
-  model many(w: U32, h: U32) -> Bool = widen<U64>(w) * widen<U64>(h) > 16777216u64
-  model admitted(w: U32, h: U32) -> Bool = not empty(w, h) and not wide(w, h) and not many(w, h)
+  model admitted(w: U32, h: U32) -> Bool = not empty(w, h) and not wide(w, h)
   model rgb(r: U8, g: U8, b: U8) -> Bytes = concat(be_bytes(r), concat(be_bytes(g), be_bytes(b)))
   model rgba_px(r: U8, g: U8, b: U8, a: U8) -> Bytes = concat(rgb(r, g, b), be_bytes(a))
 
@@ -80,7 +79,6 @@ warrant image_codec_gif v1
     hostile
     rejects width != 0u32 and height == 0u32 with GifEncodeError.ZERO_DIMENSION
     rejects not empty(width, height) and wide(width, height) with GifEncodeError.DIMENSION_TOO_LARGE
-    rejects not empty(width, height) and not wide(width, height) and many(width, height) with GifEncodeError.TOO_MANY_PIXELS
     ensures no_panic, terminates
 
   input try_encode_gif.rgba:
@@ -89,7 +87,7 @@ warrant image_codec_gif v1
     ensures no_panic, terminates
 
   -- ---- resource bounds (declarations until a binding observes them) --------
-  -- MAX_PIXELS = 4096 * 4096, for the frame and the canvas.  Peak decoder
+  -- MAX_PIXELS = 4096 * 4096, decoder only: frame and canvas.  Peak decoder
   -- heap: the RGBA canvas (4 bytes per pixel), two index buffers (at most 2
   -- bytes per pixel each after Vec growth) and the joined LZW sub-blocks.  A maximum-size image exceeds the evidence
   -- observer's default 64 MiB cap.
@@ -97,7 +95,9 @@ warrant image_codec_gif v1
     heap <= 134217728 + 4 * len(data) + 1048576
     steps <= 64 * len(data) + 268435456
     depth <= 8
+  -- Measured by tests/encoder_limits.rs, output included.
   bound try_encode_gif:
+    heap <= 3 * len(rgba) + 262144
     output <= 2 * len(rgba) + 1024
     depth <= 8
 
@@ -149,8 +149,10 @@ warrant image_codec_gif v1
     try_encode_gif(0u32, 0u32, b"") == Err(GifEncodeError.ZERO_DIMENSION)
   example encode_short_buffer_rejected:
     try_encode_gif(1u32, 1u32, b"ff0000") == Err(GifEncodeError.DATA_LENGTH)
-  example encode_one_past_the_pixel_limit_rejected:
-    try_encode_gif(65281u32, 257u32, b"") == Err(GifEncodeError.TOO_MANY_PIXELS)
+  -- The encoder has no pixel budget: past the decoder's limit only the
+  -- buffer length is wrong here.
+  example encode_past_the_decoder_limit_is_only_a_length_check:
+    try_encode_gif(65281u32, 257u32, b"") == Err(GifEncodeError.DATA_LENGTH)
 
   -- ---- universal claims -----------------------------------------------------
   claim wrong_first_signature_byte_is_rejected:

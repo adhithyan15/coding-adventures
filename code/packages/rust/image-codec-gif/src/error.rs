@@ -18,10 +18,8 @@ pub enum GifEncodeError {
     ZeroDimension { width: u32, height: u32 },
     /// GIF stores each side in 16 bits (CWE-197 if cast instead).
     DimensionTooLarge { width: u32, height: u32 },
-    /// More than [`MAX_PIXELS`]: our own decoder would refuse the file.
-    TooManyPixels { width: u32, height: u32 },
     /// `data` is not `width * height * 4` bytes long (the fields are public).
-    DataLength { expected: usize, actual: usize },
+    DataLength { expected: u64, actual: usize },
 }
 
 impl fmt::Display for GifEncodeError {
@@ -33,10 +31,6 @@ impl fmt::Display for GifEncodeError {
             Self::DimensionTooLarge { width, height } => write!(
                 f,
                 "GIF: {width}x{height} has a side over {MAX_DIMENSION}, which GIF cannot store"
-            ),
-            Self::TooManyPixels { width, height } => write!(
-                f,
-                "GIF: {width}x{height} exceeds the {MAX_PIXELS} pixel safety limit"
             ),
             Self::DataLength { expected, actual } => write!(
                 f,

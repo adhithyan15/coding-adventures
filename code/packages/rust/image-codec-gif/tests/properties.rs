@@ -4,7 +4,7 @@ mod support;
 
 use std::collections::HashSet;
 
-use image_codec_gif::{try_decode_gif, try_encode_gif, GifEncodeError, MAX_PIXELS};
+use image_codec_gif::{try_decode_gif, try_encode_gif, GifEncodeError};
 use pixel_container::PixelContainer;
 use support::Rng;
 
@@ -136,12 +136,9 @@ fn encoder_fuzz_over_arbitrary_containers() {
             Err(GifEncodeError::DimensionTooLarge { .. }) => {
                 assert!(width > 65535 || height > 65535)
             }
-            Err(GifEncodeError::TooManyPixels { .. }) => {
-                assert!(exact / 4 > MAX_PIXELS as u64)
-            }
             Err(GifEncodeError::DataLength { expected, actual }) => {
-                assert_eq!((expected as u64, actual), (exact, len));
-                assert_ne!(expected, actual);
+                assert_eq!((expected, actual), (exact, len));
+                assert_ne!(expected, actual as u64);
             }
         }
     }

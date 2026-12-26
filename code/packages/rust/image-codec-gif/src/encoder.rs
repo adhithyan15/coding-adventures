@@ -12,9 +12,11 @@
 //! - Animation: not supported — single frame only.
 //! - `lzw_minimum_code_size` = max(2, ceil(log2(palette_size))).
 
+use std::ops::Range;
+
 use pixel_container::PixelContainer;
 
-use crate::{lzw, GifEncodeError, MAX_DIMENSION, MAX_PIXELS};
+use crate::{lzw, GifEncodeError, MAX_DIMENSION};
 
 // ─── Public entry point ────────────────────────────────────────────────────────
 
@@ -28,45 +30,37 @@ use crate::{lzw, GifEncodeError, MAX_DIMENSION, MAX_PIXELS};
 /// # Errors
 ///
 /// [`GifEncodeError`] for an image with no pixels, a side over
-/// [`MAX_DIMENSION`], more than [`MAX_PIXELS`] pixels, or a `data` buffer
-/// whose length does not match the dimensions.
+/// [`MAX_DIMENSION`], or a `data` buffer whose length does not match the
+/// dimensions.
+///
+/// # Limits and memory
+///
+/// Only what GIF cannot hold is refused. [`MAX_PIXELS`](crate::MAX_PIXELS)
+/// is the decoder's budget against hostile files and does not apply: the
+/// caller already holds these pixels. Working memory, output included, stays
+/// under three times `pixels.data.len()` plus 256 KiB.
 pub fn try_encode_gif(pixels: &PixelContainer) -> Result<Vec<u8>, GifEncodeError> {
     validate(pixels)?;
     let width = pixels.width as usize;
     let height = pixels.height as usize;
 
-    // Collect RGBA pixels and determine if we need transparency.
-    let total = width * height;
-    let mut rgb_pixels: Vec<(u8, u8, u8)> = Vec::with_capacity(total);
-    let mut has_transparency = false;
-    let mut transparent_positions: Vec<bool> = Vec::with_capacity(total);
-
-    for y in 0..height {
-        for x in 0..width {
-            let (r, g, b, a) = pixels.pixel_at(x as u32, y as u32);
-            let is_transparent = a < 128;
-            if is_transparent {
-                has_transparency = true;
-            }
-            rgb_pixels.push((r, g, b));
-            transparent_positions.push(is_transparent);
-        }
-    }
+    let data = &pixels.data;
+    let has_transparency = data.as_chunks::<4>().0.iter().any(|p| p[3] < 128);
 
     // ── Build palette ──
-    // Collect distinct RGB colours (ignoring transparent pixels for palette building).
-    let opaque_colors: Vec<(u8, u8, u8)> = rgb_pixels
+    // Only opaque pixels shape the palette.
+    let opaque_colors = data
+        .as_chunks::<4>()
+        .0
         .iter()
-        .enumerate()
-        .filter(|(i, _)| !transparent_positions[*i])
-        .map(|(_, &c)| c)
-        .collect();
+        .filter(|p| p[3] >= 128)
+        .map(|p| (p[0], p[1], p[2]));
 
     // For opaque images we can use all 256 palette slots.
     // For images with transparency we must reserve one slot for the transparent
     // colour, so the opaque palette can hold at most 255 distinct colours.
     let max_opaque = if has_transparency { 255 } else { 256 };
-    let mut palette = build_palette(&opaque_colors, max_opaque);
+    let mut palette = build_palette(opaque_colors, width * height, max_opaque);
 
     // Opaque pixels may only be matched against these entries, never against
     // the transparent slot added below.
@@ -97,14 +91,15 @@ pub fn try_encode_gif(pixels: &PixelContainer) -> Result<Vec<u8>, GifEncodeError
     }
 
     // ── Map pixels to palette indices ──
-    let indices: Vec<u8> = rgb_pixels
+    let indices: Vec<u8> = data
+        .as_chunks::<4>()
+        .0
         .iter()
-        .enumerate()
-        .map(|(i, &color)| {
-            if transparent_positions[i] {
+        .map(|p| {
+            if p[3] < 128 {
                 transparent_index
             } else {
-                nearest_palette_index(color, &palette[..opaque_len])
+                nearest_palette_index((p[0], p[1], p[2]), &palette[..opaque_len])
             }
         })
         .collect();
@@ -167,9 +162,9 @@ pub fn try_encode_gif(pixels: &PixelContainer) -> Result<Vec<u8>, GifEncodeError
     Ok(out)
 }
 
-/// Refuse what GIF cannot store, what our decoder would refuse, and a buffer
-/// that does not match its dimensions. Sides are checked first, so the size
-/// arithmetic below cannot overflow, even with a 32-bit `usize`.
+/// Refuse what GIF cannot store and a buffer that does not match its
+/// dimensions. Sides are checked first, so the length fits in 35 bits; it is
+/// compared as `u64` because a 32-bit `usize` could not hold every value.
 fn validate(pixels: &PixelContainer) -> Result<(), GifEncodeError> {
     let (width, height) = (pixels.width, pixels.height);
     if width == 0 || height == 0 {
@@ -178,12 +173,8 @@ fn validate(pixels: &PixelContainer) -> Result<(), GifEncodeError> {
     if width > MAX_DIMENSION || height > MAX_DIMENSION {
         return Err(GifEncodeError::DimensionTooLarge { width, height });
     }
-    let count = u64::from(width) * u64::from(height);
-    if count > MAX_PIXELS as u64 {
-        return Err(GifEncodeError::TooManyPixels { width, height });
-    }
-    let expected = count as usize * 4;
-    if pixels.data.len() != expected {
+    let expected = u64::from(width) * u64::from(height) * 4;
+    if pixels.data.len() as u64 != expected {
         return Err(GifEncodeError::DataLength {
             expected,
             actual: pixels.data.len(),
@@ -194,26 +185,39 @@ fn validate(pixels: &PixelContainer) -> Result<(), GifEncodeError> {
 
 // ─── Palette helpers ──────────────────────────────────────────────────────────
 
-/// Build a palette with at most `max_colors` entries from the given colour list.
+/// Build a palette with at most `max_colors` entries from the opaque pixels,
+/// of which there are at most `pixel_count`.
 ///
 /// If the distinct colour count is ≤ `max_colors`, uses the exact set.
-/// Otherwise, applies median-cut quantization.
-fn build_palette(colors: &[(u8, u8, u8)], max_colors: usize) -> Vec<(u8, u8, u8)> {
-    if colors.is_empty() {
-        return vec![(0, 0, 0)];
+/// Otherwise, applies median-cut quantization. The pixels are only copied in
+/// that second case.
+fn build_palette(
+    colors: impl Iterator<Item = (u8, u8, u8)> + Clone,
+    pixel_count: usize,
+    max_colors: usize,
+) -> Vec<(u8, u8, u8)> {
+    // The distinct colours so far, sorted; we stop one past the limit.
+    let mut distinct: Vec<(u8, u8, u8)> = Vec::with_capacity(max_colors + 1);
+    for color in colors.clone() {
+        if let Err(at) = distinct.binary_search(&color) {
+            distinct.insert(at, color);
+            if distinct.len() > max_colors {
+                break;
+            }
+        }
     }
 
-    // Collect distinct colours using a simple set.
-    let mut distinct: Vec<(u8, u8, u8)> = colors.to_vec();
-    distinct.sort_unstable();
-    distinct.dedup();
-
+    if distinct.is_empty() {
+        return vec![(0, 0, 0)];
+    }
     if distinct.len() <= max_colors {
         return distinct;
     }
 
     // Median-cut: partition the colour space into `max_colors` buckets.
-    median_cut(colors, max_colors)
+    let mut all = Vec::with_capacity(pixel_count);
+    all.extend(colors);
+    median_cut(all, max_colors)
 }
 
 /// Median-cut colour quantization.
@@ -225,10 +229,11 @@ fn build_palette(colors: &[(u8, u8, u8)], max_colors: usize) -> Vec<(u8, u8, u8)
 /// The caller passes more than `target` distinct colours. So while there are
 /// fewer than `target` buckets, some bucket holds two distinct colours, the
 /// chosen bucket has a positive range, and both halves of it are non-empty.
-fn median_cut(colors: &[(u8, u8, u8)], target: usize) -> Vec<(u8, u8, u8)> {
-    // Each bucket carries its axis ranges, so the pixels are scanned once when
-    // the bucket is made rather than on every later split.
-    let mut buckets = vec![Bucket::new(colors.to_vec())];
+fn median_cut(mut colors: Vec<(u8, u8, u8)>, target: usize) -> Vec<(u8, u8, u8)> {
+    // A bucket is a range of the one pixel buffer, sorted in place when it is
+    // split. It carries its axis ranges, so its pixels are scanned once when
+    // it is made rather than on every later split.
+    let mut buckets = vec![Bucket::new(&colors, 0..colors.len())];
 
     while buckets.len() < target {
         // Find the first bucket with the largest total range.
@@ -239,11 +244,12 @@ fn median_cut(colors: &[(u8, u8, u8)], target: usize) -> Vec<(u8, u8, u8)> {
             }
         }
         let Bucket {
-            colors: mut sorted,
+            span,
             ranges: [r, g, b],
         } = buckets.remove(best);
 
         // Sort by the widest axis and split at the median.
+        let sorted = &mut colors[span.clone()];
         if r >= g && r >= b {
             sorted.sort_unstable_by_key(|c| c.0);
         } else if g >= b {
@@ -251,42 +257,43 @@ fn median_cut(colors: &[(u8, u8, u8)], target: usize) -> Vec<(u8, u8, u8)> {
         } else {
             sorted.sort_unstable_by_key(|c| c.2);
         }
-        let hi = sorted.split_off(sorted.len() / 2);
-        buckets.push(Bucket::new(sorted));
-        buckets.push(Bucket::new(hi));
+        let middle = span.start + span.len() / 2;
+        buckets.push(Bucket::new(&colors, span.start..middle));
+        buckets.push(Bucket::new(&colors, middle..span.end));
     }
 
     // Compute average colour for each bucket.
     buckets
         .iter()
         .map(|bucket| {
-            let (rs, gs, bs) = bucket
-                .colors
+            let members = &colors[bucket.span.clone()];
+            let (rs, gs, bs) = members
                 .iter()
                 .fold((0u64, 0u64, 0u64), |(r, g, b_), &(cr, cg, cb)| {
                     (r + cr as u64, g + cg as u64, b_ + cb as u64)
                 });
-            let n = bucket.colors.len() as u64;
+            let n = members.len() as u64;
             ((rs / n) as u8, (gs / n) as u8, (bs / n) as u8)
         })
         .collect()
 }
 
-/// A non-empty set of pixels and the spread of each of its channels.
+/// A non-empty run of pixels and the spread of each of its channels.
 struct Bucket {
-    colors: Vec<(u8, u8, u8)>,
+    span: Range<usize>,
     ranges: [u8; 3],
 }
 
 impl Bucket {
-    fn new(colors: Vec<(u8, u8, u8)>) -> Self {
+    fn new(colors: &[(u8, u8, u8)], span: Range<usize>) -> Self {
+        let members = &colors[span.clone()];
         let range = |(lo, hi): (u8, u8)| hi - lo;
         let ranges = [
-            range(min_max(&colors, |c| c.0)),
-            range(min_max(&colors, |c| c.1)),
-            range(min_max(&colors, |c| c.2)),
+            range(min_max(members, |c| c.0)),
+            range(min_max(members, |c| c.1)),
+            range(min_max(members, |c| c.2)),
         ];
-        Bucket { colors, ranges }
+        Bucket { span, ranges }
     }
 
     fn total_range(&self) -> u32 {
@@ -383,7 +390,7 @@ mod tests {
     #[test]
     fn build_palette_exact_under_limit() {
         let colors: Vec<(u8, u8, u8)> = vec![(0, 0, 0), (255, 0, 0), (0, 255, 0)];
-        let p = build_palette(&colors, 255);
+        let p = build_palette(colors.iter().copied(), colors.len(), 255);
         assert_eq!(p.len(), 3);
     }
 

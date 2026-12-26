@@ -7,8 +7,9 @@
 //!   Rust functions are covered by the exhaustive test in `src/lzw.rs`; here
 //!   the step is proved for every 13-bit `next_code` and 4-bit width at once,
 //!   and a threshold that is off by one is shown to be refutable.
-//! * **Encoder size arithmetic.** Sides within the GIF limit and a pixel
-//!   count within the safety limit give a buffer length that fits 32 bits.
+//! * **Size arithmetic.** Sides within the GIF limit give an encoder buffer
+//!   length under 2^35, which needs `u64` and never wraps it. A pixel count
+//!   within the decoder's limit gives a canvas that fits 32 bits.
 
 use bit_blaster::aig::{Aig, Edge};
 use bit_blaster::bv::{self, BitVec};
@@ -95,11 +96,31 @@ fn encoder_width_step_is_right_in_every_table_state() {
 }
 
 #[test]
-fn accepted_dimensions_cannot_overflow_32_bits() {
+fn encoder_buffer_length_needs_64_bits_and_no_more_than_35() {
     let mut g = Aig::new();
     let w = BitVec::input(&mut g, 64);
     let h = BitVec::input(&mut g, 64);
     let side = BitVec::constant(64, 65535);
+    let w_ok = bv::ule(&mut g, &w, &side);
+    let h_ok = bv::ule(&mut g, &h, &side);
+    let sides_ok = g.and(w_ok, h_ok);
+    let pixels = bv::mul(&mut g, &w, &h);
+    let bytes = bv::shl_const(&pixels, 2);
+    let small = bv::ult(&mut g, &bytes, &BitVec::constant(64, 1 << 35));
+    let violation = g.and(sides_ok, !small);
+    assert!(!satisfiable(&g, violation));
+    // Why the comparison is not made in a 32-bit `usize`.
+    let past_32 = bv::ugt(&mut g, &bytes, &BitVec::constant(64, u128::from(u32::MAX)));
+    let wraps = g.and(sides_ok, past_32);
+    assert!(satisfiable(&g, wraps));
+}
+
+#[test]
+fn accepted_decoder_dimensions_cannot_overflow_32_bits() {
+    let mut g = Aig::new();
+    let w = BitVec::input(&mut g, 64);
+    let h = BitVec::input(&mut g, 64);
+    let side = BitVec::constant(64, 131070);
     let pixels = bv::mul(&mut g, &w, &h);
     let w_ok = bv::ule(&mut g, &w, &side);
     let h_ok = bv::ule(&mut g, &h, &side);

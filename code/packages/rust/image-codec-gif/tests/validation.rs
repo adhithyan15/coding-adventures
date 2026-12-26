@@ -78,10 +78,10 @@ fn encoder_refuses_a_buffer_of_the_wrong_length() {
     }
 }
 
-/// 4095 x 4097 is one under the limit, 4096 x 4096 is on it and
-/// 65281 x 257 is one over.
+/// 4095 x 4097 is one under the decoder's limit, 4096 x 4096 is on it and
+/// 65281 x 257 is one over (tests/encoder_limits.rs encodes that one).
 #[test]
-fn pixel_limit_is_exact_in_both_directions() {
+fn decoder_pixel_limit_is_exact() {
     assert_eq!(MAX_PIXELS, 16_777_216);
     for (width, height) in [(4095, 4097), (4096, 4096)] {
         let bytes = try_encode_gif(&solid(width, height)).unwrap();
@@ -89,17 +89,24 @@ fn pixel_limit_is_exact_in_both_directions() {
         assert_eq!((decoded.width, decoded.height), (width, height));
     }
     let (width, height) = (65281, 257);
-    assert_eq!(width as usize * height as usize, MAX_PIXELS + 1);
-    // The size is refused before the (here empty) buffer is looked at.
-    let pixels = PixelContainer {
-        width,
-        height,
-        data: Vec::new(),
-    };
-    let error = GifEncodeError::TooManyPixels { width, height };
-    assert_eq!(try_encode_gif(&pixels), Err(error));
     let got = try_decode_gif(&file((1, 1), (0, 0), (65281, 257), &[4, 5]));
     assert_eq!(got.unwrap_err(), GifDecodeError::TooManyPixels { width, height });
+}
+
+/// The largest sides GIF can name need a buffer no `u32` can count. The
+/// length is compared without overflow and refused.
+#[test]
+fn the_largest_sides_are_checked_without_overflow() {
+    let pixels = PixelContainer {
+        width: MAX_DIMENSION,
+        height: MAX_DIMENSION,
+        data: Vec::new(),
+    };
+    let error = GifEncodeError::DataLength {
+        expected: 17_179_344_900,
+        actual: 0,
+    };
+    assert_eq!(try_encode_gif(&pixels), Err(error));
 }
 
 /// The older functions and the trait have no way to report an encoder
@@ -355,10 +362,6 @@ fn every_rejection_has_its_variant_and_message() {
         (
             GifEncodeError::DimensionTooLarge { width: 65536, height: 1 },
             "a side over 65535",
-        ),
-        (
-            GifEncodeError::TooManyPixels { width: 9, height: 8 },
-            "9x8 exceeds the 16777216 pixel",
         ),
         (
             GifEncodeError::DataLength { expected: 4, actual: 3 },

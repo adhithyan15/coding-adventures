@@ -49,9 +49,10 @@ mod lzw;
 /// Package version — kept in sync with CHANGELOG.md and Cargo.toml.
 pub const VERSION: &str = "0.1.0";
 
-/// Most pixels an image (or the canvas it sits on) may have, in both
-/// directions: 4096 x 4096. It bounds the decoder's memory (CWE-789) before
-/// anything is allocated, and the encoder never writes a file we would refuse.
+/// Most pixels an image (or the canvas it sits on) may have when **decoding**:
+/// 4096 x 4096. It bounds the decoder's memory against hostile files
+/// (CWE-789) before anything is allocated. The encoder does not apply it, so
+/// it can write a valid GIF that this decoder declines to read.
 pub const MAX_PIXELS: usize = 4096 * 4096;
 
 /// Largest width or height GIF's 16-bit fields can store.
