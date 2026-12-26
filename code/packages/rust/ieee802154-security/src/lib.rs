@@ -10,18 +10,18 @@
 #![forbid(unsafe_code)]
 
 mod counters;
-mod fake;
 pub mod hazmat;
 mod replay;
 mod seal;
+#[cfg(feature = "testing")]
+pub mod testing;
 
 pub use counters::{
     CounterStoreError, FrameCounterStore, OutgoingFrameCounterLease, OutgoingFrameCounters,
     MAX_OUTGOING_FRAME_COUNTER,
 };
-pub use fake::{CounterWriteFault, InMemoryFrameCounterStore};
 pub use replay::IncomingReplayGuard;
-pub use seal::{seal_frame, seal_zigbee, OutgoingHeader};
+pub use seal::{seal_frame, seal_zigbee, OutgoingHeader, SealError};
 
 use coding_adventures_aes::aes128_encrypt_block_fixed;
 use coding_adventures_ct_compare::ct_eq;
@@ -443,6 +443,8 @@ pub enum SecurityError {
     UnsupportedFrameCounterSize,
     /// An encrypted frame whose clear payload prefix cannot be located.
     UnsupportedOpenPayload,
+    /// A destination address without a destination PAN id, or the reverse.
+    IncompleteDestination,
     /// A Zigbee security control field this crate will not send.
     InvalidSecurityControl,
     PayloadShorterThanMic {
@@ -504,6 +506,9 @@ impl fmt::Display for SecurityError {
             }
             Self::UnsupportedOpenPayload => {
                 write!(f, "encrypted frame type has an unsupported open payload")
+            }
+            Self::IncompleteDestination => {
+                write!(f, "destination address and PAN id must come together")
             }
             Self::InvalidSecurityControl => write!(f, "invalid security control field"),
             Self::PayloadShorterThanMic {

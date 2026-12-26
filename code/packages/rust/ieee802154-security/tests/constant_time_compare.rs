@@ -10,7 +10,7 @@
 
 const SOURCES: [(&str, &str); 6] = [
     ("counters.rs", include_str!("../src/counters.rs")),
-    ("fake.rs", include_str!("../src/fake.rs")),
+    ("testing.rs", include_str!("../src/testing.rs")),
     ("hazmat.rs", include_str!("../src/hazmat.rs")),
     ("lib.rs", include_str!("../src/lib.rs")),
     ("replay.rs", include_str!("../src/replay.rs")),
@@ -36,7 +36,7 @@ const REVIEWED: &[(&str, &str)] = &[
         "counters.rs",
         "Ok(Some(stored)) if stored == value => Ok(()),",
     ),
-    ("fake.rs", "if current != expected {"),
+    ("testing.rs", "if current != expected {"),
     ("hazmat.rs", "if security_level.mic_len() == 0 {"),
     ("lib.rs", "if self.context.security_level.mic_len() == 0 {"),
     ("lib.rs", "if self.context.security_level.mic_len() != 0 {"),
@@ -51,6 +51,10 @@ const REVIEWED: &[(&str, &str)] = &[
     ("lib.rs", "let mic_bits = if mic_len == 0 {"),
     ("replay.rs", "if level.mic_len() == 0 {"),
     ("seal.rs", "if level.mic_len() == 0 {"),
+    (
+        "seal.rs",
+        "if header.destination.is_some() != header.destination_pan_id.is_some() {",
+    ),
     (
         "seal.rs",
         "let network_key = security_control & KEY_IDENTIFIER_MASK == NETWORK_KEY;",

@@ -8,10 +8,10 @@
 const SOURCES: [&str; 6] = [
     include_str!("../src/lib.rs"),
     include_str!("../src/counters.rs"),
-    include_str!("../src/fake.rs"),
     include_str!("../src/hazmat.rs"),
     include_str!("../src/replay.rs"),
     include_str!("../src/seal.rs"),
+    include_str!("../src/testing.rs"),
 ];
 
 #[test]

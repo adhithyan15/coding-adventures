@@ -2,9 +2,10 @@
 //! its nonce, and the output matches published frames byte for byte.
 
 use ieee802154_core::{Address, FrameType, KeyIdentifier, SecurityLevel};
+use ieee802154_security::testing::InMemoryFrameCounterStore;
 use ieee802154_security::{
-    seal_frame, seal_zigbee, Aes128Key, InMemoryFrameCounterStore, IncomingReplayGuard,
-    OutgoingFrameCounterLease, OutgoingFrameCounters, OutgoingHeader, SecurityError,
+    seal_frame, seal_zigbee, Aes128Key, IncomingReplayGuard, OutgoingFrameCounterLease,
+    OutgoingFrameCounters, OutgoingHeader, SealError, SecurityError,
 };
 use std::num::NonZeroU32;
 
@@ -125,15 +126,20 @@ fn what_one_side_seals_the_other_opens_once() {
     }
 }
 
+/// Refuse with `error` and hand the untouched counter back.
+fn assert_refused(
+    result: Result<Vec<u8>, SealError>,
+    error: SecurityError,
+) -> OutgoingFrameCounterLease {
+    let refused = result.unwrap_err();
+    assert_eq!(refused.error, error);
+    assert_eq!(refused.to_string(), error.to_string());
+    refused.unspent.expect("the counter was spent")
+}
+
 #[test]
-fn unsendable_frames_are_refused() {
+fn unsendable_frames_are_refused_without_spending_the_counter() {
     let k = key(ANNEX_KEY);
-    for level in [SecurityLevel::None, SecurityLevel::Enc] {
-        assert_eq!(
-            seal_frame(lease(1, 0), &command_header(), level, b"x", &k),
-            Err(SecurityError::UnauthenticatedSecurityLevel)
-        );
-    }
     let ack = OutgoingHeader {
         frame_type: FrameType::Acknowledgment,
         ..command_header()
@@ -142,23 +148,122 @@ fn unsendable_frames_are_refused() {
         frame_type: FrameType::Beacon,
         ..command_header()
     };
-    for header in [ack, beacon] {
-        assert_eq!(
-            seal_frame(lease(1, 0), &header, SecurityLevel::EncMic32, b"x", &k),
-            Err(SecurityError::UnsupportedOpenPayload)
-        );
+    // Each of these once sealed a frame no receiver could parse.
+    let pan_without_destination = OutgoingHeader {
+        destination: None,
+        pan_id_compression: true,
+        ..command_header()
+    };
+    let destination_without_pan = OutgoingHeader {
+        destination_pan_id: None,
+        ..command_header()
+    };
+
+    let mut lease = lease(ANNEX_SOURCE, 5);
+    for (header, level, error) in [
+        (
+            command_header(),
+            SecurityLevel::None,
+            SecurityError::UnauthenticatedSecurityLevel,
+        ),
+        (
+            command_header(),
+            SecurityLevel::Enc,
+            SecurityError::UnauthenticatedSecurityLevel,
+        ),
+        (
+            ack,
+            SecurityLevel::EncMic32,
+            SecurityError::UnsupportedOpenPayload,
+        ),
+        (
+            beacon,
+            SecurityLevel::EncMic32,
+            SecurityError::UnsupportedOpenPayload,
+        ),
+        (
+            pan_without_destination,
+            SecurityLevel::Mic32,
+            SecurityError::IncompleteDestination,
+        ),
+        (
+            destination_without_pan,
+            SecurityLevel::Mic32,
+            SecurityError::IncompleteDestination,
+        ),
+    ] {
+        lease = assert_refused(seal_frame(lease, &header, level, b"x", &k), error);
     }
-    let no_pan = OutgoingHeader {
+    let no_source_pan = OutgoingHeader {
         source_pan_id: None,
         ..command_header()
     };
-    assert!(matches!(
-        seal_frame(lease(1, 0), &no_pan, SecurityLevel::Mic32, b"x", &k),
-        Err(SecurityError::MalformedFrame(_))
-    ));
+    let refused = seal_frame(lease, &no_source_pan, SecurityLevel::Mic32, b"x", &k).unwrap_err();
+    assert!(matches!(refused.error, SecurityError::MalformedFrame(_)));
 
+    // The counter survived every refusal: it still seals the Annex C frame.
+    let command = seal_frame(
+        refused.unspent.unwrap(),
+        &command_header(),
+        SecurityLevel::EncMic64,
+        &hex("01ce"),
+        &k,
+    )
+    .unwrap();
+    assert_eq!(
+        command,
+        hex("2bdc842143020000000048deacffff010000000048deac060500000001d84fde529061f9c6f1")
+    );
+}
+
+/// Whatever header `seal_frame` accepts, a receiver can open.
+#[test]
+fn every_sealed_frame_opens() {
+    let k = key(ANNEX_KEY);
+    let addresses = [None, Some(Address::Short(2)), Some(Address::Extended(3))];
+    let mut sealed = 0;
+    for frame_type in [FrameType::Data, FrameType::MacCommand, FrameType::Beacon] {
+        for flags in 0..8u8 {
+            for destination in addresses {
+                for (destination_pan_id, source_pan_id) in [
+                    (None, None),
+                    (Some(1), None),
+                    (None, Some(2)),
+                    (Some(1), Some(2)),
+                ] {
+                    let header = OutgoingHeader {
+                        frame_type,
+                        frame_pending: flags & 1 != 0,
+                        ack_request: flags & 2 != 0,
+                        pan_id_compression: flags & 4 != 0,
+                        destination,
+                        destination_pan_id,
+                        source_pan_id,
+                        ..command_header()
+                    };
+                    let level = SecurityLevel::Mic32;
+                    if let Ok(bytes) =
+                        seal_frame(lease(ANNEX_SOURCE, 0), &header, level, b"\x01p", &k)
+                    {
+                        let opened = IncomingReplayGuard::new().open_frame(&bytes, &k, level);
+                        assert_eq!(opened.unwrap(), b"\x01p", "{header:?}");
+                        sealed += 1;
+                    }
+                }
+            }
+        }
+    }
+    // Per frame type: 8 with no destination, and for each of the two address
+    // kinds 8 with a source PAN id and 4 where compression supplies it.
+    assert_eq!(sealed, 3 * (8 + 2 * (8 + 4)));
+}
+
+#[test]
+fn unsendable_zigbee_frames_are_refused_without_spending_the_counter() {
+    let k = key(ANNEX_KEY);
     // Level 4, no extended nonce, a reserved bit, a network key without its
     // sequence number, and a sequence number for another key.
+    let mut lease_left = lease(1, 0);
     for (control, sequence, error) in [
         (0x2c, Some(0), SecurityError::UnauthenticatedSecurityLevel),
         (0x0d, Some(0), SecurityError::InvalidSecurityControl),
@@ -166,14 +271,25 @@ fn unsendable_frames_are_refused() {
         (0x2d, None, SecurityError::InvalidSecurityControl),
         (0x25, Some(0), SecurityError::InvalidSecurityControl),
     ] {
-        assert_eq!(
-            seal_zigbee(lease(1, 0), control, b"", sequence, b"x", &k),
-            Err(error),
-            "{control:#x}"
+        lease_left = assert_refused(
+            seal_zigbee(lease_left, control, b"", sequence, b"x", &k),
+            error,
         );
     }
     // Every authenticated level can be sent.
     for level in [1, 2, 3, 5, 6, 7] {
         assert!(seal_zigbee(lease(1, 0), 0x20 | level, b"", None, b"x", &k).is_ok());
     }
+}
+
+/// A failure after the counter is taken does not hand it back.
+#[test]
+fn an_oversized_payload_spends_the_counter() {
+    let long = vec![0; 65_536];
+    let refused = seal_zigbee(lease(1, 0), 0x25, b"", None, &long, &key(ANNEX_KEY)).unwrap_err();
+    assert_eq!(
+        refused.error,
+        SecurityError::MessageTooLong { len: long.len() }
+    );
+    assert!(refused.unspent.is_none());
 }

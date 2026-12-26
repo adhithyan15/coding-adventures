@@ -11,11 +11,11 @@ fn the_source_gates_cover_every_module() {
         files,
         [
             "counters.rs",
-            "fake.rs",
             "hazmat.rs",
             "lib.rs",
             "replay.rs",
-            "seal.rs"
+            "seal.rs",
+            "testing.rs"
         ]
     );
 }

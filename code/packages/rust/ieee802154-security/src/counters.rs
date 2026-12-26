@@ -100,7 +100,7 @@ impl<S: FrameCounterStore + ?Sized> FrameCounterStore for &mut S {
 /// cannot be read, so it cannot be turned into a second nonce:
 ///
 /// ```compile_fail,E0599
-/// use ieee802154_security::{InMemoryFrameCounterStore, OutgoingFrameCounters};
+/// use ieee802154_security::{testing::InMemoryFrameCounterStore, OutgoingFrameCounters};
 /// use std::num::NonZeroU32;
 /// let mut counters =
 ///     OutgoingFrameCounters::new(InMemoryFrameCounterStore::new(), NonZeroU32::MIN);
@@ -113,7 +113,7 @@ impl<S: FrameCounterStore + ?Sized> FrameCounterStore for &mut S {
 ///
 /// ```compile_fail,E0382
 /// use ieee802154_security::{
-///     seal_zigbee, Aes128Key, InMemoryFrameCounterStore, OutgoingFrameCounters,
+///     seal_zigbee, testing::InMemoryFrameCounterStore, Aes128Key, OutgoingFrameCounters,
 /// };
 /// use std::num::NonZeroU32;
 /// let mut counters =
@@ -125,11 +125,33 @@ impl<S: FrameCounterStore + ?Sized> FrameCounterStore for &mut S {
 /// seal_zigbee(lease, 0x2d, b"", Some(0), b"second", &key);
 /// ```
 ///
+/// The counter has no getter:
+///
+/// ```compile_fail,E0599
+/// use ieee802154_security::{testing::InMemoryFrameCounterStore, OutgoingFrameCounters};
+/// use std::num::NonZeroU32;
+/// let mut counters =
+///     OutgoingFrameCounters::new(InMemoryFrameCounterStore::new(), NonZeroU32::MIN);
+/// counters.provision(1, 0).unwrap();
+/// let lease = counters.reserve_next(1).unwrap();
+/// let counter = lease.value();
+/// ```
+///
+/// ```compile_fail,E0599
+/// use ieee802154_security::{testing::InMemoryFrameCounterStore, OutgoingFrameCounters};
+/// use std::num::NonZeroU32;
+/// let mut counters =
+///     OutgoingFrameCounters::new(InMemoryFrameCounterStore::new(), NonZeroU32::MIN);
+/// counters.provision(1, 0).unwrap();
+/// let lease = counters.reserve_next(1).unwrap();
+/// let counter = lease.frame_counter();
+/// ```
+///
 /// while spending it once does:
 ///
 /// ```
 /// use ieee802154_security::{
-///     seal_zigbee, Aes128Key, InMemoryFrameCounterStore, OutgoingFrameCounters,
+///     seal_zigbee, testing::InMemoryFrameCounterStore, Aes128Key, OutgoingFrameCounters,
 /// };
 /// use std::num::NonZeroU32;
 /// let mut counters =

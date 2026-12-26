@@ -14,7 +14,8 @@ Breaking changes. Refs #23433.
   whose clear prefix is unknown are refused (`UnsupportedOpenPayload`).
 - `OutgoingFrameCounterStore`, its key and summary types are replaced by
   `OutgoingFrameCounters` over an injected `FrameCounterStore`, with explicit
-  provisioning and the `InMemoryFrameCounterStore` fault-injecting fake.
+  provisioning. The fault-injecting `InMemoryFrameCounterStore` is in the
+  `testing` module, behind the non-default `testing` feature.
 - `ReplayWindow` is replaced by `IncomingReplayGuard::open_frame`, which takes
   the received bytes and a minimum security level.
 - `SecuredFrameParts::from_frame` is replaced by `parse`, which authenticates
@@ -29,5 +30,7 @@ Breaking changes. Refs #23433.
 - `ccm_star_encrypt`, `ccm_star_decrypt`, `CcmStarNonce`, `CcmStarOutput`,
   `NonceLayout` and `build_ccm_star_nonce` move to `hazmat`, whose decryption
   refuses levels without a MIC.
+- Sending returns `SealError`; refusals before the counter is used return the
+  lease. A destination address and PAN id must come together.
 - `SecurityError::CryptoFailed` is removed.
 

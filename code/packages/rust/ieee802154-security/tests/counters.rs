@@ -1,10 +1,11 @@
 //! Outgoing frame counters across resets and store faults.
 
 use ieee802154_core::{FrameType, KeyIdentifier, SecurityLevel};
+use ieee802154_security::testing::{CounterWriteFault, InMemoryFrameCounterStore};
 use ieee802154_security::{
-    seal_frame, Aes128Key, CounterStoreError, CounterWriteFault, FrameCounterStore,
-    InMemoryFrameCounterStore, OutgoingFrameCounterLease, OutgoingFrameCounters, OutgoingHeader,
-    SecuredFrameParts, SecurityError, MAX_OUTGOING_FRAME_COUNTER,
+    seal_frame, Aes128Key, CounterStoreError, FrameCounterStore, OutgoingFrameCounterLease,
+    OutgoingFrameCounters, OutgoingHeader, SecuredFrameParts, SecurityError,
+    MAX_OUTGOING_FRAME_COUNTER,
 };
 use std::num::NonZeroU32;
 

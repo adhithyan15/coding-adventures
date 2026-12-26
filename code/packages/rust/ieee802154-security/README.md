@@ -19,7 +19,9 @@ encryption/decryption, replay checks, and key lookup.
 
 ## Not Yet Implemented
 
-- a real persistent `FrameCounterStore` (callers supply one)
+- a real persistent `FrameCounterStore` (callers supply one; the in-memory
+  double behind the `testing` feature repeats counters across instances and
+  restarts, so never enable that feature in a product)
 - persistent replay windows (callers may save and `restore` them)
 - TSCH nonces, 40-bit counters, and the clear payload prefix of beacons, 2015
   MAC commands and frames with information elements when they are encrypted
@@ -81,11 +83,13 @@ the array passed to `new` is the caller's to wipe.
 ```rust
 use ieee802154_core::{Address, FrameType, KeyIdentifier, SecurityLevel};
 use ieee802154_security::{
-    seal_frame, Aes128Key, InMemoryFrameCounterStore, OutgoingFrameCounters, OutgoingHeader,
+    seal_frame, testing::InMemoryFrameCounterStore, Aes128Key, OutgoingFrameCounters,
+    OutgoingHeader,
 };
 use std::num::NonZeroU32;
 
-// A fake for tests. Real devices implement `FrameCounterStore` over flash.
+// A test double (feature `testing`). Real devices implement
+// `FrameCounterStore` over flash.
 let mut store = InMemoryFrameCounterStore::new();
 let block = NonZeroU32::new(64).unwrap();
 let mut counters = OutgoingFrameCounters::new(&mut store, block);
@@ -113,7 +117,9 @@ assert!(frame.len() > 7);
 **A nonce is used once, by construction.** `seal_frame` and `seal_zigbee` are
 the send paths. Each takes a lease by value and writes the source address and
 counter into the frame itself. A lease cannot be cloned or made by hand, and
-its counter cannot be read. Levels without a MIC are not sent.
+its counter cannot be read. Levels without a MIC are not sent. A header a
+receiver could not parse is refused before the counter is used, and the lease
+is returned in `SealError::unspent`.
 
 Counters are reserved in the store in blocks before use, so a reset skips the
 rest of a block. There is one counter per source address. A missing,

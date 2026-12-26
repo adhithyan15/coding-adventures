@@ -8540,6 +8540,7 @@ dependencies = [
  "coding_adventures_ct_compare",
  "coding_adventures_zeroize",
  "ieee802154-core",
+ "ieee802154-security",
 ]
 
 [[package]]

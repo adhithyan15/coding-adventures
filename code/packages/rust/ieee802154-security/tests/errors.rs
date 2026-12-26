@@ -13,6 +13,7 @@ fn every_error_has_its_own_message() {
         SecurityError::UnsupportedFrameCounterSize,
         SecurityError::UnsupportedOpenPayload,
         SecurityError::InvalidSecurityControl,
+        SecurityError::IncompleteDestination,
         SecurityError::PayloadShorterThanMic {
             payload_len: 1,
             mic_len: 4,

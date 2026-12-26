@@ -1,3 +1,10 @@
+//! Test support, behind the `testing` feature.
+//!
+//! **Never enable this in a product.** [`InMemoryFrameCounterStore`] forgets
+//! everything when it is dropped: a second instance, or a restart, hands out
+//! the same counters again, which repeats CCM* nonces and breaks both
+//! confidentiality and authenticity. It exists for tests and simulators.
+//!
 //! An in-memory [`FrameCounterStore`] that can be told to fail.
 //!
 //! It stands in for flash or a database in tests and simulators. Dropping an

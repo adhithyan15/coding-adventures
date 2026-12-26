@@ -10,8 +10,9 @@
 //!                                        └─ counter used exactly once
 //! ```
 //!
-//! An error after the lease is handed over burns that counter. That is
-//! harmless: counters may be skipped, never repeated.
+//! A request that can be refused is refused before the lease is spent, and the
+//! lease comes back in [`SealError::unspent`]. Once the counter has been used
+//! it is gone, whatever happens next.
 
 use crate::hazmat::{build_ccm_star_nonce, NonceLayout};
 use crate::{ccm_seal, open_payload_len, Aes128Key, OutgoingFrameCounterLease, SecurityError};
@@ -19,6 +20,40 @@ use ieee802154_core::{
     Address, AddressMode, AuxiliarySecurityHeader, FrameControl, FrameCounter, FrameType,
     FrameVersion, KeyIdentifier, MacFrame, SecurityControl, SecurityLevel,
 };
+
+/// Why nothing was sealed.
+#[derive(Debug, PartialEq, Eq)]
+pub struct SealError {
+    pub error: SecurityError,
+    /// The lease, if its counter was never used. It may be spent on a
+    /// corrected request.
+    pub unspent: Option<OutgoingFrameCounterLease>,
+}
+
+impl SealError {
+    fn refused(error: SecurityError, lease: OutgoingFrameCounterLease) -> Self {
+        Self {
+            error,
+            unspent: Some(lease),
+        }
+    }
+
+    /// For failures after the counter was taken.
+    fn spent(error: SecurityError) -> Self {
+        Self {
+            error,
+            unspent: None,
+        }
+    }
+}
+
+impl std::fmt::Display for SealError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.error.fmt(f)
+    }
+}
+
+impl std::error::Error for SealError {}
 
 /// The parts of an IEEE 802.15.4-2006 header the sender chooses. The extended
 /// source address and the frame counter are not among them.
@@ -45,7 +80,23 @@ pub fn seal_frame(
     level: SecurityLevel,
     payload: &[u8],
     key: &Aes128Key,
-) -> Result<Vec<u8>, SecurityError> {
+) -> Result<Vec<u8>, SealError> {
+    // Everything that can be refused is checked on a draft with placeholder
+    // source and counter, while the lease is still whole.
+    if let Err(error) = check_frame(header, level, payload) {
+        return Err(SealError::refused(error, lease));
+    }
+    let (source_address, frame_counter) = lease.spend();
+    seal_checked_frame(source_address, frame_counter, header, level, payload, key)
+        .map_err(SealError::spent)
+}
+
+/// Refuse what a receiver could not open.
+fn check_frame(
+    header: &OutgoingHeader,
+    level: SecurityLevel,
+    payload: &[u8],
+) -> Result<(), SecurityError> {
     if level.mic_len() == 0 {
         return Err(SecurityError::UnauthenticatedSecurityLevel);
     }
@@ -55,13 +106,36 @@ pub fn seal_frame(
     ) {
         return Err(SecurityError::UnsupportedOpenPayload);
     }
-    let (source_address, frame_counter) = lease.spend();
+    // The encoder writes a PAN id only next to an address, but a parser is
+    // told what follows by the address mode alone.
+    if header.destination.is_some() != header.destination_pan_id.is_some() {
+        return Err(SecurityError::IncompleteDestination);
+    }
+    let draft = draft_frame(0, 0, header, level);
+    encode(&draft)?;
+    open_payload_len(&draft, level, payload)?;
+    Ok(())
+}
+
+fn encode(frame: &MacFrame) -> Result<Vec<u8>, SecurityError> {
+    frame
+        .encode()
+        .map_err(|error| SecurityError::MalformedFrame(error.to_string()))
+}
+
+/// The frame without its payload.
+fn draft_frame(
+    source_address: u64,
+    frame_counter: u32,
+    header: &OutgoingHeader,
+    level: SecurityLevel,
+) -> MacFrame {
     let mode = |address: Option<Address>| match address {
         None => AddressMode::None,
         Some(Address::Short(_)) => AddressMode::Short,
         Some(Address::Extended(_)) => AddressMode::Extended,
     };
-    let frame = MacFrame {
+    MacFrame {
         frame_control: FrameControl {
             frame_type: header.frame_type,
             security_enabled: true,
@@ -91,11 +165,19 @@ pub fn seal_frame(
         }),
         payload: Vec::new(),
         fcs: None,
-    };
-    let mut bytes = frame
-        .encode()
-        .map_err(|error| SecurityError::MalformedFrame(error.to_string()))?;
+    }
+}
 
+fn seal_checked_frame(
+    source_address: u64,
+    frame_counter: u32,
+    header: &OutgoingHeader,
+    level: SecurityLevel,
+    payload: &[u8],
+    key: &Aes128Key,
+) -> Result<Vec<u8>, SecurityError> {
+    let frame = draft_frame(source_address, frame_counter, header, level);
+    let mut bytes = encode(&frame)?;
     let open_len = open_payload_len(&frame, level, payload)?;
     let (open, private) = payload.split_at(open_len);
     bytes.extend_from_slice(open);
@@ -136,7 +218,37 @@ pub fn seal_zigbee(
     key_sequence: Option<u8>,
     payload: &[u8],
     key: &Aes128Key,
-) -> Result<Vec<u8>, SecurityError> {
+) -> Result<Vec<u8>, SealError> {
+    let level = match check_zigbee(security_control, key_sequence) {
+        Ok(level) => level,
+        Err(error) => return Err(SealError::refused(error, lease)),
+    };
+    let (source_address, frame_counter) = lease.spend();
+
+    // What is authenticated carries the real level; what is sent does not.
+    let mut bytes = header.to_vec();
+    let control_at = bytes.len();
+    bytes.push(security_control);
+    bytes.extend_from_slice(&frame_counter.to_le_bytes());
+    bytes.extend_from_slice(&source_address.to_le_bytes());
+    bytes.extend(key_sequence);
+
+    let nonce = build_ccm_star_nonce(
+        source_address,
+        frame_counter,
+        NonceLayout::Zigbee { security_control },
+    );
+    let sealed = ccm_seal(key, nonce, &bytes, payload, level).map_err(SealError::spent)?;
+    bytes[control_at] &= !LEVEL_MASK;
+    bytes.extend(sealed.payload);
+    bytes.extend(sealed.mic);
+    Ok(bytes)
+}
+
+fn check_zigbee(
+    security_control: u8,
+    key_sequence: Option<u8>,
+) -> Result<SecurityLevel, SecurityError> {
     let level = match security_control & LEVEL_MASK {
         1 => SecurityLevel::Mic32,
         2 => SecurityLevel::Mic64,
@@ -153,24 +265,5 @@ pub fn seal_zigbee(
     {
         return Err(SecurityError::InvalidSecurityControl);
     }
-    let (source_address, frame_counter) = lease.spend();
-
-    // What is authenticated carries the real level; what is sent does not.
-    let mut bytes = header.to_vec();
-    let control_at = bytes.len();
-    bytes.push(security_control);
-    bytes.extend_from_slice(&frame_counter.to_le_bytes());
-    bytes.extend_from_slice(&source_address.to_le_bytes());
-    bytes.extend(key_sequence);
-
-    let nonce = build_ccm_star_nonce(
-        source_address,
-        frame_counter,
-        NonceLayout::Zigbee { security_control },
-    );
-    let sealed = ccm_seal(key, nonce, &bytes, payload, level)?;
-    bytes[control_at] &= !LEVEL_MASK;
-    bytes.extend(sealed.payload);
-    bytes.extend(sealed.mic);
-    Ok(bytes)
+    Ok(level)
 }
