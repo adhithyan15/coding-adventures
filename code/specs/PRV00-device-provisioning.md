@@ -130,6 +130,12 @@ Every datagram starts with five bytes:
 
 - `count` is 1 to 255, `index < count`; a message is at most **2,048 bytes**.
   Anything else drops the datagram.
+- A fragment with an **empty payload** is dropped (`Malformed`).
+- A fragment whose `count` differs from that of the partial message with the
+  same `msg_seq` discards the partial message and is dropped (`Malformed`). A
+  sender whose payload size changes recovers by its next retransmission.
+- The receiver accepts any non-empty split; how a sender cuts is not part of the
+  encoding.
 - One message is reassembled at a time per link. Fragments may arrive in any
   order. A repeated identical fragment is ignored; a repeated index with
   different bytes discards the partial message. A new `msg_seq` discards it too.
@@ -192,7 +198,9 @@ every length before using it.
 | 0x05 | `ConfirmP` | 1: confirmP, 32 |
 | 0x0F | `Refuse` | 1: error code, 2; 2: retry after seconds, 4 (present only with `RateLimited`) |
 
-The answer to `ConfirmP` is the first sealed response, `Info`.
+The answer to `ConfirmP` is the first sealed response, `Info`. The sizes of the
+version and suite lists are in **bytes**; their rules and those of the `Refuse`
+fields are in section 20.
 
 `Refuse` is unauthenticated: anyone nearby can forge it. An installer reports it
 and may stop or wait; it never changes what it offers or accepts because of one.
@@ -216,8 +224,10 @@ message (`type` and body) from the table below.
 | 0x28 | `Abort` | 1: txn id | `Status` |
 | 0x29 | `Close` | none | `Ok`, then the session ends |
 
-Any request may instead be answered `Error` (type 0x3F: 1: code, 2). SSIDs are
-arbitrary bytes and are never interpreted as text by the protocol.
+Any request may instead be answered `Error` (type 0x3F: 1: code, 2). The type
+bytes of the responses, the encoding of `ScanPage` entries and every numbered
+value are in section 20. SSIDs are arbitrary bytes and are never interpreted as
+text by the protocol.
 
 `security` is `Open = 0`, `Wpa2Personal = 1`, `Wpa3Personal = 2`. It is the
 **minimum** the device may join with. `Open` requires an empty passphrase; the
@@ -513,6 +523,11 @@ it was never committed, or a later commit replaced it. The outcome is
 `StorageCorrupt`: the device cannot say which record it holds, and the outcome
 stays `InDoubt(txn)`. The machine never re-applies or re-commits on its own.
 
+A response that opens but does not decode (section 20), or whose type does not
+answer the request, settles nothing. Before `Apply` the outcome is
+`Failed(Malformed)`; after `Apply` or `Commit` it is `InDoubt(txn)`. It is never
+read as `Committed` or `RolledBack`.
+
 ### 8.4 Timeouts
 
 All on the injected monotonic clock. Each wait is also bounded by a count.
@@ -690,8 +705,9 @@ during a window. It cannot open a window.
 
 ## 12. Errors
 
-Errors are numbers on the wire and typed values in code; callers own all words.
-No error carries an SSID, passphrase, code, key or received bytes.
+Errors are numbers on the wire (section 20.3) and typed values in code; callers
+own all words. No error carries an SSID, passphrase, code, key or received
+bytes.
 
 | Range | Errors |
 |---|---|
@@ -752,6 +768,7 @@ Each row is tested twice with fakes: **handling** while the fault is on, and
 | PF-R5 | 1,000 bad records, alone and between good ones | each dropped and counted; session and keys intact; idle timer not refreshed | the next good request works |
 | PF-R6 | unknown critical tag, bad order, wrong size, trailing byte, oversize | `Malformed` or `TooLarge`; no state change | a good message works |
 | PF-R7 | unknown optional tag | skipped, still authenticated | completes |
+| PF-R8 | an unassigned type, number or reserved bit, in either direction | `Malformed`; no state change; the installer settles nothing on it (8.3) | a message with assigned values works |
 
 ### 14.3 Key exchange and arming
 
@@ -888,6 +905,7 @@ Each is a test with a `cfg(test)` mutant in the crate that must make it fail.
 | PRV-P43 | the third unrefunded charge of a budget closes the window to it, txn or not, and no window outlasts 30 minutes after its delay | a txn extension grants new attempts or never ends |
 | PRV-P44 | after a `recovered: true` open, the +1 is committed before the adapter reports the store open, and `failed` never wraps | the +1 deferred to the next handshake; 255 plus 1 becomes 0 |
 | PRV-P45 | failures on the radio transports never delay or close the serial budget, nor the reverse; neither budget exceeds its limit, except the +1 of a recovered open, which applies to both | one shared counter |
+| PRV-P46 | an unassigned type, number or reserved bit is refused, never read as some other value | an unknown phase read as `Unknown`; reserved bits ignored |
 
 Exhaustive checks: the machine tables over all (state, event) pairs; the
 check-symbol property over all single and double errors; power cuts over every
@@ -897,7 +915,7 @@ store step. Fuzz: datagrams, messages, each body, the QR and code parsers.
 
 | Issue | Brick | Sections | `required_capabilities` |
 |---|---|---|---|
-| [#23383](https://github.com/adhithyan15/coding-adventures/issues/23383) | `provision-codec` | 5.1, 5.3 to 5.5, 12; PRV-P1 to P4, P39 | `[]` |
+| [#23383](https://github.com/adhithyan15/coding-adventures/issues/23383) | `provision-codec` | 5.1, 5.3 to 5.5, 12, 20; PRV-P1 to P4, P39, P46 | `[]` |
 | [#23384](https://github.com/adhithyan15/coding-adventures/issues/23384) | `p256-group` | 6.2 (point and scalar rules), constant time | `[]` |
 | [#23385](https://github.com/adhithyan15/coding-adventures/issues/23385) | `spake2plus` | 6.1, 6.2; P7, P7b, P8 | `[]` (randomness is injected) |
 | [#23386](https://github.com/adhithyan15/coding-adventures/issues/23386) | `provision-session` | 5.2, 6, 7; P5, P6, P9 to P19, P35, P45 | `[]` |
@@ -978,3 +996,141 @@ decides otherwise.
 | 10 | maximum window lifetime | 30 minutes after the delay | longer helps a slow trial; shorter limits how long txns can hold a window open |
 | 11 | serial attempt budget | separate from the radio transports, so the owner can get past a radio attacker | someone with physical access to serial gets 3 more guesses per window, on top of the radio's |
 | 12 | may a build ever expose serial over a radio bridge | no | yes would give set-up without a cable, but the bridged port must use the radio budget, and a wrong tag would hand a radio attacker the serial budget |
+| 13 | extending the registry | unassigned values and reserved bits are refused; a new one ships only with a new protocol version | an older installer never guesses, but cannot read a newer device's session without the older version |
+| 14 | security of a scanned network | the strongest of open, WPA2, WPA3 offered; anything else is `Other`, which cannot be chosen | a mixed network is shown as WPA3, though joining with WPA2 as the minimum also works |
+| 15 | what `Info` reports | five capability bits and five network states (20.4) | more detail would tell anyone holding the code more about the device |
+| 16 | optional `Status` fields | none: all seven are present, with 0 for none | a few bytes, for one encoding and no guessing about absence |
+| 17 | order of version and suite lists | strictly ascending, so no repeats | a sender cannot express a preference; the highest common value wins anyway |
+| 18 | reason when nothing failed in a join | `Cancelled` after `Abort`; `Timeout(Commit)` when the fail-safe expires, a stage added for it | two more values, rather than reusing a join error that did not happen |
+| 19 | retry-after range | 1 to 3600 seconds, only with `RateLimited` | a remaining delay under one second is sent as 1 |
+
+## 20. Wire registry
+
+Every number PRV00 puts on the wire. Rules for all of them:
+
+- A value keeps its meaning for ever. A retired value is never assigned again.
+- Anything not listed is **reserved**. A decoder refuses a reserved type, value
+  or bit with `Malformed`; it never maps one to another value or to a default,
+  and never ignores a reserved bit.
+- A new value is assigned only together with a new protocol version (6.1), and
+  is sent only in a session of that version or later.
+- Two exceptions keep negotiation and extension working: a version or suite
+  number the receiver does not know is carried in a list and not chosen; and an
+  unknown optional **tag** (0x80 to 0xFF) is skipped (5.3).
+
+### 20.1 Message types
+
+| Type | Message | Answers |
+|---|---|---|
+| 0x01 to 0x05, 0x0F | handshake (5.4) | |
+| 0x10 | sealed envelope | |
+| 0x20 to 0x29 | requests (5.5) | |
+| 0x30 | `Ok` (no fields) | `Identify`, `Scan`, `SetCredentials`, `Close` |
+| 0x31 | `Info` | `ConfirmP`, `GetInfo` |
+| 0x32 | `ScanPage` | `GetScan` |
+| 0x33 | `Status` | `Apply`, `GetStatus`, `Commit`, `Abort` |
+| 0x3F | `Error` | any request |
+
+Reserved: 0x00, 0x06 to 0x0E, 0x11 to 0x1F, 0x2A to 0x2F, 0x34 to 0x3E and 0x40
+to 0xFF.
+
+### 20.2 Handshake fields
+
+- **Version and suite lists**: 2 to 16 bytes, an even number, so one to eight
+  values, **strictly ascending** (no repeats). The value 0 is reserved.
+- **Code class**: 1 static, 2 per arming.
+- **Transport** (`TransportId`, 3.1): 1 serial, 2 BLE GATT, 3 SoftAP HTTP.
+- **`Refuse`**: field 1 is any error of 20.3 that may be sent. Field 2 is
+  present **if and only if** the code is `RateLimited`, and is 1 to 3600. A
+  `Refuse` that breaks this is `Malformed`; like any `Refuse` it changes nothing
+  an installer offers or accepts.
+
+### 20.3 Errors (u16)
+
+0x0000 means "no error" and appears only in `Status`.
+
+| Range | Values |
+|---|---|
+| 0x01xx protocol | 0101 `UnsupportedVersion`, 0102 `UnsupportedSuite`, 0103 `Malformed`, 0104 `TooLarge`, 0105 `NotArmed`, 0106 `Busy`, 0107 `RateLimited`, 0108 `AuthFailed`, 0109 `ReplayDetected`, 010A `SessionExpired`, 010B `Conflict`, 010C `NotReady`, 010D `AlreadyCommitted`, 010E `NotCurrent` |
+| 0x02xx network | 0201 `NetworkNotFound`, 0202 `WrongCredentials`, 0203 `SecurityModeUnsupported`, 0204 `ApRejected`, 0205 `ApCapacity`, 0206 `WeakSignal`, 0207 `AddressTimeout`, 0208 `AddressRefused`, 0209 `AddressConflict`, 020A `NoGateway`, 020B `DnsFailed`, 020C `Unreachable`, 020D `LinkLost` |
+| 0x03xx platform | 0301 `StorageFailed`, 0302 `StorageCorrupt`, 0303 `StorageFull`, 0304 `RadioFault`, 0305 `EntropyFailed`, 0306 `ClockFault`, 0307 `Internal` |
+| 0x04xx flow | 0401 `Cancelled`; 0410 + stage for `Timeout(stage)`: 0411 to 0416 the join stages, 0418 `Commit` |
+
+`Timeout(Response)` is 0417. It is the installer's own result and is never sent:
+on the wire it is `Malformed`. Everything else, including all of 0x05xx to
+0xFFFF, is reserved.
+
+**Stages**: 1 `Associate`, 2 `KeyHandshake`, 3 `Address`, 4 `Gateway`, 5 `Dns`,
+6 `Reachability`, 7 `Response`, 8 `Commit` (the commit fail-safe). A failed join
+stage is reported with the network error that names its cause when one exists,
+and with `Timeout(stage)` otherwise.
+
+### 20.4 `Info`
+
+**Capability bits** (u32): bit 0 joins WPA2, bit 1 joins WPA3, bit 2 joins hidden
+networks, bit 3 can scan, bit 4 can identify itself. Bits 5 to 31 are reserved.
+
+**Network state**: 1 no committed credentials, 2 committed and connected, 3
+committed and not connected, 4 a trial in progress, 5 storage fault. A storage
+fault is reported before the others, then a trial.
+
+### 20.5 Scanning
+
+`ScanPage` state: 1 running, 2 done, 3 failed. Page count is 0 to 4 (64 entries
+kept, 16 to a page) and pages count from 0. Unless the state is done, the page
+count is 0 and there are no entries. A page at or beyond the count has no
+entries. `GetScan` before any scan is answered `Error(NotReady)`.
+
+Field 3 is always present. Its value is 0 to 16 entries, one after another:
+
+```text
+entry = length (u16, big-endian) | group
+group = 1: SSID, 0 to 32 bytes; 2: security, 1; 3: signal, 1 (i8, dBm)
+```
+
+All three fields are required, under the rules of 5.3; the group is the second
+and last level of nesting. Entries keep the device's order, and two may be
+equal. Bytes left over, or a length past the end, are `Malformed`.
+
+Entry security: 0 open, 1 WPA2-Personal, 2 WPA3-Personal, 3 `Other`. A network
+offering several of the first three is reported as the strongest. `Other` is for
+display only: `SetCredentials` accepts 0, 1 and 2, and 3 there is `Malformed`.
+
+### 20.6 `SetCredentials`
+
+**Required checks** (one byte): bit 0 `Gateway`, bit 1 `Dns`, bit 2
+`Reachability`. Bits 3 to 7 are reserved.
+
+A broken security or passphrase rule of 5.5 (a passphrase with `Open`, a wrong
+length, a byte that is not printable, 64 bytes that are not hexadecimal or are
+given for WPA3) is `Malformed`. `TooLarge` is only for a message over 2,048
+bytes. `SecurityModeUnsupported` is a result of joining, never of decoding.
+
+### 20.7 `Status`
+
+All seven fields are required; none is optional.
+
+| Field | Values |
+|---|---|
+| phase | 1 `Unknown`, 2 `Staged`, 3 `Trying`, 4 `AwaitingCommit`, 5 `Committed`, 6 `RolledBack` |
+| stage | 0 none, or 1 to 6 |
+| error | 0, or an error of 20.3 that may be sent |
+| warnings | bit 0 `NoInternet`, bit 1 `CaptivePortalSuspected`, bit 2 `WeakSignal`, bit 3 `RestoreFailed`; bits 4 to 15 reserved |
+| detail confidence | 0 none, 1 `Reported`, 2 `Inferred` |
+| seconds until rollback | 0 to 120 |
+
+The fields must agree, or the message is `Malformed`:
+
+| phase | error | stage | seconds |
+|---|---|---|---|
+| `Unknown` | 0 or `StorageCorrupt` | 0 | 0 |
+| `Staged` | 0 | 0 | 0 |
+| `Trying` (also while rolling back) | 0 | 0 to 6 | 0 |
+| `AwaitingCommit` | 0 | 0 | 0 to 120 |
+| `Committed` | 0 | 0 | 0 |
+| `RolledBack` | not 0 | 0 to 6 | 0 |
+
+Detail confidence is 0 exactly when the error is 0.
+`Reported` is used for an error the device raised itself. A rollback after
+`Abort` carries `Cancelled`; after the commit fail-safe expires,
+`Timeout(Commit)`.
