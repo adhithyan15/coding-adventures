@@ -11,3 +11,4 @@
   - over-subscribed Huffman code lengths were accepted silently.
 - The amplitude conversion is now total, returning nothing outside category
   0 to 15, and is checked on every `(category, raw)` pair.
+

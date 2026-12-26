@@ -12,3 +12,4 @@
 ### Added
 
 - `DecodeLimits` and `decode_jpeg_with_limits` to choose another cap.
+
