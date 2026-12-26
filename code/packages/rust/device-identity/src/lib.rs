@@ -115,8 +115,10 @@ fn forbidden(c: char) -> bool {
 }
 
 /// The plain letter or digit that a compatibility character stands for (never
-/// punctuation, which would add separators): full-width, mathematical letters and digits, superscript, subscript
-/// and circled digits. Other lookalikes are left as they are.
+/// punctuation, which would add separators): full-width, mathematical,
+/// superscript, subscript, segmented and enclosed (circled, parenthesized,
+/// squared, dingbat) letters and digits. An enclosed number of two digits is
+/// left as it is, one numeric character. Other lookalikes are left too.
 fn plain(c: char) -> char {
     let code = u32::from(c);
     // The `n`th character after `first`.
@@ -139,6 +141,23 @@ fn plain(c: char) -> char {
         0x2074..=0x2079 => from('4', offset(0x2074)),
         0x2080..=0x2089 => from('0', offset(0x2080)),
         0x2460..=0x2468 => from('1', offset(0x2460)),
+        0x2474..=0x247c => from('1', offset(0x2474)),
+        0x2488..=0x2490 => from('1', offset(0x2488)),
+        0x24f5..=0x24fd => from('1', offset(0x24f5)),
+        0x2776..=0x277e => from('1', offset(0x2776)),
+        0x2780..=0x2788 => from('1', offset(0x2780)),
+        0x278a..=0x2792 => from('1', offset(0x278a)),
+        0x24ea | 0x24ff | 0x1f100 | 0x1f10b | 0x1f10c => Some('0'),
+        0x1f101..=0x1f10a => from('0', offset(0x1f101)),
+        0x1fbf0..=0x1fbf9 => from('0', offset(0x1fbf0)),
+        0x249c..=0x24b5 => from('a', offset(0x249c)),
+        0x24b6..=0x24cf => from('A', offset(0x24b6)),
+        0x24d0..=0x24e9 => from('a', offset(0x24d0)),
+        0x1f110..=0x1f129 => from('A', offset(0x1f110)),
+        0x1f130..=0x1f149 => from('A', offset(0x1f130)),
+        0x1f150..=0x1f169 => from('A', offset(0x1f150)),
+        0x1f170..=0x1f189 => from('A', offset(0x1f170)),
+        0x1f1e6..=0x1f1ff => from('A', offset(0x1f1e6)),
         _ => None,
     }
     .unwrap_or(c)
@@ -458,6 +477,35 @@ pub fn admit_name(device_id: Option<&[u8]>, text: &str) -> Option<BoundedText> {
     withheld.admit(text)
 }
 
+/// The model a device named, kept to be compared and never read back: a model
+/// name can look like a serial number (and a device can put its serial there),
+/// yet a driver still has to be chosen by it. It does not print and has no way
+/// to get the text out.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ModelKey(BoundedText);
+
+impl ModelKey {
+    fn of(value: &str) -> Option<Self> {
+        let text = BoundedText::cut(value.trim());
+        (!text.as_str().is_empty()).then_some(ModelKey(text))
+    }
+
+    /// Is this the model `candidate`, ignoring ASCII case and outer spaces?
+    pub fn matches(&self, candidate: &str) -> bool {
+        same_model(self.0.as_str(), candidate)
+    }
+}
+
+fn same_model(model: &str, candidate: &str) -> bool {
+    model.trim().eq_ignore_ascii_case(candidate.trim())
+}
+
+impl fmt::Debug for ModelKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+
 /// UTF-8 of at most [`MAX_TEXT_BYTES`] bytes with no control or invisible
 /// direction character. The text may identify a device, so `Debug` does not
 /// show it and there is no `Display`: [`as_str`](BoundedText::as_str) is the
@@ -572,7 +620,11 @@ pub struct UsbIds {
 pub struct DeviceIdentity {
     pub address: DeviceAddress,
     pub make: Option<BoundedText>,
+    /// The model as it may be shown: absent if it may identify the unit. To
+    /// choose a driver use [`model_matches`](Self::model_matches), not this.
     pub model: Option<BoundedText>,
+    /// The model as the last device ID named it, for comparing only.
+    pub model_key: Option<ModelKey>,
     /// At most [`MAX_COMMAND_SETS`].
     pub command_sets: Vec<BoundedText>,
     pub usb: Option<UsbIds>,
@@ -588,12 +640,30 @@ impl DeviceIdentity {
             address,
             make: None,
             model: None,
+            model_key: None,
             command_sets: Vec::new(),
             usb: None,
             serial: None,
             uuid: None,
             mode: DeviceMode::Unknown,
         }
+    }
+
+    /// Is this the model `candidate`? Answers by what the device ID named,
+    /// shown or not; without one, by [`model`](Self::model).
+    pub fn model_matches(&self, candidate: &str) -> bool {
+        match (&self.model_key, &self.model) {
+            (Some(key), _) => key.matches(candidate),
+            (None, Some(model)) => {
+                !model.as_str().is_empty() && same_model(model.as_str(), candidate)
+            }
+            (None, None) => false,
+        }
+    }
+
+    /// The model if it may be shown to a person.
+    pub fn shown_model(&self) -> Option<&str> {
+        self.model.as_ref().map(BoundedText::as_str)
     }
 
     /// Fills in what a device-ID string says. Fields it does not mention are
@@ -617,8 +687,10 @@ impl DeviceIdentity {
         if let Some(make) = &id.manufacturer {
             self.make = withheld.admit(make);
         }
-        if let Some(model) = &id.model {
-            self.model = withheld.admit(model);
+        if id.model_key.is_some() || id.model.is_some() {
+            self.model_key = id.model_key.clone();
+            // Also when it may not be shown: the older name is gone.
+            self.model = id.model.as_deref().and_then(|m| withheld.admit(m));
         }
         if !id.command_sets.is_empty() {
             self.command_sets = id
@@ -721,6 +793,7 @@ impl fmt::Debug for DeviceIdentity {
             .field("address", &self.address)
             .field("make", &self.make)
             .field("model", &self.model)
+            .field("model_key", &self.model_key)
             .field("command_sets", &self.command_sets.len())
             .field("usb", &self.usb)
             .field("serial", &self.serial)
@@ -749,7 +822,10 @@ impl fmt::Debug for DeviceId1284 {
 #[derive(Clone, PartialEq, Eq)]
 pub struct DeviceId1284 {
     pub manufacturer: Option<String>,
+    /// The model if it may be shown. To choose a driver use `model_key`.
     pub model: Option<String>,
+    /// The model for comparing only, whether or not it may be shown.
+    pub model_key: Option<ModelKey>,
     pub command_sets: Vec<String>,
     /// Every pair in order. Only the values of make, model, command-set and
     /// class keys are kept; the rest, and anything that may identify the unit,
@@ -828,8 +904,8 @@ fn read(raw: &usb_wire::DeviceId, received: &[u8], cut: bool) -> DeviceId1284 {
     // When anything was cut, the last pair kept may be a fragment: of a name,
     // or of a serial number which then matches nothing.
     let whole_pairs = raw.pairs().len().saturating_sub(usize::from(cut));
-    // The first pair with one of these keys, if it may be shown.
-    let first = |names: [&str; 2]| {
+    // The first pair with one of these keys, unless it may be cut.
+    let whole = |names: [&str; 2]| {
         names
             .iter()
             .find_map(|name| {
@@ -838,13 +914,17 @@ fn read(raw: &usb_wire::DeviceId, received: &[u8], cut: bool) -> DeviceId1284 {
                     .enumerate()
                     .find(|(_, (key, _))| key.eq_ignore_ascii_case(name))
             })
-            .filter(|(at, (key, value))| {
-                *at < whole_pairs
-                    && if is_list_key(key) {
-                        !withheld.withholds_list(value)
-                    } else {
-                        !withheld.withholds(value)
-                    }
+            .filter(|(at, _)| *at < whole_pairs)
+    };
+    // The same, if it may be shown.
+    let first = |names: [&str; 2]| {
+        whole(names)
+            .filter(|(_, (key, value))| {
+                if is_list_key(key) {
+                    !withheld.withholds_list(value)
+                } else {
+                    !withheld.withholds(value)
+                }
             })
             .map(|(_, (_, value))| value.clone())
     };
@@ -887,6 +967,7 @@ fn read(raw: &usb_wire::DeviceId, received: &[u8], cut: bool) -> DeviceId1284 {
     DeviceId1284 {
         manufacturer: first(["MFG", "MANUFACTURER"]),
         model: first(["MDL", "MODEL"]),
+        model_key: whole(["MDL", "MODEL"]).and_then(|(_, (_, value))| ModelKey::of(value)),
         command_sets,
         fields,
         serial,
