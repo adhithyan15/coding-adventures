@@ -226,7 +226,7 @@ class IRCServer:
 | Command | Params | Behaviour |
 |---|---|---|
 | `PRIVMSG` | `<target> :<text>` | Send to nick or channel. Target must exist (401/403 if not). |
-| `NOTICE` | `<target> :<text>` | Like PRIVMSG but never generates an auto-reply. |
+| `NOTICE` | `<target> :<text>` | Like PRIVMSG but never generates a reply of any kind, errors included. |
 
 ### Channel Commands
 
@@ -366,8 +366,8 @@ A mask is matched against the whole `nick!user@host`, ignoring letter case.
 There is no escape character. Matching takes time linear in the length of the
 mask plus the subject, whatever the pattern (CWE-1333).
 
-Bans are checked on `JOIN` only. A member who is banned after joining stays, and
-may still speak.
+A ban is checked on `JOIN` and again on every message to the channel (see
+below). A member who is banned after joining is not removed.
 
 ### PRIVMSG and NOTICE to a channel
 
@@ -375,9 +375,20 @@ may still speak.
 |---|---|
 | `+n` | anyone who is not a member |
 | `+m` | anyone who is neither a channel operator nor voiced |
+| a ban mask matching the sender | anyone who is neither a channel operator nor voiced |
 
-`PRIVMSG` gets `404 ERR_CANNOTSENDTOCHAN`. `NOTICE` is dropped with no reply,
-because a `NOTICE` must never cause an automatic one (RFC 2812 §3.3.2).
+The ban rule (RFC 2812 `404`) covers non-members too, so that leaving the
+channel does not lift it.
+
+`PRIVMSG` gets `404 ERR_CANNOTSENDTOCHAN`.
+
+### NOTICE never replies
+
+A `NOTICE` must never cause an automatic reply (RFC 2812 §3.3.2). The server
+sends the sender **no numeric and no server message** for any `NOTICE` it
+refuses: no recipient, no text, unknown nick or channel, `+n`, `+m`, a ban, a
+relayed line over 512 bytes, forbidden bytes, or a sender who has not
+registered. It is dropped.
 
 ---
 
@@ -479,8 +490,13 @@ made.
 | the `MODE` line to send would exceed 512 bytes | `417` |
 
 `696` is not in the RFCs; it is the numeric IRC servers commonly use for this.
-`MODE <channel> +b` with no mask is missing its param and gets `461`; listing
-the ban list (`367`/`368`) is not implemented.
+### The ban list
+
+`MODE <channel> +b` (or `b`) with nothing after it is a query, not a change. A
+member gets one `367 RPL_BANLIST` (`<channel> <mask>`) per mask, oldest first,
+then `368 RPL_ENDOFBANLIST`; anyone else gets `442`. Operator status is not
+needed. There are at most 50 lines before the `368`. `-b` with no mask, and a
+`b` with no param inside a longer mode string, get `461`.
 
 At most **3** changes that take a param are made per command (RFC 2811 / RFC
 2812 §3.2.3, CWE-770). Changes past the third are **ignored without a reply**,
@@ -551,7 +567,9 @@ Tests live in `tests/`. Coverage target: 95%+.
 - MODE +o/-o/+v/-v on a member and a non-member (441); at most 3 per command
 - MODE unknown letter (472), missing param (461), bad param (696), full ban list (478)
 - JOIN against +b (474), +k (475), +l (471); invitation does not lift them
-- PRIVMSG and NOTICE against +n and +m (404; NOTICE silent)
+- PRIVMSG and NOTICE against +n, +m and a ban (404; NOTICE silent)
+- MODE +b with no mask: 367/368 for members, 442 otherwise
+- every NOTICE error path sends nothing
 - TOPIC set on a `+t` channel without operator → 482
 
 ### Disconnect Cleanup
@@ -602,7 +620,7 @@ error for:
 ### Client input
 
 Nothing is stripped or truncated. A refused message changes no server state and
-the sender is told why.
+the sender is told why, except for `NOTICE`, which is dropped in silence.
 
 | Input | Limit | Reply |
 |---|---|---|
