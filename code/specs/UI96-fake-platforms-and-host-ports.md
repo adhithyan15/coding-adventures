@@ -1258,6 +1258,22 @@ vector dialog_closes_on_back
 | `drive` | how the steps are applied: `input`, `agent`, or `both` (the default). With `both`, the two runs must give the same result (§5.7) |
 | `origin` | why the vector exists. An escape's issue number, when it came from one (§11.2) |
 
+**The file format (brick 1).** A vector is one JSON object, read by the
+repository's bounded JSON parser, with the fields above plus `vector`, the
+name. `mosaic-host-vectors` documents each field and its limits. Choices the
+table above leaves open, made narrowly:
+
+- A step is an object with one key: `event` (to an app core), `act` (role,
+  name and semantic action; never a coordinate), `advance`, `back` or
+  `lifecycle`. Environment changes and fault-plan entries are refused until the
+  bricks that own their vocabularies (3 and 4) add them.
+- `expect` has `dispatched` and `portCalls` (required, exact, ordered), and
+  optionally `props` (exact) and `tree` (`present` an exact node, or `absent`).
+- Profile names are the closed list of §6.2, with `flutter-` in front of each
+  platform profile for Flutter.
+- A required mode with no driver makes the whole vector `not-live`. Every
+  dispatched event must carry the actor of the mode that drove it.
+
 ### 10.2 Who runs it
 
 | Runner | Runs | Vectors |

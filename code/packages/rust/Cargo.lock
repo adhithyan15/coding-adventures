@@ -10704,6 +10704,7 @@ dependencies = [
  "mosaic-app-capi",
  "mosaic-app-runtime",
  "mosaic-app-wasm",
+ "mosaic-host-vectors",
  "serde_json",
 ]
 
@@ -10870,6 +10871,14 @@ dependencies = [
  "moslayout-compiler",
  "mosmodel-compiler",
  "mosstyle-compiler",
+]
+
+[[package]]
+name = "mosaic-host-vectors"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_bounded_json",
+ "coding_adventures_test_bootstrap",
 ]
 
 [[package]]

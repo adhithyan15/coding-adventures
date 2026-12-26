@@ -13,3 +13,7 @@ mosaic-app-capi = { path = "../mosaic-app-capi" }
 mosaic-app-runtime = { path = "../mosaic-app-runtime" }
 serde_json = "1"
 mosaic-app-wasm = { path = "../mosaic-app-wasm" }
+
+# UI96 brick 1: the shared vectors this real engine must answer.
+[dev-dependencies]
+mosaic-host-vectors = { path = "../mosaic-host-vectors" }
