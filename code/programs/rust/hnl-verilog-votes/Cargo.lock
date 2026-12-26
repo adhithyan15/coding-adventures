@@ -57,6 +57,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "hnl-bricks-bus"
+version = "0.1.0"
+dependencies = [
+ "hnl-builder",
+ "hnl-flat",
+]
+
+[[package]]
 name = "hnl-bricks-comb"
 version = "0.1.1"
 dependencies = [
@@ -109,6 +117,7 @@ version = "0.1.0"
 dependencies = [
  "bit-blaster",
  "hnl-aig",
+ "hnl-bricks-bus",
  "hnl-bricks-io",
  "hnl-bricks-mem",
  "hnl-builder",

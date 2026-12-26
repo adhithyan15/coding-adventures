@@ -14,6 +14,7 @@
 //! | `glitch` | the hazard example of spec section 2.2 |
 //! | `tz_*` | time zero (spec section 2.3): tied pins, no poke |
 //! | `reset_sync_s3` | the registered `reset-sync` brick (ING05 B9): `rst_in` pulses with no clock edge, releases between edges and a reset during a release |
+//! | `cbus4_mon_b4_d4` | the registered `cbus4` monitor brick (ING05 B-cbus): 600 random events over the whole bus, after a reset |
 //! | `timer_w8_p4_c1_r1` | the registered `timer` brick (ING05 B6): reload mode, a match, a counter write, a wrap, a flag clear and a reset between edges |
 //! | `clock_enable_div_w16` | the registered `clock-enable-div` brick (ING05 B6): a held divisor, a divisor lowered below the count, `div = 0` and a reset between edges |
 //! | `rom_image_a8_d8_async_*` | the registered `rom-image` brick (ING05 B2): its **gold model is a Verilog `case` table written from the image**, not from the netlist, so the equivalence vote compares the gates with the image |
@@ -22,6 +23,7 @@
 //! `<name>.v` and Verilator's `DECLFILENAME` style check is satisfied
 //! without a waiver.
 
+use hnl_bricks_bus::{cbus4_monitor_module, Cbus4Cfg};
 use hnl_bricks_io::{
     clock_enable_div_module, reset_sync_module, timer_module, ClockEnableDivCfg, ResetSyncCfg,
     TimerCfg,
@@ -101,6 +103,7 @@ pub fn corpus() -> Result<Vec<Entry>, String> {
     }
     v.push(rom_image()?);
     v.push(reset_sync()?);
+    v.push(cbus4_monitor()?);
     v.push(timer()?);
     v.push(clock_enable_div()?);
     Ok(v)
@@ -191,6 +194,25 @@ fn reset_sync() -> Result<Entry, String> {
     Ok(entry(
         &name,
         "the registered reset-sync brick; assert between edges, release on edges",
+        net,
+        events,
+    ))
+}
+
+// ----------------------------------------------------------------- cbus4 ---
+
+/// The real registered `cbus4` monitor set.  Ports: `clk` 0, `rst` 1, then the bus.  A reset,
+/// random bus traffic (the flags fill up), a reset with no clock edge, and more traffic.
+fn cbus4_monitor() -> Result<Entry, String> {
+    let net = brick_top(|b| cbus4_monitor_module(b, &Cbus4Cfg::REAL))?;
+    let mut events = vec![set(1, 0, true), set(1, 0, false)];
+    let mut rng = Rng::new(0x1760_0CB4);
+    events.extend(random_events(&net, &mut rng, 300));
+    events.extend([set(1, 0, true), set(1, 0, false)]);
+    events.extend(random_events(&net, &mut rng, 300));
+    Ok(entry(
+        &net.top.clone(),
+        "the registered cbus4 monitor brick; random bus traffic and resets",
         net,
         events,
     ))

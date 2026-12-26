@@ -35,5 +35,7 @@ hnl-bricks-mem = { path = "../../../packages/rust/hnl-bricks-mem" }
 hnl-builder = { path = "../../../packages/rust/hnl-builder" }
 # The reset-sync brick of the corpus (ING05 B9).
 hnl-bricks-io = { path = "../../../packages/rust/hnl-bricks-io" }
+# The cbus4 monitor brick of the corpus (ING05 B-cbus).
+hnl-bricks-bus = { path = "../../../packages/rust/hnl-bricks-bus" }
 # The two CPU netlists of the corpus.
 ingot4-netlist = { path = "../../../packages/rust/ingot4-netlist" }

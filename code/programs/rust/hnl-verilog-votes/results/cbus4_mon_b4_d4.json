@@ -1,0 +1,26 @@
+{
+  "schema": "hnl-verilog-votes 1",
+  "name": "cbus4_mon_b4_d4",
+  "role": "the registered cbus4 monitor brick; random bus traffic and resets",
+  "hnlf_sha256": "0a0a6bde611d0fa226f919e6a2a7fe178f90d6e7ac87c828cf7dce958f732f61",
+  "verilog_header_hnlf_sha256": "0a0a6bde611d0fa226f919e6a2a7fe178f90d6e7ac87c828cf7dce958f732f61",
+  "verilog_sha256": "601f85031c8580f65f3bf68861c6e6c3eca2c44d2cea7a788eff27f516a28957",
+  "gold_sha256": "97f6620e0b920c85cbb81c62baa4999f88720c6d21d799717a362b0b9ea74087",
+  "testbench_sha256": "d4e8ea7a2516e9b6c9fd7b4b577eec8afd36d760eabce19e1a86db14afff4601",
+  "xedge_testbench_sha256": "none",
+  "strict_async": "accepted",
+  "tools": {
+    "yosys": "Yosys 0.33 (git sha1 2584903a060)",
+    "iverilog": "Icarus Verilog version 12.0 (stable) ()",
+    "verilator": "Verilator 5.020 2024-01-01 rev (Debian 5.020-1)",
+    "sky130_liberty_sha256": "ec0e1067a35c8bf20b11e58d1e8ac53326067e4dac84a125cc1b917a3518d0d9"
+  },
+  "votes": {
+    "yosys_equiv": {"outcome": "pass", "detail": "all 18 matched pairs (ports and flop q_eff) proven by induction from a free initial state"},
+    "yosys_structure": {"outcome": "pass", "detail": "6 flops (0 dff, 6 adff, 0 dffsr), no dlatch/aldff/sr, 0 Complex async reset warnings, check -assert clean"},
+    "yosys_mutants": {"outcome": "pass", "detail": "3 of 3 mutants rejected by the equivalence: and_to_or d_inverted reset_value"},
+    "icarus_sim": {"outcome": "pass", "detail": "604 event-by-event comparisons with hnl_flat::Machine, 0 mismatches"},
+    "verilator_lint": {"outcome": "pass", "detail": "--lint-only -Wall: UNUSEDSIGNAL x12 (only the documented UNUSEDSIGNAL and SYNCASYNCNET are allowed)"},
+    "sky130_postmap": {"outcome": "pass", "detail": "mapped netlist equivalent to the gold model; flops: dfrtp_1 x6 ; escaped-name wires kept by write_verilog: 42"}
+  }
+}

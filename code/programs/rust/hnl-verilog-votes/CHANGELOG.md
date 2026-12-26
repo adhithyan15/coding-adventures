@@ -5,6 +5,8 @@ All notable changes to the `hnl-verilog-votes` program will be documented in thi
 ## [Unreleased]
 
 ### Added
+- Design 27: the registered `cbus4` monitor brick (ING05 B-cbus, #23301), driven with random bus
+  traffic and resets.
 - Designs 25 and 26: the registered `timer` and `clock-enable-div` bricks (ING05 B6, #21582).
 - A 24th corpus design: the registered `reset-sync` brick (ING05 B9, #21584), with `rst_in` pulses
   between clock edges and releases.

@@ -29,7 +29,7 @@ and **Verilator** (lint and time zero). The words used are "checked",
   as combinational `q_eff` logic, every AIG node one `assign`. Only the
   *names* of the flop wires are borrowed from the writer, so Yosys can pair
   them.
-* **Corpus** (`src/corpus.rs`, 26 designs): the Ingot-4 tops at W=8 and
+* **Corpus** (`src/corpus.rs`, 27 designs): the Ingot-4 tops at W=8 and
   W=12; `all_cells` (all 19 cell kinds, all 64 input vectors); `all_flops`
   (every flop kind, pins on inputs, on `BUF`/`NOT` chains and tied to 0 and
   1); `rand_1`..`rand_8` (seeded random netlists with hostile names: keywords,
@@ -39,7 +39,7 @@ and **Verilator** (lint and time zero). The words used are "checked",
   the image, so that `yosys_equiv` compares the emitted gates with the image itself (its text
   mutants must be rejected too); the registered `reset-sync` brick (ING05 B9), driven with
   `rst_in` pulses that no clock edge accompanies; and the registered `timer` and `clock-enable-div`
-  bricks (ING05 B6).
+  bricks (ING05 B6); and the registered `cbus4` monitor brick (ING05 B-cbus), driven with random bus traffic.
 * **Reference for the event simulation**: `hnl_flat::Machine`, with the
   asynchronous update taken from the `hnl-aig` cut (the two are cross-checked
   at every step while the testbench is generated).

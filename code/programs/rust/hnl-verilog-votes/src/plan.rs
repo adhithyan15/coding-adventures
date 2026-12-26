@@ -182,6 +182,7 @@ pub fn plan(e: &Entry) -> Result<Plan, String> {
     let mutants = if MUTANT_DESIGNS.contains(&e.name.as_str())
         || e.name.starts_with("rom_image_")
         || e.name == "reset_sync_s3"
+        || e.name == "cbus4_mon_b4_d4"
         || e.name == "timer_w8_p4_c1_r1"
         || e.name == "clock_enable_div_w16"
     {
