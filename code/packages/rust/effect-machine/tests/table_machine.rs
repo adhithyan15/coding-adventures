@@ -117,3 +117,13 @@ fn guards_choose_requeue_or_dead_letter_and_resume_runs_nothing() {
     assert_eq!(machine.state(), State::DeadLettered);
     assert_eq!(out.take_events(), [State::Ready, State::DeadLettered]);
 }
+
+#[test]
+fn a_lapsed_effect_reaches_the_table_as_the_data_says() {
+    let mut machine = TableMachine::resume(State::Leased, Data::default());
+    let id = Outbox::<Effect, State>::new().effect(Effect::IssueToken);
+    let input = TableMachine::<Spec, Data>::lapsed(Lapsed::NotStarted { id });
+    let mut out = Outbox::new();
+    machine.handle(input, Ticks(0), &mut out);
+    assert_eq!(out.take_events(), [State::Ready]);
+}
