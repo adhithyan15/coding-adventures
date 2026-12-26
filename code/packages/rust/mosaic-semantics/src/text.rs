@@ -23,6 +23,8 @@
 //! | only spaces or blank characters, combining marks | [`TextError::Invisible`] | looks and reads as nameless |
 //! | a format character (zero-width space, byte-order mark, tag and annotation characters), bar ZWNJ and ZWJ after something visible | [`TextError::Forbidden`] | carries or hides text that no one sees |
 //! | a private-use character | [`TextError::Forbidden`] | means what a font says, and can carry data |
+//! | space at either end, or two spaces in a row | [`TextError::Forbidden`] | padding no one can see the extent of |
+//! | U+FFFC | [`TextError::Forbidden`] | stands for something that is not there |
 //! | a noncharacter such as U+FFFF | [`TextError::Forbidden`] | never valid text |
 //! | a newline, NUL, ESC, any control | [`TextError::Forbidden`] | forges lines in logs and terminals (CWE-117, CWE-150) |
 //! | U+2028, U+2029 | [`TextError::Forbidden`] | line breaks (CWE-117) |
@@ -111,7 +113,8 @@ impl std::error::Error for TextError {}
 /// Characters no name may hold: controls, line and paragraph separators,
 /// noncharacters, every format character (Unicode Cf) except the two
 /// joiners, which [`check_name`] places, and characters that draw nothing and
-/// have no honest use in a name: the unassigned default-ignorables, the
+/// have no honest use in a name: the object replacement character, the
+/// unassigned default-ignorables, the
 /// combining grapheme joiner, the two inherent Khmer vowels and the Khitan
 /// filler. Private-use characters are refused too:
 /// an icon is named by its own label, never by a glyph from an icon font. `const` so that
@@ -142,7 +145,7 @@ const fn is_forbidden(c: u32) -> bool {
             | 0x2065..=0x206F
             | 0xFDD0..=0xFDEF
             | 0xFEFF
-            | 0xFFF0..=0xFFFB
+            | 0xFFF0..=0xFFFC
             | 0x110BD
             | 0x110CD
             | 0x13430..=0x1343F
@@ -186,9 +189,19 @@ const fn is_selector(c: u32) -> bool {
     matches!(c, 0x180B..=0x180D | 0x180F | 0xFE00..=0xFE0F | 0xE0100..=0xE01EF)
 }
 
-/// The Hangul fillers and the blank braille cell: blank, yet letters.
+/// The Hangul fillers, the blank braille cell and the blank note head: blank,
+/// yet not spaces.
 const fn is_blank_letter(c: u32) -> bool {
-    matches!(c, 0x115F..=0x1160 | 0x2800 | 0x3164 | 0xFFA0)
+    matches!(c, 0x115F..=0x1160 | 0x2800 | 0x3164 | 0xFFA0 | 0x1D159)
+}
+
+/// White space, as `char::is_whitespace` has it, less the controls and line
+/// separators that are forbidden anyway.
+const fn is_space(c: u32) -> bool {
+    matches!(
+        c,
+        0x20 | 0xA0 | 0x1680 | 0x2000..=0x200A | 0x202F | 0x205F | 0x3000
+    )
 }
 
 /// Combining marks allowed in a row.
@@ -204,6 +217,9 @@ const MARK_RUN_MAX: usize = 8;
 /// | a ninth mark in a row | it buries the text, and can carry data |
 /// | a selector not directly after a visible non-mark | a second selector, or one after a space, only carries data |
 /// | a blank letter beside another blank, marks aside | the run reads as nothing |
+/// | two spaces in a row, marks aside | the second says nothing |
+///
+/// Space at either end is refused too, by [`check_name`].
 const fn is_misplaced(previous: Option<u32>, base: Option<u32>, c: u32, marks: usize) -> bool {
     let Some(previous) = previous else {
         return is_mark(c);
@@ -219,7 +235,8 @@ const fn is_misplaced(previous: Option<u32>, base: Option<u32>, c: u32, marks: u
         return false;
     };
     !is_mark(c)
-        && ((is_blank_letter(c) && is_invisible(base))
+        && ((is_space(c) && is_space(base))
+            || (is_blank_letter(c) && is_invisible(base))
             || (is_blank_letter(base) && is_invisible(c)))
 }
 
@@ -264,10 +281,13 @@ const fn is_invisible(c: u32) -> bool {
 /// Where a mark, selector or blank letter may stand is [`is_misplaced`].
 ///
 /// **What a name can still carry unseen.** Each place where a joiner is
-/// allowed has three states (none, ZWJ or ZWNJ), and each visible character
-/// may carry one variation selector, up to eight bits. Narrowing either to particular
-/// scripts would refuse honest names, so a name is not proof that nothing is
-/// hidden in it.
+/// allowed has three states (none, ZWJ or ZWNJ), and its position within a
+/// run of marks is a further choice. Each visible character may carry one
+/// variation selector (up to eight bits) and up to eight marks, and one blank
+/// letter may stand between visible characters. Unassigned code points and
+/// the widths of a single space are accepted too. Narrowing these to
+/// particular scripts would refuse honest names, so a name is not proof that
+/// nothing is hidden in it.
 const fn check_name(text: &str) -> Result<(), TextError> {
     let bytes = text.as_bytes();
     if bytes.is_empty() {
@@ -284,6 +304,8 @@ const fn check_name(text: &str) -> Result<(), TextError> {
     // the first misplaced character stood.
     let mut after_visible = false;
     let mut stray: Option<usize> = None;
+    // Where the space stands, if nothing but marks has followed it.
+    let mut ends_in_space: Option<usize> = None;
     let mut previous: Option<u32> = None;
     // The last character that was not a mark.
     let mut base: Option<u32> = None;
@@ -311,12 +333,13 @@ const fn check_name(text: &str) -> Result<(), TextError> {
             marks = 0;
         }
         let run = if is_mark(c) { marks } else { 0 };
-        if is_misplaced(previous, base, c, run) && stray.is_none() {
+        if (is_misplaced(previous, base, c, run) || (at == 0 && is_space(c))) && stray.is_none() {
             stray = Some(at);
         }
         previous = Some(c);
         if !is_mark(c) {
             base = Some(c);
+            ends_in_space = if is_space(c) { Some(at) } else { None };
             let seen = !is_invisible(c);
             visible = visible || seen;
             if is_joiner(c) && !after_visible && stray.is_none() {
@@ -329,7 +352,11 @@ const fn check_name(text: &str) -> Result<(), TextError> {
     if !visible {
         return Err(TextError::Invisible);
     }
-    match stray {
+    match if stray.is_some() {
+        stray
+    } else {
+        ends_in_space
+    } {
         Some(at) => Err(TextError::Forbidden { at }),
         None => Ok(()),
     }
@@ -571,7 +598,13 @@ mod tests {
             buffer.clear();
             buffer.push('a');
             buffer.push(c);
-            let expected = if is_forbidden(code) {
+            assert_eq!(
+                is_space(code),
+                c.is_whitespace() && !is_forbidden(code),
+                "U+{code:04X}"
+            );
+            // Here `c` comes last, so a space is refused.
+            let expected = if is_forbidden(code) || is_space(code) {
                 Err(TextError::Forbidden { at: 1 })
             } else {
                 Ok(())

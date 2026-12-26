@@ -863,3 +863,24 @@ fn a_mark_does_not_separate_blanks() {
         ("a \u{0301}\u{3164}b", 4),
     ]);
 }
+
+/// Spacing that no one can see the extent of: a blank note head, an object
+/// placeholder, and space at the ends or run together.
+#[test]
+fn blank_padding_is_refused() {
+    let slot = NameSlot::declare("subject");
+    assert!(slot.name("Save as draft", Origin::User).is_ok());
+    assert_refused_at(&[
+        ("a\u{1D159}\u{1D159}b", 5),
+        ("a\u{1D159} b", 5),
+        ("a\u{FFFC}b", 1),
+        (" Save", 0),
+        ("\u{3000}Save", 0),
+        ("Save ", 4),
+        ("Save\u{A0}", 4),
+        ("Save \u{0301}", 4),
+        ("Save  as", 5),
+        ("Save \u{2003}as", 5),
+        ("Save \u{0301} as", 7),
+    ]);
+}
