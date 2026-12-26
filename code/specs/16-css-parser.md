@@ -165,7 +165,7 @@ stray `` ` `` or `$`, `#{`) is returned as an error:
 
 ### Resource limits (Rust)
 
-| limit | value | rejected when |
+| limit | default | rejected when |
 |---|---|---|
 | `MAX_CSS_SOURCE_BYTES` | 2,097,152 (2 MiB) | the source is longer, counted before the byte order mark is removed |
 | `MAX_CSS_TOKENS` | 262,144 | the source lexes to more tokens, not counting EOF |
@@ -177,6 +177,18 @@ line 1, column 1. Nothing is truncated. The byte limit is checked before any
 work and bounds the lexer's memory. The token limit bounds the parser, which
 needs roughly 1.6 KB per token at its peak, and with it the number of rules (a
 rule takes at least three tokens).
+
+The byte and token limits are **defaults**, not fixed. Some sites and desktop
+apps ship single stylesheets above 2 MiB, and a consumer that accepts the
+memory cost can raise them:
+
+- `try_tokenize_css_with_options(source, &CssLexerOptions { max_source_bytes, max_tokens })`
+- `try_create_css_parser_with_options(source, &CssParserOptions { max_source_bytes, max_tokens })`
+
+`Default` for both option types is the table above, and the functions without
+options use it. Raising `max_tokens` raises peak parser memory by about 1.6 KB
+per token; the default stays low for that reason until the per-token cost falls.
+The depth limit is not configurable: it protects the native stack.
 
 There is no panicking wrapper. A consumer drops the stylesheet or `style`
 attribute that failed and keeps rendering the page. Recovery that drops only
