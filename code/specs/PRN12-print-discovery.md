@@ -165,7 +165,8 @@ interface is `wrong_mode` even when its product id is unknown.
 Anything unclear chooses no dialect: another maker; a product id and a device
 ID that name different models (a model named by the device ID is only compared,
 through `ModelKey`); a device ID that names two different models itself; a device ID that was cut before it named a model, or
-cannot be read; a disk face and a printer face together; no printer-class
+cannot be read (an answer whose first two bytes could be a length, because it
+does not start with a known key, must still name a model); a disk face and a printer face together; no printer-class
 interface of subclass 1; a status reply from another model code, unreadable, or
 reporting a problem; a failed status request; two or more printable models
 attached. The loaded roll is any continuous width the encoder has a layout for;

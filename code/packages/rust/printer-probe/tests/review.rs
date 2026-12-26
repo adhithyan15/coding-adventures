@@ -97,3 +97,21 @@ fn two_model_names_refuse_in_both_orders() {
         }
     }
 }
+
+/// The first two bytes of an answer may be a long length, not text.
+#[test]
+fn a_long_length_header_does_not_hide_the_model() {
+    for id in [
+        &b"\x41\x42MDL:QL-810W;"[..],
+        b"\x41\x42MODEL:QL-810W;",
+        b"\x41\x42MDL:QL-810W;MDL:QL-800;",
+    ] {
+        refused_as_conflicting(with_id(USB_PRODUCT_PRINTER, id), "long header");
+    }
+    // Text that starts with a key we know is text, model or not.
+    let report = probe(&[with_id(USB_PRODUCT_PRINTER, b"MFG:Other;CLS:PRINTER;")]);
+    assert!(report.can_print);
+    // And an unknown first key before a model is read as text.
+    let report = probe(&[with_id(0x1234, b"STA:x;MDL:QL-800;")]);
+    assert!(report.can_print);
+}

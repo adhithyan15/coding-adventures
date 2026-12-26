@@ -335,20 +335,65 @@ fn has(d: &UsbFacts, class: u8) -> bool {
     d.class == class || d.interfaces.iter().any(|i| i.class == class)
 }
 
+/// The keys that show an answer begins with text, not a length.
+const TEXT_KEYS: [&str; 15] = [
+    "MFG:",
+    "MANUFACTURER:",
+    "MDL:",
+    "MODEL:",
+    "CMD:",
+    "COMMAND SET:",
+    "CLS:",
+    "CLASS:",
+    "DES:",
+    "DESCRIPTION:",
+    "CID:",
+    "COMPATIBLEID:",
+    "SN:",
+    "SERN:",
+    "SERIALNUMBER:",
+];
+
 /// The parsed device ID. A host hands over either the framed answer (two
-/// length bytes, big end first, then the text) or the text alone; text starts
-/// with a letter, so a first byte below a space is a length.
+/// length bytes, big end first, then the text) or the text alone.
+///
+/// ```text
+///   first byte below 0x20          a length: parse the framed answer
+///   starts with a key we know      text
+///   anything else                  the two bytes may be a long length
+///                                  (0x2000 or more), so it counts as text
+///                                  only if it names a model and reading it
+///                                  as framed names no other; else framed
+/// ```
+///
+/// A long header read as framed announces more than arrived, so the answer is
+/// marked cut, and a cut answer without a model is refused.
 fn device_id(d: &UsbFacts) -> Option<DeviceId1284> {
     let raw = d.device_id.as_ref()?.expose_with_serial();
-    let parsed = match raw.first() {
-        Some(&first) if first < 0x20 => parse_device_id_response(raw),
-        _ => {
-            // Some hosts hand over the whole zero-filled transfer buffer.
-            let end = raw.iter().rposition(|&b| b != 0).map_or(0, |i| i + 1);
-            parse_device_id(&raw[..end])
-        }
-    };
-    parsed.ok()
+    let framed = || parse_device_id_response(raw).ok();
+    if raw.first().is_some_and(|&first| first < 0x20) {
+        return framed();
+    }
+    // Some hosts hand over the whole zero-filled transfer buffer.
+    let end = raw.iter().rposition(|&b| b != 0).map_or(0, |i| i + 1);
+    let text = &raw[..end];
+    let read = parse_device_id(text).ok();
+    let known = TEXT_KEYS.iter().any(|key| {
+        text.get(..key.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(key.as_bytes()))
+    });
+    if known {
+        return read;
+    }
+    let behind_header = text
+        .get(2..)
+        .and_then(|body| parse_device_id(body).ok())
+        .and_then(|id| id.model_key);
+    let named = read.as_ref().and_then(|id| id.model_key.as_ref());
+    match named {
+        Some(named) if behind_header.as_ref().is_none_or(|other| other == named) => read,
+        _ => framed(),
+    }
 }
 
 /// What one device is, before its status reply is read.
