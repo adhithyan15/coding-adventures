@@ -74,6 +74,9 @@
 //! Brainfuck-specific. Its three STDIN rows do not: `iir-to-beam` has no
 //! `getchar` builtin, refused explicitly at validation (VM-060b host input).
 
+#[path = "v8_oracle_support/mod.rs"]
+mod v8_oracle_support;
+
 use lang_aot::Language;
 use std::process::Command;
 
@@ -15245,6 +15248,32 @@ fn run(backend: Backend, p: &Prog) -> Option<RunResult> {
         Backend::Vm => run_vm(p),
         Backend::Jit => run_jit(p),
     }
+}
+
+/// Every module the Wasm column emits is also accepted by V8 (#23711).
+///
+/// The column itself runs on our own machine, which shares its opcode table
+/// and its reading of the specification with the code generator.
+#[test]
+fn every_wasm_column_module_validates_in_v8() {
+    let modules: Vec<(String, Vec<u8>)> = PROGRAMS
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| p.backends.contains(&Wasm))
+        .map(|(row, p)| {
+            let wasm = match prog_iir(p, "main").and_then(lang_aot::compile_iir_to_wasm) {
+                Ok(wasm) => wasm,
+                Err(e) => cell_failed("Wasm", p, "source → wasm bytes", format!("{e:?}")),
+            };
+            (format!("row {row} {:?}: {:?}", p.lang, p.src), wasm)
+        })
+        .collect();
+    v8_oracle_support::assert_all_valid(
+        &v8_oracle_support::NodeProcess { program: "node".into() },
+        &mut std::io::stderr(),
+        "every_wasm_column_module_validates_in_v8",
+        &modules,
+    );
 }
 
 #[test]

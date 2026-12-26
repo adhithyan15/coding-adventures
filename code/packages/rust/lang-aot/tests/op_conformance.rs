@@ -65,6 +65,9 @@
 //! yet: no language row emits a PR1b op. The first frontend that does (LANG83
 //! PR2, Ruby) ports them there with its rows.
 
+#[path = "v8_oracle_support/mod.rs"]
+mod v8_oracle_support;
+
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 
@@ -2741,6 +2744,26 @@ fn execute_everywhere(case: &Case) -> Vec<&'static str> {
 /// is lopsided, against host `python3`'s `repr` digits (skipped when
 /// `python3` is absent). A first draft of [`host_float_parts`] disagreed
 /// with `repr` at 46 of them.
+/// Every Wasm module these cases compile to is also accepted by V8 (#23711).
+#[test]
+fn every_wasm_case_module_validates_in_v8() {
+    let modules: Vec<(String, Vec<u8>)> = cases()
+        .iter()
+        .filter(|case| case.lowered_on(Backend::Wasm))
+        .map(|case| {
+            let wasm = lang_aot::compile_iir_to_wasm(case.module())
+                .unwrap_or_else(|e| panic!("Wasm: case `{}` failed to compile: {e}", case.name));
+            (case.name.to_string(), wasm)
+        })
+        .collect();
+    v8_oracle_support::assert_all_valid(
+        &v8_oracle_support::NodeProcess { program: "node".into() },
+        &mut std::io::stderr(),
+        "every_wasm_case_module_validates_in_v8",
+        &modules,
+    );
+}
+
 #[test]
 fn the_host_float_oracle_matches_python_at_every_power_of_two() {
     let script = "import math\nfrom decimal import Decimal\n\
