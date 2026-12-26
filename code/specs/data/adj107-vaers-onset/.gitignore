@@ -8,3 +8,13 @@ reports.jsonl
 *.bin
 round*.txt
 a0wrong*.txt
+# Row ids, narrative text or raw model output (19.22). "adjudication.*", not "adjudication*":
+# results/2019/adjudication/ holds committed files.
+*.jsonl
+adjudication.*
+round*.json
+dev-tags-*
+cands*
+# Run logs can quote narrative text in a traceback or a warning (19.22).
+*.log
+*.err

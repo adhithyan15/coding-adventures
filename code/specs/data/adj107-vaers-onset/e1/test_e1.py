@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import subprocess
 from dataclasses import replace
 from pathlib import Path
@@ -252,6 +253,39 @@ def test_any_one_record_of_a_read_refuses(world, which):
     with pytest.raises(FZ.Refused, match="already been read"):
         world.run()
     assert not (world.tmp / "run").exists()
+
+
+def test_the_claim_syncs_both_records_and_their_directories(world):
+    synced = []
+
+    def spy(fd):
+        st = os.fstat(fd)
+        synced.append((stat.S_ISDIR(st.st_mode), (st.st_dev, st.st_ino)))
+        os.fsync(fd)
+
+    world.run(fsync=spy)
+    ident = lambda p: (p.stat().st_dev, p.stat().st_ino)  # noqa: E731
+    ledger = RUN.ledger_file(world.where, world.pins)
+    assert synced == [(False, ident(ledger)),
+                      (True, ident(world.where.ledger_dir)), (True, ident(world.where.ledger_dir.parent)),
+                      (False, ident(world.where.marker)), (True, ident(world.where.marker.parent))]
+
+
+@pytest.mark.parametrize("which", ["ledger", "marker"])
+def test_a_directory_that_cannot_be_synced_stops_before_the_test_read(world, which):
+    target = world.where.ledger_dir if which == "ledger" else world.where.marker.parent
+
+    def failing(fd):
+        if target.exists() and os.path.samestat(os.fstat(fd), target.stat()):
+            raise OSError(5, "Input/output error")
+        os.fsync(fd)
+
+    # wrong counts would be the refusal if any test row had been read first
+    pins = replace(world.pins, counts=dict(world.pins.counts, test_rows=0))
+    with pytest.raises(FZ.Refused, match="durable.*counts as used"):
+        world.run(fsync=failing, pins=pins)
+    assert RUN.ledger_file(world.where, world.pins).exists()
+    assert not world.where.results.exists() and not list((world.tmp / "run").iterdir())
 
 
 def test_a_crash_after_the_claim_still_uses_the_read(world):

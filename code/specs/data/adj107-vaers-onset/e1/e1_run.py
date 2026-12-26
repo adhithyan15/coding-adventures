@@ -25,7 +25,10 @@ that nobody can obtain a second read by pointing somewhere else. Tests inject th
 
 What this does NOT guard: ``evaluate.py``, ``llm_arm.py`` and ``crossyear.py`` are frozen by
 digest and still accept a test split if run by hand (19.15), and someone with write access to
-this machine can delete the ledger. The committed marker is the second record.
+this machine can delete the ledger. The committed marker is the second record. Neither is
+visible from another machine until it is committed and pushed, so the run procedure has the
+owner push the tag ``e1-test-run-started`` before the run (19.22). This program does not check
+the tag.
 """
 
 from __future__ import annotations
@@ -93,23 +96,43 @@ def refuse_second_read(where: Paths, pins: P.Pins) -> None:
                 "A rerun needs a new dated pre-registration (README 19.9); both results are reported.")
 
 
-def claim_read(where: Paths, pins: P.Pins, freeze_sha: str) -> None:
-    """Create both records atomically. O_EXCL: of two runs started together, one loses."""
+def sync_dir(directory: Path, fsync) -> None:
+    """Flush a directory: a new file's *name* is not on disk until its directory is."""
+    fd = os.open(directory, os.O_RDONLY)
+    try:
+        fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def claim_read(where: Paths, pins: P.Pins, freeze_sha: str, *, fsync=os.fsync) -> None:
+    """Create both records atomically. O_EXCL: of two runs started together, one loses.
+
+    Both records and the directories that name them are fsynced before this returns, so a
+    machine that loses power after test rows are read still shows that they were."""
     paths.refuse_inside_repo(where.ledger_dir, "ledger directory")
     where.ledger_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     body = json.dumps(dict(preregistration=pins.preregistration, freeze_sha256=freeze_sha,
                            note="The 2018 test split was opened under this freeze (README 19.9)."),
                       indent=1, sort_keys=True) + "\n"
-    for p in (ledger_file(where, pins), where.marker):
+    records = ((ledger_file(where, pins), (where.ledger_dir, where.ledger_dir.parent)),  # parent: ledger/ may be new
+               (where.marker, (where.marker.parent,)))
+    for p, directories in records:
         try:
             fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         except OSError as e:
             raise FZ.Refused(f"cannot record the read at {p} ({e.strerror}); not reading. If the other record was "
                              "already created, the read now counts as used") from None
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(body)
-            fh.flush()
-            os.fsync(fh.fileno())
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(body)
+                fh.flush()
+                fsync(fh.fileno())
+            for d in directories:
+                sync_dir(d, fsync)
+        except OSError as e:
+            raise FZ.Refused(f"cannot make the record at {p} durable ({e.strerror}); not reading. The read now "
+                             "counts as used") from None
 
 
 def write_private(path: Path, text: str) -> str:
@@ -159,7 +182,7 @@ def environment() -> dict:
 
 def evaluate_e1(inputs: Inputs, *, pins: P.Pins = P.PRODUCTION, where: Paths = Paths(),
                 committed=FZ.committed_at_head, runners_factory=AR.build_runners, code_root: Path = ROOT,
-                n_shared: int = S.DEV_N, gate_n: int = FZ.GATE_N) -> dict:
+                n_shared: int = S.DEV_N, gate_n: int = FZ.GATE_N, fsync=os.fsync) -> dict:
     """Run E1. Every keyword argument exists for the tests; ``main`` passes none of them."""
     # ---- 1. checks ----------------------------------------------------------------------
     refuse_second_read(where, pins)
@@ -195,7 +218,7 @@ def evaluate_e1(inputs: Inputs, *, pins: P.Pins = P.PRODUCTION, where: Paths = P
 
     # ---- 3. claim, 4. read --------------------------------------------------------------
     refuse_second_read(where, pins)
-    claim_read(where, pins, freeze_sha)
+    claim_read(where, pins, freeze_sha, fsync=fsync)
     test = FZ.read_split(inputs.reports, pins.reports_sha256, ("test",))
     all_ids = {r["id"] for r in test} | {r["id"] for r in train_dev}
     check_counts(test, excluded, all_ids, pins)

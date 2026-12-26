@@ -1717,6 +1717,9 @@ Rerunning needs a new pre-registration, and both results are reported. As in
 §6.5, the test run follows automatically after the freeze commit unless the
 owner says to hold it.
 
+(Added 26 December 2026: 19.22 extends the read-once protocol with a tag on
+origin, pushed by the owner before the run.)
+
 ### 19.10 Expectations (stated before any 2018 number exists)
 
 - **A+frozen:** phrase-answerable abstention between 1% and 4% and wrong rate
@@ -2433,7 +2436,61 @@ Mac, and their sha256 compared with the machine's (and, for the sheet and key, w
 `test_e1.json`). **They are never committed.** VAERS is public and de-identified. Only then,
 and after the committed records and the checkpoints are safe, is the machine wiped. The
 per-row decisions and candidates are not copied and are wiped with it.
+(**The per-row test decisions are now copied home too**: 19.22.)
 
 **4. Build dependencies, on the rented machine only.** Approved: `scikit-build-core` and
 `pathspec` (pip, pinned by hash), and the system compiler, CMake and Ninja (apt), to build
 llama-cpp-python. Nothing is added to the repository's allowlist or installed on the Mac.
+
+### 19.22 Amendment: the read-once tag, a durable claim, and what is copied home (26 December 2026)
+
+Made before the freeze, with no arm scored on 2018 test. No bar, criterion, arm, model,
+budget or selection rule changes.
+
+**1. The per-row test decisions are copied home (owner, 26 December 2026).** This replaces the
+last sentence of 19.21 item 3 as far as the test run's decisions go. After the single read,
+every arm's `decisions.<arm>.jsonl` (and the LLM arms' `.replay.jsonl`) is copied with `scp`
+to `~/src/medical-data/e1-2018/` on the owner's Mac, with the adjudication sheet, key and
+verdicts, and each file's sha256 is compared with the machine's. Only then is the machine
+wiped. These files hold row ids and can quote narrative text: they stay private and are
+**never committed**. They also say which arm gave which answer, so no rater opens them before
+every verdict is in. The dev candidates and dev decisions are still not copied.
+
+**2. The read-once tag.** The ledger and `results/2018/test_read.json` (19.9) stay on the run
+machine until they are committed and pushed, so nothing tells a second machine that a run has
+started. Therefore, before the run:
+
+1. `git ls-remote --tags origin e1-test-run-started` must succeed and print nothing. If it
+   finds the tag, stop. A command that fails is not an answer: stop too.
+2. The owner pushes a lightweight tag at the freeze commit,
+   `git push origin <freeze commit>:refs/tags/e1-test-run-started`, and git must report a
+   new tag (not "Everything up-to-date"). No session creates or pushes it.
+3. The session waits for the owner's confirmation and checks that origin shows the tag at
+   the freeze commit.
+
+The tag means "a run was started", not "the read was used". A refusal before the claim leaves
+the read unused; only the same machine, showing that it has neither record, may then continue
+with the same tag, on the owner's word. A machine that does not hold the first attempt's state
+and finds the tag stops. The tag is never deleted after a claim. It is part of the run
+procedure; `e1_run.py` does not check it, so it stops mistakes, not someone who skips it.
+
+**Why the name is safe.** A push of a tag runs the workflows of the tagged commit. On 26
+December 2026, over every file in `.github/workflows/` at `99f96538e13` and at
+`origin/main` (`773550d9f07`): the only `on.push.tags` patterns are
+`bookmarks-extension-v*`, `hello-world-extension-v*`, `twig-vscode-v*`, `venture-v*` and
+`visicalc-v*`, none of which matches `e1-test-run-started`; every other `push` trigger is
+limited by `branches`, so a tag does not start it; and no workflow triggers on `create` or
+`delete`. So the tag starts no CI, release or publish job, and it does not move the branch
+tip. The repository's one ruleset (`BlockMainPush`) targets branches, not tags. If the freeze
+commit's `.github/workflows/` differs from `99f96538e13`'s, repeat this check before the push.
+
+**3. The claim is durable.** `e1/e1_run.py` now fsyncs each record's directory (and the
+ledger directory's parent, since the ledger directory may be new), not only the file, before
+any test row is read. If that fails, it stops and the read counts as used.
+
+**4. Before the wipe.** The session lists what will be removed and waits for the owner to
+reply `wipe`. Destroying the instance stays the last step.
+
+**5. Logs are private.** `run.log`, `probe.err`, `aplus2018-run.log` and `test-run.log` can
+quote narrative text in a traceback or a warning. They may be copied home with the records;
+they are never committed (and `*.log` and `*.err` are ignored here).
