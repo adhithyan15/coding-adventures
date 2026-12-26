@@ -20,9 +20,9 @@ Existing i32/i64/bool validation and CLR13 builtins retain their exact types.
 ## Input contract
 
 `input_str` consumes one line from the simulator-owned byte input configured by
-`set_input`. LF and CRLF delimiters are consumed and excluded; a final
-unterminated line is returned intact. Spaces, tabs, non-ASCII bytes, embedded
-carriage returns not immediately before LF, and all other content bytes are
+`set_input`. LF is the only delimiter; it is consumed and excluded, and a final
+unterminated line is returned intact. Spaces, tabs, non-ASCII bytes, every
+carriage return (also one immediately before LF), and all other content bytes are
 preserved exactly. EOF returns an allocated empty string. Repeated EOF reads
 remain empty, and `input_more` continues to peek without consuming.
 
@@ -30,6 +30,13 @@ Loading a program clears execution and value arenas but does not clear or rewind
 the input stream. Replacing input resets only the input cursor; already-returned
 strings remain valid until the next program load. Unknown MemberRefs continue
 to refuse before changing execution or input state.
+
+## Change: CR before LF is content (#23323)
+
+This contract first treated CRLF as a delimiter and stripped the CR. Real
+CoreCLR now reads raw bytes and ends a line at LF only, as the VM, Wasm, JVM and
+native columns do, so `"last\r\n"` is `"last\r"` there. The simulator follows,
+so that one program reads one input the same way on both.
 
 ## Validation
 

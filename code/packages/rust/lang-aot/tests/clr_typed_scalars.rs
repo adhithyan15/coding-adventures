@@ -189,7 +189,7 @@ fn strict_encoded_string_input_transports_exact_bytes_through_a_call() {
     assert_eq!(sim.stack.len(), 1);
     assert_eq!(
         sim.string_bytes(sim.stack[0].unwrap()),
-        Some(&b"  exact \xff bytes  "[..])
+        Some(&b"  exact \xff bytes  \r"[..])
     );
 }
 
