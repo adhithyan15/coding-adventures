@@ -1,5 +1,13 @@
 # Changelog: `hnl-bricks-comb`
 
+## 0.1.1
+
+- **Security fix (#23056).** Every `*_module` builder (`half_adder`, `full_adder`, `ripple_adder`, `incrementer`,
+`decrementer`, `subtractor`, `equal`, `is_zero`, `mux_tree`, `decoder`) now go
+  through `NetlistBuilder::define_once`.  A module already under a name they use is reused only if
+  it is the circuit they would have built; before, any body under that name was silently
+  instantiated, and now it is `BuildError::ModuleExists`.  Netlists of genuine builds are unchanged.
+
 ## 0.1.0
 
 Initial release: created by ING05 slice K2 (the crate split) by moving files out of

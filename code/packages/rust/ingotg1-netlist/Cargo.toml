@@ -1,6 +1,6 @@
 [package]
 name = "ingotg1-netlist"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Ingot-G1 netlist blocks (GPU00 slices G1-02, G1-04 and G1-05): the chip-local mask unit ig1_mask, the lane datapath ig1_lane with its ALU ig1_lane_alu, and the ISA-table-generated shader decoder ig1_decoder with its ir and done flops, built on hnl-builder."
 license = "MIT"

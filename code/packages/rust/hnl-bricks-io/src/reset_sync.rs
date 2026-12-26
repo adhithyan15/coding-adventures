@@ -122,16 +122,6 @@ fn define(b: &mut NetlistBuilder, name: &str, cfg: ResetSyncCfg) {
     });
 }
 
-/// Whether the module `name` of `b` is exactly the one [`define`] builds for `cfg`: the same
-/// ports, nets and cells.  The reference is built afresh in an empty netlist.
-fn is_this_brick(b: &NetlistBuilder, name: &str, cfg: ResetSyncCfg) -> bool {
-    let mut reference = NetlistBuilder::new("reset_sync_reference");
-    define(&mut reference, name, cfg);
-    reference
-        .finish()
-        .is_ok_and(|nl| nl.modules.get(name) == b.module(name))
-}
-
 /// Defines the module for `cfg` (once) and returns its name.
 ///
 /// A module already defined under that name is reused only if it is this brick's circuit.
@@ -140,11 +130,7 @@ fn is_this_brick(b: &NetlistBuilder, name: &str, cfg: ResetSyncCfg) -> bool {
 pub fn reset_sync_module(b: &mut NetlistBuilder, cfg: &ResetSyncCfg) -> String {
     let name = module_name(cfg);
     if check(b, cfg) {
-        if !b.has_module(&name) {
-            define(b, &name, *cfg);
-        } else if !is_this_brick(b, &name, *cfg) {
-            b.fail(BuildError::ModuleExists(name.clone()));
-        }
+        b.define_once(&name, |b| define(b, &name, *cfg));
     }
     name
 }

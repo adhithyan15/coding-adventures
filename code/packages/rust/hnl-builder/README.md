@@ -78,6 +78,22 @@ building twice gives identical names.  (`Netlist` stores its modules and pin
 maps in `HashMap`s, whose JSON key order is randomised per process; compare
 through `serde_json::Value` for byte-stable text.)
 
+## Define a module once: `define_once`
+
+A block that shares one module between its instances must not ask only "is the name taken?": the
+module holding the name may be a different circuit.  `define_once(name, build)` answers the right
+question.
+
+| `name` is | what happens |
+|---|---|
+| free | `build(self)` defines it |
+| taken by the same circuit | reused; nothing is added |
+| taken by another circuit | `BuildError::ModuleExists` |
+
+For a taken name, `build` is run again in an empty builder with your limits, and every module it
+makes is compared body for body.  If that run fails, its error is recorded.  `has_module` remains
+for assertions and diagnostics.  Cost: one reference build per reuse.
+
 ## Datapath blocks and cell counts
 
 These blocks now live in `hnl-bricks-comb` and `hnl-bricks-mem`.  Flattened cell counts

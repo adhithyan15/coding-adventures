@@ -285,7 +285,7 @@ pub fn rom_image_module(b: &mut NetlistBuilder, cfg: &RomImageCfg) -> String {
             return String::new();
         }
     };
-    if !b.has_module(&name) {
+    b.define_once(&name, |b| {
         let cfg = cfg.clone();
         b.define_module(&name, move |m| {
             let clock = (cfg.read == RomRead::Sync1).then(|| {
@@ -299,7 +299,7 @@ pub fn rom_image_module(b: &mut NetlistBuilder, cfg: &RomImageCfg) -> String {
                 m.output_bus("data", &data);
             }
         });
-    }
+    });
     name
 }
 

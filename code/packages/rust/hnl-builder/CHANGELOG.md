@@ -1,5 +1,15 @@
 # Changelog: `hnl-builder`
 
+## 0.2.0
+
+### Added: `NetlistBuilder::define_once` (#23056)
+
+`define_once(name, build)` defines a module once.  When the name is taken, `build` runs in an empty
+builder with the caller's limits and every module it makes is compared, body for body, with the one
+of that name; a difference is `BuildError::ModuleExists`, and a failure of that reference build is
+recorded too.  Blocks use it instead of `if !has_module(name)`, which reuses whatever circuit
+claimed the name first.
+
 ## Unreleased
 
 ### Added: `NetlistBuilder::module` (ING05 B9, #21584)

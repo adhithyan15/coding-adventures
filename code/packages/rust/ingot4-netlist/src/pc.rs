@@ -93,7 +93,7 @@ pub fn pc_module(b: &mut NetlistBuilder, w: usize) -> String {
         return String::new();
     }
     let name = format!("ingot4_pc_w{w}");
-    if !b.has_module(&name) {
+    b.define_once(&name, |b| {
         b.define_module(&name, |m| {
             let lv = m.input("load_val", w);
             let load = m.input_bit("load");
@@ -104,7 +104,7 @@ pub fn pc_module(b: &mut NetlistBuilder, w: usize) -> String {
             m.output_bus("q", &o.q);
             m.output_bus("next", &o.next);
         });
-    }
+    });
     name
 }
 

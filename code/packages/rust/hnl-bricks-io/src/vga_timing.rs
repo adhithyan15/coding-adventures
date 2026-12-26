@@ -337,22 +337,24 @@ fn drive_counter(b: &mut NetlistBuilder, q: &Bus, clear: Sig, en: Option<Sig>, c
 /// on `b` and still returns the name.
 pub fn vga_timing_module(b: &mut NetlistBuilder, cfg: &VgaTimingCfg) -> String {
     let name = module_name(cfg);
-    if !b.has_module(&name) && vga_check(b, cfg).is_some() {
-        let cfg = *cfg;
-        b.define_module(&name, move |m| {
-            let clk = m.input_bit("clk");
-            let rst = m.input_bit("rst");
-            if let Some(o) = vga_timing(m, &cfg, clk, rst) {
-                m.output_bus("h", &o.h);
-                m.output_bus("v", &o.v);
-                m.output_sig("hsync", o.hsync);
-                m.output_sig("vsync", o.vsync);
-                m.output_sig("active", o.active);
-                m.output_sig("line_end", o.line_end);
-                m.output_sig("frame_end", o.frame_end);
-            }
-        });
-    }
+    b.define_once(&name, |b| {
+        if vga_check(b, cfg).is_some() {
+            let cfg = *cfg;
+            b.define_module(&name, move |m| {
+                let clk = m.input_bit("clk");
+                let rst = m.input_bit("rst");
+                if let Some(o) = vga_timing(m, &cfg, clk, rst) {
+                    m.output_bus("h", &o.h);
+                    m.output_bus("v", &o.v);
+                    m.output_sig("hsync", o.hsync);
+                    m.output_sig("vsync", o.vsync);
+                    m.output_sig("active", o.active);
+                    m.output_sig("line_end", o.line_end);
+                    m.output_sig("frame_end", o.frame_end);
+                }
+            });
+        }
+    });
     name
 }
 

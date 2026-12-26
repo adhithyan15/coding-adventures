@@ -41,7 +41,7 @@ pub fn acc_cy(
 /// `clk`, `rst`; outputs `acc[4]`, `cy`.
 pub fn acc_cy_module(b: &mut NetlistBuilder) -> String {
     let name = "ingot4_acc_cy".to_string();
-    if !b.has_module(&name) {
+    b.define_once(&name, |b| {
         b.define_module(&name, |m| {
             let d = m.input("d", NIBBLE);
             let acc_we = m.input_bit("acc_we");
@@ -53,7 +53,7 @@ pub fn acc_cy_module(b: &mut NetlistBuilder) -> String {
             m.output_bus("acc", &acc);
             m.output_sig("cy", cy);
         });
-    }
+    });
     name
 }
 

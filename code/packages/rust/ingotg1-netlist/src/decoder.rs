@@ -440,7 +440,7 @@ fn decode_with(
 /// of [`DECODER_SINGLE_PORTS`]. Returns its name.
 pub fn decoder_module(b: &mut NetlistBuilder) -> String {
     let name = "ig1_decoder".to_string();
-    if !b.has_module(&name) {
+    b.define_once(&name, |b| {
         b.define_module(&name, |m| {
             let byte = m.input("byte", 8);
             let go = m.input_bit("go");
@@ -450,7 +450,7 @@ pub fn decoder_module(b: &mut NetlistBuilder) -> String {
                 m.output_sig(port, sig);
             }
         });
-    }
+    });
     name
 }
 

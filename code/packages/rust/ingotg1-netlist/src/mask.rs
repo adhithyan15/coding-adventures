@@ -303,7 +303,7 @@ pub const MASK_OUTPUTS: [&str; 6] = [
 /// its name.
 pub fn mask_module(b: &mut NetlistBuilder) -> String {
     let name = "ig1_mask".to_string();
-    if !b.has_module(&name) {
+    b.define_once(&name, |b| {
         b.define_module(&name, |m| {
             let s: [Sig; 10] = std::array::from_fn(|k| m.input_bit(MASK_INPUTS[k]));
             let o = mask(m, &mask_inputs_from(&s), None);
@@ -311,7 +311,7 @@ pub fn mask_module(b: &mut NetlistBuilder) -> String {
                 m.output_sig(port, sig);
             }
         });
-    }
+    });
     name
 }
 

@@ -60,14 +60,14 @@ checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 
 [[package]]
 name = "hnl-bricks-comb"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "hnl-builder",
 ]
 
 [[package]]
 name = "hnl-bricks-mem"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "coding_adventures_sha256",
  "hnl-bricks-comb",
@@ -76,7 +76,7 @@ dependencies = [
 
 [[package]]
 name = "hnl-builder"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gate-netlist-format",
 ]
@@ -93,7 +93,7 @@ dependencies = [
 
 [[package]]
 name = "ingot4-netlist"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "gate-netlist-format",
  "hardware-vm",

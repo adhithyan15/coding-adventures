@@ -55,24 +55,3 @@ pub(crate) fn check_width_in_range(b: &mut NetlistBuilder, what: &str, width: us
         false
     }
 }
-
-/// Records [`hnl_builder::BuildError::ModuleExists`] on `b` for the first module that `define`
-/// would create but that `b` already holds with another body: a name is a claim anyone can make
-/// first, so "define once" must compare before it reuses.  The reference is built by `define` in
-/// an empty netlist; modules `b` does not have yet are not a finding.
-pub(crate) fn refuse_foreign_modules(
-    b: &mut hnl_builder::NetlistBuilder,
-    define: impl FnOnce(&mut hnl_builder::NetlistBuilder),
-) {
-    let mut reference = hnl_builder::NetlistBuilder::new("brick_reference");
-    define(&mut reference);
-    let Ok(netlist) = reference.finish() else {
-        return;
-    };
-    for (name, module) in &netlist.modules {
-        if name != "brick_reference" && b.module(name).is_some_and(|m| m != module) {
-            b.fail(hnl_builder::BuildError::ModuleExists(name.clone()));
-            return;
-        }
-    }
-}

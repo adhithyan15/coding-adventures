@@ -328,6 +328,12 @@ The evidence words are the spec's ladder: **exhaustive** for P1 (all 2^20 points
 **tested** for everything simulated on random and directed vectors, P3 included; **checked**
 (the SAT/DRAT rung) is not claimed, and neither is "proved" (the SAT miter of P3 is slice G1-09).
 
+## Module names are checked, not trusted
+
+Each `*_module` builder defines its module once, with `NetlistBuilder::define_once`.  A netlist
+that already holds another circuit under that name (or under the name of a module the block
+instantiates) gets `BuildError::ModuleExists`, never the foreign circuit (#23056).
+
 ## Where this fits
 
 ```text

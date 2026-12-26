@@ -420,7 +420,7 @@ pub fn lane_module(b: &mut NetlistBuilder, cfg: &LaneCfg) -> String {
     if !cfg.validate(b) {
         return name;
     }
-    if !b.has_module(&name) {
+    b.define_once(&name, |b| {
         b.define_module(&name, |m| {
             let w = cfg.width;
             let ir = m.input("ir", 8);
@@ -475,6 +475,6 @@ pub fn lane_module(b: &mut NetlistBuilder, cfg: &LaneCfg) -> String {
             m.output_bus("c", &o.c);
             m.output_bus("d", &o.d);
         });
-    }
+    });
     name
 }

@@ -102,21 +102,23 @@ pub fn port_latch(
 /// on `b` and still returns the name.
 pub fn port_latch_module(b: &mut NetlistBuilder, cfg: &PortLatchCfg) -> String {
     let name = module_name(cfg);
-    if !b.has_module(&name) && check_width_in_range(b, "port_latch", cfg.width) {
-        let cfg = *cfg;
-        b.define_module(&name, move |m| {
-            let clk = m.input_bit("clk");
-            let rst = m.input_bit("rst");
-            let we = m.input_bit("we");
-            let d = m.input("d", cfg.width);
-            if let Some(o) = port_latch(m, &cfg, &d, we, clk, rst) {
-                m.output_bus("q", &o.q);
-                if let Some(rd) = &o.rd {
-                    m.output_bus("rd", rd);
+    b.define_once(&name, |b| {
+        if check_width_in_range(b, "port_latch", cfg.width) {
+            let cfg = *cfg;
+            b.define_module(&name, move |m| {
+                let clk = m.input_bit("clk");
+                let rst = m.input_bit("rst");
+                let we = m.input_bit("we");
+                let d = m.input("d", cfg.width);
+                if let Some(o) = port_latch(m, &cfg, &d, we, clk, rst) {
+                    m.output_bus("q", &o.q);
+                    if let Some(rd) = &o.rd {
+                        m.output_bus("rd", rd);
+                    }
                 }
-            }
-        });
-    }
+            });
+        }
+    });
     name
 }
 

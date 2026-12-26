@@ -1,6 +1,6 @@
 [package]
 name = "hnl-bricks-mem"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 description = "Sequential brick family for the HNL netlist builder: registers, register files, up-counters and LIFO stacks (moved whole out of hnl-builder's datapath module), plus read-reg and the rom-image ROM (ING05 B2)."
 license = "MIT"

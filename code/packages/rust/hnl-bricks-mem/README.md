@@ -66,6 +66,12 @@ b.output_bus("q", &q);
 assert!(b.finish().expect("valid build").validate().ok());
 ```
 
+## Module names are checked, not trusted
+
+Each `*_module` builder defines its module once, with `NetlistBuilder::define_once`.  A netlist
+that already holds another circuit under that name (or under the name of a module the block
+instantiates) gets `BuildError::ModuleExists`, never the foreign circuit (#23056).
+
 ## Tests and examples
 
 `cargo test -p hnl-bricks-mem` runs the sequential tests (`test_seq`, `test_props`,

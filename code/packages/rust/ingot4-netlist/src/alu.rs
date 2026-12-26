@@ -225,7 +225,7 @@ pub fn alu(b: &mut NetlistBuilder, op: &Bus, a: &Bus, x: &Bus, cy: Sig) -> AluOu
 /// outputs `result[4]`, `cy_out`.  Returns the module name.
 pub fn alu_module(b: &mut NetlistBuilder) -> String {
     let name = "ingot4_alu".to_string();
-    if !b.has_module(&name) {
+    b.define_once(&name, |b| {
         b.define_module(&name, |m| {
             let op = m.input("op", NIBBLE);
             let a = m.input("a", NIBBLE);
@@ -235,7 +235,7 @@ pub fn alu_module(b: &mut NetlistBuilder) -> String {
             m.output_bus("result", &o.result);
             m.output_sig("cy_out", o.cy_out);
         });
-    }
+    });
     name
 }
 

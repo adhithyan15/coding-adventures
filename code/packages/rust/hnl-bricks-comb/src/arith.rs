@@ -45,7 +45,7 @@ pub fn half_adder(b: &mut NetlistBuilder, a: Sig, x: Sig) -> (Sig, Sig) {
 
 /// Defines module `half_adder` (ports `a`, `b`; outputs `sum`, `carry`).
 pub fn half_adder_module(b: &mut NetlistBuilder) -> String {
-    if !b.has_module("half_adder") {
+    b.define_once("half_adder", |b| {
         b.define_module("half_adder", |m| {
             let a = m.input_bit("a");
             let x = m.input_bit("b");
@@ -53,7 +53,7 @@ pub fn half_adder_module(b: &mut NetlistBuilder) -> String {
             m.output_sig("sum", s);
             m.output_sig("carry", c);
         });
-    }
+    });
     "half_adder".to_string()
 }
 
@@ -95,7 +95,7 @@ pub fn full_adder(b: &mut NetlistBuilder, a: Sig, x: Sig, cin: Sig) -> (Sig, Sig
 
 /// Defines module `full_adder` (ports `a`, `b`, `cin`; outputs `sum`, `cout`).
 pub fn full_adder_module(b: &mut NetlistBuilder) -> String {
-    if !b.has_module("full_adder") {
+    b.define_once("full_adder", |b| {
         b.define_module("full_adder", |m| {
             let a = m.input_bit("a");
             let x = m.input_bit("b");
@@ -104,7 +104,7 @@ pub fn full_adder_module(b: &mut NetlistBuilder) -> String {
             m.output_sig("sum", s);
             m.output_sig("cout", co);
         });
-    }
+    });
     "full_adder".to_string()
 }
 
@@ -144,7 +144,7 @@ pub fn ripple_adder(b: &mut NetlistBuilder, a: &Bus, x: &Bus, cin: Sig) -> (Bus,
 /// so the hierarchy is two levels deep.
 pub fn ripple_adder_module(b: &mut NetlistBuilder, w: usize) -> String {
     let name = format!("ripple_adder_w{w}");
-    if !b.has_module(&name) {
+    b.define_once(&name, |b| {
         full_adder_module(b);
         b.define_module(&name, |m| {
             let a = m.input("a", w);
@@ -159,7 +159,7 @@ pub fn ripple_adder_module(b: &mut NetlistBuilder, w: usize) -> String {
             m.output_bus("sum", &sum);
             m.output_sig("cout", carry);
         });
-    }
+    });
     name
 }
 
@@ -203,7 +203,7 @@ pub fn incrementer(b: &mut NetlistBuilder, a: &Bus, cin: Sig) -> (Bus, Sig) {
 /// Defines module `incrementer_w{w}` (ports `a`, `cin`; outputs `sum`, `cout`).
 pub fn incrementer_module(b: &mut NetlistBuilder, w: usize) -> String {
     let name = format!("incrementer_w{w}");
-    if !b.has_module(&name) {
+    b.define_once(&name, |b| {
         b.define_module(&name, |m| {
             let a = m.input("a", w);
             let cin = m.input_bit("cin");
@@ -211,7 +211,7 @@ pub fn incrementer_module(b: &mut NetlistBuilder, w: usize) -> String {
             m.output_bus("sum", &s);
             m.output_sig("cout", c);
         });
-    }
+    });
     name
 }
 
@@ -245,7 +245,7 @@ pub fn decrementer(b: &mut NetlistBuilder, a: &Bus, bin: Sig) -> (Bus, Sig) {
 /// Defines module `decrementer_w{w}` (ports `a`, `bin`; outputs `diff`, `bout`).
 pub fn decrementer_module(b: &mut NetlistBuilder, w: usize) -> String {
     let name = format!("decrementer_w{w}");
-    if !b.has_module(&name) {
+    b.define_once(&name, |b| {
         b.define_module(&name, |m| {
             let a = m.input("a", w);
             let bin = m.input_bit("bin");
@@ -253,7 +253,7 @@ pub fn decrementer_module(b: &mut NetlistBuilder, w: usize) -> String {
             m.output_bus("diff", &d);
             m.output_sig("bout", bo);
         });
-    }
+    });
     name
 }
 
@@ -292,7 +292,7 @@ pub fn subtractor(b: &mut NetlistBuilder, a: &Bus, x: &Bus, bin: Sig) -> (Bus, S
 /// Defines module `subtractor_w{w}` (ports `a`, `b`, `bin`; outputs `diff`, `bout`).
 pub fn subtractor_module(b: &mut NetlistBuilder, w: usize) -> String {
     let name = format!("subtractor_w{w}");
-    if !b.has_module(&name) {
+    b.define_once(&name, |b| {
         b.define_module(&name, |m| {
             let a = m.input("a", w);
             let x = m.input("b", w);
@@ -301,7 +301,7 @@ pub fn subtractor_module(b: &mut NetlistBuilder, w: usize) -> String {
             m.output_bus("diff", &d);
             m.output_sig("bout", bo);
         });
-    }
+    });
     name
 }
 
@@ -336,14 +336,14 @@ pub fn equal(b: &mut NetlistBuilder, a: &Bus, x: &Bus) -> Sig {
 /// Defines module `equal_w{w}` (ports `a`, `b`; output `eq`).
 pub fn equal_module(b: &mut NetlistBuilder, w: usize) -> String {
     let name = format!("equal_w{w}");
-    if !b.has_module(&name) {
+    b.define_once(&name, |b| {
         b.define_module(&name, |m| {
             let a = m.input("a", w);
             let x = m.input("b", w);
             let e = equal(m, &a, &x);
             m.output_sig("eq", e);
         });
-    }
+    });
     name
 }
 
@@ -362,13 +362,13 @@ pub fn is_zero(b: &mut NetlistBuilder, a: &Bus) -> Sig {
 /// Defines module `is_zero_w{w}` (port `a`; output `z`).
 pub fn is_zero_module(b: &mut NetlistBuilder, w: usize) -> String {
     let name = format!("is_zero_w{w}");
-    if !b.has_module(&name) {
+    b.define_once(&name, |b| {
         b.define_module(&name, |m| {
             let a = m.input("a", w);
             let z = is_zero(m, &a);
             m.output_sig("z", z);
         });
-    }
+    });
     name
 }
 

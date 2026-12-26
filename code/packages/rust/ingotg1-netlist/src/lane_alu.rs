@@ -289,7 +289,7 @@ pub fn lane_alu_module_name(w: usize) -> String {
 /// `eq`, `lt`, `cond`. Returns its name.
 pub fn lane_alu_module(b: &mut NetlistBuilder, w: usize) -> String {
     let name = lane_alu_module_name(w);
-    if !b.has_module(&name) {
+    b.define_once(&name, |b| {
         b.define_module(&name, |m| {
             let op = m.input("op", alu_op::OP_BITS);
             let a = m.input("a", w);
@@ -300,6 +300,6 @@ pub fn lane_alu_module(b: &mut NetlistBuilder, w: usize) -> String {
             m.output_sig("lt", o.lt);
             m.output_sig("cond", o.cond);
         });
-    }
+    });
     name
 }

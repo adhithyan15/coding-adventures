@@ -150,25 +150,27 @@ pub fn gpio(
 /// Defines the module for `cfg` (once) and returns its name.
 pub fn gpio_module(b: &mut NetlistBuilder, cfg: &GpioCfg) -> String {
     let name = module_name(cfg);
-    if !b.has_module(&name) && check_width_in_range(b, "gpio", cfg.width) {
-        let cfg = *cfg;
-        b.define_module(&name, move |m| {
-            let clk = m.input_bit("clk");
-            let rst = m.input_bit("rst");
-            let io = GpioIn {
-                sel: m.input_bit("sel"),
-                we: m.input_bit("we"),
-                reg_addr: m.input("reg_addr", 2),
-                wdata: m.input("wdata", cfg.width),
-                pin_in: m.input("pin_in", cfg.width),
-            };
-            if let Some(o) = gpio(m, &cfg, &io, clk, rst) {
-                m.output_bus("rdata", &o.rdata);
-                m.output_bus("pin_out", &o.pin_out);
-                m.output_bus("pin_oe", &o.pin_oe);
-            }
-        });
-    }
+    b.define_once(&name, |b| {
+        if check_width_in_range(b, "gpio", cfg.width) {
+            let cfg = *cfg;
+            b.define_module(&name, move |m| {
+                let clk = m.input_bit("clk");
+                let rst = m.input_bit("rst");
+                let io = GpioIn {
+                    sel: m.input_bit("sel"),
+                    we: m.input_bit("we"),
+                    reg_addr: m.input("reg_addr", 2),
+                    wdata: m.input("wdata", cfg.width),
+                    pin_in: m.input("pin_in", cfg.width),
+                };
+                if let Some(o) = gpio(m, &cfg, &io, clk, rst) {
+                    m.output_bus("rdata", &o.rdata);
+                    m.output_bus("pin_out", &o.pin_out);
+                    m.output_bus("pin_oe", &o.pin_oe);
+                }
+            });
+        }
+    });
     name
 }
 

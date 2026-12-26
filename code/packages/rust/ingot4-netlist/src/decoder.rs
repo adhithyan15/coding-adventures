@@ -251,7 +251,7 @@ impl Decoded {
 /// `fim_we`, `push`, `ret`, `jump`, `jcn`, `halt`, `next_phase`.
 pub fn decode_module(b: &mut NetlistBuilder) -> String {
     let name = "ingot4_decoder".to_string();
-    if !b.has_module(&name) {
+    b.define_once(&name, |b| {
         b.define_module(&name, |m| {
             let op = m.input("op", 8);
             let phase = m.input_bit("phase");
@@ -261,7 +261,7 @@ pub fn decode_module(b: &mut NetlistBuilder) -> String {
                 m.output_sig(port, sig);
             }
         });
-    }
+    });
     name
 }
 
@@ -320,7 +320,7 @@ pub fn jcn_taken(b: &mut NetlistBuilder, cond: &Bus, acc_zero: Sig, cy: Sig, tes
 /// `test`; output `taken`.
 pub fn jcn_taken_module(b: &mut NetlistBuilder) -> String {
     let name = "ingot4_jcn_taken".to_string();
-    if !b.has_module(&name) {
+    b.define_once(&name, |b| {
         b.define_module(&name, |m| {
             let cond = m.input("cond", NIBBLE);
             let acc_zero = m.input_bit("acc_zero");
@@ -329,6 +329,6 @@ pub fn jcn_taken_module(b: &mut NetlistBuilder) -> String {
             let t = jcn_taken(m, &cond, acc_zero, cy, test);
             m.output_sig("taken", t);
         });
-    }
+    });
     name
 }

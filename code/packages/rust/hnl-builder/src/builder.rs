@@ -2578,6 +2578,90 @@ impl NetlistBuilder {
         self.defs.modules.get(name)
     }
 
+    /// Define the module `name` once: build it if the name is free, and otherwise reuse the
+    /// module that holds the name **only if it is what `build` would have made**.
+    ///
+    /// A name is a claim anyone can make first.  "Define it unless the name is taken" would
+    /// therefore instantiate whatever circuit got there first, with no error.
+    ///
+    /// `build` must define `name` on the builder it is given (with
+    /// [`define_module`](Self::define_module)).  It may first define modules that `name`
+    /// instantiates; each of those should go through `define_once` too.  It may check its
+    /// parameters and record a failure instead.
+    ///
+    /// | `name` is  | what happens                                                       |
+    /// |------------|--------------------------------------------------------------------|
+    /// | free       | `build(self)`                                                      |
+    /// | taken      | `build` runs in a fresh, empty builder with this builder's limits; |
+    /// |            | every module it makes is compared with the one of that name here   |
+    ///
+    /// The comparison is over the whole [`Module`] body (ports, nets and cells).  A difference
+    /// records [`BuildError::ModuleExists`] naming the module; a failure of the reference build
+    /// records that failure.  Nothing is stored in `self` on the reuse path.
+    ///
+    /// Returns whether the builder is still free of errors, so `false` also covers an earlier
+    /// failure (in which case `build` does not run at all).
+    ///
+    /// ```
+    /// use hnl_builder::{BuildError, NetlistBuilder};
+    ///
+    /// fn inverter(b: &mut NetlistBuilder) -> bool {
+    ///     b.define_once("inv", |b| {
+    ///         b.define_module("inv", |m| {
+    ///             let a = m.input_bit("a");
+    ///             let y = m.not(a);
+    ///             m.output_sig("y", y);
+    ///         });
+    ///     })
+    /// }
+    ///
+    /// let mut b = NetlistBuilder::new("top");
+    /// assert!(inverter(&mut b) && inverter(&mut b));
+    ///
+    /// // Another circuit under the same name is refused, not reused.
+    /// let mut b = NetlistBuilder::new("top");
+    /// b.define_module("inv", |m| {
+    ///     let a = m.input_bit("a");
+    ///     m.output_sig("y", a);
+    /// });
+    /// assert!(!inverter(&mut b));
+    /// assert_eq!(b.error(), Some(&BuildError::ModuleExists("inv".to_string())));
+    /// ```
+    pub fn define_once<F: FnOnce(&mut NetlistBuilder)>(&mut self, name: &str, build: F) -> bool {
+        if !self.check_module_name(name) {
+            return false;
+        }
+        if !self.has_module(name) {
+            build(self);
+            if self.is_ok() && !self.has_module(name) {
+                self.fail(BuildError::UnknownModule(clip(name)));
+            }
+            return self.is_ok();
+        }
+        // The reference.  It is never finished, so it needs no netlist-level checks; its empty
+        // name cannot collide with a module name (an empty name is never valid).
+        let mut reference = NetlistBuilder::with_limits("reference", self.limits);
+        reference.name = String::new();
+        build(&mut reference);
+        if let Some(e) = reference.err.take() {
+            self.fail(e);
+            return false;
+        }
+        let foreign = reference
+            .defs
+            .modules
+            .iter()
+            .find(|(n, body)| self.defs.modules.get(*n).is_some_and(|m| m != *body))
+            .map(|(n, _)| n.clone());
+        if let Some(n) = foreign {
+            self.fail(BuildError::ModuleExists(clip(&n)));
+        } else if !reference.defs.modules.contains_key(name) {
+            // `build` did not make `name`, so there is nothing to vouch for the module there.
+            self.fail(BuildError::ModuleExists(clip(name)));
+        }
+        self.is_ok()
+    }
+
     /// Define a child module `name`.  `f` receives a child builder that
     /// already knows every module defined so far (so blocks can nest); its
     /// result becomes one HNL module.  Errors inside the child (or a name

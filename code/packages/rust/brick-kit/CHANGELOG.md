@@ -1,5 +1,10 @@
 # Changelog: `brick-kit`
 
+## Unreleased
+
+- Test only (#23056): the toy ROM builder uses `NetlistBuilder::define_once`, so the control for a
+  name that leaves the image out now asserts `ModuleExists` instead of a silently shared module.
+
 ## 0.1.1
 
 Review round 1 of K1a.

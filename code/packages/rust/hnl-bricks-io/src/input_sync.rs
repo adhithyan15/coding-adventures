@@ -92,17 +92,19 @@ pub fn input_sync(
 /// Defines the module for `cfg` (once) and returns its name.
 pub fn input_sync_module(b: &mut NetlistBuilder, cfg: &InputSyncCfg) -> String {
     let name = module_name(cfg);
-    if !b.has_module(&name) && check_width_in_range(b, "input_sync", cfg.width) {
-        let cfg = *cfg;
-        b.define_module(&name, move |m| {
-            let clk = m.input_bit("clk");
-            let rst = m.input_bit("rst");
-            let pin = m.input("pin_in", cfg.width);
-            if let Some(q) = input_sync(m, &cfg, &pin, clk, rst) {
-                m.output_bus("q", &q);
-            }
-        });
-    }
+    b.define_once(&name, |b| {
+        if check_width_in_range(b, "input_sync", cfg.width) {
+            let cfg = *cfg;
+            b.define_module(&name, move |m| {
+                let clk = m.input_bit("clk");
+                let rst = m.input_bit("rst");
+                let pin = m.input("pin_in", cfg.width);
+                if let Some(q) = input_sync(m, &cfg, &pin, clk, rst) {
+                    m.output_bus("q", &q);
+                }
+            });
+        }
+    });
     name
 }
 

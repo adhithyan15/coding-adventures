@@ -50,9 +50,9 @@
 //! mode when `reload`), `wr_cnt`, `wdata[cnt_w]`, `cmp[cnt_w]` (when `compare`), `clear_flag`.
 //! Outputs: `cnt[cnt_w]`, `overflow`, `match` (when `compare`), `flag`.
 
-use crate::{port_latch_inst, port_latch_module, refuse_foreign_modules, PortLatchCfg};
+use crate::{port_latch_inst, PortLatchCfg};
 use hnl_bricks_comb::equal;
-use hnl_bricks_mem::{up_counter_inst, up_counter_module};
+use hnl_bricks_mem::up_counter_inst;
 use hnl_builder::{BuildError, Bus, NetlistBuilder, Sig};
 
 /// The widest counter.
@@ -176,18 +176,6 @@ pub fn timer(
         width: cfg.ctl_bits(),
         readback: false,
     };
-    // The timer can be built inline, so the guard on the modules it instantiates is here and not
-    // only in `timer_module`.
-    refuse_foreign_modules(b, |r| {
-        port_latch_module(r, &latch);
-        if cfg.pre_w > 0 {
-            up_counter_module(r, cfg.pre_w);
-        }
-        up_counter_module(r, cfg.cnt_w);
-    });
-    if !b.is_ok() {
-        return None;
-    }
     let ctl = port_latch_inst(b, "u0_ctl", &latch, &io.ctl_d, io.wr_ctl, clk, rst)?.q;
     let run = b.and(*ctl.first()?, io.en);
     let tick = if cfg.pre_w == 0 {
@@ -232,7 +220,9 @@ pub fn timer(
     let next = b.or(set, kept);
     b.dff_r_into(next, clk, rst, flag);
 
-    Some(TimerOut {
+    // A counter's module name may hold another circuit (`define_once` refused it): no handles
+    // for a timer that was not built.
+    b.is_ok().then_some(TimerOut {
         cnt,
         overflow,
         matched,
@@ -272,11 +262,7 @@ fn define(b: &mut NetlistBuilder, cfg: TimerCfg) {
 pub fn timer_module(b: &mut NetlistBuilder, cfg: &TimerCfg) -> String {
     let name = module_name(cfg);
     if check(b, cfg) {
-        // before defining: a child name taken by another circuit must not be instantiated
-        refuse_foreign_modules(b, |r| define(r, *cfg));
-        if b.is_ok() && !b.has_module(&name) {
-            define(b, *cfg);
-        }
+        b.define_once(&name, |b| define(b, *cfg));
     }
     name
 }

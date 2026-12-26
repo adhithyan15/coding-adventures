@@ -31,7 +31,6 @@
 //!
 //! Ports.  Inputs, in order: `clk`, `rst`, `div[div_w]`.  Outputs: `tick`.
 
-use crate::refuse_foreign_modules;
 use hnl_bricks_comb::incrementer;
 use hnl_builder::{BuildError, Bus, NetlistBuilder, Sig};
 
@@ -152,11 +151,7 @@ fn define(b: &mut NetlistBuilder, cfg: ClockEnableDivCfg) {
 pub fn clock_enable_div_module(b: &mut NetlistBuilder, cfg: &ClockEnableDivCfg) -> String {
     let name = module_name(cfg);
     if check(b, cfg) {
-        if !b.has_module(&name) {
-            define(b, *cfg);
-        } else {
-            refuse_foreign_modules(b, |r| define(r, *cfg));
-        }
+        b.define_once(&name, |b| define(b, *cfg));
     }
     name
 }

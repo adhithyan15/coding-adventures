@@ -1,5 +1,13 @@
 # Changelog: `hnl-bricks-io`
 
+## 0.4.1
+
+- **Security fix (#23056).** `gpio_module`, `input_sync_module`, `port_latch_module` and `vga_timing_module` (and
+`reset_sync`, `timer`, `clock_enable_div`, which each had their own check) now go
+  through `NetlistBuilder::define_once`.  A module already under a name they use is reused only if
+  it is the circuit they would have built; before, any body under that name was silently
+  instantiated, and now it is `BuildError::ModuleExists`.  Netlists of genuine builds are unchanged.
+
 ## 0.4.0
 
 - `timer_module` and `clock_enable_div_module` refuse (`ModuleExists`) a module of a name they

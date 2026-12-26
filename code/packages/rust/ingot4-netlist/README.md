@@ -304,6 +304,12 @@ phases**.  The JCN condition test needs ACC and CY, so it is the separate block
 `jcn_taken(cond, acc_zero, cy, test)` (5 cells; checked exhaustively and against
 the oracle CPU's `JCN`).
 
+## Module names are checked, not trusted
+
+Each `*_module` builder defines its module once, with `NetlistBuilder::define_once`.  A netlist
+that already holds another circuit under that name (or under the name of a module the block
+instantiates) gets `BuildError::ModuleExists`, never the foreign circuit (#23056).
+
 ## Cell and flip-flop counts
 
 Flattened (hierarchy expanded), regenerate with

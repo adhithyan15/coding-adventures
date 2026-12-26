@@ -1,5 +1,13 @@
 # Changelog: `hnl-bricks-mem`
 
+## 0.1.2
+
+- **Security fix (#23056).** `read_reg_module`, `rom_image_module`, `register_module`, `regfile_module`, `up_counter_module` and
+`stack_module` now go
+  through `NetlistBuilder::define_once`.  A module already under a name they use is reused only if
+  it is the circuit they would have built; before, any body under that name was silently
+  instantiated, and now it is `BuildError::ModuleExists`.  Netlists of genuine builds are unchanged.
+
 ## Unreleased
 
 - **New bricks (ING05 B2, #21578): `read-reg` and `rom-image`.** `read_reg*` is the register of a

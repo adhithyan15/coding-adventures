@@ -42,6 +42,12 @@ b.output_sig("cout", cout);
 assert!(b.finish().expect("valid build").validate().ok());
 ```
 
+## Module names are checked, not trusted
+
+Each `*_module` builder defines its module once, with `NetlistBuilder::define_once`.  A netlist
+that already holds another circuit under that name (or under the name of a module the block
+instantiates) gets `BuildError::ModuleExists`, never the foreign circuit (#23056).
+
 ## Tests
 
 `cargo test -p hnl-bricks-comb` runs `test_arith`, `test_select` and `test_errors` (exhaustive and

@@ -390,10 +390,13 @@ generation, a brick id has at most 16 `/`-separated segments, none empty, none
   is a pure function of its parameters, and distinct parameters give distinct
   names. Blob-parameterised bricks (`rom-image`, `port-decoder`'s table,
   `decode-pla`) put the blob digest prefix (12 hex digits) **in the module
-  name**. This matters because `NetlistBuilder` shares a module by name
-  (`has_module`): two builds with different blobs but equal names would silently
-  share the first definition, and the second claim would then be about the wrong
-  netlist. `brick-kit` ships a test that, over every registered parameter list,
+  name**. This matters because `NetlistBuilder` shares a module by name: two
+  builds with different blobs but equal names ask for one module. Every builder
+  defines its module through `NetlistBuilder::define_once` (#23056), which reuses
+  a module only if its body (and the body of each module it instantiates) is the
+  one the builder would have made, and otherwise records
+  `BuildError::ModuleExists`; a lossy name is then a build error and never a
+  silently shared first definition. `brick-kit` ships a test that, over every registered parameter list,
   names are injective, and a test that builds two blob variants in one builder and
   asserts two distinct modules.
 

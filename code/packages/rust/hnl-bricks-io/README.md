@@ -97,6 +97,12 @@ let out = vga_timing(&mut b, &VgaTimingCfg::vga_640x480(), clk, rst).expect("val
 b.output_sig("hsync", out.hsync);
 ```
 
+## Module names are checked, not trusted
+
+Each `*_module` builder defines its module once, with `NetlistBuilder::define_once`.  A netlist
+that already holds another circuit under that name (or under the name of a module the block
+instantiates) gets `BuildError::ModuleExists`, never the foreign circuit (#23056).
+
 ## Tests
 
 `cargo test -p hnl-bricks-io`: the port bricks against plain arithmetic in every small

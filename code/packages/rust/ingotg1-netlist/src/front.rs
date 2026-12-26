@@ -77,7 +77,7 @@ pub fn front(b: &mut NetlistBuilder, rom_data: &Bus, start: Sig, clk: Sig, rst: 
 /// [`DECODER_SINGLE_PORTS`]. Returns its name.
 pub fn front_module(b: &mut NetlistBuilder) -> String {
     let name = "ig1_front".to_string();
-    if !b.has_module(&name) {
+    b.define_once(&name, |b| {
         b.define_module(&name, |m| {
             let rom = m.input("rom_data", 8);
             let start = m.input_bit("start");
@@ -93,6 +93,6 @@ pub fn front_module(b: &mut NetlistBuilder) -> String {
                 m.output_sig(port, sig);
             }
         });
-    }
+    });
     name
 }

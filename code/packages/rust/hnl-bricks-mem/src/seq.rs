@@ -38,7 +38,7 @@ pub fn register(b: &mut NetlistBuilder, d: &Bus, we: Sig, clk: Sig, rst: Sig) ->
 /// Defines module `register_w{w}` (ports `d`, `we`, `clk`, `rst`; output `q`).
 pub fn register_module(b: &mut NetlistBuilder, w: usize) -> String {
     let name = format!("register_w{w}");
-    if !b.has_module(&name) {
+    b.define_once(&name, |b| {
         b.define_module(&name, |m| {
             let d = m.input("d", w);
             let we = m.input_bit("we");
@@ -47,7 +47,7 @@ pub fn register_module(b: &mut NetlistBuilder, w: usize) -> String {
             let q = register(m, &d, we, clk, rst);
             m.output_bus("q", &q);
         });
-    }
+    });
     name
 }
 
@@ -223,27 +223,29 @@ fn regfile_name(cfg: &RegFileCfg) -> String {
 /// outputs `rdata{p}`.
 pub fn regfile_module(b: &mut NetlistBuilder, cfg: RegFileCfg) -> String {
     let name = regfile_name(&cfg);
-    if !b.has_module(&name) && regfile_check(b, &cfg) {
-        b.define_module(&name, |m| {
-            let aw = clog2(cfg.regs);
-            let clk = m.input_bit("clk");
-            let rst = m.input_bit("rst");
-            let writes: Vec<WritePort> = (0..cfg.write_ports)
-                .map(|p| WritePort {
-                    we: m.input_bit(&format!("we{p}")),
-                    addr: m.input(&format!("waddr{p}"), aw),
-                    data: m.input(&format!("wdata{p}"), cfg.width),
-                })
-                .collect();
-            let reads: Vec<Bus> = (0..cfg.read_ports)
-                .map(|p| m.input(&format!("raddr{p}"), aw))
-                .collect();
-            let outs = regfile(m, cfg, clk, rst, &writes, &reads);
-            for (p, o) in outs.iter().enumerate() {
-                m.output_bus(&format!("rdata{p}"), o);
-            }
-        });
-    }
+    b.define_once(&name, |b| {
+        if regfile_check(b, &cfg) {
+            b.define_module(&name, |m| {
+                let aw = clog2(cfg.regs);
+                let clk = m.input_bit("clk");
+                let rst = m.input_bit("rst");
+                let writes: Vec<WritePort> = (0..cfg.write_ports)
+                    .map(|p| WritePort {
+                        we: m.input_bit(&format!("we{p}")),
+                        addr: m.input(&format!("waddr{p}"), aw),
+                        data: m.input(&format!("wdata{p}"), cfg.width),
+                    })
+                    .collect();
+                let reads: Vec<Bus> = (0..cfg.read_ports)
+                    .map(|p| m.input(&format!("raddr{p}"), aw))
+                    .collect();
+                let outs = regfile(m, cfg, clk, rst, &writes, &reads);
+                for (p, o) in outs.iter().enumerate() {
+                    m.output_bus(&format!("rdata{p}"), o);
+                }
+            });
+        }
+    });
     name
 }
 
@@ -332,18 +334,20 @@ pub fn up_counter(
 /// `rst`; outputs `q`, `carry`.
 pub fn up_counter_module(b: &mut NetlistBuilder, w: usize) -> String {
     let name = format!("up_counter_w{w}");
-    if !b.has_module(&name) && b.check_width("up_counter width", w) {
-        b.define_module(&name, |m| {
-            let lv = m.input("load_val", w);
-            let load = m.input_bit("load");
-            let en = m.input_bit("en");
-            let clk = m.input_bit("clk");
-            let rst = m.input_bit("rst");
-            let (q, c) = up_counter(m, &lv, load, en, clk, rst);
-            m.output_bus("q", &q);
-            m.output_sig("carry", c);
-        });
-    }
+    b.define_once(&name, |b| {
+        if b.check_width("up_counter width", w) {
+            b.define_module(&name, |m| {
+                let lv = m.input("load_val", w);
+                let load = m.input_bit("load");
+                let en = m.input_bit("en");
+                let clk = m.input_bit("clk");
+                let rst = m.input_bit("rst");
+                let (q, c) = up_counter(m, &lv, load, en, clk, rst);
+                m.output_bus("q", &q);
+                m.output_sig("carry", c);
+            });
+        }
+    });
     name
 }
 
@@ -512,18 +516,20 @@ fn stack_check(b: &mut NetlistBuilder, cfg: &StackCfg) -> bool {
 /// `clk`, `rst`; outputs `top`, `ptr`.
 pub fn stack_module(b: &mut NetlistBuilder, cfg: StackCfg) -> String {
     let name = format!("stack_d{}_w{}", cfg.depth, cfg.width);
-    if !b.has_module(&name) && stack_check(b, &cfg) {
-        b.define_module(&name, |m| {
-            let push = m.input_bit("push");
-            let pop = m.input_bit("pop");
-            let din = m.input("din", cfg.width);
-            let clk = m.input_bit("clk");
-            let rst = m.input_bit("rst");
-            let o = stack(m, cfg, push, pop, &din, clk, rst);
-            m.output_bus("top", &o.top);
-            m.output_bus("ptr", &o.ptr);
-        });
-    }
+    b.define_once(&name, |b| {
+        if stack_check(b, &cfg) {
+            b.define_module(&name, |m| {
+                let push = m.input_bit("push");
+                let pop = m.input_bit("pop");
+                let din = m.input("din", cfg.width);
+                let clk = m.input_bit("clk");
+                let rst = m.input_bit("rst");
+                let o = stack(m, cfg, push, pop, &din, clk, rst);
+                m.output_bus("top", &o.top);
+                m.output_bus("ptr", &o.ptr);
+            });
+        }
+    });
     name
 }
 

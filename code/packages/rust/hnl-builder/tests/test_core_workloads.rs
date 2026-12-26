@@ -56,7 +56,7 @@ fn mux_chain(b: &mut NetlistBuilder, inputs: &[Bus], sel: &Bus) -> Bus {
 
 fn adder_module(b: &mut NetlistBuilder, w: usize) -> String {
     let name = format!("add_w{w}");
-    if !b.has_module(&name) {
+    b.define_once(&name, |b| {
         b.define_module(&name, |m| {
             let a = m.input("a", w);
             let x = m.input("b", w);
@@ -65,7 +65,7 @@ fn adder_module(b: &mut NetlistBuilder, w: usize) -> String {
             m.output_bus("sum", &s);
             m.output_sig("cout", co);
         });
-    }
+    });
     name
 }
 

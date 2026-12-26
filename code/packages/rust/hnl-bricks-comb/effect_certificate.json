@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/hnl-bricks-comb",
-  "source_digest": "49c53007c9f2dda4a6f1d36cdca2aecde9878b1ec5e86bf5c2cfa56ed28695df",
+  "source_digest": "e66ec65c532c7d439d109fff5899eb9519686232023c8519a4e3b3a6c8207e73",
   "manifest_digest": "b66dba56e6f9665bd411ff767e68499123520e5a9c0824f758e01739d0bf8659",
   "declared_effects": [],
   "entry_points": [

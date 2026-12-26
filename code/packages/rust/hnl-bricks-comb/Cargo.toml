@@ -1,6 +1,6 @@
 [package]
 name = "hnl-bricks-comb"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Combinational brick family for the HNL netlist builder: width-parametric adders, incrementer, decrementer, subtractor, equality, zero detect, mux trees and decoders (moved whole out of hnl-builder's datapath module)."
 license = "MIT"

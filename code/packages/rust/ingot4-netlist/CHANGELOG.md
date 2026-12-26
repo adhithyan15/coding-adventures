@@ -1,5 +1,12 @@
 # Changelog: `ingot4-netlist`
 
+## 0.2.1
+
+- **Security fix (#23056).** `acc_cy_module`, `alu_module`, `decode_module`, `jcn_taken_module` and `pc_module` now go
+  through `NetlistBuilder::define_once`.  A module already under a name they use is reused only if
+  it is the circuit they would have built; before, any body under that name was silently
+  instantiated, and now it is `BuildError::ModuleExists`.  Netlists of genuine builds are unchanged.
+
 ## Unreleased
 
 ### Changed

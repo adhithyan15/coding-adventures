@@ -68,12 +68,12 @@ pub fn mux_tree(b: &mut NetlistBuilder, inputs: &[Bus], sel: &Bus) -> Bus {
 /// `sel` (`clog2(n)` bits, absent for `n = 1`), output `y`.
 pub fn mux_tree_module(b: &mut NetlistBuilder, n: usize, w: usize) -> String {
     let name = format!("mux_tree_n{n}_w{w}");
-    if !b.has_module(&name) {
+    b.define_once(&name, |b| {
         if !b.check_width("mux_tree inputs", n)
             || !b.check_width("mux_tree width", w)
             || !b.budget((n - 1).checked_mul(w))
         {
-            return name;
+            return;
         }
         b.define_module(&name, |m| {
             let ins: Vec<Bus> = (0..n).map(|i| m.input(&format!("d{i}"), w)).collect();
@@ -82,7 +82,7 @@ pub fn mux_tree_module(b: &mut NetlistBuilder, n: usize, w: usize) -> String {
             let y = mux_tree(m, &ins, &sel);
             m.output_bus("y", &y);
         });
-    }
+    });
     name
 }
 
@@ -173,14 +173,14 @@ pub fn decoder(b: &mut NetlistBuilder, sel: &Bus, en: Option<Sig>) -> Vec<Sig> {
 /// `2^bits` bits, bit `i` = "selected `i`").
 pub fn decoder_module(b: &mut NetlistBuilder, bits: usize) -> String {
     let name = format!("decoder_s{bits}");
-    if !b.has_module(&name) {
+    b.define_once(&name, |b| {
         b.define_module(&name, |m| {
             let sel = m.input("sel", bits);
             let en = m.input_bit("en");
             let y = decoder(m, &sel, Some(en));
             m.output_bus("y", &y);
         });
-    }
+    });
     name
 }
 

@@ -10,7 +10,7 @@ use brick_kit::blob::image;
 use brick_kit::versions::{check_versions, render_versions};
 use brick_kit::{check_module_names, Params, Registration, Registry, VersionsError};
 use gate_netlist_format::Netlist;
-use hnl_builder::NetlistBuilder;
+use hnl_builder::{BuildError, NetlistBuilder};
 use hnl_flat::{from_netlist, identity, write};
 use hw_proof::BrickKind;
 
@@ -29,19 +29,18 @@ fn rom_name(words: &[u64]) -> String {
 }
 
 /// `d = words[addr]`, built from two constants and a mux. Like every builder in the kit it
-/// defines its module only if the netlist does not have one of that name yet, so a name that
-/// does not say which image it holds would make the second request return the first image.
+/// defines its module once (`define_once`), so a name that does not say which image it holds
+/// would make the second image's request a `ModuleExists` error.
 fn rom(b: &mut NetlistBuilder, name: &str, words: &[u64]) {
-    if b.has_module(name) {
-        return;
-    }
     let words = words.to_vec();
-    b.define_module(name, move |m| {
-        let addr = m.input_bit("addr");
-        let w0 = m.konst(words.first().copied().unwrap_or(0) & 1 == 1);
-        let w1 = m.konst(words.get(1).copied().unwrap_or(0) & 1 == 1);
-        let d = m.mux(w0, w1, addr);
-        m.output_sig("d", d);
+    b.define_once(name, |b| {
+        b.define_module(name, move |m| {
+            let addr = m.input_bit("addr");
+            let w0 = m.konst(words.first().copied().unwrap_or(0) & 1 == 1);
+            let w1 = m.konst(words.get(1).copied().unwrap_or(0) & 1 == 1);
+            let d = m.mux(w0, w1, addr);
+            m.output_sig("d", d);
+        });
     });
 }
 
@@ -82,21 +81,17 @@ fn the_same_image_twice_shares_one_module() {
 }
 
 #[test]
-fn a_name_that_leaves_the_image_out_would_share_the_first_definition() {
-    // The control: the failure the rule exists to prevent. The name says only `data_w=1`, the
-    // builder reuses the module of that name, and the second image silently *is* the first.
+fn a_name_that_leaves_the_image_out_is_refused_at_the_second_definition() {
+    // The control: the failure the rule exists to prevent. The name says only `data_w=1`, so
+    // the second image asks for a module name that already holds the first. `define_once`
+    // compares the bodies and refuses; without that the second image would silently *be* the
+    // first.
     let mut b = NetlistBuilder::new("chip");
     rom(&mut b, "rom_w1", &[0, 1]);
     rom(&mut b, "rom_w1", &[1, 0]);
-    let nl = b.finish().unwrap();
-    assert_eq!(nl.modules.len(), 2);
-    let mut again = NetlistBuilder::new("chip");
-    rom(&mut again, "rom_w1", &[0, 1]);
-    let first = again.finish().unwrap();
     assert_eq!(
-        module_sha(&nl, "rom_w1"),
-        module_sha(&first, "rom_w1"),
-        "the second request got the first image's netlist"
+        b.finish().err(),
+        Some(BuildError::ModuleExists("rom_w1".to_string()))
     );
     // And the harness refuses such a naming up front.
     let lossy = |p: &str| format!("rom_{}", p.split(';').next().unwrap().replace('=', ""));

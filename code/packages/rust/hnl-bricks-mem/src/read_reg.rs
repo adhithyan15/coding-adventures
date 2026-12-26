@@ -70,17 +70,19 @@ pub fn read_reg(b: &mut NetlistBuilder, d: &Bus, en: Sig, clk: Sig, rst: Sig) ->
 /// `b` and still returns the name.
 pub fn read_reg_module(b: &mut NetlistBuilder, width: usize) -> String {
     let name = module_name(width);
-    if !b.has_module(&name) && check(b, width) {
-        b.define_module(&name, move |m| {
-            let clk = m.input_bit("clk");
-            let rst = m.input_bit("rst");
-            let en = m.input_bit("en");
-            let d = m.input("d", width);
-            if let Some(q) = read_reg(m, &d, en, clk, rst) {
-                m.output_bus("q", &q);
-            }
-        });
-    }
+    b.define_once(&name, |b| {
+        if check(b, width) {
+            b.define_module(&name, move |m| {
+                let clk = m.input_bit("clk");
+                let rst = m.input_bit("rst");
+                let en = m.input_bit("en");
+                let d = m.input("d", width);
+                if let Some(q) = read_reg(m, &d, en, clk, rst) {
+                    m.output_bus("q", &q);
+                }
+            });
+        }
+    });
     name
 }
 
