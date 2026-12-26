@@ -29,6 +29,15 @@ assert!(source.contains("pub fn turnstile_definition()"));
 The generated source contains table data and constructors only. It does not
 perform file IO, dynamic evaluation, network access, or format parsing.
 
+## Untrusted definitions
+
+For `control/v1`, names become enum variants. Any name outside
+`state_machine::names` is refused (`Validation` or `Rejected` or
+`InvalidName`). For the other machine families names are only data, written as
+exact string literals. `tests/hostile_names_test.rs` holds the numbered
+properties: hostile names refused (N1), everything accepted compiles (N2), no
+input panics the readers or the generator (N3, fuzzed).
+
 ## End-To-End Rust Proof
 
 The test suite also proves the Rust path as linked code:

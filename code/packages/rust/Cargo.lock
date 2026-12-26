@@ -6467,6 +6467,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "device-capabilities"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+]
+
+[[package]]
 name = "device-driver-framework"
 version = "0.1.0"
 
@@ -6850,6 +6857,15 @@ dependencies = [
 [[package]]
 name = "edsac-simulator"
 version = "0.1.0"
+
+[[package]]
+name = "effect-machine"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "mono-clock",
+ "state-machine",
+]
 
 [[package]]
 name = "either"
@@ -8080,6 +8096,20 @@ dependencies = [
  "hnl-flat",
  "ingot4-netlist",
  "parser",
+]
+
+[[package]]
+name = "host-ports"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "device-capabilities",
+ "device-identity",
+ "device-link",
+ "effect-machine",
+ "fault-plan",
+ "host-ports",
+ "mono-clock",
 ]
 
 [[package]]
@@ -15160,8 +15190,12 @@ dependencies = [
 name = "state-machine-source-compiler"
 version = "0.1.0"
 dependencies = [
+ "coding_adventures_test_bootstrap",
  "state-machine",
  "state-machine-markup-deserializer",
+ "state-machine-markup-json-deserializer",
+ "state-machine-markup-json-serializer",
+ "state-machine-markup-serializer",
 ]
 
 [[package]]

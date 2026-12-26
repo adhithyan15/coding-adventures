@@ -15,8 +15,8 @@ use std::fmt;
 
 use state_machine::{
     FixtureDefinition, GuardDefinition, InputDefinition, MachineKind, MatcherDefinition,
-    RegisterDefinition, StateDefinition, StateMachineDefinition, TokenDefinition,
-    TransitionDefinition, ANY_INPUT, END_INPUT,
+    RefusalDefinition, RegisterDefinition, StateDefinition, StateMachineDefinition,
+    TokenDefinition, TransitionDefinition, ANY_INPUT, END_INPUT,
 };
 
 /// The current State Machine Markup document version.
@@ -27,6 +27,8 @@ const MAX_LINE_BYTES: usize = 8 * 1024;
 const MAX_STATES: usize = 4096;
 const MAX_TRANSITIONS: usize = 16384;
 const MAX_ARRAY_ITEMS: usize = 4096;
+/// Inline tables inside inline tables. Each level is a stack frame.
+const MAX_INLINE_TABLE_DEPTH: usize = 8;
 
 /// Errors returned by the strict phase 1 State Machine Markup reader.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,6 +41,8 @@ pub enum StateMachineMarkupError {
     TooManyStates { count: usize, max: usize },
     /// The document contains more transition tables than the reader accepts.
     TooManyTransitions { count: usize, max: usize },
+    /// Inline tables are nested deeper than the reader accepts.
+    NestingTooDeep { line: usize, max: usize },
     /// The document contains more array values than the reader accepts.
     TooManyArrayItems {
         line: usize,
@@ -147,6 +151,8 @@ pub enum StateMachineMarkupError {
     ConsumingEndTransition { from: String },
     /// A lexer matcher object is malformed.
     InvalidMatcher { context: String, message: String },
+    /// A `control/v1` name outside the grammar of `state_machine::names`.
+    InvalidName { field: String, name: String },
     /// The declared lexer done state must be final.
     DoneStateNotFinal { state: String },
 }
@@ -154,6 +160,9 @@ pub enum StateMachineMarkupError {
 impl fmt::Display for StateMachineMarkupError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::NestingTooDeep { line, max } => {
+                write!(f, "line {line}: inline tables nest more than {max} deep")
+            }
             Self::SourceTooLarge { len, max } => {
                 write!(
                     f,
@@ -306,6 +315,11 @@ impl fmt::Display for StateMachineMarkupError {
             Self::InvalidMatcher { context, message } => {
                 write!(f, "{context} has invalid matcher: {message}")
             }
+            Self::InvalidName { field, name } => {
+                // Quoted, escaped and cut short: the name is hostile text.
+                let shown: String = name.chars().take(64).collect();
+                write!(f, "`{field}` has the name {shown:?}, not an identifier")
+            }
             Self::DoneStateNotFinal { state } => {
                 write!(f, "done state `{state}` must be marked final")
             }
@@ -329,6 +343,14 @@ pub fn from_states_toml(source: &str) -> Result<StateMachineDefinition> {
 pub fn validate_definition(definition: &StateMachineDefinition) -> Result<()> {
     match definition.profile.as_deref() {
         None => {}
+        Some("control/v1") => {
+            if definition.kind != MachineKind::Transducer {
+                return Err(StateMachineMarkupError::ProfileKindMismatch {
+                    profile: "control/v1".to_string(),
+                    kind: definition.kind.as_str().to_string(),
+                });
+            }
+        }
         Some("lexer/v1") => {
             if definition.kind != MachineKind::Transducer {
                 return Err(StateMachineMarkupError::ProfileKindMismatch {
@@ -490,10 +512,107 @@ pub fn validate_definition(definition: &StateMachineDefinition) -> Result<()> {
         }
     }
 
+    if definition.profile.as_deref() == Some("control/v1") {
+        validate_control_profile(definition, &state_ids)?;
+    } else if !definition.refusals.is_empty() {
+        return Err(control_field("refusals", "only in profile control/v1"));
+    }
+
     if definition.profile.as_deref() == Some("lexer/v1") {
         validate_lexer_profile(definition, &state_ids)?;
     }
 
+    Ok(())
+}
+
+fn control_field(field: &str, expected: &str) -> StateMachineMarkupError {
+    StateMachineMarkupError::InvalidField {
+        table: "control/v1".to_string(),
+        field: field.to_string(),
+        expected: expected.to_string(),
+    }
+}
+
+/// The `control/v1` rules (F07). Completeness (every pair decided, every state
+/// reachable) is `state_machine::analysis::check`, not a parsing rule.
+fn validate_control_profile(
+    definition: &StateMachineDefinition,
+    state_ids: &HashSet<String>,
+) -> Result<()> {
+    if !definition.tokens.is_empty()
+        || !definition.inputs.is_empty()
+        || !definition.registers.is_empty()
+        || !definition.fixtures.is_empty()
+        || definition.done.is_some()
+    {
+        return Err(control_field("sections", "no lexer sections"));
+    }
+    validate_control_names(definition)?;
+    let mut guards = HashSet::new();
+    for guard in &definition.guards {
+        if !guards.insert(guard.id.as_str()) {
+            return Err(StateMachineMarkupError::DuplicateGuard {
+                id: guard.id.clone(),
+            });
+        }
+    }
+    let event_known = |event: &str| definition.alphabet.iter().any(|e| e == event);
+    for transition in &definition.transitions {
+        let named = transition.on.as_deref().is_some_and(event_known);
+        if !named || transition.matcher.is_some() {
+            return Err(control_field("transitions.on", "an alphabet event"));
+        }
+        if !transition.consume {
+            return Err(control_field("transitions.consume", "true"));
+        }
+        if let Some(guard) = &transition.guard {
+            if !guards.contains(guard.as_str()) {
+                return Err(StateMachineMarkupError::UnknownGuard { id: guard.clone() });
+            }
+        }
+    }
+    let mut refused = HashSet::new();
+    for refusal in &definition.refusals {
+        if !state_ids.contains(&refusal.from) {
+            return Err(StateMachineMarkupError::UnknownState {
+                field: "refusals.from".to_string(),
+                state: refusal.from.clone(),
+            });
+        }
+        if !event_known(&refusal.on) {
+            return Err(StateMachineMarkupError::UnknownAlphabetSymbol {
+                symbol: refusal.on.clone(),
+            });
+        }
+        if !refused.insert((&refusal.from, &refusal.on)) {
+            return Err(control_field("refusals", "unique pairs"));
+        }
+    }
+    Ok(())
+}
+
+/// Every name a `control/v1` definition introduces. References (`from`, `to`,
+/// `on`, `guard`, refusals) must equal one of these, so they are covered.
+fn validate_control_names(definition: &StateMachineDefinition) -> Result<()> {
+    let names = std::iter::once(("name", &definition.name))
+        .chain(definition.states.iter().map(|s| ("states.id", &s.id)))
+        .chain(definition.alphabet.iter().map(|e| ("alphabet", e)))
+        .chain(definition.guards.iter().map(|g| ("guards.id", &g.id)))
+        .chain(
+            definition
+                .transitions
+                .iter()
+                .flat_map(|t| &t.actions)
+                .map(|a| ("transitions.actions", a)),
+        );
+    for (field, name) in names {
+        if !state_machine::names::is_identifier(name) {
+            return Err(StateMachineMarkupError::InvalidName {
+                field: field.to_string(),
+                name: name.clone(),
+            });
+        }
+    }
     Ok(())
 }
 
@@ -966,6 +1085,7 @@ struct RawDocument {
     registers: Vec<HashMap<String, Value>>,
     guards: Vec<HashMap<String, Value>>,
     fixtures: Vec<HashMap<String, Value>>,
+    refusals: Vec<HashMap<String, Value>>,
 }
 
 impl RawDocument {
@@ -1076,6 +1196,14 @@ impl RawDocument {
             });
         }
 
+        for (index, refusal) in self.refusals.iter().enumerate() {
+            let table = format!("refusals[{index}]");
+            definition.refusals.push(RefusalDefinition {
+                from: required_string(refusal, "from", &table)?,
+                on: required_string(refusal, "on", &table)?,
+            });
+        }
+
         Ok(definition)
     }
 }
@@ -1098,6 +1226,7 @@ enum Section {
     Register(usize),
     Guard(usize),
     Fixture(usize),
+    Refusal(usize),
 }
 
 fn parse_document(source: &str) -> Result<RawDocument> {
@@ -1168,6 +1297,16 @@ fn parse_document(source: &str) -> Result<RawDocument> {
                     document.fixtures.push(HashMap::new());
                     section = Section::Fixture(document.fixtures.len() - 1);
                 }
+                "refusals" => {
+                    if document.refusals.len() >= MAX_TRANSITIONS {
+                        return Err(StateMachineMarkupError::TooManyTransitions {
+                            count: document.refusals.len() + 1,
+                            max: MAX_TRANSITIONS,
+                        });
+                    }
+                    document.refusals.push(HashMap::new());
+                    section = Section::Refusal(document.refusals.len() - 1);
+                }
                 "transitions" => {
                     if document.transitions.len() >= MAX_TRANSITIONS {
                         return Err(StateMachineMarkupError::TooManyTransitions {
@@ -1196,7 +1335,7 @@ fn parse_document(source: &str) -> Result<RawDocument> {
             });
         }
 
-        let (statement, consumed_until) = collect_statement(&lines, line_index)?;
+        let (statement, consumed_until, _) = collect_statement(&lines, line_index)?;
         let (key, value_source) =
             statement
                 .split_once('=')
@@ -1260,6 +1399,7 @@ fn fields_for_section(document: &mut RawDocument, section: Section) -> &mut Hash
         Section::Register(index) => &mut document.registers[index],
         Section::Guard(index) => &mut document.guards[index],
         Section::Fixture(index) => &mut document.fixtures[index],
+        Section::Refusal(index) => &mut document.refusals[index],
     }
 }
 
@@ -1273,6 +1413,7 @@ fn section_name(section: Section) -> String {
         Section::Register(index) => format!("registers[{index}]"),
         Section::Guard(index) => format!("guards[{index}]"),
         Section::Fixture(index) => format!("fixtures[{index}]"),
+        Section::Refusal(index) => format!("refusals[{index}]"),
     }
 }
 
@@ -1302,6 +1443,7 @@ fn field_allowed(section: Section, field: &str) -> bool {
         Section::Register(_) => matches!(field, "id" | "type"),
         Section::Guard(_) => matches!(field, "id"),
         Section::Fixture(_) => matches!(field, "name" | "input" | "tokens"),
+        Section::Refusal(_) => matches!(field, "from" | "on"),
         Section::Transition(_) => {
             matches!(
                 field,
@@ -1319,13 +1461,20 @@ fn field_allowed(section: Section, field: &str) -> bool {
     }
 }
 
-fn collect_statement(lines: &[&str], start_index: usize) -> Result<(String, usize)> {
+fn collect_statement(lines: &[&str], start_index: usize) -> Result<(String, usize, usize)> {
     let mut statement = strip_comment(lines[start_index].trim_end_matches('\r'))
         .trim()
         .to_string();
     let mut current = start_index;
 
-    while !value_is_closed(&statement) {
+    // A line without `=` is not continued; the caller reports it.
+    let Some((_, value)) = statement.split_once('=') else {
+        return Ok((statement, current, 0));
+    };
+    let mut open = OpenValue::default();
+    open.feed(value);
+
+    while !open.is_closed() {
         current += 1;
         if current >= lines.len() {
             return parse_error(start_index + 1, 1, "value is not closed");
@@ -1341,52 +1490,63 @@ fn collect_statement(lines: &[&str], start_index: usize) -> Result<(String, usiz
         let stripped = strip_comment(raw_line).trim();
         statement.push('\n');
         statement.push_str(stripped);
+        open.feed("\n");
+        open.feed(stripped);
     }
 
-    Ok((statement, current))
+    Ok((statement, current, open.scanned))
 }
 
-fn value_is_closed(statement: &str) -> bool {
-    let Some((_, value)) = statement.split_once('=') else {
-        return true;
-    };
+/// What a value that continues over lines still has open. Each piece of text is
+/// fed once, so a long statement costs its length, not its length squared.
+#[derive(Default)]
+struct OpenValue {
+    in_string: bool,
+    escaped: bool,
+    brackets: usize,
+    braces: usize,
+    /// Bytes examined; the unit tests hold this to the statement's length.
+    scanned: usize,
+}
 
-    let mut in_string = false;
-    let mut escaped = false;
-    let mut bracket_depth = 0usize;
-    let mut brace_depth = 0usize;
-
-    for ch in value.trim().chars() {
-        if in_string {
-            if escaped {
-                escaped = false;
-            } else if ch == '\\' {
-                escaped = true;
-            } else if ch == '"' {
-                in_string = false;
+impl OpenValue {
+    fn feed(&mut self, text: &str) {
+        self.scanned += text.len();
+        for ch in text.chars() {
+            if self.in_string {
+                if self.escaped {
+                    self.escaped = false;
+                } else if ch == '\\' {
+                    self.escaped = true;
+                } else if ch == '"' {
+                    self.in_string = false;
+                }
+                continue;
             }
-            continue;
-        }
-        match ch {
-            '"' => in_string = true,
-            '[' => bracket_depth += 1,
-            ']' => bracket_depth = bracket_depth.saturating_sub(1),
-            '{' => brace_depth += 1,
-            '}' => brace_depth = brace_depth.saturating_sub(1),
-            _ => {}
+            match ch {
+                '"' => self.in_string = true,
+                '[' => self.brackets += 1,
+                ']' => self.brackets = self.brackets.saturating_sub(1),
+                '{' => self.braces += 1,
+                '}' => self.braces = self.braces.saturating_sub(1),
+                _ => {}
+            }
         }
     }
 
-    !in_string && bracket_depth == 0 && brace_depth == 0
+    fn is_closed(&self) -> bool {
+        !self.in_string && self.brackets == 0 && self.braces == 0
+    }
 }
 
 fn parse_value(source: &str, line: usize) -> Result<Value> {
-    let (value, rest) = parse_value_prefix(source, line)?;
+    let (value, rest) = parse_value_prefix(source, line, 0)?;
     require_empty(rest, line)?;
     Ok(value)
 }
 
-fn parse_value_prefix(source: &str, line: usize) -> Result<(Value, &str)> {
+/// `depth` is the number of inline tables around this value.
+fn parse_value_prefix(source: &str, line: usize, depth: usize) -> Result<(Value, &str)> {
     let source = source.trim_start();
     if source.starts_with('"') {
         let (value, rest) = parse_quoted_string(source, line)?;
@@ -1397,7 +1557,7 @@ fn parse_value_prefix(source: &str, line: usize) -> Result<(Value, &str)> {
         return Ok((Value::Array(values), rest));
     }
     if source.starts_with('{') {
-        let (table, rest) = parse_inline_table_prefix(source, line)?;
+        let (table, rest) = parse_inline_table_prefix(source, line, depth + 1)?;
         return Ok((Value::Table(table), rest));
     }
     if let Some(rest) = source.strip_prefix("true") {
@@ -1463,7 +1623,17 @@ fn parse_array_prefix(source: &str, line: usize) -> Result<(Vec<String>, &str)> 
     }
 }
 
-fn parse_inline_table_prefix(source: &str, line: usize) -> Result<(HashMap<String, Value>, &str)> {
+fn parse_inline_table_prefix(
+    source: &str,
+    line: usize,
+    depth: usize,
+) -> Result<(HashMap<String, Value>, &str)> {
+    if depth > MAX_INLINE_TABLE_DEPTH {
+        return Err(StateMachineMarkupError::NestingTooDeep {
+            line,
+            max: MAX_INLINE_TABLE_DEPTH,
+        });
+    }
     let mut rest = source
         .strip_prefix('{')
         .ok_or_else(|| StateMachineMarkupError::Parse {
@@ -1497,7 +1667,7 @@ fn parse_inline_table_prefix(source: &str, line: usize) -> Result<(HashMap<Strin
             );
         }
 
-        let (value, after_value) = parse_value_prefix(after_key.trim_start(), line)?;
+        let (value, after_value) = parse_value_prefix(after_key.trim_start(), line, depth)?;
         if fields.insert(key.to_string(), value).is_some() {
             return Err(StateMachineMarkupError::DuplicateKey {
                 table: "inline_table".to_string(),
@@ -1760,4 +1930,29 @@ fn parse_error<T>(line: usize, column: usize, message: &str) -> Result<T> {
         column,
         message: message.to_string(),
     })
+}
+
+#[cfg(test)]
+mod work_tests {
+    use super::*;
+
+    /// Characters examined to find where a `lines`-line array closes, and the
+    /// statement's length.
+    fn work(lines: usize) -> (usize, usize) {
+        let mut source = vec!["alphabet = ["];
+        source.extend(std::iter::repeat_n("\"a\",", lines));
+        source.push("]");
+        let (statement, end, scanned) = collect_statement(&source, 0).unwrap();
+        assert_eq!(end, lines + 1);
+        (scanned, statement.len())
+    }
+
+    /// Counted work, not wall clock: each character is examined once.
+    #[test]
+    fn closing_a_statement_is_linear_in_its_length() {
+        for lines in [10, 1000, 10_000] {
+            let (scanned, len) = work(lines);
+            assert!(scanned <= len, "{lines} lines: {scanned} > {len}");
+        }
+    }
 }
