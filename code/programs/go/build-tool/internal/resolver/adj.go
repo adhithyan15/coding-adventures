@@ -11,7 +11,7 @@ package resolver
 //
 // and the general parser drops a name it does not know. A dropped name is a
 // missing edge: the dependency changes, the package is not rebuilt, and the
-// build passes. So for ADJ three things are errors:
+// build passes. So for ADJ these are errors:
 //
 //  1. an entry that names no discovered package;
 //  2. no entry for the ADJ tool that the package's BUILD runs;
@@ -38,7 +38,7 @@ const adjToolPackage = "rust/adj-lang-cli"
 // or not, near-misses such as "# build_tool: deps=" and "# Build-Tool deps="
 // included. Prose that merely mentions the build tool has neither the colon
 // nor "deps" after the name.
-var buildToolLineRe = regexp.MustCompile(`(?im)#[ \t]*build[-_ ]?tool[ \t]*(:|deps).*$`)
+var buildToolLineRe = regexp.MustCompile(`(?im)#[ \t]*build[-_ ]?tools?[ \t]*(:|deps).*$`)
 
 const adjDependencyCode = "ADJ_DEPENDENCY_INVALID"
 

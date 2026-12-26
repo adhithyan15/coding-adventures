@@ -8,5 +8,6 @@
   the run with `ADJ_DEPENDENCY_INVALID`. `rust/adj-lang-cli` is required, and so
   is every `adj-package.json` dependency.
   Unreadable `# build-tool:` lines and Starlark BUILD files are refused too.
-- An ADJ package's hash covers every file but its root README and changelogs,
-  plus everything the manifest lists, so an edited golden file is rebuilt.
+- An ADJ package's hash covers every file but its root README and changelogs
+  (and unlisted files under generated-directory names such as `build/`), plus
+  everything the manifest lists, so an edited golden file is rebuilt.

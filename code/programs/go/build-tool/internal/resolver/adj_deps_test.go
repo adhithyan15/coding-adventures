@@ -27,6 +27,7 @@ func TestAdjDependenciesFailClosed(t *testing.T) {
 		{"underscore keyword", good + "# build_tool: deps=rust/nope\n", manifest, "# build_tool: deps=rust/nope"},
 		{"keyword without colon", good + "# build-tool deps=rust/nope\n", manifest, "# build-tool deps=rust/nope"},
 		{"capitalised keyword", good + "# Build-Tool: deps=rust/nope\n", manifest, "# Build-Tool: deps=rust/nope"},
+		{"plural keyword", good + "# build-tools: deps=rust/nope\n", manifest, "# build-tools: deps=rust/nope"},
 		{"prose about the build tool", good + "# The build tool runs this.\n", manifest, ""},
 		{"starlark BUILD", good + "def f():\n    pass\n_targets = []\n", manifest, "BUILD"},
 		{"duplicate dependencies", good, `{"dependencies":{"facts/chemistry":"1"},"dependencies":{}}`, "adj-package.json"},
