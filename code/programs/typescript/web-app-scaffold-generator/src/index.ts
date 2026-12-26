@@ -515,6 +515,13 @@ ${LOCK_COMMAND}
 \`\`\`bash
 bash BUILD
 \`\`\`
+
+## If a deploy fails
+
+Only the first attempt of a run on \`main\` publishes, so re-running an old run
+can never put stale output back on the site. To recover, start the deploy
+workflow by hand (\`workflow_dispatch\`) from \`main\`; it builds the newest
+commit. A re-run skips the publish job and can still show as successful.
 `;
 }
 
@@ -560,10 +567,16 @@ ${pathLines === "" ? "" : `${pathLines}\n`}      - ".github/workflows/deploy-${p
 permissions:
   contents: read
 
+concurrency:
+  group: gh-pages-deployment
+  cancel-in-progress: false
+  queue: max
+
 jobs:
   # Runs the dependency tree, so it holds no write access.
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
@@ -607,9 +620,10 @@ ${installLines}
   # checkout and no install, only the built files and the publish action.
   publish:
     needs: build
-    # A manual run picks its own ref; only main may publish.
-    if: github.ref == 'refs/heads/main'
+    # Main only, first attempt only: to recover, dispatch from main; a re-run never publishes.
+    if: github.ref == 'refs/heads/main' && github.run_attempt == 1
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:

@@ -24,7 +24,9 @@ Some go further and keep the write token out of the building job altogether:
     build   (contents: read)   checkout -> npm ci -> build -> check -> upload
     publish (contents: write)  download -> peaceiris        (nothing else)
 
-and it runs on pushes to ``main`` or a dispatch, publishing from ``main`` only.
+and it runs on pushes to ``main`` or a dispatch, publishing from ``main`` only
+and only on a run's first attempt. Both jobs have time limits and the workflow
+queues behind the other ``gh-pages`` writers.
 
 Every workflow that publishes through peaceiris or ``actions/deploy-pages``,
 whatever its file name, is held to that shape, except those still listed by
@@ -106,8 +108,15 @@ NODE_VERSION = re.compile(r"\d+(?:\.\d+){0,2}")
 DESTINATION = re.compile(r"[a-z0-9][a-z0-9-]*(?:/[a-z0-9][a-z0-9-]*)*")
 TOKEN = "${{ secrets.GITHUB_TOKEN }}"
 # `workflow_dispatch` runs on whatever ref is picked, so `publish` says which
-# ref may reach the site. GitHub still requires `needs` to have succeeded.
-MAIN_ONLY = "github.ref == 'refs/heads/main'"
+# ref may reach the site. A re-run repeats an old commit and could overwrite a
+# newer site, so only a first attempt publishes; recovery is a new dispatch.
+# GitHub still requires `needs` to have succeeded.
+PUBLISH_IF = "github.ref == 'refs/heads/main' && github.run_attempt == 1"
+# Minutes. Without a limit a hung job holds the shared Pages queue for hours.
+TIMEOUTS = {"build": 30, "publish": 10}
+OTHER_JOB_TIMEOUT = 10
+# Every writer of gh-pages takes turns.
+CONCURRENCY = {"group": "gh-pages-deployment", "cancel-in-progress": False, "queue": "max"}
 
 EXPRESSION = re.compile(r"\$\{\{(.*?)\}\}", re.DOTALL)
 SECRET = re.compile(r"\bsecrets\b(?:\s*\.\s*([A-Za-z0-9_-]+))?", re.IGNORECASE)
@@ -295,8 +304,8 @@ def trigger_problems(triggers: object) -> list[str]:
 def publish_problems(publish: dict) -> list[str]:
     """Why ``publish`` is not: download the site, hand it to peaceiris."""
     problems = key_problems("`publish`", publish, JOB_KEYS | {"if"})
-    if publish.get("if") != MAIN_ONLY:
-        problems.append(f"`publish` must have exactly `if: {MAIN_ONLY}`")
+    if publish.get("if") != PUBLISH_IF:
+        problems.append(f"`publish` must have exactly `if: {PUBLISH_IF}`")
     if publish.get("needs") not in ("build", ["build"]):
         problems.append("`publish` does not need `build` alone")
     if publish.get("runs-on") != "ubuntu-latest":
@@ -333,6 +342,12 @@ def split_problems(text: str) -> list[str]:
     problems = secret_problems(document)
     problems += key_problems("the workflow", document, WORKFLOW_KEYS)
     problems += trigger_problems(document.get(True))
+    if document.get("concurrency") != CONCURRENCY:
+        problems.append(f"`concurrency` must be exactly {CONCURRENCY}")
+    for name, job in jobs.items():
+        minutes = TIMEOUTS.get(name, OTHER_JOB_TIMEOUT)
+        if job.get("timeout-minutes") != minutes:
+            problems.append(f"`{name}` must set `timeout-minutes: {minutes}`")
 
     if document.get("permissions") != {"contents": "read"}:
         problems.append("the workflow default is not exactly `contents: read`")
@@ -564,7 +579,8 @@ class DeployWorkflowsDropCheckoutCredentialsTests(unittest.TestCase):
         head, _, _ = good.partition("\n  publish:\n")
         flow = (
             head + "\n  publish:\n    needs: build\n    runs-on: ubuntu-latest\n"
-            f"    if: {MAIN_ONLY}\n"
+            f"    if: {PUBLISH_IF}\n"
+            "    timeout-minutes: 10\n"
             "    permissions:\n      contents: write\n"
             f"    steps: [{{uses: '{PUBLISH_ACTIONS[0]}', with: {{name: site, path: site}}}},"
             f" {{uses: '{PUBLISH_ACTIONS[1]}', with: {{github_token: '{TOKEN}',"
@@ -593,11 +609,13 @@ class DeployWorkflowsDropCheckoutCredentialsTests(unittest.TestCase):
         self.assert_reported("`build` may not set `if`", check, check + "        if: false\n")
 
     def test_reports_a_publish_that_is_not_limited_to_main(self) -> None:
-        line = f"    if: {MAIN_ONLY}\n"
+        line = f"    if: {PUBLISH_IF}\n"
         for label, new in (
             ("missing", ""),
+            ("main only, re-runs allowed", "    if: github.ref == 'refs/heads/main'\n"),
+            ("first attempt, any ref", "    if: github.run_attempt == 1\n"),
             ("always", "    if: always()\n"),
-            ("widened", f"    if: {MAIN_ONLY} || always()\n"),
+            ("widened", f"    if: {PUBLISH_IF} || always()\n"),
             ("other branch", "    if: github.ref == 'refs/heads/dev'\n"),
         ):
             with self.subTest(case=label):
@@ -625,6 +643,34 @@ class DeployWorkflowsDropCheckoutCredentialsTests(unittest.TestCase):
         self.assert_reported(
             "takes no inputs", dispatch, dispatch + "    inputs:\n      ref: {}\n"
         )
+
+    def test_reports_a_missing_or_different_time_limit(self) -> None:
+        for job, minutes in (("build", 30), ("publish", 10)):
+            limit = f"    timeout-minutes: {minutes}\n"
+            for new in ("", "    timeout-minutes: 360\n"):
+                with self.subTest(job=job, new=new):
+                    self.assert_reported(f"`{job}` must set `timeout-minutes", limit, new)
+        path = ".github/workflows/deploy-ml-learning.yml"
+        good = publishing_workflows()[path]
+        limit = "    timeout-minutes: 10\n"
+        problems = split_problems(good.replace(limit, "", 1))
+        self.assertIn(
+            "`validate-language-consumers` must set `timeout-minutes: 10`", problems
+        )
+
+    def test_reports_a_missing_or_different_concurrency(self) -> None:
+        block = (
+            "concurrency:\n  group: gh-pages-deployment\n"
+            "  cancel-in-progress: false\n  queue: max\n"
+        )
+        for label, new in (
+            ("missing", ""),
+            ("own group", block.replace("gh-pages-deployment", "mine")),
+            ("cancels", block.replace("false", "true")),
+            ("no queue", block.replace("  queue: max\n", "")),
+        ):
+            with self.subTest(case=label):
+                self.assert_reported("`concurrency` must be exactly", block, new)
 
     def test_reports_any_other_install_flag(self) -> None:
         for command in ("npm ci --omit=optional --ignore-scripts", "npm ci"):
