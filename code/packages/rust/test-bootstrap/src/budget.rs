@@ -41,7 +41,7 @@ use std::cell::Cell;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::time::Duration;
 
-use crate::capture::{drop_contained, panic_message};
+use crate::capture::{drop_contained, panic_digest, panic_message};
 use crate::counting_alloc::{thread_stats, AllocStats};
 
 /// A wall-clock limit together with the clock that measures it.
@@ -183,10 +183,11 @@ struct BudgetUnwind;
 pub(crate) enum Guarded<R> {
     Completed(R),
     Panicked {
+        /// The stored copy, cut to a bound.
         message: String,
-        /// Whether the payload was a string. When it was not, `message` is a
-        /// placeholder that a string payload could also spell.
-        text: bool,
+        /// The signature hash of the whole message; `None` when the payload
+        /// was not a string and `message` is a placeholder.
+        digest: Option<u32>,
     },
     Tripped(Trip),
 }
@@ -222,10 +223,10 @@ pub(crate) fn run_guarded<'a, R>(
                 drop_contained(payload);
                 Guarded::Tripped(trip)
             } else {
-                let text = payload.is::<&str>() || payload.is::<String>();
+                let digest = panic_digest(&*payload);
                 Guarded::Panicked {
                     message: panic_message(payload),
-                    text,
+                    digest,
                 }
             }
         }

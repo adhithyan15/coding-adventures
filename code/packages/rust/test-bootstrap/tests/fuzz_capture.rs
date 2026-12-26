@@ -285,3 +285,28 @@ fn a_private_panic_signature_does_not_depend_on_the_message() {
     };
     assert_eq!(report("bad input SECRET"), report("something else"));
 }
+
+/// The signature is taken from the whole message, so what follows a bracket
+/// that the stored copy cuts through still matches the uncut form.
+#[test]
+fn text_after_a_cut_bracket_does_not_stop_minimization() {
+    let report = fuzz_target(&[vec![200; 2000]], &options(0), |input, _| {
+        assert!(input.is_empty(), "input {input:?} rejected");
+        FuzzOutcome::Pass
+    });
+    assert_eq!(report.crashes.len(), 1);
+    assert_eq!(report.crashes[0].minimal_input.len(), 1);
+}
+
+/// Two long unbalanced messages that differ only at the end are two defects.
+#[test]
+fn long_unbalanced_messages_stay_apart() {
+    for length in [4095, 10_000] {
+        let frames = frames_of(&[vec![1], vec![2]], |byte| {
+            let tail = if byte == 1 { "alpha" } else { "omega" };
+            let fill = "-".repeat(length - 2 - tail.len());
+            panic!("[ {fill}{tail}");
+        });
+        assert_eq!(frames.len(), 2, "{length}: {frames:?}");
+    }
+}

@@ -10,7 +10,6 @@
 use std::collections::HashSet;
 
 use crate::budget::{run_guarded, Deadline, ExecBudget, Guarded, Limits, Trip};
-use crate::capture::normalize_panic_message;
 use crate::prng::{fnv1a64, SplitMix64};
 
 // --- Closed Failure Vocabulary (VER06 §5.1, §6) -----------------------------
@@ -949,14 +948,11 @@ pub struct CorpusSeed {
 /// (VER06 §10.1). A signature is printed, so in a private campaign it is a
 /// constant: an unkeyed hash of a message that quotes the input would let a
 /// guessed input be confirmed from the report.
-fn panic_frame(message: &str, text: bool, private: bool) -> String {
-    if private {
-        "msg-private".to_string()
-    } else if !text {
-        "msg-nonstring".to_string()
-    } else {
-        let normalized = normalize_panic_message(message);
-        format!("msg-{:08x}", fnv1a64(normalized.as_bytes()) as u32)
+fn panic_frame(digest: Option<u32>, private: bool) -> String {
+    match digest {
+        _ if private => "msg-private".to_string(),
+        None => "msg-nonstring".to_string(),
+        Some(hash) => format!("msg-{hash:08x}"),
     }
 }
 
@@ -1033,8 +1029,8 @@ where
             Guarded::Completed(outcome) => (outcome, None),
             Guarded::Tripped(Trip::Alloc) => (FuzzOutcome::Oom, None),
             Guarded::Tripped(Trip::Steps | Trip::Time) => (FuzzOutcome::Timeout, None),
-            Guarded::Panicked { message, text } => {
-                let frame = panic_frame(&message, text, limits.private_inputs);
+            Guarded::Panicked { message, digest } => {
+                let frame = panic_frame(digest, limits.private_inputs);
                 let outcome = FuzzOutcome::Crash {
                     kind: PANIC_KIND.to_string(),
                     frames: vec![frame],

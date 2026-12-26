@@ -10,6 +10,10 @@
 //! | the payload's destructor panics         | drop it inside another guard |
 //! | the message differs for every input     | normalize before hashing     |
 //!
+//! The first and last rows pull apart: the stored copy is cut, but the hash is
+//! taken from the whole message. Two messages that share their first 4 KiB
+//! stay different, and a message has one signature whether or not it was cut.
+//!
 //! This module never touches the process panic hook (CI-S16 rule RS1: it is
 //! global state the engine does not own). The hook therefore still runs for
 //! every captured panic.
@@ -37,6 +41,39 @@ pub(crate) fn panic_message(payload: Box<dyn Any + Send>) -> String {
     message
 }
 
+/// The signature hash of a panic payload, taken from its whole text in constant
+/// extra memory, or `None` when the payload is not a string.
+pub(crate) fn panic_digest(payload: &(dyn Any + Send)) -> Option<u32> {
+    payload
+        .downcast_ref::<&str>()
+        .copied()
+        .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+        .map(message_digest)
+}
+
+/// Low 32 bits of FNV-1a 64 over the normalized message, fed one character at a
+/// time so that the normalized text is never built.
+fn message_digest(message: &str) -> u32 {
+    let mut hash = FNV_OFFSET;
+    let open = normalize_structure(message, |c| hash = fnv_push(hash, c));
+    if open {
+        hash = FNV_OFFSET;
+        replace_digit_runs(message, |c| hash = fnv_push(hash, c));
+    }
+    hash as u32
+}
+
+/// The FNV-1a 64 of nothing, the state a streaming hash starts from.
+const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+
+/// [`fnv1a64`] continued by one character (a test pins the two together).
+fn fnv_push(hash: u64, c: char) -> u64 {
+    let mut utf8 = [0u8; 4];
+    c.encode_utf8(&mut utf8).bytes().fold(hash, |h, byte| {
+        (h ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
 /// Drop a value whose destructor is not trusted. `panic_any` accepts any type,
 /// including one whose `Drop` panics; dropping such a payload in the open would
 /// end the harness that had just caught it.
@@ -57,23 +94,15 @@ pub(crate) fn drop_contained<T>(value: T) {
 ///   bad input [1, 2, 3] in "abc"   ->   bad input [] in ""
 /// ```
 ///
-/// A message can also end with a bracket or quote still open, and why it does
-/// decides what happens:
+/// A message can also end with a bracket or quote still open, as in
+/// `unexpected [ in alpha`. Dropping what follows would give different defects
+/// one signature, so such a message keeps all its text and only its digit runs
+/// are replaced.
 ///
-/// ```text
-///   cut by the engine at 4 KiB   input [200, 200, 20…   ->  input []
-///   unbalanced as written        unexpected [ in alpha  ->  unexpected [ in alpha
-/// ```
-///
-/// A cut message is closed, so that it matches the same message uncut and the
-/// input can still be minimized. An unbalanced one keeps all its text (only
-/// digit runs are replaced): dropping the tail would give different defects
-/// one signature.
-pub(crate) fn normalize_panic_message(message: &str) -> String {
-    let mut out = String::with_capacity(message.len());
+/// This walks the structured form, sending each kept character to `emit`, and
+/// returns whether something was left open.
+fn normalize_structure(message: &str, mut emit: impl FnMut(char)) -> bool {
     let mut depth = 0usize;
-    // The closer of the outermost open bracket, the only one ever written.
-    let mut outer = ']';
     let mut quoted = false;
     let mut escaped = false;
     let mut in_digits = false;
@@ -86,7 +115,7 @@ pub(crate) fn normalize_panic_message(message: &str) -> String {
             } else if c == '"' {
                 quoted = false;
                 if depth == 0 {
-                    out.push('"');
+                    emit('"');
                 }
             }
             continue;
@@ -95,68 +124,64 @@ pub(crate) fn normalize_panic_message(message: &str) -> String {
         match c {
             '"' => {
                 if depth == 0 {
-                    out.push('"');
+                    emit('"');
                 }
                 quoted = true;
             }
             '[' | '{' => {
                 if depth == 0 {
-                    out.push(c);
-                    outer = if c == '[' { ']' } else { '}' };
+                    emit(c);
                 }
                 depth += 1;
             }
             ']' | '}' if depth > 0 => {
                 depth -= 1;
                 if depth == 0 {
-                    out.push(c);
+                    emit(c);
                 }
             }
             _ if depth > 0 => {}
             _ if digit => {
                 if !in_digits {
-                    out.push('#');
+                    emit('#');
                 }
             }
-            _ => out.push(c),
+            _ => emit(c),
         }
         in_digits = digit;
     }
-    if quoted || depth > 0 {
-        // `panic_message` cuts on a character boundary, so a cut message is at
-        // most three bytes short of the limit.
-        if message.len() + 3 < MAX_PANIC_MESSAGE {
-            return replace_digit_runs(message);
-        }
-        if depth > 0 {
-            out.push(outer);
-        } else {
-            out.push('"');
-        }
-    }
-    out
+    quoted || depth > 0
 }
 
-/// The text with each run of digits replaced by one `#`, and nothing else
-/// changed.
-fn replace_digit_runs(message: &str) -> String {
-    let mut out = String::with_capacity(message.len());
+/// Send the text to `emit` with each run of digits replaced by one `#`, and
+/// nothing else changed.
+fn replace_digit_runs(message: &str, mut emit: impl FnMut(char)) {
     let mut in_digits = false;
     for c in message.chars() {
         let digit = c.is_ascii_digit();
         if !digit {
-            out.push(c);
+            emit(c);
         } else if !in_digits {
-            out.push('#');
+            emit('#');
         }
         in_digits = digit;
     }
-    out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::prng::fnv1a64;
+
+    /// The normalized text as a string, for reading in assertions.
+    fn normalize_panic_message(message: &str) -> String {
+        let mut out = String::new();
+        if normalize_structure(message, |c| out.push(c)) {
+            out.clear();
+            replace_digit_runs(message, |c| out.push(c));
+        }
+        out
+    }
 
     #[test]
     fn payloads_of_every_shape_become_bounded_text() {
@@ -186,7 +211,7 @@ mod tests {
     }
 
     /// Panic messages are untrusted text. Whatever they are, normalizing
-    /// them must finish, leave no digit, and add at most the one closer.
+    /// them must finish, leave no digit, and never grow.
     #[test]
     fn fuzz_normalization_is_total_and_bounded() {
         use crate::fuzz::{fuzz_target, FuzzOptions, FuzzOutcome};
@@ -202,7 +227,9 @@ mod tests {
             let normal = normalize_panic_message(&message);
             coverage.record_edge(normal.len().min(255));
             assert!(!normal.bytes().any(|b| b.is_ascii_digit()));
-            assert!(normal.len() <= message.len() + 1);
+            assert!(normal.len() <= message.len());
+            // Hashing as it streams is hashing the normalized text.
+            assert_eq!(message_digest(&message), fnv1a64(normal.as_bytes()) as u32);
             FuzzOutcome::Pass
         });
         assert!(report.is_clean(), "{}", report.crashes.len());
@@ -225,11 +252,18 @@ mod tests {
         for (input, expected) in cases {
             assert_eq!(normalize_panic_message(input), expected, "{input}");
         }
-        // Cut by the engine: closed, as the uncut message would be.
-        let fill = "a".repeat(MAX_PANIC_MESSAGE);
-        for (head, expected) in [("x [", "x []"), ("x {[", "x {}"), ("x \"", "x \"\"")] {
-            let cut = panic_message(Box::new(format!("{head}{fill}")));
-            assert_eq!(normalize_panic_message(&cut), expected, "{head}");
-        }
+        // However long the message, what is inside the bracket stays out of
+        // the signature and what follows it stays in.
+        let fill = "a".repeat(2 * MAX_PANIC_MESSAGE);
+        let long = format!("x [{fill}] rejected");
+        assert_eq!(message_digest(&long), message_digest("x [] rejected"));
+        assert_ne!(message_digest(&long), message_digest("x []"));
+        // Non-ASCII text hashes as its UTF-8 bytes, and only strings hash.
+        assert_eq!(message_digest("é€"), fnv1a64("é€".as_bytes()) as u32);
+        assert_eq!(panic_digest(&7u32), None);
+        assert_eq!(
+            panic_digest(&String::from("é€")),
+            Some(message_digest("é€"))
+        );
     }
 }

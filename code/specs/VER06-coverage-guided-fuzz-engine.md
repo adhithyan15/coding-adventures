@@ -303,10 +303,11 @@ Every target execution (triage, mutation and minimization) runs under
   panic location is not used: it is visible only to the process panic hook.
   Two panic sites with the same normalized message therefore share a record.
   **One signature may cover several defects**: run the campaign again after
-  fixing one. A message that ends with a bracket or quote still open, and was
-  not cut by the engine, has only its digit runs replaced, so that nothing
-  after the opener is dropped; a message cut at 4 KiB is closed instead, so it
-  matches its uncut form. A payload that is not a string has the frame
+  fixing one. The hash is taken from the whole message (streamed, so in
+  constant extra memory); only the stored copy is cut. A message that ends
+  with a bracket or quote still open has only its digit runs replaced, so that
+  nothing after the opener is dropped. A payload that is not a string has the
+  frame
   `msg-nonstring`. In a private campaign the frame is the constant
   `msg-private`: the signature is printed, and an unkeyed hash of a message
   that quotes the input would confirm a guess at that input.
