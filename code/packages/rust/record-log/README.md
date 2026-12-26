@@ -127,11 +127,10 @@ Nothing here is proved; recovery is `not-yet-provable` and rests on testing.
   format), impossible geometries, exhausted counters.
 - `tests/salvage_hold.rs`, `tests/torn_warning.rs`: the salvage mark and the
   torn-tail warning, under a fault at every medium call.
-- Coverage of `src/` (`cargo llvm-cov --branch`, all tests): lines 97.9%,
-  branches 94.8% (290/306) as `llvm-cov` counts them, short of the 95% bar.
-  Counting each source branch once across instantiations it is 300/306; the six
-  not taken are defensive or reachable only by a test mutant. No CRC miter or
-  Warrant proof (DQ00 E5) exists: a labelled exemption.
+- Coverage of `src/` (`cargo llvm-cov --branch`, all tests): lines 97.7%,
+  branches 90.9% (320/352) as `llvm-cov` counts them, short of the 95% bar
+  (335/352 counting each source branch once across instantiations). No CRC miter
+  or Warrant proof (DQ00 E5) exists: a labelled exemption.
 - Owner-only file modes (DQ00) belong to a file adapter, `record-log-fs`, which
   does not exist yet. This crate has no file I/O and enforces no modes.
 
