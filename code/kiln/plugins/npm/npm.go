@@ -151,6 +151,40 @@ var manifestKeys = []string{"name", "version", "description", "keywords", "homep
 // that form makes exact comparison the same comparison.
 var dependencyName = regexp.MustCompile(`^(@[a-z0-9~_-][a-z0-9._~-]*/)?[a-z0-9~_-][a-z0-9._~-]*$`)
 
+// A spec that is not "file:" must be a version or a range of versions.  The
+// package manager does not hold such a spec to the lockfile: a URL, a git
+// address, an alias or a local archive is fetched and installed wherever the
+// version it carries matches the locked one (CWE-494, CWE-829).  So this is the
+// grammar of a range, and everything outside it is refused, dist-tags and the
+// empty spec included:
+//
+//	range       = set { "||" set }
+//	set         = partial " - " partial | comparator { " " comparator }
+//	comparator  = [ "^" | "~" | "~>" | "<" | "<=" | ">" | ">=" | "=" ] partial
+//	partial     = ["v"] number [ "." number [ "." number ["-" pre] ["+" build] ] ]
+//	number      = "x" | "X" | "*" | digits
+const (
+	rangeNumber     = `(?:[xX*]|[0-9]+)`
+	rangePartial    = `v?` + rangeNumber + `(?:\.` + rangeNumber + `(?:\.` + rangeNumber + `(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)?)?`
+	rangeComparator = `(?:\^|~>?|[<>]=?|=)? *` + rangePartial
+	rangeSet        = `(?:` + rangePartial + ` +- +` + rangePartial + `|` + rangeComparator + `(?: +` + rangeComparator + `)*)`
+)
+
+var semverRange = regexp.MustCompile(`^ *` + rangeSet + `(?: *\|\| *` + rangeSet + `)* *$`)
+
+// versionRange reports whether a spec can only mean versions from the
+// registry.  The package manager takes a name with an archive's suffix for a
+// local file, and a pre-release could end in one.
+func versionRange(spec string) bool {
+	lower := strings.ToLower(strings.TrimRight(spec, " "))
+	for _, archive := range []string{".tgz", ".tar.gz", ".tar"} {
+		if strings.HasSuffix(lower, archive) {
+			return false
+		}
+	}
+	return semverRange.MatchString(spec)
+}
+
 // dependencyMap reads one dependency field and holds its names to dependencyName.
 // Neither diagnostic repeats what the manifest wrote (CWE-117).
 func dependencyMap(o object, field string) (map[string]string, error) {
@@ -252,6 +286,10 @@ func overrideSpecs(tree object, parent string, out *[]otherSpec) bool {
 // "devDependencies" take from two places, or a "file:" dependency that another
 // field gives a different spec.  The messages name the field and nothing the
 // manifest wrote (CWE-117).
+//
+// It also holds every other spec to versionRange.  A "file:" spec is allowed
+// in "dependencies" and "devDependencies", where localDependencies holds it to
+// a sibling directory, and elsewhere only as a copy of the one there.
 func unshadowed(m manifest) error {
 	for name, spec := range m.DevDependencies {
 		if other, both := m.Dependencies[name]; both && other != spec {
@@ -264,6 +302,24 @@ func unshadowed(m manifest) error {
 			if listed && strings.HasPrefix(spec, "file:") && other.spec != spec {
 				return errors.New("a file: dependency is given another spec in " + other.field)
 			}
+		}
+	}
+	const notRange = " holds a spec that is not a version or a range"
+	for _, group := range []struct {
+		field string
+		specs map[string]string
+	}{{"dependencies", m.Dependencies}, {"devDependencies", m.DevDependencies}} {
+		for _, spec := range group.specs {
+			if !strings.HasPrefix(spec, "file:") && !versionRange(spec) {
+				return errors.New(group.field + notRange)
+			}
+		}
+	}
+	for _, other := range m.Others {
+		copied := strings.HasPrefix(other.spec, "file:") &&
+			(m.Dependencies[other.name] == other.spec || m.DevDependencies[other.name] == other.spec)
+		if !copied && !versionRange(other.spec) {
+			return errors.New(other.field + notRange)
 		}
 	}
 	return nil
@@ -329,7 +385,8 @@ func fileNames(m manifest) map[string]string {
 // refuses of a manifest's dependency fields: an unknown field, a name that is
 // not a lower-case package name, a name those two take from two places, and a
 // "file:" dependency that "optionalDependencies", "peerDependencies" or
-// "overrides" gives another spec.  It reads no lockfile: that the install puts
+// "overrides" gives another spec, and any other spec that is not a version or a
+// range.  It reads no lockfile: that the install puts
 // the directory under the name is the lockfile check's to hold (lock.go).
 func (Pack) LocalDependencies(read kp.Reader) (map[string]string, error) {
 	m, err := readManifest(read, "package.json")

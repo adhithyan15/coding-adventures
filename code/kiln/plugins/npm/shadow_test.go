@@ -6,6 +6,7 @@ package npm
 // check, which holds the outcome, and the manifest check.
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -187,5 +188,126 @@ func TestDirectoryDiagnosticsAreFixedText(t *testing.T) {
 	_, err := directoryOf("dep:x\ny", nil)
 	if err == nil || strings.Contains(err.Error(), "\n") {
 		t.Error(err)
+	}
+}
+
+const evilURL = "http://127.0.0.1:1/evil/-/evil-0.1.0.tgz"
+
+// notVersions are specs npm takes for something other than registry versions.
+var notVersions = []string{evilURL, "https://example.com/x.tgz", "git+https://example.com/x.git",
+	"git+ssh://git@example.com/x.git", "github:a/b", "a/b", "npm:evil@1.0.0", "workspace:*", "link:../x",
+	"../x", "./x", ".", "..", "/x", `\x`, "~/x", "x.tgz", "1.0.0-x.tgz", "1.0.0-x.TAR.GZ", "1.0.0-a.tar",
+	"latest", "next", "", " ", "$a", "1.0.0\n", "^1.0.0 || latest"}
+
+// CWE-494 and CWE-829, the attack of the review: an honest lock entry, a spec
+// that is an address with the same version, and npm installs the address.
+func TestExpandRefusesAURLSpecBesideAnHonestLock(t *testing.T) {
+	for _, name := range []string{"typescript", "dep"} {
+		h := newHost()
+		h.files["package.json"] = `{"name":"@coding-adventures/lz77","devDependencies":{"` + name + `":"` + evilURL + `"}}`
+		_, err := New().Expand(kp.Declaration{Actions: declared(), Files: roles()}, h)
+		if err == nil || err.Error() != "devDependencies holds a spec that is not a version or a range" {
+			t.Error(name, err)
+		}
+	}
+}
+
+// CWE-494: every field, and every shape that is not a range.  The messages are
+// fixed text (CWE-117).
+func TestManifestRefusesASpecThatIsNotARange(t *testing.T) {
+	for _, spec := range notVersions {
+		quoted, _ := json.Marshal(spec)
+		v := string(quoted)
+		for field, fields := range map[string]string{
+			"dependencies":         `"dependencies":{"d":` + v + `}`,
+			"devDependencies":      `"devDependencies":{"d":` + v + `}`,
+			"optionalDependencies": `"optionalDependencies":{"d":` + v + `}`,
+			"peerDependencies":     `"peerDependencies":{"d":` + v + `}`,
+			"overrides":            `"overrides":{"x":{"d":` + v + `}}`,
+		} {
+			refusedByBoth(t, fields, field+" holds a spec that is not a version or a range")
+		}
+	}
+	// A directory outside "dependencies" is only ever a copy of one there.
+	refusedByBoth(t, `"devDependencies":{"b":"file:../b"},"overrides":{"typescript":"file:../b"}`,
+		"overrides holds a spec that is not a version or a range")
+	refusedByBoth(t, `"optionalDependencies":{"b":"file:../../evil"}`,
+		"optionalDependencies holds a spec that is not a version or a range")
+}
+
+// The specs the repository's manifests and lockfiles use stay admitted.
+func TestRangesTheRepositoryUsesAreAdmitted(t *testing.T) {
+	for _, spec := range []string{"*", "1.0.0", "v1.2.3", "^5.0.0", "~1.2", "^24.0.0", "4", "1.x", "0.1.0",
+		">=7.24.0 <7.24.7", ">= 2.1.2 < 3", "^1.0.0 || ^2.0.0", "1.2.3 - 2.0.0", "=1.0.0", "^4.0.0-beta.1",
+		"1.0.0+build.5", "^3.1.0 ", "~>1.0"} {
+		if !versionRange(spec) {
+			t.Error("refused " + spec)
+		}
+	}
+}
+
+// CWE-494: npm follows a lock entry's own specs too, so they are held as the
+// manifest's are.
+func TestLockfileRefusesAnEntrySpecThatIsNotARange(t *testing.T) {
+	devLocal := `"devDependencies":{` + local + `}`
+	entry := func(field, spec string) string {
+		return strings.TrimSuffix(registryEntry("par"), "}") + `,"` + field + `":{"d":"` + spec + `"}}`
+	}
+	for _, field := range []string{"dependencies", "devDependencies", "optionalDependencies", "peerDependencies",
+		"acceptDependencies", "acceptdependencies"} {
+		for _, spec := range []string{evilURL, "npm:evil@1", "file:../test-bootstrap"} {
+			h, _ := shadowHost(devLocal, at(tb, tbLink)+at("par", entry(field, spec)))
+			if err := lockAlone(h); err == nil || !strings.Contains(err.Error(), "an entry") {
+				t.Error(field, spec, err)
+			}
+		}
+	}
+	h, _ := shadowHost(devLocal, at(tb, tbLink)+at("par", entry("dependencies", "^1.0.0")))
+	if err := lockAlone(h); err != nil {
+		t.Error(err)
+	}
+	// The package's own entry and a sibling's may name a directory, and no
+	// other address.
+	for _, key := range []string{`""`, `"../test-bootstrap"`} {
+		for spec, want := range map[string]bool{"file:../x": true, "^1": true, evilURL: false} {
+			h, _ := shadowHost(devLocal, at(tb, tbLink))
+			described := key + `:{"dependencies":{"d":"` + spec + `"}}`
+			text := h.files["package-lock.json"]
+			if key == `""` {
+				text = strings.Replace(text, `"":{"name":"x"}`, described, 1)
+			} else {
+				text = strings.Replace(text, `"":{"name":"x"}`, `"":{"name":"x"},`+described, 1)
+			}
+			h.files["package-lock.json"] = text
+			if err := lockAlone(h); (err == nil) != want {
+				t.Error(key, spec, err)
+			}
+		}
+	}
+}
+
+// CWE-494: a sibling's entry describes its directory and nothing else.
+func TestLockfileHoldsASiblingsDescription(t *testing.T) {
+	devLocal := `"devDependencies":{` + local + `}`
+	for content, want := range map[string]bool{
+		`{}`: true, `{"name":"` + tb + `","version":"0.5.0","dev":true}`: true,
+		`{"resolved":"https://registry.npmjs.org/x/-/x-1.0.0.tgz"}`: false, `{"name":"evil"}`: false,
+		`{"name":1}`: false, `{"link":true}`: false, `{"Resolved":"x"}`: false, `1`: false,
+	} {
+		h, _ := shadowHost(devLocal, at(tb, tbLink)+`"../test-bootstrap":`+content+`,`)
+		if err := lockAlone(h); (err == nil) != want {
+			t.Error(content, err)
+		}
+	}
+}
+
+// CWE-178: Windows gives a directory a second spelling by these endings.
+func TestLockfileRefusesANameWindowsReadsAsAnother(t *testing.T) {
+	devLocal := `"devDependencies":{` + local + `}`
+	for _, name := range []string{tb + ".", "x/node_modules/a.", "a~", "@s./a", "@s~/a", "."} {
+		h, _ := shadowHost(devLocal, at(tb, tbLink)+at(name, registryEntry(name)))
+		if err := lockAlone(h); err == nil || !strings.Contains(err.Error(), "outside the dependency directory") {
+			t.Error(name, err)
+		}
 	}
 }

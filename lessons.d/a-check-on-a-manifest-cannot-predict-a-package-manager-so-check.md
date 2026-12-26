@@ -19,6 +19,9 @@ and two to an exact-match map.
 - Check what will be installed. `npm ci` follows the lockfile: require each
   `file:` name to be exactly a link to its directory, and refuse every other
   entry under that name at any depth and in any letter case.
+- The lockfile alone is not enough either: `npm ci` follows a URL spec, in the
+  manifest or in a lock entry's own dependencies, when the version matches.
+  Hold every non-`file:` spec to the grammar of a version range.
 - Keep the manifest check as a second layer, with allow-lists for top-level
   fields and for names. A deny-list of fields misses the ones nobody read about.
 - Confirm an attack and its refusal with the real package manager against a

@@ -5,9 +5,14 @@ package npm
 // or is a link to a sibling the manifest takes from a directory.  The install
 // refuses anything else.
 //
-// The install does what the lockfile says, so the lockfile is where to check
-// the outcome.  However a manifest managed to say it, a "file:" dependency's
-// name must end up as a link to its directory and as nothing else:
+// "npm ci" installs the lockfile only as far as the specs allow.  It reads an
+// edge for every spec in the manifest and in the lockfile's own entries, and
+// where a spec is a URL or the like it fetches that instead, and accepts the
+// result if the version matches the locked one.  So every spec is held to
+// versionRange (CWE-494), here for the entries and in npm.go for the manifest,
+// and only then does the lockfile say what is installed.  There, however a
+// manifest managed to say it, a "file:" dependency's name must end up as a
+// link to its directory and as nothing else:
 //
 //	node_modules/tb                 {"resolved":"../tb","link":true}   required
 //	node_modules/tb                 {"version":"6.6.6",...}            refused
@@ -33,10 +38,57 @@ var (
 
 // installed is a place in the dependency directory: one package name, or
 // several nested.  The names may have capitals, as old registry names do, but
-// only ASCII, so that folding their case is all that can make two equal.
+// only ASCII, so that folding their case is all that can make two equal.  No
+// part ends in "." or "~": Windows drops a trailing dot, and reads "~" as part
+// of a short name, so either could be another directory's second spelling.
 var installed = regexp.MustCompile(`^node_modules/` + anyName + `(/node_modules/` + anyName + `)*$`)
 
-const anyName = `(@[A-Za-z0-9~_-][A-Za-z0-9._~-]*/)?[A-Za-z0-9~_-][A-Za-z0-9._~-]*`
+const (
+	namePart = `(?:[A-Za-z0-9~_-][A-Za-z0-9._~-]*)?[A-Za-z0-9_-]`
+	anyName  = `(@` + namePart + `/)?` + namePart
+)
+
+// edges holds every spec an entry of the lockfile makes an edge from to
+// versionRange.  local marks the entry of the package itself or of a sibling,
+// which mirrors a manifest and so may name a directory.
+func edges(entry object, local bool) error {
+	for _, key := range sortedKeys(entry) {
+		if strings.EqualFold(key, "acceptDependencies") {
+			return errors.New("an entry has acceptDependencies")
+		}
+	}
+	for _, field := range []string{"dependencies", "devDependencies", "optionalDependencies", "peerDependencies"} {
+		specs, err := stringMap(entry, field)
+		if err != nil {
+			return err
+		}
+		for _, spec := range specs {
+			if !(local && strings.HasPrefix(spec, "file:")) && !versionRange(spec) {
+				return errors.New("an entry's " + field + " holds a spec that is not a version or a range")
+			}
+		}
+	}
+	return nil
+}
+
+// description holds a sibling's own entry, keyed by its directory, to
+// describing that directory: not an address, another name or a link.
+func description(entry object, dir string, siblings map[string]string) error {
+	if err := exactKeys(entry, "name", "version", "resolved", "integrity", "link", "inBundle"); err != nil {
+		return err
+	}
+	_, resolved := entry["resolved"]
+	_, link := entry["link"]
+	name, named := entry["name"]
+	if named {
+		text, _ := name.(string)
+		named = siblings[text] != dir
+	}
+	if resolved || link || named {
+		return errors.New("a sibling's entry is not a description of its directory")
+	}
+	return edges(entry, true)
+}
 
 // tarball is the registry's address for one version of a package, scoped or
 // not.
@@ -73,7 +125,19 @@ func checkLock(read kp.Reader, name string, own, root map[string]string) error {
 	}
 	for _, key := range sortedKeys(packages) {
 		if key == "" || linked[key] {
-			continue // the package itself, or a sibling's own description
+			// The package itself, or a sibling's own description.
+			entry, ok := packages[key].(object)
+			if !ok {
+				return bad("an entry is not an object")
+			}
+			check := edges(entry, true)
+			if key != "" {
+				check = description(entry, key, siblings)
+			}
+			if check != nil {
+				return bad(check.Error())
+			}
+			continue
 		}
 		within := key
 		for dir := range linked {
@@ -117,6 +181,9 @@ func checkLock(read kp.Reader, name string, own, root map[string]string) error {
 		}
 		if !sha512.MatchString(integrity) {
 			return bad(clip(key) + " has no single sha512 integrity")
+		}
+		if err := edges(entry, false); err != nil {
+			return bad(err.Error())
 		}
 	}
 	for dependency := range own {

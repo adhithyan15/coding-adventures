@@ -142,6 +142,13 @@ override key is a lower-case ASCII package name, since the package manager
 folds case. `dependencies` and `devDependencies` may not take one name from two
 places, and no other field may give a `file:` dependency a different spec.
 
+Every other spec, in all four fields and in `overrides`, is a version or a range
+of versions (`versionRange`). URLs, git addresses, `npm:` aliases,
+`workspace:`, `link:`, local paths and archives, dist-tags and the empty spec
+are refused: `npm ci` follows such a spec instead of the lockfile when the
+version it finds matches. The lockfile's own entries are held to the same rule,
+since it follows their specs too.
+
 A `tsconfig` may hold only the keys
 `$schema`, `extends`, `files`, `include`, `exclude`, `references` and
 `compilerOptions` (the three lists empty), and is `strict` itself or by what it
@@ -177,7 +184,8 @@ only the manifest. Each `file:` dependency of the manifest beside it is
 Any other entry installed under that name, at any depth and in any letter case,
 is refused, and so is any other link. A sibling's lockfile is held to its own
 `file:` dependencies and may not give the built package's names to anything
-else.
+else. A sibling's own entry (`../<dir>`) may hold no address, other name or
+link, and no installed name part ends in `.` or `~`.
 
 ## Never-pass
 
