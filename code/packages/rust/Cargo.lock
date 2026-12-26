@@ -8044,6 +8044,7 @@ name = "html-to-layout"
 version = "0.7.0"
 dependencies = [
  "browser-form-controls",
+ "coding-adventures-css-lexer",
  "coding-adventures-css-parser",
  "coding-adventures-html-parser",
  "layout-backgrounds",

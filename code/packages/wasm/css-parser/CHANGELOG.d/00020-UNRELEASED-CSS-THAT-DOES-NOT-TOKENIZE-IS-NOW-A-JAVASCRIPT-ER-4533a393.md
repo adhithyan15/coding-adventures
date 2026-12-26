@@ -1,0 +1,1 @@
+- Unreleased: CSS that does not tokenize is now a JavaScript error rather than a panic (CWE-248, #23118).

@@ -1,7 +1,8 @@
 //! CSS parser backed by compiled parser grammar.
 
-use coding_adventures_css_lexer::tokenize_css;
-use parser::grammar_parser::{GrammarASTNode, GrammarParser};
+use coding_adventures_css_lexer::try_tokenize_css;
+use lexer::token::LexerError;
+use parser::grammar_parser::GrammarParser;
 
 mod _grammar;
 
@@ -11,8 +12,8 @@ mod _grammar;
 /// guard exists at all (deep recursion through `parse_rule` can overflow the
 /// *native* thread stack — an uncatchable process abort — before this
 /// crate's own callers ever get a chance to report anything). Before this
-/// constant was added, `create_css_parser` never called `with_max_depth` at
-/// all, leaving every caller (including this crate's own `parse_css`)
+/// constant was added, the parser constructor never called `with_max_depth` at
+/// all, leaving every caller (including this crate's own tests)
 /// exposed to a native-stack-overflow DoS from adversarial input.
 ///
 /// # Five recursion shapes, measured independently
@@ -66,22 +67,46 @@ mod _grammar;
 /// thousands of levels/links past the cap (see this crate's tests).
 const MAX_RULE_DEPTH: usize = 170;
 
-pub fn create_css_parser(source: &str) -> GrammarParser {
-    let tokens = tokenize_css(source);
+/// Lex `source` and build a depth-capped parser over its tokens.
+///
+/// There is no panicking variant: stylesheets are network input, and failing to
+/// lex is an ordinary outcome for them (CWE-248, issue #23118).
+///
+/// # Errors
+///
+/// Returns the lexer's error for text that is not a CSS token. Grammar errors
+/// come later, from [`GrammarParser::parse`].
+pub fn try_create_css_parser(source: &str) -> Result<GrammarParser, LexerError> {
+    let tokens = try_tokenize_css(source)?;
     let grammar = _grammar::parser_grammar();
-    GrammarParser::new(tokens, grammar).with_max_depth(MAX_RULE_DEPTH)
-}
-
-pub fn parse_css(source: &str) -> GrammarASTNode {
-    let mut parser = create_css_parser(source);
-    parser
-        .parse()
-        .unwrap_or_else(|e| panic!("CSS parse failed: {e}"))
+    Ok(GrammarParser::new(tokens, grammar).with_max_depth(MAX_RULE_DEPTH))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use parser::grammar_parser::GrammarASTNode;
+
+    /// A parser for input that the test knows lexes.
+    fn create_css_parser(source: &str) -> GrammarParser {
+        try_create_css_parser(source).expect("test CSS lexes")
+    }
+
+    /// Parse input that the test knows is a valid stylesheet.
+    fn parse_css(source: &str) -> GrammarASTNode {
+        create_css_parser(source)
+            .parse()
+            .unwrap_or_else(|e| panic!("CSS parse failed: {e}"))
+    }
+
+    #[test]
+    fn unlexable_input_is_an_error_not_a_panic() {
+        let error = match try_create_css_parser("p{color:red;} $") {
+            Ok(_) => panic!("a stray dollar sign is not a token"),
+            Err(error) => error,
+        };
+        assert_eq!((error.line, error.column), (1, 15));
+    }
     use parser::grammar_parser::ASTNodeOrToken;
 
     // -----------------------------------------------------------------------

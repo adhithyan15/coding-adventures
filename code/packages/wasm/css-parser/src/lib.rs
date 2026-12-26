@@ -1,5 +1,5 @@
 use grammar_wasm_support::ast_to_json_string;
-use language_parser::create_css_parser;
+use language_parser::try_create_css_parser;
 use wasm_bindgen::prelude::*;
 
 fn to_js_error(message: impl Into<String>) -> JsValue {
@@ -8,7 +8,8 @@ fn to_js_error(message: impl Into<String>) -> JsValue {
 
 #[wasm_bindgen]
 pub fn parse(source: &str) -> Result<String, JsValue> {
-    let mut parser = create_css_parser(source);
+    let mut parser = try_create_css_parser(source)
+        .map_err(|e| to_js_error(format!("CSS tokenization failed: {e}")))?;
     let ast = parser
         .parse()
         .map_err(|e| to_js_error(format!("CSS parse failed: {e}")))?;

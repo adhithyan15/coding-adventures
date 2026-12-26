@@ -1,26 +1,121 @@
 //! CSS lexer backed by compiled token grammar.
+//!
+//! Stylesheets and `style` attributes arrive from the network, so **nothing in
+//! this crate panics on its input** (CWE-248, issue #23118). Text that no token
+//! matches is returned as a [`LexerError`]; the caller decides what to drop.
+//! There is deliberately no `unwrap`-style convenience wrapper: a panicking
+//! shortcut is how one stray `$` in a stylesheet used to take a page down.
+//!
+//! ```
+//! use coding_adventures_css_lexer::{decode_css_escapes, try_tokenize_css};
+//!
+//! let tokens = try_tokenize_css(".md\\:flex {}").expect("valid CSS");
+//! assert_eq!(tokens[1].value, "md\\:flex"); // kept as written ...
+//! assert_eq!(decode_css_escapes(&tokens[1].value), "md:flex"); // ... then decoded
+//!
+//! assert!(try_tokenize_css("a { b: ` }").is_err()); // an error, not a panic
+//! ```
+
+use std::borrow::Cow;
 
 use lexer::grammar_lexer::GrammarLexer;
-use lexer::token::Token;
+use lexer::token::{LexerError, Token};
 
 mod _grammar;
 
+/// The UTF-8 byte order mark, once decoded.
+const BYTE_ORDER_MARK: char = '\u{feff}';
+
+/// A lexer over `source` with one leading byte order mark removed.
+///
+/// The mark is an encoding signature, not stylesheet text, but
+/// `String::from_utf8_lossy` keeps it. Left in place it would become part of
+/// the first identifier. Only the first one is a signature: a second is an
+/// ordinary non-ASCII code point.
 pub fn create_css_lexer(source: &str) -> GrammarLexer<'_> {
+    let source = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
     let grammar = _grammar::token_grammar();
     GrammarLexer::new(source, &grammar)
 }
 
-pub fn tokenize_css(source: &str) -> Vec<Token> {
-    let mut lexer = create_css_lexer(source);
-    lexer
-        .tokenize()
-        .unwrap_or_else(|e| panic!("CSS tokenization failed: {e}"))
+/// Tokenize `source`, ending with an EOF token.
+///
+/// # Errors
+///
+/// Returns the position of the first text that is not a CSS token, such as an
+/// unterminated string.
+pub fn try_tokenize_css(source: &str) -> Result<Vec<Token>, LexerError> {
+    create_css_lexer(source).tokenize()
+}
+
+/// Replace CSS escapes in an identifier with the code points they stand for
+/// (CSS Syntax Level 3, "consume an escaped code point").
+///
+/// | written        | decoded    | rule                                     |
+/// |----------------|------------|------------------------------------------|
+/// | `md\:flex`     | `md:flex`  | any non-hex character stands for itself  |
+/// | `\31 23`       | `123`      | hex digits, then one space ends them     |
+/// | `\0000e9x`     | `éx`       | at most six hex digits                   |
+/// | `\0`, `\d800`  | U+FFFD     | zero, surrogates and values > U+10FFFF   |
+///
+/// Text without a backslash is borrowed unchanged. A backslash before a
+/// newline, or at the end, is not an escape and is kept.
+///
+/// This is for identifiers (selector and property names). Decoding a
+/// declaration *value* would turn the `\9` browser hack into a tab.
+pub fn decode_css_escapes(text: &str) -> Cow<'_, str> {
+    if !text.contains('\\') {
+        return Cow::Borrowed(text);
+    }
+    let mut decoded = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(character) = chars.next() {
+        if character != '\\' {
+            decoded.push(character);
+            continue;
+        }
+        match chars.peek().copied() {
+            None | Some('\n' | '\r' | '\u{c}') => decoded.push('\\'),
+            Some(next) if next.is_ascii_hexdigit() => {
+                // At most six digits, so the value is below 2^24 and cannot
+                // overflow `u32`.
+                let mut value = 0u32;
+                for _ in 0..6 {
+                    let Some(digit) = chars.peek().and_then(|c| c.to_digit(16)) else {
+                        break;
+                    };
+                    value = value * 16 + digit;
+                    chars.next();
+                }
+                // One whitespace character ends the digits; CR LF counts as one.
+                let space = chars.next_if(|c| matches!(c, ' ' | '\t' | '\r' | '\n' | '\u{c}'));
+                if space == Some('\r') {
+                    chars.next_if_eq(&'\n');
+                }
+                decoded.push(
+                    char::from_u32(value)
+                        .filter(|c| *c != '\0')
+                        .unwrap_or(char::REPLACEMENT_CHARACTER),
+                );
+            }
+            Some(next) => {
+                decoded.push(next);
+                chars.next();
+            }
+        }
+    }
+    Cow::Owned(decoded)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use lexer::token::TokenType;
+
+    /// Tokenize input that the test knows is valid.
+    fn tokenize_css(source: &str) -> Vec<Token> {
+        try_tokenize_css(source).expect("valid CSS tokenizes")
+    }
 
     // -----------------------------------------------------------------------
     // Helper: collect token (type_, value) pairs excluding EOF.

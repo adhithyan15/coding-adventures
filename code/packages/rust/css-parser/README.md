@@ -27,15 +27,12 @@ css-parser       (THIS CRATE: wires everything together for CSS)
 ## Usage
 
 ```rust
-use coding_adventures_css_parser::{create_css_parser, parse_css};
+use coding_adventures_css_parser::try_create_css_parser;
 
-// Quick parsing — returns a GrammarASTNode
-let ast = parse_css("body { color: red; }");
-assert_eq!(ast.rule_name, "stylesheet");
-
-// Or get the parser object for more control
-let mut parser = create_css_parser("h1 { font-size: 16px; }");
+// Fails with the lexer's error on input that does not tokenize; never panics
+let mut parser = try_create_css_parser("h1 { font-size: 16px; }").expect("lex failed");
 let ast = parser.parse().expect("parse failed");
+assert_eq!(ast.rule_name, "stylesheet");
 ```
 
 ## Grammar rules

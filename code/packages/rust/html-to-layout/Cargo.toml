@@ -5,6 +5,7 @@ edition = "2021"
 description = "Converts html-parser browser render trees into the shared Layout IR."
 
 [dependencies]
+coding-adventures-css-lexer = { path = "../css-lexer" }
 coding-adventures-css-parser = { path = "../css-parser" }
 coding-adventures-html-parser = { path = "../html-parser" }
 browser-form-controls = { path = "../browser-form-controls" }

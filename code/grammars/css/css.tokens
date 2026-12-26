@@ -39,7 +39,7 @@ escapes: none
 # Skip Patterns
 # ============================================================================
 #
-# CSS treats all whitespace (space, tab, carriage return, newline) as
+# CSS treats all whitespace (space, tab, carriage return, newline, form feed) as
 # insignificant between tokens. Including \n in the whitespace pattern
 # prevents the lexer from emitting NEWLINE tokens.
 #
@@ -49,7 +49,7 @@ escapes: none
 
 skip:
   COMMENT    = /\/\*[\s\S]*?\*\//
-  WHITESPACE = /[ \t\r\n]+/
+  WHITESPACE = /[ \t\r\n\f]+/
 
 # ============================================================================
 # String Literals
@@ -66,6 +66,25 @@ skip:
 
 STRING_DQ = /"([^"\\\n]|\\.)*"/ -> STRING
 STRING_SQ = /'([^'\\\n]|\\.)*'/ -> STRING
+
+# ============================================================================
+# Identifier Code Points and Escapes (CSS Syntax Level 3, section 4)
+# ============================================================================
+#
+# Five tokens below (DIMENSION units, HASH, AT_KEYWORD, FUNCTION and the two
+# identifier tokens) are built from the same three pieces. The .tokens format
+# has no macros, so each regex spells them out:
+#
+#   escape     = backslash, then either
+#                  1-6 hex digits and one optional whitespace, or
+#                  any one character that is not a hex digit or a newline
+#   name-start = a letter, "_", any code point from U+0080 up, or an escape
+#   name-char  = a name-start, a digit or "-"
+#
+# Examples that must lex:  .md\:flex   .é   \31 23   margin: 0\9
+# Not an escape (an error): a backslash before a newline, or at end of input.
+#
+# Escapes stay as written in the token value. Consumers decode them.
 
 # ============================================================================
 # Numeric Literals and Dimensions
@@ -89,9 +108,11 @@ STRING_SQ = /'([^'\\\n]|\\.)*'/ -> STRING
 #
 # DIMENSION units include all CSS units: px, em, rem, vh, vw, vmin, vmax,
 # ch, ex, cm, mm, in, pt, pc, deg, rad, grad, turn, s, ms, Hz, kHz,
-# dpi, dpcm, dppx, fr. The regex matches any letter suffix.
+# dpi, dpcm, dppx, fr. The regex matches any suffix of letters, non-ASCII
+# code points and escapes (see "Identifier Code Points and Escapes"), so the
+# old Internet Explorer hack `10px\9` lexes as one (unknown) dimension.
 
-DIMENSION   = /-?[0-9]*\.?[0-9]+([eE][+-]?[0-9]+)?[a-zA-Z]+/
+DIMENSION   = /-?[0-9]*\.?[0-9]+([eE][+-]?[0-9]+)?(?:[a-zA-Z]|[^\x00-\x7F]|\\(?:[0-9a-fA-F]{1,6}(?:\r\n|[ \t\r\n\f])?|[^0-9a-fA-F\n\r\f]))+/
 PERCENTAGE  = /-?[0-9]*\.?[0-9]+([eE][+-]?[0-9]+)?%/
 NUMBER      = /-?[0-9]*\.?[0-9]+([eE][+-]?[0-9]+)?/
 
@@ -104,9 +125,9 @@ NUMBER      = /-?[0-9]*\.?[0-9]+([eE][+-]?[0-9]+)?/
 #   #header  — ID selector (in selectors)
 #
 # Both are tokenized as HASH. The grammar disambiguates based on context.
-# The regex allows letters, digits, hyphens, and underscores after #.
+# The regex allows any name-char after #.
 
-HASH = /#[a-zA-Z0-9_-]+/
+HASH = /#(?:[a-zA-Z0-9_-]|[^\x00-\x7F]|\\(?:[0-9a-fA-F]{1,6}(?:\r\n|[ \t\r\n\f])?|[^0-9a-fA-F\n\r\f]))+/
 
 # ============================================================================
 # At-Keyword Token
@@ -120,7 +141,7 @@ HASH = /#[a-zA-Z0-9_-]+/
 # All at-keywords are tokenized as AT_KEYWORD. The grammar handles the
 # different structures of each at-rule.
 
-AT_KEYWORD = /@-?[a-zA-Z][a-zA-Z0-9-]*/
+AT_KEYWORD = /@-?(?:[a-zA-Z_]|[^\x00-\x7F]|\\(?:[0-9a-fA-F]{1,6}(?:\r\n|[ \t\r\n\f])?|[^0-9a-fA-F\n\r\f]))(?:[a-zA-Z0-9_-]|[^\x00-\x7F]|\\(?:[0-9a-fA-F]{1,6}(?:\r\n|[ \t\r\n\f])?|[^0-9a-fA-F\n\r\f]))*/
 
 # ============================================================================
 # URL Token
@@ -146,7 +167,7 @@ URL_TOKEN = /url\([^)'"]*\)/
 # closing paren and arguments. Must come before IDENT (which would match
 # just the identifier without the paren).
 
-FUNCTION = /-?[a-zA-Z_][a-zA-Z0-9_-]*\(/
+FUNCTION = /-?(?:[a-zA-Z_]|[^\x00-\x7F]|\\(?:[0-9a-fA-F]{1,6}(?:\r\n|[ \t\r\n\f])?|[^0-9a-fA-F\n\r\f]))(?:[a-zA-Z0-9_-]|[^\x00-\x7F]|\\(?:[0-9a-fA-F]{1,6}(?:\r\n|[ \t\r\n\f])?|[^0-9a-fA-F\n\r\f]))*\(/
 
 # ============================================================================
 # CDO / CDC (Legacy HTML Comment Delimiters)
@@ -189,8 +210,8 @@ CDC = "-->"
 
 UNICODE_RANGE = /[Uu]\+[0-9a-fA-F?]{1,6}(-[0-9a-fA-F]{1,6})?/
 
-CUSTOM_PROPERTY = /--[a-zA-Z_][a-zA-Z0-9_-]*/
-IDENT           = /-?[a-zA-Z_][a-zA-Z0-9_-]*/
+CUSTOM_PROPERTY = /--(?:[a-zA-Z_]|[^\x00-\x7F]|\\(?:[0-9a-fA-F]{1,6}(?:\r\n|[ \t\r\n\f])?|[^0-9a-fA-F\n\r\f]))(?:[a-zA-Z0-9_-]|[^\x00-\x7F]|\\(?:[0-9a-fA-F]{1,6}(?:\r\n|[ \t\r\n\f])?|[^0-9a-fA-F\n\r\f]))*/
+IDENT           = /-?(?:[a-zA-Z_]|[^\x00-\x7F]|\\(?:[0-9a-fA-F]{1,6}(?:\r\n|[ \t\r\n\f])?|[^0-9a-fA-F\n\r\f]))(?:[a-zA-Z0-9_-]|[^\x00-\x7F]|\\(?:[0-9a-fA-F]{1,6}(?:\r\n|[ \t\r\n\f])?|[^0-9a-fA-F\n\r\f]))*/
 
 # ============================================================================
 # Multi-Character Operators

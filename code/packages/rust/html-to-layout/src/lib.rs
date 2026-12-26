@@ -9,7 +9,8 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 
 use browser_form_controls::{control_key, project_control};
-use coding_adventures_css_parser::create_css_parser;
+use coding_adventures_css_lexer::decode_css_escapes;
+use coding_adventures_css_parser::try_create_css_parser;
 use coding_adventures_html_parser::{BrowserRenderNode, BrowserRenderTree};
 use layout_backgrounds::{
     BackgroundBox, BackgroundColor, BackgroundLayer, BackgroundRepeat, BackgroundSize,
@@ -82,8 +83,14 @@ impl std::fmt::Display for HtmlStyleError {
 impl std::error::Error for HtmlStyleError {}
 
 impl HtmlAuthorStylesheet {
+    /// Parse one stylesheet. `source` is untrusted: text that this crate does
+    /// not understand as CSS is an `Err`, never a panic, and the caller drops
+    /// the sheet.
     pub fn parse(source: &str) -> Result<Self, HtmlStyleError> {
-        let ast = create_css_parser(source)
+        let ast = try_create_css_parser(source)
+            .map_err(|error| HtmlStyleError {
+                message: error.to_string(),
+            })?
             .parse()
             .map_err(|error| HtmlStyleError {
                 message: error.to_string(),
@@ -2587,7 +2594,13 @@ fn parse_generated_content(value: &[String]) -> Option<Vec<ContentPart>> {
             }
             index += 1;
         }
-        let arguments_end = index.saturating_sub(1);
+        // The byte before `index` is normally the closing parenthesis. A string
+        // that ends in a backslash can leave the scan inside a quote, and then
+        // that byte may be the middle of a multi-byte character: back up.
+        let mut arguments_end = index.saturating_sub(1).max(arguments_start);
+        while !source.is_char_boundary(arguments_end) {
+            arguments_end -= 1;
+        }
         let arguments = split_css_arguments(&source[arguments_start..arguments_end]);
         match name.as_str() {
             "attr" => {
@@ -3394,17 +3407,29 @@ fn parse_inline_declarations(source: &str) -> Result<Vec<Declaration>, HtmlStyle
         .unwrap_or_default())
 }
 
+/// The property a declaration names: `col\6F r` is `color`.
+///
+/// Custom properties stay as written, because `var()` looks them up by the
+/// undecoded value token.
+fn property_name(written: &str) -> String {
+    if written.starts_with("--") {
+        written.to_ascii_lowercase()
+    } else {
+        decode_css_escapes(written).to_ascii_lowercase()
+    }
+}
+
 fn collect_direct_declarations(node: &GrammarASTNode, declarations: &mut Vec<Declaration>) {
     if node.rule_name == "qualified_rule" || node.rule_name == "at_rule" {
         return;
     }
     if node.rule_name == "declaration" {
         let property = descendant_named_node(node, "property")
-            .and_then(|property| descendant_tokens(property).first().cloned());
+            .and_then(|property| descendant_tokens(property).first().map(|name| property_name(name)));
         let value = descendant_named_node(node, "value_list").map(descendant_css_value_tokens);
         if let (Some(property), Some(value)) = (property, value) {
             declarations.push(Declaration {
-                property: property.to_ascii_lowercase(),
+                property,
                 value,
                 important: descendant_named_node(node, "priority").is_some(),
             });
@@ -3478,17 +3503,17 @@ fn collect_compound_parts(node: &GrammarASTNode, compound: &mut CompoundSelector
             "simple_selector" => {
                 compound.tag = descendant_tokens(child)
                     .first()
-                    .map(|tag| tag.to_ascii_lowercase())
+                    .map(|tag| type_selector_name(tag))
             }
             "class_selector" => {
                 if let Some(class) = descendant_tokens(child).get(1) {
-                    compound.classes.push(class.clone());
+                    compound.classes.push(decode_css_escapes(class).into_owned());
                 }
             }
             "id_selector" => {
                 compound.id = descendant_tokens(child)
                     .first()
-                    .map(|id| id.trim_start_matches('#').to_string())
+                    .map(|id| decode_css_escapes(id.trim_start_matches('#')).into_owned())
             }
             "attribute_selector" => {
                 if let Some(selector) = parse_attribute_selector(&descendant_tokens(child)) {
@@ -3526,19 +3551,32 @@ fn collect_compound_parts(node: &GrammarASTNode, compound: &mut CompoundSelector
     }
 }
 
+/// The element name a type selector asks for.
+///
+/// `\*` is an element literally named `*`, not the universal selector, so it
+/// stays as written and matches nothing.
+fn type_selector_name(written: &str) -> String {
+    let decoded = decode_css_escapes(written).to_ascii_lowercase();
+    if decoded == "*" && written != "*" {
+        written.to_string()
+    } else {
+        decoded
+    }
+}
+
 fn parse_attribute_selector(tokens: &[String]) -> Option<AttributeSelector> {
     let tokens = tokens
         .iter()
         .filter(|token| !matches!(token.as_str(), "[" | "]"))
         .collect::<Vec<_>>();
-    let name = tokens.first()?.to_ascii_lowercase();
+    let name = decode_css_escapes(tokens.first()?).to_ascii_lowercase();
     let operator_index = tokens
         .iter()
         .position(|token| matches!(token.as_str(), "=" | "~=" | "|=" | "^=" | "$=" | "*="));
     let operator = operator_index.map(|index| tokens[index].to_string());
     let value = operator_index
         .and_then(|index| tokens.get(index + 1))
-        .map(|value| trim_css_string(value));
+        .map(|value| decode_css_escapes(&trim_css_string(value)).into_owned());
     let case_insensitive = operator_index
         .and_then(|index| tokens.get(index + 2))
         .is_some_and(|flag| flag.eq_ignore_ascii_case("i"));
@@ -4038,6 +4076,10 @@ fn parse_color(value: &[String]) -> Option<Color> {
 
 fn parse_hex_color(value: &str) -> Option<Color> {
     let hex = value.strip_prefix('#')?;
+    // The slices below index bytes, and `#é1` is three of them.
+    if !hex.is_ascii() {
+        return None;
+    }
     match hex.len() {
         3 => Some(rgb(
             u8::from_str_radix(&hex[0..1].repeat(2), 16).ok()?,
