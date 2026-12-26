@@ -1498,7 +1498,8 @@ on 2018: until that commit existed, nothing below had been run on 2018 data.
   other settings of 19.13 stand. The session's machine and library versions are
   recorded, and every checkpoint is copied into `~/src/medical-data/weights/`
   before its container ends (19.12). **Superseded on 26 December 2026 (19.20):** E trains
-  on a rented x86 Linux machine, and the single test run happens there too.
+  on a rented x86 Linux machine, and the single test run happens there too. So does A+2018's
+  training and selection, in one Python 3.12 environment (19.21).
 - **Cross-year duplicates (19.3 item 2): done** (19.14). The owner supplied the
   2019 zip, which matches the manifest. The primary test population is the 2018
   test bucket without the excluded rows.
@@ -1845,7 +1846,8 @@ No other run and no other setting. A crashed run is rerun unchanged and reported
   D v2 fallback and the clash rule are those of §15.3 and §16.3, unchanged.
 - **Environment:** Python 3.10.6, torch 2.12.0, transformers 5.10.2, tokenizers
   0.22.2, safetensors 0.7.0, numpy 2.2.6, on an Apple M2 Max. Weights are loaded
-  from the local directory with network access off.
+  from the local directory with network access off. **Amended on 26 December 2026:** the
+  machine (19.20), and the Python and numpy versions (19.21).
 
 **Reported:** the runs, the settings tried, wall and CPU hours, peak RSS,
 inference CPU seconds per report and the parameter count.
@@ -2314,14 +2316,15 @@ compared as if from one:
 | Figure | Machine |
 |---|---|
 | A+frozen training (2019) | the Linux x86 container of 18.5 |
-| A+2018 training, if run on the Mac | Apple M2 Max |
+| A+2018 training and dev selection | the rented machine (19.21) |
 | E training, tagging and dev selection | the rented machine |
 | Inference CPU seconds and process RSS of every arm in the test run | the rented machine |
 
 For the rented machine the record states the provider, instance type, CPU model, cores,
 RAM, operating system, hours and price.
 
-**Open: an arm trained on one CPU architecture and scored on another.** This concerns any
+**An arm trained on one CPU architecture and scored on another** (open when this section was
+written; **settled in 19.21**, and kept here as the reason). This concerns any
 A-arm weights trained on the M2 Max (arm64) and scored on x86. That is the plan for the
 three A+2018 seeds. No A+2018 checkpoint or dev result was in this branch or on the Mac
 when this was written. A+frozen was trained on x86 (18.5).
@@ -2357,8 +2360,7 @@ when this was written. A+frozen was trained on x86 (18.5).
   a code change and needs its own dated amendment. It does not remove the arm64 to x86
   difference.
 
-**For the owner to decide before the freeze** (the third point of this list before E
-trains, if option (c) is taken):
+**Left for the owner to decide** (all decided on 26 December 2026, 19.21):
 
 1. whether to run a parity check, and the rule for a mismatch;
 2. which machine trains A+2018;
@@ -2371,3 +2373,67 @@ trains, if option (c) is taken):
 **Also not covered by any code yet:** the per-arm peak RSS of 19.6 and 19.16, and the
 extraction probe for E of 19.12. Both need torch for E, so they need a rented machine.
 The probe must be run before any weights are published, not before the test run.
+
+### 19.21 Amendment: one x86 machine and one Python 3.12 environment for every arm; the adjudication files (26 December 2026)
+
+The owner decided these on 26 December 2026, before the freeze. No E run and no A+2018 run
+on 2018 had started, no 2018 dev result of either existed, and no arm had been scored on
+2018 test. No bar, criterion, model, budget, hyperparameter, seed or selection rule changes.
+They settle the four points that 19.20 left to the owner.
+
+**1. A+2018 is trained and selected on the rented machine too**, the x86 Linux machine of
+19.20. A+frozen was trained on x86 (18.5). So every arm is trained and scored on one CPU
+architecture, and A+2018 and E on one machine. This is 19.20's proposal (b).
+
+* **No parity check is run** (19.20's proposal (a)), because no arm crosses architectures.
+  What remains: A+frozen's 2019 container and the rented machine are different x86 CPUs, and
+  6.6 expects bit-exactness only on the same CPU and JAX version. That is not measured. The
+  weights and digests are unchanged by it; a byte score could differ in its last digits.
+* **Training and selection use the existing programs and flags.** `extractor/train.py`
+  (12.1; `--neg-mask` for v2) for seeds 0, 1 and 2, then `extractor/evaluate.py cands
+  --split dev` for each of a seed's six checkpoints and `extractor/evaluate.py plus`, the
+  16.3 rule over 48 settings (19.15). None of these files changes.
+* **The A+2018 files have their own names.** `train.py` calls a checkpoint
+  `adj107[v2]_s<seed>.step<N>.npz`, whatever the data, so A+frozen and A+2018 seed 0 would
+  share a name in the evaluator's one weights folder. `e1/aplus2018.py train` runs the
+  pinned `train.py` into a staging folder and moves each checkpoint to
+  `aplus2018-adj107[v2]_s<seed>.step<N>.npz`. The freeze check (`e1/e1_freeze.py`) now
+  refuses an A+2018 entry whose file name does not match its variant, seed and step.
+* `e1/aplus2018.py collect` checks, for all three seeds, that the training records, the
+  weights files and the dev candidate logs agree and that each selection report covers the 48
+  settings, and writes the freeze's `A+2018` entry, so no digest is copied by hand. It does not
+  recompute a selection; the run procedure reruns `plus`, which is deterministic, every time,
+  so each selection comes from that seed's candidates. It computes no result.
+
+**2. Arm E moves to Python 3.12, and one interpreter runs every arm** (19.20's proposal (c)).
+These replace the Python and numpy versions of 19.13:
+
+| | Version |
+|---|---|
+| Python | 3.12 (3.12.3 on Ubuntu 24.04; the Mac venv of 19.17 has 3.12.7) |
+| jax, jaxlib | **0.12.1** |
+| optax | 0.2.9 |
+| numpy | 2.5.5 |
+| torch (CPU), transformers | 2.12.0, 5.10.2, as before |
+| tokenizers, safetensors | 0.22.2, 0.7.0, as before |
+
+JAX 0.12.1 is the version that trained and selected A+frozen (13.1, 18), and jax, optax and
+numpy are the Mac venv's versions. `e1/encoder_torch.py` now requires Python 3.12 and numpy
+2.5.5; `e1/aplus2018.py` requires Python 3.12 and these jax, jaxlib, optax and numpy
+versions. The evaluator itself does not check the JAX version: the test-run procedure checks
+it before the run. Every pinned version has a published CPython 3.12 Linux x86_64 wheel (or
+a pure-Python wheel), checked on 26 December 2026 with `pip install --dry-run
+--only-binary=:all:`; llama-cpp-python 0.3.16 is built from its sdist, as in 19.17. No
+library was installed on the rented machine or the Mac for that check, and E's real backend
+has not yet run under 3.12: its probe (19.18) is the first thing that does.
+
+**3. The adjudication files.** After the single test read, the adjudication sheet, its key
+and the verdicts file are copied with `scp` to `~/src/medical-data/e1-2018/` on the owner's
+Mac, and their sha256 compared with the machine's (and, for the sheet and key, with those in
+`test_e1.json`). **They are never committed.** VAERS is public and de-identified. Only then,
+and after the committed records and the checkpoints are safe, is the machine wiped. The
+per-row decisions and candidates are not copied and are wiped with it.
+
+**4. Build dependencies, on the rented machine only.** Approved: `scikit-build-core` and
+`pathspec` (pip, pinned by hash), and the system compiler, CMake and Ninja (apt), to build
+llama-cpp-python. Nothing is added to the repository's allowlist or installed on the Mac.

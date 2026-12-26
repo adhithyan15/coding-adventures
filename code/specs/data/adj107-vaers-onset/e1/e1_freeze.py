@@ -73,6 +73,14 @@ GATE_BOUND = 0.85                            # 4.4
 VERDICTS = ("clean", "partial", "wrong")
 
 
+def aplus2018_name(variant: str, seed: str, checkpoint: int) -> str:
+    """The file name of an A+2018 checkpoint (19.21). ``extractor/train.py`` names the 2019 and
+    the 2018 weights alike (``adj107_s0.step1000.npz``), and every A arm's file sits in one
+    weights folder, so ``e1/aplus2018.py`` gives the 2018 ones their own prefix."""
+    tag = {"v1": "adj107", "v2": "adj107v2"}[variant]
+    return f"aplus2018-{tag}_s{seed}.step{checkpoint}.npz"
+
+
 def sha256_file(path: Path) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as fh:
@@ -320,6 +328,9 @@ def check_arms(fz: dict, pins: P.Pins) -> dict:
                  "arm A+2018: a seed is the frozen 2019 model")
             need(len({w["weights_sha256"] for w in e["seeds"].values()}) == len(SEEDS),
                  "arm A+2018: two seeds have the same weights")
+            # like E's: the name carries variant, seed and step, so it cannot collide with A+frozen's
+            need(all(w["file"] == aplus2018_name(w["variant"], s, w["checkpoint"]) for s, w in e["seeds"].items()),
+                 "arm A+2018: a file name does not match its variant, seed and checkpoint (19.21)")
         elif name in LLM_ARMS:
             need(e == {"status": "pinned", "gguf_sha256": LA.MODELS[LLM_ARMS[name]].sha256},
                  f"arm {name}: the GGUF digest must be the pinned one (12.4)")

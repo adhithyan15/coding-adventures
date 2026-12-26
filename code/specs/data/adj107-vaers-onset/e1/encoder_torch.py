@@ -28,7 +28,8 @@ from pathlib import Path
 
 import e1_freeze as FZ
 
-VERSIONS = {"torch": "2.12.0", "transformers": "5.10.2", "tokenizers": "0.22.2", "safetensors": "0.7.0", "numpy": "2.2.6"}
+VERSIONS = {"torch": "2.12.0", "transformers": "5.10.2", "tokenizers": "0.22.2", "safetensors": "0.7.0", "numpy": "2.5.5"}
+PYTHON = ("3", "12")            # 19.21: one interpreter runs every arm
 THREADS = 8
 ENCODER_PARAMS, TAGGER_PARAMS = 149_014_272, 149_607_171
 CLASS_WEIGHTS = (1.0, 3.0, 3.0)                          # O, B, I
@@ -41,9 +42,9 @@ class TorchBackend:
             try:
                 got = metadata.version(name).split("+")[0]  # torch's CPU wheel reports "2.12.0+cpu"
             except metadata.PackageNotFoundError:
-                raise FZ.Refused(f"{name} is not installed; 19.13 pins {want} (the cloud environment only)") from None
-            FZ.need(got == want, f"{name} {got} is installed; 19.13 pins {want}")
-        FZ.need(platform.python_version_tuple()[:2] == ("3", "10"), "19.13 pins Python 3.10")
+                raise FZ.Refused(f"{name} is not installed; 19.13/19.21 pin {want} (the rented machine only)") from None
+            FZ.need(got == want, f"{name} {got} is installed; 19.13/19.21 pin {want}")
+        FZ.need(platform.python_version_tuple()[:2] == PYTHON, "19.21 pins Python 3.12")
         FZ.need(all(os.environ.get(k) == "1" for k in ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE")),
                 "set HF_HUB_OFFLINE=1 and TRANSFORMERS_OFFLINE=1: weights are loaded with the network off (19.13)")
 

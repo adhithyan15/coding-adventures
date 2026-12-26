@@ -108,10 +108,12 @@ def checkpoints(tmp_path_factory):
 
     d = tmp_path_factory.mktemp("weights")
     out = []
-    for k in range(4):
+    # the "frozen 2019" file keeps the trainer's own name; the seeds carry 19.21's prefix
+    names = ["adj107_s0.step1000.npz"] + [FZ.aplus2018_name("v1", str(s), 1000) for s in range(3)]
+    for k, name in enumerate(names):
         p = C.init(jax.random.PRNGKey(k))
-        C.save_weights(p, str(d / f"w{k}.npz"))
-        out.append(dict(file=f"w{k}.npz", file_sha256=sha(d / f"w{k}.npz"), weights_sha256=C.weights_sha256(p),
+        C.save_weights(p, str(d / name))
+        out.append(dict(file=name, file_sha256=sha(d / name), weights_sha256=C.weights_sha256(p),
                         variant="v1", checkpoint=1000, tau=0.05))
     return d, out
 
@@ -418,7 +420,7 @@ def test_tampered_checkpoint(world):
     world.freeze["arms"]["A+2018"]["seeds"]["1"]["file_sha256"] = "0" * 64
     world.refused("checkpoint")
     world.freeze["arms"]["A+2018"]["seeds"]["1"].update(
-        file_sha256=sha(world.weights_dir / "w2.npz"), weights_sha256="0" * 64)
+        file_sha256=sha(world.weights_dir / FZ.aplus2018_name("v1", "1", 1000)), weights_sha256="0" * 64)
     world.refused("parameter digest")
 
 
@@ -430,6 +432,8 @@ def test_tampered_checkpoint(world):
     (lambda a: a["A+2018"]["seeds"].update({"0": {k: v for k, v in a["A+frozen"].items() if k != "status"}}),
      "frozen 2019 model"),
     (lambda a: a["A+2018"]["seeds"]["0"].update(tau=0.06), "48"),
+    (lambda a: a["A+2018"]["seeds"]["0"].update(file="adj107_s0.step1000.npz"), "does not match its variant"),
+    (lambda a: a["A+2018"]["seeds"]["0"].update(checkpoint=2000), "does not match its variant"),
     (lambda a: a["A+2018"]["seeds"]["0"].update(file="../w1.npz"), "bare .npz"),
     (lambda a: a["B1"].update(gguf_sha256="0" * 64), "GGUF"),
     (lambda a: a.update(F=dict(status="not_scored", reason=" ")), "must be pinned"),
