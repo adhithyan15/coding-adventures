@@ -480,3 +480,53 @@ fn every_modelled_form_has_a_row() {
     assert_eq!(tested, modelled);
     assert_eq!(FORMS.len(), modelled.len(), "duplicate form");
 }
+
+/// `float32 op float32` is rounded to single; a `float64` operand keeps
+/// binary64.
+#[test]
+fn float32_arithmetic_is_single_precision() {
+    let tenth = r4(0.1);
+    let fifth = r4(0.2);
+    let single = f64::from(0.1f32 + 0.2f32).to_bits() as i64;
+    let double = (f64::from(0.1f32) + f64::from(0.2f32)).to_bits() as i64;
+    assert_ne!(single, double);
+    assert_eq!(out(&format!("{tenth};{fifth};add;{{BITS}};{{W8}}")), format!("{single}\n"));
+    // Through a float32 local and a float32 array, then negated twice.
+    assert_eq!(
+        out(&format!("{tenth};stloc f;ldloc f;{fifth};add;neg;neg;{{BITS}};{{W8}}")),
+        format!("{single}\n")
+    );
+    // Stored into a float64 local, the operand is a float64 from then on.
+    assert_eq!(
+        out(&format!("{tenth};stloc d;ldloc d;{fifth};add;{{BITS}};{{W8}}")),
+        format!("{double}\n")
+    );
+    // 2^24 + 1 is not a single.
+    let big = format!("{};{};add;{};ceq;{{W4}}", r4(16_777_216.0), r4(1.0), r4(16_777_216.0));
+    assert_eq!(out(&big), "1\n");
+}
+
+/// A `string[]` is stored into an `object[][]` element (array covariance); a
+/// string is not stored into a `string[][]` element.
+#[test]
+fn stelem_ref_follows_array_covariance() {
+    let body = "ldc.i4 1;newarr object[];ldc.i4.0;ldc.i4 1;newarr string;stelem.ref";
+    assert_eq!(ends(body), Outcome::Completed);
+    let body = "ldc.i4 1;newarr string[];ldc.i4.0;ldstr \"s\";stelem.ref";
+    assert_eq!(ends(body), Outcome::Fault(Fault::ArrayTypeMismatch));
+    let body = "ldc.i4 1;newarr string[];ldc.i4.0;ldc.i4 1;newarr object;stelem.ref";
+    assert_eq!(ends(body), Outcome::Fault(Fault::ArrayTypeMismatch));
+}
+
+/// `int32` against `native int`: unsigned forms are refused when sign and
+/// zero extension would disagree.
+#[test]
+fn unsigned_compare_with_native_int() {
+    let len = "ldc.i4 2;newarr [System.Runtime]System.Int32;ldlen";
+    assert_eq!(out(&format!("ldc.i4 3;{len};cgt.un;{{W4}}")), "1\n");
+    assert_eq!(out(&format!("ldc.i4 -1;{len};clt;{{W4}}")), "1\n");
+    assert!(matches!(
+        ends(&format!("ldc.i4 -1;{len};cgt.un;pop")),
+        Outcome::Unmodelled(_)
+    ));
+}

@@ -54,7 +54,7 @@ fn assignable(value: &V, ty: &Ty) -> bool {
     }
 }
 
-fn reference_assignable(from: &Ty, to: &Ty) -> bool {
+pub(crate) fn reference_assignable(from: &Ty, to: &Ty) -> bool {
     match (from, to) {
         _ if from == to => true,
         (_, Ty::Object) => from.is_reference(),

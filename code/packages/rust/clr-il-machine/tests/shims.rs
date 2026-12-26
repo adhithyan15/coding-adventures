@@ -148,10 +148,45 @@ fn try_parse_follows_number_styles_integer() {
         ends(&format!("{};pop", strict("Int32", "int32", "x"))),
         Outcome::Fault(Fault::Format)
     );
+    for t in ["3000000000", "999999999999999999999999999999999999999999"] {
+        assert_eq!(
+            ends(&format!("{};pop", strict("Int32", "int32", t))),
+            Outcome::Fault(Fault::Overflow),
+            "{t}"
+        );
+    }
+    // Trailing rubbish is a format error even after too many digits.
     assert_eq!(
-        ends(&format!("{};pop", strict("Int32", "int32", "3000000000"))),
-        Outcome::Fault(Fault::Overflow)
+        ends(&format!("{};pop", strict("Int64", "int64", "99999999999999999999x"))),
+        Outcome::Fault(Fault::Format)
     );
+    for ty in ["Int32", "Int64"] {
+        let body = format!(
+            "ldnull;{{CULTURE}};call {} [System.Runtime]System.{ty}::Parse(string, class [System.Runtime]System.IFormatProvider);pop",
+            ty.to_lowercase()
+        );
+        assert_eq!(ends(&body), Outcome::Fault(Fault::ArgumentNull), "{ty}");
+    }
+}
+
+/// The values .NET returns, not only their signs.
+#[test]
+fn compare_ordinal_returns_the_difference() {
+    let cmp = |a: &str, b: &str| {
+        format!("{a};{b};call int32 {{STR}}::CompareOrdinal(string, string);{{W4}}")
+    };
+    let s = |t: &str| format!("ldstr \"{t}\"");
+    let body = [
+        cmp(&s("a"), &s("d")),
+        cmp(&s("d"), &s("a")),
+        cmp(&s("abcd"), &s("a")),
+        cmp(&s("a"), &s("abc")),
+        cmp(&s("x"), &s("x")),
+        cmp("ldnull", &s("abc")),
+        cmp(&s("abc"), "ldnull"),
+    ]
+    .join(";");
+    assert_eq!(out(&body), "-3\n3\n3\n-2\n0\n-1\n1\n");
 }
 
 #[test]

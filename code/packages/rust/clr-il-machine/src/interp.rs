@@ -14,7 +14,13 @@
 //! ## Numbers
 //!
 //! `int32` and `int64` wrap in two's complement; only the `.ovf` forms trap.
-//! `F` is IEEE binary64. A NaN *made* by arithmetic on non-NaN inputs is
+//! `F` carries its width. ECMA-335 III §1.1.1 leaves the evaluation
+//! precision of `F` open; CoreCLR on x86-64 does `float32 op float32` in
+//! single precision, so a value that came from a `float32` is tagged and each
+//! result of two such values is rounded to single. Anything mixed with a
+//! `float64` is computed in binary64. (The tag travels with the value, not
+//! with a static stack type; the back end never leaves a float on the stack
+//! across a branch, where a JIT would have to pick one width.) A NaN *made* by arithmetic on non-NaN inputs is
 //! normalised to x86-64's default NaN (sign bit set), which is what CoreCLR
 //! produces on the pinned host, so the result does not depend on ours.
 //!
@@ -26,6 +32,7 @@
 use crate::ast::*;
 use crate::float_text::dotnet_round_trip;
 use crate::shims::Shim;
+use crate::verify::reference_assignable;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -106,6 +113,8 @@ pub enum Fault {
     ArrayTypeMismatch,
     /// `FormatException`
     Format,
+    /// `ArgumentNullException`
+    ArgumentNull,
     /// The specification leaves the result open (SM14): a shift of the width
     /// or more, or an out-of-range float conversion without `.ovf`.
     Unspecified,
@@ -147,6 +156,8 @@ enum Val {
     I8(i64),
     Nat(i64),
     F(f64),
+    /// An `F` value of single precision, held already rounded.
+    R4(f64),
     Null,
     Ref(usize),
     /// The address of a local in frame `frame`. Pointers only travel down the
@@ -198,13 +209,20 @@ struct Machine<'m, 'h> {
 /// Early exit from a step.
 type Step<T> = Result<T, Outcome>;
 
+/// What one frame of `m` costs against the memory ceiling: its arguments,
+/// locals, a header, and the `.maxstack` evaluation slots it may fill.
+fn frame_bytes(m: &Method) -> usize {
+    (m.locals.len() + m.params.len() + m.maxstack + 4) * std::mem::size_of::<Val>()
+}
+
 const FAULT_INTERNAL: Outcome = Outcome::Fault(Fault::Internal);
 
 fn zero(ty: &Ty) -> Val {
     match ty {
         Ty::Bool | Ty::Char | Ty::UInt8 | Ty::Int32 => Val::I4(0),
         Ty::Int64 => Val::I8(0),
-        Ty::Float32 | Ty::Float64 => Val::F(0.0),
+        Ty::Float32 => Val::R4(0.0),
+        Ty::Float64 => Val::F(0.0),
         _ => Val::Null,
     }
 }
@@ -214,9 +232,29 @@ fn narrow(ty: &Ty, v: Val) -> Val {
     match (ty, v) {
         (Ty::UInt8 | Ty::Bool, Val::I4(n)) => Val::I4(n & 0xFF),
         (Ty::Char, Val::I4(n)) => Val::I4(n & 0xFFFF),
-        (Ty::Float32, Val::F(x)) => Val::F(f64::from(x as f32)),
+        (Ty::Float32, Val::F(x) | Val::R4(x)) => single(x),
+        (Ty::Float64, Val::R4(x)) => Val::F(x),
         _ => v,
     }
+}
+
+/// Round to single precision. For `+ - * /` of two singles, rounding the
+/// binary64 result gives exactly the single-precision result (53 >= 2*24+2
+/// bits, so there is no double-rounding error).
+fn single(x: f64) -> Val {
+    Val::R4(f64::from(x as f32))
+}
+
+fn float_binop(op: BinOp, a: f64, b: f64) -> Step<f64> {
+    let r = match op {
+        BinOp::Add => a + b,
+        BinOp::Sub => a - b,
+        BinOp::Mul => a * b,
+        BinOp::Div => a / b,
+        BinOp::Rem => a % b,
+        _ => return Err(FAULT_INTERNAL),
+    };
+    Ok(float_result(a, b, r))
 }
 
 /// The x86-64 default NaN.
@@ -273,17 +311,8 @@ fn binop(op: BinOp, a: Val, b: Val) -> Step<Val> {
         (Val::Nat(a), Val::Nat(b)) => Val::Nat(binop_i8(op, a, b)?),
         (Val::Nat(a), Val::I4(b)) => Val::Nat(binop_i8(op, a, i64::from(b))?),
         (Val::I4(a), Val::Nat(b)) => Val::Nat(binop_i8(op, i64::from(a), b)?),
-        (Val::F(a), Val::F(b)) => {
-            let r = match op {
-                BinOp::Add => a + b,
-                BinOp::Sub => a - b,
-                BinOp::Mul => a * b,
-                BinOp::Div => a / b,
-                BinOp::Rem => a % b,
-                _ => return Err(FAULT_INTERNAL),
-            };
-            Val::F(float_result(a, b, r))
-        }
+        (Val::R4(a), Val::R4(b)) => single(float_binop(op, a, b)?),
+        (Val::F(a) | Val::R4(a), Val::F(b) | Val::R4(b)) => Val::F(float_binop(op, a, b)?),
         _ => return Err(FAULT_INTERNAL),
     })
 }
@@ -316,7 +345,7 @@ fn compare(cmp: Cmp, a: Val, b: Val) -> Step<bool> {
             u64::from(a as u32),
             u64::from(b as u32),
         ),
-        (Val::F(a), Val::F(b)) => match cmp {
+        (Val::F(a) | Val::R4(a), Val::F(b) | Val::R4(b)) => match cmp {
             Cmp::Eq => a == b,
             Cmp::Gt => a > b,
             Cmp::Lt => a < b,
@@ -332,6 +361,18 @@ fn compare(cmp: Cmp, a: Val, b: Val) -> Step<bool> {
             Cmp::GtUn => a != Val::Null && b == Val::Null,
             _ => return Err(FAULT_INTERNAL),
         },
+        // `int32` against `native int`. Signed forms sign-extend the `int32`.
+        // For the `.un` forms runtimes have differed on sign or zero
+        // extension, and the two only disagree when the `int32` is negative,
+        // so that case is refused. The back end never emits it (`ldlen` is
+        // followed by `conv.i4`).
+        (Val::I4(n), Val::Nat(_)) | (Val::Nat(_), Val::I4(n))
+            if n < 0 && matches!(cmp, Cmp::GtUn | Cmp::LtUn | Cmp::LeUn | Cmp::NeUn) =>
+        {
+            return Err(Outcome::Unmodelled(
+                "unsigned comparison of a negative int32 with native int",
+            ))
+        }
         _ => {
             let (a, b) = wide(a).zip(wide(b)).ok_or(FAULT_INTERNAL)?;
             ints(cmp, a, b, a as u64, b as u64)
@@ -344,13 +385,13 @@ fn convert(conv: Conv, v: Val) -> Step<Val> {
     let int = match v {
         Val::I4(n) => Some(i64::from(n)),
         Val::I8(n) | Val::Nat(n) => Some(n),
-        Val::F(_) => None,
+        Val::F(_) | Val::R4(_) => None,
         _ => return Err(FAULT_INTERNAL),
     };
     if conv == Conv::R8 {
         return Ok(Val::F(match (int, v) {
             (Some(n), _) => n as f64,
-            (None, Val::F(x)) => x,
+            (None, Val::F(x) | Val::R4(x)) => x,
             _ => return Err(FAULT_INTERNAL),
         }));
     }
@@ -370,7 +411,7 @@ fn convert(conv: Conv, v: Val) -> Step<Val> {
         }
         // Float to integer truncates toward zero; out of range has no
         // defined result without `.ovf`.
-        (None, Val::F(x)) => {
+        (None, Val::F(x) | Val::R4(x)) => {
             let t = x.trunc();
             // `hi + 1` is a power of two, so it is exact as a double.
             let inside = t >= lo as f64 && t < (hi as f64) + 1.0;
@@ -393,19 +434,29 @@ fn convert(conv: Conv, v: Val) -> Step<Val> {
     })
 }
 
+/// What `NumberStyles.Integer` parsing finds. .NET tells a bad format from a
+/// number too large to hold.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Parsed {
+    Value(i128),
+    Format,
+    Overflow,
+}
+
 /// `NumberStyles.Integer`: white space, a sign, digits, white space, then
-/// optional NULs.
-fn parse_integer(text: &[u16]) -> Option<i128> {
-    let s: String = char::decode_utf16(text.iter().copied())
-        .collect::<Result<_, _>>()
-        .ok()?;
+/// optional NULs. A value beyond `i128` is `Overflow`, like any other value
+/// too wide for its target.
+fn parse_integer(text: &[u16]) -> Parsed {
+    let Ok(s) = char::decode_utf16(text.iter().copied()).collect::<Result<String, _>>() else {
+        return Parsed::Format;
+    };
     let white = |c: char| c == ' ' || ('\t'..='\r').contains(&c);
     let s = s.trim_end_matches('\0').trim_matches(white);
     let digits = s.strip_prefix(['+', '-']).unwrap_or(s);
     if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
+        return Parsed::Format;
     }
-    s.parse().ok()
+    s.parse().map_or(Parsed::Overflow, Parsed::Value)
 }
 
 pub(crate) fn run(module: &Module, host: Host<'_>, limits: Limits) -> Report {
@@ -505,7 +556,7 @@ impl Machine<'_, '_> {
             return Err(Outcome::Limit(LimitKind::Frames));
         }
         let m = &self.module.methods[method];
-        self.charge((m.locals.len() + args.len() + 4) * std::mem::size_of::<Val>())?;
+        self.charge(frame_bytes(m))?;
         let locals = m.locals.iter().map(zero).collect();
         self.frames.push(Frame {
             method,
@@ -576,7 +627,7 @@ impl Machine<'_, '_> {
             }
             Op::LdcI4(n) => self.push(Val::I4(*n))?,
             Op::LdcI8(n) => self.push(Val::I8(*n))?,
-            Op::LdcR4(x) => self.push(Val::F(f64::from(*x)))?,
+            Op::LdcR4(x) => self.push(Val::R4(f64::from(*x)))?,
             Op::LdcR8(x) => self.push(Val::F(*x))?,
             Op::LdStr(units) => {
                 let v = match self.interned.get(units.as_slice()) {
@@ -626,6 +677,7 @@ impl Machine<'_, '_> {
                     Val::I8(x) => Val::I8(x.wrapping_neg()),
                     Val::Nat(x) => Val::Nat(x.wrapping_neg()),
                     Val::F(x) => Val::F(-x),
+                    Val::R4(x) => Val::R4(-x),
                     _ => return Err(FAULT_INTERNAL),
                 };
                 self.push(v)?;
@@ -676,8 +728,7 @@ impl Machine<'_, '_> {
                     Some(narrow(&method.ret, self.pop()?))
                 };
                 if let Some(done) = self.frames.pop() {
-                    let size =
-                        (done.locals.len() + done.args.len() + 4) * std::mem::size_of::<Val>();
+                    let size = frame_bytes(&module.methods[done.method]);
                     self.used = self.used.saturating_sub(size);
                 }
                 if let Some(v) = result {
@@ -777,10 +828,14 @@ impl Machine<'_, '_> {
                     _ => return Err(FAULT_INTERNAL),
                 };
                 if ty.is_reference() && value != Val::Null {
+                    // Array covariance: a `string[]` fits an `object[]`
+                    // element (ECMA-335 I §8.7.1).
                     let fits = match self.object(value)? {
                         _ if ty == Ty::Object => true,
                         Obj::Str(_) => ty == Ty::String,
-                        Obj::Array(e, _) => ty == Ty::Array(Box::new(e.clone())),
+                        Obj::Array(e, _) => {
+                            reference_assignable(&Ty::Array(Box::new(e.clone())), &ty)
+                        }
                         _ => false,
                     };
                     if !fits {
@@ -898,7 +953,8 @@ impl Machine<'_, '_> {
 
     fn float(&mut self) -> Step<f64> {
         match self.pop()? {
-            Val::F(x) => Ok(x),
+            // A single widens to the `float64` parameter.
+            Val::F(x) | Val::R4(x) => Ok(x),
             _ => Err(FAULT_INTERNAL),
         }
     }
@@ -1076,7 +1132,9 @@ impl Machine<'_, '_> {
                 };
                 self.push(Val::I4(same.into()))?;
             }
-            // Only the sign is specified; null sorts before every string.
+            // What .NET returns, not just its sign: the difference of the first
+            // differing chars, else the difference of the lengths. Null sorts
+            // before every string (-1 or 1).
             Shim::StringCompareOrdinal => {
                 let b = self.pop()?;
                 let a = self.pop()?;
@@ -1127,7 +1185,16 @@ impl Machine<'_, '_> {
             Shim::Int32Parse | Shim::Int64Parse => {
                 self.pop()?;
                 let v = self.pop()?;
-                let n = parse_integer(&self.units(v)?).ok_or(Outcome::Fault(Fault::Format))?;
+                // `Parse(null)` is `ArgumentNullException`, not a null
+                // dereference.
+                if v == Val::Null {
+                    return Err(Outcome::Fault(Fault::ArgumentNull));
+                }
+                let n = match parse_integer(&self.units(v)?) {
+                    Parsed::Value(n) => n,
+                    Parsed::Format => return Err(Outcome::Fault(Fault::Format)),
+                    Parsed::Overflow => return Err(Outcome::Fault(Fault::Overflow)),
+                };
                 let overflow = |_| Outcome::Fault(Fault::Overflow);
                 let v = if shim == Shim::Int32Parse {
                     Val::I4(i32::try_from(n).map_err(overflow)?)
@@ -1143,7 +1210,10 @@ impl Machine<'_, '_> {
                 let n = if v == Val::Null {
                     None
                 } else {
-                    parse_integer(&self.units(v)?)
+                    match parse_integer(&self.units(v)?) {
+                        Parsed::Value(n) => Some(n),
+                        Parsed::Format | Parsed::Overflow => None,
+                    }
                 };
                 let (value, ok) = if shim == Shim::Int32TryParse {
                     let n = n.and_then(|n| i32::try_from(n).ok());
