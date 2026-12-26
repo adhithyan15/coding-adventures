@@ -1177,7 +1177,7 @@ The measurement method already exists. This section cites it and adds only what 
 - the `microbenchmark`, `twig-guest-microbenchmark` and `sir-bench` crates under
   `code/packages/rust/`.
 
-The rule IDs PE01 to PE28 here are not the slice labels PE-0 to PE-4 of #22890.
+The rule IDs PE01 to PE30 here are not the slice labels PE-0 to PE-4 of #22890.
 
 ### 16.1 Outside the contract
 
@@ -1219,6 +1219,15 @@ A JIT that silently falls back measures the interpreter twice (#21482). So a spe
 | PE12 | If any JIT sample of a pair is not proven, the pair's verdict is `not-jitted`. It is never published as a speedup, whatever the ratio says. |
 | PE13 | An engine that returns no diagnostics (HL05b permits this) gives `not-jitted`. Missing evidence is never proof. |
 
+**Per tier.** The native JIT tier (LANG109) gives an engine three tiers: interpreter (T0), bytecode
+(T1) and native (T2). Then "compiled" is not enough, and proof is read for each tier. The pairs of
+LANG109 §12 (T1 against T0, T2 against T1, T2 against T0) are each a PE05 or PE06 pair.
+
+| ID | Rule |
+|---|---|
+| PE29 | A steady-state sample is proven for T1 when every entered function has `bytecode_entries > 0` and no interpreted and no native entry. It is proven for T2 when every entered function has `native_entries > 0` and no interpreted and no bytecode entry. The other conditions of PE10 still apply. A cold sample MAY have lower-tier entries from before compilation (PE11). |
+| PE30 | An unproven T1 side gives the pair the verdict `not-bytecode`; an unproven T2 side gives `not-native`. The verdict is reported with the refusal reasons and is never published as a speedup. Both count as `not-jitted` wherever this section names it (PE12, PE22, PE26). |
+
 The minimum fields are these. They are engine-private diagnostics, versioned on their own (§8.2),
 and no program can read them.
 
@@ -1232,6 +1241,19 @@ and no program can read them.
 | `deopts` | function | fallbacks from compiled code to the interpreter |
 | `invalidated` | function | the compiled code was discarded |
 | `compile_time_ns` | function | time spent compiling it |
+
+A tiered engine (LANG109 §12) also reports these. A run whose native tier was off is `not-native`,
+with `run_refusal` as the reason.
+
+| Field | Per | Meaning |
+|---|---|---|
+| `tier` | function | the highest tier that holds the function |
+| `bytecode_entries` | function | calls that ran as bytecode |
+| `native_entries` | function | calls that ran as native code |
+| `compile_time_ns` | function and tier | time spent compiling; for T2, generation, seal and install |
+| `code_bytes` | function | size of the native code |
+| `refusal` | function | why a higher tier refused the function |
+| `run_refusal` | run | why the native tier was off for the run |
 
 `jit-core` already has `is_compiled`, `take_deopt_events` and `cache_stats` (`exec_count`,
 `deopt_count`, `compilation_time_ns`) (`jit-core/src/core.rs:310-345`). That list has no
