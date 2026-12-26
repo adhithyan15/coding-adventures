@@ -50,7 +50,8 @@ when there is a driver to shape it.
    crates; `unsafe` lives only in adapter crates.
 2. **Pulled, never calling back.** A driver that receives callbacks or
    interrupts copies into a fixed queue; the port is read from it.
-3. **Every blocking call takes `Wait`** (DIO01). There is no unbounded wait.
+3. **Every call that can block takes `Wait`** (DIO01), including flash calls,
+   `fill`, `set_filter` and `set_tx_power`. There is no unbounded wait.
    `Wait::Until` in the past returns `Timeout` without touching hardware.
 4. **One handle, one epoch.** After `Disconnected` (chip reset, firmware crash,
    removal, framing lost) every later call fails. A new handle comes from an
@@ -163,7 +164,21 @@ pub trait NetDevice {
 ```
 
 - A full-MAC chip implements all three; `WifiFullMacPort` in RAD00 is that
-  combination, not a fourth trait.
+  combination, not a fourth trait. Its driver value is consumed by `split()`,
+  which returns separate station, access-point and `NetDevice` handles:
+
+  ```rust
+  pub trait WifiSplit {
+      type Station: WifiStation;
+      type AccessPoint: WifiAccessPoint;
+      type Net: NetDevice;
+      fn split(self) -> (Self::Station, Self::AccessPoint, Self::Net);
+  }
+  ```
+
+  The handles are fed by bounded driver-owned queues and share one epoch. No
+  read holds anything another handle needs, so a blocking station read cannot
+  stall IP, and the holder of the frame handle has no join authority.
 - `join` returning `Ok` means the request was accepted. The result is exactly
   one of `Joined` or `JoinFailed`.
 - A join never uses security below `minimum` (RAD-F5). The adapter refuses
@@ -194,8 +209,8 @@ addressing. Its SoftAP transport uses `WifiAccessPoint` and `NetDevice`.
 ```rust
 pub trait Ieee802154RadioPort {
     fn set_channel(&mut self, channel: u8, wait: Wait) -> Result<(), PortError>;   // 11 to 26 at 2.4 GHz
-    fn set_tx_power(&mut self, deci_dbm: i16) -> Result<i16, PortError>;           // returns applied
-    fn set_filter(&mut self, filter: AddressFilter) -> Result<(), PortError>;
+    fn set_tx_power(&mut self, deci_dbm: i16, wait: Wait) -> Result<i16, PortError>;  // returns applied
+    fn set_filter(&mut self, filter: AddressFilter, wait: Wait) -> Result<(), PortError>;
     fn set_state(&mut self, state: RadioState, wait: Wait) -> Result<(), PortError>;
     fn state(&self) -> RadioState;                                                  // Off, Idle, Receive
     fn transmit(&mut self, frame: &[u8], options: TxOptions, wait: Wait) -> Result<TxId, PortError>;
@@ -237,10 +252,14 @@ pub struct TxOptions { pub ack_requested: bool, pub deadline: Ticks }
   standard's turnaround time, the adapter reports `Unsupported` for that mode.
 - Frames: 802.15.4 at most 127 bytes; 802.11 at most 2,346. A frame with a bad
   check sequence is not delivered on the data path.
-- **Regulatory.** A real-radio adapter is constructed with a region and a power
-  limit; there is no default, and without them it refuses to transmit. Channels
-  outside the region are `Denied`; power is clamped down, never up, and the
-  applied value is returned.
+- **Regulatory.** These rules cover every transmitting adapter: frame radio,
+  station, access point and HCI controller. A real-radio adapter is constructed
+  with a region and a power limit; there is no default, and without them it
+  refuses to transmit. Channels outside the region are `Denied`; power is
+  clamped down, never up, and the applied value is returned or reported. Where
+  firmware or the operating system enforces the limits, the adapter passes them
+  down and reports the step `not-ours`; where nothing can apply them, it refuses
+  to transmit.
 
 ## 6. Flash
 
@@ -257,18 +276,25 @@ pub struct FlashGeometry {
 }
 pub trait FlashRegion {
     fn geometry(&self) -> FlashGeometry;
-    fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), FlashError>;
-    fn program(&mut self, offset: u32, data: &[u8]) -> Result<(), FlashError>;
-    fn erase(&mut self, block: u16) -> Result<(), FlashError>;
-    fn sync(&mut self) -> Result<(), FlashError>;
+    fn read(&mut self, offset: u32, buf: &mut [u8], wait: Wait) -> Result<(), FlashError>;
+    fn blank_check(&mut self, offset: u32, len: u32, wait: Wait) -> Result<bool, FlashError>;
+    fn program(&mut self, offset: u32, data: &[u8], wait: Wait) -> Result<(), FlashError>;
+    fn erase(&mut self, block: u16, wait: Wait) -> Result<(), FlashError>;
+    fn sync(&mut self, wait: Wait) -> Result<(), FlashError>;
 }
 pub enum FlashError { OutOfRange, Unaligned, NotErased, VerifyFailed,
-                      ReadFailed, WriteProtected, Hardware }
+                      ReadFailed, WriteProtected, Timeout, Hardware }
 ```
 
 Offsets are relative to the region. An operation that would leave it, overflow
 or break alignment is refused before any hardware access. `program` and `erase`
-are durable when `sync` returns.
+are durable when `sync` returns. A `program` or `erase` that returns `Timeout`
+is interrupted in the sense of 6.2, and the adapter has stopped the operation,
+and any DMA, before returning, or ends the epoch.
+
+`blank_check` says whether every byte of a range reads as erased. Blank and
+unreadable are reported differently: a range that cannot be read is
+`ReadFailed`, never blank.
 
 ### 6.2 What a power cut may leave
 
@@ -287,7 +313,8 @@ says otherwise, assume no more atomicity than this.
 
 Endurance is finite. Layers above write at a bounded rate and rotate blocks.
 `program` and `erase` are verified by reading back; a persistent `VerifyFailed`
-is reported as worn or broken storage, not retried forever (3 attempts).
+is reported as worn or broken storage, not retried forever (3 attempts). A retry
+erases before reprogramming (it never reprograms a unit). Verify bypasses caches.
 On many chips, code runs from the same flash: an erase can stall the processor
 and interrupts for milliseconds. An adapter states its worst case, and a radio
 stack must not erase while it holds a deadline shorter than that.
@@ -303,22 +330,31 @@ scrub targets a slot holding neither of the two newest valid records; older
 slots are erased only after the new one is synced and verified. Open never
 erases the only other valid record.
 
-A slot is **valid** when its record passes its integrity check, which detects
-torn writes, not tampering. Each record carries a generation number. The
-**current** record is the valid slot with the highest generation.
+A slot is read as **blank** (it reads as erased throughout), **valid** (its
+record passes its integrity check, which detects torn writes, not tampering) or
+**invalid** (anything else). `ReadFailed` on one slot makes that slot invalid,
+not the open fatal. Each record carries a generation number. The **current**
+record is the valid slot with the highest generation.
 
-1. **Format once**: the factory or a physical reset writes a valid empty record
-   of generation 1. After that there is always at least one valid slot, so a
-   torn first real write is not mistaken for corruption.
+1. **Format and reset**: Format (factory, or physical reset of an unformatted or
+   corrupt store) erases all slots and writes empty generation 1. Reset of a
+   healthy store writes empty current+1, then erases older slots. Blank means
+   `Unformatted`, never empty. Blank or corrupt attempts storage refuses
+   handshakes. A torn format reads `Corrupt` (`Unformatted` if nothing was
+   programmed); repeat the reset. After a format there is always at least one
+   valid slot, so a torn first real write is not mistaken for corruption.
 2. **Write**: erase the target slot (unless erased successfully earlier in this
    run), program the current generation plus one, sync, read back, compare; only
-   then erase the older slots.
+   then erase the older slots. Read-back bypasses caches. If erasing old slots
+   fails after the new one verified, the write is committed and the fault
+   reported (an old record may remain on flash).
 3. **Open**: if any slot other than the current one is not blank, an earlier
    write did not finish. **Scrub**: rewrite the current record by step 2 with
    the current generation plus **two**, so that marginal bits do not decide
    later. A write adds one and a scrub adds two, so a torn slot that becomes
    readable later cannot hold different content at the same generation as
-   another. Two valid slots that do so anyway are `Corrupt`.
+   another. Two valid slots that do so anyway are `Corrupt`. If the scrub itself
+   fails, open returns the current record and reports the fault.
 4. No valid slot and not all blank: `Corrupt`. All blank: `Unformatted`.
    Neither is silently treated as empty.
 5. A generation that would overflow is `Corrupt`, not a wrap.
@@ -339,7 +375,7 @@ wall clock** on this path: nothing here may ask for the date.
 pub trait Alarm {
     fn set(&mut self, at: Ticks) -> Result<(), PortError>;  // one pending alarm; replaces it
     fn cancel(&mut self);
-    /// Sleeps until the alarm, a port event or `wait`; says whether the alarm fired.
+    /// Sleeps until the alarm, the wake flag or `wait`; says whether the alarm fired.
     fn wait(&mut self, wait: Wait) -> Result<bool, PortError>;
 }
 pub struct ClockCaps { pub resolution: Duration, pub drift_ppm: u32,
@@ -350,19 +386,24 @@ pub struct ClockCaps { pub resolution: Duration, pub drift_ppm: u32,
   interrupt or a read at least twice per wrap period, safe against a wrap
   between reading the two halves.
 - An alarm never fires early. A time already past fires at once.
+- Ports set a latched wake flag; `wait` returns at once if it is set; spurious
+  wakes are allowed. An event that arrives between a poll and the sleep is
+  therefore not slept through.
 - If the counter stops in deep sleep, the adapter says so and either keeps the
   device out of that sleep while a deadline is pending, or accounts for the time
   from a second timer. It never lets a deadline silently stretch.
+- If `counts_in_sleep` is false and suspension is possible, detected resume
+  expires all deadlines.
 - Ticks are never persisted (DIO01).
 - A hardware watchdog, fed only by the main loop, resets the device if a vendor
-  call never returns.
+  call never returns. The watchdog uses an independent timer.
 
 ## 8. Entropy
 
 ```rust
 pub trait Entropy {
     /// Fills all of `out`, or fails and leaves `out` zeroed.
-    fn fill(&mut self, out: &mut [u8]) -> Result<(), EntropyError>;
+    fn fill(&mut self, out: &mut [u8], wait: Wait) -> Result<(), EntropyError>;
 }
 pub enum EntropyError { NotReady, HealthFailed, Unavailable, Timeout }
 ```
@@ -399,9 +440,13 @@ can reach no hardware any other way.
   them, with the narrowest scope: one peripheral, one serial port, one flash
   region, one region-and-power limit.
 - **Attenuation.** A `FlashRegion` can be split into disjoint sub-regions, which
-  consumes the parent, or wrapped read-only. A radio handle can be wrapped to
-  narrow channels, cap power, or receive only. A wrapper never widens and gives
-  no access to what it wraps.
+  consumes the parent, or wrapped read-only. Flash splits are block-aligned and
+  exclude code and boot areas. A radio handle can be wrapped to narrow channels,
+  cap power, or receive only. Narrowed radios also restrict filter (no
+  promiscuous mode), scan and key install. A station can be pinned to a network
+  and interface; an access point to configurations; `NetDevice` is separable
+  from join authority. A wrapper never widens and gives no access to what it
+  wraps.
 - Handles are not `Clone`, not serialisable, and cannot be built from an
   address, path or number by a library. A library's manifest says what it
   accepts.
@@ -443,7 +488,8 @@ library are bounded and parsed like radio bytes.
   RAD01's air. No test patches anything.
 - `FakeFlash` models section 6.2 at bit level: torn program, torn erase, weak
   bits that change between reads, stuck bits, wear-out, and a count of every
-  step so that a cut can be placed at each one.
+  step so that a cut can be placed at each one, plus unreadable ranges and a
+  read cache that verification must bypass.
 - A recording wrapper exists for each port. Traces from real hardware are
   replayed against the fake ([#23401](https://github.com/adhithyan15/coding-adventures/issues/23401));
   a divergence fails the **fake**. Traces are reviewed for secrets, addresses
@@ -460,7 +506,7 @@ it clears. A scripted fault that never fires fails the test.
 | Id | Inject | Expected handling | Expected recovery |
 |---|---|---|---|
 | CP-X1 | chip reset or removal during any call | `Disconnected`; every later call on the handle fails | reopen: larger epoch works |
-| CP-X2 | call that never completes | `Timeout` by the deadline; vendor hang ends in watchdog reset | next call or reboot works |
+| CP-X2 | call that never completes, including flash, `fill`, filter and power calls | `Timeout` by the deadline; vendor hang ends in watchdog reset | next call or reboot works |
 | CP-X3 | event or receive queue overflow | counted `Overflow` or drop counter, or epoch ends where state would be corrupted; completion events kept | draining or reopening restores traffic |
 | CP-X4 | call returns (timeout or error) with DMA or a callback still pending; callback from an old epoch; oversize callback length | DMA stopped and confirmed; caller's buffer never touched after return; old callback feeds nothing; length checked before copy | next call, or new epoch, gets only its own data |
 | CP-H1 | H4 garbage, unknown or wrong-direction indicator | epoch ends; nothing delivered | reopen and reset the controller |
@@ -480,16 +526,18 @@ it clears. A scripted fault that never fires fails the test.
 | CP-R3 | missed or duplicate completion interrupt | no `TxDone` by `TxOptions.deadline` ends the epoch; never two `TxDone` | reopen |
 | CP-R4 | state or channel change with a frame outstanding | one `TxDone { Aborted }` | next transmit works |
 | CP-R5 | bad check sequence, truncated or oversize receive | not delivered | next good frame delivered |
-| CP-R6 | channel outside region, power above limit, no region | `Denied`, clamped down, or refused to transmit | allowed values work |
+| CP-R6 | channel outside region, power above limit, no region, on any transmitting adapter | `Denied`, clamped down, or refused to transmit | allowed values work |
 | CP-F1 | power cut at every program and erase step | old or new record, never a mix or neither | open succeeds and scrubs |
 | CP-F2 | weak bits: a slot valid on one read, not the next | another valid slot is used, or the current record is rewritten | stable after scrub |
 | CP-F3 | program or erase verify failure; worn block | typed error after 3 attempts; old record current | healthy region works |
-| CP-F4 | one slot corrupt; all corrupt | another used; `Corrupt` | physical reformat |
+| CP-F4 | one slot corrupt; all corrupt; all blank; format cut at every step | another used; `Corrupt` or `Unformatted`, never empty; handshakes refused | physical reformat, repeated if cut |
 | CP-F5 | out-of-range, unaligned, overflowing offsets; write-protected | refused before hardware | a valid call works |
 | CP-F6 | weak new slot, power cut at every scrub step | old or new record; the only other valid record is never erased | a later open succeeds and scrubs |
+| CP-F7 | `ReadFailed` on one slot; erase of an old slot fails after the new one verified; stale read cache | that slot invalid, open proceeds; write committed and fault reported; verify reads the medium | healthy region works |
 | CP-T1 | counter wrap, including between reading halves | time keeps increasing | |
-| CP-T2 | missed or late alarm interrupt; counter stops in sleep | deadline checked against `now`; never early, never lost | alarms work again |
+| CP-T2 | missed or late alarm interrupt; counter stops in sleep; suspend and resume | deadline checked against `now`, or expired on resume; never early, never lost | alarms work again |
 | CP-T3 | clock stalls | retry counts still end every loop | resumes |
+| CP-T4 | wake raised between poll and sleep; spurious wake | `wait` returns at once; the caller re-polls and tolerates a wake with nothing to do | next sleep works |
 | CP-E1 | source off, not ready, or slow | `NotReady` or `Timeout`; output zeroed | source ready: works |
 | CP-E2 | stuck or heavily biased samples | `HealthFailed`, state wiped, latched | reopen with a good source: works |
 | CP-E3 | failure part way through a fill | nothing usable returned | next fill after recovery is complete |
@@ -512,7 +560,7 @@ Each is a test with a `cfg(test)` mutant that must make it fail.
 | CP-P9 | every accepted join ends in exactly one result | both `Joined` and `JoinFailed` |
 | CP-P10 | every accepted transmit ends in exactly one `TxDone` or the epoch, by its deadline | abort without `TxDone` |
 | CP-P11 | `Acknowledged` implies a matching acknowledgement was received | reported on send completion |
-| CP-P12 | no real adapter transmits without a region and limit, or above it | default region |
+| CP-P12 | no real adapter (station, access point, HCI controller or frame radio) transmits without a region and limit, or above it | default region |
 | CP-P13 | no flash operation leaves the region | unchecked addition of offsets |
 | CP-P14 | a block is erased in this run before it is programmed | blank check trusted |
 | CP-P15 | after a cut at any step, `RotatingStore` yields the old or the new record | erases the older slots before verifying |
@@ -522,7 +570,7 @@ Each is a test with a `cfg(test)` mutant that must make it fail.
 | CP-P19 | an alarm never fires early | deadline rounded down |
 | CP-P20 | `fill` is complete or `out` is all zero | returns a partial buffer |
 | CP-P21 | a health failure latches | cleared by the next good sample |
-| CP-P22 | attenuated handles cannot exceed or recover the parent's scope | wrapper exposes the inner handle |
+| CP-P22 | attenuated handles cannot exceed or recover the parent's scope | wrapper exposes the inner handle; narrowed radio still allows promiscuous filter |
 | CP-P23 | errors and `Debug` text hold no payload, address, SSID or secret | derived `Debug` |
 | CP-P24 | nothing touches a caller's buffer after return, and no old callback feeds a new epoch | DMA left running after `Timeout`; callback left registered |
 | CP-P25 | an HCI packet is written whole with a matching length, or the epoch ends | writes before comparing lengths; continues after a partial write |
@@ -531,6 +579,9 @@ Each is a test with a `cfg(test)` mutant that must make it fail.
 | CP-P28 | open and scrub never erase the only other valid record (CP-F6) | erases the other slot first |
 | CP-P29 | cuts alone never leave two valid slots with different content at one generation | scrub adds one, not two |
 | CP-P30 | no output follows loss of the source's random mode or a failed test or reseed | mode checked only at open |
+| CP-P31 | a write is reported committed only after read-back from the medium matches | verify skipped, or served from a cache |
+| CP-P32 | a wake raised before `wait` is not lost | flag cleared on entry to `wait` |
+| CP-P33 | a blocked read on one split handle does not stall another | one lock held across a blocking read |
 
 CP-P4, P13, P15 and P18 are candidates for exhaustive or proved checks; the
 rest are property tests. Fuzz the H4 framer, the slot decoder and each port
@@ -575,9 +626,10 @@ nRF52840 flash, clock and entropy adapters have no issue yet.
    control part alone.
 2. RAD00 names `KeyStore` and `RadioStore`; they are layers over `FlashRegion`
    (section 6) or an operating-system store, not chip ports.
-3. PRV00 section 10 calls a store with both slots blank "empty". Section 6.4
-   formats the pair first and reports blank as `Unformatted`, because otherwise
-   a torn first write reads as corrupt. PRV00 should be amended to match.
+3. Earlier PRV00 drafts keep each record in two slots and call both blank
+   "empty". Section 6.4 rotates at least three slots, formats the store first
+   and reports blank as `Unformatted`. PRV00 section 10 must use the same
+   wording; where they differ, section 6.4 governs.
 
 | Question | Default until decided |
 |---|---|
