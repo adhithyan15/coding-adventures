@@ -174,6 +174,16 @@ build_output.txt
 /code/packages/typescript/human-language-data/CHANGELOG.md
 /code/programs/typescript/language-ladder/CHANGELOG.md
 /code/packages/rust/lang-aot/CHANGELOG.md
+/code/packages/rust/interpreter-ir/CHANGELOG.md
+/code/packages/rust/aot-core/CHANGELOG.md
+/code/packages/rust/x86_64-backend/CHANGELOG.md
+/code/packages/rust/aarch64-backend/CHANGELOG.md
+/code/packages/rust/iir-to-llvm/CHANGELOG.md
+/code/packages/rust/iir-to-wasm/CHANGELOG.md
+/code/packages/rust/iir-to-jvm-class-file/CHANGELOG.md
+/code/packages/rust/iir-to-cil-bytecode/CHANGELOG.md
+/code/packages/rust/iir-to-beam/CHANGELOG.md
+/code/packages/rust/riscv-backend/CHANGELOG.md
 /code/packages/rust/algol-iir-compiler/CHANGELOG.md
 /code/packages/rust/vm-core/CHANGELOG.md
 /code/packages/rust/jit-core/CHANGELOG.md
@@ -186,7 +196,6 @@ build_output.txt
 /code/packages/rust/spice-netlist-parser/CHANGELOG.md
 /code/packages/rust/venture-browser-core/CHANGELOG.md
 /code/packages/rust/oauth-broker/CHANGELOG.md
-/code/packages/rust/iir-to-cil-bytecode/CHANGELOG.md
 /code/packages/rust/clr-simulator/CHANGELOG.md
 /code/packages/rust/mosaic-package-artifact-builder/CHANGELOG.md
 /code/packages/rust/mosaic-emit-compose/CHANGELOG.md
