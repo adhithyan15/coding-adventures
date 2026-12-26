@@ -6805,6 +6805,17 @@ name = "edsac-simulator"
 version = "0.1.0"
 
 [[package]]
+name = "effect-ledger"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "fault-plan",
+ "idempotency-store",
+ "mono-clock",
+ "record-log",
+]
+
+[[package]]
 name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

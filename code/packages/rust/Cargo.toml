@@ -12,6 +12,7 @@ members = [
     "record-log",
     "idempotency-store",
     "mono-clock",
+    "effect-ledger",
     "ca-capability-analyzer",
     "ca-assurance-report",
     "avr-classic-simulator",

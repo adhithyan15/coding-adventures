@@ -1,0 +1,754 @@
+//! The ledger: the state machine, made durable. Moved from the queue of DQ02
+//! revision 1.
+//!
+//! Every method has the same shape, and it is the whole design:
+//!
+//! ```text
+//!   1. validate (nothing changes if this fails)
+//!   2. append ONE record to the log, which syncs
+//!   3. apply that record to the state in memory
+//!   4. answer
+//! ```
+//!
+//! A crash before step 2 completes changes nothing anyone was told about. A
+//! crash after it is repaired by replay. If step 2 *fails*, the record may or
+//! may not be on the medium, so the ledger is **poisoned** and every later
+//! change is refused until it is reopened: the reopened state is the truth.
+
+use alloc::boxed::Box;
+use alloc::vec::Vec;
+
+use idempotency_store::{Begin as KeyBegin, Key, Op};
+use record_log::{
+    Entry, Geometry, Log, LogError, LogLimits, LogMedium, LogSource, Position, RecordReader,
+    RecordSource, RecordStore, Recovery, SnapshotSource,
+};
+
+use crate::record::{
+    decode, worst_entry, worst_history, Attempt, Decided, DecodeError, How, Record, EVENT_KEYS,
+    MESSAGE_KEYS, WORST_KEY,
+};
+use crate::space::Packer;
+use crate::state::{note, outcome_of, read_outcome, Illegal, State, Switches};
+use crate::types::*;
+
+/// The durable record of effects. See the crate documentation.
+///
+/// `S` is the log it keeps its records in: [`record_log::Log`] on a medium, or
+/// anything else that implements [`RecordStore`].
+pub struct Ledger<S: RecordStore> {
+    log: S,
+    geometry: Geometry,
+    reserve: u16,
+    config: LedgerConfig,
+    time: Box<dyn TimeSource>,
+    pub(crate) state: State,
+    poisoned: bool,
+}
+
+type Result<T, S> = core::result::Result<T, LedgerError<<S as RecordStore>::Error>>;
+
+fn refusal<E>(illegal: Illegal) -> LedgerError<E> {
+    match illegal {
+        Illegal::NotFound => LedgerError::NotFound,
+        Illegal::State(state) => LedgerError::NotAllowed { state },
+        Illegal::Bad => LedgerError::BadRecord,
+    }
+}
+
+/// A position that no longer holds a record is damage, not a caller's mistake.
+fn damage<E>(error: LogError<E>) -> LedgerError<E> {
+    match error {
+        LogError::BadPosition => LedgerError::BadRecord,
+        other => LedgerError::Log(other),
+    }
+}
+
+/// What `open` answers.
+type Opened<S> =
+    core::result::Result<(Ledger<S>, Reopened), LedgerError<<S as RecordStore>::Error>>;
+
+impl<M: LogMedium> Ledger<Log<M>> {
+    /// Recovers the ledger from `medium` and starts a new epoch: tokens given
+    /// out before are void and every attempt that had begun is `InDoubt`.
+    pub fn open(
+        medium: M,
+        log: LogLimits,
+        config: LedgerConfig,
+        time: Box<dyn TimeSource>,
+    ) -> Opened<Log<M>> {
+        Self::open_with(medium, log, config, time, Switches::SOUND)
+    }
+
+    pub(crate) fn open_with(
+        medium: M,
+        limits: LogLimits,
+        config: LedgerConfig,
+        time: Box<dyn TimeSource>,
+        switches: Switches,
+    ) -> Opened<Log<M>> {
+        if switches.salvage {
+            let source = Salvaging { medium, limits };
+            return Ledger::recover(source, config, time, switches);
+        }
+        let source = LogSource { medium, limits };
+        Ledger::recover(source, config, time, switches)
+    }
+}
+
+impl<S: RecordStore> Ledger<S> {
+    /// [`open`](Ledger::open) over any [`RecordSource`].
+    pub fn open_on<R: RecordSource<Store = S, Error = S::Error>>(
+        source: R,
+        config: LedgerConfig,
+        time: Box<dyn TimeSource>,
+    ) -> Opened<S> {
+        Self::recover(source, config, time, Switches::SOUND)
+    }
+
+    /// The space rules of [`open`](Self::open), in one place.
+    fn configured(geometry: Geometry, limits: LogLimits, config: &LedgerConfig) -> bool {
+        let meta = usize::from(config.max_meta);
+        let largest = worst_entry(meta, usize::from(config.max_checkpoint))
+            .max(worst_history(meta))
+            .max(WORST_KEY);
+        let static_part = Packer::new(geometry).finish(
+            config.history,
+            config.max_meta,
+            config.retention.max_entries,
+        );
+        limits.max_record as usize >= largest
+            && limits.reserve_segments >= 1
+            && u32::from(geometry.segments) > 2 * u32::from(limits.reserve_segments)
+            && static_part <= u64::from(limits.reserve_segments)
+            && config.max_attempts >= 1
+    }
+
+    fn recover<R: RecordSource<Store = S, Error = S::Error>>(
+        source: R,
+        config: LedgerConfig,
+        time: Box<dyn TimeSource>,
+        switches: Switches,
+    ) -> Opened<S> {
+        let geometry = source.geometry();
+        let limits = source.limits();
+        if !Self::configured(geometry, limits, &config) {
+            return Err(LedgerError::BadConfig);
+        }
+        let mut state = State::new(config.retention, config.history, switches);
+        let mut failure = None;
+        let mut visit = |_: Position, entry: Entry<'_>| {
+            if failure.is_some() {
+                return;
+            }
+            let (bytes, in_snapshot) = match entry {
+                Entry::Snapshot(bytes) => (bytes, true),
+                Entry::Record(bytes) => (bytes, false),
+            };
+            let record = match decode(bytes) {
+                Ok(record) => record,
+                Err(DecodeError::Unknown) => return failure = Some(LedgerError::UnknownRecord),
+                Err(DecodeError::Bad) => return failure = Some(LedgerError::BadRecord),
+            };
+            let two_record_mutant = switches.split_key || switches.split_event;
+            let placed_well = record.is_snapshot() == in_snapshot
+                || (two_record_mutant && matches!(record, Record::Key { .. }));
+            if !placed_well || state.apply(record).is_err() {
+                failure = Some(LedgerError::BadRecord);
+            }
+        };
+        let (log, recovery) = source.replay(&mut visit).map_err(LedgerError::Log)?;
+        if let Some(e) = failure {
+            return Err(e);
+        }
+        if !state.consistent() {
+            return Err(LedgerError::BadRecord);
+        }
+        let mut ledger = Ledger {
+            log,
+            geometry,
+            reserve: limits.reserve_segments,
+            config,
+            time,
+            state,
+            poisoned: false,
+        };
+        let in_doubt = ledger
+            .state
+            .entries
+            .values()
+            .filter(|e| e.rec.state == EntryState::Began)
+            .map(|e| e.rec.begin.message.clone())
+            .collect();
+        let epoch = ledger.state.epoch.checked_add(1).ok_or(LedgerError::Full)?;
+        ledger.commit(Record::Open { epoch })?;
+        Ok((ledger, Reopened { in_doubt, recovery }))
+    }
+
+    // ── Plumbing ────────────────────────────────────────────────────────────
+
+    fn usable(&self) -> Result<(), S> {
+        match self.poisoned {
+            true => Err(LedgerError::Log(LogError::Poisoned)),
+            false => Ok(()),
+        }
+    }
+
+    /// Appends one record (compacting first if the log is full) and applies
+    /// it.
+    fn commit(&mut self, record: Record) -> Result<(), S> {
+        self.usable()?;
+        let bytes = record.encode();
+        let mut result = self.log.append(&bytes);
+        if matches!(result, Err(LogError::Full)) {
+            // Nothing was written; make room and try once more.
+            self.compact_now()?;
+            result = self.log.append(&bytes);
+        }
+        if let Err(e) = result {
+            self.poisoned = true;
+            return Err(LedgerError::Log(e));
+        }
+        // The record was checked before it was written.
+        self.state.apply(record).map_err(|_| {
+            self.poisoned = true;
+            LedgerError::BadRecord
+        })
+    }
+
+    /// Checks, then commits.
+    fn transition(&mut self, record: Record) -> Result<(), S> {
+        self.state.check(&record).map_err(refusal)?;
+        self.commit(record)
+    }
+
+    fn token_entry(&self, token: &Token) -> Result<&crate::state::Entry, S> {
+        match self.state.entries.get(&token.message) {
+            Some(e) if self.state.switches.accept_stale => Ok(e),
+            Some(e)
+                if e.rec.state == EntryState::Began
+                    && token.epoch == self.state.epoch
+                    && token.attempt == e.rec.begin.attempt =>
+            {
+                Ok(e)
+            }
+            _ => Err(LedgerError::Stale),
+        }
+    }
+
+    fn deadline_from_now(&mut self, within_secs: Option<u32>) -> Option<mono_clock::Ticks> {
+        let within = core::time::Duration::from_secs(u64::from(within_secs?));
+        Some(self.time.mono().saturating_add(within))
+    }
+
+    /// Whether the snapshot would still fit with one more entry.
+    fn has_space(&self) -> bool {
+        let mut packer = Packer::new(self.geometry);
+        let worst = worst_entry(
+            usize::from(self.config.max_meta),
+            usize::from(self.config.max_checkpoint),
+        );
+        packer.add_many(worst, self.state.entries.len() as u64 + 1);
+        let segments = packer.finish(
+            self.config.history,
+            self.config.max_meta,
+            self.config.retention.max_entries,
+        );
+        segments <= u64::from(self.reserve)
+    }
+
+    // ── Deliveries ──────────────────────────────────────────────────────────
+
+    /// **Ask first, for every delivery.** What the ledger already knows about
+    /// `message`. An attempt that began and has no end becomes `InDoubt`,
+    /// durably: whoever began it is not the one asking now.
+    pub fn delivered(&mut self, message: &Key) -> Result<Delivered, S> {
+        self.usable()?;
+        if let Some(entry) = self.state.entries.get(message) {
+            return Ok(match entry.rec.state {
+                EntryState::Began => {
+                    self.transition(Record::Lapsed {
+                        message: message.clone(),
+                    })?;
+                    Delivered::InDoubt
+                }
+                EntryState::InDoubt => Delivered::InDoubt,
+                EntryState::Awaiting => Delivered::Awaiting,
+                state => Delivered::Begin {
+                    attempt: match state {
+                        EntryState::Rearmed => entry.rec.begin.attempt.saturating_add(1),
+                        _ => 1,
+                    },
+                },
+            });
+        }
+        match self.state.keys.completed(message) {
+            Some(state) => Ok(Delivered::Ended(state)),
+            None => Ok(Delivered::Begin { attempt: 1 }),
+        }
+    }
+
+    /// **Call before touching the outside world.** Once this returns a token,
+    /// a crash leaves the message `InDoubt`, never silently beginnable.
+    pub fn begin(&mut self, b: Begin<'_>) -> Result<Begun, S> {
+        self.usable()?;
+        if b.meta.len() > usize::from(self.config.max_meta) {
+            return Err(LedgerError::TooLarge);
+        }
+        let attempt = match self.state.entries.get(&b.message) {
+            Some(e) => {
+                if e.rec.begin.fp != b.fingerprint {
+                    return Ok(Begun::Conflict);
+                }
+                if e.rec.state != EntryState::Rearmed {
+                    return Ok(Begun::NotBeginnable(e.rec.state));
+                }
+                e.rec
+                    .begin
+                    .attempt
+                    .checked_add(1)
+                    .ok_or(LedgerError::Full)?
+            }
+            None => match self.state.keys.decide(&b.message, &b.fingerprint) {
+                KeyBegin::Fresh | KeyBegin::InProgress(_) => 1,
+                // The ledger never applies `Op::Hold` to its key tables.
+                KeyBegin::Held => return Err(LedgerError::BadRecord),
+                KeyBegin::Conflict => return Ok(Begun::Conflict),
+                KeyBegin::Replay(outcome) => {
+                    let (state, _) = read_outcome(&outcome).ok_or(LedgerError::BadRecord)?;
+                    return Ok(Begun::NotBeginnable(state));
+                }
+            },
+        };
+        if let Some(by) = self.state.blocker(&b.scope) {
+            return Ok(Begun::Blocked { by: by.clone() });
+        }
+        let fresh = !self.state.entries.contains_key(&b.message);
+        let key_begin = Op::Begin {
+            key: b.message.clone(),
+            fp: b.fingerprint,
+            note: note(),
+        };
+        if fresh {
+            if self.state.entries.len() as u64 >= u64::from(self.config.max_entries) {
+                return Err(LedgerError::Full);
+            }
+            self.state
+                .keys
+                .check(&key_begin)
+                .map_err(|_| LedgerError::KeyTableFull)?;
+            if !self.has_space() {
+                return Err(LedgerError::Full);
+            }
+        }
+        let within = b.within_secs;
+        let record = Record::Began(Attempt {
+            message: b.message.clone(),
+            fp: b.fingerprint,
+            scope: b.scope,
+            blocks: b.on_in_doubt == OnInDoubt::Block,
+            attempt,
+            policy_rev: b.policy_rev,
+            within_secs: within,
+            confirm_within: b.confirm_within,
+            meta: b.meta.to_vec(),
+        });
+        let deadline = self.deadline_from_now(within);
+        self.transition(record)?;
+        if fresh && self.state.switches.split_key {
+            self.commit(Record::Key {
+                table: MESSAGE_KEYS,
+                op: key_begin,
+            })?;
+        }
+        if let Some(entry) = self.state.entries.get_mut(&b.message) {
+            entry.deadline = deadline;
+        }
+        Ok(Begun::Token(Token {
+            message: b.message,
+            epoch: self.state.epoch,
+            attempt,
+        }))
+    }
+
+    /// Gives the backend its full time again. Writes nothing.
+    pub fn renew(&mut self, token: &Token) -> Result<(), S> {
+        self.usable()?;
+        let within = self.token_entry(token)?.rec.begin.within_secs;
+        let deadline = self.deadline_from_now(within);
+        if let Some(entry) = self.state.entries.get_mut(&token.message) {
+            entry.deadline = deadline;
+        }
+        Ok(())
+    }
+
+    /// Stores how far the work has got, for whoever looks after a crash.
+    pub fn checkpoint(&mut self, token: &Token, bytes: &[u8]) -> Result<(), S> {
+        self.usable()?;
+        self.token_entry(token)?;
+        if bytes.len() > usize::from(self.config.max_checkpoint) {
+            return Err(LedgerError::TooLarge);
+        }
+        self.transition(Record::Checkpoint {
+            message: token.message.clone(),
+            bytes: bytes.to_vec(),
+        })
+    }
+
+    /// Records how the effect ended and returns where the entry is now.
+    pub fn ended(&mut self, token: &Token, ended: Ended) -> Result<EntryState, S> {
+        self.usable()?;
+        let message = token.message.clone();
+        if self.state.switches.accept_stale && !self.state.entries.contains_key(&message) {
+            // The mutant: a late report rewrites a finished entry.
+            let state = match ended {
+                Ended::Confirmed(_) => EntryState::Done,
+                _ => EntryState::InDoubt,
+            };
+            if let Some(s) = self.state.history.iter_mut().find(|s| s.message == message) {
+                s.state = state;
+                return Ok(state);
+            }
+        }
+        let entry = self.token_entry(token)?;
+        let (attempt, within) = (entry.rec.begin.attempt, entry.rec.begin.confirm_within);
+        let wall = self.time.wall();
+        let at = wall.map(|w| w.0);
+        let (how, next) = match ended {
+            Ended::Confirmed(c) if self.state.switches.split_confirm => {
+                // The mutant: one transition written as two records.
+                let how = How::Sent(c.evidence.clone(), None);
+                self.transition(Record::Ended {
+                    message: message.clone(),
+                    how,
+                    at,
+                })?;
+                self.resolve(&message, Resolve::Confirm(c), None)?;
+                return Ok(EntryState::Done);
+            }
+            Ended::Confirmed(c) => (How::Confirmed(c.kind, c.evidence), EntryState::Done),
+            Ended::Sent(outcome) => {
+                let by = wall
+                    .zip(within)
+                    .map(|(w, s)| WallSecs(w.0.saturating_add(u64::from(s))));
+                (How::Sent(outcome, by), EntryState::Awaiting)
+            }
+            Ended::Failed { retry, reason } => {
+                let requeue = retry && attempt < self.config.max_attempts;
+                let next = match requeue {
+                    true => EntryState::Rearmed,
+                    false => EntryState::Dead,
+                };
+                (How::Failed { requeue, reason }, next)
+            }
+            // "It never started" is counted like a retryable failure, or a
+            // backend that keeps saying so would use up the attempt counter
+            // and leave the entry wedged. The last one is recorded as a final
+            // failure, so replay needs no limit to agree.
+            Ended::NotStarted(reason) => {
+                if attempt < self.config.max_attempts || self.state.switches.not_started_never_dies
+                {
+                    (How::NotStarted(reason), EntryState::Rearmed)
+                } else {
+                    let how = How::Failed {
+                        requeue: false,
+                        reason,
+                    };
+                    (how, EntryState::Dead)
+                }
+            }
+            Ended::Unknown(reason) => (How::Unknown(reason), EntryState::InDoubt),
+        };
+        self.transition(Record::Ended { message, how, at })?;
+        Ok(next)
+    }
+
+    // ── Deciding ────────────────────────────────────────────────────────────
+
+    /// Decides an entry that is awaiting confirmation or in doubt. With an
+    /// event key, a repeat of the same event applies once.
+    pub fn resolve(
+        &mut self,
+        message: &Key,
+        resolve: Resolve,
+        event: Option<&EventKey>,
+    ) -> Result<Resolved, S> {
+        self.usable()?;
+        if let Some(e) = event {
+            match self.state.events.decide(&e.key, &e.fingerprint) {
+                KeyBegin::Replay(outcome) => {
+                    let (state, had) = read_outcome(&outcome).ok_or(LedgerError::BadRecord)?;
+                    return Ok(match had == message.as_bytes() {
+                        true => Resolved::AlreadyApplied(state),
+                        false => Resolved::Conflict,
+                    });
+                }
+                KeyBegin::Conflict => return Ok(Resolved::Conflict),
+                KeyBegin::Fresh | KeyBegin::InProgress(_) => {}
+                KeyBegin::Held => return Err(LedgerError::BadRecord),
+            }
+        }
+        // The attempt counter is a byte: refuse a decision that could never
+        // take effect. `Confirm` and `Abandon` remain.
+        if matches!(resolve, Resolve::Retry(_)) {
+            if let Some(e) = self.state.entries.get(message) {
+                if e.rec.begin.attempt == u8::MAX {
+                    return Err(LedgerError::NotAllowed { state: e.rec.state });
+                }
+            }
+        }
+        let next = match &resolve {
+            Resolve::Confirm(_) => EntryState::Done,
+            Resolve::Retry(_) => EntryState::Rearmed,
+            Resolve::Abandon(_) => EntryState::Dead,
+        };
+        let how = match resolve {
+            Resolve::Confirm(c) => Decided::Confirm(c.kind, c.evidence),
+            Resolve::Retry(source) => Decided::Retry(source),
+            Resolve::Abandon(reason) => Decided::Abandon(reason),
+        };
+        let at = self.time.wall().map(|w| w.0);
+        let mut record = Record::Resolved {
+            message: message.clone(),
+            how,
+            event: event.map(|e| (e.key.clone(), e.fingerprint)),
+            at,
+        };
+        self.state.check(&record).map_err(refusal)?;
+        let done = event.map(|e| Op::Complete {
+            key: e.key.clone(),
+            fp: e.fingerprint,
+            outcome: outcome_of(next, message),
+            at,
+        });
+        if let Some(done) = &done {
+            self.state
+                .events
+                .check(done)
+                .map_err(|_| LedgerError::KeyTableFull)?;
+        }
+        if self.state.switches.split_event {
+            // The mutant: the event key in a record of its own.
+            if let Record::Resolved { event, .. } = &mut record {
+                *event = None;
+            }
+        }
+        self.transition(record)?;
+        if let (true, Some(op)) = (self.state.switches.split_event, done) {
+            self.commit(Record::Key {
+                table: EVENT_KEYS,
+                op,
+            })?;
+        }
+        Ok(Resolved::Applied(next))
+    }
+
+    // ── Looking after ───────────────────────────────────────────────────────
+
+    /// Puts attempts whose backend took too long into doubt, reports overdue
+    /// confirmations, forgets expired keys and compacts when less than a
+    /// segment is free.
+    pub fn maintain(&mut self) -> Result<Vec<Notice>, S> {
+        self.usable()?;
+        let mono = self.time.mono();
+        let wall = self.time.wall();
+        let lapsed: Vec<Key> = self
+            .state
+            .entries
+            .values()
+            .filter(|e| e.deadline.is_some_and(|d| mono >= d))
+            .map(|e| e.rec.begin.message.clone())
+            .collect();
+        let mut notices = Vec::new();
+        for message in lapsed {
+            self.transition(Record::Lapsed {
+                message: message.clone(),
+            })?;
+            notices.push(Notice::WithinPassed(message));
+        }
+        for e in self.state.entries.values() {
+            let overdue = e
+                .rec
+                .confirm_by
+                .zip(wall)
+                .is_some_and(|(by, now)| now >= by);
+            if overdue && e.rec.state == EntryState::Awaiting {
+                notices.push(Notice::ConfirmationOverdue(e.rec.begin.message.clone()));
+            }
+        }
+        for table in [MESSAGE_KEYS, EVENT_KEYS] {
+            let held = match table {
+                MESSAGE_KEYS => &self.state.keys,
+                _ => &self.state.events,
+            };
+            for op in held.expire_ops(wall.map(|w| w.0), usize::MAX) {
+                if let Op::Expire { key } = op {
+                    self.commit(Record::ExpireKey { table, key })?;
+                }
+            }
+        }
+        if self.log.free_bytes() < u64::from(self.geometry.segment_bytes) {
+            self.compact_now()?;
+        }
+        Ok(notices)
+    }
+
+    /// Rewrites the log as just the live state. Appends do this on their own
+    /// when space runs out.
+    pub fn compact(&mut self) -> Result<(), S> {
+        self.usable()?;
+        self.compact_now()
+    }
+
+    fn compact_now(&mut self) -> Result<(), S> {
+        let mut plan = Vec::new();
+        plan.push(Step::Meta);
+        plan.extend(self.state.entries.keys().cloned().map(Step::Entry));
+        plan.extend((0..self.state.history.len()).map(Step::History));
+        for (table, held) in [
+            (MESSAGE_KEYS, &self.state.keys),
+            (EVENT_KEYS, &self.state.events),
+        ] {
+            plan.extend(held.snapshot_ops().map(|op| Step::Key(table, op)));
+        }
+        let mut source = Snapshot {
+            state: &self.state,
+            plan: plan.into_iter(),
+        };
+        if let Err(e) = self.log.compact(&mut source) {
+            self.poisoned = true;
+            return Err(damage(e));
+        }
+        Ok(())
+    }
+
+    // ── Looking ─────────────────────────────────────────────────────────────
+
+    /// The entry, live or remembered.
+    pub fn get(&self, message: &Key) -> Option<EntryView> {
+        match self.state.entries.get(message) {
+            Some(e) => Some(e.view()),
+            None => self.state.summary(message).map(|s| s.view()),
+        }
+    }
+
+    /// Every entry, live and remembered: live ones by message, then history
+    /// oldest first.
+    pub fn entries(&self) -> impl Iterator<Item = EntryView> + '_ {
+        let live = self.state.entries.values().map(|e| e.view());
+        live.chain(self.state.history.iter().map(|s| s.view()))
+    }
+
+    /// Effects handed over and not yet confirmed: soonest `confirm_by` first
+    /// (those without one last).
+    pub fn awaiting(&self) -> impl Iterator<Item = EntryView> + '_ {
+        let mut views: Vec<EntryView> = self
+            .entries()
+            .filter(|v| v.state == EntryState::Awaiting)
+            .collect();
+        views.sort_by_key(|v| (v.confirm_by.is_none(), v.confirm_by, v.message.clone()));
+        views.into_iter()
+    }
+
+    /// Effects nobody can vouch for, in `scope`, by message.
+    pub fn in_doubt<'a>(&'a self, scope: &'a Scope) -> impl Iterator<Item = EntryView> + 'a {
+        self.entries()
+            .filter(move |v| v.state == EntryState::InDoubt && v.scope == *scope)
+    }
+}
+
+/// The terminal state the message table remembers.
+trait Completed {
+    fn completed(&self, message: &Key) -> Option<EntryState>;
+}
+
+impl Completed for idempotency_store::Table {
+    fn completed(&self, message: &Key) -> Option<EntryState> {
+        // Any fingerprint answers `Replay` or `Conflict` for a completed key,
+        // so the snapshot operation is read directly.
+        self.snapshot_ops().find_map(|op| match op {
+            Op::Complete { key, outcome, .. } if key == *message => {
+                read_outcome(&outcome).map(|(state, _)| state)
+            }
+            _ => None,
+        })
+    }
+}
+
+/// One record of a snapshot, to be produced.
+enum Step {
+    Meta,
+    Entry(Key),
+    History(usize),
+    Key(u8, Op),
+}
+
+struct Snapshot<'a, I> {
+    state: &'a State,
+    plan: I,
+}
+
+impl<E, I: Iterator<Item = Step>> SnapshotSource<E> for Snapshot<'_, I> {
+    fn next(
+        &mut self,
+        _: &mut dyn RecordReader<E>,
+        out: &mut Vec<u8>,
+    ) -> core::result::Result<bool, LogError<E>> {
+        let Some(step) = self.plan.next() else {
+            return Ok(false);
+        };
+        // Every step names something that exists; a miss means damage.
+        let damaged = LogError::BadPosition;
+        let record = match step {
+            Step::Meta => Record::Meta {
+                epoch: self.state.epoch,
+            },
+            Step::Entry(message) => {
+                let mut rec = self.state.entries.get(&message).ok_or(damaged)?.rec.clone();
+                if self.state.switches.snapshot_drops_block {
+                    rec.begin.blocks = false;
+                }
+                if self.state.switches.snapshot_drops_checkpoint {
+                    rec.checkpoint.clear();
+                }
+                Record::Entry(rec)
+            }
+            Step::History(n) => Record::History(self.state.history.get(n).ok_or(damaged)?.clone()),
+            Step::Key(table, op) => Record::Key { table, op },
+        };
+        *out = record.encode();
+        Ok(true)
+    }
+
+    fn placed(&mut self, _: Position) {}
+}
+
+/// The mutant of "damage is detected, never applied": keeps what can be kept of
+/// a damaged log. Only a test switch reaches it.
+struct Salvaging<M: LogMedium> {
+    medium: M,
+    limits: LogLimits,
+}
+
+impl<M: LogMedium> RecordSource for Salvaging<M> {
+    type Error = M::Error;
+    type Store = Log<M>;
+
+    fn geometry(&self) -> Geometry {
+        self.medium.geometry()
+    }
+
+    fn limits(&self) -> LogLimits {
+        self.limits
+    }
+
+    fn replay(
+        mut self,
+        visit: &mut dyn FnMut(Position, Entry<'_>),
+    ) -> core::result::Result<(Log<M>, Recovery), LogError<M::Error>> {
+        match Log::open(&mut self.medium, self.limits, &mut |_, _| {}) {
+            Ok(_) => Log::open(self.medium, self.limits, visit),
+            Err(_) => Log::open_salvage(self.medium, self.limits, visit),
+        }
+    }
+}
