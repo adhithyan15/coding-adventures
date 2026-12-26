@@ -1,0 +1,176 @@
+{
+  "jsdom": "31.3.0",
+  "fields": [
+    "x",
+    "y",
+    "width",
+    "height",
+    "top",
+    "right",
+    "bottom",
+    "left"
+  ],
+  "cases": [
+    {
+      "tag": "div",
+      "attributes": {},
+      "attached": true,
+      "svg": false,
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0,
+        "top": 0,
+        "right": 0,
+        "bottom": 0,
+        "left": 0
+      }
+    },
+    {
+      "tag": "div",
+      "attributes": {},
+      "attached": false,
+      "svg": false,
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0,
+        "top": 0,
+        "right": 0,
+        "bottom": 0,
+        "left": 0
+      }
+    },
+    {
+      "tag": "div",
+      "attributes": {
+        "style": "width: 100px; height: 40px; left: 5px; position: absolute"
+      },
+      "attached": true,
+      "svg": false,
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0,
+        "top": 0,
+        "right": 0,
+        "bottom": 0,
+        "left": 0
+      }
+    },
+    {
+      "tag": "span",
+      "attributes": {
+        "hidden": ""
+      },
+      "attached": true,
+      "svg": false,
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0,
+        "top": 0,
+        "right": 0,
+        "bottom": 0,
+        "left": 0
+      }
+    },
+    {
+      "tag": "canvas",
+      "attributes": {
+        "width": "640",
+        "height": "480"
+      },
+      "attached": true,
+      "svg": false,
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0,
+        "top": 0,
+        "right": 0,
+        "bottom": 0,
+        "left": 0
+      }
+    },
+    {
+      "tag": "table",
+      "attributes": {},
+      "attached": true,
+      "svg": false,
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0,
+        "top": 0,
+        "right": 0,
+        "bottom": 0,
+        "left": 0
+      }
+    },
+    {
+      "tag": "input",
+      "attributes": {
+        "type": "range"
+      },
+      "attached": true,
+      "svg": false,
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0,
+        "top": 0,
+        "right": 0,
+        "bottom": 0,
+        "left": 0
+      }
+    },
+    {
+      "tag": "svg",
+      "attributes": {
+        "width": "10",
+        "height": "10"
+      },
+      "attached": true,
+      "svg": true,
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0,
+        "top": 0,
+        "right": 0,
+        "bottom": 0,
+        "left": 0
+      }
+    },
+    {
+      "tag": "rect",
+      "attributes": {
+        "x": "3",
+        "y": "4",
+        "width": "5",
+        "height": "6"
+      },
+      "attached": true,
+      "svg": true,
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0,
+        "top": 0,
+        "right": 0,
+        "bottom": 0,
+        "left": 0
+      }
+    }
+  ]
+}

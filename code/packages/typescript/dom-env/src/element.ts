@@ -216,6 +216,15 @@ export class Element extends Node {
     return 0;
   }
 
+  /**
+   * With no layout every box is empty and at the origin. A frozen record, not
+   * a `DOMRect`: there is nothing to change in it.
+   */
+  getBoundingClientRect(): Readonly<Rect> {
+    this.#localName;
+    return EMPTY_RECT;
+  }
+
   get children(): HTMLCollection {
     return childElementsOf(this);
   }
@@ -232,6 +241,29 @@ export class Element extends Node {
     return this.#classList.list;
   }
 }
+
+/** The numbers of a `DOMRect`. */
+export interface Rect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+  readonly left: number;
+}
+
+const EMPTY_RECT: Readonly<Rect> = Object.freeze({
+  x: 0,
+  y: 0,
+  width: 0,
+  height: 0,
+  top: 0,
+  right: 0,
+  bottom: 0,
+  left: 0,
+});
 
 /** What HTML and SVG elements share; installed on both by `registry.ts`. */
 export interface HTMLOrSVGElement {

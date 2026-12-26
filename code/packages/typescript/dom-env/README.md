@@ -93,7 +93,7 @@ default action navigates or fetches.
 | Style | `style` (named properties, `setProperty`, `getPropertyValue`), `getComputedStyle`, `hidden` |
 | Markup | `innerHTML` (get and set), `outerHTML`, `Comment` |
 | Mutation observation | `MutationObserver` (`observe`, `disconnect`, `takeRecords`) |
-| Window extras | `requestAnimationFrame`, `cancelAnimationFrame`, `devicePixelRatio`, `matchMedia`, `navigator.userAgent`, `location`, canvas `getContext`, `width`, `height`, `clientWidth` |
+| Window extras | `requestAnimationFrame`, `cancelAnimationFrame`, `devicePixelRatio`, `matchMedia`, `navigator.userAgent`, `location`, canvas `getContext`, `width`, `height`, `clientWidth`, `getBoundingClientRect` |
 
 Any other name is absent, and nodes stay extensible, so React's
 `__reactFiber$…` expandos work.
@@ -217,7 +217,7 @@ and so on) without being one. The defaults are in
 
 ## Where it differs from a browser
 
-No comparison with jsdom has been run: that harness is slice 8. These are the
+Only `getBoundingClientRect` has been compared with jsdom. These are the
 differences known by design.
 
 | Difference | Reason |
@@ -228,7 +228,7 @@ differences known by design.
 | Nodes cannot be adopted from another environment (`WrongDocumentError`) | each tree has one budget |
 | Refusals are `DomError`, not `DOMException` | the library reads no host global |
 | No transient observers: a node removed from an observed subtree is no longer watched | not needed by Testing Library |
-| Geometry is `clientWidth` alone, and it is 0 | no layout |
+| Geometry is `clientWidth` (0) and `getBoundingClientRect` (a frozen record of zeros, without `toJSON`; jsdom returns a `DOMRect`) | no layout |
 | Selectors outside the subset, and unclosed strings or brackets, throw | BR05 §6.5: an answer dom-env cannot give must not look like "no match" |
 | No `getElementsByTagName` or `getElementsByClassName` | not in BR05 §4 |
 | Style values are not converted or checked, and shorthands are not expanded | no CSS engine (BR05 §6.5) |

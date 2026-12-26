@@ -41,7 +41,7 @@ describe("window extras are inert", () => {
     const div = document.body.appendChild(document.createElement("div"));
     expect([div.clientWidth, document.createElementNS(SVG_NAMESPACE, "svg").clientWidth]).toEqual([0, 0]);
     expect(() => (div.clientWidth = 5)).toThrow(TypeError);
-    for (const absent of ["clientHeight", "offsetWidth", "getBoundingClientRect", "scrollIntoView"]) {
+    for (const absent of ["clientHeight", "offsetWidth", "getClientRects", "scrollIntoView"]) {
       expect([absent, absent in div]).toEqual([absent, false]);
     }
   });
