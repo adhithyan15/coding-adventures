@@ -184,7 +184,12 @@ const TracedSemantics uint64 = 2
 // Version 22: io_uring_setup is printed without its parameter block (strace
 // -e verbose=!io_uring_setup), so a line split between threads keeps a shape
 // the parser accepts.  The trace text changes, so every weak key changes.
-const RecorderVersion = 22
+//
+// Version 23: the helper root may create a runtime thread after it has spawned
+// the init child (KILN04 D51).  The Go runtime does that on a loaded machine,
+// and the trace was refused as helper-activity.  The accept set grows, so
+// every weak key changes.
+const RecorderVersion = 23
 
 // Names of the weak key's Kiln-owned env entries.  A ':' makes a name reserved
 // for Kiln (env.json may not list one), so none can collide with a real

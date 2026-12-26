@@ -574,7 +574,10 @@ fn validate_manifest(manifest: &AgentManifest) -> Result<(), ManifestError> {
         if !valid_capability(&capability.category, &capability.action) {
             return Err(ManifestError::InvalidField("capabilities"));
         }
-        if capability.target.is_empty() {
+        if capability.target.is_empty()
+            || (capability.category == "net"
+                && !valid_net_target(&capability.action, &capability.target))
+        {
             return Err(ManifestError::InvalidField("capabilities[].target"));
         }
         if capability.justification.chars().count() < 10 {
@@ -749,6 +752,103 @@ fn valid_capability(category: &str, action: &str) -> bool {
             | ("stdin", "read")
             | ("stdout", "write")
     )
+}
+
+/// Whether `target` may be declared for the `net` action `action`.
+///
+/// This is the grammar a signed manifest must satisfy to be admitted (D18V
+/// V-A0). It is public so that every producer of a manifest, such as the
+/// `SKILL.md` parser, refuses exactly what [`parse_manifest`] refuses.
+///
+/// ```text
+///   action    target          meaning
+///   dns       name            one exact DNS name
+///   connect   name ":" port   one exact name and one TCP port, 1 through 65535
+///   listen    anything        NOT validated: no listen grammar exists here
+/// ```
+///
+/// Wildcards are refused. Spec 13's general format has `*:port`, but a Chief of
+/// Staff agent is granted only the hosts its manifest names one by one.
+///
+/// Any other `action` returns `false`: there is no such `net` capability.
+///
+/// Validation never rewrites the target. The bytes are signed, so the manifest
+/// keeps the author's spelling and consumers compare names after lowercasing
+/// and removing one trailing dot.
+///
+/// ```
+/// use chief_of_staff_agent_manifest::valid_net_target;
+///
+/// assert!(valid_net_target("dns", "api.weather.gov"));
+/// assert!(valid_net_target("connect", "api.weather.gov:443"));
+/// assert!(!valid_net_target("connect", "*.weather.gov:443"));
+/// assert!(!valid_net_target("connect", "api.weather.gov"));
+/// assert!(!valid_net_target("connect", "127.0.0.1:443"));
+/// ```
+pub fn valid_net_target(action: &str, target: &str) -> bool {
+    match action {
+        "dns" => valid_dns_name(target),
+        "connect" => target
+            .rsplit_once(':')
+            .is_some_and(|(host, port)| valid_dns_name(host) && valid_port(port)),
+        "listen" => true,
+        _ => false,
+    }
+}
+
+/// A decimal TCP port from 1 through 65535.
+///
+/// `u16`'s own parser accepts a leading `+`, so the digits are checked first.
+fn valid_port(port: &str) -> bool {
+    port.bytes().all(|byte| byte.is_ascii_digit())
+        && port.parse::<u16>().is_ok_and(|port| port != 0)
+}
+
+/// One exact DNS name, such as `api.weather.gov`.
+///
+/// ```text
+///   api.weather.gov      ok
+///   API.Weather.gov.     ok    case and one trailing dot do not matter
+///   *.weather.gov        NO    wildcard
+///   a.com,evil.com       NO    would read as two hosts in `--allow-net`
+///   user@host, host/x    NO    part of a URL, not a name
+///   127.0.0.1, ::1       NO    an address, not a name
+///   bücher.example       NO    write the punycode form, xn--bcher-kva
+/// ```
+///
+/// Characters are an allowlist (ASCII letters, digits, `-`, `_`), so
+/// whitespace, brackets, `*` and the URL delimiters `/ \ : @ ? #` need no list
+/// of their own. The lengths are DNS's: 63 bytes a label, 253 a name.
+///
+/// IP literals are refused because D18V requires a DNS name: the public-address
+/// check hangs off resolving it. Resolvers also read `127.1`, `2130706433` and
+/// `0x7f000001` as addresses, so any name whose last label is a number is
+/// refused; no top-level domain is one.
+fn valid_dns_name(name: &str) -> bool {
+    let name = name.strip_suffix('.').unwrap_or(name);
+    if name.len() > 253 {
+        return false;
+    }
+    let labels_are_valid = name.split('.').all(|label| {
+        (1..=63).contains(&label.len())
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+    });
+    labels_are_valid && !name.rsplit('.').next().is_some_and(is_number)
+}
+
+/// A decimal or `0x` hexadecimal number, as an address parser would read it.
+fn is_number(label: &str) -> bool {
+    match label
+        .strip_prefix("0x")
+        .or_else(|| label.strip_prefix("0X"))
+    {
+        Some(hex) => hex.bytes().all(|byte| byte.is_ascii_hexdigit()),
+        None => label.bytes().all(|byte| byte.is_ascii_digit()),
+    }
 }
 
 fn expect_object(
@@ -1009,6 +1109,130 @@ mod tests {
             r#""allowed_tools": ["artifact.write", "artifact.create_v2", "context.append_entry"]"#,
             &format!(r#""allowed_tools": {tools}"#),
         )
+    }
+
+    /// MINIMAL with exactly one `net` capability.
+    fn with_net_target(action: &str, target: &str) -> String {
+        MINIMAL.replace(
+            "\"capabilities\": []",
+            &format!(
+                r#""capabilities": [{{"category": "net", "action": "{action}", "target": "{target}", "justification": "Reaches the forecast service."}}]"#
+            ),
+        )
+    }
+
+    fn assert_target_refused(action: &str, target: &str) {
+        assert_eq!(
+            parse_manifest(&with_net_target(action, target)),
+            Err(ManifestError::InvalidField("capabilities[].target")),
+            "should have refused net:{action} target {target:?}"
+        );
+    }
+
+    #[test]
+    fn accepts_exact_net_targets_and_keeps_the_signed_spelling() {
+        let longest_label = "a".repeat(63);
+        for (action, target) in [
+            ("dns", "api.weather.gov"),
+            // Case and one trailing dot are accepted, as the fetch path does.
+            // The signed text is validated, never rewritten.
+            ("dns", "API.Weather.GOV."),
+            ("dns", "localhost"),
+            ("dns", "_service.example.com"),
+            ("dns", "xn--bcher-kva.example"),
+            ("dns", longest_label.as_str()),
+            ("connect", "api.weather.gov:443"),
+            ("connect", "API.weather.gov.:443"),
+            ("connect", "example.com:1"),
+            ("connect", "example.com:65535"),
+        ] {
+            let manifest = parse_manifest(&with_net_target(action, target))
+                .unwrap_or_else(|error| panic!("net:{action}:{target} refused: {error}"));
+            assert_eq!(manifest.capabilities[0].target, target);
+        }
+    }
+
+    #[test]
+    fn refuses_wildcard_and_malformed_net_hosts() {
+        let long_label = "a".repeat(64);
+        let long_name = vec!["a".repeat(63); 4].join(".");
+        for host in [
+            "*.example.com",
+            "*",
+            "api.*.com",
+            "",
+            ".",
+            "example..com",
+            "example.com..",
+            ".example.com",
+            "-example.com",
+            "example-.com",
+            "user@host",
+            "host/path",
+            "host?query",
+            "host#fragment",
+            "a.com,evil.com",
+            "exa%6Dple.com",
+            "b\u{fc}cher.example",
+            " example.com",
+            "example.com ",
+            "exa mple.com",
+            "[example.com]",
+            "[::1]",
+            "::1",
+            "2001:db8::1",
+            "127.0.0.1",
+            "127.1",
+            "2130706433",
+            "0x7f000001",
+            "127.0.0.1.",
+            long_label.as_str(),
+            long_name.as_str(),
+        ] {
+            assert_target_refused("dns", host);
+            assert_target_refused("connect", &format!("{host}:443"));
+        }
+        // A `dns` target is a name alone.
+        assert_target_refused("dns", "example.com:443");
+    }
+
+    #[test]
+    fn refuses_a_connect_target_without_one_plain_port() {
+        for target in [
+            "example.com",
+            "example.com:",
+            "example.com:*",
+            "example.com:0",
+            "example.com:65536",
+            "example.com:-1",
+            "example.com:+443",
+            "example.com:443x",
+            "example.com: 443",
+            "example.com:443 ",
+            "example.com:443:443",
+            "user@host:443",
+            "host/path:443",
+            "*:443",
+            ":443",
+        ] {
+            assert_target_refused("connect", target);
+        }
+    }
+
+    #[test]
+    fn a_hand_built_wildcard_target_fails_validation_and_rendering() {
+        let mut manifest =
+            parse_manifest(&with_net_target("connect", "api.weather.gov:443")).unwrap();
+        manifest.capabilities[0].target = "*.weather.gov:443".to_string();
+        let refused = Err(ManifestError::InvalidField("capabilities[].target"));
+        assert_eq!(manifest.validate(), refused);
+        assert!(manifest.to_json().is_err());
+    }
+
+    #[test]
+    fn net_listen_targets_are_not_validated_here() {
+        // Chief of Staff defines no listen grammar; see `valid_net_target`.
+        assert!(parse_manifest(&with_net_target("listen", "*:8080")).is_ok());
     }
 
     #[test]

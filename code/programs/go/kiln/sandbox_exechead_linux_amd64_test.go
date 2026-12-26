@@ -661,7 +661,7 @@ func TestSandboxExecHeadThreadSwapNeverFalselyConfirms(t *testing.T) {
 		r.clean()
 		cut := stracePtraceListenRace(r.exit, []byte(r.straceStderr))
 		run := threadSwapRun{tries: tries, probe: r.bin, a: f.tmp + "/ra", b: f.tmp + "/rb", stdout: r.stdout, lines: r.file.Lines,
-			notified: r.res.Notified, dropped: r.res.Dropped, cutShort: cut}
+			notified: r.res.Notified, dropped: r.res.Dropped, waitKillable: r.file.Header.WaitKillable, cutShort: cut}
 		if problems := judgeThreadSwap(run); len(problems) != 0 {
 			t.Fatalf("attempt %d (strace died: %t):\n%s", attempt, cut, strings.Join(problems, "\n"))
 		}

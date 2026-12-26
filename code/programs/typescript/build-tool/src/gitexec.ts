@@ -126,17 +126,35 @@
  *                            own environment: Windows sockets and crypto
  *                            need it, and Go's os/exec adds it the same way
  *                            for the Go build tool's git
+ * PATH, HOMEDRIVE, HOMEPATH, LOGONSERVER, SYSTEMDRIVE, TEMP, USERDOMAIN,
+ * USERNAME, USERPROFILE, WINDIR
+ *                            on Windows only, set to empty: libuv (under
+ *                            Node) copies each of these, and SYSTEMROOT,
+ *                            from the build tool's environment into a child
+ *                            whose given environment lacks it, so leaving
+ *                            one out would not keep it out
  * ```
  *
- * PATH is not passed either. Git finds its own helpers through its built-in
- * exec path, and the build tool starts git by the absolute path resolveGit
- * chose, so nothing needs a search path.
+ * One addition is outside this module's reach: when the build tool itself
+ * runs with NODE_V8_COVERAGE set (a coverage run), Node adds that variable
+ * to every child's environment. Git ignores it, but the environment git
+ * sees is then not exactly the list above.
+ *
+ * PATH is not passed either (on Windows it is set to empty, above). Git finds
+ * its own helpers through its built-in exec path, and the build tool starts
+ * git by the absolute path resolveGit chose, so nothing needs a search path.
  *
  * These cover what repository configuration and info files can do. They are
  * not a defence against someone who can rewrite `.git` outright: refs,
  * packed-refs and loose objects (git does not re-hash an object it reads)
  * can make any diff say less. What stays true even then is that git starts
  * no program and fetches nothing.
+ *
+ * Out of scope, as for the Go, Python and Ruby build tools: a hard link to a
+ * file in the repository placed outside it (resolveGit cannot see that the
+ * two are one file without searching the repository), and a directory on the
+ * resolved path swapped for a symlink between the check and the start. Both
+ * need write access outside the checkout.
  *
  * No fetch at all, not even over https. A fetch's destination is chosen by
  * the repository (`remote.<name>.url`, `url.<base>.insteadOf`), and its
@@ -261,6 +279,13 @@ const CEILING_SEPARATORS = /[:;]/;
 // only (see the module comment).
 const WINDOWS_KEPT = "SYSTEMROOT";
 
+// The rest of libuv's "required" variables on Windows. Each is set, to
+// empty, so libuv cannot copy the parent's value in (see the module comment).
+const WINDOWS_BLANKED = [
+  "PATH", "HOMEDRIVE", "HOMEPATH", "LOGONSERVER", "SYSTEMDRIVE", "TEMP",
+  "USERDOMAIN", "USERNAME", "USERPROFILE", "WINDIR",
+] as const;
+
 /**
  * The environment git runs with in `repoRoot`, or undefined when there is
  * none git can safely run with. Built from nothing: HARDENED_ENV, the
@@ -317,8 +342,10 @@ export function gitEnv(
   }
   const env: Record<string, string> = { ...HARDENED_ENV, [CEILING]: parent };
   if (windows) {
-    const kept = process.env[WINDOWS_KEPT];
-    if (kept) env[WINDOWS_KEPT] = kept;
+    for (const name of WINDOWS_BLANKED) env[name] = "";
+    // Empty when the parent has none: then there is nothing for libuv to
+    // copy either, and the key is still present.
+    env[WINDOWS_KEPT] = process.env[WINDOWS_KEPT] ?? "";
   }
   return env;
 }
