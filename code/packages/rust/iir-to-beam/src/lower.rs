@@ -2762,6 +2762,14 @@ pub fn lower_iir_to_beam(
                             let head_reg = operand_reg!(head_src);
                             let tail_reg = operand_reg!(tail_src);
 
+                            // Reserve the cell's two words first: `put_list`
+                            // writes at the heap top without checking, so an
+                            // unreserved cell runs into the stack (real `erl`
+                            // segfaults). `live` keeps every variable register.
+                            instrs.push(BEAMInstruction::new(OP_TEST_HEAP, vec![
+                                BEAMOperand::u(2), BEAMOperand::u(live),
+                            ]));
+
                             // Emit put_list Head Tail Dst.
                             // put_list operand order: Head, Tail, Dst.
                             instrs.push(BEAMInstruction::new(OP_PUT_LIST, vec![
@@ -5726,6 +5734,12 @@ pub fn lower_iir_to_beam(
                     // Initialise the list to nil ([]).
                     // BEAM atom index 0 is nil in Erlang's internal representation;
                     // `atoms.intern("[]")` gives the atom-table index for the nil atom.
+                    // Two words for each of the cells built below (the captures
+                    // and the function atom), reserved before the first one.
+                    instrs.push(BEAMInstruction::new(OP_TEST_HEAP, vec![
+                        BEAMOperand::u(2 * (cap_srcs.len() as u64 + 1)), BEAMOperand::u(live),
+                    ]));
+
                     instrs.push(BEAMInstruction::new(OP_MOVE, vec![
                         BEAMOperand::a(0), // BEAM nil: index 0 = empty-list [], NOT the atom '[]'
                         BEAMOperand::x(r_scratch),
@@ -5807,6 +5821,15 @@ pub fn lower_iir_to_beam(
                     };
 
                     // Step 1: extract fn_atom (r0) and caps list (r1) from closure.
+                    // Two words per argument cell. Reserve them *before*
+                    // `get_list`: `test_heap` keeps only `x0..live-1`, and the
+                    // scratch registers r0 and r1 are above that.
+                    if !arg_srcs.is_empty() {
+                        instrs.push(BEAMInstruction::new(OP_TEST_HEAP, vec![
+                            BEAMOperand::u(2 * arg_srcs.len() as u64), BEAMOperand::u(live),
+                        ]));
+                    }
+
                     instrs.push(BEAMInstruction::new(OP_GET_LIST, vec![
                         BEAMOperand::x(r_handle),
                         BEAMOperand::x(r0),
