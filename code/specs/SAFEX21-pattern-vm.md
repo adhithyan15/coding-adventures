@@ -1233,7 +1233,9 @@ step than one long call. It is bounded by the program's budgets. It is left as
 it is: pooling the workspace across calls would change the API.
 
 Compiling a pattern for an unanchored search walks the start closure once to
-build the skip set. It is bounded by the program and is not charged separately.
+build the skip set, and reads each class's ranges once however many of its
+instructions name that class. So it is bounded by the program as counted, and
+is not charged separately.
 
 Compiling also makes a 128-bit ASCII map of each class, 16 bytes a class and at
 most 128 operations to fill. The maps and the skip set are **not** counted in
