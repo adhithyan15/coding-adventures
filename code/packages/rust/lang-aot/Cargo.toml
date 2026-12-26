@@ -121,6 +121,9 @@ jvm-simulator = { path = "../jvm-simulator" }
 # The strict LLVM IR machine (LANG110): the `sim/llvm` conformance column runs
 # the text `clang` gets.  Dev-only, and it depends on nothing (SM20).
 llvm-ir-machine = { path = "../llvm-ir-machine" }
+# The hash behind tests/llvm_ir_machine_shim_pins.rs: the machine's runtime
+# shims pin the sources they were read from.
+coding_adventures_sha256 = { path = "../sha256" }
 # In-repo CLR (CIL) bytecode simulator — used to RUN the emitted CIL in tests and
 # assert the computed result (LANG77 / McCarthy W6a), mirroring jvm-simulator.
 clr-simulator = { path = "../clr-simulator" }
