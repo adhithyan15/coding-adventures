@@ -79,6 +79,7 @@ fn fuzz_tree_edits_are_total() {
                 max_depth: 5,
                 max_text_bytes: 256,
                 max_relations: 2,
+                max_secret_bytes: 16,
             });
             for step in input.as_chunks::<3>().0 {
                 // Ids are forged from the input, so most are wrong.
