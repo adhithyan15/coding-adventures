@@ -292,10 +292,57 @@ pub fn decode_css_escapes(text: &str) -> Cow<'_, str> {
     clippy::cast_precision_loss,
     clippy::float_cmp,
     clippy::integer_division_remainder_used,
-    clippy::let_underscore_must_use
+    clippy::let_underscore_must_use,
+    clippy::get_unwrap
 )]
 mod tests {
     use super::*;
+    const PATTERNS: &[&str] = &[
+        "UNTERMINATED_COMMENT",
+        "STRING_DQ",
+        "STRING_SQ",
+        "SCIENTIFIC_DIMENSION",
+        "SCIENTIFIC_PERCENTAGE",
+        "SCIENTIFIC_NUMBER",
+        "DIMENSION",
+        "PERCENTAGE",
+        "NUMBER",
+        "HASH",
+        "AT_KEYWORD",
+        "URL_TOKEN",
+        "FUNCTION",
+        "CDO",
+        "CDC",
+        "UNICODE_RANGE",
+        "CUSTOM_PROPERTY",
+        "IDENT",
+        "COLON_COLON",
+        "TILDE_EQUALS",
+        "PIPE_EQUALS",
+        "CARET_EQUALS",
+        "DOLLAR_EQUALS",
+        "STAR_EQUALS",
+        "LBRACE",
+        "RBRACE",
+        "LPAREN",
+        "RPAREN",
+        "LBRACKET",
+        "RBRACKET",
+        "SEMICOLON",
+        "COLON",
+        "COMMA",
+        "DOT",
+        "PLUS",
+        "GREATER",
+        "TILDE",
+        "STAR",
+        "PIPE",
+        "BANG",
+        "SLASH",
+        "EQUALS",
+        "AMPERSAND",
+        "MINUS",
+    ];
     use lexer::token::TokenType;
 
     /// Tokenize input that the test knows is valid.
@@ -305,6 +352,39 @@ mod tests {
 
     /// Guards the text the narrowing removes: if `css.tokens` rewords a branch,
     /// this fails instead of the narrowing silently doing nothing.
+    /// Every token pattern, so that a new one is looked at for rescans and
+    /// empty matches before it ships.
+    #[test]
+    fn cwe_1333_every_token_pattern_is_listed_and_consumes_input() {
+        let grammar = grammar_for("\u{e9}");
+        let names: Vec<&str> = grammar
+            .definitions
+            .iter()
+            .map(|definition| definition.name.as_str())
+            .collect();
+        assert_eq!(names.len(), PATTERNS.len(), "{names:?}");
+        assert_eq!(names, PATTERNS);
+        for definition in grammar.definitions.iter().filter(|d| d.is_regex) {
+            // The engine is an automaton (no backtracking, no lookaround), and
+            // no pattern can stand still.
+            let pattern = regex::Regex::new(&format!("^(?:{})$", definition.pattern))
+                .expect("the pattern compiles");
+            assert!(!pattern.is_match(""), "{}", definition.name);
+        }
+    }
+
+    /// The control for the two rescans: the grammar as written reads an
+    /// unclosed comment as three tokens, having searched to the end for each.
+    #[test]
+    fn cwe_1333_control_the_unbounded_grammar_rescans() {
+        let unguarded = _grammar::token_grammar();
+        let tokens = GrammarLexer::new("/*a/*a/*a", &unguarded)
+            .tokenize()
+            .expect("the unguarded grammar accepts it");
+        assert_eq!(tokens.len(), 10);
+        assert!(try_tokenize_css("/*a/*a/*a").is_err());
+    }
+
     #[test]
     fn narrowing_removes_every_wide_branch() {
         let full = _grammar::token_grammar();

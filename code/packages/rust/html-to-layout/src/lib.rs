@@ -20,7 +20,7 @@ use std::collections::HashMap;
 
 use browser_form_controls::{control_key, project_control};
 use coding_adventures_css_lexer::decode_css_escapes;
-use coding_adventures_css_parser::try_create_css_parser;
+use coding_adventures_css_parser::{describe_parse_error, try_create_css_parser};
 use coding_adventures_html_parser::{BrowserRenderNode, BrowserRenderTree};
 use layout_backgrounds::{
     BackgroundBox, BackgroundColor, BackgroundLayer, BackgroundRepeat, BackgroundSize,
@@ -113,8 +113,9 @@ impl HtmlAuthorStylesheet {
                 message: error.to_string(),
             })?
             .parse()
+            // Not the parser's own text, which quotes the sheet (CWE-209).
             .map_err(|error| HtmlStyleError {
-                message: error.to_string(),
+                message: describe_parse_error(&error),
             })?;
         let mut rules = Vec::new();
         collect_style_rules(&ast, &[], &mut rules);
@@ -308,8 +309,12 @@ pub fn html_media_query_applies(media: Option<&str>, width: f64, height: f64) ->
 }
 
 /// `z-index` of the first open dialog or popover, and of its backdrop.
-const TOP_LAYER_Z: i64 = 1_000_000;
-const BACKDROP_Z: i64 = 999_999;
+///
+/// An authored `z-index` is clamped to 32 bits, so these start just above
+/// `i32::MAX`: nothing a page positions can cover its own top layer
+/// (CWE-451).
+const TOP_LAYER_Z: i64 = 2_147_483_649;
+const BACKDROP_Z: i64 = 2_147_483_648;
 
 /// A count as the Layout IR's integer.
 fn int(count: usize) -> i64 {
@@ -468,16 +473,23 @@ impl<'a> Cascade<'a> {
             if self.work.exhausted() {
                 break;
             }
+            // A rule that asks about history pays before it is matched, so
+            // its price does not depend on the answer.
+            let history = active.selector.uses_history();
+            if history && !self.work.charge(active.cost) {
+                break;
+            }
             if active
                 .selector
                 .matches(node, ancestors, position, is_visited, &self.work)
-                && self.work.charge(active.cost)
+                && (history || self.work.charge(active.cost))
             {
                 record_declarations(
                     winners,
                     active.declarations,
                     active.selector.specificity,
                     order,
+                    history,
                 );
             }
         }
@@ -1665,12 +1677,7 @@ fn root_computed_style(context: &HtmlStyleContext) -> HtmlComputedStyle {
             }
             for selector in &rule.selectors {
                 if selector.matches_virtual_body() {
-                    record_declarations(
-                        &mut winners,
-                        &rule.declarations,
-                        selector.specificity,
-                        &mut order,
-                    );
+                    record_declarations(&mut winners, &rule.declarations, selector.specificity, &mut order, false);
                 }
             }
         }
@@ -1703,7 +1710,7 @@ fn apply_author_cascade<F>(
     );
     if let Some(inline_style) = node.style.as_deref() {
         if let Ok(declarations) = parse_inline_declarations(inline_style) {
-            record_declarations(&mut winners, &declarations, Specificity::INLINE, &mut order);
+            record_declarations(&mut winners, &declarations, Specificity::INLINE, &mut order, false);
         }
     }
     apply_declaration_winners(style, winners, cascade.context);
@@ -1750,14 +1757,26 @@ where
     style
 }
 
+/// `color` and the `*-color` longhands. A custom property is not one,
+/// whatever its name.
+fn is_colour_property(property: &str) -> bool {
+    !property.starts_with("--") && (property == "color" || property.ends_with("-color"))
+}
+
 fn record_declarations(
     winners: &mut HashMap<String, (CascadePriority, Vec<String>)>,
     declarations: &[Declaration],
     specificity: Specificity,
     order: &mut usize,
+    colours_only: bool,
 ) {
     for declaration in declarations {
         for (property, value) in expand_declaration(declaration) {
+            // Whether a link was visited may change its colours and nothing
+            // that could be measured, as in browsers (CWE-200).
+            if colours_only && !is_colour_property(&property) {
+                continue;
+            }
             let priority = CascadePriority {
                 important: declaration.important,
                 specificity,

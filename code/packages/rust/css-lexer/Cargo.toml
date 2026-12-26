@@ -8,6 +8,10 @@ description = "CSS lexer — tokenizes CSS source code using the grammar-driven 
 grammar-tools = { path = "../grammar-tools" }
 lexer = { path = "../lexer" }
 
+# Only to check the token patterns in a test; not shipped by this entry.
+[dev-dependencies]
+regex = "1"
+
 # The no-panic and numeric sets of the hardening standard (BR10 3.9). Tests
 # relax them at the top of each test file.
 [lints.rust]

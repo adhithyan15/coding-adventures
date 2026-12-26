@@ -282,3 +282,15 @@ fn var_expansion_bytes_at_one_below_at_and_above_the_limit() {
         assert!(values::resolve_css_value(&["v".repeat(bytes)], &properties).is_some());
     }
 }
+
+/// The control for the budget attack: the same input completes when the
+/// budget is raised, so the stop is the budget's doing.
+#[test]
+fn cwe_407_control_a_larger_budget_completes_the_same_input() {
+    let css = format!("{}p{{color:red;}}", "i{b:c;}".repeat(2_000));
+    let html = "<p>x</p>".repeat(1_000);
+    let (_, stats) = convert(&html, &css, 1 << 40);
+    let need = stats.match_work;
+    assert!(exhausted(&convert(&html, &css, need / 2).0));
+    assert!(!exhausted(&convert(&html, &css, need).0));
+}

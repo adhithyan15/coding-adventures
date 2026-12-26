@@ -124,3 +124,35 @@ fn cwe_407_rules_times_elements_stops_at_the_work_budget() {
         Some(&ExtValue::Bool(true))
     );
 }
+
+// Controls. Each shows the unguarded form of the operation the attack aims at.
+
+/// The same property with a small value is honoured, so the huge one is cut
+/// for its size and not ignored.
+#[test]
+fn cwe_789_control_an_ordinary_span_is_honoured_and_a_huge_one_clamped() {
+    let span_of = |css: &str| {
+        let layout = render("<div class=i>Target</div>", css);
+        let mut nodes = vec![&layout];
+        while let Some(node) = nodes.pop() {
+            if let Some(ExtValue::Map(grid)) = node.ext.get("grid") {
+                if let Some(ExtValue::Int(span)) = grid.get("columnSpan") {
+                    if *span > 1 {
+                        return *span;
+                    }
+                }
+            }
+            nodes.extend(&node.children);
+        }
+        1
+    };
+    assert_eq!(span_of(".i{grid-column:span 2;}"), 2);
+    assert_eq!(span_of(".i{grid-column:span 4000000000;}"), 1_000);
+}
+
+/// The specificity count as it was: a `u16` of classes.
+#[test]
+fn cwe_190_control_a_sixteen_bit_count_wraps() {
+    let unguarded = (0..80_000).fold(0u16, |count, _| count.wrapping_add(1));
+    assert!(u32::from(unguarded) < 80_000);
+}

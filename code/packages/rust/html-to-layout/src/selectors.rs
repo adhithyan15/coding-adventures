@@ -401,6 +401,13 @@ impl Selector {
         true
     }
 
+    /// Whether matching this selector asks which links were visited.
+    pub(crate) fn uses_history(&self) -> bool {
+        self.compounds
+            .iter()
+            .any(|compound| matches!(compound.link_state, Some(LinkState::Visited)))
+    }
+
     /// Whether this selector styles the synthetic document box: a lone
     /// `body` or `:root`.
     pub(crate) fn matches_virtual_body(&self) -> bool {

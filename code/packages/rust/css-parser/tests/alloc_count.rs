@@ -37,7 +37,4 @@ fn cwe_407_doubling_the_input_at_most_doubles_the_work() {
         let (small, large) = (steps(500), steps(1_000));
         assert!(2 * large <= 5 * small, "{name}: {small} then {large}");
     }
-    // Control: a matcher that restarts from every position fails this ratio.
-    let quadratic = |n: usize| (0..n).map(|start| n - start).sum::<usize>();
-    assert!(2 * quadratic(1_000) > 5 * quadratic(500));
 }

@@ -304,7 +304,8 @@ pub fn try_create_css_parser_with_options(
     clippy::cast_precision_loss,
     clippy::float_cmp,
     clippy::integer_division_remainder_used,
-    clippy::let_underscore_must_use
+    clippy::let_underscore_must_use,
+    clippy::get_unwrap
 )]
 mod tests {
     use super::*;
@@ -641,7 +642,8 @@ mod tests {
     clippy::cast_precision_loss,
     clippy::float_cmp,
     clippy::integer_division_remainder_used,
-    clippy::let_underscore_must_use
+    clippy::let_underscore_must_use,
+    clippy::get_unwrap
 )]
 mod comment_gap_tests {
     use super::*;

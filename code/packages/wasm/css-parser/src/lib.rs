@@ -48,7 +48,8 @@ pub fn parse(source: &str) -> Result<String, JsValue> {
     clippy::cast_precision_loss,
     clippy::float_cmp,
     clippy::integer_division_remainder_used,
-    clippy::let_underscore_must_use
+    clippy::let_underscore_must_use,
+    clippy::get_unwrap
 )]
 mod tests {
     use super::*;
@@ -148,8 +149,6 @@ mod tests {
         let lines = "\n".repeat(70_000);
         let error = parse_to_json(&format!("{lines}$")).unwrap_err();
         assert!(error.contains("70001:1"), "{error}");
-        // Control: the line does not fit sixteen bits.
-        assert_ne!(70_001_usize, usize::from(70_001_usize as u16));
     }
 
     #[test]

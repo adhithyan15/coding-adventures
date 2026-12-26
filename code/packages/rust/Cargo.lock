@@ -3334,6 +3334,7 @@ version = "0.1.0"
 dependencies = [
  "grammar-tools",
  "lexer",
+ "regex",
 ]
 
 [[package]]
