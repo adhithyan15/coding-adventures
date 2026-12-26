@@ -243,17 +243,25 @@ impl Node {
         Node::blank(role, Some(name))
     }
 
-    /// Pure structure, which may go unnamed.
-    pub fn container(role: ContainerRole) -> Node {
-        Node::blank(role.into(), None)
+    /// Pure structure, which may go unnamed. It is a [`Structure`], not a
+    /// `Node`: it cannot be given actions or a value.
+    pub fn container(role: ContainerRole) -> Structure {
+        Structure(Node::blank(role.into(), None))
     }
 
     /// An image that carries no meaning. It is always hidden.
-    pub fn decorative_image() -> Node {
-        Node {
+    pub fn decorative_image() -> Structure {
+        Structure(Node {
             decorative: true,
             ..Node::blank(Role::Image, None)
-        }
+        })
+    }
+
+    /// A node with no name that could be operated or holds a value. The tree
+    /// refuses it.
+    pub(crate) fn is_unnamed_actionable(&self) -> bool {
+        self.name.is_none()
+            && (self.value.is_some() || self.sensitive || self.actions().next().is_some())
     }
 
     /// A kernel primitive with the role and actions of its semantics table.
@@ -415,6 +423,62 @@ impl Node {
         name.map_or(0, |t| t.as_str().len())
             + self.description.as_ref().map_or(0, |t| t.as_str().len())
             + self.value.as_ref().map_or(0, Value::text_bytes)
+    }
+}
+
+/// An element with no name: a container or a decorative image. It has no
+/// builder for an action, a value or a secret, so an agent can never be handed
+/// something nameless to operate. [`crate::SemanticTree`] checks again on the
+/// way in.
+///
+/// ```compile_fail,E0599
+/// use mosaic_semantics::{ActionKind, ContainerRole, Node, RiskClass};
+/// let group = Node::container(ContainerRole::Group)
+///     .with_declared_action(ActionKind::Invoke, RiskClass::Safe);
+/// ```
+///
+/// ```compile_fail,E0599
+/// use mosaic_semantics::{Checked, Node, Value};
+/// let picture = Node::decorative_image().with_value(Value::Toggle(Checked::On));
+/// ```
+///
+/// ```compile_fail,E0599
+/// use mosaic_semantics::Node;
+/// let picture = Node::decorative_image().sensitive();
+/// ```
+#[derive(Clone, Debug, PartialEq)]
+pub struct Structure(Node);
+
+impl Structure {
+    /// Add longer descriptive text.
+    pub fn with_description(self, description: Text) -> Structure {
+        Structure(self.0.with_description(description))
+    }
+
+    /// Set the states.
+    pub fn with_states(self, states: States) -> Structure {
+        Structure(self.0.with_states(states))
+    }
+
+    /// Make this a live region.
+    pub fn live(self, politeness: Politeness) -> Structure {
+        Structure(self.0.live(politeness))
+    }
+
+    /// Set the geometry.
+    pub fn with_bounds(self, bounds: Bounds) -> Structure {
+        Structure(self.0.with_bounds(bounds))
+    }
+
+    /// The role.
+    pub fn role(&self) -> Role {
+        self.0.role
+    }
+}
+
+impl From<Structure> for Node {
+    fn from(structure: Structure) -> Node {
+        structure.0
     }
 }
 
