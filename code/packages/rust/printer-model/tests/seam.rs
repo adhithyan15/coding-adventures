@@ -441,3 +441,38 @@ fn a_cancel_after_a_step_has_an_outcome_and_latches() {
         prints(&mut d, &mut j);
     }
 }
+
+/// Once a step has run, or a page was done, a page that will not open leaves
+/// the job in doubt, and pages already reported done stay reported.
+#[test]
+fn a_page_failure_after_any_step_or_page_is_in_doubt() {
+    let done = |page| DeviceSignal::PageDone { page, copy: 0 };
+    for (first, fail_after, done_seen) in [
+        (vec![(Step::Working, vec![DeviceSignal::Resumed])], 0, 1),
+        (vec![], 1, 1),
+    ] {
+        let mut d = device();
+        let mut j = two_pages();
+        j.fail_opening(fail_after, JobFault::OpenFails);
+        let mut steps = first;
+        let signals = if fail_after == 0 {
+            vec![done(0)]
+        } else {
+            vec![done(0), done(1)]
+        };
+        steps.push((Step::Working, signals));
+        let calls = steps.len();
+        d.script(Script::Run(steps));
+        d.start(&mut j, &JobTicket::default(), Wait::NoWait)
+            .unwrap();
+        let mut last = Step::Idle;
+        for _ in 0..calls {
+            last = d.step(&mut j, Wait::NoWait);
+        }
+        assert_eq!(last, Step::Finished(JobOutcome::InDoubt(Doubt::JobSource)));
+        let mut seen = 0;
+        d.drain_events(&mut |_| seen += 1);
+        assert_eq!(seen, done_seen);
+        assert!(d.needs_acknowledgement());
+    }
+}

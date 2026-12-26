@@ -138,9 +138,9 @@ pub enum Call {
 /// A printer that follows a script, and keeps the in-doubt latch.
 ///
 /// Like a driver it pulls its pages from the job: before a step reports
-/// [`DeviceSignal::PageDone`] the page is opened. If that fails, the job ends
-/// with `FailureKind::JobSource` when no page had been done, and in
-/// [`Doubt::JobSource`] when one had.
+/// [`DeviceSignal::PageDone`] the page is opened. If that fails in the first
+/// step with no page done, the job ends with `FailureKind::JobSource`; after
+/// any step or page it ends in [`Doubt::JobSource`].
 pub struct ScriptedDevice {
     identity: DeviceIdentity,
     capabilities: PrinterCapabilities,
@@ -251,27 +251,32 @@ impl PrintDevice for ScriptedDevice {
         let Some(steps) = &mut self.running else {
             return Step::Idle;
         };
-        self.stepped = true;
+        let stepped_before = core::mem::replace(&mut self.stepped, true);
         let Some((mut step, mut signals)) = steps.pop_front() else {
             return Step::Working;
         };
-        for signal in &signals {
+        let mut failed_at = None;
+        for (at, signal) in signals.iter().enumerate() {
             let DeviceSignal::PageDone { page, .. } = *signal else {
                 continue;
             };
             let ok = job.open_page(page).is_ok();
             self.calls.push(Call::PageOpened { page, ok });
             if !ok {
-                // The script's success for this step never happened.
-                step = Step::Finished(if self.pages_done == 0 {
-                    JobOutcome::Failed(StartError::before_effect(FailureKind::JobSource, None))
-                } else {
-                    JobOutcome::InDoubt(Doubt::JobSource)
-                });
-                signals.clear();
+                failed_at = Some(at);
                 break;
             }
             self.pages_done += 1;
+        }
+        if let Some(at) = failed_at {
+            // What was reported before the failing page stands; the script's
+            // success for the rest of this step never happened.
+            signals.truncate(at);
+            step = Step::Finished(if stepped_before || self.pages_done > 0 {
+                JobOutcome::InDoubt(Doubt::JobSource)
+            } else {
+                JobOutcome::Failed(StartError::before_effect(FailureKind::JobSource, None))
+            });
         }
         self.signals.extend(signals);
         if let Step::Finished(outcome) = &step {
