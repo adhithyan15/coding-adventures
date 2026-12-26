@@ -71,7 +71,10 @@ fn compile(backend: &str, dir: &Path, extra: &[&str]) -> Output {
         "--backend",
         backend,
         "--output",
-        dir.join(backend).join("SegmentedControl.out").to_str().unwrap(),
+        dir.join(backend)
+            .join("SegmentedControl.out")
+            .to_str()
+            .unwrap(),
     ]
     .iter()
     .map(|s| s.to_string())
@@ -132,7 +135,9 @@ fn list_fixtures_reach_every_native_backend_under_strict_mode() {
     // empty list, with the quote escaped for Kotlin.
     let main = read(dir.join("compose/src/main/kotlin/MosaicAppShell.kt"));
     assert!(
-        main.contains(r#"mosaicStringList(hostProps, "options", listOf<String>("List", "Board \"B\""))"#),
+        main.contains(
+            r#"mosaicStringList(hostProps, "options", listOf<String>("List", "Board \"B\""))"#
+        ),
         "compose shell must carry the labels:\n{main}"
     );
 }
@@ -148,9 +153,15 @@ fn an_unrenderable_fixture_fails_only_under_strict_mode() {
     let run = |extra: &[&str]| {
         let mut args = vec![
             "--interface".to_string(),
-            src.join("SegmentedControl.mil").to_str().unwrap().to_string(),
+            src.join("SegmentedControl.mil")
+                .to_str()
+                .unwrap()
+                .to_string(),
             "--layout".to_string(),
-            src.join("SegmentedControl.mll").to_str().unwrap().to_string(),
+            src.join("SegmentedControl.mll")
+                .to_str()
+                .unwrap()
+                .to_string(),
             "--fixtures".to_string(),
             fixtures.to_str().unwrap().to_string(),
             "--backend".to_string(),
@@ -165,11 +176,17 @@ fn an_unrenderable_fixture_fails_only_under_strict_mode() {
             .expect("run mosaic-compile")
     };
     let lenient = run(&[]);
-    assert!(lenient.status.success(), "an unrenderable value is a warning by default");
+    assert!(
+        lenient.status.success(),
+        "an unrenderable value is a warning by default"
+    );
     assert!(String::from_utf8_lossy(&lenient.stderr).contains("warning"));
 
     let strict = run(&["--strict-fixtures"]);
-    assert!(!strict.status.success(), "it must fail under --strict-fixtures");
+    assert!(
+        !strict.status.success(),
+        "it must fail under --strict-fixtures"
+    );
     assert!(
         String::from_utf8_lossy(&strict.stderr).contains("slot `options`"),
         "the failure must name the slot"

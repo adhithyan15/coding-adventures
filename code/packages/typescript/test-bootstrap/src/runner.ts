@@ -12,6 +12,12 @@
  *
  * `it.skip`, `it.only` and `it.todo` are the host's.
  *
+ * A `describe` body that throws (or rejects) fails the run.  node:test alone
+ * only prints `not ok` for the suite, counts no failed test, and exits 0 when
+ * the throw came before the first test was registered, so a missing fixture
+ * silently drops a whole suite.  The wrapper catches the throw and registers a
+ * failing test in that suite (TF01a section 8.5).
+ *
  * This file imports no host module: `createRunner` receives the host.
  */
 import { formatTitle, templateRows } from "./each.js";
@@ -51,6 +57,24 @@ function guard(kind: Kind, body: Body | undefined, optedOut: boolean): Body | un
   return guardTestBody(body ?? (() => {}), optedOut) as Body;
 }
 
+/** The name of the test that stands for a `describe` body that threw. */
+export const DESCRIBE_THREW = "describe body threw";
+
+/** Register, inside the suite being built, the failure its body caused. */
+type SuiteFailure = (error: unknown) => void;
+
+function failOnThrow(body: Body, failed: SuiteFailure): Body {
+  return function (this: unknown, ...args: unknown[]): void | Promise<void> {
+    try {
+      const result = body.apply(this, args);
+      if (typeof (result as PromiseLike<void> | undefined)?.then !== "function") return result;
+      return (result as Promise<void>).then(undefined, failed);
+    } catch (error) {
+      failed(error);
+    }
+  };
+}
+
 /** node:test treats any `todo`/`skip` value but these two as set. */
 const isSet = (flag: unknown): boolean => flag !== undefined && flag !== false;
 
@@ -61,9 +85,11 @@ function invoke(
   a?: Body | TestOptions,
   b?: Body | Third,
   declaredOut = false, // defined through `.skip` or `.todo`
+  failed?: SuiteFailure, // given for a suite only
 ): void {
   const [opts, given] = normalise(a, b);
-  const body = guard(kind, given, declaredOut || isSet(opts.todo) || isSet(opts.skip));
+  const guarded = guard(kind, given, declaredOut || isSet(opts.todo) || isSet(opts.skip));
+  const body = failed !== undefined && guarded !== undefined ? failOnThrow(guarded, failed) : guarded;
   if (body === undefined) base(name, opts);
   else base(name, opts, body);
 }
@@ -87,11 +113,11 @@ export interface Definer {
   };
 }
 
-function wrap(kind: Kind, node: HostDefiner): Definer {
-  const define = ((name, a, b) => invoke(kind, node, name, a, b)) as Definer;
-  define.skip = (name, a, b) => invoke(kind, node.skip, name, a, b, true);
-  define.only = (name, a, b) => invoke(kind, node.only, name, a, b);
-  define.todo = (name, a, b) => invoke(kind, node.todo, name, a, b, true);
+function wrap(kind: Kind, node: HostDefiner, failed?: SuiteFailure): Definer {
+  const define = ((name, a, b) => invoke(kind, node, name, a, b, false, failed)) as Definer;
+  define.skip = (name, a, b) => invoke(kind, node.skip, name, a, b, true, failed);
+  define.only = (name, a, b) => invoke(kind, node.only, name, a, b, false, failed);
+  define.todo = (name, a, b) => invoke(kind, node.todo, name, a, b, true, failed);
   define.skipIf = (cond) => (cond ? define.skip : define);
   define.runIf = (cond) => (cond ? define : define.skip);
   define.each = ((tableOrStrings: readonly unknown[] | TemplateStringsArray, ...values: unknown[]): EachFn => {
@@ -102,7 +128,7 @@ function wrap(kind: Kind, node: HostDefiner): Definer {
     return (name, body, third) => {
       rows.forEach((row, i) => {
         const args = Array.isArray(row) ? row : [row];
-        invoke(kind, node, formatTitle(name, row, i), () => body(...args), third);
+        invoke(kind, node, formatTitle(name, row, i), () => body(...args), third, false, failed);
       });
     };
   }) as Definer["each"];
@@ -155,8 +181,14 @@ function hook(register: Hook): Hook {
 
 /** Build the test-definition API on the host that the caller provides. */
 export function createRunner(host: TestHost): Runner {
+  // Unguarded on purpose: under `never-pass` it fails with no marker, which a
+  // judge counts against the suite.  `only` keeps it under `--test-only`.
+  const failed: SuiteFailure = (error) =>
+    void host.it(DESCRIBE_THREW, { only: true }, () => {
+      throw error instanceof Error ? error : new Error("a describe body threw a non-Error", { cause: error });
+    });
   return {
-    describe: wrap("suite", host.describe),
+    describe: wrap("suite", host.describe, failed),
     it: wrap("test", host.it),
     test: wrap("test", host.test),
     beforeEach: hook(host.beforeEach),

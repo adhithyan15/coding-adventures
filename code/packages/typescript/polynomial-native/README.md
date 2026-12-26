@@ -92,8 +92,10 @@ console.log(g); // common factor
 
 ## Testing
 
+Build the addon first (see the `BUILD` file), then:
+
 ```bash
-npx vitest run
+npm test
 ```
 
 All 35+ tests cover every function including edge cases (zero polynomial, division errors, GCD).
