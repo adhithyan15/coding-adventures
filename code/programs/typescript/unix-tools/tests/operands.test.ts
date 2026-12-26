@@ -270,6 +270,38 @@ describe("xargs passes input to the command, never to a shell", { timeout: 60_00
     expect(JSON.parse(result.out)).toEqual(["first arg", ...items]);
   });
 
+  it("leaves every option after the command to the command", () => {
+    showArgs();
+    file("items", "item\n");
+    const theirs = ["-n", "x", "-I", "{}", "-a", "--", "--max-args=2", "--help", "--version"];
+
+    const result = run("xargs", [
+      "-a", "items", process.execPath, "args.cjs", ...theirs,
+    ]);
+
+    expect(result.code).toBe(0);
+    expect(JSON.parse(result.out)).toEqual([...theirs, "item"]);
+  });
+
+  // The command is the first word that is neither an option nor the value of
+  // one, however the value is attached.
+  for (const options of [
+    ["-n", "1"], ["-n1"], ["--max-args", "1"], ["--max-args=1"], ["-tn", "1"],
+  ]) {
+    it(`reads ${options.join(" ")} before the command as its own`, () => {
+      showArgs();
+      file("items", "p q\n");
+
+      const result = run("xargs", [
+        "-a", "items", ...options, process.execPath, "args.cjs", "-n",
+      ]);
+
+      expect(result.code).toBe(0);
+      // One invocation for each item, each handed the command's own -n.
+      expect(result.out).toBe('["-n","p"]["-n","q"]');
+    });
+  }
+
   it("reports 127 when there is no such command", () => {
     file("items", "a\n");
 

@@ -23,6 +23,17 @@
  *
  *     $ find . -name "*.tmp" -exec rm {} \;
  *
+ * === Whose Options? ===
+ *
+ * Options for xargs come before the command. Its first operand is the command
+ * name, and everything from there on belongs to that command, dashes and all:
+ *
+ *     xargs -n 2 grep -n x
+ *           ^^^^      ^^^^
+ *           xargs's   grep's
+ *
+ * That is the POSIX rule, and `"parsing_mode": "posix"` in xargs.json.
+ *
  * === Input Parsing ===
  *
  * By default, xargs splits input on whitespace (spaces, tabs, newlines).
