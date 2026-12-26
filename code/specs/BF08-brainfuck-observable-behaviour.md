@@ -41,6 +41,13 @@ pointer, not timing, not stderr beyond the trap report.
 | Unmatched bracket | `refused`, with a 1-based line and column.  A stray `]` reports its own position.  An unclosed `[` reports the position just after the last character of the source (end of input). |
 | Nesting limit | Loops nested up to **83** deep are accepted.  84 or more is `refused` with reason `nesting-limit` (the parser's rule-depth cap of 170; the position it reports is not meaningful). |
 
+**Where the 30,000 limit is enforced.**  No engine knows it.  The front end
+(`lower_brainfuck_for_aot`) declares the tape in the module as
+`alloc_bytes 30000` and accesses it with `load_byte` / `store_byte`, whose
+bounds are the buffer's own length (LANG83 A2 "Byte memory").  An engine only
+has to bounds-check byte buffers.  The legacy `BrainfuckVM`, which runs the
+un-lowered `load_mem` / `store_mem`, checks its own `tape_size`.
+
 Running out of time or memory is not a Brainfuck meaning.  A corpus program
 always terminates and is small.
 
