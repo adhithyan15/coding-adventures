@@ -884,3 +884,18 @@ fn blank_padding_is_refused() {
         ("Save \u{0301} as", 7),
     ]);
 }
+
+/// A container or decorative image has no name to change. Giving it one would
+/// make a nameless element operable.
+#[test]
+fn a_nameless_element_cannot_be_renamed() {
+    let (mut tree, [root, ..]) = root_and_two();
+    for structure in [group(), Node::decorative_image()] {
+        let plain = tree.insert(Some(root), structure).unwrap();
+        let bytes = tree.text_bytes();
+        let refused = tree.rename(plain, authored_name!("Logo"));
+        assert_eq!(refused, Err(TreeError::NoName));
+        assert!(tree.get(plain).unwrap().name().is_none());
+        assert_eq!(tree.text_bytes(), bytes);
+    }
+}

@@ -4,3 +4,5 @@
 - A combining mark no longer separates two blank letters.
 - Names refuse U+FFFC, space at either end and two spaces in a row, and U+1D159
   counts as a blank letter.
+- `cargo check` reports an invalid authored literal.
+- `rename` refuses a container or decorative image with `TreeError::NoName`.

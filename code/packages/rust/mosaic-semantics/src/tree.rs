@@ -161,6 +161,8 @@ pub enum TreeError {
     SelfReference,
     /// The label node has no text name of its own.
     LabelTargetUnnamed,
+    /// A container or decorative image was to be renamed. It has no name.
+    NoName,
     /// A node with no name was given an action, a value or a secret.
     UnnamedActionable,
     /// A sensitive value is longer than its own cap.
@@ -187,6 +189,7 @@ impl fmt::Display for TreeError {
             TreeError::SelfReference => f.write_str("a node cannot refer to itself"),
             TreeError::LabelTargetUnnamed => f.write_str("the label node has no text name"),
             TreeError::GenerationsExhausted => f.write_str("no generation is left for this slot"),
+            TreeError::NoName => f.write_str("a node without a name cannot be renamed"),
             TreeError::UnnamedActionable => f.write_str("a node without a name cannot be operated"),
             TreeError::SecretTooLong { limit } => {
                 write!(f, "a sensitive value is longer than {limit} bytes")
@@ -530,7 +533,8 @@ impl SemanticTree {
         Ok(NodeId { generation, ..id })
     }
 
-    /// Give the same element another name.
+    /// Give the same element another name. An element without one is refused
+    /// with [`TreeError::NoName`].
     ///
     /// An id stands for what an element reads as, so every element that now
     /// reads differently gets a new generation:
@@ -547,6 +551,10 @@ impl SemanticTree {
     /// generation left. A label is one hop, so this never cascades further.
     pub fn rename(&mut self, id: NodeId, name: Name) -> Result<Renamed, TreeError> {
         let node = self.get(id)?;
+        // Containers and decorative images have no name to change.
+        if node.name().is_none() {
+            return Err(TreeError::NoName);
+        }
         let mut renamed = node.duplicate();
         renamed.set_name(name);
         self.check_name(&renamed, Some(id))?;
@@ -819,6 +827,7 @@ mod tests {
             TreeError::LabelTargetUnnamed,
             TreeError::GenerationsExhausted,
             TreeError::UnnamedActionable,
+            TreeError::NoName,
             TreeError::SecretTooLong { limit: 1 },
         ] {
             assert!(!error.to_string().is_empty());
