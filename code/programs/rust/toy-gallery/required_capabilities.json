@@ -37,7 +37,7 @@
       "category": "proc",
       "action": "exec",
       "target": "*",
-      "justification": "check runs the djpeg, giftext and giftopnm given by absolute path, only when asked."
+      "justification": "check and sweep run the djpeg, giftext, giftopnm and pngtopam given by absolute path, only when asked."
     },
     {
       "category": "proc",
@@ -62,6 +62,12 @@
       "action": "signal",
       "target": "giftopnm",
       "justification": "Kills an overrunning giftopnm that this program started, and its process group."
+    },
+    {
+      "category": "proc",
+      "action": "signal",
+      "target": "pngtopam",
+      "justification": "Kills an overrunning pngtopam that this program started, and its process group."
     },
     {
       "category": "time",

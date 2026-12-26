@@ -371,6 +371,7 @@ fn runner_for(djpeg: &str) -> SystemRunner {
         djpeg: Some(djpeg.to_string()),
         giftext: None,
         giftopnm: None,
+        pngtopam: None,
     })
 }
 

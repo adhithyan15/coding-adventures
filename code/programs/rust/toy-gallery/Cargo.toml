@@ -26,12 +26,16 @@ opt-level = 2
 pixel-container = { path = "../../../packages/rust/pixel-container" }
 image-codec-jpeg = { path = "../../../packages/rust/image-codec-jpeg" }
 image-codec-gif = { path = "../../../packages/rust/image-codec-gif" }
+png = { path = "../../../packages/rust/png" }
 image-geometric-transforms = { path = "../../../packages/rust/image-geometric-transforms" }
 paint-codec-png = { path = "../../../packages/rust/paint-codec-png" }
 coding_adventures_sha256 = { path = "../../../packages/rust/sha256" }
 gallery-corpus = { path = "../../../packages/rust/gallery-corpus" }
 image-oracle = { path = "../../../packages/rust/image-oracle" }
 image-oracle-process = { path = "../../../packages/rust/image-oracle-process" }
+
+[dev-dependencies]
+zip = { path = "../../../packages/rust/zip" }
 
 # BR10 section 3.9: no panics and no silent numeric surprises in library code.
 [lints.rust]

@@ -28,6 +28,7 @@ pub fn declared_pixels(format: Format, bytes: &[u8]) -> u64 {
     match format {
         Format::Jpeg => jpeg_pixels(bytes),
         Format::Gif => gif_pixels(bytes),
+        Format::Png => png_pixels(bytes),
     }
 }
 
@@ -71,6 +72,16 @@ fn jpeg_pixels(bytes: &[u8]) -> u64 {
         at = at.saturating_add(length);
     }
     largest
+}
+
+/// The `IHDR` chunk, which must come first: signature, length, type, then
+/// width and height.
+fn png_pixels(bytes: &[u8]) -> u64 {
+    match bytes.get(16..24) {
+        Some(&[a, b, c, d, e, f, g, h]) => u64::from(u32::from_be_bytes([a, b, c, d]))
+            .saturating_mul(u64::from(u32::from_be_bytes([e, f, g, h]))),
+        _ => 0,
+    }
 }
 
 /// The logical screen and every image descriptor.

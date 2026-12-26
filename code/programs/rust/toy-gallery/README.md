@@ -11,11 +11,31 @@ toy-gallery ingest --gallery ./posts --caption "first post" cat.gif
 toy-gallery check --corpus ../../../packages/rust/gallery-corpus/fixtures --known known.tsv
 toy-gallery check --corpus DIR --djpeg /usr/bin/djpeg \
   --giftext /usr/bin/giftext --giftopnm /usr/bin/giftopnm
+toy-gallery sweep --corpus ROOT --list files.txt \
+  --require corpus/required-structures.txt --djpeg /usr/bin/djpeg \
+  --giftext /usr/bin/giftext --giftopnm /usr/bin/giftopnm \
+  --pngtopam /usr/bin/pngtopam
 ```
 
 `ingest` stores the original, a PNG export, a 64-pixel thumbnail and a record,
 named by the file's SHA-256. `check` exits 1 on any failure that is not in the
 known list and on any listed row that no longer fails.
+
+## The nightly lane
+
+`corpus/corpora.tsv` pins about 240 MB of openly licensed real files.
+`.github/workflows/toy-gallery-nightly.yml` fetches and verifies them
+(`fetch.sh`), opens the source tarballs (`unpack.sh`), derives JPEG structures
+the photographs lack (`derive.sh`), lists everything (`list.sh`) and runs
+`sweep`. Each list line is a file name under `--corpus`, optionally a tab and
+the file's restart-free twin. A missing tool, a wrong version, a checksum
+mismatch, a decoder disagreement or a required structure that no file holds
+fails the run; no required check is skipped. It is never run on pull requests.
+
+To run it locally, install the packages in `corpus/apt-tools.lock`, then run the
+workflow's commands with a scratch directory in place of `$RUNNER_TEMP`.
+See `corpus/ATTRIBUTION.md` for licences; three of the corpora are fetch only
+and nothing from them may be committed.
 
 ## known.tsv only shrinks
 

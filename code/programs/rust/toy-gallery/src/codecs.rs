@@ -1,6 +1,6 @@
 //! The decoders **as they are on main**, seen as [`CodecUnderTest`].
 //!
-//! Both report a failure as a string and have no way to say "this file is
+//! All report a failure as a string and have no way to say "this file is
 //! damaged but here is what I could read", so `damaged` is always `false`.
 //! When the hardened JPEG decoder lands (pull request 23315), this adapter
 //! should call `decode_jpeg_detailed` and pass its warnings through, in the
@@ -70,5 +70,28 @@ impl CodecUnderTest for Gif {
             bytes,
             image_codec_gif::decode_gif,
         )
+    }
+}
+
+/// The `png` crate.
+#[derive(Clone, Copy, Debug)]
+pub struct Png {
+    /// Refuse, before decoding, a file that declares more pixels.
+    pub max_pixels: u64,
+}
+
+impl CodecUnderTest for Png {
+    fn format(&self) -> Format {
+        Format::Png
+    }
+
+    fn decode(&self, bytes: &[u8]) -> Result<Decoded, Refusal> {
+        decode_with(Format::Png, self.max_pixels, bytes, |bytes| {
+            png::decode_png_rgba(bytes).map(|(width, height, data)| PixelContainer {
+                width,
+                height,
+                data,
+            })
+        })
     }
 }

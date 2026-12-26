@@ -4,7 +4,9 @@
 //! toy-gallery ingest --gallery DIR [--caption TEXT] FILE
 //! toy-gallery check  --corpus DIR [--known FILE] [--prefix-step N]
 //!                    [--djpeg /abs/djpeg] [--giftext /abs/giftext]
-//!                    [--giftopnm /abs/giftopnm]
+//!                    [--giftopnm /abs/giftopnm] [--pngtopam /abs/pngtopam]
+//! toy-gallery sweep  --corpus DIR --list FILE [--known FILE] [--require FILE]
+//!                    [--max-prefixes N] and the four tool paths
 //! ```
 //!
 //! Exit status: 0 success; 1 the check failed or the upload was refused;
@@ -19,7 +21,8 @@ use image_oracle::{check_corpus, CommittedReference, KnownList, ReferenceDecoder
 use image_oracle_process::{OracleReference, ProcessRunner, ToolLimits};
 
 use crate::app::{ingest, Clock, GalleryLimits, GalleryStore, Upload};
-use crate::codecs::{Gif, Jpeg};
+use crate::codecs::{Gif, Jpeg, Png};
+use crate::sweep::{required_keys, Sweep, SweepLimits};
 
 /// Success.
 pub const EXIT_OK: u8 = 0;
@@ -37,6 +40,8 @@ pub struct ToolPaths {
     pub giftext: Option<String>,
     /// Absolute path of netpbm's `giftopnm`.
     pub giftopnm: Option<String>,
+    /// Absolute path of netpbm's `pngtopam`.
+    pub pngtopam: Option<String>,
 }
 
 /// Everything the commands need from the outside world.
@@ -53,7 +58,8 @@ pub trait Host: Clock {
 
 const USAGE: &str = "usage:
   toy-gallery ingest --gallery DIR [--caption TEXT] FILE
-  toy-gallery check --corpus DIR [--known FILE] [--prefix-step N] [--djpeg PATH] [--giftext PATH] [--giftopnm PATH]
+  toy-gallery check --corpus DIR [--known FILE] [--prefix-step N] [--djpeg PATH] [--giftext PATH] [--giftopnm PATH] [--pngtopam PATH]
+  toy-gallery sweep --corpus DIR --list FILE [--known FILE] [--require FILE] [--max-prefixes N] [--djpeg PATH] [--giftext PATH] [--giftopnm PATH] [--pngtopam PATH]
 ";
 
 struct Arguments<'a> {
@@ -85,6 +91,17 @@ fn arguments<'a>(args: &'a [String], allowed: &[&str]) -> Option<Arguments<'a>> 
 
 /// Runs one command and returns the exit status.
 pub fn run(args: &[String], host: &dyn Host, out: &mut dyn Write) -> u8 {
+    if let Some((command, rest)) = args.split_first() {
+        // A sweep writes as it goes, so it does not return its text.
+        if command == "sweep" {
+            return run_sweep(rest, host, out).unwrap_or_else(|message| {
+                let text = format!("{}\n", message.trim_end());
+                // The status already says the command could not be run.
+                let _written = out.write_all(text.as_bytes()).is_ok();
+                EXIT_UNUSABLE
+            });
+        }
+    }
     let result = match args.split_first() {
         Some((command, rest)) if command == "ingest" => run_ingest(rest, host),
         Some((command, rest)) if command == "check" => run_check(rest, host),
@@ -144,6 +161,7 @@ fn run_check(args: &[String], host: &dyn Host) -> Result<(u8, String), String> {
         "--djpeg",
         "--giftext",
         "--giftopnm",
+        "--pngtopam",
     ];
     let parsed = arguments(args, &allowed).ok_or(USAGE)?;
     let Some(dir) = parsed
@@ -161,24 +179,12 @@ fn run_check(args: &[String], host: &dyn Host) -> Result<(u8, String), String> {
             .filter(|&n: &usize| n > 0)
             .ok_or("--prefix-step needs a positive number")?;
     }
-    let known = match parsed.flags.get("--known") {
-        Some(path) => {
-            let bytes = host
-                .file(path, MAX_KNOWN_BYTES)
-                .map_err(|e| format!("cannot read the known list: {e}"))?;
-            KnownList::parse(&bytes).map_err(|e| e.to_string())?
-        }
-        None => KnownList::default(),
-    };
+    let known = known_list(&parsed, host)?;
     let store = host.corpus(dir);
     let manifest_limits = ManifestLimits::default();
     let manifest = Manifest::load(store.as_ref(), "manifest.tsv", &manifest_limits)
         .map_err(|e| e.to_string())?;
-    let tools = ToolPaths {
-        djpeg: parsed.flags.get("--djpeg").map(|s| s.to_string()),
-        giftext: parsed.flags.get("--giftext").map(|s| s.to_string()),
-        giftopnm: parsed.flags.get("--giftopnm").map(|s| s.to_string()),
-    };
+    let tools = tool_paths(&parsed);
     // With a tool path, the programs answer; a missing one is a failed run,
     // never a silent fall back to the committed pixels.
     let reference: Box<dyn ReferenceDecoder + '_> = if tools == ToolPaths::default() {
@@ -213,4 +219,101 @@ fn run_check(args: &[String], host: &dyn Host) -> Result<(u8, String), String> {
         EXIT_FAILED
     };
     Ok((status, report.render()))
+}
+
+fn known_list(parsed: &Arguments<'_>, host: &dyn Host) -> Result<KnownList, String> {
+    let Some(path) = parsed.flags.get("--known") else {
+        return Ok(KnownList::default());
+    };
+    let bytes = host
+        .file(path, MAX_KNOWN_BYTES)
+        .map_err(|e| format!("cannot read the known list: {e}"))?;
+    KnownList::parse(&bytes).map_err(|e| e.to_string())
+}
+
+fn tool_paths(parsed: &Arguments<'_>) -> ToolPaths {
+    let path = |flag| parsed.flags.get(flag).map(|s| s.to_string());
+    ToolPaths {
+        djpeg: path("--djpeg"),
+        giftext: path("--giftext"),
+        giftopnm: path("--giftopnm"),
+        pngtopam: path("--pngtopam"),
+    }
+}
+
+/// The external decoders are the only reference of a sweep, so a tool that is
+/// not named or cannot run makes its files inconclusive, which fails the run.
+fn run_sweep(args: &[String], host: &dyn Host, out: &mut dyn Write) -> Result<u8, String> {
+    let allowed = [
+        "--corpus",
+        "--list",
+        "--known",
+        "--require",
+        "--max-prefixes",
+        "--djpeg",
+        "--giftext",
+        "--giftopnm",
+        "--pngtopam",
+    ];
+    let parsed = arguments(args, &allowed).ok_or(USAGE)?;
+    let (Some(dir), Some(list), true) = (
+        parsed.flags.get("--corpus"),
+        parsed.flags.get("--list"),
+        parsed.rest.is_empty(),
+    ) else {
+        return Err(USAGE.to_string());
+    };
+    let mut limits = SweepLimits::default();
+    if let Some(count) = parsed.flags.get("--max-prefixes") {
+        limits.max_prefixes = count
+            .parse()
+            .ok()
+            .filter(|&n: &usize| n > 0)
+            .ok_or("--max-prefixes needs a positive number")?;
+    }
+    let list = host
+        .file(list, limits.max_list_bytes)
+        .map_err(|e| format!("cannot read the list: {e}"))?;
+    let list = String::from_utf8(list).map_err(|_| "the list is not UTF-8")?;
+    let required = match parsed.flags.get("--require") {
+        Some(path) => {
+            let bytes = host
+                .file(path, limits.max_list_bytes)
+                .map_err(|e| format!("cannot read the required structures: {e}"))?;
+            required_keys(&bytes).ok_or("the required structures are not UTF-8")?
+        }
+        None => Default::default(),
+    };
+    let known = known_list(&parsed, host)?;
+    let store = host.corpus(dir);
+    let reference = OracleReference::new(
+        host.runner(&tool_paths(&parsed)),
+        ToolLimits {
+            max_input_bytes: limits.max_input_bytes,
+            max_pixels: limits.max_pixels,
+            deadline_ms: 60_000,
+        },
+    );
+    let jpeg = Jpeg {
+        max_pixels: limits.max_pixels,
+    };
+    let gif = Gif {
+        max_pixels: limits.max_pixels,
+    };
+    let png = Png {
+        max_pixels: limits.max_pixels,
+    };
+    let sweep = Sweep {
+        store: store.as_ref(),
+        codecs: &[&jpeg, &gif, &png],
+        reference: &reference,
+        known: &known,
+        required,
+        limits,
+    };
+    match sweep.run(&list, out) {
+        Ok(true) => Ok(EXIT_OK),
+        Ok(false) => Ok(EXIT_FAILED),
+        Err(_) => Err("cannot write the report".to_string()),
+    }
 }

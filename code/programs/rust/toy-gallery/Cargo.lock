@@ -67,6 +67,7 @@ name = "gallery-corpus"
 version = "0.1.0"
 dependencies = [
  "coding_adventures_sha256",
+ "zip",
 ]
 
 [[package]]
@@ -186,4 +187,14 @@ dependencies = [
  "image-oracle-process",
  "paint-codec-png",
  "pixel-container",
+ "png",
+ "zip",
+]
+
+[[package]]
+name = "zip"
+version = "0.2.0"
+dependencies = [
+ "deflate",
+ "lzss",
 ]

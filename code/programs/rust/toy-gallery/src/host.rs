@@ -248,10 +248,16 @@ impl SystemRunner {
 
 impl ProcessRunner for SystemRunner {
     fn run(&self, request: &ProcessRequest<'_>) -> Result<ProcessOutput, RunError> {
+        // Only the fixed argument list of the tool is ever passed on: nothing
+        // that came from a file or a user can become an option.
+        if request.args != request.tool.args() {
+            return Err(RunError::Spawn);
+        }
         let program = match request.tool {
             Tool::Djpeg => &self.tools.djpeg,
             Tool::GifText => &self.tools.giftext,
             Tool::GifImage | Tool::GifAlpha => &self.tools.giftopnm,
+            Tool::PngImage => &self.tools.pngtopam,
         };
         // A relative name would be looked up wherever we happen to be.
         let program = program

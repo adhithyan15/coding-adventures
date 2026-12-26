@@ -97,6 +97,7 @@ fn the_runner_reports_status_and_refuses_what_it_cannot_run() {
         djpeg: Some(BINARY.to_string()),
         giftext: Some("relative/giftext".to_string()),
         giftopnm: Some("relative/giftopnm".to_string()),
+        pngtopam: None,
     };
     let runner = SystemRunner::new(tools.clone());
     // Our binary rejects these arguments: exit 2, the usage on stdout.
@@ -125,6 +126,7 @@ fn the_runner_reports_status_and_refuses_what_it_cannot_run() {
         ),
         giftext: None,
         giftopnm: None,
+        pngtopam: None,
     });
     assert_eq!(
         absent.run(&request(Tool::Djpeg, 30_000, 4)),
@@ -204,6 +206,7 @@ mod unix {
             djpeg: Some(script("hang", "exec /bin/sleep 30")),
             giftext: Some(script("die", "kill -9 $$")),
             giftopnm: None,
+            pngtopam: None,
         });
         assert_eq!(
             runner.run(&request(Tool::Djpeg, 200, 9)),
@@ -216,6 +219,7 @@ mod unix {
             djpeg: Some(script("close", "exec >&-; exec /bin/sleep 30")),
             giftext: None,
             giftopnm: None,
+            pngtopam: None,
         });
         assert_eq!(
             runner.run(&request(Tool::Djpeg, 200, 9)),
@@ -305,6 +309,7 @@ mod pipes {
             djpeg: Some(path.to_string_lossy().into_owned()),
             giftext: None,
             giftopnm: None,
+            pngtopam: None,
         });
         let mut result = runner.run(&request(Tool::Djpeg, 1000, 9));
         // "Text file busy" from a neighbouring test's fork: start it again.
@@ -413,6 +418,7 @@ fn standard_error_is_collected_bounded_and_never_stalls_the_program() {
         djpeg: Some(path.to_string_lossy().into_owned()),
         giftext: None,
         giftopnm: None,
+        pngtopam: None,
     });
     let mut result = runner.run(&request(Tool::Djpeg, 30_000, 9));
     // "Text file busy" from a neighbouring test's fork: start it again.
@@ -426,4 +432,21 @@ fn standard_error_is_collected_bounded_and_never_stalls_the_program() {
     let output = result.unwrap();
     assert_eq!(output.stdout, b"out\n");
     assert_eq!(output.stderr.len(), MAX_STDERR_BYTES + 1);
+}
+
+/// Only the constant arguments of a tool are passed on: an option taken from a
+/// file or a user cannot ride along.
+#[test]
+fn cwe_88_the_runner_refuses_any_argument_list_but_the_tools_own() {
+    let runner = SystemRunner::new(ToolPaths {
+        djpeg: Some("/bin/true".to_string()),
+        giftext: None,
+        giftopnm: None,
+        pngtopam: Some("/bin/true".to_string()),
+    });
+    let mut bad = request(Tool::Djpeg, 30_000, 64);
+    bad.args = &["-outfile", "/tmp/x"];
+    assert_eq!(runner.run(&bad), Err(RunError::Spawn));
+    bad.args = &[];
+    assert_eq!(runner.run(&bad), Err(RunError::Spawn));
 }
