@@ -62,6 +62,8 @@ func roles() map[string]string {
 func sibling() (fakeHost, []kp.Declared) {
 	h := newHost()
 	h.files["package.json"] = `{"dependencies":{"x":"^1"},"devDependencies":{"@c/pbt":"file:../pbt"}}`
+	h.files["package-lock.json"] = strings.Replace(goodLock, `"node_modules/typescript"`,
+		`"node_modules/@c/pbt":{"resolved":"../pbt","link":true},"node_modules/typescript"`, 1)
 	h.files["../pbt/tsconfig.json"] = `{"extends":"../tsconfig.base.json","files":["src/i.ts"]}`
 	h.files["../tsconfig.base.json"] = `{"compilerOptions":{"strict":true}}`
 	h.files["../pbt/package.json"] = `{"name":"pbt"}`
