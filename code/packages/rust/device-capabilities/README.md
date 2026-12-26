@@ -45,7 +45,7 @@ cameras). One failed sub-probe leaves the other facts as learned.
 | USB host | `hasSystemFeature(FEATURE_USB_HOST)`: true `Present`, false `Absent` | `Unknown` (no API to ask) | `Present` if `navigator.usb`, else `Unknown` | `Present` if the OS lists a host controller, else `Unknown` |
 | Bluetooth LE | `hasSystemFeature(FEATURE_BLUETOOTH_LE)`: true `Present`, false `Absent` | `Absent` on `CBManagerState.unsupported`; `Present` on `poweredOn` or `poweredOff`; else `Unknown` | `Present` if `navigator.bluetooth.getAvailability()` is true, else `Unknown` | as the OS says, else `Unknown` |
 | platform authenticator | `canAuthenticate(...)`: `BIOMETRIC_SUCCESS` `Present`, `BIOMETRIC_ERROR_NO_HARDWARE` `Absent`, any other status `Unknown` | `Present` if `LAContext.canEvaluatePolicy` succeeds, else `Unknown` | `Present` if `isUserVerifyingPlatformAuthenticatorAvailable()` is true, else `Unknown` | the OS's check: available `Present`, no hardware `Absent`, else `Unknown` |
-| network | the OS's connectivity answer; no answer `Unknown` | the same | `navigator.onLine`: false `Absent`, true `Present` | the same as Android |
+| network | `Present` only when the OS reports a validated connection (one it has checked reaches beyond the local link), `Absent` when it reports none, else `Unknown` | the same | `navigator.onLine`: false `Absent`, true `Unknown` (a link is up, but reachability is not known); `Present` only after a request to the app's own server succeeds | the same as Android |
 | form factor | what the OS reports, else `Unknown` | the same | `Unknown` unless the browser says | the same as Android |
 
 No host adapter is built yet.
