@@ -34,7 +34,8 @@ assert_eq!(mac.verify_truncated(&short), Err(CmacError::TagMismatch));
 | `aes_cmac_prf_128` | PRF with a key of any length |
 
 PBKDF2 over this PRF (used by one mesh commissioning scheme) is not here: no
-published vector for it has been checked yet.
+published vector for it has been checked yet
+([#23712](https://github.com/adhithyan15/coding-adventures/issues/23712)).
 
 ## Constant-time statement
 
@@ -79,7 +80,9 @@ must catch (`src/property_tests.rs`).
 ## Evidence
 
 Published vectors (`tests/vectors.rs`), seeded black-box fuzzing
-(`tests/fuzz_targets.rs`, 20,000 cases per target, no reference library
-linked), and a gate that the defects cannot reach a real build
+(`tests/fuzz_targets.rs`, 20,000 cases per target; a third target, 10,000
+cases, compares with a
+plain one-shot CMAC on the table-based block of `aes`, a development-only
+dependency), and a gate that the defects cannot reach a real build
 (`tests/no_test_hooks.rs`). Tests do not show the absence of timing leaks, and
 nothing here is a proof.

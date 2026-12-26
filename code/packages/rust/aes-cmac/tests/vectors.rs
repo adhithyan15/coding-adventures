@@ -7,6 +7,7 @@
 //!   example 3 has a 20-byte message where the RFC has 40.
 //! * RFC 4615 section 4 (AES-CMAC-PRF-128).
 
+use coding_adventures_aes::encrypt_block;
 use coding_adventures_aes_cmac::{aes_cmac, aes_cmac_prf_128, aes_cmac_verify, AesCmac, CmacError};
 
 fn hex(text: &str) -> Vec<u8> {
@@ -48,6 +49,35 @@ const CASES: [(usize, &str, &str); 5] = [
         "RFC 4493 ex. 4, NIST #4",
     ),
 ];
+
+/// RFC 4493 section 4, "Subkey Generation": `L = AES-128(key, 0)`, `K1`, `K2`.
+///
+/// The crate does not expose its subkeys, so the three values are tied to it
+/// through one-block messages: a tag is the block cipher applied to the block
+/// XOR a subkey, and the block cipher here is the `aes` crate's table-based one.
+#[test]
+fn rfc_4493_subkey_values() {
+    let key = block(KEY);
+    let l = block("7df76b0c 1ab899b3 3e42f047 b91b546f");
+    let k1 = block("fbeed618 35713366 7c85e08f 7236a8de");
+    let k2 = block("f7ddac30 6ae266cc f90bc11e e46d513b");
+    let encrypt = |input: [u8; 16]| encrypt_block(&input, &key).expect("16-byte key");
+    let xor = |a: [u8; 16], b: [u8; 16]| -> [u8; 16] { std::array::from_fn(|i| a[i] ^ b[i]) };
+    let double = |v: [u8; 16]| {
+        let v = u128::from_be_bytes(v);
+        ((v << 1) ^ if v >> 127 == 1 { 0x87 } else { 0 }).to_be_bytes()
+    };
+    assert_eq!(encrypt([0; 16]), l, "L");
+    assert_eq!(double(l), k1, "K1");
+    assert_eq!(double(k1), k2, "K2");
+    // A full block uses K1.
+    let full: [u8; 16] = hex(MESSAGE)[..16].try_into().unwrap();
+    assert_eq!(aes_cmac(&key, &full), encrypt(xor(full, k1)), "K1 in use");
+    // The empty message is padded to 0x80 00.. and uses K2.
+    let mut padding = [0u8; 16];
+    padding[0] = 0x80;
+    assert_eq!(aes_cmac(&key, &[]), encrypt(xor(padding, k2)), "K2 in use");
+}
 
 #[test]
 fn aes_cmac_vectors() {

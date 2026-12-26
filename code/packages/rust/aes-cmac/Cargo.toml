@@ -11,4 +11,6 @@ coding_adventures_ct_compare = { path = "../ct-compare" }
 coding_adventures_zeroize = { path = "../zeroize" }
 
 [dev-dependencies]
+# With default features, for the table-based block the fuzz reference uses.
+coding_adventures_aes = { path = "../aes" }
 coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
