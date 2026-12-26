@@ -18,6 +18,33 @@ npx tsx src/pwd.ts -P       # physical path (resolve symlinks)
 npx tsx src/pwd.ts --help   # show usage
 ```
 
+### tar
+
+Create, list and extract tar archives.
+
+```bash
+npx tsx src/tar.ts -cf archive.tar docs        # create
+npx tsx src/tar.ts -tf archive.tar             # list
+npx tsx src/tar.ts -xf archive.tar -C outdir   # extract
+```
+
+An archive is untrusted input, so `-x` checks every entry it is about to
+extract before writing anything, and rejects the whole archive (exit status 2,
+nothing written) if any of them:
+
+- is absolute, has a `..` segment, a backslash, a drive letter or a NUL byte;
+- is a hard link or symbolic link entry (links are never extracted, even ones
+  that point inside the output directory);
+- would be written through, or onto, a symbolic link already on disk.
+
+This is stricter than GNU tar, which strips a leading `/` and carries on. The
+output directory given to `-C` may itself be a link. The checks do not defend
+against another process changing the output directory *during* extraction.
+
+The rules live in `src/tar-safety.ts`; `tar.ts` supplies the one filesystem
+question they ask through a small `PathInspector` interface (a hand-written
+bridge, to be generated from capability contracts).
+
 ## How It Fits in the Stack
 
 ```

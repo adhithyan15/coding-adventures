@@ -70,6 +70,13 @@ import { fileURLToPath } from "node:url";
 // ---------------------------------------------------------------------------
 
 import { Parser } from "./unix-parser.js";
+import {
+  assertNoSymlink,
+  assertNotLink,
+  assertSafeName,
+  resolveInside,
+  type PathInspector,
+} from "./tar-safety.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -499,16 +506,64 @@ export function stripPathComponents(name: string, count: number): string {
   return parts.slice(count).join("/");
 }
 
+/** Answers the safety checks' one filesystem question using `lstat`. */
+const nodeInspector: PathInspector = {
+  kindOf(filePath) {
+    try {
+      return fs.lstatSync(filePath).isSymbolicLink() ? "symlink" : "other";
+    } catch (err: unknown) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === "ENOENT" || code === "ENOTDIR") return "missing";
+      throw err; // If we cannot look, we must not write.
+    }
+  },
+};
+
+/**
+ * Write a file, refusing to open it if it is a symbolic link.
+ *
+ * Pass 1 has already checked this; `O_NOFOLLOW` makes the operating system
+ * check again at the moment of opening. (Windows has no such flag, hence the
+ * `?? 0`.) Permissions are set through the open descriptor for the same
+ * reason: `chmod` on a path would follow a link.
+ */
+function writeWithoutFollowing(filePath: string, data: Buffer, mode: number | null): void {
+  const { O_WRONLY, O_CREAT, O_TRUNC, O_NOFOLLOW } = fs.constants;
+  const fd = fs.openSync(filePath, O_WRONLY | O_CREAT | O_TRUNC | (O_NOFOLLOW ?? 0));
+  try {
+    fs.writeFileSync(fd, data);
+    if (mode !== null) {
+      try {
+        fs.fchmodSync(fd, mode);
+      } catch {
+        // Ignore permission errors.
+      }
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 /**
  * Extract files from a tar archive.
  *
  * Reads through the archive, creating directories and writing files
  * to the specified output directory.
  *
+ * The archive is untrusted, so extraction happens in two passes:
+ *
+ *     pass 1  read every header, check every selected entry   (no writes)
+ *     pass 2  create directories and write files
+ *
+ * One bad entry therefore rejects the whole archive, leaving the output
+ * directory untouched. The rules are in `tar-safety.ts`.
+ *
  * @param archiveData   The raw archive buffer.
  * @param outputDir     Directory to extract files into.
  * @param opts          Extraction options.
  * @returns             Array of extracted file names.
+ * @throws              If any selected entry has an unsafe name, is a link,
+ *                      or would be written through a symbolic link.
  *
  * @example
  * ```ts
@@ -534,6 +589,16 @@ export function extractArchive(
   }
 ): string[] {
   const extracted: string[] = [];
+  const planned: Array<{
+    name: string;
+    fullPath: string;
+    isDirectory: boolean;
+    mode: number;
+    data: Buffer | null;
+  }> = [];
+  // Resolve links in the output directory itself once; every entry is then
+  // judged against the real location.
+  const root = fs.existsSync(outputDir) ? fs.realpathSync(outputDir) : path.resolve(outputDir);
   let offset = 0;
 
   while (offset + BLOCK_SIZE <= archiveData.length) {
@@ -567,14 +632,27 @@ export function extractArchive(
       if (!matches) continue;
     }
 
-    const fullPath = path.join(outputDir, name);
+    // Check both spellings: stripping must neither hide a hostile name
+    // ("/abs" -> "abs") nor create one ("a/C:x" -> "C:x").
+    assertSafeName(header.name);
+    assertSafeName(name);
+    assertNotLink(header.typeflag, name);
 
+    const isDirectory = header.typeflag === TYPE_DIRECTORY || name.endsWith("/");
+    const fullPath = resolveInside(root, name, isDirectory);
+    assertNoSymlink(root, fullPath, nodeInspector, name);
+
+    planned.push({ name, fullPath, isDirectory, mode: header.mode, data });
+  }
+
+  // Pass 2: everything has been checked, so write.
+  for (const { name, fullPath, isDirectory, mode, data } of planned) {
     // Create the file or directory.
-    if (header.typeflag === TYPE_DIRECTORY || name.endsWith("/")) {
+    if (isDirectory) {
       fs.mkdirSync(fullPath, { recursive: true });
       if (opts.preservePermissions) {
         try {
-          fs.chmodSync(fullPath, header.mode);
+          fs.chmodSync(fullPath, mode);
         } catch {
           // Ignore permission errors.
         }
@@ -591,15 +669,11 @@ export function extractArchive(
       const parentDir = path.dirname(fullPath);
       fs.mkdirSync(parentDir, { recursive: true });
 
-      fs.writeFileSync(fullPath, data || Buffer.alloc(0));
-
-      if (opts.preservePermissions) {
-        try {
-          fs.chmodSync(fullPath, header.mode);
-        } catch {
-          // Ignore permission errors.
-        }
-      }
+      writeWithoutFollowing(
+        fullPath,
+        data || Buffer.alloc(0),
+        opts.preservePermissions ? mode : null
+      );
     }
 
     extracted.push(name);
