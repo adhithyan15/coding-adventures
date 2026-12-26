@@ -180,3 +180,15 @@ fn a_model_from_the_id_is_judged_against_the_raw_answer() {
     };
     assert_eq!(shown_name(d).as_deref(), Some("Acme"));
 }
+
+/// An empty model value must not hide the other model that follows it.
+#[test]
+fn an_empty_model_value_does_not_hide_another_model() {
+    for id in [
+        &b"MDL:;MDL:QL-810W;"[..],
+        b"MDL:;MODEL:QL-810W;",
+        b"MDL: ;MDL:QL-810W;",
+    ] {
+        refused_as_conflicting(with_id(USB_PRODUCT_PRINTER, id), "empty first value");
+    }
+}
