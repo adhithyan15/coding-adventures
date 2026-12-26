@@ -41,6 +41,8 @@ and falls with the `stages`-th rising edge after it.  Metastability is assumed a
 removal times of the reset pins (`gate.reset.recovery-removal-met` (proposed)).  Because `rst_out` comes from a flip-flop it
 may not drive another flop's reset pin **inside** a netlist checked or simulated with the kit's cut
 model (VER18 3.5): put the brick in a wrapper around the chip.
+If the netlist already holds a different module called `reset_sync_s<stages>`, the builder
+records `ModuleExists`; nothing is instantiated in its place.
 
 ### Port bricks
 
