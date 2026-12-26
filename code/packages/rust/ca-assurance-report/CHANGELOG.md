@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Proposal count after ING05 B9 (#21584).** `test_hardware.rs` now expects 14 proposed ids:
+  `gate.reset.recovery-removal-met` (floor, bucket `a`) was added to
+  `code/assumptions/ingot4-ids.proposed.json`. Test only.
+
 - **Contract Warrant documents (#22593).** The reporter accepts the same two document paths per
   package as `EvidenceBindingFile::validate_paths`, through the shared `is_package_spec_path`:
   `code/specs/<p>.warrant` and `code/specs/contracts/<p>/<p>.warrant`. `Evidence::load` requires the
