@@ -884,6 +884,13 @@ shortest round-trip digits as integers, from the per-backend PR6a core. The conf
 runs the finite rows. A registry Op with an `f64` operand also keeps a JVM
 module on the wide model.
 
+## Brainfuck conformance (BF08)
+
+`tests/brainfuck_conformance.rs` runs a Brainfuck corpus on all eight engines,
+compares stdout bytes, exit status and trap kind exactly, and keeps a ledger of
+every divergence that must equal a fresh run. See
+`tests/brainfuck_conformance/README.md` and BF08.
+
 ## Limitations
 
 - **Host-targets-host only.** Same V1 policy as `twig-aot`.  Use the
