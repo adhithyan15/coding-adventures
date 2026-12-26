@@ -170,3 +170,15 @@ fn a_screen_past_the_node_limit_is_refused() {
     // An endless source ends at the limit, too.
     assert!(mount_n(usize::MAX).is_err());
 }
+
+/// `disabled` is not inherited yet, so disabling the group is refused rather
+/// than leaving a working button inside something that says it is disabled.
+#[test]
+fn only_a_button_can_be_disabled() {
+    let sink = Sink::default();
+    let mut ui = mount(vec![save(false)], &sink);
+    let (root, id) = (ui.root(), ui.buttons()[0]);
+    assert_eq!(ui.set_disabled(root, true), Err(KitError::NotPressable));
+    assert!(!ui.tree().get(root).unwrap().states().disabled);
+    assert_eq!(ui.press(id), Ok(Press::Dispatched));
+}

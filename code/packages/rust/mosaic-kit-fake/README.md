@@ -69,6 +69,8 @@ Each negative control was run: the check was removed and the named test failed.
 | CWE | Where it could bite | Test (in `tests/`) | Negative control |
 |---|---|---|---|
 | 862 operating what must not be operated | disabled or hidden press | `tier_a2.rs`: `mount_press_one_dispatch...`, `hidden_buttons_and_hidden_parents...` | dispatch on disabled, or ignore hidden parents |
+| 862 a control left working inside a disabled one | `set_disabled` on a group | `only_a_button_can_be_disabled` | accept any node |
+| 345 heard as a button, is not one | a transcript without the node | `each_expectation_can_fail` | report the role as `text` (the mutant is in the test) |
 | 672 stale or foreign id | `press`, `remove`, `set_disabled` | `removed_foreign_and_unpressable_ids_are_typed_errors` | none of its own: the tree refuses (its matrix) |
 | 20, 1284 bad fixture props | `InputDriver::start` | `vectors.rs`: `a_misspelt_or_hostile_fixture_is_never_mounted` | ignore unknown keys |
 | 441 a confused target | `act` | `steps_the_recorder_cannot_do...`, `two_buttons_of_one_name...` (driver unit test) | take the first match |
@@ -97,6 +99,13 @@ code); 250, 269 and 732 (no capabilities); 362 (every change takes
 
 A sink that **panics** or blocks is not caught by the recorder; the vector
 runner catches panics.
+
+## Limits
+
+- `set_disabled` takes buttons only (`NotPressable` otherwise). `disabled` is
+  not inherited yet; containers must pass it down when they become primitives.
+- `InputDriver` builds every tree with tree tag 1, so ids from two of its
+  vectors are not told apart by their tag. Do not mix them.
 
 ## Not here yet
 
