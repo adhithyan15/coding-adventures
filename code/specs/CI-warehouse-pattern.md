@@ -9,9 +9,8 @@ reason.
 
 It is a manual process. No tool enforces it (see section 12).
 
-Where this spec and the `CLAUDE.md` habits "push early and often" or "every
-commit is on a remote branch before you remove a worktree" disagree, this spec
-wins **while CI is contended** (section 7.3). Nothing here relaxes a quality
+Where this spec and the `CLAUDE.md` habit "push early and often" disagree, this
+spec wins **while CI is contended** (section 7.3). Nothing here relaxes a quality
 rule: a warehoused change meets the same bar as a pushed one.
 
 ## 1. Problem and constraints
@@ -64,7 +63,12 @@ them, then go back to producing.
 Placeholders in this document are not free text. `<slug>` **must** match
 `^[a-z0-9][a-z0-9-]*$`, and `<n>` is an integer. In shell snippets, paths and
 refs are **always** double-quoted; set the values first, for example
-`slug=my-change`.
+`slug=my-change`. Validate them before the first use of `$slug` or `$n`:
+
+```sh
+case "$slug" in ''|-*|*[!a-z0-9-]*) echo "bad slug" >&2; exit 1;; esac
+case "$n" in ''|*[!0-9]*) echo "bad PR number" >&2; exit 1;; esac  # once a PR exists
+```
 
 ## 4. The crate checklist
 
@@ -153,32 +157,44 @@ worktree **may** be removed only after its branch is backed up to `origin`
 (section 5.4), or after the owner has acknowledged that the branch stays
 local-only. You **must not** remove a worktree whose branch has commits that are
 not on `origin`, unless that acknowledgement covers it. Once removal is allowed,
-you **should** remove it (`git worktree remove "$path"`, only when
-`git status --porcelain` is empty) and re-add it when it is time to drain
+you **should** remove it (`git worktree remove "$path"`, only when the gate below
+passes) and re-add it when it is time to drain
 (`git worktree add "$path" "claude/$slug"`).
+
+**The removal gate.** `git worktree remove` also deletes ignored files, which
+plain `git status --porcelain` does not list. Run this in the worktree:
+
+```sh
+git status --porcelain --ignored
+```
+
+It **must** list nothing but ignored paths (`!!`), and every one of them **must**
+be regenerable build output of a kind named here: `target/`, `node_modules/` or
+`__pycache__/`. Otherwise stop and ask. Never pass `--force`.
 
 You **must not** delete a warehoused branch before its PR has merged, and you
 **must not** remove a worktree that is locked or in use by another session.
 
 ### 5.3 The crate record
 
-Metadata **must** live somewhere that outlasts the worktree and the session's
-scratch directory. The recommended place is a `warehouse/` directory inside the
-shared Git directory, which every worktree sees and which is never tracked. It
-**must** be private, with mode 0700:
+Metadata **must** live somewhere that outlasts the worktree. The recommended place is a `warehouse/` directory inside the
+shared Git directory, which every worktree sees and which is never tracked.
+Wherever the record directory is, it **must** be private: `chmod 700` it, and
+check that `stat -c %a` returns `700`:
 
 ```sh
 W="$(git rev-parse --git-common-dir)/warehouse"
 mkdir -p "$W" && chmod 700 "$W"
+[ "$(stat -c %a "$W")" = 700 ] || { echo "record directory is not 0700" >&2; exit 1; }
 # "$W/$slug.md"      the crate record
 # "$W/$slug.pr.md"   the PR body, ready for `gh pr create --body-file`
 ```
 
-It survives exactly as long as the local branches do. If your harness forbids
-writing there, use another private directory with mode 0700 outside the tree,
-such as one under `$HOME` or the session scratchpad (which may not outlast the
-session), and say where in your report. Never use a shared or world-readable
-path.
+There it survives exactly as long as the local branches do. If your harness
+forbids writing there, use another directory outside the tree, such as one under
+`$HOME` or the session scratchpad, and say where in your report. The scratchpad
+is allowed because it is per-session and isolated, though it may not outlast the
+session. Never use a shared or world-readable path.
 
 Records **must not** contain raw command output that may hold tokens, such as
 `gh api` responses with headers or environment dumps. Record the command and its
@@ -319,12 +335,25 @@ not contention.
 2. Enable auto-merge with squash, **only where the owner has instructed it**. In
    this repository the owner has, as a standing instruction: "Please set the PRs
    to auto-merge when all checks pass". Auto-merge merges only once every
-   required check passes; the required contexts are `CI gate` and
-   `Human Languages Books gate`. Use either form (the REST one works in sessions
-   that cannot use `gh pr`):
+   required check passes, so before enabling it, re-read the branch protection's
+   required contexts and confirm that they still gate the merge:
+
+   ```sh
+   gh api "repos/{owner}/{repo}/branches/main" --jq .protection.required_status_checks.contexts
+   ```
+
+   They are expected to be `CI gate` and `Human Languages Books gate`. If they
+   are missing or you cannot read them, do not enable auto-merge; ask. Then:
 
    ```sh
    gh pr merge "$n" --auto --squash
+   ```
+
+   In sessions where `gh pr` and GraphQL are unavailable, the Claude Code cloud
+   environment's GitHub proxy provides a REST route instead. It does not exist
+   elsewhere:
+
+   ```sh
    gh api -X PUT "repos/{owner}/{repo}/pulls/$n/ccr/auto_merge" -f merge_method=squash
    ```
 
@@ -369,12 +398,15 @@ Disk is the only limit on the warehouse.
 - Agents **must** keep at least **7 GB** free. The coordinator treats **6 GB** as
   its hard floor: below it, stop starting work and clean up first.
 - Delete your build output after each crate is checked. Delete only untracked,
-  regenerable build output, such as a `target/` directory or a
-  `CARGO_TARGET_DIR` you created yourself. Never `rm -rf` a path you have not
-  verified, and never delete another session's.
-- Remove the worktrees of finished crates (section 5.2). Worktree removal follows
-  `CLAUDE.md`: no `--force` unless the only dirt is untracked build output you
-  have confirmed is regenerable.
+  regenerable build output, and never another session's. Before deleting, verify
+  all of this:
+  - the path is inside your own worktree, or is a `CARGO_TARGET_DIR` that you
+    created under your own scratchpad;
+  - for a path inside the worktree, `git check-ignore -q "$path"` succeeds;
+  - for a path inside the worktree, you have reviewed what `git clean -n -X`
+    lists (a dry run; it deletes nothing).
+- Remove the worktrees of finished crates, through the removal gate of section
+  5.2 and never with `--force`.
 - Cap the number of parallel agents by free disk, not by CI.
 
 ## 11. Roles
