@@ -1194,6 +1194,57 @@ and `checked`.
 real `step` plus invariant "count `< div`". *Sabotage:* period one too long;
 pulse two clocks wide. *Consumers:* UART, SPI, `debounce`, `pwm`, `watchdog`.
 
+**As built (B6, #21582): `timer`.** Decisions the card above left open, and two changes to it.
+
+* **Crate.** `timer` and `clock-enable-div` are in `hnl-bricks-io`.
+* **Params.** `cnt_w` 1..=16, `pre_w` 0..=16, `compare`, `reload`. `compare` and `reload` are
+  flags: `compare` adds the `cmp` input and the `match` output; `reload` adds the reload-mode bit of
+  the control register and needs `compare`. There is no reload *value*: reload mode sends the
+  counter back to 0 at `cmp`. Registered sets: real `cnt_w=8, pre_w=4`, twin `cnt_w=4, pre_w=2`,
+  both with `compare=1, reload=1`; the other flag combinations are simulated, not registered.
+* **Interface.** `clk rst en wr_ctl ctl_d wr_cnt wdata cmp clear_flag -> cnt overflow match flag`.
+  The card names a control register but no way to write it: `wr_ctl` loads `ctl_d` (bit 0 enable,
+  bit 1 reload, only with `reload=1`). The counter runs when the `en` input **and** the enable bit
+  are 1. A write of the control register takes effect from the next clock.
+* **Events.** `tick` = running and the prescaler is all ones. `overflow` = `tick`, no `wr_cnt`, and
+  `cnt` is all ones; `match` = `tick`, no `wr_cnt`, and `cnt == cmp`. Both are one-clock strobes in
+  the clock of the increment; `flag` is set from the next clock. A `wr_cnt` in the same clock as a
+  tick takes `wdata` and there is **no** event (the increment did not happen). `flag' = overflow |
+  match | (flag & !clear_flag)`: set beats clear. Reload mode makes the period `(cmp + 1) *
+  2^pre_w` clocks; a count already past `cmp` runs on to the top and wraps. The counter wraps; it
+  does not stop.
+* **Prescaler.** Cleared by `rst` only: neither `wr_cnt` nor disabling restarts it. It counts only
+  while the timer runs.
+* **No invariant (change).** The card's "prescaler count `< 2^pre_w`" is true of every value of a
+  `pre_w`-bit register, so no engine control (HW06) can make it fail and the row cannot be emitted
+  (the B14 finding). No other state of the timer is unreachable (`cnt` is writable). The `miter`
+  row is therefore from **every** state, which is stronger.
+* **Containment.** The netlist instantiates `port_latch_w<n>_r0` (the control register) and
+  `up_counter_w<n>` (prescaler and counter). v1 receipts have no `contains` list (2.2), so it is
+  recorded here; the claim is monolithic over the flattened module.
+* **Rungs.** Twin: `checked` and `exhaustive` (every state and input). Real: `checked` (SAT and
+  DRAT, every state); 38 free bits are past the enumeration bound.
+
+**As built (B6, #21582): `clock-enable-div`.**
+
+* **Interface.** `clk rst div -> tick`. `tick` is high in the clock where `count + 1 >= div` and
+  `div != 0`; that clock the count returns to 0. From reset the first pulse is in clock `div - 1`
+  (counting from 0). With `div = 1` `tick` is high every clock, including while `rst` is high.
+* **`div` may change at any clock.** Lowering it below the running count pulses at once; no state
+  is stuck. `div` is not latched.
+* **Invariant (change).** The card's "count `< div`" is false when `div` is lowered. The
+  invariant registered is **`count != 2^div_w - 1`**: the count only rises while `count + 1 < div
+  <= 2^div_w - 1`. It is inductive for any `div`. "count `< div`" under a held `div` is `tested`.
+* **Params.** `div_w` 1..=16. Registered: real `div_w=16` (a baud divisor; `checked`), twin
+  `div_w=4` (also `exhaustive`).
+
+**As built (B6, #21582): both.** Time-dependent bricks (2.10): part 1 is the receipt's rows; part
+2 runs the spec machine alone against a closed form; part 3 simulates the netlist from reset at
+the pins against a second written model (`TimerOracle`, `DivOracle`) over pseudo-random input
+streams (`tested`). No new assumption id: `gate.sequential.ideal-dff`,
+`gate.reset.async-controls-state-independent`, `gate.reset.single-clock`. All inputs are assumed
+synchronous to `clk`; an asynchronous `en` goes through `input-sync` first.
+
 **`edge-detect`.** *Params:* `edge` (`rising`, `falling`, `both`). *Interface:*
 `clk rst d` -> `pulse`. One flop, exhaustive. *Sabotage:* wrong edge; pulse held
 two clocks. *Consumers:* UART receive start, buttons.
