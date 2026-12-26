@@ -188,6 +188,19 @@ as parameters, and contract tests assert the exact argv, env, cwd and `shell`,
 each with a negative control. Any residual dependence on `PATH` at construction
 is recorded as a gap.
 
+* **What construction reads (Q9).** The interpreter lookup reads `PATH`, and on
+  Windows also `PATHEXT` and `SystemRoot`, and no other variable. Making the
+  root absolute reads the current directory. Both happen only in `src/host/`,
+  once each, when the adapter is built; cores never see `PATH` or the current
+  directory. On Windows the child's allow-list is `SystemRoot` alone.
+* The lookup ignores empty and relative `PATH` entries and never searches the
+  current directory, including Windows' implicit current-directory search.
+  `nodeReaders` also takes the environment, the current-directory read and the
+  filesystem probe as parameters. A1 tests each rule with an injected
+  environment and filesystem (empty entry, relative entry, a `python` planted in
+  the current directory on each platform, exactly those variables read, one read
+  each), with a negative control: a lookup that does search the current
+  directory must fail the test.
 * **Recorded gap:** the lookup at construction still reads the absolute entries
   of the inherited `PATH`, so whoever controls `PATH` then chooses the
   interpreter.
@@ -473,12 +486,15 @@ doesn't add any. A1 must not add any host operation that the code doesn't
 already perform. **Known gap until A0b merges:** the manifest and the code
 disagree; the manifest says there is no process access and omits writers.
 
-**Open before A1:** the interpreter lookup of section 4.1 reads `PATH` (and, on
-Windows, the allow-listed environment variables) and probes candidate files.
-`src/` reads no environment variable today (section 2); the operating system
-does that lookup inside `spawn`. So A1 needs either a ruling that this is the
-same operation, with `env` `read` rows for those names added to A0b, or a form
-of the lookup that reads nothing new.
+**The reads at construction (Q9).** The `PATH` lookup (with `PATHEXT` and
+`SystemRoot` on Windows) and the current-directory read are the same operations
+the operating system already performs for this code: `spawn` does the lookup,
+and a relative path already depends on the current directory. They are not new
+host operations under the rule above, so the interpreter hardening stays in A1.
+A0b gets an `env` `read` row for exactly each of those names. The manifest
+schema has no category or action for reading the current directory, so it gets
+no row; this spec records that. Until A0b merges, these reads are part of the
+manifest/code mismatch gap above.
 
 Paths are relative to the package root. The current entries write
 `../../learning/...`, which is one level short from there; A0b rewrites them as
@@ -495,6 +511,9 @@ out):
 | `time` | `read` | `*` | orphaned cache temp age (test-only) |
 | `rand` | `read` | `*` | cache temp names (test-only) |
 | `stdout` | `write` | `*` | CLI output |
+| `env` | `read` | `PATH` | interpreter lookup |
+| `env` | `read` | `PATHEXT` | interpreter lookup, Windows |
+| `env` | `read` | `SystemRoot` | child environment, Windows |
 | `fs` | `read` | `S/modality_owner_read.py` | reader script |
 | `fs` | `read` | `S/curriculum_membership_owner_read.py` | reader script |
 | `fs` | `read` | `S/generated_hash_owner_read.py` | reader script |
@@ -739,6 +758,7 @@ for coverage below the threshold, and for a dropped test file.
 | Q6 | Harness shim, or one import swap? | Harness. It may only re-export; it must not patch or wrap globals. Section 8, Phase B. |
 | Q7 | A0 waits on a signature and everything depends on it. Split it? | Yes. A0a (port types, fakes, import check, violator list) adds no capability and is not blocked. A0b (the manifest correction only) waits for the signed approval. A1 onwards may move existing host calls behind node adapters before A0b merges: that moves authority the code already uses; it doesn't add any. The mismatch is a known gap until A0b merges. A1 must not add any host operation that the code doesn't already perform. Sections 6 and 8. |
 | Q8 | Where do external consumers get node adapters after the facade goes? | Resolved: one subpath export, `human-language-data/host-adapters`, for the programs and build plugins on the shrink-only list. Rule (c) lets only those consumers import it, with the same base-ref ratchet. Sections 5.0 and 5.2. |
+| Q9 | The interpreter lookup reads `PATH`, and making the root absolute reads the current directory. New host operations under Q7? | No. Both are operations the OS already performs for this code (on Windows, `PATHEXT` and `SystemRoot` too, and nothing else). The hardening stays in A1. Read only in `src/host/`, once each, at construction; A0b gets `env` `read` rows for those names and a current-directory row if the schema has one (it has none); tested with injected environment and filesystem and a negative control; part of the recorded mismatch until A0b merges. Sections 4.1 and 6. |
 
 ## Appendix: host call sites in `src/`
 
