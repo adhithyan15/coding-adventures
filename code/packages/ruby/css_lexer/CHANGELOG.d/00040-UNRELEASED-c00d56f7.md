@@ -8,3 +8,7 @@
 
 ### Security
 - `tokenize` refuses more than 2 MiB or 262144 tokens.
+
+### Added
+- `rake coverage`, which adds the counts from a process for each arm of the
+  compiled grammar's `GT` guard, and tests for that guard.
