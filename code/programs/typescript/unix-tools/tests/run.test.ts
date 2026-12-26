@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { run as chmod } from "../src/chmod.js";
+import { calculateMode, liftDashMode, run as chmod } from "../src/chmod.js";
 import { run as chown } from "../src/chown.js";
 import { run as cp } from "../src/cp.js";
 import { run as mv } from "../src/mv.js";
@@ -444,4 +444,101 @@ describe.runIf(linux)("N1: an option typed after the mode or owner", () => {
       expect(parsed([tool, "-v", first, "./-v"])).toEqual({ files: ["./-v"], late: null });
     });
   }
+});
+
+describe("a chmod mode that starts with '-'", () => {
+  const MODES = ["-x", "-w,u+x", "-rwx", "-0", "-X", "-s", "-t", "-u+x", "-r", "-022"];
+
+  it.each(MODES)("%s is lifted out as the mode", (word) => {
+    expect(liftDashMode(["chmod", word, "f"])).toEqual({ argv: ["chmod", "=", "f"], mode: word, extra: null });
+    // Before and after real options.
+    expect(liftDashMode(["node", "x", "-v", word, "-R", "f"])).toEqual({
+      argv: ["node", "x", "-v", "-R", "=", "f"],
+      mode: word,
+      extra: null,
+    });
+  });
+
+  it.each(["-R", "-c", "-f", "-v", "-Rv", "-z", "-rv", "--help", "-", "--"])("%s is not a mode", (word) => {
+    expect(liftDashMode(["chmod", word, "f"]).mode).toBeNull();
+  });
+
+  it("is not looked for after the first operand or after `--`", () => {
+    for (const argv of [["chmod", "600", "-x", "f"], ["chmod", "--", "-x", "f"]]) {
+      expect(liftDashMode(argv)).toEqual({ argv, mode: null, extra: null });
+    }
+  });
+
+  it("follows GNU's grammar", () => {
+    for (const [word, from, to] of [
+      ["-x", 0o755, 0o644],
+      ["-rwx", 0o777, 0o000],
+      ["-w,u+x", 0o666, 0o544],
+      ["-0", 0o644, 0o644],
+      ["-022", 0o666, 0o644],
+      ["+111", 0o644, 0o755],
+      ["=700", 0o644, 0o700],
+      ["g=u", 0o640, 0o660],
+      ["o=g", 0o750, 0o755],
+      ["u=o", 0o750, 0o050],
+      ["u+x-r", 0o600, 0o300],
+    ] as const) {
+      expect([word, calculateMode(word, from, false)]).toEqual([word, to]);
+    }
+    // Remove whatever the owner has, from everyone, then add execute.
+    expect(calculateMode("-u+x", 0o754, false)).toBe(0o111);
+    expect(calculateMode("=700", 0o2755, true)).toBe(0o2700);
+    expect(() => calculateMode("u+ux", 0, false)).toThrow(/invalid mode/);
+    expect(() => calculateMode("u+7", 0, false)).toThrow(/invalid mode/);
+  });
+});
+
+describe.runIf(linux)("chmod with a dash mode, on files", () => {
+  const mode = (name: string) => fs.statSync(at(name)).mode & 0o777;
+  beforeEach(() => {
+    write("f", "f");
+    fs.chmodSync(at("f"), 0o755);
+    write("victim", "v");
+    fs.chmodSync(at("victim"), 0o755);
+  });
+
+  it.each([["-x"], ["-v", "-x"], ["-x", "-v"], ["-x", "--"]])("chmod %s %s f removes execute", (...words) => {
+    expect(invoke("chmod", [...words, at("f")])).toMatchObject({ code: 0, err: "" });
+    expect([mode("f"), mode("victim")]).toEqual([0o644, 0o755]);
+  });
+
+  it("-r removes read; -R recurses", () => {
+    expect(invoke("chmod", ["-r", at("f")])).toMatchObject({ code: 0 });
+    expect(mode("f")).toBe(0o311);
+    fs.mkdirSync(at("d"));
+    write("d/g", "g");
+    expect(invoke("chmod", ["-R", "700", at("d")]).code).toBe(0);
+    expect(mode("d/g")).toBe(0o700);
+  });
+
+  it("says when the umask left a permission in place, as GNU does", () => {
+    fs.chmodSync(at("f"), 0o666);
+    const result = invoke("chmod", ["-w", at("f")]);
+    expect(result).toMatchObject({ code: 1, err: expect.stringContaining("r--rw-rw-, not r--r--r--") });
+    expect(mode("f")).toBe(0o466);
+    // Not for the same mode written after `--`, which GNU does not report.
+    fs.chmodSync(at("f"), 0o666);
+    expect(invoke("chmod", ["--", "-w", at("f")])).toMatchObject({ code: 0, err: "" });
+  });
+
+  it.each([
+    [["-x", "-w", "f"], "write '-x,-w'"],
+    [["600", "-x"], "put options first"],
+    [["-x", "f", "-v"], "put options first"],
+    [["-v", "600", "-x"], "put options first"],
+    [["-x", "f", "-w"], "put options first"],
+  ])("CWE-88: chmod %j is still refused", (words, message) => {
+    const never: OpenFs = () => {
+      throw new Error("the filesystem must not be opened");
+    };
+    const result = invoke("chmod", words, { openFs: never });
+    expect(result).toMatchObject({ code: 1, err: expect.stringContaining(message) });
+    expect(result.err).not.toContain("'-- ");
+    expect([mode("f"), mode("victim")]).toEqual([0o755, 0o755]);
+  });
 });

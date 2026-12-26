@@ -200,9 +200,10 @@ function copyDirectory(run: CopyRun, info: Info, entry: Entry): void {
 
   using(entry.from.pin(entry.fromName, entry.follow), (held) =>
     using(held.openDir(), (from) =>
-      using(entry.to.pin(entry.toName, false), (made) =>
+      using(entry.to.pin(entry.toName, false), (made) => {
+        if (creating) claim(run.policy.euid, made, entry.toLabel);
         using(made.openDir(), (to) => {
-          if (creating) claim(run.policy.euid, made, to, entry.toLabel);
+          if (creating && to.list().length !== 0) throw tampered(entry.toLabel);
           run.forbidden.add(identity(to.info()));
           for (const name of from.list()) {
             copyEntry(run, {
@@ -224,22 +225,24 @@ function copyDirectory(run: CopyRun, info: Info, entry: Entry): void {
             const inherited = made.info().mode & 0o2000;
             made.chmod((info.mode & 0o777 & ~run.policy.umask) | inherited);
           }
-        }),
-      ),
+        });
+      }),
     ),
   );
 }
 
+const tampered = (label: string): Error =>
+  new Error(`new directory '${label}' was tampered with, or cannot be private here`);
+
 /**
  * `mkdir` gave a name, not a handle. Another writer of the parent could have
  * put a different directory there before we took hold, so check that what we
- * hold is as we would have made it: ours, closed to others, and empty.
+ * hold is as we would have made it: ours and closed to others. Only then is it
+ * opened up to us (a umask may have taken our own read or search bit), and
+ * the caller checks that it is empty before filling it.
  */
-function claim(euid: number, made: Pinned, held: Dir, label: string): void {
-  const { uid, mode } = held.info();
-  if (uid !== euid || (mode & 0o077) !== 0 || held.list().length !== 0) {
-    throw new Error(`new directory '${label}' was tampered with, or cannot be private here`);
-  }
-  // A restrictive umask must not stop us filling it.
+function claim(euid: number, made: Pinned, label: string): void {
+  const { uid, mode } = made.info();
+  if (uid !== euid || (mode & 0o077) !== 0) throw tampered(label);
   made.chmod(0o700 | (mode & 0o2000));
 }

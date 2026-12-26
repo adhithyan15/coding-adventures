@@ -117,8 +117,10 @@ export interface SymbolicClause {
   who: string[];
   /** The operation: '+' (add), '-' (remove), or '=' (set). */
   operator: "+" | "-" | "=";
-  /** Which permission bits: 'r', 'w', 'x', 'X', 's', 't'. */
+  /** Which permission bits: 'r', 'w', 'x', 'X', 's', 't'; or 'u', 'g', 'o' to copy. */
   permissions: string[];
+  /** Set instead of letters when the action is an octal number. */
+  numeric?: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -187,40 +189,31 @@ export function parseOctalMode(modeStr: string): number | null {
  * ```
  */
 export function parseSymbolicMode(modeStr: string): SymbolicClause[] {
-  const clauses: SymbolicClause[] = [];
+  const invalid = (): Error => new Error(`chmod: invalid mode: '${modeStr}'`);
 
-  // Split on commas to get individual clauses.
-  const parts = modeStr.split(",");
-
-  for (const part of parts) {
-    // Parse each clause with a regex.
-    // Group 1: who characters (optional)
-    // Group 2: operator (required)
-    // Group 3: permission characters (optional)
-    const match = part.match(/^([ugoa]*)([+\-=])([rwxXst]*)$/);
-
-    if (!match) {
-      throw new Error(`chmod: invalid mode: '${modeStr}'`);
+  return modeStr.split(",").flatMap((part): SymbolicClause[] => {
+    // An operator with an octal number: "+111", "-022", "=755".
+    const octal = part.match(/^([+\-=])([0-7]{1,4})$/);
+    if (octal) {
+      const operator = octal[1] as SymbolicClause["operator"];
+      return [{ who: ["u", "g", "o"], operator, permissions: [], numeric: parseInt(octal[2], 8) }];
     }
 
-    const whoStr = match[1] || "a";
-    const operator = match[2] as "+" | "-" | "=";
-    const permStr = match[3];
+    // Who (optional), then one or more actions: "go-w+x", "g=u".
+    // An action copies one of u, g, o, or lists permission letters.
+    const match = part.match(/^([ugoa]*)((?:[+\-=](?:[ugo]|[rwxXst]*))+)$/);
+    if (!match) throw invalid();
 
-    // Expand 'a' into ['u', 'g', 'o'].
-    let who: string[];
-    if (whoStr.includes("a") || whoStr === "") {
-      who = ["u", "g", "o"];
-    } else {
-      who = [...new Set(whoStr.split(""))];
-    }
+    // Expand 'a', or no who at all, into ['u', 'g', 'o'].
+    const who =
+      match[1] === "" || match[1].includes("a") ? ["u", "g", "o"] : [...new Set(match[1])];
 
-    const permissions = permStr ? permStr.split("") : [];
-
-    clauses.push({ who, operator, permissions });
-  }
-
-  return clauses;
+    return match[2].match(/[+\-=](?:[ugo]|[rwxXst]*)/g)!.map((action) => ({
+      who,
+      operator: action[0] as SymbolicClause["operator"],
+      permissions: [...action.slice(1)],
+    }));
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -254,6 +247,12 @@ export function applySymbolicClause(
 ): number {
   let mode = currentMode;
 
+  if (clause.numeric !== undefined) {
+    if (clause.operator === "+") return mode | clause.numeric;
+    if (clause.operator === "-") return mode & ~clause.numeric;
+    return clause.numeric | (isDirectory ? currentMode & 0o6000 : 0);
+  }
+
   // --- Step 1: Calculate the permission bits to modify -----------------
   // For each "who" target, calculate which bits to set/clear.
 
@@ -263,6 +262,16 @@ export function applySymbolicClause(
     // Map the permission characters to bit positions for this target.
     for (const perm of clause.permissions) {
       switch (perm) {
+        case "u":
+        case "g":
+        case "o": {
+          // Copy what another class has now into the target's place.
+          const shift = { u: 6, g: 3, o: 0 } as const;
+          const source = (currentMode >> shift[perm]) & 7;
+          bits |= source << shift[target as keyof typeof shift];
+          break;
+        }
+
         case "r":
           if (target === "u") bits |= 0o400;
           else if (target === "g") bits |= 0o040;
@@ -372,16 +381,17 @@ export function calculateMode(
     return isDirectory ? octal | (currentMode & 0o6000) : octal;
   }
 
-  // Parse as symbolic mode.
-  const clauses = parseSymbolicMode(modeStr);
+  // Parse as symbolic mode, all of it, before applying any.
+  parseSymbolicMode(modeStr);
 
   // Apply each clause in sequence.
   let mode = currentMode;
-  const texts = modeStr.split(",");
-  clauses.forEach((clause, i) => {
-    const implicit = /^[+\-=]/.test(texts[i]);
-    mode = applySymbolicClause(mode, clause, isDirectory, implicit ? umask : 0);
-  });
+  for (const part of modeStr.split(",")) {
+    const implicit = /^[+\-=]/.test(part);
+    for (const clause of parseSymbolicMode(part)) {
+      mode = applySymbolicClause(mode, clause, isDirectory, implicit ? umask : 0);
+    }
+  }
 
   return mode;
 }
@@ -400,6 +410,8 @@ export interface ChmodResult {
   oldMode: number;
   /** The new mode (after chmod). */
   newMode: number;
+  /** What the mode would have given under an empty umask. */
+  naiveMode: number;
   /** Whether the mode actually changed. */
   changed: boolean;
   /** Diagnostic message (for verbose/changes output). */
@@ -431,7 +443,8 @@ function chmodPinned(
     pinned.chmod(newMode);
   }
   const message = `mode of '${filePath}' changed from ${formatMode(oldMode)} to ${formatMode(newMode)}`;
-  return { filePath, oldMode, newMode, changed, message };
+  const naiveMode = calculateMode(modeStr, oldMode, info.kind === "dir", 0);
+  return { filePath, oldMode, newMode, naiveMode, changed, message };
 }
 
 /** Pin a command-line operand. Its own links are followed. */
@@ -510,11 +523,67 @@ export function chmodRecursive(
 }
 
 // ---------------------------------------------------------------------------
+// A mode that starts with "-".
+// ---------------------------------------------------------------------------
+//
+// `chmod -x f` looks like an option to any option parser. GNU chmod takes it
+// as the mode, and so do we: among the leading options, the first word that
+// parses completely as a mode is lifted out and a plain placeholder put where
+// the MODE operand goes.
+//
+//     chmod -v -x f   ->  chmod -v = f    with mode "-x"
+//
+// -R, -c, -f and -v are not modes, so they stay options; -r is a mode. Nothing
+// after the first operand is touched, so a late "-x" is still refused.
+
+export interface DashMode {
+  argv: string[];
+  /** The lifted mode, or null. */
+  mode: string | null;
+  /** A second dash mode, which is not accepted. */
+  extra: string | null;
+}
+
+function isMode(word: string): boolean {
+  if (parseOctalMode(word) !== null) return true;
+  try {
+    parseSymbolicMode(word);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function liftDashMode(argv: string[]): DashMode {
+  // Where the arguments start, by the parser's own rule (see cli-builder).
+  const first = argv[0] === "chmod" || argv[0]?.endsWith("/chmod") ? 1 : 2;
+  const options: string[] = [];
+  let mode: string | null = null;
+  let extra: string | null = null;
+  let next = first;
+  for (; next < argv.length; next++) {
+    const word = argv[next];
+    if (word === "--" || word === "-" || !word.startsWith("-")) break;
+    if (word.startsWith("--") || !isMode(word)) options.push(word);
+    else if (mode === null) mode = word;
+    else extra ??= word;
+  }
+  if (mode === null) return { argv, mode, extra };
+  return { argv: [...argv.slice(0, first), ...options, "=", ...argv.slice(next)], mode, extra };
+}
+
+/** Permissions as `ls` shows them, for the report below. */
+function symbolic(mode: number): string {
+  return [..."rwxrwxrwx"].map((letter, i) => (mode & (0o400 >> i) ? letter : "-")).join("");
+}
+
+// ---------------------------------------------------------------------------
 // The command line: parse, refuse what must be refused, then act.
 // ---------------------------------------------------------------------------
 
 /** The whole program, given everything it may touch (see `tool-io.ts`). */
-export function run(argv: string[], terminal: ToolIo, openFs: OpenFs, exit: Exit): void {
+export function run(commandLine: string[], terminal: ToolIo, openFs: OpenFs, exit: Exit): void {
+  const { argv, mode: dashMode, extra } = liftDashMode(commandLine);
   const result = parseCommandLine("chmod", SPEC_FILE, argv, terminal, exit);
   if (result === null) return;
   const io = quoting(terminal);
@@ -528,7 +597,11 @@ export function run(argv: string[], terminal: ToolIo, openFs: OpenFs, exit: Exit
   const flags = flagValues(result);
   const args = operands(result);
 
-  const modeStr = args.mode as string;
+  if (extra !== null) {
+    io.stderr(`chmod: '${extra}': only one mode may start with '-'; write '${dashMode},${extra}'\n`);
+    return exit(1);
+  }
+  const modeStr = dashMode ?? (args.mode as string);
   const { files, late } = fileOperands(
     result,
     argv,
@@ -536,7 +609,7 @@ export function run(argv: string[], terminal: ToolIo, openFs: OpenFs, exit: Exit
   );
   if (late !== null) {
     io.stderr(
-      `chmod: '${late}' follows an operand: put options first, or write './${late}' or '-- ${late}'\n`,
+      `chmod: '${late}' follows an operand: put options first; only if a file is really named '${late}', write './${late}'\n`,
     );
     return exit(1);
   }
@@ -580,6 +653,14 @@ export function run(argv: string[], terminal: ToolIo, openFs: OpenFs, exit: Exit
       }
 
       for (const r of results) {
+        // `chmod -w f` under umask 022 leaves group and others able to write.
+        // GNU says so rather than let "-w" read as done.
+        if (dashMode !== null && (r.newMode & ~r.naiveMode) !== 0) {
+          io.stderr(
+            `chmod: ${r.filePath}: new permissions are ${symbolic(r.newMode)}, not ${symbolic(r.naiveMode)}\n`,
+          );
+          exitCode = 1;
+        }
         if (opts.verbose) {
           io.stdout(r.message + "\n");
         } else if (opts.changes && r.changed) {

@@ -1053,3 +1053,47 @@ describe.runIf(linux)("split pieces and sizes", () => {
     expect(fs.readdirSync(tmp)).toEqual(["outside"]);
   });
 });
+
+describe.runIf(linux)("a restrictive umask on a directory cp has just made", () => {
+  /**
+   * The real filesystem, except that the new directory behaves as one made
+   * under `umask 0500`: it cannot be listed or searched until it is chmodded.
+   * Asking the kernel would not work as root, which may do both anyway.
+   */
+  const underUmask = (): SafeFs => {
+    let unlocked = false;
+    const denied = () => {
+      if (!unlocked) throw Object.assign(new Error("permission denied"), { code: "EACCES" });
+    };
+    const wrap = (dir: Dir, fresh: boolean): Dir => ({
+      ...dir,
+      list: () => {
+        if (fresh) denied();
+        return dir.list();
+      },
+      pin: (name, follow) => {
+        const pinned = dir.pin(name, follow);
+        const made = name === "dest";
+        return {
+          ...pinned,
+          chmod: (bits) => {
+            if (made) unlocked = true;
+            pinned.chmod(bits);
+          },
+          openDir: () => {
+            if (made) denied();
+            return wrap(pinned.openDir(), made);
+          },
+        };
+      },
+    });
+    return { euid: real.euid, openDir: (p) => wrap(real.openDir(p), false) };
+  };
+
+  it("does not stop cp -R", () => {
+    mkdir("src");
+    write("src/a", "a");
+    copyFile(underUmask(), at("src"), at("dest"), cp({ recursive: true }));
+    expect(read("dest/a")).toBe("a");
+  });
+});

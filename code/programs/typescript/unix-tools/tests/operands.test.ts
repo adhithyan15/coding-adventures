@@ -245,6 +245,15 @@ describe.runIf(linux)("the file-changing tools act safely (#23066)", { timeout: 
     });
   }
 
+  it("chmod -x f takes -x as the mode, even beside a planted link of that name", () => {
+    file("victim", "v");
+    fs.chmodSync(path.join(tmp, "victim"), 0o755);
+    fs.chmodSync(path.join(tmp, "a"), 0o755);
+    fs.symlinkSync("victim", path.join(tmp, "-x"));
+    succeed("chmod", ["-x", "a"]);
+    expect(["a", "victim"].map((n) => fs.statSync(path.join(tmp, n)).mode & 0o777)).toEqual([0o644, 0o755]);
+  });
+
   it("F9: a stray VITEST variable does not turn a tool into a no-op", () => {
     expect(run("cp", ["a", "c"], { VITEST: "true" })).toMatchObject({ code: 0, err: "" });
     expect(read("c")).toBe("one\ntwo\n");

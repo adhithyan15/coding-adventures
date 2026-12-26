@@ -109,6 +109,9 @@ standard input, not named FIFOs or devices; `-n` needs a regular file; `-a` is
 at most 32; and it writes through no link.
 
 The first `--` ends the options even after `chmod`'s mode or `chown`'s owner.
+`chmod -x f` and other modes starting with `-` work, as in GNU: `-R -c -f -v`
+are options, `-r` is the mode "remove read".
+
 Those two read options only before that first operand, so a later word starting
 with `-` (before any `--`) is refused: put options first, or write `./-name`.
 `cp`, `mv` and `split` read options anywhere, as GNU does; protect glob results

@@ -368,7 +368,7 @@ export function run(argv: string[], terminal: ToolIo, openFs: OpenFs, exit: Exit
   );
   if (late !== null) {
     io.stderr(
-      `chown: '${late}' follows an operand: put options first, or write './${late}' or '-- ${late}'\n`,
+      `chown: '${late}' follows an operand: put options first; only if a file is really named '${late}', write './${late}'\n`,
     );
     return exit(1);
   }
