@@ -1,0 +1,71 @@
+-- IC19 -- the fixture corpus of the Toy Gallery: rust/gallery-corpus.
+--
+-- CWE classes and their exploit tests: gallery-corpus.hardening.json.
+-- Operations: `check_name` (every store name, before it reaches a store) and
+-- `assemble` (the GIF fixture assembler).
+-- No evidence bindings: this document is parsed and type-checked, and
+-- rust/gallery-corpus/tests/warrant_claims.rs states each row below by hand.
+-- No Warrant harness has run it against the code.
+-- Recorded, not faked: a name is a Rust `&str`, here its UTF-8 bytes; a
+-- palette is a list of RGB triples, here their concatenation (so its length is
+-- a multiple of 3); `check_name` returns `()`, here `true`.
+warrant gallery_corpus v1
+  error NameError = BAD_NAME
+  error AssembleError = EMPTY | PALETTE | LENGTH | INDEX
+
+  model empty(w: U16, h: U16) -> Bool = w == 0u16 or h == 0u16
+  model colours_ok(palette: Bytes) -> Bool = len(palette) >= 6 and len(palette) <= 768
+  model sized(w: U16, h: U16, indices: Bytes) -> Bool = len(indices) == to_nat(w) * to_nat(h)
+
+  op check_name(name: Bytes) -> Result<Bool, NameError>
+  op assemble(width: U16, height: U16, palette: Bytes, indices: Bytes) -> Result<Bytes, AssembleError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels check_name:
+    name public
+  labels assemble:
+    width public
+    height public
+    palette public
+    indices public
+
+  input check_name.name:
+    hostile
+    rejects len(name) == 0 with NameError.BAD_NAME
+    rejects len(name) > 200 with NameError.BAD_NAME
+    ensures no_panic, terminates
+
+  input assemble.width:
+    hostile
+    rejects width == 0u16 with AssembleError.EMPTY
+    ensures no_panic, terminates
+
+  input assemble.height:
+    hostile
+    rejects height == 0u16 with AssembleError.EMPTY
+    ensures no_panic, terminates
+
+  input assemble.palette:
+    hostile
+    rejects not empty(width, height) and not colours_ok(palette) with AssembleError.PALETTE
+    ensures no_panic, terminates
+
+  input assemble.indices:
+    hostile
+    rejects not empty(width, height) and colours_ok(palette) and not sized(width, height, indices) with AssembleError.LENGTH
+    ensures no_panic, terminates
+
+  example plain_name_is_accepted:
+    check_name(b"612e6a7067") == Ok(true)
+  example dot_dot_is_refused:
+    check_name(b"2e2e") == Err(NameError.BAD_NAME)
+  example a_leading_slash_is_refused:
+    check_name(b"2f61") == Err(NameError.BAD_NAME)
+  example one_colour_is_refused:
+    assemble(1u16, 1u16, b"000000", b"00") == Err(AssembleError.PALETTE)
+  example an_index_past_the_palette_is_refused:
+    assemble(1u16, 1u16, b"000000ffffff", b"02") == Err(AssembleError.INDEX)
