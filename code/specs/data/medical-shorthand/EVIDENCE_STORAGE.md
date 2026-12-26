@@ -1,13 +1,23 @@
 # Historical runtime storage
 
-The four saved evidence sets now store their **complete captured runtime** in
-`runtime-snapshot.zip`, indexed by `RUNTIME_STORAGE.json`. All original file bytes,
-logical paths and original inventories are unchanged. The original standalone
-training, replay and showcase download ZIPs are also unchanged. Current active
+A stored evidence set keeps its **complete captured runtime** in
+`runtime-snapshot.zip`, indexed by `RUNTIME_STORAGE.json`. The tool supports four
+sets: `source-million-v1`, which this change stores, and
+`full-million-curriculum-v1`, `layout-repair-v2` and `showcase-v2`, which arrive
+in follow-up changes. All original file bytes, logical paths and original
+inventories are unchanged. The original standalone training, replay and showcase download ZIPs are also unchanged. Current active
 capability package labels were corrected separately; the archived old labels
 remain historical invalid metadata, not retroactively schema-valid applications.
 
-From this directory, verify every original logical payload using only stdlib:
+From this directory, verify every original logical payload of one evidence set
+using only stdlib:
+
+```sh
+python3 -S evidence_storage.py --evidence evidence --epoch source-million-v1
+```
+
+Without `--epoch`, the tool verifies all four sets in turn and fails at the first
+one that is not present:
 
 ```sh
 python3 -S evidence_storage.py --evidence evidence
@@ -16,12 +26,13 @@ python3 -S evidence_storage.py --evidence evidence
 Restore an exact historical runtime into a fresh private directory:
 
 ```sh
-python3 -S evidence_storage.py --evidence evidence --epoch layout-repair-v2 \
-  --restore /absolute/existing-parent/restored-v2
+python3 -S evidence_storage.py --evidence evidence --epoch source-million-v1 \
+  --restore /absolute/existing-parent/restored-source-million
 ```
 
-The captured code is then under `restored-v2/frozen-runtime/` (or `runtime/` for
-`showcase-v2`). The tool never imports or executes it. It refuses existing output
+The captured code is then under `restored-source-million/frozen-runtime/` (for
+`showcase-v2`, under `runtime/` in its output root). The tool never imports or
+executes it. It refuses existing output
 roots and verifies all loose evidence and archived member bytes before creating
 output. For exact historical continuation, use restored code and the originally
 pinned local dependencies/binaries. Active code is a different software epoch.
@@ -43,7 +54,7 @@ and digest checks assume a trusted local checkout and parent directory; they do
 not provide confinement against a concurrently hostile filesystem writer.
 
 For the recorded walkthrough, the unchanged external showcase ZIP remains the
-simplest self-contained download. The Git checkout's `index.html` still works
-without runtime materialization; restore runtime before using commands in its
-captured presenter guide. No new inference or training was performed for this
+simplest self-contained download. The `showcase-v2` evidence set's `index.html`
+works without runtime materialization; restore runtime before using commands in
+its captured presenter guide. No new inference or training was performed for this
 storage migration. Clinical review is still pending.
