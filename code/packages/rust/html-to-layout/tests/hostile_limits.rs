@@ -1,6 +1,10 @@
 //! Resource-exhaustion corpus: CSS a page controls that once aborted the
 //! process or overflowed (CWE-190, CWE-674, CWE-770, CWE-789).
 
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing, clippy::string_slice)]
+#![allow(clippy::arithmetic_side_effects, clippy::as_conversions, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+#![allow(clippy::let_underscore_must_use, clippy::integer_division_remainder_used, clippy::cast_precision_loss)]
+
 mod common;
 
 use layout_ir::ExtValue;

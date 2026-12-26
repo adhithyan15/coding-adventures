@@ -4,6 +4,10 @@
 //! the CSS lexer. A page is network input, so the only acceptable outcomes are
 //! "parsed" or "rejected with an error"; the page must render either way.
 
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing, clippy::string_slice)]
+#![allow(clippy::arithmetic_side_effects, clippy::as_conversions, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+#![allow(clippy::let_underscore_must_use, clippy::integer_division_remainder_used, clippy::cast_precision_loss)]
+
 use coding_adventures_html_parser::parse_browser_render_tree;
 use html_to_layout::{
     html_render_tree_to_layout_with_style_context, mosaic_html_theme, HtmlAuthorStylesheet,

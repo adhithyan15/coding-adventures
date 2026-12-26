@@ -36,7 +36,7 @@ pub(crate) fn apply_grid_line(item: &mut GridItemStyle, column: bool, start: boo
     if let Some(span) = value
         .iter()
         .position(|token| token == "span")
-        .and_then(|index| value.get(index + 1))
+        .and_then(|index| value.get(index.saturating_add(1)))
         .and_then(|token| positive_clamped(token, MAX_GRID_TRACKS))
     {
         if column {
@@ -46,7 +46,7 @@ pub(crate) fn apply_grid_line(item: &mut GridItemStyle, column: bool, start: boo
         }
         return;
     }
-    let maximum = MAX_GRID_TRACKS + usize::from(!start);
+    let maximum = MAX_GRID_TRACKS.saturating_add(usize::from(!start));
     let line = value
         .iter()
         .find_map(|token| positive_clamped(token, maximum));
@@ -65,7 +65,10 @@ fn set_grid_line(item: &mut GridItemStyle, column: bool, start: bool, value: Opt
 /// Keep an item's span inside the grid once every longhand has been applied.
 pub(crate) fn clamp_placement(item: &mut GridItemStyle) {
     let clamp = |start: Option<usize>, span: usize| match start {
-        Some(start) => span.min(MAX_GRID_TRACKS + 1 - start.min(MAX_GRID_TRACKS)),
+        Some(start) => {
+            let room = MAX_GRID_TRACKS.saturating_add(1);
+            span.min(room.saturating_sub(start.min(MAX_GRID_TRACKS)))
+        }
         None => span.min(MAX_GRID_TRACKS),
     };
     item.column_span = clamp(item.column_start, item.column_span).max(1);
@@ -92,7 +95,7 @@ pub(crate) fn parse_track_list(source: &str) -> Option<Vec<GridTrack>> {
                 return None;
             }
             let wanted = count.saturating_mul(list.len());
-            let room = MAX_GRID_TRACKS - tracks.len();
+            let room = MAX_GRID_TRACKS.saturating_sub(tracks.len());
             tracks.extend(list.iter().cycle().take(wanted.min(room)).cloned());
         } else {
             let track = parse_track(token)?;
@@ -132,7 +135,7 @@ fn split_top_level(source: &str, separator: char) -> Vec<&str> {
     source
         .split(move |character: char| {
             match character {
-                '(' => depth += 1,
+                '(' => depth = depth.saturating_add(1),
                 ')' => depth = depth.saturating_sub(1),
                 _ => {}
             }

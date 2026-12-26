@@ -1,6 +1,10 @@
 //! Which elements a selector matches: compound, descendant, child, grouped,
 //! and pseudo selectors, through the public layout API.
 
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing, clippy::string_slice)]
+#![allow(clippy::arithmetic_side_effects, clippy::as_conversions, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+#![allow(clippy::let_underscore_must_use, clippy::integer_division_remainder_used, clippy::cast_precision_loss)]
+
 mod common;
 
 use common::is_red;

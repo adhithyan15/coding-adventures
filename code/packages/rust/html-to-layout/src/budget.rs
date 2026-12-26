@@ -44,6 +44,11 @@ impl WorkBudget {
     }
 
     pub(crate) fn spent(&self) -> u64 {
-        self.limit - self.remaining.get()
+        self.limit.saturating_sub(self.remaining.get())
     }
+}
+
+/// A length in bytes, or a count, as work units.
+pub(crate) fn units(count: usize) -> u64 {
+    u64::try_from(count).unwrap_or(u64::MAX)
 }

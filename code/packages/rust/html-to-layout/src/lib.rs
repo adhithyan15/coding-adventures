@@ -5,6 +5,8 @@
 //! `html-parser`; geometry stays in layout engines such as `layout-block`; and
 //! painting stays in `layout-to-paint`.
 
+#![forbid(unsafe_code)]
+
 pub mod limits;
 
 mod budget;
@@ -305,6 +307,34 @@ pub fn html_media_query_applies(media: Option<&str>, width: f64, height: f64) ->
     media_query_list_applies(&[media.to_string()], width, height)
 }
 
+/// `z-index` of the first open dialog or popover, and of its backdrop.
+const TOP_LAYER_Z: i64 = 1_000_000;
+const BACKDROP_Z: i64 = 999_999;
+
+/// A count as the Layout IR's integer.
+fn int(count: usize) -> i64 {
+    i64::try_from(count).unwrap_or(i64::MAX)
+}
+
+/// Where the `index`th open dialog or popover sits, so stacked ones show.
+fn cascade_offset(index: usize) -> f64 {
+    let index = u32::try_from(index).unwrap_or(u32::MAX);
+    24.0 + f64::from(index) * 12.0
+}
+
+/// `source[from..to]`, or nothing if that is not a piece of it.
+fn between(source: &str, from: usize, to: usize) -> &str {
+    source.get(from..to).unwrap_or_default()
+}
+
+/// The first position from `index` whose byte `keep` rejects, or the end.
+fn skip_while(bytes: &[u8], mut index: usize, mut keep: impl FnMut(u8) -> bool) -> usize {
+    while bytes.get(index).is_some_and(|&byte| keep(byte)) {
+        index = index.saturating_add(1);
+    }
+    index
+}
+
 /// Convert a browser render tree into a shared layout tree.
 ///
 /// The returned root fills the available width, wraps its content height, and
@@ -400,15 +430,17 @@ impl<'a> Cascade<'a> {
                 .iter()
                 .map(|declaration| {
                     let bytes: usize = declaration.value.iter().map(String::len).sum();
-                    1 + bytes as u64 / 64
+                    (crate::budget::units(bytes) >> 6).saturating_add(1)
                 })
-                .sum();
+                .fold(0, u64::saturating_add);
             for selector in &rule.selectors {
-                selectors[pseudo_slot(selector.pseudo_element())].push(ActiveSelector {
-                    selector,
-                    declarations: &rule.declarations,
-                    cost,
-                });
+                if let Some(slot) = selectors.get_mut(pseudo_slot(selector.pseudo_element())) {
+                    slot.push(ActiveSelector {
+                        selector,
+                        declarations: &rule.declarations,
+                        cost,
+                    });
+                }
             }
         }
         Self {
@@ -432,7 +464,7 @@ impl<'a> Cascade<'a> {
     ) where
         F: Fn(&str) -> bool + ?Sized,
     {
-        for active in &self.selectors[pseudo_slot(pseudo)] {
+        for active in self.selectors.get(pseudo_slot(pseudo)).into_iter().flatten() {
             if self.work.exhausted() {
                 break;
             }
@@ -528,7 +560,7 @@ fn sanitized(context: &HtmlStyleContext) -> Cow<'_, HtmlStyleContext> {
     let theme = &context.theme;
     let clean_theme = HtmlTheme {
         body_font: font(&theme.body_font),
-        heading_fonts: std::array::from_fn(|level| font(&theme.heading_fonts[level])),
+        heading_fonts: theme.heading_fonts.each_ref().map(font),
         code_font: font(&theme.code_font),
         page_padding: size(theme.page_padding),
         block_spacing: size(theme.block_spacing),
@@ -540,9 +572,11 @@ fn sanitized(context: &HtmlStyleContext) -> Cow<'_, HtmlStyleContext> {
             .iter()
             .all(|side| *side > 0.0 && *side <= MAX_LENGTH)
     };
+    // Bit equality: `NaN` must count as changed.
+    let unchanged = |side: f64| size(side).to_bits() == side.to_bits();
     if clean_theme == context.theme
-        && size(context.viewport_width) == context.viewport_width
-        && size(context.viewport_height) == context.viewport_height
+        && unchanged(context.viewport_width)
+        && unchanged(context.viewport_height)
         && context.image_intrinsics.values().all(usable)
     {
         return Cow::Borrowed(context);
@@ -659,7 +693,7 @@ where
     let display = style.display.as_deref().unwrap_or(&node.display);
     let disclosure_index = (node.disclosure_kind.as_deref() == Some("details")).then(|| {
         let index = state.disclosure_index;
-        state.disclosure_index += 1;
+        state.disclosure_index = state.disclosure_index.saturating_add(1);
         index
     });
     let top_layer_kind = if node.disclosure_kind.as_deref() == Some("dialog") {
@@ -671,12 +705,12 @@ where
     };
     let top_layer_index = top_layer_kind.map(|_| {
         let index = state.top_layer_index;
-        state.top_layer_index += 1;
+        state.top_layer_index = state.top_layer_index.saturating_add(1);
         index
     });
     let image_index = (node.role == "image").then(|| {
         let index = state.image_index;
-        state.image_index += 1;
+        state.image_index = state.image_index.saturating_add(1);
         index
     });
     if display == "none"
@@ -684,20 +718,20 @@ where
         || (top_layer_kind.is_some() && !node.open)
         || (node.role == "control" && node.control_type.as_deref() == Some("hidden"))
     {
-        state.disclosure_index += count_details_nodes(&node.children);
-        state.top_layer_index += count_top_layer_nodes(&node.children);
+        state.disclosure_index = state.disclosure_index.saturating_add(count_details_nodes(&node.children));
+        state.top_layer_index = state.top_layer_index.saturating_add(count_top_layer_nodes(&node.children));
         state.skipped_subtree = true;
         return None;
     }
 
     let focus_order = sequential_focus_order(node).map(|_| {
         let index = state.focus_index;
-        state.focus_index += 1;
+        state.focus_index = state.focus_index.saturating_add(1);
         index
     });
     let access_order = access_key_eligible(node).then(|| {
         let index = state.access_index;
-        state.access_index += 1;
+        state.access_index = state.access_index.saturating_add(1);
         index
     });
 
@@ -728,7 +762,7 @@ where
     next_ancestors.push(node);
     let control_key = (node.role == "control").then(|| {
         let key = control_key(node, state.control_index);
-        state.control_index += 1;
+        state.control_index = state.control_index.saturating_add(1);
         key
     });
     let mut layout = match display {
@@ -774,12 +808,12 @@ where
     if let (Some(index), Some(kind)) = (top_layer_index, top_layer_kind) {
         let mut positioned = style.positioned;
         positioned.position = Position::Fixed;
-        positioned.z_index = Some(1_000_000 + index as i64);
+        positioned.z_index = Some(TOP_LAYER_Z.saturating_add(int(index)));
         if positioned.insets.top.is_none() && positioned.insets.bottom.is_none() {
-            positioned.insets.top = Some(24.0 + index as f64 * 12.0);
+            positioned.insets.top = Some(cascade_offset(index));
         }
         if positioned.insets.left.is_none() && positioned.insets.right.is_none() {
-            positioned.insets.left = Some(24.0 + index as f64 * 12.0);
+            positioned.insets.left = Some(cascade_offset(index));
         }
         layout
             .ext
@@ -977,7 +1011,7 @@ fn top_layer_backdrop(index: usize) -> LayoutNode {
                     bottom: Some(0.0),
                     left: Some(0.0),
                 },
-                z_index: Some(999_999 + index as i64),
+                z_index: Some(BACKDROP_Z.saturating_add(int(index))),
                 ..PositionedStyle::default()
             }),
         )
@@ -996,7 +1030,7 @@ fn top_layer_backdrop(index: usize) -> LayoutNode {
         ExtValue::Map(HashMap::from([
             ("role".into(), ExtValue::Str("presentation".into())),
             ("topLayerBackdrop".into(), ExtValue::Bool(true)),
-            ("topLayerIndex".into(), ExtValue::Int(index as i64)),
+            ("topLayerIndex".into(), ExtValue::Int(int(index))),
         ])),
     );
     backdrop
@@ -1014,12 +1048,12 @@ where
     F: Fn(&str) -> bool + ?Sized,
 {
     let element_count = nodes.iter().filter(|node| node.name.is_some()).count();
-    let mut element_index = 0;
+    let mut element_index = 0usize;
     nodes
         .iter()
         .filter_map(|node| {
             let position = node.name.as_ref().map(|_| {
-                element_index += 1;
+                element_index = element_index.saturating_add(1);
                 NodePosition {
                     index: element_index,
                     count: element_count,
@@ -1082,7 +1116,7 @@ where
             .any(|child| child.disclosure_kind.as_deref() == Some("summary"))
     {
         let focus_order = state.focus_index;
-        state.focus_index += 1;
+        state.focus_index = state.focus_index.saturating_add(1);
         let mut summary = text_leaf("Details", style);
         summary.ext.insert(
             "html".into(),
@@ -1090,7 +1124,7 @@ where
                 ("role".into(), ExtValue::Str("disclosure_summary".into())),
                 ("tag".into(), ExtValue::Str("summary".into())),
                 ("disclosureKind".into(), ExtValue::Str("summary".into())),
-                ("focusOrder".into(), ExtValue::Int(focus_order as i64)),
+                ("focusOrder".into(), ExtValue::Int(int(focus_order))),
                 ("tabIndex".into(), ExtValue::Int(0)),
             ])),
         );
@@ -1311,7 +1345,8 @@ fn number_list(list: &BrowserRenderNode, steps: &mut u64) -> ListOrdinals {
         .children
         .iter()
         .filter(|child| child.role == "list_item")
-        .count() as i64;
+        .count();
+    let item_count = int(item_count);
     let reversed = list.list_reversed;
     let mut value = list
         .list_start
@@ -1321,7 +1356,7 @@ fn number_list(list: &BrowserRenderNode, steps: &mut u64) -> ListOrdinals {
     let step = if reversed { -1 } else { 1 };
     let mut items = HashMap::new();
     for child in &list.children {
-        *steps += 1;
+        *steps = steps.saturating_add(1);
         if child.role != "list_item" {
             continue;
         }
@@ -1509,7 +1544,9 @@ where
     style.counter_increment.clear();
     if node.role == "heading" {
         let level = node.heading_level.unwrap_or(1).clamp(1, 6);
-        style.font = theme.heading_fonts[usize::from(level - 1)].clone();
+        if let Some(font) = theme.heading_fonts.get(usize::from(level.saturating_sub(1))) {
+            style.font = font.clone();
+        }
         style.color = theme.heading_color;
     } else if node.role == "preformatted" {
         style.font = theme.code_font.clone();
@@ -1646,7 +1683,7 @@ fn root_computed_style(context: &HtmlStyleContext) -> HtmlComputedStyle {
 /// is applied where it is read.
 fn author_stylesheets(context: &HtmlStyleContext) -> &[HtmlAuthorStylesheet] {
     let sheets = &context.author_stylesheets;
-    &sheets[..sheets.len().min(MAX_AUTHOR_STYLESHEETS)]
+    sheets.get(..MAX_AUTHOR_STYLESHEETS).unwrap_or(sheets)
 }
 
 fn apply_author_cascade<F>(
@@ -1726,7 +1763,7 @@ fn record_declarations(
                 specificity,
                 order: *order,
             };
-            *order += 1;
+            *order = order.saturating_add(1);
             let should_replace = winners
                 .get(&property)
                 .is_none_or(|(current, _)| priority >= *current);
@@ -1747,17 +1784,19 @@ fn set_custom_properties(
         return;
     }
     let size = |name: &str, value: &[String]| {
-        name.len() + value.iter().map(|token| token.len() + 1).sum::<usize>()
+        value.iter().fold(name.len(), |total, token| {
+            total.saturating_add(token.len()).saturating_add(1)
+        })
     };
     let mut total: usize = properties
         .iter()
         .map(|(name, value)| size(name, value))
-        .sum();
+        .fold(0, usize::saturating_add);
     for (name, value) in declared {
         if let Some(old) = properties.remove(&name) {
-            total -= size(&name, &old);
+            total = total.saturating_sub(size(&name, &old));
         }
-        let grown = total + size(&name, &value);
+        let grown = total.saturating_add(size(&name, &value));
         if grown <= MAX_CUSTOM_PROPERTY_BYTES {
             total = grown;
             properties.insert(name, value);
@@ -1961,7 +2000,7 @@ fn apply_declaration_winners(
                     .filter(|value| value.as_str() != "auto")
                     .and_then(|value| value.parse::<i64>().ok())
                     // Browsers keep z-index in 32 bits.
-                    .map(|index| index.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as _)
+                    .map(|index| index.clamp(i64::from(i32::MIN), i64::from(i32::MAX)))
             }
             "overflow" => {
                 let first = parse_overflow(&value);
@@ -2252,8 +2291,14 @@ fn background_style_for_layout(style: &HtmlComputedStyle, padding: Edges) -> Bac
         .map(|value| split_top_level(&css_component_text(value), ','))
         .filter(|values| !values.is_empty())
         .map(|values| {
-            let index = layers.len().saturating_sub(1) % values.len();
-            parse_background_box(&values[index], BackgroundBox::Border)
+            let last = layers.len().saturating_sub(1);
+            values
+                .iter()
+                .cycle()
+                .nth(last)
+                .map_or(BackgroundBox::Border, |value| {
+                    parse_background_box(value, BackgroundBox::Border)
+                })
         })
         .unwrap_or(BackgroundBox::Border);
     BackgroundStyle {
@@ -2288,8 +2333,8 @@ fn apply_background_list(
     if values.is_empty() {
         return;
     }
-    for (index, layer) in layers.iter_mut().enumerate() {
-        apply(layer, &values[index % values.len()]);
+    for (layer, value) in layers.iter_mut().zip(values.iter().cycle()) {
+        apply(layer, value);
     }
 }
 
@@ -2415,10 +2460,9 @@ fn parse_corner_radii(source: &str, style: &HtmlComputedStyle) -> [CornerRadius;
         .get(1)
         .map(|value| expand_four(value, style))
         .unwrap_or(horizontal);
-    std::array::from_fn(|index| CornerRadius {
-        x: horizontal[index],
-        y: vertical[index],
-    })
+    let [a, b, c, d] = horizontal;
+    let [e, f, g, h] = vertical;
+    [(a, e), (b, f), (c, g), (d, h)].map(|(x, y)| CornerRadius { x, y })
 }
 
 fn expand_four(source: &str, style: &HtmlComputedStyle) -> [LengthPercent; 4] {
@@ -2449,16 +2493,16 @@ fn split_top_level(source: &str, separator: char) -> Vec<String> {
     let mut out = Vec::new();
     for (index, character) in source.char_indices() {
         match character {
-            '(' => depth += 1,
+            '(' => depth = depth.saturating_add(1),
             ')' => depth = depth.saturating_sub(1),
             character if character == separator && depth == 0 => {
-                out.push(source[start..index].trim().to_string());
-                start = index + character.len_utf8();
+                out.push(between(source, start, index).trim().to_string());
+                start = index.saturating_add(character.len_utf8());
             }
             _ => {}
         }
     }
-    out.push(source[start..].trim().to_string());
+    out.push(between(source, start, source.len()).trim().to_string());
     out.into_iter().filter(|value| !value.is_empty()).collect()
 }
 
@@ -2730,33 +2774,32 @@ fn function_calls(tokens: &[String]) -> Option<Vec<(String, String)>> {
     let mut index = 0;
     let mut calls = Vec::new();
     while index < bytes.len() {
-        while index < bytes.len() && bytes[index].is_ascii_whitespace() {
-            index += 1;
-        }
+        index = skip_while(bytes, index, |byte| byte.is_ascii_whitespace());
         let name_start = index;
-        while index < bytes.len() && (bytes[index].is_ascii_alphanumeric() || bytes[index] == b'-')
-        {
-            index += 1;
-        }
+        index = skip_while(bytes, index, |byte| {
+            byte.is_ascii_alphanumeric() || byte == b'-'
+        });
         if name_start == index || bytes.get(index) != Some(&b'(') {
             return None;
         }
-        let name = source[name_start..index].to_ascii_lowercase();
-        index += 1;
+        let name = between(&source, name_start, index).to_ascii_lowercase();
+        index = index.saturating_add(1);
         let argument_start = index;
         let mut depth = 1usize;
-        while index < bytes.len() && depth > 0 {
-            match bytes[index] {
-                b'(' => depth += 1,
-                b')' => depth -= 1,
+        index = skip_while(bytes, index, |byte| {
+            let open = depth > 0;
+            match byte {
+                b'(' if open => depth = depth.saturating_add(1),
+                b')' if open => depth = depth.saturating_sub(1),
                 _ => {}
             }
-            index += 1;
-        }
+            open
+        });
         if depth != 0 {
             return None;
         }
-        calls.push((name, source[argument_start..index - 1].to_string()));
+        let argument = between(&source, argument_start, index.saturating_sub(1));
+        calls.push((name, argument.to_string()));
     }
     Some(calls)
 }
@@ -2805,22 +2848,21 @@ fn parse_counter_changes(value: &[String], default_value: i64) -> Vec<CounterCha
         .collect::<Vec<_>>();
     let mut changes = Vec::new();
     let mut index = 0;
-    while index < tokens.len() {
-        let name = tokens[index];
+    while let Some(&name) = tokens.get(index) {
         if name.parse::<i64>().is_ok() {
-            index += 1;
+            index = index.saturating_add(1);
             continue;
         }
         // Browsers keep counters in 32 bits.
         let authored = tokens
-            .get(index + 1)
+            .get(index.saturating_add(1))
             .and_then(|token| token.parse::<i64>().ok())
             .map(|value| value.clamp(i64::from(i32::MIN), i64::from(i32::MAX)));
         changes.push(CounterChange {
             name: name.to_string(),
             value: authored.unwrap_or(default_value),
         });
-        index += usize::from(authored.is_some()) + 1;
+        index = index.saturating_add(usize::from(authored.is_some()).saturating_add(1));
     }
     changes
 }
@@ -2836,71 +2878,70 @@ fn parse_generated_content(value: &[String]) -> Option<Vec<ContentPart>> {
     let mut parts = Vec::new();
     let mut index = 0;
     let bytes = source.as_bytes();
-    while index < bytes.len() {
-        if bytes[index].is_ascii_whitespace() || bytes[index] == b',' {
-            index += 1;
+    while let Some(&first) = bytes.get(index) {
+        if first.is_ascii_whitespace() || first == b',' {
+            index = index.saturating_add(1);
             continue;
         }
-        if matches!(bytes[index], b'\'' | b'"') {
-            let quote = bytes[index];
+        if matches!(first, b'\'' | b'"') {
             let start = index;
-            index += 1;
-            while index < bytes.len() && bytes[index] != quote {
-                if bytes[index] == b'\\' && index + 1 < bytes.len() {
-                    index += 1;
-                }
-                index += 1;
-            }
+            let mut escaped = false;
+            index = skip_while(bytes, index.saturating_add(1), |byte| {
+                let inside = escaped || byte != first;
+                escaped = !escaped && byte == b'\\';
+                inside
+            });
             // Both ends are ASCII quotes (or the end), so this cuts between
             // characters.
-            index += usize::from(index < bytes.len());
-            parts.push(ContentPart::Text(unquote_css_string(&source[start..index])));
+            index = index.saturating_add(usize::from(index < bytes.len()));
+            let text = between(&source, start, index);
+            parts.push(ContentPart::Text(unquote_css_string(text)));
             continue;
         }
         let start = index;
-        while index < bytes.len()
-            && (bytes[index].is_ascii_alphanumeric() || matches!(bytes[index], b'-' | b'_'))
-        {
-            index += 1;
-        }
+        index = skip_while(bytes, index, |byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')
+        });
         if start == index {
-            index += 1;
+            index = index.saturating_add(1);
             continue;
         }
-        let name = source[start..index].to_ascii_lowercase();
-        while index < bytes.len() && bytes[index].is_ascii_whitespace() {
-            index += 1;
-        }
-        if index >= bytes.len() || bytes[index] != b'(' {
+        let name = between(&source, start, index).to_ascii_lowercase();
+        index = skip_while(bytes, index, |byte| byte.is_ascii_whitespace());
+        if bytes.get(index) != Some(&b'(') {
             continue;
         }
-        index += 1;
+        index = index.saturating_add(1);
         let arguments_start = index;
-        let mut depth = 1;
+        let mut depth = 1usize;
         let mut quote = None;
-        while index < bytes.len() && depth > 0 {
-            let byte = bytes[index];
+        let mut previous = b'(';
+        index = skip_while(bytes, index, |byte| {
+            if depth == 0 {
+                return false;
+            }
             if let Some(active) = quote {
-                if byte == active && bytes.get(index.wrapping_sub(1)) != Some(&b'\\') {
+                if byte == active && previous != b'\\' {
                     quote = None;
                 }
             } else if matches!(byte, b'\'' | b'"') {
                 quote = Some(byte);
             } else if byte == b'(' {
-                depth += 1;
+                depth = depth.saturating_add(1);
             } else if byte == b')' {
-                depth -= 1;
+                depth = depth.saturating_sub(1);
             }
-            index += 1;
-        }
+            previous = byte;
+            true
+        });
         // The byte before `index` is normally the closing parenthesis. A string
         // that ends in a backslash can leave the scan inside a quote, and then
         // that byte may be the middle of a multi-byte character: back up.
         let mut arguments_end = index.saturating_sub(1).max(arguments_start);
         while !source.is_char_boundary(arguments_end) {
-            arguments_end -= 1;
+            arguments_end = arguments_end.saturating_sub(1);
         }
-        let arguments = split_css_arguments(&source[arguments_start..arguments_end]);
+        let arguments = split_css_arguments(between(&source, arguments_start, arguments_end));
         match name.as_str() {
             "attr" => {
                 if let Some(attribute) = arguments.first().filter(|name| !name.trim().is_empty()) {
@@ -2955,11 +2996,11 @@ fn split_css_arguments(value: &str) -> Vec<String> {
         } else if matches!(character, '\'' | '"') {
             quote = Some(character);
         } else if character == ',' {
-            values.push(value[start..index].trim().to_string());
-            start = index + 1;
+            values.push(between(value, start, index).trim().to_string());
+            start = index.saturating_add(1);
         }
     }
-    values.push(value[start..].trim().to_string());
+    values.push(between(value, start, value.len()).trim().to_string());
     values
 }
 
@@ -3106,10 +3147,10 @@ fn apply_place_items(style: &mut HtmlComputedStyle, value: &[String]) {
     if value.is_empty() {
         return;
     }
-    style.grid_container.align_items = parse_grid_alignment(&value[..1]);
+    style.grid_container.align_items = parse_grid_alignment(value.get(..1).unwrap_or_default());
     style.grid_container.justify_items = value
-        .get(1)
-        .map(|_| parse_grid_alignment(&value[1..2]))
+        .get(1..2)
+        .map(parse_grid_alignment)
         .unwrap_or(style.grid_container.align_items);
 }
 
@@ -3117,10 +3158,10 @@ fn apply_place_self(style: &mut HtmlComputedStyle, value: &[String]) {
     if value.is_empty() {
         return;
     }
-    style.grid_item.align_self = parse_grid_self_alignment(&value[..1]);
+    style.grid_item.align_self = parse_grid_self_alignment(value.get(..1).unwrap_or_default());
     style.grid_item.justify_self = value
-        .get(1)
-        .map(|_| parse_grid_self_alignment(&value[1..2]))
+        .get(1..2)
+        .map(parse_grid_self_alignment)
         .unwrap_or(style.grid_item.align_self);
 }
 
@@ -3128,10 +3169,10 @@ fn apply_place_content(style: &mut HtmlComputedStyle, value: &[String]) {
     if value.is_empty() {
         return;
     }
-    style.grid_container.align_content = parse_grid_content_alignment(&value[..1]);
+    style.grid_container.align_content = parse_grid_content_alignment(value.get(..1).unwrap_or_default());
     style.grid_container.justify_content = value
-        .get(1)
-        .map(|_| parse_grid_content_alignment(&value[1..2]))
+        .get(1..2)
+        .map(parse_grid_content_alignment)
         .unwrap_or(style.grid_container.align_content);
 }
 
@@ -3228,22 +3269,22 @@ fn apply_grid_template(
     value: &[String],
     context: &HtmlStyleContext,
 ) {
-    let Some(slash) = value.iter().position(|token| token == "/") else {
+    let mut halves = value.splitn(2, |token| token == "/");
+    let (Some(before), Some(after)) = (halves.next(), halves.next()) else {
         return;
     };
-    if let Some(rows) = parse_grid_track_list(&value[..slash], style, context) {
+    if let Some(rows) = parse_grid_track_list(before, style, context) {
         style.grid_container.template_rows = rows;
     }
-    if let Some(columns) = parse_grid_track_list(&value[slash + 1..], style, context) {
+    if let Some(columns) = parse_grid_track_list(after, style, context) {
         style.grid_container.template_columns = columns;
     }
 }
 
 fn apply_grid_axis_shorthand(item: &mut GridItemStyle, column: bool, value: &[String]) {
-    let slash = value.iter().position(|token| token == "/");
-    let (start, end) = slash
-        .map(|index| (&value[..index], &value[index + 1..]))
-        .unwrap_or((value, &[]));
+    let mut halves = value.splitn(2, |token| token == "/");
+    let start = halves.next().unwrap_or_default();
+    let end = halves.next().unwrap_or_default();
     apply_grid_line(item, column, true, start);
     if !end.is_empty() {
         apply_grid_line(item, column, false, end);
@@ -3258,15 +3299,10 @@ fn apply_grid_area(item: &mut GridItemStyle, value: &[String]) {
             .cloned();
         return;
     }
-    let parts = value.split(|token| token == "/").collect::<Vec<_>>();
-    for (index, part) in parts.into_iter().take(4).enumerate() {
-        match index {
-            0 => apply_grid_line(item, false, true, part),
-            1 => apply_grid_line(item, true, true, part),
-            2 => apply_grid_line(item, false, false, part),
-            3 => apply_grid_line(item, true, false, part),
-            _ => unreachable!(),
-        }
+    // row-start / column-start / row-end / column-end
+    let sides = [(false, true), (true, true), (false, false), (true, false)];
+    for ((column, start), part) in sides.into_iter().zip(value.split(|token| token == "/")) {
+        apply_grid_line(item, column, start, part);
     }
 }
 
@@ -3460,9 +3496,9 @@ fn parse_stylesheet_import(tokens: Vec<String>) -> Option<HtmlStylesheetImport> 
             token.starts_with(['\'', '"']) || token.starts_with("url(") || token == "url"
         })
         .or((!tokens.is_empty()).then_some(0))?;
-    let token = &tokens[href_index];
+    let token = tokens.get(href_index)?;
     let (href, consumed) = if token == "url" || token == "url(" {
-        let value = tokens.get(href_index + 1)?;
+        let value = tokens.get(href_index.saturating_add(1))?;
         (trim_css_string(value), 2)
     } else if let Some(value) = token.strip_prefix("url(") {
         (trim_css_string(value.trim_end_matches(')')), 1)
@@ -3472,8 +3508,9 @@ fn parse_stylesheet_import(tokens: Vec<String>) -> Option<HtmlStylesheetImport> 
     if href.is_empty() {
         return None;
     }
-    let media = tokens[href_index + consumed..]
+    let media = tokens
         .iter()
+        .skip(href_index.saturating_add(consumed))
         .filter(|token| token.as_str() != ")")
         .cloned()
         .collect::<Vec<_>>()
@@ -3603,7 +3640,7 @@ fn collect_css_value_tokens(node: &GrammarASTNode, tokens: &mut Vec<String>) {
 /// A string value as a quoted token, its escapes already decoded. The only
 /// escapes it then holds are the two [`unquote_css_string`] removes.
 fn quote_css_string(text: &str) -> String {
-    let mut quoted = String::with_capacity(text.len() + 2);
+    let mut quoted = String::with_capacity(text.len().saturating_add(2));
     quoted.push('"');
     for character in text.chars() {
         if matches!(character, '"' | '\\') {
@@ -3622,7 +3659,8 @@ fn unquote_css_string(value: &str) -> String {
         return value.to_string();
     };
     let mut text = String::new();
-    let mut characters = value[1..].chars();
+    let mut characters = value.chars();
+    characters.next();
     while let Some(character) = characters.next() {
         match character {
             '\\' => text.push(characters.next().unwrap_or('\\')),
@@ -3793,12 +3831,24 @@ enum EdgeSide {
 }
 
 impl EdgeSide {
-    fn index(self) -> usize {
+    /// This side's entry of a `[top, right, bottom, left]` array.
+    fn of<T>(self, sides: &[T; 4]) -> &T {
+        let [top, right, bottom, left] = sides;
         match self {
-            Self::Top => 0,
-            Self::Right => 1,
-            Self::Bottom => 2,
-            Self::Left => 3,
+            Self::Top => top,
+            Self::Right => right,
+            Self::Bottom => bottom,
+            Self::Left => left,
+        }
+    }
+
+    fn of_mut<T>(self, sides: &mut [T; 4]) -> &mut T {
+        let [top, right, bottom, left] = sides;
+        match self {
+            Self::Top => top,
+            Self::Right => right,
+            Self::Bottom => bottom,
+            Self::Left => left,
         }
     }
 }
@@ -3920,7 +3970,7 @@ fn apply_edge_value(
     margin: bool,
 ) {
     if margin && value.first().is_some_and(|value| value == "auto") {
-        style.margin_auto[side.index()] = true;
+        *side.of_mut(&mut style.margin_auto) = true;
         set_edge(&mut style.margin, side, Some(0.0));
         return;
     }
@@ -3949,12 +3999,12 @@ fn apply_border_width(
 }
 
 fn apply_border_color(style: &mut HtmlComputedStyle, side: EdgeSide, value: &[String]) {
-    style.border_color[side.index()] = parse_color(value);
+    *side.of_mut(&mut style.border_color) = parse_color(value);
 }
 
 fn apply_border_style(style: &mut HtmlComputedStyle, side: EdgeSide, value: &[String]) {
     if let Some(value) = value.first().filter(|value| is_border_style(value)) {
-        style.border_style[side.index()] = value.clone();
+        *side.of_mut(&mut style.border_style) = value.clone();
     }
 }
 
@@ -3984,17 +4034,15 @@ fn parse_hex_color(value: &str) -> Option<Color> {
     if !hex.is_ascii() {
         return None;
     }
+    let pair = |from: usize, to: usize| u8::from_str_radix(hex.get(from..to)?, 16).ok();
     match hex.len() {
+        // A short colour doubles each digit: `f` is `ff`.
         3 => Some(rgb(
-            u8::from_str_radix(&hex[0..1].repeat(2), 16).ok()?,
-            u8::from_str_radix(&hex[1..2].repeat(2), 16).ok()?,
-            u8::from_str_radix(&hex[2..3].repeat(2), 16).ok()?,
+            pair(0, 1)?.saturating_mul(17),
+            pair(1, 2)?.saturating_mul(17),
+            pair(2, 3)?.saturating_mul(17),
         )),
-        6 => Some(rgb(
-            u8::from_str_radix(&hex[0..2], 16).ok()?,
-            u8::from_str_radix(&hex[2..4], 16).ok()?,
-            u8::from_str_radix(&hex[4..6], 16).ok()?,
-        )),
+        6 => Some(rgb(pair(0, 2)?, pair(2, 4)?, pair(4, 6)?)),
         _ => None,
     }
 }
@@ -4152,20 +4200,20 @@ fn html_ext(
     );
     values.insert("open".into(), ExtValue::Bool(node.open));
     if let Some(order) = focus_order {
-        values.insert("focusOrder".into(), ExtValue::Int(order as i64));
+        values.insert("focusOrder".into(), ExtValue::Int(int(order)));
         values.insert(
             "tabIndex".into(),
-            ExtValue::Int(sequential_focus_order(node).unwrap_or_default() as i64),
+            ExtValue::Int(i64::from(sequential_focus_order(node).unwrap_or_default())),
         );
     }
     if let Some(order) = access_order {
-        values.insert("accessOrder".into(), ExtValue::Int(order as i64));
+        values.insert("accessOrder".into(), ExtValue::Int(int(order)));
     }
     if let Some(index) = disclosure_index {
-        values.insert("disclosureIndex".into(), ExtValue::Int(index as i64));
+        values.insert("disclosureIndex".into(), ExtValue::Int(int(index)));
     }
     if let (Some(index), Some(kind)) = (top_layer_index, top_layer_kind) {
-        values.insert("topLayerIndex".into(), ExtValue::Int(index as i64));
+        values.insert("topLayerIndex".into(), ExtValue::Int(int(index)));
         values.insert("topLayerKind".into(), ExtValue::Str(kind.into()));
         values.insert("topLayer".into(), ExtValue::Bool(true));
         values.insert(
@@ -4272,7 +4320,7 @@ fn image_map_ext(
     let mut omitted = false;
     for &(index, area) in &map.areas {
         if !state.image_areas_exhausted {
-            let records = state.image_area_records + 1;
+            let records = state.image_area_records.saturating_add(1);
             let bytes = state
                 .image_area_bytes
                 .saturating_add(area_record_bytes(area, &image_key, name));
@@ -4286,7 +4334,7 @@ fn image_map_ext(
             omitted = true;
             break;
         }
-        state.stats.area_steps += 1;
+        state.stats.area_steps = state.stats.area_steps.saturating_add(1);
         let href = area_href(area).unwrap_or_default();
         areas.push({
             let mut values = HashMap::new();
@@ -4313,7 +4361,7 @@ fn image_map_ext(
                         }),
                 ),
             );
-            values.insert("areaIndex".into(), ExtValue::Int(index as i64));
+            values.insert("areaIndex".into(), ExtValue::Int(int(index)));
             if !area.accesskey.is_empty() {
                 values.insert(
                     "accessKeys".into(),
@@ -4322,15 +4370,15 @@ fn image_map_ext(
                 if access_key_eligible(area) {
                     values.insert(
                         "accessOrder".into(),
-                        ExtValue::Int(state.access_index as i64),
+                        ExtValue::Int(int(state.access_index)),
                     );
-                    state.access_index += 1;
+                    state.access_index = state.access_index.saturating_add(1);
                 }
             }
             if let Some(tab_index) = sequential_focus_order(area) {
                 let order = state.focus_index;
-                state.focus_index += 1;
-                values.insert("focusOrder".into(), ExtValue::Int(order as i64));
+                state.focus_index = state.focus_index.saturating_add(1);
+                values.insert("focusOrder".into(), ExtValue::Int(int(order)));
                 values.insert("tabIndex".into(), ExtValue::Int(i64::from(tab_index)));
             }
             insert_optional(&mut values, "name", area.alt.as_deref());
@@ -4358,7 +4406,7 @@ fn image_map_ext(
     }
     let mut values = HashMap::from([
         ("name".into(), ExtValue::Str(map.name.into())),
-        ("imageIndex".into(), ExtValue::Int(image_index as i64)),
+        ("imageIndex".into(), ExtValue::Int(int(image_index))),
         ("areas".into(), ExtValue::List(areas)),
     ]);
     if let Some(width) = parse_dimension(node.width.as_deref()).filter(|width| *width > 0.0) {
@@ -4403,11 +4451,11 @@ fn block_ext(node: &BrowserRenderNode, display: &str, style: &HtmlComputedStyle)
     }
     values.insert(
         "marginLeftAuto".into(),
-        ExtValue::Bool(style.margin_auto[EdgeSide::Left.index()]),
+        ExtValue::Bool(*EdgeSide::Left.of(&style.margin_auto)),
     );
     values.insert(
         "marginRightAuto".into(),
-        ExtValue::Bool(style.margin_auto[EdgeSide::Right.index()]),
+        ExtValue::Bool(*EdgeSide::Right.of(&style.margin_auto)),
     );
     ExtValue::Map(values)
 }
@@ -4437,11 +4485,11 @@ fn box_paint_ext(style: &HtmlComputedStyle) -> ExtValue {
             values.insert(format!("border{name}Width"), ExtValue::Float(width));
             values.insert(
                 format!("border{name}Color"),
-                color_ext(style.border_color[side.index()].unwrap_or(style.color)),
+                color_ext(side.of(&style.border_color).unwrap_or(style.color)),
             );
             values.insert(
                 format!("border{name}Style"),
-                ExtValue::Str(style.border_style[side.index()].clone()),
+                ExtValue::Str(side.of(&style.border_style).clone()),
             );
         }
     }
@@ -4464,6 +4512,23 @@ fn insert_optional(values: &mut HashMap<String, ExtValue>, key: &str, value: Opt
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::string_slice,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    clippy::float_cmp,
+    clippy::integer_division_remainder_used,
+    clippy::let_underscore_must_use,
+    clippy::get_unwrap
+)]
 mod tests {
     mod behaviour;
     mod branches;

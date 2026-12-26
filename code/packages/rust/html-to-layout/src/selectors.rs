@@ -20,7 +20,7 @@ use coding_adventures_html_parser::BrowserRenderNode;
 use lexer::token::{Token, TOKEN_PRECEDED_BY_SPACE};
 use parser::grammar_parser::{ASTNodeOrToken, GrammarASTNode};
 
-use crate::budget::WorkBudget;
+use crate::budget::{units, WorkBudget};
 use crate::limits::{MAX_SELECTOR_COMPOUNDS, MAX_SELECTOR_PARTS};
 use crate::{child_nodes, node_attribute};
 
@@ -180,7 +180,7 @@ impl Builder {
     fn add(&mut self, part: &GrammarASTNode) -> Option<()> {
         let mut tokens = Vec::new();
         collect(part, &mut tokens);
-        self.parts += 1;
+        self.parts = self.parts.saturating_add(1);
         if self.parts > MAX_SELECTOR_PARTS {
             return None;
         }
@@ -359,23 +359,34 @@ impl Selector {
         let mut limit = ancestors.len();
         let mut retry = None;
         while pending > 0 {
-            let compound = &rest[pending - 1];
-            let descendant = self.relations[pending - 1] == SelectorRelation::Descendant;
+            let below = pending.saturating_sub(1);
+            let (Some(compound), Some(relation)) = (rest.get(below), self.relations.get(below))
+            else {
+                return false;
+            };
+            let descendant = *relation == SelectorRelation::Descendant;
+            let ancestor = |at: usize| ancestors.get(at).copied();
             let found = if descendant {
                 (0..limit)
                     .rev()
-                    .find(|at| compound.matches(ancestors[*at], None, is_visited, work))
+                    .find(|at| {
+                        ancestor(*at)
+                            .is_some_and(|node| compound.matches(node, None, is_visited, work))
+                    })
             } else {
                 limit
                     .checked_sub(1)
-                    .filter(|at| compound.matches(ancestors[*at], None, is_visited, work))
+                    .filter(|at| {
+                        ancestor(*at)
+                            .is_some_and(|node| compound.matches(node, None, is_visited, work))
+                    })
             };
             match found {
                 Some(at) => {
                     if descendant {
                         retry = Some((pending, at));
                     }
-                    pending -= 1;
+                    pending = below;
                     limit = at;
                 }
                 // A descendant step that found nothing has already searched
@@ -415,13 +426,15 @@ impl CompoundSelector {
     /// One unit per simple selector (at least one), plus the class comparisons, which grow
     /// with the element's class list as well as the selector's.
     fn cost(&self, node: &BrowserRenderNode) -> u64 {
-        let parts = self.ids.len()
-            + self.classes.len()
-            + self.attributes.len()
-            + self.structural.len()
-            + usize::from(self.tag.is_some());
+        let parts = self
+            .ids
+            .len()
+            .saturating_add(self.classes.len())
+            .saturating_add(self.attributes.len())
+            .saturating_add(self.structural.len())
+            .saturating_add(usize::from(self.tag.is_some()));
         let comparisons = self.classes.len().saturating_mul(node.classes.len());
-        parts.max(1) as u64 + comparisons as u64 / 64
+        (units(comparisons) >> 6).saturating_add(units(parts.max(1)))
     }
 
     fn matches<F>(
@@ -493,7 +506,7 @@ impl AttributeSelector {
             return false;
         };
         // The value is copied and searched, so a long one costs more.
-        if !work.charge(actual.len() as u64 / 64) {
+        if !work.charge(units(actual.len()) >> 6) {
             return false;
         }
         let Some((operator, expected)) = self.test.as_ref() else {

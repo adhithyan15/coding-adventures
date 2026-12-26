@@ -35,27 +35,27 @@ fn substitute(
     out: &mut Vec<String>,
 ) -> Option<()> {
     let mut index = 0;
-    while index < value.len() {
-        if !value[index].eq_ignore_ascii_case("var(") {
+    while let Some(token) = value.get(index) {
+        if !token.eq_ignore_ascii_case("var(") {
             if out.len() >= MAX_VALUE_TOKENS {
                 return None;
             }
             if depth > 0 {
-                *expanded += value[index].len();
+                *expanded = expanded.saturating_add(token.len());
                 if *expanded > MAX_VAR_EXPANSION_BYTES {
                     return None;
                 }
             }
-            out.push(value[index].clone());
-            index += 1;
+            out.push(token.clone());
+            index = index.saturating_add(1);
             continue;
         }
-        *substitutions += 1;
+        *substitutions = substitutions.saturating_add(1);
         if depth >= MAX_VAR_DEPTH || *substitutions > MAX_VAR_SUBSTITUTIONS {
             return None;
         }
         let close = closing_parenthesis(value, index)?;
-        let (name, rest) = value[index + 1..close].split_first()?;
+        let (name, rest) = value.get(index.saturating_add(1)..close)?.split_first()?;
         if !name.starts_with("--") {
             return None;
         }
@@ -66,13 +66,13 @@ fn substitute(
         };
         let mark = out.len();
         let resolved = custom_properties.get(name).and_then(|replacement| {
-            substitute(replacement, custom_properties, depth + 1, substitutions, expanded, out)
+            substitute(replacement, custom_properties, depth.saturating_add(1), substitutions, expanded, out)
         });
         if resolved.is_none() {
             out.truncate(mark);
-            substitute(fallback?, custom_properties, depth + 1, substitutions, expanded, out)?;
+            substitute(fallback?, custom_properties, depth.saturating_add(1), substitutions, expanded, out)?;
         }
-        index = close + 1;
+        index = close.saturating_add(1);
     }
     Some(())
 }
@@ -83,7 +83,7 @@ fn closing_parenthesis(value: &[String], open: usize) -> Option<usize> {
     let mut depth = 0usize;
     for (index, token) in value.iter().enumerate().skip(open) {
         if token.ends_with('(') {
-            depth += 1;
+            depth = depth.saturating_add(1);
         } else if token == ")" {
             depth = depth.saturating_sub(1);
             if depth == 0 {
@@ -113,11 +113,11 @@ pub(crate) fn media_query_list_applies(tokens: &[String], width: f64, height: f6
 
 fn media_query_applies(mut words: &[&str], width: f64, height: f64) -> Option<bool> {
     if words.first() == Some(&"only") {
-        words = &words[1..];
+        words = words.get(1..)?;
     }
     let typed = matches!(words.first(), Some(&("screen" | "all")));
     if typed {
-        words = &words[1..];
+        words = words.get(1..)?;
     } else if words.first() != Some(&"(") {
         return Some(false);
     }
@@ -188,27 +188,31 @@ pub(crate) fn inline_declaration_list(source: &str) -> String {
                 }
                 '"' | '\'' => quote = Some(character),
                 '/' if chars.next_if(|(_, next)| *next == '*').is_some() => {
-                    let body = index + 2;
-                    let end = source[body..].find("*/").map(|at| body + at + 2);
+                    let body = index.saturating_add(2);
+                    let end = source
+                        .get(body..)
+                        .and_then(|rest| rest.find("*/"))
+                        .map(|at| body.saturating_add(at).saturating_add(2));
                     broken |= end.is_none();
                     let end = end.unwrap_or(source.len());
                     while chars.next_if(|(at, _)| *at < end).is_some() {}
                 }
-                '(' | '[' => depth += 1,
+                '(' | '[' => depth = depth.saturating_add(1),
                 ')' | ']' => {
-                    depth -= 1;
+                    depth = depth.saturating_sub(1);
                     broken |= depth < 0;
                 }
                 '{' | '}' => broken = true,
                 ';' if depth <= 0 => {
-                    keep(&source[start..index], content && !broken);
-                    (start, depth, broken, content) = (index + 1, 0, false, false);
+                    let piece = source.get(start..index).unwrap_or_default();
+                    keep(piece, content && !broken);
+                    (start, depth, broken, content) = (index.saturating_add(1), 0, false, false);
                 }
                 _ => {}
             },
         }
     }
     let open = depth != 0 || quote.is_some();
-    keep(&source[start..], content && !broken && !open);
+    keep(source.get(start..).unwrap_or_default(), content && !broken && !open);
     list
 }

@@ -2,6 +2,10 @@
 //! (CWE-20, CWE-190, CWE-248, CWE-770). Tests build with overflow checks on,
 //! so an arithmetic overflow anywhere in the pipeline fails here.
 
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing, clippy::string_slice)]
+#![allow(clippy::arithmetic_side_effects, clippy::as_conversions, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+#![allow(clippy::let_underscore_must_use, clippy::integer_division_remainder_used, clippy::cast_precision_loss)]
+
 mod common;
 
 use common::rng::Rng;
