@@ -1,0 +1,218 @@
+12020	win	B	row-bound button label never emitted; visible in generated XAML attributes
+12021	win	C	StackPanel does not fill the window; only real layout shows it
+12025	win	B	unescaped stylesheet value reaches XAML attribute; hostile-value check on markup
+12026	win	C	csproj DLL glob at packaging time
+12038	win	B	NavigateUri bound with no scheme check; generated code-behind and markup
+12047	win	B	Expr label arm missing, no Content emitted
+12126	win	B	seven Expr drops visible in generated XAML
+13006	ap,fl,and	B	indeterminate state not lowered
+13007	ap,qt,fl,and	B	radio group not mapped to mutual exclusion
+13008	-	X	investigation of a known XAML limitation
+13010	fl	B	dialog emitted as zero-size placeholder
+13022	-	X	CI dependency gating
+13040	-	X	latent catch-all refactor, no observed defect
+13052	web,ap,fl,qt,and	B	no URL scheme check in generated code
+13110	ap	B	slot-bound href falls back to "#"
+13164	win	B	align never lowered
+13184	win	B	code-behind references a missing member
+13187	fl	B	hex digits unvalidated, hostile value reaches Dart
+13429	fl	B	unbounded-width layout crash, shows under flutter test
+13465	fl	B	topbar overflow, flutter test layout
+13545	fl	B	cast fails on nested list at first render
+13550	-	X	duplicate of 13465
+13553	and	B	host rejects generated event envelope
+13556	and	B	host decodes digit string as Long, cast crash
+13559	-	X	stale test fixture, test bug
+13560	and	B	index serialized as 0.0, core rejects
+13565	and	C	progress text laid out off screen
+13573	win	C	DataContext at click time is a WinUI runtime behaviour
+13629	-	X	duplicate of 13007
+13658	win	C	publish output omits PRI and XBF
+13691	web,win,qt,fl,and,ap	A	authored control name is a glyph; visible in the semantic tree
+13692	web,win,qt,fl,and,ap	A	shared shell never collapses the rail at compact class; structure assertion
+13717	web,win	B	HostInput a11y-label not emitted
+13725	fl	B	nested conditional keeps Row context, flutter test assert
+13754	qt,fl,ap,win	B	dynamic button name not emitted
+13984	win,qt,fl,and,ap	A	no startup-failure state; a load fault shows it
+14029	and	B	JVM 255-argument limit at class load
+14030	and	B	host tries to load an absent library; host code with fake loader
+14049	-	X	design risk (reflection binding), no observed defect
+14116	fl,and,ap	B	Text color not lowered
+14132	win	B	per-side border not lowered
+14230	win	B	duplicate generated type, C# compile
+14234	win	B	duplicate partial class, C# compile
+14249	fl	C	runner image stops bundling the runtime library
+14269	web	A	viewport coordinate state bug in the host state logic
+14340	web	B	table section part style dropped
+14342	web	B	duplicate style key fails TypeScript compile
+14360	-	X	duplicate of 13184
+14468	win	C	WinUI markup compiler fails on a bound property
+14476	web	C	pitch jitter from collapsed borders in a real browser
+14610	web	B	heading role not emitted
+14635	web	B	primitive rejected by three web emitters, story does not build
+14636	win	C	binary imports in the packaged archive
+14639	web	B	authored state style never activated in output
+14686	web	B	primitive rejected by web component emitter
+14704	-	X	missing project shell, feature
+14708	qt,fl,and	B	opacity not lowered
+14709	-	X	umbrella, superseded by 12022
+14717	win	B	button children discarded in markup
+14720	ap,qt	A	effect cannot be answered later; host protocol state machine
+14732	and	B	HostScroll has no lowering
+14734	win,qt,fl,and,ap	A	authored tree has no scroll container for unbounded content
+14736	and	B	JVM method size limit at compile
+14772	web,win,qt,fl,and,ap	A	disabled forwarded as read-only; wrong state in the tree
+14775	qt	B	host control ignores opacity
+14780	qt	B	five host controls ignore part styles
+14789	and	C	default window size smaller than the layout needs
+14790	-	X	test-framework hang, emitter cleared
+14793	win	B	helper not registered, code-behind does not compile
+14798	and	C	root does not fill the window, seen by rendering
+14804	and,fl,ap	B	gap not lowered
+14810	and	B	many style properties not lowered
+14815	and	C	Row starves a child to zero width; Compose measurement
+14824	web	B	state layers have no CSS and variants flatten
+14826	web	B	malformed style string
+14828	and	B	Box lowered to overlay composable
+14829	and	B	header cells miss the column width in emitted code
+14839	and	B	argument not valid on Row, compile error
+14842	-	X	symptom of 14854
+14843	-	X	known reported degradation, feature
+14846	and	B	static column width emitted as a comment
+14851	fl	B	max-width dropped
+14854	win,qt,fl,and,ap	B	overflow not lowered
+14857	-	X	measurement artifact of the test font
+14858	fl	B	button ignores padding due to minimum size, flutter test measures
+14861	-	X	resolver path, tracked as 14866
+14866	fl	B	unresolved component silently emptied
+14892	-	X	duplicate of 14866
+14912	and	C	Material button paints over the authored colour
+14924	-	X	not a defect (drop shadow)
+15051	web	B	bound row height dropped
+15098	-	X	Windows-only test compile guard
+15131	and	C	cells measure zero width in one view
+15141	and,ap,win	B	inherit lowered to transparent or invalid brush
+15142	fl	B	input ignores part styles
+15143	-	X	superseded, not a platform defect
+15155	qt	B	property assigned twice, QML fails to compile
+15160	fl	B	negative width asserts at build
+15166	fl	B	inherited font cannot reach TextField, flutter test measures
+15169	and,ap,win	B	currentColor not resolved in emitted code
+15170	-	X	disproven, test fixture bytes
+15213	fl	B	unparsed length collapses to zero box
+15221	web	B	style value injects script into TSX
+15225	and,fl,ap,qt,win	B	percent radius not lowered
+15247	qt	B	padding edges collapsed
+15249	fl	B	padding edges never emitted
+15254	qt	B	font size and family ignored on controls
+15255	qt	B	border shorthand never read
+15258	qt,fl	B	align never read
+15263	and	C	text painted over text by row measurement
+15269	qt	B	malformed length reaches QML
+15276	qt	B	Text part cannot paint
+15277	qt	B	state-layer overrides ignored
+15285	fl	B	text colour and size not emitted
+15420	-	X	missing kernel capability, feature
+15426	web	B	button name dropped silently
+15427	ap,fl,and,qt	B	empty bound name yields unnamed button
+15443	qt	B	fixture text injects C++
+15460	web	B	host text re-expanded unescaped in runtime
+15463	-	X	follow-up feature of 15420
+15464	and,fl	B	dollar sign becomes live interpolation
+15473	win	C	WinUI process crash on view switch
+15487	win	B	leading brace read as markup extension
+15601	fl	B	controller recreated, caret lost, widget test
+15752	web	A	editor has no accessible name
+15753	web	C	scroll position and row window interaction in a real browser
+15792	win	B	invalid Grid attributes; table of known WinUI names
+15793	win	C	startup crash after successful build
+15801	win	C	Enter does not commit, WinUI key event behaviour
+15811	win	C	TextChanged feedback from recreated editors
+15833	qt	B	SplitView is 0 px wide, headless Qt measures
+15834	fl	B	pane unreachable, no actionable semantics node
+15851	fl	B	exponential output, emitter test
+15921	web,ap,and,fl,qt	B	button children dropped
+15930	web,qt,ap	B	multiline ignored
+16080	-	X	CI shell pipeline
+16201	fl	B	font size dropped
+16223	qt	B	padding longhands dropped
+16233	fl	B	button padding dropped
+16241	fl	B	text padding dropped
+16267	qt	B	width and height ignored
+16884	fl	B	fixed width dropped on leaves
+16887	fl	B	legend row overflow, flutter test
+16926	ap,and,fl,qt	B	package does not compile
+16927	win,qt,fl,and,ap	A	app sends an effect kind no host answers
+16928	-	X	MosaicBook tool, not a backend
+16931	-	X	compiler command-line parsing
+16932	web	B	invalid CSS declaration emitted
+16944	fl	B	input radius dropped
+16949	fl	B	overflows at 800x600, flutter test
+17010	and,ap,fl,qt,win	B	letter spacing not lowered
+17031	ap	B	stack alignment not lowered
+17052	and,ap,fl,qt,win	B	text transform not lowered
+17073	qt,fl	B	font weight not lowered
+17098	-	X	report-only false positive, output correct
+17126	-	X	report-only false positive
+17128	qt	B	draggable part styles not lowered
+17146	qt	B	draggable text styles not lowered
+17224	fl	B	radius not lowered
+17237	fl	B	text-align not lowered
+17251	fl	B	fill width not lowered
+17289	fl	B	seven-column grid not preserved
+17301	fl	B	drag body gap not lowered
+17308	-	X	report-only false positive
+17313	fl	B	helper emitted as call but not defined
+17338	qt	B	fill width not lowered
+17349	ios	NT	intermittent CI failure, cause unknown
+17356	-	X	report-only correction
+17365	ap	B	elevation not lowered
+17386	-	X	report-only correction
+17394	win	B	grid layout not lowered to markup
+17481	-	X	report-only false positive
+17502	ap	B	rotation not lowered
+17675	qt	B	rotation not lowered
+18030	qt	B	column shrinks below its floor
+18262	win	C	placeholder unreadable, native theme resources
+18515	win	C	native crash from LostFocus during teardown
+18891	ios	NT	intermittent device failure, cause unknown
+21737	and	NT	intermittent Compose slot table crash, cause unknown
+22239	-	X	architecture risk, no single defect
+22243	qt,fl,ap,and,win	B	style drops in generated Venture projects
+22245	-	X	duplicate of 13465
+22247	-	X	missing feature
+22266	web	B	literal injects unescaped slot
+22273	web,qt,ap,fl,and	B	expression text pasted, does not compile
+22280	-	X	compiler primitive roster, front end
+22281	web,qt,ap,fl,and,win	B	backends diverge on href, newline, control characters
+22283	-	X	hygiene and capability declaration
+22284	win,qt,fl,and,ap	B	library loaded from untrusted locations; fake loader test
+22286	-	X	hygiene
+22323	web	B	slot-bound javascript URL executes
+22324	web	B	identifiers unescaped
+22329	web	B	style value injects CSS declarations
+22437	-	X	third-party advisory
+22597	-	X	external npm crash
+22909	web,win,qt,fl,and,ap	A	no group semantics, disabled invisible, per-option tab stops
+22911	web,win,qt,fl,and,ap	A	open-index never read; wrong tree
+23013	web	B	inline handlers violate CSP
+23069	and	B	typed text never forwarded by host
+23070	eng	C	Windows renderer draws glyphs as boxes
+23071	eng	C	glyph ids drawn with another font
+23072	win	B	surrogate throws in handler; pure function test
+23073	eng	A	host fails on fetch or storage fault
+23075	ap,win,qt,fl,and	B	exports bound but never called by hosts
+23076	and	C	wheel notch units and density on Compose
+23077	fl,and	B	resize never called
+23078	fl,win	B	picker request has no subscriber
+23079	eng	A	load blocks caller and cannot be cancelled
+23080	ap	C	IME composition through AppKit
+23081	eng	A	panic crosses the C ABI
+23082	qt,fl,and,win	B	double rasterize; counting fake
+23173	-	X	manifest hygiene
+23187	eng	C	drawable size ignored by Metal present
+23201	eng	C	ABI crash on x86_64 macOS only
+23203	-	X	soundness hazard with no observed misuse
+23330	web,win,qt,fl,and,ap	B	props silently dropped per backend
+23592	and	B	emitter accepts mismatched component name
+23606	-	X	emitter diagnostics, not a platform defect

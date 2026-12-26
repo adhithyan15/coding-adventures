@@ -200,75 +200,90 @@ the toolkit computes.
 No existing backend handles IME composition explicitly. Each relies on the
 toolkit's text field.
 
-### 3.5 Accessibility and automation
+### 3.5 Accessibility and the agent interface
 
 **What the emitters call.**
 
-| Backend | Call | Where |
+| Backend | Calls | Where |
 |---|---|---|
-| SwiftUI | `.accessibilityLabel`, `.accessibilityAddTraits(.isHeader)`, `NSAccessibility.post` with `NSApp` | `E/swiftui:4641`, `:4644`, `:3842`–`:3843` |
-| Compose | `Modifier.semantics { heading() }`, `contentDescription`, `liveRegion` | `E/compose:8570`, `:597`, `:602` |
-| Flutter | `Semantics(`, `SemanticsService.announce` | `E/flutter:1122`, `:2340` |
-| Qt | `Accessible.name` | `E/qt:5884` |
-| XAML | `AutomationProperties.Name`, a custom `AutomationPeer` | `E/xaml:5320`, `:6090` |
-| React | an `aria-live="polite"` region | `E/react:906` |
+| SwiftUI | `.accessibilityLabel`, `.accessibilityAddTraits(.isHeader)`, `.accessibilityHidden`, `.focusable(true)` | `E/swiftui:4641`, `:4644`, `:3842`-`:3843` |
+| Compose | `Modifier.semantics { contentDescription }`, `clearAndSetSemantics`, `heading()` | `E/compose:7787`, `:597`, `:602` |
+| Flutter | `Semantics(`, `ExcludeSemantics` | `E/flutter:6322`, `:1122`, `:2340` |
+| Qt | `Accessible.role`, `Accessible.name`, `Accessible.ignored` | `E/qt:5174`, `:5884` |
+| XAML | `AutomationProperties.Name`, `.HeadingLevel`, `.AccessibilityView`, `FocusManager.TryFocusAsync` | `E/xaml:5371`, `:5320`, `:6090` |
+| React | `aria-label`, `aria-hidden`, `role=` | `E/react:906`, `:5998` |
 
-**Accessibility is optional in the source language.** A component may give
-`a11y-label`, `a11y-role` and `a11y-hidden`. Nothing requires them and nothing
-checks them: A4 found them "not required, not checked; present in 13 of 61
-package components" (`data/ui92-audit/A4-components.md:267`).
+**Accessibility is optional.** Counted with the Mosaic layout parser
+(`moslayout-compiler`, `parse_layout` and `analyze`) over every tracked `.mll`
+file on 2026-12-26: 128 files, 1,692 nodes, no parse errors. 61 files are
+under `code/packages/mosaic`, 27 under `code/packages/rust` (emitter fixtures)
+and 40 under `code/programs/mosaic`. Only 23 of the 128 files use any `a11y-`
+prop (11 of the 61 package files).
 
-**How many elements have no accessible name.** Counted on 2026-12-26 over the
-128 `.mll` layout files in the repository. **Method:** a pattern scan, not the
-compiler: comment lines dropped, each primitive's argument list read to its
-closing bracket, and its props matched by name. It can miscount a prop inside
-a nested call. Brick 2 (§15) repeats it with the real parser.
-
-| Primitive | Uses | With `a11y-label` | With a visible label only | With a placeholder only | With no name at all |
+| Primitive | Uses | `a11y-label` | Visible name only | `placeholder` only | No name |
 |---|---|---|---|---|---|
-| `HostButton` | 218 | 5 | 213 | — | 0 |
-| `HostInput` | 70 | 19 | 0 | **40** | **11** |
-| `HostNumberInput` | 18 | 0 | 18 (a label or a placeholder; not told apart) | | 0 |
-| `HostLink` | 13 | 0 | 13 | — | 0 |
-| `HostCheckbox` | 9 | 0 | 9 | — | 0 |
-| `HostSlider` | 6 | 6 | 0 | — | 0 |
-| `HostRadio` | 4 | 0 | 4 | — | 0 |
-| `HostDialog` | 4 | 0 | 4 (a label, title or text prop; not told apart) | — | 0 |
-| `HostTable` | 4 | 1 | 0 | — | **3** |
-| `HostNavigationSplit` | 10 | 0 | 0 | — | **10** |
-| `HostDropTarget` | 5 | 0 | 0 | — | **5** |
-| `HostDraggable` | 4 | 0 | 0 | — | **4** |
-| `HostScroll` | 3 | 0 | 0 | — | **3** |
-| `Icon` | 4 | 0 | 0 | — | **4** |
+| `HostButton` | 218 | 5 | 213 | 0 | 0 |
+| `HostInput` | 70 | 19 | 0 | 40 | 11 |
+| `HostNumberInput` | 18 | 0 | 0 | 18 | 0 |
+| `HostLink` | 13 | 0 | 13 | 0 | 0 |
+| `HostCheckbox` | 9 | 0 | 9 | 0 | 0 |
+| `HostSlider` | 6 | 6 | 0 | 0 | 0 |
+| `HostRadio` | 4 | 0 | 4 | 0 | 0 |
+| `HostDialog` | 4 | 0 | 4 | 0 | 0 |
+| `HostTable` | 7 | 1 | 0 | 0 | 6 |
+| `HostNavigationSplit` | 10 | 0 | 10 (`pane-title`) | 0 | 0 |
+| `HostDropTarget` | 5 | 0 | 0 | 0 | 5 |
+| `HostDraggable` | 4 | 0 | 4 (`drag-label`) | 0 | 0 |
+| `HostScroll` | 10 | 0 | 0 | 0 | 10 |
+| `Icon` | 4 | 2 (`aria-label`) | 0 | 0 | 2 |
 
-Read plainly: **51 of 70 text inputs (73%) have no accessible name other than a
-placeholder, or none.** A placeholder is not a name: it disappears when the
-user types. A further 29 uses of structural and drag primitives, and all 4
-icons, have no name. Buttons, links and checkboxes are named by their visible
-label, which is acceptable, though nothing checks that the label is not empty
-when the app runs.
+"Visible name" is `label`, `title` or, for the two primitives shown,
+`pane-title` or `drag-label`. A value bound to a slot or an expression counts
+as a name here, though nothing checks it is non-empty when the app runs (126
+`Host*` controls take `label` or `title` that way). Uses of package components
+(`pkg::…`) are not primitives and are not counted. `HostSurface`,
+`HostTooltip` and `Path` are left out.
 
-**Which primitives have a role.** `a11y-role` is used on `Text` only: 19 of 416
-uses, always `heading`. No other primitive is given a role in source; each
-backend relies on whatever role its native control happens to have. The role
-values each emitter recognises (matched by the pattern `Some("<role>")`):
+- **69 of 88 text and number inputs (78%) have no accessible name**: 58 have a
+  placeholder only and 11 have nothing. 47 are in packages, 11 in programs and
+  11 in emitter fixtures. A placeholder is a hint, not a name.
+- 21 tables, scroll regions and drop targets and 2 icons have no name prop.
+- 5 buttons are named only by a symbol (`‹`, `›`, `+`, `↑`, `↓`).
 
-| Emitter | Roles handled |
-|---|---|
-| XAML | `button`, `heading`, `none` |
-| React | `heading`, `image`, `none` |
-| SwiftUI | `heading`, `none` |
-| Qt | `heading`, `none` |
-| Flutter | `none` |
-| Compose, web component, HTML | none found by this pattern |
+**An authored name does not always arrive.**
 
-So there is no shared role vocabulary, and the eight emitters disagree about
-the little there is.
+- `HostNumberInput` drops `a11y-label` on all eight backends.
+- `Icon` `aria-label` is read by the SwiftUI, Compose and Qt emitters only.
+- `HostTable` `a11y-label` is read by React and Compose only.
+- The HTML and Web Component pipelines, which the package builder uses, read
+  neither `a11y-role` nor `a11y-hidden`, nor `a11y-label` on `Text`.
 
-**Automation hooks that exist.** These are identifiers for UI tests, not an
-interface for agents:
+**`a11y-role` is used only on `Text`**, always as `heading` (19 uses of 416
+`Text` uses). `a11y-label` is used 31 times: `HostInput` 19, `HostSlider` 6,
+`HostButton` 5, `HostTable` 1. No other primitive can say what role it plays.
+The emitters also disagree on the vocabulary: React handles heading, image and
+none and passes any other word to `role=`; SwiftUI, Compose, Flutter, Qt and
+XAML handle heading and none; the HTML and Web Component pipelines handle
+none.
 
-| Backend | Hook | Occurrences in the emitter | First at |
+**How this differs from the earlier count by regular expression.**
+
+| Item | Earlier | With the parser |
+|---|---|---|
+| `HostNumberInput` | "label or placeholder", not told apart | all 18 are placeholder only |
+| Unnamed inputs | 51 of 70 `HostInput` | the same, plus 18 of 18 `HostNumberInput`: 69 of 88 |
+| `HostTable` | 4 uses, 3 unnamed | 7 uses, 6 unnamed |
+| `HostScroll` | 3 uses | 10 uses |
+| `HostNavigationSplit` | 10 unnamed | all 10 have `pane-title` |
+| `HostDraggable` | 4 counted unnamed | all 4 have `drag-label` |
+| `Icon` | 4 unnamed | 2 carry `aria-label` (read by 3 backends), 2 unnamed |
+| Unnamed structural and drag elements | 29 | 21 |
+| Flutter, Compose roles | none | heading and none |
+| XAML roles | button, heading, none | heading, none |
+
+**Automation hooks** (not recounted)
+
+| Backend | Identifier emitted | Sites in the emitter | Example |
 |---|---|---|---|
 | SwiftUI | `accessibilityIdentifier` | 16 | `E/swiftui:1071` |
 | Compose | `testTag` | 14 | `E/compose:579` |
@@ -286,11 +301,7 @@ own accessibility or test framework. No element declares the actions it
 supports, no action has a risk class, no field is marked sensitive, and no
 text is marked as coming from the user or the network.
 
-**The gaps to file** (brick 2, decision O11): 51 unnamed inputs; 29 unnamed
-structural and drag elements; 4 unnamed icons; no role on any primitive but
-`Text`; no shared role vocabulary; no check that a name is non-empty at run
-time; no declared actions; no sensitive marking; no provenance marking; no
-agent interface.
+The gaps above are drafted as issues (brick 2, decision O11).
 
 ### 3.6 Lifecycle
 
@@ -321,8 +332,13 @@ requires hosts to forward it. No host forwards pause or resume today.
 **Verified absent.** A search of the same files for `BackHandler`,
 `PredictiveBack`, `onBackPressed`, `PopScope`, `WillPopScope`, `popstate`,
 `Key_Back` and `BackRequested` found nothing. No backend handles the system
-back action. On Android that means back leaves the app with a dialog open.
-This is the first bug class a platform profile would report (§6.2).
+back action for navigation, and no host forwards a back event to the app
+core. Dialogs are the exception on Android: the Compose `HostDialog`
+lowering sets `onDismissRequest` and `dismissOnBackPress`
+(`E/compose:8540`–`:8552`), so back dismisses an open dialog there. Back
+through navigation is the first bug class a platform profile would report
+(§6.2). (Corrected by brick 2; the first draft said back left the app with a
+dialog open.)
 
 ### 3.8 Windowing and size classes
 
@@ -365,8 +381,9 @@ shape per language, not one shared contract.
 
 Clipboard: a search for `UIPasteboard`, `NSPasteboard`, `ClipboardManager`,
 `LocalClipboard`, `navigator.clipboard`, `QClipboard` and `DataPackage` matched
-only inside `E/xaml`. UI38 §6 lists clipboard as a standard effect; five of six
-hosts have no code for it.
+only inside `E/xaml`, and that match is drag and drop, not the clipboard. UI38
+§6 lists clipboard as a standard effect; **no host** has code for it.
+(Corrected by brick 2; the first draft said one host had it.)
 
 ### 3.10 Timers and clocks
 
@@ -881,7 +898,8 @@ the cadence.
 
 | Bug class | A | B | C |
 |---|---|---|---|
-| Wrong tree for given props; a missing branch; a prop that reaches nothing | yes | yes | yes |
+| Wrong tree for given props; a missing branch | yes | yes | yes |
+| A prop the emitter drops (it never reaches the generated code, e.g. `HostNumberInput`'s `a11y-label` on all eight backends, §3.5) | no: tier A runs the IR, which still has it | yes | yes |
 | An element with no name, an invalid role, a focus order that differs from reading order, a keyboard trap | yes | yes | yes |
 | An action a pointer can reach and an agent cannot, or the reverse; an agent acting outside its grant | yes | yes | yes |
 | The platform's accessibility tree differs from the semantic tree (a wrong mapping) | no | tables only | **yes** |
@@ -1380,66 +1398,117 @@ should be empty.
 
 ### 11.3 A first estimate, from the repository's own history
 
-**Method.** Three samples were read on 2026-12-26 and each bug was classified,
-**by title only, by one reader, without reproducing it**, by the lowest tier
-that could catch it *if a vector asserted the behaviour*:
+**Method.** Redone on 2026-12-26.
 
-- **A:** a prop that reached nothing, a wrong tree, a lost accessible name, a
-  wrong event payload, a wrong value lowering, a state or protocol error;
-- **B:** generated code that did not compile, a language limit, a crash at
-  build of the view, a hostile-input injection in a runtime;
-- **C:** real layout or rendering, a toolkit rejecting valid-looking markup,
-  SDK selection, packaging.
+1. Every open and closed issue matching several search terms per platform was
+   fetched (713 issues). 218 candidate bugs were picked from them **by title**,
+   and each candidate's body and comments were read in full. None was
+   reproduced.
+2. Each was put in one class: **A** (visible without any target language: app
+   core, protocol, the shared tree, authored semantics, Rust-side fault
+   injection), **B** (needs generated or host code compiled or run against a
+   fake on Linux), **C** (only the real toolkit, renderer, OS or packaging),
+   **NT** (intermittent, cause unknown) or **X** (excluded: feature, CI
+   infrastructure, duplicate, false positive, front-end, hygiene).
+3. Result: 14 A, 131 B, 28 C, 3 NT and 42 X. So
+   173 bugs are rated. A bug counts once on every platform it affects.
+4. **Catch rate = (A + B) / (A + B + C)**, with a 95% Wilson score interval.
 
-| Sample | Source | Size |
-|---|---|---|
-| S1 | closed GitHub issues with "mosaic" in the title: 114. Of these, 59 are backend or host bugs; the rest are compiler, resolver, product or feature work. One is counted on two platforms | 60 rows |
-| S2 | `FIXED` shards in `mosaic-emit-xaml/CHANGELOG.d` and `mosaic-emit-flutter/CHANGELOG.d`, less test-only entries | 26 and 59 |
-| S3 | `FIXED` shards in `mosaic-app-bindings/CHANGELOG.d` (the hosts), less test-only entries | 12 |
+The judgement assumes that *a vector asserts the behaviour*, that hand-written
+hosts sit behind ports, and that tier B on XAML has a structural check able to
+assert markup. All three are what this spec builds, not what exists, so these
+are **upper estimates of what the tiers could catch**, not measured catch
+rates. Compose desktop bugs count as Android.
 
-Fix commits could not be mined: this checkout is a shallow clone whose history
-starts on 2026-12-20. S2 and S3 stand in for them. S1 and S2 overlap (several
-shards name an issue in S1), so the samples are shown side by side and never
-added.
-
-| Platform | Sample | Bugs | A | B | C | Estimated catch rate (A + B) |
+| Platform | Rated | A | B | C | NT | Catch rate [95% interval] |
 |---|---|---|---|---|---|---|
-| Flutter | S1 | 16 | 10 | 3 | 3 | 81% |
-| Flutter | S2 | 59 | 44 | 13 | 2 | 97% |
-| Qt | S1 | 12 | 11 | 1 | 0 | 100% |
-| Windows (WinUI) | S1 | 8 | 3 | 3 | 2 | 75% |
-| Windows (WinUI) | S2 | 26 | 15 | 5 | 6 | 77% |
-| Android (Compose) | S1 | 6 | 2 | 3 | 1 | 83%, too few to rate |
-| iOS, iPadOS, macOS (SwiftUI) | S1 | 1 | 1 | 0 | 0 | too few to rate |
-| Web (React, HTML, web component) | S1 | 9 | 5 | 4 | 0 | 100%, too few to rate |
-| Cross-backend | S1 | 8 | 7 | 0 | 1 | 88%, too few to rate |
-| Hosts, all platforms | S3 | 12 | 6 | 4 | 2 | 83%, too few to rate |
-| Our engine | — | 0 | — | — | — | no history: it does not exist yet |
+| Android (Compose) | 54 | 8 | 38 | 8 | 1 | 85% [73, 92] |
+| Apple (SwiftUI: iOS, iPadOS, macOS) | 36 | 9 | 26 | 1 | 2 | 97% [86, 100] |
+| Windows (XAML) | 51 | 8 | 31 | 12 | 0 | 76% [63, 86] |
+| Qt | 48 | 9 | 39 | 0 | 0 | 100% [93, 100] |
+| Flutter | 66 | 8 | 57 | 1 | 0 | 98% [92, 100] |
+| Web (React, HTML, web component) | 34 | 7 | 25 | 2 | 0 | 94% [81, 98] |
+| Our engine | 7 | 3 | 0 | 4 | 0 | 43% [16, 75], too few to rate |
+
+Only two issues are specific to iOS or iPadOS (#17349, #18891, both NT), so
+neither can be rated on its own. The intervals treat bugs as independent. They
+are not (one audit or one missing feature gives several), so the real
+uncertainty is wider.
+
+**Two readings.** Everything was classified twice, the second time in reverse
+order without opening the first. They agree on 210 of 218 (96.3%, Cohen's
+kappa 0.94); on the 176 that both included, 96.0% (kappa 0.90); on caught
+against escaped, 96.6% (kappa 0.88). The **disagreement rate is 3.7%**.
+
+This is weaker than it sounds. Both readings were made by the same model in the
+same session, so the second was not blind. It measures whether the rubric is
+applied consistently, **not** whether two independent readers would agree. A
+second reader with a fresh context should repeat it.
+
+| Issue | Subject | First | Second |
+|---|---|---|---|
+| #12026 | csproj DLL glob | C | B |
+| #13692 | compact-window rail | A | C |
+| #14269 | web host state | A | B |
+| #15420 | no selected state on HostButton | X | A |
+| #15792 | XAML Grid typography markup | B | C |
+| #15801 | WinUI Enter commit | C | B |
+| #23076 | Compose wheel and density | C | B |
+| #23187 | Metal drawable size | C | A |
+
+| Platform | Rated (2nd) | A | B | C | First reading | Second reading |
+|---|---|---|---|---|---|---|
+| Android (Compose) | 54 | 7 | 39 | 8 | 85% [73, 92] | 85% [73, 92] |
+| Apple (SwiftUI: iOS, iPadOS, macOS) | 36 | 8 | 26 | 2 | 97% [86, 100] | 94% [82, 98] |
+| Windows (XAML) | 51 | 7 | 32 | 12 | 76% [63, 86] | 76% [63, 86] |
+| Qt | 48 | 8 | 39 | 1 | 100% [93, 100] | 98% [89, 100] |
+| Flutter | 66 | 7 | 57 | 2 | 98% [92, 100] | 97% [90, 99] |
+| Web (React, HTML, web component) | 34 | 5 | 26 | 3 | 94% [81, 98] | 91% [77, 97] |
+| Our engine | 7 | 4 | 0 | 3 | 43% [16, 75] | 57% [25, 84] |
+
+**How much the answer depends on choices** (first reading):
+
+| Change | Android | Apple | Windows | Qt | Flutter | Web | Engine |
+|---|---|---|---|---|---|---|---|
+| As above | 85 | 97 | 76 | 100 | 98 | 94 | 43 |
+| NT counted as escapes | 84 | 92 | 76 | 100 | 98 | 94 | 43 |
+| Without bugs that hit 4 or more platforms | 73 (n=30) | 92 (n=12) | 62 (n=32) | 100 (n=23) | 98 (n=41) | 92 (n=24) | 43 |
+| Without the 15-issue code audit of Venture | 86 | 100 | 74 | 100 | 98 | 94 | no history |
+| Without dropped-style-property bugs | 80 (n=41) | 95 (n=20) | 68 (n=38) | 100 (n=23) | 97 (n=37) | 96 (n=24) | 50 (n=6) |
+| XAML-only B counted as C (no structural check) | | | 45 | | | | |
+
+The audit is #23069 to #23082, #23187 and #23201. All the engine history comes
+from it.
 
 **How to read it.**
 
-- The estimate supports the owner's target as *plausible*: across samples,
-  roughly three quarters to nine tenths of recorded bugs are of a kind the
-  fakes could catch. The largest class by far is "an authored property reached
-  nothing", which UI92's B4 property ("no prop is silently lost") and a
-  recording kit catch directly.
-- **It is an upper estimate, for four reasons.** (1) The record skews towards
-  bugs found by reading generated code and by Rust tests, which are the
-  fake-shaped ones; device-only bugs are more often fixed inside a larger
-  change and never titled. (2) "Could catch" assumes a vector existed. A fake
-  catches nothing it is not asked about. (3) Flutter's B column leans on
-  `flutter test` running real layout (decision O4). (4) Titles hide detail.
-- **The platforms that matter most have the least data.** The SwiftUI and
-  Compose emitters have one and zero `FIXED` shards. iOS and Android are where
-  device testing costs most, and this history says almost nothing about them.
-- **Windows is the one platform already below the line**, at 75–77%, and the
-  reason is the one §6.3 gives: XAML markup cannot be run off Windows. Its
-  escapes are the toolkit rejecting or mis-rendering markup.
+- **Qt, Flutter and web** clear 80% with the whole interval above it (web's
+  lower bound is 81%). Much of this history is emitters dropping props, which
+  is exactly what tiers A and B see.
+- **Android and Apple** clear it on the point estimate. Android's interval
+  reaches below 80%, and without shared bugs it is 73%. Apple's rests mostly on
+  shared emitter bugs, with few bugs of its own.
+- **Windows is short: 76% [63, 86].** It falls to 45% if no structural check of
+  XAML is built, since XAML markup cannot run off Windows. That check decides
+  whether 80% is reachable.
+- **Our engine cannot be rated** (n=7). Its bugs so far are rendering and
+  window-system ones, which need tier C.
+- History favours what has been noticed. Back, lifecycle, safe-area and
+  accessibility gaps (§3.15) have produced almost no bug reports because nobody
+  has run into them on a device yet.
 
-So the starting position is: 80% looks reachable for Flutter, Qt and the web;
-unproven and probably just short for Windows; unknown for Apple and Android;
-and without history for our own engine. Brick 2 (§15) repeats this classification with
-two readers and full issue text, and its table replaces this one.
+Where §6.5 lists "a prop reaching nothing" under tier A: an emitter that drops
+a prop is only visible in tier B, because tier A runs the semantic structure
+before emission (§6.1). Most such bugs are classed B above, and §6.5 should say
+so.
+
+**Per-bug classes (first reading).**
+
+- A: #13691, #13692, #13984, #14269, #14720, #14734, #14772, #15752, #16927, #22909, #22911, #23073, #23079, #23081
+- B: #12020, #12025, #12038, #12047, #12126, #13006, #13007, #13010, #13052, #13110, #13164, #13184, #13187, #13429, #13465, #13545, #13553, #13556, #13560, #13717, #13725, #13754, #14029, #14030, #14116, #14132, #14230, #14234, #14340, #14342, #14610, #14635, #14639, #14686, #14708, #14717, #14732, #14736, #14775, #14780, #14793, #14804, #14810, #14824, #14826, #14828, #14829, #14839, #14846, #14851, #14854, #14858, #14866, #15051, #15141, #15142, #15155, #15160, #15166, #15169, #15213, #15221, #15225, #15247, #15249, #15254, #15255, #15258, #15269, #15276, #15277, #15285, #15426, #15427, #15443, #15460, #15464, #15487, #15601, #15792, #15833, #15834, #15851, #15921, #15930, #16201, #16223, #16233, #16241, #16267, #16884, #16887, #16926, #16932, #16944, #16949, #17010, #17031, #17052, #17073, #17128, #17146, #17224, #17237, #17251, #17289, #17301, #17313, #17338, #17365, #17394, #17502, #17675, #18030, #22243, #22266, #22273, #22281, #22284, #22323, #22324, #22329, #23013, #23069, #23072, #23075, #23077, #23078, #23082, #23330, #23592
+- C: #12021, #12026, #13565, #13573, #13658, #14249, #14468, #14476, #14636, #14789, #14798, #14815, #14912, #15131, #15263, #15473, #15753, #15793, #15801, #15811, #18262, #18515, #23070, #23071, #23076, #23080, #23187, #23201
+- NT: #17349, #18891, #21737
+- X: #13008, #13022, #13040, #13550, #13559, #13629, #14049, #14360, #14704, #14709, #14790, #14842, #14843, #14857, #14861, #14892, #14924, #15098, #15143, #15170, #15420, #15463, #16080, #16928, #16931, #17098, #17126, #17308, #17356, #17386, #17481, #22239, #22245, #22247, #22280, #22283, #22286, #22437, #22597, #23173, #23203, #23606
 
 ## 12. CI
 
@@ -1764,7 +1833,7 @@ decision.
 | O8 | **How much to model text input** | (a) the event vocabulary of §6.2 only; (b) also a model of each platform's autocorrect and IME behaviour | **(a)**. The model in (b) would be the largest unverifiable part of any fake. Real IME stays in tier C and in the ledger. |
 | O9 | **The escape labels and the closing rule** (§11.2) | (a) the label families and "no close without a vector or a ledger entry"; (b) track escapes in vector `origin` fields only, with no labels | **(a)**. Labels make the rate visible to anyone reading the issue list, and the closing rule is what makes the fakes improve. |
 | O10 | **The cost bar** (§13) | "within run-to-run noise" on frame build time and binary size; or a fixed percentage | noise, with the measured numbers recorded in brick 16, then a fixed bar set from them. |
-| O11 | **Gaps the inventory already shows** (no back handling, no lifecycle forwarding, safe areas only in Flutter, clipboard on one host, unnamed inputs, no agent interface) | (a) file each as an issue now; (b) let the vectors surface them brick by brick | **(a)**, in brick 2. They are findings of §3 and do not need a fake to be true. |
+| O11 | **Gaps the inventory already shows** (no back handling, no lifecycle forwarding, safe areas only in Flutter, clipboard on no host, unnamed inputs, no agent interface) | (a) file each as an issue now; (b) let the vectors surface them brick by brick | **(a)**, in brick 2. They are findings of §3 and do not need a fake to be true. |
 | O14 | **Physical devices** | (a) emulators and simulators in CI, plus a short manual checklist on hardware before a release (§12.4); (b) a device farm, hosted or owned | **(a)** now. Revisit if unreachable escapes of the "real GPU", "real IME" or "real screen reader" kind appear in the rate. |
 | O15 | **The 80% bar itself** | (a) per platform, rolling, as §11.1; (b) one number across all platforms | **(a)**. One number would let Flutter and Qt hide iOS and Windows. |
 | O17 | **Agent interface: in process, or over the broker protocol** | (a) an in-process core, with the Chief of Staff broker as its first transport (D18D tools, D18S sandbox); (b) in process only; (c) a new protocol of our own | **(a)**. All enforcement is in the core, so it is testable in tier A. The broker transport reuses a boundary, an approval model and an audit record that already exist, and adds no protocol. |
