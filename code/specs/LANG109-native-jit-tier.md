@@ -8,9 +8,6 @@
 unsafe isolation, fault model), [LANG108](LANG108-iir-universal-target.md) (`IirEngine`, the HL, OP,
 CK and PE rules).
 
-The LANG107 G rules (§1.4), its unsafe-isolation rules (§6.4, UI01 to UI12) and E7a, cited below,
-are follow-ups on branch `claude/iir-lang107-followups`. They are not yet in the LANG107 on `main`.
-
 Code citations name a file under `code/packages/rust/`. They come from reading the source. Nothing
 was run, so every "today" claim is a claim about the code, not a test result.
 
@@ -605,11 +602,11 @@ manager; the owner may override** it.
 | D12 | What do the benchmarks report? | §12: production defaults as the headline, a labelled eager configuration, tier-capped baselines, three pairs from one run, a proof per tier. |
 | D13 | Is simulated-only Linux arm64 acceptable? | Yes, while no runner exists. It is labelled `sim-unchecked`; the macOS arm64 leg checks the shared AArch64 instruction core on real hardware (§9.2). |
 
-**Amendments made in other specs.** This file does not contain them. The LANG107 rows are on branch
-`claude/iir-lang107-lang109-amendments` (on top of `claude/iir-lang107-followups`). The LANG108 row
-is on branch `claude/iir-lang108-lang109-amendments` (on top of `claude/iir-lang108-spec`), as rules
-PE29 and PE30. The LANG107 layer letters chosen for E4 are `L` (`LowerError`), `Z` (`SealError`), `C`
-(`CodeMemoryError`), `N` (`EntryError`) and `R` (`TierRefusal`).
+**Amendments made in other specs.** This file does not contain them. LANG107 holds the owner CI
+rule (§1.4, G01 to G05), unsafe isolation (§6.4, UI01 to UI12), E7a and the LANG109 amendments
+below. LANG108 holds CK01 to CK06, and the per-tier proof below as rules PE29 and PE30. The LANG107
+layer letters chosen for E4 are `L` (`LowerError`), `Z` (`SealError`), `C` (`CodeMemoryError`), `N`
+(`EntryError`) and `R` (`TierRefusal`).
 
 | Spec and section | Amendment |
 |---|---|
