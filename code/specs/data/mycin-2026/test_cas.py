@@ -15,6 +15,8 @@ Three checks:
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import re
@@ -109,6 +111,14 @@ def check_trust_is_never_lost() -> None:
         except LookupError:
             pass
         assert seen and "\r@trust" in seen[0], seen
+    # a CRLF library passes `--check` straight after a build
+    with tempfile.TemporaryDirectory() as directory:
+        lib, cas = Path(directory) / "lib", Path(directory) / "cas"
+        lib.mkdir()
+        (lib / "x.adj").write_bytes(b"prior 0.1 for x\r\n  @trust(inferred)\r\n")
+        with contextlib.redirect_stdout(io.StringIO()):
+            assert cas_build.build(lib=lib, cas=cas) == 0
+            assert cas_build.build(check=True, lib=lib, cas=cas) == 0
     # an import the rewrite would miss is refused, not dropped
     assert cas_build.lib_deps('% import "x.adj"\r\nimport "a.adj"\r\n') == ["a.adj"]
     for text in ('import "a.adj"\rprior 0.2 for g\r', 'import "a.adj" % why\n',

@@ -47,7 +47,6 @@ LIB = ROOT / "lib"
 GROUNDING = ROOT / "grounding" / "grounding-results.json"
 GATE_VOTES = ROOT / "gate" / "votes.json"  # optional independent N-reader vote
 CAS = ROOT / "cas"
-OBJECTS = CAS / "objects"
 
 IMPORT_RE = re.compile(r'^\s*import\s+"([^"]+)"\s*$', re.MULTILINE)
 # A string or a comment. Trust is never read from either: `source "see
@@ -233,7 +232,8 @@ def parse_clauses(src: str) -> list[dict]:
     return clauses
 
 
-def build(check: bool = False, *, lib: Path = LIB, parse=None) -> int:
+def build(check: bool = False, *, lib: Path = LIB, cas: Path = CAS, parse=None) -> int:
+    objects_dir = cas / "objects"
     # Bytes, not `read_text`: a lone "\r" in a comment must not become a newline.
     libs = {p.name: p.read_bytes().decode("utf-8") for p in sorted(lib.glob("*.adj"))}
     if not libs:
@@ -310,15 +310,16 @@ def build(check: bool = False, *, lib: Path = LIB, parse=None) -> int:
         # CI mode: verify the on-disk CAS matches a fresh build.
         ok = True
         for h, o in objects.items():
-            adj_path = OBJECTS / f"{h}.adj"
-            man_path = OBJECTS / f"{h}.json"
-            if not adj_path.exists() or adj_path.read_text() != o["adj"]:
+            adj_path = objects_dir / f"{h}.adj"
+            man_path = objects_dir / f"{h}.json"
+            # Bytes on both sides: the source keeps its own line endings.
+            if not adj_path.exists() or adj_path.read_bytes() != o["adj"].encode("utf-8"):
                 print(f"cas_build --check: {h}.adj out of date", file=sys.stderr)
                 ok = False
             if not man_path.exists() or json.loads(man_path.read_text()) != o["manifest"]:
                 print(f"cas_build --check: {h}.json out of date", file=sys.stderr)
                 ok = False
-        reg_path = CAS / "registry.json"
+        reg_path = cas / "registry.json"
         if not reg_path.exists() or json.loads(reg_path.read_text()) != registry:
             print("cas_build --check: registry.json out of date", file=sys.stderr)
             ok = False
@@ -327,13 +328,13 @@ def build(check: bool = False, *, lib: Path = LIB, parse=None) -> int:
             return 0
         return 1
 
-    OBJECTS.mkdir(parents=True, exist_ok=True)
+    objects_dir.mkdir(parents=True, exist_ok=True)
     for h, o in objects.items():
-        (OBJECTS / f"{h}.adj").write_text(o["adj"])
-        (OBJECTS / f"{h}.json").write_text(json.dumps(o["manifest"], indent=2) + "\n")
-    (CAS / "registry.json").write_text(json.dumps(registry, indent=2) + "\n")
+        (objects_dir / f"{h}.adj").write_bytes(o["adj"].encode("utf-8"))
+        (objects_dir / f"{h}.json").write_text(json.dumps(o["manifest"], indent=2) + "\n")
+    (cas / "registry.json").write_text(json.dumps(registry, indent=2) + "\n")
 
-    print(f"cas_build: wrote {len(objects)} content-addressed libraries to {OBJECTS}")
+    print(f"cas_build: wrote {len(objects)} content-addressed libraries to {objects_dir}")
     for name in order:
         h = name_to_hash[name]
         flagged = objects[h]["manifest"]["gate"]["flagged_downgraded_to_inferred"]
