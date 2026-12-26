@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -89,6 +90,11 @@ func copyCanonicalRegistry(t *testing.T, root string) {
 	writeCaAssuranceFixtureBytes(t, root, caAssuranceCompileInputPath, data)
 }
 
+// writeCaAssuranceFixtureFile writes a stand-in for one registered input.
+// Most inputs are only hashed, so any text will do. Some are read by build-tool
+// selection, and those need the shape it parses: a crate's evidence.bindings
+// must hold exactly one `spec` line naming that crate's Warrant document
+// (bindWarrantEvidenceRows refuses anything else).
 func writeCaAssuranceFixtureFile(t *testing.T, root, relative string) {
 	t.Helper()
 	contents := "synthetic registered input: " + relative + "\n"
@@ -96,6 +102,10 @@ func writeCaAssuranceFixtureFile(t *testing.T, root, relative string) {
 		if relative == "code/packages/rust/"+name+"/Cargo.toml" {
 			contents = "[package]\nname = \"" + name + "\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"
 		}
+	}
+	if path.Base(relative) == "evidence.bindings" {
+		crate := path.Base(path.Dir(relative))
+		contents = "spec code/specs/" + crate + ".warrant\n"
 	}
 	switch relative {
 	case ".cargo/config.toml", "code/packages/rust/.cargo/config.toml":
