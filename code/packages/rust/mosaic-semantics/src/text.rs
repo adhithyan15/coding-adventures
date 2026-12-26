@@ -23,7 +23,7 @@
 //! | only spaces or blank characters, combining marks | [`TextError::Invisible`] | looks and reads as nameless |
 //! | a format character (zero-width space, byte-order mark, tag and annotation characters), bar ZWNJ and ZWJ after something visible | [`TextError::Forbidden`] | carries or hides text that no one sees |
 //! | a private-use character | [`TextError::Forbidden`] | means what a font says, and can carry data |
-//! | space at either end, or two spaces in a row | [`TextError::Forbidden`] | padding no one can see the extent of |
+//! | space or a blank letter at either end, or two spaces in a row | [`TextError::Forbidden`] | padding no one can see the extent of |
 //! | U+FFFC | [`TextError::Forbidden`] | stands for something that is not there |
 //! | a noncharacter such as U+FFFF | [`TextError::Forbidden`] | never valid text |
 //! | a newline, NUL, ESC, any control | [`TextError::Forbidden`] | forges lines in logs and terminals (CWE-117, CWE-150) |
@@ -204,6 +204,12 @@ const fn is_space(c: u32) -> bool {
     )
 }
 
+/// What pads a name without being seen: a space or a blank letter. A name may
+/// neither start nor end with one.
+const fn is_padding(c: u32) -> bool {
+    is_space(c) || is_blank_letter(c)
+}
+
 /// Combining marks allowed in a row.
 const MARK_RUN_MAX: usize = 8;
 
@@ -219,7 +225,7 @@ const MARK_RUN_MAX: usize = 8;
 /// | a blank letter beside another blank, marks aside | the run reads as nothing |
 /// | two spaces in a row, marks aside | the second says nothing |
 ///
-/// Space at either end is refused too, by [`check_name`].
+/// A space or blank letter at either end is refused too, by [`check_name`].
 const fn is_misplaced(previous: Option<u32>, base: Option<u32>, c: u32, marks: usize) -> bool {
     let Some(previous) = previous else {
         return is_mark(c);
@@ -283,9 +289,9 @@ const fn is_invisible(c: u32) -> bool {
 /// **What a name can still carry unseen.** Each place where a joiner is
 /// allowed has three states (none, ZWJ or ZWNJ), and its position within a
 /// run of marks is a further choice. Each visible character may carry one
-/// variation selector (up to eight bits) and up to eight marks, and one blank
-/// letter may stand between visible characters. Unassigned code points and
-/// the widths of a single space are accepted too. Narrowing these to
+/// variation selector (up to eight bits) and up to eight marks. One blank
+/// letter, unassigned code points and the widths of a single space are
+/// accepted too, only between visible characters. Narrowing these to
 /// particular scripts would refuse honest names, so a name is not proof that
 /// nothing is hidden in it.
 pub(crate) const fn check_name(text: &str) -> Result<(), TextError> {
@@ -304,8 +310,8 @@ pub(crate) const fn check_name(text: &str) -> Result<(), TextError> {
     // the first misplaced character stood.
     let mut after_visible = false;
     let mut stray: Option<usize> = None;
-    // Where the space stands, if nothing but marks has followed it.
-    let mut ends_in_space: Option<usize> = None;
+    // Where the padding stands, if nothing but marks has followed it.
+    let mut ends_in_padding: Option<usize> = None;
     let mut previous: Option<u32> = None;
     // The last character that was not a mark.
     let mut base: Option<u32> = None;
@@ -333,13 +339,13 @@ pub(crate) const fn check_name(text: &str) -> Result<(), TextError> {
             marks = 0;
         }
         let run = if is_mark(c) { marks } else { 0 };
-        if (is_misplaced(previous, base, c, run) || (at == 0 && is_space(c))) && stray.is_none() {
+        if (is_misplaced(previous, base, c, run) || (at == 0 && is_padding(c))) && stray.is_none() {
             stray = Some(at);
         }
         previous = Some(c);
         if !is_mark(c) {
             base = Some(c);
-            ends_in_space = if is_space(c) { Some(at) } else { None };
+            ends_in_padding = if is_padding(c) { Some(at) } else { None };
             let seen = !is_invisible(c);
             visible = visible || seen;
             if is_joiner(c) && !after_visible && stray.is_none() {
@@ -355,7 +361,7 @@ pub(crate) const fn check_name(text: &str) -> Result<(), TextError> {
     match if stray.is_some() {
         stray
     } else {
-        ends_in_space
+        ends_in_padding
     } {
         Some(at) => Err(TextError::Forbidden { at }),
         None => Ok(()),
@@ -393,7 +399,7 @@ pub(crate) const fn check_name(text: &str) -> Result<(), TextError> {
 macro_rules! authored_name {
     ($text:literal) => {{
         // Checked here as well as in `__from`, so that `cargo check` sees it.
-        const _: () = assert!(
+        const _: () = ::core::assert!(
             $crate::__private::is_name($text),
             "not a valid accessible name"
         );
@@ -420,7 +426,7 @@ macro_rules! authored_name {
 #[macro_export]
 macro_rules! authored_text {
     ($text:literal) => {{
-        const _: () = assert!($crate::__private::is_text($text), "text is too long");
+        const _: () = ::core::assert!($crate::__private::is_text($text), "text is too long");
         struct L;
         impl $crate::__private::Literal for L {
             const TEXT: &'static str = $text;
@@ -609,8 +615,8 @@ mod tests {
                 c.is_whitespace() && !is_forbidden(code),
                 "U+{code:04X}"
             );
-            // Here `c` comes last, so a space is refused.
-            let expected = if is_forbidden(code) || is_space(code) {
+            // Here `c` comes last, so padding is refused.
+            let expected = if is_forbidden(code) || is_padding(code) {
                 Err(TextError::Forbidden { at: 1 })
             } else {
                 Ok(())

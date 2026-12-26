@@ -69,7 +69,8 @@ font glyph); a
 leading mark; a ninth mark in a row; a variation selector that is not the only
 one, directly after a visible non-mark; a Hangul filler, blank braille cell or
 blank note head next to another character that shows nothing, marks aside;
-U+FFFC; white space at either end; and two white space characters in a row.
+U+FFFC; white space or a blank letter at either end, marks aside; and two white
+space characters in a row.
 
 **What a name can still carry unseen.** A name is not proof that nothing is
 hidden in it:
@@ -79,10 +80,9 @@ hidden in it:
 - each visible character may carry one variation selector, up to eight bits,
   so a long name can still spell a long message;
 - each base may carry up to eight marks, some of which draw next to nothing;
-- one blank letter (Hangul filler, blank braille cell, blank note head) may
-  stand between visible characters;
-- unassigned code points, and the different widths of a single space, are
-  accepted between visible characters.
+- one blank letter (Hangul filler, blank braille cell, blank note head),
+  unassigned code points and the different widths of a single space are
+  accepted only between visible characters.
 
 Narrowing the joiners or selectors to particular scripts would refuse honest
 names. A surface that shows names to an agent must treat them as untrusted
@@ -99,9 +99,11 @@ character or choose another label:
 | ZWSP as a line-break hint in Khmer, Thai or Japanese | it is a format character |
 | soft hyphen | it is a format character |
 | LRM and RLM around mixed-direction text | they are bidirectional marks |
-| a space followed by a dependent vowel, to show the vowel alone | the space leads, and a mark is nothing on its own |
+| a space followed by a dependent vowel, to show the vowel alone, at the start or the end of the name | at the start the space leads; at the end the vowel belongs to the space, so the name ends in one |
+| leading, trailing and doubled white space: trim and collapse it | it pads a name with something no one can see the extent of |
 
-A sanctioned stripping helper is a brick 7 item. Do not write a looser check in
+A sanctioned stripping helper, which also trims and collapses white space, is a
+brick 7 item. Do not write a looser check in
 its place.
 
 Strings from a bundled translation catalog are not literals. Brick 7 needs a
