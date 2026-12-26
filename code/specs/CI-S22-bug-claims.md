@@ -66,8 +66,10 @@ BC03. A review finding that is not fixed in the change under review is a bug und
 BC04. A bug fixed in the same change that found it still gets a one-line mention in that change's PR body. If it affects anything already on `main`, it also gets an issue that the PR closes.
 
 BC05. **The one exception: security vulnerabilities.** It covers two cases:
-- a bug that could be exploited, in a published artifact or in `main`'s source (the repository is public, so a public issue points attackers at it before the fix lands);
+- a bug that could be exploited in a published artifact: a released package or a deployed page;
 - a credential or personal data already in the repository's history.
+
+**While nothing is released, exploitable bugs are public issues.** The owner ruled on 2026-12-26: "Nothing is released. So, you can put the full things on the Github Issues for now". Exploitable bugs in unreleased code are filed as public issues with full details. The first case above applies once something is published, and only to bugs in published code. The second case (a leaked credential or personal data) is private whether or not anything is released.
 
 **Exploitable** means an attacker who controls input to a published package, a deployed page or the repository's CI can run code, read or write data outside their authority, obtain a secret, or bypass a capability check. A crash, hang or wrong result in a library on malformed input is a public bug.
 
@@ -175,6 +177,13 @@ To delete a branch:
 1. Post the branch name, `T` and the merged PR number on the issue or the merged PR, so the commit can be found again. A note inside the container does not count.
 2. Delete atomically, so a push that landed after `T` was recorded makes the delete fail: `git push --force-with-lease=refs/heads/<branch>:T origin :refs/heads/<branch>`. At most 2 refs per push; never a tag. (The lease is the only use of a force flag allowed here. It cannot move a branch, only refuse a delete; CI-S19's "never force" otherwise stands.) Confirm with `git ls-remote`.
 3. If the delete is refused (for example a 403 from the session's git proxy), stop. List the branch and `T` for the owner on the issue. Never retry it another way.
+
+**Cloud sessions cannot delete branches.** As of 2026-12-26, a cloud session's git proxy refuses both `git push origin --delete` and `gh api -X DELETE .../git/refs/heads/...` with HTTP 403. So a cloud session makes the branch **eligible** instead:
+- it checks the four conditions;
+- it does step 1;
+- it posts, on the same issue or PR, `delete-eligible v1` with the branch, `T`, the condition 4 evidence, and the exact step 2 command.
+
+The owner, or a session running on the owner's own machine, re-checks that the branch tip is still `T` and runs the command. A cloud session never tries another route.
 4. Remove the worktree without `--force`, then the local branch. `git branch -D` is allowed here only because condition 4, or the superseded-drafts review, passed; a squash merge makes `-d` refuse.
 
 The branches of a session that is gone (BC21: archived, failed or not found) are not deleted by anyone else. A session that finds them lists them, with their tips, on the relevant issue for the owner. This tightens CI-S19's "Stale warehouse branches" failure-mode row, which is amended once this spec lands.
