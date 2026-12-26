@@ -4,6 +4,15 @@ Follow `CLAUDE.md` at the repo root: it is the single source of truth for workin
 principles, repo standards, workflow and the build system, and it applies to every
 coding agent here, not just Claude Code.
 
+## CI is saturated: keep working locally (the warehouse)
+
+GitHub Actions runs on the free plan and its queue is often long. Push for
+review only while repo-wide queued runs are under 50. Until then, keep working:
+commit each finished, PR-ready piece of work as a local **shelf**, record it in
+the local ledger, branch further work on top, and deliver shelves oldest-first
+when the gate opens. Never spend a session only re-checking the gate. The full
+procedure is [CI-S18](code/specs/CI-S18-warehouse-local-delivery-queue.md).
+
 ## Worktrees: clean up after your PR merges
 
 Do not leave worktrees behind. When the PR for your branch merges (or is closed):

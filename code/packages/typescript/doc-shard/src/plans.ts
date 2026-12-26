@@ -626,6 +626,7 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
       ["code/packages/rust/chief-of-staff-vault-secret-store/CHANGELOG.md", true],
       ["code/packages/rust/chief-of-staff-windows-sandbox/CHANGELOG.md", true],
       ["code/packages/rust/embeddable-tcp-server/CHANGELOG.md", true],
+      ["code/packages/rust/http1-client/CHANGELOG.md", true],
       ["code/packages/rust/native-event-core/CHANGELOG.md", true],
       ["code/packages/rust/smart-home-automation-runtime/CHANGELOG.md", false],
       ["code/packages/rust/smart-home-core/CHANGELOG.md", true],
