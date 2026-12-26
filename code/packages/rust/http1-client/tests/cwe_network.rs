@@ -732,7 +732,17 @@ fn cwe_444_differing_locations_are_refused() {
 /// Chromium's `LocateStartOfStatusLine`; every split agrees.
 #[test]
 fn cwe_444_blank_lines_before_the_status_line_are_skipped() {
-    for prefix in ["", "\n", "\r\n", "\r", "\r\r", "\r\r\n", "\n\n\n\n", "\r\n\r\n"] {
+    for prefix in [
+        "",
+        "\n",
+        "\r\n",
+        "\r",
+        "\r\r",
+        "\r\r\n",
+        "\r\r\n\n",
+        "\n\n\n\n",
+        "\r\n\r\n",
+    ] {
         let bytes = [
             prefix.as_bytes(),
             INTERIM,
@@ -968,14 +978,62 @@ fn cwe_113_a_host_that_is_not_visible_ascii_is_never_connected_to() {
         );
         assert_eq!(fake.ops(), [], "{url:?}");
     }
+    // The limit of the check: `url-parser` has already lowercased the host, and
+    // the Kelvin sign lowercases to ASCII `k` (#21899).
+    let fake = Fake::serving(&[OK]);
+    client()
+        .get_with(&fake, &fake, "http://\u{212a}.test/")
+        .unwrap();
+    assert_eq!(fake.0.borrow().hosts[0].0, "k.test");
     // A bare CR ends the Location, so the host is what stands before it.
     let redirect = b"HTTP/1.0 302 Found\r\nLocation: http://b.test\r/x\r\n\r\n";
     let fake = Fake::serving(&[redirect, OK]);
     assert!(fake.get(&client()).is_ok());
     assert_eq!(fake.0.borrow().hosts[1], ("b.test".to_string(), 80));
     assert!(fake.0.borrow().requests[1].starts_with(b"GET / HTTP/1.0\r\nHost: b.test\r\n"));
-    // Control: the unchecked header would carry the space.
-    assert!(format!("Host: {}\r\n", "a.test ").contains("a.test \r"));
+    // Control: the URL parser keeps the space in the host, so without the
+    // check the connector would be handed it.
+    let parsed = url_parser::Url::parse("http://a.test /x").unwrap();
+    assert_eq!(parsed.host.as_deref(), Some("a.test "));
+}
+
+/// A colon outside an IPv6 literal would give the connector a host that holds
+/// a port, or half a bracket. Given or redirected to, it is never connected to.
+#[test]
+fn cwe_20_a_host_holding_a_colon_is_never_connected_to() {
+    for url in [
+        "http://a.test:0x50/",
+        "http://a.test:80x/",
+        "http://a.test:/",
+        "http://a.test:b.test/",
+        "http://a:b:80/",
+        "http://[::1/",
+    ] {
+        let fake = Fake::serving(&[OK]);
+        let got = client().get_with(&fake, &fake, url);
+        assert!(
+            matches!(got, Err(HttpClientError::InvalidHeaderValue { name: "Host" })),
+            "{url:?}: {got:?}"
+        );
+        assert_eq!(fake.ops(), [], "{url:?}");
+        let fake = Fake::serving(&[&redirect_to(url), OK]);
+        assert!(fake.get(&client()).is_err(), "{url:?}");
+        assert_eq!(fake.0.borrow().hosts.len(), 1, "{url:?}");
+    }
+    // Control: brackets hold their colons, and a number is a port.
+    for url in ["http://[::1]:8080/", "http://[2001:db8::1]/", "http://a.test:8080/"] {
+        let fake = Fake::serving(&[OK]);
+        assert!(client().get_with(&fake, &fake, url).is_ok(), "{url:?}");
+    }
+}
+
+/// `205 Reset Content` has no body: what follows its head is not one.
+#[test]
+fn cwe_444_a_reset_content_response_has_no_body() {
+    for headers in ["", "Content-Length: 2\r\n"] {
+        let bytes = format!("HTTP/1.1 205 Reset Content\r\n{headers}\r\nok");
+        assert_eq!(accepted(bytes.as_bytes()).1, b"");
+    }
 }
 
 /// An empty `Location` is no redirect (Chromium's `IsRedirect`).
