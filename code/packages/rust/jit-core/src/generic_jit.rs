@@ -367,6 +367,8 @@ pub struct GenericCirJit {
     /// `Err` (see [`error_from_message`]), so the program stops — the slot
     /// is empty again by the time `JITCore::execute` / `execute_with_jit`
     /// return.  Embedders driving `run` directly must drain it themselves.
+    /// [`Backend::begin_run`] empties it, so a message left behind cannot
+    /// fail the next `JITCore` run.
     pub error: Arc<Mutex<Option<String>>>,
 
     /// Optional cap on backward jumps per run.  `None` (the default) means
@@ -557,6 +559,10 @@ impl Backend for GenericCirJit {
     }
 
     fn begin_run(&self) {
+        // The slot is shared with the embedder and written by direct `run`
+        // calls too.  A message left there belongs to no part of this run,
+        // and `take_error` would otherwise fail it with that message.
+        *self.error.lock().unwrap_or_else(|e| e.into_inner()) = None;
         *self.steps.lock().unwrap_or_else(|e| e.into_inner()) = 0;
         *self.limit_hit.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
