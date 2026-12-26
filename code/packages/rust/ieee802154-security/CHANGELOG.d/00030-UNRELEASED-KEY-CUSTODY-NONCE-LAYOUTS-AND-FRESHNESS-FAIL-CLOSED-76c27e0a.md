@@ -15,6 +15,13 @@ Breaking changes. Refs #23433.
 - `OutgoingFrameCounterStore`, its key and summary types are replaced by
   `OutgoingFrameCounters` over an injected `FrameCounterStore`, with explicit
   provisioning and the `InMemoryFrameCounterStore` fault-injecting fake.
-- `ReplayWindow` is replaced by `IncomingReplayGuard::open_frame`.
+- `ReplayWindow` is replaced by `IncomingReplayGuard::open_frame`, which takes
+  the received bytes and a minimum security level.
+- `SecuredFrameParts::from_frame` is replaced by `parse`, which authenticates
+  the received header bytes and refuses set reserved bits.
+  `FrameEncodingFailed` gives way to `MalformedFrame` and `ReservedBitsSet`.
+- `decrypt_and_verify` refuses levels without a MIC; `decrypt_unauthenticated`
+  reads them.
+- CBC-MAC input, tags and intermediate plaintext are wiped.
 - `SecurityError::CryptoFailed` is removed.
 

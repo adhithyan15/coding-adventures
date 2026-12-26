@@ -21,6 +21,7 @@ use crate::{
     Aes128Key, NormalizedKeyIdentifier, SecuredFrameParts, SecurityError,
     MAX_OUTGOING_FRAME_COUNTER,
 };
+use coding_adventures_zeroize::Zeroizing;
 use ieee802154_core::SecurityLevel;
 use std::collections::BTreeMap;
 
@@ -64,7 +65,8 @@ impl IncomingReplayGuard {
         {
             return Err(SecurityError::SecurityLevelBelowMinimum);
         }
-        let payload = parts.decrypt_and_verify(key)?;
+        // Wiped if the frame turns out to be a replay.
+        let mut payload = Zeroizing::new(parts.decrypt_and_verify(key)?);
 
         let counter = parts.context.frame_counter;
         let window = (parts.context.source_address, parts.context.key_identifier);
@@ -76,7 +78,7 @@ impl IncomingReplayGuard {
             return Err(SecurityError::ReplayedFrame);
         }
         self.highest.insert(window, counter);
-        Ok(payload)
+        Ok(std::mem::take(&mut *payload))
     }
 
     pub fn highest_seen(

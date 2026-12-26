@@ -41,7 +41,7 @@ Vault, or OS services.
 
 ## Secured Frame Parts
 
-`SecuredFrameParts::from_frame` cuts a parsed `MacFrame` into what CCM* needs:
+`SecuredFrameParts::parse` cuts a received frame into what CCM* needs:
 
 ```text
 | header | open payload | private payload | MIC |
@@ -50,8 +50,12 @@ Vault, or OS services.
 
 Without encryption the whole payload is open. An encrypted data frame has no
 open part; a pre-2015 MAC command keeps its command identifier open.
+`SecuredFrameParts::parse` takes the bytes as received (without FCS) and
+authenticates that header verbatim; reserved bits that are set are refused.
 `decrypt_and_verify` returns the whole payload, but says nothing about whether
-the frame is new: receivers use `IncomingReplayGuard`.
+the frame is new: receivers use `IncomingReplayGuard`. It refuses levels `None`
+and `Enc`, which have no MIC; `decrypt_unauthenticated` reads those, and its
+output must be treated as forgeable.
 
 ## Nonces
 
@@ -91,14 +95,17 @@ regressed record, or an exhausted counter space, is a typed error. A record
 restored from an old backup *while the device is off* cannot be detected: the
 store must not be rolled back, or the keys must be replaced.
 
-`ccm_star_encrypt` still accepts any nonce. Callers that send frames must take
-the counter from a lease.
+**Single use of a nonce is not enforced.** `ccm_star_encrypt` accepts any
+nonce and does not know about leases, and the `SecurityContext` made from a
+lease can be cloned. A sender must take a fresh lease for every frame and
+encrypt exactly once with it.
 
 ## Replay Protection
 
-`IncomingReplayGuard::open_frame` authenticates, checks the counter against the
-window for (source, key identifier), then advances it. A forged frame cannot
-move the window. Levels without a MIC are refused.
+`IncomingReplayGuard::open_frame` takes the received bytes, the key and the
+receiver's minimum security level. It authenticates, checks the counter against
+the window for (source, key identifier), then advances it. A forged frame cannot
+move the window. Levels without a MIC, or below the minimum, are refused.
 
 ## Testing
 

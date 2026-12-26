@@ -241,15 +241,15 @@ impl SecuredFrameParts {
     }
 
     fn run_ccm_star(&self, key: &Aes128Key) -> Result<Vec<u8>, SecurityError> {
-        let private = ccm_star_decrypt(
+        let private = Zeroizing::new(ccm_star_decrypt(
             key,
             self.nonce,
             &self.authenticated_data,
             &self.encrypted_payload,
             &self.mic,
             self.context.security_level,
-        )?;
-        Ok([self.open_payload.as_slice(), &private].concat())
+        )?);
+        Ok([self.open_payload.as_slice(), private.as_slice()].concat())
     }
 }
 
@@ -275,7 +275,7 @@ pub fn ccm_star_encrypt(
         Vec::new()
     } else {
         let (a, m) = ccm_inputs(authenticated_data, plaintext, security_level);
-        encrypted_mic(key, nonce, &a, m, security_level, mic_len)?
+        encrypted_mic(key, nonce, &a, m, security_level, mic_len)?.to_vec()
     };
 
     let payload = if security_level.encrypts() {
@@ -600,12 +600,13 @@ fn ccm_inputs<'m>(
     authenticated_data: &[u8],
     message: &'m [u8],
     security_level: SecurityLevel,
-) -> (Vec<u8>, &'m [u8]) {
-    if security_level.encrypts() {
+) -> (Zeroizing<Vec<u8>>, &'m [u8]) {
+    let (a, m): (Vec<u8>, &'m [u8]) = if security_level.encrypts() {
         (authenticated_data.to_vec(), message)
     } else {
         ([authenticated_data, message].concat(), &[])
-    }
+    };
+    (Zeroizing::new(a), m)
 }
 
 /// With L = 2 the message length, and the CTR block counter, are 16 bits.
@@ -704,7 +705,7 @@ fn encrypted_mic(
     plaintext: &[u8],
     security_level: SecurityLevel,
     mic_len: usize,
-) -> Result<Vec<u8>, SecurityError> {
+) -> Result<Zeroizing<Vec<u8>>, SecurityError> {
     let tag = cbc_mac(
         key,
         nonce,
@@ -714,11 +715,12 @@ fn encrypted_mic(
         mic_len,
     )?;
     let s0 = encrypt_secret_block(key, &counter_block(nonce, 0));
-    Ok(tag
-        .iter()
-        .zip(s0.iter())
-        .map(|(tag_byte, stream_byte)| tag_byte ^ stream_byte)
-        .collect())
+    Ok(Zeroizing::new(
+        tag.iter()
+            .zip(s0.iter())
+            .map(|(tag_byte, stream_byte)| tag_byte ^ stream_byte)
+            .collect(),
+    ))
 }
 
 fn cbc_mac(
@@ -728,55 +730,61 @@ fn cbc_mac(
     plaintext: &[u8],
     security_level: SecurityLevel,
     mic_len: usize,
-) -> Result<Vec<u8>, SecurityError> {
-    if plaintext.len() > u16::MAX as usize {
-        return Err(SecurityError::MessageTooLong {
-            len: plaintext.len(),
-        });
-    }
-
-    let mut x = Zeroizing::new([0u8; AES_BLOCK_LEN]);
-    for block in ccm_mac_blocks(
+) -> Result<Zeroizing<Vec<u8>>, SecurityError> {
+    let input = ccm_mac_input(
         nonce,
         authenticated_data,
         plaintext,
         security_level,
         mic_len,
-    )? {
-        let xored = xor_block(&x, &block);
+    )?;
+
+    let mut x = Zeroizing::new([0u8; AES_BLOCK_LEN]);
+    for chunk in input.as_chunks::<AES_BLOCK_LEN>().0 {
+        let mut xored = Zeroizing::new(*x);
+        for (byte, input_byte) in xored.iter_mut().zip(chunk) {
+            *byte ^= input_byte;
+        }
         x = encrypt_secret_block(key, &xored);
     }
 
-    Ok(x[..mic_len].to_vec())
+    Ok(Zeroizing::new(x[..mic_len].to_vec()))
 }
 
-fn ccm_mac_blocks(
+/// Everything CBC-MAC reads, as one wiped buffer of whole blocks:
+/// `B0 | L(a) a, zero padded | m, zero padded`. It holds plaintext, so it is
+/// sized up front: growing it would leave unwiped copies behind.
+fn ccm_mac_input(
     nonce: CcmStarNonce,
     authenticated_data: &[u8],
     plaintext: &[u8],
     security_level: SecurityLevel,
     mic_len: usize,
-) -> Result<Vec<[u8; AES_BLOCK_LEN]>, SecurityError> {
-    let mut blocks = Vec::new();
-    blocks.push(b0_block(
+) -> Result<Zeroizing<Vec<u8>>, SecurityError> {
+    if plaintext.len() > u16::MAX as usize {
+        return Err(SecurityError::MessageTooLong {
+            len: plaintext.len(),
+        });
+    }
+    let b0 = b0_block(
         nonce,
         !authenticated_data.is_empty(),
         plaintext.len(),
         security_level,
         mic_len,
-    )?);
-
-    if !authenticated_data.is_empty() {
-        blocks.extend(padded_blocks(&encode_authenticated_data(
-            authenticated_data,
-        )?));
-    }
-
-    if !plaintext.is_empty() {
-        blocks.extend(padded_blocks(plaintext));
-    }
-
-    Ok(blocks)
+    )?;
+    let encoded = if authenticated_data.is_empty() {
+        Vec::new()
+    } else {
+        encode_authenticated_data(authenticated_data)?
+    };
+    let padded = |len: usize| len.div_ceil(AES_BLOCK_LEN) * AES_BLOCK_LEN;
+    let a_end = AES_BLOCK_LEN + padded(encoded.len());
+    let mut input = Zeroizing::new(vec![0u8; a_end + padded(plaintext.len())]);
+    input[..AES_BLOCK_LEN].copy_from_slice(&b0);
+    input[AES_BLOCK_LEN..AES_BLOCK_LEN + encoded.len()].copy_from_slice(&encoded);
+    input[a_end..a_end + plaintext.len()].copy_from_slice(plaintext);
+    Ok(input)
 }
 
 fn b0_block(
@@ -829,16 +837,6 @@ fn encode_authenticated_data(authenticated_data: &[u8]) -> Result<Vec<u8>, Secur
     Ok(encoded)
 }
 
-fn padded_blocks(bytes: &[u8]) -> Vec<[u8; AES_BLOCK_LEN]> {
-    let mut blocks = Vec::new();
-    for chunk in bytes.chunks(AES_BLOCK_LEN) {
-        let mut block = [0u8; AES_BLOCK_LEN];
-        block[..chunk.len()].copy_from_slice(chunk);
-        blocks.push(block);
-    }
-    blocks
-}
-
 fn ctr_crypt(key: &Aes128Key, nonce: CcmStarNonce, input: &[u8]) -> Result<Vec<u8>, SecurityError> {
     let mut output = Vec::with_capacity(input.len());
     for (block_index, chunk) in input.chunks(AES_BLOCK_LEN).enumerate() {
@@ -864,14 +862,6 @@ fn validate_mic_len(mic_len: usize) -> Result<(), SecurityError> {
         0 | 4 | 8 | 16 => Ok(()),
         other => Err(SecurityError::UnsupportedMicLength(other)),
     }
-}
-
-fn xor_block(left: &[u8; AES_BLOCK_LEN], right: &[u8; AES_BLOCK_LEN]) -> [u8; AES_BLOCK_LEN] {
-    let mut out = [0u8; AES_BLOCK_LEN];
-    for i in 0..AES_BLOCK_LEN {
-        out[i] = left[i] ^ right[i];
-    }
-    out
 }
 
 #[cfg(test)]
@@ -1190,6 +1180,20 @@ mod tests {
                 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e,
             ]
         );
+    }
+
+    /// Wiping cannot be observed from a test, so pin the types that do it.
+    /// This stops compiling if an intermediate goes back to a plain `Vec`.
+    #[test]
+    fn secret_intermediates_wipe_themselves() {
+        let key = Aes128Key::new([0; AES_128_KEY_LEN]);
+        let nonce = CcmStarNonce::new([0; CCM_STAR_NONCE_LEN]);
+        let level = SecurityLevel::EncMic32;
+        let blocks: Zeroizing<Vec<u8>> = ccm_mac_input(nonce, b"a", b"m", level, 4).unwrap();
+        assert_eq!(blocks.len(), 3 * AES_BLOCK_LEN);
+        let _tag: Zeroizing<Vec<u8>> = cbc_mac(&key, nonce, b"a", b"m", level, 4).unwrap();
+        let _mic: Zeroizing<Vec<u8>> = encrypted_mic(&key, nonce, b"a", b"m", level, 4).unwrap();
+        let _a: Zeroizing<Vec<u8>> = ccm_inputs(b"a", b"m", level).0;
     }
 
     #[test]

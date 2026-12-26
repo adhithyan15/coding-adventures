@@ -95,7 +95,10 @@ impl<S: FrameCounterStore + ?Sized> FrameCounterStore for &mut S {
 
 /// One counter value, to be used for one frame.
 ///
-/// Only [`OutgoingFrameCounters`] makes these, and they cannot be cloned.
+/// Only [`OutgoingFrameCounters`] makes these, and they cannot be cloned. That
+/// is as far as single use is enforced: the [`SecurityContext`] it turns into
+/// can be cloned, and the CCM* functions take any nonce. Encrypt one frame per
+/// lease.
 #[derive(Debug, PartialEq, Eq)]
 pub struct OutgoingFrameCounterLease {
     source_address: u64,
@@ -116,7 +119,7 @@ impl OutgoingFrameCounterLease {
         FrameCounter::Counter32(self.frame_counter)
     }
 
-    /// Spend the lease on one frame.
+    /// Turn the lease into the context of one frame.
     pub fn into_security_context(
         self,
         security_level: SecurityLevel,
