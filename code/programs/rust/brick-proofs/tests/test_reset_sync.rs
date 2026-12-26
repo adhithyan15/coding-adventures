@@ -301,3 +301,23 @@ fn the_lint_names_each_defect() {
     // fewer than two stages is never a synchroniser
     assert!(check_reset_synchroniser(&good, 1).is_err());
 }
+
+/// The external vote (`hnl-verilog-votes`, run locally) is about **this** module: its record names
+/// the module digest of the real set's claim, and both the equivalence and the event simulation
+/// (where `rst_in` moves with no clock edge) passed.  A changed netlist with a stale record fails
+/// here.  The vote compares the emitted Verilog with the netlist's own reference; that the
+/// netlist does the intended thing between edges is tested in `hnl-bricks-io`.
+#[test]
+fn the_verilog_vote_is_about_the_claimed_module() {
+    let real = &Brick.sets()[0];
+    let digest = kit::module_digest(&Brick.build(&real.params).unwrap()).unwrap();
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../hnl-verilog-votes/results")
+        .join(format!("{}.json", real.module));
+    let record = std::fs::read_to_string(&path).expect("the committed vote record");
+    let hex = digest.strip_prefix("hnlf-sha256:").unwrap();
+    assert!(record.contains(&format!("\"hnlf_sha256\": \"{hex}\"")));
+    for vote in ["yosys_equiv", "icarus_sim"] {
+        assert!(record.contains(&format!("\"{vote}\": {{\"outcome\": \"pass\"")));
+    }
+}

@@ -1267,8 +1267,11 @@ needed from Ingot-80 on, **not** by the first MCUs.
   says that `rst_out` is high in the very clock `rst_in` is high, from every state, and that the
   release walks down the chain one rising edge at a time.  It works in whole clocks.
 * **The asynchronous assert between edges** (a pulse with no clock edge) is `tested` in the cycle
-  simulator and checked by the external vote (`hnl-verilog-votes`, Icarus event simulation and
-  Yosys equivalence).  It is not a receipt row.
+  simulator (`hnl-bricks-io`), which is where the intended behaviour is exercised.  The external
+  vote (`hnl-verilog-votes`, design `reset_sync_s3`) shows the emitted Verilog behaves in Icarus
+  as the netlist's reference does at those events, and is equivalent to it in Yosys; its gold
+  model is derived from the netlist, so it is evidence about the writer, not about intent.
+  Neither is a receipt row.
 * **Assumption ids** (no new id is proposed): `gate.sequential.ideal-dff`;
   `gate.cdc.async-input-synchronised`, which carries the **metastability margin** of a release that
   is not timed to the clock (its proposed statement names `input-sync` only; widening that text to

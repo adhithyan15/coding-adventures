@@ -64,8 +64,10 @@ same author session.
 ## Evidence
 
 Rows `reset`, `miter` (`checked`) and `exhaustive`; the structural lint run inside `prove`.  The
-assert between clock edges is `tested` in the cycle simulator (`hnl-bricks-io`) and checked by the
-external vote (`hnl-verilog-votes`); neither is a receipt row.
+assert between clock edges is `tested` in the cycle simulator (`hnl-bricks-io`).  The external vote
+(`hnl-verilog-votes`) shows the emitted Verilog agrees with the netlist's own reference at such
+events; its gold model is derived from the netlist, so it says nothing about intent.  Neither is a
+receipt row.
 
 ## Named sabotage
 
