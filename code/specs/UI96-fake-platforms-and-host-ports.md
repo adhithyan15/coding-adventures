@@ -592,6 +592,7 @@ narrowest reading:
 | Own the tree (brick 8) | `AgentNode` fields are public and it is a copy. The surface holds the tree privately, and each transport escapes `ViewText::Shown` |
 | Bind approvals to descriptions (brick 8) | `relate(.., DescribedBy, ..)` and removing a description target do not restamp the described element, so an approval binds to the `described_by` id set as well as the element's id |
 | Refuse the unnamed at dispatch (brick 8) | a `Dangling` element lists no actions, but the tree performs none either way. Dispatch refuses an action on a `Dangling` name itself |
+| See also | the list brick 8 owes at the end of section 15's brick 7 notes: target resolution, step outcomes, the agent's dispatch path and the actor |
 | Views are output only (brick 8) | `ViewText` and `AgentNode` can be built by anyone, so neither is ever accepted as input |
 | Strip before naming (brick 7) | some honest platform strings are refused by design (the crate README lists them), and white space must be trimmed and collapsed. A sanctioned stripping helper belongs to the kit, so hosts do not each write one |
 
@@ -1353,7 +1354,11 @@ in that crate's README.
 **Transcript (brick 7).** `expect.transcript` is an optional list of strings,
 the reader transcript of section 5.7, compared exactly and in order. It counts
 as a positive expectation when it is not empty. It is additive, so `schema`
-stays `1`.
+stays `1`. A line is held to the name rule's characters with a cap of its own:
+the name limit (1,024 bytes) plus the longest suffix the reader adds (92).
+
+A line does not prove a role: a text node named "Save, button" is heard like a
+button. A UI vector whose only positive expectation is a transcript is refused.
 
 **The actor is not yet evidence.** In brick 1 the driver reports the actor, so
 checking it detects a mis-wired or mislabelled driver and nothing more. In
@@ -1886,23 +1891,27 @@ A are accessibility and agent work beyond the pilot.
 |---|---|
 | Crates | `mosaic-kit` (the contract generated code links: `Kit`, `Button`, `EventName`, `DispatchSink`, the host-text helper), `mosaic-kit-fake` (the recording kit and the input driver, test-only, so a shipped app never links it) and `mosaic-a11y-check` (the checker and the reader transcript; depends on the tree only) |
 | `Kit` shape | `trait Kit { type Node; fn button(&self, button: Button) -> Self::Node; }`. A `Button` cannot be built without a `Name`. Events carry no payload. Containers are not yet primitives: the recording kit wraps mounted buttons in one unnamed group |
+| `disabled` | is **not inherited** yet, so only a button can be disabled; disabling a group is refused. When containers become primitives they **must** pass `disabled` down to what they hold |
 | Recording kit collaborators | a `RecordClock` and a `DispatchSink`, both injected. The clock is read before anything happens, so a clock fault means nothing is dispatched. A sink failure is recorded, returned and never retried. A full record log refuses the operation: no record, no action |
 | A person's press | on a disabled or hidden button it dispatches nothing and is not an error. A press does not move keyboard focus |
 | Focus order | tree order, skipping hidden subtrees and disabled elements (UI81). The kit computes the order it walks; the checker computes the expected order itself and compares, so it is not checking the kit against itself |
 | Checker v0 | named (also a label that is gone); role and actions agree (`invoke` only on a button or link, and every button and link offers it); every operable, enabled element offers `focus`; the observed focus order equals the expected one |
 | Reader transcript | one line per spoken element in reading order: name, role words, then states, for example `Save, button, dimmed`. Unnamed containers are silent, hidden subtrees are skipped, and values are not read yet |
 | Vectors | the three `HostButton` vectors pass in `input` mode. The `agent` mode is `NotLive(NoDriver)` until brick 8, so **no `HostButton` vector passes overall yet** |
-| Host text | `mosaic_kit::name_from_host` removes soft hyphen, LRM, RLM, ZWSP, MVS and tag characters, turns each run of white space into one space, trims, and then applies the name rule. It returns a typed error rather than invent a name |
+| Host text | `mosaic_kit::name_from_host` removes soft hyphen, LRM, RLM, ZWSP, MVS and tag characters, turns each run of white space into one space, trims, and then applies the name rule. It refuses a removed character followed directly by a mark, variation selector or joiner, which removal would move onto a new neighbour. It returns a typed error rather than invent a name |
 | Slot names | `mosaic_kit::name_slot!` takes a literal only |
 | Bundled catalogs | **still owed.** The kit loads no catalog. Until it does, a catalog string enters as `Remote`, which agents do not read by default |
 
-**Owed by brick 8**, found while building brick 7:
+**Owed by brick 8**, found while building brick 7 and in its security review.
+The same list applies to section 5.1.
 
-| Owed | Why |
+| Owed | Why, and how |
 |---|---|
-| How an agent finds a slot-named element | a slot name is `user` or `remote` text, which the default grant withholds. A vector targets by role and name, so the agent driver needs a grant that reads that text, or another way to address the element |
-| A refused agent action in a vector | section 5.7 gives `Refused(disabled)` to an agent, while a person's press on a disabled button simply does nothing. The agent driver must report that refusal in a way the runner can compare with the input run, or the format needs an expected outcome |
-| The dispatch path | the recording kit's `press` is the person's path. The surface needs its own, which refuses a `Dangling` name and a disabled element, stamps the actor from the grant and writes the audit record. The vector actor must then come from that record |
+| How an agent finds a slot-named element | a slot name is `user` or `remote` text, which the default grant withholds. The harness resolves role and name against **the host's own tree** into an id and generation reference and calls `act(ref)`. The default grant is never widened. Vectors assert that a withheld name is absent from the default snapshot, and one vector grants `remote` explicitly. A disambiguator, if needed, is an additive field |
+| A refused agent action in a vector | an optional closed outcome on `act` steps: `done` (the default), `refused-disabled`, `stale`, `blocked`, `needs-confirmation`. Drivers return a `StepOutcome`; `DriveError::Refused` is not overloaded to carry it. The input-mode equivalent of `refused-disabled` is `Ignored(Disabled)`. `agree` still compares tree, dispatched events, port calls and transcript |
+| The dispatch path | the agent's path is its own entry point above the kit, and the agent never holds `&mut Mounted`. It checks in this order: budget, audit sink, reference (one collapsed error), grant scope, action and risk, then hidden, disabled, dangling and modal; then it dispatches and records. It shares one eligibility function with `press` |
+| The actor | `DispatchSink::dispatch` gains an actor in brick 8's **first commit**, as a type whose `Agent` value only the surface can construct. The vector actor then comes from the audit record |
+| Transcripts stay local | the reader's lines hold every name, user and remote text included, and are never served through the agent surface |
 
 ### 15.1 The pilot: one button, on our own engine and then on iOS
 
