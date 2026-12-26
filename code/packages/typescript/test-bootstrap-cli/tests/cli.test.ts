@@ -23,6 +23,15 @@ describe("plan", () => {
     assert.deepEqual(plan(["--version"]), { kind: "document", text: "0.2.0\n" });
   });
 
+  it("refuses -- with no file after it, not a corpus run in its place (CWE-754)", () => {
+    for (const args of [["--"], ["--seed", "1", "--"], ["--self-corpus", "--"], ["--sabotage", "never-pass", "--"]]) {
+      assert.deepEqual(plan(args), { kind: "usage", problems: ["usage error: -- needs at least one test file"] });
+    }
+    // The control: without `--`, no file still means the self-corpus.
+    assert.equal(plan([]).kind, "self-corpus");
+    assert.equal(plan(["--", "a.ts"]).kind, "files");
+  });
+
   it("runs the self-corpus when no file is named or it is forced", () => {
     assert.deepEqual(plan([]), { kind: "self-corpus", seed: 0n, alwaysPass: false });
     assert.deepEqual(plan(["--self-corpus", "--seed", "7"]), { kind: "self-corpus", seed: 7n, alwaysPass: false });

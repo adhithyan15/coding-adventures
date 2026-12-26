@@ -95,6 +95,9 @@ export function plan(args: readonly string[]): Plan {
   const seed = BigInt(seedFlag);
   const sabotage = String(flags["sabotage"]);
 
+  // `--` announces files.  None after it means a variable or a pattern came out
+  // empty, and running the corpus instead would report success (CWE-754).
+  if (files.length === 0 && args.includes("--")) return usage("usage error: -- needs at least one test file");
   // Running only the corpus would report success for files that never ran.
   if (files.length > 0 && flags["self-corpus"] === true) {
     return usage("usage error: --self-corpus takes no test files");

@@ -69,7 +69,8 @@ The CLI is defined declaratively using `CliSpec`:
 
 2. **Target Dispatch**:
    - With `--self-corpus`, or with no files: the TFV v1 self-corpus
-     (`buildSelfCorpusSuite`). `--self-corpus` with files is a usage error.
+     (`buildSelfCorpusSuite`). `--self-corpus` with files is a usage error,
+     and so is `--` with no file after it.
      When `TF_CORPUS` is set it is the only corpus read, and a missing one
      fails. Otherwise the corpus is the first of: the one beside the checkout,
      `specs/...` and `code/specs/...` under the working directory. A corpus

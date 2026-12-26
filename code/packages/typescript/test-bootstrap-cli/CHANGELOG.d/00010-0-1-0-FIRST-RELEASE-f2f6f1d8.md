@@ -15,6 +15,10 @@ Changes from the command as it was in `test-bootstrap`:
   `node --test` reads other characters as a glob and can silently run nothing.
   A refusal is a usage error (CWE-754, CWE-88).
 - `--self-corpus` with test files is a usage error.
+- `--` with no test file after it is a usage error, not a self-corpus run
+  (CWE-754).
+- The `host-test-run` contract's HRUN-001 text now says that `NOT_GRANTED` also
+  covers a refused path; the mirror's contract hash follows.
 - `TF_CORPUS` must name a `.tfv` file, and when set it is the only corpus read.
 - The exit status is the only verdict; child output is untrusted.
 - A self-corpus with no cases fails.

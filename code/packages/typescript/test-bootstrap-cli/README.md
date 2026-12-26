@@ -27,7 +27,8 @@ From a checkout: `node code/packages/typescript/test-bootstrap-cli/bin/cli.mjs`.
 Node 22.18 or later.
 
 In a script, always put test files after `--`, so that a file named `--version`
-stays a file.
+stays a file. `--` with no file after it (an empty variable or glob) is a usage
+error, not a self-corpus run.
 
 Exit status: `0` passed, `1` a test failed or the run could not be made, `2`
 the command line was wrong.

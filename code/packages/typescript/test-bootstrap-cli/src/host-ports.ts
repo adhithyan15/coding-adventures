@@ -63,7 +63,7 @@ export interface TextReader {
 }
 
 // warrant: host-test-run
-// warrant-sha256: 8d411a9e062722a6b93dad4e467674fc32a5410fbbff822219efc371c716c9b9
+// warrant-sha256: 5fdb91fd7a77b2094b14408f38362e1dbb7002e6a8a563fbe9ab85d5ce9a7c9a
 export type Sabotage = "Off" | "NeverPass";
 export interface TestRunResult {
   readonly status: number;

@@ -95,6 +95,14 @@ describe("negative controls", () => {
     }
   });
 
+  it("-- with no file exits 2 and runs nothing (CWE-754)", () => {
+    const result = cli(["--"]);
+    assert.equal(result.status, 2, result.stdout + result.stderr);
+    assert.equal(result.stdout, "");
+    // The control: the same command line without `--` runs the corpus.
+    assert.match(cli([]).stdout, /^TAP version 14/);
+  });
+
   it("--self-corpus with a test file is a usage error (CWE-754)", () => {
     assert.equal(cli(["--self-corpus", fixture("failing.ts")]).status, 2);
   });

@@ -29,7 +29,9 @@
 -- test printed, so a judge parses them strictly and fails on what it cannot read.
 --
 -- ERRORS.  None carries a key, a path, output or an operating system message (CWE-209).
---     HRUN-001  NOT_GRANTED            a key that is not one of the granted test files
+--     HRUN-001  NOT_GRANTED            a key that is not one of the granted test files, or a
+--                                      granted path the adapter refuses to give the runner
+--                                      (not a test file, or it could be read as a pattern)
 --     HRUN-002  NO_FILES               an empty list; a runner given no files may search
 --     HRUN-003  NOT_FOUND              a granted file does not exist
 --     HRUN-004  START_FAILED           the runner could not be started
