@@ -9,7 +9,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "vite build -c vite.test.config.ts --logLevel warn && node --enable-source-maps --import @coding-adventures/test-bootstrap/dom --test dist-test/suite.js",
-    "test:coverage": "vite build -c vite.test.config.ts --logLevel warn && node --enable-source-maps --import @coding-adventures/test-bootstrap/dom --experimental-test-coverage --test-coverage-lines=78 --test-coverage-branches=62 --test-coverage-functions=83 \"--test-coverage-include=dist-test/**\" \"--test-coverage-include=src/**\" \"--test-coverage-exclude=**/*.test.tsx\" \"--test-coverage-exclude=**/packages/**\" --test dist-test/suite.js"
+    "test:coverage": "vite build -c vite.test.config.ts --logLevel warn && node --enable-source-maps --import @coding-adventures/test-bootstrap/dom --experimental-test-coverage --test-coverage-lines=84 --test-coverage-branches=83 --test-coverage-functions=100 \"--test-coverage-include=dist-test/**\" \"--test-coverage-include=src/**\" \"--test-coverage-exclude=**/*.test.tsx\" \"--test-coverage-exclude=**/packages/**\" --test dist-test/suite.js"
   },
   "dependencies": {
     "@coding-adventures/compiler-ir": "file:../../../packages/typescript/compiler-ir",
