@@ -11,6 +11,9 @@ use crate::model::{inside_print_area, ModelLimits, Tape};
 use crate::table::*;
 use crate::Status;
 
+/// The print-information flags for media type (`02`) and width (`04`).
+const MEDIA_VALID: u64 = 0x06;
+
 pub const V1: RuleId = RuleId("QL-V1");
 pub const V2: RuleId = RuleId("QL-V2");
 pub const V3: RuleId = RuleId("QL-V3");
@@ -125,7 +128,14 @@ impl Rules {
                 let width = u8::try_from(width).unwrap_or(0);
                 self.tape = model.tape(width);
                 let loaded = self.loaded;
-                if !matches!(kind, 0x0A | 0x4A)
+                // A validator that was told of no loaded tape needs the job to
+                // mark its media type and width valid. Reading a job back
+                // (`expected_pages` is `None`) judges its form only.
+                let unchecked = self.expected_pages.is_some()
+                    && loaded.is_none()
+                    && value(0) & MEDIA_VALID != MEDIA_VALID;
+                if unchecked
+                    || !matches!(kind, 0x0A | 0x4A)
                     || length != 0
                     || self.tape.is_none()
                     || loaded.is_some_and(|l| !l.is_continuous() || l.width_mm != width)

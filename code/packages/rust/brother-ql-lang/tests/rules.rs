@@ -303,3 +303,30 @@ fn continuous_tape_is_media_type_0a() {
     let loaded = Loaded::continuous(width);
     assert_eq!((loaded.media, loaded.width_mm), (0x0A, 62));
 }
+
+/// With no loaded tape to compare against, the job must at least mark its media
+/// type and width as valid (`02` and `04`): otherwise the printer is told to
+/// ignore both, and nothing anywhere checks the width.
+#[test]
+fn unknown_loaded_media_needs_the_declared_media_marked_valid() {
+    let unknown = Expectations {
+        loaded: None,
+        ..HARDWARE
+    };
+    for valid in 0..=255u8 {
+        let bytes = set(good(), AT_INFO + 3, valid);
+        // The flags are a closed set; the others never reach the rule.
+        if valid & !0xCE != 0 {
+            continue;
+        }
+        match validate(unknown, &bytes, usize::MAX) {
+            Ok(_) => assert_eq!(valid & 0x06, 0x06, "{valid:#x}"),
+            Err(e) => {
+                assert_eq!(e.rule, V5, "{valid:#x}");
+                assert_ne!(valid & 0x06, 0x06, "{valid:#x}");
+            }
+        }
+        // A known loaded tape is compared instead.
+        assert!(validate(HARDWARE, &bytes, usize::MAX).is_ok());
+    }
+}

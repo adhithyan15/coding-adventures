@@ -33,7 +33,7 @@
 //! | QL-V2 | declared line count equals the lines that follow |
 //! | QL-V3 | lines are the model's length; pins outside the media's print area are 0 |
 //! | QL-V4 | 150 to 11,811 lines per page |
-//! | QL-V5 | continuous media, length 0, width known; the loaded tape, if known, is continuous and as wide |
+//! | QL-V5 | continuous media, length 0, width known; the loaded tape, if known, is continuous and as wide; if not known, the media type and width are marked valid |
 //! | QL-V6 | page field 0 on the first page, 1 after |
 //! | QL-V7 | `0C` between pages, `1A` last, nothing after |
 //! | QL-V8 | page count equals the expected pages |

@@ -112,9 +112,10 @@ impl Builder {
 }
 
 impl Job {
-    /// Reads a whole job under the validator's rules. Everything the validator
-    /// would refuse (other than the page count and the loaded tape, which only
-    /// the application knows) is refused here.
+    /// Reads a whole job under the validator's rules of form. What depends on
+    /// the application (the page count, the loaded tape, and so whether the
+    /// declared media is checked at all) is left to [`crate::QlValidator`]; a
+    /// parsed job is not thereby fit to send.
     pub fn parse(bytes: &[u8], model: &ModelLimits) -> Result<Job, ValidationError> {
         Self::parse_with(bytes, model, Flaws::default())
     }

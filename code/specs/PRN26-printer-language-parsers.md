@@ -317,7 +317,7 @@ CutEvery? → ExpandedMode → Margin → RasterLine+ → (Print | PrintFeed))+`
 | QL-V2 | information line count equals the raster lines that follow |
 | QL-V3 | every raster line is 90 bytes; pins outside the print area of the declared width are 0 |
 | QL-V4 | 150 to 11,811 lines per continuous page |
-| QL-V5 | declared type and width match the loaded media from status (`0A` and `4A` both mean continuous); length 0 for continuous. As built: only continuous jobs pass, and `Expectations.loaded` carries the status reply's media type and width together, so loaded die-cut labels of the same width are refused |
+| QL-V5 | declared type and width match the loaded media from status (`0A` and `4A` both mean continuous); length 0 for continuous. As built: only continuous jobs pass, and `Expectations.loaded` carries the status reply's media type and width together, so loaded die-cut labels of the same width are refused. With no loaded media, the print-information validity flags must include type and width (`06`), or nothing would check the width |
 | QL-V6 | page number field 0 for the first page, 1 after |
 | QL-V7 | non-final pages end `0C`, the final page `1A`, nothing follows it |
 | QL-V8 | page count equals pages x copies |
