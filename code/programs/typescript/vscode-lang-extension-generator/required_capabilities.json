@@ -1,0 +1,32 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "typescript/vscode-lang-extension-generator",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "*",
+      "justification": "Reads its CLI spec (vscode-lang-extension-generator.json) and the file named by --language-spec."
+    },
+    {
+      "category": "fs",
+      "action": "list",
+      "target": "*",
+      "justification": "Lists --output-dir to refuse a directory that is not empty."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "*",
+      "justification": "Creates directories and new files under --output-dir; files are opened exclusively."
+    },
+    {
+      "category": "stdout",
+      "action": "write",
+      "target": "*",
+      "justification": "Prints help, version, success and error messages to stdout and stderr."
+    }
+  ],
+  "justification": "Command-line generator. Only src/index.ts touches the host. Generation gap: the ReadText, ExtensionFiles and Reporter ports in src/generator.ts and their adapters are a hand-written bridge, to be generated once the TypeScript capability lane exists."
+}

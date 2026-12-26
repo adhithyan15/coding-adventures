@@ -1,5 +1,8 @@
+npm ci --silent --prefix ..\..\..\packages\typescript\test-bootstrap
+npm run build --silent --prefix ..\..\..\packages\typescript\test-bootstrap
 npm ci --silent --prefix ..\..\..\packages\typescript\directed-graph
 npm ci --silent --prefix ..\..\..\packages\typescript\state-machine
 npm ci --silent --prefix ..\..\..\packages\typescript\cli-builder
 npm ci --silent
-npx vitest run --coverage
+npm run build --silent
+npm run test:coverage

@@ -15,13 +15,20 @@
  * Tests run the generator's `generate()` library function — no spawning
  * of the CLI. The CLI wrapper around `generate()` is exercised separately.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { execSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 import {
-  GeneratorOptions,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "@coding-adventures/test-bootstrap";
+import {
+  type GeneratorOptions,
   escapeRegex,
   generate,
   loadLanguageSpec,
@@ -34,7 +41,15 @@ import {
   buildLspTs,
   buildDapTs,
   main,
-} from "../src/index.js";
+} from "../src/generator.js";
+import { fakeHost, MemoryFiles, type FakeHost } from "./fakes.js";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+// Read at module top level: a throwing `describe` body would not fail the run.
+const CLI_SPEC = fs.readFileSync(
+  path.join(HERE, "..", "..", "..", "vscode-lang-extension-generator.json"),
+  "utf-8",
+);
 
 // ----------------------------------------------------------------------
 // Test fixtures
@@ -577,19 +592,19 @@ describe("buildTextMateGrammar", () => {
 // ----------------------------------------------------------------------
 
 describe("generate", () => {
-  let tmpRoot: string;
+  const tmpRoot = "/work";
+  let disk: MemoryFiles;
 
   beforeEach(() => {
-    tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "vscode-ext-gen-"));
+    disk = new MemoryFiles();
   });
 
-  afterEach(() => {
-    fs.rmSync(tmpRoot, { recursive: true, force: true });
-  });
+  /** A path exists on the fake disk if it is a file or a directory. */
+  const exists = (p: string): boolean => disk.files.has(p) || disk.dirs.has(p);
 
   it("writes the canonical file tree for LSP+DAP+keywords", () => {
     const out = path.join(tmpRoot, "twig-vscode");
-    generate(fullOpts({ outputDir: out }));
+    generate(fullOpts({ outputDir: out }), disk);
 
     const expected = [
       "package.json",
@@ -608,68 +623,68 @@ describe("generate", () => {
       "examples/sample.twig",
     ];
     for (const rel of expected) {
-      expect(fs.existsSync(path.join(out, rel)), rel).toBe(true);
+      expect(exists(path.join(out, rel))).toBe(true);
     }
   });
 
   it("does not write src/lsp.ts when LSP not wired", () => {
     const out = path.join(tmpRoot, "nib-vscode");
-    generate(dapOnlyOpts({ outputDir: out }));
-    expect(fs.existsSync(path.join(out, "src/lsp.ts"))).toBe(false);
-    expect(fs.existsSync(path.join(out, "src/dap.ts"))).toBe(true);
+    generate(dapOnlyOpts({ outputDir: out }), disk);
+    expect(exists(path.join(out, "src/lsp.ts"))).toBe(false);
+    expect(exists(path.join(out, "src/dap.ts"))).toBe(true);
   });
 
   it("does not write src/dap.ts when DAP not wired", () => {
     const out = path.join(tmpRoot, "smol-vscode");
-    generate(lspOnlyOpts({ outputDir: out }));
-    expect(fs.existsSync(path.join(out, "src/dap.ts"))).toBe(false);
-    expect(fs.existsSync(path.join(out, "src/lsp.ts"))).toBe(true);
+    generate(lspOnlyOpts({ outputDir: out }), disk);
+    expect(exists(path.join(out, "src/dap.ts"))).toBe(false);
+    expect(exists(path.join(out, "src/lsp.ts"))).toBe(true);
   });
 
   it("does not write syntaxes/ when no keywords", () => {
     const out = path.join(tmpRoot, "nib-vscode");
-    generate(dapOnlyOpts({ outputDir: out }));
-    expect(fs.existsSync(path.join(out, "syntaxes"))).toBe(false);
+    generate(dapOnlyOpts({ outputDir: out }), disk);
+    expect(exists(path.join(out, "syntaxes"))).toBe(false);
   });
 
   it("refuses to write into a non-empty directory", () => {
     const out = path.join(tmpRoot, "occupied");
-    fs.mkdirSync(out, { recursive: true });
-    fs.writeFileSync(path.join(out, "leftover.txt"), "hello");
-    expect(() => generate(fullOpts({ outputDir: out }))).toThrow();
+    disk.seed(path.join(out, "leftover.txt"), "hello");
+    expect(() => generate(fullOpts({ outputDir: out }), disk)).toThrow(/refusing to clobber/);
+    expect(disk.mutations).toEqual([]);
   });
 
   it("creates parent directories that don't exist", () => {
     const out = path.join(tmpRoot, "deep", "nested", "twig-vscode");
-    expect(() => generate(fullOpts({ outputDir: out }))).not.toThrow();
-    expect(fs.existsSync(path.join(out, "package.json"))).toBe(true);
+    expect(() => generate(fullOpts({ outputDir: out }), disk)).not.toThrow();
+    expect(exists(path.join(out, "package.json"))).toBe(true);
   });
 
   it("is deterministic — running twice into different dirs yields identical content", () => {
     const a = path.join(tmpRoot, "a");
     const b = path.join(tmpRoot, "b");
-    generate(fullOpts({ outputDir: a }));
-    generate(fullOpts({ outputDir: b }));
-    const filesA = listAll(a);
-    const filesB = listAll(b);
+    generate(fullOpts({ outputDir: a }), disk);
+    generate(fullOpts({ outputDir: b }), disk);
+    const filesA = disk.under(a);
+    const filesB = disk.under(b);
     expect(filesA).toEqual(filesB);
     for (const rel of filesA) {
-      const ca = fs.readFileSync(path.join(a, rel), "utf-8");
-      const cb = fs.readFileSync(path.join(b, rel), "utf-8");
-      expect(ca, rel).toBe(cb);
+      const ca = disk.readText(path.join(a, rel));
+      const cb = disk.readText(path.join(b, rel));
+      expect(ca).toBe(cb);
     }
   });
 
   it("emits a sample file with the first extension", () => {
     const out = path.join(tmpRoot, "twig-vscode");
-    generate(fullOpts({ outputDir: out }));
-    expect(fs.existsSync(path.join(out, "examples/sample.twig"))).toBe(true);
+    generate(fullOpts({ outputDir: out }), disk);
+    expect(exists(path.join(out, "examples/sample.twig"))).toBe(true);
   });
 
   it("emits valid JSON for package.json from disk", () => {
     const out = path.join(tmpRoot, "twig-vscode");
-    generate(fullOpts({ outputDir: out }));
-    const text = fs.readFileSync(path.join(out, "package.json"), "utf-8");
+    generate(fullOpts({ outputDir: out }), disk);
+    const text = disk.readText(path.join(out, "package.json"));
     expect(() => JSON.parse(text)).not.toThrow();
   });
 
@@ -678,8 +693,8 @@ describe("generate", () => {
   // POSIX-only shell so it works under both bash and dash.
   it("generated BUILD does not use bash-specific syntax", () => {
     const out = path.join(tmpRoot, "twig-vscode");
-    generate(fullOpts({ outputDir: out }));
-    const buildText = fs.readFileSync(path.join(out, "BUILD"), "utf-8");
+    generate(fullOpts({ outputDir: out }), disk);
+    const buildText = disk.readText(path.join(out, "BUILD"));
     expect(buildText).not.toMatch(/pipefail/);
     expect(buildText).not.toMatch(/^#!\s*\/.*bash/m);
     // `set -u` (treat unset vars as error) is also bash-flavoured in
@@ -711,21 +726,17 @@ describe("escapeRegex", () => {
 // ----------------------------------------------------------------------
 
 describe("loadLanguageSpec", () => {
-  let tmpDir: string;
-  let specPath: string;
+  const tmpDir = "/specs";
+  const specPath = "/specs/twig.spec.json";
+  let disk: MemoryFiles;
 
   beforeEach(() => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "vscode-ext-gen-spec-"));
-    specPath = path.join(tmpDir, "twig.spec.json");
-  });
-
-  afterEach(() => {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    disk = new MemoryFiles();
   });
 
   /** Mirror of what `twig-spec-dump` actually produces. */
   function writeRealisticSpec(): void {
-    fs.writeFileSync(
+    disk.seed(
       specPath,
       JSON.stringify(
         {
@@ -751,7 +762,7 @@ describe("loadLanguageSpec", () => {
 
   it("extracts languageId/Name/extensions/keywords/lineComment", () => {
     writeRealisticSpec();
-    const patch = loadLanguageSpec(specPath);
+    const patch = loadLanguageSpec(specPath, disk);
     expect(patch.languageId).toBe("twig");
     expect(patch.languageName).toBe("Twig");
     expect(patch.fileExtensions).toEqual([".twig", ".tw"]);  // dots re-added
@@ -760,72 +771,72 @@ describe("loadLanguageSpec", () => {
   });
 
   it("re-adds leading dots to file extensions if absent", () => {
-    fs.writeFileSync(
+    disk.seed(
       specPath,
       JSON.stringify({ $schemaVersion: 1, fileExtensions: ["twig", "tw"] }),
     );
-    const patch = loadLanguageSpec(specPath);
+    const patch = loadLanguageSpec(specPath, disk);
     expect(patch.fileExtensions).toEqual([".twig", ".tw"]);
   });
 
   it("preserves leading dots if already present", () => {
-    fs.writeFileSync(
+    disk.seed(
       specPath,
       JSON.stringify({ $schemaVersion: 1, fileExtensions: [".twig"] }),
     );
-    const patch = loadLanguageSpec(specPath);
+    const patch = loadLanguageSpec(specPath, disk);
     expect(patch.fileExtensions).toEqual([".twig"]);
   });
 
   it("populates blockComment when both endpoints present", () => {
-    fs.writeFileSync(
+    disk.seed(
       specPath,
       JSON.stringify({
         $schemaVersion: 1,
         blockComment: ["/*", "*/"],
       }),
     );
-    const patch = loadLanguageSpec(specPath);
+    const patch = loadLanguageSpec(specPath, disk);
     expect(patch.blockCommentStart).toBe("/*");
     expect(patch.blockCommentEnd).toBe("*/");
   });
 
   it("leaves blockComment unset when null", () => {
-    fs.writeFileSync(
+    disk.seed(
       specPath,
       JSON.stringify({ $schemaVersion: 1, blockComment: null }),
     );
-    const patch = loadLanguageSpec(specPath);
+    const patch = loadLanguageSpec(specPath, disk);
     expect(patch.blockCommentStart).toBeUndefined();
     expect(patch.blockCommentEnd).toBeUndefined();
   });
 
   it("throws on missing file", () => {
-    expect(() => loadLanguageSpec(path.join(tmpDir, "nope.json"))).toThrow(
+    expect(() => loadLanguageSpec(path.join(tmpDir, "nope.json"), disk)).toThrow(
       /failed to read/,
     );
   });
 
   it("throws on invalid JSON", () => {
-    fs.writeFileSync(specPath, "{ this is not json");
-    expect(() => loadLanguageSpec(specPath)).toThrow(/not valid JSON/);
+    disk.seed(specPath, "{ this is not json");
+    expect(() => loadLanguageSpec(specPath, disk)).toThrow(/not valid JSON/);
   });
 
   it("rejects unsupported $schemaVersion", () => {
-    fs.writeFileSync(
+    disk.seed(
       specPath,
       JSON.stringify({ $schemaVersion: 99, languageId: "x" }),
     );
-    expect(() => loadLanguageSpec(specPath)).toThrow(/unsupported \$schemaVersion/);
+    expect(() => loadLanguageSpec(specPath, disk)).toThrow(/unsupported \$schemaVersion/);
   });
 
   it("accepts a spec without $schemaVersion (forward-compat)", () => {
-    fs.writeFileSync(specPath, JSON.stringify({ languageId: "x" }));
-    expect(() => loadLanguageSpec(specPath)).not.toThrow();
+    disk.seed(specPath, JSON.stringify({ languageId: "x" }));
+    expect(() => loadLanguageSpec(specPath, disk)).not.toThrow();
   });
 
   it("ignores unknown fields without complaint", () => {
-    fs.writeFileSync(
+    disk.seed(
       specPath,
       JSON.stringify({
         $schemaVersion: 1,
@@ -833,7 +844,7 @@ describe("loadLanguageSpec", () => {
         unknownFutureField: { nested: "thing" },
       }),
     );
-    const patch = loadLanguageSpec(specPath);
+    const patch = loadLanguageSpec(specPath, disk);
     expect(patch.languageId).toBe("twig");
   });
 });
@@ -843,20 +854,11 @@ describe("loadLanguageSpec", () => {
 // ----------------------------------------------------------------------
 
 describe("main (CLI entry point)", () => {
-  let tmpRoot: string;
-  let stdoutSpy: ReturnType<typeof vi.spyOn>;
-  let stderrSpy: ReturnType<typeof vi.spyOn>;
+  const tmpRoot = "/work";
+  let host: FakeHost;
 
   beforeEach(() => {
-    tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "vscode-ext-gen-cli-"));
-    stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
-    stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
-  });
-
-  afterEach(() => {
-    fs.rmSync(tmpRoot, { recursive: true, force: true });
-    stdoutSpy.mockRestore();
-    stderrSpy.mockRestore();
+    host = fakeHost(CLI_SPEC);
   });
 
   it("returns 0 on a successful generation", async () => {
@@ -869,15 +871,15 @@ describe("main (CLI entry point)", () => {
       "--dap-binary", "twig-dap",
       "--output-dir", out,
       "--keywords", "define,if,let",
-    ]);
+    ], host);
     expect(code).toBe(0);
-    expect(fs.existsSync(path.join(out, "package.json"))).toBe(true);
+    expect(host.disk.files.has(path.join(out, "package.json"))).toBe(true);
   });
 
   it("prints help and returns 0 on --help", async () => {
-    const code = await main(["--help"]);
+    const code = await main(["--help"], host);
     expect(code).toBe(0);
-    expect(stdoutSpy).toHaveBeenCalled();
+    expect(host.out.length).toBeGreaterThan(0);
   });
 
   it("returns 1 when --output-dir is missing", async () => {
@@ -886,9 +888,9 @@ describe("main (CLI entry point)", () => {
       "--language-name", "Twig",
       "--file-extensions", ".twig",
       "--lsp-binary", "twig-lsp-server",
-    ]);
+    ], host);
     expect(code).toBe(1);
-    expect(stderrSpy).toHaveBeenCalled();
+    expect(host.err.length).toBeGreaterThan(0);
   });
 
   it("returns 1 when validation fails (missing capability)", async () => {
@@ -898,20 +900,20 @@ describe("main (CLI entry point)", () => {
       "--language-name", "Twig",
       "--file-extensions", ".twig",
       "--output-dir", out,
-    ]);
+    ], host);
     expect(code).toBe(1);
-    expect(stderrSpy).toHaveBeenCalled();
+    expect(host.err.length).toBeGreaterThan(0);
   });
 
   it("returns 1 on a parse error (unknown flag)", async () => {
-    const code = await main(["--nonexistent-flag", "x"]);
+    const code = await main(["--nonexistent-flag", "x"], host);
     expect(code).toBe(1);
-    expect(stderrSpy).toHaveBeenCalled();
+    expect(host.err.length).toBeGreaterThan(0);
   });
 
   it("accepts --language-spec and uses it in place of explicit flags", async () => {
     const specPath = path.join(tmpRoot, "twig.spec.json");
-    fs.writeFileSync(
+    host.disk.seed(
       specPath,
       JSON.stringify({
         $schemaVersion: 1,
@@ -928,14 +930,14 @@ describe("main (CLI entry point)", () => {
       "--lsp-binary", "twig-lsp-server",
       "--dap-binary", "twig-dap",
       "--output-dir", out,
-    ]);
+    ], host);
     expect(code).toBe(0);
 
     // The generator must have used the keywords from the spec — verify
     // by checking the emitted TextMate grammar includes them.
     const grammarPath = path.join(out, "syntaxes/twig.tmLanguage.json");
-    expect(fs.existsSync(grammarPath)).toBe(true);
-    const grammar = JSON.parse(fs.readFileSync(grammarPath, "utf-8"));
+    expect(host.disk.files.has(grammarPath)).toBe(true);
+    const grammar = JSON.parse(host.disk.readText(grammarPath));
     const kwPattern = grammar.patterns.find(
       (p: { name?: string }) => p.name === "keyword.control.twig",
     );
@@ -946,7 +948,7 @@ describe("main (CLI entry point)", () => {
 
   it("CLI flags override the language-spec when both are provided", async () => {
     const specPath = path.join(tmpRoot, "twig.spec.json");
-    fs.writeFileSync(
+    host.disk.seed(
       specPath,
       JSON.stringify({
         $schemaVersion: 1,
@@ -963,12 +965,12 @@ describe("main (CLI entry point)", () => {
       "--keywords", "alpha,beta",
       "--lsp-binary", "twig-lsp-server",
       "--output-dir", out,
-    ]);
+    ], host);
     expect(code).toBe(0);
-    const pkg = JSON.parse(fs.readFileSync(path.join(out, "package.json"), "utf-8"));
+    const pkg = JSON.parse(host.disk.readText(path.join(out, "package.json")));
     expect(pkg.displayName).toBe("OverriddenName");
     const grammar = JSON.parse(
-      fs.readFileSync(path.join(out, "syntaxes/twig.tmLanguage.json"), "utf-8"),
+      host.disk.readText(path.join(out, "syntaxes/twig.tmLanguage.json")),
     );
     const kwPattern = grammar.patterns.find(
       (p: { name?: string }) => p.name === "keyword.control.twig",
@@ -984,9 +986,9 @@ describe("main (CLI entry point)", () => {
       "--language-spec", path.join(tmpRoot, "nope.json"),
       "--lsp-binary", "twig-lsp-server",
       "--output-dir", out,
-    ]);
+    ], host);
     expect(code).toBe(1);
-    expect(stderrSpy).toHaveBeenCalled();
+    expect(host.err.length).toBeGreaterThan(0);
   });
 });
 
@@ -1000,8 +1002,8 @@ describe("main (CLI entry point)", () => {
  * the generated source files (without installing vscode-languageclient
  * to keep the test fast — strict TS type errors will still surface).
  *
- * We skip the test if tsc isn't available locally — CI installs it,
- * but we don't want to fail on a fresh clone before npm install.
+ * `typescript` is a devDependency and BUILD installs it, so a missing
+ * compiler is a failure, never a silent pass.
  */
 describe("smoke: generated extension TypeScript syntax check", () => {
   let tmpRoot: string;
@@ -1016,6 +1018,7 @@ describe("smoke: generated extension TypeScript syntax check", () => {
 
   it("generated extension.ts and dap.ts parse with --noEmit and noResolve", () => {
     const out = path.join(tmpRoot, "twig-vscode");
+    const disk = new MemoryFiles();
     generate({
       languageId: "twig",
       languageName: "Twig",
@@ -1029,7 +1032,13 @@ describe("smoke: generated extension TypeScript syntax check", () => {
       keywords: [],
       description: "",
       extensionVersion: "0.1.0",
-    });
+    }, disk);
+    // tsc is a separate program, so copy the generated tree to real files.
+    for (const rel of disk.under(out)) {
+      const target = path.join(out, rel);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, disk.readText(target));
+    }
 
     // Use a stub for the `vscode` import so type-checking doesn't need
     // @types/vscode pulled into the test environment.
@@ -1062,40 +1071,13 @@ declare module "vscode" {
       JSON.stringify({ name: "vscode", types: "index.d.ts" }),
     );
 
-    // Try to compile with the project tsconfig.  If tsc isn't installed
-    // locally we skip — the project root build pipeline will catch it.
-    const tsc = path.resolve(__dirname, "..", "node_modules", ".bin", "tsc");
-    if (!fs.existsSync(tsc)) {
-      return; // skip silently
-    }
-    try {
-      execSync(`"${tsc}" --noEmit -p .`, { cwd: out, stdio: "pipe" });
-    } catch (err) {
-      const e = err as { stdout?: Buffer; stderr?: Buffer };
-      const out = (e.stdout?.toString() ?? "") + (e.stderr?.toString() ?? "");
-      // We only fail on real syntax/type errors in our generated code.
-      // Errors about missing "vscode-languageclient" types only occur if
-      // someone forgot the lspBinary skip; this test guards against that.
-      throw new Error(`tsc rejected generated source:\n${out}`);
-    }
+    // Compile with the generated tsconfig.
+    const tsc = path.join(HERE, "..", "node_modules", "typescript", "bin", "tsc");
+    expect(fs.existsSync(tsc)).toBe(true);
+    const run = spawnSync(process.execPath, [tsc, "--noEmit", "-p", "."], {
+      cwd: out,
+      encoding: "utf-8",
+    });
+    expect(`${run.status} ${run.stdout}${run.stderr}`).toBe("0 ");
   });
 });
-
-/** Recursively list all files in a directory, returning paths relative to root, sorted. */
-function listAll(root: string): string[] {
-  const out: string[] = [];
-  function walk(dir: string, rel: string): void {
-    for (const entry of fs.readdirSync(dir).sort()) {
-      const full = path.join(dir, entry);
-      const r = path.posix.join(rel, entry);
-      const stat = fs.statSync(full);
-      if (stat.isDirectory()) {
-        walk(full, r);
-      } else {
-        out.push(r);
-      }
-    }
-  }
-  walk(root, "");
-  return out;
-}

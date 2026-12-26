@@ -166,20 +166,19 @@ anywhere in the output.
 ## Testing
 
 ```bash
-./BUILD                       # install transitive deps, run tests + coverage
+./BUILD                       # install transitive deps, build, run tests + coverage
 ```
 
-68 tests covering:
+Tests run on `node:test` through `@coding-adventures/test-bootstrap`.  The
+generator's logic lives in `src/generator.ts` and reaches the outside world
+only through injected interfaces (`ReadText`, `ExtensionFiles`, `Reporter`), so
+tests use an in-memory disk, including one that fails on demand
+(`tests/fakes.ts`).  `tests/cwe.test.ts` feeds it hostile input, one block per
+CWE class.  `tests/entry.test.ts` runs the real entry point, `src/index.ts`,
+end to end.
 
-- Input validation (kebab-case ids, file extensions, capability gating)
-- Each builder function (`buildPackageJson`, `buildExtensionTs`,
-  `buildLspTs`, `buildDapTs`, `buildLanguageConfiguration`,
-  `buildTextMateGrammar`)
-- Filesystem orchestration (`generate`)
-- CLI parsing and error paths
-- A smoke test that runs `tsc --noEmit` against the generated source
-
-Coverage: ~98%.
+The Node adapters in `src/index.ts` are a hand-written bridge, to be generated
+from Warrant capability contracts.
 
 ## Spec
 
