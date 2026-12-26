@@ -404,10 +404,16 @@ impl AuthorityBackedHostDataPlaneService {
         binding: &HostPipelineBinding,
         id: chief_of_staff_host_control_protocol::RequestId,
     ) -> Result<DataPlaneResponse, DataPlaneFailure> {
-        Ok(DataPlaneResponse::ModelToolsListed {
-            id,
-            tools: self.model_tools.definitions(binding)?,
-        })
+        let tools = self.model_tools.definitions(binding)?;
+        // A host can now be offered nothing: every source may narrow its set
+        // by the host's signed manifest. The protocol has no encoding for an
+        // empty catalog, and "no tool catalog for you" is what `Unavailable`
+        // already means to the host, which then completes without tools. No
+        // authority is involved either way: `execute_tool` decides each call.
+        if tools.is_empty() {
+            return Err(DataPlaneFailure::Unavailable);
+        }
+        Ok(DataPlaneResponse::ModelToolsListed { id, tools })
     }
 
     fn execute_tool(
@@ -420,11 +426,39 @@ impl AuthorityBackedHostDataPlaneService {
         if result.call != *call {
             return Err(DataPlaneFailure::Internal);
         }
-        Ok(DataPlaneResponse::ToolExecuted {
+        let executed = DataPlaneResponse::ToolExecuted {
             id,
             result: Box::new(result),
-        })
+        };
+        // A tool that succeeded but produced more than the codec carries must
+        // not become a failed request: the host treats that as fatal, and the
+        // input would be replayed into the same failure. The model gets a
+        // small structured error for this call instead (D18V V-R5a). The
+        // tool already ran, so what is withheld is only its output, and the
+        // replacement echoes nothing from it.
+        if validate_data_plane_response(&executed).is_ok() {
+            return Ok(executed);
+        }
+        let replacement = DataPlaneResponse::ToolExecuted {
+            id,
+            result: Box::new(ModelToolResult {
+                call: call.clone(),
+                output: result_too_large_output(),
+                is_error: true,
+            }),
+        };
+        validate_data_plane_response(&replacement).map_err(|_| DataPlaneFailure::Internal)?;
+        Ok(replacement)
     }
+}
+
+/// The D18V V-D6-shaped output for a tool result the codec cannot carry.
+fn result_too_large_output() -> serde_json::Value {
+    serde_json::json!({
+        "kind": "result_too_large",
+        "message": "tool result exceeds the size the host can return",
+        "details": { "reason": "result_too_large" },
+    })
 }
 
 fn gateway_completion_request(call: &CompletionCall) -> CompletionRequest {
@@ -892,6 +926,7 @@ mod tests {
         OriginatorIdentity, ReceiverIdentity,
     };
     use chief_of_staff_channel_store::ChannelStore;
+    use chief_of_staff_host_control_protocol::MAX_MODEL_TOOL_JSON_BYTES;
     use chief_of_staff_host_control_protocol::{
         ChannelBinding, CompletionCall, DataPlaneMessage, LevelOneModelBinding, PromptMessage,
         PromptRole, RequestId,
@@ -1379,6 +1414,28 @@ mod tests {
         }
     }
 
+    /// The protocol cannot encode an empty catalog, so a host offered nothing
+    /// is told no catalog is available, which it answers by completing
+    /// without tools.
+    #[test]
+    fn a_host_offered_no_tools_is_told_the_catalog_is_unavailable() {
+        let backend: Arc<dyn StorageBackend> = Arc::new(InMemoryStorageBackend::new());
+        let binding = install_real_binding(backend.as_ref());
+        let service = AuthorityBackedHostDataPlaneService::with_model_tools(
+            Arc::new(ExactModelProviderRegistry::new()),
+            Arc::new(FixtureModelTools {
+                definitions: Vec::new(),
+            }),
+        );
+        assert_eq!(
+            service.execute(
+                &binding,
+                &DataPlaneRequest::ListModelTools { id: request_id(5) },
+            ),
+            Err(DataPlaneFailure::Unavailable)
+        );
+    }
+
     #[test]
     fn authority_backed_service_executes_model_turns_and_no_channel_operation() {
         let backend: Arc<dyn StorageBackend> = Arc::new(InMemoryStorageBackend::new());
@@ -1570,6 +1627,106 @@ mod tests {
             ),
             Err(DataPlaneFailure::Unauthorized)
         );
+    }
+
+    /// A tool whose result is whatever the test hands it, however large.
+    struct OversizedTools {
+        output: serde_json::Value,
+    }
+
+    impl ModelToolDispatcher for OversizedTools {
+        fn definitions(
+            &self,
+            _binding: &HostPipelineBinding,
+        ) -> Result<Vec<ModelToolDefinition>, DataPlaneFailure> {
+            Ok(Vec::new())
+        }
+
+        fn execute(
+            &self,
+            _binding: &HostPipelineBinding,
+            call: &ModelToolCall,
+        ) -> Result<ModelToolResult, DataPlaneFailure> {
+            Ok(ModelToolResult {
+                call: call.clone(),
+                output: self.output.clone(),
+                is_error: false,
+            })
+        }
+    }
+
+    #[test]
+    fn a_tool_result_over_the_codec_bound_becomes_a_bounded_tool_error() {
+        // A successful tool whose result the codec would refuse used to come
+        // back as `Failed { Internal }`, which the Level 1 host treated as
+        // fatal. It is now a structured, bounded result the model can read.
+        let backend: Arc<dyn StorageBackend> = Arc::new(InMemoryStorageBackend::new());
+        let binding = install_real_binding(backend.as_ref());
+        let oversized = serde_json::json!({
+            "body": "x".repeat(MAX_MODEL_TOOL_JSON_BYTES + 1),
+            "secret_looking": "do-not-echo",
+        });
+        let service = AuthorityBackedHostDataPlaneService::with_model_tools(
+            Arc::new(ExactModelProviderRegistry::new()),
+            Arc::new(OversizedTools { output: oversized }),
+        );
+        let call = ModelToolCall {
+            call_id: "call-big".to_string(),
+            name: "any.tool".to_string(),
+            arguments: serde_json::json!({"q": 1}),
+        };
+        let response = service
+            .execute(
+                &binding,
+                &DataPlaneRequest::ExecuteTool {
+                    id: request_id(7),
+                    call: Box::new(call.clone()),
+                },
+            )
+            .expect("an oversized result is a tool error, not a failed request");
+        let DataPlaneResponse::ToolExecuted { result, .. } = &response else {
+            panic!("expected a tool-executed response");
+        };
+        assert_eq!(result.call, call);
+        assert!(result.is_error);
+        assert_eq!(result.output["kind"], "result_too_large");
+        assert_eq!(result.output["details"]["reason"], "result_too_large");
+        assert!(!result.output.to_string().contains("do-not-echo"));
+        assert!(validate_data_plane_response(&response).is_ok());
+        assert!(result.output.to_string().len() < 1024);
+    }
+
+    #[test]
+    fn a_tool_result_at_the_codec_bound_is_passed_through() {
+        let backend: Arc<dyn StorageBackend> = Arc::new(InMemoryStorageBackend::new());
+        let binding = install_real_binding(backend.as_ref());
+        // `"..."` is two bytes of quotes around the string.
+        let output = serde_json::json!("x".repeat(MAX_MODEL_TOOL_JSON_BYTES - 2));
+        let service = AuthorityBackedHostDataPlaneService::with_model_tools(
+            Arc::new(ExactModelProviderRegistry::new()),
+            Arc::new(OversizedTools {
+                output: output.clone(),
+            }),
+        );
+        let call = ModelToolCall {
+            call_id: "call-edge".to_string(),
+            name: "any.tool".to_string(),
+            arguments: serde_json::json!({}),
+        };
+        let response = service
+            .execute(
+                &binding,
+                &DataPlaneRequest::ExecuteTool {
+                    id: request_id(8),
+                    call: Box::new(call),
+                },
+            )
+            .unwrap();
+        assert!(matches!(
+            response,
+            DataPlaneResponse::ToolExecuted { result, .. }
+                if !result.is_error && result.output == output
+        ));
     }
 
     #[test]

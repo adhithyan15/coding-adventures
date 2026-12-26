@@ -1,0 +1,71 @@
+-- host-test-run (VER38): running some of a package's test files under one fixed runner.
+--
+-- This is NOT a port for running processes.  The program, its flags, its working directory,
+-- its environment, the coverage settings, the time and output limits and the set of test
+-- files are all fixed by the composer.  The consumer chooses WHICH of the granted files to
+-- run, a seed, and one of two sabotage modes.  No argument reaches the command line as text.
+--
+-- HOW TO READ THIS FILE.  The `--|` lines are the interface, in PROPOSED SYNTAX THAT NO
+-- WARRANT CHECKER READS YET (VER38 section 3).  The rest is checked today.
+--
+--| host port TestRunner
+--|   grant runner: fixed_program
+--|   grant tests: exact_files
+--|   op run(files: List<Key<tests>>, seed: U64, sabotage: Sabotage) -> Result<TestRunResult, TestRunError> async
+--|     needs proc.exec(runner)
+--|     errors NOT_GRANTED, NO_FILES, NOT_FOUND, START_FAILED, TIMED_OUT, OUTPUT_LIMIT_EXCEEDED, KILLED, RESULT_UNREADABLE
+--|   op narrow(files: List<Key<tests>>) -> Result<TestRunner, TestRunError>
+--|     attenuates tests
+--|     errors NOT_GRANTED
+--
+-- ENVIRONMENT.  The test files get an EMPTY environment: nothing is inherited from the caller or
+-- the user, interactively or in CI, and nothing can turn inheritance back on.  Node is started by
+-- an absolute path, so it needs no PATH.  The seed and the sabotage mode never travel as
+-- variables.  Platform details are in VER38 section 9.4.
+--
+-- RESULT.  `status` is the runner's exit status.  A failing test is NOT an error: it is a
+-- non-zero status with its TAP.  `tap` is the runner's TAP report.  `lcov` is absent when
+-- coverage was not asked for at composition.  Neither is trusted: both can hold anything a
+-- test printed, so a judge parses them strictly and fails on what it cannot read.
+--
+-- ERRORS.  None carries a key, a path, output or an operating system message (CWE-209).
+--     HRUN-001  NOT_GRANTED            a key that is not one of the granted test files
+--     HRUN-002  NO_FILES               an empty list; a runner given no files may search
+--     HRUN-003  NOT_FOUND              a granted file does not exist
+--     HRUN-004  START_FAILED           the runner could not be started
+--     HRUN-005  TIMED_OUT              the runner and its children were stopped
+--     HRUN-006  OUTPUT_LIMIT_EXCEEDED  stdout, stderr or a report passed 16 MiB
+--     HRUN-007  KILLED                 the runner ended by a signal
+--     HRUN-008  RESULT_UNREADABLE      a report file is missing, a link, or not UTF-8
+--
+-- WHAT THIS DOES NOT LIMIT.  The port narrows the CALLER.  The test code that runs has
+-- whatever authority the composer's process has, unless the composer also sandboxes it.
+warrant host_test_run v1
+  error TestRunError = NOT_GRANTED | NO_FILES | NOT_FOUND | START_FAILED | TIMED_OUT | OUTPUT_LIMIT_EXCEEDED | KILLED | RESULT_UNREADABLE
+  variant Sabotage = Off | NeverPass
+  record TestRunResult(status: U8, tap: Bytes, lcov: Option<Bytes>)
+
+  model max_output_bytes() -> Nat = 16777216
+  model max_files() -> Nat = 1024
+
+  -- Stand-ins: `Bytes` for Key, `Bool` (always true) for a narrowed TestRunner.
+  op run(files: List<Bytes>, seed: U64, sabotage: Sabotage) -> Result<TestRunResult, TestRunError>
+  op narrow(files: List<Bytes>) -> Result<Bool, TestRunError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+  labels run:
+    files public
+    seed public
+    sabotage public
+  labels narrow:
+    files public
+  input run.files:
+    hostile
+    rejects len(files) == 0 with TestRunError.NO_FILES
+    ensures no_panic, terminates
+  input narrow.files:
+    hostile
+    ensures no_panic, terminates

@@ -1,0 +1,1 @@
+- Document exclusive directory ownership and opt-in Linux LOCK handling.

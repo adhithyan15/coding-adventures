@@ -1,0 +1,1 @@
+- Add deterministic manifest discovery and `StageRef` resolution.

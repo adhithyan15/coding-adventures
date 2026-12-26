@@ -7,7 +7,7 @@
 
   Measured 2026-09-15 on Grammarly's "Comparative Adjectives" article (HTTP 200; a nonsense path on
   the same host returns 404), with inline tags removed without a space and only ASCII whitespace
-  collapsed. Every sentence below occurs exactly once on the page.
+  collapsed. Every sentence below occurs exactly once in the page's tag-stripped text.
   - **Rules 1, 2 and 4 take a per-row `source`.** Each has one sentence naming both the spelling
     pattern and the action. Rule 2's is its first sentence only, *"If a one-syllable adjective already
     ends in -e, just add an -r at the end."*

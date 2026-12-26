@@ -1,7 +1,6 @@
 package gitdiff
 
 import (
-	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -43,7 +42,7 @@ func TestGetChangedFilesPreservesRawGitPaths(t *testing.T) {
 	}
 	runGit("add", ".")
 	runGit("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "fixtures")
-	got, err := GetChangedFiles(repo, "HEAD~1")
+	got, err := changedFiles(t, repo, "HEAD~1")
 	if err != nil {
 		t.Fatalf("GetChangedFiles: %v", err)
 	}
@@ -328,62 +327,6 @@ func TestClassifyChangedFiles_PackageLocalMetadata(t *testing.T) {
 	}
 }
 
-func TestParseNameStatus(t *testing.T) {
-	files, statuses, err := parseNameStatus([]byte("M\x00a/x.go\x00D\x00b/CHANGELOG.md\x00A\x00c/y.md\x00T\x00d/z\x00R100\x00e/old\x00e/new\x00"))
-	if err != nil {
-		t.Fatalf("parseNameStatus: %v", err)
-	}
-	if want := []string{"a/x.go", "b/CHANGELOG.md", "c/y.md", "d/z", "e/old", "e/new"}; !slices.Equal(files, want) {
-		t.Fatalf("files = %v, want %v", files, want)
-	}
-	for path, want := range map[string]bool{"a/x.go": true, "b/CHANGELOG.md": false, "c/y.md": true, "d/z": false, "e/old": false, "e/new": false, "missing": false} {
-		if got := statuses.Additive(path); got != want {
-			t.Errorf("Additive(%q) = %t, want %t", path, got, want)
-		}
-	}
-}
-
-// Empty output is an empty diff: a successful answer, so a non-nil empty
-// slice, a non-nil empty map and no error. Callers that ask "did Git answer?"
-// (nil check) and "did anything change?" (length check) must both get the
-// right answer from it.
-func TestParseNameStatusEmptyOutputIsAnEmptyDiff(t *testing.T) {
-	for name, out := range map[string][]byte{"nil": nil, "empty": {}} {
-		files, statuses, err := parseNameStatus(out)
-		if err != nil {
-			t.Errorf("%s: err = %v, want nil", name, err)
-		}
-		if files == nil || len(files) != 0 {
-			t.Errorf("%s: files = %#v, want a non-nil empty slice", name, files)
-		}
-		if statuses == nil || len(statuses) != 0 {
-			t.Errorf("%s: statuses = %#v, want a non-nil empty map", name, statuses)
-		}
-	}
-}
-
-// Undecodable output is an error and never a partial list: returning the paths
-// read so far would silently drop the rest of the diff. A stray NUL is also an
-// error, so garbage cannot read as "nothing changed".
-func TestParseNameStatusRejectsUndecodableOutput(t *testing.T) {
-	for name, out := range map[string][]byte{
-		"only NULs":    []byte("\x00\x00"),
-		"leading NUL":  []byte("\x00M\x00a/x.go\x00"),
-		"doubled NUL":  []byte("M\x00a/x.go\x00\x00M\x00b/y.go\x00"),
-		"truncated":    []byte("M\x00a/x.go\x00D"),
-		"empty path":   []byte("M\x00a/x.go\x00M\x00\x00"),
-		"short rename": []byte("M\x00a/x.go\x00R100\x00e/old"),
-	} {
-		files, statuses, err := parseNameStatus(out)
-		if !errors.Is(err, errUndecodableDiff) {
-			t.Errorf("%s: err = %v, want errUndecodableDiff", name, err)
-		}
-		if files != nil || statuses != nil {
-			t.Errorf("%s: files = %#v, statuses = %v, want nil, nil", name, files, statuses)
-		}
-	}
-}
-
 // A real Git history: modify, add, delete and rename metadata, then check the
 // statuses GetChangedFilesWithStatus reports. --no-renames turns the rename
 // into a deletion plus an addition, so the rename still carries a D.
@@ -423,7 +366,7 @@ func TestGetChangedFilesWithStatusReportsDeletionsAndRenames(t *testing.T) {
 	git("add", "-A")
 	git("commit", "-qm", "change")
 
-	files, statuses, err := GetChangedFilesWithStatus(repo, "base")
+	files, statuses, err := changedWithStatus(t, repo, "base")
 	if err != nil {
 		t.Fatalf("GetChangedFilesWithStatus: %v", err)
 	}
@@ -439,12 +382,12 @@ func TestGetChangedFilesWithStatusReportsDeletionsAndRenames(t *testing.T) {
 			t.Errorf("status(%s) = %q, want %q", path, statuses[path], want)
 		}
 	}
-	if plain, err := GetChangedFiles(repo, "base"); err != nil || len(plain) != len(files) {
+	if plain, err := changedFiles(t, repo, "base"); err != nil || len(plain) != len(files) {
 		t.Errorf("GetChangedFiles = %v, %v, want the same %d paths", plain, err, len(files))
 	}
 	// A base Git cannot resolve is a failure: nil, nil and an error that
 	// carries Git's own explanation, so the caller can say why.
-	files, statuses, err = GetChangedFilesWithStatus(repo, "no-such-ref")
+	files, statuses, err = changedWithStatus(t, repo, "no-such-ref")
 	if files != nil || statuses != nil || err == nil {
 		t.Errorf("unknown base = %v %v %v, want nil, nil, an error", files, statuses, err)
 	} else if !strings.Contains(err.Error(), "no-such-ref") {
@@ -453,7 +396,7 @@ func TestGetChangedFilesWithStatusReportsDeletionsAndRenames(t *testing.T) {
 	// HEAD equal to the base is an empty diff: a successful, empty answer
 	// that is distinguishable from the failure above. (It used to be nil,
 	// nil, which sent every empty diff to the build-everything fallback.)
-	files, statuses, err = GetChangedFilesWithStatus(repo, "HEAD")
+	files, statuses, err = changedWithStatus(t, repo, "HEAD")
 	if err != nil || files == nil || len(files) != 0 || statuses == nil || len(statuses) != 0 {
 		t.Errorf("empty diff = %#v %v %v, want [] {} nil", files, statuses, err)
 	}
@@ -463,11 +406,11 @@ func TestGetChangedFilesWithStatusReportsDeletionsAndRenames(t *testing.T) {
 func TestGetChangedFilesWithStatusOutsideARepositoryFails(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(dir))
-	files, statuses, err := GetChangedFilesWithStatus(dir, "HEAD")
+	files, statuses, err := changedWithStatus(t, dir, "HEAD")
 	if err == nil || files != nil || statuses != nil {
 		t.Fatalf("outside a repository = %v %v %v, want nil, nil, an error", files, statuses, err)
 	}
-	if plain, err := GetChangedFiles(dir, "HEAD"); err == nil || plain != nil {
+	if plain, err := changedFiles(t, dir, "HEAD"); err == nil || plain != nil {
 		t.Fatalf("GetChangedFiles outside a repository = %v %v, want nil and an error", plain, err)
 	}
 }

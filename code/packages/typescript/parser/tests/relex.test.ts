@@ -194,6 +194,7 @@ describe("memo invalidation", () => {
         return lexer.nextToken(mode);
       },
       offset: () => lexer.offset(),
+      claim: () => lexer.claim(),
     };
     const parser = GrammarParser.withLexer(counting, grammar);
     expect(leaves(parser.parse())).toEqual(["REGEX:/b/"]);
@@ -373,7 +374,9 @@ describe("cost", () => {
       "rest = item { item } ;",
       "item = NAME | QA ;",
     ].join("\n"));
-    const source = "q ".repeat(200) + "z ".repeat(5000);
+    // 150 levels stays under the frame limit (7 frames a level, 1,280
+    // frames), so the work budget, not the depth limit, is what stops it.
+    const source = "q ".repeat(150) + "z ".repeat(7000);
     const start = performance.now();
     expect(() => GrammarParser.withLexer(new GrammarLexer(source, tokens), grammar).parse())
       .toThrow(/Re-lex work budget exceeded/);
@@ -495,10 +498,15 @@ describe("cost", () => {
           return lexer.nextToken(mode);
         },
         offset: () => lexer.offset(),
+        claim: () => lexer.claim(),
       };
       return { wrapped, calls };
     };
-    const k = 4000;
+    // k growths of a left-recursive rule build a tree k + 1 nodes tall, and
+    // the parser refuses a tree taller than DEFAULT_MAX_RULE_DEPTH (256), so
+    // k stays under it. (This test used k = 4000 before the depth limit.)
+    // The whitespace run, not k, is what made each retry expensive.
+    const k = 250;
 
     const triviaTokens = parseTokenGrammar(
       ["X = /x/", "STOP = /!/", "Y = /y/", "group q:", "  Q = /x/", "group r:", "  R = /x/"].join("\n"),
@@ -699,6 +707,7 @@ describe("LexerTokenSource", () => {
       },
       nextToken: () => script[Math.min(at++, script.length - 1)],
       offset: () => at,
+      claim: () => true,
     };
     const s = new LexerTokenSource(lexer, []);
     expect(s.tokenAt(0).type).toBe("A");
@@ -713,17 +722,25 @@ describe("LexerTokenSource", () => {
         restore: () => {},
         nextToken: () => ({ type: "EOF", value: "", line: 1, column: 1 }),
         offset: () => bad,
+        claim: () => true,
       };
       expect(() => new LexerTokenSource(lexer, []).tokenAt(0)).toThrow(/offset\(\) returned/);
     }
-    let calls = 0;
+    // Offsets read: construction (0), the state before token 0 and the
+    // start of its lex (0, 0), its end (5); the state before token 1 and
+    // the start of its lex (5, 5), its end: 2, backwards.
+    const offsets = [0, 0, 0, 5, 5, 5, 2];
+    let lexes = 0;
     const backwards: ResumableLexer<number> = {
       snapshot: () => 0,
       restore: () => {},
-      nextToken: () => ({ type: "EOF", value: "", line: 1, column: 1 }),
-      offset: () => (calls++ === 0 ? 5 : 2),
+      nextToken: () => (lexes++ === 0
+        ? { type: "A", value: "a", line: 1, column: 1 }
+        : { type: "EOF", value: "", line: 1, column: 2 }),
+      offset: () => offsets.shift() ?? 2,
+      claim: () => true,
     };
-    expect(() => new LexerTokenSource(backwards, []).tokenAt(0)).toThrow(/moved backwards/);
+    expect(() => new LexerTokenSource(backwards, []).tokenAt(1)).toThrow(/moved backwards/);
   });
 
   it("reuses a reading instead of lexing it again", () => {

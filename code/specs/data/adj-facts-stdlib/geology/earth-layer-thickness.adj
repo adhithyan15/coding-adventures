@@ -7,10 +7,10 @@
 % `earth_layer_thickness(layer, thickness_km)` table names the THICKNESS in
 % kilometers the SAME already-cited USGS page states for a layer, decoded
 % from spans already sitting unused inside `earth-layers.adj`'s own header
-% and provenance block — no new WebFetch. That table's `state` column has
-% room for only ONE fact per layer (rigid/semi_solid/liquid/solid); the
-% thickness figures the very same USGS sentences also carry were left
-% un-tabled:
+% and provenance block — copied, not re-checked against the page at authoring.
+% That table's `state` column has room for only ONE fact per layer
+% (rigid/semi_solid/liquid/solid); the thickness figures the very same USGS
+% sentences also carry were left un-tabled:
 %
 %   mantle → 2900
 %     "Below the crust is the mantle, a dense, hot layer of semi-solid rock
@@ -43,10 +43,13 @@
 %
 % Provenance: reproduces, byte-for-byte, the SAME two spans already quoted
 % inside `earth-layers.adj`'s own provenance block, from the SAME USGS "This
-% Dynamic Earth" page that table already cites — no new WebFetch, only a
-% different schema decoding a part of each already-verified quote. An ADJ
-% `table` carries ONE provenance envelope (per `earth-layers.adj`'s own
-% convention), so `source`/`locator`/`trust` below hold the core span
+% Dynamic Earth" page that table already cites — copied and not re-checked
+% against the page at authoring; only the schema differs, decoding a part of
+% each already-verified quote. An ADJ `table` has one envelope `source`;
+% further sentences belong in `cites` clauses, and a row may carry its own `{ …
+% }` block (ADJ-TABLES RS-5e). Here
+% (per `earth-layers.adj`'s own convention), `source`/`locator`/`trust` below
+% hold the core span
 % (which fixes BOTH outer_core and inner_core at once); the mantle row's own
 % span is listed above for independent auditability. `trust authoritative`
 % — the same tier `earth-layers.adj` already carries (USGS, a primary U.S.

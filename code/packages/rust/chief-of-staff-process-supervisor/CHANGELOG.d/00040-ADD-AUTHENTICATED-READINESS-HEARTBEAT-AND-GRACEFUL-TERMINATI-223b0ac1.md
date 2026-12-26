@@ -1,0 +1,1 @@
+- Add authenticated readiness, heartbeat, and graceful termination handling.
