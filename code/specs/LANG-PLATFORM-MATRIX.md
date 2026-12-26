@@ -185,6 +185,9 @@ BASIC / Brainfuck). The LLVM column is **complete**.
   i32-in-i64-local inconsistency the lenient runtime had tolerated). Verified by RUNNING
   `++++++++[>++++++++<-]>+.` → stdout `A` on the in-repo `wasm-runtime`; Twig/Nib/Oct/
   ALGOL/BASIC wasm cells still green. **WASM column now complete for every language.**
+  *Changed by #23049:* the tape is no longer base 0. `alloc_bytes` takes a
+  length-prefixed block from the same bump pointer as arrays and strings, and
+  `load_byte`/`store_byte` trap `Trap.Bounds` outside it.
 
 ### Phase J — JVM for every language
 

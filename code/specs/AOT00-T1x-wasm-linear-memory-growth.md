@@ -59,6 +59,9 @@ $__ensure_capacity(needed_end: i64) -> ()
 `$__ensure_capacity` **before** any store/`memory.copy` touches that region:
 
 - `alloc_array`: `handle + 8 (i64 length header) + count * elem_size`.
+- `alloc_bytes` (added by #23049): `bump + 8 (i64 length header) + size`. It
+  previously ignored `size` and returned address 0, so it was not one of the
+  call sites above.
 - `str_concat` (runtime path): `bump + 4 (i32 length header) + len(a) + len(b)`.
 - `str_slice` (runtime path): `bump + 4 + (end - start)`.
 - `call_builtin "input_str"`: `bump + 4 + INPUT_STR_MAX` (256).
