@@ -339,8 +339,9 @@ The Rust `jit-core` differs from the sketch above in two ways.
   interpreted, unless: the executing module's callee is the function it was
   compiled from; there is one argument per parameter, each of the declared
   kind; the VM's limits are a new VM's and `u8_wrap` is off or honoured; and,
-  if the callee has a `ret_void`, the call has no destination (an interpreted
-  `ret_void` leaves it unwritten, a compiled one would write `Null`). vm-core
+  if the callee has both `ret` and `ret_void`, the call has no destination (only
+  the run knows whether it is written; with `ret_void` alone vm-core writes
+  nothing, as when interpreted). vm-core
   checks that the callee exists and the frame limit before asking (LANG02,
   "JIT handlers"). The compiled entry likewise runs only for a module that
   defines it.
