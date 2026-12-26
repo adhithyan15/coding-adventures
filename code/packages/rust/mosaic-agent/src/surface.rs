@@ -277,11 +277,12 @@ impl<H: AgentHost, C: AgentClock, L: AuditSink> AgentSurface<H, C, L> {
         }
     }
 
-    /// The time now, never earlier than any `grant` has been used at.
-    fn now(&mut self, grant: &mut Grant) -> Option<u64> {
-        let now = self.clock.now_millis().ok()?;
+    /// The time now, never earlier than any `grant` has been used at, and
+    /// what the clock itself said.
+    fn now(&mut self, grant: &mut Grant) -> Option<(u64, u64)> {
+        let read = self.clock.now_millis().ok()?;
         grant.clock_read();
-        Some(grant.advance(now))
+        Some((grant.advance(read), read))
     }
 
     /// Write `record`, reporting with it what has been folded away. `kind` is
@@ -300,7 +301,12 @@ impl<H: AgentHost, C: AgentClock, L: AuditSink> AgentSurface<H, C, L> {
 
     /// A record with everything but the answer. `None` when the sequence is
     /// spent, which is treated as a sink that cannot write.
-    fn record(&mut self, grant: &Grant, request: Request, at: Option<u64>) -> Option<AuditRecord> {
+    fn record(
+        &mut self,
+        grant: &Grant,
+        request: Request,
+        time: Option<(u64, u64)>,
+    ) -> Option<AuditRecord> {
         self.seq = self.seq.checked_add(1)?;
         Some(AuditRecord {
             seq: self.seq,
@@ -310,7 +316,8 @@ impl<H: AgentHost, C: AgentClock, L: AuditSink> AgentSurface<H, C, L> {
             role: None,
             risk: None,
             outcome: Recorded::Started,
-            at_millis: at,
+            at_millis: time.map(|t| t.0),
+            clock_millis: time.map(|t| t.1),
             suppressed: 0,
         })
     }
@@ -376,7 +383,7 @@ impl<H: AgentHost, C: AgentClock, L: AuditSink> AgentSurface<H, C, L> {
     ) -> Result<ActOutcome, ActFault> {
         let now = self.now(grant);
         let request = Request::Act { target, action };
-        let Some(now) = now else {
+        let Some(time @ (now_millis, _)) = now else {
             // Nothing happens either way, so a failed write changes nothing.
             if !grant.fold(Repeat::Clock) {
                 if let Some(mut record) = self.record(grant, request, None) {
@@ -386,15 +393,15 @@ impl<H: AgentHost, C: AgentClock, L: AuditSink> AgentSurface<H, C, L> {
             }
             return Err(ActFault::Clock);
         };
-        let admitted = grant.admit_act(now);
+        let admitted = grant.admit_act(now_millis);
         if !admitted && grant.fold(Repeat::Act) {
             return Ok(ActOutcome::BudgetExceeded);
         }
         let mut record = self
-            .record(grant, request, Some(now))
+            .record(grant, request, Some(time))
             .ok_or(ActFault::Unrecorded)?;
         let judged = if admitted {
-            self.judge(grant.spec(), target, action, now)
+            self.judge(grant.spec(), target, action, now_millis)
         } else {
             Judged::refused(ActOutcome::BudgetExceeded)
         };
@@ -507,7 +514,7 @@ impl<H: AgentHost, C: AgentClock, L: AuditSink> AgentSurface<H, C, L> {
         let now = self.now(grant);
         let result = match now {
             None => Err(SnapshotRefusal::Clock),
-            Some(now) if grant.admit_snapshot(now) => self.view(grant.spec(), now),
+            Some((now, _)) if grant.admit_snapshot(now) => self.view(grant.spec(), now),
             Some(_) => Err(SnapshotRefusal::BudgetExceeded),
         };
         let kind = match result {

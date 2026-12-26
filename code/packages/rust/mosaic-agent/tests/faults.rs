@@ -265,3 +265,35 @@ fn nothing_is_folded_into_a_record_that_was_not_written() {
     );
     assert_eq!(suppressed(&audit), [0, 1]);
 }
+
+/// A clock that goes back is visible in the log, though nothing is judged by
+/// the earlier time.
+#[test]
+fn a_clock_regression_is_on_the_record() {
+    let (host, save) = one_button();
+    let (mut ui, clock, audit) = surface(host);
+    let mut all = grant(full());
+    for now in [500, 7, 600] {
+        clock.now.set(now);
+        ui.act(&mut all, save, Invoke).unwrap();
+        ui.snapshot(&mut all).unwrap();
+    }
+    let times: Vec<_> = audit
+        .records
+        .borrow()
+        .iter()
+        .map(|r| (r.at_millis, r.clock_millis))
+        .collect();
+    let at = |judged, read| (Some(judged), Some(read));
+    assert_eq!(
+        times,
+        [
+            at(500, 500),
+            at(500, 500),
+            at(500, 7),
+            at(500, 7),
+            at(600, 600),
+            at(600, 600)
+        ]
+    );
+}
