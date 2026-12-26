@@ -25,3 +25,13 @@
 
 - Waiting out a `Hold`, inferred completion, busy polling and streamed pages.
   Each fails closed.
+
+### Fixed after review
+
+- Connect bytes could be written during a job, while latched or while the
+  printer might be printing.
+- A refused `Start` stalled a self-driven job with no ending.
+- A job swapped mid-run had its pages printed and reported under the first.
+- "Printing" heard for one page let a repeated "done" confirm the next; heard
+  before the first byte it was ignored.
+- `assume_in_doubt` and `Session::new_in_doubt` carry a latch over a restart.

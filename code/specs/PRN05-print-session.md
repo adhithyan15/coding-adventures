@@ -35,6 +35,28 @@ A dialect whose printer sends `Hold` for a condition that clears by itself, or
 needs a query to make progress, cannot be served until these are built: its
 jobs end `InDoubt`.
 
+### What may write, and whose job it is
+
+* **Connect bytes** may reset a printer, so `Connect` is `Busy` while a job
+  runs, while latched, after a reply from another model, and while the printer
+  may still be printing.
+* **The job** is the one preflight passed, known by its `JobTag`. Stepped with
+  any other, the session writes nothing and ends `InDoubt(JobSource)`. Two jobs
+  under one tag cannot be told apart. A refused `Start` or `Print` leaves a
+  running job as it was.
+* **Completion** counts only for a page heard to start: "printing" is forgotten
+  when a page is done, so a repeated "done" from the last page says nothing of
+  this one.
+* **"Printing" just before the first byte** refuses the job
+  (`NotReady`, nothing sent) and the
+  session then only listens.
+* **Across restarts** the latch lives in memory only. A caller persists
+  `needs_acknowledgement` before it lets the process end, and restores it with
+  `Session::new_in_doubt` (which also holds back the connect bytes until a
+  person has answered) or `SessionCore::assume_in_doubt` before the first
+  command. It should persist the doubt before the first `step` too: a process
+  that dies mid-job cannot.
+
 ### Lapsed effects (effect-machine, PRN32 section 6)
 
 A lapsed effect is never asked for again.
@@ -100,10 +122,10 @@ pub struct SessionConfig {
     pub status: Duration,            // default 5 s: one query and its reply
     pub send: Duration,              // default 30 s: one chunk write
     pub completion: Duration,        // default 60 s: per page or copy awaiting a report
-    pub hold: Duration,              // default 300 s: how long a held job is waited for
+    pub hold: Duration,              // NOT BUILT (no hold wait)
     pub poll_pause: Duration,        // default 20 ms
-    pub idle_interval: Duration,     // default 2 s: status monitor when idle
-    pub idle_confirmations: u8,      // default 3 (inferred completion)
+    pub idle_interval: Duration,     // NOT BUILT (no idle monitoring)
+    pub idle_confirmations: u8,      // NOT BUILT (no inferred completion)
     pub max_polls: u32,              // default 10_000 per phase
     pub max_extensions: u8,          // default 5 (cooling)
     pub chunk_bytes: usize,          // default 16 KiB, at least MIN_CHUNK
@@ -134,7 +156,7 @@ session through a `Connector`; a new session never resumes a job.
 Idle --start--> Preflight --ok--> Ready --first step--> Sending <--> Awaiting --> Finished --> Idle
   ^                 |                                      |            |
   |                 +--> StartError (no job byte sent)     +------------+--> Finished(InDoubt)
-  +-- status monitor: read unsolicited; poll every idle_interval if poll_idle
+  +-- status monitor: read unsolicited; poll every idle_interval if poll_idle   [NOT BUILT]
 ```
 
 The session is the only reader of its link, so monitoring and job driving are
@@ -172,7 +194,7 @@ The effective completion is `None` whenever the link is write-only.
 | `completion` | Finished when |
 |---|---|
 | `Reported` | `PageDone` for every page and copy, or `JobDone` → `Printed`. The trailing `ReadyForNext` after the last page is read, and a failure to read it is ignored |
-| `InferredFromIdle` | `Idle` seen `idle_confirmations` times in a row, spanning at least `2 x poll_pause x idle_confirmations` → `Sent` |
+| `InferredFromIdle` | NOT BUILT. As built: `Sent` after the last byte and one look for an error |
 | `None` | all bytes accepted; one non-blocking read for errors → `Sent` |
 
 ### Decisions on verdicts
@@ -180,7 +202,7 @@ The effective completion is `None` whenever the link is write-only.
 | Verdict while a job runs | Result |
 |---|---|
 | `Error`, or a status with error reasons and no `Hold` | `Failed(ReportedByDevice)` with the status |
-| `Hold` | signal `Held`; keep the job, stop writing, wait up to `hold`; on recovery signal `Resumed` and continue; on expiry `InDoubt(HeldByDevice)` |
+| `Hold` | NOT BUILT as a wait. As built: `InDoubt(HeldByDevice)` at once, latched |
 | `Lost` | `InDoubt(TurnedOff)` |
 | `Extend` | lengthen the current deadline by `completion`, at most `max_extensions`, never past `limit` |
 | `PageDone`, `ReadyForNext`, `JobDone` | progress as above; an unasked-for `PageDone` is `InDoubt(BadStatus)` |
@@ -258,6 +280,21 @@ PS-P1..P8 restate the phase-0 PR-P1..P6 for the generic engine. Each has one
 | PS-P20 | "completed" without "printing" confirms nothing | stale completion counted |
 | PS-P21 | a printer heard printing is only listened to | busy latch ignored |
 | PS-P22 | a driver that gives up leaves the job `InDoubt`, latched, sent or not | an unsent job given up is called clean |
+| PS-P23 | no connect bytes while a job runs, while latched, or while it may be printing | connect while held |
+| PS-P24 | a refused start leaves the running job alone | a refused start takes over |
+| PS-P25 | a running job reads from no other job | another job accepted |
+| PS-P26 | restored doubt keeps a new session from writing | persisted doubt dropped |
+| PS-P27 | each page has to be heard to start before its "done" counts | "printing" counts for every page |
+| PS-P28 | "printing" before the first byte sends nothing | last-look busy ignored |
+| PS-P29 | a page whose end was never marked is not `Printed` | missing pages taken as printed |
+| PS-P30 | another model's reply during a job stops it | other model accepted |
+
+### Sweep
+
+`tests/sweep.rs`: seeded link faults, printer behaviour, stale replies before
+and (one, at most) during a job, crashes, and a second session over the saved
+latch. Two stale replies that are exactly a page's own "printing" and "done"
+are indistinguishable from the real ones, so they are not injected.
 
 ### Differential model
 

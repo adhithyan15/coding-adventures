@@ -70,6 +70,13 @@ printer and streaming pages are not built (PRN05, "Divergence"). A held job is
 `InDoubt` at once; idleness is at best `Sent`; no query is written during a
 job; each reported page is awaited.
 
+## Keep the latch across restarts
+
+The latch is held in memory. A caller saves that a job is running before the
+first `step`, clears it on `Printed`, `Sent` or a clean failure, and after a
+restart with it still set opens the printer with `Session::new_in_doubt` (or
+`SessionCore::assume_in_doubt`): nothing is sent until a person has looked.
+
 ## Behaviour decisions
 
 The timing and tolerance rules below are chosen and each has a test (spec
@@ -97,7 +104,7 @@ its report before the next is sent; a reported error mid-job latches.
 
 ## Properties
 
-PS-P1 to PS-P22 are listed in PRN05. Each is checked by random cases in
+PS-P1 to PS-P30 are listed in PRN05. Each is checked by random cases in
 `src/property_tests.rs` and each is falsified by switching on one `cfg(test)`
 defect (`src/flaws.rs`) that no feature or dependent build can reach
 (`tests/no_test_hooks.rs`). Nothing is proved.
@@ -192,5 +199,5 @@ CWE-191 and 1284 are covered by rows 190 and 20, CWE-770 by row 400.
 `tests/hostile.rs`, `tests/edges.rs`, `tests/model.rs` (against a reference
 model over the toy printer), `tests/differential.rs` (beside a second
 implementation of the protocol), `tests/sim.rs`, `tests/fuzz_targets.rs`,
-`tests/kept.rs`, `tests/machine.rs`, `tests/no_test_hooks.rs` and
+`tests/kept.rs`, `tests/machine.rs`, `tests/review.rs`, `tests/sweep.rs`, `tests/no_test_hooks.rs` and
 `src/property_tests.rs`. Never yet run against a real printer.
