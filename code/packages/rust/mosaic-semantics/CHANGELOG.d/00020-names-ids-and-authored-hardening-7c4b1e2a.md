@@ -11,3 +11,6 @@
   a `Structure` does not convert into one.
 - A test compares the mark table with `unicode-normalize`, a new
   dev-dependency.
+- Names refuse the unassigned default-ignorables and a few other characters
+  that draw nothing, leading marks, more than eight marks in a row, extra or
+  detached variation selectors, and runs of blank letters.
