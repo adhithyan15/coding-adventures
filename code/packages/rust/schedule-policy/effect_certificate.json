@@ -1,0 +1,11 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/schedule-policy",
+  "source_digest": "3c967e90aaa49e7879e4016f5344cecb664eea4cd31587ea971d1daf51b48f6a",
+  "manifest_digest": "b4b76b4080273cdc5cb0470644735f3e745872b1344acdfb53b5357a53b054af",
+  "declared_effects": [],
+  "entry_points": [],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

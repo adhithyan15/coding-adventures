@@ -1,0 +1,14 @@
+[package]
+name = "schedule-policy"
+version = "0.1.0"
+edition = "2021"
+description = "Which waiting item goes next: pure ordering policies and a bounded-cost ready index"
+license = "MIT"
+
+[features]
+default = []
+
+[dependencies]
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }

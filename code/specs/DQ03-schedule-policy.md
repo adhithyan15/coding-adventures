@@ -121,6 +121,21 @@ Applications may implement `OrderingPolicy` themselves. A custom policy that
 breaks law 2 or 3 gets a wrong order, never a panic or unbounded work: after
 `MAX_TRANSITIONS` re-arms for one item the index stops re-arming it.
 
+A policy or filter that **panics** is not caught: the panic reaches the caller,
+and no item is lost. A failed `insert` adds nothing and a failed `update`
+leaves the item where it was. A re-ranking that panicked is tried once more by
+the next call. If it panics again, the call after that does not ask the policy:
+it sets the item aside, behind every other item (rank `i64::MAX` and a tie key
+after every id), stops
+re-arming it, and names it in `stuck()` until `update` or `remove`. So a
+policy that panics every time for one item fails at most two calls for it, and
+the other items are served. The count is kept in the item itself; nothing is
+caught, and a build that aborts on panic is outside this.
+
+Stacked `Escalate` wrappers add their chains: the stages of every layer and the
+inner policy's changes must total at most `MAX_TRANSITIONS`. `check_laws`
+reports `TooManyChanges` for a stack that does not.
+
 ## Cost and a limited budget
 
 "Spend a limited amount of time on the most valuable work" is two things:
@@ -153,6 +168,7 @@ impl ReadyIndex {
     pub fn first(&mut self, now: WallSecs, filter: &Filter<'_>) -> Pick;   // does not remove
     pub fn advance(&mut self, now: WallSecs, max: u32) -> bool;            // true when nothing is due
     pub fn len(&self) -> usize;
+    pub fn stuck(&self) -> Option<ItemId>;  // set aside after a panicking re-ranking
 }
 pub enum IndexError { Full, Duplicate, Unknown, IdOutOfRange, BadConfig }
 ```
@@ -176,9 +192,17 @@ first(now, filter):
 ```
 
 The candidate buckets are read as one merged sequence in `(rank, id)` order, so
-the first item that passes is the answer. Each item that fails `accept` or the
-budget counts against `max_scan` for the whole call; reaching it while items
-remain returns `NoneEligible { scan_limited: true }`, and nothing is guessed.
+the first item that passes is the answer. Each item that fails `accept` counts
+against `max_scan` for the whole call; reaching it while items remain returns
+`NoneEligible { scan_limited: true }`, and nothing is guessed. Over-budget
+items, which only the bucket the budget cuts through can hold, are counted
+apart: after `max_scan` of them the rest of **that bucket** is left out of the
+call, and the wholly affordable buckets are still read. So expensive items
+cannot starve a wholly affordable one. An affordable item behind them in the
+cut bucket is not reached: a budget equal to a bucket limit cuts no bucket. If
+a call that left the bucket out finds nothing, it answers
+`scan_limited: true`. With `max_scan = 0` up to one of each kind is
+still examined: one over-budget item and one other (refused, or the answer).
 
 | Operation | Cost (`n` items, `B <= 17` buckets) |
 |---|---|
@@ -203,14 +227,14 @@ stuck at zero, a policy that breaks its laws.
 | ID | Property | Mutant |
 |---|---|---|
 | SP-P1 (safety) | `first` returns a present item that passes the filter | returns a removed item |
-| SP-P2 (policy) | unless `scan_limited`, the result has the least `(rank, id)` among eligible items, ranks computed at the effective now (checked against a full sort) | due items not re-ranked |
+| SP-P2 (policy) | unless `scan_limited`, the result has the least `(rank, id)` among eligible items, ranks computed at the effective now (checked against a full sort). Not eligible for that call: what follows the `max_scan`th over-budget item in the cut bucket | due items not re-ranked |
 | SP-P3 | after `update`, the item appears exactly once, at its new place | old entry left behind |
 | SP-P4 | equal rank is first come, first served | tie broken by insertion into the set |
 | SP-P5 | `Aging`: overtaking never exceeds the bound, under any mix of submit, update and take | rank uses time of insert into the index |
 | SP-P6 | `Escalate`: an item's effective priority never falls as `now` rises | stages compared in reverse |
 | SP-P7 | a backwards clock changes nothing | high-water mark dropped |
 | SP-P8 | the same operations and times give the same picks, and rebuilding the index from items alone at the same time gives the same order | rank depends on history |
-| SP-P9 | work per call is bounded as stated (operation counter in test builds) | linear scan |
+| SP-P9 | work per call is bounded as stated (operation counter in test builds): a filtered `first` examines at most `2 * max(max_scan, 1)` items | linear scan |
 | SP-P10 | each provided policy passes the law conformance function | `changes_at` one second late |
 
 E4: byte-decoded operation, time and policy sequences against a naive
