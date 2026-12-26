@@ -182,6 +182,46 @@ fn jcn_taken_by_the_pin_past_the_rom_is_refused() {
     assert_eq!(chip.snapshot(), before);
 }
 
+/// `JCN` with the invert bit at the end of the ROM, in all four cases. At `0xFF` there is no
+/// second byte, so it is refused whatever `TEST` reads. At `0xFE` a fall-through is legal and
+/// leaves the `PC` at `0x100`, like any instruction that ends on the last byte; only the next
+/// fetch is refused. A taken jump there targets page 1 and is refused.
+#[test]
+fn inverted_jcn_at_the_end_of_the_rom() {
+    let at = |address: u8, test_high: bool| {
+        let mut rom = vec![0u8; ROM_BYTES];
+        rom[..2].copy_from_slice(&[0x40, address]);
+        rom[usize::from(address)] = 0x19;
+        let mut chip = Ingot4m::with_config(&rom, DIRECT).unwrap();
+        chip.set_test_pin(test_high);
+        chip.step().unwrap();
+        chip
+    };
+    let refused = |chip: &mut Ingot4m, error: Intel4004Error| {
+        let (state, clock) = (chip.snapshot(), chip.clock());
+        assert_eq!(chip.step(), Err(SimError::Core(error)));
+        assert_eq!((chip.snapshot(), chip.clock()), (state, clock));
+    };
+    let past_the_end = Intel4004Error::AddressOutOfRange {
+        address: ROM_BYTES,
+        capacity: ROM_BYTES,
+    };
+
+    for test_high in [false, true] {
+        let truncated = Intel4004Error::TruncatedInstruction { address: 0xFF };
+        refused(&mut at(0xFF, test_high), truncated);
+    }
+
+    // TEST low: the condition is true, inverted, so it falls through.
+    let mut chip = at(0xFE, false);
+    chip.step().unwrap();
+    assert_eq!(chip.snapshot().pc, 0x100);
+    refused(&mut chip, past_the_end.clone());
+
+    // TEST high: the condition is false, inverted, so the jump is taken.
+    refused(&mut at(0xFE, true), past_the_end);
+}
+
 #[test]
 fn rdr_reads_pins_or_loops_back() {
     // LDM 9 ; WRR ; CLB ; RDR ; HLT
