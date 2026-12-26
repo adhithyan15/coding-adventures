@@ -690,9 +690,11 @@ that exist and has their shape:
   one test on `main`, `style_component_name_mismatch_is_reported`
   (`mosaic-compile/src/main.rs:2138`). The cross-emitter test
   `mosaic-compile/tests/emitter_name_mismatch.rs` and the "L2" name check are
-  **not on `origin/main` at this commit**; they are expected with UI94
-  (#22806). When they land, GPUI gains its rows there, and brick G3's exit
-  test requires it;
+  **not on `origin/main` at this commit**; they come with the fix for
+  #23592 (branch `claude/compose-name-mismatch-1798279057`), which makes
+  every emitter refuse a layout written for another component and echo both
+  names bounded and escaped. When that lands, GPUI gains its rows there, and
+  brick G3's exit test requires it;
 - unlike the nine, it prints against the `Kit` from the start, so it is the
   first emitter whose golden output passes the F1 import scan.
 
