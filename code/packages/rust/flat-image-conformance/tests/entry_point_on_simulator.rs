@@ -249,13 +249,41 @@ fn every_flat_target_reports_the_entry_at_offset_zero() {
 #[test]
 fn several_functions_and_no_entry_is_refused() {
     let mut module = compile_source_to_iir(Language::Twig, TWO_FUNCTIONS, "p").expect("frontend");
+    module.entry_point = None;
+    for function in &mut module.functions {
+        function.name = format!("not_{}", function.name);
+    }
+    for target in ALL_FLAT_TARGETS {
+        assert_missing_entry(&module, target, "main");
+    }
+}
+
+/// LANG107 V02: an `entry_point` that is set must name a function, even when
+/// there is only one function to choose, and even if that one is `main`.
+#[test]
+fn a_set_entry_point_that_names_no_function_is_refused() {
+    let mut module = compile_source_to_iir(Language::Twig, "9", "p").expect("frontend");
+    assert_eq!(module.functions.len(), 1, "the premise: a single function");
     module.entry_point = Some("absent".into());
     for target in ALL_FLAT_TARGETS {
-        let error = lower_iir_to_flat_image(&module, target).expect_err("refused");
-        assert!(
-            error.to_string().contains("\"absent\""),
-            "{target:?}: {error}"
-        );
+        assert_missing_entry(&module, target, "absent");
+    }
+}
+
+/// With `entry_point` unset, a lone function is the only place to start.
+#[test]
+fn a_single_function_needs_no_entry_point() {
+    let mut module = compile_source_to_iir(Language::Twig, "9", "p").expect("frontend");
+    module.entry_point = None;
+    module.functions[0].name = "only".into();
+    let image = lower_iir_to_flat_image(&module, FlatTarget::Intel8008).expect("lowering");
+    assert_eq!(image.function_offsets, [("only".to_string(), 0)]);
+}
+
+fn assert_missing_entry(module: &IIRModule, target: FlatTarget, expected: &str) {
+    match lower_iir_to_flat_image(module, target) {
+        Err(LangAotError::MissingEntryPoint { name }) => assert_eq!(name, expected, "{target:?}"),
+        other => panic!("{target:?}: expected a missing entry point, got {other:?}"),
     }
 }
 

@@ -16,8 +16,9 @@
 
 - `lower_iir_to_flat_image(&IIRModule, FlatTarget)` returns a `FlatImage` with
   the bytes, the entry offset and each function's offset. The
-  `compile_file_to_*_bin` entry points for these targets use it. A module with
-  several functions and no entry function is now refused.
+  `compile_file_to_*_bin` entry points for these targets use it. A module whose
+  `entry_point` names no function (LANG107 V02), or with several functions and
+  no `main`, is refused with `LangAotError::MissingEntryPoint`.
 - The new `flat-image-conformance` crate runs a two-function module on each
   target's simulator, apart from this crate's own suite. GE-225 is checked for layout only, because its simulator
   cannot run the encoder's output.
