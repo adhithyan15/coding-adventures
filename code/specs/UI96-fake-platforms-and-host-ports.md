@@ -1940,7 +1940,7 @@ live. What differs from, or narrows, the lists above and section 5:
 | Outcomes beyond the list | vectors also name `out-of-grant` and `budget-exceeded`, which the flood and grant-scope vectors need |
 | `Mutating` above the ceiling | `OutOfGrant`; only `Irreversible` above it is `NeedsConfirmation`. No tickets or `Confirmation` port yet |
 | Disabled in a snapshot | **kept**, marked disabled, offering no action, as a screen reader says "dimmed". Hidden elements are removed |
-| Names from outside a subtree | withheld |
+| Borrowed names | a `labelled-by` name whose label is hidden or outside the grant's subtree is withheld |
 | Budgets | acts and snapshots in a sliding window, snapshot node count and text bytes (past them: a typed refusal). **No depth budget** beyond the tree's own limit |
 | Grant | sealed once issued; revoked by dropping it. It keeps the latest time it was used, so a clock wound back renews nothing. No narrowing of an issued grant, and no change stream |
 | What a transport gets | `AgentPort`, a surface bound to one grant: `snapshot` and `act`. It takes no text and no actor |
