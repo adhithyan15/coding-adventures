@@ -1290,7 +1290,8 @@ above leaves open, made narrowly:
 - `expect` has `dispatched` and `portCalls` (required, exact, ordered), and
   optionally `props` and `tree`. `props` is the app core's whole props object,
   compared exactly, because an app core has no tree. `tree` asserts that an
-  exact node is `present`, or that one is `absent`.
+  exact node is `present`, or that one is `absent`. A vector needs at least one
+  positive expectation; `absent` alone is refused.
 - Profile names are exactly those listed in §6.2.
 - **Classes and `core` mode.** A vector whose steps include `act` or `back` is
   a **UI vector**: it requires input and agent, and `core` is not run. A vector

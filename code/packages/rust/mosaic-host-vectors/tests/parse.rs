@@ -571,3 +571,18 @@ fn payloads_keep_their_values() {
     let vector = parse(bare.as_bytes()).unwrap();
     assert_eq!(vector.expect.port_calls[0].args, JsonValue::Null);
 }
+
+#[test]
+fn absent_assertions_alone_expect_nothing() {
+    // A driver that did nothing would satisfy every one of these.
+    let only = |tree: &str| replace(",\"props\":{}", &format!(",\"tree\":[{tree}]"));
+    let absent = r#"{"absent":{"role":"dialog"}}"#;
+    let present = r#"{"present":{"role":"dialog"}}"#;
+    refused(&only(absent), ErrorKind::Empty, "$.expect");
+    refused(
+        &only(&format!("{absent},{absent}")),
+        ErrorKind::Empty,
+        "$.expect",
+    );
+    assert!(parse(only(&format!("{absent},{present}")).as_bytes()).is_ok());
+}
