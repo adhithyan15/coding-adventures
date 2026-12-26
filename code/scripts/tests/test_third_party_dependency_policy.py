@@ -253,7 +253,14 @@ class CargoTestOnlyExceptionTests(unittest.TestCase):
                 self.assert_fails("which ships")
 
     def test_publishable_crate_reaching_through_path_dependencies_fails(self) -> None:
-        self.approve()
+        self.write("middle/Cargo.toml", self.HARNESS)
+        allowed_in = {
+            "harness/Cargo.toml": ["normal"],
+            "middle/Cargo.toml": ["normal"],
+        }
+        self.write_allowlist(
+            ["oracle"], {"oracle": {**self.ENTRY, "allowed_in": allowed_in}}
+        )
         self.write("harness/Cargo.toml", self.HARNESS + self.USES)
         self.write(
             "middle/Cargo.toml",
@@ -387,6 +394,34 @@ class CargoTestOnlyExceptionTests(unittest.TestCase):
                     f"other/Cargo.toml: takes test-only crate oracle in [{table}]",
                     "allowed_in does not grant",
                 )
+
+    def test_dependents_of_a_harness_need_their_own_grant(self) -> None:
+        self.grant({"harness/Cargo.toml": ["normal"]})
+        self.write("harness/Cargo.toml", self.HARNESS + self.USES)
+        edge = '[dependencies]\n{} = {{ path = "../{}" }}\n'
+        self.write("tool/Cargo.toml", self.HARNESS + edge.format("h", "harness"))
+        self.write("outer/Cargo.toml", self.HARNESS + edge.format("t", "tool"))
+        self.assert_fails(
+            "tool/Cargo.toml: links test-only crate oracle through harness",
+            "outer/Cargo.toml: links test-only crate oracle through tool",
+        )
+        self.grant(
+            {
+                "harness/Cargo.toml": ["normal"],
+                "tool/Cargo.toml": ["normal"],
+                "outer/Cargo.toml": ["normal"],
+            }
+        )
+        self.assert_passes()
+
+    def test_a_dev_edge_into_a_harness_needs_no_grant(self) -> None:
+        self.grant({"harness/Cargo.toml": ["normal"]})
+        self.write("harness/Cargo.toml", self.HARNESS + self.USES)
+        self.write(
+            "library/Cargo.toml",
+            self.LIBRARY + '[dev-dependencies]\nh = { path = "../harness" }\n',
+        )
+        self.assert_passes()
 
     def test_allowed_in_grants_one_kind_of_table(self) -> None:
         self.grant({"library/Cargo.toml": ["dev"]})

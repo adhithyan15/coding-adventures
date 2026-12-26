@@ -1329,6 +1329,35 @@ def cargo_test_only_violations(
         violations.append(
             f"{display(path)}: takes test-only crate {name} in [{label}], {why}"
         )
+
+    # Linking a harness links what it links. So whatever depends on a crate
+    # that uses an excepted name outside its tests needs a grant of its own.
+    dependents: dict[Path, set[Path]] = {}
+    for source, targets in edges.items():
+        for target in targets:
+            dependents.setdefault(target, set()).add(source)
+    for name, entry in exceptions.items():
+        granted = {
+            listed
+            for listed, kinds in entry["allowed_in"].items()
+            if {"normal", "build"} & set(kinds)
+        }
+        frontier = sorted(
+            path
+            for path, label, used in uses
+            if used == name and label.rsplit(".", 1)[-1] != "dev-dependencies"
+        )
+        seen = set(frontier)
+        while frontier:
+            target = frontier.pop(0)
+            for source in sorted(dependents.get(target, set()) - seen):
+                seen.add(source)
+                frontier.append(source)
+                if display(source) not in granted:
+                    violations.append(
+                        f"{display(source)}: links test-only crate {name} through "
+                        f"{display(target)}, which its allowed_in does not grant"
+                    )
     return sorted(set(violations))
 
 

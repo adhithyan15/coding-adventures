@@ -632,6 +632,9 @@ true.
   `normal`, `build`. It must be non-empty and every path must be a tracked
   crate. A declaration of an excepted name anywhere else, or in a table not
   granted, fails. Paths, not crate names, because a name can be reused.
+  So does a normal or build path dependency, direct or transitive, on a crate
+  that uses an excepted name outside its tests, unless the dependent has a
+  `normal` or `build` grant of its own.
   Widening `allowed_in` widens the exception and needs the same owner review
   as a new entry; the checker does not compare it with the base ref.
 - A grant is necessary, never sufficient. On every run, a declaration of an excepted name must be in
@@ -659,8 +662,8 @@ user". A program that ships as a binary can also carry it, which is why
 **Approved.** For SafeX v1 (PR #22667) the owner approved two names:
 `regex-automata` (the benchmark baseline, a normal dependency of
 `safex-bench`) and `regex-syntax` (a dev-dependency of `safex-lang` as a test
-oracle, and a normal dependency of `safex-bench` for literal-prefix
-extraction).
+oracle; `safex-bench` may also take it as a normal dependency, for
+literal-prefix extraction).
 
 ## Decisions required
 
