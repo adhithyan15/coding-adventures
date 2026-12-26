@@ -1,0 +1,1 @@
+- Add a typed blocking WebSocket client with strict response-ID and envelope validation.

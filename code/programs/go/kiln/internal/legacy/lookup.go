@@ -37,7 +37,7 @@ package legacy
 // strong key moved.  It never claims which entry changed.
 
 import (
-	"fmt"
+	"errors"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -101,22 +101,21 @@ func NewLookupOptions(dir string, scope ledger.Scope, now time.Time, root string
 // output is a claim about the ledger (KILN04 9.1).
 func (lo *LookupOptions) check(src Source) error {
 	if lo.Manifests == nil || lo.Passes == nil {
-		return fmt.Errorf("legacy plan: lookup needs a manifest store and a pass ledger")
+		return errors.New(msgLookupNeedsStores)
 	}
 	// The scope comes from the stores themselves, and the two must agree, so a
 	// plan can never be labelled with a scope its stores do not have.
 	if lo.Manifests.Scope() != lo.Passes.Scope() || (lo.Passes.Scope() != ledger.Shared && lo.Passes.Scope() != ledger.Local) {
-		return fmt.Errorf("legacy plan: the manifest store and the pass ledger must have one scope, shared or local")
+		return errors.New(msgOneScope)
 	}
 	if lo.Now.IsZero() {
-		return fmt.Errorf("legacy plan: lookup needs a clock for manifest retention")
+		return errors.New(msgLookupNeedsClock)
 	}
 	if _, ok := src.(source.Cleaner); !ok {
-		return fmt.Errorf("legacy plan: refusing --ledger with this tree source: it cannot check that the tree is clean " +
-			"(a plain folder lists no untracked files), so a prediction could describe files nobody committed; use --source git")
+		return errors.New(msgRefusingLedger)
 	}
 	if !filepath.IsAbs(lo.Root) {
-		return fmt.Errorf("legacy plan: lookup root %q must be an absolute path", short(lo.Root))
+		return errLookupRoot(short(lo.Root))
 	}
 	return nil
 }
@@ -323,7 +322,7 @@ func (pl *planner) lookup(plan *Plan, lo *LookupOptions) error {
 			return nil
 		}
 		if err != nil {
-			return fmt.Errorf("package %s: %w", short(recs[i].Name), err)
+			return errPackage(short(recs[i].Name), err)
 		}
 		weaks[i] = w
 		return nil

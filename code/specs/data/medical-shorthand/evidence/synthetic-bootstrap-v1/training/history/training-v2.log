@@ -1,0 +1,54 @@
+{"step": 100, "loss": 8.692205429077148, "seconds": 43.865061151998816}
+{"step": 200, "loss": 7.890840530395508, "seconds": 77.77609509600006}
+{"step": 300, "loss": 6.152233123779297, "seconds": 110.56332222100173}
+{"step": 400, "loss": 4.771422386169434, "seconds": 144.77037269099674}
+{"step": 500, "loss": 3.5546822547912598, "seconds": 178.4696957490014}
+{"step": 600, "loss": 3.045161724090576, "seconds": 210.93980127100076}
+{"step": 700, "loss": 2.447174072265625, "seconds": 244.12804638499802}
+{"step": 800, "loss": 1.8637614250183105, "seconds": 275.75976579699636}
+{"step": 900, "loss": 1.1679948568344116, "seconds": 309.40380190799624}
+{"step": 1000, "loss": 1.0629513263702393, "seconds": 343.70219469499716}
+{"checkpoint": {"step": 1000, "path": "step-000001000", "weights_sha256": "4dd0fad81e270f6ecda7c4a782101d8ce708e4284d3c70e450babc279fd53a05", "dev": {"gold": 623, "predicted": 653, "correct": 362, "exact": 79, "complete": 177, "byte_valid": 256, "records": 256, "precision": 0.554364471669219, "recall": 0.5810593900481541, "f1": 0.567398119122257, "exact_record_accuracy": 0.30859375, "threshold": 0.5, "exact_spans": 474, "attribute_correct_at_exact_spans": {"kind": 469, "subject": 420, "predicate": 473, "value": 467, "polarity": 461, "certainty": 469, "time": 432}, "seconds": 4.120902870999998}}}
+{"step": 1100, "loss": 0.8962666988372803, "seconds": 389.5094110630016}
+{"step": 1200, "loss": 0.822300374507904, "seconds": 420.897480859996}
+{"step": 1300, "loss": 0.6152063608169556, "seconds": 452.7129694640025}
+{"step": 1400, "loss": 0.6190750598907471, "seconds": 484.4889883509968}
+{"step": 1500, "loss": 0.9941586256027222, "seconds": 515.3562737899992}
+{"step": 1600, "loss": 0.5723439455032349, "seconds": 548.1935306829982}
+{"step": 1700, "loss": 0.4611501693725586, "seconds": 579.7554992799996}
+{"step": 1800, "loss": 0.301995187997818, "seconds": 612.615457508}
+{"step": 1900, "loss": 0.33569830656051636, "seconds": 644.6816970919972}
+{"step": 2000, "loss": 0.48507699370384216, "seconds": 677.1333813559977}
+{"checkpoint": {"step": 2000, "path": "step-000002000", "weights_sha256": "460ac12d3d5e363a6219da7de25718c026fd3c2eeef5659465ba2fb938a2b19a", "dev": {"gold": 623, "predicted": 603, "correct": 524, "exact": 168, "complete": 231, "byte_valid": 256, "records": 256, "precision": 0.8689883913764511, "recall": 0.841091492776886, "f1": 0.8548123980424144, "exact_record_accuracy": 0.65625, "threshold": 0.5, "exact_spans": 595, "attribute_correct_at_exact_spans": {"kind": 591, "subject": 562, "predicate": 595, "value": 590, "polarity": 590, "certainty": 591, "time": 564}, "seconds": 4.249473607997061}}}
+{"step": 2100, "loss": 0.45998913049697876, "seconds": 722.415912313998}
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/workspace/medical-extractor-design/.tools/pointer-venv/lib/python3.12/site-packages/coverage/__main__.py", line 12, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "/workspace/medical-extractor-design/.tools/pointer-venv/lib/python3.12/site-packages/coverage/cmdline.py", line 1135, in main
+    status = CoverageScript().command_line(argv)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/medical-extractor-design/.tools/pointer-venv/lib/python3.12/site-packages/coverage/cmdline.py", line 834, in command_line
+    return self.do_run(options, args)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/medical-extractor-design/.tools/pointer-venv/lib/python3.12/site-packages/coverage/cmdline.py", line 1023, in do_run
+    runner.run()
+  File "/workspace/medical-extractor-design/.tools/pointer-venv/lib/python3.12/site-packages/coverage/execfile.py", line 213, in run
+    exec(code, main_mod.__dict__)
+  File "/workspace/coding-adventures/code/specs/data/medical-shorthand/synthetic_reader/train.py", line 152, in <module>
+    train(**vars(parser.parse_args()))
+  File "/workspace/coding-adventures/code/specs/data/medical-shorthand/synthetic_reader/train.py", line 87, in train
+    log = {"step": step, "loss": float(value), "seconds": time.perf_counter() - started}
+                                 ^^^^^^^^^^^^
+  File "/workspace/medical-extractor-design/.tools/pointer-venv/lib/python3.12/site-packages/jax/_src/array.py", line 299, in __float__
+    return self._value.__float__()
+           ^^^^^^^^^^^
+  File "/workspace/medical-extractor-design/.tools/pointer-venv/lib/python3.12/site-packages/jax/_src/profiler.py", line 333, in wrapper
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/medical-extractor-design/.tools/pointer-venv/lib/python3.12/site-packages/jax/_src/array.py", line 629, in _value
+    self._npy_value = self._single_device_array_to_np_array()
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+KeyboardInterrupt

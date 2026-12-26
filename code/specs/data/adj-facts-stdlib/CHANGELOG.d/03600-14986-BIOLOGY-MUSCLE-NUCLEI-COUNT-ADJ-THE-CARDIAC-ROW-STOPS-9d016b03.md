@@ -8,7 +8,7 @@
 
   Measured 2026-09-16 UTC by this table's own fetch of the NCI SEER Training Modules "Muscle Tissue"
   page, inline tags removed without inserting a space, only ASCII whitespace collapsed.
-  - The envelope and both row spans occur **exactly once** on the page and **zero** times against a real
+  - The envelope and both row spans occur **exactly once** in the page's tag-stripped text and **zero** times against a real
     404 control on the same host.
   - **Zero U+00A0, U+2013 and U+2019 on the page** — checked up front, and worth stating because the two
     previous conversions in this batch both shipped invisible-byte hazards (an NBSP envelope in shard

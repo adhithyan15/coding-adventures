@@ -6,7 +6,9 @@
 //! and not only `BUILD`.
 
 use coding_adventures_sha256::sha256_hex;
-use coding_adventures_warrant_grammar::binding::{parse_evidence_bindings, EvidenceBindingFile};
+use coding_adventures_warrant_grammar::binding::{
+    is_package_spec_path, package_spec_paths, parse_evidence_bindings, EvidenceBindingFile,
+};
 use coding_adventures_warrant_grammar::codegen::{CodegenErrorKind, DiagnosticCode};
 use coding_adventures_warrant_grammar::evidence::{generate_evidence_harness, EvidenceOptions};
 use coding_adventures_warrant_grammar::layout::{capture_layout, LayoutLimits};
@@ -292,6 +294,19 @@ fn spec_and_output_are_plain_relative_paths_pinned_to_the_package() {
             "output {bad:?} rejected by the parser"
         );
     }
+    // A contract of the package's own name is the second legal spec path.
+    let contract = with("code/specs/p.warrant", "code/specs/contracts/p/p.warrant")
+        .expect("plain relative path parses");
+    assert!(contract.validate_paths("p").is_ok());
+    for bad in [
+        "code/specs/contracts/other/other.warrant",
+        "code/specs/contracts/p/other.warrant",
+        "code/specs/contracts/p.warrant",
+        "code/specs/contracts/p/sub/p.warrant",
+    ] {
+        let b = with("code/specs/p.warrant", bad).expect("plain relative path parses");
+        assert!(b.validate_paths("p").is_err(), "{bad}");
+    }
     // Plain but not pinned: another package's spec, a deeper or non-.rs output.
     for (from, to) in [
         ("code/specs/p.warrant", "code/specs/other.warrant"),
@@ -324,6 +339,30 @@ fn spec_and_output_are_plain_relative_paths_pinned_to_the_package() {
         .unwrap()
         .validate_paths("ct-compare")
         .unwrap();
+}
+
+#[test]
+fn the_shared_spec_path_rule_accepts_two_shapes_only() {
+    for good in package_spec_paths("p-1") {
+        assert!(is_package_spec_path("p-1", &good), "{good}");
+    }
+    for bad in [
+        "",
+        "/code/specs/p.warrant",
+        "code/specs/../specs/p.warrant",
+        "code\\specs\\p.warrant",
+        "code/specs/q.warrant",
+        "code/specs/contracts/p.warrant",
+        "code/specs/contracts/p/q.warrant",
+        "code/specs/contracts/q/p.warrant",
+        "code/specs/contracts/p/p/p.warrant",
+        "code/specs/contracts/p/../p/p.warrant",
+    ] {
+        assert!(!is_package_spec_path("p", bad), "{bad}");
+    }
+    // A package argument that would put a separator into the expected path.
+    assert!(!is_package_spec_path("a/b", "code/specs/a/b.warrant"));
+    assert!(!is_package_spec_path("..", "code/specs/...warrant"));
 }
 
 #[test]

@@ -48,10 +48,10 @@
 % Provenance: reproduces, byte-for-byte, the SAME equator and prime-meridian
 % spans already quoted inside `reference-lines.adj`'s own `source` and
 % `cites` fields, from the SAME two NOAA National Ocean Service pages that
-% table already cites — no new WebFetch, only a different schema decoding
-% the hemisphere-split half of each already-verified quote. `trust
-% authoritative` — the same tier `reference-lines.adj` already carries (NOAA,
-% a U.S. federal .gov source).
+% table already cites — copied and not re-checked against the page at
+% authoring; only the schema differs, decoding the hemisphere-split half of
+% each already-verified quote. `trust authoritative` — the same tier
+% `reference-lines.adj` already carries (NOAA, a U.S. federal .gov source).
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

@@ -70,7 +70,7 @@ end
 local KNOWN_LANGUAGES = {
     "python", "ruby", "go", "rust", "typescript", "elixir", "lua", "perl",
     "swift", "haskell", "ocaml", "starlark", "wasm", "csharp", "fsharp",
-    "dotnet",
+    "dotnet", "adj",
 }
 
 -- SKIP_DIRS is the set of directory names that should never be traversed
@@ -228,9 +228,15 @@ end
 function Discovery.infer_language(path)
     -- Normalize path separators to forward slashes.
     local normalized = path:gsub("\\", "/")
+    -- An ADJ package's namespace or name may spell another language, so the
+    -- packages/adj boundary is decided before the component search below.
+    if ("/" .. normalized):match("/packages/adj/") then
+        return "adj"
+    end
     for _, lang in ipairs(KNOWN_LANGUAGES) do
         -- Match as a full path component: /lang/ or starting with lang/
-        if normalized:match("/" .. lang .. "/") or normalized:match("^" .. lang .. "/") then
+        if lang ~= "adj"
+            and (normalized:match("/" .. lang .. "/") or normalized:match("^" .. lang .. "/")) then
             return lang
         end
     end
@@ -245,6 +251,14 @@ end
 function Discovery.infer_package_name(path, language)
     -- Extract the directory basename.
     local normalized = path:gsub("\\", "/")
+    -- ADJ rulebook packages (specs/ADJ-PACKAGES.md) are named by their whole path
+    -- below packages/adj, so facts/physics and formulas/physics stay distinct.
+    if language == "adj" then
+        local below = ("/" .. normalized):match(".*/packages/adj/(.+)$")
+        if below then
+            return "adj/" .. below
+        end
+    end
     local basename = normalized:match("([^/]+)$")
     return language .. "/" .. basename
 end

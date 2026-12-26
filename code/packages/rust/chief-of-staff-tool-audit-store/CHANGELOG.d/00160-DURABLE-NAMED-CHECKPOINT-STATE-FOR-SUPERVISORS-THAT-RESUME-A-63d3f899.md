@@ -1,0 +1,1 @@
+- Durable named checkpoint state for supervisors that resume audit replay.

@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
-	"fmt"
 	"sort"
 )
 
@@ -59,7 +58,7 @@ func PartitionDigest(plan []ShardPlan) (string, error) {
 			buf = append(buf, ',')
 		}
 		if i > 0 && ps[i-1].Index == p.Index {
-			return "", fmt.Errorf("partition: shard %d appears twice", p.Index)
+			return "", errShardTwice(p.Index)
 		}
 		pk, as := sortedCopy(p.Packages), sortedCopy(p.Assigned)
 		if err := sortedUnique("partition packages", pk); err != nil {

@@ -1,0 +1,2 @@
+{"certainty":"certain","kind":"fact","polarity":"affirmed","predicate":"medication","subject":"patient","time":"planned","value":"metronidazole"}
+{"certainty":"certain","kind":"fact","polarity":"affirmed","predicate":"medication","subject":"patient","time":"current","value":"warfarin"}

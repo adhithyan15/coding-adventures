@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **`true` and `false` lower in expression position (NIB00 N1, S8, #21479).**
+  `compile_primary` used to know only the integer token kinds, so a `true` or
+  `false` primary (an `if` condition, a `let` initialiser, a call argument,
+  `!!true`, a `return`) fell through to `Unsupported: primary: primary` and every
+  backend either refused to compile or failed. A direct `true` / `false` child of
+  a `primary` now emits a `bool`-typed `const` with a boolean immediate (`Operand::Bool`, so the VM's tagged `==` sees a real bool, not `Int(1)`), the same type a
+  comparison's destination and a `bool` static's initialiser carry. Const
+  references (`const T: bool = true;`) already folded and are unchanged. New unit
+  test `bool_literals_lower_to_bool_consts`.
+
 - **NIB00 0.3.0 N17 (14a, #21520): the conversion built-ins `lo`, `hi`,
   `widen` and `digit` lower in the IIR with no backend change.**  Each
   is lowered in place to the existing `and`/`shr`/`mov`/`const` ops, never to a

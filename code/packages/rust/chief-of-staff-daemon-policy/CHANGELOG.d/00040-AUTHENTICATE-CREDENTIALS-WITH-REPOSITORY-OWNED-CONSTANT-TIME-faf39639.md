@@ -1,0 +1,1 @@
+- Authenticate credentials with repository-owned constant-time comparison.
