@@ -178,6 +178,11 @@ refuses to fetch past 4 KiB, which is the oracle not voting, not a disagreement.
   count and the fetch addresses rest on PF46 plus the netlist check
   (`tests/netlist.rs`, `tests/netlist_directed.rs`), not on the oracles.
 
+The same ISA is also written as a Warrant machine
+(`code/programs/rust/ingot4-warrant`, #22229 slice 1). Its `step` equals this model's
+on every input at `W = 12`, rung `checked`. The refinement claims still name the Rust
+model, so the first id is not discharged.
+
 ## 6. Acceptance (issue #20805)
 
 1. The model agrees with `intel4004-simulator` and `intel4004-gatelevel`, through

@@ -1463,3 +1463,18 @@ This document uses the labels of VER04h, VER04w 17 and VER18 2.4 and uses them n
 
 Nothing in slice 1 is `checked`: it is a specification. The first `checked` row is slice 6b,
 on a two-clock adder; the first on Ingot-4 is slice 7.
+
+## 18. As built: the Ingot-4 ISA machine (#22229 slice 1)
+
+The ISA half of slice 7 (section 13) was written before slices 4 to 6b, in
+`code/programs/rust/ingot4-warrant`. It differs from the plan as follows.
+
+| Plan | As built | Why |
+|---|---|---|
+| Next-state models take the record (`isa_acc(s: IsaState, e: IsaIn)`, 11.2) | Next-state models take plain `Bool`/`Bits` values; only `isa_step` sees records, and holds nothing but projections, calls, `bits<N>(k)` and the constructor | `warrant-bitblast` cannot lower records (slice 5 is open). The program reads that one wiring model itself; `tcb.warrant.lowering-agrees` covers it |
+| The document is `code/specs/hardware/ingot4-isa.warrant` with the refinement claim | `ingot4-warrant/warrant/ingot4-isa.warrant`, ISA machine only, no `refines` | The micro-architecture and claim are slice 7 proper; a file outside the program would not trigger its build |
+| ISA against the Rust model: lock-step, `tested` | SAT miter with DRAT and LRAT, `checked`, plus a lock-step cross-check | Both sides bit-blast into one graph |
+| `Evaluator::run_machine` for lock-step | The evaluator refuses a document with a `machine` (slice 4 is open), so the cross-check evaluates the same text with the `machine` block cut off | fail-closed refusal of slice 2 |
+
+No label of section 7.5 is used: these rows are a combinational equivalence of two
+step functions, not a `refines` claim.
