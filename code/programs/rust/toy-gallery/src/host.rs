@@ -332,6 +332,11 @@ impl ProcessRunner for SystemRunner {
 /// has already failed. The standard library cannot signal a group, so the
 /// system's `kill` does it. A child that called `setsid` has left the group and
 /// survives; the run still fails.
+///
+/// A residual window: if the tool has been reaped and only such an escapee
+/// holds a pipe, the group has no members left, and the group kill could hit a
+/// new group reusing the number, but only if the process-id space wrapped
+/// within the deadline. That is accepted for a dogfood app.
 fn stop(child: &mut Child) {
     #[cfg(unix)]
     {

@@ -91,7 +91,7 @@
       "category": "thread",
       "action": "spawn",
       "target": "*",
-      "justification": "Two short-lived threads feed a reference decoder its input and collect its output."
+      "justification": "Three short-lived threads serve a reference decoder: its standard input, output and error."
     },
     {
       "category": "time",
