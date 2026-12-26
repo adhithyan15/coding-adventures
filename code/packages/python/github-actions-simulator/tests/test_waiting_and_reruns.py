@@ -2,7 +2,7 @@
 
 import pytest
 from brute_force_solver import BruteForceSolver
-from coding_adventures_sat_solver import Solver
+from coding_adventures_sat_solver import ResourceLimitError, Solver, SolverPoisoned
 from conftest import BAD, GOOD
 
 from coding_adventures_github_actions_simulator import (
@@ -26,6 +26,7 @@ from coding_adventures_github_actions_simulator.cdcl import CdclSolver
 from coding_adventures_github_actions_simulator.sat import (
     PROVABLE,
     Cnf,
+    Sat,
     Unknown,
     Unsat,
     VacuousEncoding,
@@ -104,6 +105,40 @@ def test_an_exhausted_budget_is_unknown():
     cnf = Cnf(30, tuple(clauses), ())
     assert CdclSolver(Solver, max_conflicts=1).solve(cnf) == Unknown("conflicts")
     assert CdclSolver(Solver).solve(cnf) == Unsat()
+
+
+class Broken:
+    """An engine that raises instead of answering."""
+
+    def __init__(self, error):
+        self.error = error
+
+    def new_var(self):
+        pass
+
+    def add_clause(self, literals):
+        pass
+
+    def solve(self, *, max_conflicts):
+        assert max_conflicts > 0
+        raise self.error
+
+
+@pytest.mark.parametrize("error", [SolverPoisoned, ResourceLimitError])
+def test_a_solver_error_is_not_a_proof_and_the_next_query_is_fresh(error):
+    engines = [Broken(error("x")), Solver()]
+    solver = CdclSolver(lambda: engines.pop(0))
+    cnf = Cnf(1, ((1,),), ())
+    assert solver.solve(cnf) == Unknown(f"solver error: {error.__name__}")
+    assert solver.solve(cnf) == Sat({1: True})
+    broken = CdclSolver(lambda: Broken(error("x")))
+    assert prove(load_workflow(GOOD), "I1", broken).status == "unresolved"
+
+
+def test_other_exceptions_are_not_swallowed():
+    solver = CdclSolver(lambda: Broken(MemoryError()))
+    with pytest.raises(MemoryError):
+        solver.solve(Cnf(1, ((1,),), ()))
 
 
 class Answers:
