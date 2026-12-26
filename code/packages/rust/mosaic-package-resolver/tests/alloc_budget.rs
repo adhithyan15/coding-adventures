@@ -8,12 +8,14 @@
 //! The counting allocator forwards every request to the system allocator and
 //! tallies it per thread. The number asserted here is the total bytes asked
 //! for while the closure ran, which is an upper bound on its peak use. A
-//! budget is a ceiling with headroom, not an exact figure: it is there to
-//! catch work that grows by an order of magnitude, and, for a refused input,
-//! work that should not have started at all.
+//! budget is a ceiling, not an exact figure: each sits two to three times
+//! above the measured number written beside it. It is there to catch work
+//! that grows, and, for a refused input, work that should not have started.
 
 use coding_adventures_test_bootstrap::counting_alloc::measure;
-use mosaic_package_resolver::{LayoutPackageResolver, ResolveBudget};
+use mosaic_package_resolver::{
+    BudgetLimit, LayoutPackageResolver, LayoutResolveError, ResolveBudget,
+};
 use moslayout_compiler::{compile, LayoutDef};
 
 coding_adventures_test_bootstrap::install_counting_allocator!();
@@ -39,7 +41,8 @@ fn a_small_layout_resolves_within_budget() {
     let resolver = LayoutPackageResolver::new(Vec::new());
     let (outcome, bytes) = allocated(|| resolver.resolve(&mut layout));
     assert!(outcome.is_ok());
-    assert!(bytes <= 4 * 1024, "{bytes} bytes");
+    // Measured 132 bytes on Linux x86-64, rustc 1.100.
+    assert!(bytes <= 384, "{bytes} bytes");
 }
 
 /// The same layout under a one-node budget is refused, within the same
@@ -52,6 +55,10 @@ fn a_layout_over_budget_is_refused_within_budget() {
         ..ResolveBudget::DEFAULT
     });
     let (outcome, bytes) = allocated(|| resolver.resolve(&mut layout));
-    assert!(outcome.is_err());
-    assert!(bytes <= 4 * 1024, "{bytes} bytes");
+    let Err(LayoutResolveError::BudgetExceeded(exceeded)) = outcome else {
+        panic!("not refused by the budget");
+    };
+    assert_eq!(exceeded.limit, BudgetLimit::Nodes);
+    // Measured 172 bytes on Linux x86-64, rustc 1.100.
+    assert!(bytes <= 448, "{bytes} bytes");
 }

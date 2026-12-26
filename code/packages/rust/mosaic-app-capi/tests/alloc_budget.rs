@@ -6,9 +6,9 @@
 //! The counting allocator forwards every request to the system allocator and
 //! tallies it per thread. The number asserted here is the total bytes asked
 //! for while the closure ran, which is an upper bound on its peak use. A
-//! budget is a ceiling with headroom, not an exact figure: it is there to
-//! catch work that grows by an order of magnitude, and, for a refused input,
-//! work that should not have started at all.
+//! budget is a ceiling, not an exact figure: each sits two to three times
+//! above the measured number written beside it. It is there to catch work
+//! that grows, and, for a refused input, work that should not have started.
 
 use coding_adventures_test_bootstrap::counting_alloc::measure;
 use mosaic_app_capi::{bridge, MosaicBuffer, MosaicBytes, MosaicStatus};
@@ -63,7 +63,11 @@ fn a_null_handle_is_refused_without_reading_the_input() {
         bridge::dispatch::<Never>(std::ptr::null_mut(), claimed, &mut output)
     });
     assert_eq!(status, MosaicStatus::InvalidArgument);
-    assert!(bytes <= 256, "{bytes} bytes");
+    // Measured 52 bytes on Linux x86-64, rustc 1.100.
+    assert!(bytes <= 160, "{bytes} bytes");
+    // SAFETY: a refused call leaves a live diagnostic of `len` bytes.
+    let diagnostic = unsafe { std::slice::from_raw_parts(output.ptr, output.len) };
+    assert!(String::from_utf8_lossy(diagnostic).contains("application handle is null"));
     // SAFETY: `output` was written by the call above and is freed once.
     unsafe { bridge::buffer_free(output) };
 }
@@ -84,7 +88,11 @@ fn a_null_input_pointer_is_refused_within_budget() {
         allocated(|| unsafe { bridge::create(claimed, &mut app, &mut output, || Never) });
     assert_eq!(status, MosaicStatus::InvalidArgument);
     assert!(app.is_null());
-    assert!(bytes <= 512, "{bytes} bytes");
+    // Measured 84 bytes on Linux x86-64, rustc 1.100.
+    assert!(bytes <= 256, "{bytes} bytes");
+    // SAFETY: a refused call leaves a live diagnostic of `len` bytes.
+    let diagnostic = unsafe { std::slice::from_raw_parts(output.ptr, output.len) };
+    assert!(String::from_utf8_lossy(diagnostic).contains("input pointer is null"));
     // SAFETY: `output` was written by the call above and is freed once.
     unsafe { bridge::buffer_free(output) };
 }

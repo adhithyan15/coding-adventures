@@ -7,13 +7,13 @@
 //! The counting allocator forwards every request to the system allocator and
 //! tallies it per thread. The number asserted here is the total bytes asked
 //! for while the closure ran, which is an upper bound on its peak use. A
-//! budget is a ceiling with headroom, not an exact figure: it is there to
-//! catch work that grows by an order of magnitude, and, for a refused input,
-//! work that should not have started at all.
+//! budget is a ceiling, not an exact figure: each sits two to three times
+//! above the measured number written beside it. It is there to catch work
+//! that grows, and, for a refused input, work that should not have started.
 
 use coding_adventures_test_bootstrap::counting_alloc::measure;
 use mosaic_app_runtime::{
-    AppUpdate, Event, MosaicApp, MosaicRuntime, Platform, Snapshot, StartContext,
+    AppUpdate, Event, MosaicApp, MosaicRuntime, Platform, RuntimeError, Snapshot, StartContext,
 };
 use serde_json::{json, Value};
 
@@ -60,7 +60,8 @@ fn a_start_and_a_dispatch_stay_within_budget() {
     let (ok, bytes) =
         allocated(|| runtime.start(context).is_ok() && runtime.dispatch(event).is_ok());
     assert!(ok);
-    assert!(bytes <= 8 * 1024, "{bytes} bytes");
+    // Measured 1274 bytes on Linux x86-64, rustc 1.100.
+    assert!(bytes <= 3 * 1024, "{bytes} bytes");
 }
 
 /// An event before start, and an event out of sequence, are refused with
@@ -70,7 +71,8 @@ fn refused_events_allocate_nothing() {
     let mut runtime = MosaicRuntime::new(Still);
     let early = Event::new(1, "tap", Value::Null);
     let (outcome, bytes) = allocated(|| runtime.dispatch(early));
-    assert!(outcome.is_err());
+    assert!(matches!(outcome, Err(RuntimeError::NotStarted)));
+    // Measured 0 bytes on Linux x86-64, rustc 1.100.
     assert_eq!(bytes, 0);
 
     runtime
@@ -78,6 +80,10 @@ fn refused_events_allocate_nothing() {
         .expect("start");
     let skipped = Event::new(9, "tap", Value::Null);
     let (outcome, bytes) = allocated(|| runtime.dispatch(skipped));
-    assert!(outcome.is_err());
+    assert!(matches!(
+        outcome,
+        Err(RuntimeError::UnexpectedSequence { received: 9, .. })
+    ));
+    // Measured 0 bytes on Linux x86-64, rustc 1.100.
     assert_eq!(bytes, 0);
 }

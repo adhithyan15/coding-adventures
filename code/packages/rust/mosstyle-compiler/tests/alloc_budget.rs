@@ -6,9 +6,9 @@
 //! The counting allocator forwards every request to the system allocator and
 //! tallies it per thread. The number asserted here is the total bytes asked
 //! for while the closure ran, which is an upper bound on its peak use. A
-//! budget is a ceiling with headroom, not an exact figure: it is there to
-//! catch work that grows by an order of magnitude, and, for a refused input,
-//! work that should not have started at all.
+//! budget is a ceiling, not an exact figure: each sits two to three times
+//! above the measured number written beside it. It is there to catch work
+//! that grows, and, for a refused input, work that should not have started.
 
 use coding_adventures_test_bootstrap::counting_alloc::measure;
 use mosstyle_compiler::{compile, parse_token_palette};
@@ -30,7 +30,8 @@ fn a_small_style_compiles_within_budget() {
     let source = "style Card { part root { color: #ffffff ; } }";
     let (output, bytes) = allocated(|| compile(source, None));
     assert!(output.is_ok());
-    assert!(bytes <= 8 * 1024 * 1024, "{bytes} bytes");
+    // Measured 2202437 bytes on Linux x86-64, rustc 1.100.
+    assert!(bytes <= 5 * 1024 * 1024, "{bytes} bytes");
 }
 
 /// A token palette of an unknown schema version is refused after the JSON
@@ -39,6 +40,8 @@ fn a_small_style_compiles_within_budget() {
 fn an_unknown_palette_version_is_refused_within_budget() {
     let source = r##"{"schema_version": 2, "tokens": {"a": "#000000"}}"##;
     let (palette, bytes) = allocated(|| parse_token_palette(source, None));
-    assert!(palette.is_err());
-    assert!(bytes <= 4 * 1024, "{bytes} bytes");
+    let error = palette.expect_err("refused");
+    assert!(error.message.contains("schema_version"), "wrong refusal");
+    // Measured 326 bytes on Linux x86-64, rustc 1.100.
+    assert!(bytes <= 1 * 1024, "{bytes} bytes");
 }

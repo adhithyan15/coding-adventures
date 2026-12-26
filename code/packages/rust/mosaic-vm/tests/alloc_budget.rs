@@ -6,9 +6,9 @@
 //! The counting allocator forwards every request to the system allocator and
 //! tallies it per thread. The number asserted here is the total bytes asked
 //! for while the closure ran, which is an upper bound on its peak use. A
-//! budget is a ceiling with headroom, not an exact figure: it is there to
-//! catch work that grows by an order of magnitude, and, for a refused input,
-//! work that should not have started at all.
+//! budget is a ceiling, not an exact figure: each sits two to three times
+//! above the measured number written beside it. It is there to catch work
+//! that grows, and, for a refused input, work that should not have started.
 
 use coding_adventures_test_bootstrap::counting_alloc::measure;
 use mosaic_analyzer::{analyze, MosaicSlot, MosaicType, MosaicValue};
@@ -56,7 +56,8 @@ fn a_small_tree_is_walked_within_budget() {
     let vm = MosaicVM::new(file);
     let (result, bytes) = allocated(|| vm.run(Count::default()));
     assert_eq!(result.expect("run").output, "2");
-    assert!(bytes <= 4 * 1024, "{bytes} bytes");
+    // Measured 362 bytes on Linux x86-64, rustc 1.100.
+    assert!(bytes <= 1 * 1024, "{bytes} bytes");
 }
 
 /// A property naming a slot that does not exist stops the walk with an
@@ -67,6 +68,11 @@ fn an_unknown_slot_is_refused_within_budget() {
     file.component.root.properties[0].value = MosaicValue::SlotRef("missing".to_string());
     let vm = MosaicVM::new(file);
     let (result, bytes) = allocated(|| vm.run(Count::default()));
-    assert!(result.is_err());
-    assert!(bytes <= 4 * 1024, "{bytes} bytes");
+    let error = result.expect_err("refused");
+    assert!(
+        error.0.contains("Unresolved slot reference"),
+        "wrong refusal"
+    );
+    // Measured 63 bytes on Linux x86-64, rustc 1.100.
+    assert!(bytes <= 192, "{bytes} bytes");
 }

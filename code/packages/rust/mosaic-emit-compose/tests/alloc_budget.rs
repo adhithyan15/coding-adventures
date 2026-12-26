@@ -7,12 +7,12 @@
 //! The counting allocator forwards every request to the system allocator and
 //! tallies it per thread. The number asserted here is the total bytes asked
 //! for while the closure ran, which is an upper bound on its peak use. A
-//! budget is a ceiling with headroom, not an exact figure: it is there to
-//! catch work that grows by an order of magnitude, and, for a refused input,
-//! work that should not have started at all.
+//! budget is a ceiling, not an exact figure: each sits two to three times
+//! above the measured number written beside it. It is there to catch work
+//! that grows, and, for a refused input, work that should not have started.
 
 use coding_adventures_test_bootstrap::counting_alloc::measure;
-use mosaic_emit_compose::pipeline::from_pipeline;
+use mosaic_emit_compose::pipeline::{from_pipeline, PipelineEmitError};
 
 coding_adventures_test_bootstrap::install_counting_allocator!();
 
@@ -50,7 +50,8 @@ fn a_small_component_is_emitted_within_budget() {
     let (interface, layout, style) = front_end(MLL);
     let (output, bytes) = allocated(|| from_pipeline(&interface, &layout, &style));
     assert!(output.is_ok(), "emit failed");
-    assert!(bytes <= 128 * 1024, "{bytes} bytes");
+    // Measured 17686 bytes on Linux x86-64, rustc 1.100.
+    assert!(bytes <= 44 * 1024, "{bytes} bytes");
 }
 
 /// This emitter has no component-name check, so its early refusal is the
@@ -61,6 +62,7 @@ fn an_unsafe_component_name_is_refused_without_emitting() {
     let (mut interface, layout, style) = front_end(MLL);
     interface.component = "Card { }".to_string();
     let (output, bytes) = allocated(|| from_pipeline(&interface, &layout, &style));
-    assert!(output.is_err());
-    assert!(bytes <= 4 * 1024, "{bytes} bytes");
+    assert!(matches!(output, Err(PipelineEmitError::UnsafeSlotName(_))));
+    // Measured 203 bytes on Linux x86-64, rustc 1.100.
+    assert!(bytes <= 512, "{bytes} bytes");
 }

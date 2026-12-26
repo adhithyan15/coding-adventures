@@ -6,9 +6,9 @@
 //! The counting allocator forwards every request to the system allocator and
 //! tallies it per thread. The number asserted here is the total bytes asked
 //! for while the closure ran, which is an upper bound on its peak use. A
-//! budget is a ceiling with headroom, not an exact figure: it is there to
-//! catch work that grows by an order of magnitude, and, for a refused input,
-//! work that should not have started at all.
+//! budget is a ceiling, not an exact figure: each sits two to three times
+//! above the measured number written beside it. It is there to catch work
+//! that grows, and, for a refused input, work that should not have started.
 
 use coding_adventures_test_bootstrap::counting_alloc::measure;
 use mosaic_analyzer::{analyze, analyze_ast};
@@ -31,7 +31,8 @@ fn a_small_component_analyses_within_budget() {
     let source = "component Card { slot title: text; Column { Text { content: @title; } } }";
     let (file, bytes) = allocated(|| analyze(source));
     assert!(file.is_ok(), "analysis failed");
-    assert!(bytes <= 8 * 1024 * 1024, "{bytes} bytes");
+    // Measured 2064565 bytes on Linux x86-64, rustc 1.100.
+    assert!(bytes <= 5 * 1024 * 1024, "{bytes} bytes");
 }
 
 /// A tree whose root is not `file` is refused before it is walked: the
@@ -47,6 +48,8 @@ fn a_wrong_root_is_refused_without_walking_it() {
         end_column: None,
     };
     let (outcome, bytes) = allocated(|| analyze_ast(&ast));
-    assert!(outcome.is_err());
-    assert!(bytes <= 256, "{bytes} bytes");
+    let error = outcome.expect_err("refused");
+    assert!(error.0.contains("Expected root rule"), "wrong refusal");
+    // Measured 66 bytes on Linux x86-64, rustc 1.100.
+    assert!(bytes <= 192, "{bytes} bytes");
 }

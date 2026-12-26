@@ -7,12 +7,12 @@
 //! The counting allocator forwards every request to the system allocator and
 //! tallies it per thread. The number asserted here is the total bytes asked
 //! for while the closure ran, which is an upper bound on its peak use. A
-//! budget is a ceiling with headroom, not an exact figure: it is there to
-//! catch work that grows by an order of magnitude, and, for a refused input,
-//! work that should not have started at all.
+//! budget is a ceiling, not an exact figure: each sits two to three times
+//! above the measured number written beside it. It is there to catch work
+//! that grows, and, for a refused input, work that should not have started.
 
 use coding_adventures_test_bootstrap::counting_alloc::measure;
-use mosaic_package_artifact_builder::compose_component;
+use mosaic_package_artifact_builder::{compose_component, BuildError};
 
 coding_adventures_test_bootstrap::install_counting_allocator!();
 
@@ -35,16 +35,25 @@ const MSL: &str = "style Card { part root { color: #ffffff ; } }";
 fn a_small_component_composes_within_budget() {
     let (composed, bytes) = allocated(|| compose_component("Card", MIL, MLL, MSL, &[], None));
     assert!(composed.is_ok());
-    assert!(bytes <= 24 * 1024 * 1024, "{bytes} bytes");
+    // Measured 6368446 bytes on Linux x86-64, rustc 1.100.
+    assert!(bytes <= 16 * 1024 * 1024, "{bytes} bytes");
 }
 
 /// A broken interface is refused first: the layout and style, however
-/// large, are never read.
+/// large, are never read. The proof is a comparison: with 8 MiB of each the
+/// call costs what it costs with both empty. Reading either, even once to
+/// copy it, would add at least 8 MiB.
 #[test]
 fn a_broken_interface_stops_the_pipeline_early() {
     let huge = "{".repeat(8 * 1024 * 1024);
-    let (composed, bytes) =
-        allocated(|| compose_component("Card", "not an interface", &huge, &huge, &[], None));
-    assert!(composed.is_err());
-    assert!(bytes <= 4 * 1024 * 1024, "{bytes} bytes");
+    let compose = |other: &str| {
+        allocated(|| compose_component("Card", "not an interface", other, other, &[], None))
+    };
+    let (empty_outcome, empty_bytes) = compose("");
+    let (outcome, bytes) = compose(&huge);
+    for composed in [empty_outcome, outcome] {
+        assert!(matches!(composed, Err(BuildError::PipelineError { .. })));
+    }
+    // Measured 1927126 bytes both ways on Linux x86-64, rustc 1.100.
+    assert!(bytes <= empty_bytes + 4 * 1024, "{bytes} vs {empty_bytes}");
 }

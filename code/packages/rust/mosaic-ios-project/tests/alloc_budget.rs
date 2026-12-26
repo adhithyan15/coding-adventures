@@ -7,12 +7,12 @@
 //! The counting allocator forwards every request to the system allocator and
 //! tallies it per thread. The number asserted here is the total bytes asked
 //! for while the closure ran, which is an upper bound on its peak use. A
-//! budget is a ceiling with headroom, not an exact figure: it is there to
-//! catch work that grows by an order of magnitude, and, for a refused input,
-//! work that should not have started at all.
+//! budget is a ceiling, not an exact figure: each sits two to three times
+//! above the measured number written beside it. It is there to catch work
+//! that grows, and, for a refused input, work that should not have started.
 
 use coding_adventures_test_bootstrap::counting_alloc::measure;
-use mosaic_ios_project::{default_bundle_identifier, project_pbxproj, IosApp};
+use mosaic_ios_project::{default_bundle_identifier, project_pbxproj, IosApp, ProjectError};
 
 coding_adventures_test_bootstrap::install_counting_allocator!();
 
@@ -52,7 +52,8 @@ fn a_small_project_stays_within_budget() {
     let app = app();
     let (project, bytes) = allocated(|| project_pbxproj(&app));
     assert!(project.is_ok());
-    assert!(bytes <= 256 * 1024, "{bytes} bytes");
+    // Measured 65802 bytes on Linux x86-64, rustc 1.100.
+    assert!(bytes <= 160 * 1024, "{bytes} bytes");
 }
 
 /// A control character in the product name is refused with only the error
@@ -62,6 +63,13 @@ fn an_unusable_name_is_refused_before_building() {
     let mut app = app();
     app.product_name = "Card\n".to_string();
     let (project, bytes) = allocated(|| project_pbxproj(&app));
-    assert!(project.is_err());
-    assert!(bytes <= 256, "{bytes} bytes");
+    assert!(matches!(
+        project,
+        Err(ProjectError::InvalidText {
+            field: "product_name",
+            ..
+        })
+    ));
+    // Measured 5 bytes on Linux x86-64, rustc 1.100.
+    assert!(bytes <= 16, "{bytes} bytes");
 }

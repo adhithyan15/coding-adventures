@@ -7,9 +7,9 @@
 //! The counting allocator forwards every request to the system allocator and
 //! tallies it per thread. The number asserted here is the total bytes asked
 //! for while the closure ran, which is an upper bound on its peak use. A
-//! budget is a ceiling with headroom, not an exact figure: it is there to
-//! catch work that grows by an order of magnitude, and, for a refused input,
-//! work that should not have started at all.
+//! budget is a ceiling, not an exact figure: each sits two to three times
+//! above the measured number written beside it. It is there to catch work
+//! that grows, and, for a refused input, work that should not have started.
 
 use coding_adventures_test_bootstrap::counting_alloc::measure;
 use mosaic_app_runtime::{AppUpdate, Event, MosaicApp, Snapshot, StartContext};
@@ -57,6 +57,7 @@ fn impossible_buffer_lengths_allocate_nothing() {
     for length in [0, 64 * 1024 * 1024 + 1, usize::MAX] {
         let (offset, bytes) = allocated(|| bridge.alloc(length));
         assert_eq!(offset, 0);
+        // Measured 0 bytes on Linux x86-64, rustc 1.100.
         assert_eq!(bytes, 0);
     }
 }
@@ -68,6 +69,7 @@ fn an_unknown_offset_allocates_nothing() {
     let mut bridge = Bridge::<Never>::default();
     let (response, bytes) = allocated(|| bridge.call(0xdead_beef, || Never));
     assert_eq!(response, 0);
+    // Measured 0 bytes on Linux x86-64, rustc 1.100.
     assert_eq!(bytes, 0);
 }
 
@@ -78,5 +80,6 @@ fn an_accepted_buffer_stays_within_budget() {
     let (offset, bytes) = allocated(|| bridge.alloc(4096));
     assert_ne!(offset, 0);
     assert!(bytes >= 4096, "{bytes} bytes");
-    assert!(bytes <= 8 * 1024, "{bytes} bytes");
+    // Measured 4376 bytes on Linux x86-64, rustc 1.100.
+    assert!(bytes <= 10 * 1024, "{bytes} bytes");
 }

@@ -6,13 +6,13 @@
 //! The counting allocator forwards every request to the system allocator and
 //! tallies it per thread. The number asserted here is the total bytes asked
 //! for while the closure ran, which is an upper bound on its peak use. A
-//! budget is a ceiling with headroom, not an exact figure: it is there to
-//! catch work that grows by an order of magnitude, and, for a refused input,
-//! work that should not have started at all.
+//! budget is a ceiling, not an exact figure: each sits two to three times
+//! above the measured number written beside it. It is there to catch work
+//! that grows, and, for a refused input, work that should not have started.
 
 use coding_adventures_test_bootstrap::counting_alloc::measure;
 use mosaic_app_conformance::ConformanceApp;
-use mosaic_app_runtime::{Event, MosaicRuntime, Platform, StartContext};
+use mosaic_app_runtime::{Event, MosaicRuntime, Platform, RuntimeError, StartContext};
 use serde_json::Value;
 
 coding_adventures_test_bootstrap::install_counting_allocator!();
@@ -33,7 +33,8 @@ fn a_start_stays_within_budget() {
     let mut runtime = MosaicRuntime::new(ConformanceApp::default());
     let (outcome, bytes) = allocated(|| runtime.start(context));
     assert!(outcome.is_ok());
-    assert!(bytes <= 4 * 1024, "{bytes} bytes");
+    // Measured 677 bytes on Linux x86-64, rustc 1.100.
+    assert!(bytes <= 2 * 1024, "{bytes} bytes");
 }
 
 /// An out-of-sequence event is refused by the runtime before the fixture
@@ -46,6 +47,10 @@ fn a_stale_event_allocates_nothing() {
         .expect("start");
     let stale = Event::new(0, "increment", Value::Null);
     let (outcome, bytes) = allocated(|| runtime.dispatch(stale));
-    assert!(outcome.is_err());
+    assert!(matches!(
+        outcome,
+        Err(RuntimeError::UnexpectedSequence { received: 0, .. })
+    ));
+    // Measured 0 bytes on Linux x86-64, rustc 1.100.
     assert_eq!(bytes, 0);
 }

@@ -7,12 +7,12 @@
 //! The counting allocator forwards every request to the system allocator and
 //! tallies it per thread. The number asserted here is the total bytes asked
 //! for while the closure ran, which is an upper bound on its peak use. A
-//! budget is a ceiling with headroom, not an exact figure: it is there to
-//! catch work that grows by an order of magnitude, and, for a refused input,
-//! work that should not have started at all.
+//! budget is a ceiling, not an exact figure: each sits two to three times
+//! above the measured number written beside it. It is there to catch work
+//! that grows, and, for a refused input, work that should not have started.
 
 use coding_adventures_test_bootstrap::counting_alloc::measure;
-use mosaic_emit_xaml::pipeline::{from_pipeline, EmitOptions};
+use mosaic_emit_xaml::pipeline::{from_pipeline, EmitOptions, PipelineEmitError};
 
 coding_adventures_test_bootstrap::install_counting_allocator!();
 
@@ -51,7 +51,8 @@ fn a_small_component_is_emitted_within_budget() {
     let options = EmitOptions::default();
     let (output, bytes) = allocated(|| from_pipeline(&interface, &layout, &style, None, &options));
     assert!(output.is_ok(), "emit failed");
-    assert!(bytes <= 128 * 1024, "{bytes} bytes");
+    // Measured 12951 bytes on Linux x86-64, rustc 1.100.
+    assert!(bytes <= 32 * 1024, "{bytes} bytes");
 }
 
 /// A layout for a different component is refused on the name check, so
@@ -61,6 +62,10 @@ fn a_name_mismatch_is_refused_without_emitting() {
     let (interface, layout, style) = front_end("layout Other { Column [ root ] { } }");
     let options = EmitOptions::default();
     let (output, bytes) = allocated(|| from_pipeline(&interface, &layout, &style, None, &options));
-    assert!(output.is_err());
-    assert!(bytes <= 256, "{bytes} bytes");
+    assert!(matches!(
+        output,
+        Err(PipelineEmitError::ComponentNameMismatch { .. })
+    ));
+    // Measured 9 bytes on Linux x86-64, rustc 1.100.
+    assert!(bytes <= 32, "{bytes} bytes");
 }

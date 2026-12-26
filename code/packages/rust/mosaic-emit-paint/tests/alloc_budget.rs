@@ -8,9 +8,9 @@
 //! The counting allocator forwards every request to the system allocator and
 //! tallies it per thread. The number asserted here is the total bytes asked
 //! for while the closure ran, which is an upper bound on its peak use. A
-//! budget is a ceiling with headroom, not an exact figure: it is there to
-//! catch work that grows by an order of magnitude, and, for a refused input,
-//! work that should not have started at all.
+//! budget is a ceiling, not an exact figure: each sits two to three times
+//! above the measured number written beside it. It is there to catch work
+//! that grows, and, for a refused input, work that should not have started.
 
 use coding_adventures_test_bootstrap::counting_alloc::measure;
 use mosaic_emit_paint::render_scene;
@@ -32,7 +32,8 @@ fn a_small_component_renders_within_budget() {
     let source = "component Card { Column { Text { content: \"Hi\"; } } }";
     let (scene, bytes) = allocated(|| render_scene(source, 200.0, 100.0));
     assert!(scene.is_ok());
-    assert!(bytes <= 8 * 1024 * 1024, "{bytes} bytes");
+    // Measured 2051580 bytes on Linux x86-64, rustc 1.100.
+    assert!(bytes <= 5 * 1024 * 1024, "{bytes} bytes");
 }
 
 /// A source one byte over the cap, and one of 8 MiB, both cost only the
@@ -42,7 +43,9 @@ fn an_oversized_source_is_refused_before_any_work() {
     for length in [64 * 1024 + 1, 8 * 1024 * 1024] {
         let source = "{".repeat(length);
         let (scene, bytes) = allocated(|| render_scene(&source, 200.0, 100.0));
-        assert!(scene.is_err());
+        let error = scene.expect_err("refused");
+        assert!(error.contains("too large"), "not the size cap");
+        // Measured 82 bytes on Linux x86-64, rustc 1.100.
         assert!(bytes <= 256, "{bytes} bytes");
     }
 }
