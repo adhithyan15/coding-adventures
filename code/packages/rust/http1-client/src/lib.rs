@@ -2,6 +2,24 @@
 //!
 //! This crate is intentionally an orchestrator. URL parsing, TCP I/O, HTTP
 //! syntax, and semantic message types remain in their existing packages.
+//!
+//! One exchange is one connection:
+//!
+//! ```text
+//!   client                                server
+//!     │── request line, headers, body ──▶│   write_all, then flush
+//!     │◀── status line, headers, body ───│   read
+//!     │  drop                             │
+//! ```
+//!
+//! The client never **half-closes** (sends FIN while still waiting to read).
+//! An HTTP request says where it ends by itself: the blank line after the
+//! headers, plus `Content-Length` bytes for a body. A server that sees FIN
+//! early is entitled to think the client hung up, and many then drop the
+//! response. See NET05.
+//!
+//! Byte streams come through the [`Connector`] and [`Connection`] traits, so
+//! tests and other hosts can supply their own.
 
 use http1::{parse_response_head, Http1ParseError};
 use http_core::{BodyKind, ResponseHead};
@@ -14,6 +32,72 @@ pub const DEFAULT_USER_AGENT: &str = "Venture/0.1";
 pub const DEFAULT_MAX_REDIRECTS: usize = 5;
 pub const DEFAULT_MAX_HEAD_BYTES: usize = 64 * 1024;
 pub const DEFAULT_MAX_BODY_BYTES: usize = 64 * 1024 * 1024;
+
+/// The only operations the client needs from a byte stream.
+///
+/// There is deliberately no shutdown method: code written against this trait
+/// cannot half-close. The stream is closed by dropping it.
+pub trait Connection {
+    /// Queue all of `data` for sending.
+    fn write_all(&mut self, data: &[u8]) -> Result<(), TcpError>;
+    /// Send everything queued. The client calls this before its first read.
+    fn flush(&mut self) -> Result<(), TcpError>;
+    /// Read through `delimiter`, or to end of stream (an empty result means
+    /// the stream had already ended). Fails with
+    /// [`TcpError::ReadLimitExceeded`] rather than return over `max_bytes`.
+    fn read_until_limit(&mut self, delimiter: u8, max_bytes: usize) -> Result<Vec<u8>, TcpError>;
+    /// Read exactly `n` bytes, failing if the stream ends first.
+    fn read_exact(&mut self, n: usize) -> Result<Vec<u8>, TcpError>;
+    /// Read at most `max_bytes`; empty means end of stream.
+    fn read_chunk(&mut self, max_bytes: usize) -> Result<Vec<u8>, TcpError>;
+}
+
+/// Opens one [`Connection`] per request (and per redirect hop).
+pub trait Connector {
+    fn connect(
+        &self,
+        host: &str,
+        port: u16,
+        options: &ConnectOptions,
+    ) -> Result<Box<dyn Connection>, TcpError>;
+}
+
+/// The `tcp-client` implementation, used by [`HttpClient::get`] and
+/// [`HttpClient::post_form`].
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TcpConnector;
+
+impl Connector for TcpConnector {
+    fn connect(
+        &self,
+        host: &str,
+        port: u16,
+        options: &ConnectOptions,
+    ) -> Result<Box<dyn Connection>, TcpError> {
+        let connection = connect(host, port, options.clone())?;
+        Ok(Box::new(connection))
+    }
+}
+
+/// A plain delegation: each method is the `TcpConnection` method of the
+/// same name.
+impl Connection for TcpConnection {
+    fn write_all(&mut self, data: &[u8]) -> Result<(), TcpError> {
+        TcpConnection::write_all(self, data)
+    }
+    fn flush(&mut self) -> Result<(), TcpError> {
+        TcpConnection::flush(self)
+    }
+    fn read_until_limit(&mut self, delimiter: u8, max_bytes: usize) -> Result<Vec<u8>, TcpError> {
+        TcpConnection::read_until_limit(self, delimiter, max_bytes)
+    }
+    fn read_exact(&mut self, n: usize) -> Result<Vec<u8>, TcpError> {
+        TcpConnection::read_exact(self, n)
+    }
+    fn read_chunk(&mut self, max_bytes: usize) -> Result<Vec<u8>, TcpError> {
+        TcpConnection::read_chunk(self, max_bytes)
+    }
+}
 
 /// A complete HTTP response plus the final URL after redirects.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,15 +137,42 @@ impl HttpClient {
     /// Perform an HTTP/1.0 GET, following relative or absolute 301/302
     /// redirects up to `max_redirects`.
     pub fn get(&self, url: &str) -> Result<HttpResponse, HttpClientError> {
-        self.request(url, "GET", None, &[])
+        self.get_with(&TcpConnector, url)
+    }
+
+    /// As [`get`](Self::get), over connections opened by `connector`.
+    pub fn get_with(
+        &self,
+        connector: &dyn Connector,
+        url: &str,
+    ) -> Result<HttpResponse, HttpClientError> {
+        self.request(connector, url, "GET", None, &[])
     }
 
     pub fn post_form(&self, url: &str, body: &[u8]) -> Result<HttpResponse, HttpClientError> {
-        self.request(url, "POST", Some("application/x-www-form-urlencoded"), body)
+        self.post_form_with(&TcpConnector, url, body)
+    }
+
+    /// As [`post_form`](Self::post_form), over connections opened by
+    /// `connector`.
+    pub fn post_form_with(
+        &self,
+        connector: &dyn Connector,
+        url: &str,
+        body: &[u8],
+    ) -> Result<HttpResponse, HttpClientError> {
+        self.request(
+            connector,
+            url,
+            "POST",
+            Some("application/x-www-form-urlencoded"),
+            body,
+        )
     }
 
     fn request(
         &self,
+        connector: &dyn Connector,
         url: &str,
         method: &str,
         content_type: Option<&str>,
@@ -74,7 +185,7 @@ impl HttpClient {
         let mut body = body;
 
         loop {
-            let response = self.request_once(&current, method, content_type, body)?;
+            let response = self.request_once(connector, &current, method, content_type, body)?;
             let is_redirect = matches!(response.head.status, 301 | 302);
             let Some(location) = response.head.header("Location") else {
                 return Ok(response);
@@ -99,6 +210,7 @@ impl HttpClient {
 
     fn request_once(
         &self,
+        connector: &dyn Connector,
         url: &Url,
         method: &str,
         content_type: Option<&str>,
@@ -129,18 +241,21 @@ impl HttpClient {
             self.user_agent
         );
 
-        let mut connection =
-            connect(host, port, self.connect_options.clone()).map_err(HttpClientError::Tcp)?;
+        let mut connection = connector
+            .connect(host, port, &self.connect_options)
+            .map_err(HttpClientError::Tcp)?;
         connection
             .write_all(request.as_bytes())
             .map_err(HttpClientError::Tcp)?;
         if !body.is_empty() {
             connection.write_all(body).map_err(HttpClientError::Tcp)?;
         }
-        connection.shutdown_write().map_err(HttpClientError::Tcp)?;
+        // Flush, do not shut down: the write half stays open until the
+        // response has been read and the connection is dropped.
+        connection.flush().map_err(HttpClientError::Tcp)?;
 
-        let parsed = read_response_head(&mut connection, self.max_head_bytes)?;
-        let body = read_response_body(&mut connection, &parsed.body_kind, self.max_body_bytes)?;
+        let parsed = read_response_head(connection.as_mut(), self.max_head_bytes)?;
+        let body = read_response_body(connection.as_mut(), &parsed.body_kind, self.max_body_bytes)?;
 
         Ok(HttpResponse {
             final_url: url.to_url_string(),
@@ -269,7 +384,7 @@ fn host_header(url: &Url, host: &str, port: u16) -> String {
 }
 
 fn read_response_head(
-    connection: &mut TcpConnection,
+    connection: &mut dyn Connection,
     max_head_bytes: usize,
 ) -> Result<http1::ParsedResponseHead, HttpClientError> {
     let mut bytes = Vec::new();
@@ -297,7 +412,7 @@ fn read_response_head(
 }
 
 fn read_response_body(
-    connection: &mut TcpConnection,
+    connection: &mut dyn Connection,
     kind: &BodyKind,
     max_body_bytes: usize,
 ) -> Result<Vec<u8>, HttpClientError> {
@@ -317,7 +432,7 @@ fn read_response_body(
 }
 
 fn read_until_eof(
-    connection: &mut TcpConnection,
+    connection: &mut dyn Connection,
     max_body_bytes: usize,
 ) -> Result<Vec<u8>, HttpClientError> {
     let mut body = Vec::new();
@@ -605,5 +720,40 @@ mod tests {
             test_client().get("http://bad\nhost/"),
             Err(HttpClientError::InvalidHeaderValue { name: "Host" })
         ));
+    }
+
+    /// Many servers (async Node, uvicorn, Go handlers watching the request
+    /// context) treat read-EOF before their response as the client going away.
+    /// This one does the same: having read the whole request, it looks for
+    /// EOF and, if it finds it, closes without answering.
+    ///
+    /// EOF from a half-close is already queued when the request has been read,
+    /// while a correct client sends nothing more, so the peek ends in a
+    /// timeout. The timeout only bounds how long the server looks for the
+    /// abort; a slow machine cannot make a correct client fail here.
+    #[test]
+    fn does_not_half_close_before_reading_the_response() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            read_request(&mut stream);
+            stream
+                .set_read_timeout(Some(Duration::from_millis(500)))
+                .unwrap();
+            if matches!(stream.read(&mut [0_u8; 1]), Ok(0)) {
+                return true; // client abort: close without responding
+            }
+            stream
+                .write_all(b"HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nok")
+                .unwrap();
+            false
+        });
+
+        let result = test_client().get(&format!("http://{address}/"));
+
+        let saw_abort = server.join().unwrap();
+        assert!(!saw_abort, "client half-closed before the response");
+        assert_eq!(result.unwrap().body, b"ok");
     }
 }

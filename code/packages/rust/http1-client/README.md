@@ -23,9 +23,27 @@ println!("{} bytes from {}", response.body.len(), response.final_url);
 # Ok::<(), http1_client::HttpClientError>(())
 ```
 
-The client deliberately sends HTTP/1.0 with `Connection: close`. HTTPS,
+The client deliberately sends HTTP/1.0 with `Connection: close`. It flushes
+the request and never half-closes the connection: a request is delimited by its
+headers and `Content-Length`, and many servers treat an early FIN as the client
+going away (see NET05). HTTPS,
 cookies, caching, authentication, arbitrary request bodies, and HTTP/1.1 chunk decoding
 remain outside this package.
+
+## Injected Transport
+
+The client reads and writes through two small traits, `Connector` and
+`Connection`. `get` and `post_form` use `TcpConnector` (the `tcp-client`
+package); `get_with` and `post_form_with` take any other implementation, such as
+a fake in a test. `Connection` has no shutdown method.
+
+```rust,no_run
+use http1_client::{HttpClient, TcpConnector};
+
+let client = HttpClient::default();
+let response = client.get_with(&TcpConnector, "http://info.cern.ch/")?;
+# Ok::<(), http1_client::HttpClientError>(())
+```
 
 ## Browser Integration
 
