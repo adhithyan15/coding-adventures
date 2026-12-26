@@ -44,7 +44,7 @@ def test_expression_values(text, ref, true_names, expected):
     "text",
     [
         "",
-        "1 == 1",
+        "1.5 == 1",
         "github.actor == 'x'",
         "contains(github.ref, 'x')",
         "success( )x",
@@ -164,7 +164,6 @@ def test_non_text_is_refused():
             "literal boolean",
         ),
         ("queue: max", "queue: huge", "not documented"),
-        ("cancel-in-progress: false", "cancel-in-progress: true", "not documented"),
         ("permissions:\n  contents: read\n", "", "default permissions"),
         (
             "    needs: build\n",

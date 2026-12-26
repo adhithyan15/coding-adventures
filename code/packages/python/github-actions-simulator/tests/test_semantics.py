@@ -335,10 +335,14 @@ def test_a_full_queue_rejects_and_says_so():
     groups = ConcurrencyController()
     workflow = load_workflow(GOOD)
     groups.running["app-pages"] = "ghost"
-    trace = pushes(make(groups=groups), workflow, 101)
+    simulator = make(groups=groups)
+    for n in range(101):
+        simulator.submit(RunRequest(f"r{n}", workflow, seq=n, at=n * 0.1))
+    trace = simulator.run(until=60)
     assert trace.runs["r100"].conclusion == "failure"
+    assert trace.runs["r100"].jobs == {}
     assert trace.runs["r99"].conclusion == "pending"
-    assert trace.unresolved
+    assert not trace.unresolved
 
 
 def test_controller_forgets_a_waiting_run_that_finishes():

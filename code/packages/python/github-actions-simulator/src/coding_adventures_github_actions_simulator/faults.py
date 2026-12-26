@@ -20,6 +20,7 @@ from .fakes import (
     GhPagesRemote,
     PushFault,
     Rule,
+    RunnerPool,
     ScriptedExecutor,
     StepResult,
     VirtualClock,
@@ -41,6 +42,7 @@ class Fault:
     pushes: tuple[PushFault, ...] = ()
     lost: frozenset[str] = frozenset()
     taken: frozenset[str] = frozenset()
+    starved: frozenset[str] = frozenset()  # jobs never given a runner
 
 
 def _rule(label: str, status: str = FAILURE, **extra) -> tuple[Rule, ...]:
@@ -109,7 +111,44 @@ CATALOGUE: tuple[Fault, ...] = (
     ),
     Fault("group-held-forever", "CWE-400", story="held"),
     Fault("platform-fails-run-without-jobs", "CWE-703", story="refused"),
+    # Documented: runs past 100 pending are refused.
     Fault("queue-full", "CWE-400", story="overflow"),
+    Fault(
+        "runner-never-assigned",
+        "CWE-400",
+        story="starved",
+        starved=frozenset({"old/build"}),
+    ),
+    Fault(
+        "publish-runner-never-assigned",
+        "CWE-400",
+        story="starved",
+        starved=frozenset({"old/publish"}),
+    ),
+    Fault(
+        "rerun-failed-after-failed-publish",
+        "CWE-754",
+        story="rerun-failed",
+        pushes=(PushFault("network_before", attempt=1),),
+    ),
+    Fault(
+        "rerun-all-after-failed-publish",
+        "CWE-754",
+        story="rerun-all",
+        pushes=(PushFault("network_before", attempt=1),),
+    ),
+    Fault(
+        "rerun-failed-after-failed-build",
+        "CWE-754",
+        story="rerun-failed",
+        rules=(Rule(StepResult(status=FAILURE), label="build", attempt=1),),
+    ),
+    Fault(
+        "rerun-all-after-failed-build",
+        "CWE-754",
+        story="rerun-all",
+        rules=(Rule(StepResult(status=FAILURE), label="build", attempt=1),),
+    ),
 )
 
 
@@ -131,16 +170,24 @@ def every_step_fails(workflow: Workflow) -> tuple[Fault, ...]:
     )
 
 
-def simulate(workflow: Workflow, item: Fault, newest_first: bool = False) -> Trace:
+def simulate(
+    workflow: Workflow,
+    item: Fault,
+    newest_first: bool = False,
+    rerun_skipped: bool = False,
+    rerun_replaces: bool = False,
+) -> Trace:
     """Tell ``item``'s story about ``workflow`` with fresh fakes."""
     refuse = frozenset({"old"}) if item.story == "refused" else frozenset()
     groups = ConcurrencyController(newest_first=newest_first, refuse=refuse)
     simulator = Simulator(
         ScriptedExecutor(item.rules),
         VirtualClock(),
-        ArtifactStore(lost=item.lost, taken=item.taken),
+        ArtifactStore(lost=item.lost, taken=item.taken, rerun_replaces=rerun_replaces),
         GhPagesRemote(faults=item.pushes),
         groups,
+        RunnerPool(starved=item.starved),
+        rerun_skipped,
     )
     old = RunRequest("old", workflow, sha="c1", seq=1)
     new = RunRequest("new", workflow, sha="c2", seq=2, at=2)
@@ -159,6 +206,10 @@ def simulate(workflow: Workflow, item: Fault, newest_first: bool = False) -> Tra
         simulator.submit(old)
         simulator.submit(replace(new, at=60))
         simulator.rerun_failed("old", at=120)
+    elif story in ("rerun-failed", "rerun-all"):
+        simulator.submit(old)
+        again = simulator.rerun_all if story == "rerun-all" else simulator.rerun_failed
+        again("old", at=60)
     elif story == "rerun-late":
         simulator.submit(old)
         simulator.rerun_failed("old", at=TWO_DAYS)

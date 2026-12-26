@@ -5,20 +5,25 @@ I1    only built and checked output is published
 I2    publishing is all or nothing
 I3    an older commit never overwrites a newer one
 I4    a job that runs repository code never holds write access
-I5    an injected failure never ends green
+I5    an injected failure never ends green; a re-run never publishes, and
+      never ends green without publishing
 I6    every job's time is bounded by a chosen limit
 I7    only ``main`` is ever published
-I8    one app cannot hold up another app's deploy
-I9    a run the platform drops or fails is visible, never silent
+I8    another app cannot delay a deploy past 30 minutes, or cancel it
+I9    a queued, dropped or failed run shows as not successful, without
+      waiting for the 35-day limit
 ====  ============================================================
 """
 
 from __future__ import annotations
 
 from .model import DEFAULT_TIMEOUT
-from .simulator import MAIN, Trace
+from .simulator import MAIN, Event, Trace
 
 INVARIANTS = tuple(f"I{number}" for number in range(1, 10))
+# A healthy publish takes about a minute, so waiting this long behind another
+# app means that app is stuck or slow.
+BLOCK_TOLERANCE = 30.0
 
 
 def violations(trace: Trace) -> dict[str, list[str]]:
@@ -59,6 +64,26 @@ def violations(trace: Trace) -> dict[str, list[str]]:
                 found["I6"].append(f"{run_id}: `{job.id}` has no timeout-minutes")
         if run.conclusion == "pending":
             found["I9"].append(f"{run_id} never concluded")
+    for event in trace.of_kind("run_expired"):
+        found["I9"].append(
+            f"{event.run_id} never concluded until the 35-day limit ended it"
+        )
+    for event in trace.of_kind("run_end"):
+        deploys = any(
+            step.kind == "publish"
+            for job in trace.runs[event.run_id].request.workflow.jobs
+            for step in job.steps
+        )
+        if (
+            deploys
+            and event.attempt > 1
+            and event.detail == "success"
+            and (event.run_id, event.attempt) not in published
+        ):
+            found["I5"].append(f"{event.run_id}: a re-run ended green, unpublished")
+    for run_id, attempt in sorted(published):
+        if attempt > 1:
+            found["I5"].append(f"{run_id}: a re-run published")
     for event in trace.of_kind("wrote"):
         job = trace.runs[event.run_id].request.workflow.job(event.job)
         if job.runs_repository_code:
@@ -75,11 +100,34 @@ def violations(trace: Trace) -> dict[str, list[str]]:
         if event.kind == "fault" and (event.run_id, event.attempt) in green:
             found["I5"].append(f"{event.run_id} ended green despite: {event.detail}")
         if event.kind == "blocked_by_other":
-            found["I8"].append(f"{event.run_id} waited behind {event.detail}")
+            minutes = _blocked_for(trace, event)
+            if minutes > BLOCK_TOLERANCE:
+                found["I8"].append(
+                    f"{event.run_id} waited behind {event.detail} "
+                    f"for {minutes:g} minutes"
+                )
+        if event.kind == "dropped_by_other":
+            found["I8"].append(f"{event.run_id} was cancelled by {event.detail}")
         lost = event.kind in ("dropped", "refused", "rejected")
         if lost and trace.runs[event.run_id].conclusion == "success":
             found["I9"].append(f"{event.run_id} was {event.kind} but shows success")
     return {name: list(dict.fromkeys(items)) for name, items in found.items()}
+
+
+def _blocked_for(trace: Trace, blocked: Event) -> float:
+    """Minutes from starting to wait until getting going, or giving up."""
+    later = trace.events[trace.events.index(blocked) + 1 :]
+    end = next(
+        (
+            e.time
+            for e in later
+            if (e.run_id, e.attempt) == (blocked.run_id, blocked.attempt)
+            and e.kind in ("job_start", "job_cancelled", "run_end", "dropped")
+            and (not blocked.job or e.job == blocked.job)
+        ),
+        None,
+    )
+    return float("inf") if end is None else end - blocked.time
 
 
 def verdicts(trace: Trace) -> dict[str, str]:

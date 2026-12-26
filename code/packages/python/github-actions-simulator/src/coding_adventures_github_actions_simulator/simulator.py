@@ -26,17 +26,21 @@ from .fakes import (
     CANCEL_RUN,
     FAILURE,
     HANG,
+    MAX_RERUNS,
+    RERUN_WINDOW_MINUTES,
+    RUN_LIMIT_MINUTES,
     RUNNER_LOST,
     SUCCESS,
     ArtifactStore,
     ConcurrencyController,
     Content,
     GhPagesRemote,
+    RunnerPool,
     ScriptedExecutor,
     StepCall,
     VirtualClock,
 )
-from .model import DEFAULT_TIMEOUT, Job, Step, Workflow
+from .model import DEFAULT_TIMEOUT, Concurrency, Job, Step, Workflow
 
 MAIN = "refs/heads/main"
 
@@ -64,6 +68,8 @@ class Run:
     cancelled: bool = False
     interrupted: set[str] = field(default_factory=set)  # jobs cut off
     group: str = ""
+    started: bool = False  # past the workflow-level group
+    submitted: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -125,7 +131,8 @@ def triggers(workflow: Workflow, request: RunRequest) -> bool:
     return True
 
 
-JobCoroutine = Generator[float, str, None]
+# A job yields how many minutes to sleep, or None to sleep until woken.
+JobCoroutine = Generator[float | None, str | None, None]
 
 
 class Simulator:
@@ -138,12 +145,18 @@ class Simulator:
         artifacts: ArtifactStore,
         remote: GhPagesRemote,
         concurrency: ConcurrencyController,
+        runners: RunnerPool | None = None,
+        rerun_skipped: bool = False,
     ) -> None:
         self.executor = executor
         self.clock = clock
         self.artifacts = artifacts
         self.remote = remote
         self.concurrency = concurrency
+        self.runners = runners or RunnerPool()
+        # Undocumented: does "re-run failed jobs" re-evaluate a skipped job
+        # that depends on nothing that failed?
+        self.rerun_skipped = rerun_skipped
         self.trace = Trace()
         self._queue: list[tuple[float, int, Callable[[], None]]] = []
         self._order = 0
@@ -180,10 +193,15 @@ class Simulator:
 
     def rerun_failed(self, run_id: str, at: float) -> None:
         """ "Re-run failed jobs": same run, commit, ref and artifacts."""
-        self._at(max(at, self.clock.now), lambda: self._rerun(run_id))
+        self._at(max(at, self.clock.now), lambda: self._rerun(run_id, False))
 
-    def run(self) -> Trace:
-        while self._queue:
+    def rerun_all(self, run_id: str, at: float) -> None:
+        """ "Re-run all jobs": every job again, at the same commit and ref."""
+        self._at(max(at, self.clock.now), lambda: self._rerun(run_id, True))
+
+    def run(self, until: float = float("inf")) -> Trace:
+        """Process events up to ``until``; a snapshot leaves runs pending."""
+        while self._queue and self._queue[0][0] <= until:
             moment, _, action = heapq.heappop(self._queue)
             self.clock.advance_to(moment)
             action()
@@ -198,23 +216,109 @@ class Simulator:
             raise ValueError(f"run id {request.run_id!r} was already used")
         if not triggers(request.workflow, request):
             return
-        run = Run(request)
+        run = Run(request, submitted=self.clock.now)
         self.trace.runs[request.run_id] = run
+        self._limit(run)
         self._enter(run)
 
-    def _rerun(self, run_id: str) -> None:
+    def _rerun(self, run_id: str, everything: bool) -> None:
         run = self.trace.runs.get(run_id)
-        if run is None or run.conclusion in ("pending", "success"):
+        if run is None or run.conclusion == "pending":
             return
-        # Keep successful jobs; rerun the rest and everything downstream.
-        again = {j for j, result in run.jobs.items() if result != "success"}
+        if not everything and run.conclusion == "success":
+            return
+        too_late = self.clock.now - run.submitted > RERUN_WINDOW_MINUTES
+        if too_late or run.attempt > MAX_RERUNS:
+            self._log("rerun_refused", run, detail="30 days or 50 re-runs")
+            return
+        # Failed (and, we assume, cancelled) jobs and all that depend on them.
+        again = {
+            j
+            for j, result in run.jobs.items()
+            if everything or result in ("failure", "cancelled")
+        }
         for job in run.request.workflow.jobs:
             if again & set(job.needs):
                 again.add(job.id)
+        if not everything and "cancelled" in run.jobs.values():
+            self._unresolved("whether 're-run failed jobs' includes cancelled jobs")
+        unclear = {
+            j
+            for j, result in run.jobs.items()
+            if result == "skipped" and j not in again
+        }
+        if unclear:
+            self._unresolved(
+                "whether 're-run failed jobs' re-evaluates an unrelated skipped job"
+            )
+            if self.rerun_skipped:
+                again |= unclear
         run.jobs = {j: r for j, r in run.jobs.items() if j not in again}
         run.attempt += 1
         run.conclusion, run.cancelled, run.interrupted = "pending", False, set()
+        run.started = False
+        self._limit(run)
         self._enter(run)
+
+    def _limit(self, run: Run) -> None:
+        """GitHub cancels a run after 35 days, waiting included."""
+        attempt = run.attempt
+
+        def expire() -> None:
+            if run.conclusion == "pending" and run.attempt == attempt:
+                self._log("run_expired", run, detail="35-day run limit")
+                self._cancel(run)
+
+        self._at(self.clock.now + RUN_LIMIT_MINUTES, expire)
+
+    def _group_name(self, run: Run, setting: Concurrency) -> str:
+        return re.sub(
+            r"\$\{\{\s*github\.ref\s*\}\}", lambda _: run.request.ref, setting.group
+        ).lower()
+
+    def _note_wait(self, run: Run, group: str, job: str = "") -> None:
+        member = self.concurrency.running.get(group, "")
+        if "/" in member and any(
+            f"{e.run_id}/{e.job}" == member
+            for e in self.trace.of_kind("waiting_for_runner")
+        ):
+            self._unresolved(
+                "whether a job waiting for a runner holds its concurrency group"
+            )
+        holder = self.trace.runs.get(member.split("/")[0])
+        name = holder.request.workflow.name if holder else "an unknown workflow"
+        own = name == run.request.workflow.name
+        self._log("waiting" if own else "blocked_by_other", run, job, detail=name)
+
+    def _drop(self, member: str, by: Run) -> None:
+        """A newer pending member replaced ``member``."""
+        run_id, _, job_id = member.partition("/")
+        victim = self.trace.runs[run_id]
+        self._log("dropped", victim, job_id, detail="replaced by a newer pending one")
+        if victim.request.workflow.name != by.request.workflow.name:
+            self._log(
+                "dropped_by_other", victim, job_id, detail=by.request.workflow.name
+            )
+        if job_id:
+            self._wake_job((run_id, job_id), "dropped")
+        else:
+            victim.conclusion = "cancelled"
+
+    def _wake_job(self, key: tuple[str, str], signal: str) -> None:
+        entry = self._live.get(key)
+        if entry:
+            entry[1] += 1
+            self._at(self.clock.now, self._waker(key, entry[1], signal))
+
+    def _release(self, group: str, member: str) -> None:
+        """Leave ``group`` and let the next member, run or job, go."""
+        following = self.concurrency.finish(group, member)
+        run_id, _, job_id = following.partition("/")
+        if job_id:
+            self._wake_job((run_id, job_id), "go")
+        elif run_id in self.trace.runs:
+            self.trace.runs[run_id].started = True
+            self._schedule(self.trace.runs[run_id])
 
     def _enter(self, run: Run) -> None:
         """Pass through the concurrency group, if there is one."""
@@ -225,6 +329,7 @@ class Simulator:
             run.conclusion = "failure"
             return
         if setting is None:
+            run.started = True
             self._schedule(run)
             return
         run.group = re.sub(
@@ -238,35 +343,29 @@ class Simulator:
         )
         if decision == "reject":
             self._log("rejected", run, detail="concurrency queue is full")
-            self._unresolved("how a run rejected by a full queue concludes")
             run.conclusion = self.concurrency.rejected_conclusion
             return
         if decision == "wait":
-            holder = self.trace.runs.get(self.concurrency.running.get(run.group, ""))
-            name = holder.request.workflow.name if holder else "an unknown workflow"
-            kind = "waiting"
-            if name != run.request.workflow.name:
-                kind = "blocked_by_other"
-            self._log(kind, run, detail=name)
-        for other in dropped:
-            victim = self.trace.runs[other]
-            self._log("dropped", victim, detail="replaced by a newer pending run")
-            victim.conclusion = "cancelled"
+            self._note_wait(run, run.group)
+        for member in dropped:
+            self._drop(member, run)
         if interrupt in self.trace.runs:
             self._cancel(self.trace.runs[interrupt])
         if decision == "start":
+            run.started = True
             self._schedule(run)
 
     def _cancel(self, run: Run, except_job: str = "") -> None:
         run.cancelled = True
         run.interrupted |= {j for r, j in self._live if r == run.request.run_id}
         self._log("run_cancelled", run)
-        for (run_id, job_id), entry in list(self._live.items()):
+        for run_id, job_id in list(self._live):
             if run_id == run.request.run_id and job_id != except_job:
-                entry[1] += 1
-                self._at(
-                    self.clock.now, self._waker((run_id, job_id), entry[1], "cancel")
-                )
+                self._wake_job((run_id, job_id), "cancel")
+        if not run.started:  # still pending in its group: no job ever starts
+            run.conclusion = "cancelled"
+            self._log("run_end", run, detail=run.conclusion)
+            self._release(run.group, run.request.run_id)
 
     def _schedule(self, run: Run) -> None:
         """Start every job whose needs are settled; conclude when all are."""
@@ -283,8 +382,7 @@ class Simulator:
                 continue
             entry = [None, 0]
             self._live[key] = entry
-            entry[0] = self._job(run, job)
-            self._log("job_start", run, job.id)
+            entry[0] = self._job_lifecycle(run, job)
             self._advance(key, None)
         if run.conclusion == "pending" and len(run.jobs) == len(workflow.jobs):
             self._conclude(run)
@@ -312,7 +410,7 @@ class Simulator:
             self._unresolved(condition.problem)
             return False
         try:
-            return evaluate(condition.node, run.request.ref, status)
+            return evaluate(condition.node, run.request.ref, status, run.attempt)
         except Unresolved as problem:
             self._unresolved(str(problem))
             return False
@@ -332,9 +430,7 @@ class Simulator:
             run.conclusion = "success"
         self._log("run_end", run, detail=run.conclusion)
         if run.group:
-            following = self.concurrency.finish(run.group, run.request.run_id)
-            if following in self.trace.runs:
-                self._schedule(self.trace.runs[following])
+            self._release(run.group, run.request.run_id)
 
     # ── jobs and steps ──────────────────────────────────────────────────
 
@@ -355,7 +451,41 @@ class Simulator:
             self._schedule(self.trace.runs[key[0]])
             return
         entry[1] += 1
-        self._at(self.clock.now + minutes, self._waker(key, entry[1], None))
+        if minutes is not None:
+            self._at(self.clock.now + minutes, self._waker(key, entry[1], None))
+
+    def _job_lifecycle(self, run: Run, job: Job) -> JobCoroutine:
+        """Group, then runner, then steps.  Only the steps are timed."""
+        member = f"{run.request.run_id}/{job.id}"
+        setting = job.concurrency
+        group = self._group_name(run, setting) if setting else ""
+        signal = None
+        if setting:
+            decision, dropped, _ = self.concurrency.submit(
+                group, member, False, setting.queue_max
+            )
+            for other in dropped:
+                self._drop(other, run)
+            if decision == "reject":
+                self._log("rejected", run, job.id, detail="concurrency queue is full")
+                signal = "dropped"
+            elif decision == "wait":
+                self._note_wait(run, group, job.id)
+                signal = yield None
+        if signal not in ("cancel", "dropped"):
+            delay = self.runners.wait(run.request.run_id, job.id)
+            if delay != 0.0:
+                self._log("waiting_for_runner", run, job.id)
+                signal = yield delay
+        if signal in ("cancel", "dropped"):
+            run.jobs[job.id] = "cancelled"
+            self._log("job_cancelled", run, job.id, detail="never started")
+        else:
+            self._log("job_start", run, job.id)
+            yield from self._job(run, job)
+        if setting:
+            # A job-level group is held until the job ends.
+            self._release(group, member)
 
     def _job(self, run: Run, job: Job) -> JobCoroutine:
         deadline = self.clock.now + (job.timeout or DEFAULT_TIMEOUT)
@@ -423,6 +553,10 @@ class Simulator:
             outcome, why = FAILURE, "runner lost"
         elif answer.status == FAILURE:
             outcome, why = FAILURE, "injected failure"
+        elif step.always_fails:
+            outcome, why = FAILURE, "the script exits non-zero"
+        elif step.fails_on_rerun and run.attempt != 1:
+            outcome, why = FAILURE, "the script refuses a re-run"
         elif answer.wants_write and not run.request.workflow.can_write(job):
             outcome, why = FAILURE, "403: the job token is read-only"
         else:
@@ -491,14 +625,22 @@ class Simulator:
         except ValueError:
             self._unresolved("retention-days is not a number")
             return "bad retention-days"
-        return self.artifacts.upload(
+        name = step.input("name", "artifact")
+        why = self.artifacts.upload(
             run.request.run_id,
-            step.input("name", "artifact"),
+            name,
             state.dist,
             self.clock.now,
             days,
             step.input("overwrite") == "true",
+            run.attempt,
         )
+        earlier = self.artifacts.attempts.get((run.request.run_id, name), run.attempt)
+        if why and earlier < run.attempt:
+            self._unresolved(
+                "whether a re-run may upload a name an earlier attempt used"
+            )
+        return why
 
     def _publish(
         self, run: Run, step: Step, state: _JobState, base: int, job: Job

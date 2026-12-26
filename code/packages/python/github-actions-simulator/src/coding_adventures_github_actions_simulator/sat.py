@@ -22,12 +22,12 @@ else follows from them, mirroring :mod:`.simulator` rule for rule.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import product
 from typing import Protocol
 
 from .errors import Unresolved
-from .expressions import Node, has_status_function
+from .expressions import Node, evaluate, has_status_function
 from .fakes import (
     CANCEL_RUN,
     FAILURE,
@@ -68,10 +68,21 @@ class Unsat:
     pass
 
 
+@dataclass(frozen=True)
+class Unknown:
+    """The solver gave up (a budget ran out).  It is not a proof."""
+
+    reason: str
+
+
 class Solver(Protocol):
     """All this module needs from a SAT solver."""
 
-    def solve(self, cnf: Cnf) -> Sat | Unsat: ...
+    def solve(self, cnf: Cnf) -> Sat | Unsat | Unknown: ...
+
+
+class VacuousEncoding(Exception):
+    """The circuit alone has no solution, so "UNSAT" would prove nothing."""
 
 
 class SolverDisagreement(Exception):
@@ -174,6 +185,27 @@ def _check_timing_independent(workflow: Workflow) -> None:
                 raise Unresolved(f"`{first}` and `{second}` race for `{name_a}`")
 
 
+def _skipped_on_first_attempt(job: Job) -> bool:
+    """A condition on ``run_attempt`` alone that is false for attempt 1."""
+    node = job.condition.node if job.condition else None
+    if node is None or node[0] not in ("eq", "ne"):
+        return False
+    if sorted(side[0] for side in node[1:]) != ["attempt", "num"]:
+        return False
+    return not evaluate(node, "", lambda _: True, 1)
+
+
+def _first_attempt(workflow: Workflow) -> Workflow:
+    """Drop jobs that cannot run on attempt 1 and that nothing depends on."""
+    needed = {need for job in workflow.jobs for need in job.needs}
+    jobs = tuple(
+        job
+        for job in workflow.jobs
+        if job.id in needed or not _skipped_on_first_attempt(job)
+    )
+    return replace(workflow, jobs=jobs)
+
+
 class _Encoder:
     def __init__(self, workflow: Workflow, with_cancel: bool) -> None:
         if workflow.unresolved:
@@ -214,15 +246,22 @@ class _Encoder:
             return c.true if node[1] else c.false
         if kind == "str":
             return c.true if node[1] else c.false
-        if kind == "ref":
+        if kind in ("ref", "attempt"):
             return c.true
+        if kind == "num":
+            return c.true if node[1] else c.false
         if kind == "not":
             return -self.term(node[1], status)
         if kind == "and":
             return c.all(self.term(node[1], status), self.term(node[2], status))
         if kind == "or":
             return c.any(self.term(node[1], status), self.term(node[2], status))
-        left, right = node[1], node[2]
+        # A proof covers one first attempt.
+        left = ("num", 1) if node[1] == ("attempt",) else node[1]
+        right = ("num", 1) if node[2] == ("attempt",) else node[2]
+        if left[0] == "num" and right[0] == "num":
+            same = c.true if left[1] == right[1] else c.false
+            return same if kind == "eq" else -same
         if right == ("ref",):
             left, right = right, left
         if left[0] == "str" and right[0] == "str":
@@ -268,6 +307,8 @@ class _Encoder:
             cancel = c.false
             if self.with_cancel:
                 cancel = c.input(f"cancel {job.id} {step.index}")
+            if step.always_fails:
+                fails = c.true
             cancel_now = c.all(runs, cancel)
             attempt = c.all(runs, -cancel, -fails)
             old_dist = dist
@@ -377,7 +418,7 @@ class _Encoder:
 
 def encode(workflow: Workflow, invariant: str, with_cancel: bool = True) -> Cnf:
     """CNF that is satisfiable exactly when ``invariant`` can be broken."""
-    encoder = _Encoder(workflow, with_cancel)
+    encoder = _Encoder(_first_attempt(workflow), with_cancel)
     bad = encoder.broken(invariant)
     circuit = encoder.c
     return Cnf(circuit.count, (*circuit.clauses, (bad,)), tuple(circuit.inputs))
@@ -435,10 +476,21 @@ def prove(
         cnf = encode(workflow, invariant, with_cancel)
     except Unresolved as problem:
         return Proof("unresolved", note=str(problem))
+    # Vacuity check: without the negated promise (the last clause) there must
+    # be a run at all.  A contradictory circuit would "prove" anything.
+    base = Cnf(cnf.num_vars, cnf.clauses[:-1], cnf.inputs)
+    possible = solver.solve(base)
+    if isinstance(possible, Unsat):
+        raise VacuousEncoding("the base constraints are unsatisfiable")
+    if isinstance(possible, Unknown):
+        return Proof("unresolved", note=f"unknown: {possible.reason}")
+    _require_model(base, possible.model)
     answer = solver.solve(cnf)
+    if isinstance(answer, Unknown):
+        return Proof("unresolved", note=f"unknown: {answer.reason}")
     if isinstance(answer, Unsat):
         note = ""
-        if with_cancel and not _is_chain(workflow):
+        if with_cancel and not _is_chain(_first_attempt(workflow)):
             if any(_uses_status(workflow)):
                 return Proof(
                     "unresolved", note="cancellation of parallel jobs is not encoded"
@@ -446,17 +498,22 @@ def prove(
             note = "cancellation not encoded: jobs run in parallel"
         return Proof("proved", note=note)
     model = answer.model
-    if not all(
-        any(model.get(abs(x), False) == (x > 0) for x in clause)
-        for clause in cnf.clauses
-    ):
-        raise SolverDisagreement("the model does not satisfy the clauses")
+    _require_model(cnf, model)
     assignment = {name: model.get(var, False) for name, var in cnf.inputs}
     confirm(workflow, invariant, assignment)
     chosen = tuple(
         name for name, value in assignment.items() if value is (name != "ref-main")
     )
     return Proof("counterexample", chosen)
+
+
+def _require_model(cnf: Cnf, model: Mapping[int, bool]) -> None:
+    """Never trust a model: check it against every clause."""
+    if not all(
+        any(model.get(abs(x), False) == (x > 0) for x in clause)
+        for clause in cnf.clauses
+    ):
+        raise SolverDisagreement("the model does not satisfy the clauses")
 
 
 def confirm(

@@ -6,7 +6,8 @@ GitHub's expression language is large.  We understand exactly this much::
     and   := unary ('&&' unary)*
     unary := '!' unary | cmp
     cmp   := atom (('==' | '!=') atom)?
-    atom  := status '(' ')' | 'github.ref' | 'string' | true | false | '(' or ')'
+    atom  := status '(' ')' | 'github.ref' | 'github.run_attempt'
+           | 'string' | number | true | false | '(' or ')'
 
 Anything else raises :class:`Unresolved`.  ``eval`` is never involved
 (CWE-95), and both the length and the nesting depth are bounded (CWE-400,
@@ -19,6 +20,7 @@ walk the same structure::
     ("call", "always")          ("ref",)        ("str", "refs/heads/main")
     ("bool", True)              ("not", x)      ("and", a, b)
     ("or", a, b)                ("eq", a, b)    ("ne", a, b)
+    ("attempt",)                ("num", 1)
 """
 
 from __future__ import annotations
@@ -34,7 +36,7 @@ STATUS_FUNCTIONS = ("success", "failure", "always", "cancelled")
 
 _TOKEN = re.compile(
     r"\s*(?:(?P<str>'(?:[^']|'')*')|(?P<op>&&|\|\||==|!=|!|\(|\))"
-    r"|(?P<word>[A-Za-z_][A-Za-z0-9_.\-]*))"
+    r"|(?P<word>[A-Za-z_][A-Za-z0-9_.\-]*)|(?P<num>[0-9]{1,6}(?![A-Za-z0-9_.])))"
 )
 
 Node = tuple
@@ -116,12 +118,16 @@ class _Parser:
             return node
         if kind == "str":
             return ("str", value[1:-1].replace("''", "'"))
+        if kind == "num":
+            return ("num", int(value))
         if kind == "word":
             lowered = value.lower()
             if lowered in ("true", "false"):
                 return ("bool", lowered == "true")
             if lowered == "github.ref":
                 return ("ref",)
+            if lowered == "github.run_attempt":
+                return ("attempt",)
             if lowered in STATUS_FUNCTIONS:
                 self.expect("(")
                 self.expect(")")
@@ -155,7 +161,9 @@ def has_status_function(node: Node) -> bool:
     )
 
 
-def evaluate(node: Node, ref: str, status: Callable[[str], bool]) -> bool:
+def evaluate(
+    node: Node, ref: str, status: Callable[[str], bool], attempt: int = 1
+) -> bool:
     """Evaluate a parsed condition.
 
     ``status`` answers the four status functions; what they mean differs
@@ -169,6 +177,10 @@ def evaluate(node: Node, ref: str, status: Callable[[str], bool]) -> bool:
             return status(item[1])
         if kind == "ref":
             return ref
+        if kind == "attempt":
+            return attempt
+        if kind == "num":
+            return item[1]
         if kind in ("str", "bool"):
             return item[1]
         if kind == "not":
@@ -178,10 +190,13 @@ def evaluate(node: Node, ref: str, status: Callable[[str], bool]) -> bool:
         if kind == "or":
             return bool(value(item[1])) or bool(value(item[2]))
         left, right = value(item[1]), value(item[2])
-        if not isinstance(left, str) or not isinstance(right, str):
-            raise Unresolved("comparison of non-strings")
-        # GitHub compares strings without regard to case.
-        same = left.lower() == right.lower()
+        if type(left) is not type(right) or isinstance(left, bool):
+            # GitHub coerces mixed types to numbers; that is not modelled.
+            raise Unresolved("comparison of mixed or boolean types")
+        if isinstance(left, str):
+            # GitHub compares strings without regard to case.
+            left, right = left.lower(), right.lower()
+        same = left == right
         return same if kind == "eq" else not same
 
     result = value(node)

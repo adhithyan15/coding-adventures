@@ -18,9 +18,17 @@ RUNNER_LOST = "runner_lost"  # the machine disappears mid-step
 CANCEL_RUN = "cancel_run"  # someone presses "Cancel workflow" during the step
 STATUSES = (SUCCESS, FAILURE, HANG, RUNNER_LOST, CANCEL_RUN)
 
-# The documented size of a `queue: max` concurrency group (docs: Actions
-# limits, "Concurrency group queue").
+# Documented: "Up to 100 jobs or workflow runs can be `pending` in the
+# concurrency group" when `queue: max` is set.
 QUEUE_LIMIT = 100
+# Documented (Actions limits, "Workflow run time"): a run is cancelled after
+# 35 days, a period that "includes execution duration, and time spent on
+# waiting".  No queue-time limit is listed for GitHub-hosted runners.
+RUN_LIMIT_MINUTES = 35 * 24 * 60.0
+# Documented (re-running workflows): "up to 30 days after its initial run",
+# and "a maximum of 50 times".
+RERUN_WINDOW_MINUTES = 30 * 24 * 60.0
+MAX_RERUNS = 50
 
 
 @dataclass(frozen=True)
@@ -87,6 +95,24 @@ class ScriptedExecutor:
         return StepResult()
 
 
+@dataclass(frozen=True)
+class RunnerPool:
+    """How long a job waits for a runner before it starts.
+
+    ``starved`` names jobs that are never given one (``"run/job"``, or just
+    ``"run"`` for all its jobs).  ``timeout-minutes`` does not cover this wait:
+    it limits how long a job *runs*.
+    """
+
+    starved: frozenset[str] = frozenset()
+
+    def wait(self, run_id: str, job_id: str) -> float | None:
+        """Minutes until a runner is assigned, or None for never."""
+        if run_id in self.starved or f"{run_id}/{job_id}" in self.starved:
+            return None
+        return 0.0
+
+
 @dataclass
 class VirtualClock:
     """Minutes since the start of the scenario.  It never goes backwards."""
@@ -117,10 +143,15 @@ class ArtifactStore:
     ``lost`` names artifacts the service has dropped: they upload fine and
     cannot be downloaded.  ``taken`` names artifacts that already exist, so an
     upload of that name collides.
+
+    The docs do not say whether a re-run may upload a name an earlier attempt
+    used.  ``rerun_replaces`` picks an answer; scenarios should try both.
     """
 
     lost: frozenset[str] = frozenset()
     taken: frozenset[str] = frozenset()
+    rerun_replaces: bool = False
+    attempts: dict[tuple[str, str], int] = field(default_factory=dict)
     stored: dict[tuple[str, str], tuple[Content, float]] = field(default_factory=dict)
 
     def upload(
@@ -131,12 +162,16 @@ class ArtifactStore:
         now: float,
         retention_days: float,
         overwrite: bool = False,
+        attempt: int = 1,
     ) -> str:
         """Return ``""`` on success, or the reason for failure."""
         key = (run_id, name)
+        if self.rerun_replaces and self.attempts.get(key, attempt) < attempt:
+            overwrite = True
         if not overwrite and (key in self.stored or name in self.taken):
             return "an artifact with this name already exists"
         self.stored[key] = (content, now + retention_days * 24 * 60)
+        self.attempts[key] = attempt
         return ""
 
     def download(
@@ -216,12 +251,16 @@ class GhPagesRemote:
 class ConcurrencyController:
     """GitHub's concurrency groups.
 
-    Documented: at most one run per group is running.  By default one more may
-    wait, and a newer waiter cancels the older one.  With ``queue: max`` up to
-    100 wait and "execute in order"; runs beyond that "will be rejected".
+    Members are runs (workflow-level groups) or ``run/job`` (job-level).
+    Documented: at most one member of a group is running.  By default one more
+    may be pending and "will be canceled" when a newer one arrives.  With
+    ``queue: max`` up to 100 may be pending, started first-in-first-out by the
+    time each began waiting, but "ordering is not guaranteed".
 
-    Not documented: how a rejected run concludes.  ``rejected_conclusion``
-    holds the assumption, and the simulator marks such a run UNRESOLVED.
+    Past the limit the reference page says extra runs "are canceled", the
+    limits page says they "will be rejected", and the observed runs concluded
+    as failed with no jobs.  ``rejected_conclusion`` defaults to the observed
+    one; all three are non-success.
 
     ``refuse`` lists runs the platform fails outright before any job starts.
     That reproduces an observed failure whose cause is unknown.
@@ -230,6 +269,7 @@ class ConcurrencyController:
 
     newest_first: bool = False
     rejected_conclusion: str = "failure"
+    queue_limit: int = QUEUE_LIMIT
     refuse: frozenset[str] = frozenset()
     running: dict[str, str] = field(default_factory=dict)
     pending: dict[str, list[str]] = field(default_factory=dict)
@@ -244,7 +284,7 @@ class ConcurrencyController:
         waiting = self.pending.setdefault(group, [])
         dropped: list[str] = []
         if queue_max:
-            if len(waiting) >= QUEUE_LIMIT:
+            if len(waiting) >= self.queue_limit:
                 return "reject", [], ""
         else:
             dropped, waiting[:] = list(waiting), []

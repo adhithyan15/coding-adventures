@@ -48,6 +48,7 @@ _JOB_KEYS = {
     "timeout-minutes",
     "continue-on-error",
     "defaults",
+    "concurrency",
 }
 _STEP_KEYS = {
     "name",
@@ -76,6 +77,35 @@ _ACTIONS = {
     "dtolnay/rust-toolchain": "setup",
     "ruby/setup-ruby": "setup",
 }
+
+
+# Guard scripts are recognised by shape, not interpreted.  An `echo` may hold
+# a plain or double-quoted message with nothing the shell would expand.
+_ECHO = r'echo(?: "[^"`$\\]*"| [^;&|<>`$"\'\\()]*)?'
+_EXIT = r"exit [1-9][0-9]{0,2}"
+_RERUN_GUARD = (
+    r'if \[ "\$\{\{ github\.run_attempt \}\}" != "1" \]; then '
+    rf"(?:{_ECHO}; )?{_EXIT}; fi"
+)
+
+
+def _script_lines(script: str) -> list[str]:
+    lines = [line.strip() for line in script.splitlines()]
+    return [line for line in lines if line and not line.startswith("#")]
+
+
+def only_exits_non_zero(script: str) -> bool:
+    """Comments and echoes, ending in ``exit N``: the script always fails."""
+    lines = _script_lines(script)
+    if not lines or not re.fullmatch(rf"(?:{_ECHO} ?(?:&&|;) ?)?{_EXIT}", lines[-1]):
+        return False
+    return all(re.fullmatch(_ECHO, line) for line in lines[:-1])
+
+
+def exits_on_rerun(script: str) -> bool:
+    """The one-line shell test that fails when ``run_attempt`` is not 1."""
+    lines = _script_lines(script)
+    return len(lines) == 1 and re.fullmatch(_RERUN_GUARD, lines[0]) is not None
 
 
 class _StrictLoader(yaml.SafeLoader):
@@ -132,6 +162,24 @@ class Step:
         return "npm run build" in self.run
 
     @property
+    def always_fails(self) -> bool:
+        """A script that can only end non-zero: comments, echoes, ``exit N``.
+
+        Guard steps are written this way, so the simulator must not let the
+        fake executor's default "success" stand for them.
+        """
+        return only_exits_non_zero(self.run)
+
+    @property
+    def fails_on_rerun(self) -> bool:
+        return exits_on_rerun(self.run)
+
+    @property
+    def is_guard(self) -> bool:
+        """A step that only refuses; it runs nothing from the repository."""
+        return self.kind == "run" and (self.always_fails or self.fails_on_rerun)
+
+    @property
     def checks_dist(self) -> bool:
         return "check-dist" in self.run
 
@@ -148,6 +196,13 @@ class Step:
 
 
 @dataclass(frozen=True)
+class Concurrency:
+    group: str
+    cancel_in_progress: bool
+    queue_max: bool
+
+
+@dataclass(frozen=True)
 class Job:
     id: str
     needs: tuple[str, ...]
@@ -156,17 +211,14 @@ class Job:
     steps: tuple[Step, ...]
     timeout: float | None
     continue_on_error: bool
+    concurrency: Concurrency | None = None
 
     @property
     def runs_repository_code(self) -> bool:
-        return any(step.kind in ("checkout", "run") for step in self.steps)
-
-
-@dataclass(frozen=True)
-class Concurrency:
-    group: str
-    cancel_in_progress: bool
-    queue_max: bool
+        return any(
+            step.kind == "checkout" or (step.kind == "run" and not step.is_guard)
+            for step in self.steps
+        )
 
 
 @dataclass(frozen=True)
@@ -297,6 +349,9 @@ def _step(raw: object, index: int, job_id: str, notes: list[str]) -> Step:
             notes.append(f"{what}: expression in input `{key}` is not modelled")
         if kind == "publish" and key not in _PUBLISH_INPUTS:
             notes.append(f"{what}: publish input `{key}` is not modelled")
+    recognised = only_exits_non_zero(run) or exits_on_rerun(run)
+    if "run_attempt" in run.lower() and not recognised:
+        notes.append(f"{what}: what a script does with run_attempt")
     return Step(
         index=index,
         name=str(mapping.get("name") or uses or f"step {index}"),
@@ -328,6 +383,7 @@ def _job(job_id: str, raw: object, notes: list[str]) -> Job:
         steps=tuple(_step(s, i, job_id, notes) for i, s in enumerate(steps)),
         timeout=_minutes(mapping.get("timeout-minutes"), job_id, notes),
         continue_on_error=_flag(mapping.get("continue-on-error"), job_id, notes),
+        concurrency=_concurrency(mapping.get("concurrency"), notes),
     )
 
 
@@ -392,7 +448,8 @@ def _concurrency(raw: object, notes: list[str]) -> Concurrency | None:
     if queue not in ("single", "max"):
         notes.append(f"concurrency queue `{queue}` is not documented")
     if queue == "max" and cancel:
-        notes.append("`queue: max` with `cancel-in-progress` is not documented")
+        # Documented: "will result in a workflow validation error".
+        raise WorkflowError("`queue: max` cannot be used with `cancel-in-progress`")
     return Concurrency(group, cancel, queue == "max")
 
 
@@ -433,11 +490,19 @@ def _build(document: object) -> Workflow:
             notes.append(f"{job.id}: the repository's default permissions are unknown")
         if job.continue_on_error and any(job.id in o.needs for o in jobs):
             notes.append(f"{job.id}: dependents of a continue-on-error job")
+    concurrency = _concurrency(mapping.get("concurrency"), notes)
+    for job in jobs:
+        if job.concurrency is None:
+            continue
+        if job.concurrency.cancel_in_progress:
+            notes.append(f"{job.id}: what job-level `cancel-in-progress` cancels")
+        if concurrency and job.concurrency.group.lower() == concurrency.group.lower():
+            notes.append(f"{job.id}: the job and its workflow share one group")
     return Workflow(
         name=str(mapping.get("name") or ""),
         jobs=jobs,
         permissions=permissions,
-        concurrency=_concurrency(mapping.get("concurrency"), notes),
+        concurrency=concurrency,
         triggers=_triggers(mapping.get("on"), notes),
         unresolved=tuple(notes),
     )

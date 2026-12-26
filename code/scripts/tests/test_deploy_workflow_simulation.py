@@ -21,11 +21,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(
     0, str(ROOT / "code/packages/python/github-actions-simulator/src"))
-# The package's test-only solver, until `coding-adventures-sat-solver` lands.
-sys.path.insert(
-    0, str(ROOT / "code/packages/python/github-actions-simulator/tests"))
+sys.path.insert(0, str(ROOT / "code/packages/python/sat-solver/src"))
 
-from brute_force_solver import BruteForceSolver
 from coding_adventures_github_actions_simulator import (
     CATALOGUE,
     ArtifactStore,
@@ -43,7 +40,9 @@ from coding_adventures_github_actions_simulator import (
     simulate,
     violations,
 )
+from coding_adventures_github_actions_simulator.cdcl import CdclSolver
 from coding_adventures_github_actions_simulator.sat import PROVABLE, encode, prove
+from coding_adventures_sat_solver import Solver
 
 SPLIT = ("code39", "crypto", "ml-learning", "nib-web")
 GENERATOR = "code/programs/typescript/web-app-scaffold-generator/src/index.ts"
@@ -138,10 +137,8 @@ WITNESS = {
 
 
 def proof_of(name: str, invariant: str):
-    """Include cancellations when the test solver can manage the size."""
-    workflow = WORKFLOWS[name]
-    with_cancel = len(encode(workflow, invariant).inputs) <= 20
-    return prove(workflow, invariant, BruteForceSolver(), with_cancel), with_cancel
+    """Every step may fail or cancel the run; the SAT solver covers them all."""
+    return prove(WORKFLOWS[name], invariant, CdclSolver(Solver))
 
 
 class ScenarioBase:
@@ -215,7 +212,7 @@ def scenario_class(name: str) -> type:
     for invariant in PROVABLE:
 
         def proof_test(self, invariant=invariant) -> None:
-            proof, _ = proof_of(self.workflow_name, invariant)
+            proof = proof_of(self.workflow_name, invariant)
             self.assertEqual(proof.status, "proved", f"{invariant}: {proof.faults}")
 
         if invariant == "I7":
@@ -248,16 +245,17 @@ class ProofWitnessTests(unittest.TestCase):
     def test_the_i7_counterexample_is_a_branch_dispatch(self) -> None:
         for name in WORKFLOWS:
             with self.subTest(workflow=name):
-                proof, _ = proof_of(name, "I7")
+                proof = proof_of(name, "I7")
                 self.assertEqual(
                     (proof.status, proof.faults), ("counterexample", ("ref-main",)))
 
-    def test_cancellations_are_covered_except_where_too_large(self) -> None:
-        covered = {name: proof_of(name, "I1")[1] for name in WORKFLOWS}
-        self.assertEqual(covered, {
-            "code39": True, "crypto": True, "ml-learning": False,
-            "nib-web": True, "template": True,
-        })
+    def test_every_proof_covers_cancellations(self) -> None:
+        for name, workflow in WORKFLOWS.items():
+            with self.subTest(workflow=name):
+                inputs = encode(workflow, "I1").inputs
+                self.assertTrue(any(n.startswith("cancel ") for n, _ in inputs))
+                for invariant in PROVABLE:
+                    self.assertEqual(proof_of(name, invariant).note, "")
 
 
 class SharedGroupTests(unittest.TestCase):

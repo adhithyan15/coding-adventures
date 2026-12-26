@@ -43,7 +43,8 @@ from coding_adventures_github_actions_simulator.sat import prove
 prove(workflow, "I1", solver)   # proved | counterexample | unresolved
 ```
 
-`solver` is anything with `solve(cnf) -> Sat(model) | Unsat()`. A proof covers
+`solver` is anything with `solve(cnf) -> Sat | Unsat | Unknown`; use
+`cdcl.CdclSolver(Solver)` from `coding-adventures-sat-solver`. A proof covers
 every combination of step failures and cancellations in one run; time,
 concurrency and remote faults are covered by simulation only.
 
