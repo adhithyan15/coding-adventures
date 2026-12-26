@@ -1213,4 +1213,3 @@ Known gaps the pilot's tests did not need:
 - **§8 oracle.** jsdom is not a dependency of `dom-env`, since a manifest may
   not newly declare it. Its answers are a checked-in golden with the script
   that writes it, so the test is a regression test, not a live comparison.
-
