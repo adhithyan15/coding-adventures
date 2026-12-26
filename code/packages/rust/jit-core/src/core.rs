@@ -921,7 +921,10 @@ mod host_byte_tests {
         let mut jit = JITCore::new(&mut vm, Box::new(GenericCirJit::new()));
         assert!(matches!(jit.compile(&mut vm, &module, "get"), Ok(true)));
         let err = jit.execute(&mut vm, &mut module, "main", &[]).unwrap_err();
-        assert!(err.to_string().contains("cannot carry"), "{err}");
+        assert!(
+            matches!(&err, VMError::CompiledKindMismatch { register: "integer", value, .. } if value == "f64"),
+            "{err:?}"
+        );
     }
 
     /// An interpreted caller and a compiled callee share one input stream and
@@ -950,5 +953,162 @@ mod host_byte_tests {
         let log = log.lock().unwrap();
         assert_eq!(log.iter().filter(|e| **e == Event::Read).count(), 2, "{log:?}");
         assert!(log.contains(&Event::Write(1)) && log.contains(&Event::Write(5)), "{log:?}");
+    }
+}
+
+/// Differential tests on value **kinds**: compiled code must hand on the kind
+/// of value vm-core would (`Int(1)` and `Bool(true)` are different values to
+/// `cmp_eq`, a global and a builtin). Each runs one program twice, wholly
+/// interpreted and with `callee` compiled, and compares.
+#[cfg(test)]
+mod compiled_kind_tests {
+    use super::JITCore;
+    use crate::generic_jit::GenericCirJit;
+    use interpreter_ir::{IIRFunction, IIRInstr, IIRModule, Operand};
+    use vm_core::core::VMCore;
+    use vm_core::value::Value;
+
+    fn var(name: &str) -> Operand {
+        Operand::Var(name.into())
+    }
+    fn g() -> Operand {
+        Operand::Str("g".into())
+    }
+    fn op(name: &str, dest: Option<&str>, srcs: Vec<Operand>, ty: &str) -> IIRInstr {
+        IIRInstr::new(name, dest.map(Into::into), srcs, ty)
+    }
+    /// `main` (never compiled) runs `body`; `callee(a: i64, b: i64)` is the
+    /// function under test.
+    fn module(body: Vec<IIRInstr>, ret: &str, callee: Vec<IIRInstr>) -> IIRModule {
+        let params = vec![("a".into(), "i64".into()), ("b".into(), "i64".into())];
+        let mut module = IIRModule::new("kinds", "test");
+        module.add_or_replace(IIRFunction::new("main", vec![], "any", body));
+        module.add_or_replace(IIRFunction::new("callee", params, ret, callee));
+        module
+    }
+
+    /// Call `callee(3, 1)`, then return what `tail` computes.
+    fn call_then(mut tail: Vec<IIRInstr>) -> Vec<IIRInstr> {
+        let args = vec![var("callee"), Operand::Int(3), Operand::Int(1)];
+        tail.insert(0, op("call", Some("r"), args, "any"));
+        tail
+    }
+
+    /// The interpreter's answer and the answer with `callee` offered to the
+    /// JIT, plus whether the JIT took it.
+    fn both(mut module: IIRModule) -> (Option<Value>, Option<Value>, bool) {
+        let interpreted = VMCore::new().execute(&mut module.clone(), "main", &[]).unwrap();
+        let mut vm = VMCore::new();
+        let mut jit = JITCore::new(&mut vm, Box::new(GenericCirJit::new()));
+        let compiled = jit.compile(&mut vm, &module, "callee").unwrap();
+        let jitted = jit.execute(&mut vm, &mut module, "main", &[]).unwrap();
+        (interpreted, jitted, compiled)
+    }
+
+    /// `and` typed `bool` yields `Int(3 & 1)`, not `#t`: stored in a global
+    /// and compared, by the interpreter, with `Int(1)`.
+    #[test]
+    fn an_and_typed_bool_stays_an_integer_in_a_global() {
+        let body = call_then(vec![
+            op("global_load", Some("v"), vec![g()], "i64"),
+            op("const", Some("one"), vec![Operand::Int(1)], "i64"),
+            op("cmp_eq", Some("e"), vec![var("v"), var("one")], "bool"),
+            op("ret", None, vec![var("e")], "bool"),
+        ]);
+        let callee = vec![
+            op("and", Some("c"), vec![var("a"), var("b")], "bool"),
+            op("global_store", None, vec![g(), var("c")], "void"),
+            op("ret_void", None, vec![], "void"),
+        ];
+        let (interpreted, jitted, compiled) = both(module(body, "void", callee));
+        assert!(compiled);
+        assert_eq!(interpreted, Some(Value::Bool(true)));
+        assert_eq!(jitted, interpreted);
+    }
+
+    /// The same kind through `ret`, `mov` and an integer `const` under a
+    /// `bool` hint: each gives the interpreter's `Int`.
+    #[test]
+    fn a_bool_hint_does_not_make_an_integer_a_boolean() {
+        for make in [
+            op("and", Some("c"), vec![var("a"), var("b")], "bool"),
+            op("add", Some("c"), vec![var("a"), var("b")], "bool"),
+            op("const", Some("c"), vec![Operand::Int(1)], "bool"),
+            op("mov", Some("c"), vec![var("a")], "bool"),
+        ] {
+            let body = call_then(vec![op("ret", None, vec![var("r")], "any")]);
+            let callee = vec![make.clone(), op("ret", None, vec![var("c")], "bool")];
+            let (interpreted, jitted, compiled) = both(module(body, "bool", callee));
+            assert!(compiled, "{make:?}");
+            assert!(matches!(interpreted, Some(Value::Int(_))), "{make:?}: {interpreted:?}");
+            assert_eq!(jitted, interpreted, "{make:?}");
+        }
+    }
+
+    /// A `bool`-typed load sees whatever the global holds: `Int(5)`, a
+    /// `Bool`, or the `Int(0)` of a never-written one. Copied on, its kind
+    /// would matter, so that function is not compiled. Used only by a branch
+    /// it cannot, so that one is, and runs without aborting on any of them.
+    #[test]
+    fn a_bool_global_load_compiles_only_when_its_kind_is_unobserved() {
+        let h = || Operand::Str("h".into());
+        let copy = vec![
+            op("global_load", Some("x"), vec![g()], "bool"),
+            op("global_store", None, vec![h(), var("x")], "void"),
+            op("ret_void", None, vec![], "void"),
+        ];
+        let branch = vec![
+            op("global_load", Some("x"), vec![g()], "bool"),
+            op("jmp_if_false", None, vec![var("x"), var("end")], "void"),
+            op("global_store", None, vec![h(), Operand::Int(9)], "void"),
+            op("label", None, vec![var("end")], "void"),
+            op("ret_void", None, vec![], "void"),
+        ];
+        let seeds = [None, Some(Operand::Int(5)), Some(Operand::Bool(true))];
+        for (callee, compiles) in [(copy, false), (branch, true)] {
+            for seed in &seeds {
+                let mut body = call_then(vec![
+                    op("global_load", Some("v"), vec![h()], "any"),
+                    op("ret", None, vec![var("v")], "any"),
+                ]);
+                if let Some(v) = seed {
+                    body.insert(0, op("global_store", None, vec![g(), v.clone()], "void"));
+                }
+                let (interpreted, jitted, compiled) = both(module(body, "void", callee.clone()));
+                assert_eq!(compiled, compiles, "{seed:?}");
+                assert_eq!(jitted, interpreted, "{seed:?}");
+            }
+        }
+    }
+
+    /// A register that is a `Bool` on one path and an `Int` on another has no
+    /// single kind, so it may reach neither a global nor an equality.
+    #[test]
+    fn a_kind_the_compiler_cannot_know_is_not_compiled() {
+        let observers = [
+            op("global_store", None, vec![g(), var("c")], "void"),
+            op("cmp_eq", Some("e"), vec![var("c"), var("a")], "bool"),
+        ];
+        for observe in observers {
+            let callee = vec![
+                op("cmp_eq", Some("c"), vec![var("a"), var("b")], "bool"),
+                op("jmp_if_false", None, vec![var("c"), var("join")], "void"),
+                op("and", Some("c"), vec![var("a"), var("b")], "bool"),
+                op("label", None, vec![var("join")], "void"),
+                observe.clone(),
+                // Keeps `e` live past the optimiser's dead-code pass.
+                op("jmp_if_false", None, vec![var("e"), var("end")], "void"),
+                op("label", None, vec![var("end")], "void"),
+                op("ret_void", None, vec![], "void"),
+            ];
+            let body = call_then(vec![
+                op("global_load", Some("v"), vec![g()], "any"),
+                op("ret", None, vec![var("v")], "any"),
+            ]);
+            let module = module(body, "void", callee);
+            let mut vm = VMCore::new();
+            let mut jit = JITCore::new(&mut vm, Box::new(GenericCirJit::new()));
+            assert!(!jit.compile(&mut vm, &module, "callee").unwrap(), "{observe:?}");
+        }
     }
 }

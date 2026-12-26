@@ -212,6 +212,11 @@ pub(crate) mod opcode {
     /// this tier only. A call with no boolean argument keeps the plain
     /// `CALL_BUILTIN` encoding.
     pub const CALL_BUILTIN_KINDS: u8 = 0x65;
+    /// `CALL_BUILTIN_BOOL` — encoded like `CALL_BUILTIN_KINDS`, for a result
+    /// that goes into a boolean register. The builtin must return a `Bool`;
+    /// any other value fails with `VMError::CompiledKindMismatch` instead of
+    /// becoming one.
+    pub const CALL_BUILTIN_BOOL: u8 = 0x66;
     /// `PARAM_BOOL <reg>` — the prologue entry for a `bool`-typed parameter:
     /// a `Bool` is stored as 0 / 1, an `Int` as itself (a typed frontend's
     /// 0 / 1 flag); anything else fails the call closed (#18470).
@@ -258,8 +263,15 @@ pub(crate) mod opcode {
     /// `0..=255` traps `Trap.Overflow`; nothing is truncated.
     pub const HOST_WRITE: u8 = 0x81;
     /// `GLOBAL_LOAD <dst> <kind> <len:u16 le> <name>` — the VM's global
-    /// `name` (0 if never written). `kind` is the register's kind, as in
-    /// `CALL_BUILTIN_KINDS`; a value the register cannot carry fails closed.
+    /// `name` (`Int(0)` if never written, as in vm-core). `kind` says what the
+    /// register may take:
+    ///
+    /// | kind | emitted for | accepts |
+    /// |------|-------------|---------|
+    /// | `ARG_INT` | an integer-typed dest | `Int` |
+    /// | `ARG_EITHER` | a `bool`-typed dest, never observed by kind | `Int` (as itself), `Bool` (0 / 1) |
+    ///
+    /// Anything else fails with `VMError::CompiledKindMismatch`.
     pub const GLOBAL_LOAD: u8 = 0x82;
     /// `GLOBAL_STORE <src> <kind> <len:u16 le> <name>`.
     pub const GLOBAL_STORE: u8 = 0x83;
@@ -811,15 +823,18 @@ impl GenericCirJit {
                         };
                         ctx.globals.insert(name.to_string(), value);
                     } else {
-                        // A never-written global reads as 0, as in vm-core.
-                        regs[reg] = match ctx.globals.get(name) {
-                            None => 0,
-                            Some(Value::Int(n)) => *n,
-                            Some(Value::Bool(b)) if kind == ARG_BOOL => i64::from(*b),
-                            Some(_) => {
-                                self.set_error(format!(
-                                    "GenericCirJit: global {name:?} holds a value this register cannot carry"
-                                ));
+                        // The value's kind must be the register's kind. A
+                        // never-written global is `Int(0)`, as in vm-core.
+                        let value = ctx.globals.get(name).cloned().unwrap_or(Value::Int(0));
+                        regs[reg] = match (value, kind) {
+                            (Value::Int(n), ARG_INT | ARG_EITHER) => n,
+                            (Value::Bool(b), ARG_EITHER) => i64::from(b),
+                            (other, ARG_INT | ARG_EITHER) => {
+                                *fault = Some(kind_mismatch(format!("global {name:?}"), kind, &other));
+                                return Value::Null;
+                            }
+                            (_, other) => {
+                                self.set_error(format!("malformed bytecode: GLOBAL_LOAD kind {other}"));
                                 return Value::Null;
                             }
                         };
@@ -1106,10 +1121,10 @@ impl GenericCirJit {
                     }
                     tape[addr as usize] = (v & 0xFF) as u8;
                 }
-                opcode::CALL_BUILTIN | opcode::CALL_BUILTIN_KINDS => {
+                opcode::CALL_BUILTIN | opcode::CALL_BUILTIN_KINDS | opcode::CALL_BUILTIN_BOOL => {
                     // [builtin_idx:u16_le, dst:u8 (255 = no dest), n_args:u8, args]
                     // where each arg is `reg` (CALL_BUILTIN) or `reg kind`
-                    // (CALL_BUILTIN_KINDS: kind 0 = Int, 1 = Bool).
+                    // (CALL_BUILTIN_KINDS and _BOOL: kind 0 = Int, 1 = Bool).
                     if pc + 4 > code.len() {
                         self.set_error("malformed bytecode: truncated CALL_BUILTIN header");
                         return Value::Null;
@@ -1118,7 +1133,7 @@ impl GenericCirJit {
                     let dst = code[pc + 2];
                     let n_args = code[pc + 3] as usize;
                     pc += 4;
-                    let stride = if op == opcode::CALL_BUILTIN_KINDS { 2 } else { 1 };
+                    let stride = if op == opcode::CALL_BUILTIN { 1 } else { 2 };
                     if pc + n_args * stride > code.len() {
                         self.set_error("malformed bytecode: truncated CALL_BUILTIN args");
                         return Value::Null;
@@ -1156,7 +1171,18 @@ impl GenericCirJit {
                     if self.error.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
                         return Value::Null;
                     }
-                    if dst != 0xFF {
+                    // A boolean register takes a `Bool` and nothing else: an
+                    // `Int(5)` or a void builtin's `Null` would reach the
+                    // next builtin or global as a `Bool`.
+                    if dst != 0xFF && op == opcode::CALL_BUILTIN_BOOL {
+                        match result {
+                            Value::Bool(b) => regs[dst as usize] = i64::from(b),
+                            other => {
+                                *fault = Some(kind_mismatch("builtin result".into(), ARG_BOOL, &other));
+                                return Value::Null;
+                            }
+                        }
+                    } else if dst != 0xFF {
                         // The generic JIT carries everything as i64 in its
                         // registers: an `Int` or `Bool` result is stored as
                         // its integer, and a void builtin's `Null` as 0, the
@@ -1168,9 +1194,7 @@ impl GenericCirJit {
                             ref other => match other.as_i64() {
                                 Some(n) => n,
                                 None => {
-                                    self.set_error(format!(
-                                        "GenericCirJit: builtin result {other:?} stored in an integer register"
-                                    ));
+                                    *fault = Some(kind_mismatch("builtin result".into(), ARG_INT, other));
                                     return Value::Null;
                                 }
                             },
@@ -1427,25 +1451,105 @@ fn register_return_type(ty: &str) -> bool {
 /// `CALL_BUILTIN_KINDS` argument kinds.
 const ARG_INT: u8 = 0;
 const ARG_BOOL: u8 = 1;
+/// `GLOBAL_LOAD` only: an `Int` or a `Bool`, kept as its word.
+const ARG_EITHER: u8 = 2;
 
-/// The registers of a function that always hold a boolean: `bool`-typed
-/// parameters, plus every register whose writes are all booleans (a `cmp_*`,
-/// a `const_bool`, or an instruction typed `bool`). One non-boolean write —
-/// a join with an integer — takes the register out.
-fn boolean_registers<'a>(ir: &'a [CIRInstr], params: &'a [(String, String)]) -> HashSet<&'a str> {
-    let mut yes: HashSet<&str> = params.iter().filter(|(_, t)| t == "bool").map(|(n, _)| n.as_str()).collect();
-    let mut no: HashSet<&str> = params.iter().filter(|(_, t)| t != "bool").map(|(n, _)| n.as_str()).collect();
-    for i in ir {
-        if let Some(d) = i.dest.as_deref() {
-            if i.ty == "bool" || i.op.starts_with("cmp_") || i.op == "const_bool" {
-                yes.insert(d);
-            } else {
-                no.insert(d);
-            }
+/// The argument kind for a register-kind set, or `None` (refuse to compile)
+/// when it is [`KIND_MIXED`] and so depends on the path taken.
+fn arg_kind(kinds: u8) -> Option<u8> {
+    match kinds {
+        KIND_BOOL => Some(ARG_BOOL),
+        KIND_MIXED => None,
+        _ => Some(ARG_INT),
+    }
+}
+
+/// The typed refusal of a value a register cannot carry (`kind` is the
+/// register's `ARG_INT` / `ARG_BOOL`).
+fn kind_mismatch(source: String, kind: u8, value: &Value) -> VMError {
+    VMError::CompiledKindMismatch {
+        source,
+        register: match kind {
+            ARG_BOOL => "boolean",
+            ARG_EITHER => "integer or boolean",
+            _ => "integer",
+        },
+        value: value.iir_type_name().to_string(),
+    }
+}
+
+/// Which kinds a register can hold, as a bit set.
+///
+/// A compiled register is one `i64`; it cannot say whether `1` is the integer
+/// one or `#t`. The interpreter can, because a `Value` carries its kind, and
+/// `cmp_eq`, a global and a builtin all see it (`Bool(true) != Int(1)`). So
+/// the compiler works out each register's kind from the instructions that
+/// write it, following what **vm-core's handler** produces. The instruction's
+/// type hint alone does not decide it:
+///
+/// | writer | kind | why |
+/// |--------|------|-----|
+/// | `cmp_*` | bool | the handler builds a `Value::Bool` |
+/// | `const_*` | the literal's | `const` copies the operand, ignoring the hint |
+/// | `mov` | the source's | `mov` copies the value |
+/// | `call_builtin`, typed `bool` | bool | checked at run time (`CALL_BUILTIN_BOOL`) |
+/// | `global_load`, typed `bool` | unknown | a global holds whatever was stored: `Int(1)` from a `bool`-hinted `const`, `Int(0)` if never written |
+/// | `bool` parameter | bool | `PARAM_BOOL` |
+/// | everything else (`and_bool`, `add_bool`, …) | int | `mask_result` yields `Value::Int` even under a `bool` hint |
+///
+/// A register whose kind is not fixed at compile time (a `bool`-typed
+/// `global_load`, or a join of a comparison and an `and`) is [`KIND_MIXED`].
+/// That is fine for arithmetic and branches, which treat `#t` and `1` alike;
+/// if it reaches anything that tells them apart (a global, a builtin, `ret`,
+/// the tape, equality) the whole function is refused, before it has run.
+const KIND_INT: u8 = 1;
+const KIND_BOOL: u8 = 2;
+const KIND_MIXED: u8 = KIND_INT | KIND_BOOL;
+
+/// The kind of an operand: a literal's own, or what its register can hold. A
+/// name nothing writes reads as an integer, the register's initial `0`.
+fn operand_kind(op: &CIROperand, kinds: &HashMap<&str, u8>) -> u8 {
+    match op {
+        CIROperand::Bool(_) => KIND_BOOL,
+        CIROperand::Var(v) => kinds.get(v.as_str()).copied().unwrap_or(KIND_INT),
+        _ => KIND_INT,
+    }
+}
+
+/// The [`KIND_INT`] / [`KIND_BOOL`] set of every register that is written.
+fn register_kinds<'a>(ir: &'a [CIRInstr], params: &'a [(String, String)]) -> HashMap<&'a str, u8> {
+    let mut kinds: HashMap<&str, u8> = HashMap::new();
+    for (name, ty) in params {
+        kinds.insert(name, if ty == "bool" { KIND_BOOL } else { KIND_INT });
+    }
+    // A `mov` copies its source's kinds, which a later instruction of a loop
+    // may still widen, so repeat until nothing changes. Kinds are only ever
+    // added (two bits a register), so this ends.
+    //
+    // A `mov` whose source has no known kind yet adds nothing this round.
+    loop {
+        let mut changed = false;
+        for i in ir {
+            let Some(dest) = i.dest.as_deref() else { continue };
+            let written = match i.op.as_str() {
+                op if op.starts_with("cmp_") => KIND_BOOL,
+                op if op.starts_with("const_") || op == "mov" => match i.srcs.first() {
+                    Some(CIROperand::Var(v)) => kinds.get(v.as_str()).copied().unwrap_or(0),
+                    Some(literal) => operand_kind(literal, &kinds),
+                    None => 0,
+                },
+                "call_builtin" if i.ty == "bool" => KIND_BOOL,
+                "global_load" if i.ty == "bool" => KIND_MIXED,
+                _ => KIND_INT,
+            };
+            let kind = kinds.entry(dest).or_insert(0);
+            changed |= *kind | written != *kind;
+            *kind |= written;
+        }
+        if !changed {
+            return kinds;
         }
     }
-    yes.retain(|r| !no.contains(r));
-    yes
 }
 
 fn compile_to_bytecode(
@@ -1484,11 +1588,9 @@ fn compile_to_bytecode(
         code.push(reg);
     }
 
-    // The registers that hold a boolean (#18470 review): a `bool` parameter,
-    // and a register every write of which is a comparison, a `const_bool` or
-    // an instruction typed `bool`. The interpreter holds those as
-    // `Value::Bool`, so a builtin given one here must see a `Bool` too.
-    let bool_vars = boolean_registers(ir, params);
+    // What each register holds (#18470 review), so that whatever observes a
+    // value's kind sees the one the interpreter would ([`register_kinds`]).
+    let kinds = register_kinds(ir, params);
 
     // Track which builtin names this function actually uses; we'll emit
     // only those in the bytecode prefix.  Maps name → local index.
@@ -1781,8 +1883,8 @@ fn compile_to_bytecode(
             continue;
         }
 
-        // Globals live in the VM. Only a dest or source whose kind a
-        // register can carry (integer or bool) compiles.
+        // Globals live in the VM, and only integers and booleans fit a
+        // register.
         if op == "global_load" || op == "global_store" {
             let name = instr.srcs.first()?.as_var()?;
             let len = u16::try_from(name.len()).ok()?;
@@ -1793,18 +1895,16 @@ fn compile_to_bytecode(
                     return None;
                 }
                 let dest = instr.dest.as_deref()?;
-                let kind = if instr.ty == "bool" { ARG_BOOL } else { ARG_INT };
                 let reg = lookup_or_alloc_var(dest, &mut reg_map, &mut next_reg)?;
+                // A `bool`-typed load takes either word; `register_kinds`
+                // marks it unknown, so nothing below can observe its kind.
+                let kind = if instr.ty == "bool" { ARG_EITHER } else { ARG_INT };
                 (opcode::GLOBAL_LOAD, reg, kind)
             } else {
                 let value = instr.srcs.get(1)?;
-                let is_bool = match value {
-                    CIROperand::Bool(_) => true,
-                    CIROperand::Var(v) => bool_vars.contains(v.as_str()),
-                    _ => false,
-                };
+                let kind = arg_kind(operand_kind(value, &kinds))?;
                 let reg = resolve_operand(value, &mut reg_map, &mut next_reg, &mut code)?;
-                (opcode::GLOBAL_STORE, reg, if is_bool { ARG_BOOL } else { ARG_INT })
+                (opcode::GLOBAL_STORE, reg, kind)
             };
             code.extend_from_slice(&[opc, reg, kind]);
             code.extend_from_slice(&len.to_le_bytes());
@@ -1890,6 +1990,15 @@ fn compile_to_bytecode(
 
         // Comparisons — accept any integer-width or bool suffix.
         if let Some(cmp_op) = parse_cmp_op(op) {
+            // Equality sees kinds (`Bool(false) != Int(0)`) but the compiled
+            // comparison sees words, so an operand of unknown kind refuses the
+            // function. (Two operands of *known*, different kinds still
+            // compare as words; that predates the kind analysis.)
+            if cmp_op == opcode::CMP_EQ_I64 || cmp_op == opcode::CMP_NE_I64 {
+                for side in instr.srcs.iter().take(2) {
+                    arg_kind(operand_kind(side, &kinds))?;
+                }
+            }
             let dest = instr.dest.as_deref()?;
             let didx = lookup_or_alloc_var(dest, &mut reg_map, &mut next_reg)?;
             let a = resolve_operand(instr.srcs.first()?, &mut reg_map, &mut next_reg, &mut code)?;
@@ -1949,7 +2058,9 @@ fn compile_to_bytecode(
             continue;
         }
         if op == "store_mem" {
-            if !has_linear_memory {
+            // A tape cell is a byte, and `load_mem` reads it back as an
+            // integer; a stored boolean would change kind on the way.
+            if !has_linear_memory || operand_kind(instr.srcs.get(1)?, &kinds) != KIND_INT {
                 return None;
             }
             let addr = resolve_operand(
@@ -1991,12 +2102,7 @@ fn compile_to_bytecode(
             for arg in instr.srcs.iter().skip(1) {
                 let r = resolve_operand(arg, &mut reg_map, &mut next_reg, &mut code)?;
                 arg_regs.push(r);
-                let is_bool = match arg {
-                    CIROperand::Bool(_) => true,
-                    CIROperand::Var(v) => bool_vars.contains(v.as_str()),
-                    _ => false,
-                };
-                arg_kinds.push(if is_bool { ARG_BOOL } else { ARG_INT });
+                arg_kinds.push(arg_kind(operand_kind(arg, &kinds))?);
             }
             let dst_byte = match instr.dest.as_deref() {
                 Some(d) => lookup_or_alloc_var(d, &mut reg_map, &mut next_reg)?,
@@ -2005,8 +2111,13 @@ fn compile_to_bytecode(
             if arg_regs.len() > 255 {
                 return None;
             }
-            if arg_kinds.contains(&ARG_BOOL) {
-                code.push(opcode::CALL_BUILTIN_KINDS);
+            let bool_result = instr.ty == "bool" && instr.dest.is_some();
+            if bool_result || arg_kinds.contains(&ARG_BOOL) {
+                code.push(if bool_result {
+                    opcode::CALL_BUILTIN_BOOL
+                } else {
+                    opcode::CALL_BUILTIN_KINDS
+                });
                 code.extend_from_slice(&idx.to_le_bytes());
                 code.push(dst_byte);
                 code.push(arg_regs.len() as u8);
@@ -2034,15 +2145,16 @@ fn compile_to_bytecode(
             if op.ends_with("_f32") || op.ends_with("_f64") {
                 return None;
             }
-            let v = resolve_operand(
-                instr.srcs.first()?, &mut reg_map, &mut next_reg, &mut code,
-            )?;
-            code.push(if op == "ret_bool" {
-                opcode::RET_BOOL
-            } else {
-                opcode::RET_I64
-            });
-            code.push(v);
+            // The interpreter's `ret` hands back the value as it is, so the
+            // register's kind picks the opcode, not the `ret_*` suffix: an
+            // `and_bool` result returned by `ret_bool` is still an `Int`.
+            let value = instr.srcs.first()?;
+            let opc = match arg_kind(operand_kind(value, &kinds))? {
+                ARG_BOOL => opcode::RET_BOOL,
+                _ => opcode::RET_I64,
+            };
+            let v = resolve_operand(value, &mut reg_map, &mut next_reg, &mut code)?;
+            code.extend_from_slice(&[opc, v]);
             continue;
         }
 
@@ -2105,6 +2217,7 @@ fn parse_cmp_op(op: &str) -> Option<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vm_core::core::VMCore;
     use crate::cir::CIRInstr;
 
     fn jit_no_builtins() -> GenericCirJit {
@@ -2720,6 +2833,63 @@ mod tests {
         assert!(format!("{:?}", j.take_error()).contains("argument kind"));
         j.run(&[0, 0, opcode::CALL_BUILTIN_KINDS, 0, 0, 0xFF, 1, 0], &[]);
         assert!(format!("{:?}", j.take_error()).contains("truncated CALL_BUILTIN args"));
+    }
+
+    /// A boolean register takes a builtin's `Bool` and nothing else. An
+    /// `Int`, or a void builtin's `Null`, is the typed refusal.
+    #[test]
+    fn a_builtin_result_that_is_not_a_bool_never_becomes_one() {
+        let j = GenericCirJit::new();
+        j.register_builtin("five", |_: &[Value]| Value::Int(5));
+        j.register_builtin("nothing", |_: &[Value]| Value::Null);
+        for (name, kind) in [("five", "u8"), ("nothing", "nil")] {
+            let cir = vec![
+                CIRInstr::new("call_builtin", Some("r"), vec![var(name)], "bool"),
+                CIRInstr::new("ret_bool", None::<&str>, vec![var("r")], "bool"),
+            ];
+            let bin = j.compile(&cir).unwrap();
+            assert!(bin.contains(&opcode::CALL_BUILTIN_BOOL));
+            let mut vm = VMCore::new();
+            let err = vm.run_compiled(|ctx| j.run_with_context(&bin, &[], ctx)).unwrap_err();
+            assert!(
+                matches!(&err, VMError::CompiledKindMismatch { register: "boolean", .. }),
+                "{kind}: {err:?}"
+            );
+        }
+    }
+
+    /// `GLOBAL_LOAD` accepts exactly what its kind says, and the refusal is
+    /// typed. There is no boolean-only load, so that kind byte is malformed.
+    #[test]
+    fn a_global_load_accepts_only_what_its_kind_says() {
+        let j = GenericCirJit::new();
+        let load = |kind: u8, stored: Option<Value>| {
+            // [no builtins] GLOBAL_LOAD reg=0 kind "g"; RET_I64 0
+            let bin = [0, 0, opcode::GLOBAL_LOAD, 0, kind, 1, 0, b'g', opcode::RET_I64, 0];
+            VMCore::new().run_compiled(|ctx| {
+                if let Some(v) = stored {
+                    ctx.globals.insert("g".into(), v);
+                }
+                j.run_with_context(&bin, &[], ctx)
+            })
+        };
+        assert_eq!(load(ARG_INT, None).unwrap(), Value::Int(0));
+        assert_eq!(load(ARG_EITHER, None).unwrap(), Value::Int(0));
+        assert_eq!(load(ARG_EITHER, Some(Value::Int(5))).unwrap(), Value::Int(5));
+        assert_eq!(load(ARG_EITHER, Some(Value::Bool(true))).unwrap(), Value::Int(1));
+        for (kind, bad, register) in [
+            (ARG_INT, Value::Bool(true), "integer"),
+            (ARG_INT, Value::Float(1.0), "integer"),
+            (ARG_EITHER, Value::Null, "integer or boolean"),
+        ] {
+            let err = load(kind, Some(bad)).unwrap_err();
+            assert!(
+                matches!(&err, VMError::CompiledKindMismatch { register: r, .. } if *r == register),
+                "{err:?}"
+            );
+        }
+        let err = load(ARG_BOOL, Some(Value::Bool(true))).unwrap_err();
+        assert!(err.to_string().contains("GLOBAL_LOAD kind 1"), "{err}");
     }
 
     /// #18470: a `bool` parameter is seeded by `PARAM_BOOL` — a `Bool` as

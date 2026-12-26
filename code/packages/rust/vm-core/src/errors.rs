@@ -117,6 +117,22 @@ pub enum VMError {
     /// A host byte call failed (LANG83 A3). Not a trap: a program cannot
     /// catch it.
     Host(crate::host::HostError),
+    /// Compiled code met a value its register cannot hold without changing
+    /// its kind, and refused rather than convert it.
+    ///
+    /// A compiled register is a bare machine word whose kind (integer or
+    /// boolean) was fixed when the function was compiled. The interpreter
+    /// keeps the value's own kind, so storing, say, `Int(5)` in a boolean
+    /// register would turn it into `#t`. This is that refusal; the
+    /// interpreter tier never raises it.
+    CompiledKindMismatch {
+        /// Where the value came from, e.g. `global "g"`.
+        source: String,
+        /// What the register holds: `"integer"` or `"boolean"`.
+        register: &'static str,
+        /// The IIR type name of the value that was refused.
+        value: String,
+    },
     /// A custom error raised by language-specific opcode handlers.
     Custom(String),
 }
@@ -165,6 +181,11 @@ impl fmt::Display for VMError {
                 write!(f, "invalid IIR module: {}", errors.join("; "))
             }
             VMError::Host(e) => write!(f, "{e}"),
+            VMError::CompiledKindMismatch { source, register, value } => write!(
+                f,
+                "compiled code: {source} gave a {value} value, \
+                 which a {register} register cannot carry"
+            ),
             VMError::Custom(msg) => write!(f, "{msg}"),
         }
     }

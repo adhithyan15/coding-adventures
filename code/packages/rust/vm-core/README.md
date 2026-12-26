@@ -285,6 +285,9 @@ with `register_compiled_handler`; it borrows both for each call through
 one end-of-input state and one output sink. `run_compiled` runs a compiled
 entry point with the same start and end of run as `execute`.
 
+`VMError::CompiledKindMismatch` is a compiled handler's refusal of a value its
+register cannot carry without changing its kind. The interpreter never raises it.
+
 ```rust
 vm.register_jit_handler("hot_fn", |args| {
     // Native Rust — bypasses the interpreter entirely.
