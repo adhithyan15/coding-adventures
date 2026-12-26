@@ -806,3 +806,24 @@ fn no_argument_can_forge_a_tap_line_through_private_reporting() {
         }
     }
 }
+
+// This test binary installs no counting allocator, which is what makes it the
+// place to prove that an unmeasurable allocation budget is refused.
+#[test]
+fn an_allocation_budget_without_the_counting_allocator_is_refused() {
+    use coding_adventures_test_bootstrap::fuzz::{fuzz_target_guarded, Budgets, GuardError};
+
+    let budgets = Budgets {
+        max_alloc_bytes: Some(0),
+        ..Budgets::default()
+    };
+    let mut ran = false;
+    let refused = fuzz_target_guarded(&[], &FuzzOptions::default(), &budgets, |_, _, _| {
+        ran = true;
+        FuzzOutcome::Pass
+    });
+    let error = refused.expect_err("must fail closed");
+    assert_eq!(error, GuardError::AllocatorNotInstalled);
+    assert!(error.to_string().contains("install_counting_allocator"));
+    assert!(!ran);
+}
