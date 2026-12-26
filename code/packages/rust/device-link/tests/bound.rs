@@ -1,6 +1,9 @@
 //! A bound connector takes its own device and no other.
 
-use device_link::fake::{MemoryConnector, MemoryLink};
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use device_link::fake::{LinkEffect, LinkOp, MemoryConnector, MemoryLink};
 use device_link::*;
 use fault_plan::FaultPlan;
 use mono_clock::{SimClock, Wait};
@@ -73,4 +76,107 @@ fn a_swapped_or_nameless_device_is_refused_then_the_original_is_taken() {
     assert!(bound.connect(Wait::NoWait).is_ok());
     assert_eq!(bound.seen(), two);
     assert_eq!(format!("{:?}", one.unwrap()), "Fingerprint(***)");
+}
+
+/// A link that notes, outside itself, what was done to it: a refused link is
+/// dropped by the connector, so this is the only way to see what happened.
+struct Watched {
+    link: MemoryLink,
+    fingerprint: Option<Fingerprint>,
+    log: Rc<RefCell<Vec<&'static str>>>,
+}
+impl Identified for Watched {
+    fn fingerprint(&self) -> Option<Fingerprint> {
+        self.fingerprint
+    }
+}
+impl ByteLink for Watched {
+    fn write(&mut self, data: &[u8], wait: Wait) -> Result<(), WriteError> {
+        self.log.borrow_mut().push("write");
+        self.link.write(data, wait)
+    }
+    fn read(&mut self, buf: &mut [u8], wait: Wait) -> Result<usize, LinkError> {
+        self.log.borrow_mut().push("read");
+        self.link.read(buf, wait)
+    }
+    fn properties(&self) -> LinkProperties {
+        self.link.properties()
+    }
+    fn close(&mut self) -> Result<(), LinkError> {
+        let result = self.link.close();
+        self.log.borrow_mut().push(match result {
+            Ok(()) => "closed",
+            Err(_) => "close failed",
+        });
+        result
+    }
+}
+
+/// Devices `ids[0]`, `ids[1]`, ... one per successful inner connection; the
+/// first link's close fails.
+struct WatchedDevices<C> {
+    inner: C,
+    ids: std::vec::IntoIter<Option<Fingerprint>>,
+    log: Rc<RefCell<Vec<&'static str>>>,
+}
+impl<C: Connector<Link = MemoryLink>> Connector for WatchedDevices<C> {
+    type Link = Watched;
+    fn connect(&mut self, wait: Wait) -> Result<Watched, ConnectError> {
+        let link = self.inner.connect(wait)?;
+        Ok(Watched {
+            link,
+            fingerprint: self.ids.next().flatten(),
+            log: self.log.clone(),
+        })
+    }
+}
+
+#[test]
+fn faults_around_a_binding_are_reported_and_recovered_from() {
+    let clock = SimClock::new();
+    let properties = LinkProperties {
+        direction: Direction::Bidirectional,
+        duplex: Duplex::Half,
+        delivery: Delivery::Acked,
+        epoch: 0,
+    };
+    let mut connect_faults = FaultPlan::new();
+    connect_faults.queue(LinkOp::Connect, LinkEffect::Busy);
+    let c = clock.clone();
+    let mut first = true;
+    let inner = MemoryConnector::new(clock, connect_faults, move |_| {
+        let mut faults = FaultPlan::new();
+        if std::mem::take(&mut first) {
+            faults.queue(LinkOp::Close, LinkEffect::Os(5));
+        }
+        MemoryLink::new(c.clone(), properties, faults)
+    });
+    let (mine, other) = (Fingerprint([1; 32]), Fingerprint([2; 32]));
+    let log = Rc::new(RefCell::new(Vec::new()));
+    let devices = WatchedDevices {
+        inner,
+        ids: vec![Some(other), Some(mine)].into_iter(),
+        log: log.clone(),
+    };
+    let mut bound = BoundConnector::new(devices, Some(mine));
+
+    // The transport fails: its own error, not an identity verdict.
+    assert_eq!(bound.connect(Wait::NoWait).err(), Some(ConnectError::Busy));
+    assert!(log.borrow().is_empty());
+
+    // Another device answers and closing it fails too: still refused, and
+    // nothing was said to it or heard from it.
+    assert_eq!(
+        bound.connect(Wait::NoWait).err(),
+        Some(ConnectError::IdentityChanged)
+    );
+    assert_eq!(*log.borrow(), ["close failed"]);
+    assert!(bound.seen().is_none());
+
+    // The right one comes back, on a later epoch.
+    let mut link = bound.connect(Wait::NoWait).unwrap();
+    assert!(link.properties().epoch > 1);
+    assert!(bound.seen() == Some(mine));
+    link.write(b"ok", Wait::NoWait).unwrap();
+    assert_eq!(link.link.written(), b"ok");
 }

@@ -1,7 +1,8 @@
 # device-link
 
 The pipe to one device, with deadlines and connection epochs: `ByteLink` for
-streams, `PacketLink` for packets, `Connector` to make a new one. Spec:
+streams, `PacketLink` for packets, `Connector` to make a new one, `BoundConnector` to
+stay with one physical device. Spec:
 [`DIO00-fault-plan-and-device-link.md`](../../../specs/DIO00-fault-plan-and-device-link.md), part B.
 
 ## Where it sits
@@ -34,6 +35,10 @@ assert_eq!(error.progress, Progress::AtLeast(2)); // maybe more arrived
 assert_eq!(link.read(&mut [0; 8], Wait::NoWait), Err(LinkError::Disconnected));
 ```
 
+`PacketStream::new` refuses a transport that may lose packets silently
+(`Delivery::Unacked`); `PacketStream::new_lossy` is the explicit choice, for a
+protocol above that checks what it receives.
+
 ## Properties
 
 | ID | Property | Mutant it rejects | Evidence |
@@ -46,8 +51,9 @@ assert_eq!(link.read(&mut [0; 8], Wait::NoWait), Err(LinkError::Disconnected));
 | DL-P6 | `PacketStream` output equals input for any chunking and packet size | loses the remainder | tested (E3) |
 | DL-P7 | `PacketStream` never sends a packet longer than `max_payload` | off-by-one chunk | tested (E3, E4) |
 | DL-P8 | connector epochs strictly increase | reuses the epoch | tested (E3) |
+| DL-P9 | a bound connector takes no other device, and says nothing to it | accepts any device | tested (examples; no mutant wrapper) |
 
-The mutants are wrapper implementations in `tests/properties.rs`. Nothing here
+The mutants (DL-P1 to DL-P8) are wrapper implementations in `tests/properties.rs`. Nothing here
 is proved; the chunk arithmetic is a Warrant candidate, the rest is
 `not-yet-provable` (stateful).
 
@@ -128,5 +134,7 @@ CWE-191 and 1284 are covered by rows 190 and 20, CWE-770 by row 400.
 ## Tests
 
 `tests/properties.rs` (E3, fixed seeds), `tests/fault_matrix.rs`,
-`tests/fuzz_targets.rs` (100,000 byte-decoded sequences) and `tests/hostile.rs`.
-Coverage has not been measured.
+`tests/fuzz_targets.rs` (100,000 byte-decoded sequences), `tests/hostile.rs`,
+`tests/bound.rs` and `tests/surface.rs`. Measured with cargo-llvm-cov over
+`src/`: 98.6% of lines, 95.7% of branches (nightly). `BUILD` does not gate on
+coverage.
