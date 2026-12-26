@@ -281,14 +281,10 @@ mod tests {
             b.tick();
         });
         assert!(matches!(at_tick, Guarded::<()>::Tripped(Trip::Time)));
-        let at_return = run_guarded(limits, |_| {
-            now.set(now.get() + Duration::from_millis(11))
-        });
+        let at_return = run_guarded(limits, |_| now.set(now.get() + Duration::from_millis(11)));
         assert!(matches!(at_return, Guarded::Tripped(Trip::Time)));
         // Exactly the limit is allowed, and a clock running backwards is too.
-        let exact = run_guarded(limits, |_| {
-            now.set(now.get() + Duration::from_millis(10))
-        });
+        let exact = run_guarded(limits, |_| now.set(now.get() + Duration::from_millis(10)));
         assert!(matches!(exact, Guarded::Completed(())));
         let backwards = run_guarded(limits, |_| now.set(Duration::ZERO));
         assert!(matches!(backwards, Guarded::Completed(())));
