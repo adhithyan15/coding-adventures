@@ -13,3 +13,6 @@
   95% bar (83.0% line, 67.7% branch, up from 80.4% and 62.3%); closing that
   gap is not part of this fix.
 
+- Attribute selector values are no longer trimmed of quotes, `)` or spaces
+  before decoding, so `[title$="\"hi\""]` matches and `[title=" a "]` keeps
+  its spaces.

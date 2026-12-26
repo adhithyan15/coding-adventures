@@ -201,3 +201,31 @@ fn property_hostile_values_never_panic_the_cascade() {
         target_color("<p>Target</p>", &format!("p,p::before{{{property}:{value};}}"));
     }
 }
+
+/// Attribute values are decoded as written. Trimming quotes and `)` first left
+/// a lone backslash behind an escaped quote at either end.
+#[test]
+fn escaped_quotes_and_parentheses_in_attribute_values_match() {
+    for (title, selector) in [
+        ("say \"hi\"", "[title$=\"\\\"hi\\\"\"]"),
+        ("say \"hi\"", "[title=\"say \\\"hi\\\"\"]"),
+        ("'quoted", "[title^=\"'\"]"),
+        ("f(x)", "[title$=\")\"]"),
+        ("f(x)", "[title=\"f(x)\"]"),
+        (" padded ", "[title=\" padded \"]"),
+        ("a\"", "[title$=a\\\"]"),
+    ] {
+        let html = format!(
+            "<p title=\"{}\">Target</p>",
+            title.replace('"', "&quot;")
+        );
+        let css = format!("{selector}{{color:red;}}");
+        assert_eq!(target_color(&html, &css), red(), "{title:?} {css}");
+    }
+    let theme_color = target_color("<p>Target</p>", "");
+    let css = "[title=\"padded\"]{color:red;}";
+    assert_eq!(
+        target_color("<p title=\" padded \">Target</p>", css),
+        theme_color
+    );
+}

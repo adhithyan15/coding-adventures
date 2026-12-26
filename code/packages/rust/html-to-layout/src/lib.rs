@@ -3576,7 +3576,7 @@ fn parse_attribute_selector(tokens: &[String]) -> Option<AttributeSelector> {
     let operator = operator_index.map(|index| tokens[index].to_string());
     let value = operator_index
         .and_then(|index| tokens.get(index + 1))
-        .map(|value| decode_css_escapes(&trim_css_string(value)).into_owned());
+        .map(|value| decode_css_escapes(value).into_owned());
     let case_insensitive = operator_index
         .and_then(|index| tokens.get(index + 2))
         .is_some_and(|flag| flag.eq_ignore_ascii_case("i"));
