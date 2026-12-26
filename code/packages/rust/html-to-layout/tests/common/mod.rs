@@ -3,6 +3,8 @@
 
 #![allow(dead_code)]
 
+pub mod rng;
+
 use coding_adventures_html_parser::parse_browser_render_tree;
 use html_to_layout::{
     html_render_tree_to_layout_with_style_context, mosaic_html_theme, HtmlAuthorStylesheet,

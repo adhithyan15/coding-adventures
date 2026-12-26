@@ -151,3 +151,12 @@ fn style_attribute_keeps_declarations_around_semicolons_and_stray_braces() {
         assert!(is_red(&html, ""), "{style}");
     }
 }
+
+/// `*` selects elements; the text inside them only inherits.
+#[test]
+fn the_universal_selector_does_not_restyle_text_over_its_element() {
+    let html = "<p class=a>Target</p>";
+    assert!(is_red(html, ".a{color:red;} *{color:blue;}"));
+    assert!(is_red(html, "*{color:blue;} .a{color:red;}"));
+    assert!(is_red(html, "p{color:red !important;} *{color:blue !important;}"));
+}

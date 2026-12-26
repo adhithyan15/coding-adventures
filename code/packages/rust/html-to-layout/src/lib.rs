@@ -4239,6 +4239,7 @@ fn insert_optional(values: &mut HashMap<String, ExtValue>, key: &str, value: Opt
 mod tests {
     mod behaviour;
     mod cascade;
+    mod limit_boundaries;
 
     use super::*;
     use coding_adventures_html_parser::parse_browser_render_tree;

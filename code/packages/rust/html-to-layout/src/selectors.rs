@@ -483,8 +483,10 @@ impl CompoundSelector {
     where
         F: Fn(&str) -> bool + ?Sized,
     {
-        // The document root is the synthetic box, never a rendered node.
-        if self.root {
+        // Selectors match elements. A text run has no name and only inherits,
+        // so `*` must not restyle it over its parent's winner. The document
+        // root is the synthetic box, never a rendered node.
+        if node.name.is_none() || self.root {
             return false;
         }
         if self

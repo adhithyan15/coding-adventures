@@ -149,15 +149,21 @@ pub(crate) fn inline_declaration_list(source: &str) -> String {
     let mut start = 0;
     let mut depth = 0i64;
     let mut broken = false;
+    // Whether the piece holds anything besides whitespace and comments.
+    let mut content = false;
     let mut quote = None;
     let mut chars = source.char_indices().peekable();
-    let mut keep = |piece: &str, broken: bool| {
-        if !broken && !piece.trim().is_empty() {
+    let mut keep = |piece: &str, sound: bool| {
+        if sound {
             list.push_str(piece);
             list.push(';');
         }
     };
     while let Some((index, character)) = chars.next() {
+        let comment = quote.is_none()
+            && character == '/'
+            && chars.peek().is_some_and(|(_, next)| *next == '*');
+        content |= !comment && !character.is_whitespace() && character != ';';
         match quote {
             Some(active) => match character {
                 '\\' => {
@@ -186,13 +192,14 @@ pub(crate) fn inline_declaration_list(source: &str) -> String {
                 }
                 '{' | '}' => broken = true,
                 ';' if depth <= 0 => {
-                    keep(&source[start..index], broken);
-                    (start, depth, broken) = (index + 1, 0, false);
+                    keep(&source[start..index], content && !broken);
+                    (start, depth, broken, content) = (index + 1, 0, false, false);
                 }
                 _ => {}
             },
         }
     }
-    keep(&source[start..], broken || depth != 0 || quote.is_some());
+    let open = depth != 0 || quote.is_some();
+    keep(&source[start..], content && !broken && !open);
     list
 }
