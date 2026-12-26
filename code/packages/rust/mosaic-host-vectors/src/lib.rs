@@ -31,6 +31,8 @@
 #![deny(missing_docs)]
 
 pub mod corpus;
+mod marks;
+mod names;
 pub mod parse;
 pub mod run;
 pub mod schema;

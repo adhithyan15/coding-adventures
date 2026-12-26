@@ -48,6 +48,13 @@ fn awkward(rng: &mut SplitMix64) -> String {
     out
 }
 
+/// An awkward string that is still an acceptable accessible name: the one
+/// piece the name rule refuses, a bidi override, is taken out. Payloads keep
+/// it.
+fn label(rng: &mut SplitMix64) -> String {
+    awkward(rng).replace('\u{202e}', "_")
+}
+
 /// The JSON of a random vector, with the model it should parse to.
 #[derive(Clone, Debug)]
 struct Case {
@@ -82,7 +89,7 @@ fn generate(rng: &mut SplitMix64) -> Result<Case, String> {
             _ => {
                 let target = Target {
                     role: pick(rng, Role::ALL),
-                    name: awkward(rng),
+                    name: label(rng),
                 };
                 let action = pick(rng, Action::ALL);
                 let value = (action == Action::SetValue).then(|| text(&awkward(rng)));
@@ -118,7 +125,7 @@ fn generate(rng: &mut SplitMix64) -> Result<Case, String> {
     let nodes: Vec<Node> = (0..1 + rng.bounded(3))
         .map(|_| Node {
             role: pick(rng, Role::ALL),
-            name: Some(awkward(rng)),
+            name: Some(label(rng)),
             value: None,
             states: vec![pick(rng, State::ALL)],
         })
