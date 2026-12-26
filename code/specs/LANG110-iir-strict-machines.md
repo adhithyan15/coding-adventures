@@ -219,7 +219,7 @@ dependent. The SM20 test reads the manifests. It runs in the machine crate's `BU
 |---|---|
 | every machine | `interpreter-ir`, `lang-refined-types`, `constraint-core`, `iir-machine-contract` (new, §10.2) |
 | Wasm, also | `wasm-types`, `wasm-leb128`, `wasm-opcodes`, `virtual-machine`, `gc-core`, `wasm-wast-parser` (dev only), and the `unsafe` crates SM05a creates, by name |
-| JVM, CLR, BEAM, LLVM | nothing else (`jvm-simulator` and `clr-simulator` have no dependencies today) |
+| JVM, CLR, BEAM, LLVM | nothing else (`jvm-simulator`, `clr-simulator` and `clr-il-machine` have no dependencies today) |
 
 `jvm-class-file` is **not** allowed. The back end uses its class-file types and opcode constants, and
 it also holds a parser, so the JVM machine has its own reader and its own opcode table.
@@ -531,7 +531,7 @@ Gap lists only shrink (SM51); SM52 stops new gaps.
 | Target | Machine today | Gap | Milestone | Issue |
 |---|---|---|---|---|
 | Wasm | `wasm-validator`, `wasm-execution`, `wasm-runtime`; already a conformance column | no step budget (there is a call-depth cap); errors reach the harness as strings; imports not restricted to a list; no shape checks; SM05 is not met (below) | M1 | #23612 |
-| CLR | `clr-simulator`: encoded method bodies only, lenient types, panics | no textual IL loader; no type checker; few shims; no `float64`, `string` calls, fields or exceptions | M2 | #23608 |
+| CLR | `clr-simulator`: encoded method bodies only, lenient types, panics. `clr-il-machine` (new, D2 amended): textual IL loader, verifier and interpreter | no textual IL loader; no type checker; few shims; no `float64`, `string` calls, fields or exceptions | M2 | #23608 |
 | JVM | `jvm-simulator`: about 19 opcodes, `int` only, panics | no class loading, verifier, `invoke*`, `long`, `double`, arrays, objects or host I/O | M3 | #23609 |
 | BEAM | none in Rust (the Python `beam-vm-simulator` is tiny) | a new crate: loader, register checker, interpreter, BIF shims | M4 | #23610 |
 | LLVM | none | a new crate: parser, checker, interpreter, runtime shims | M5 | #23611 |
@@ -563,7 +563,7 @@ is `pass` or carries an issue.
 | Order | Milestone | Content | Done means |
 |---|---|---|---|
 | 1 | M1 Wasm, strict | SM05 and SM05a (§10.1); step budget and memory ceiling; typed outcomes; declared imports; ledger columns, `unmodelled`, `evidence` and `not-run` (SM41); shape checks | `sim/wasm` runs every accepted case with the contract of §2; no harness path skips it |
-| 2 | M2 CLR | textual IL loader and type checker in `clr-simulator` (D2); typed stack values; `int64`, `float64`, strings, arrays, static fields, `throw`; CLR shims | `sim/clr` executes every accepted case from the same `.il` that `ilasm` gets; `op_conformance` executes CLR; `real/dotnet` agrees or has issues |
+| 2 | M2 CLR | textual IL loader and type checker in a new crate, `clr-il-machine` (D2); typed stack values; `int64`, `float64`, strings, arrays, static fields, `throw`; CLR shims | `sim/clr` executes every accepted case from the same `.il` that `ilasm` gets; `op_conformance` executes CLR; `real/dotnet` agrees or has issues |
 | 3 | M3 JVM | own class-file reader; inferring verifier; `invokestatic`/`virtual`/`special`; `long`, `double`; arrays and objects; class loading of every emitted class; shims; one source file per Java helper | `sim/jvm` executes every accepted case on the shipped class bytes; float-digit shims may remain listed gaps |
 | 4 | M4 BEAM | new crate `beam-strict-machine`: chunk loader, register and liveness checker, interpreter with big integers, closures, `ets` shims | `sim/beam` executes every accepted case; a module with a bad live count is rejected by a test |
 | 5 | M5 LLVM | new crate `llvm-ir-machine` (§4); harness change of SM03a (pinned triple, no host-triple substitution, compatibility check) | `sim/llvm` executes every accepted case on a host with no LLVM installed; no-GC cases are listed |
@@ -583,7 +583,7 @@ review on 2026-12-26.
 | ID | Question | Decision |
 |---|---|---|
 | D1 | LLVM: interpreter, or `llc` plus ISA simulator? | Interpreter (§4). |
-| D2 | CLR: PE loader, method-table loader, or a loader for textual IL? | **Textual IL loader** for `sim/clr`, because `.il` is what ships (SM03). A PE loader would need `ilasm` to produce its input, so the column could be skipped (against SM02). The method-table loader `clr-simulator` already has (`load_program`) stays for the encoded path, as `sim/clr-encoded`, and is not evidence for `sim/clr`. What `ilasm` adds (metadata, tokens) is covered only by `real/dotnet`. |
+| D2 | CLR: PE loader, method-table loader, or a loader for textual IL? | **Textual IL loader** for `sim/clr`, because `.il` is what ships (SM03). A PE loader would need `ilasm` to produce its input, so the column could be skipped (against SM02). The machine is a new crate, `clr-il-machine`, not an extension of `clr-simulator`: that crate reads encoded bodies from the narrower emitter, holds 32-bit values and panics, so nothing in it meets SM06 or SM20 (amended after the first M2 slice, #23608). The method-table loader `clr-simulator` already has (`load_program`) stays for the encoded path, as `sim/clr-encoded`, and is not evidence for `sim/clr`; it is retired with that path (#23608). What `ilasm` adds (metadata, tokens) is covered only by `real/dotnet`. |
 | D3 | Extend the lenient simulators, or write strict ones beside them? | Extend the crates, with a new strict entry point. The panicking APIs stay for their current users until migrated; conformance never uses them. |
 | D4 | JVM: check `StackMapTable`? | Not today: the back end emits version 49. Infer (§2.2, SM11). |
 | D5 | Model real GC in the machines? | No. Ceilings are typed; LLVM records `no-gc` (SM30). |
