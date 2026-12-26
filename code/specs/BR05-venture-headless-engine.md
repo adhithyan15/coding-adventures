@@ -887,6 +887,7 @@ clipboard) are defined by the platform port and Mosaic's standard effects
 | `venture-entropy-os` (new, adapter) | OS random source | port contract; `csprng` (allow-listed) |
 | `venture-fetch-http` (new) | HTTP exchange over a `Connector`; decodes content encodings; no redirects | fetch, transport, url, port contracts; `http1`, `http-core` (allow-listed) |
 | `http1-client` | folded into `venture-fetch-http`; framing arithmetic to a leaf package | as above |
+| `venture-fetch-file` (new, adapter) | serve `file:` reads within one granted scope; present only when a root grants it | fetch and url contracts; a scoped file read handle, injected |
 | `venture-transport-tcp` (new, adapter) | sockets and name lookup | transport and port contracts; `tcp-client` (allow-listed) |
 | `venture-transport-tls` (new, adapter) | TLS over another `Connector` (#23209) | transport and port contracts; `tls-platform` (allow-listed) |
 | `url-parser` | implements the URL contract | url contract |
@@ -1037,6 +1038,38 @@ Page content is hostile. The boundaries above are also where authority stops.
 - A file a user picks reaches the page's form as a read handle for that file
   alone, never as a path.
 - Node keys and host objects are unforgeable handles.
+- **Private and loopback addresses.** Which addresses a page may reach is the
+  owner's open decision (#23105), and this spec does not make it. Whatever it
+  is, `OriginPolicy` enforces it on the **address actually connected to, after
+  name resolution**, on every request and every redirect hop. A check on the
+  host name alone is bypassed by DNS rebinding. So the address is checked at
+  connect time: the root injects the address rule into the transport adapter,
+  which applies it to each resolved address and connects only to one that
+  passed, without resolving again.
+- **Schemes.** Every scheme is routed by the fetch contract's router
+  (a composed `Fetcher`, default deny) or handled by the engine, after the URL
+  contract has parsed it:
+  - `http`, `https`: `venture-fetch-http`, subject to `OriginPolicy`.
+  - `app:`: the asset `Fetcher` of BR07.
+  - `file:`: `venture-fetch-file`, a separate `Fetcher`, present only when
+    a composition root grants it an explicit, scoped file capability. Without
+    the grant it is a fault. A network page cannot reach it by link load,
+    subresource or redirect.
+  - `data:`: decoded by the engine from the URL record, within the same
+    decoded-byte budget. No network, and it grants no origin.
+  - `about:`: documents the engine synthesises (`about:blank`). No fetch.
+  - `javascript:`: never a fetch. It belongs to the script contract
+    (`PageScripting`), does nothing when scripting is off, and is refused as a
+    redirect target.
+  - Any other scheme: a typed fault. It is never passed to the operating
+    system by the engine.
+- **Credentials on redirects.** A credential the caller set (`Authorization`)
+  is dropped on a cross-origin redirect and is not restored by a later hop back.
+  Cookies are chosen afresh for each hop by their own domain, path and security
+  rules, never copied from the previous request.
+- **Decompression.** The body budget counts **decoded** bytes, not bytes on the
+  wire. The fetcher stops with a typed fault as soon as decoding would pass it,
+  so a small compressed body cannot expand without bound.
 - A contract is not a sandbox (`CLAUDE.md` rule 17). An implementation is
   still trusted code in the same process; the dependency gate, capability
   analysis and observed checks of VER00 §8 are separate layers.
