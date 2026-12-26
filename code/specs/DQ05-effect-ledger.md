@@ -12,7 +12,7 @@ Some effects cannot be undone: paper comes out, money moves. Delivery
 already started.
 
 **The guarantee is at most once, with confirmation, or in doubt.** For a
-message the ledger remembers, an attempt is never begun while an earlier one's
+message the ledger remembers (and one it has forgotten it refuses, below), an attempt is never begun while an earlier one's
 outcome is unknown; it is `Done` only when somebody supplied a `Confirmation`;
 and where nobody knows what happened it says `InDoubt` and waits for a
 decision. It does **not** promise exactly once, and it cannot stop a consumer
@@ -55,53 +55,70 @@ counter holds.
 
 ## Retention and redelivery
 
-`LedgerConfig` carries `retention_secs` and `max_message_age_secs`: the longest
-time after publication at which the queue may still deliver a message (its
-redelivery and expiry window, including dead-letter replay of the same key).
-The composer supplies it from the queue's configuration.
+`LedgerConfig` carries `retention_secs`, `max_message_age_secs` (the longest
+time after publication at which the queue may still deliver a message: its
+redelivery and expiry window, including dead-letter replay of the same key) and
+`max_keys`. The composer supplies the first two from the queue's configuration.
 
 * **Checked at construction:** `open` and `open_on` answer `BadConfig`, and
   write nothing, unless `retention_secs > max_message_age_secs`.
-* **Checked at use:** `Begin` carries `published` (wall seconds). `begin`
-  answers `TooOld` for a message whose age is `max_message_age_secs` or more, or
-  whose `published` time is missing while the ledger has a wall clock. Such a
-  message is never begun; a person decides what to do with it. This also covers
-  a queue whose messages do not expire.
+* **Checked at use:** `Begin` carries `published` (wall seconds). For a message
+  the ledger does **not** hold, `begin` answers `TooOld` when its age is
+  `max_message_age_secs` or more, when `published` is missing while the ledger
+  has a time, or when `published` is ahead of the ledger's time by more than
+  `retention_secs - max_message_age_secs`. That last bound is what makes a
+  publisher's fast clock harmless: a message accepted within it is still too old
+  by the time it is forgotten.
+* A message the ledger holds (a re-armed entry) is not age-checked: nothing
+  about it has been forgotten, and a person's `Retry` must be able to run.
 
-## The commit record, and torn logs
+## The commit record, and torn or salvaged logs
 
 `begin` appends and syncs `Began`, then appends and syncs a small
 `BeganCommit` (message key and attempt) as a **separate append in its own write
-unit**, and returns the token only after both. So, with DQ00's assumption that
-at most the last record is lost:
+unit**, and returns the token only after both. A decision from `Rearmed`
+(`Confirm`, `Abandon`) is `Resolved` then `ResolvedCommit`, and `Applied` only
+after both. So rot in the last record costs a commit, never the attempt or the
+decision it commits.
 
-* a surviving `Began` without its commit replays as `InDoubt`, **for that key
-  only** (nothing ran, but the ledger does not need to know);
-* a lost or torn `Began` means no token was ever returned, so nothing ran;
-* a damaged `Began` followed by a valid commit is `Corrupt`, never skipped;
-* damage to a commit leaves its `Began`, which replays as `InDoubt`.
+That alone assumes only the last record can be damaged. One damaged region can
+cover a record and its commit and still read as a torn tail. So, as DQ02 and
+IDM00 do, **every torn or salvaged open takes a hold** (an earlier revision of
+this document said a torn open needs none; that was wrong):
 
-A decision from `Rearmed` (`Confirm`, `Abandon`) is protected the same way:
-`Resolved` then `ResolvedCommit`, and `Applied` only after both, because losing
-it would leave the message beginnable. So a `Tail::Torn` open needs no
-ledger-wide hold.
+| Open finds | Hold | Released by |
+|---|---|---|
+| `Tail::Torn` | `Torn` | `clear_torn_hold()` |
+| `Recovery::salvaged` (whatever the tail) | `Salvaged` | `clear_salvage_hold()` |
 
-**Salvage does.** If `Recovery::salvaged` is true, any number of records may be
-gone. The ledger's first append is **one** `SalvageHold` record: it turns every
-`Began` and `Rearmed` entry into `InDoubt`, and `begin` answers `Held` for every
-message until a person, having checked the output, calls
-`clear_salvage_hold()`. The hold survives reopen and compaction. Nothing clears
-it automatically. If it cannot be appended, `open` fails.
+The ledger's first append is the `Hold` record. It turns every `Began` and
+`Rearmed` entry into `InDoubt`; `Awaiting` entries stay, visibly unsettled.
+While held, `begin` answers `Held` for every message and `delivered` answers
+`Held` wherever it would have said `Begin`. Decisions (`resolve`) are still
+taken. A person, having checked the output, clears each cause; nothing clears
+one automatically, a salvage is never downgraded to torn, and holds survive
+reopen and compaction. If the hold cannot be appended, `open` fails.
+
+The `Hold` record also raises the epoch by 2^32, so that a token handed out
+before the loss can never match an attempt made after it, even if the records
+that carried the run number were lost.
+
+A salvage may keep only the front of a damaged snapshot (DQ00). Snapshots
+therefore write the two key tables before entries and history: no entry or
+history line is ever visible without the key that stops a new attempt. A key
+without its entry is answered `InDoubt`; it has no entry to resolve and stays
+until the log is replaced, which is the safe side.
 
 ## API
 
 ```rust
 open(medium, LogLimits, LedgerConfig, Box<dyn TimeSource>) -> (Ledger, Reopened { in_doubt, recovery })
 open_on(RecordSource, LedgerConfig, Box<dyn TimeSource>)
-delivered(&Key) -> Delivered            // Begin { attempt } | InDoubt | Awaiting | Ended(state)
+delivered(&Key) -> Delivered            // Begin { attempt } | InDoubt | Awaiting | Ended(state) | Held
 begin(Begin) -> Begun                   // Token | Blocked { by } | NotBeginnable(state) | Conflict
                                         // | TooOld | Held
-clear_salvage_hold()                    // a person's decision; durable
+held() -> Option<HoldCause>             // the worst cause still held
+clear_torn_hold(); clear_salvage_hold() // a person's decisions; durable
 renew(&Token); checkpoint(&Token, bytes)
 ended(&Token, Ended) -> EntryState      // Confirmed | Sent | Failed { retry, reason } | NotStarted | Unknown
 resolve(&Key, Resolve, Option<&EventKey>) -> Resolved   // Applied | AlreadyApplied | Conflict
@@ -132,31 +149,34 @@ All but `Log` change nothing.
 
 ## Clocks
 
-`within_secs` runs on the monotonic clock of this run; `confirm_within` and key
+`within_secs` runs on the monotonic clock of this run, and is never early (one
+extra tick, DIO01); `confirm_within` and key
 retention use wall seconds. A wall clock jump never begins or ends an attempt:
 it only changes when a confirmation is reported overdue and when an ended
 message is forgotten.
 
-**The time floor.** The ledger persists the greatest wall time it has seen
-(in `Open`, `Began` and snapshot `Meta`), and it never decreases. Every age
-check and expiry uses `max(wall, floor)`, so a clock stepped back, or absent
-after a reboot, cannot slip an old message past `TooOld`. `ExpireKey` carries the
-time used to expire, and replaying it raises the floor to at least that, so the
-forgetting is never durable without the time that justified it. With no wall clock and
-no floor nothing ages.
+**The time floor.** Every record that carries a time (`Open`, `Began`,
+`Ended`, `Resolved`, `ExpireKey`, snapshot `Meta`) raises a floor that never
+goes down. Every age check, expiry and recorded time uses `max(wall, floor)`,
+so a clock stepped back, or absent after a reboot, cannot slip an old message
+past `TooOld`. `ExpireKey` carries the time used to expire, so the forgetting
+is never durable without the time that justified it. With no wall clock and no
+floor nothing ages.
 
-**Forgetting is by age only.** An ended entry and its key are forgotten only
-when older than `retention_secs`. No count bound ever evicts one
-(`Retention::max_completed` does not apply here); when the table, live and ended
-together, is full, a new message is answered `Full`.
+**Forgetting is by age only.** An ended message's key and an event key are
+forgotten only when `retention_secs` old (the key tables set `min_age` and
+evict nothing by count), and an event key is kept while the message it decided
+is still live, so that a repeated event cannot decide twice. When a table is
+full a new message is answered `Full` (a new event key, `KeyTableFull`).
 
 ## Records and space
 
 `version u8 = 1 | type u8 | body`, little-endian, strict: nothing left over,
 unknown version or type fails `open`. One record per transition: `Open`(1),
 `Began`(2), `Checkpoint`(3), `Ended`(4), `Resolved`(5), `Lapsed`(6),
-`ExpireKey`(7), `BeganCommit`(13), `ResolvedCommit`(14); in snapshots `Entry`(8), `Meta`(9), `Key`(10), `History`(11);
-then `SalvageHold`(12), set or cleared, which a snapshot keeps while set. A
+`ExpireKey`(7), `BeganCommit`(13), `ResolvedCommit`(14); in snapshots `Entry`(8),
+`Meta`(9), `Key`(10), `History`(11); and `Hold`(12: cause, set or cleared,
+epoch), written when taken or cleared and kept in a snapshot while set. A
 final `NotStarted` is written as a `Failed` that does not requeue. Replay applies
 a record only where it is legal, else `BadRecord`.
 
@@ -164,6 +184,14 @@ a record only where it is legal, else `BadRecord`.
 it still fits the log's reserve, so compaction and therefore every decision has
 room. `open` refuses limits that cannot keep that promise (`BadConfig`).
 One writer per medium.
+
+## Outcomes of `effect-machine`
+
+A consumer built on PRN32's effect machine reports: a result as `Confirmed`,
+`Sent` or `Failed`; `NotStarted` as `NotStarted`; `Cancelled` (never
+performed, not to be asked again) as `Failed { retry: false }`; `Abandoned`
+(never performed, but a person decides) and `InDoubt` as `Unknown`. A second
+report for an attempt is `Stale` and changes nothing.
 
 ## Verification
 
@@ -185,17 +213,22 @@ fail.
 | DQ-Q17 | from any reachable state a decision ends the entry | a re-armed entry takes none |
 | DQ-Q18 | a backend that never starts reaches `Dead` | `NotStarted` never counts |
 | DQ-Q19 | no message the queue can still deliver has been forgotten | `retention_secs <= max_message_age_secs` accepted |
-| DQ-Q20 | after a salvage nothing begins until a person clears the hold | hold kept only in memory |
+| DQ-Q20 | after a torn or salvaged open nothing begins until a person clears the hold | hold kept only in memory |
 | DQ-Q21 | damage to or loss of the last record never lets an acknowledged begin or decision run again | token returned before `BeganCommit` |
 | DQ-Q22 | a stepped-back clock never makes a too-old message beginnable, also after forget, then clock step back, then replay | age uses the raw wall clock; `ExpireKey` carries no time |
 | DQ-Q23 | no ended entry is forgotten before `retention_secs` | evicts by count |
 
 Faults are injected at every medium call and at the log's store seam; the
 decoder, media and operation scripts are fuzzed; every state is crossed with
-every operation. Sampled, not a formal proof.
+every operation. A process crash (unsynced bytes stay readable), a power cut
+(they are lost) and rot are modelled separately and combined
+(`tests/never_twice.rs`): two faults in a row, every byte rotted after a
+recovery, and a seeded campaign of many lives. Sampled, not a formal proof.
 
 ## Gaps and deferred
 
-Records are checksummed, not authenticated. The history summary of an ended
+Records are checksummed, not authenticated. `get` and `entries` on a poisoned
+ledger show what was last applied, which the medium may be ahead of; nothing
+can be begun until a reopen. No E5 proof. The history summary of an ended
 entry does not keep who retried it. The guard's loop and policy are the
 consumer's.

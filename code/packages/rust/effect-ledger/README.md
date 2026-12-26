@@ -18,8 +18,7 @@ person or policy.
                                                └──▶ idempotency-store (message and event keys)
 ```
 
-It knows nothing of order or delivery, and nothing of what the effect is. The
-code, its tests and its crash enumeration were moved here from `durable-queue`.
+It knows nothing of order or delivery, and nothing of what the effect is.
 `no_std + alloc`, no capabilities.
 
 ## Usage
@@ -67,10 +66,15 @@ assert_eq!(ledger.delivered(&message), Ok(Delivered::Ended(EntryState::Done)));
 ## Using it correctly
 
 - Call `delivered` for every delivery and obey it.
+- Give `Begin` the message's `published` time. `TooOld` means the message may
+  have been done and forgotten: a person decides.
+- `Held` means records may have been lost. Check the output, then
+  `clear_torn_hold` or `clear_salvage_hold`. Never from a retry loop.
 - Get a token from `begin` **before** touching the outside world.
 - A log error means **unknown**: drop the ledger, reopen and read what is true.
-- An ended message is remembered only as long as `Retention` says. Keep it
-  longer than the queue can redeliver.
+- An ended message is remembered for `retention_secs`, which must exceed
+  `max_message_age_secs`, the queue's redelivery window. Size `max_keys` for
+  the peak: nothing is evicted to make room.
 - One writer per medium.
 - Every live entry can be ended: `resolve` with `Confirm` or `Abandon` takes an
   awaiting, in-doubt or re-armed entry (a `Began` one first lapses into doubt).
@@ -92,6 +96,26 @@ assert_eq!(ledger.delivered(&message), Ok(Delivered::Ended(EntryState::Done)));
 | DQ-Q12 | an event key applies once | key in a second record |
 | DQ-Q17 | from any reachable state a decision ends the entry | a re-armed entry takes none |
 | DQ-Q18 | a backend that never starts reaches `Dead` | `NotStarted` never counts |
+| DQ-Q19 | nothing the queue can still deliver is forgotten | short retention accepted |
+| DQ-Q20 | a hold lasts until a person clears it | hold kept only in memory |
+| DQ-Q21 | losing the last record never runs an attempt again | no commit record |
+| DQ-Q22 | a stepped-back clock never revives a message | age on the raw clock |
+| DQ-Q23 | nothing is forgotten by count | evicts by count |
+
+## Faults
+
+| Fault | Handling | Recovery | Test |
+|---|---|---|---|
+| crash before or after a medium call, torn append, lost tail, sync error, full, read error | typed error; poisoned | reopen shows the state before or after; a begun attempt is in doubt | `fault_matrix.rs` |
+| every `LogError` and lost reply at the store seam | same | reopen over a clean log | `store_faults.rs` |
+| torn or salvaged log | durable hold | a person clears it; work goes on | `holds.rs` |
+| rot in the last record | the commit record is what is lost | the attempt stays in doubt | `commit_records.rs` |
+| rot anywhere, including in a snapshot | refused, or held | salvage, then the hold | `fault_matrix.rs`, `salvaged_snapshot.rs` |
+| process crash, then power cut; rot after recovery | as above | never performed twice | `never_twice.rs` |
+| clock stepped back, missing or far ahead | the time floor; `TooOld` | fresh messages go on | `retention.rs` |
+
+With `effect-machine` (PRN32): `NotStarted` is `Ended::NotStarted`, `Cancelled`
+is `Failed { retry: false }`, `Abandoned` and `InDoubt` are `Unknown`.
 
 Sampled with a seeded reference model and faults; `tests/fault_matrix.rs`
 injects every medium effect at every call of a script using every operation;
@@ -100,6 +124,7 @@ is the whole transition table. Not a formal proof.
 
 ## Weaknesses
 
-As `durable-queue`'s matrix: no `unsafe`, no capabilities, strict fuzzed
-decoder, every store error poisons. Gaps: records are checksummed, not
-authenticated; one writer per medium is assumed.
+No `unsafe`, no capabilities, a strict fuzzed decoder, and every store error
+poisons. Gaps: records are checksummed, not authenticated; one writer per
+medium is assumed; there is no proof (E5) of any property; a key whose entry a
+partial salvage lost stays in doubt and holds its slot.
