@@ -62,7 +62,8 @@ src/Button.mil:0:0: MOS-C102 ...
 2. Add `mosaic-warrant-gate` as a dev-dependency, so the build tool rebuilds
    the package when the gate changes.
 3. Add the `--package` line to the package's `BUILD`, with `--require-base`:
-   without it, a run that has no merge base says "not run" and still exits 0.
+   it makes a run without `--base` a usage error (exit 2). Without a merge base
+   a removed `[contracts]` would go unseen.
 
 There is deliberately no repository-wide CI job: the whole-repository pass is one
 step of the full build of `main`.
