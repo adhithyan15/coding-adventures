@@ -349,14 +349,15 @@ fn test_generate_python_files() {
 
     // Verify common files exist.
     assert!(dir.join("README.md").exists());
-    assert!(dir.join("CHANGELOG.md").exists());
+    assert!(dir.join("CHANGELOG.d/_meta.md").exists());
+    assert!(!dir.join("CHANGELOG.md").exists());
 
     let readme = fs::read_to_string(dir.join("README.md")).unwrap();
     assert!(readme.contains("# test-pkg"));
     assert!(readme.contains("A test package"));
 
-    let changelog = fs::read_to_string(dir.join("CHANGELOG.md")).unwrap();
-    assert!(changelog.contains("[0.1.0]"));
+    let changelog = fs::read_to_string(dir.join("CHANGELOG.d/00010-0-1-0-3ba7e5b6.md")).unwrap();
+    assert!(changelog.starts_with("## [0.1.0]\n"));
 }
 
 #[test]
@@ -389,7 +390,8 @@ fn test_generate_rust_crate_files() {
     generate_common_files(&dir, "my-crate", "A Rust crate", 2, &[]).unwrap();
 
     assert!(dir.join("README.md").exists());
-    assert!(dir.join("CHANGELOG.md").exists());
+    assert!(dir.join("CHANGELOG.d/_meta.md").exists());
+    assert!(!dir.join("CHANGELOG.md").exists());
 
     let readme = fs::read_to_string(dir.join("README.md")).unwrap();
     assert!(readme.contains("# my-crate"));
@@ -694,11 +696,11 @@ fn test_run_dry_run_perl() {
 fn test_changelog_has_date_format() {
     let dir = temp_dir("date-format");
     generate_common_files(&dir, "test-pkg", "desc", 0, &[]).unwrap();
-    let changelog = fs::read_to_string(dir.join("CHANGELOG.md")).unwrap();
+    let changelog = fs::read_to_string(dir.join("CHANGELOG.d/00010-0-1-0-3ba7e5b6.md")).unwrap();
     // The date should match YYYY-MM-DD format.
     let date_line = changelog
         .lines()
-        .find(|l| l.contains("[0.1.0]"))
+        .find(|l| l.starts_with("Released "))
         .unwrap();
     // Verify it has a date-like pattern.
     assert!(

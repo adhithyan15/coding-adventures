@@ -808,8 +808,12 @@ class TestCommonFiles < Minitest::Test
 
   def test_generates_changelog
     SG.generate_common_files(@tmpdir, "my-package", "A test", "python", 0, [])
-    changelog = File.read(File.join(@tmpdir, "CHANGELOG.md"))
-    assert_includes changelog, "# Changelog"
+    refute File.exist?(File.join(@tmpdir, "CHANGELOG.md"))
+    shards = File.join(@tmpdir, "CHANGELOG.d")
+    assert_equal ["00010-0-1-0-3ba7e5b6.md", "_meta.md"], Dir.children(shards).sort
+    assert_includes File.read(File.join(shards, "_meta.md")), "# Changelog"
+    changelog = File.read(File.join(shards, "00010-0-1-0-3ba7e5b6.md"))
+    assert changelog.start_with?("## [0.1.0]\n")
     assert_includes changelog, "scaffold-generator"
     assert_includes changelog, Date.today.iso8601
   end
@@ -896,7 +900,7 @@ class TestScaffoldOne < Minitest::Test
     assert Dir.exist?(target)
     assert File.exist?(File.join(target, "pyproject.toml"))
     assert File.exist?(File.join(target, "README.md"))
-    assert File.exist?(File.join(target, "CHANGELOG.md"))
+    assert File.exist?(File.join(target, "CHANGELOG.d", "_meta.md"))
   end
 
   def test_scaffold_raises_if_dir_exists

@@ -16,7 +16,7 @@
 #   - Missing transitive dependency installs in BUILD files
 #   - Ruby require ordering (deps before own modules)
 #   - Rust workspace Cargo.toml not updated
-#   - Missing README.md or CHANGELOG.md
+#   - Missing README.md or CHANGELOG.d/_meta.md
 #
 # This tool eliminates those failures. Run it, get a package that compiles,
 # lints, and passes tests. Then fill in the business logic.
@@ -1021,7 +1021,7 @@ defmodule CodingAdventures.ScaffoldGenerator do
       spec.license       = "MIT"
       spec.required_ruby_version = ">= 3.3.0"
 
-      spec.files         = Dir["lib/**/*.rb", "README.md", "CHANGELOG.md"]
+      spec.files         = Dir["lib/**/*.rb", "README.md", "CHANGELOG.d/*.md"]
       spec.require_paths = ["lib"]
 
       spec.metadata = {
@@ -1704,17 +1704,25 @@ defmodule CodingAdventures.ScaffoldGenerator do
   # =========================================================================
 
   @doc """
-  Generates README.md and CHANGELOG.md in the target directory.
+  Generates README.md and the sharded CHANGELOG.d/ in the target directory.
   """
   def generate_common_files(target_dir, pkg_name, description, layer, direct_deps) do
     today = Date.utc_today() |> Date.to_iso8601()
 
-    changelog = """
+    # The changelog is sharded from the first commit: the preamble in _meta.md
+    # and one file per entry (CI-S20). The heading carries no date, so the
+    # shard name (rank, slug, SHA-256 of the heading) is a constant.
+    changelog_meta = """
     # Changelog
 
     All notable changes to this package will be documented in this file.
 
-    ## [0.1.0] - #{today}
+    """
+
+    changelog = """
+    ## [0.1.0]
+
+    Released #{today}.
 
     ### Added
 
@@ -1739,7 +1747,10 @@ defmodule CodingAdventures.ScaffoldGenerator do
     readme =
       "# #{pkg_name}\n\n#{description}\n#{layer_section}#{deps_section}\n## Development\n\n```bash\n# Run tests\nbash BUILD\n```\n"
 
-    write_dedented(Path.join(target_dir, "CHANGELOG.md"), changelog)
+    changelog_dir = Path.join(target_dir, "CHANGELOG.d")
+    File.mkdir_p!(changelog_dir)
+    File.write!(Path.join(changelog_dir, "_meta.md"), changelog_meta)
+    File.write!(Path.join(changelog_dir, "00010-0-1-0-3ba7e5b6.md"), changelog)
     File.write!(Path.join(target_dir, "README.md"), readme)
   end
 

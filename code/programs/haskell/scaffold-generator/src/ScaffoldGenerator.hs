@@ -347,7 +347,11 @@ generatePackage repoRoot cfg pkgName deps targetDir = do
         "program" -> generateProgram targetDir moduleName cabalName descriptionText dependencyNames relativeDepPaths
         _ -> generateLibrary targetDir moduleName cabalName descriptionText dependencyNames relativeDepPaths
     writeFile (targetDir </> "README.md") (readmeContents cfg pkgName descriptionText dependencyNames)
-    writeFile (targetDir </> "CHANGELOG.md") "# Changelog\n\n## 0.1.0\n\n- Initial scaffold.\n"
+    -- Sharded from the first commit (CI-S20): preamble in _meta.md, one file
+    -- per entry, named rank, slug and SHA-256 prefix of the heading.
+    createDirectoryIfMissing True (targetDir </> "CHANGELOG.d")
+    writeFile (targetDir </> "CHANGELOG.d" </> "_meta.md") "# Changelog\n\n"
+    writeFile (targetDir </> "CHANGELOG.d" </> "00010-0-1-0-459d14ca.md") "## 0.1.0\n\n- Initial scaffold.\n"
     writeFile (targetDir </> "BUILD") buildFileContents
     writeFile (targetDir </> "BUILD_windows") buildWindowsFileContents
     writeFile

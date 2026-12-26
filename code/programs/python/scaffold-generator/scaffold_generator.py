@@ -494,7 +494,7 @@ Gem::Specification.new do |spec|
   spec.license       = "MIT"
   spec.required_ruby_version = ">= 3.3.0"
 
-  spec.files         = Dir["lib/**/*.rb", "README.md", "CHANGELOG.md"]
+  spec.files         = Dir["lib/**/*.rb", "README.md", "CHANGELOG.d/*.md"]
   spec.require_paths = ["lib"]
 
   spec.metadata = {{
@@ -1063,14 +1063,20 @@ def generate_common_files(
     target_dir: str, pkg_name: str, description: str,
     lang: str, layer: int, direct_deps: list[str],
 ) -> None:
-    """Generate README.md and CHANGELOG.md."""
+    """Generate README.md and the sharded CHANGELOG.d/."""
     today = date.today().isoformat()
 
-    changelog = f"""# Changelog
+    # The changelog is sharded from the first commit: the preamble in _meta.md
+    # and one file per entry (CI-S20). The heading carries no date, so the
+    # shard name (rank, slug, SHA-256 of the heading) is a constant.
+    changelog_meta = """# Changelog
 
 All notable changes to this package will be documented in this file.
 
-## [0.1.0] - {today}
+"""
+    changelog = f"""## [0.1.0]
+
+Released {today}.
 
 ### Added
 
@@ -1087,7 +1093,9 @@ All notable changes to this package will be documented in this file.
     readme += "\n## Development\n\n```bash\n# Run tests\nbash BUILD\n```\n"
 
     _write_file(os.path.join(target_dir, "README.md"), readme)
-    _write_file(os.path.join(target_dir, "CHANGELOG.md"), changelog)
+    changelog_dir = os.path.join(target_dir, "CHANGELOG.d")
+    _write_file(os.path.join(changelog_dir, "_meta.md"), changelog_meta)
+    _write_file(os.path.join(changelog_dir, "00010-0-1-0-3ba7e5b6.md"), changelog)
 
 
 def update_rust_workspace(repo_root: str, pkg_name: str) -> bool:

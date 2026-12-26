@@ -4,7 +4,7 @@
 --
 -- This tool generates correctly-structured, CI-ready Lua package directories
 -- for the coding-adventures monorepo. It creates all required files:
--- rockspec, BUILD, BUILD_windows, source stubs, test stubs, README, CHANGELOG.
+-- rockspec, BUILD, BUILD_windows, source stubs, test stubs, README, CHANGELOG.d.
 --
 -- === Why This Tool Exists ===
 --
@@ -637,14 +637,22 @@ local function generate_readme(pkg_name, description, layer, direct_deps)
     return table.concat(lines, "\n")
 end
 
---- Generate the CHANGELOG.md content.
-local function generate_changelog()
-    local today = os.date("%Y-%m-%d")
-    return string.format([[# Changelog
+--- Generate CHANGELOG.d/: the preamble and the first entry.
+-- The changelog is sharded from the first commit: the preamble in _meta.md
+-- and one file per entry (CI-S20). The heading carries no date, so the
+-- shard name (rank, slug, SHA-256 of the heading) is a constant.
+local CHANGELOG_SHARD = "00010-0-1-0-3ba7e5b6.md"
+local CHANGELOG_META = [[# Changelog
 
 All notable changes to this package will be documented in this file.
 
-## [0.1.0] - %s
+]]
+
+local function generate_changelog()
+    local today = os.date("%Y-%m-%d")
+    return string.format([[## [0.1.0]
+
+Released %s.
 
 ### Added
 
@@ -813,7 +821,8 @@ local function scaffold_one(opts)
         write_file(target_dir .. "/BUILD_windows", generate_build(direct_deps, ordered_deps, pkg_name))
     end
     write_file(target_dir .. "/README.md", generate_readme(pkg_name, description, layer, direct_deps))
-    write_file(target_dir .. "/CHANGELOG.md", generate_changelog())
+    write_file(target_dir .. "/CHANGELOG.d/_meta.md", CHANGELOG_META)
+    write_file(target_dir .. "/CHANGELOG.d/" .. CHANGELOG_SHARD, generate_changelog())
 
     print(string.format("Created %s package at: %s", lang, target_dir))
 end

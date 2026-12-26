@@ -12,7 +12,7 @@ This program creates starter Haskell package or program directories with:
 - repo-standard `BUILD` files
 - a schema-v1 `required_capabilities.json` with an empty library profile or the
   generated program's standard-output capability
-- `README.md` and `CHANGELOG.md`
+- `README.md` and `CHANGELOG.d/`
 
 ## Usage
 

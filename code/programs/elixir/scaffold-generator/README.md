@@ -8,7 +8,7 @@ This is the Elixir implementation of the scaffold-generator program, ported from
 - Dependency reading from existing packages' metadata files
 - Transitive closure via BFS
 - Topological sort via Kahn's algorithm (leaf-first install order)
-- File generation with correct BUILD files, README, CHANGELOG
+- File generation with correct BUILD files, README, CHANGELOG.d
 
 ## Usage
 

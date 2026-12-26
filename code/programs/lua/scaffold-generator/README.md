@@ -39,7 +39,7 @@ code/packages/lua/{snake_case_name}/
 ├── BUILD
 ├── BUILD_windows
 ├── README.md
-└── CHANGELOG.md
+└── CHANGELOG.d/          (_meta.md and one file per entry)
 ```
 
 ## Dependency Resolution

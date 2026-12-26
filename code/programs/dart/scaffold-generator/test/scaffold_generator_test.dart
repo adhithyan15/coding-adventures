@@ -246,6 +246,17 @@ dependencies:
         ).readAsStringSync(),
         capabilityManifestContents(PackageType.library, 'nib-parser'),
       );
+      expect(File('${targetDir.path}/CHANGELOG.md').existsSync(), isFalse);
+      expect(
+        File('${targetDir.path}/CHANGELOG.d/_meta.md').readAsStringSync(),
+        startsWith('# Changelog\n'),
+      );
+      expect(
+        File(
+          '${targetDir.path}/CHANGELOG.d/00010-0-1-0-3ba7e5b6.md',
+        ).readAsStringSync(),
+        startsWith('## [0.1.0]\n'),
+      );
     });
 
     test('escapes quotes inside generated descriptions', () {
