@@ -48,7 +48,9 @@ program. It does not see: an alias (``const D = Date; D.now()``), ``eval`` or
 ``new Function``, a ``tsconfig``/bundler path alias that hides the package name,
 or a computed specifier in a file *outside* the package. Third-party packages
 that wrap the host are caught only if named in ``HOST_WRAPPERS``; any other
-wrapper passes. Outside the package, candidates come from ``git grep -I``, which
+wrapper passes. ``window`` and ``self`` can still be passed on unflagged, by an
+alias (``const w = window; w.fetch``), as an argument (``f(window)``), or through
+``(0, window)``, ``<any>window`` or ``window satisfies T``. Outside the package, candidates come from ``git grep -I``, which
 skips files git considers binary. After ``}`` a ``/`` is read as a regex, never
 a division. A clean run means none of the listed shapes was found, not that no
 host access is possible.
@@ -112,8 +114,9 @@ BARE_GLOBALS = TIMERS | {
 }
 GLOBAL_OBJECTS = frozenset(["globalThis", "global", "window", "self"])
 #: Node has no ``window`` or ``self``, and both are ordinary variable names, so
-#: only a host name read *through* them counts (``window.fetch``), never the
-#: bare word.
+#: the bare word does not count. A host name read through them does
+#: (``window.fetch``), and so does a shape that hides what is read: a cast,
+#: ``!``, grouping parentheses, a computed ``[...]``, or ``window.window``.
 LOCAL_NAMES_TOO = frozenset(["window", "self"])
 #: Well-known third-party packages that are the host under another name. A
 #: short list of the obvious ones, not a complete one (see "Coverage gaps").
@@ -183,19 +186,21 @@ def _is_value(tokens: list[Token], last: int) -> bool:
     meaningless code, and a regex cannot run past its own line.
     """
 
+    # Postfix `++`/`--` and TypeScript's `x!` are values only after a value, so
+    # look through them. A loop, so that thousands of `!` cannot overflow.
+    while last >= 0 and tokens[last].kind == "punct" and tokens[last].value in ("++", "--", "!"):
+        last -= 1
     if last < 0:
         return False
     token = tokens[last]
     if token.kind == "punct":
-        if token.value in ("++", "--"):
-            return _is_value(tokens, last - 1)  # postfix only after a value
-        if token.value == "!":
-            return _is_value(tokens, last - 1)  # TypeScript's `x!`
         return token.value in (")", "]")
     if token.kind != "name" or token.value not in _REGEX_AFTER:
         return True
     # `o.in`, `o?.of`: a property that happens to be spelled like a keyword.
-    return last > 0 and tokens[last - 1].value in (".", "?.")
+    # Only punctuation: the string "." before `in` is not a property access.
+    before = tokens[last - 1] if last > 0 else None
+    return before is not None and before.kind == "punct" and before.value in (".", "?.")
 
 
 def tokenize(text: str, *, strict: bool = True) -> list[Token]:
@@ -464,6 +469,24 @@ def ambient_uses(tokens: list[Token], clause: set[int]) -> list[tuple[str, int]]
     cursor = _Cursor(tokens)
     uses: list[tuple[str, int]] = []
 
+    def disguised(index: int) -> bool:
+        """``x!``, ``x as T`` or ``(x).y``: the holder is about to be used."""
+
+        following = cursor[index + 1]
+        if following.value == "as" or (
+            cursor.is_punct(index + 1, "!") and not cursor.is_punct(index + 2, "=")
+        ):
+            return True
+        left, right = index - 1, index + 1
+        while cursor.is_punct(left, "(") and cursor.is_punct(right, ")"):
+            before = cursor.tokens[:left]
+            if _is_value(before, len(before) - 1):
+                return False  # a call, `f(window).x`, not grouping
+            if any(cursor.is_punct(right + 1, p) for p in (".", "?.", "[", "!")):
+                return True
+            left, right = left - 1, right + 1
+        return False
+
     def judge(index: int, name: str, after: int) -> None:
         """``index`` holds the name; a member access would follow ``after``."""
 
@@ -490,10 +513,15 @@ def ambient_uses(tokens: list[Token], clause: set[int]) -> list[tuple[str, int]]
         if cursor.is_member(index) or cursor.is_key(index):
             continue
         if token.value in GLOBAL_OBJECTS:
-            member, _ = cursor.member_after(index)
+            member, accessed = cursor.member_after(index)
             if member is None:
-                if token.value not in LOCAL_NAMES_TOO:
+                if token.value not in LOCAL_NAMES_TOO or accessed or disguised(index):
                     uses.append((token.value, token.line))
+                continue
+            if token.value in LOCAL_NAMES_TOO and disguised(index):
+                uses.append((token.value, token.line))
+            if member in GLOBAL_OBJECTS:
+                uses.append((member, token.line))  # `window.window`, `globalThis.self`
                 continue
             # Judge `globalThis.X` as if X had been written bare. The member
             # token sits two places on, after `.`, `?.` or `[` (and `?.[`

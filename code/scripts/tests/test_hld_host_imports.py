@@ -156,7 +156,35 @@ class TokenizerTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(breaches(text), {expected})
         # `window` and `self` are also ordinary local names.
-        self.assertEqual(breaches("const window = a.slice(); window.every(f); self[0]; g(self);"), set())
+        clean = """
+        const window = a.slice(); window.every(f); window.name; g(self); f(window).x;
+        if (window) {} if (window != null) {} if (self !== x) {} ((window)); h(a, (b), self);
+        """
+        self.assertEqual(breaches(clean), set())
+
+    def test_a_disguised_holder_is_a_breach(self):
+        for text, expected in {
+            "(window as any).fetch(u)": "window",
+            "window!.fetch(u)": "window",
+            "(self).fetch(u)": "self",
+            "((self))?.fetch(u)": "self",
+            "return (window)[k];": "window",
+            "window[k](u)": "window",
+            "self?.[k](u)": "self",
+            "window.window.fetch(u)": "window",
+            "window.self.fetch(u)": "self",
+            "globalThis.window.fetch(u)": "window",
+            'globalThis["self"].fetch(u)': "self",
+        }.items():
+            with self.subTest(text=text):
+                self.assertIn(expected, breaches(text))
+
+    def test_a_string_dot_is_not_a_property_access(self):
+        self.assertEqual(breaches('const a = "." in /[/*]/; fetch(u); /**/'), {"fetch"})
+
+    def test_many_postfix_operators_do_not_recurse(self):
+        self.assertEqual(breaches("a" + "!" * 10_000 + " / 2; fetch(u) / 1;"), {"fetch"})
+        self.assertEqual(breaches("!" * 10_000 + "/fetch/.test(s);"), set())
 
     def test_relative_imports_that_leave_src(self):
         self.assertEqual(breaches('import x from "../local-deps.mjs";'), {"outside-src:local-deps.mjs"})

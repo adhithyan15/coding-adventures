@@ -478,7 +478,9 @@ listed as gaps until A4.
 * Also refused in `src/`: a relative import that leaves `src/`, the globals
   `XMLHttpRequest` and `navigator` (bare or through `globalThis`, `global`,
   `window` or `self`; a bare `window` or `self` is an ordinary local name and
-  is not flagged), and the obvious third-party host wrappers named in the
+  is not flagged unless cast, asserted with `!`, grouped in parentheses before
+  an access, indexed with `[...]`, or read from another holder; aliasing and
+  passing it on are not seen), and the obvious third-party host wrappers named in the
   checker's `HOST_WRAPPERS` (`fs-extra`, `node-fetch` and the like).
 * Not seen: any other third-party wrapper, and files outside the package that
   `git grep -I` treats as binary. After `}` a `/` is read as a regex.
