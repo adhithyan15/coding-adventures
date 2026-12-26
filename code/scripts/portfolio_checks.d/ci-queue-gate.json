@@ -1,0 +1,6 @@
+{
+  "description": "CI-S21: the warehouse-pattern CI queue gauge fails closed, ignores ghost runs and reports backpressure.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ci_queue_gate.py"]
+  ]
+}
