@@ -925,9 +925,15 @@ The region itself:
 operation that the rules above call "provisioning again" is this, and nothing
 else:
 
-- It is done with a tool outside the field firmware, after a new extended
-  address is assigned or the operator has attested that every key this address
-  sent under is replaced.
+- It is done with a tool outside the field firmware. For the counter region,
+  only after a new extended address is assigned or the operator has attested
+  that every key this address sent under is replaced.
+- For the replay-ceiling store, re-provisioning requires the operator's
+  attestation that every key under which this device accepted a secured frame,
+  including the link keys that protect key transport, is replaced; a new extended
+  address alone is not enough. The tool removes those keys before it erases the
+  region, and the retirement records are lost with it, so the old keys, and any
+  link key that could deliver them again, must not be installed again.
 - The tool **erases the whole region, verifies it blank, then formats**
   (6.4.6), then makes the first provisioning write (the first ceiling, or the
   first table). A cut at any point is handled by repeating it from the erase.
@@ -938,30 +944,48 @@ else:
   `Corrupt` and `Unknown` all mean: not provisioned.
 - Firmware that starts between two runs of the tool may still find an old
   record that the erase has not reached. It treats it as any other open: the
-  raise of rule 2 applies, so nothing already issued is issued again.
+  raise of rule 2 applies, so nothing already issued is issued again. For the
+  replay-ceiling store this is safe only because the keys were removed before
+  the erase (above).
 
 **The replay-ceiling store** (for each sender, the highest frame counter
 accepted, so that an old frame is never accepted again).
 
-- **One store holds the whole table as one record**: an entry per sender,
-  each a ceiling. A write replaces the table; every write carries every entry
+- **One store holds the whole table as one record**: an entry per sender, key
+  identifier and key check value, each a ceiling, and the retirement records. A write replaces the table; every write carries every entry
   that is not being retired.
 - `keep_fallback = false`: an older table must never come back, so none is
   kept. **Losing the record stops secured delivery from every sender**
   (`Corrupt`), until the store is re-provisioned.
 - Its own sub-region, withheld from every reset path, like the counter region,
-  and re-provisioned under the same rule.
+  and re-provisioned only under the stricter rule of re-provisioning above.
 - **"Never decreases" applies per entry.** The adapter refuses a write that
   lowers any entry, or that drops an entry other than by retirement.
 - **An entry is removed only by the retirement write**, and that write is
   committed (`Committed { sealed: true }`) **before the entry's ceiling is
   dropped from memory** and before the sender's key is discarded. Until then
   the adapter goes on refusing frames at or below the ceiling.
-- **A sender with no entry is refused**, not treated as new. So if a
-  retirement write was interrupted and later turns out to have taken effect,
-  the result is a sender that must be given a key and an entry again, never a
-  sender whose old frames are accepted. An entry is created only by a write
-  that commits before any frame from that sender is delivered.
+- A sender with no entry is refused. The replay check never accepts it. The only
+  way to an entry is admission, and all of these hold: (a) the frame
+  authenticates under a key that is accepted and not retired; (b) no retirement
+  record in the same record covers that key; (c) where the protocol has a
+  freshness exchange, it has succeeded, and the entry starts at the proven
+  counter; otherwise the entry starts at the frame's counter; (d) the table has
+  room (and, for a neighbor-scoped key, so does the neighbor table); (e) the
+  table with the new entry and every other entry returned
+  `Committed { sealed: true }` before anything from the sender is delivered. A
+  full table refuses. The caller's policy decides when an entry may be created;
+  it never creates one for a retired key. Keys are identified by a one-way check
+  value of the key itself, not by a sequence number that wraps; a window and its
+  entry are identified by sender, key identifier and that key's check value, so
+  installing a key whose check value is already recorded reuses its entries, also
+  after leave, factory reset and rejoin. Retirement is always of a whole key: one
+  write removes all its entries and adds its retirement record, so neither exists
+  without the other. No entry is removed while its key is accepted, not even for
+  a removed peer. A protocol layer that bounds the retired list states what it
+  gives up. Without a freshness exchange, a device with no entry accepts any
+  captured frames of that sender replayed in rising counter order, each once,
+  until the genuine sender's counter passes them.
 - **A frame is delivered only after the table whose entry covers it returned
   `Committed { sealed: true }`.** `sealed: false` means an older table may
   still be on flash; if the new slot were then lost, the older one would be
@@ -1048,7 +1072,7 @@ store's properties; section 13 does not repeat them.
 | RS-P36 | an error, `Timeout` or `Disconnected` from any flash call stops the procedure at that step | the error ignored and the next step issued |
 | RS-P37 | a SEAL or BUSY unit that reads differently on the two reads never makes a slot invalid, unreadable or an E1 target | the two reads compared over the whole slot |
 | RS-P38 | a replay entry leaves the table only by a committed retirement write, and its ceiling is enforced until that write has committed | a raise for one sender writes the table without the others; the ceiling dropped from memory before the retirement commits |
-| RS-P39 | a sender with no entry is refused | an absent entry treated as a new sender with ceiling zero |
+| RS-P39 | a sender with no entry is refused, and gets one only by admission | an absent entry treated as a new sender with ceiling zero; admitted under a retired key; delivers before the admission commits; entry removed without a retirement record in the same write; reinstall gets a fresh generation or check value |
 | RS-P40 | no counter and no delivery is given from an empty record, or before the format and the first provisioning write have both committed; no firmware path formats these regions | an empty record started at zero; the firmware formats on `Unformatted` |
 
 RS-P2, P4, P5, P6, P10, P18, P23, P30, P33, P34, P37, P38 and P40 **are to be
@@ -1101,7 +1125,7 @@ faults; section 12 does not repeat them.
 | RS-F29 | a flickering mark on the only record: a write cut during A1 (torn strike or ack), or a SEAL cut during A6, so that the unit reads differently on the two reads of a scan | the slot is valid; the mark is torn; never `Corrupt`, never erased under E1 | the next uncut open scrubs and seals |
 | RS-F30 | re-provisioning tool cut at every erase, format and provisioning step; field firmware started after each cut | no counter and no delivery from an empty, blank or corrupt region; an old record not yet erased is opened under rule 2, nothing reissued | the tool repeated from the erase completes; numbering starts from the provisioned ceiling |
 | RS-F31 | replay table: retirement write cut at every step, or failed; a raise for one sender cut at every step | every other entry unchanged or raised, never lowered or dropped; the retired sender is either still held to its ceiling or refused | reopen; retirement repeated |
-| RS-F32 | replay table: the record lost | `Corrupt`: no secured delivery from any sender | re-provisioning |
+| RS-F32 | replay table: the record lost | `Corrupt`: no secured delivery from any sender | re-provisioning, only after attested replacement of every key, key-transport link keys included, removed before the erase; a new extended address is not enough |
 
 #### 6.4.15 What this does not claim
 
@@ -1171,7 +1195,8 @@ faults; section 12 does not repeat them.
   attestation, which the model takes as given once the provisioning write
   commits; more than one counter or table store at once; a forced reset's
   guarantee beyond "never an older record". RS-P31, P32 and P39 are covered
-  only by their one mutant each. RS-P1, P3, P7 to P9, P11 to P17, P19 to P22,
+  only by one mutant each (for P39 the absent-sender one; admission is not
+  modelled). RS-P1, P3, P7 to P9, P11 to P17, P19 to P22,
   P24 to P29, P35 and P36 have no model evidence at all.
 - The integrity check does not resist tampering, and the store does not
   detect an older image of the region being restored.
