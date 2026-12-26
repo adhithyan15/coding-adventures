@@ -640,9 +640,14 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     headingLevel: 2,
     newestFirst: true,
   },
-  // The LANG110 Wasm machine (step budget, SM20a tests) adds an entry to each.
+  // The LANG110 SM20a shared-table transcription tests add an entry to each.
   {
     path: "code/packages/rust/wasm-types/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/wasm-opcodes/CHANGELOG.md",
     headingLevel: 2,
     newestFirst: true,
   },
