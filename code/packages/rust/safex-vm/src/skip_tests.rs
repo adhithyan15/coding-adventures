@@ -20,7 +20,7 @@ use crate::conformance::check_start_scan;
 use crate::ir::{AmbiguityPolicy, LineFamily, MatchPolicy, NodeKind, PositionKind};
 use crate::program::{Assertion, Inst, Program, ISA_VERSION};
 use crate::skip::{SkipMode, StartSkip};
-use crate::skip_scan::{Fault, LeadSet, SafeScan, Scanned, StartScan};
+use crate::skip_scan::{scan_injected, Fault, LeadSet, SafeScan, Scanned, StartScan};
 use crate::trie::Sharing;
 use crate::{
     CheckedPattern, Extent, Ir, Limits, MatchError, MatchResource, NodeId, Operation, Pattern,
@@ -1014,10 +1014,18 @@ impl StartScan for Liar {
             },
             // The text it is given ends at the cap, so it cannot walk past:
             // it can only say that it did.
-            Lie::PastTheCap => Scanned {
-                landing: from.saturating_add(max_bytes).saturating_add(1),
-                ..honest
-            },
+            // Where the text goes on that far, the landing is on a boundary
+            // and the count is right: the cap is all that is wrong.
+            Lie::PastTheCap => {
+                let mut landing = from.saturating_add(max_bytes).saturating_add(1);
+                while hay.get(landing).is_some_and(|&b| b & 0xC0 == 0x80) {
+                    landing += 1;
+                }
+                let scalars = hay.get(from..landing).map_or(honest.scalars, |passed| {
+                    passed.iter().filter(|&&b| b & 0xC0 != 0x80).count() as u64
+                });
+                Scanned { landing, scalars }
+            }
             Lie::BeforeFrom => Scanned {
                 landing: from.saturating_sub(1),
                 scalars: 0,
@@ -1237,5 +1245,96 @@ fn a_scanner_is_handed_no_more_than_the_budget_pays_for() {
             assert!(!within_budget(&uncut, 11));
             assert_eq!(uncut[0], (text.len(), 0, 11));
         }
+    }
+}
+
+/// With the whole window handed over, a landing past the cap is inside the
+/// text, on a boundary and counted right. The search is still the walking one.
+#[test]
+fn past_the_cap_of_an_uncut_text_changes_nothing() {
+    let b = search(|ir| ir.literal("b")).with_limits(Limits {
+        max_match_steps: 5,
+        ..Limits::default()
+    });
+    let text = format!("{}b", "a".repeat(40));
+    let walking = b.with_skip(SkipMode::Off).probe(Call::Find, &text);
+    assert!(walking.answer.is_err(), "the budget has to run out");
+    let uncut = || b.with_skip(SkipMode::Uncut);
+    for injected in [
+        uncut().with_start_scan(&PAST_THE_CAP),
+        uncut().with_trusted_start_scan(&PAST_THE_CAP),
+    ] {
+        let got = injected.probe(Call::Find, &text);
+        assert_eq!(
+            (&got.answer, got.usage, got.skipped),
+            (&walking.answer, walking.usage, 0)
+        );
+    }
+}
+
+/// The cap check by itself: in a search the meters would refuse the charge as
+/// well, so it is asked for directly. Nothing else is wrong with the answer.
+#[test]
+fn the_cap_is_checked_on_both_routes() {
+    let text = "a".repeat(40);
+    let set = LeadSet::from_bytes(b"b");
+    let lie = PAST_THE_CAP.scan(text.as_bytes(), 0, 5, &set);
+    assert_eq!((lie.landing, lie.scalars), (6, 6));
+    for trusted in [false, true] {
+        let answer = |max| scan_injected(&PAST_THE_CAP, trusted, text.as_bytes(), 0, max, &set);
+        assert_eq!(answer(5), None);
+        // The same landing under a cap that allows it.
+        let honest = scan_injected(&SafeScan, trusted, text.as_bytes(), 0, 6, &set);
+        assert_eq!(honest, Some((6, 6)));
+    }
+}
+
+static LINEAR: Recorder = Recorder(Mutex::new(Vec::new()));
+
+/// Find in `text` with a recording scanner: the calls made, and the bytes
+/// handed past the offset in all. The search must be the walking one.
+fn handed_in_all(mode: SkipMode, trusted: bool, text: &str) -> (usize, usize) {
+    let either = search(|ir| {
+        let (a, b) = (ir.literal("Az"), ir.literal("Bz"));
+        ir.choice(&[a, b])
+    });
+    let walking = either.with_skip(SkipMode::Off).probe(Call::Find, text);
+    let skipping = either.with_skip(mode);
+    let injected = if trusted {
+        skipping.with_trusted_start_scan(&LINEAR)
+    } else {
+        skipping.with_start_scan(&LINEAR)
+    };
+    LINEAR.0.lock().unwrap().clear();
+    let got = injected.probe(Call::Find, text);
+    assert_eq!((&got.answer, got.usage), (&walking.answer, walking.usage));
+    assert!(got.skipped > 0);
+    let calls = std::mem::take(&mut *LINEAR.0.lock().unwrap());
+    let bytes = calls.iter().map(|&(length, from, _)| length - from).sum();
+    (calls.len(), bytes)
+}
+
+/// One test, since the record is shared. A scanner that reads all it is given
+/// does the work counted here, whatever it answers.
+#[test]
+fn what_scanners_are_handed_in_all_is_linear_in_the_text() {
+    // One byte in three is a member. The thread it starts dies on the next,
+    // so the scanner is asked at the third and passes one byte: the worst case
+    // for handing over text again and again. (In `xAxA` it would be asked only
+    // once: the walk always stops on an `A`, where there is nothing to ask.)
+    let dense = "Axx".repeat(3_334);
+    // Nothing is a member: the window doubles, and calls are few.
+    let sparse = "x".repeat(100_000);
+    let linear = |text: &str, bytes: usize| bytes <= 72 * text.len();
+    for trusted in [false, true] {
+        let (calls, bytes) = handed_in_all(SkipMode::Exact, trusted, &dense);
+        assert!(calls >= 3_000, "{calls}");
+        assert!(linear(&dense, bytes), "{bytes}");
+        let (calls, bytes) = handed_in_all(SkipMode::Exact, trusted, &sparse);
+        assert!(calls <= 12, "{calls}");
+        assert!(linear(&sparse, bytes), "{bytes}");
+        // The negative control: the budget's cut alone, every time.
+        let (_, bytes) = handed_in_all(SkipMode::NoGrowth, trusted, &dense);
+        assert!(!linear(&dense, bytes), "{bytes}");
     }
 }

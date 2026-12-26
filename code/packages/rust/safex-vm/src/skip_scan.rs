@@ -251,14 +251,20 @@ pub struct Scanned {
 
 /// Pass over the characters that cannot begin a match.
 ///
-/// `hay` is UTF-8; `from` is a character boundary of it. It ends at the last
-/// boundary that is within the search and at most `from + max_bytes`. A
-/// scanner's work is **not metered**: what bounds it is the bytes handed over,
-/// so no call can read further than the budget left can pay for. That bounds
-/// each call, not their sum: stopping early means being asked again at the
-/// next position, so do not read far past where you land. A call passes from `from` towards the first character whose
-/// lead byte is in `set`, and no more than `max_bytes` bytes. It must answer
-/// with:
+/// `hay` is UTF-8 and `from` a character boundary of it. The VM hands over a
+/// **cut** text: it ends at a boundary within the search and at most
+/// `from + max_bytes`, and for an injected scanner often much sooner. A scanner
+/// must still honour `max_bytes` when given a longer text, as the conformance
+/// suite does.
+///
+/// A scanner's work is **not metered**: what bounds it is the bytes handed
+/// over. An injected one is handed a growing window, so that what it is given
+/// past `from`, over all of a call, is linear in what the call runs and passes.
+/// Stopping early means being asked again, so do not read far past where you
+/// land, and there is no reason to read before `from`.
+///
+/// A call passes from `from` towards the first character whose lead byte is in
+/// `set`, and no more than `max_bytes` bytes. It must answer with:
 ///
 /// - a `landing` in `from..=hay.len()`, at most `from + max_bytes`, on a
 ///   character boundary;
