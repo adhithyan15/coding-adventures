@@ -105,6 +105,16 @@ class WorkflowTriggers(unittest.TestCase):
         self.assertTrue(guard.workflow_problems({"w.yml": None}, BRANCH))
         self.assertTrue(guard.workflow_problems({"w.yml": ["not", "a", "mapping"]}, BRANCH))
 
+    def test_unmodelled_syntax_cannot_clear_a_match_or_ignore_a_branch(self) -> None:
+        # Round 3: "unknown counts as a match" is only safe where a match
+        # refuses. In a negation or an ignore list it would let a push through.
+        negated = wf("on:\n  push:\n    branches: ['**', '!warehouse/v?/**']\n")
+        ignored = wf("on:\n  push:\n    branches-ignore: ['warehouse/[0-9]*']\n")
+        for document in (negated, ignored):
+            self.assertTrue(guard.workflow_problems({"w.yml": document}, BRANCH))
+        # A literal ignore pattern that certainly matches still excludes.
+        self.assertEqual(guard.workflow_problems({"w.yml": wf("on:\n  push:\n    branches-ignore: ['warehouse/**']\n")}, BRANCH), [])
+
     def test_default_branch_lifecycle_events_are_refused(self) -> None:
         for event in ("create", "delete", "workflow_run", "check_suite", "check_run", "status"):
             self.assertTrue(guard.lifecycle_problems({"w.yml": wf(f"on: [{event}]\n")}), event)
@@ -286,7 +296,7 @@ class WhatAPushPublishes(unittest.TestCase):
     def test_a_commit_message_is_scanned(self) -> None:
         self.repo.write("a.md", "x\n")
         self.repo.commit(f"oops {TOKEN}")
-        self.assertTrue(any("its message" in problem for problem in self.repo.check()))
+        self.assertTrue(any("its header or message" in problem for problem in self.repo.check()))
 
     def test_a_key_store_file_is_refused(self) -> None:
         self.repo.write("deploy/signing.p12", b"\x30\x82\x01")
@@ -314,6 +324,29 @@ class WhatAPushPublishes(unittest.TestCase):
         self.repo.write("a.md", "x\n")
         self.repo.commit("one")
         self.assertEqual(len(guard._commits_to_publish("HEAD", cwd=self.repo.path)), 1)
+
+    def test_running_from_a_subdirectory_still_reads_the_workflows(self) -> None:
+        self.repo.write(".github/workflows/w.yml", "on: push\n")
+        self.repo.write("sub/dir/keep.md", "x\n")
+        self.repo.commit("workflow")
+        sha = self.repo.git("rev-parse", "HEAD").strip()
+        problems = guard.check(sha, BRANCH, [], cwd=str(Path(self.repo.path, "sub", "dir")))
+        self.assertTrue(any("runs on every push" in problem for problem in problems))
+
+    def test_a_replace_ref_cannot_hide_what_the_push_sends(self) -> None:
+        self.repo.write("a.md", f"{TOKEN}\n")
+        bad = self.repo.commit("secret")
+        self.repo.git("checkout", "-q", "main")
+        self.repo.write("b.md", "clean\n")
+        clean = self.repo.commit("clean")
+        self.repo.git("replace", bad, clean)
+        self.assertTrue(any("GitHub token" in problem for problem in self.repo.check(bad)))
+
+    def test_a_token_in_the_author_name_is_refused(self) -> None:
+        self.repo.write("a.md", "x\n")
+        self.repo.git("add", "-A")
+        self.repo.git("-c", f"user.name={TOKEN}", "commit", "-qm", "clean message")
+        self.assertTrue(any("its header or message" in problem for problem in self.repo.check()))
 
     def test_a_missing_origin_main_is_refused(self) -> None:
         self.repo.git("update-ref", "-d", "refs/remotes/origin/main")

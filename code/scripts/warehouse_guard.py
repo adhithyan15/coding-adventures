@@ -103,6 +103,19 @@ def github_glob_matches(pattern: str, name: str) -> bool:
     | ``main?``        | no (``main`` rules it out) | no     |
     | ``w?arehouse/**``| yes (cannot rule it out)   | yes    |
     """
+    return glob_match(pattern, name) is not False
+
+
+def glob_match(pattern: str, name: str) -> bool | None:
+    """Whether a GitHub branch pattern matches ``name``: True, False or None.
+
+    None means "unknown": the pattern uses syntax this guard does not model
+    and its certain literal start does not rule ``name`` out. Each caller
+    resolves unknown to whichever answer is SAFE where it stands, which is
+    not always "matches": inside a ``!`` negation or a ``branches-ignore``
+    list a match lets a push through, so there unknown must count as "does
+    not match" (review round 3).
+    """
     first_special = next((i for i, char in enumerate(pattern) if char in _UNMODELLED or char == "*"), len(pattern))
     if any(char in _UNMODELLED for char in pattern):
         # Only the literal text before the first special character is certain,
@@ -110,7 +123,7 @@ def github_glob_matches(pattern: str, name: str) -> bool:
         # is not certain either: `warehousex?` may match `warehouse`. (`+`
         # needs at least one, so the character before it stays certain.)
         certain = first_special - 1 if first_special < len(pattern) and pattern[first_special] == "?" else first_special
-        return name.startswith(pattern[: max(certain, 0)])
+        return None if name.startswith(pattern[: max(certain, 0)]) else False
     out = ""
     i = 0
     while i < len(pattern):
@@ -123,14 +136,35 @@ def github_glob_matches(pattern: str, name: str) -> bool:
     return re.fullmatch(out, name) is not None
 
 
-def _filter_matches(patterns: Iterable[str], branch: str) -> bool:
-    """Apply a ``branches:`` list, with GitHub's ``!`` negations, in order."""
+def _filter_may_match(patterns: Iterable[str], branch: str) -> bool:
+    """Whether a ``branches:`` list (``!`` negations in order) MAY select ``branch``.
+
+    Unknown counts as a match for an including pattern, and as NOT a match
+    for a negation, so an unmodelled pattern can never clear a selection.
+    """
     matched = False
     for pattern in patterns:
         if pattern.startswith("!"):
-            if github_glob_matches(pattern[1:], branch):
+            if glob_match(pattern[1:], branch) is True:
                 matched = False
-        elif github_glob_matches(pattern, branch):
+        elif glob_match(pattern, branch) is not False:
+            matched = True
+    return matched
+
+
+def _filter_surely_matches(patterns: Iterable[str], branch: str) -> bool:
+    """Whether a ``branches-ignore:`` list CERTAINLY selects (so ignores) ``branch``.
+
+    The mirror image of ``_filter_may_match``: here a match is what lets the
+    push through, so unknown counts as no match for an ignoring pattern and as
+    a match for a ``!`` re-inclusion.
+    """
+    matched = False
+    for pattern in patterns:
+        if pattern.startswith("!"):
+            if glob_match(pattern[1:], branch) is not False:
+                matched = False
+        elif glob_match(pattern, branch) is True:
             matched = True
     return matched
 
@@ -210,11 +244,11 @@ def workflow_problems(workflows: Mapping[str, object], branch: str) -> list[str]
             continue
         if branches is not None:
             patterns = [str(pattern) for pattern in (branches if isinstance(branches, list) else [branches])]
-            if _filter_matches(patterns, branch):
+            if _filter_may_match(patterns, branch):
                 problems.append(f"{name}: its push filter {patterns} matches '{branch}'")
         else:
             patterns = [str(pattern) for pattern in (ignored if isinstance(ignored, list) else [ignored])]
-            if not _filter_matches(patterns, branch):
+            if not _filter_surely_matches(patterns, branch):
                 problems.append(f"{name}: its branches-ignore filter {patterns} does not exclude '{branch}'")
     return problems
 
@@ -238,7 +272,7 @@ SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("an Anthropic or OpenAI key", re.compile(r"sk-(?:ant-)?[A-Za-z0-9_-]{32,}")),
     ("a Google API key", re.compile(r"AIza[0-9A-Za-z_-]{35}")),
     ("a JSON web token", re.compile(r"eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}")),
-    ("a credential in a URL", re.compile(r"[a-z][a-z0-9+.-]*://[^/\s:@]+:[^/\s@]{6,}@", re.IGNORECASE)),
+    ("a credential in a URL", re.compile(r"(?<![a-z0-9+.-])[a-z][a-z0-9+.-]{0,31}://[^/\s:@]{1,256}:[^/\s@]{6,256}@", re.IGNORECASE)),
     ("an npm token", re.compile(r"npm_[A-Za-z0-9]{36}")),
     ("a PyPI token", re.compile(r"pypi-AgE[A-Za-z0-9_-]{50,}")),
     ("a RubyGems key", re.compile(r"rubygems_[0-9a-f]{48}")),
@@ -343,8 +377,10 @@ def _git(*args: str, cwd: str | None = None) -> str:
     (removing such a byte is a diff line too), and a replaced byte cannot
     hide a credential, which is ASCII.
     """
+    # --no-replace-objects: `git replace` can make every reading command show
+    # one object while `git push` sends the original. Read what is sent.
     return subprocess.run(
-        ["git", *args], check=True, capture_output=True, encoding="utf-8", errors="replace", cwd=cwd
+        ["git", "--no-replace-objects", *args], check=True, capture_output=True, encoding="utf-8", errors="replace", cwd=cwd
     ).stdout
 
 
@@ -357,7 +393,7 @@ def _workflows_at(commit: str, cwd: str | None = None) -> tuple[dict[str, object
     exists to read. Only regular files are workflows GitHub runs; a link or
     other entry is refused because its contents cannot be judged.
     """
-    listing = _git("ls-tree", "-z", commit, "--", ".github/workflows/", cwd=cwd)
+    listing = _git("ls-tree", "-z", "--full-tree", commit, "--", ".github/workflows/", cwd=cwd)
     workflows: dict[str, object] = {}
     problems: list[str] = []
     for entry in listing.split("\0"):
@@ -402,7 +438,10 @@ def _commit_content(commit: str, cwd: str | None = None) -> tuple[list[str], lis
     """
     patch = _git("diff-tree", "-p", "--text", *_PATCH, commit, cwd=cwd)
     names = [name for name in _git("diff-tree", "--name-only", "-z", *_PATCH, commit, cwd=cwd).split("\0") if name]
-    message = _git("log", "-1", "--format=%B", commit, cwd=cwd)
+    # The raw commit object: every header (author and committer names and
+    # addresses, any extra header) and the message, as the bytes the push
+    # sends, not re-encoded by i18n.logOutputEncoding.
+    message = _git("cat-file", "commit", commit, cwd=cwd)
     return added_lines_from_patch(patch), names, message
 
 
@@ -426,7 +465,7 @@ def check(commit: str, branch: str, private_strings: Iterable[str] = (), cwd: st
     for each in _commits_to_publish(commit, cwd):
         lines, paths, message = _commit_content(each, cwd)
         found = content_problems(lines, privates) + path_problems(paths)
-        found += [f"its message {problem}" for problem in content_problems(message.split("\n"), privates)]
+        found += [f"its header or message {problem}" for problem in content_problems(message.split("\n"), privates)]
         problems += [f"commit {each[:10]}: {problem}" for problem in found]
     return problems
 
