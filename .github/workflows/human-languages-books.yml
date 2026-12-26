@@ -148,6 +148,7 @@ jobs:
               'code/packages/rust/lang-aot/CHANGELOG.d/*.md'
               'code/packages/rust/algol-iir-compiler/CHANGELOG.d/*.md'
               'code/specs/data/adj-facts-stdlib/CHANGELOG.d/*.md'
+              'code/specs/data/medical-shorthand/CHANGELOG.d/*.md'
               'code/packages/rust/mermaid-parser/CHANGELOG.d/*.md'
               'code/packages/rust/wasm-conformance/CHANGELOG.d/*.md'
               'code/packages/rust/diagram-ir/CHANGELOG.d/*.md'
@@ -263,6 +264,7 @@ jobs:
               'code/packages/typescript/capability-ts-generator/CHANGELOG.d/*.md'
               'code/programs/dotnet/build-tool-csharp/CHANGELOG.d/*.md'
               'code/programs/swift/build-tool/CHANGELOG.d/*.md'
+              'code/programs/typescript/web-app-scaffold-generator/CHANGELOG.d/*.md'
             )
             # The migration PR must replace the one provisional Script Ductus
             # fragment while establishing its strict plan. The migration base is
@@ -348,6 +350,7 @@ jobs:
             code/packages/rust/lang-aot/CHANGELOG.md \
             code/packages/rust/algol-iir-compiler/CHANGELOG.md \
             code/specs/data/adj-facts-stdlib/CHANGELOG.md \
+            code/specs/data/medical-shorthand/CHANGELOG.md \
             code/packages/rust/mermaid-parser/CHANGELOG.md \
             code/packages/rust/wasm-conformance/CHANGELOG.md \
             code/packages/rust/diagram-ir/CHANGELOG.md \
@@ -462,6 +465,7 @@ jobs:
             code/packages/typescript/capability-ts-generator/CHANGELOG.md \
             code/programs/dotnet/build-tool-csharp/CHANGELOG.md \
             code/programs/swift/build-tool/CHANGELOG.md \
+            code/programs/typescript/web-app-scaffold-generator/CHANGELOG.md \
             CHANGELOG.md)
           if [ -n "$tracked_doc_monoliths" ]; then
             echo "::error::Generated Markdown aggregates must remain untracked:"

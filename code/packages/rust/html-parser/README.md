@@ -190,8 +190,9 @@ exact report with `--write-report` or `--check-report`. The Rust integration
 tests also parse that report and compare its local corpus counts against the
 checked tree-construction and tokenizer fixtures.
 
-The prioritized completion queue and intake rules live in
-`CONFORMANCE-BACKLOG.md`.
+Open work is tracked in GitHub issues labelled
+[`venture`](https://github.com/adhithyan15/coding-adventures/issues?q=is%3Aopen+label%3Aventure).
+The completion boundary and intake rules live in `CONFORMANCE-BACKLOG.md`.
 
 Tree-construction data also carries legacy `#errors` rows. The shared test
 loader retains those rows and the main tree-construction test ratchets whether
