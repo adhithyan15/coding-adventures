@@ -26,7 +26,7 @@ capabilities.
 | `Button` | a `Name` (required by type), `disabled`, `on_click` |
 | `EventName` | a checked identifier, at most 64 bytes |
 | `DispatchSink<A>` | where a press or an agent's invoke goes, with its `Actor<A>`; supplied by the composition root |
-| `Actor<A>`, `NoAgent` | who caused an event. `A` is the agent's stamp, a type only `mosaic-agent` can construct; `NoAgent` for a host with no agent |
+| `Actor<A>`, `NoAgent` | who caused an event. `A` is the agent's stamp, a type only `mosaic-agent` can construct; `NoAgent` for a host with no agent. `PersonAtAgentFocus` is a person's key on an element an agent focused: an app needing real confirmation must refuse it |
 | `eligibility`, `Eligibility`, `is_presented` | the one rule for whether an element may be operated (hidden, disabled, lost label, behind a modal), asked by a press and by the agent surface |
 | `name_from_host`, `name_slot!` | the sanctioned way to name an element from run-time text |
 
