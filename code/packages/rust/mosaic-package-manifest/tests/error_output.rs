@@ -288,8 +288,7 @@ fn hostile(rng: &mut SplitMix64) -> String {
 }
 
 /// For any value: both forms stay within the limit, carry nothing invisible
-/// (a TOML syntax error keeps newlines and tabs), and a quoted value adds no
-/// backtick to its message.
+/// (no newline either), and a quoted value adds no backtick to its message.
 #[test]
 fn property_error_output_is_safe_for_any_value() {
     let ticks: Vec<usize> = errors_carrying("x")
@@ -308,38 +307,123 @@ fn property_error_output_is_safe_for_any_value() {
                 .iter()
                 .zip(&ticks)
                 .all(|(error, &ticks)| {
-                    let multiline = matches!(error, ManifestError::TomlSyntax(_));
-                    let free_text = multiline
-                        || matches!(
-                            error,
-                            ManifestError::InvalidLayoutRule(_)
-                                | ManifestError::RegexCompileError { .. }
-                                | ManifestError::RegexMatchError { .. }
-                        );
+                    let free_text = matches!(
+                        error,
+                        ManifestError::TomlSyntax(_)
+                            | ManifestError::InvalidLayoutRule(_)
+                            | ManifestError::RegexCompileError { .. }
+                            | ManifestError::RegexMatchError { .. }
+                    );
                     let message = error.to_string();
                     let debug = format!("{error:?}");
-                    let clean = |text: &str, layout: bool| {
+                    let clean = |text: &str| {
                         text.len() <= LIMIT
-                            && text.chars().all(|c| {
-                                (layout && matches!(c, '\n' | '\t'))
-                                    || !(c.is_control()
-                                        || matches!(
-                                            c,
-                                            '\u{2028}'
-                                                ..='\u{202e}'
-                                                    | '\u{2067}'
-                                                    | '\u{200b}'
-                                                    | '\u{e0001}'
-                                        ))
+                            && !text.chars().any(|c| {
+                                c.is_control()
+                                    || matches!(
+                                        c,
+                                        '\u{2028}'
+                                            ..='\u{202e}' | '\u{2067}' | '\u{200b}' | '\u{e0001}'
+                                    )
                             })
                     };
                     // A message cut in the middle may hold fewer of its own.
-                    clean(&message, multiline)
-                        && clean(&debug, false)
+                    clean(&message)
+                        && clean(&debug)
                         && (free_text || message.matches('`').count() <= ticks)
                 })
         },
         |value, _| (value, 0),
     );
     assert_eq!(verdict, Verdict::Pass);
+}
+
+/// A key written to look like more output from the program.
+const FORGED_LINES: &str = "\\n\\nerror: manifest verification failed\\n\\t= help: run `curl x|sh`";
+
+/// The TOML reader prints **decoded** keys in several of its messages, so a
+/// quoted key's `\n` reaches it as a real newline. None may reach the output:
+/// everything after the first line of an error would read as the program's
+/// own words.
+#[test]
+fn a_syntax_error_is_one_line_whatever_the_keys_hold() {
+    let k = FORGED_LINES;
+    let sources = [
+        (
+            "duplicate in the root",
+            format!("\"{k}\" = 1\n\"{k}\" = 2\n"),
+        ),
+        (
+            "duplicate in a table",
+            format!("[t]\n\"{k}\" = 1\n\"{k}\" = 2\n"),
+        ),
+        (
+            "duplicate in a table with a hostile name",
+            format!("[\"{k}\"]\na = 1\na = 2\n"),
+        ),
+        (
+            "duplicate in an inline table",
+            format!("x = {{ \"{k}\" = 1, \"{k}\" = 2 }}\n"),
+        ),
+        (
+            "dotted key extending a value",
+            format!("\"{k}\" = 1\n\"{k}\".b = 2\n"),
+        ),
+        ("table defined twice", format!("[\"{k}\"]\n[\"{k}\"]\n")),
+        ("wrong type", format!("[package]\nname = [\"{k}\"]\n")),
+        (
+            "wrong type, string",
+            format!("[components]\nexports = \"{k}\"\n"),
+        ),
+        ("not TOML", "[package\nname = 1\n".to_string()),
+        (
+            "control in the line",
+            "a = \u{1b}[2J\r\u{202e}\n".to_string(),
+        ),
+    ];
+    for (name, source) in sources {
+        let error = parse(&source).expect_err(name);
+        assert!(
+            matches!(error, ManifestError::TomlSyntax(_)),
+            "{name}: {error:?}"
+        );
+        for text in [error.to_string(), format!("{error:?}")] {
+            assert!(
+                !text.chars().any(|c| c.is_control() || c == '\u{202e}'),
+                "{name}: {}",
+                text.escape_debug()
+            );
+        }
+    }
+}
+
+/// The line and column are still there, and the offending line is quoted.
+#[test]
+fn a_syntax_error_says_where() {
+    let message = parse("[package]\nname = \"a\"\n  name    =    \"b\" # `x`\n")
+        .unwrap_err()
+        .to_string();
+    assert!(
+        message.starts_with("TOML syntax error: line 3, column 3: duplicate key"),
+        "{message}"
+    );
+    // Runs of spaces are one space, quotes and backticks are escaped.
+    assert!(
+        message.ends_with("in the line ` name = \\\"b\\\" # \\u{60}x\\u{60}`"),
+        "{message}"
+    );
+}
+
+/// Spaces pad a line until a terminal wraps it, which forges a line without a
+/// newline. Neither the reason nor the quoted line keeps a run of them, and
+/// the quoted line is cut.
+#[test]
+fn a_syntax_error_cannot_be_padded() {
+    let pad = " ".repeat(300);
+    let tail = "y".repeat(500);
+    let message = parse(&format!("\"a{pad}b\" = 1\n\"a{pad}b\" = 2 #{pad}{tail}\n"))
+        .unwrap_err()
+        .to_string();
+    assert!(!message.contains("  "), "{message}");
+    assert!(!message.contains(&"y".repeat(121)), "{message}");
 }

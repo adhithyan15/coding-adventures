@@ -154,3 +154,14 @@ fn property_only_roster_names_pass() {
     );
     assert_eq!(verdict, Verdict::Pass);
 }
+
+/// Every accepted name is ASCII, so anything else in an echoed value is
+/// escaped: a Cyrillic `а` must not look like the `a` in `react`.
+#[test]
+fn a_look_alike_backend_is_shown_as_what_it_is() {
+    for (table, source) in sites("re\u{430}ct") {
+        let message = parse(&source).expect_err(table).to_string();
+        assert!(message.contains("`re\\u{430}ct`"), "{message}");
+        assert!(message.contains("did you mean `react`?"), "{message}");
+    }
+}
