@@ -7,7 +7,7 @@ use common::*;
 use mosaic_agent::*;
 use mosaic_host_vectors::run::{DriveError, Driver, Progress};
 use mosaic_host_vectors::schema::{
-    Action, Fixture, Profile, Role, Step, StepOutcome, Target, VectorGrant,
+    Action, Fixture, Profile, Risk, Role, Step, StepOutcome, Target, TextClass, VectorGrant,
 };
 use mosaic_kit_fake::{
     AgentDriver, ClockFault, InputDriver, Mounted, Press, RecordKind, RecordedBy, MAX_RECORDS,
@@ -165,4 +165,58 @@ fn a_held_reference_lasts_one_vector() {
             Err(DriveError::Refused)
         );
     }
+}
+
+/// What the agent driver cannot do it says, and every action of the format
+/// reaches the surface, which answers for the ones it does not perform.
+#[test]
+fn the_agent_driver_says_what_it_cannot_do() {
+    let mut agent = AgentDriver::new(
+        Clock::default(),
+        AgentSink::default(),
+        Still,
+        Audit::default(),
+    );
+    let press = act("Save", Action::Invoke);
+    assert_eq!(agent.perform(&press), Err(DriveError::Failed));
+    assert_eq!(agent.observe(), Err(DriveError::Failed));
+    let grant = VectorGrant {
+        text: vec![TextClass::User, TextClass::Remote],
+        actions: Action::ALL.to_vec(),
+        max_risk: Risk::Mutating,
+        acts: 64,
+    };
+    let app = Fixture::App {
+        app: "a".into(),
+        state: mosaic_host_vectors::json::parse("{}").unwrap(),
+    };
+    assert_eq!(
+        agent.start(&app, Profile::Macos, &grant),
+        Err(DriveError::Unsupported)
+    );
+    let vector =
+        mosaic_host_vectors::parse::parse(mosaic_host_vectors::corpus::HOST_BUTTON[0].1.as_bytes())
+            .unwrap();
+    agent
+        .start(&vector.fixture, Profile::Macos, &grant)
+        .unwrap();
+    assert_eq!(agent.poll(), Ok(Progress::Done(StepOutcome::Done)));
+    for step in [Step::Back, Step::Advance { millis: 1 }] {
+        assert_eq!(agent.perform(&step), Err(DriveError::Unsupported));
+    }
+    for &action in Action::ALL {
+        let want = match action {
+            // A button's invoke is irreversible: above this ceiling.
+            Action::Invoke => StepOutcome::NeedsConfirmation,
+            Action::Focus => StepOutcome::Done,
+            _ => StepOutcome::OutOfGrant,
+        };
+        assert_eq!(
+            agent.perform(&act("Save", action)),
+            Ok(Progress::Done(want)),
+            "{action:?}"
+        );
+    }
+    let seen = agent.observe().unwrap().snapshot.unwrap();
+    assert_eq!(seen[1].name.as_deref(), Some("Save"));
 }
