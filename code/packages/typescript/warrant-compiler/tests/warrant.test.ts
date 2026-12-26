@@ -72,13 +72,21 @@ const ctCompareHost = {
   },
 };
 
-describe("Warrant Lexer & Parser (VER04c / warrant-syntax-v1)", () => {
-  const fixturePath = path.resolve(
-    __dirname,
-    "../../../../specs/fixtures/warrant-syntax-v1/cases.json"
-  );
-  const fixtureContent = JSON.parse(fs.readFileSync(fixturePath, "utf-8"));
+// Loaded at module top level on purpose. Node 22's `node:test` reports a
+// `describe` callback that throws as `not ok` yet counts `fail 0` and exits 0,
+// so a missing or broken fixture read inside one silently drops its tests. A
+// throw during import fails the whole file instead.
+const fixturePath = path.resolve(
+  __dirname,
+  "../../../../specs/fixtures/warrant-syntax-v1/cases.json"
+);
+const fixtureContent = JSON.parse(fs.readFileSync(fixturePath, "utf-8"));
+const warrantPath = path.resolve(__dirname, "../../../../specs/ct-compare.warrant");
+const warrantSource = fs.readFileSync(warrantPath, "utf-8");
+// Not named `module`: that name is taken if this file is ever run as CommonJS.
+const ctCompareModule = parseWarrant(warrantSource);
 
+describe("Warrant Lexer & Parser (VER04c / warrant-syntax-v1)", () => {
   it("should validate all 61 cases in the canonical syntax corpus", () => {
     expect(fixtureContent.cases.length).toBe(61);
     for (const testCase of fixtureContent.cases) {
@@ -107,9 +115,7 @@ describe("Warrant Lexer & Parser (VER04c / warrant-syntax-v1)", () => {
 });
 
 describe("Canonical ct-compare.warrant Execution (VER04e, VER04f)", () => {
-  const warrantPath = path.resolve(__dirname, "../../../../specs/ct-compare.warrant");
-  const warrantSource = fs.readFileSync(warrantPath, "utf-8");
-  const module = parseWarrant(warrantSource);
+  const module = ctCompareModule;
 
   it("parses ct-compare.warrant module structure", () => {
     expect(module.name).toBe("ct_compare");
