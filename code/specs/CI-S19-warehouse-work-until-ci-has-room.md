@@ -79,7 +79,10 @@ container. The durable record is therefore the branches themselves.
   push it to `origin` without opening a PR. This costs no CI (§4.1). It
   also survives the loss of the container or disk, and any agent can pick
   it up.
-- **W2. A warehoused branch describes itself.** Its own commits carry git
+- **W2. A warehoused branch describes itself, and opts in.** A branch is
+  warehoused only if its own commits carry a `Warehouse-Title` trailer.
+  Without one it is somebody's work in progress: it is never picked and
+  never released. Its own commits carry git
   trailers, read with `git interpret-trailers --parse`. A trailer may sit
   on any of them, and when two of them carry the same key, the later
   commit's value wins. So a branch can correct its own release metadata
@@ -87,7 +90,7 @@ container. The durable record is therefore the branches themselves.
 
   | Trailer | Meaning |
   |---|---|
-  | `Warehouse-Title: <PR title>` | the PR title at release |
+  | `Warehouse-Title: <PR title>` | **required**: marks the branch as warehoused, and is the PR title at release |
   | `Warehouse-After: #<PR> \| <branch>` | release only after this has merged; repeatable |
   | `Warehouse-Base: <full sha>` | for a stacked branch: the base tip it was built on, needed to replay it after a squash merge (§6.2) |
   | `Warehouse-Closes: #<issue>` | issues the PR closes |
@@ -99,11 +102,8 @@ container. The durable record is therefore the branches themselves.
   same key and value correctly.
 
   A branch's **own commits** are `origin/main..<branch>`, less everything
-  reachable from its `Warehouse-Base`. Without that exclusion a stacked
-  branch would inherit its base's title, dependencies and age.
-
-  `Warehouse-Base: none` clears an earlier base. Use it after replaying a
-  stacked branch whose base was rewritten before it merged (§9).
+  reachable from its base (see "Stacks" below). Without that exclusion a
+  stacked branch would inherit its base's title, dependencies and age.
 
   The PR body comes from the branch's own commit messages, oldest first:
   `git log --reverse --format=%B origin/main..<branch>`. So commit
@@ -111,13 +111,40 @@ container. The durable record is therefore the branches themselves.
   that anyway. Merge commits are left out of the body, and so are the
   `Warehouse-*` trailers; `Warehouse-Closes` becomes `Closes #n` lines at
   the end.
-- **W3. Warehoused branches are exactly the agent branches with no PR.**
+- **W3. Warehoused branches are the titled agent branches with no PR.**
   An agent finds them by listing `refs/remotes/origin/claude/*` (or its
-  own prefix) and dropping each branch that has a PR, open or merged
+  own prefix), keeping the branches that have a `Warehouse-Title` (W2), and
+  dropping each branch that has a PR, open or merged
   (`GET /repos/{o}/{r}/pulls?head=<owner>:<branch>&state=all`). There is
   no separate list to keep in sync. This also follows CLAUDE.md rule 9: a
   shared markdown table would conflict exactly like the old `lessons.md`.
-  A branch with no commits of its own holds no work and is not listed.
+  `list --all` also shows the untitled branches with no PR, marked "not
+  warehoused", so unfinished work stays discoverable.
+
+  **Stacks.** A branch's base is decided in this order:
+
+  1. **Explicit.** `Warehouse-Base: <full sha>` names it.
+     `Warehouse-Base: none` says there is none. Either one always wins.
+  2. **Implicit.** Otherwise, another branch under the prefix is the base
+     if its tip is a proper ancestor of this branch's tip and is not on
+     `origin/main`. It need not have a title or lack a PR. When several
+     qualify, the closest one (most commits of its own) is the base.
+
+  With an implicit base, the branch's own commits exclude the base's, and it
+  is not releasable until the base branch has a PR merged into `main`.
+  Because a base's trailers are inherited through git history, a
+  `Warehouse-Base` counts as this branch's own only if it is on a commit
+  above the implicit base.
+
+  Implicit detection is a safety net, not a ledger. It is lost as soon as
+  the base branch gains a commit the upper branch lacks (a fix, or merging
+  `main` into it before release), is rewritten, or is deleted. So **record
+  `Warehouse-Base` whenever you stack.** It can also be wrong the other way:
+  a second branch name parked on an earlier commit of the same work (a
+  backup, say) looks like a base. Add a commit with `Warehouse-Base: none`.
+  Use the same after replaying a branch whose base was rewritten before it
+  merged (§9).
+
 - **W4. A scratch log is optional and never authoritative.** An agent may
   keep notes, such as what it verified and when, but git and the GitHub
   API are the truth.
@@ -199,9 +226,11 @@ this one, it branches from this branch's tip and records
   - every `Warehouse-After` entry.
 
   Among releasable branches, release the one warehoused longest ago
-  first. That is the committer date of its first own commit. A base is
-  always older than the branches stacked on it, so FIFO releases bases
-  first.
+  first. That is the **author** date of its oldest own commit: a rebase or
+  replay (O4) resets committer dates but keeps author dates, so a branch
+  does not lose its place by being brought onto `main`. A base is released
+  before the branches stacked on it because they are blocked until it
+  merges.
 - **O2. Fixes jump the queue.** Some pushes go out as soon as there is
   room, ahead of FIFO:
   - a fix for a red open PR;
@@ -283,9 +312,9 @@ commands:
 |---|---|
 | `status [--mine <PR>]...` | queue depth (zombies excluded), running runs, age of the oldest live queued run, and which of the named PRs are in flight |
 | `can-release` | exit 0 when Q1 and Q3 allow one release, 1 otherwise |
-| `list [--prefix claude/]` | warehoused branches (W3) with their trailers, age, and whether each is releasable (O1, O3) |
+| `list [--prefix claude/] [--all]` | warehoused branches (W3) with their trailers, base, age, and whether each is releasable (O1, O3); `--all` adds the untitled ones |
 | `next [--prefix claude/]` | the branch FIFO picks (O1); O2 concerns pushes to open PRs, so it does not apply here |
-| `release <branch> [--dry-run]` | the mechanical part of O6 only |
+| `release <branch> [--prefix claude/] [--dry-run]` | the mechanical part of O6 only |
 
 Exit status 2 means `git` or `gh` failed. `list` and `next` read the clone
 as it is, so fetch first. `release` fetches by itself.
@@ -300,8 +329,8 @@ checked.
 **What `release` does.** It refuses unless all of these hold:
 
 - the name is a valid branch name other than `main`;
-- the branch is on `origin`, has no PR, has commits of its own, and is
-  releasable;
+- the branch is on `origin`, has no PR, has commits of its own, has a
+  `Warehouse-Title`, and is releasable;
 - its pushed tip contains the current `origin/main`;
 - the queue has room.
 
@@ -327,6 +356,11 @@ non-durable state this spec replaces.
 
 ## 10. Open questions
 
+- The oldest live queued run has been seen about 21 hours old, under the 24
+  hour zombie cutoff, so it may be a dead run that only looks live. It
+  barely affects depth (Q1), but it distorts the oldest age that back
+  pressure compares (Q3). Should the cutoff be shorter, or should Q3 look
+  at when runs last *started* instead?
 - Should F1 be enforced by the metadata contracts on PRs that touch
   `.github/workflows/`? That check is local to such PRs, not global.
 - If the owner later pays for Actions, the room threshold changes; §2's
