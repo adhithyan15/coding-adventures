@@ -92,6 +92,10 @@ pub(crate) enum SkipMode {
     /// budget pays for.
     #[cfg(test)]
     Uncut,
+    /// Broken on purpose: hands an injected scanner all the budget's cut every
+    /// time, without the growing window.
+    #[cfg(test)]
+    NoGrowth,
 }
 
 /// What a program needs to skip.

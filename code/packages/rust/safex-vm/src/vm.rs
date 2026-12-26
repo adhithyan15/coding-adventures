@@ -337,6 +337,9 @@ pub(crate) struct Vm<'a> {
     skip: Option<(&'a StartSkip, SkipMode)>,
     /// An injected byte scan for the skip, and whether it is trusted.
     scanner: Option<(&'static dyn StartScan, bool)>,
+    /// The most bytes past the offset the injected scanner is handed next:
+    /// see [`FIRST_WINDOW`].
+    window: usize,
     /// The ASCII map of each class, or none: the test then searches.
     class_sets: &'a [AsciiSet],
     /// One per `text up to` table.
@@ -356,6 +359,22 @@ pub(crate) struct Vm<'a> {
     /// either way, so steps, and every bound on them, are the same.
     keep_captures: bool,
 }
+
+/// An injected scanner is handed a **growing window** (SAFEX21 §5.2). Its
+/// reading is not metered, and it may stop early, to be asked again at the
+/// next position: handed the whole remaining budget each time, one that reads
+/// all it is given would do work quadratic in it. So it is handed at most this
+/// many bytes past the offset at first, twice as many after it used them all,
+/// and otherwise twice what it passed, never fewer than this:
+///
+/// ```text
+/// passes 1 byte a time:   64, 64, 64, ...            at most 64 a call
+/// passes all it is given: 64, 128, 256, 512, ...     at most 2 x passed
+/// ```
+///
+/// Either way the sum is bounded by the calls and the bytes passed. A short
+/// window is only an early stop, so no answer or meter depends on it.
+const FIRST_WINDOW: usize = 64;
 
 /// The sizes the workspace formula is made of (SAFEX21 §5.2).
 ///
@@ -486,6 +505,7 @@ impl<'a> Vm<'a> {
             memo: None,
             skip: None,
             scanner: None,
+            window: FIRST_WINDOW,
             class_sets: &[],
             scanners,
             looks: crate::look::Scratch::new(program)?,
@@ -646,6 +666,13 @@ impl<'a> Vm<'a> {
         // or below `at + max_bytes`. `at` is a boundary, so this stops there
         // at the latest, after at most three steps back.
         let mut cut = at.saturating_add(max_bytes).min(window.len());
+        // An injected one, no more than its growing window either.
+        let grows = self.scanner.is_some();
+        #[cfg(test)]
+        let grows = grows && !matches!(mode, SkipMode::Unbounded | SkipMode::NoGrowth);
+        if grows {
+            cut = cut.min(at.saturating_add(self.window));
+        }
         while !self.text.is_char_boundary(cut) {
             cut -= 1;
         }
@@ -660,10 +687,22 @@ impl<'a> Vm<'a> {
             None => skip_scan::scan(handed, at, max_bytes, &skip.lead),
             Some((scanner, trusted)) => {
                 let lead = &skip.lead;
-                let answer =
-                    skip_scan::scan_injected(scanner, trusted, handed, at, max_bytes, lead);
+                // It is given the bytes from `at` on, as offset 0, so that
+                // there is nothing before `at` for it to read. A landing that
+                // does not fit when `at` is added back is as bad as any other.
+                let tail = handed.get(at..).unwrap_or(&[]);
+                let answer = skip_scan::scan_injected(scanner, trusted, tail, 0, max_bytes, lead)
+                    .and_then(|(landing, passed)| Some((at.checked_add(landing)?, passed)));
                 match answer {
-                    Some(found) => found,
+                    Some((landing, passed)) => {
+                        self.window = if landing == handed.len() {
+                            self.window.saturating_mul(2)
+                        } else {
+                            // `landing >= at`: it was checked.
+                            FIRST_WINDOW.max(landing.saturating_sub(at).saturating_mul(2))
+                        };
+                        (landing, passed)
+                    }
                     // It broke its contract. Walk for the rest of the call, so
                     // that a broken one costs one wasted scan, not one at
                     // every position.
