@@ -9,7 +9,7 @@ use mono_clock::{MonoClock, Pacer, SimClock, Wait};
 fn polls_until_given_up(clock: &dyn MonoClock, pacer: &mut dyn Pacer) -> u32 {
     let wait = Wait::after(clock, Duration::from_millis(5));
     let mut polls = 0;
-    while polls < 100 && !wait.is_expired(clock.now()) {
+    while polls < 100 && wait.may_retry(clock.now()) {
         polls += 1;
         pacer.pause(Duration::from_millis(1));
     }
@@ -27,7 +27,7 @@ fn time_stands_still() {
     let clock = SimClock::new();
     assert_eq!(polls_until_given_up(&clock, &mut Stalled), 100);
     // Once time moves again, deadlines work again.
-    assert_eq!(polls_until_given_up(&clock, &mut clock.clone()), 5);
+    assert_eq!(polls_until_given_up(&clock, &mut clock.clone()), 6);
 }
 
 #[test]
@@ -37,5 +37,5 @@ fn time_leaps_forward() {
     clock.advance(Duration::from_secs(3_600));
     assert!(before.is_expired(clock.now()));
     // A deadline taken after the leap is unaffected by it.
-    assert_eq!(polls_until_given_up(&clock, &mut clock.clone()), 5);
+    assert_eq!(polls_until_given_up(&clock, &mut clock.clone()), 6);
 }

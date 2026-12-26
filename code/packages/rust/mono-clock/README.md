@@ -33,7 +33,8 @@ fn poll_until_ready(
         if ready() {
             return true;
         }
-        if wait.is_expired(clock.now()) {
+        // Not `is_expired`: that would retry a `NoWait` for ever.
+        if !wait.may_retry(clock.now()) {
             break;
         }
         pacer.pause(Duration::from_millis(1));
@@ -46,13 +47,26 @@ let mut pacer = clock.clone();
 assert!(!poll_until_ready(&clock, &mut pacer, || false));
 ```
 
+## Using deadlines safely
+
+* **Retry loops** test `wait.may_retry(now)`: false for `NoWait` (one attempt
+  only) and once expired. Also bound the number of attempts.
+* **Never early:** `Wait::after` adds one tick, because a reading is the time
+  rounded down.
+* **Untrusted timeouts** (peer, file, user input) must be clamped:
+  `Wait::after_capped(clock, asked, MAX)`, with the caller's own `MAX`.
+* **Suspend:** `StdClock` does not count time asleep on Linux or macOS, so a
+  lease held across sleep looks valid on resume. Leases shared between hosts
+  need a suspend-aware clock adapter or fencing tokens
+  ([DQ02](../../../specs/DQ02-durable-queue.md), "Fencing").
+
 ## Properties
 
 | ID | Property | Mutant it rejects | Evidence |
 |---|---|---|---|
 | MC-P1 | `now` never decreases over any sequence of advances | wrapping add | tested (E3, fuzzed E4) |
 | MC-P2 | `saturating_since` of a later instant is zero | wrapping subtraction | tested (E3) |
-| MC-P3 | `Wait::after(c, d)` is expired exactly when `c` has advanced by at least `d` (whole microseconds, rounded up; short of saturation) | `>` for `>=` | tested (E3, fuzzed E4) |
+| MC-P3 | `Wait::after(c, d)` is expired exactly when `c` has advanced by `d` (rounded up to whole microseconds) plus one tick, at once if `d` is zero (short of saturation); from any sub-tick start it is never early | `>` for `>=`; no extra tick | tested (E3, fuzzed E4) |
 | MC-P4 | clones of one `SimClock` agree | clone copies the value | tested (E3) |
 
 Nothing here is proved yet. The saturating arithmetic is a Warrant candidate.
@@ -129,6 +143,5 @@ CWE-191 and 1284 are covered by rows 190 and 20, CWE-770 by row 400.
 byte-decoded sequences against a `u128` model, at most 256 steps and 4 KiB of
 heap per case) and `tests/hostile.rs` (`Duration::MAX`, the end of time).
 
-Coverage of `src/` (rustc LLVM instrumentation, the method in
-`hnl-builder/README.md`): 100% of lines (43/43); the crate has no branch
-points that the instrumentation counts.
+Coverage of `src/` (`cargo llvm-cov -p mono-clock --summary-only`, Rust 1.100.0;
+not gated in `BUILD`): 100% of lines (53/53). Branch coverage was not measured.

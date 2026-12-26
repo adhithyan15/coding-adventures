@@ -41,8 +41,9 @@
 //!
 //! let clock = Frozen(Ticks(10));
 //! let wait = Wait::after(&clock, Duration::from_micros(5));
-//! assert!(!wait.is_expired(Ticks(14)));
-//! assert!(wait.is_expired(Ticks(15)));
+//! assert!(wait.may_retry(Ticks(15)));
+//! // One extra tick: the reading of 10 may have been nearly 11.
+//! assert!(wait.is_expired(Ticks(16)));
 //! ```
 
 #![forbid(unsafe_code)]

@@ -71,11 +71,16 @@ fn run(mut input: &[u8], edges: &mut dyn FnMut(usize)) -> usize {
             2 => {
                 let d = duration(&mut input);
                 wait = Wait::after(&clock, d);
-                deadline = Some(model_add(model, d));
+                let extra = u128::from(!d.is_zero());
+                deadline = Some((model_add(model, d) + extra).min(u128::from(u64::MAX)));
             }
             3 => {
                 let expired = wait.is_expired(clock.now());
                 assert_eq!(expired, deadline.is_some_and(|t| model >= t));
+                assert_eq!(
+                    wait.may_retry(clock.now()),
+                    deadline.is_some_and(|t| model < t)
+                );
                 edges(8 + usize::from(expired));
             }
             _ => {
