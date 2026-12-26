@@ -22,8 +22,11 @@
 //!    `CALL_BUILTIN` opcode dispatches through the registry.
 //!
 //! 2. **Optional linear memory** for languages that use the tape model
-//!    (Brainfuck).  `with_linear_memory(tape_size)` allocates a
-//!    `Vec<u8>` per call and routes `load_mem` / `store_mem` ops there.
+//!    (Brainfuck).  `with_linear_memory(size)` allocates a `Vec<u8>` per
+//!    call and routes `load_mem` / `store_mem` ops there.  Those ops are
+//!    compiled only when `size` is the interpreter's
+//!    [`FLAT_MEMORY_BYTES`], so both tiers trap `Trap.Bounds` on the same
+//!    addresses.
 //!
 //! Every language with a typed IIR (`FullyTyped` `IIRFunction`s) now
 //! gets a real JIT essentially for free — just register the builtins.
@@ -106,6 +109,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
+use interpreter_ir::exception_kind::TRAP_BOUNDS;
+use vm_core::dispatch::FLAT_MEMORY_BYTES;
 use vm_core::errors::VMError;
 use vm_core::value::Value;
 
@@ -409,11 +414,21 @@ impl GenericCirJit {
         names
     }
 
-    /// Enable linear memory of the given size for `load_mem` /
-    /// `store_mem` opcodes.  Returns `self` for chaining.
+    /// Enable linear memory of the given size.  Returns `self` for
+    /// chaining.
+    ///
+    /// `load_mem` / `store_mem` compile only when the size is
+    /// [`FLAT_MEMORY_BYTES`].  With any other size the compiled tier would
+    /// trap on different addresses than the interpreter, so it refuses the
+    /// ops and the function stays interpreted.
     pub fn with_linear_memory(mut self, tape_size: usize) -> Self {
         self.tape_size = tape_size;
         self
+    }
+
+    /// Is the linear memory the size the IIR's flat memory has?
+    fn has_flat_memory(&self) -> bool {
+        i64::try_from(self.tape_size) == Ok(FLAT_MEMORY_BYTES)
     }
 
     /// Replace the default step cap.  `None` disables the cap entirely
@@ -498,7 +513,7 @@ impl Backend for GenericCirJit {
         // Callers that have an `IIRFunction` in hand should use
         // `compile_function` below so a function's parameters are bound.
         let snapshot = self.snapshot_builtins();
-        compile_to_bytecode(ir, &snapshot, self.tape_size > 0, &[])
+        compile_to_bytecode(ir, &snapshot, self.has_flat_memory(), &[])
     }
 
     fn compile_function(&self, ctx: &FunctionContext<'_>, ir: &[CIRInstr]) -> Option<Vec<u8>> {
@@ -521,7 +536,7 @@ impl Backend for GenericCirJit {
         // This is what makes the JIT *generic*: any frontend whose functions
         // take arguments compiles and runs here with no per-language code.
         let snapshot = self.snapshot_builtins();
-        compile_to_bytecode(ir, &snapshot, self.tape_size > 0, ctx.params)
+        compile_to_bytecode(ir, &snapshot, self.has_flat_memory(), ctx.params)
     }
 
     fn take_error(&self) -> Option<VMError> {
@@ -916,13 +931,13 @@ impl Backend for GenericCirJit {
                     let dst = code[pc] as usize;
                     let addr = regs[code[pc + 1] as usize];
                     pc += 2;
-                    // OOB reads return 0 (lazy-infinite-tape convention,
-                    // matches Brainfuck's interpreter).
-                    let v = if addr < 0 || (addr as usize) >= tape.len() {
-                        0i64
-                    } else {
-                        tape[addr as usize] as i64
+                    // An address outside the memory is `Trap.Bounds`, as
+                    // in the interpreter; it is never a silent 0.
+                    let Some(&byte) = usize::try_from(addr).ok().and_then(|a| tape.get(a)) else {
+                        self.set_error(trap_message(TRAP_BOUNDS));
+                        return Value::Null;
                     };
+                    let v = i64::from(byte);
                     regs[dst] = v;
                 }
                 opcode::STORE_MEM => {
@@ -933,14 +948,11 @@ impl Backend for GenericCirJit {
                     let addr = regs[code[pc] as usize];
                     let v = regs[code[pc + 1] as usize];
                     pc += 2;
-                    if addr < 0 || (addr as usize) >= tape.len() {
-                        self.set_error(format!(
-                            "GenericCirJit: store_mem address {addr} out of bounds [0, {})",
-                            tape.len()
-                        ));
+                    let Some(cell) = usize::try_from(addr).ok().and_then(|a| tape.get_mut(a)) else {
+                        self.set_error(trap_message(TRAP_BOUNDS));
                         return Value::Null;
-                    }
-                    tape[addr as usize] = (v & 0xFF) as u8;
+                    };
+                    *cell = (v & 0xFF) as u8;
                 }
                 opcode::CALL_BUILTIN | opcode::CALL_BUILTIN_KINDS => {
                     // [builtin_idx:u16_le, dst:u8 (255 = no dest), n_args:u8, args]
@@ -2273,9 +2285,52 @@ mod tests {
             CIRInstr::new("ret_i64",   None::<&str>,
                 vec![CIROperand::Var("v".into())], "i64"),
         ];
-        let j = GenericCirJit::new().with_linear_memory(16);
+        let j = GenericCirJit::new().with_linear_memory(FLAT_MEMORY_BYTES as usize);
         let bin = j.compile(&cir).unwrap();
         assert_eq!(j.run(&bin, &[]).as_i64(), Some(65));
+    }
+
+    /// A tape of any other size would trap on different addresses than the
+    /// interpreter, so the memory ops are refused.
+    #[test]
+    fn load_mem_refused_with_a_memory_of_another_size() {
+        let cir = vec![CIRInstr::new(
+            "load_mem",
+            Some("v"),
+            vec![CIROperand::Var("addr".into())],
+            "u8",
+        )];
+        for size in [16, FLAT_MEMORY_BYTES as usize + 1] {
+            assert!(jit_no_builtins().with_linear_memory(size).compile(&cir).is_none());
+        }
+    }
+
+    /// Below, at and past the bounds, reads and writes trap `Trap.Bounds`.
+    #[test]
+    fn compiled_memory_access_outside_the_memory_traps_bounds() {
+        let j = jit_no_builtins().with_linear_memory(FLAT_MEMORY_BYTES as usize);
+        for addr in [-1, FLAT_MEMORY_BYTES, FLAT_MEMORY_BYTES + 1] {
+            for write in [false, true] {
+                let a = CIROperand::Var("addr".into());
+                let access = if write {
+                    CIRInstr::new("store_mem", None::<&str>, vec![a.clone(), a], "void")
+                } else {
+                    CIRInstr::new("load_mem", Some("v"), vec![a], "u8")
+                };
+                let cir = vec![
+                    CIRInstr::new("const_i64", Some("addr"), vec![CIROperand::Int(addr)], "i64"),
+                    access,
+                    CIRInstr::new("ret_i64", None::<&str>, vec![CIROperand::Var("addr".into())], "i64"),
+                ];
+                let bin = j.compile(&cir).unwrap();
+                j.run(&bin, &[]);
+                let error = j.take_error();
+                assert!(
+                    matches!(&error, Some(VMError::Trap { kind }) if kind == TRAP_BOUNDS),
+                    "address {addr}, write {write}: {error:?}"
+                );
+            }
+        }
     }
 
     #[test]
