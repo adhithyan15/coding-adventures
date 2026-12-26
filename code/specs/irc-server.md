@@ -377,6 +377,10 @@ stays: the user who joins this way still cannot send to the channel unless
 voiced or made an operator. An invitation does **not** lift `+k` or `+l`. A
 refused `JOIN` keeps the invitation.
 
+A newer ban beats an older invitation: when `MODE +b` adds a mask, the
+channel's recorded invitations for nicks whose current `nick!user@host` matches
+it are dropped. An operator's invitation sent after the ban lifts it as above.
+
 ### Ban masks
 
 A mask is matched against the whole `nick!user@host`, ignoring letter case.
