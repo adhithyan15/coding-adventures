@@ -580,6 +580,7 @@ commit) and `WT` (its worktree) set:
   head=$(gh api "$R/pulls/$PR" --jq .head.sha)
   local_tip=$(git rev-parse --verify "refs/heads/$BRANCH")
   [ "$local_tip" = "$head" ] || die "local $BRANCH differs from what was merged"
+  git merge-base --is-ancestor "$ROOT" "$head" || die "ROOT is not part of what was merged"
   if git notes --ref=warehouse-private list "$ROOT" >/dev/null 2>&1; then
     git notes --ref=warehouse-private remove "$ROOT"   # published now
   fi
@@ -604,7 +605,8 @@ commit) and `WT` (its worktree) set:
 Once a private item's PR has merged and the local branch holds nothing beyond
 it, the block removes its `warehouse-private` note. Its commits are public by
 then, and the mark would otherwise stop every child that still contains its root
-from ever being parked or released.
+from ever being parked or released. The mark is removed only for a root that is
+contained in the merged head.
 
 The lease form deletes the remote branch only if it still points at the merged
 head, in one atomic step, so a commit pushed there after the merge is not lost.
