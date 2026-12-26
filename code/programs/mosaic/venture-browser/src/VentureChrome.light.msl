@@ -106,6 +106,7 @@ style VentureChrome {
   part bookmarks-previous-button { background : "#fffdf8" ; color : "#39342d" ; padding : 6 ; border-radius : 5 ; border-width : 1 ; border-color : "#b9b09f" ; state disabled { opacity : 0.45 ; } }
   part bookmarks-next-button { background : "#fffdf8" ; color : "#39342d" ; padding : 6 ; border-radius : 5 ; border-width : 1 ; border-color : "#b9b09f" ; state disabled { opacity : 0.45 ; } }
   part bookmarks-open-button { background : "#9a5b18" ; color : "#ffffff" ; padding : 6 ; border-radius : 5 ; border-width : 1 ; border-color : "#74400e" ; state disabled { opacity : 0.45 ; } }
+  part find-button { background : "#fffdf8" ; color : "#39342d" ; padding : 7 ; border-radius : 5 ; border-width : 1 ; border-color : "#b9b09f" ; state hover { background : "#f7e6c7" ; } state pressed { background : "#e8c98f" ; } state focused { outline-color : "#9a5b18" ; outline-width : 2 ; } state disabled { opacity : 0.45 ; } }
   part history-button { background : "#fffdf8" ; color : "#39342d" ; padding : 7 ; border-radius : 5 ; border-width : 1 ; border-color : "#b9b09f" ; state hover { background : "#f7e6c7" ; } state pressed { background : "#e8c98f" ; } state focused { outline-color : "#9a5b18" ; outline-width : 2 ; } state disabled { opacity : 0.45 ; } }
   part history-panel { background : "#fffaf0" ; color : "#211f1b" ; padding : 10 ; gap : 7 ; border-bottom-width : 1 ; border-bottom-color : "#c8c0b1" ; }
   part history-header { gap : 12 ; align : center-vertical ; }

@@ -138,8 +138,21 @@ fn every_composed_export_binds_every_bare_name() {
             let Ok(mil) = fs::read_to_string(src.join(format!("{component}.mil"))) else {
                 continue;
             };
-            let style = fs::read_to_string(src.join(format!("{component}.msl")))
-                .unwrap_or_else(|_| format!("style {component} {{ }}"));
+            // Every stylesheet the component has, one per theme.
+            let mut styles: Vec<String> = fs::read_dir(&src)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|entry| entry.path())
+                .filter(|path| {
+                    let name = path.file_name().unwrap().to_string_lossy();
+                    name.ends_with(".msl") && component_of(path) == *component
+                })
+                .map(|path| fs::read_to_string(path).unwrap())
+                .collect();
+            if styles.is_empty() {
+                styles.push(format!("style {component} {{ }}"));
+            }
             let mut layouts: Vec<PathBuf> = fs::read_dir(&src)
                 .into_iter()
                 .flatten()
@@ -152,33 +165,37 @@ fn every_composed_export_binds_every_bare_name() {
                 .collect();
             layouts.sort();
             for layout_path in layouts {
-                let Ok(model) = mosmodel_compiler::compile(&mil) else {
-                    continue;
-                };
-                let source = fs::read_to_string(&layout_path).unwrap();
-                match compose_component_with_model_in_package(
-                    component,
-                    model,
-                    &source,
-                    &style,
-                    &search_paths,
-                    None,
-                    package_root,
-                    &manifest,
-                    Backend::React,
-                ) {
-                    Ok(_) => composed += 1,
-                    Err(error) => {
-                        let error = error.to_string();
-                        let names = [
-                            "UnboundName",
-                            "UnknownPrimitive",
-                            "UnknownProp",
-                            // `UnknownSlotBinding`, as the resolver words it.
-                            "declares no slot or emit",
-                        ];
-                        if names.iter().any(|name| error.contains(name)) {
-                            failures.push(format!("{}:\n  {error}", layout_path.display()));
+                for style in &styles {
+                    let Ok(model) = mosmodel_compiler::compile(&mil) else {
+                        continue;
+                    };
+                    let source = fs::read_to_string(&layout_path).unwrap();
+                    match compose_component_with_model_in_package(
+                        component,
+                        model,
+                        &source,
+                        style,
+                        &search_paths,
+                        None,
+                        package_root,
+                        &manifest,
+                        Backend::React,
+                    ) {
+                        Ok(_) => composed += 1,
+                        Err(error) => {
+                            let error = error.to_string();
+                            let names = [
+                                "UnboundName",
+                                "UnknownPrimitive",
+                                "UnknownProp",
+                                // `UnknownSlotBinding`, as the resolver words it.
+                                "declares no slot or emit",
+                                // A `state-when-` the stylesheet does not declare.
+                                "declares no `state ",
+                            ];
+                            if names.iter().any(|name| error.contains(name)) {
+                                failures.push(format!("{}:\n  {error}", layout_path.display()));
+                            }
                         }
                     }
                 }
@@ -187,8 +204,8 @@ fn every_composed_export_binds_every_bare_name() {
     }
 
     assert!(
-        composed >= 80,
-        "expected the repository's ~90 exported layouts to compose, composed {composed}"
+        composed >= 150,
+        "expected the repository's ~90 exported layouts, per theme, to compose, composed {composed}"
     );
     assert!(
         failures.is_empty(),

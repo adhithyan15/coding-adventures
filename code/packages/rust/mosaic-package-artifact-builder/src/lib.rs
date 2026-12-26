@@ -84,7 +84,7 @@
 //! }
 //! ```
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -844,6 +844,7 @@ fn compose_component_with_model_and_style_options(
     .map_err(|errs| pipeline_err(component, &errs[0]))?;
     let mut style = merge_dependency_styles(own_style.def, dependency_style_parts);
     copy_styles_for_renamed_parts(&mut style, &renames);
+    check_state_predicates(component, &layout.def.root, &style)?;
 
     // #15169 -- resolve `currentColor` here, at the ONE place both entry
     // points build a `ComposedComponent`, so the answer cannot differ
@@ -862,6 +863,74 @@ fn compose_component_with_model_and_style_options(
         layout,
         style,
     })
+}
+
+/// Every `state-when-<state>` of a composed layout names a state that the
+/// stylesheet declares for that part (UI29 §2.5).
+///
+/// Emitters look the pair up as `part:state` and skip a miss, so a misspelt
+/// state was dropped without a word. This is checked here because it is the
+/// first point where the whole layout (dependencies inlined, parts renamed)
+/// meets the whole style (dependency styles merged), and every build composes
+/// through it.
+///
+/// A build with no styled part at all has no stylesheet to disagree with, and
+/// is left alone.
+fn check_state_predicates(
+    component: &str,
+    root: &moslayout_compiler::LayoutNode,
+    style: &mosstyle_compiler::StyleDef,
+) -> Result<(), BuildError> {
+    if style.parts.is_empty() {
+        return Ok(());
+    }
+    let mut declared: HashMap<&str, BTreeSet<&str>> = HashMap::new();
+    for part in &style.parts {
+        declared
+            .entry(part.name.as_str())
+            .or_default()
+            .extend(part.states.iter().map(|state| state.state.as_str()));
+    }
+    let empty = BTreeSet::new();
+    let mut nodes = vec![root];
+    while let Some(node) = nodes.pop() {
+        for prop in &node.props {
+            let Some(state) = prop.name.strip_prefix("state-when-") else {
+                continue;
+            };
+            // The layout compiler has refused a predicate on an unnamed node.
+            let part = node.part_name.as_deref().unwrap_or_default();
+            let states = declared.get(part).unwrap_or(&empty);
+            if states.contains(state) {
+                continue;
+            }
+            // Names are layout text, so each is cut before it is echoed.
+            let cut = |name: &str| name.chars().take(64).collect::<String>();
+            let mut hint = moslayout_compiler::did_you_mean(state, states.iter().copied());
+            if hint.is_empty() {
+                let listed: Vec<String> = states
+                    .iter()
+                    .take(16)
+                    .map(|s| format!("`{}`", cut(s)))
+                    .collect();
+                hint = if listed.is_empty() {
+                    "; it declares no states".to_string()
+                } else {
+                    format!("; it declares {}", listed.join(", "))
+                };
+            }
+            let (component_name, state, part) = (component, cut(state), cut(part));
+            return Err(BuildError::PipelineError {
+                component: component.to_string(),
+                error: format!(
+                    "`{component_name}` layout: `state-when-{state}` on part `{part}`, but the \
+                     stylesheet declares no `state {state}` for `{part}`{hint}"
+                ),
+            });
+        }
+        nodes.extend(node.children.iter().rev());
+    }
+    Ok(())
 }
 
 /// Resolve a percentage `border-radius` against the part's own box (#15225).
@@ -1206,6 +1275,10 @@ fn qualify_local_component_references(
 ) {
     if node.package_ref().is_none()
         && node.tag != current_component
+        // The kernel wins over a sibling export of the same name (UI29 §2.5).
+        && !moslayout_compiler::NODE_ROSTER
+            .iter()
+            .any(|(kernel, _)| *kernel == node.tag)
         && package_exports.iter().any(|export| export == &node.tag)
     {
         node.tag = format!("pkg::{package_name}::{}", node.tag);
@@ -25932,5 +26005,45 @@ mod deferred_package_experiment_tests {
         let result = build_package_with_experiments(&opts, BuildProfile::Permissive, None, &Default::default(), &[], &BuildExperiments { xaml_deferred_conditionals: true });
         assert!(matches!(result, Err(BuildError::InvalidExperiment(_))));
         assert!(!output.exists());
+    }
+}
+
+#[cfg(test)]
+mod state_predicate_tests {
+    use super::*;
+
+    /// Compose a `Cell` whose `Box [ cell ]` carries `props`, styled by `msl`.
+    fn compose(props: &str, msl: &str) -> Result<(), String> {
+        let model = mosmodel_compiler::compile("component Cell { slot on : bool ; }")
+            .expect("interface");
+        let mll = format!("layout Cell {{ Box [ cell ] ( {props} ) {{ Box [ other ] }} }}");
+        compose_component_with_model("Cell", model, &mll, msl, &[], None)
+            .map(drop)
+            .map_err(|error| error.to_string())
+    }
+
+    const MSL: &str = "style Cell { part cell { state selected { opacity : 0.5 ; } } }";
+
+    #[test]
+    fn a_state_the_part_s_stylesheet_declares_is_accepted() {
+        compose("state-when-selected : slot: on", MSL).expect("declared");
+    }
+
+    #[test]
+    fn a_misspelt_state_is_refused_with_the_declared_one() {
+        let error = compose("state-when-selectd : slot: on", MSL).expect_err("typo");
+        assert!(
+            error.contains("declares no `state selectd` for `cell`; did you mean `selected`?"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn a_state_on_an_unstyled_part_is_refused_when_there_is_a_stylesheet() {
+        let msl = "style Cell { part other { opacity : 1 ; } }";
+        let error = compose("state-when-selected : slot: on", msl).expect_err("unstyled");
+        assert!(error.contains("it declares no states"), "{error}");
+        // With nothing styled there is no stylesheet to disagree with.
+        compose("state-when-selected : slot: on", "style Cell { }").expect("unstyled build");
     }
 }
