@@ -14,6 +14,7 @@
  * | characters split | parsing a `class` value |
  * | path length | before a dispatch |
  * | a node's listeners, then one per listener called | dispatch |
+ * | selector characters parsed and matching steps, in pieces | a selector query |
  * | tree nodes visited | finding labels, a form named by id, a radio group or a select's options; resetting a form |
  *
  * `step` is called before the operation changes anything, so a meter that

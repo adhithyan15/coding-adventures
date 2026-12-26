@@ -55,6 +55,10 @@ export interface Behaviour {
   inserted(realm: Realm, node: Node): void;
   detached(realm: Realm, node: Node): void;
   formsMoved(realm: Realm, node: Node, root: Node): void;
+  matches(realm: Realm, element: Element, selectors: string): boolean;
+  closest(realm: Realm, element: Element, selectors: string): Element | null;
+  querySelector(realm: Realm, root: Node, selectors: string): Element | null;
+  querySelectorAll(realm: Realm, root: Node, selectors: string): NodeList;
   removed(realm: Realm, parent: Node): void;
 }
 

@@ -49,4 +49,4 @@ export type { DomEnvMeter } from "./meter.js";
 export { HTML_NAMESPACE, SVG_NAMESPACE } from "./element.js";
 export { resetDocument } from "./document.js";
 export { createDomEnvironment } from "./environment.js";
-export { DomBudgetError, DomError, DomNotImplementedError, DomRefusedError } from "./errors.js";
+export { DomBudgetError, DomError, DomSyntaxError, DomNotImplementedError, DomRefusedError } from "./errors.js";

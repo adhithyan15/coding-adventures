@@ -69,7 +69,6 @@ export function htmlClassFor(localName: string): typeof HTMLElement {
 
 // ── Reserved for later slices (see `later.ts`) ─────────────────────────────
 
-reserve(Element.prototype, 5, ["matches", "closest", "querySelector", "querySelectorAll"]);
 reserve(Element.prototype, 6, ["innerHTML", "outerHTML"]);
 reserve(Element.prototype, 7, ["clientWidth"]);
 reserve(HTMLElement.prototype, 6, ["hidden"]);

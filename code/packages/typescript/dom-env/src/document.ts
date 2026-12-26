@@ -17,9 +17,9 @@ import { HTML_NAMESPACE, SVG_NAMESPACE, SVGElement, HTMLElement } from "./elemen
 import { htmlClassFor } from "./registry.js";
 import type { Element } from "./element.js";
 import { DomError, DomRefusedError } from "./errors.js";
-import { reserve } from "./later.js";
 import { asciiLower, elementName } from "./names.js";
 import { budgetOf, CONSTRUCT, following, Node, Text } from "./node.js";
+import type { NodeList } from "./node.js";
 
 /**
  * BR05 §2.1: `script` is refused in both namespaces, comparing the name ASCII
@@ -101,6 +101,18 @@ export class Document extends Node {
     return null;
   }
 
+  querySelector(selectors: string): Element | null {
+    this.#section; // the brand: only a document may ask
+    const realm = realmOf(this);
+    return realm.behaviour.querySelector(realm, this, selectors);
+  }
+
+  querySelectorAll(selectors: string): NodeList {
+    this.#section;
+    const realm = realmOf(this);
+    return realm.behaviour.querySelectorAll(realm, this, selectors);
+  }
+
   /**
    * The first element with this id, in document order. A walk, not an index:
    * there is then no second structure to keep in step with the tree.
@@ -116,7 +128,6 @@ export class Document extends Node {
 }
 
 installHandlers(Document.prototype);
-reserve(Document.prototype, 5, ["querySelector", "querySelectorAll"]);
 
 /**
  * For use between tests in one file (BR05 §7.4): empties `head` and `body` and

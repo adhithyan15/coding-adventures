@@ -5,8 +5,8 @@ A repo-owned DOM for testing React apps, specified in
 `jsdom` under React DOM and Testing Library. It executes nothing, fetches
 nothing and persists nothing.
 
-**Status: slices 2 to 4 of BR05 §9: the node tree, `Document`, events and
-forms.** Selectors (5), style and markup (6), mutation observation (7)
+**Status: slices 2 to 5 of BR05 §9: the node tree, `Document`, events, forms
+and selectors.** Style and markup (6), mutation observation (7)
 and the `test-bootstrap --dom` runner option (8) are not built. React has not
 been run against it: that is slice 8.
 
@@ -89,8 +89,9 @@ default action navigates or fetches.
 | Default actions | checkbox and radio (`checked`, `defaultChecked`), `label`, submit and reset buttons, `form.reset()` |
 | Focus | `focus`, `blur`, `activeElement`, `tabIndex`, `resetDocument` |
 | Form controls | `value`, `defaultValue`, `checked`, `defaultChecked`, `type`, `name`, `disabled`, `multiple`, `min`, `max`, `step`, `options`, `selected`, `defaultSelected`, `form`, `labels`, `click()`, `FormData` |
+| Selectors | `matches`, `closest`, `querySelector`, `querySelectorAll` |
 
-A member that BR05 §4 gives to a later slice (`querySelector`, `style`, `innerHTML`, and so on) throws
+A member that BR05 §4 gives to a later slice (`style`, `innerHTML`, and so on) throws
 `DomNotImplementedError`, naming that slice, for reading and for writing:
 assigning to an absent property would silently do nothing. Any other name is
 absent, and nodes stay extensible, so React's `__reactFiber$…` expandos work.
@@ -110,6 +111,22 @@ input.setAttribute("name", "who");
 (input as import("@coding-adventures/dom-env").HTMLInputElement).value = "Ada";
 new FormData(form as import("@coding-adventures/dom-env").HTMLFormElement).get("who"); // "Ada"
 ```
+
+## Selectors
+
+A small part of CSS (BR05 §6.5): type, `*`, `#id`, `.class`, `[a]`, `[a=v]`,
+`[a~=v]`, `:not(one simple selector)`, the descendant and child combinators,
+and comma lists, with CSS escapes. Anything else throws `DomSyntaxError`
+(`name` is `SyntaxError`), never "no match".
+
+```ts
+document.querySelectorAll('ul > li:not(.done) input[type="checkbox"]');
+element.closest("label");
+```
+
+There is no regular expression, recursion or backtracking: one query costs at
+most elements times compounds. Its length, its counts and its steps are
+limited.
 
 ## Errors and limits
 
@@ -136,6 +153,8 @@ differences known by design.
 | Nodes cannot be adopted from another environment (`WrongDocumentError`) | each tree has one budget |
 | Refusals are `DomError`, not `DOMException` | the library reads no host global |
 | Members of later slices throw | until those slices |
+| Selectors outside the subset, and unclosed strings or brackets, throw | BR05 §6.5: an answer dom-env cannot give must not look like "no match" |
+| No `getElementsByTagName` or `getElementsByClassName` | not in BR05 §4 |
 | Event init dictionaries and listener options are read as own properties only | CWE-1321 |
 | `timeStamp` numbers the dispatch; it is not a time | no clock |
 | No constraint validation, text selection, `selectedIndex` or `form.elements` | not in BR05 §4 |

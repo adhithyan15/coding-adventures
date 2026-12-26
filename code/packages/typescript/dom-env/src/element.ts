@@ -17,6 +17,7 @@ import type { Attr, DOMTokenList, NamedNodeMap } from "./attributes.js";
 import type { EventHandler } from "./handlers.js";
 import { asciiUpper } from "./names.js";
 import { budgetOf, charge, CONSTRUCT, Node, work } from "./node.js";
+import type { NodeList } from "./node.js";
 import type { Realm } from "./realm.js";
 import { realmOf } from "./target.js";
 
@@ -28,6 +29,9 @@ export type ElementNamespace = typeof HTML_NAMESPACE | typeof SVG_NAMESPACE;
 export let localNameOf: (node: Node) => string | null;
 /** Is this an HTML element, with this local name if one is given? */
 export let isHTML: (node: Node, localName?: string) => node is Element;
+export let isElement: (node: Node) => node is Element;
+/** An element's local name, whatever its namespace. */
+export let tagOf: (element: Element) => string;
 /** An attribute as stored, past anything shadowing the public getters. */
 export let attributeOf: (element: Element, name: string) => string | null;
 /** How many attributes an element has. */
@@ -47,6 +51,8 @@ export class Element extends Node {
       const found = localNameOf(node);
       return found !== null && (localName === undefined || found === localName);
     };
+    isElement = (node): node is Element => #localName in node;
+    tagOf = (element) => element.#localName;
     attributeOf = (element, name) => element.#attributes.value(name);
     attributeCount = (element) => element.#attributes.map.length;
   }
@@ -88,6 +94,33 @@ export class Element extends Node {
 
   override get nodeName(): string {
     return this.#tagName;
+  }
+
+  // ── Selectors ───────────────────────────────────────────────────────────
+  // Each proves its receiver first: these are asked of elements only.
+
+  matches(selectors: string): boolean {
+    this.#localName;
+    const realm = realmOf(this);
+    return realm.behaviour.matches(realm, this, selectors);
+  }
+
+  closest(selectors: string): Element | null {
+    this.#localName;
+    const realm = realmOf(this);
+    return realm.behaviour.closest(realm, this, selectors);
+  }
+
+  querySelector(selectors: string): Element | null {
+    this.#localName;
+    const realm = realmOf(this);
+    return realm.behaviour.querySelector(realm, this, selectors);
+  }
+
+  querySelectorAll(selectors: string): NodeList {
+    this.#localName;
+    const realm = realmOf(this);
+    return realm.behaviour.querySelectorAll(realm, this, selectors);
   }
 
   // ── Attributes ──────────────────────────────────────────────────────────
@@ -180,4 +213,4 @@ export class HTMLIFrameElement extends HTMLElement {
   }
 }
 
-for (const helper of [localNameOf, isHTML, attributeOf, attributeCount]) Object.freeze(helper);
+for (const helper of [localNameOf, isHTML, isElement, tagOf, attributeOf, attributeCount]) Object.freeze(helper);

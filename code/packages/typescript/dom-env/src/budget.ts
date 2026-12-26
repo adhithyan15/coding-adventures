@@ -23,13 +23,18 @@
  * | `maxWorkPerTask` | 10,000,000 | a task that walks a large tree again and again | 400, 407 |
  * | `maxOptionsPerSelect` | 10,000 | a select with too many options | 400, 770 |
  * | `maxFormDataEntries` | 100,000 | a `FormData` that is appended to for ever | 400, 770 |
+ * | `maxSelectorLength` | 4,096 | a huge selector, checked before it is read | 400, 770 |
+ * | `maxSelectorsPerList` | 256 | a list of very many selectors | 400 |
+ * | `maxCompoundsPerSelector` | 64 | a very long combinator chain | 400, 407 |
+ * | `maxSimplePerCompound` | 32 | very many tests on one element | 400 |
+ * | `maxSelectorSteps` | 10,000,000 | one query over a large tree | 400, 407 |
  *
  * The tree values are BR04's (`dom-port`), whose depth is the one Blink allows.
  * A value set by script counts as attribute bytes do. `maxTextOutputBytes` also
  * bounds the text joined for a textarea or an option, and the names and values
  * one `FormData` holds.
  *
- * Later slices add their own fields (selectors, markup, records).
+ * Later slices add their own fields (markup, records).
  *
  * `maxNodes` and `maxTreeBytes` count **one tree**: the document's, or a detached
  * one. A garbage-collected library cannot know how many unreferenced nodes are
@@ -53,6 +58,11 @@ export const DEFAULT_DOM_ENV_BUDGET: DomEnvBudget = Object.freeze({
   maxWorkPerTask: 10_000_000,
   maxOptionsPerSelect: 10_000,
   maxFormDataEntries: 100_000,
+  maxSelectorLength: 4096,
+  maxSelectorsPerList: 256,
+  maxCompoundsPerSelector: 64,
+  maxSimplePerCompound: 32,
+  maxSelectorSteps: 10_000_000,
 });
 
 /** Every limit of one environment. */
@@ -72,6 +82,11 @@ export interface DomEnvBudget {
   readonly maxWorkPerTask: number;
   readonly maxOptionsPerSelect: number;
   readonly maxFormDataEntries: number;
+  readonly maxSelectorLength: number;
+  readonly maxSelectorsPerList: number;
+  readonly maxCompoundsPerSelector: number;
+  readonly maxSimplePerCompound: number;
+  readonly maxSelectorSteps: number;
 }
 
 /**

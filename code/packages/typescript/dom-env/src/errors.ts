@@ -60,6 +60,13 @@ export class DomError extends Error {
   }
 }
 
+/** A selector outside the subset of BR05 §6.5. The text is never quoted. */
+export class DomSyntaxError extends DomError {
+  constructor(operation: string) {
+    super("SyntaxError", operation);
+  }
+}
+
 /** A member that belongs to a later slice of BR05 §9, named by its number. */
 export class DomNotImplementedError extends Error {
   constructor(member: string, slice: number) {
@@ -69,7 +76,7 @@ export class DomNotImplementedError extends Error {
 }
 
 // Exported classes and prototypes are frozen by their owner (CWE-471, CWE-1321).
-for (const exported of [DomBudgetError, DomRefusedError, DomError, DomNotImplementedError]) {
+for (const exported of [DomBudgetError, DomRefusedError, DomError, DomSyntaxError, DomNotImplementedError]) {
   Object.freeze(exported.prototype);
   Object.freeze(exported);
 }

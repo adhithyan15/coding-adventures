@@ -42,6 +42,7 @@ import {
   setSelectValue,
 } from "./forms.js";
 import { ELEMENT_CLASSES } from "./registry.js";
+import { closest, matches, querySelector, querySelectorAll } from "./selectors.js";
 import { stepOf } from "./meter.js";
 import type { DomEnvMeter } from "./meter.js";
 import { CONSTRUCT, Node, Text } from "./node.js";
@@ -116,6 +117,10 @@ export function createDomEnvironment(options: DomEnvironmentOptions): DomEnviron
     attributeChanged,
     inserted,
     removed,
+    matches,
+    closest,
+    querySelector,
+    querySelectorAll,
   });
   const realm = new Realm(createDomEnvBudget(budget), stepOf(meter), window, report, behaviour);
   windowTarget = new EventTarget(CONSTRUCT, realm, window);
