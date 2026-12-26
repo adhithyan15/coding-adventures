@@ -3,7 +3,14 @@
 import json
 from pathlib import Path
 
-import pytest
+from _scratch import scratch
+from coding_adventures_test_bootstrap import (
+    MonkeyPatch,
+    Suite,
+    raises,
+    register_namespace,
+    run_main,
+)
 
 from coding_adventures_ca_capability_analyzer.analyzer import (
     MAX_FILE_BYTES,
@@ -14,16 +21,18 @@ from coding_adventures_ca_capability_analyzer.analyzer import (
 from coding_adventures_ca_capability_analyzer.cli import main, parse_args
 
 
+@scratch
 def test_validate_path(tmp_path: Path) -> None:
-    with pytest.raises(ValueError, match="null byte"):
+    with raises(ValueError, match="null byte"):
         validate_path("path\x00with_null")
-    with pytest.raises(FileNotFoundError):
+    with raises(FileNotFoundError):
         validate_path(str(tmp_path / "non_existent"))
 
     p = validate_path(str(tmp_path))
     assert p.is_dir()
 
 
+@scratch
 def test_analyze_file_single(tmp_path: Path) -> None:
     py_file = tmp_path / "single.py"
     py_file.write_text("x = 42\n", encoding="utf-8")
@@ -33,13 +42,15 @@ def test_analyze_file_single(tmp_path: Path) -> None:
     assert len(rep.capabilities_detected) == 0
 
 
+@scratch
 def test_analyze_file_too_large(tmp_path: Path) -> None:
     huge_file = tmp_path / "huge.py"
     huge_file.write_bytes(b"x = 1\n" * (MAX_FILE_BYTES // 5 + 10))
-    with pytest.raises(ValueError, match="MAX_FILE_BYTES"):
+    with raises(ValueError, match="MAX_FILE_BYTES"):
         analyze_file(huge_file)
 
 
+@scratch
 def test_analyze_package_pass(tmp_path: Path) -> None:
     pkg_dir = tmp_path / "clean_pkg"
     pkg_dir.mkdir()
@@ -63,6 +74,7 @@ def test_analyze_package_pass(tmp_path: Path) -> None:
     assert len(rep.undeclared_capabilities) == 0
 
 
+@scratch
 def test_analyze_package_undeclared_capability(tmp_path: Path) -> None:
     pkg_dir = tmp_path / "impure_pkg"
     pkg_dir.mkdir()
@@ -85,6 +97,7 @@ def test_analyze_package_undeclared_capability(tmp_path: Path) -> None:
     assert "process:exec" in rep.undeclared_capabilities
 
 
+@scratch
 def test_analyze_package_syntax_error(tmp_path: Path) -> None:
     pkg_dir = tmp_path / "syntax_err_pkg"
     pkg_dir.mkdir()
@@ -95,6 +108,7 @@ def test_analyze_package_syntax_error(tmp_path: Path) -> None:
     assert any(f.cwe == "SYNTAX_ERROR" for f in rep.findings)
 
 
+@scratch
 def test_analyze_package_on_single_file(tmp_path: Path) -> None:
     f = tmp_path / "single_file.py"
     f.write_text("x = 100\n", encoding="utf-8")
@@ -103,6 +117,7 @@ def test_analyze_package_on_single_file(tmp_path: Path) -> None:
     assert rep.files_scanned == 1
 
 
+@scratch
 def test_analyze_package_explicit_manifest(tmp_path: Path) -> None:
     pkg = tmp_path / "custom_manifest_pkg"
     pkg.mkdir()
@@ -123,6 +138,7 @@ def test_analyze_package_explicit_manifest(tmp_path: Path) -> None:
     assert rep.passed
 
 
+@scratch
 def test_analyze_package_strict_mode(tmp_path: Path) -> None:
     pkg = tmp_path / "strict_pkg"
     pkg.mkdir()
@@ -147,8 +163,9 @@ def test_analyze_package_strict_mode(tmp_path: Path) -> None:
     assert not rep_strict.passed
 
 
+@scratch
 def test_analyze_package_bounds_mock(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: MonkeyPatch
 ) -> None:
     pkg = tmp_path / "mock_bounds"
     pkg.mkdir()
@@ -158,22 +175,23 @@ def test_analyze_package_bounds_mock(
     import coding_adventures_ca_capability_analyzer.analyzer as az
 
     monkeypatch.setattr(az, "MAX_FILES", 1)
-    with pytest.raises(ValueError, match="MAX_FILES"):
+    with raises(ValueError, match="MAX_FILES"):
         analyze_package(pkg)
 
     monkeypatch.setattr(az, "MAX_FILES", 100)
     monkeypatch.setattr(az, "MAX_FILE_BYTES", 2)
-    with pytest.raises(ValueError, match="MAX_FILE_BYTES"):
+    with raises(ValueError, match="MAX_FILE_BYTES"):
         analyze_package(pkg)
 
     monkeypatch.setattr(az, "MAX_FILE_BYTES", 1000)
     monkeypatch.setattr(az, "MAX_TOTAL_BYTES", 2)
-    with pytest.raises(ValueError, match="MAX_TOTAL_BYTES"):
+    with raises(ValueError, match="MAX_TOTAL_BYTES"):
         analyze_package(pkg)
 
 
+@scratch
 def test_main_module_invocation(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: MonkeyPatch
 ) -> None:
     import runpy
     import sys
@@ -183,15 +201,16 @@ def test_main_module_invocation(
     (pkg / "m.py").write_text("val = 1\n", encoding="utf-8")
 
     monkeypatch.setattr(sys, "argv", ["ca-capability-analyzer", str(pkg)])
-    with pytest.raises(SystemExit) as exc:
+    with raises(SystemExit) as exc:
         runpy.run_module(
             "coding_adventures_ca_capability_analyzer", run_name="__main__"
         )
     assert exc.value.code == 0
 
 
+@scratch
 def test_cli_parsing_and_execution(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: MonkeyPatch
 ) -> None:
     pkg_dir = tmp_path / "cli_pkg"
     pkg_dir.mkdir()
@@ -216,20 +235,21 @@ def test_cli_parsing_and_execution(
     assert exit_code_err == 2
 
 
+@scratch
 def test_validate_path_security_checks(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: MonkeyPatch
 ) -> None:
     from coding_adventures_ca_capability_analyzer.analyzer import validate_path
 
     # Embedded null byte
-    with pytest.raises(ValueError, match="null byte"):
+    with raises(ValueError, match="null byte"):
         validate_path("path\x00with_null")
 
     # Symlink rejection
     f = tmp_path / "regular_file.txt"
     f.write_text("hello", encoding="utf-8")
     monkeypatch.setattr(Path, "is_symlink", lambda self: self == f)
-    with pytest.raises(ValueError, match="Symlinks are not permitted"):
+    with raises(ValueError, match="Symlinks are not permitted"):
         validate_path(str(f))
 
     # Base directory escape
@@ -238,12 +258,13 @@ def test_validate_path_security_checks(
     outside = tmp_path / "outside_dir" / "file.txt"
     outside.parent.mkdir()
     outside.write_text("outside", encoding="utf-8")
-    with pytest.raises(ValueError, match="escapes base directory"):
+    with raises(ValueError, match="escapes base directory"):
         validate_path(str(outside), base_dir=base)
 
 
+@scratch
 def test_analyze_file_and_package_cwe400_and_symlinks(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: MonkeyPatch
 ) -> None:
     import coding_adventures_ca_capability_analyzer.analyzer as az
 
@@ -251,12 +272,12 @@ def test_analyze_file_and_package_cwe400_and_symlinks(
     f = tmp_path / "big_file.py"
     f.write_bytes(b"x = 1234567890\n")
     monkeypatch.setattr(az, "MAX_FILE_BYTES", 5)
-    with pytest.raises(ValueError, match="MAX_FILE_BYTES"):
+    with raises(ValueError, match="MAX_FILE_BYTES"):
         az.analyze_file(f)
 
     # File > MAX_FILE_BYTES via content read check
     monkeypatch.setattr(az, "MAX_FILE_BYTES", 10)
-    with pytest.raises(ValueError, match="MAX_FILE_BYTES"):
+    with raises(ValueError, match="MAX_FILE_BYTES"):
         az.analyze_file(f)
 
     monkeypatch.setattr(az, "MAX_FILE_BYTES", 10 * 1024 * 1024)
@@ -283,14 +304,14 @@ def test_analyze_file_and_package_cwe400_and_symlinks(
     cand = pkg / "required_capabilities.json"
     cand.write_text("{}", encoding="utf-8")
     monkeypatch.setattr(Path, "is_symlink", lambda self: self == cand)
-    with pytest.raises(ValueError, match="Manifest cannot be a symlink"):
+    with raises(ValueError, match="Manifest cannot be a symlink"):
         az.analyze_package(pkg)
 
     # Symlink src directory in analyze_package
     src_dir = pkg / "src"
     src_dir.mkdir()
     monkeypatch.setattr(Path, "is_symlink", lambda self: self == src_dir)
-    with pytest.raises(ValueError, match="Source directory cannot be a symlink"):
+    with raises(ValueError, match="Source directory cannot be a symlink"):
         az.analyze_package(pkg)
 
     # Undo is_symlink monkeypatch
@@ -307,7 +328,7 @@ def test_analyze_file_and_package_cwe400_and_symlinks(
         return orig_resolve(self, strict=strict)
 
     monkeypatch.setattr(Path, "resolve", mock_resolve)
-    with pytest.raises(ValueError, match="escapes package root"):
+    with raises(ValueError, match="escapes package root"):
         az.analyze_package(pkg)
 
     # Undo resolve monkeypatch
@@ -357,12 +378,13 @@ def test_analyze_file_and_package_cwe400_and_symlinks(
         "stat",
         lambda self, **kw: MockStat() if self.name == "big.py" else orig_stat(self),
     )
-    with pytest.raises(ValueError, match="MAX_FILE_BYTES"):
+    with raises(ValueError, match="MAX_FILE_BYTES"):
         az.analyze_package(big_pkg)
 
 
+@scratch
 def test_cli_entry_point_direct(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: MonkeyPatch
 ) -> None:
     import runpy
     import sys
@@ -371,8 +393,19 @@ def test_cli_entry_point_direct(
     pkg.mkdir()
     (pkg / "mod.py").write_text("x = 1\n", encoding="utf-8")
     monkeypatch.setattr(sys, "argv", ["cli.py", str(pkg)])
-    with pytest.raises(SystemExit) as exc:
+    with raises(SystemExit) as exc:
         runpy.run_module(
             "coding_adventures_ca_capability_analyzer.cli", run_name="__main__"
         )
     assert exc.value.code == 0
+
+
+def register_tests(suite: Suite) -> None:
+    """Register every ``test_*`` function of this module into ``suite``."""
+    register_namespace(suite, "ca-capability-analyzer/test_analyzer_and_cli", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

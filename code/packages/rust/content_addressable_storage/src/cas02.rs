@@ -921,6 +921,38 @@ mod tests {
         dir
     }
 
+    /// The opener must still do its ordinary job on every platform: open a
+    /// regular file read-only and hand back exactly its bytes, and report a
+    /// missing path as an error rather than creating it.
+    ///
+    /// This runs everywhere, deliberately. On Linux and macOS it shows the
+    /// hardening flags do not break plain reads (a wrong constant such as
+    /// O_DIRECTORY or O_WRONLY would). On Windows, where the two hardening
+    /// tests below cannot run (no FIFOs, and symlinks need a privilege CI does
+    /// not grant), it is the test of the documented plain-open fallback,
+    /// and it keeps `scratch` exercised there instead of letting it rot as a
+    /// Unix-only helper.
+    #[test]
+    fn object_open_reads_regular_files_and_refuses_missing_ones() {
+        use std::io::Read;
+        let dir = scratch("plain-open");
+        let path = dir.join("object");
+        fs::write(&path, b"cas02 object bytes").unwrap();
+        let mut bytes = Vec::new();
+        open_object_file(&path)
+            .expect("a regular object file opens")
+            .read_to_end(&mut bytes)
+            .unwrap();
+        assert_eq!(bytes, b"cas02 object bytes");
+
+        let missing = dir.join("missing");
+        assert!(
+            open_object_file(&missing).is_err(),
+            "opening a missing object must fail"
+        );
+        assert!(!missing.exists(), "the opener must never create the object");
+    }
+
     /// Proves O_NOFOLLOW engages: opening a symlink through the object
     /// opener must fail. A zeroed or wrong flag constant would follow the
     /// link and fail this test. Unix-only: other platforms document the

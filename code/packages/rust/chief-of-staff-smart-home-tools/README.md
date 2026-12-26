@@ -374,6 +374,11 @@ Chief of Staff job/session/agent
 - `smart_home.complete_pairing`
 - `smart_home.observe_supervision`
 
+`smart_home.command` does not operate devices yet. No integration is composed
+behind this bridge, so an authorized command is recorded for audit and returned
+with `status: "not_dispatched"` and `accepted: false`; `get_state` keeps
+reporting what the device last reported.
+
 ## Development
 
 ```bash

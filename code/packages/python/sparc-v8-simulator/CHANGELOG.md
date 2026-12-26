@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## Unreleased
+
+### Changed
+
+- Ported the test suite off `pytest` / `pytest-cov` onto the zero-dependency `coding_adventures_test_bootstrap` TAP v14 harness (`tests/run_tests.py`, using `raises` / `register_namespace` from the bootstrap in place of `pytest.raises` and pytest collection). 123 tests preserved. Removed the `pytest` / `pytest-cov` dev dependencies and `[tool.pytest.ini_options]` from `pyproject.toml`.
+
 ## [0.1.0] — 2026-05-05
 
 ### Added

@@ -1,0 +1,3 @@
+### Freeze the public objects (CI-S16 R5)
+
+- CI-S16 R5: the public objects are now `Object.freeze`d after construction, so patching them throws `TypeError` at the patch site instead of breaking consumers later: `Expectation` and `Expectation.prototype`, `expect`, `asymmetric`, `AsymmetricMatcher` and every matcher subclass (constructor and prototype), `vi`, `AssertionError`, `Ctx`, `Suite` and `LBool`. Per-call `fn()`/`spyOn()` mocks stay mutable. Add missing matchers to test-bootstrap or write standalone helpers. New `tests/frozen.test.ts` (negative controls for each patch shape plus positive controls), added to `package.json`, `BUILD` and `BUILD_windows`.

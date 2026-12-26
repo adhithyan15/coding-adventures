@@ -380,7 +380,7 @@ function selectedFront(
 }
 
 function toolchainForLanguage(language: string): ToolchainName | null {
-  if (language === "wasm") {
+  if (language === "wasm" || language === "adj") {
     return "rust";
   }
   if (language === "c" || language === "cpp") {

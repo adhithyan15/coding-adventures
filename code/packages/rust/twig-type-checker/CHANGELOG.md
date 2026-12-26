@@ -1,5 +1,21 @@
 # Changelog — twig-type-checker
 
+## Unreleased — TW06c finite parsed-guard Warrant binding
+
+### Tests
+
+- Bind actual facts from 242 parsed strict-source guard fixtures to the existing
+  unchanged Warrant consequence kernel over all 49 environments in the declared
+  two-variable domain. Check exact source shape, independent branch/predicate
+  semantics, conservative no-fact rows and nonvacuous evaluation totals.
+- Add actual checker sink controls for atomic/conjunction/nested-negation facts
+  and conservative false-conjunction, shadowed-builtin and opaque-child cases.
+- Check the actual Warrant kernel truth table and hold one independently false
+  consequence fixed across wrong-input and checked constant-true model controls.
+- This is finite test evidence, not new guard syntax, a production proof API,
+  unbounded soundness, complete source admission or coverage qualification.
+
+
 ## Unreleased — TW06b bounded return obligations
 
 ### Added

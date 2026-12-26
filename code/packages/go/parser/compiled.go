@@ -309,12 +309,14 @@ type Compiled struct {
 	expNames []string
 	expIDs   map[string]int32
 
-	// F12 (relex.go): relexAlts[exp] lists the ways to re-read a token as
-	// the token whose expected-id is exp (nil when the grammar has no relex
-	// rules); relexable is the union of the rules' `from` kinds. Used only
-	// by a parse fed by a lexer (NewGrammarParserWithLexer).
-	relexAlts [][]relexAlt
-	relexable []relexKind
+	// F12 (relex.go, relex_tables.go): relexTables[exp] holds the ways to
+	// re-read a token as the token whose expected-id is exp (nil when no rule
+	// targets it; the slice is nil when the grammar has no relex rules);
+	// relexable is the set of every rule's `from` kinds. Both are hashed, so
+	// a lookup costs the same however many rules there are. Used only by a
+	// parse fed by a lexer (NewGrammarParserWithLexer).
+	relexTables []*relexTable
+	relexable   kindSet
 }
 
 // CompileGrammar resolves rule names to ids and pre-computes everything the
@@ -1820,7 +1822,7 @@ func (s *parseState) matchToken(n *node) bool {
 	}
 
 	s.recordFailure(n.exp)
-	if s.lz != nil && s.c.relexAlts != nil && len(s.c.relexAlts[n.exp]) > 0 {
+	if s.lz != nil && s.c.relexTables != nil && s.c.relexTables[n.exp] != nil {
 		return s.tryRelex(n) // F12: maybe the lexer guessed wrong
 	}
 	return false

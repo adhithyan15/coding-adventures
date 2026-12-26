@@ -286,6 +286,7 @@ type sliceLexer struct {
 }
 
 func (l *sliceLexer) Snapshot() (int, error) { return l.at, nil }
+func (l *sliceLexer) Claim() bool            { return true }
 func (l *sliceLexer) Restore(s int) error    { l.at = s; return nil }
 func (l *sliceLexer) Offset() int            { return l.at }
 func (l *sliceLexer) NextTokenInMode(string) (lexer.Token, error) {

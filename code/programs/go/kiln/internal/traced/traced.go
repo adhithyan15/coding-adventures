@@ -45,7 +45,6 @@
 package traced
 
 import (
-	"fmt"
 	"path"
 	"sort"
 	"strings"
@@ -248,18 +247,18 @@ func Classify(cfg Config, in Input) (*RawRecord, error) {
 		return nil, err
 	}
 	if in.Package == "" || len(in.Traces) == 0 {
-		return nil, fmt.Errorf("traced: an action needs a package and at least one trace")
+		return nil, errNoPackageOrTrace
 	}
 	if in.Recipe == nil {
-		return nil, fmt.Errorf("traced: the expected recipe lines are required")
+		return nil, errNoRecipe
 	}
 	for _, t := range in.Traces {
 		if t == nil {
-			return nil, fmt.Errorf("traced: nil trace")
+			return nil, errNilTrace
 		}
 	}
 	if len(in.ExecHeads) != 0 && len(in.ExecHeads) != len(in.Traces) {
-		return nil, fmt.Errorf("traced: ExecHeads must be empty or hold one entry per trace (%d, %d traces)", len(in.ExecHeads), len(in.Traces))
+		return nil, errExecHeads(len(in.ExecHeads), len(in.Traces))
 	}
 	c := newClassifier(p)
 	c.netns = in.StepNetNS
@@ -301,14 +300,14 @@ type preparedRoot struct {
 
 func prepare(cfg Config) (*prepared, error) {
 	if !strings.HasPrefix(cfg.Root, "/") || cfg.Root == "/" || path.Clean(cfg.Root) != cfg.Root {
-		return nil, fmt.Errorf("traced: Root must be an absolute, clean path other than /, got %q", cfg.Root)
+		return nil, errBadRoot(cfg.Root)
 	}
 	if cfg.Packages == nil || cfg.Tree == nil || cfg.FS == nil {
-		return nil, fmt.Errorf("traced: Packages, Tree and FS are required")
+		return nil, errMissingServices
 	}
 	for _, d := range []string{cfg.Home, cfg.Tmpdir} {
 		if d != "" && (!strings.HasPrefix(d, "/") || path.Clean(d) != d) {
-			return nil, fmt.Errorf("traced: Home and Tmpdir must be empty or absolute and clean, got %q", d)
+			return nil, errBadScrubbedDir(d)
 		}
 	}
 	// Every prefix of the checkout path must be a real directory on the disk:
@@ -322,12 +321,12 @@ func prepare(cfg Config) (*prepared, error) {
 			p = "/"
 		}
 		if info, err := cfg.FS.Lstat(p); err != nil || info.Kind != KindDir {
-			return nil, fmt.Errorf("traced: %q is not a real directory (Root must be a resolved path)", p)
+			return nil, errRootNotReal(p)
 		}
 	}
 	for _, d := range cfg.ScratchDirs {
 		if !strings.HasPrefix(d, "/") || d == "/" || path.Clean(d) != d {
-			return nil, fmt.Errorf("traced: a scratch directory must be an absolute, clean path other than /, got %q", d)
+			return nil, errBadScratch(d)
 		}
 	}
 	// The scrubbed HOME and TMPDIR are fresh tmpfs; the checkout is neither
@@ -335,7 +334,7 @@ func prepare(cfg Config) (*prepared, error) {
 	// hosted runners; the fresh-tmpfs rule then excludes it, see classifier.fresh.)
 	for _, d := range []string{cfg.Home, cfg.Tmpdir} {
 		if d != "" && (d == cfg.Root || strings.HasPrefix(d, cfg.Root+"/")) {
-			return nil, fmt.Errorf("traced: Home and Tmpdir must not be the checkout or inside it, got %q", d)
+			return nil, errScrubbedInRoot(d)
 		}
 	}
 	p := &prepared{Config: cfg, ancestors: map[string]bool{}}
@@ -381,7 +380,7 @@ func prepare(cfg Config) (*prepared, error) {
 			// the host's real files readable at sandbox tmpfs paths.
 			for _, d := range []string{cfg.Home, cfg.Tmpdir} {
 				if d != "" && (e == d || strings.HasPrefix(d, e+"/")) {
-					return nil, fmt.Errorf("traced: host root %q equals or contains Home/Tmpdir %q", e, d)
+					return nil, errHostRootHidesScrubbed(e, d)
 				}
 			}
 			p.roots = append(p.roots, preparedRoot{path: e, kind: r.Kind, tool: r.Tool, ecosystem: r.Ecosystem})

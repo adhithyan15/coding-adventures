@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"io"
 	"math"
 	"os"
@@ -73,7 +72,7 @@ func readManifestFile(path string, lim manifestLimits) (data []byte, size int64,
 		return nil, 0, false, err
 	}
 	if !li.Mode().IsRegular() {
-		return nil, 0, false, fmt.Errorf("ledger: manifest segment %s is not a regular file", name)
+		return nil, 0, false, errManifestSegmentNotRegular(name)
 	}
 	f, err := openRead(path)
 	if err != nil {
@@ -108,13 +107,13 @@ func parseManifestSegment(name string, seq uint64, data []byte, lim manifestLimi
 	for n := 1; len(data) > 0; n++ {
 		i := bytes.IndexByte(data, '\n')
 		if i < 0 {
-			return nil, fmt.Errorf("ledger: manifest segment %s line %d: missing final newline", name, n)
+			return nil, errManifestMissingNewline(name, n)
 		}
 		line := data[:i]
 		data = data[i+1:]
 		if len(line)+1 > lim.line {
 			rep.Dropped = append(rep.Dropped, ManifestDrop{name, n,
-				fmt.Sprintf("line is %d bytes, limit %d", len(line)+1, lim.line)})
+				dropLineTooLong(len(line)+1, lim.line)})
 			continue
 		}
 		m, err := decodeManifestLine(line)
@@ -123,7 +122,7 @@ func parseManifestSegment(name string, seq uint64, data []byte, lim manifestLimi
 			rep.Dropped = append(rep.Dropped, ManifestDrop{name, n, err.Error()})
 			continue
 		case err != nil:
-			return nil, fmt.Errorf("ledger: manifest segment %s line %d: %w", name, n, err)
+			return nil, wrapManifestLine(name, n, err)
 		}
 		out = append(out, mEntry{m: m, seq: seq, name: name, line: n})
 	}
@@ -169,8 +168,7 @@ func (r *retainer) add(e mEntry) error {
 	}
 	if e.m.At.After(r.now.Add(MaxClockSkew)) {
 		if r.failFuture {
-			return fmt.Errorf("ledger: manifest segment %s line %d is dated %s, after now",
-				e.name, e.line, e.m.At.Format(time.RFC3339))
+			return errManifestLineFuture(e.name, e.line, e.m.At)
 		}
 		r.drops = append(r.drops, ManifestDrop{e.name, e.line,
 			"dated " + e.m.At.Format(time.RFC3339) + ", after now plus the clock skew"})
@@ -236,12 +234,12 @@ func loadManifestDir(dir string, lim manifestLimits, acc *retainer) (ManifestRep
 			return rep, err
 		}
 		if size > lim.store-total { // this form cannot overflow
-			return rep, fmt.Errorf("ledger: manifest store exceeds %d bytes", lim.store)
+			return rep, errStoreExceeds(lim.store)
 		}
 		total += size
 		if tooBig {
 			rep.Dropped = append(rep.Dropped, ManifestDrop{s.name, 0,
-				fmt.Sprintf("segment is %d bytes, limit %d", size, lim.segment)})
+				dropSegmentTooLarge(size, lim.segment)})
 			continue
 		}
 		es, err := parseManifestSegment(s.name, s.seq, data, lim, &rep)
@@ -349,7 +347,7 @@ func packLines(lines [][]byte, maxBytes int64) ([][]byte, error) {
 	var cur []byte
 	for _, l := range lines {
 		if int64(len(l)) > maxBytes {
-			return nil, fmt.Errorf("ledger: a manifest line of %d bytes exceeds the segment limit %d", len(l), maxBytes)
+			return nil, errManifestLineExceeds(len(l), maxBytes)
 		}
 		if int64(len(cur)+len(l)) > maxBytes {
 			segs = append(segs, cur)
@@ -381,12 +379,11 @@ func (s *ManifestStore) Record(ms []Manifest, auth Authority, now time.Time) err
 	lines := make([][]byte, len(ms))
 	for i, m := range ms {
 		if m.At.After(now.Add(MaxRecordSkew)) {
-			return fmt.Errorf("ledger: manifest %d is dated %s, more than %s after now", i+1,
-				m.At.Format(time.RFC3339), MaxRecordSkew)
+			return errManifestFuture(i+1, m.At, MaxRecordSkew)
 		}
 		l, err := m.Encode()
 		if err != nil {
-			return fmt.Errorf("manifest %d: %w", i+1, err)
+			return wrapManifest(i+1, err)
 		}
 		lines[i] = l
 	}
@@ -395,7 +392,7 @@ func (s *ManifestStore) Record(ms []Manifest, auth Authority, now time.Time) err
 		return err
 	}
 	if len(segs) != 1 {
-		return fmt.Errorf("ledger: %d manifests exceed the %d byte segment limit", len(ms), MaxManifestSegmentBytes)
+		return errManifestsExceed(len(ms))
 	}
 	// MkdirAll follows a symlinked directory silently, so check first.
 	if err := checkPlainDir(s.root); err != nil {
@@ -478,30 +475,30 @@ func mergeManifests(o fsOps, lim manifestLimits, snapshotDir, deltaFile, outDir 
 	acc := newRetainer(now, true, nil)
 	snapRep, err := loadManifestDir(snapshotDir, lim, acc)
 	if err != nil {
-		return st, fmt.Errorf("snapshot: %w", err)
+		return st, wrap(msgSnapshot, err)
 	}
 	st.Snapshot, st.Dropped = snapRep.Read, snapRep.Dropped
 
 	data, _, tooBig, err := readManifestFile(deltaFile, lim)
 	if err != nil {
-		return st, fmt.Errorf("delta: %w", err)
+		return st, wrap(msgDelta, err)
 	}
 	if tooBig {
-		return st, fmt.Errorf("delta: larger than %d bytes", lim.segment)
+		return st, errDeltaLargerThan(lim.segment)
 	}
 	var deltaRep ManifestReport
 	delta, err := parseManifestSegment(filepath.Base(deltaFile), math.MaxUint64, data, lim, &deltaRep)
 	if err != nil {
-		return st, fmt.Errorf("delta: %w", err)
+		return st, wrap(msgDelta, err)
 	}
 	if len(deltaRep.Dropped) > 0 {
 		d := deltaRep.Dropped[0]
-		return st, fmt.Errorf("delta: line %d: %s", d.Line, d.Reason)
+		return st, errDeltaDrop(d.Line, d.Reason)
 	}
 	st.Delta = len(delta)
 	for _, e := range delta {
 		if e.m.At.After(now.Add(MaxClockSkew)) {
-			return st, fmt.Errorf("delta: line %d is dated %s, after now", e.line, e.m.At.Format(time.RFC3339))
+			return st, errDeltaFuture(e.line, e.m.At)
 		}
 		e.name = "" // the delta outranks every snapshot segment on a positional tie
 		if err := acc.add(e); err != nil {

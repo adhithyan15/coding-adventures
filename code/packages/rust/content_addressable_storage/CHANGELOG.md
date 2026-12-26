@@ -12,6 +12,14 @@
   plus `open_backend` selecting `memory`, `file`, or `auto` behind the
   interface. Cross-language conformance against `cas-addresses-v1` vectors
   through the repo sha256 lane.
+- Windows test build fixed: the `cas02` unit tests' `scratch` helper and its
+  `SCRATCH_SEQ` counter were used only by the two `#[cfg(unix)]` opener tests,
+  so on Windows they were dead code and `-D warnings` failed the build. A new
+  `object_open_reads_regular_files_and_refuses_missing_ones` test runs on every
+  platform: it proves the hardened Unix opener still reads a regular object
+  byte for byte, tests the documented plain-open fallback on Windows, checks
+  that a missing object is an error and is never created, and keeps `scratch`
+  in use everywhere. No helper is gated or allowed as dead code.
 
 ## [0.1.0] - 2026-04-12
 

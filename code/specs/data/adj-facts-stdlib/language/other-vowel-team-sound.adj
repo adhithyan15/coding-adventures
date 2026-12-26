@@ -197,6 +197,8 @@
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================
 
+% NOTE (#15199): `suffix-meaning.adj`, named in comments here
+% has since been deleted; see git history.
 table other_vowel_team_sound {
     columns spelling, sound
 

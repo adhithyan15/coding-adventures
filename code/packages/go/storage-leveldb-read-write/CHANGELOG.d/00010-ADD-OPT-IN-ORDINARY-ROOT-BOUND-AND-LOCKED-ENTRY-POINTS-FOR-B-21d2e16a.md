@@ -1,0 +1,1 @@
+- Add opt-in ordinary, root-bound, and locked entry points for bounded selected-WAL recovery, preserving the existing SST-before-WAL admission order and one discovery snapshot.

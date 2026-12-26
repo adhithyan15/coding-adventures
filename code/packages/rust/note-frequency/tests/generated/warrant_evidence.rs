@@ -1214,15 +1214,94 @@ fn counterexample_message(what: &str, env: &[V]) -> String {
 type Admit = fn(&[V]) -> bool;
 type Holds = fn(&[V], Fault) -> bool;
 
-/// Bounded-exhaustive enumeration of the Cartesian product of binder domains.
-pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+/// The result of the one evaluation used by a D202b ordinary exhaustive case.
+/// Only an actual `V::Bool(false)` is a semantic refutation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CaseEvaluation {
+    Satisfied,
+    Refuted,
+    Skipped,
+    Unavailable,
+}
+
+impl CaseEvaluation {
+    fn positive(self) -> bool {
+        matches!(self, Self::Satisfied | Self::Skipped)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MemberDetection {
+    Detected,
+    NoDetection,
+    Inconclusive,
+}
+
+#[derive(Default)]
+struct FirstFailureOrigin(std::sync::OnceLock<MemberDetection>);
+
+impl FirstFailureOrigin {
+    fn observe(&self, evaluation: CaseEvaluation) -> bool {
+        match evaluation {
+            CaseEvaluation::Satisfied | CaseEvaluation::Skipped => true,
+            CaseEvaluation::Refuted => {
+                let _ = self.0.set(MemberDetection::Detected);
+                false
+            }
+            CaseEvaluation::Unavailable => {
+                let _ = self.0.set(MemberDetection::Inconclusive);
+                false
+            }
+        }
+    }
+
+    fn record_crash(&self, detection: MemberDetection) {
+        let _ = self.0.set(detection);
+    }
+
+    fn after_failure(&self) -> MemberDetection {
+        self.0.get().copied().unwrap_or(MemberDetection::Inconclusive)
+    }
+}
+
+fn is_detected_member(result: &MemberDetection) -> bool {
+    matches!(result, MemberDetection::Detected)
+}
+
+fn legacy_member_detection(verdict: &Verdict) -> MemberDetection {
+    if is_detected(verdict) {
+        MemberDetection::Detected
+    } else {
+        MemberDetection::NoDetection
+    }
+}
+
+fn legacy_member_detection_fuzz(result: &(Verdict, Stats)) -> MemberDetection {
+    if is_detected_fuzz(result) {
+        MemberDetection::Detected
+    } else {
+        MemberDetection::NoDetection
+    }
+}
+
+/// D202b's bounded first slice: retain the public exhaustive verdict and stats
+/// while privately attributing only an observed Bool(false) from an admitted
+/// case to a negative-control member.
+fn exhaustive_core<Evaluate>(
+    tys: &[Ty],
+    admit: Admit,
+    mut evaluate: Evaluate,
+    fault: Fault,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: FnMut(&[V], Fault) -> CaseEvaluation,
+{
     let mut stats = Stats::default();
-    // Check the budget BEFORE materialising any domain: a hostile width would
-    // otherwise allocate gigabytes first and be refused afterwards.
     if !within_budget(tys) {
         return (
             Verdict::fail("corpus-malformed", "exhaustive domain exceeds the budget"),
             stats,
+            MemberDetection::Inconclusive,
         );
     }
     let domains: Vec<Vec<V>> = tys.iter().map(|t| domain(*t)).collect();
@@ -1231,14 +1310,28 @@ pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verd
         let env: Vec<V> = idx.iter().zip(&domains).map(|(i, d)| d[*i].clone()).collect();
         if admit(&env) {
             stats.cases += 1;
-            if !holds(&env, fault) {
-                return (
-                    Verdict::fail(
-                        "property-counterexample",
-                        counterexample_message("exhaustive suite falsified the claim", &env),
-                    ),
-                    stats,
-                );
+            match evaluate(&env, fault) {
+                CaseEvaluation::Satisfied | CaseEvaluation::Skipped => {}
+                CaseEvaluation::Refuted => {
+                    return (
+                        Verdict::fail(
+                            "property-counterexample",
+                            counterexample_message("exhaustive suite falsified the claim", &env),
+                        ),
+                        stats,
+                        MemberDetection::Detected,
+                    );
+                }
+                CaseEvaluation::Unavailable => {
+                    return (
+                        Verdict::fail(
+                            "property-counterexample",
+                            counterexample_message("exhaustive suite falsified the claim", &env),
+                        ),
+                        stats,
+                        MemberDetection::Inconclusive,
+                    );
+                }
             }
         } else {
             stats.discarded += 1;
@@ -1250,9 +1343,10 @@ pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verd
                     return (
                         Verdict::fail("property-exhausted", "refinement admitted no case"),
                         stats,
+                        MemberDetection::Inconclusive,
                     );
                 }
-                return (Verdict::Pass, stats);
+                return (Verdict::Pass, stats, MemberDetection::NoDetection);
             }
             pos -= 1;
             idx[pos] += 1;
@@ -1261,6 +1355,33 @@ pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verd
             }
             idx[pos] = 0;
         }
+    }
+}
+
+impl V {
+    /// `Some(false)` is Detected, `Some(true)` is NoDetection, and `None`
+    /// is Inconclusive. The public example still uses `truthy()` directly.
+    fn __warrant_d202_example_classify(value: V) -> ::std::option::Option<bool> {
+        match value {
+            V::Bool(false) => ::std::option::Option::Some(false),
+            V::Bool(true) => ::std::option::Option::Some(true),
+            _ => ::std::option::Option::None,
+        }
+    }
+}
+/// Bounded-exhaustive enumeration of the Cartesian product of binder domains.
+pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+    let (verdict, stats, _) = exhaustive_core(tys, admit, |env, fault| exhaustive_bool_case(holds, env, fault), fault);
+    (verdict, stats)
+}
+
+/// The public boolean runner shares the typed campaign loop but discards its
+/// private origin classification, preserving the established API and rows.
+fn exhaustive_bool_case(holds: Holds, env: &[V], fault: Fault) -> CaseEvaluation {
+    if holds(env, fault) {
+        CaseEvaluation::Satisfied
+    } else {
+        CaseEvaluation::Refuted
     }
 }
 
@@ -1761,8 +1882,19 @@ fn acceptance_probe(seed: u64, tys: &[Ty], admit: Admit) -> Result<(), String> {
     acceptance_verdict(admitted, ACCEPT_PROBE)
 }
 
-/// L2 property suite over relation-biased generators.
-pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+// D202b ordinary-profile negative controls use this same property campaign
+// with a typed result from each predicate invocation. The public runner above
+// remains the compatibility path for every other profile.
+fn property_core<Evaluate>(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    evaluate: Evaluate,
+    fault: Fault,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation + std::panic::RefUnwindSafe,
+{
     let seed = SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64();
     let options = PbtOptions {
         num_tests: PROPERTY_CASES as usize,
@@ -1773,6 +1905,7 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
     let cases = Cell::new(0u64);
     let discarded = Cell::new(0u64);
     let equal = Cell::new(0u64);
+    let origin = FirstFailureOrigin::default();
     let rescue = tys.iter().all(|t| exact_support(*t)) && within_budget(tys);
     let pool: std::cell::RefCell<Option<Vec<Vec<V>>>> = std::cell::RefCell::new(None);
     let probed = Cell::new(false);
@@ -1796,8 +1929,6 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
             let mut slot = pool.borrow_mut();
             let set = slot.get_or_insert_with(|| {
                 let set = admissible_set(tys, admit);
-                // Rescued cases repeat members of a small set: say how small, so
-                // the case count is not read as that many distinct cases.
                 eprintln!(
                     "# property {tag}: rescued by enumeration, {} distinct admissible case(s)",
                     set.len()
@@ -1819,7 +1950,7 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
         seed,
         &options,
         gen,
-        move |env: &Vec<V>| holds(env, fault),
+        |env: &Vec<V>| origin.observe(evaluate(env, fault)),
         |c: Vec<V>, p: &dyn Fn(&Vec<V>) -> bool| shrink_comp(tys, c, p),
     );
     let stats = Stats {
@@ -1828,7 +1959,30 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
         equal: equal.get(),
         ..Stats::default()
     };
+    let detection = match &verdict {
+        Verdict::Pass => MemberDetection::NoDetection,
+        Verdict::Fail { .. } => origin.after_failure(),
+    };
+    (verdict, stats, detection)
+}
+pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+    let (verdict, stats, _) = property_core(tag, tys, admit, |env, fault| {
+        if holds(env, fault) { CaseEvaluation::Satisfied } else { CaseEvaluation::Refuted }
+    }, fault);
     (verdict, stats)
+}
+
+fn property_member<Evaluate>(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    evaluate: Evaluate,
+    fault: Fault,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation + std::panic::RefUnwindSafe,
+{
+    property_core(tag, tys, admit, evaluate, fault)
 }
 
 fn cover(cov: &mut CoverageBitmap, env: &[V]) {
@@ -1860,15 +2014,21 @@ fn cover(cov: &mut CoverageBitmap, env: &[V]) {
     }
 }
 
-/// Coverage-guided fuzz campaign; the claim body is the oracle.
-pub fn fuzz_claim(
+// D202b ordinary-profile fuzz controls preserve the existing campaign and
+// minimizer calls while retaining only the first original crash's typed
+// source. Probe callbacks remain observable to the public counters, but cannot
+// replace the campaign's first failure origin.
+fn fuzz_claim_core<Evaluate>(
     tag: &str,
     tys: &[Ty],
     admit: Admit,
-    holds: Holds,
+    evaluate: Evaluate,
     fault: Fault,
     iterations: u64,
-) -> (Verdict, Stats) {
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation,
+{
     let opts = FuzzOptions {
         max_iterations: iterations as usize,
         seed: SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64(),
@@ -1883,6 +2043,7 @@ pub fn fuzz_claim(
         })
         .collect();
     let admitted = Cell::new(0u64);
+    let first_origin = FirstFailureOrigin::default();
     let report = fuzz::fuzz_target(&corpus, &opts, |input, cov| {
         let env = decode(input, tys);
         cover(cov, &env);
@@ -1891,16 +2052,30 @@ pub fn fuzz_claim(
             return FuzzOutcome::Pass;
         }
         admitted.set(admitted.get() + 1);
-        match catch_unwind(AssertUnwindSafe(|| holds(&env, fault))) {
-            Ok(true) => FuzzOutcome::Pass,
-            Ok(false) => FuzzOutcome::Crash {
-                kind: "claim-violated".into(),
-                frames: vec![tag.to_string()],
-            },
-            Err(_) => FuzzOutcome::Crash {
-                kind: "panic".into(),
-                frames: vec![tag.to_string()],
-            },
+        let result = catch_unwind(AssertUnwindSafe(|| evaluate(&env, fault)));
+        match result {
+            Ok(CaseEvaluation::Satisfied | CaseEvaluation::Skipped) => FuzzOutcome::Pass,
+            Ok(CaseEvaluation::Refuted) => {
+                first_origin.record_crash(MemberDetection::Detected);
+                FuzzOutcome::Crash {
+                    kind: "claim-violated".into(),
+                    frames: vec![tag.to_string()],
+                }
+            }
+            Ok(CaseEvaluation::Unavailable) => {
+                first_origin.record_crash(MemberDetection::Inconclusive);
+                FuzzOutcome::Crash {
+                    kind: "claim-violated".into(),
+                    frames: vec![tag.to_string()],
+                }
+            }
+            Err(_) => {
+                first_origin.record_crash(MemberDetection::Inconclusive);
+                FuzzOutcome::Crash {
+                    kind: "panic".into(),
+                    frames: vec![tag.to_string()],
+                }
+            }
         }
     });
     let stats = Stats {
@@ -1912,12 +2087,45 @@ pub fn fuzz_claim(
         return (
             Verdict::fail(FID_FUZZ_CRASH, format!("fuzz campaign found {} ({} hits)", c.kind, c.hits)),
             stats,
+            first_origin.after_failure(),
         );
     }
     if stats.admitted == 0 {
-        return (Verdict::fail("corpus-mismatch", "fuzz campaign admitted no input"), stats);
+        return (
+            Verdict::fail("corpus-mismatch", "fuzz campaign admitted no input"),
+            stats,
+            MemberDetection::Inconclusive,
+        );
     }
-    (Verdict::Pass, stats)
+    (Verdict::Pass, stats, MemberDetection::NoDetection)
+}
+
+pub fn fuzz_claim(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    holds: Holds,
+    fault: Fault,
+    iterations: u64,
+) -> (Verdict, Stats) {
+    let (verdict, stats, _) = fuzz_claim_core(tag, tys, admit, |env, fault| {
+        if holds(env, fault) { CaseEvaluation::Satisfied } else { CaseEvaluation::Refuted }
+    }, fault, iterations);
+    (verdict, stats)
+}
+
+fn fuzz_claim_member<Evaluate>(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    evaluate: Evaluate,
+    fault: Fault,
+    iterations: u64,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation,
+{
+    fuzz_claim_core(tag, tys, admit, evaluate, fault, iterations)
 }
 
 // ----- manifest recording ---------------------------------------------------
@@ -1974,6 +2182,12 @@ fn is_detected(v: &Verdict) -> bool {
         }
         Verdict::Pass => false,
     }
+}
+
+/// A fuzz negative-control member with no admitted inputs did not evaluate
+/// its claim and cannot attribute a caught fault (VER04h 6.1, D202a).
+fn is_detected_fuzz(result: &(Verdict, Stats)) -> bool {
+    result.1.admitted > 0 && is_detected(&result.0)
 }
 
 fn seed_of(tag: &str) -> u64 {
@@ -2124,7 +2338,6 @@ pub fn run_main(src_dir: &std::path::Path) -> i32 {
             return 2;
         }
     }
-    std::panic::set_hook(Box::new(|_| ()));
     let fault_var = std::env::var("WARRANT_EVIDENCE_FAULT").ok();
     let filter_var = std::env::var("WARRANT_EVIDENCE_FILTER").ok();
     let fault = match resolve_sabotage(fault_var.as_deref(), filter_var.as_deref()) {
@@ -2273,88 +2486,496 @@ fn model_digit_byte_of(b_x: V) -> V {
 }
 
 #[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_parse_a4(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_parse_a4(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_parse_a4("parse_note_parts", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_parse_note_parts(&[], &[V::Bytes(vec![0x41, 0x34])], fault)) == V::Ok(Box::new(V::Con("ParsedNote", 0, "ParsedNote", vec![V::Fixed(F::U8, 9i128), V::Fixed(F::I32, 4i128)]))))
+    }
+}
+
+#[allow(unused_variables)]
 pub fn example_parse_a4(fault: Fault) -> bool {
-    V::Bool(op_parse_note_parts(&[], &[V::Bytes(vec![0x41, 0x34])], fault) == V::Ok(Box::new(V::Con("ParsedNote", 0, "ParsedNote", vec![V::Fixed(F::U8, 9i128), V::Fixed(F::I32, 4i128)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_parse_a4(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_parse_csharp5(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_parse_csharp5(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_parse_csharp5("parse_note_parts", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_parse_note_parts(&[], &[V::Bytes(vec![0x43, 0x23, 0x35])], fault)) == V::Ok(Box::new(V::Con("ParsedNote", 0, "ParsedNote", vec![V::Fixed(F::U8, 1i128), V::Fixed(F::I32, 5i128)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_parse_csharp5(fault: Fault) -> bool {
-    V::Bool(op_parse_note_parts(&[], &[V::Bytes(vec![0x43, 0x23, 0x35])], fault) == V::Ok(Box::new(V::Con("ParsedNote", 0, "ParsedNote", vec![V::Fixed(F::U8, 1i128), V::Fixed(F::I32, 5i128)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_parse_csharp5(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_parse_dflat3(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_parse_dflat3(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_parse_dflat3("parse_note_parts", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_parse_note_parts(&[], &[V::Bytes(vec![0x44, 0x62, 0x33])], fault)) == V::Ok(Box::new(V::Con("ParsedNote", 0, "ParsedNote", vec![V::Fixed(F::U8, 1i128), V::Fixed(F::I32, 3i128)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_parse_dflat3(fault: Fault) -> bool {
-    V::Bool(op_parse_note_parts(&[], &[V::Bytes(vec![0x44, 0x62, 0x33])], fault) == V::Ok(Box::new(V::Con("ParsedNote", 0, "ParsedNote", vec![V::Fixed(F::U8, 1i128), V::Fixed(F::I32, 3i128)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_parse_dflat3(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_parse_lowercase_g4(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_parse_lowercase_g4(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_parse_lowercase_g4("parse_note_parts", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_parse_note_parts(&[], &[V::Bytes(vec![0x67, 0x34])], fault)) == V::Ok(Box::new(V::Con("ParsedNote", 0, "ParsedNote", vec![V::Fixed(F::U8, 7i128), V::Fixed(F::I32, 4i128)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_parse_lowercase_g4(fault: Fault) -> bool {
-    V::Bool(op_parse_note_parts(&[], &[V::Bytes(vec![0x67, 0x34])], fault) == V::Ok(Box::new(V::Con("ParsedNote", 0, "ParsedNote", vec![V::Fixed(F::U8, 7i128), V::Fixed(F::I32, 4i128)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_parse_lowercase_g4(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_parse_empty_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_parse_empty_rejected(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_parse_empty_rejected("parse_note_parts", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_parse_note_parts(&[], &[V::Bytes(Vec::new())], fault)) == V::err_of(V::Name("INVALID_NOTE".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_parse_empty_rejected(fault: Fault) -> bool {
-    V::Bool(op_parse_note_parts(&[], &[V::Bytes(Vec::new())], fault) == V::err_of(V::Name("INVALID_NOTE".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_parse_empty_rejected(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_parse_max_len_32_accepted(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_parse_max_len_32_accepted(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_parse_max_len_32_accepted("parse_note_parts", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_parse_note_parts(&[], &[V::Bytes(vec![0x41, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x34])], fault)) == V::Ok(Box::new(V::Con("ParsedNote", 0, "ParsedNote", vec![V::Fixed(F::U8, 9i128), V::Fixed(F::I32, 4i128)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_parse_max_len_32_accepted(fault: Fault) -> bool {
-    V::Bool(op_parse_note_parts(&[], &[V::Bytes(vec![0x41, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x34])], fault) == V::Ok(Box::new(V::Con("ParsedNote", 0, "ParsedNote", vec![V::Fixed(F::U8, 9i128), V::Fixed(F::I32, 4i128)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_parse_max_len_32_accepted(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_parse_unsupported_esharp4_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_parse_unsupported_esharp4_rejected(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_parse_unsupported_esharp4_rejected("parse_note_parts", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_parse_note_parts(&[], &[V::Bytes(vec![0x45, 0x23, 0x34])], fault)) == V::err_of(V::Name("INVALID_NOTE".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_parse_unsupported_esharp4_rejected(fault: Fault) -> bool {
-    V::Bool(op_parse_note_parts(&[], &[V::Bytes(vec![0x45, 0x23, 0x34])], fault) == V::err_of(V::Name("INVALID_NOTE".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_parse_unsupported_esharp4_rejected(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_semitones_a4(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_semitones_a4(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_semitones_a4("semitones_from_a4_parts", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_semitones_from_a4_parts(&[], &[V::Fixed(F::U8, 65i128), V::Fixed(F::U8, 0i128), V::Fixed(F::I32, 4i128)], fault)) == V::Ok(Box::new(V::Con("SemitoneOffset", 0, "SemitoneOffset", vec![V::Fixed(F::I32, 0i128)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_semitones_a4(fault: Fault) -> bool {
-    V::Bool(op_semitones_from_a4_parts(&[], &[V::Fixed(F::U8, 65i128), V::Fixed(F::U8, 0i128), V::Fixed(F::I32, 4i128)], fault) == V::Ok(Box::new(V::Con("SemitoneOffset", 0, "SemitoneOffset", vec![V::Fixed(F::I32, 0i128)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_semitones_a4(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_semitones_a5(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_semitones_a5(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_semitones_a5("semitones_from_a4_parts", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_semitones_from_a4_parts(&[], &[V::Fixed(F::U8, 65i128), V::Fixed(F::U8, 0i128), V::Fixed(F::I32, 5i128)], fault)) == V::Ok(Box::new(V::Con("SemitoneOffset", 0, "SemitoneOffset", vec![V::Fixed(F::I32, 12i128)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_semitones_a5(fault: Fault) -> bool {
-    V::Bool(op_semitones_from_a4_parts(&[], &[V::Fixed(F::U8, 65i128), V::Fixed(F::U8, 0i128), V::Fixed(F::I32, 5i128)], fault) == V::Ok(Box::new(V::Con("SemitoneOffset", 0, "SemitoneOffset", vec![V::Fixed(F::I32, 12i128)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_semitones_a5(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_semitones_a3(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_semitones_a3(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_semitones_a3("semitones_from_a4_parts", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_semitones_from_a4_parts(&[], &[V::Fixed(F::U8, 65i128), V::Fixed(F::U8, 0i128), V::Fixed(F::I32, 3i128)], fault)) == V::Ok(Box::new(V::Con("SemitoneOffset", 0, "SemitoneOffset", vec![V::neg(&V::Fixed(F::I32, 12i128))]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_semitones_a3(fault: Fault) -> bool {
-    V::Bool(op_semitones_from_a4_parts(&[], &[V::Fixed(F::U8, 65i128), V::Fixed(F::U8, 0i128), V::Fixed(F::I32, 3i128)], fault) == V::Ok(Box::new(V::Con("SemitoneOffset", 0, "SemitoneOffset", vec![V::neg(&V::Fixed(F::I32, 12i128))])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_semitones_a3(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_semitones_c4(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_semitones_c4(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_semitones_c4("semitones_from_a4_parts", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_semitones_from_a4_parts(&[], &[V::Fixed(F::U8, 67i128), V::Fixed(F::U8, 0i128), V::Fixed(F::I32, 4i128)], fault)) == V::Ok(Box::new(V::Con("SemitoneOffset", 0, "SemitoneOffset", vec![V::neg(&V::Fixed(F::I32, 9i128))]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_semitones_c4(fault: Fault) -> bool {
-    V::Bool(op_semitones_from_a4_parts(&[], &[V::Fixed(F::U8, 67i128), V::Fixed(F::U8, 0i128), V::Fixed(F::I32, 4i128)], fault) == V::Ok(Box::new(V::Con("SemitoneOffset", 0, "SemitoneOffset", vec![V::neg(&V::Fixed(F::I32, 9i128))])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_semitones_c4(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_semitones_invalid_octave_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_semitones_invalid_octave_rejected(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_semitones_invalid_octave_rejected("semitones_from_a4_parts", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_semitones_from_a4_parts(&[], &[V::Fixed(F::U8, 65i128), V::Fixed(F::U8, 0i128), V::Fixed(F::I32, 101i128)], fault)) == V::err_of(V::Name("INVALID_NOTE".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_semitones_invalid_octave_rejected(fault: Fault) -> bool {
-    V::Bool(op_semitones_from_a4_parts(&[], &[V::Fixed(F::U8, 65i128), V::Fixed(F::U8, 0i128), V::Fixed(F::I32, 101i128)], fault) == V::err_of(V::Name("INVALID_NOTE".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_semitones_invalid_octave_rejected(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_freq_a4_mhz(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_freq_a4_mhz(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_freq_a4_mhz("note_to_frequency_millihertz", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_note_to_frequency_millihertz(&[], &[V::Bytes(vec![0x41, 0x34])], fault)) == V::Ok(Box::new(V::Fixed(F::U64, 440000i128))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_freq_a4_mhz(fault: Fault) -> bool {
-    V::Bool(op_note_to_frequency_millihertz(&[], &[V::Bytes(vec![0x41, 0x34])], fault) == V::Ok(Box::new(V::Fixed(F::U64, 440000i128)))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_freq_a4_mhz(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_freq_a5_mhz(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_freq_a5_mhz(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_freq_a5_mhz("note_to_frequency_millihertz", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_note_to_frequency_millihertz(&[], &[V::Bytes(vec![0x41, 0x35])], fault)) == V::Ok(Box::new(V::Fixed(F::U64, 880000i128))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_freq_a5_mhz(fault: Fault) -> bool {
-    V::Bool(op_note_to_frequency_millihertz(&[], &[V::Bytes(vec![0x41, 0x35])], fault) == V::Ok(Box::new(V::Fixed(F::U64, 880000i128)))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_freq_a5_mhz(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_freq_a3_mhz(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_freq_a3_mhz(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_freq_a3_mhz("note_to_frequency_millihertz", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_note_to_frequency_millihertz(&[], &[V::Bytes(vec![0x41, 0x33])], fault)) == V::Ok(Box::new(V::Fixed(F::U64, 220000i128))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_freq_a3_mhz(fault: Fault) -> bool {
-    V::Bool(op_note_to_frequency_millihertz(&[], &[V::Bytes(vec![0x41, 0x33])], fault) == V::Ok(Box::new(V::Fixed(F::U64, 220000i128)))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_freq_a3_mhz(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_freq_c4_mhz(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_freq_c4_mhz(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_freq_c4_mhz("note_to_frequency_millihertz", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_note_to_frequency_millihertz(&[], &[V::Bytes(vec![0x43, 0x34])], fault)) == V::Ok(Box::new(V::Fixed(F::U64, 261626i128))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_freq_c4_mhz(fault: Fault) -> bool {
-    V::Bool(op_note_to_frequency_millihertz(&[], &[V::Bytes(vec![0x43, 0x34])], fault) == V::Ok(Box::new(V::Fixed(F::U64, 261626i128)))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_freq_c4_mhz(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_freq_empty_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_freq_empty_rejected(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_freq_empty_rejected("note_to_frequency_millihertz", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_note_to_frequency_millihertz(&[], &[V::Bytes(Vec::new())], fault)) == V::err_of(V::Name("INVALID_NOTE".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_freq_empty_rejected(fault: Fault) -> bool {
-    V::Bool(op_note_to_frequency_millihertz(&[], &[V::Bytes(Vec::new())], fault) == V::err_of(V::Name("INVALID_NOTE".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_freq_empty_rejected(fault, ::std::option::Option::None, &completed).truthy()
 }
 
 const CLAIM_PARSE_NOTE_PARTS_ONE_BYTE_REJECTED_NAMES: &[&str] = &["b0"];
@@ -2369,37 +2990,83 @@ fn claim_parse_note_parts_one_byte_rejected_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_parse_note_parts_one_byte_rejected_holds(env: &[V], fault: Fault) -> bool {
-    let b_b0 = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_parse_note_parts(&[], &[V::endian_bytes(true, &b_b0.clone())], fault) == V::err_of(V::Name("INVALID_NOTE".into()))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_parse_note_parts_one_byte_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_parse_note_parts_one_byte_rejected(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_parse_note_parts_one_byte_rejected(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_b0 = env[0].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_parse_note_parts_one_byte_rejected("parse_note_parts", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_parse_note_parts(&[], &[V::endian_bytes(true, &b_b0.clone())], fault)) == V::err_of(V::Name("INVALID_NOTE".into()))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_parse_note_parts_one_byte_rejected_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_parse_note_parts_one_byte_rejected(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_parse_note_parts_one_byte_rejected_holds(env: &[V], fault: Fault) -> bool {
+    claim_parse_note_parts_one_byte_rejected_exh_case(env, fault).positive()
+}
+
+fn exh_parse_note_parts_one_byte_rejected_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_PARSE_NOTE_PARTS_ONE_BYTE_REJECTED_TYS, claim_parse_note_parts_one_byte_rejected_admit, claim_parse_note_parts_one_byte_rejected_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_PARSE_NOTE_PARTS_ONE_BYTE_REJECTED_TYS, claim_parse_note_parts_one_byte_rejected_admit, |env, case_fault| V::__warrant_d202_claim_eval_parse_note_parts_one_byte_rejected(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_parse_note_parts_one_byte_rejected(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_parse_note_parts_one_byte_rejected_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_parse_note_parts_one_byte_rejected_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/note_frequency/parse_note_parts_one_byte_rejected", CLAIM_PARSE_NOTE_PARTS_ONE_BYTE_REJECTED_TYS, claim_parse_note_parts_one_byte_rejected_admit, |env, case_fault| V::__warrant_d202_claim_eval_parse_note_parts_one_byte_rejected(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_parse_note_parts_one_byte_rejected(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/note_frequency/parse_note_parts_one_byte_rejected", CLAIM_PARSE_NOTE_PARTS_ONE_BYTE_REJECTED_TYS, claim_parse_note_parts_one_byte_rejected_admit, claim_parse_note_parts_one_byte_rejected_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_parse_note_parts_one_byte_rejected_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_parse_note_parts_one_byte_rejected(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_parse_note_parts_one_byte_rejected_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/note_frequency/parse_note_parts_one_byte_rejected", CLAIM_PARSE_NOTE_PARTS_ONE_BYTE_REJECTED_TYS, claim_parse_note_parts_one_byte_rejected_admit, claim_parse_note_parts_one_byte_rejected_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/note_frequency/parse_note_parts_one_byte_rejected", CLAIM_PARSE_NOTE_PARTS_ONE_BYTE_REJECTED_TYS, claim_parse_note_parts_one_byte_rejected_admit, |env, case_fault| V::__warrant_d202_claim_eval_parse_note_parts_one_byte_rejected(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_parse_note_parts_one_byte_rejected(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_parse_note_parts_one_byte_rejected_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2416,38 +3083,84 @@ fn claim_parse_note_parts_valid_two_bytes_matches_model_admit(env: &[V]) -> bool
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_parse_note_parts_valid_two_bytes_matches_model_holds(env: &[V], fault: Fault) -> bool {
-    let b_b0 = env[0].clone();
-    let b_b1 = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_parse_note_parts(&[], &[V::concat(&V::endian_bytes(true, &model_valid_letter_of(b_b0.clone())), &V::endian_bytes(true, &model_digit_byte_of(b_b1.clone())))], fault) == model_parse_two_byte(model_valid_letter_of(b_b0.clone()), model_digit_byte_of(b_b1.clone()))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_parse_note_parts_valid_two_bytes_matches_model(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_parse_note_parts_valid_two_bytes_matches_model(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_parse_note_parts_valid_two_bytes_matches_model(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_b0 = env[0].clone();
+    let b_b1 = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_parse_note_parts_valid_two_bytes_matches_model("parse_note_parts", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_parse_note_parts(&[], &[V::concat(&V::endian_bytes(true, &model_valid_letter_of(b_b0.clone())), &V::endian_bytes(true, &model_digit_byte_of(b_b1.clone())))], fault)) == model_parse_two_byte(model_valid_letter_of(b_b0.clone()), model_digit_byte_of(b_b1.clone()))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_parse_note_parts_valid_two_bytes_matches_model_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_parse_note_parts_valid_two_bytes_matches_model(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_parse_note_parts_valid_two_bytes_matches_model_holds(env: &[V], fault: Fault) -> bool {
+    claim_parse_note_parts_valid_two_bytes_matches_model_exh_case(env, fault).positive()
+}
+
+fn exh_parse_note_parts_valid_two_bytes_matches_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_PARSE_NOTE_PARTS_VALID_TWO_BYTES_MATCHES_MODEL_TYS, claim_parse_note_parts_valid_two_bytes_matches_model_admit, claim_parse_note_parts_valid_two_bytes_matches_model_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_PARSE_NOTE_PARTS_VALID_TWO_BYTES_MATCHES_MODEL_TYS, claim_parse_note_parts_valid_two_bytes_matches_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_parse_note_parts_valid_two_bytes_matches_model(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_parse_note_parts_valid_two_bytes_matches_model(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_parse_note_parts_valid_two_bytes_matches_model_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_parse_note_parts_valid_two_bytes_matches_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/note_frequency/parse_note_parts_valid_two_bytes_matches_model", CLAIM_PARSE_NOTE_PARTS_VALID_TWO_BYTES_MATCHES_MODEL_TYS, claim_parse_note_parts_valid_two_bytes_matches_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_parse_note_parts_valid_two_bytes_matches_model(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_parse_note_parts_valid_two_bytes_matches_model(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/note_frequency/parse_note_parts_valid_two_bytes_matches_model", CLAIM_PARSE_NOTE_PARTS_VALID_TWO_BYTES_MATCHES_MODEL_TYS, claim_parse_note_parts_valid_two_bytes_matches_model_admit, claim_parse_note_parts_valid_two_bytes_matches_model_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_parse_note_parts_valid_two_bytes_matches_model_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_parse_note_parts_valid_two_bytes_matches_model(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_parse_note_parts_valid_two_bytes_matches_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/note_frequency/parse_note_parts_valid_two_bytes_matches_model", CLAIM_PARSE_NOTE_PARTS_VALID_TWO_BYTES_MATCHES_MODEL_TYS, claim_parse_note_parts_valid_two_bytes_matches_model_admit, claim_parse_note_parts_valid_two_bytes_matches_model_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/note_frequency/parse_note_parts_valid_two_bytes_matches_model", CLAIM_PARSE_NOTE_PARTS_VALID_TWO_BYTES_MATCHES_MODEL_TYS, claim_parse_note_parts_valid_two_bytes_matches_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_parse_note_parts_valid_two_bytes_matches_model(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_parse_note_parts_valid_two_bytes_matches_model(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_parse_note_parts_valid_two_bytes_matches_model_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2464,38 +3177,84 @@ fn claim_parse_note_parts_two_bytes_matches_model_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_parse_note_parts_two_bytes_matches_model_holds(env: &[V], fault: Fault) -> bool {
-    let b_b0 = env[0].clone();
-    let b_b1 = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_parse_note_parts(&[], &[V::concat(&V::endian_bytes(true, &b_b0.clone()), &V::endian_bytes(true, &b_b1.clone()))], fault) == model_parse_two_byte(b_b0.clone(), b_b1.clone())).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_parse_note_parts_two_bytes_matches_model(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_parse_note_parts_two_bytes_matches_model(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_parse_note_parts_two_bytes_matches_model(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_b0 = env[0].clone();
+    let b_b1 = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_parse_note_parts_two_bytes_matches_model("parse_note_parts", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_parse_note_parts(&[], &[V::concat(&V::endian_bytes(true, &b_b0.clone()), &V::endian_bytes(true, &b_b1.clone()))], fault)) == model_parse_two_byte(b_b0.clone(), b_b1.clone())))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_parse_note_parts_two_bytes_matches_model_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_parse_note_parts_two_bytes_matches_model(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_parse_note_parts_two_bytes_matches_model_holds(env: &[V], fault: Fault) -> bool {
+    claim_parse_note_parts_two_bytes_matches_model_exh_case(env, fault).positive()
+}
+
+fn exh_parse_note_parts_two_bytes_matches_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_PARSE_NOTE_PARTS_TWO_BYTES_MATCHES_MODEL_TYS, claim_parse_note_parts_two_bytes_matches_model_admit, claim_parse_note_parts_two_bytes_matches_model_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_PARSE_NOTE_PARTS_TWO_BYTES_MATCHES_MODEL_TYS, claim_parse_note_parts_two_bytes_matches_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_parse_note_parts_two_bytes_matches_model(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_parse_note_parts_two_bytes_matches_model(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_parse_note_parts_two_bytes_matches_model_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_parse_note_parts_two_bytes_matches_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/note_frequency/parse_note_parts_two_bytes_matches_model", CLAIM_PARSE_NOTE_PARTS_TWO_BYTES_MATCHES_MODEL_TYS, claim_parse_note_parts_two_bytes_matches_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_parse_note_parts_two_bytes_matches_model(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_parse_note_parts_two_bytes_matches_model(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/note_frequency/parse_note_parts_two_bytes_matches_model", CLAIM_PARSE_NOTE_PARTS_TWO_BYTES_MATCHES_MODEL_TYS, claim_parse_note_parts_two_bytes_matches_model_admit, claim_parse_note_parts_two_bytes_matches_model_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_parse_note_parts_two_bytes_matches_model_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_parse_note_parts_two_bytes_matches_model(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_parse_note_parts_two_bytes_matches_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/note_frequency/parse_note_parts_two_bytes_matches_model", CLAIM_PARSE_NOTE_PARTS_TWO_BYTES_MATCHES_MODEL_TYS, claim_parse_note_parts_two_bytes_matches_model_admit, claim_parse_note_parts_two_bytes_matches_model_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/note_frequency/parse_note_parts_two_bytes_matches_model", CLAIM_PARSE_NOTE_PARTS_TWO_BYTES_MATCHES_MODEL_TYS, claim_parse_note_parts_two_bytes_matches_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_parse_note_parts_two_bytes_matches_model(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_parse_note_parts_two_bytes_matches_model(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_parse_note_parts_two_bytes_matches_model_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2512,38 +3271,84 @@ fn claim_parse_note_parts_sharp_three_bytes_matches_model_admit(env: &[V]) -> bo
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_parse_note_parts_sharp_three_bytes_matches_model_holds(env: &[V], fault: Fault) -> bool {
-    let b_b0 = env[0].clone();
-    let b_b2 = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_parse_note_parts(&[], &[V::concat(&V::concat(&V::endian_bytes(true, &b_b0.clone()), &V::endian_bytes(true, &V::Fixed(F::U8, 35i128))), &V::endian_bytes(true, &b_b2.clone()))], fault) == model_parse_acc_digit(b_b0.clone(), V::Fixed(F::U8, 35i128), b_b2.clone())).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_parse_note_parts_sharp_three_bytes_matches_model(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_parse_note_parts_sharp_three_bytes_matches_model(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_parse_note_parts_sharp_three_bytes_matches_model(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_b0 = env[0].clone();
+    let b_b2 = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_parse_note_parts_sharp_three_bytes_matches_model("parse_note_parts", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_parse_note_parts(&[], &[V::concat(&V::concat(&V::endian_bytes(true, &b_b0.clone()), &V::endian_bytes(true, &V::Fixed(F::U8, 35i128))), &V::endian_bytes(true, &b_b2.clone()))], fault)) == model_parse_acc_digit(b_b0.clone(), V::Fixed(F::U8, 35i128), b_b2.clone())))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_parse_note_parts_sharp_three_bytes_matches_model_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_parse_note_parts_sharp_three_bytes_matches_model(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_parse_note_parts_sharp_three_bytes_matches_model_holds(env: &[V], fault: Fault) -> bool {
+    claim_parse_note_parts_sharp_three_bytes_matches_model_exh_case(env, fault).positive()
+}
+
+fn exh_parse_note_parts_sharp_three_bytes_matches_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_PARSE_NOTE_PARTS_SHARP_THREE_BYTES_MATCHES_MODEL_TYS, claim_parse_note_parts_sharp_three_bytes_matches_model_admit, claim_parse_note_parts_sharp_three_bytes_matches_model_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_PARSE_NOTE_PARTS_SHARP_THREE_BYTES_MATCHES_MODEL_TYS, claim_parse_note_parts_sharp_three_bytes_matches_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_parse_note_parts_sharp_three_bytes_matches_model(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_parse_note_parts_sharp_three_bytes_matches_model(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_parse_note_parts_sharp_three_bytes_matches_model_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_parse_note_parts_sharp_three_bytes_matches_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/note_frequency/parse_note_parts_sharp_three_bytes_matches_model", CLAIM_PARSE_NOTE_PARTS_SHARP_THREE_BYTES_MATCHES_MODEL_TYS, claim_parse_note_parts_sharp_three_bytes_matches_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_parse_note_parts_sharp_three_bytes_matches_model(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_parse_note_parts_sharp_three_bytes_matches_model(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/note_frequency/parse_note_parts_sharp_three_bytes_matches_model", CLAIM_PARSE_NOTE_PARTS_SHARP_THREE_BYTES_MATCHES_MODEL_TYS, claim_parse_note_parts_sharp_three_bytes_matches_model_admit, claim_parse_note_parts_sharp_three_bytes_matches_model_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_parse_note_parts_sharp_three_bytes_matches_model_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_parse_note_parts_sharp_three_bytes_matches_model(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_parse_note_parts_sharp_three_bytes_matches_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/note_frequency/parse_note_parts_sharp_three_bytes_matches_model", CLAIM_PARSE_NOTE_PARTS_SHARP_THREE_BYTES_MATCHES_MODEL_TYS, claim_parse_note_parts_sharp_three_bytes_matches_model_admit, claim_parse_note_parts_sharp_three_bytes_matches_model_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/note_frequency/parse_note_parts_sharp_three_bytes_matches_model", CLAIM_PARSE_NOTE_PARTS_SHARP_THREE_BYTES_MATCHES_MODEL_TYS, claim_parse_note_parts_sharp_three_bytes_matches_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_parse_note_parts_sharp_three_bytes_matches_model(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_parse_note_parts_sharp_three_bytes_matches_model(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_parse_note_parts_sharp_three_bytes_matches_model_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2560,38 +3365,84 @@ fn claim_parse_note_parts_flat_three_bytes_matches_model_admit(env: &[V]) -> boo
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_parse_note_parts_flat_three_bytes_matches_model_holds(env: &[V], fault: Fault) -> bool {
-    let b_b0 = env[0].clone();
-    let b_b2 = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_parse_note_parts(&[], &[V::concat(&V::concat(&V::endian_bytes(true, &b_b0.clone()), &V::endian_bytes(true, &V::Fixed(F::U8, 98i128))), &V::endian_bytes(true, &b_b2.clone()))], fault) == model_parse_acc_digit(b_b0.clone(), V::Fixed(F::U8, 98i128), b_b2.clone())).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_parse_note_parts_flat_three_bytes_matches_model(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_parse_note_parts_flat_three_bytes_matches_model(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_parse_note_parts_flat_three_bytes_matches_model(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_b0 = env[0].clone();
+    let b_b2 = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_parse_note_parts_flat_three_bytes_matches_model("parse_note_parts", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_parse_note_parts(&[], &[V::concat(&V::concat(&V::endian_bytes(true, &b_b0.clone()), &V::endian_bytes(true, &V::Fixed(F::U8, 98i128))), &V::endian_bytes(true, &b_b2.clone()))], fault)) == model_parse_acc_digit(b_b0.clone(), V::Fixed(F::U8, 98i128), b_b2.clone())))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_parse_note_parts_flat_three_bytes_matches_model_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_parse_note_parts_flat_three_bytes_matches_model(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_parse_note_parts_flat_three_bytes_matches_model_holds(env: &[V], fault: Fault) -> bool {
+    claim_parse_note_parts_flat_three_bytes_matches_model_exh_case(env, fault).positive()
+}
+
+fn exh_parse_note_parts_flat_three_bytes_matches_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_PARSE_NOTE_PARTS_FLAT_THREE_BYTES_MATCHES_MODEL_TYS, claim_parse_note_parts_flat_three_bytes_matches_model_admit, claim_parse_note_parts_flat_three_bytes_matches_model_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_PARSE_NOTE_PARTS_FLAT_THREE_BYTES_MATCHES_MODEL_TYS, claim_parse_note_parts_flat_three_bytes_matches_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_parse_note_parts_flat_three_bytes_matches_model(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_parse_note_parts_flat_three_bytes_matches_model(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_parse_note_parts_flat_three_bytes_matches_model_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_parse_note_parts_flat_three_bytes_matches_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/note_frequency/parse_note_parts_flat_three_bytes_matches_model", CLAIM_PARSE_NOTE_PARTS_FLAT_THREE_BYTES_MATCHES_MODEL_TYS, claim_parse_note_parts_flat_three_bytes_matches_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_parse_note_parts_flat_three_bytes_matches_model(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_parse_note_parts_flat_three_bytes_matches_model(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/note_frequency/parse_note_parts_flat_three_bytes_matches_model", CLAIM_PARSE_NOTE_PARTS_FLAT_THREE_BYTES_MATCHES_MODEL_TYS, claim_parse_note_parts_flat_three_bytes_matches_model_admit, claim_parse_note_parts_flat_three_bytes_matches_model_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_parse_note_parts_flat_three_bytes_matches_model_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_parse_note_parts_flat_three_bytes_matches_model(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_parse_note_parts_flat_three_bytes_matches_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/note_frequency/parse_note_parts_flat_three_bytes_matches_model", CLAIM_PARSE_NOTE_PARTS_FLAT_THREE_BYTES_MATCHES_MODEL_TYS, claim_parse_note_parts_flat_three_bytes_matches_model_admit, claim_parse_note_parts_flat_three_bytes_matches_model_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/note_frequency/parse_note_parts_flat_three_bytes_matches_model", CLAIM_PARSE_NOTE_PARTS_FLAT_THREE_BYTES_MATCHES_MODEL_TYS, claim_parse_note_parts_flat_three_bytes_matches_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_parse_note_parts_flat_three_bytes_matches_model(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_parse_note_parts_flat_three_bytes_matches_model(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_parse_note_parts_flat_three_bytes_matches_model_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2607,37 +3458,83 @@ fn claim_parse_note_parts_oversized_rejected_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_parse_note_parts_oversized_rejected_holds(env: &[V], fault: Fault) -> bool {
-    let b_b = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_parse_note_parts(&[], &[model_over32(b_b.clone())], fault) == V::err_of(V::Name("INVALID_NOTE".into()))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_parse_note_parts_oversized_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_parse_note_parts_oversized_rejected(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_parse_note_parts_oversized_rejected(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_b = env[0].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_parse_note_parts_oversized_rejected("parse_note_parts", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_parse_note_parts(&[], &[model_over32(b_b.clone())], fault)) == V::err_of(V::Name("INVALID_NOTE".into()))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_parse_note_parts_oversized_rejected_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_parse_note_parts_oversized_rejected(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_parse_note_parts_oversized_rejected_holds(env: &[V], fault: Fault) -> bool {
+    claim_parse_note_parts_oversized_rejected_exh_case(env, fault).positive()
+}
+
+fn exh_parse_note_parts_oversized_rejected_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_PARSE_NOTE_PARTS_OVERSIZED_REJECTED_TYS, claim_parse_note_parts_oversized_rejected_admit, claim_parse_note_parts_oversized_rejected_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_PARSE_NOTE_PARTS_OVERSIZED_REJECTED_TYS, claim_parse_note_parts_oversized_rejected_admit, |env, case_fault| V::__warrant_d202_claim_eval_parse_note_parts_oversized_rejected(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_parse_note_parts_oversized_rejected(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_parse_note_parts_oversized_rejected_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_parse_note_parts_oversized_rejected_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/note_frequency/parse_note_parts_oversized_rejected", CLAIM_PARSE_NOTE_PARTS_OVERSIZED_REJECTED_TYS, claim_parse_note_parts_oversized_rejected_admit, |env, case_fault| V::__warrant_d202_claim_eval_parse_note_parts_oversized_rejected(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_parse_note_parts_oversized_rejected(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/note_frequency/parse_note_parts_oversized_rejected", CLAIM_PARSE_NOTE_PARTS_OVERSIZED_REJECTED_TYS, claim_parse_note_parts_oversized_rejected_admit, claim_parse_note_parts_oversized_rejected_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_parse_note_parts_oversized_rejected_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_parse_note_parts_oversized_rejected(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_parse_note_parts_oversized_rejected_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/note_frequency/parse_note_parts_oversized_rejected", CLAIM_PARSE_NOTE_PARTS_OVERSIZED_REJECTED_TYS, claim_parse_note_parts_oversized_rejected_admit, claim_parse_note_parts_oversized_rejected_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/note_frequency/parse_note_parts_oversized_rejected", CLAIM_PARSE_NOTE_PARTS_OVERSIZED_REJECTED_TYS, claim_parse_note_parts_oversized_rejected_admit, |env, case_fault| V::__warrant_d202_claim_eval_parse_note_parts_oversized_rejected(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_parse_note_parts_oversized_rejected(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_parse_note_parts_oversized_rejected_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2653,37 +3550,83 @@ fn claim_parse_note_parts_enharmonic_csharp_dflat_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_parse_note_parts_enharmonic_csharp_dflat_holds(env: &[V], fault: Fault) -> bool {
-    let b_d = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_parse_note_parts(&[], &[V::concat(&V::Bytes(vec![0x43, 0x23]), &V::endian_bytes(true, &model_digit_byte_of(b_d.clone())))], fault) == op_parse_note_parts(&[], &[V::concat(&V::Bytes(vec![0x44, 0x62]), &V::endian_bytes(true, &model_digit_byte_of(b_d.clone())))], fault)).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_parse_note_parts_enharmonic_csharp_dflat(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_parse_note_parts_enharmonic_csharp_dflat(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_parse_note_parts_enharmonic_csharp_dflat(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_d = env[0].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_parse_note_parts_enharmonic_csharp_dflat("parse_note_parts", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_parse_note_parts(&[], &[V::concat(&V::Bytes(vec![0x43, 0x23]), &V::endian_bytes(true, &model_digit_byte_of(b_d.clone())))], fault)) == V::__warrant_d202_claim_after_adapter_parse_note_parts_enharmonic_csharp_dflat("parse_note_parts", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_parse_note_parts(&[], &[V::concat(&V::Bytes(vec![0x44, 0x62]), &V::endian_bytes(true, &model_digit_byte_of(b_d.clone())))], fault))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_parse_note_parts_enharmonic_csharp_dflat_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_parse_note_parts_enharmonic_csharp_dflat(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_parse_note_parts_enharmonic_csharp_dflat_holds(env: &[V], fault: Fault) -> bool {
+    claim_parse_note_parts_enharmonic_csharp_dflat_exh_case(env, fault).positive()
+}
+
+fn exh_parse_note_parts_enharmonic_csharp_dflat_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_PARSE_NOTE_PARTS_ENHARMONIC_CSHARP_DFLAT_TYS, claim_parse_note_parts_enharmonic_csharp_dflat_admit, claim_parse_note_parts_enharmonic_csharp_dflat_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_PARSE_NOTE_PARTS_ENHARMONIC_CSHARP_DFLAT_TYS, claim_parse_note_parts_enharmonic_csharp_dflat_admit, |env, case_fault| V::__warrant_d202_claim_eval_parse_note_parts_enharmonic_csharp_dflat(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_parse_note_parts_enharmonic_csharp_dflat(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_parse_note_parts_enharmonic_csharp_dflat_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_parse_note_parts_enharmonic_csharp_dflat_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/note_frequency/parse_note_parts_enharmonic_csharp_dflat", CLAIM_PARSE_NOTE_PARTS_ENHARMONIC_CSHARP_DFLAT_TYS, claim_parse_note_parts_enharmonic_csharp_dflat_admit, |env, case_fault| V::__warrant_d202_claim_eval_parse_note_parts_enharmonic_csharp_dflat(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_parse_note_parts_enharmonic_csharp_dflat(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/note_frequency/parse_note_parts_enharmonic_csharp_dflat", CLAIM_PARSE_NOTE_PARTS_ENHARMONIC_CSHARP_DFLAT_TYS, claim_parse_note_parts_enharmonic_csharp_dflat_admit, claim_parse_note_parts_enharmonic_csharp_dflat_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_parse_note_parts_enharmonic_csharp_dflat_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_parse_note_parts_enharmonic_csharp_dflat(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_parse_note_parts_enharmonic_csharp_dflat_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/note_frequency/parse_note_parts_enharmonic_csharp_dflat", CLAIM_PARSE_NOTE_PARTS_ENHARMONIC_CSHARP_DFLAT_TYS, claim_parse_note_parts_enharmonic_csharp_dflat_admit, claim_parse_note_parts_enharmonic_csharp_dflat_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/note_frequency/parse_note_parts_enharmonic_csharp_dflat", CLAIM_PARSE_NOTE_PARTS_ENHARMONIC_CSHARP_DFLAT_TYS, claim_parse_note_parts_enharmonic_csharp_dflat_admit, |env, case_fault| V::__warrant_d202_claim_eval_parse_note_parts_enharmonic_csharp_dflat(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_parse_note_parts_enharmonic_csharp_dflat(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_parse_note_parts_enharmonic_csharp_dflat_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2700,38 +3643,84 @@ fn claim_semitones_from_a4_parts_all_bytes_oct4_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_semitones_from_a4_parts_all_bytes_oct4_holds(env: &[V], fault: Fault) -> bool {
-    let b_letter = env[0].clone();
-    let b_acc = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_semitones_from_a4_parts(&[], &[b_letter.clone(), b_acc.clone(), V::Fixed(F::I32, 4i128)], fault) == model_semitones_model(b_letter.clone(), b_acc.clone(), V::Fixed(F::I32, 4i128))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_semitones_from_a4_parts_all_bytes_oct4(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_semitones_from_a4_parts_all_bytes_oct4(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_semitones_from_a4_parts_all_bytes_oct4(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_letter = env[0].clone();
+    let b_acc = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_semitones_from_a4_parts_all_bytes_oct4("semitones_from_a4_parts", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_semitones_from_a4_parts(&[], &[b_letter.clone(), b_acc.clone(), V::Fixed(F::I32, 4i128)], fault)) == model_semitones_model(b_letter.clone(), b_acc.clone(), V::Fixed(F::I32, 4i128))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_semitones_from_a4_parts_all_bytes_oct4_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_semitones_from_a4_parts_all_bytes_oct4(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_semitones_from_a4_parts_all_bytes_oct4_holds(env: &[V], fault: Fault) -> bool {
+    claim_semitones_from_a4_parts_all_bytes_oct4_exh_case(env, fault).positive()
+}
+
+fn exh_semitones_from_a4_parts_all_bytes_oct4_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_SEMITONES_FROM_A4_PARTS_ALL_BYTES_OCT4_TYS, claim_semitones_from_a4_parts_all_bytes_oct4_admit, claim_semitones_from_a4_parts_all_bytes_oct4_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_SEMITONES_FROM_A4_PARTS_ALL_BYTES_OCT4_TYS, claim_semitones_from_a4_parts_all_bytes_oct4_admit, |env, case_fault| V::__warrant_d202_claim_eval_semitones_from_a4_parts_all_bytes_oct4(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_semitones_from_a4_parts_all_bytes_oct4(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_semitones_from_a4_parts_all_bytes_oct4_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_semitones_from_a4_parts_all_bytes_oct4_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/note_frequency/semitones_from_a4_parts_all_bytes_oct4", CLAIM_SEMITONES_FROM_A4_PARTS_ALL_BYTES_OCT4_TYS, claim_semitones_from_a4_parts_all_bytes_oct4_admit, |env, case_fault| V::__warrant_d202_claim_eval_semitones_from_a4_parts_all_bytes_oct4(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_semitones_from_a4_parts_all_bytes_oct4(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/note_frequency/semitones_from_a4_parts_all_bytes_oct4", CLAIM_SEMITONES_FROM_A4_PARTS_ALL_BYTES_OCT4_TYS, claim_semitones_from_a4_parts_all_bytes_oct4_admit, claim_semitones_from_a4_parts_all_bytes_oct4_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_semitones_from_a4_parts_all_bytes_oct4_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_semitones_from_a4_parts_all_bytes_oct4(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_semitones_from_a4_parts_all_bytes_oct4_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/note_frequency/semitones_from_a4_parts_all_bytes_oct4", CLAIM_SEMITONES_FROM_A4_PARTS_ALL_BYTES_OCT4_TYS, claim_semitones_from_a4_parts_all_bytes_oct4_admit, claim_semitones_from_a4_parts_all_bytes_oct4_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/note_frequency/semitones_from_a4_parts_all_bytes_oct4", CLAIM_SEMITONES_FROM_A4_PARTS_ALL_BYTES_OCT4_TYS, claim_semitones_from_a4_parts_all_bytes_oct4_admit, |env, case_fault| V::__warrant_d202_claim_eval_semitones_from_a4_parts_all_bytes_oct4(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_semitones_from_a4_parts_all_bytes_oct4(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_semitones_from_a4_parts_all_bytes_oct4_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2748,38 +3737,84 @@ fn claim_semitones_from_a4_parts_natural_all_octaves_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_semitones_from_a4_parts_natural_all_octaves_holds(env: &[V], fault: Fault) -> bool {
-    let b_letter = env[0].clone();
-    let b_oct = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_semitones_from_a4_parts(&[], &[b_letter.clone(), V::Fixed(F::U8, 0i128), b_oct.clone()], fault) == model_semitones_model(b_letter.clone(), V::Fixed(F::U8, 0i128), b_oct.clone())).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_semitones_from_a4_parts_natural_all_octaves(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_semitones_from_a4_parts_natural_all_octaves(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_semitones_from_a4_parts_natural_all_octaves(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_letter = env[0].clone();
+    let b_oct = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_semitones_from_a4_parts_natural_all_octaves("semitones_from_a4_parts", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_semitones_from_a4_parts(&[], &[b_letter.clone(), V::Fixed(F::U8, 0i128), b_oct.clone()], fault)) == model_semitones_model(b_letter.clone(), V::Fixed(F::U8, 0i128), b_oct.clone())))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_semitones_from_a4_parts_natural_all_octaves_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_semitones_from_a4_parts_natural_all_octaves(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_semitones_from_a4_parts_natural_all_octaves_holds(env: &[V], fault: Fault) -> bool {
+    claim_semitones_from_a4_parts_natural_all_octaves_exh_case(env, fault).positive()
+}
+
+fn exh_semitones_from_a4_parts_natural_all_octaves_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_SEMITONES_FROM_A4_PARTS_NATURAL_ALL_OCTAVES_TYS, claim_semitones_from_a4_parts_natural_all_octaves_admit, claim_semitones_from_a4_parts_natural_all_octaves_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_SEMITONES_FROM_A4_PARTS_NATURAL_ALL_OCTAVES_TYS, claim_semitones_from_a4_parts_natural_all_octaves_admit, |env, case_fault| V::__warrant_d202_claim_eval_semitones_from_a4_parts_natural_all_octaves(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_semitones_from_a4_parts_natural_all_octaves(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_semitones_from_a4_parts_natural_all_octaves_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_semitones_from_a4_parts_natural_all_octaves_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/note_frequency/semitones_from_a4_parts_natural_all_octaves", CLAIM_SEMITONES_FROM_A4_PARTS_NATURAL_ALL_OCTAVES_TYS, claim_semitones_from_a4_parts_natural_all_octaves_admit, |env, case_fault| V::__warrant_d202_claim_eval_semitones_from_a4_parts_natural_all_octaves(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_semitones_from_a4_parts_natural_all_octaves(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/note_frequency/semitones_from_a4_parts_natural_all_octaves", CLAIM_SEMITONES_FROM_A4_PARTS_NATURAL_ALL_OCTAVES_TYS, claim_semitones_from_a4_parts_natural_all_octaves_admit, claim_semitones_from_a4_parts_natural_all_octaves_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_semitones_from_a4_parts_natural_all_octaves_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_semitones_from_a4_parts_natural_all_octaves(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_semitones_from_a4_parts_natural_all_octaves_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/note_frequency/semitones_from_a4_parts_natural_all_octaves", CLAIM_SEMITONES_FROM_A4_PARTS_NATURAL_ALL_OCTAVES_TYS, claim_semitones_from_a4_parts_natural_all_octaves_admit, claim_semitones_from_a4_parts_natural_all_octaves_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/note_frequency/semitones_from_a4_parts_natural_all_octaves", CLAIM_SEMITONES_FROM_A4_PARTS_NATURAL_ALL_OCTAVES_TYS, claim_semitones_from_a4_parts_natural_all_octaves_admit, |env, case_fault| V::__warrant_d202_claim_eval_semitones_from_a4_parts_natural_all_octaves(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_semitones_from_a4_parts_natural_all_octaves(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_semitones_from_a4_parts_natural_all_octaves_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2796,38 +3831,84 @@ fn claim_semitones_from_a4_parts_sharp_all_octaves_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_semitones_from_a4_parts_sharp_all_octaves_holds(env: &[V], fault: Fault) -> bool {
-    let b_letter = env[0].clone();
-    let b_oct = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_semitones_from_a4_parts(&[], &[b_letter.clone(), V::Fixed(F::U8, 35i128), b_oct.clone()], fault) == model_semitones_model(b_letter.clone(), V::Fixed(F::U8, 35i128), b_oct.clone())).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_semitones_from_a4_parts_sharp_all_octaves(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_semitones_from_a4_parts_sharp_all_octaves(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_semitones_from_a4_parts_sharp_all_octaves(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_letter = env[0].clone();
+    let b_oct = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_semitones_from_a4_parts_sharp_all_octaves("semitones_from_a4_parts", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_semitones_from_a4_parts(&[], &[b_letter.clone(), V::Fixed(F::U8, 35i128), b_oct.clone()], fault)) == model_semitones_model(b_letter.clone(), V::Fixed(F::U8, 35i128), b_oct.clone())))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_semitones_from_a4_parts_sharp_all_octaves_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_semitones_from_a4_parts_sharp_all_octaves(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_semitones_from_a4_parts_sharp_all_octaves_holds(env: &[V], fault: Fault) -> bool {
+    claim_semitones_from_a4_parts_sharp_all_octaves_exh_case(env, fault).positive()
+}
+
+fn exh_semitones_from_a4_parts_sharp_all_octaves_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_SEMITONES_FROM_A4_PARTS_SHARP_ALL_OCTAVES_TYS, claim_semitones_from_a4_parts_sharp_all_octaves_admit, claim_semitones_from_a4_parts_sharp_all_octaves_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_SEMITONES_FROM_A4_PARTS_SHARP_ALL_OCTAVES_TYS, claim_semitones_from_a4_parts_sharp_all_octaves_admit, |env, case_fault| V::__warrant_d202_claim_eval_semitones_from_a4_parts_sharp_all_octaves(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_semitones_from_a4_parts_sharp_all_octaves(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_semitones_from_a4_parts_sharp_all_octaves_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_semitones_from_a4_parts_sharp_all_octaves_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/note_frequency/semitones_from_a4_parts_sharp_all_octaves", CLAIM_SEMITONES_FROM_A4_PARTS_SHARP_ALL_OCTAVES_TYS, claim_semitones_from_a4_parts_sharp_all_octaves_admit, |env, case_fault| V::__warrant_d202_claim_eval_semitones_from_a4_parts_sharp_all_octaves(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_semitones_from_a4_parts_sharp_all_octaves(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/note_frequency/semitones_from_a4_parts_sharp_all_octaves", CLAIM_SEMITONES_FROM_A4_PARTS_SHARP_ALL_OCTAVES_TYS, claim_semitones_from_a4_parts_sharp_all_octaves_admit, claim_semitones_from_a4_parts_sharp_all_octaves_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_semitones_from_a4_parts_sharp_all_octaves_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_semitones_from_a4_parts_sharp_all_octaves(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_semitones_from_a4_parts_sharp_all_octaves_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/note_frequency/semitones_from_a4_parts_sharp_all_octaves", CLAIM_SEMITONES_FROM_A4_PARTS_SHARP_ALL_OCTAVES_TYS, claim_semitones_from_a4_parts_sharp_all_octaves_admit, claim_semitones_from_a4_parts_sharp_all_octaves_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/note_frequency/semitones_from_a4_parts_sharp_all_octaves", CLAIM_SEMITONES_FROM_A4_PARTS_SHARP_ALL_OCTAVES_TYS, claim_semitones_from_a4_parts_sharp_all_octaves_admit, |env, case_fault| V::__warrant_d202_claim_eval_semitones_from_a4_parts_sharp_all_octaves(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_semitones_from_a4_parts_sharp_all_octaves(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_semitones_from_a4_parts_sharp_all_octaves_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2844,38 +3925,84 @@ fn claim_semitones_from_a4_parts_flat_all_octaves_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_semitones_from_a4_parts_flat_all_octaves_holds(env: &[V], fault: Fault) -> bool {
-    let b_letter = env[0].clone();
-    let b_oct = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_semitones_from_a4_parts(&[], &[b_letter.clone(), V::Fixed(F::U8, 98i128), b_oct.clone()], fault) == model_semitones_model(b_letter.clone(), V::Fixed(F::U8, 98i128), b_oct.clone())).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_semitones_from_a4_parts_flat_all_octaves(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_semitones_from_a4_parts_flat_all_octaves(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_semitones_from_a4_parts_flat_all_octaves(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_letter = env[0].clone();
+    let b_oct = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_semitones_from_a4_parts_flat_all_octaves("semitones_from_a4_parts", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_semitones_from_a4_parts(&[], &[b_letter.clone(), V::Fixed(F::U8, 98i128), b_oct.clone()], fault)) == model_semitones_model(b_letter.clone(), V::Fixed(F::U8, 98i128), b_oct.clone())))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_semitones_from_a4_parts_flat_all_octaves_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_semitones_from_a4_parts_flat_all_octaves(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_semitones_from_a4_parts_flat_all_octaves_holds(env: &[V], fault: Fault) -> bool {
+    claim_semitones_from_a4_parts_flat_all_octaves_exh_case(env, fault).positive()
+}
+
+fn exh_semitones_from_a4_parts_flat_all_octaves_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_SEMITONES_FROM_A4_PARTS_FLAT_ALL_OCTAVES_TYS, claim_semitones_from_a4_parts_flat_all_octaves_admit, claim_semitones_from_a4_parts_flat_all_octaves_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_SEMITONES_FROM_A4_PARTS_FLAT_ALL_OCTAVES_TYS, claim_semitones_from_a4_parts_flat_all_octaves_admit, |env, case_fault| V::__warrant_d202_claim_eval_semitones_from_a4_parts_flat_all_octaves(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_semitones_from_a4_parts_flat_all_octaves(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_semitones_from_a4_parts_flat_all_octaves_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_semitones_from_a4_parts_flat_all_octaves_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/note_frequency/semitones_from_a4_parts_flat_all_octaves", CLAIM_SEMITONES_FROM_A4_PARTS_FLAT_ALL_OCTAVES_TYS, claim_semitones_from_a4_parts_flat_all_octaves_admit, |env, case_fault| V::__warrant_d202_claim_eval_semitones_from_a4_parts_flat_all_octaves(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_semitones_from_a4_parts_flat_all_octaves(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/note_frequency/semitones_from_a4_parts_flat_all_octaves", CLAIM_SEMITONES_FROM_A4_PARTS_FLAT_ALL_OCTAVES_TYS, claim_semitones_from_a4_parts_flat_all_octaves_admit, claim_semitones_from_a4_parts_flat_all_octaves_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_semitones_from_a4_parts_flat_all_octaves_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_semitones_from_a4_parts_flat_all_octaves(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_semitones_from_a4_parts_flat_all_octaves_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/note_frequency/semitones_from_a4_parts_flat_all_octaves", CLAIM_SEMITONES_FROM_A4_PARTS_FLAT_ALL_OCTAVES_TYS, claim_semitones_from_a4_parts_flat_all_octaves_admit, claim_semitones_from_a4_parts_flat_all_octaves_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/note_frequency/semitones_from_a4_parts_flat_all_octaves", CLAIM_SEMITONES_FROM_A4_PARTS_FLAT_ALL_OCTAVES_TYS, claim_semitones_from_a4_parts_flat_all_octaves_admit, |env, case_fault| V::__warrant_d202_claim_eval_semitones_from_a4_parts_flat_all_octaves(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_semitones_from_a4_parts_flat_all_octaves(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_semitones_from_a4_parts_flat_all_octaves_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2892,38 +4019,84 @@ fn claim_semitones_from_a4_parts_rejects_out_of_range_octave_admit(env: &[V]) ->
     true && V::Bool(V::compare(&b_oct.clone(), &V::neg(&V::Fixed(F::I32, 100i128)), "<").truthy() || V::compare(&b_oct.clone(), &V::Fixed(F::I32, 100i128), ">").truthy()).truthy()
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_semitones_from_a4_parts_rejects_out_of_range_octave_holds(env: &[V], fault: Fault) -> bool {
-    let b_letter = env[0].clone();
-    let b_oct = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_semitones_from_a4_parts(&[], &[b_letter.clone(), V::Fixed(F::U8, 0i128), b_oct.clone()], fault) == V::err_of(V::Name("INVALID_NOTE".into()))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_semitones_from_a4_parts_rejects_out_of_range_octave(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_semitones_from_a4_parts_rejects_out_of_range_octave(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_semitones_from_a4_parts_rejects_out_of_range_octave(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_letter = env[0].clone();
+    let b_oct = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_semitones_from_a4_parts_rejects_out_of_range_octave("semitones_from_a4_parts", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_semitones_from_a4_parts(&[], &[b_letter.clone(), V::Fixed(F::U8, 0i128), b_oct.clone()], fault)) == V::err_of(V::Name("INVALID_NOTE".into()))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_semitones_from_a4_parts_rejects_out_of_range_octave_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_semitones_from_a4_parts_rejects_out_of_range_octave(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_semitones_from_a4_parts_rejects_out_of_range_octave_holds(env: &[V], fault: Fault) -> bool {
+    claim_semitones_from_a4_parts_rejects_out_of_range_octave_exh_case(env, fault).positive()
+}
+
+fn exh_semitones_from_a4_parts_rejects_out_of_range_octave_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_SEMITONES_FROM_A4_PARTS_REJECTS_OUT_OF_RANGE_OCTAVE_TYS, claim_semitones_from_a4_parts_rejects_out_of_range_octave_admit, claim_semitones_from_a4_parts_rejects_out_of_range_octave_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_SEMITONES_FROM_A4_PARTS_REJECTS_OUT_OF_RANGE_OCTAVE_TYS, claim_semitones_from_a4_parts_rejects_out_of_range_octave_admit, |env, case_fault| V::__warrant_d202_claim_eval_semitones_from_a4_parts_rejects_out_of_range_octave(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_semitones_from_a4_parts_rejects_out_of_range_octave(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_semitones_from_a4_parts_rejects_out_of_range_octave_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_semitones_from_a4_parts_rejects_out_of_range_octave_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/note_frequency/semitones_from_a4_parts_rejects_out_of_range_octave", CLAIM_SEMITONES_FROM_A4_PARTS_REJECTS_OUT_OF_RANGE_OCTAVE_TYS, claim_semitones_from_a4_parts_rejects_out_of_range_octave_admit, |env, case_fault| V::__warrant_d202_claim_eval_semitones_from_a4_parts_rejects_out_of_range_octave(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_semitones_from_a4_parts_rejects_out_of_range_octave(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/note_frequency/semitones_from_a4_parts_rejects_out_of_range_octave", CLAIM_SEMITONES_FROM_A4_PARTS_REJECTS_OUT_OF_RANGE_OCTAVE_TYS, claim_semitones_from_a4_parts_rejects_out_of_range_octave_admit, claim_semitones_from_a4_parts_rejects_out_of_range_octave_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_semitones_from_a4_parts_rejects_out_of_range_octave_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_semitones_from_a4_parts_rejects_out_of_range_octave(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_semitones_from_a4_parts_rejects_out_of_range_octave_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/note_frequency/semitones_from_a4_parts_rejects_out_of_range_octave", CLAIM_SEMITONES_FROM_A4_PARTS_REJECTS_OUT_OF_RANGE_OCTAVE_TYS, claim_semitones_from_a4_parts_rejects_out_of_range_octave_admit, claim_semitones_from_a4_parts_rejects_out_of_range_octave_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/note_frequency/semitones_from_a4_parts_rejects_out_of_range_octave", CLAIM_SEMITONES_FROM_A4_PARTS_REJECTS_OUT_OF_RANGE_OCTAVE_TYS, claim_semitones_from_a4_parts_rejects_out_of_range_octave_admit, |env, case_fault| V::__warrant_d202_claim_eval_semitones_from_a4_parts_rejects_out_of_range_octave(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_semitones_from_a4_parts_rejects_out_of_range_octave(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_semitones_from_a4_parts_rejects_out_of_range_octave_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2939,37 +4112,83 @@ fn claim_note_to_frequency_millihertz_one_byte_rejected_admit(env: &[V]) -> bool
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_note_to_frequency_millihertz_one_byte_rejected_holds(env: &[V], fault: Fault) -> bool {
-    let b_b0 = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_note_to_frequency_millihertz(&[], &[V::endian_bytes(true, &b_b0.clone())], fault) == V::err_of(V::Name("INVALID_NOTE".into()))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_note_to_frequency_millihertz_one_byte_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_note_to_frequency_millihertz_one_byte_rejected(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_note_to_frequency_millihertz_one_byte_rejected(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_b0 = env[0].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_note_to_frequency_millihertz_one_byte_rejected("note_to_frequency_millihertz", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_note_to_frequency_millihertz(&[], &[V::endian_bytes(true, &b_b0.clone())], fault)) == V::err_of(V::Name("INVALID_NOTE".into()))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_note_to_frequency_millihertz_one_byte_rejected_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_note_to_frequency_millihertz_one_byte_rejected(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_note_to_frequency_millihertz_one_byte_rejected_holds(env: &[V], fault: Fault) -> bool {
+    claim_note_to_frequency_millihertz_one_byte_rejected_exh_case(env, fault).positive()
+}
+
+fn exh_note_to_frequency_millihertz_one_byte_rejected_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_NOTE_TO_FREQUENCY_MILLIHERTZ_ONE_BYTE_REJECTED_TYS, claim_note_to_frequency_millihertz_one_byte_rejected_admit, claim_note_to_frequency_millihertz_one_byte_rejected_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_NOTE_TO_FREQUENCY_MILLIHERTZ_ONE_BYTE_REJECTED_TYS, claim_note_to_frequency_millihertz_one_byte_rejected_admit, |env, case_fault| V::__warrant_d202_claim_eval_note_to_frequency_millihertz_one_byte_rejected(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_note_to_frequency_millihertz_one_byte_rejected(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_note_to_frequency_millihertz_one_byte_rejected_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_note_to_frequency_millihertz_one_byte_rejected_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/note_frequency/note_to_frequency_millihertz_one_byte_rejected", CLAIM_NOTE_TO_FREQUENCY_MILLIHERTZ_ONE_BYTE_REJECTED_TYS, claim_note_to_frequency_millihertz_one_byte_rejected_admit, |env, case_fault| V::__warrant_d202_claim_eval_note_to_frequency_millihertz_one_byte_rejected(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_note_to_frequency_millihertz_one_byte_rejected(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/note_frequency/note_to_frequency_millihertz_one_byte_rejected", CLAIM_NOTE_TO_FREQUENCY_MILLIHERTZ_ONE_BYTE_REJECTED_TYS, claim_note_to_frequency_millihertz_one_byte_rejected_admit, claim_note_to_frequency_millihertz_one_byte_rejected_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_note_to_frequency_millihertz_one_byte_rejected_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_note_to_frequency_millihertz_one_byte_rejected(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_note_to_frequency_millihertz_one_byte_rejected_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/note_frequency/note_to_frequency_millihertz_one_byte_rejected", CLAIM_NOTE_TO_FREQUENCY_MILLIHERTZ_ONE_BYTE_REJECTED_TYS, claim_note_to_frequency_millihertz_one_byte_rejected_admit, claim_note_to_frequency_millihertz_one_byte_rejected_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/note_frequency/note_to_frequency_millihertz_one_byte_rejected", CLAIM_NOTE_TO_FREQUENCY_MILLIHERTZ_ONE_BYTE_REJECTED_TYS, claim_note_to_frequency_millihertz_one_byte_rejected_admit, |env, case_fault| V::__warrant_d202_claim_eval_note_to_frequency_millihertz_one_byte_rejected(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_note_to_frequency_millihertz_one_byte_rejected(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_note_to_frequency_millihertz_one_byte_rejected_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2985,37 +4204,83 @@ fn claim_note_to_frequency_millihertz_oversized_rejected_admit(env: &[V]) -> boo
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_note_to_frequency_millihertz_oversized_rejected_holds(env: &[V], fault: Fault) -> bool {
-    let b_b = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_note_to_frequency_millihertz(&[], &[model_over32(b_b.clone())], fault) == V::err_of(V::Name("INVALID_NOTE".into()))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_note_to_frequency_millihertz_oversized_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_note_to_frequency_millihertz_oversized_rejected(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_note_to_frequency_millihertz_oversized_rejected(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_b = env[0].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_note_to_frequency_millihertz_oversized_rejected("note_to_frequency_millihertz", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_note_to_frequency_millihertz(&[], &[model_over32(b_b.clone())], fault)) == V::err_of(V::Name("INVALID_NOTE".into()))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_note_to_frequency_millihertz_oversized_rejected_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_note_to_frequency_millihertz_oversized_rejected(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_note_to_frequency_millihertz_oversized_rejected_holds(env: &[V], fault: Fault) -> bool {
+    claim_note_to_frequency_millihertz_oversized_rejected_exh_case(env, fault).positive()
+}
+
+fn exh_note_to_frequency_millihertz_oversized_rejected_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_NOTE_TO_FREQUENCY_MILLIHERTZ_OVERSIZED_REJECTED_TYS, claim_note_to_frequency_millihertz_oversized_rejected_admit, claim_note_to_frequency_millihertz_oversized_rejected_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_NOTE_TO_FREQUENCY_MILLIHERTZ_OVERSIZED_REJECTED_TYS, claim_note_to_frequency_millihertz_oversized_rejected_admit, |env, case_fault| V::__warrant_d202_claim_eval_note_to_frequency_millihertz_oversized_rejected(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_note_to_frequency_millihertz_oversized_rejected(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_note_to_frequency_millihertz_oversized_rejected_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_note_to_frequency_millihertz_oversized_rejected_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/note_frequency/note_to_frequency_millihertz_oversized_rejected", CLAIM_NOTE_TO_FREQUENCY_MILLIHERTZ_OVERSIZED_REJECTED_TYS, claim_note_to_frequency_millihertz_oversized_rejected_admit, |env, case_fault| V::__warrant_d202_claim_eval_note_to_frequency_millihertz_oversized_rejected(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_note_to_frequency_millihertz_oversized_rejected(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/note_frequency/note_to_frequency_millihertz_oversized_rejected", CLAIM_NOTE_TO_FREQUENCY_MILLIHERTZ_OVERSIZED_REJECTED_TYS, claim_note_to_frequency_millihertz_oversized_rejected_admit, claim_note_to_frequency_millihertz_oversized_rejected_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_note_to_frequency_millihertz_oversized_rejected_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_note_to_frequency_millihertz_oversized_rejected(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_note_to_frequency_millihertz_oversized_rejected_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/note_frequency/note_to_frequency_millihertz_oversized_rejected", CLAIM_NOTE_TO_FREQUENCY_MILLIHERTZ_OVERSIZED_REJECTED_TYS, claim_note_to_frequency_millihertz_oversized_rejected_admit, claim_note_to_frequency_millihertz_oversized_rejected_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/note_frequency/note_to_frequency_millihertz_oversized_rejected", CLAIM_NOTE_TO_FREQUENCY_MILLIHERTZ_OVERSIZED_REJECTED_TYS, claim_note_to_frequency_millihertz_oversized_rejected_admit, |env, case_fault| V::__warrant_d202_claim_eval_note_to_frequency_millihertz_oversized_rejected(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_note_to_frequency_millihertz_oversized_rejected(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_note_to_frequency_millihertz_oversized_rejected_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -3031,37 +4296,83 @@ fn claim_note_to_frequency_millihertz_a_octaves_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_note_to_frequency_millihertz_a_octaves_holds(env: &[V], fault: Fault) -> bool {
-    let b_d = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_note_to_frequency_millihertz(&[], &[V::concat(&V::Bytes(vec![0x41]), &V::endian_bytes(true, &model_digit_byte_of(b_d.clone())))], fault) == V::Ok(Box::new(V::shift("shl", &V::Fixed(F::U64, 27500i128), &V::to_nat(&V::unwrap_or(&V::divrem(false, &b_d.clone(), &V::Fixed(F::U8, 10i128)), &V::Fixed(F::U8, 0i128))))))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_note_to_frequency_millihertz_a_octaves(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_note_to_frequency_millihertz_a_octaves(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_note_to_frequency_millihertz_a_octaves(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_d = env[0].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_note_to_frequency_millihertz_a_octaves("note_to_frequency_millihertz", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_note_to_frequency_millihertz(&[], &[V::concat(&V::Bytes(vec![0x41]), &V::endian_bytes(true, &model_digit_byte_of(b_d.clone())))], fault)) == V::Ok(Box::new(V::shift("shl", &V::Fixed(F::U64, 27500i128), &V::to_nat(&V::unwrap_or(&V::divrem(false, &b_d.clone(), &V::Fixed(F::U8, 10i128)), &V::Fixed(F::U8, 0i128))))))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_note_to_frequency_millihertz_a_octaves_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_note_to_frequency_millihertz_a_octaves(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_note_to_frequency_millihertz_a_octaves_holds(env: &[V], fault: Fault) -> bool {
+    claim_note_to_frequency_millihertz_a_octaves_exh_case(env, fault).positive()
+}
+
+fn exh_note_to_frequency_millihertz_a_octaves_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_NOTE_TO_FREQUENCY_MILLIHERTZ_A_OCTAVES_TYS, claim_note_to_frequency_millihertz_a_octaves_admit, claim_note_to_frequency_millihertz_a_octaves_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_NOTE_TO_FREQUENCY_MILLIHERTZ_A_OCTAVES_TYS, claim_note_to_frequency_millihertz_a_octaves_admit, |env, case_fault| V::__warrant_d202_claim_eval_note_to_frequency_millihertz_a_octaves(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_note_to_frequency_millihertz_a_octaves(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_note_to_frequency_millihertz_a_octaves_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_note_to_frequency_millihertz_a_octaves_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/note_frequency/note_to_frequency_millihertz_a_octaves", CLAIM_NOTE_TO_FREQUENCY_MILLIHERTZ_A_OCTAVES_TYS, claim_note_to_frequency_millihertz_a_octaves_admit, |env, case_fault| V::__warrant_d202_claim_eval_note_to_frequency_millihertz_a_octaves(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_note_to_frequency_millihertz_a_octaves(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/note_frequency/note_to_frequency_millihertz_a_octaves", CLAIM_NOTE_TO_FREQUENCY_MILLIHERTZ_A_OCTAVES_TYS, claim_note_to_frequency_millihertz_a_octaves_admit, claim_note_to_frequency_millihertz_a_octaves_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_note_to_frequency_millihertz_a_octaves_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_note_to_frequency_millihertz_a_octaves(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_note_to_frequency_millihertz_a_octaves_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/note_frequency/note_to_frequency_millihertz_a_octaves", CLAIM_NOTE_TO_FREQUENCY_MILLIHERTZ_A_OCTAVES_TYS, claim_note_to_frequency_millihertz_a_octaves_admit, claim_note_to_frequency_millihertz_a_octaves_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/note_frequency/note_to_frequency_millihertz_a_octaves", CLAIM_NOTE_TO_FREQUENCY_MILLIHERTZ_A_OCTAVES_TYS, claim_note_to_frequency_millihertz_a_octaves_admit, |env, case_fault| V::__warrant_d202_claim_eval_note_to_frequency_millihertz_a_octaves(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_note_to_frequency_millihertz_a_octaves(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_note_to_frequency_millihertz_a_octaves_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -3077,37 +4388,83 @@ fn claim_note_to_frequency_millihertz_enharmonic_csharp_dflat_admit(env: &[V]) -
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_note_to_frequency_millihertz_enharmonic_csharp_dflat_holds(env: &[V], fault: Fault) -> bool {
-    let b_d = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_note_to_frequency_millihertz(&[], &[V::concat(&V::Bytes(vec![0x43, 0x23]), &V::endian_bytes(true, &model_digit_byte_of(b_d.clone())))], fault) == op_note_to_frequency_millihertz(&[], &[V::concat(&V::Bytes(vec![0x44, 0x62]), &V::endian_bytes(true, &model_digit_byte_of(b_d.clone())))], fault)).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_note_to_frequency_millihertz_enharmonic_csharp_dflat(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_note_to_frequency_millihertz_enharmonic_csharp_dflat(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_note_to_frequency_millihertz_enharmonic_csharp_dflat(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_d = env[0].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_note_to_frequency_millihertz_enharmonic_csharp_dflat("note_to_frequency_millihertz", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_note_to_frequency_millihertz(&[], &[V::concat(&V::Bytes(vec![0x43, 0x23]), &V::endian_bytes(true, &model_digit_byte_of(b_d.clone())))], fault)) == V::__warrant_d202_claim_after_adapter_note_to_frequency_millihertz_enharmonic_csharp_dflat("note_to_frequency_millihertz", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_note_to_frequency_millihertz(&[], &[V::concat(&V::Bytes(vec![0x44, 0x62]), &V::endian_bytes(true, &model_digit_byte_of(b_d.clone())))], fault))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_note_to_frequency_millihertz_enharmonic_csharp_dflat_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_note_to_frequency_millihertz_enharmonic_csharp_dflat(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_note_to_frequency_millihertz_enharmonic_csharp_dflat_holds(env: &[V], fault: Fault) -> bool {
+    claim_note_to_frequency_millihertz_enharmonic_csharp_dflat_exh_case(env, fault).positive()
+}
+
+fn exh_note_to_frequency_millihertz_enharmonic_csharp_dflat_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_NOTE_TO_FREQUENCY_MILLIHERTZ_ENHARMONIC_CSHARP_DFLAT_TYS, claim_note_to_frequency_millihertz_enharmonic_csharp_dflat_admit, claim_note_to_frequency_millihertz_enharmonic_csharp_dflat_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_NOTE_TO_FREQUENCY_MILLIHERTZ_ENHARMONIC_CSHARP_DFLAT_TYS, claim_note_to_frequency_millihertz_enharmonic_csharp_dflat_admit, |env, case_fault| V::__warrant_d202_claim_eval_note_to_frequency_millihertz_enharmonic_csharp_dflat(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_note_to_frequency_millihertz_enharmonic_csharp_dflat(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_note_to_frequency_millihertz_enharmonic_csharp_dflat_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_note_to_frequency_millihertz_enharmonic_csharp_dflat_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/note_frequency/note_to_frequency_millihertz_enharmonic_csharp_dflat", CLAIM_NOTE_TO_FREQUENCY_MILLIHERTZ_ENHARMONIC_CSHARP_DFLAT_TYS, claim_note_to_frequency_millihertz_enharmonic_csharp_dflat_admit, |env, case_fault| V::__warrant_d202_claim_eval_note_to_frequency_millihertz_enharmonic_csharp_dflat(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_note_to_frequency_millihertz_enharmonic_csharp_dflat(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/note_frequency/note_to_frequency_millihertz_enharmonic_csharp_dflat", CLAIM_NOTE_TO_FREQUENCY_MILLIHERTZ_ENHARMONIC_CSHARP_DFLAT_TYS, claim_note_to_frequency_millihertz_enharmonic_csharp_dflat_admit, claim_note_to_frequency_millihertz_enharmonic_csharp_dflat_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_note_to_frequency_millihertz_enharmonic_csharp_dflat_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_note_to_frequency_millihertz_enharmonic_csharp_dflat(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_note_to_frequency_millihertz_enharmonic_csharp_dflat_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/note_frequency/note_to_frequency_millihertz_enharmonic_csharp_dflat", CLAIM_NOTE_TO_FREQUENCY_MILLIHERTZ_ENHARMONIC_CSHARP_DFLAT_TYS, claim_note_to_frequency_millihertz_enharmonic_csharp_dflat_admit, claim_note_to_frequency_millihertz_enharmonic_csharp_dflat_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/note_frequency/note_to_frequency_millihertz_enharmonic_csharp_dflat", CLAIM_NOTE_TO_FREQUENCY_MILLIHERTZ_ENHARMONIC_CSHARP_DFLAT_TYS, claim_note_to_frequency_millihertz_enharmonic_csharp_dflat_admit, |env, case_fault| V::__warrant_d202_claim_eval_note_to_frequency_millihertz_enharmonic_csharp_dflat(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_note_to_frequency_millihertz_enharmonic_csharp_dflat(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_note_to_frequency_millihertz_enharmonic_csharp_dflat_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -3123,42 +4480,88 @@ fn claim_note_to_frequency_millihertz_positive_when_ok_admit(env: &[V]) -> bool 
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_note_to_frequency_millihertz_positive_when_ok_holds(env: &[V], fault: Fault) -> bool {
-    let b_d = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| (|| -> V {
-let s = op_note_to_frequency_millihertz(&[], &[b_d.clone()], fault);
-{ let mut bs: Vec<V> = Vec::new(); if pat_match(&Pat::Ok(&Pat::Bind), &s, &mut bs) { let mut it = bs.into_iter(); let b_mhz = it.next().expect("binder"); return V::compare(&b_mhz.clone(), &V::Fixed(F::U64, 0i128), ">"); } }
-{ let mut bs: Vec<V> = Vec::new(); if pat_match(&Pat::Err(&Pat::Bind), &s, &mut bs) { let mut it = bs.into_iter(); let b_e = it.next().expect("binder"); return V::Bool(true); } }
-panic!("non-exhaustive match")
-})().truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_note_to_frequency_millihertz_positive_when_ok(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_note_to_frequency_millihertz_positive_when_ok(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_note_to_frequency_millihertz_positive_when_ok(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_d = env[0].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| (|| -> V {
+let s = V::__warrant_d202_claim_after_adapter_note_to_frequency_millihertz_positive_when_ok("note_to_frequency_millihertz", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_note_to_frequency_millihertz(&[], &[b_d.clone()], fault));
+{ let mut bs: Vec<V> = Vec::new(); if pat_match(&Pat::Ok(&Pat::Bind), &s, &mut bs) { let mut it = bs.into_iter(); let b_mhz = it.next().expect("binder"); return V::compare(&b_mhz.clone(), &V::Fixed(F::U64, 0i128), ">"); } }
+{ let mut bs: Vec<V> = Vec::new(); if pat_match(&Pat::Err(&Pat::Bind), &s, &mut bs) { let mut it = bs.into_iter(); let b_e = it.next().expect("binder"); return V::Bool(true); } }
+panic!("non-exhaustive match")
+})())) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_note_to_frequency_millihertz_positive_when_ok_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_note_to_frequency_millihertz_positive_when_ok(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_note_to_frequency_millihertz_positive_when_ok_holds(env: &[V], fault: Fault) -> bool {
+    claim_note_to_frequency_millihertz_positive_when_ok_exh_case(env, fault).positive()
+}
+
+fn exh_note_to_frequency_millihertz_positive_when_ok_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_NOTE_TO_FREQUENCY_MILLIHERTZ_POSITIVE_WHEN_OK_TYS, claim_note_to_frequency_millihertz_positive_when_ok_admit, claim_note_to_frequency_millihertz_positive_when_ok_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_NOTE_TO_FREQUENCY_MILLIHERTZ_POSITIVE_WHEN_OK_TYS, claim_note_to_frequency_millihertz_positive_when_ok_admit, |env, case_fault| V::__warrant_d202_claim_eval_note_to_frequency_millihertz_positive_when_ok(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_note_to_frequency_millihertz_positive_when_ok(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_note_to_frequency_millihertz_positive_when_ok_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_note_to_frequency_millihertz_positive_when_ok_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/note_frequency/note_to_frequency_millihertz_positive_when_ok", CLAIM_NOTE_TO_FREQUENCY_MILLIHERTZ_POSITIVE_WHEN_OK_TYS, claim_note_to_frequency_millihertz_positive_when_ok_admit, |env, case_fault| V::__warrant_d202_claim_eval_note_to_frequency_millihertz_positive_when_ok(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_note_to_frequency_millihertz_positive_when_ok(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/note_frequency/note_to_frequency_millihertz_positive_when_ok", CLAIM_NOTE_TO_FREQUENCY_MILLIHERTZ_POSITIVE_WHEN_OK_TYS, claim_note_to_frequency_millihertz_positive_when_ok_admit, claim_note_to_frequency_millihertz_positive_when_ok_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_note_to_frequency_millihertz_positive_when_ok_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_note_to_frequency_millihertz_positive_when_ok(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_note_to_frequency_millihertz_positive_when_ok_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/note_frequency/note_to_frequency_millihertz_positive_when_ok", CLAIM_NOTE_TO_FREQUENCY_MILLIHERTZ_POSITIVE_WHEN_OK_TYS, claim_note_to_frequency_millihertz_positive_when_ok_admit, claim_note_to_frequency_millihertz_positive_when_ok_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/note_frequency/note_to_frequency_millihertz_positive_when_ok", CLAIM_NOTE_TO_FREQUENCY_MILLIHERTZ_POSITIVE_WHEN_OK_TYS, claim_note_to_frequency_millihertz_positive_when_ok_admit, |env, case_fault| V::__warrant_d202_claim_eval_note_to_frequency_millihertz_positive_when_ok(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_note_to_frequency_millihertz_positive_when_ok(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_note_to_frequency_millihertz_positive_when_ok_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -3224,276 +4627,412 @@ fn op_note_to_frequency_millihertz(_w: &[u64], args: &[V], fault: Fault) -> V {
 
 const HARNESS_OPS: &[&str] = &["note_to_frequency_millihertz", "parse_note_parts", "semitones_from_a4_parts"];
 
-fn neg_ex_parse_a4(fault: Fault) -> Verdict {
-    example_verdict(example_parse_a4(fault))
+fn neg_ex_parse_a4(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_parse_a4(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_parse_csharp5(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_parse_csharp5(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_parse_dflat3(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_parse_dflat3(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_parse_lowercase_g4(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_parse_lowercase_g4(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_parse_empty_rejected(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_parse_empty_rejected(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_parse_max_len_32_accepted(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_parse_max_len_32_accepted(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_parse_unsupported_esharp4_rejected(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_parse_unsupported_esharp4_rejected(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_semitones_a4(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_semitones_a4(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_semitones_a5(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_semitones_a5(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_semitones_a3(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_semitones_a3(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_semitones_c4(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_semitones_c4(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_semitones_invalid_octave_rejected(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_semitones_invalid_octave_rejected(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_parse_csharp5(fault: Fault) -> Verdict {
-    example_verdict(example_parse_csharp5(fault))
+fn neg_ex_freq_a4_mhz(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_freq_a4_mhz(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_parse_dflat3(fault: Fault) -> Verdict {
-    example_verdict(example_parse_dflat3(fault))
+fn neg_ex_freq_a5_mhz(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_freq_a5_mhz(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_parse_lowercase_g4(fault: Fault) -> Verdict {
-    example_verdict(example_parse_lowercase_g4(fault))
+fn neg_ex_freq_a3_mhz(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_freq_a3_mhz(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_parse_empty_rejected(fault: Fault) -> Verdict {
-    example_verdict(example_parse_empty_rejected(fault))
+fn neg_ex_freq_c4_mhz(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_freq_c4_mhz(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_parse_max_len_32_accepted(fault: Fault) -> Verdict {
-    example_verdict(example_parse_max_len_32_accepted(fault))
+fn neg_ex_freq_empty_rejected(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_freq_empty_rejected(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_parse_unsupported_esharp4_rejected(fault: Fault) -> Verdict {
-    example_verdict(example_parse_unsupported_esharp4_rejected(fault))
+fn neg_exh_parse_note_parts_one_byte_rejected(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_parse_note_parts_one_byte_rejected_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_ex_semitones_a4(fault: Fault) -> Verdict {
-    example_verdict(example_semitones_a4(fault))
+fn neg_prop_parse_note_parts_one_byte_rejected(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_parse_note_parts_one_byte_rejected_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_ex_semitones_a5(fault: Fault) -> Verdict {
-    example_verdict(example_semitones_a5(fault))
+fn neg_fuz_parse_note_parts_one_byte_rejected(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_parse_note_parts_one_byte_rejected_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_ex_semitones_a3(fault: Fault) -> Verdict {
-    example_verdict(example_semitones_a3(fault))
+fn neg_exh_parse_note_parts_valid_two_bytes_matches_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_parse_note_parts_valid_two_bytes_matches_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_ex_semitones_c4(fault: Fault) -> Verdict {
-    example_verdict(example_semitones_c4(fault))
+fn neg_prop_parse_note_parts_valid_two_bytes_matches_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_parse_note_parts_valid_two_bytes_matches_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_ex_semitones_invalid_octave_rejected(fault: Fault) -> Verdict {
-    example_verdict(example_semitones_invalid_octave_rejected(fault))
+fn neg_fuz_parse_note_parts_valid_two_bytes_matches_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_parse_note_parts_valid_two_bytes_matches_model_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_ex_freq_a4_mhz(fault: Fault) -> Verdict {
-    example_verdict(example_freq_a4_mhz(fault))
+fn neg_exh_parse_note_parts_two_bytes_matches_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_parse_note_parts_two_bytes_matches_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_ex_freq_a5_mhz(fault: Fault) -> Verdict {
-    example_verdict(example_freq_a5_mhz(fault))
+fn neg_prop_parse_note_parts_two_bytes_matches_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_parse_note_parts_two_bytes_matches_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_ex_freq_a3_mhz(fault: Fault) -> Verdict {
-    example_verdict(example_freq_a3_mhz(fault))
+fn neg_fuz_parse_note_parts_two_bytes_matches_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_parse_note_parts_two_bytes_matches_model_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_ex_freq_c4_mhz(fault: Fault) -> Verdict {
-    example_verdict(example_freq_c4_mhz(fault))
+fn neg_exh_parse_note_parts_sharp_three_bytes_matches_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_parse_note_parts_sharp_three_bytes_matches_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_ex_freq_empty_rejected(fault: Fault) -> Verdict {
-    example_verdict(example_freq_empty_rejected(fault))
+fn neg_prop_parse_note_parts_sharp_three_bytes_matches_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_parse_note_parts_sharp_three_bytes_matches_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_exh_parse_note_parts_one_byte_rejected(fault: Fault) -> Verdict {
-    exh_parse_note_parts_one_byte_rejected(fault).0
+fn neg_fuz_parse_note_parts_sharp_three_bytes_matches_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_parse_note_parts_sharp_three_bytes_matches_model_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_prop_parse_note_parts_one_byte_rejected(fault: Fault) -> Verdict {
-    prop_parse_note_parts_one_byte_rejected(fault).0
+fn neg_exh_parse_note_parts_flat_three_bytes_matches_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_parse_note_parts_flat_three_bytes_matches_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_parse_note_parts_one_byte_rejected(fault: Fault) -> Verdict {
-    fuz_parse_note_parts_one_byte_rejected(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_prop_parse_note_parts_flat_three_bytes_matches_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_parse_note_parts_flat_three_bytes_matches_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_exh_parse_note_parts_valid_two_bytes_matches_model(fault: Fault) -> Verdict {
-    exh_parse_note_parts_valid_two_bytes_matches_model(fault).0
+fn neg_fuz_parse_note_parts_flat_three_bytes_matches_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_parse_note_parts_flat_three_bytes_matches_model_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_prop_parse_note_parts_valid_two_bytes_matches_model(fault: Fault) -> Verdict {
-    prop_parse_note_parts_valid_two_bytes_matches_model(fault).0
+fn neg_exh_parse_note_parts_oversized_rejected(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_parse_note_parts_oversized_rejected_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_parse_note_parts_valid_two_bytes_matches_model(fault: Fault) -> Verdict {
-    fuz_parse_note_parts_valid_two_bytes_matches_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_prop_parse_note_parts_oversized_rejected(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_parse_note_parts_oversized_rejected_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_exh_parse_note_parts_two_bytes_matches_model(fault: Fault) -> Verdict {
-    exh_parse_note_parts_two_bytes_matches_model(fault).0
+fn neg_fuz_parse_note_parts_oversized_rejected(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_parse_note_parts_oversized_rejected_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_prop_parse_note_parts_two_bytes_matches_model(fault: Fault) -> Verdict {
-    prop_parse_note_parts_two_bytes_matches_model(fault).0
+fn neg_exh_parse_note_parts_enharmonic_csharp_dflat(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_parse_note_parts_enharmonic_csharp_dflat_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_parse_note_parts_two_bytes_matches_model(fault: Fault) -> Verdict {
-    fuz_parse_note_parts_two_bytes_matches_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_prop_parse_note_parts_enharmonic_csharp_dflat(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_parse_note_parts_enharmonic_csharp_dflat_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_exh_parse_note_parts_sharp_three_bytes_matches_model(fault: Fault) -> Verdict {
-    exh_parse_note_parts_sharp_three_bytes_matches_model(fault).0
+fn neg_fuz_parse_note_parts_enharmonic_csharp_dflat(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_parse_note_parts_enharmonic_csharp_dflat_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_prop_parse_note_parts_sharp_three_bytes_matches_model(fault: Fault) -> Verdict {
-    prop_parse_note_parts_sharp_three_bytes_matches_model(fault).0
+fn neg_exh_semitones_from_a4_parts_all_bytes_oct4(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_semitones_from_a4_parts_all_bytes_oct4_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_parse_note_parts_sharp_three_bytes_matches_model(fault: Fault) -> Verdict {
-    fuz_parse_note_parts_sharp_three_bytes_matches_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_prop_semitones_from_a4_parts_all_bytes_oct4(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_semitones_from_a4_parts_all_bytes_oct4_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_exh_parse_note_parts_flat_three_bytes_matches_model(fault: Fault) -> Verdict {
-    exh_parse_note_parts_flat_three_bytes_matches_model(fault).0
+fn neg_fuz_semitones_from_a4_parts_all_bytes_oct4(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_semitones_from_a4_parts_all_bytes_oct4_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_prop_parse_note_parts_flat_three_bytes_matches_model(fault: Fault) -> Verdict {
-    prop_parse_note_parts_flat_three_bytes_matches_model(fault).0
+fn neg_exh_semitones_from_a4_parts_natural_all_octaves(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_semitones_from_a4_parts_natural_all_octaves_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_parse_note_parts_flat_three_bytes_matches_model(fault: Fault) -> Verdict {
-    fuz_parse_note_parts_flat_three_bytes_matches_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_prop_semitones_from_a4_parts_natural_all_octaves(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_semitones_from_a4_parts_natural_all_octaves_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_exh_parse_note_parts_oversized_rejected(fault: Fault) -> Verdict {
-    exh_parse_note_parts_oversized_rejected(fault).0
+fn neg_fuz_semitones_from_a4_parts_natural_all_octaves(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_semitones_from_a4_parts_natural_all_octaves_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_prop_parse_note_parts_oversized_rejected(fault: Fault) -> Verdict {
-    prop_parse_note_parts_oversized_rejected(fault).0
+fn neg_exh_semitones_from_a4_parts_sharp_all_octaves(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_semitones_from_a4_parts_sharp_all_octaves_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_parse_note_parts_oversized_rejected(fault: Fault) -> Verdict {
-    fuz_parse_note_parts_oversized_rejected(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_prop_semitones_from_a4_parts_sharp_all_octaves(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_semitones_from_a4_parts_sharp_all_octaves_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_exh_parse_note_parts_enharmonic_csharp_dflat(fault: Fault) -> Verdict {
-    exh_parse_note_parts_enharmonic_csharp_dflat(fault).0
+fn neg_fuz_semitones_from_a4_parts_sharp_all_octaves(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_semitones_from_a4_parts_sharp_all_octaves_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_prop_parse_note_parts_enharmonic_csharp_dflat(fault: Fault) -> Verdict {
-    prop_parse_note_parts_enharmonic_csharp_dflat(fault).0
+fn neg_exh_semitones_from_a4_parts_flat_all_octaves(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_semitones_from_a4_parts_flat_all_octaves_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_parse_note_parts_enharmonic_csharp_dflat(fault: Fault) -> Verdict {
-    fuz_parse_note_parts_enharmonic_csharp_dflat(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_prop_semitones_from_a4_parts_flat_all_octaves(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_semitones_from_a4_parts_flat_all_octaves_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_exh_semitones_from_a4_parts_all_bytes_oct4(fault: Fault) -> Verdict {
-    exh_semitones_from_a4_parts_all_bytes_oct4(fault).0
+fn neg_fuz_semitones_from_a4_parts_flat_all_octaves(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_semitones_from_a4_parts_flat_all_octaves_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_prop_semitones_from_a4_parts_all_bytes_oct4(fault: Fault) -> Verdict {
-    prop_semitones_from_a4_parts_all_bytes_oct4(fault).0
+fn neg_exh_semitones_from_a4_parts_rejects_out_of_range_octave(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_semitones_from_a4_parts_rejects_out_of_range_octave_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_semitones_from_a4_parts_all_bytes_oct4(fault: Fault) -> Verdict {
-    fuz_semitones_from_a4_parts_all_bytes_oct4(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_prop_semitones_from_a4_parts_rejects_out_of_range_octave(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_semitones_from_a4_parts_rejects_out_of_range_octave_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_exh_semitones_from_a4_parts_natural_all_octaves(fault: Fault) -> Verdict {
-    exh_semitones_from_a4_parts_natural_all_octaves(fault).0
+fn neg_fuz_semitones_from_a4_parts_rejects_out_of_range_octave(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_semitones_from_a4_parts_rejects_out_of_range_octave_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_prop_semitones_from_a4_parts_natural_all_octaves(fault: Fault) -> Verdict {
-    prop_semitones_from_a4_parts_natural_all_octaves(fault).0
+fn neg_exh_note_to_frequency_millihertz_one_byte_rejected(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_note_to_frequency_millihertz_one_byte_rejected_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_semitones_from_a4_parts_natural_all_octaves(fault: Fault) -> Verdict {
-    fuz_semitones_from_a4_parts_natural_all_octaves(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_prop_note_to_frequency_millihertz_one_byte_rejected(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_note_to_frequency_millihertz_one_byte_rejected_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_exh_semitones_from_a4_parts_sharp_all_octaves(fault: Fault) -> Verdict {
-    exh_semitones_from_a4_parts_sharp_all_octaves(fault).0
+fn neg_fuz_note_to_frequency_millihertz_one_byte_rejected(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_note_to_frequency_millihertz_one_byte_rejected_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_prop_semitones_from_a4_parts_sharp_all_octaves(fault: Fault) -> Verdict {
-    prop_semitones_from_a4_parts_sharp_all_octaves(fault).0
+fn neg_exh_note_to_frequency_millihertz_oversized_rejected(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_note_to_frequency_millihertz_oversized_rejected_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_semitones_from_a4_parts_sharp_all_octaves(fault: Fault) -> Verdict {
-    fuz_semitones_from_a4_parts_sharp_all_octaves(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_prop_note_to_frequency_millihertz_oversized_rejected(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_note_to_frequency_millihertz_oversized_rejected_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_exh_semitones_from_a4_parts_flat_all_octaves(fault: Fault) -> Verdict {
-    exh_semitones_from_a4_parts_flat_all_octaves(fault).0
+fn neg_fuz_note_to_frequency_millihertz_oversized_rejected(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_note_to_frequency_millihertz_oversized_rejected_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_prop_semitones_from_a4_parts_flat_all_octaves(fault: Fault) -> Verdict {
-    prop_semitones_from_a4_parts_flat_all_octaves(fault).0
+fn neg_exh_note_to_frequency_millihertz_a_octaves(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_note_to_frequency_millihertz_a_octaves_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_semitones_from_a4_parts_flat_all_octaves(fault: Fault) -> Verdict {
-    fuz_semitones_from_a4_parts_flat_all_octaves(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_prop_note_to_frequency_millihertz_a_octaves(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_note_to_frequency_millihertz_a_octaves_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_exh_semitones_from_a4_parts_rejects_out_of_range_octave(fault: Fault) -> Verdict {
-    exh_semitones_from_a4_parts_rejects_out_of_range_octave(fault).0
+fn neg_fuz_note_to_frequency_millihertz_a_octaves(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_note_to_frequency_millihertz_a_octaves_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_prop_semitones_from_a4_parts_rejects_out_of_range_octave(fault: Fault) -> Verdict {
-    prop_semitones_from_a4_parts_rejects_out_of_range_octave(fault).0
+fn neg_exh_note_to_frequency_millihertz_enharmonic_csharp_dflat(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_note_to_frequency_millihertz_enharmonic_csharp_dflat_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_semitones_from_a4_parts_rejects_out_of_range_octave(fault: Fault) -> Verdict {
-    fuz_semitones_from_a4_parts_rejects_out_of_range_octave(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_prop_note_to_frequency_millihertz_enharmonic_csharp_dflat(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_note_to_frequency_millihertz_enharmonic_csharp_dflat_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_exh_note_to_frequency_millihertz_one_byte_rejected(fault: Fault) -> Verdict {
-    exh_note_to_frequency_millihertz_one_byte_rejected(fault).0
+fn neg_fuz_note_to_frequency_millihertz_enharmonic_csharp_dflat(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_note_to_frequency_millihertz_enharmonic_csharp_dflat_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_prop_note_to_frequency_millihertz_one_byte_rejected(fault: Fault) -> Verdict {
-    prop_note_to_frequency_millihertz_one_byte_rejected(fault).0
+fn neg_exh_note_to_frequency_millihertz_positive_when_ok(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_note_to_frequency_millihertz_positive_when_ok_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_note_to_frequency_millihertz_one_byte_rejected(fault: Fault) -> Verdict {
-    fuz_note_to_frequency_millihertz_one_byte_rejected(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_prop_note_to_frequency_millihertz_positive_when_ok(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_note_to_frequency_millihertz_positive_when_ok_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_exh_note_to_frequency_millihertz_oversized_rejected(fault: Fault) -> Verdict {
-    exh_note_to_frequency_millihertz_oversized_rejected(fault).0
-}
-
-fn neg_prop_note_to_frequency_millihertz_oversized_rejected(fault: Fault) -> Verdict {
-    prop_note_to_frequency_millihertz_oversized_rejected(fault).0
-}
-
-fn neg_fuz_note_to_frequency_millihertz_oversized_rejected(fault: Fault) -> Verdict {
-    fuz_note_to_frequency_millihertz_oversized_rejected(fault, NEGCTL_FUZZ_ITERATIONS).0
-}
-
-fn neg_exh_note_to_frequency_millihertz_a_octaves(fault: Fault) -> Verdict {
-    exh_note_to_frequency_millihertz_a_octaves(fault).0
-}
-
-fn neg_prop_note_to_frequency_millihertz_a_octaves(fault: Fault) -> Verdict {
-    prop_note_to_frequency_millihertz_a_octaves(fault).0
-}
-
-fn neg_fuz_note_to_frequency_millihertz_a_octaves(fault: Fault) -> Verdict {
-    fuz_note_to_frequency_millihertz_a_octaves(fault, NEGCTL_FUZZ_ITERATIONS).0
-}
-
-fn neg_exh_note_to_frequency_millihertz_enharmonic_csharp_dflat(fault: Fault) -> Verdict {
-    exh_note_to_frequency_millihertz_enharmonic_csharp_dflat(fault).0
-}
-
-fn neg_prop_note_to_frequency_millihertz_enharmonic_csharp_dflat(fault: Fault) -> Verdict {
-    prop_note_to_frequency_millihertz_enharmonic_csharp_dflat(fault).0
-}
-
-fn neg_fuz_note_to_frequency_millihertz_enharmonic_csharp_dflat(fault: Fault) -> Verdict {
-    fuz_note_to_frequency_millihertz_enharmonic_csharp_dflat(fault, NEGCTL_FUZZ_ITERATIONS).0
-}
-
-fn neg_exh_note_to_frequency_millihertz_positive_when_ok(fault: Fault) -> Verdict {
-    exh_note_to_frequency_millihertz_positive_when_ok(fault).0
-}
-
-fn neg_prop_note_to_frequency_millihertz_positive_when_ok(fault: Fault) -> Verdict {
-    prop_note_to_frequency_millihertz_positive_when_ok(fault).0
-}
-
-fn neg_fuz_note_to_frequency_millihertz_positive_when_ok(fault: Fault) -> Verdict {
-    fuz_note_to_frequency_millihertz_positive_when_ok(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_note_to_frequency_millihertz_positive_when_ok(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_note_to_frequency_millihertz_positive_when_ok_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
 pub fn build_suite(fault: Fault) -> Suite {
@@ -3754,183 +5293,183 @@ pub fn build_suite(fault: Fault) -> Suite {
         (v, s, String::new())
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "example".into(), ..Meta::new("warrant/note_frequency/negctl/example/note_to_frequency_millihertz/flip-result-bit", "negctl", "note_to_frequency_millihertz", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("freq_a4_mhz", neg_ex_freq_a4_mhz), ("freq_a5_mhz", neg_ex_freq_a5_mhz), ("freq_a3_mhz", neg_ex_freq_a3_mhz), ("freq_c4_mhz", neg_ex_freq_c4_mhz), ("freq_empty_rejected", neg_ex_freq_empty_rejected)];
-        let caught: Vec<&str> = attacking("note_to_frequency_millihertz", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 5] = [("freq_a4_mhz", neg_ex_freq_a4_mhz), ("freq_a5_mhz", neg_ex_freq_a5_mhz), ("freq_a3_mhz", neg_ex_freq_a3_mhz), ("freq_c4_mhz", neg_ex_freq_c4_mhz), ("freq_empty_rejected", neg_ex_freq_empty_rejected)];
+        let caught: Vec<&str> = attacking("note_to_frequency_millihertz", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("note_to_frequency_millihertz", Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "example".into(), ..Meta::new("warrant/note_frequency/negctl/example/note_to_frequency_millihertz/missing-error", "negctl", "note_to_frequency_millihertz", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("freq_a4_mhz", neg_ex_freq_a4_mhz), ("freq_a5_mhz", neg_ex_freq_a5_mhz), ("freq_a3_mhz", neg_ex_freq_a3_mhz), ("freq_c4_mhz", neg_ex_freq_c4_mhz), ("freq_empty_rejected", neg_ex_freq_empty_rejected)];
-        let caught: Vec<&str> = attacking("note_to_frequency_millihertz", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 5] = [("freq_a4_mhz", neg_ex_freq_a4_mhz), ("freq_a5_mhz", neg_ex_freq_a5_mhz), ("freq_a3_mhz", neg_ex_freq_a3_mhz), ("freq_c4_mhz", neg_ex_freq_c4_mhz), ("freq_empty_rejected", neg_ex_freq_empty_rejected)];
+        let caught: Vec<&str> = attacking("note_to_frequency_millihertz", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("note_to_frequency_millihertz", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "exhaustive".into(), ..Meta::new("warrant/note_frequency/negctl/exhaustive/note_to_frequency_millihertz/flip-result-bit", "negctl", "note_to_frequency_millihertz", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("note_to_frequency_millihertz_one_byte_rejected", neg_exh_note_to_frequency_millihertz_one_byte_rejected), ("note_to_frequency_millihertz_oversized_rejected", neg_exh_note_to_frequency_millihertz_oversized_rejected), ("note_to_frequency_millihertz_a_octaves", neg_exh_note_to_frequency_millihertz_a_octaves), ("note_to_frequency_millihertz_enharmonic_csharp_dflat", neg_exh_note_to_frequency_millihertz_enharmonic_csharp_dflat), ("note_to_frequency_millihertz_positive_when_ok", neg_exh_note_to_frequency_millihertz_positive_when_ok)];
-        let caught: Vec<&str> = attacking("note_to_frequency_millihertz", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 5] = [("note_to_frequency_millihertz_one_byte_rejected", neg_exh_note_to_frequency_millihertz_one_byte_rejected), ("note_to_frequency_millihertz_oversized_rejected", neg_exh_note_to_frequency_millihertz_oversized_rejected), ("note_to_frequency_millihertz_a_octaves", neg_exh_note_to_frequency_millihertz_a_octaves), ("note_to_frequency_millihertz_enharmonic_csharp_dflat", neg_exh_note_to_frequency_millihertz_enharmonic_csharp_dflat), ("note_to_frequency_millihertz_positive_when_ok", neg_exh_note_to_frequency_millihertz_positive_when_ok)];
+        let caught: Vec<&str> = attacking("note_to_frequency_millihertz", || runs.iter().find(|(_, f)| is_detected_member(&f("note_to_frequency_millihertz", Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "exhaustive".into(), ..Meta::new("warrant/note_frequency/negctl/exhaustive/note_to_frequency_millihertz/missing-error", "negctl", "note_to_frequency_millihertz", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("note_to_frequency_millihertz_one_byte_rejected", neg_exh_note_to_frequency_millihertz_one_byte_rejected), ("note_to_frequency_millihertz_oversized_rejected", neg_exh_note_to_frequency_millihertz_oversized_rejected), ("note_to_frequency_millihertz_a_octaves", neg_exh_note_to_frequency_millihertz_a_octaves), ("note_to_frequency_millihertz_enharmonic_csharp_dflat", neg_exh_note_to_frequency_millihertz_enharmonic_csharp_dflat), ("note_to_frequency_millihertz_positive_when_ok", neg_exh_note_to_frequency_millihertz_positive_when_ok)];
-        let caught: Vec<&str> = attacking("note_to_frequency_millihertz", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 5] = [("note_to_frequency_millihertz_one_byte_rejected", neg_exh_note_to_frequency_millihertz_one_byte_rejected), ("note_to_frequency_millihertz_oversized_rejected", neg_exh_note_to_frequency_millihertz_oversized_rejected), ("note_to_frequency_millihertz_a_octaves", neg_exh_note_to_frequency_millihertz_a_octaves), ("note_to_frequency_millihertz_enharmonic_csharp_dflat", neg_exh_note_to_frequency_millihertz_enharmonic_csharp_dflat), ("note_to_frequency_millihertz_positive_when_ok", neg_exh_note_to_frequency_millihertz_positive_when_ok)];
+        let caught: Vec<&str> = attacking("note_to_frequency_millihertz", || runs.iter().find(|(_, f)| is_detected_member(&f("note_to_frequency_millihertz", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "property".into(), ..Meta::new("warrant/note_frequency/negctl/property/note_to_frequency_millihertz/flip-result-bit", "negctl", "note_to_frequency_millihertz", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("note_to_frequency_millihertz_one_byte_rejected", neg_prop_note_to_frequency_millihertz_one_byte_rejected), ("note_to_frequency_millihertz_oversized_rejected", neg_prop_note_to_frequency_millihertz_oversized_rejected), ("note_to_frequency_millihertz_a_octaves", neg_prop_note_to_frequency_millihertz_a_octaves), ("note_to_frequency_millihertz_enharmonic_csharp_dflat", neg_prop_note_to_frequency_millihertz_enharmonic_csharp_dflat), ("note_to_frequency_millihertz_positive_when_ok", neg_prop_note_to_frequency_millihertz_positive_when_ok)];
-        let caught: Vec<&str> = attacking("note_to_frequency_millihertz", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 5] = [("note_to_frequency_millihertz_one_byte_rejected", neg_prop_note_to_frequency_millihertz_one_byte_rejected), ("note_to_frequency_millihertz_oversized_rejected", neg_prop_note_to_frequency_millihertz_oversized_rejected), ("note_to_frequency_millihertz_a_octaves", neg_prop_note_to_frequency_millihertz_a_octaves), ("note_to_frequency_millihertz_enharmonic_csharp_dflat", neg_prop_note_to_frequency_millihertz_enharmonic_csharp_dflat), ("note_to_frequency_millihertz_positive_when_ok", neg_prop_note_to_frequency_millihertz_positive_when_ok)];
+        let caught: Vec<&str> = attacking("note_to_frequency_millihertz", || runs.iter().find(|(_, f)| is_detected_member(&f("note_to_frequency_millihertz", Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "property".into(), ..Meta::new("warrant/note_frequency/negctl/property/note_to_frequency_millihertz/missing-error", "negctl", "note_to_frequency_millihertz", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("note_to_frequency_millihertz_one_byte_rejected", neg_prop_note_to_frequency_millihertz_one_byte_rejected), ("note_to_frequency_millihertz_oversized_rejected", neg_prop_note_to_frequency_millihertz_oversized_rejected), ("note_to_frequency_millihertz_a_octaves", neg_prop_note_to_frequency_millihertz_a_octaves), ("note_to_frequency_millihertz_enharmonic_csharp_dflat", neg_prop_note_to_frequency_millihertz_enharmonic_csharp_dflat), ("note_to_frequency_millihertz_positive_when_ok", neg_prop_note_to_frequency_millihertz_positive_when_ok)];
-        let caught: Vec<&str> = attacking("note_to_frequency_millihertz", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 5] = [("note_to_frequency_millihertz_one_byte_rejected", neg_prop_note_to_frequency_millihertz_one_byte_rejected), ("note_to_frequency_millihertz_oversized_rejected", neg_prop_note_to_frequency_millihertz_oversized_rejected), ("note_to_frequency_millihertz_a_octaves", neg_prop_note_to_frequency_millihertz_a_octaves), ("note_to_frequency_millihertz_enharmonic_csharp_dflat", neg_prop_note_to_frequency_millihertz_enharmonic_csharp_dflat), ("note_to_frequency_millihertz_positive_when_ok", neg_prop_note_to_frequency_millihertz_positive_when_ok)];
+        let caught: Vec<&str> = attacking("note_to_frequency_millihertz", || runs.iter().find(|(_, f)| is_detected_member(&f("note_to_frequency_millihertz", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "fuzz".into(), ..Meta::new("warrant/note_frequency/negctl/fuzz/note_to_frequency_millihertz/flip-result-bit", "negctl", "note_to_frequency_millihertz", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("note_to_frequency_millihertz_one_byte_rejected", neg_fuz_note_to_frequency_millihertz_one_byte_rejected), ("note_to_frequency_millihertz_oversized_rejected", neg_fuz_note_to_frequency_millihertz_oversized_rejected), ("note_to_frequency_millihertz_a_octaves", neg_fuz_note_to_frequency_millihertz_a_octaves), ("note_to_frequency_millihertz_enharmonic_csharp_dflat", neg_fuz_note_to_frequency_millihertz_enharmonic_csharp_dflat), ("note_to_frequency_millihertz_positive_when_ok", neg_fuz_note_to_frequency_millihertz_positive_when_ok)];
-        let caught: Vec<&str> = attacking("note_to_frequency_millihertz", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 5] = [("note_to_frequency_millihertz_one_byte_rejected", neg_fuz_note_to_frequency_millihertz_one_byte_rejected), ("note_to_frequency_millihertz_oversized_rejected", neg_fuz_note_to_frequency_millihertz_oversized_rejected), ("note_to_frequency_millihertz_a_octaves", neg_fuz_note_to_frequency_millihertz_a_octaves), ("note_to_frequency_millihertz_enharmonic_csharp_dflat", neg_fuz_note_to_frequency_millihertz_enharmonic_csharp_dflat), ("note_to_frequency_millihertz_positive_when_ok", neg_fuz_note_to_frequency_millihertz_positive_when_ok)];
+        let caught: Vec<&str> = attacking("note_to_frequency_millihertz", || runs.iter().find(|(_, f)| is_detected_member(&f("note_to_frequency_millihertz", Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "fuzz".into(), ..Meta::new("warrant/note_frequency/negctl/fuzz/note_to_frequency_millihertz/missing-error", "negctl", "note_to_frequency_millihertz", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("note_to_frequency_millihertz_one_byte_rejected", neg_fuz_note_to_frequency_millihertz_one_byte_rejected), ("note_to_frequency_millihertz_oversized_rejected", neg_fuz_note_to_frequency_millihertz_oversized_rejected), ("note_to_frequency_millihertz_a_octaves", neg_fuz_note_to_frequency_millihertz_a_octaves), ("note_to_frequency_millihertz_enharmonic_csharp_dflat", neg_fuz_note_to_frequency_millihertz_enharmonic_csharp_dflat), ("note_to_frequency_millihertz_positive_when_ok", neg_fuz_note_to_frequency_millihertz_positive_when_ok)];
-        let caught: Vec<&str> = attacking("note_to_frequency_millihertz", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 5] = [("note_to_frequency_millihertz_one_byte_rejected", neg_fuz_note_to_frequency_millihertz_one_byte_rejected), ("note_to_frequency_millihertz_oversized_rejected", neg_fuz_note_to_frequency_millihertz_oversized_rejected), ("note_to_frequency_millihertz_a_octaves", neg_fuz_note_to_frequency_millihertz_a_octaves), ("note_to_frequency_millihertz_enharmonic_csharp_dflat", neg_fuz_note_to_frequency_millihertz_enharmonic_csharp_dflat), ("note_to_frequency_millihertz_positive_when_ok", neg_fuz_note_to_frequency_millihertz_positive_when_ok)];
+        let caught: Vec<&str> = attacking("note_to_frequency_millihertz", || runs.iter().find(|(_, f)| is_detected_member(&f("note_to_frequency_millihertz", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "field-flip".into(), target: "example".into(), ..Meta::new("warrant/note_frequency/negctl/example/parse_note_parts/field-flip", "negctl", "parse_note_parts", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 7] = [("parse_a4", neg_ex_parse_a4), ("parse_csharp5", neg_ex_parse_csharp5), ("parse_dflat3", neg_ex_parse_dflat3), ("parse_lowercase_g4", neg_ex_parse_lowercase_g4), ("parse_empty_rejected", neg_ex_parse_empty_rejected), ("parse_max_len_32_accepted", neg_ex_parse_max_len_32_accepted), ("parse_unsupported_esharp4_rejected", neg_ex_parse_unsupported_esharp4_rejected)];
-        let caught: Vec<&str> = attacking("parse_note_parts", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 7] = [("parse_a4", neg_ex_parse_a4), ("parse_csharp5", neg_ex_parse_csharp5), ("parse_dflat3", neg_ex_parse_dflat3), ("parse_lowercase_g4", neg_ex_parse_lowercase_g4), ("parse_empty_rejected", neg_ex_parse_empty_rejected), ("parse_max_len_32_accepted", neg_ex_parse_max_len_32_accepted), ("parse_unsupported_esharp4_rejected", neg_ex_parse_unsupported_esharp4_rejected)];
+        let caught: Vec<&str> = attacking("parse_note_parts", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("parse_note_parts", Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-flip")
     });
     reg(&mut suite, Meta { fault: "field-flip-last".into(), target: "example".into(), ..Meta::new("warrant/note_frequency/negctl/example/parse_note_parts/field-flip-last", "negctl", "parse_note_parts", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 7] = [("parse_a4", neg_ex_parse_a4), ("parse_csharp5", neg_ex_parse_csharp5), ("parse_dflat3", neg_ex_parse_dflat3), ("parse_lowercase_g4", neg_ex_parse_lowercase_g4), ("parse_empty_rejected", neg_ex_parse_empty_rejected), ("parse_max_len_32_accepted", neg_ex_parse_max_len_32_accepted), ("parse_unsupported_esharp4_rejected", neg_ex_parse_unsupported_esharp4_rejected)];
-        let caught: Vec<&str> = attacking("parse_note_parts", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldFlipLast))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 7] = [("parse_a4", neg_ex_parse_a4), ("parse_csharp5", neg_ex_parse_csharp5), ("parse_dflat3", neg_ex_parse_dflat3), ("parse_lowercase_g4", neg_ex_parse_lowercase_g4), ("parse_empty_rejected", neg_ex_parse_empty_rejected), ("parse_max_len_32_accepted", neg_ex_parse_max_len_32_accepted), ("parse_unsupported_esharp4_rejected", neg_ex_parse_unsupported_esharp4_rejected)];
+        let caught: Vec<&str> = attacking("parse_note_parts", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("parse_note_parts", Fault::FieldFlipLast))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-flip-last")
     });
     reg(&mut suite, Meta { fault: "ok-as-err".into(), target: "example".into(), ..Meta::new("warrant/note_frequency/negctl/example/parse_note_parts/ok-as-err", "negctl", "parse_note_parts", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 7] = [("parse_a4", neg_ex_parse_a4), ("parse_csharp5", neg_ex_parse_csharp5), ("parse_dflat3", neg_ex_parse_dflat3), ("parse_lowercase_g4", neg_ex_parse_lowercase_g4), ("parse_empty_rejected", neg_ex_parse_empty_rejected), ("parse_max_len_32_accepted", neg_ex_parse_max_len_32_accepted), ("parse_unsupported_esharp4_rejected", neg_ex_parse_unsupported_esharp4_rejected)];
-        let caught: Vec<&str> = attacking("parse_note_parts", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OkAsErr))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 7] = [("parse_a4", neg_ex_parse_a4), ("parse_csharp5", neg_ex_parse_csharp5), ("parse_dflat3", neg_ex_parse_dflat3), ("parse_lowercase_g4", neg_ex_parse_lowercase_g4), ("parse_empty_rejected", neg_ex_parse_empty_rejected), ("parse_max_len_32_accepted", neg_ex_parse_max_len_32_accepted), ("parse_unsupported_esharp4_rejected", neg_ex_parse_unsupported_esharp4_rejected)];
+        let caught: Vec<&str> = attacking("parse_note_parts", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("parse_note_parts", Fault::OkAsErr))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "ok-as-err")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "example".into(), ..Meta::new("warrant/note_frequency/negctl/example/parse_note_parts/missing-error", "negctl", "parse_note_parts", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 7] = [("parse_a4", neg_ex_parse_a4), ("parse_csharp5", neg_ex_parse_csharp5), ("parse_dflat3", neg_ex_parse_dflat3), ("parse_lowercase_g4", neg_ex_parse_lowercase_g4), ("parse_empty_rejected", neg_ex_parse_empty_rejected), ("parse_max_len_32_accepted", neg_ex_parse_max_len_32_accepted), ("parse_unsupported_esharp4_rejected", neg_ex_parse_unsupported_esharp4_rejected)];
-        let caught: Vec<&str> = attacking("parse_note_parts", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 7] = [("parse_a4", neg_ex_parse_a4), ("parse_csharp5", neg_ex_parse_csharp5), ("parse_dflat3", neg_ex_parse_dflat3), ("parse_lowercase_g4", neg_ex_parse_lowercase_g4), ("parse_empty_rejected", neg_ex_parse_empty_rejected), ("parse_max_len_32_accepted", neg_ex_parse_max_len_32_accepted), ("parse_unsupported_esharp4_rejected", neg_ex_parse_unsupported_esharp4_rejected)];
+        let caught: Vec<&str> = attacking("parse_note_parts", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("parse_note_parts", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "field-flip".into(), target: "exhaustive".into(), ..Meta::new("warrant/note_frequency/negctl/exhaustive/parse_note_parts/field-flip", "negctl", "parse_note_parts", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 7] = [("parse_note_parts_one_byte_rejected", neg_exh_parse_note_parts_one_byte_rejected), ("parse_note_parts_valid_two_bytes_matches_model", neg_exh_parse_note_parts_valid_two_bytes_matches_model), ("parse_note_parts_two_bytes_matches_model", neg_exh_parse_note_parts_two_bytes_matches_model), ("parse_note_parts_sharp_three_bytes_matches_model", neg_exh_parse_note_parts_sharp_three_bytes_matches_model), ("parse_note_parts_flat_three_bytes_matches_model", neg_exh_parse_note_parts_flat_three_bytes_matches_model), ("parse_note_parts_oversized_rejected", neg_exh_parse_note_parts_oversized_rejected), ("parse_note_parts_enharmonic_csharp_dflat", neg_exh_parse_note_parts_enharmonic_csharp_dflat)];
-        let caught: Vec<&str> = attacking("parse_note_parts", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 7] = [("parse_note_parts_one_byte_rejected", neg_exh_parse_note_parts_one_byte_rejected), ("parse_note_parts_valid_two_bytes_matches_model", neg_exh_parse_note_parts_valid_two_bytes_matches_model), ("parse_note_parts_two_bytes_matches_model", neg_exh_parse_note_parts_two_bytes_matches_model), ("parse_note_parts_sharp_three_bytes_matches_model", neg_exh_parse_note_parts_sharp_three_bytes_matches_model), ("parse_note_parts_flat_three_bytes_matches_model", neg_exh_parse_note_parts_flat_three_bytes_matches_model), ("parse_note_parts_oversized_rejected", neg_exh_parse_note_parts_oversized_rejected), ("parse_note_parts_enharmonic_csharp_dflat", neg_exh_parse_note_parts_enharmonic_csharp_dflat)];
+        let caught: Vec<&str> = attacking("parse_note_parts", || runs.iter().find(|(_, f)| is_detected_member(&f("parse_note_parts", Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-flip")
     });
     reg(&mut suite, Meta { fault: "field-flip-last".into(), target: "exhaustive".into(), ..Meta::new("warrant/note_frequency/negctl/exhaustive/parse_note_parts/field-flip-last", "negctl", "parse_note_parts", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 7] = [("parse_note_parts_one_byte_rejected", neg_exh_parse_note_parts_one_byte_rejected), ("parse_note_parts_valid_two_bytes_matches_model", neg_exh_parse_note_parts_valid_two_bytes_matches_model), ("parse_note_parts_two_bytes_matches_model", neg_exh_parse_note_parts_two_bytes_matches_model), ("parse_note_parts_sharp_three_bytes_matches_model", neg_exh_parse_note_parts_sharp_three_bytes_matches_model), ("parse_note_parts_flat_three_bytes_matches_model", neg_exh_parse_note_parts_flat_three_bytes_matches_model), ("parse_note_parts_oversized_rejected", neg_exh_parse_note_parts_oversized_rejected), ("parse_note_parts_enharmonic_csharp_dflat", neg_exh_parse_note_parts_enharmonic_csharp_dflat)];
-        let caught: Vec<&str> = attacking("parse_note_parts", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldFlipLast))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 7] = [("parse_note_parts_one_byte_rejected", neg_exh_parse_note_parts_one_byte_rejected), ("parse_note_parts_valid_two_bytes_matches_model", neg_exh_parse_note_parts_valid_two_bytes_matches_model), ("parse_note_parts_two_bytes_matches_model", neg_exh_parse_note_parts_two_bytes_matches_model), ("parse_note_parts_sharp_three_bytes_matches_model", neg_exh_parse_note_parts_sharp_three_bytes_matches_model), ("parse_note_parts_flat_three_bytes_matches_model", neg_exh_parse_note_parts_flat_three_bytes_matches_model), ("parse_note_parts_oversized_rejected", neg_exh_parse_note_parts_oversized_rejected), ("parse_note_parts_enharmonic_csharp_dflat", neg_exh_parse_note_parts_enharmonic_csharp_dflat)];
+        let caught: Vec<&str> = attacking("parse_note_parts", || runs.iter().find(|(_, f)| is_detected_member(&f("parse_note_parts", Fault::FieldFlipLast))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-flip-last")
     });
     reg(&mut suite, Meta { fault: "ok-as-err".into(), target: "exhaustive".into(), ..Meta::new("warrant/note_frequency/negctl/exhaustive/parse_note_parts/ok-as-err", "negctl", "parse_note_parts", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 7] = [("parse_note_parts_one_byte_rejected", neg_exh_parse_note_parts_one_byte_rejected), ("parse_note_parts_valid_two_bytes_matches_model", neg_exh_parse_note_parts_valid_two_bytes_matches_model), ("parse_note_parts_two_bytes_matches_model", neg_exh_parse_note_parts_two_bytes_matches_model), ("parse_note_parts_sharp_three_bytes_matches_model", neg_exh_parse_note_parts_sharp_three_bytes_matches_model), ("parse_note_parts_flat_three_bytes_matches_model", neg_exh_parse_note_parts_flat_three_bytes_matches_model), ("parse_note_parts_oversized_rejected", neg_exh_parse_note_parts_oversized_rejected), ("parse_note_parts_enharmonic_csharp_dflat", neg_exh_parse_note_parts_enharmonic_csharp_dflat)];
-        let caught: Vec<&str> = attacking("parse_note_parts", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OkAsErr))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 7] = [("parse_note_parts_one_byte_rejected", neg_exh_parse_note_parts_one_byte_rejected), ("parse_note_parts_valid_two_bytes_matches_model", neg_exh_parse_note_parts_valid_two_bytes_matches_model), ("parse_note_parts_two_bytes_matches_model", neg_exh_parse_note_parts_two_bytes_matches_model), ("parse_note_parts_sharp_three_bytes_matches_model", neg_exh_parse_note_parts_sharp_three_bytes_matches_model), ("parse_note_parts_flat_three_bytes_matches_model", neg_exh_parse_note_parts_flat_three_bytes_matches_model), ("parse_note_parts_oversized_rejected", neg_exh_parse_note_parts_oversized_rejected), ("parse_note_parts_enharmonic_csharp_dflat", neg_exh_parse_note_parts_enharmonic_csharp_dflat)];
+        let caught: Vec<&str> = attacking("parse_note_parts", || runs.iter().find(|(_, f)| is_detected_member(&f("parse_note_parts", Fault::OkAsErr))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "ok-as-err")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "exhaustive".into(), ..Meta::new("warrant/note_frequency/negctl/exhaustive/parse_note_parts/missing-error", "negctl", "parse_note_parts", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 7] = [("parse_note_parts_one_byte_rejected", neg_exh_parse_note_parts_one_byte_rejected), ("parse_note_parts_valid_two_bytes_matches_model", neg_exh_parse_note_parts_valid_two_bytes_matches_model), ("parse_note_parts_two_bytes_matches_model", neg_exh_parse_note_parts_two_bytes_matches_model), ("parse_note_parts_sharp_three_bytes_matches_model", neg_exh_parse_note_parts_sharp_three_bytes_matches_model), ("parse_note_parts_flat_three_bytes_matches_model", neg_exh_parse_note_parts_flat_three_bytes_matches_model), ("parse_note_parts_oversized_rejected", neg_exh_parse_note_parts_oversized_rejected), ("parse_note_parts_enharmonic_csharp_dflat", neg_exh_parse_note_parts_enharmonic_csharp_dflat)];
-        let caught: Vec<&str> = attacking("parse_note_parts", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 7] = [("parse_note_parts_one_byte_rejected", neg_exh_parse_note_parts_one_byte_rejected), ("parse_note_parts_valid_two_bytes_matches_model", neg_exh_parse_note_parts_valid_two_bytes_matches_model), ("parse_note_parts_two_bytes_matches_model", neg_exh_parse_note_parts_two_bytes_matches_model), ("parse_note_parts_sharp_three_bytes_matches_model", neg_exh_parse_note_parts_sharp_three_bytes_matches_model), ("parse_note_parts_flat_three_bytes_matches_model", neg_exh_parse_note_parts_flat_three_bytes_matches_model), ("parse_note_parts_oversized_rejected", neg_exh_parse_note_parts_oversized_rejected), ("parse_note_parts_enharmonic_csharp_dflat", neg_exh_parse_note_parts_enharmonic_csharp_dflat)];
+        let caught: Vec<&str> = attacking("parse_note_parts", || runs.iter().find(|(_, f)| is_detected_member(&f("parse_note_parts", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "field-flip".into(), target: "property".into(), ..Meta::new("warrant/note_frequency/negctl/property/parse_note_parts/field-flip", "negctl", "parse_note_parts", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 7] = [("parse_note_parts_one_byte_rejected", neg_prop_parse_note_parts_one_byte_rejected), ("parse_note_parts_valid_two_bytes_matches_model", neg_prop_parse_note_parts_valid_two_bytes_matches_model), ("parse_note_parts_two_bytes_matches_model", neg_prop_parse_note_parts_two_bytes_matches_model), ("parse_note_parts_sharp_three_bytes_matches_model", neg_prop_parse_note_parts_sharp_three_bytes_matches_model), ("parse_note_parts_flat_three_bytes_matches_model", neg_prop_parse_note_parts_flat_three_bytes_matches_model), ("parse_note_parts_oversized_rejected", neg_prop_parse_note_parts_oversized_rejected), ("parse_note_parts_enharmonic_csharp_dflat", neg_prop_parse_note_parts_enharmonic_csharp_dflat)];
-        let caught: Vec<&str> = attacking("parse_note_parts", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 7] = [("parse_note_parts_one_byte_rejected", neg_prop_parse_note_parts_one_byte_rejected), ("parse_note_parts_valid_two_bytes_matches_model", neg_prop_parse_note_parts_valid_two_bytes_matches_model), ("parse_note_parts_two_bytes_matches_model", neg_prop_parse_note_parts_two_bytes_matches_model), ("parse_note_parts_sharp_three_bytes_matches_model", neg_prop_parse_note_parts_sharp_three_bytes_matches_model), ("parse_note_parts_flat_three_bytes_matches_model", neg_prop_parse_note_parts_flat_three_bytes_matches_model), ("parse_note_parts_oversized_rejected", neg_prop_parse_note_parts_oversized_rejected), ("parse_note_parts_enharmonic_csharp_dflat", neg_prop_parse_note_parts_enharmonic_csharp_dflat)];
+        let caught: Vec<&str> = attacking("parse_note_parts", || runs.iter().find(|(_, f)| is_detected_member(&f("parse_note_parts", Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-flip")
     });
     reg(&mut suite, Meta { fault: "field-flip-last".into(), target: "property".into(), ..Meta::new("warrant/note_frequency/negctl/property/parse_note_parts/field-flip-last", "negctl", "parse_note_parts", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 7] = [("parse_note_parts_one_byte_rejected", neg_prop_parse_note_parts_one_byte_rejected), ("parse_note_parts_valid_two_bytes_matches_model", neg_prop_parse_note_parts_valid_two_bytes_matches_model), ("parse_note_parts_two_bytes_matches_model", neg_prop_parse_note_parts_two_bytes_matches_model), ("parse_note_parts_sharp_three_bytes_matches_model", neg_prop_parse_note_parts_sharp_three_bytes_matches_model), ("parse_note_parts_flat_three_bytes_matches_model", neg_prop_parse_note_parts_flat_three_bytes_matches_model), ("parse_note_parts_oversized_rejected", neg_prop_parse_note_parts_oversized_rejected), ("parse_note_parts_enharmonic_csharp_dflat", neg_prop_parse_note_parts_enharmonic_csharp_dflat)];
-        let caught: Vec<&str> = attacking("parse_note_parts", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldFlipLast))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 7] = [("parse_note_parts_one_byte_rejected", neg_prop_parse_note_parts_one_byte_rejected), ("parse_note_parts_valid_two_bytes_matches_model", neg_prop_parse_note_parts_valid_two_bytes_matches_model), ("parse_note_parts_two_bytes_matches_model", neg_prop_parse_note_parts_two_bytes_matches_model), ("parse_note_parts_sharp_three_bytes_matches_model", neg_prop_parse_note_parts_sharp_three_bytes_matches_model), ("parse_note_parts_flat_three_bytes_matches_model", neg_prop_parse_note_parts_flat_three_bytes_matches_model), ("parse_note_parts_oversized_rejected", neg_prop_parse_note_parts_oversized_rejected), ("parse_note_parts_enharmonic_csharp_dflat", neg_prop_parse_note_parts_enharmonic_csharp_dflat)];
+        let caught: Vec<&str> = attacking("parse_note_parts", || runs.iter().find(|(_, f)| is_detected_member(&f("parse_note_parts", Fault::FieldFlipLast))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-flip-last")
     });
     reg(&mut suite, Meta { fault: "ok-as-err".into(), target: "property".into(), ..Meta::new("warrant/note_frequency/negctl/property/parse_note_parts/ok-as-err", "negctl", "parse_note_parts", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 7] = [("parse_note_parts_one_byte_rejected", neg_prop_parse_note_parts_one_byte_rejected), ("parse_note_parts_valid_two_bytes_matches_model", neg_prop_parse_note_parts_valid_two_bytes_matches_model), ("parse_note_parts_two_bytes_matches_model", neg_prop_parse_note_parts_two_bytes_matches_model), ("parse_note_parts_sharp_three_bytes_matches_model", neg_prop_parse_note_parts_sharp_three_bytes_matches_model), ("parse_note_parts_flat_three_bytes_matches_model", neg_prop_parse_note_parts_flat_three_bytes_matches_model), ("parse_note_parts_oversized_rejected", neg_prop_parse_note_parts_oversized_rejected), ("parse_note_parts_enharmonic_csharp_dflat", neg_prop_parse_note_parts_enharmonic_csharp_dflat)];
-        let caught: Vec<&str> = attacking("parse_note_parts", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OkAsErr))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 7] = [("parse_note_parts_one_byte_rejected", neg_prop_parse_note_parts_one_byte_rejected), ("parse_note_parts_valid_two_bytes_matches_model", neg_prop_parse_note_parts_valid_two_bytes_matches_model), ("parse_note_parts_two_bytes_matches_model", neg_prop_parse_note_parts_two_bytes_matches_model), ("parse_note_parts_sharp_three_bytes_matches_model", neg_prop_parse_note_parts_sharp_three_bytes_matches_model), ("parse_note_parts_flat_three_bytes_matches_model", neg_prop_parse_note_parts_flat_three_bytes_matches_model), ("parse_note_parts_oversized_rejected", neg_prop_parse_note_parts_oversized_rejected), ("parse_note_parts_enharmonic_csharp_dflat", neg_prop_parse_note_parts_enharmonic_csharp_dflat)];
+        let caught: Vec<&str> = attacking("parse_note_parts", || runs.iter().find(|(_, f)| is_detected_member(&f("parse_note_parts", Fault::OkAsErr))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "ok-as-err")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "property".into(), ..Meta::new("warrant/note_frequency/negctl/property/parse_note_parts/missing-error", "negctl", "parse_note_parts", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 7] = [("parse_note_parts_one_byte_rejected", neg_prop_parse_note_parts_one_byte_rejected), ("parse_note_parts_valid_two_bytes_matches_model", neg_prop_parse_note_parts_valid_two_bytes_matches_model), ("parse_note_parts_two_bytes_matches_model", neg_prop_parse_note_parts_two_bytes_matches_model), ("parse_note_parts_sharp_three_bytes_matches_model", neg_prop_parse_note_parts_sharp_three_bytes_matches_model), ("parse_note_parts_flat_three_bytes_matches_model", neg_prop_parse_note_parts_flat_three_bytes_matches_model), ("parse_note_parts_oversized_rejected", neg_prop_parse_note_parts_oversized_rejected), ("parse_note_parts_enharmonic_csharp_dflat", neg_prop_parse_note_parts_enharmonic_csharp_dflat)];
-        let caught: Vec<&str> = attacking("parse_note_parts", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 7] = [("parse_note_parts_one_byte_rejected", neg_prop_parse_note_parts_one_byte_rejected), ("parse_note_parts_valid_two_bytes_matches_model", neg_prop_parse_note_parts_valid_two_bytes_matches_model), ("parse_note_parts_two_bytes_matches_model", neg_prop_parse_note_parts_two_bytes_matches_model), ("parse_note_parts_sharp_three_bytes_matches_model", neg_prop_parse_note_parts_sharp_three_bytes_matches_model), ("parse_note_parts_flat_three_bytes_matches_model", neg_prop_parse_note_parts_flat_three_bytes_matches_model), ("parse_note_parts_oversized_rejected", neg_prop_parse_note_parts_oversized_rejected), ("parse_note_parts_enharmonic_csharp_dflat", neg_prop_parse_note_parts_enharmonic_csharp_dflat)];
+        let caught: Vec<&str> = attacking("parse_note_parts", || runs.iter().find(|(_, f)| is_detected_member(&f("parse_note_parts", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "field-flip".into(), target: "fuzz".into(), ..Meta::new("warrant/note_frequency/negctl/fuzz/parse_note_parts/field-flip", "negctl", "parse_note_parts", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 7] = [("parse_note_parts_one_byte_rejected", neg_fuz_parse_note_parts_one_byte_rejected), ("parse_note_parts_valid_two_bytes_matches_model", neg_fuz_parse_note_parts_valid_two_bytes_matches_model), ("parse_note_parts_two_bytes_matches_model", neg_fuz_parse_note_parts_two_bytes_matches_model), ("parse_note_parts_sharp_three_bytes_matches_model", neg_fuz_parse_note_parts_sharp_three_bytes_matches_model), ("parse_note_parts_flat_three_bytes_matches_model", neg_fuz_parse_note_parts_flat_three_bytes_matches_model), ("parse_note_parts_oversized_rejected", neg_fuz_parse_note_parts_oversized_rejected), ("parse_note_parts_enharmonic_csharp_dflat", neg_fuz_parse_note_parts_enharmonic_csharp_dflat)];
-        let caught: Vec<&str> = attacking("parse_note_parts", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 7] = [("parse_note_parts_one_byte_rejected", neg_fuz_parse_note_parts_one_byte_rejected), ("parse_note_parts_valid_two_bytes_matches_model", neg_fuz_parse_note_parts_valid_two_bytes_matches_model), ("parse_note_parts_two_bytes_matches_model", neg_fuz_parse_note_parts_two_bytes_matches_model), ("parse_note_parts_sharp_three_bytes_matches_model", neg_fuz_parse_note_parts_sharp_three_bytes_matches_model), ("parse_note_parts_flat_three_bytes_matches_model", neg_fuz_parse_note_parts_flat_three_bytes_matches_model), ("parse_note_parts_oversized_rejected", neg_fuz_parse_note_parts_oversized_rejected), ("parse_note_parts_enharmonic_csharp_dflat", neg_fuz_parse_note_parts_enharmonic_csharp_dflat)];
+        let caught: Vec<&str> = attacking("parse_note_parts", || runs.iter().find(|(_, f)| is_detected_member(&f("parse_note_parts", Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-flip")
     });
     reg(&mut suite, Meta { fault: "field-flip-last".into(), target: "fuzz".into(), ..Meta::new("warrant/note_frequency/negctl/fuzz/parse_note_parts/field-flip-last", "negctl", "parse_note_parts", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 7] = [("parse_note_parts_one_byte_rejected", neg_fuz_parse_note_parts_one_byte_rejected), ("parse_note_parts_valid_two_bytes_matches_model", neg_fuz_parse_note_parts_valid_two_bytes_matches_model), ("parse_note_parts_two_bytes_matches_model", neg_fuz_parse_note_parts_two_bytes_matches_model), ("parse_note_parts_sharp_three_bytes_matches_model", neg_fuz_parse_note_parts_sharp_three_bytes_matches_model), ("parse_note_parts_flat_three_bytes_matches_model", neg_fuz_parse_note_parts_flat_three_bytes_matches_model), ("parse_note_parts_oversized_rejected", neg_fuz_parse_note_parts_oversized_rejected), ("parse_note_parts_enharmonic_csharp_dflat", neg_fuz_parse_note_parts_enharmonic_csharp_dflat)];
-        let caught: Vec<&str> = attacking("parse_note_parts", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldFlipLast))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 7] = [("parse_note_parts_one_byte_rejected", neg_fuz_parse_note_parts_one_byte_rejected), ("parse_note_parts_valid_two_bytes_matches_model", neg_fuz_parse_note_parts_valid_two_bytes_matches_model), ("parse_note_parts_two_bytes_matches_model", neg_fuz_parse_note_parts_two_bytes_matches_model), ("parse_note_parts_sharp_three_bytes_matches_model", neg_fuz_parse_note_parts_sharp_three_bytes_matches_model), ("parse_note_parts_flat_three_bytes_matches_model", neg_fuz_parse_note_parts_flat_three_bytes_matches_model), ("parse_note_parts_oversized_rejected", neg_fuz_parse_note_parts_oversized_rejected), ("parse_note_parts_enharmonic_csharp_dflat", neg_fuz_parse_note_parts_enharmonic_csharp_dflat)];
+        let caught: Vec<&str> = attacking("parse_note_parts", || runs.iter().find(|(_, f)| is_detected_member(&f("parse_note_parts", Fault::FieldFlipLast))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-flip-last")
     });
     reg(&mut suite, Meta { fault: "ok-as-err".into(), target: "fuzz".into(), ..Meta::new("warrant/note_frequency/negctl/fuzz/parse_note_parts/ok-as-err", "negctl", "parse_note_parts", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 7] = [("parse_note_parts_one_byte_rejected", neg_fuz_parse_note_parts_one_byte_rejected), ("parse_note_parts_valid_two_bytes_matches_model", neg_fuz_parse_note_parts_valid_two_bytes_matches_model), ("parse_note_parts_two_bytes_matches_model", neg_fuz_parse_note_parts_two_bytes_matches_model), ("parse_note_parts_sharp_three_bytes_matches_model", neg_fuz_parse_note_parts_sharp_three_bytes_matches_model), ("parse_note_parts_flat_three_bytes_matches_model", neg_fuz_parse_note_parts_flat_three_bytes_matches_model), ("parse_note_parts_oversized_rejected", neg_fuz_parse_note_parts_oversized_rejected), ("parse_note_parts_enharmonic_csharp_dflat", neg_fuz_parse_note_parts_enharmonic_csharp_dflat)];
-        let caught: Vec<&str> = attacking("parse_note_parts", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OkAsErr))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 7] = [("parse_note_parts_one_byte_rejected", neg_fuz_parse_note_parts_one_byte_rejected), ("parse_note_parts_valid_two_bytes_matches_model", neg_fuz_parse_note_parts_valid_two_bytes_matches_model), ("parse_note_parts_two_bytes_matches_model", neg_fuz_parse_note_parts_two_bytes_matches_model), ("parse_note_parts_sharp_three_bytes_matches_model", neg_fuz_parse_note_parts_sharp_three_bytes_matches_model), ("parse_note_parts_flat_three_bytes_matches_model", neg_fuz_parse_note_parts_flat_three_bytes_matches_model), ("parse_note_parts_oversized_rejected", neg_fuz_parse_note_parts_oversized_rejected), ("parse_note_parts_enharmonic_csharp_dflat", neg_fuz_parse_note_parts_enharmonic_csharp_dflat)];
+        let caught: Vec<&str> = attacking("parse_note_parts", || runs.iter().find(|(_, f)| is_detected_member(&f("parse_note_parts", Fault::OkAsErr))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "ok-as-err")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "fuzz".into(), ..Meta::new("warrant/note_frequency/negctl/fuzz/parse_note_parts/missing-error", "negctl", "parse_note_parts", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 7] = [("parse_note_parts_one_byte_rejected", neg_fuz_parse_note_parts_one_byte_rejected), ("parse_note_parts_valid_two_bytes_matches_model", neg_fuz_parse_note_parts_valid_two_bytes_matches_model), ("parse_note_parts_two_bytes_matches_model", neg_fuz_parse_note_parts_two_bytes_matches_model), ("parse_note_parts_sharp_three_bytes_matches_model", neg_fuz_parse_note_parts_sharp_three_bytes_matches_model), ("parse_note_parts_flat_three_bytes_matches_model", neg_fuz_parse_note_parts_flat_three_bytes_matches_model), ("parse_note_parts_oversized_rejected", neg_fuz_parse_note_parts_oversized_rejected), ("parse_note_parts_enharmonic_csharp_dflat", neg_fuz_parse_note_parts_enharmonic_csharp_dflat)];
-        let caught: Vec<&str> = attacking("parse_note_parts", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 7] = [("parse_note_parts_one_byte_rejected", neg_fuz_parse_note_parts_one_byte_rejected), ("parse_note_parts_valid_two_bytes_matches_model", neg_fuz_parse_note_parts_valid_two_bytes_matches_model), ("parse_note_parts_two_bytes_matches_model", neg_fuz_parse_note_parts_two_bytes_matches_model), ("parse_note_parts_sharp_three_bytes_matches_model", neg_fuz_parse_note_parts_sharp_three_bytes_matches_model), ("parse_note_parts_flat_three_bytes_matches_model", neg_fuz_parse_note_parts_flat_three_bytes_matches_model), ("parse_note_parts_oversized_rejected", neg_fuz_parse_note_parts_oversized_rejected), ("parse_note_parts_enharmonic_csharp_dflat", neg_fuz_parse_note_parts_enharmonic_csharp_dflat)];
+        let caught: Vec<&str> = attacking("parse_note_parts", || runs.iter().find(|(_, f)| is_detected_member(&f("parse_note_parts", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "field-flip".into(), target: "example".into(), ..Meta::new("warrant/note_frequency/negctl/example/semitones_from_a4_parts/field-flip", "negctl", "semitones_from_a4_parts", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("semitones_a4", neg_ex_semitones_a4), ("semitones_a5", neg_ex_semitones_a5), ("semitones_a3", neg_ex_semitones_a3), ("semitones_c4", neg_ex_semitones_c4), ("semitones_invalid_octave_rejected", neg_ex_semitones_invalid_octave_rejected)];
-        let caught: Vec<&str> = attacking("semitones_from_a4_parts", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 5] = [("semitones_a4", neg_ex_semitones_a4), ("semitones_a5", neg_ex_semitones_a5), ("semitones_a3", neg_ex_semitones_a3), ("semitones_c4", neg_ex_semitones_c4), ("semitones_invalid_octave_rejected", neg_ex_semitones_invalid_octave_rejected)];
+        let caught: Vec<&str> = attacking("semitones_from_a4_parts", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("semitones_from_a4_parts", Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-flip")
     });
     reg(&mut suite, Meta { fault: "ok-as-err".into(), target: "example".into(), ..Meta::new("warrant/note_frequency/negctl/example/semitones_from_a4_parts/ok-as-err", "negctl", "semitones_from_a4_parts", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("semitones_a4", neg_ex_semitones_a4), ("semitones_a5", neg_ex_semitones_a5), ("semitones_a3", neg_ex_semitones_a3), ("semitones_c4", neg_ex_semitones_c4), ("semitones_invalid_octave_rejected", neg_ex_semitones_invalid_octave_rejected)];
-        let caught: Vec<&str> = attacking("semitones_from_a4_parts", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OkAsErr))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 5] = [("semitones_a4", neg_ex_semitones_a4), ("semitones_a5", neg_ex_semitones_a5), ("semitones_a3", neg_ex_semitones_a3), ("semitones_c4", neg_ex_semitones_c4), ("semitones_invalid_octave_rejected", neg_ex_semitones_invalid_octave_rejected)];
+        let caught: Vec<&str> = attacking("semitones_from_a4_parts", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("semitones_from_a4_parts", Fault::OkAsErr))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "ok-as-err")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "example".into(), ..Meta::new("warrant/note_frequency/negctl/example/semitones_from_a4_parts/missing-error", "negctl", "semitones_from_a4_parts", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("semitones_a4", neg_ex_semitones_a4), ("semitones_a5", neg_ex_semitones_a5), ("semitones_a3", neg_ex_semitones_a3), ("semitones_c4", neg_ex_semitones_c4), ("semitones_invalid_octave_rejected", neg_ex_semitones_invalid_octave_rejected)];
-        let caught: Vec<&str> = attacking("semitones_from_a4_parts", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 5] = [("semitones_a4", neg_ex_semitones_a4), ("semitones_a5", neg_ex_semitones_a5), ("semitones_a3", neg_ex_semitones_a3), ("semitones_c4", neg_ex_semitones_c4), ("semitones_invalid_octave_rejected", neg_ex_semitones_invalid_octave_rejected)];
+        let caught: Vec<&str> = attacking("semitones_from_a4_parts", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("semitones_from_a4_parts", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "field-flip".into(), target: "exhaustive".into(), ..Meta::new("warrant/note_frequency/negctl/exhaustive/semitones_from_a4_parts/field-flip", "negctl", "semitones_from_a4_parts", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("semitones_from_a4_parts_all_bytes_oct4", neg_exh_semitones_from_a4_parts_all_bytes_oct4), ("semitones_from_a4_parts_natural_all_octaves", neg_exh_semitones_from_a4_parts_natural_all_octaves), ("semitones_from_a4_parts_sharp_all_octaves", neg_exh_semitones_from_a4_parts_sharp_all_octaves), ("semitones_from_a4_parts_flat_all_octaves", neg_exh_semitones_from_a4_parts_flat_all_octaves), ("semitones_from_a4_parts_rejects_out_of_range_octave", neg_exh_semitones_from_a4_parts_rejects_out_of_range_octave)];
-        let caught: Vec<&str> = attacking("semitones_from_a4_parts", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 5] = [("semitones_from_a4_parts_all_bytes_oct4", neg_exh_semitones_from_a4_parts_all_bytes_oct4), ("semitones_from_a4_parts_natural_all_octaves", neg_exh_semitones_from_a4_parts_natural_all_octaves), ("semitones_from_a4_parts_sharp_all_octaves", neg_exh_semitones_from_a4_parts_sharp_all_octaves), ("semitones_from_a4_parts_flat_all_octaves", neg_exh_semitones_from_a4_parts_flat_all_octaves), ("semitones_from_a4_parts_rejects_out_of_range_octave", neg_exh_semitones_from_a4_parts_rejects_out_of_range_octave)];
+        let caught: Vec<&str> = attacking("semitones_from_a4_parts", || runs.iter().find(|(_, f)| is_detected_member(&f("semitones_from_a4_parts", Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-flip")
     });
     reg(&mut suite, Meta { fault: "ok-as-err".into(), target: "exhaustive".into(), ..Meta::new("warrant/note_frequency/negctl/exhaustive/semitones_from_a4_parts/ok-as-err", "negctl", "semitones_from_a4_parts", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("semitones_from_a4_parts_all_bytes_oct4", neg_exh_semitones_from_a4_parts_all_bytes_oct4), ("semitones_from_a4_parts_natural_all_octaves", neg_exh_semitones_from_a4_parts_natural_all_octaves), ("semitones_from_a4_parts_sharp_all_octaves", neg_exh_semitones_from_a4_parts_sharp_all_octaves), ("semitones_from_a4_parts_flat_all_octaves", neg_exh_semitones_from_a4_parts_flat_all_octaves), ("semitones_from_a4_parts_rejects_out_of_range_octave", neg_exh_semitones_from_a4_parts_rejects_out_of_range_octave)];
-        let caught: Vec<&str> = attacking("semitones_from_a4_parts", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OkAsErr))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 5] = [("semitones_from_a4_parts_all_bytes_oct4", neg_exh_semitones_from_a4_parts_all_bytes_oct4), ("semitones_from_a4_parts_natural_all_octaves", neg_exh_semitones_from_a4_parts_natural_all_octaves), ("semitones_from_a4_parts_sharp_all_octaves", neg_exh_semitones_from_a4_parts_sharp_all_octaves), ("semitones_from_a4_parts_flat_all_octaves", neg_exh_semitones_from_a4_parts_flat_all_octaves), ("semitones_from_a4_parts_rejects_out_of_range_octave", neg_exh_semitones_from_a4_parts_rejects_out_of_range_octave)];
+        let caught: Vec<&str> = attacking("semitones_from_a4_parts", || runs.iter().find(|(_, f)| is_detected_member(&f("semitones_from_a4_parts", Fault::OkAsErr))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "ok-as-err")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "exhaustive".into(), ..Meta::new("warrant/note_frequency/negctl/exhaustive/semitones_from_a4_parts/missing-error", "negctl", "semitones_from_a4_parts", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("semitones_from_a4_parts_all_bytes_oct4", neg_exh_semitones_from_a4_parts_all_bytes_oct4), ("semitones_from_a4_parts_natural_all_octaves", neg_exh_semitones_from_a4_parts_natural_all_octaves), ("semitones_from_a4_parts_sharp_all_octaves", neg_exh_semitones_from_a4_parts_sharp_all_octaves), ("semitones_from_a4_parts_flat_all_octaves", neg_exh_semitones_from_a4_parts_flat_all_octaves), ("semitones_from_a4_parts_rejects_out_of_range_octave", neg_exh_semitones_from_a4_parts_rejects_out_of_range_octave)];
-        let caught: Vec<&str> = attacking("semitones_from_a4_parts", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 5] = [("semitones_from_a4_parts_all_bytes_oct4", neg_exh_semitones_from_a4_parts_all_bytes_oct4), ("semitones_from_a4_parts_natural_all_octaves", neg_exh_semitones_from_a4_parts_natural_all_octaves), ("semitones_from_a4_parts_sharp_all_octaves", neg_exh_semitones_from_a4_parts_sharp_all_octaves), ("semitones_from_a4_parts_flat_all_octaves", neg_exh_semitones_from_a4_parts_flat_all_octaves), ("semitones_from_a4_parts_rejects_out_of_range_octave", neg_exh_semitones_from_a4_parts_rejects_out_of_range_octave)];
+        let caught: Vec<&str> = attacking("semitones_from_a4_parts", || runs.iter().find(|(_, f)| is_detected_member(&f("semitones_from_a4_parts", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "field-flip".into(), target: "property".into(), ..Meta::new("warrant/note_frequency/negctl/property/semitones_from_a4_parts/field-flip", "negctl", "semitones_from_a4_parts", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("semitones_from_a4_parts_all_bytes_oct4", neg_prop_semitones_from_a4_parts_all_bytes_oct4), ("semitones_from_a4_parts_natural_all_octaves", neg_prop_semitones_from_a4_parts_natural_all_octaves), ("semitones_from_a4_parts_sharp_all_octaves", neg_prop_semitones_from_a4_parts_sharp_all_octaves), ("semitones_from_a4_parts_flat_all_octaves", neg_prop_semitones_from_a4_parts_flat_all_octaves), ("semitones_from_a4_parts_rejects_out_of_range_octave", neg_prop_semitones_from_a4_parts_rejects_out_of_range_octave)];
-        let caught: Vec<&str> = attacking("semitones_from_a4_parts", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 5] = [("semitones_from_a4_parts_all_bytes_oct4", neg_prop_semitones_from_a4_parts_all_bytes_oct4), ("semitones_from_a4_parts_natural_all_octaves", neg_prop_semitones_from_a4_parts_natural_all_octaves), ("semitones_from_a4_parts_sharp_all_octaves", neg_prop_semitones_from_a4_parts_sharp_all_octaves), ("semitones_from_a4_parts_flat_all_octaves", neg_prop_semitones_from_a4_parts_flat_all_octaves), ("semitones_from_a4_parts_rejects_out_of_range_octave", neg_prop_semitones_from_a4_parts_rejects_out_of_range_octave)];
+        let caught: Vec<&str> = attacking("semitones_from_a4_parts", || runs.iter().find(|(_, f)| is_detected_member(&f("semitones_from_a4_parts", Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-flip")
     });
     reg(&mut suite, Meta { fault: "ok-as-err".into(), target: "property".into(), ..Meta::new("warrant/note_frequency/negctl/property/semitones_from_a4_parts/ok-as-err", "negctl", "semitones_from_a4_parts", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("semitones_from_a4_parts_all_bytes_oct4", neg_prop_semitones_from_a4_parts_all_bytes_oct4), ("semitones_from_a4_parts_natural_all_octaves", neg_prop_semitones_from_a4_parts_natural_all_octaves), ("semitones_from_a4_parts_sharp_all_octaves", neg_prop_semitones_from_a4_parts_sharp_all_octaves), ("semitones_from_a4_parts_flat_all_octaves", neg_prop_semitones_from_a4_parts_flat_all_octaves), ("semitones_from_a4_parts_rejects_out_of_range_octave", neg_prop_semitones_from_a4_parts_rejects_out_of_range_octave)];
-        let caught: Vec<&str> = attacking("semitones_from_a4_parts", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OkAsErr))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 5] = [("semitones_from_a4_parts_all_bytes_oct4", neg_prop_semitones_from_a4_parts_all_bytes_oct4), ("semitones_from_a4_parts_natural_all_octaves", neg_prop_semitones_from_a4_parts_natural_all_octaves), ("semitones_from_a4_parts_sharp_all_octaves", neg_prop_semitones_from_a4_parts_sharp_all_octaves), ("semitones_from_a4_parts_flat_all_octaves", neg_prop_semitones_from_a4_parts_flat_all_octaves), ("semitones_from_a4_parts_rejects_out_of_range_octave", neg_prop_semitones_from_a4_parts_rejects_out_of_range_octave)];
+        let caught: Vec<&str> = attacking("semitones_from_a4_parts", || runs.iter().find(|(_, f)| is_detected_member(&f("semitones_from_a4_parts", Fault::OkAsErr))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "ok-as-err")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "property".into(), ..Meta::new("warrant/note_frequency/negctl/property/semitones_from_a4_parts/missing-error", "negctl", "semitones_from_a4_parts", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("semitones_from_a4_parts_all_bytes_oct4", neg_prop_semitones_from_a4_parts_all_bytes_oct4), ("semitones_from_a4_parts_natural_all_octaves", neg_prop_semitones_from_a4_parts_natural_all_octaves), ("semitones_from_a4_parts_sharp_all_octaves", neg_prop_semitones_from_a4_parts_sharp_all_octaves), ("semitones_from_a4_parts_flat_all_octaves", neg_prop_semitones_from_a4_parts_flat_all_octaves), ("semitones_from_a4_parts_rejects_out_of_range_octave", neg_prop_semitones_from_a4_parts_rejects_out_of_range_octave)];
-        let caught: Vec<&str> = attacking("semitones_from_a4_parts", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 5] = [("semitones_from_a4_parts_all_bytes_oct4", neg_prop_semitones_from_a4_parts_all_bytes_oct4), ("semitones_from_a4_parts_natural_all_octaves", neg_prop_semitones_from_a4_parts_natural_all_octaves), ("semitones_from_a4_parts_sharp_all_octaves", neg_prop_semitones_from_a4_parts_sharp_all_octaves), ("semitones_from_a4_parts_flat_all_octaves", neg_prop_semitones_from_a4_parts_flat_all_octaves), ("semitones_from_a4_parts_rejects_out_of_range_octave", neg_prop_semitones_from_a4_parts_rejects_out_of_range_octave)];
+        let caught: Vec<&str> = attacking("semitones_from_a4_parts", || runs.iter().find(|(_, f)| is_detected_member(&f("semitones_from_a4_parts", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "field-flip".into(), target: "fuzz".into(), ..Meta::new("warrant/note_frequency/negctl/fuzz/semitones_from_a4_parts/field-flip", "negctl", "semitones_from_a4_parts", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("semitones_from_a4_parts_all_bytes_oct4", neg_fuz_semitones_from_a4_parts_all_bytes_oct4), ("semitones_from_a4_parts_natural_all_octaves", neg_fuz_semitones_from_a4_parts_natural_all_octaves), ("semitones_from_a4_parts_sharp_all_octaves", neg_fuz_semitones_from_a4_parts_sharp_all_octaves), ("semitones_from_a4_parts_flat_all_octaves", neg_fuz_semitones_from_a4_parts_flat_all_octaves), ("semitones_from_a4_parts_rejects_out_of_range_octave", neg_fuz_semitones_from_a4_parts_rejects_out_of_range_octave)];
-        let caught: Vec<&str> = attacking("semitones_from_a4_parts", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 5] = [("semitones_from_a4_parts_all_bytes_oct4", neg_fuz_semitones_from_a4_parts_all_bytes_oct4), ("semitones_from_a4_parts_natural_all_octaves", neg_fuz_semitones_from_a4_parts_natural_all_octaves), ("semitones_from_a4_parts_sharp_all_octaves", neg_fuz_semitones_from_a4_parts_sharp_all_octaves), ("semitones_from_a4_parts_flat_all_octaves", neg_fuz_semitones_from_a4_parts_flat_all_octaves), ("semitones_from_a4_parts_rejects_out_of_range_octave", neg_fuz_semitones_from_a4_parts_rejects_out_of_range_octave)];
+        let caught: Vec<&str> = attacking("semitones_from_a4_parts", || runs.iter().find(|(_, f)| is_detected_member(&f("semitones_from_a4_parts", Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-flip")
     });
     reg(&mut suite, Meta { fault: "ok-as-err".into(), target: "fuzz".into(), ..Meta::new("warrant/note_frequency/negctl/fuzz/semitones_from_a4_parts/ok-as-err", "negctl", "semitones_from_a4_parts", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("semitones_from_a4_parts_all_bytes_oct4", neg_fuz_semitones_from_a4_parts_all_bytes_oct4), ("semitones_from_a4_parts_natural_all_octaves", neg_fuz_semitones_from_a4_parts_natural_all_octaves), ("semitones_from_a4_parts_sharp_all_octaves", neg_fuz_semitones_from_a4_parts_sharp_all_octaves), ("semitones_from_a4_parts_flat_all_octaves", neg_fuz_semitones_from_a4_parts_flat_all_octaves), ("semitones_from_a4_parts_rejects_out_of_range_octave", neg_fuz_semitones_from_a4_parts_rejects_out_of_range_octave)];
-        let caught: Vec<&str> = attacking("semitones_from_a4_parts", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OkAsErr))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 5] = [("semitones_from_a4_parts_all_bytes_oct4", neg_fuz_semitones_from_a4_parts_all_bytes_oct4), ("semitones_from_a4_parts_natural_all_octaves", neg_fuz_semitones_from_a4_parts_natural_all_octaves), ("semitones_from_a4_parts_sharp_all_octaves", neg_fuz_semitones_from_a4_parts_sharp_all_octaves), ("semitones_from_a4_parts_flat_all_octaves", neg_fuz_semitones_from_a4_parts_flat_all_octaves), ("semitones_from_a4_parts_rejects_out_of_range_octave", neg_fuz_semitones_from_a4_parts_rejects_out_of_range_octave)];
+        let caught: Vec<&str> = attacking("semitones_from_a4_parts", || runs.iter().find(|(_, f)| is_detected_member(&f("semitones_from_a4_parts", Fault::OkAsErr))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "ok-as-err")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "fuzz".into(), ..Meta::new("warrant/note_frequency/negctl/fuzz/semitones_from_a4_parts/missing-error", "negctl", "semitones_from_a4_parts", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("semitones_from_a4_parts_all_bytes_oct4", neg_fuz_semitones_from_a4_parts_all_bytes_oct4), ("semitones_from_a4_parts_natural_all_octaves", neg_fuz_semitones_from_a4_parts_natural_all_octaves), ("semitones_from_a4_parts_sharp_all_octaves", neg_fuz_semitones_from_a4_parts_sharp_all_octaves), ("semitones_from_a4_parts_flat_all_octaves", neg_fuz_semitones_from_a4_parts_flat_all_octaves), ("semitones_from_a4_parts_rejects_out_of_range_octave", neg_fuz_semitones_from_a4_parts_rejects_out_of_range_octave)];
-        let caught: Vec<&str> = attacking("semitones_from_a4_parts", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 5] = [("semitones_from_a4_parts_all_bytes_oct4", neg_fuz_semitones_from_a4_parts_all_bytes_oct4), ("semitones_from_a4_parts_natural_all_octaves", neg_fuz_semitones_from_a4_parts_natural_all_octaves), ("semitones_from_a4_parts_sharp_all_octaves", neg_fuz_semitones_from_a4_parts_sharp_all_octaves), ("semitones_from_a4_parts_flat_all_octaves", neg_fuz_semitones_from_a4_parts_flat_all_octaves), ("semitones_from_a4_parts_rejects_out_of_range_octave", neg_fuz_semitones_from_a4_parts_rejects_out_of_range_octave)];
+        let caught: Vec<&str> = attacking("semitones_from_a4_parts", || runs.iter().find(|(_, f)| is_detected_member(&f("semitones_from_a4_parts", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     suite

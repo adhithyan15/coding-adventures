@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Changed
+- The checked-property tests no longer pass `isCi: true` to `checkProperty`. `test-bootstrap` removed that option, and redacting failures, which it asked for, is now the default. No behaviour change.
+
 ### Added
 - Added opt-in strict `CheckedBiquad` and `checkedSosfilt` APIs with finite direct normalization, failure-atomic blocks, and separate legacy-compatible entry points.
 - Added the local test-bootstrap development dependency for checked numerical properties and semantic mutation testing.

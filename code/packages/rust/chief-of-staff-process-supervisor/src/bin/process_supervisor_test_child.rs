@@ -199,8 +199,19 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     if !has_marker("NO_HEARTBEAT") {
         control.heartbeat()?;
     }
+    if has_marker("HEARTBEAT_FLOOD") {
+        // Far more heartbeats than any step of a real host sends.
+        for _ in 0..40 {
+            control.heartbeat()?;
+        }
+    }
     if has_marker("DATA_PLANE") {
         exercise_data_plane(&mut control)?;
+    }
+    if has_marker("ONE_REQUEST") {
+        // One round trip, then silence: nothing after the answer can
+        // refresh the host's liveness.
+        control.request_receive(uuid_v7(1), 1)?;
     }
     if has_marker("FLOOD") {
         flood(&mut control)?;

@@ -10,7 +10,7 @@ import (
 // Writer appends one ordered run. It is owned by its Store and must not be
 // copied or used concurrently. Append input is borrowed only for that call.
 type Writer struct {
-	store    *Store
+	owner    *storeState
 	id       ID
 	record   *runRecord
 	file     io.WriteCloser
@@ -41,10 +41,10 @@ func (writer *Writer) Append(entry memtable.Entry) error {
 	if writer == nil {
 		return ErrWriterClosed
 	}
-	if writer.store == nil {
+	if writer.owner == nil {
 		return ErrWriterClosed
 	}
-	if writer.store.closed {
+	if writer.owner.closed {
 		return ErrStoreClosed
 	}
 	if writer.firstErr != nil {
@@ -76,7 +76,7 @@ func (writer *Writer) Finish() (RunReceipt, error) {
 	if writer.finished {
 		return writer.receipt, writer.firstErr
 	}
-	if writer.store == nil || writer.store.closed {
+	if writer.owner == nil || writer.owner.closed {
 		return writer.receipt, ErrWriterClosed
 	}
 	if writer.aborted || writer.closed || writer.codec == nil {
@@ -98,12 +98,12 @@ func (writer *Writer) Finish() (RunReceipt, error) {
 	writer.firstErr = primary
 	writer.closeErr = closeErr
 	writer.record.writer = nil
-	writer.store.active = nil
+	writer.owner.active = nil
 	writer.receipt = RunReceipt{ID: writer.id, Run: codecReceipt, CleanupError: closeErr}
 	if primary == nil {
 		writer.record.state = runSealed
 		writer.record.receipt = codecReceipt
-		writer.store.retained -= writer.record.reservation - codecReceipt.FileBytes
+		writer.owner.retained -= writer.record.reservation - codecReceipt.FileBytes
 		writer.record.reservation = codecReceipt.FileBytes
 		writer.receipt.Sealed = true
 	} else {
@@ -129,10 +129,10 @@ func (writer *Writer) Abort() error {
 		}
 		return writer.closeErr
 	}
-	if writer.store == nil {
+	if writer.owner == nil {
 		return ErrWriterClosed
 	}
-	if writer.store.closed {
+	if writer.owner.closed {
 		if writer.firstErr != nil {
 			return writer.firstErr
 		}
@@ -150,7 +150,7 @@ func (writer *Writer) Abort() error {
 	writer.aborted = true
 	writer.record.writer = nil
 	writer.record.state = runOwnedUnsealed
-	writer.store.active = nil
+	writer.owner.active = nil
 	return primary
 }
 

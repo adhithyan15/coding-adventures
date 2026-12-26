@@ -1,12 +1,14 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -66,6 +68,12 @@ func discoverWarrantGrammarReaderInputsWithLimits(repoRoot string, limits warran
 	}
 	inventory.dirs["code/specs"] = specsInfo
 	for _, entry := range specs {
+		if entry.Name() == warrantContractsName {
+			if err := addWarrantReaderContracts(root, warrantContractsDir, &inventory, &budget); err != nil {
+				return warrantGrammarReaderInventory{}, err
+			}
+			continue
+		}
 		if !isWarrantReaderSpecName(entry.Name()) {
 			continue
 		}
@@ -158,6 +166,46 @@ func discoverWarrantGrammarReaderInputsWithLimits(repoRoot string, limits warran
 
 	sort.Strings(inventory.files)
 	return inventory, nil
+}
+
+// The contract documents, code/specs/contracts/<c>/<c>.warrant.
+const (
+	warrantContractsName = "contracts"
+	warrantContractsDir  = "code/specs/" + warrantContractsName
+)
+
+// addWarrantReaderContracts inventories every Warrant document at or below the
+// contracts directory, recursively.  Only <c>/<c>.warrant is legal, but the
+// warrant-grammar tests are what refuse the other places, so a misplaced
+// document has to change the hash too: otherwise a cached run would skip the
+// very test that rejects it.  A link anywhere in the tree is an error here.
+func addWarrantReaderContracts(root, rel string, inventory *warrantGrammarReaderInventory, budget *warrantReaderBudget) error {
+	entries, info, err := readWarrantReaderDirectory(root, rel, budget)
+	if err != nil {
+		return err
+	}
+	inventory.dirs[rel] = info
+	for _, entry := range entries {
+		child := rel + "/" + entry.Name()
+		info, err := os.Lstat(filepath.Join(root, filepath.FromSlash(child)))
+		if err != nil {
+			return err // an *os.PathError already names the entry
+		}
+		if isWarrantReaderLink(info) {
+			return errors.New("contract entry " + strconv.Quote(child) + " is a link or reparse point")
+		}
+		switch {
+		case info.IsDir():
+			if err := addWarrantReaderContracts(root, child, inventory, budget); err != nil {
+				return err
+			}
+		case isWarrantReaderSpecName(entry.Name()):
+			if err := addWarrantReaderFileWithInfo(child, info, inventory, budget); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func readWarrantReaderDirectory(repoRoot, rel string, budget *warrantReaderBudget) ([]os.DirEntry, os.FileInfo, error) {
@@ -363,6 +411,10 @@ func isWarrantGrammarReaderPath(changed string) bool {
 	}
 	parts := strings.Split(changed, "/")
 	if len(parts) == 3 && parts[0] == "code" && parts[1] == "specs" && isWarrantReaderSpecName(parts[2]) {
+		return true
+	}
+	if len(parts) >= 4 && strings.HasPrefix(changed, warrantContractsDir+"/") &&
+		isWarrantReaderSpecName(parts[len(parts)-1]) {
 		return true
 	}
 	if len(parts) == 5 && parts[0] == "code" && parts[1] == "packages" && parts[2] == "rust" &&

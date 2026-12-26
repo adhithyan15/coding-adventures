@@ -119,8 +119,12 @@ st := p.RelexStats() // Attempts, Work, Budget: deterministic accounting
 ```
 
 The parser depends only on the narrow `ResumableLexer[S]` interface
-(`Snapshot`, `Restore`, `NextTokenInMode`, `Offset`), which
+(`Snapshot`, `Restore`, `NextTokenInMode`, `Offset`, `Claim`), which
 `*lexer.GrammarLexer` satisfies, so tests and other lexers can be injected.
+The lexer must be fresh (offset 0) and is claimed for good: a second parser
+on the same lexer, or one built on a lexer partway through its input, fails
+with `ErrLexerInUse`, and moving the lexer during the parse fails it with
+`ErrLexerFailed`.
 `ExampleNewGrammarParserWithLexer` is a runnable version of the snippet.
 
 How it behaves:

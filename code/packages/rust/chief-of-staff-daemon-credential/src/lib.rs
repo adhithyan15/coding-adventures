@@ -34,6 +34,13 @@ pub enum CredentialFileError {
     InsecurePermissions,
     /// The existing file was not exactly one canonical 64-byte lowercase-hex credential.
     InvalidCredential,
+    /// The file at the final name has mode `000`: a previous creator stopped before finishing;
+    /// remove the file and restart.
+    ///
+    /// Only older versions of this adapter created the final name before it was complete, so this
+    /// is a leftover on disk and waiting cannot repair it. The adapter never removes or
+    /// overwrites a file at the final name, which leaves that decision to the operator.
+    IncompletePublication,
     /// The operating-system random source could not generate a fresh credential.
     RandomnessUnavailable,
 }
@@ -48,6 +55,9 @@ impl Display for CredentialFileError {
             Self::InsecureOwner => "chief credential: insecure owner",
             Self::InsecurePermissions => "chief credential: insecure permissions",
             Self::InvalidCredential => "chief credential: invalid credential",
+            Self::IncompletePublication => {
+                "chief credential: incomplete publication; remove the credential file and restart"
+            }
             Self::RandomnessUnavailable => "chief credential: randomness unavailable",
         })
     }
@@ -55,12 +65,16 @@ impl Display for CredentialFileError {
 
 impl std::error::Error for CredentialFileError {}
 
-/// Load one existing owner-only credential, or atomically claim an absent file name and create it.
+/// Load one existing owner-only credential, or create one under an absent file name.
 ///
 /// The path must be absolute and its parent directory must already exist. The adapter never
 /// overwrites an existing file. It rejects links and non-regular objects, validates existing
 /// ownership and access controls before reading, caps the read at 65 bytes, and returns secret
 /// material in a zeroizing allocation.
+///
+/// On Unix a new credential is finished in a temporary file beside the final name and then
+/// hard-linked into place, so the final name never holds a partial file. The parent's filesystem
+/// must therefore support hard links.
 pub fn load_or_create_credential(path: &Path) -> Result<Zeroizing<String>, CredentialFileError> {
     #[cfg(unix)]
     {
@@ -100,9 +114,20 @@ mod tests {
     use super::*;
     use std::fs;
     use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::{Arc, Barrier};
     use std::thread;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    /// A per-process counter for temporary names. Tests run in parallel, and
+    /// the clock is coarse (microseconds on macOS, 100 ns on Windows), so two
+    /// of them can read the same time: process id and clock alone can name one
+    /// path twice. The counter makes every name in this process distinct; the
+    /// time keeps names distinct across runs that reuse a pid.
+    fn unique_suffix() -> u64 {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    }
 
     struct TestDirectory(PathBuf);
 
@@ -114,8 +139,9 @@ mod tests {
                 .as_nanos();
             let temporary_root = fs::canonicalize(std::env::temp_dir()).unwrap();
             let path = temporary_root.join(format!(
-                "chief-credential-{label}-{}-{nonce}",
-                std::process::id()
+                "chief-credential-{label}-{}-{}-{nonce}",
+                std::process::id(),
+                unique_suffix()
             ));
             fs::create_dir(&path).unwrap();
             Self(path)

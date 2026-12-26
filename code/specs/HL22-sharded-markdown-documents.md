@@ -395,3 +395,29 @@ reconstruction is deterministic. Historical pre-migration byte evidence remains
 in git history. A future migration may use a one-time digest during its review,
 but must not leave a whole-document checksum that every later section owner has
 to update.
+
+---
+
+## 9. Grammar fixtures select plans by semantics, never registry position
+
+`DOC_SHARD_PLANS` is a registry of documents with different valid entry
+shapes. A plan may split at headings or at top-level bullets, and not every
+registered document has a content-pinned legacy corpus. The order of this
+registry is not part of the sharding contract and may change as documents are
+registered.
+
+Tests for generic heading grammar must select a known heading plan, or use an
+explicit local heading plan. Tests for the grandfathered legacy corpus must
+select a registered path whose `LEGACY_DOC_SHARD_SHA256` map is present and
+nonempty. They must assert these fixture preconditions before reading a corpus
+entry. Neither class of test may obtain its fixture from `DOC_SHARD_PLANS[0]`
+or infer a legacy corpus merely from registry membership.
+
+These fixture rules do not change validation behavior. Heading documents still
+reject a shard beginning with the document title instead of its declared
+heading; malformed names still fail before rendering; legacy content remains
+accepted only when its exact name and bytes are pinned; and append-only legacy
+documents still refuse resharding. Real-document tests continue to exercise
+every registered plan, including bullet-shaped documents. No registry entry,
+allowlist, validation algorithm, or diagnostic is weakened to make a generic
+fixture pass.

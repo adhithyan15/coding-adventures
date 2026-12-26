@@ -1173,6 +1173,40 @@ exact registry, prove complete equality with its production lookup, reject
 missing and undeclared-extra selectors, and exercise the production lookup
 rather than a test-only copy.
 
+##### ADJ rulebook packages
+
+`adj` is the bucket for ADJ rulebook packages (design: `ADJ-PACKAGES.md`,
+section 7.1). Two things differ from every other bucket.
+
+- **Identity is the whole path below `code/packages/adj`.**
+  `code/packages/adj/facts/physics` is `adj/facts/physics`. Basename identity
+  would give `adj/physics` to both `facts/physics` and `formulas/physics` and
+  stop discovery with `DUPLICATE_PACKAGE_IDENTITY`. A namespace or name that
+  spells another language does not change the bucket. `code/programs/adj`
+  keeps the ordinary program identity. One known gap: a segment below `adj`
+  that is literally `packages` or `programs` is itself read as a bucket
+  boundary by some ports, so `adj-pack verify` must refuse those two segments.
+  It must also refuse segments that discovery skips (such as `build`, `dist`,
+  `target`, `vendor` or `specs`) and a package nested inside another package,
+  because discovery does not report either.
+- **Its inputs are `*.adj`, `adj-package.json` and `adj-lock.json` at any
+  depth**, plus the universal BUILD fronts and root
+  `required_capabilities.json`. README, changelog and other files do not change
+  the digest.
+
+`adj` is also a canonical CLI language (`-language adj`), because the registry
+must cover every canonical CLI language exactly once.
+
+An ADJ package is data. Its toolchain is `rust`, because its BUILD runs the
+Rust ADJ tooling. Its BUILD declares that in the usual way for a
+cross-language BUILD: `# needs-toolchain: rust` and
+`# build-tool: deps=rust/adj-lang-cli`, followed by any `adj/<ns>/<name>` it
+imports. The build tool does **not** yet read `adj-package.json`
+`dependencies`, so an import that is missing from `deps=` adds no graph edge.
+A file that a package lists but that matches none of the selectors above, or
+that sits under a generated-artifact directory name such as `build/`, is not
+hashed; `adj-pack verify` must refuse both.
+
 The registry has seven non-overlapping input roles:
 
 - `recursive_suffixes` are primary-language suffixes accepted below any

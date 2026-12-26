@@ -1,0 +1,8 @@
+-- expect: W0301
+-- row: VER04y 3.4 == across a record and a tuple
+-- phase: check
+-- message: TypeMismatch { expected: "Comparable type with Acc", actual: "(Bits<4>, Bool)" }
+warrant t v1 profile hardware
+  record Acc(acc: Bits<4>, cy: Bool)
+  record Acc2(acc: Bits<4>, cy: Bool)
+  model f(a: Acc, b: (Bits<4>, Bool)) -> Bool = a == b

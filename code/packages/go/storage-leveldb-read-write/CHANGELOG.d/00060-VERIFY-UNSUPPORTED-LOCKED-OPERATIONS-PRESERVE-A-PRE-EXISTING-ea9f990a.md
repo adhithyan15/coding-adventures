@@ -1,0 +1,1 @@
+- Verify unsupported locked operations preserve a pre-existing CURRENT file.

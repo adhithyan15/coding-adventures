@@ -81,6 +81,7 @@ DISCOVERABLE_LANGUAGES: tuple[str, ...] = (
     "fsharp",
     "dart",
     "ocaml",
+    "adj",
 )
 
 
@@ -155,6 +156,16 @@ def _infer_package_name(path: Path, language: str) -> str:
     segment so a package and program may share one basename safely.
     """
     parts = path.parts
+    # ADJ rulebook packages (specs/ADJ-PACKAGES.md) are named by their whole path
+    # below packages/adj, so facts/physics and formulas/physics stay distinct.
+    if language == "adj":
+        for index in range(len(parts) - 2, -1, -1):
+            if parts[index] not in {"packages", "programs"}:
+                continue
+            below = parts[index + 2 :]
+            if parts[index] == "packages" and below:
+                return "/".join((language, *below))
+            break
     if len(parts) >= 3 and parts[-3] == "programs" and parts[-2] == language:
         return f"{language}/programs/{path.name}"
     return f"{language}/{path.name}"

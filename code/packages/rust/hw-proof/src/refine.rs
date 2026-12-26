@@ -547,6 +547,7 @@ pub struct Refinement<'a> {
     pub(crate) data_inputs: Vec<String>,
     pub(crate) control_inputs: Vec<String>,
     pub(crate) reset_inputs: Vec<String>,
+    pub(crate) wrapped: bool,
 }
 
 impl<'a> Refinement<'a> {
@@ -567,7 +568,17 @@ impl<'a> Refinement<'a> {
             data_inputs: Vec::new(),
             control_inputs: Vec::new(),
             reset_inputs: Vec::new(),
+            wrapped: false,
         }
+    }
+
+    /// Declare that the machine is a **wrapper the client built on top of a model** (it states
+    /// something the model does not, such as a one-clock frame), not the model itself. The
+    /// refine row then carries [`crate::labels::LABEL_REFINE_WRAPPED`] and is not a basis for
+    /// `gate.isa-equivalence`.
+    pub fn wrapped(mut self) -> Refinement<'a> {
+        self.wrapped = true;
+        self
     }
 
     /// The abstraction map.

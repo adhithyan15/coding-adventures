@@ -2,7 +2,14 @@
 
 import ast
 
-import pytest
+from _scratch import scratch
+from coding_adventures_test_bootstrap import (
+    MonkeyPatch,
+    Suite,
+    raises,
+    register_namespace,
+    run_main,
+)
 
 import coding_adventures_ca_capability_analyzer.scanner as sc
 from coding_adventures_ca_capability_analyzer.scanner import (
@@ -193,12 +200,13 @@ def test_scan_node_limit_exceeded() -> None:
     # Build source with many nodes
     lines = ["x = 1\n"] * (MAX_AST_NODES + 10)
     src = "".join(lines)
-    with pytest.raises(ValueError, match="exceeded MAX_AST_NODES"):
+    with raises(ValueError, match="exceeded MAX_AST_NODES"):
         scan_source(src)
 
 
+@scratch
 def test_scan_source_cwe400_bounds_and_exceptions(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: MonkeyPatch,
 ) -> None:
     # MAX_FILE_BYTES exceeded
     monkeypatch.setattr(sc, "MAX_FILE_BYTES", 5)
@@ -228,3 +236,18 @@ def test_scan_source_cwe400_bounds_and_exceptions(
     assert len(res_mem.findings) == 1
     assert res_mem.findings[0].cwe == "CWE-400"
     assert "MemoryError" in res_mem.findings[0].message
+
+
+def register_tests(suite: Suite) -> None:
+    """Register every ``test_*`` function of this module into ``suite``."""
+    register_namespace(
+        suite,
+        "ca-capability-analyzer/test_scanner_capabilities",
+        globals(),
+    )
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

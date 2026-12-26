@@ -28,7 +28,7 @@
   (tag→empty and tag→space), HTML entities unescaped, ASCII whitespace collapsed. A text measurement, not a
   byte-provenance check -- see the ceiling note.
 
-  - Each of the five spans occurs **exactly once** on the page under **both** recipes -- this host shows none
+  - Each of the five spans occurs **exactly once** in the page's tag-stripped text under **both** recipes -- this host shows none
     of the tag→empty/tag→space split that SEER and nps.gov produced on shards 03600, 03630 and 03640.
   - Each scores **zero** against a **real 404 control** on the same host (status 404, 39,237 raw bytes, 240
     characters stripped). This host genuinely 404s, so absence here is a real absence -- not the
@@ -77,7 +77,8 @@
 
   The new envelope is the page's framing sentence, *"Deciding to bring animals onto your small farm can be
   exciting. It can also be overwhelming. Here are some things to think about while deciding what animals you
-  will raise."* -- x1 on the page under both recipes, x0 on the 404, and it names no animal and no product.
+  will raise."* -- x1 in the page's tag-stripped text under both recipes (#15391 counted
+  five copies of its opening sentence in the raw HTML: three `<meta>` tags, one JSON-LD block and the body), x0 on the 404, and it names no animal and no product.
 
   The frame search forbade the row keys and products and their near-synonyms but **not the subject**: a page
   titled "Animals for Beginning Small Farmers" cannot frame itself without saying animals or farmers, and
