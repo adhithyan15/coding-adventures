@@ -140,3 +140,38 @@ describe("a DFA reads its collections once", () => {
       .toThrow("Transition source is not in the states set");
   });
 });
+
+describe("a DFA reads at most one item past each limit", () => {
+  /** A Set whose iterator never ends; it counts what it hands out. */
+  class Endless extends Set<string> {
+    pulled = 0;
+    override *[Symbol.iterator](): SetIterator<string> {
+      for (;;) {
+        this.pulled += 1;
+        yield `s${this.pulled}`;
+      }
+    }
+  }
+
+  it("refuses an endless states set at 4097, not after reading it forever", () => {
+    const states = new Endless(["a"]);
+    expect(() => new DFA(states, new Set(["x"]), new Map(), "a", new Set())).toThrow("at most 4096 states");
+    expect(states.pulled).toBe(4097);
+  });
+
+  it("does the same for the alphabet, accepting states and transitions", () => {
+    const alphabet = new Endless(["x"]);
+    expect(() => new DFA(new Set(["a"]), alphabet, new Map(), "a", new Set())).toThrow("at most 256 symbols");
+    expect(alphabet.pulled).toBe(257);
+    const accepting = new Endless();
+    expect(() => new DFA(new Set(["a"]), new Set(["x"]), new Map(), "a", accepting)).toThrow("at most 4096 states");
+    class EndlessMap extends Map<string, string> {
+      override *[Symbol.iterator](): MapIterator<[string, string]> {
+        for (;;) yield [transitionKey("a", "x"), "a"];
+      }
+    }
+    expect(() => new DFA(new Set(["a"]), new Set(["x"]), new EndlessMap(), "a", new Set())).toThrow("transitions");
+    expect(() => new DFA(new Set(["a"]), new Set(["x"]), new Map(), "a", new Set(), new EndlessMap() as never))
+      .toThrow("transitions");
+  });
+});

@@ -61,14 +61,14 @@
  * run with `securityLevel: "strict"`.
  */
 
-import { Graph, isGraph } from "./graph.js";
+import { Graph, HARD_LIMITS, isGraph } from "./graph.js";
 import {
   InvalidOptionError,
   NodeNotFoundError,
   OutputLimitExceededError,
 } from "./errors.js";
 import { guarded, readFields, safeMeter } from "./input.js";
-import { isWellFormed, sortedText, utf8Length } from "./text.js";
+import { isValidName, isWellFormed, sortedText, utf8Length } from "./text.js";
 
 export { InvalidOptionError, OutputLimitExceededError } from "./errors.js";
 import { isLabeledGraph, LabeledDirectedGraph } from "./labeled-graph.js";
@@ -168,7 +168,8 @@ const HARD_MAX_OUTPUT_BYTES = 256 * 1024 * 1024;
 
 /** The budget option, checked. */
 function budgetOf(maxOutputBytes: number | undefined): number {
-  const max = maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES;
+  // Absent means the default; `null` is not a number, so it is refused.
+  const max = maxOutputBytes === undefined ? DEFAULT_MAX_OUTPUT_BYTES : maxOutputBytes;
   if (!(Number.isSafeInteger(max) && max >= 0 && max <= HARD_MAX_OUTPUT_BYTES)) {
     throw new InvalidOptionError();
   }
@@ -212,22 +213,22 @@ type Arrow = readonly [from: string, to: string, labels: readonly string[] | und
  * The arrows of a graph, sorted by (from, to) so that the output does not
  * depend on the order in which edges were added.
  */
-function arrows(graph: Graph | LabeledDirectedGraph): Arrow[] {
-  if (!isLabeledGraph(graph)) {
+function arrows(graph: Snapshot): Arrow[] {
+  if (!graph.labeled) {
     // `edges()` is already in canonical order of (from, to).
-    return graph.edges().map(([from, to]) => [from, to, undefined]);
+    return graph.edges.map(([from, to]) => [from, to, undefined]);
   }
 
   // `edges()` is sorted by (from, to, label), so the labels of one pair are
   // next to each other. We compare both names rather than a joined key, which
   // two different pairs could share (CWE-1289).
   const grouped: { from: string; to: string; labels: string[] }[] = [];
-  for (const [from, to, label] of graph.edges()) {
+  for (const [from, to, label] of graph.edges) {
     const last = grouped[grouped.length - 1];
     if (last !== undefined && last.from === from && last.to === to) {
-      last.labels.push(label);
+      last.labels.push(label as string);
     } else {
-      grouped.push({ from, to, labels: [label] });
+      grouped.push({ from, to, labels: [label as string] });
     }
   }
   // The labels stay a list: joining them first would build one string as long
@@ -250,6 +251,16 @@ function arrows(graph: Graph | LabeledDirectedGraph): Arrow[] {
 //     "a"     raw 1 <= 8   escaped "a"      used 1
 //     ", "                                  used 3
 //     "b\"c"  raw 3 <= 5   escaped "b\\\"c"   used 7  -> "a, b\\\"c"
+
+/**
+ * One label of a joined arrow label. The labels of a pair are joined with
+ * ", ", so a comma inside a label is written "\," (and a backslash "\\"),
+ * as the ASCII table already does: otherwise one label "a, b" drew exactly
+ * like the two labels "a" and "b".
+ */
+function labelText(label: string): string {
+  return label.replace(/[\\,]/g, "\\$&");
+}
 
 /** Escapes each piece and joins them with `separator`, refusing with
  * OutputLimitExceededError the moment the result would pass `room` bytes. */
@@ -277,31 +288,36 @@ function escapeWithin(
 // Helper: control characters
 // ---------------------------------------------------------------------------
 //
-// A newline inside a name would start a new line of output. All C0 and C1
-// controls, and Unicode's two line separators, are written as visible escapes.
-// So are the characters that are invisible or reorder the text around them,
-// which could otherwise make a diagram or table read differently from what it
-// says (the "Trojan Source" attack):
+// A newline inside a name would start a new line of output, and a character
+// that is invisible or reorders the text around it could make a diagram or
+// table read differently from what it says (the "Trojan Source" attack). So
+// every code point in any of these Unicode classes is written as a visible
+// escape -- `\uXXXX` in the BMP, `\u{XXXXX}` above it, `\n` and `\r`:
 //
-//   U+00AD             soft hyphen (invisible unless a line breaks there)
-//   U+034F             combining grapheme joiner
-//   U+061C             Arabic letter mark (one of Unicode's Bidi_Control)
-//   U+180E             Mongolian vowel separator
-//   U+200B..U+200F     zero-width space, joiners, LRM, RLM
-//   U+202A..U+202E     bidirectional embeddings and overrides
-//   U+2060..U+2064     word joiner and the invisible operators
-//   U+2066..U+2069     bidirectional isolates
-//   U+FEFF             zero-width no-break space
-//   U+E0000..U+E007F   tag characters, which can spell hidden ASCII text
+//   Cc                          C0 and C1 controls
+//   Cf                          format characters: soft hyphen, zero-width
+//                               space and joiners, LRM/RLM/ALM, the bidi
+//                               embeddings, overrides and isolates, the
+//                               invisible operators, tag characters, ...
+//   Zl, Zp                      U+2028 and U+2029
+//   Cs                          a lone surrogate (names refuse them; this
+//                               is a second line of defence)
+//   Default_Ignorable_Code_Point the rest of what renders as nothing: Hangul
+//                               fillers, variation selectors, ...
+//   Bidi_Control                (all in Cf today; listed for the intent)
 //
-// A BMP character is written `\uXXXX`, a tag character `\u{XXXXX}`. The
-// variation selectors (U+FE00..U+FE0F) are left alone: they choose how an
-// emoji looks, and escaping them would mangle ordinary names like "❤️".
+// The list used to be written out by hand. A red team found 4,054 code
+// points it missed, among them the Hangul filler U+3164 ("pay" and "pay\u3164"
+// looked alike) and the variation selectors U+E0100.. that can hide data the
+// way tag characters do. Emoji that use a variation selector or a joiner are
+// therefore shown with the escape; a diagram is a debugging view, and a
+// visible escape there is the safe trade.
+//
 // Callers must already have doubled any backslash, so that a real newline
 // (`\n`) cannot be confused with a backslash followed by "n" (`\\n`).
 
 const CONTROL_CHARACTERS =
-  /[\u{0}-\u{1f}\u{7f}-\u{9f}\u{ad}\u{34f}\u{61c}\u{180e}\u{200b}-\u{200f}\u{2028}-\u{202e}\u{2060}-\u{2064}\u{2066}-\u{2069}\u{feff}\u{e0000}-\u{e007f}]/gu;
+  /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}\p{Default_Ignorable_Code_Point}\p{Bidi_Control}]/gu;
 
 function escapeControls(text: string): string {
   return text.replace(CONTROL_CHARACTERS, (ch) => {
@@ -407,11 +423,67 @@ function isOptionText(value: unknown): value is string {
   return typeof value === "string" && isWellFormed(value) && utf8Length(value) <= MAX_OPTION_TEXT_BYTES;
 }
 
-/** Refuses anything that `new Graph` or `new LabeledDirectedGraph` did not
- * build -- including `Object.create(Graph.prototype)`, which passes
- * `instanceof` but has no graph inside. */
-function checkGraph(graph: unknown): void {
-  if (!isGraph(graph) && !isLabeledGraph(graph)) throw new InvalidOptionError();
+// ---------------------------------------------------------------------------
+// Reading the graph once
+// ---------------------------------------------------------------------------
+//
+// A renderer reads the graph exactly once, into a snapshot, and draws only
+// from that. Two reviews showed why it may not simply call `graph.nodes()`:
+//
+//   - a subclass, or an own property on one instance (`Object.defineProperty
+//     (g, "nodes", ..)`), could answer with anything: numbers, objects with
+//     their own `replace` that slipped past escaping, edges between nodes
+//     that were never declared (Mermaid wrote `undefined --> undefined`);
+//   - the `_forward` maps are private only to TypeScript, so a caller could
+//     write a non-string name into them directly.
+//
+// So the snapshot is read through the methods of the frozen prototypes --
+// overrides are never called -- inside `guarded`, and every name and label
+// in it is checked as section 3 would check it, and every edge's ends must
+// be declared nodes. A graph that fails any of this is not a graph this
+// package built, and is refused with InvalidOptionError.
+
+/** What a renderer draws. Edges are in canonical order; `label` is set
+ * exactly when the graph is labeled. */
+interface Snapshot {
+  readonly labeled: boolean;
+  readonly nodes: readonly string[];
+  readonly nodeSet: ReadonlySet<string>;
+  readonly edges: readonly (readonly [string, string, string | undefined])[];
+}
+
+/** The real methods, taken once from the frozen prototypes. */
+const graphNodes = Graph.prototype.nodes;
+const graphEdges = Graph.prototype.edges;
+const labeledNodes = LabeledDirectedGraph.prototype.nodes;
+const labeledEdges = LabeledDirectedGraph.prototype.edges;
+
+function readGraph(graph: unknown): Snapshot {
+  const labeled = isLabeledGraph(graph);
+  if (!labeled && !isGraph(graph)) throw new InvalidOptionError();
+  const refuse = (): InvalidOptionError => new InvalidOptionError();
+  return guarded(() => {
+    const names: unknown[] = labeled
+      ? labeledNodes.call(graph as LabeledDirectedGraph)
+      : graphNodes.call(graph as Graph);
+    const nodeSet = new Set<string>();
+    for (const name of names) {
+      if (!isValidName(name, HARD_LIMITS.maxNameBytes) || nodeSet.has(name)) throw refuse();
+      nodeSet.add(name);
+    }
+    const raw: unknown[][] = labeled
+      ? labeledEdges.call(graph as LabeledDirectedGraph)
+      : graphEdges.call(graph as Graph);
+    const edges: [string, string, string | undefined][] = [];
+    for (const edge of raw) {
+      const [from, to, label] = [edge[0], edge[1], labeled ? edge[2] : undefined];
+      if (typeof from !== "string" || !nodeSet.has(from)) throw refuse();
+      if (typeof to !== "string" || !nodeSet.has(to)) throw refuse();
+      if (labeled && !isValidName(label, HARD_LIMITS.maxLabelBytes)) throw refuse();
+      edges.push([from, to, label as string | undefined]);
+    }
+    return { labeled, nodes: [...nodeSet], nodeSet, edges };
+  }, refuse);
 }
 
 // ===========================================================================
@@ -468,7 +540,7 @@ export function toDot(
   graph: Graph | LabeledDirectedGraph,
   options?: DotOptions
 ): string {
-  checkGraph(graph);
+  const snap = readGraph(graph);
   // Each option is read once (input.ts), then defaults apply.
   const o = readFields(options, ["name", "rankdir", "nodeAttrs", "initial", "maxOutputBytes"], () => new InvalidOptionError());
   const name = o?.name ?? "G";
@@ -483,11 +555,11 @@ export function toDot(
   const max = budgetOf(o?.maxOutputBytes as number | undefined);
   // `initial` must name a node, or the arrow would silently create one; and
   // attributes for a node that is not there are a caller's mistake.
-  if (initial !== undefined && (typeof initial !== "string" || !graph.hasNode(initial))) {
+  if (initial !== undefined && (typeof initial !== "string" || !snap.nodeSet.has(initial))) {
     throw new NodeNotFoundError();
   }
   for (const node of nodeAttrs.keys()) {
-    if (typeof node !== "string" || !graph.hasNode(node)) throw new NodeNotFoundError();
+    if (typeof node !== "string" || !snap.nodeSet.has(node)) throw new NodeNotFoundError();
   }
 
   // Build the DOT output line by line. The start marker is the node "",
@@ -504,18 +576,18 @@ export function toDot(
   }
 
   // Emit node declarations (sorted for deterministic output).
-  for (const node of graph.nodes()) {
+  for (const node of snap.nodes) {
     const attrs = nodeAttrs.get(node);
     const suffix = attrs === undefined ? "" : ` ${formatDotAttrs(attrs)}`;
     lines.push(`    ${dotQuote(node)}${suffix};`);
   }
 
   // Emit edges (sorted for deterministic output).
-  for (const [from, to, labels] of arrows(graph)) {
+  for (const [from, to, labels] of arrows(snap)) {
     const head = `    ${dotQuote(from)} -> ${dotQuote(to)}`;
     const suffix = labels === undefined
       ? ""
-      : ` [label="${escapeWithin(labels, ", ", dotInner, lines.room() - utf8Length(head))}"]`;
+      : ` [label="${escapeWithin(labels, ", ", (label) => dotInner(labelText(label)), lines.room() - utf8Length(head))}"]`;
     lines.push(`${head}${suffix};`);
   }
 
@@ -588,7 +660,7 @@ export function toMermaid(
   graph: Graph | LabeledDirectedGraph,
   options?: MermaidOptions
 ): string {
-  checkGraph(graph);
+  const snap = readGraph(graph);
   const o = readFields(options, ["direction", "initial", "maxOutputBytes"], () => new InvalidOptionError());
   const direction = o?.direction ?? "LR";
   const initial = o?.initial;
@@ -596,7 +668,7 @@ export function toMermaid(
   if (direction !== "LR" && direction !== "TD") throw new InvalidOptionError();
   const max = budgetOf(o?.maxOutputBytes as number | undefined);
 
-  const nodes = graph.nodes(); // canonical order
+  const nodes = snap.nodes; // canonical order
   const ids = new Map(nodes.map((node, index) => [node, `n${index}`]));
   const start = initial === undefined ? undefined : ids.get(initial as string);
   if (initial !== undefined && start === undefined) throw new NodeNotFoundError();
@@ -612,11 +684,11 @@ export function toMermaid(
     lines.push(`    ${ids.get(node)}[${mermaidQuote(node)}]`);
   }
 
-  for (const [from, to, labels] of arrows(graph)) {
+  for (const [from, to, labels] of arrows(snap)) {
     // ", " is written "#44; " inside a Mermaid label.
     const text = labels === undefined
       ? ""
-      : `|"${escapeWithin(labels, "#44; ", mermaidInner, lines.room())}"|`;
+      : `|"${escapeWithin(labels, "#44; ", (label) => mermaidInner(labelText(label)), lines.room())}"|`;
     lines.push(`    ${ids.get(from)} -->${text} ${ids.get(to)}`);
   }
 
@@ -663,8 +735,19 @@ export function toMermaid(
 
 /** Escape one name or label for use in a table cell. */
 function tableCell(text: string): string {
-  if (text === "-") return "\\-";
-  return escapeControls(text.replace(/[\\|,]/g, "\\$&"));
+  let cell = escapeControls(text.replace(/[\\|,]/g, "\\$&"));
+  // "-" is the empty-cell marker and "---" the separator row, so a cell that
+  // starts with "-" gets a backslash. Padding adds spaces, so a space at
+  // either end of a name would vanish into it ("pay " would read as "pay"):
+  // those are written \u0020.
+  if (cell.startsWith("-")) cell = `\\${cell}`;
+  // Counted with plain loops: the regular expression / +$/ backtracks
+  // quadratically on a long run of spaces followed by anything else.
+  let start = 0;
+  while (start < cell.length && cell.charCodeAt(start) === 0x20) start += 1;
+  let end = cell.length;
+  while (end > start && cell.charCodeAt(end - 1) === 0x20) end -= 1;
+  return "\\u0020".repeat(start) + cell.slice(start, end) + "\\u0020".repeat(cell.length - end);
 }
 
 /**
@@ -822,13 +905,13 @@ export function toAsciiTable(
   graph: Graph | LabeledDirectedGraph,
   options?: AsciiTableOptions
 ): string {
-  checkGraph(graph);
+  const snap = readGraph(graph);
   const o = readFields(options, ["maxOutputBytes", "meter"], () => new InvalidOptionError());
   const maxBytes = budgetOf(o?.maxOutputBytes as number | undefined);
 
   // One row per node, in sorted order. Each name is escaped once and the same
   // string is then shared by every cell that mentions it.
-  const nodes = graph.nodes(); // canonical order
+  const nodes = snap.nodes; // canonical order
   const shown = new Map(nodes.map((node) => [node, tableCell(node)]));
   const rows = new Map<string, Row>(
     nodes.map((node) => [node, { name: shown.get(node)!, cells: new Map() }])
@@ -843,23 +926,32 @@ export function toAsciiTable(
   };
 
   let headers: string[];
-  if (isLabeledGraph(graph)) {
+  if (snap.labeled) {
     // A transition table: one column per distinct label.
-    const edges = graph.edges(); // sorted, so each cell fills in order
-    const labels = sortedText(new Set(edges.map(([, , label]) => label)));
+    const edges = snap.edges; // sorted, so each cell fills in order
+    const labels = sortedText(new Set(edges.map(([, , label]) => label as string)));
     const column = new Map(labels.map((label, i) => [label, i + 1]));
     for (const [from, to, label] of edges) {
-      put(from, column.get(label)!, to);
+      put(from, column.get(label as string)!, to);
     }
     headers = ["State", ...labels.map(tableCell)];
   } else {
     // An adjacency list: a single column of successors.
-    for (const [from, to] of arrows(graph)) {
+    for (const [from, to] of arrows(snap)) {
       put(from, 1, to);
     }
     headers = ["Node", "Successors"];
   }
 
+  // The meter hears the total once, after the layout (see `metered` in
+  // graph.ts): called mid-layout, the caller's code could change the graph.
   const meter = safeMeter(o?.meter);
-  return layOutTable(headers, [...rows.values()], maxBytes, meter);
+  let units = 0;
+  try {
+    return layOutTable(headers, [...rows.values()], maxBytes, (n) => {
+      units += n;
+    });
+  } finally {
+    meter(units);
+  }
 }

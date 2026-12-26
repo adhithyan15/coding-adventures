@@ -103,12 +103,27 @@ hostile (`src/input.ts`):
   CWE-835).
 - **Closed errors.** A getter, Proxy trap or iterator that throws becomes the
   contract error for that input (`InvalidPropertyError`, `InvalidLimitError`,
-  `InvalidOptionError`, `InvalidNameError`); the caller's own exception is not
-  passed on. A step `meter` that throws is ignored. Renderers refuse an object
-  that `new Graph` / `new LabeledDirectedGraph` did not build.
+  `InvalidOptionError`, `InvalidNameError`). Whatever caller code throws is
+  never passed on -- not even an object that claims to be a
+  `DirectedGraphError`, which `instanceof` alone cannot tell from a real one.
+- **Own, plain input.** Options are read from the caller's own properties
+  only (a polluted `Object.prototype` configures nothing), and a property bag
+  must be an array of pairs or a plain object: a `Map`, a `String` object or
+  a class instance is refused rather than misread.
+- **A meter only counts.** The step `meter` is called once per algorithm,
+  with the total, after the algorithm has finished; one that throws is
+  ignored, and one that changes the graph can no longer disturb the run.
+- **Renderers draw the graph, not what it claims.** They read the graph once
+  through the frozen prototype methods, so an override on an instance or a
+  subclass is never called, and check every name, label and edge end; a
+  graph that fails is refused with `InvalidOptionError`.
+- **Out of scope:** calling a method with a `this` that is not a graph
+  (`Graph.prototype.nodes.call({})`) throws `TypeError`, as built-in methods
+  such as `Map.prototype.get.call({})` do.
 
 `tests/fault-injection.test.ts` in the test program plants each of these
-faults at every entry point.
+faults at every entry point, and `tests/red-team.test.ts` keeps every break
+an independent red team and a security review demonstrated.
 
 ## API Reference
 
@@ -227,12 +242,14 @@ toMermaid(g);
 |---|---|
 | `toDot` | every identifier is a quoted string; `initial` must name a node (no node can be named `""`, the start marker); `nodeAttrs` must be a `Map` whose keys are limited to `shape`, `color`, `fillcolor`, `fontcolor`, `style`, `label`, `penwidth`, `peripheries`; `maxOutputBytes` defaults to 16 MiB |
 | `toMermaid` | ids are `n0`, `n1`, ...; names appear only as entity-coded labels; `initial` must name a node; `maxOutputBytes` defaults to 16 MiB |
-| `toAsciiTable` | `\`, `\|`, `,`, a lone `-` and control characters are escaped; `maxOutputBytes` defaults to 16 MiB |
+| `toAsciiTable` | `\`, `\|`, `,`, a leading `-`, spaces at either end and invisible characters are escaped; `maxOutputBytes` defaults to 16 MiB |
 
-Control, zero-width, bidirectional and other invisible characters (the soft
-hyphen, word joiner, Arabic letter mark, ...) are shown as `\uXXXX` in DOT and
-the table, and tag characters as `\u{XXXXX}`; emoji variation selectors are
-kept. DOT's graph `name` and attribute values must be well-formed text of at
+Every control, format, bidirectional or otherwise invisible code point
+(Unicode Cc, Cf, Zl, Zp, Cs, Default_Ignorable_Code_Point, Bidi_Control --
+variation selectors and Hangul fillers included) is shown as `\uXXXX` or
+`\u{XXXXX}` in DOT and the table. Inside a labeled arrow's label, `\` and `,`
+are escaped so one label never reads as two. In the table, a cell starting
+with `-` and spaces at either end of a name are escaped. DOT's graph `name` and attribute values must be well-formed text of at
 most 4096 bytes. A pair's labels are escaped one at a time against the budget,
 so refusing a huge label set is cheap. A `node:coverage` comment in `src/` fails the test program.
 

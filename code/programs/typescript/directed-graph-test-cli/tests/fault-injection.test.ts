@@ -306,13 +306,22 @@ describe("faults in properties", () => {
     expect(attack((g) => g.addNode("c", lying as never))).toEqual([]);
   });
 
-  it("a symbol key and an inherited key are not properties", () => {
+  it("a symbol key is not a property; a bag that is not a plain object is refused", () => {
     const g = new Graph();
-    const input = Object.create({ inherited: 1 }) as Record<string | symbol, unknown>;
+    const input: Record<string | symbol, unknown> = { own: 2 };
     input[Symbol("s")] = 1;
-    input.own = 2;
     g.addNode("c", input as never);
     expect(g.nodePropertyList("c")).toEqual([["own", 2]]);
+    // An inherited key, a Map or a String object would be misread (a Map
+    // stored nothing, "hi" stored "0" and "1"), so each is refused.
+    for (const bag of [Object.create({ inherited: 1 }), new Map([["k", 1]]), new String("hi"), new (class Bag {})()]) {
+      expect(attack((h) => h.addNode("d", bag as never))).toEqual([]);
+      expect(outcome(() => new Graph().addNode("d", bag as never))).toBe("DG-005");
+    }
+    const bare = Object.create(null) as Record<string, unknown>;
+    bare.k = 1;
+    g.addNode("e", bare as never);
+    expect(g.nodePropertyList("e")).toEqual([["k", 1]]);
   });
 });
 

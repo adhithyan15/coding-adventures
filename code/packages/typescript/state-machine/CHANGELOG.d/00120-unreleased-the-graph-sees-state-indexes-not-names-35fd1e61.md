@@ -15,3 +15,6 @@
   from another, so a Map subclass that yielded an extra transition later got
   an unchecked one through, surfacing as a graph-library error instead of a
   StateMachineError (CWE-367).
+- Each copy is bounded: reading stops one item past the state, symbol or
+  transition limit, so an endless or enormous iterable is refused with the
+  limit's error instead of being read until memory runs out.

@@ -39,13 +39,32 @@ import { DirectedGraphError, InvalidPropertyError, PropertyLimitExceededError } 
 /** Makes the error to throw for one kind of input. */
 export type Refusal = () => DirectedGraphError;
 
-/** Runs `read`; any throw that is not already a contract error becomes
- * `refuse()`. */
+/**
+ * A limit passed while reading. The readers below throw this, never a
+ * contract error, and `guarded` turns it into the error it names. The class
+ * is not exported and no instance ever leaves this module, so caller code
+ * cannot make one.
+ *
+ * Why not simply let a DirectedGraphError through? Because `instanceof` only
+ * walks a prototype chain: a caller's getter could throw
+ * `Object.create(CycleError.prototype)` carrying its own message, code and
+ * fields -- or a real `new CycleError()` where the contract says
+ * INVALID_PROPERTY -- and it would have passed straight out (two reviews
+ * showed both).
+ */
+class LimitPassed {
+  constructor(readonly make: Refusal) {}
+}
+Object.freeze(LimitPassed.prototype);
+Object.freeze(LimitPassed);
+
+/** Runs `read`. A `LimitPassed` becomes its contract error; ANY other throw
+ * -- whatever it claims to be -- becomes `refuse()`. */
 export function guarded<T>(read: () => T, refuse: Refusal): T {
   try {
     return read();
   } catch (error) {
-    if (error instanceof DirectedGraphError) throw error;
+    if (error instanceof LimitPassed) throw error.make();
     throw refuse();
   }
 }
@@ -67,7 +86,12 @@ export function readFields<K extends string>(
   if (given === null || typeof given !== "object") throw refuse();
   return guarded(() => {
     const out = Object.create(null) as Record<K, unknown>;
-    for (const key of keys) out[key] = (given as Record<K, unknown>)[key];
+    // Own properties only: an inherited `limits` or `name` -- say from a
+    // polluted Object.prototype elsewhere in the process -- is not an option
+    // the caller gave (CWE-1321).
+    for (const key of keys) {
+      out[key] = Object.hasOwn(given, key) ? (given as Record<K, unknown>)[key] : undefined;
+    }
     return Object.freeze(out);
   }, refuse);
 }
@@ -95,7 +119,7 @@ export function readPropertyInput(input: unknown, maxProperties: number): [unkno
     if (Array.isArray(input)) {
       const length: unknown = input.length;
       if (typeof length !== "number" || !Number.isSafeInteger(length) || length < 0) throw refuse();
-      if (length > maxProperties) throw new PropertyLimitExceededError();
+      if (length > maxProperties) throw new LimitPassed(() => new PropertyLimitExceededError());
       for (let i = 0; i < length; i++) {
         const entry: unknown = input[i];
         if (!Array.isArray(entry)) throw refuse();
@@ -103,8 +127,14 @@ export function readPropertyInput(input: unknown, maxProperties: number): [unkno
         pairs.push([entry[0], entry[1]]);
       }
     } else {
+      // A plain object only. A Map, a String object or a class instance has
+      // no own enumerable entries that mean what the caller meant: `new
+      // Map([["k", 1]])` used to store nothing, and `new String("hi")`
+      // stored "0" and "1".
+      const proto: unknown = Object.getPrototypeOf(input);
+      if (proto !== Object.prototype && proto !== null) throw refuse();
       const keys = Object.keys(input);
-      if (keys.length > maxProperties) throw new PropertyLimitExceededError();
+      if (keys.length > maxProperties) throw new LimitPassed(() => new PropertyLimitExceededError());
       for (const key of keys) pairs.push([key, (input as Record<string, unknown>)[key]]);
     }
     return pairs;
@@ -126,7 +156,7 @@ export function readBounded(
   return guarded(() => {
     const out: unknown[] = [];
     for (const item of iterable as Iterable<unknown>) {
-      if (out.length === max) throw tooMany();
+      if (out.length === max) throw new LimitPassed(tooMany);
       out.push(item);
     }
     return out;

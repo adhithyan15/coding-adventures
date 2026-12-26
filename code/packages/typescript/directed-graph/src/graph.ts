@@ -705,6 +705,28 @@ export class Graph {
   // ------------------------------------------------------------------
 
   /**
+   * Runs an algorithm, counting its steps in a local tally, and reports the
+   * total to the step meter ONCE, after the algorithm has finished (or
+   * thrown). The meter is the caller's code: called in the middle of a
+   * traversal, it could change the graph under the traversal's feet -- a
+   * review showed a meter that removed a node making `topologicalSort` throw
+   * a TypeError, `transitiveClosure` return removed nodes, and one that kept
+   * adding and removing nodes keeping a five-node closure running forever.
+   * Reported afterwards, it can only count.
+   */
+  private metered<T>(run: (step: () => void) => T): T {
+    let steps = 0;
+    const step = (): void => {
+      steps += 1;
+    };
+    try {
+      return run(step);
+    } finally {
+      this._meter(steps);
+    }
+  }
+
+  /**
    * The lexicographically smallest topological order: repeatedly take the
    * smallest node whose predecessors are all already taken (Kahn's algorithm
    * with a heap instead of a queue).
@@ -716,26 +738,28 @@ export class Graph {
    * `CycleError` if the graph has a cycle; `findCycle()` returns it.
    */
   topologicalSort(): string[] {
-    const inDegree = new Map<string, number>();
-    const ready = new MinHeap();
-    for (const [node, into] of this._reverse) {
-      inDegree.set(node, into.size);
-      if (into.size === 0) ready.push(node);
-    }
-    const result: string[] = [];
-    while (ready.size > 0) {
-      const node = ready.pop();
-      this._meter(1);
-      result.push(node);
-      for (const successor of (this._forward.get(node) as Map<string, number>).keys()) {
-        this._meter(1);
-        const left = (inDegree.get(successor) as number) - 1;
-        inDegree.set(successor, left);
-        if (left === 0) ready.push(successor);
+    return this.metered((step) => {
+      const inDegree = new Map<string, number>();
+      const ready = new MinHeap();
+      for (const [node, into] of this._reverse) {
+        inDegree.set(node, into.size);
+        if (into.size === 0) ready.push(node);
       }
-    }
-    if (result.length !== this._forward.size) throw new CycleError();
-    return result;
+      const result: string[] = [];
+      while (ready.size > 0) {
+        const node = ready.pop();
+        step();
+        result.push(node);
+        for (const successor of (this._forward.get(node) as Map<string, number>).keys()) {
+          step();
+          const left = (inDegree.get(successor) as number) - 1;
+          inDegree.set(successor, left);
+          if (left === 0) ready.push(successor);
+        }
+      }
+      if (result.length !== this._forward.size) throw new CycleError();
+      return result;
+    });
   }
 
   /** True if some path leads from a node back to itself. */
@@ -757,51 +781,57 @@ export class Graph {
    *     BLACK  finished: no cycle passes through it
    */
   findCycle(): string[] | null {
-    const position = new Map<string, number>();
-    const done = new Set<string>();
-    const path: string[] = [];
-    const frames: { successors: string[]; next: number }[] = [];
-    const enter = (node: string): void => {
-      this._meter(1);
-      position.set(node, path.length);
-      path.push(node);
-      frames.push({ successors: sortedText((this._forward.get(node) as Map<string, number>).keys()), next: 0 });
-    };
-    for (const start of sortedText(this._forward.keys())) {
-      if (done.has(start)) continue;
-      enter(start);
-      while (frames.length > 0) {
-        const frame = frames[frames.length - 1];
-        if (frame.next === frame.successors.length) {
-          frames.pop();
-          const finished = path.pop() as string;
-          position.delete(finished);
-          done.add(finished);
-          continue;
+    return this.metered((step) => {
+      const position = new Map<string, number>();
+      const done = new Set<string>();
+      const path: string[] = [];
+      const frames: { successors: string[]; next: number }[] = [];
+      const enter = (node: string): void => {
+        step();
+        position.set(node, path.length);
+        path.push(node);
+        frames.push({ successors: sortedText((this._forward.get(node) as Map<string, number>).keys()), next: 0 });
+      };
+      for (const start of sortedText(this._forward.keys())) {
+        if (done.has(start)) continue;
+        enter(start);
+        while (frames.length > 0) {
+          const frame = frames[frames.length - 1];
+          if (frame.next === frame.successors.length) {
+            frames.pop();
+            const finished = path.pop() as string;
+            position.delete(finished);
+            done.add(finished);
+            continue;
+          }
+          const successor = frame.successors[frame.next++];
+          step();
+          const at = position.get(successor);
+          if (at !== undefined) {
+            const cycle = path.slice(at);
+            cycle.push(successor); // close the cycle, once
+            return cycle;
+          }
+          if (!done.has(successor)) enter(successor);
         }
-        const successor = frame.successors[frame.next++];
-        this._meter(1);
-        const at = position.get(successor);
-        if (at !== undefined) {
-          const cycle = path.slice(at);
-          cycle.push(successor); // close the cycle, once
-          return cycle;
-        }
-        if (!done.has(successor)) enter(successor);
       }
-    }
-    return null;
+      return null;
+    });
   }
 
   /** Every node reachable from `starts` along `adjacency`, starts included,
    * by one breadth-first search with its own queue. */
-  private reach(starts: Iterable<string>, adjacency: Map<string, Map<string, number>>): Set<string> {
+  private reach(
+    starts: Iterable<string>,
+    adjacency: Map<string, Map<string, number>>,
+    step: () => void,
+  ): Set<string> {
     const visited = new Set<string>(starts);
     const queue = Array.from(visited);
     for (let head = 0; head < queue.length; head++) {
-      this._meter(1);
+      step();
       for (const next of (adjacency.get(queue[head]) as Map<string, number>).keys()) {
-        this._meter(1);
+        step();
         if (!visited.has(next)) {
           visited.add(next);
           queue.push(next);
@@ -815,7 +845,8 @@ export class Graph {
    * order. NEVER `node` itself, even on a cycle. `NodeNotFoundError`. */
   transitiveClosure(node: string): Set<string> {
     if (!this._forward.has(node)) throw new NodeNotFoundError();
-    const reached = this.reach((this._forward.get(node) as Map<string, number>).keys(), this._forward);
+    const reached = this.metered((step) =>
+      this.reach((this._forward.get(node) as Map<string, number>).keys(), this._forward, step));
     reached.delete(node);
     return new Set(sortedText(reached));
   }
@@ -824,7 +855,8 @@ export class Graph {
    * itself. `NodeNotFoundError`. */
   transitiveDependents(node: string): Set<string> {
     if (!this._reverse.has(node)) throw new NodeNotFoundError();
-    const reached = this.reach((this._reverse.get(node) as Map<string, number>).keys(), this._reverse);
+    const reached = this.metered((step) =>
+      this.reach((this._reverse.get(node) as Map<string, number>).keys(), this._reverse, step));
     reached.delete(node);
     return new Set(sortedText(reached));
   }
@@ -839,32 +871,34 @@ export class Graph {
    *     └───▶ c ──┘
    */
   independentGroups(): string[][] {
-    const inDegree = new Map<string, number>();
-    let level: string[] = [];
-    for (const [node, into] of this._reverse) {
-      inDegree.set(node, into.size);
-      if (into.size === 0) level.push(node);
-    }
-    const groups: string[][] = [];
-    let placed = 0;
-    while (level.length > 0) {
-      level.sort(compareText);
-      groups.push(level);
-      placed += level.length;
-      const next: string[] = [];
-      for (const node of level) {
-        this._meter(1);
-        for (const successor of (this._forward.get(node) as Map<string, number>).keys()) {
-          this._meter(1);
-          const left = (inDegree.get(successor) as number) - 1;
-          inDegree.set(successor, left);
-          if (left === 0) next.push(successor);
-        }
+    return this.metered((step) => {
+      const inDegree = new Map<string, number>();
+      let level: string[] = [];
+      for (const [node, into] of this._reverse) {
+        inDegree.set(node, into.size);
+        if (into.size === 0) level.push(node);
       }
-      level = next;
-    }
-    if (placed !== this._forward.size) throw new CycleError();
-    return groups;
+      const groups: string[][] = [];
+      let placed = 0;
+      while (level.length > 0) {
+        level.sort(compareText);
+        groups.push(level);
+        placed += level.length;
+        const next: string[] = [];
+        for (const node of level) {
+          step();
+          for (const successor of (this._forward.get(node) as Map<string, number>).keys()) {
+            step();
+            const left = (inDegree.get(successor) as number) - 1;
+            inDegree.set(successor, left);
+            if (left === 0) next.push(successor);
+          }
+        }
+        level = next;
+      }
+      if (placed !== this._forward.size) throw new CycleError();
+      return groups;
+    });
   }
 
   /**
@@ -886,7 +920,7 @@ export class Graph {
       () => new InvalidNameError(),
     );
     const present = names.filter((node): node is string => typeof node === "string" && this._forward.has(node));
-    return new Set(sortedText(this.reach(present, this._reverse)));
+    return new Set(sortedText(this.metered((step) => this.reach(present, this._reverse, step))));
   }
 }
 
