@@ -28,7 +28,6 @@ use std::fmt;
 
 use coding_adventures_bounded_json::{parse_with_depth_limit, JsonErrorKind};
 
-use crate::names::accessible_name;
 use crate::schema::*;
 use crate::{JsonNumber, JsonValue};
 
@@ -302,6 +301,14 @@ fn component_name(text: &str) -> bool {
         |b| b.is_ascii_uppercase(),
         |b| b.is_ascii_alphanumeric(),
     )
+}
+
+/// An accessible name is what a person hears and what an agent is shown when
+/// it chooses a target. The rule is the semantic tree's own
+/// (`mosaic_semantics::check_accessible_name`): a vector and the tree it
+/// describes cannot disagree about what a name is.
+fn accessible_name(text: &str) -> bool {
+    mosaic_semantics::check_accessible_name(text).is_ok()
 }
 
 fn identifier(text: &str) -> bool {
