@@ -51,6 +51,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from fractions import Fraction
+from functools import partial
 from typing import TYPE_CHECKING
 
 from symbolic_ir import (
@@ -76,6 +77,8 @@ from symbolic_ir import (
     IRRational,
     IRSymbol,
 )
+
+from cas_solve.bridge import ToRational, default_to_rational
 
 if TYPE_CHECKING:
     pass
@@ -136,7 +139,9 @@ def _is_const_wrt(node: IRNode, var: IRSymbol) -> bool:
 # ---------------------------------------------------------------------------
 
 
-def _extract_linear(arg: IRNode, var: IRSymbol) -> tuple[Fraction, Fraction] | None:
+def _extract_linear(
+    arg: IRNode, var: IRSymbol, bridge: ToRational = default_to_rational
+) -> tuple[Fraction, Fraction] | None:
     """Try to express ``arg`` as ``a·var + b`` with ``a ≠ 0``.
 
     Uses the polynomial bridge's ``to_rational`` to get exact Fraction
@@ -151,15 +156,7 @@ def _extract_linear(arg: IRNode, var: IRSymbol) -> tuple[Fraction, Fraction] | N
         _extract_linear(x^2, x)         →  None   (degree 2)
         _extract_linear(sin(x), x)      →  None   (transcendental)
     """
-    # Import here to avoid a circular dependency at module load time.
-    # The polynomial bridge lives in symbolic_vm; cas_solve is lower-level,
-    # but when called from within the VM context the bridge is available.
-    try:
-        from symbolic_vm.polynomial_bridge import to_rational
-    except ImportError:
-        return None
-
-    result = to_rational(arg, var)
+    result = bridge(arg, var)
     if result is None:
         return None
     num_frac, den_frac = result
@@ -232,6 +229,7 @@ def _try_func_eq_const(
     func_side: IRNode,
     const_side: IRNode,
     var: IRSymbol,
+    bridge: ToRational = default_to_rational,
 ) -> list[IRNode] | None:
     """Attempt to solve ``func_side = const_side`` when ``func_side`` is a
     recognised transcendental function of a linear expression in ``var``.
@@ -258,7 +256,7 @@ def _try_func_eq_const(
         return None  # multi-argument: not a simple f(u)
 
     arg = func_side.args[0]
-    lin = _extract_linear(arg, var)
+    lin = _extract_linear(arg, var, bridge)
     if lin is None:
         return None
     a, b = lin  # arg = a·var + b
@@ -341,7 +339,12 @@ def _try_func_eq_const(
 # ---------------------------------------------------------------------------
 
 
-def _try_lambert(lhs: IRNode, rhs: IRNode, var: IRSymbol) -> list[IRNode] | None:
+def _try_lambert(
+    lhs: IRNode,
+    rhs: IRNode,
+    var: IRSymbol,
+    bridge: ToRational = default_to_rational,
+) -> list[IRNode] | None:
     """Detect the Lambert-W pattern  f(var) · exp(f(var)) = c  and return
     ``[var = (W(c) − b) / a]`` where ``f(var) = a·var + b``.
 
@@ -352,13 +355,16 @@ def _try_lambert(lhs: IRNode, rhs: IRNode, var: IRSymbol) -> list[IRNode] | None
 
     Also handles the *rhs-form*: ``c = f(var)·exp(f(var))``.
     """
-    return _lambert_one_side(lhs, rhs, var) or _lambert_one_side(rhs, lhs, var)
+    return _lambert_one_side(lhs, rhs, var, bridge) or _lambert_one_side(
+        rhs, lhs, var, bridge
+    )
 
 
 def _lambert_one_side(
     product_side: IRNode,
     const_side: IRNode,
     var: IRSymbol,
+    bridge: ToRational = default_to_rational,
 ) -> list[IRNode] | None:
     """Try to match  ``product_side = f(var) · exp(f(var))``  with ``const_side``
     free of ``var``."""
@@ -384,8 +390,8 @@ def _lambert_one_side(
         inner = exp_node.args[0]
         # inner and linear_node must both be the same linear expression.
         # We check by extracting linear coefficients from both.
-        lin_a = _extract_linear(linear_node, var)
-        lin_b = _extract_linear(inner, var)
+        lin_a = _extract_linear(linear_node, var, bridge)
+        lin_b = _extract_linear(inner, var, bridge)
         if lin_a is None or lin_b is None:
             continue
         if lin_a != lin_b:
@@ -479,6 +485,7 @@ def _try_compound(
     poly_coeffs: Callable[[IRNode, IRSymbol], tuple[Fraction, ...] | None]
     | None = None,
     solve: Callable[[IRNode, IRSymbol], list[IRNode] | None] | None = None,
+    bridge: ToRational = default_to_rational,
 ) -> list[IRNode] | None:
     """Try to solve by substituting  u = f(var)  and reducing to a
     polynomial in u.
@@ -502,9 +509,9 @@ def _try_compound(
     ``_poly_coeffs`` and ``try_solve_transcendental``; a test passes its own.
     """
     if poly_coeffs is None:
-        poly_coeffs = _poly_coeffs
+        poly_coeffs = partial(_poly_coeffs, bridge=bridge)
     if solve is None:
-        solve = try_solve_transcendental
+        solve = partial(try_solve_transcendental, bridge=bridge)
     # Build the normalised equation expr = 0.
     if isinstance(rhs, IRInteger) and rhs.value == 0:
         diff = lhs
@@ -549,13 +556,11 @@ def _try_compound(
     return None
 
 
-def _poly_coeffs(expr: IRNode, sym: IRSymbol) -> tuple[Fraction, ...] | None:
+def _poly_coeffs(
+    expr: IRNode, sym: IRSymbol, bridge: ToRational = default_to_rational
+) -> tuple[Fraction, ...] | None:
     """Extract rational polynomial coefficients of ``expr`` in ``sym``."""
-    try:
-        from symbolic_vm.polynomial_bridge import to_rational
-    except ImportError:
-        return None
-    result = to_rational(expr, sym)
+    result = bridge(expr, sym)
     if result is None:
         return None
     num_frac, den_frac = result
@@ -620,6 +625,8 @@ def _solve_poly(coeffs: tuple[Fraction, ...]) -> list[IRNode] | None:
 def try_solve_transcendental(
     eq_ir: IRNode,
     var: IRSymbol,
+    *,
+    bridge: ToRational = default_to_rational,
 ) -> list[IRNode] | None:
     """Try to solve ``eq_ir`` for ``var`` using transcendental techniques.
 
@@ -630,6 +637,9 @@ def try_solve_transcendental(
     Returns a list of IR nodes representing the solutions, or ``None`` if
     none of the recognised patterns match.  The caller wraps the list in
     ``List(...)`` for the MACSYMA surface output.
+
+    ``bridge`` reads expressions as rational functions (see
+    :mod:`cas_solve.bridge`); the default uses ``symbolic_vm``.
 
     Dispatch order:
     1. Simple  f(linear) = constant  — 26a/26b/26d
@@ -647,25 +657,25 @@ def try_solve_transcendental(
     # ------------------------------------------------------------------
     # Pass 1: simple  f(linear) = constant
     # ------------------------------------------------------------------
-    result = _try_func_eq_const(lhs, rhs, var)
+    result = _try_func_eq_const(lhs, rhs, var, bridge)
     if result is not None:
         return result
 
-    result = _try_func_eq_const(rhs, lhs, var)
+    result = _try_func_eq_const(rhs, lhs, var, bridge)
     if result is not None:
         return result
 
     # ------------------------------------------------------------------
     # Pass 2: Lambert W
     # ------------------------------------------------------------------
-    result = _try_lambert(lhs, rhs, var)
+    result = _try_lambert(lhs, rhs, var, bridge)
     if result is not None:
         return result
 
     # ------------------------------------------------------------------
     # Pass 3: compound (polynomial in transcendental substitution)
     # ------------------------------------------------------------------
-    result = _try_compound(lhs, rhs, var)
+    result = _try_compound(lhs, rhs, var, bridge=bridge)
     if result is not None:
         return result
 

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "category_caps": {
-    "tracked-follow-up": 689,
+    "tracked-follow-up": 687,
     "negative-control": 8,
     "pattern-data": 56,
     "host-boundary": 2
@@ -894,20 +894,6 @@
       "count": 2,
       "category": "tracked-follow-up",
       "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/packages/python/cas-solve/tests/test_inequality.py::PY3",
-      "count": 22,
-      "category": "tracked-follow-up",
-      "reason": "PY3 seed (CI-S16 phase 1): process-wide state (sys.modules, os.environ, builtins, std streams); pass an environment or stream in (R4).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/packages/python/cas-solve/tests/test_transcendental.py::PY3",
-      "count": 12,
-      "category": "tracked-follow-up",
-      "reason": "PY3 seed (CI-S16 phase 1): process-wide state (sys.modules, os.environ, builtins, std streams); pass an environment or stream in (R4).",
       "reference": "unfiled"
     },
     {

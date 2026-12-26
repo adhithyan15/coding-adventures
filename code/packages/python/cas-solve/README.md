@@ -48,6 +48,13 @@ Mathematica's ``Solve[]`` / ``NSolve[]``, Maple's ``solve``, SymPy's
 ``solve``. The same primitives also power Matlab's ``solve``,
 ``fzero``, ``roots``.
 
+## The polynomial bridge
+
+`try_solve_transcendental()` and `try_solve_inequality()` need one function
+from `symbolic_vm`, `to_rational(expr, var)`. It is the keyword argument
+`bridge` (contract in `cas_solve/bridge.py`). Pass nothing to use the real one
+when `symbolic_vm` is installed; pass your own to replace it.
+
 ## Dependencies
 
 - `coding-adventures-symbolic-ir`

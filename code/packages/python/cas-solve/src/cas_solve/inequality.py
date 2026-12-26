@@ -69,6 +69,8 @@ from symbolic_ir import (
     IRSymbol,
 )
 
+from cas_solve.bridge import ToRational, default_to_rational
+
 if TYPE_CHECKING:
     pass
 
@@ -349,6 +351,8 @@ def _solve_poly_ineq(
 def try_solve_inequality(
     ineq_ir: IRNode,
     var: IRSymbol,
+    *,
+    bridge: ToRational = default_to_rational,
 ) -> list[IRNode] | None:
     """Try to solve a polynomial inequality in one real variable.
 
@@ -357,7 +361,8 @@ def try_solve_inequality(
 
     Returns a list of condition IR nodes (each representing one disjoint
     interval in the solution set), or ``None`` if the pattern is not
-    recognised or the polynomial bridge is unavailable.
+    recognised or the polynomial bridge is unavailable.  ``bridge`` is that
+    collaborator (see :mod:`cas_solve.bridge`).
 
     Special return values:
 
@@ -394,12 +399,7 @@ def try_solve_inequality(
         f_ir = IRApply(SUB, (lhs, rhs))
 
     # --- Extract polynomial coefficients ---
-    try:
-        from symbolic_vm.polynomial_bridge import to_rational  # noqa: PLC0415
-    except ImportError:
-        return None
-
-    result = to_rational(f_ir, var)
+    result = bridge(f_ir, var)
     if result is None:
         return None
     num_frac, den_frac = result

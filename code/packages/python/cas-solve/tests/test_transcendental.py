@@ -16,9 +16,8 @@ optional ``symbolic_vm.polynomial_bridge.to_rational`` function:
 
 For the tests that exercise these paths we use one of two strategies:
 
-1. **mock_bridge fixture** — injects a lightweight fake
-   ``symbolic_vm.polynomial_bridge`` into ``sys.modules`` so that
-   ``_extract_linear`` can handle bare ``x`` and ``n*x`` patterns.
+1. **a fake bridge** — ``fake_bridge`` is passed as the ``bridge`` argument
+   so that ``_extract_linear`` can handle bare ``x`` and ``n*x`` patterns.
 
 2. **injected collaborators** — ``_try_compound`` takes its coefficient
    extractor and its inner solver as arguments, so tests that need complex
@@ -31,9 +30,6 @@ All other helpers (``_frac_ir``, ``_is_const_wrt``, ``_split_equal``,
 
 from __future__ import annotations
 
-import sys
-import types
-from contextlib import contextmanager
 from fractions import Fraction
 
 from _harness import register_class_tests
@@ -107,67 +103,40 @@ def _eq(lhs, rhs) -> IRApply:
 
 
 # ---------------------------------------------------------------------------
-# Fixture: lightweight polynomial-bridge mock
+# A fake polynomial bridge, handed to the code under test
 # ---------------------------------------------------------------------------
 
 
-@contextmanager
-def mock_bridge():
-    """Inject a fake ``symbolic_vm.polynomial_bridge`` into ``sys.modules``.
-
-    The fake ``to_rational`` handles only two patterns:
+def fake_bridge(expr, var):
+    """A stand-in ``to_rational`` that reads only two shapes.
 
     * ``IRSymbol`` equal to ``var``         →  ``((0, 1), (1,))``  (1·x)
     * ``MUL(IRInteger(n), var)``            →  ``((0, n), (1,))``  (n·x)
 
-    Any other expression returns ``None`` so unexpected patterns still
-    fall through to ``None`` just as they would without the bridge.
+    Anything else is ``None``, so unexpected patterns still fall through
+    just as they would with no bridge at all.
     """
-
-    def _to_rational(expr, var):
-        if isinstance(expr, IRSymbol) and expr == var:
-            return (Fraction(0), Fraction(1)), (Fraction(1),)
+    if isinstance(expr, IRSymbol) and expr == var:
+        return (Fraction(0), Fraction(1)), (Fraction(1),)
+    if (
+        isinstance(expr, IRApply)
+        and expr.head is MUL
+        and len(expr.args) == 2
+    ):
+        a_nd, b_nd = expr.args
         if (
-            isinstance(expr, IRApply)
-            and expr.head is MUL
-            and len(expr.args) == 2
+            isinstance(a_nd, IRInteger)
+            and isinstance(b_nd, IRSymbol)
+            and b_nd == var
         ):
-            a_nd, b_nd = expr.args
-            if (
-                isinstance(a_nd, IRInteger)
-                and isinstance(b_nd, IRSymbol)
-                and b_nd == var
-            ):
-                return (Fraction(0), Fraction(a_nd.value)), (Fraction(1),)
-            if (
-                isinstance(b_nd, IRInteger)
-                and isinstance(a_nd, IRSymbol)
-                and a_nd == var
-            ):
-                return (Fraction(0), Fraction(b_nd.value)), (Fraction(1),)
-        return None
-
-    mock_mod = types.ModuleType("symbolic_vm.polynomial_bridge")
-    mock_mod.to_rational = _to_rational
-    mock_vm = types.ModuleType("symbolic_vm")
-
-    old_vm = sys.modules.get("symbolic_vm")
-    old_bridge = sys.modules.get("symbolic_vm.polynomial_bridge")
-
-    sys.modules["symbolic_vm"] = mock_vm
-    sys.modules["symbolic_vm.polynomial_bridge"] = mock_mod
-
-    yield _to_rational
-
-    if old_vm is None:
-        sys.modules.pop("symbolic_vm", None)
-    else:
-        sys.modules["symbolic_vm"] = old_vm
-
-    if old_bridge is None:
-        sys.modules.pop("symbolic_vm.polynomial_bridge", None)
-    else:
-        sys.modules["symbolic_vm.polynomial_bridge"] = old_bridge
+            return (Fraction(0), Fraction(a_nd.value)), (Fraction(1),)
+        if (
+            isinstance(b_nd, IRInteger)
+            and isinstance(a_nd, IRSymbol)
+            and a_nd == var
+        ):
+            return (Fraction(0), Fraction(b_nd.value)), (Fraction(1),)
+    return None
 
 
 # ===========================================================================
@@ -497,44 +466,43 @@ class TestTryFuncEqConstEarlyReturns:
 
 
 class TestTryFuncEqConst:
-    """Test all function families using the mock polynomial bridge."""
+    """Test all function families using the fake polynomial bridge."""
 
-    def test_multi_arg_func_returns_none(self, mock_bridge) -> None:
+    def test_multi_arg_func_returns_none(self) -> None:
         """f(x, y) — two args — → None."""
         two_arg = IRApply(IRSymbol("Foo"), (X, Y))
-        assert _try_func_eq_const(two_arg, IRInteger(0), X) is None
+        assert _try_func_eq_const(two_arg, IRInteger(0), X, fake_bridge) is None
 
-    def test_extract_linear_fails_returns_none(self, mock_bridge) -> None:
-        """Argument not recognised by mock bridge → None."""
+    def test_extract_linear_fails_returns_none(self) -> None:
+        """Argument not recognised by fake bridge → None."""
         # sin(sin(x)) has non-linear argument
         nested = IRApply(SIN, (_sin(X),))
-        assert _try_func_eq_const(nested, IRInteger(0), X) is None
+        assert _try_func_eq_const(nested, IRInteger(0), X, fake_bridge) is None
 
-    def test_sin_equals_zero(self, mock_bridge) -> None:
+    def test_sin_equals_zero(self) -> None:
         """sin(x) = 0 → two periodic solution families."""
-        result = _try_func_eq_const(_sin(X), IRInteger(0), X)
+        result = _try_func_eq_const(_sin(X), IRInteger(0), X, fake_bridge)
         assert result is not None
         assert len(result) == 2
         for sol in result:
             assert isinstance(sol, IRApply)
 
-    def test_cos_equals_one(self, mock_bridge) -> None:
+    def test_cos_equals_one(self) -> None:
         """cos(x) = 1 → two periodic solution families."""
-        result = _try_func_eq_const(_cos(X), IRInteger(1), X)
+        result = _try_func_eq_const(_cos(X), IRInteger(1), X, fake_bridge)
         assert result is not None
         assert len(result) == 2
 
-    def test_tan_equals_zero(self, mock_bridge) -> None:
+    def test_tan_equals_zero(self) -> None:
         """tan(x) = 0 → one periodic family."""
         result = _try_func_eq_const(
-            IRApply(IRSymbol("Tan"), (X,)), IRInteger(0), X
-        )
+            IRApply(IRSymbol("Tan"), (X,)), IRInteger(0), X, fake_bridge)
         assert result is not None
         assert len(result) == 1
 
-    def test_exp_equals_one(self, mock_bridge) -> None:
+    def test_exp_equals_one(self) -> None:
         """exp(x) = 1 → unique solution involving Log."""
-        result = _try_func_eq_const(_exp(X), IRInteger(1), X)
+        result = _try_func_eq_const(_exp(X), IRInteger(1), X, fake_bridge)
         assert result is not None
         assert len(result) == 1
         # Solution = log(1); the outermost node wraps LOG
@@ -542,50 +510,51 @@ class TestTryFuncEqConst:
         assert isinstance(sol, IRApply)
         assert sol.head is LOG
 
-    def test_log_equals_zero(self, mock_bridge) -> None:
+    def test_log_equals_zero(self) -> None:
         """log(x) = 0 → unique solution involving Exp."""
-        result = _try_func_eq_const(_log(X), IRInteger(0), X)
+        result = _try_func_eq_const(_log(X), IRInteger(0), X, fake_bridge)
         assert result is not None
         assert len(result) == 1
         sol = result[0]
         assert isinstance(sol, IRApply)
         assert sol.head is EXP
 
-    def test_sinh_equals_zero(self, mock_bridge) -> None:
+    def test_sinh_equals_zero(self) -> None:
         """sinh(x) = 0 → unique solution involving Asinh."""
-        result = _try_func_eq_const(IRApply(SINH, (X,)), IRInteger(0), X)
+        result = _try_func_eq_const(IRApply(SINH, (X,)), IRInteger(0), X, fake_bridge)
         assert result is not None
         assert len(result) == 1
         sol = result[0]
         assert isinstance(sol, IRApply)
         assert sol.head is ASINH
 
-    def test_cosh_equals_one(self, mock_bridge) -> None:
+    def test_cosh_equals_one(self) -> None:
         """cosh(x) = 1 → two branches (±acosh)."""
-        result = _try_func_eq_const(IRApply(COSH, (X,)), IRInteger(1), X)
+        result = _try_func_eq_const(IRApply(COSH, (X,)), IRInteger(1), X, fake_bridge)
         assert result is not None
         assert len(result) == 2
 
-    def test_tanh_equals_zero(self, mock_bridge) -> None:
+    def test_tanh_equals_zero(self) -> None:
         """tanh(x) = 0 → unique solution involving Atanh."""
-        result = _try_func_eq_const(IRApply(TANH, (X,)), IRInteger(0), X)
+        result = _try_func_eq_const(IRApply(TANH, (X,)), IRInteger(0), X, fake_bridge)
         assert result is not None
         assert len(result) == 1
         sol = result[0]
         assert isinstance(sol, IRApply)
         assert sol.head is ATANH
 
-    def test_unrecognised_head_returns_none(self, mock_bridge) -> None:
+    def test_unrecognised_head_returns_none(self) -> None:
         """Unknown function head → None."""
         result = _try_func_eq_const(
-            IRApply(IRSymbol("Zeta"), (X,)), IRInteger(0), X
-        )
+            IRApply(IRSymbol("Zeta"), (X,)), IRInteger(0), X, fake_bridge)
         assert result is None
 
-    def test_scaled_argument_2x(self, mock_bridge) -> None:
-        """sin(2*x) = 0 — mock bridge handles 2*x → two families."""
+    def test_scaled_argument_2x(self) -> None:
+        """sin(2*x) = 0 — fake bridge handles 2*x → two families."""
         two_x = IRApply(MUL, (IRInteger(2), X))
-        result = _try_func_eq_const(IRApply(SIN, (two_x,)), IRInteger(0), X)
+        result = _try_func_eq_const(
+            IRApply(SIN, (two_x,)), IRInteger(0), X, fake_bridge
+        )
         assert result is not None
         assert len(result) == 2
 
@@ -598,45 +567,45 @@ class TestTryFuncEqConst:
 class TestTryLambert:
     """_try_lambert: detect f·exp(f) = c and return W-based solution."""
 
-    def test_x_exp_x_equals_one(self, mock_bridge) -> None:
+    def test_x_exp_x_equals_one(self) -> None:
         """x·exp(x) = 1 → [LambertW(1)]."""
         product = IRApply(MUL, (X, _exp(X)))
-        result = _try_lambert(product, IRInteger(1), X)
+        result = _try_lambert(product, IRInteger(1), X, fake_bridge)
         assert result is not None
         assert len(result) == 1
         sol = result[0]
         assert isinstance(sol, IRApply)
         assert sol.head is LAMBERT_W
 
-    def test_exp_x_times_x_commutative(self, mock_bridge) -> None:
+    def test_exp_x_times_x_commutative(self) -> None:
         """exp(x)·x = 1 also matches (factor order is irrelevant)."""
         product = IRApply(MUL, (_exp(X), X))
-        result = _try_lambert(product, IRInteger(1), X)
+        result = _try_lambert(product, IRInteger(1), X, fake_bridge)
         assert result is not None
         assert len(result) == 1
 
-    def test_constant_on_left_side(self, mock_bridge) -> None:
+    def test_constant_on_left_side(self) -> None:
         """1 = x·exp(x) — symmetric dispatch handles both orientations."""
         product = IRApply(MUL, (X, _exp(X)))
-        result = _try_lambert(IRInteger(1), product, X)
+        result = _try_lambert(IRInteger(1), product, X, fake_bridge)
         assert result is not None
         assert len(result) == 1
 
-    def test_not_mul_returns_none(self, mock_bridge) -> None:
+    def test_not_mul_returns_none(self) -> None:
         """Non-MUL expression as product side → None."""
-        result = _try_lambert(_sin(X), IRInteger(0), X)
+        result = _try_lambert(_sin(X), IRInteger(0), X, fake_bridge)
         assert result is None
 
-    def test_mismatched_inner_args_returns_none(self, mock_bridge) -> None:
+    def test_mismatched_inner_args_returns_none(self) -> None:
         """x·exp(y) — linear parts don't match — → None."""
         product = IRApply(MUL, (X, _exp(Y)))
-        result = _try_lambert(product, IRInteger(1), X)
+        result = _try_lambert(product, IRInteger(1), X, fake_bridge)
         assert result is None
 
-    def test_rhs_not_constant_returns_none(self, mock_bridge) -> None:
+    def test_rhs_not_constant_returns_none(self) -> None:
         """x·exp(x) = x — rhs is not constant w.r.t. var → None."""
         product = IRApply(MUL, (X, _exp(X)))
-        result = _try_lambert(product, X, X)
+        result = _try_lambert(product, X, X, fake_bridge)
         assert result is None
 
 
@@ -696,17 +665,17 @@ class TestTryCompound:
         assert len(result) == 2
         assert len(solve.equations) == 2
 
-    def test_inverts_each_root_with_the_real_solver(self, mock_bridge) -> None:
+    def test_inverts_each_root_with_the_real_solver(self) -> None:
         """u = 0 with u = sin(x) is handed to the real inner solver.
 
-        Nothing is injected; the fake bridge stands in for ``symbolic_vm``,
-        which is outside this package.
+        Only the bridge is injected (``symbolic_vm`` is outside this package);
+        the coefficient extractor and inner solver are the real ones.
         """
-        result = _try_compound(_sin(X), IRInteger(0), X)
+        result = _try_compound(_sin(X), IRInteger(0), X, bridge=fake_bridge)
 
         equation = IRApply(EQUAL, (_sin(X), IRInteger(0)))
         assert result
-        assert result == try_solve_transcendental(equation, X)
+        assert result == try_solve_transcendental(equation, X, bridge=fake_bridge)
 
     def test_bare_var_returns_none(self) -> None:
         """Bare x can't be substituted → None."""
@@ -733,8 +702,6 @@ class TestExtractLinear:
 
     def test_returns_none_without_bridge(self) -> None:
         """Without symbolic_vm installed, _extract_linear always returns None."""
-        sys.modules.pop("symbolic_vm", None)
-        sys.modules.pop("symbolic_vm.polynomial_bridge", None)
         assert _extract_linear(X, X) is None
 
 
@@ -748,8 +715,6 @@ class TestPolyCoeffs:
 
     def test_returns_none_without_bridge(self) -> None:
         """Without symbolic_vm installed, _poly_coeffs always returns None."""
-        sys.modules.pop("symbolic_vm", None)
-        sys.modules.pop("symbolic_vm.polynomial_bridge", None)
         assert _poly_coeffs(_sin(X), X) is None
 
 
@@ -763,52 +728,64 @@ class TestTrySolveTranscendental:
 
     def test_returns_none_without_bridge(self) -> None:
         """Without the polynomial bridge, all sub-dispatchers return None."""
-        sys.modules.pop("symbolic_vm", None)
-        sys.modules.pop("symbolic_vm.polynomial_bridge", None)
         result = try_solve_transcendental(_eq(_sin(X), IRInteger(0)), X)
         assert result is None
 
-    def test_bare_expression_treated_as_eq_zero(self, mock_bridge) -> None:
+    def test_bare_expression_treated_as_eq_zero(self) -> None:
         """A bare expression (no Equal wrapper) is treated as expr = 0."""
-        result = try_solve_transcendental(_sin(X), X)
+        result = try_solve_transcendental(
+            _sin(X), X, bridge=fake_bridge
+        )
         assert result is not None
         assert len(result) == 2  # sin(x) = 0 has two periodic families
 
-    def test_equal_node_dispatched(self, mock_bridge) -> None:
+    def test_equal_node_dispatched(self) -> None:
         """Equal(sin(x), 0) → solutions returned."""
-        result = try_solve_transcendental(_eq(_sin(X), IRInteger(0)), X)
+        result = try_solve_transcendental(
+            _eq(_sin(X), IRInteger(0)), X, bridge=fake_bridge
+        )
         assert result is not None
 
-    def test_reversed_equal_also_solved(self, mock_bridge) -> None:
+    def test_reversed_equal_also_solved(self) -> None:
         """Equal(0, sin(x)) — reversed orientation — still returns solutions."""
-        result = try_solve_transcendental(_eq(IRInteger(0), _sin(X)), X)
+        result = try_solve_transcendental(
+            _eq(IRInteger(0), _sin(X)), X, bridge=fake_bridge
+        )
         assert result is not None
 
-    def test_exp_eq_const(self, mock_bridge) -> None:
+    def test_exp_eq_const(self) -> None:
         """exp(x) = 2 → unique solution involving Log."""
-        result = try_solve_transcendental(_eq(_exp(X), IRInteger(2)), X)
+        result = try_solve_transcendental(
+            _eq(_exp(X), IRInteger(2)), X, bridge=fake_bridge
+        )
         assert result is not None
         assert len(result) == 1
 
-    def test_lambert_w_dispatch(self, mock_bridge) -> None:
+    def test_lambert_w_dispatch(self) -> None:
         """x·exp(x) = 1 → Lambert-W solution."""
         lhs = IRApply(MUL, (X, _exp(X)))
-        result = try_solve_transcendental(_eq(lhs, IRInteger(1)), X)
+        result = try_solve_transcendental(
+            _eq(lhs, IRInteger(1)), X, bridge=fake_bridge
+        )
         assert result is not None
         assert len(result) == 1
         sol = result[0]
         assert isinstance(sol, IRApply)
         assert sol.head is LAMBERT_W
 
-    def test_unrecognised_equation_returns_none(self, mock_bridge) -> None:
+    def test_unrecognised_equation_returns_none(self) -> None:
         """sin(sin(x)) = 0 — nested composition not handled → None."""
         eq = _eq(IRApply(SIN, (_sin(X),)), IRInteger(0))
-        result = try_solve_transcendental(eq, X)
+        result = try_solve_transcendental(
+            eq, X, bridge=fake_bridge
+        )
         assert result is None
 
-    def test_equation_free_of_var_returns_none(self, mock_bridge) -> None:
+    def test_equation_free_of_var_returns_none(self) -> None:
         """sin(y) = 0, solving for x — x never appears → None."""
-        result = try_solve_transcendental(_eq(_sin(Y), IRInteger(0)), X)
+        result = try_solve_transcendental(
+            _eq(_sin(Y), IRInteger(0)), X, bridge=fake_bridge
+        )
         assert result is None
 
 
@@ -832,12 +809,7 @@ _TEST_CLASSES: tuple[type[object], ...] = (
 
 def register_tests(suite: Suite) -> None:
     """Register all transcendental solver tests into ``suite``."""
-    register_class_tests(
-        suite,
-        "transcendental",
-        _TEST_CLASSES,
-        fixtures={"mock_bridge": mock_bridge},
-    )
+    register_class_tests(suite, "transcendental", _TEST_CLASSES)
 
 
 if __name__ == "__main__":
