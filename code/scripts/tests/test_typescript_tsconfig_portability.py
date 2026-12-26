@@ -508,8 +508,10 @@ console.log(prose, nested);
         # +1: capability-ts-generator owns a standalone, isolated compiler config.
         # +1: dom-port (BR04) is a compiled package extending the shared config
         # with its own rootDir/outDir, so the inherited counts hold.
-        self.assertEqual(summary.total_projects, 549)
-        self.assertEqual(summary.shared_projects, 312)
+        # +1: doc-shard (REPO01 1a) is the same shape: it extends the shared
+        # config and sets its own rootDir/outDir.
+        self.assertEqual(summary.total_projects, 550)
+        self.assertEqual(summary.shared_projects, 313)
         self.assertEqual(summary.inherited_root_dir, 139)
         self.assertEqual(summary.inherited_out_dir, 142)
         adapter_config_path = (
@@ -626,7 +628,8 @@ console.log(prose, nested);
         # -1: sql-csv-source reads tables through an injected CsvTableReader
         # instead of node:fs, so neither src nor tests use Node APIs.
         # +1: test-bootstrap's never-pass mode imports node:async_hooks.
-        self.assertEqual(summary.node_api_projects, 92)
+        # +1: doc-shard's node-files binding and CLI (REPO01 1a) use node:fs.
+        self.assertEqual(summary.node_api_projects, 93)
         # +1: script-ductus owns `@types/node` directly, because its tests
         # read the shipped fonts off disk to verify the pen paths.
         # +1: chief-of-staff-channel-store owns the test-only Node provider.
@@ -668,7 +671,8 @@ console.log(prose, nested);
         # +1: board-vm-client owns its Node compiler types for the TCP adapter.
         # -1: see node_api_projects -- sql-csv-source no longer uses Node APIs.
         # +1: test-bootstrap owns @types/node for that import.
-        self.assertEqual(summary.node_provider_projects, 92)
+        # +1: doc-shard owns @types/node for its node-files binding and CLI.
+        self.assertEqual(summary.node_provider_projects, 93)
         self.assertEqual(summary.missing_node_provider_projects, 0)
         self.assertEqual(summary.stale_node_provider_locks, 0)
         # 0: matrix-rust-napi's lock exemption is retired; it commits a lock.
@@ -766,7 +770,8 @@ console.log(prose, nested);
         # +1: directed-graph-test-cli locks its standalone compiler and test-bootstrap graph (P24).
         # +1: cli-builder-test-cli locks its standalone compiler and test-bootstrap graph (P24).
         # +1: dom-port (BR04) locks its shared TypeScript compiler.
-        self.assertEqual(summary.locked_compilers, 564)
+        # +1: doc-shard (REPO01 1a) locks its shared TypeScript compiler.
+        self.assertEqual(summary.locked_compilers, 565)
 
 
 if __name__ == "__main__":

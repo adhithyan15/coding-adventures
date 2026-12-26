@@ -1391,7 +1391,9 @@ jobs:
       - name: Verify sharded documents rebuild
         run: |
           set -euo pipefail
-          cd code/packages/typescript/human-language-data
+          # REPO01 1a: the sharder is its own package. Building it needs only
+          # its own dependencies, not the curriculum package's.
+          cd code/packages/typescript/doc-shard
           npm ci --quiet
           npm run build --silent
           # Parses every shard set in DOC_SHARD_PLANS and fails if it cannot

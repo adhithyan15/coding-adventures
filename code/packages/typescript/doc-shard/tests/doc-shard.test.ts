@@ -22,12 +22,14 @@ import {
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "@coding-adventures/test-bootstrap";
+import { backlogIdForSubject, backlogIdentityErrors } from "../src/backlog.js";
+import { defaultRepoRoot } from "../src/cli.js";
+import * as library from "../src/doc-shard.js";
 import {
   DOC_META_SHARD,
   type DocShardPlan,
   isAbsentErrno,
-  isDocSharded,
   isValidDocShardName,
   docShardContents,
   docShardDirectoryFor,
@@ -36,21 +38,36 @@ import {
   docSlug,
   headingDigest,
   joinDocShards,
-  readDocShards,
   splitDocument,
 } from "../src/doc-shard.js";
-import {
-  backlogIdForSubject,
-  backlogIdentityErrors,
-  DOC_SHARD_PLANS,
-  defaultRepoRoot,
-  runDocShardCli,
-  safeDocumentPath,
-  shardDocument,
-  unshardDocContents,
-  unshardDocument,
-} from "../src/doc-shard-cli.js";
-import { LEGACY_DOC_SHARD_SHA256 } from "../src/doc-shard-legacy.js";
+import { LEGACY_DOC_SHARD_SHA256 } from "../src/legacy.js";
+import { nodeDocShardFiles as files } from "../src/node-files.js";
+import * as operations from "../src/operations.js";
+import { DOC_SHARD_PLANS } from "../src/plans.js";
+
+// The library takes its file access as a parameter. These tests work on real
+// files (temporary directories and the repository's own documents), so they
+// bind the real `node:fs` port ONCE, here, and keep the original call shapes.
+// `tests/files.test.ts` covers the port itself, its scoping, and the library
+// against recording and faulting ports.
+const isDocSharded = (documentPath: string) => library.isDocSharded(files, documentPath);
+const readDocShards = (documentPath: string, plan: DocShardPlan) =>
+  library.readDocShards(files, documentPath, plan);
+const safeDocumentPath = (root: string, relative: string) =>
+  operations.safeDocumentPath(files, root, relative);
+const shardDocument = (root: string, plan: DocShardPlan) => operations.shardDocument(files, root, plan);
+const unshardDocContents = (root: string, plan: DocShardPlan) =>
+  operations.unshardDocContents(files, root, plan);
+const unshardDocument = (root: string, plan: DocShardPlan) =>
+  operations.unshardDocument(files, root, plan);
+const runDocShardCli = (args: readonly string[], root: string): number =>
+  operations.runDocShardCli({
+    args,
+    root,
+    files,
+    stdout: { write: () => true },
+    stderr: { write: () => true },
+  });
 
 const PLAN: DocShardPlan = { path: "x/DOC.md", headingLevel: 2, newestFirst: true };
 const OLDEST_FIRST: DocShardPlan = { ...PLAN, newestFirst: false };
@@ -806,11 +823,10 @@ describe("isDocSharded — absent versus UNKNOWN", () => {
 
   it("CLASSIFIES every other errno as unknown, not as absent", () => {
     // The classification that caused the flaky gate, stated directly. EBUSY and
-    // friends cannot be provoked portably, and `vi.spyOn` cannot patch a
-    // `node:fs` export under ESM — the module namespace is not configurable. So
-    // the decision is extracted as a pure predicate and pinned here, which is
-    // also the honest thing to test: the bug was never in the syscall, it was in
-    // what the code concluded from the syscall's failure.
+    // friends cannot be provoked portably on a real disk, so the decision is a
+    // pure predicate pinned here; `tests/files.test.ts` also drives it through
+    // a port that fails with each code. The bug was never in the syscall, it
+    // was in what the code concluded from the syscall's failure.
     for (const absent of ["ENOENT", "ENOTDIR"]) {
       expect(isAbsentErrno(absent)).toBe(true);
     }

@@ -10,5 +10,5 @@ entry: package changelog shards require a positive five-digit rank, an uppercase
 ASCII slug, and a lowercase eight-hex digest of the level-three heading.
 
 Choose the heading first, then derive its slug and SHA-256 heading digest with
-`docSlug` and `headingDigest` in `human-language-data/src/doc-shard.ts`; use
+`docSlug` and `headingDigest` in `doc-shard/src/doc-shard.ts`; use
 those in the shard filename. Run `check:doc-shards` after adding the entry.

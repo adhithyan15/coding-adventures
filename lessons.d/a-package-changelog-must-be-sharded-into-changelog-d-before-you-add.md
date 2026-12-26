@@ -30,8 +30,8 @@ a CI cycle.
   `CHANGELOG.md`, shard it first.** Do it in its own commit, or in its own PR
   when several in-flight branches touch the package. Use the repository tool,
   not a hand split, so the round trip stays byte-exact:
-  `node dist/doc-shard-cli.js --shard` in
-  `code/packages/typescript/human-language-data`, which is
+  `node dist/cli.js --shard` in
+  `code/packages/typescript/doc-shard`, which is
   `npm run shard:docs`. Then run `npm run check:doc-shards`. The tool writes
   `CHANGELOG.d/_meta.md` as the entry point and one
   `NNNNN-SLUG-HEX8.md` shard per entry.

@@ -41,6 +41,9 @@ jobs:
           (cd ../paint-instructions && npm ci --omit=dev --ignore-scripts)
           (cd ../paint-vm && npm ci --omit=dev --ignore-scripts)
           (cd ../paint-vm-svg && npm ci --omit=dev --ignore-scripts)
+          # REPO01 1a: the sharder ships compiled output and this package
+          # imports its types, so it is built first.
+          (cd ../doc-shard && npm ci --ignore-scripts && npm run build)
           npm ci --ignore-scripts
           npm run build
 

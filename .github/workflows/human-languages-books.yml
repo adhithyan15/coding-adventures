@@ -718,6 +718,11 @@ jobs:
           (cd ../paint-instructions && npm ci --omit=dev --ignore-scripts)
           (cd ../paint-vm && npm ci --omit=dev --ignore-scripts)
           (cd ../paint-vm-svg && npm ci --omit=dev --ignore-scripts)
+          # REPO01 1a: the document sharder is its own package, shipped as
+          # compiled `dist/`, and this package's `src/doc-shard-cli.ts` imports
+          # its types, so it is built before `tsc` runs here. Its dev
+          # dependencies are needed for that build (TypeScript itself).
+          (cd ../doc-shard && npm ci --ignore-scripts && npm run build)
           # `--ignore-scripts` to match the four sibling installs above. This one
           # was the odd one out, so a dependency's `postinstall` ran arbitrary
           # code on a pull-request runner. This package declares only `build`

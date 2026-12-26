@@ -89,7 +89,7 @@ These came from the repository owner and are not open:
 
 | Item | Why |
 |---|---|
-| `doc-shard-cli` and its library | Repository-wide infrastructure: 34 of the 42 documents in `DOC_SHARD_PLANS` are outside the curriculum, and CLAUDE.md rule 12 tells every contributor to use it. Becomes its own package (Phase 1a). |
+| `doc-shard-cli` and its library | Repository-wide infrastructure: 120 of the 171 documents in `DOC_SHARD_PLANS` are outside the curriculum (34 of 42 when this was written; the table grew to 171 by 1a), and CLAUDE.md rule 12 tells every contributor to use it. Becomes its own package (Phase 1a). |
 | `paint-instructions`, `paint-vm`, `paint-vm-svg`, `pixel-container`, `test-bootstrap` | General packages the curriculum depends on. `paint-vm-svg` (with the other three inlined) and `test-bootstrap` are published from here, only after the Phase 1b validation campaign and the release gate. |
 | `_fonts/NotoSansTamil-Static.ttf`, `_fonts/NotoSansJP-Subset.ttf` and their OFL licence | Test inputs for `rust/font-subset`, `rust/pdf` and `rust/glyph-parser`. Move to a neutral fixtures path (Phase 1c). |
 | Releases of the books already published here (92) | Releases are immutable history. The new repository links to them. |
@@ -197,7 +197,7 @@ It lands as two pull requests.
 - The package registers itself with the repository: build-tool
   `sync-boundary`, the TypeScript portability census, and the
   `human-language-corpus` gate in `ci-gates.json` (its tests read the
-  curriculum's eight registered documents).
+  curriculum's 51 registered documents).
 
 **1a-ii. Move the guards.** Move the `doc_shard_globs` and
 `tracked_doc_monoliths` guards out of the books workflow into an ungated job
@@ -272,7 +272,7 @@ just not released on their own unless someone needs them directly.
 and turns headings into file names, so it is an untrusted-input surface that
 writes files:
 
-- *Corpus round trip.* For every document in `DOC_SHARD_PLANS` (42 today),
+- *Corpus round trip.* For every document in `DOC_SHARD_PLANS` (171 at 1a),
   sharding then rendering reproduces the document byte for byte, and
   `--unshard` then `--shard` is the identity.
 - *Differential.* The old in-package copy is deleted at 1a-i, so this is the
@@ -600,7 +600,9 @@ Delete:
 - `.github/workflows/human-languages-books.yml`,
   `human-languages-books-macos.yml`, `human-language-data-macos-full.yml`,
   `retire-language-ladder.yml` (its one-off job already ran).
-- The curriculum entries in `DOC_SHARD_PLANS` (eight) and the matching guard
+- The curriculum entries in `DOC_SHARD_PLANS` (51 at 1a: the 48 under
+  `code/learning/human-languages/` plus the `human-language-data`,
+  `script-ductus` and `language-ladder` changelogs) and the matching guard
   globs and `.gitignore` lines.
 - `ci.yml`: `LEAN_SPARSE_PATTERNS` and every use of it; the
   `run_human_language_corpus` output; the mojibake step for the corpus; the

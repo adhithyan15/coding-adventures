@@ -1,0 +1,53 @@
+{
+  "name": "@coding-adventures/doc-shard",
+  "version": "0.1.0",
+  "description": "Keep a Markdown changelog or backlog as one file per entry, with a byte-exact round trip and injected file access",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./node": {
+      "types": "./dist/node-files.d.ts",
+      "import": "./dist/node-files.js"
+    },
+    "./cli": {
+      "types": "./dist/cli.d.ts",
+      "import": "./dist/cli.js"
+    }
+  },
+  "bin": {
+    "doc-shard-cli": "dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "node node_modules/typescript/bin/tsc",
+    "test": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-lines=95 --test-coverage-functions=95 --test-coverage-branches=90 tests/*.test.ts",
+    "shard:docs": "node dist/cli.js --shard",
+    "unshard:docs": "node dist/cli.js --unshard",
+    "check:doc-shards": "node dist/cli.js --check",
+    "backlog:id": "node dist/cli.js --backlog-id"
+  },
+  "keywords": [
+    "markdown",
+    "changelog",
+    "merge-conflicts",
+    "sharding"
+  ],
+  "author": "Adhithya Rajasekaran",
+  "license": "MIT",
+  "dependencies": {},
+  "devDependencies": {
+    "@coding-adventures/test-bootstrap": "file:../test-bootstrap",
+    "@types/node": "^22.20.1",
+    "typescript": "^5.0.0"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}
