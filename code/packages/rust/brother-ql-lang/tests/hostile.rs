@@ -362,3 +362,29 @@ fn finish_forgets_the_mode_and_the_offsets() {
         (Kind::Truncated, (AT_VARIOUS - AT_SWITCH) as u64)
     );
 }
+
+/// Print information and every setting, each on its own after a preamble with
+/// no raster-mode switch: nothing later in the stream does the refusing.
+#[test]
+fn settings_without_raster_mode_are_refused() {
+    let good = small_job();
+    let settings: [(&str, &[u8]); 5] = [
+        ("print information", &good[AT_INFO..AT_VARIOUS]),
+        ("various mode", b"\x1biM\x40"),
+        ("cut every", b"\x1biA\x01"),
+        ("expanded mode", b"\x1biK\x08"),
+        ("margin", b"\x1bid\x23\x00"),
+    ];
+    let mut d = QlDecoder::new(SMALL);
+    for (name, command) in settings {
+        let mut bytes = good[..AT_SWITCH].to_vec();
+        bytes.extend_from_slice(command);
+        let error = d.push(&bytes).unwrap_err();
+        assert_eq!(
+            (error.kind, error.at),
+            (Kind::NotRasterMode, AT_SWITCH as u64),
+            "{name}"
+        );
+        d.reset();
+    }
+}
