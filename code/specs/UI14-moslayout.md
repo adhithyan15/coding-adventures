@@ -511,9 +511,10 @@ component_binding = KW_SLOT KEBAB_IDENT COLON KW_SLOT COLON KEBAB_IDENT
    the props of component call sites are exempt. Skipped when no interface
    descriptor is given. Full rule: UI29 §3.4 "A bare name must be bound".
 8. **Resolved expression identifiers** — every identifier inside an
-   expression (`( bodies[i] )`) must be `true`, `false`, a slot, or an
-   enclosing `For`'s binding; `slot:` / `emit:` operands must be declared;
-   `.name` and a string literal inside `[ … ]` are refused. Skipped when
+   expression (`( bodies[i] )`) must be `true`, `false`, or the
+   camelCase-first-lower spelling of a slot or of an enclosing `For`'s
+   binding (what emitters bind); `slot:` / `emit:` operands, `.name` and a
+   string literal inside `[ … ]` are refused. Skipped when
    no interface descriptor is given. Full rule: UI29 §3.4 "Every
    identifier in an expression resolves".
 

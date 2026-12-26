@@ -312,7 +312,7 @@ For (each: slot: viewport-rows, as: row, index: r) {
       Cell [body] (
         value: row[c],
         editable: slot: editable,
-        is-editing: r == slot: edit-row && c == slot: edit-col,
+        is-editing: ( r == editRow && c == editCol ),
       )
     }
   }
@@ -347,7 +347,7 @@ sibling primitive that must immediately follow an `If`; the analyzer
 enforces this in `validate_node`.
 
 ```moslayout
-If (when: slot: editable && slot: is-editing) {
+If (when: ( editable && isEditing )) {
   HostInput (value: slot: value, onCommit: emit: onCommit)
 }
 Else {
@@ -383,7 +383,7 @@ eq_expr     ::= rel_expr (('==' | '!=') rel_expr)?
 rel_expr    ::= unary    (('<' | '<=' | '>' | '>=') unary)?
 unary       ::= '!' unary | primary
 primary     ::= literal | slot_ref | name_ref | field_access | index_access | paren
-slot_ref    ::= 'slot:' NAME
+slot_ref    ::= 'slot:' NAME                  // a whole prop value only (§3.4)
 name_ref    ::= NAME                          // For-bound name or own slot (§3.4)
 field_access::= primary '.' NAME              // col.key, row.cells
 index_access::= primary '[' expr ']'          // row[c], grid[r][c]
@@ -411,7 +411,9 @@ type system.
   new names.
 - **A bare name resolves lexically, innermost scope first** (backlog
   6f1m). A bare NAME — a `name_ref` in an expression, or a bare prop
-  value such as `Text ( content: title )` — means, in this order:
+  value such as `Text ( content: title )` — means, in this order (in an
+  expression only its camelCase spelling is admitted; see "Every
+  identifier in an expression resolves" below):
   1. the `as:` or `index:` binding of the nearest enclosing `For` that
      binds it, matched exactly as written. A loop binding therefore
      shadows a slot of the same name inside the loop body, and only
@@ -434,7 +436,7 @@ type system.
   inside the callee never captures them. When a callee `For` binding
   has the same name as a consumer name that inlining would place in
   its body, the inliner renames that callee binding, and every use of
-  it in the loop body, to a fresh name (`row` → `row-in1`). A loop
+  it in the loop body, to a fresh name (`row` → `row-in1`, written `rowIn1` in an expression). A loop
   binding that captures nothing keeps its authored name, so output
   changes only where it was previously wrong.
 
@@ -501,38 +503,45 @@ type system.
   same validator reads the text of every expression (`( bodies[i] )`,
   `when: i == selectedIndex`), on every node, control-flow nodes and
   component call sites included (an expression is evaluated in the
-  scope of the layout that writes it, never the callee's). Each
-  identifier must be one of:
+  scope of the layout that writes it, never the callee's).
+
+  **Only the bound spelling is admitted.** Every emitter binds a slot or a
+  loop variable as its camelCase-first-lower form (`selected-index` →
+  `selectedIndex`, `note-type` → `noteType`, `Label` → `label`, `I` → `i`)
+  and copies expression text as written. So `( selected-index )` in React
+  is `selected - index`, and `( Label )` reads nothing. An identifier in an
+  expression must therefore already be in that form:
 
   | written | must be | else |
   |---|---|---|
-  | `name` | `true` / `false`; an `as:`/`index:` binding of an enclosing `For` (as written, or the camelCase form of a kebab-case one); or a slot (declared spelling or its camelCase form) | `UnboundName` |
-  | `slot: name` | a slot, either spelling | `UnknownSlot` |
-  | `emit: name` | a declared emit, either spelling | `UnknownEmit` |
-  | `layout: name`, `pkg: name` | nothing | `UnboundName` |
+  | `name` | `true` / `false`; or the camelCase-first-lower form of a slot or of an `as:`/`index:` binding of an enclosing `For` | `UnboundName`; if only the spelling is wrong it says which to write |
+  | `slot: name`, `emit: name`, `layout: name`, `pkg: name` | nothing: these are prop-value forms, not operands | `InvalidPrimitiveUsage` |
   | `.name` | nothing: no slot shape and no loop binding has members | `UnboundName` |
   | a string literal anywhere inside `[ … ]` | nothing: it is a member read spelt as an index (`bodies["length"]`, `bodies[0 \|\| "x"]`) | `UnboundName` |
 
+  A loop binds one variable, in that form: `index: I` binds `i`, and `I`
+  is unbound. `as: Title` binds `title`, which therefore shadows a slot
+  `title` inside the loop, in the check as in the emitted code.
+
+  `slot: name` and `emit: name` stay legal as a whole prop value
+  (`label: slot: title`). Inside an expression, parentheses included,
+  they would be copied into the output (`slot : title` is not JavaScript),
+  so they are refused; write the camelCase name.
+
   A `For`'s own `each:` expression is outside the loop: it does not see
   that loop's `as:`/`index:`. A string literal outside brackets and a
-  number are literals. A slot is matched by exactly one of its two
-  spellings; `selected-Index` is not `selectedIndex` here (a bare prop
-  value, above, is looked up after camelCasing the word, as the resolver
-  does).
+  number are literals.
 
   The built-in names are `true` and `false` and nothing else: the
   grammar has no calls, and no emitter defines a global an expression
   may read.
 
-  A loop binding's camelCase form is its second spelling only when the
-  name is kebab-case (`index: I` does not bind `i`). It is accepted
-  because the package inliner writes it: a consumer's `note-type` passed into a callee
-  expression arrives as `noteType`.
-
   For a package component the resolver looks for the free names first
   (between `analyze` and `validate`), so they are still reported as
   `UndeclaredExpressionIdentifier` with the package and component; the
-  validator then refuses the rest.
+  validator then refuses the rest, wrong spellings among them. The
+  resolver's hygiene rename writes the camelCase form of a renamed binder
+  into expressions.
 
   The diagnostic names the identifier, the expression, the prop and the
   node path, and, when a declared slot or binding in scope is within
