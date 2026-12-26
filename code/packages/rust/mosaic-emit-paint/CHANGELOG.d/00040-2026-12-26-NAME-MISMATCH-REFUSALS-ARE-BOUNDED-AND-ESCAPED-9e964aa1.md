@@ -2,5 +2,6 @@
 
 - The refusal now reads `component name mismatch: mosmodel says 'Card',
   moslayout says 'Other'`, the same sentence as the other backends, and each name
-  is escaped and cut after 80 characters (#23592).
+  is escaped to ASCII and cut after 80 characters; two different names never
+  read alike (#23592).
 
