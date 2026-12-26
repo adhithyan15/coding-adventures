@@ -5,6 +5,9 @@
 //! someone else, so neither may be unbounded, carry characters that change how
 //! a line is read, or let a value pose as part of the message.
 
+use coding_adventures_test_bootstrap::pbt::{check_property, PbtOptions};
+use coding_adventures_test_bootstrap::prng::SplitMix64;
+use coding_adventures_test_bootstrap::Verdict;
 use mosaic_package_manifest::{parse, ManifestError, ManifestRegexMatchResource};
 
 /// The most either form prints, in bytes.
@@ -249,4 +252,94 @@ fn visible_text_outside_ascii_is_left_alone() {
     let visible = "é e\u{301} 漢字 🙂 «x»";
     let message = ManifestError::InvalidLayoutRule(visible.into()).to_string();
     assert!(message.ends_with(visible), "{message}");
+}
+
+/// Any text at all: ordinary letters mixed with the characters that matter
+/// here, sometimes long.
+fn hostile(rng: &mut SplitMix64) -> String {
+    const PICK: &[char] = &[
+        'a',
+        'z',
+        '-',
+        '"',
+        '\\',
+        '`',
+        'é',
+        '\n',
+        '\t',
+        '\r',
+        '\u{1b}',
+        '\u{85}',
+        '\u{2028}',
+        '\u{202e}',
+        '\u{2067}',
+        '\u{200b}',
+        '\u{e0001}',
+        '🙂',
+    ];
+    let length = if rng.bounded(8) == 0 {
+        rng.bounded(5_000)
+    } else {
+        rng.bounded(24)
+    };
+    (0..length)
+        .map(|_| PICK[rng.bounded(PICK.len() as u64) as usize])
+        .collect()
+}
+
+/// For any value: both forms stay within the limit, carry nothing invisible
+/// (a TOML syntax error keeps newlines and tabs), and a quoted value adds no
+/// backtick to its message.
+#[test]
+fn property_error_output_is_safe_for_any_value() {
+    let ticks: Vec<usize> = errors_carrying("x")
+        .iter()
+        .map(|e| e.to_string().matches('`').count())
+        .collect();
+    let verdict = check_property(
+        0x0000_6f75_7470_7574,
+        &PbtOptions {
+            num_tests: 500,
+            ..PbtOptions::default()
+        },
+        |rng| Ok(hostile(rng)),
+        |value| {
+            errors_carrying(value)
+                .iter()
+                .zip(&ticks)
+                .all(|(error, &ticks)| {
+                    let multiline = matches!(error, ManifestError::TomlSyntax(_));
+                    let free_text = multiline
+                        || matches!(
+                            error,
+                            ManifestError::InvalidLayoutRule(_)
+                                | ManifestError::RegexCompileError { .. }
+                                | ManifestError::RegexMatchError { .. }
+                        );
+                    let message = error.to_string();
+                    let debug = format!("{error:?}");
+                    let clean = |text: &str, layout: bool| {
+                        text.len() <= LIMIT
+                            && text.chars().all(|c| {
+                                (layout && matches!(c, '\n' | '\t'))
+                                    || !(c.is_control()
+                                        || matches!(
+                                            c,
+                                            '\u{2028}'
+                                                ..='\u{202e}'
+                                                    | '\u{2067}'
+                                                    | '\u{200b}'
+                                                    | '\u{e0001}'
+                                        ))
+                            })
+                    };
+                    // A message cut in the middle may hold fewer of its own.
+                    clean(&message, multiline)
+                        && clean(&debug, false)
+                        && (free_text || message.matches('`').count() <= ticks)
+                })
+        },
+        |value, _| (value, 0),
+    );
+    assert_eq!(verdict, Verdict::Pass);
 }
