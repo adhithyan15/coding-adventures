@@ -95,6 +95,12 @@ roots must be fresh. Full training JSONL bodies are in the downloadable training
 kit; this repository packet includes their exact manifest/hash and the first
 64 training rows, plus complete dev/test/prospective files.
 
+**Since 2026-12-25** the bundles in the current tree are not the recorded ones:
+the ADJ trust codemod rewrote their programs, so the recorded software rejects
+them. Replay the bundles as committed at
+`12e4d47fa08c6a3c127c04b5148aedda106c444f` (`git archive` that commit's
+`code/specs/data/medical-shorthand/evidence` into a private directory).
+
 Archived native records pin the exact Linux binaries used. To replay them use
 those binaries and the recorded compiler epoch:
 

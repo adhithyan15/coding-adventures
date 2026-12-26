@@ -128,7 +128,7 @@ manifests that list them were re-pinned. For example
 `6498a49a449aca2d2d50f50ba932c9f5d0eb738392a1dd3c0490be8cce4ea9eb`, and
 `synthetic-bootstrap-v1/ARTIFACTS.json` from
 `0de59d4656de43acb283db34c67e4d82b6c8165814e730e9bb4d705d85956a44` to
-`fcba0f6c4515dc60ae054d6bbdd4c997bc91da8f8465dac6b344e215697016a8`.
+`1cfa1ceaf2926b5f343d438b984e79f4d37efa218d444c3feb9e6e9d3ad25a97`.
 `data/adj-trust-resyntax-2026-12-25.tsv` lists old and new digests for every file.
 Recorded outputs, binary and software hashes, and the digests that replay results
 and revision lineage recorded are those of the original runs. The rewritten

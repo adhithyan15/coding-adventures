@@ -385,7 +385,8 @@ the vignette-linked programs, except that `trust: consensus` reads
 `multi_society: true`. (`adj51/experiment/03a-...` does not lower, before or after,
 because of a negative likelihood ratio; for it only the token-level check applies:
 reversing the substitution reproduces the old text.) Old and new SHA-256 digests
-of every changed data file are in `data/adj-trust-resyntax-2026-12-25.tsv`.
+of every rewritten or re-pinned data file (not code or added prose, except where a
+content manifest lists the file) are in `data/adj-trust-resyntax-2026-12-25.tsv`.
 
 What was re-pinned, and what was not:
 

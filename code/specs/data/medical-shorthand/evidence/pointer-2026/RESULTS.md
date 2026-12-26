@@ -147,6 +147,12 @@ tested on Linux. No Mac enforcement or OS filesystem-confinement claim is made.
 
 ## Reproduction and integrity
 
+**Since 2026-12-25** the bundles in the current tree are not the recorded ones:
+the ADJ trust codemod rewrote their programs, so the recorded software rejects
+them. Replay the bundles as committed at
+`12e4d47fa08c6a3c127c04b5148aedda106c444f` (`git archive` that commit's
+`code/specs/data/medical-shorthand/evidence` into a private directory).
+
 Run from `code/specs/data/medical-shorthand` with the isolated dependencies in
 [requirements-train.txt](../../pointer/requirements-train.txt). Set `EVIDENCE`
 to this evidence directory and `ADJ_CLI` / `ADJ_VERIFY` to the pinned native
