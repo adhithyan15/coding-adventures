@@ -367,6 +367,12 @@ impl<S: RecordStore> Ledger<S> {
         });
         let deadline = self.deadline_from_now(within);
         self.transition(record)?;
+        if !self.state.switches.no_commit {
+            self.transition(Record::BeganCommit {
+                message: b.message.clone(),
+                attempt,
+            })?;
+        }
         if fresh && self.state.switches.split_key {
             self.commit(Record::Key {
                 table: MESSAGE_KEYS,
@@ -545,7 +551,20 @@ impl<S: RecordStore> Ledger<S> {
                 *event = None;
             }
         }
+        // Losing a decision on a re-armed entry would leave the message
+        // beginnable, so that one is committed too. A lost decision on an
+        // awaiting or doubted entry leaves it awaiting or doubted.
+        let rearmed = self
+            .state
+            .entries
+            .get(message)
+            .is_some_and(|e| e.rec.state == EntryState::Rearmed);
         self.transition(record)?;
+        if rearmed && next.is_terminal() && !self.state.switches.no_commit {
+            self.transition(Record::ResolvedCommit {
+                message: message.clone(),
+            })?;
+        }
         if let (true, Some(op)) = (self.state.switches.split_event, done) {
             self.commit(Record::Key {
                 table: EVENT_KEYS,

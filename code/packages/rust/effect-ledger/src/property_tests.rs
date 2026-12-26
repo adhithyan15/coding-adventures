@@ -325,3 +325,49 @@ fn long_scripts_agree_with_the_model() {
     });
     assert_eq!(verdict, Verdict::Pass);
 }
+
+/// Begins one message, loses the last byte of the log, and says whether the
+/// message still cannot be begun. With `decide`, the attempt first fails and a
+/// person abandons it, so the last records are the decision's.
+fn survives_losing_the_last_record(switches: Switches, decide: bool) -> bool {
+    let mut medium = MemoryMedium::new(GEOMETRY);
+    let mut script = vec![begin(0, 0)];
+    if decide {
+        script.push(ended(2));
+        script.push(Act::Resolve {
+            k: 0,
+            how: 2,
+            event: None,
+        });
+    }
+    let end = run(
+        &Mutant(switches),
+        &mut medium,
+        Model::default(),
+        &script,
+        &mut Invariants::default(),
+    );
+    assert!(matches!(end, End::Finished(_)));
+    let at = medium.segment(0).iter().rposition(|&b| b != 0xFF).unwrap();
+    medium.flip_bit(0, at as u32, 0);
+    let clocks = Clocks::default();
+    clocks.wall.set(Some(1_000));
+    let Ok((mut q, _)) = Mutant(switches).open(&mut medium, LIMITS, config(), clocks) else {
+        return true;
+    };
+    let still = q.get(&key(0)).map(|v| v.state);
+    match decide {
+        false => still == Some(crate::EntryState::InDoubt),
+        true => still == Some(crate::EntryState::Dead),
+    }
+}
+
+#[test]
+fn dq_q21_losing_the_last_record_never_lets_an_attempt_run_again() {
+    // Mutant: the token is returned before `BeganCommit`.
+    for decide in [false, true] {
+        assert!(survives_losing_the_last_record(Switches::SOUND, decide));
+        let mutant = with(|s| s.no_commit = true);
+        assert!(!survives_losing_the_last_record(mutant, decide));
+    }
+}

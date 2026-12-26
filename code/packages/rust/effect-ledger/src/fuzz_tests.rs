@@ -60,6 +60,13 @@ fn longest() -> Vec<Record> {
     };
     vec![
         Record::Open { epoch: 3 },
+        Record::BeganCommit {
+            message: key.clone(),
+            attempt: u8::MAX,
+        },
+        Record::ResolvedCommit {
+            message: key.clone(),
+        },
         Record::Began(attempt.clone()),
         Record::Checkpoint {
             message: key.clone(),

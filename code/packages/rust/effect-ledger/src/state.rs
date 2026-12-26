@@ -47,6 +47,7 @@ pub(crate) struct Switches {
     pub split_event: bool,
     pub not_started_never_dies: bool,
     pub rearmed_unresolvable: bool,
+    pub no_commit: bool,
 }
 
 impl Switches {
@@ -62,6 +63,7 @@ impl Switches {
         split_event: false,
         not_started_never_dies: false,
         rearmed_unresolvable: false,
+        no_commit: false,
     };
 }
 
@@ -275,6 +277,15 @@ impl State {
                 need(!self.table(*table).contains(key))
             }
             Record::History(s) => need(s.state.is_terminal()),
+            Record::BeganCommit { message, attempt } => need(
+                self.entries
+                    .get(message)
+                    .is_some_and(|e| e.rec.state == Began && e.rec.begin.attempt == *attempt),
+            ),
+            // The decision before it ended the entry.
+            Record::ResolvedCommit { message } => {
+                need(!self.entries.contains_key(message) && self.keys.contains(message))
+            }
         }
     }
 
@@ -392,6 +403,7 @@ impl State {
                     .map_err(|_| Illegal::Bad)?;
             }
             Record::History(s) => self.remember(s),
+            Record::BeganCommit { .. } | Record::ResolvedCommit { .. } => {}
         }
         Ok(())
     }

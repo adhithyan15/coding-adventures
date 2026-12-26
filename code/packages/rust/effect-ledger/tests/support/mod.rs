@@ -96,3 +96,14 @@ pub fn confirmed() -> Ended {
         evidence: Outcome::empty(),
     })
 }
+
+/// Flips one bit of the last byte written: rot in the log's last record.
+pub fn rot_last_byte(medium: &mut MemoryMedium) {
+    // One segment is enough for these short scripts.
+    let at = medium
+        .segment(0)
+        .iter()
+        .rposition(|&b| b != GEOMETRY.erased)
+        .expect("something was written");
+    medium.flip_bit(0, at as u32, 0);
+}

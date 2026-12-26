@@ -113,6 +113,16 @@ pub(crate) enum Record {
         op: Op,
     },
     History(Summary),
+    /// Changes nothing. Follows `Began` in an append of its own, so that
+    /// `Began` is never the last record when its token is handed out.
+    BeganCommit {
+        message: Key,
+        attempt: u8,
+    },
+    /// The same for a decision on a re-armed entry.
+    ResolvedCommit {
+        message: Key,
+    },
 }
 
 impl Record {
@@ -328,6 +338,15 @@ impl Record {
                 w.u8(10);
                 w.u8(*table);
                 encode_op(op, w.0);
+            }
+            Record::BeganCommit { message, attempt } => {
+                w.u8(13);
+                w.short(message.as_bytes());
+                w.u8(*attempt);
+            }
+            Record::ResolvedCommit { message } => {
+                w.u8(14);
+                w.short(message.as_bytes());
             }
             Record::History(s) => {
                 w.u8(11);
@@ -554,6 +573,13 @@ impl<'a> Reader<'a> {
                 reason: self.outcome()?,
                 meta: self.medium()?,
             }),
+            13 => Record::BeganCommit {
+                message: self.key()?,
+                attempt: self.u8()?,
+            },
+            14 => Record::ResolvedCommit {
+                message: self.key()?,
+            },
             _ => return Err(DecodeError::Unknown),
         })
     }
