@@ -629,14 +629,14 @@ impl Driver for Panicker {
     fn mode(&self) -> DriveMode {
         DriveMode::Input
     }
-    fn start(&mut self, _: &Fixture, _: Profile) -> Result<Progress, DriveError> {
+    fn start(&mut self, _: &Fixture, _: Profile, _: &VectorGrant) -> Result<Progress, DriveError> {
         std::panic::resume_unwind((self.0)())
     }
     fn perform(&mut self, _: &Step) -> Result<Progress, DriveError> {
-        Ok(Progress::Done)
+        Ok(Progress::Done(StepOutcome::Done))
     }
     fn poll(&mut self) -> Result<Progress, DriveError> {
-        Ok(Progress::Done)
+        Ok(Progress::Done(StepOutcome::Done))
     }
     fn observe(&mut self) -> Result<Observation, DriveError> {
         Ok(Observation::default())

@@ -23,6 +23,8 @@ pub const COUNTER: [(&str, &str); 3] = [
 
 /// The `HostButton` vectors of UI96 brick 7: the first user-interface
 /// vectors, as `(name, source)` pairs. Each asks for input **and** an agent.
+/// Since brick 8 the two that press state the authority an agent needs for it
+/// (`grant`), and the disabled one says how the press ends (`outcome`).
 pub const HOST_BUTTON: [(&str, &str); 3] = [
     (
         "host_button_press_dispatches_once",
@@ -38,6 +40,39 @@ pub const HOST_BUTTON: [(&str, &str); 3] = [
     ),
 ];
 
+/// The vectors of UI96 brick 8, about what an agent may see and ask.
+pub const AGENT: [(&str, &str); 8] = [
+    (
+        "agent_default_snapshot_withholds_remote_name",
+        include_str!("../vectors/agent_default_snapshot_withholds_remote_name.json"),
+    ),
+    (
+        "agent_remote_grant_reads_the_name",
+        include_str!("../vectors/agent_remote_grant_reads_the_name.json"),
+    ),
+    (
+        "agent_disabled_is_refused_by_either_path",
+        include_str!("../vectors/agent_disabled_is_refused_by_either_path.json"),
+    ),
+    (
+        "agent_stale_after_remove",
+        include_str!("../vectors/agent_stale_after_remove.json"),
+    ),
+    (
+        "agent_flood_is_refused_by_budget",
+        include_str!("../vectors/agent_flood_is_refused_by_budget.json"),
+    ),
+    (
+        "agent_action_outside_the_grant",
+        include_str!("../vectors/agent_action_outside_the_grant.json"),
+    ),
+    (
+        "agent_irreversible_needs_confirmation",
+        include_str!("../vectors/agent_irreversible_needs_confirmation.json"),
+    ),
+    ("agent_focus", include_str!("../vectors/agent_focus.json")),
+];
+
 /// Committed vectors allowed a `drive` other than `both`, each with why.
 ///
 /// Every UI vector is meant to be driven by input **and** by an agent, from
@@ -45,5 +80,16 @@ pub const HOST_BUTTON: [(&str, &str); 3] = [
 /// an exception is written down here, as `(vector name, reason)`, where a
 /// reviewer sees it. `tests/corpus.rs` refuses any other, and any stale row.
 ///
-/// The table is empty: there is no exception.
-pub const DRIVE_EXCEPTIONS: &[(&str, &str)] = &[];
+/// Each row is a refusal that only an agent can meet, so there is no input run
+/// that could agree with it.
+pub const DRIVE_EXCEPTIONS: &[(&str, &str)] = &[
+    (
+        "agent_flood_is_refused_by_budget",
+        "a person's presses are not budgeted",
+    ),
+    ("agent_action_outside_the_grant", "a person holds no grant"),
+    (
+        "agent_irreversible_needs_confirmation",
+        "a person pressing is the confirmation an agent lacks",
+    ),
+];

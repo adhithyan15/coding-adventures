@@ -20,9 +20,14 @@
 //!
 //! [`Mounted::press`] and [`Mounted::key`] are what a pointer and a keyboard
 //! do. A disabled button simply does nothing, as on a real screen. The agent
-//! surface (UI96 brick 8) has its own path, which refuses with a reason and
-//! stamps its own actor. Both ask [`mosaic_kit::eligibility`], so they cannot
-//! disagree about what may be operated.
+//! surface (`mosaic-agent`) has its own path, which refuses with a reason and
+//! stamps its own actor; a [`Mounted`] is one of its hosts. Both ask
+//! [`mosaic_kit::eligibility`], so they cannot disagree about what may be
+//! operated.
+//!
+//! Each record says **who** the sink was told caused the event
+//! ([`RecordedBy`]), taken from the actor in the very call. A test reads it
+//! there rather than believing whoever did the driving.
 //!
 //! The person's path is generic over the agent stamp `A`, so it has no way to
 //! say anything but [`Actor::Person`].
@@ -33,6 +38,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
+use mosaic_agent::{AgentHost, AgentStamp, GrantId, HostFault};
 use mosaic_kit::{
     eligibility, is_presented, Actor, Button, DispatchSink, EventName, Ineligible as Ignored, Kit,
     SinkRefused,
@@ -108,6 +114,15 @@ pub enum RecordKind {
     Ignored(Ignored),
 }
 
+/// Who the sink was told caused an event.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RecordedBy {
+    /// A pointer or a keyboard.
+    Person,
+    /// The agent surface, under this grant.
+    Agent(GrantId),
+}
+
 /// One line of the log.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Record {
@@ -117,6 +132,8 @@ pub struct Record {
     pub id: NodeId,
     /// What happened.
     pub kind: RecordKind,
+    /// Who did it.
+    pub by: RecordedBy,
 }
 
 /// Why the recorder refused.
@@ -281,6 +298,7 @@ impl<C: RecordClock, S> Mounted<C, S> {
             at_millis,
             id,
             kind,
+            by: RecordedBy::Person,
         });
         result
     }
@@ -375,6 +393,51 @@ impl<C: RecordClock, S> Mounted<C, S> {
             self.focused = None;
         }
         Ok(())
+    }
+}
+
+/// The recorder as the screen an agent is let into. The surface has decided by
+/// the time these are called; the recorder keeps its own limits (the log and
+/// the clock) and writes down the actor it was given.
+impl<C: RecordClock, S: DispatchSink<AgentStamp>> AgentHost for Mounted<C, S> {
+    fn tree(&self) -> &SemanticTree {
+        &self.tree
+    }
+
+    fn binding(&self, id: NodeId) -> Option<EventName> {
+        self.on_click.get(&id).cloned()
+    }
+
+    fn focus(&mut self, id: NodeId) -> Result<(), HostFault> {
+        self.set_focus(Some(id)).map_err(|_| HostFault)
+    }
+
+    fn dispatch(
+        &mut self,
+        id: NodeId,
+        event: &EventName,
+        actor: &Actor<AgentStamp>,
+    ) -> Result<(), HostFault> {
+        if self.log.len() >= MAX_RECORDS {
+            return Err(HostFault);
+        }
+        let at_millis = self.clock.now_millis().map_err(|_| HostFault)?;
+        let by = match actor {
+            Actor::Person => RecordedBy::Person,
+            Actor::Agent(stamp) => RecordedBy::Agent(stamp.grant()),
+        };
+        let sent = self.sink.dispatch(event, actor);
+        let kind = match sent {
+            Ok(()) => RecordKind::Dispatched(event.clone()),
+            Err(_) => RecordKind::DispatchFailed(event.clone()),
+        };
+        self.log.push(Record {
+            at_millis,
+            id,
+            kind,
+            by,
+        });
+        sent.map_err(|_| HostFault)
     }
 }
 

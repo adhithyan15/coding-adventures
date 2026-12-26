@@ -6,8 +6,9 @@
     "component": "HostButton",
     "props": { "label": "Save", "onClick": "onSave", "disabled": true }
   },
+  "grant": { "maxRisk": "irreversible" },
   "steps": [
-    { "act": { "role": "button", "name": "Save", "action": "invoke" } }
+    { "act": { "role": "button", "name": "Save", "action": "invoke", "outcome": "refused-disabled" } }
   ],
   "expect": {
     "dispatched": [],

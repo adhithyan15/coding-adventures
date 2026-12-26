@@ -1,15 +1,16 @@
 # mosaic-kit-fake
 
-The recording kit, and the input driver for the shared host vectors
+The recording kit, and the input and agent drivers for the shared host vectors
 ([UI96](../../../specs/UI96-fake-platforms-and-host-ports.md) sections 6.1 and
-10, brick 7). **Test support only**: depend on it from `dev-dependencies`.
+10, bricks 7 and 8). **Test support only**: depend on it from `dev-dependencies`.
 
 ## Where it fits
 
 ```text
- vectors/*.json ──► mosaic-host-vectors::run ──► InputDriver
-                                                     │ presses, Tabs
- Kit::button ──► RecordedNode ──► Mounted ───────────┘
+ vectors/*.json ──► mosaic-host-vectors::run ──► InputDriver ── presses, Tabs ──┐
+                                             └─► AgentDriver ──► AgentSurface ──┤
+                                                                 (mosaic-agent) │
+ Kit::button ──► RecordedNode ──► Mounted ◄─────────────────────────────────────┘
                                     │ builds
                              mosaic-semantics ──read──► mosaic-a11y-check
 ```
@@ -17,7 +18,8 @@ The recording kit, and the input driver for the shared host vectors
 **Why this is its own crate.** A shipped app links `mosaic-kit`. Keeping the
 recorder and the vector driver here keeps the vector parser and every test
 affordance out of an app (VER00 section 6.4). It declares no capabilities: the
-clock and the dispatch sink are passed in.
+clocks, the dispatch sink and the audit sink are
+passed in.
 
 ## Use
 
@@ -57,10 +59,22 @@ assert_eq!(ui.press(button)?, Press::Dispatched);
 
 ## Vectors
 
-`InputDriver` runs `HostButton` vectors in `input` mode. **There is no agent
-driver.** The agent surface is brick 8, so the agent mode of every vector here
-is `NotLive(NoDriver)` and none passes overall. The driver says `input` and is
-refused in the agent slot.
+| | `InputDriver` | `AgentDriver` |
+|---|---|---|
+| applies `act` by | pointer press, or Tab | `AgentSurface::act` under the vector's `grant` |
+| finds the element | role and name on the screen | the same: **the harness** resolves it in the host's own tree; the grant is never widened to make a name readable |
+| a disabled button | ignored, `refused-disabled` | refused, `refused-disabled` |
+| a removed one | `stale` | `stale` |
+| observes | the recorder's log, tree and transcript | the same, plus its own snapshot |
+
+The actor in an observation is read from the recorder's log, which wrote down
+the actor the sink was told. A driver that pressed like a person and called
+itself an agent gets `WrongActor`. All three `HostButton` vectors pass with
+both drivers live.
+
+A `Mounted<C, S>` is an `AgentHost` when `S: DispatchSink<AgentStamp>`. A
+person's press on such a screen is `press::<AgentStamp>` and still stamps
+`Person`.
 
 ## Weakness matrix (UI96 F13)
 
@@ -74,7 +88,9 @@ Each negative control was run: the check was removed and the named test failed.
 | 672 stale or foreign id | `press`, `remove`, `set_disabled` | `removed_foreign_and_unpressable_ids_are_typed_errors` | none of its own: the tree refuses (its matrix) |
 | 20, 1284 bad fixture props | `InputDriver::start` | `vectors.rs`: `a_misspelt_or_hostile_fixture_is_never_mounted` | ignore unknown keys |
 | 441 a confused target | `act` | `steps_the_recorder_cannot_do...`, `two_buttons_of_one_name...` (driver unit test) | take the first match |
-| 290, 346 an input run passed off as an agent | driver slots | `the_input_driver_in_the_agent_slot_is_refused` | report `agent` as the mode |
+| 290, 346 an input run passed off as an agent | driver slots; dispatch actor | `the_input_driver_in_the_agent_slot_is_refused`, `a_persons_press_cannot_pass_as_an_agents` | report `agent` as the mode; hard-code the actor |
+| 862 a vector's refusal not really given | agent driver | `each_refusal_vector_fails_without_its_cause` | the test is the control |
+| 672 a reference kept too long | held references | `agent_host.rs`: `a_held_reference_lasts_one_vector` | keep `held` across `start` |
 | 754 ignored failure | sink, clock | `faults.rs`: `a_refused_dispatch...`, `a_failed_clock...`; `vectors.rs` | record a refused dispatch as sent |
 | 770, 400 exhaustion | the log, the node list | `a_full_log_refuses...`, `a_screen_past_the_node_limit_is_refused` | remove the log cap |
 | 190 time arithmetic | records | `a_clock_that_runs_backwards...` (times are stored, never subtracted) | |
@@ -89,7 +105,8 @@ code); 250, 269 and 732 (no capabilities); 362 (every change takes
 
 | Fault | Outcome |
 |---|---|
-| the sink refuses | `KitError::Sink`, logged `DispatchFailed`; the vector fails at that step |
+| the sink refuses | `KitError::Sink` (agent: `ActFault::Host`), logged `DispatchFailed`; the vector fails at that step |
+| the audit sink fails | the agent's vector fails; nothing is dispatched |
 | the clock fails | `KitError::Clock`, nothing dispatched or logged |
 | the clock runs backwards or jumps | stored as read |
 | the log fills | `KitError::LogFull` before anything happens |
@@ -105,11 +122,12 @@ runner catches panics.
 - `set_disabled` takes buttons only (`NotPressable` otherwise). `disabled` is
   not inherited yet; containers must pass it down when they become primitives.
 - `InputDriver` builds every tree with tree tag 1, so ids from two of its
-  vectors are not told apart by their tag. Do not mix them.
+  vectors are not told apart by their tag. Do not mix them. `AgentDriver`
+  numbers its trees and grants.
 
 ## Not here yet
 
-The agent surface and driver (brick 8), primitives other than `HostButton`,
+Primitives other than `HostButton`,
 `labelled-by` through the kit, `back`, lifecycle and clock steps, per-profile
 behaviour, and IME or pointer geometry.
 

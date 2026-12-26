@@ -89,7 +89,12 @@ impl Driver for CounterDriver {
         DriveMode::Core
     }
 
-    fn start(&mut self, fixture: &Fixture, _: Profile) -> Result<Progress, DriveError> {
+    fn start(
+        &mut self,
+        fixture: &Fixture,
+        _: Profile,
+        _: &VectorGrant,
+    ) -> Result<Progress, DriveError> {
         self.runtime = None;
         self.seen = Observation::default();
         self.events = 0;
@@ -121,7 +126,7 @@ impl Driver for CounterDriver {
             .map_err(|_| DriveError::Failed)?;
         self.record(&started)?;
         self.runtime = Some(runtime);
-        Ok(Progress::Done)
+        Ok(Progress::Done(StepOutcome::Done))
     }
 
     fn perform(&mut self, step: &Step) -> Result<Progress, DriveError> {
@@ -144,15 +149,15 @@ impl Driver for CounterDriver {
             actor: Actor::Core,
         });
         if self.lossy && self.events.is_multiple_of(2) {
-            return Ok(Progress::Done);
+            return Ok(Progress::Done(StepOutcome::Done));
         }
         let update = runtime.dispatch(event).map_err(|_| DriveError::Refused)?;
         self.record(&update)?;
-        Ok(Progress::Done)
+        Ok(Progress::Done(StepOutcome::Done))
     }
 
     fn poll(&mut self) -> Result<Progress, DriveError> {
-        Ok(Progress::Done)
+        Ok(Progress::Done(StepOutcome::Done))
     }
 
     fn observe(&mut self) -> Result<Observation, DriveError> {

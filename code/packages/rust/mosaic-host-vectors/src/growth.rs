@@ -240,6 +240,7 @@
 //!     match value {
 //!         Step::Event { .. } => {}
 //!         Step::Act { .. } => {}
+//!         Step::Remove { .. } => {}
 //!         Step::Advance { .. } => {}
 //!         Step::Back => {}
 //!         Step::Lifecycle(_) => {}
@@ -253,6 +254,7 @@
 //!     match value {
 //!         Step::Event { .. } => {}
 //!         Step::Act { .. } => {}
+//!         Step::Remove { .. } => {}
 //!         Step::Advance { .. } => {}
 //!         Step::Back => {}
 //!         Step::Lifecycle(_) => {}
@@ -333,6 +335,8 @@
 //!         FailureKind::NodeMissing => {}
 //!         FailureKind::NodeUnexpected => {}
 //!         FailureKind::ModesDisagree => {}
+//!         FailureKind::Outcome => {}
+//!         FailureKind::Snapshot => {}
 //!     }
 //! }
 //! ```
@@ -354,6 +358,8 @@
 //!         FailureKind::NodeMissing => {}
 //!         FailureKind::NodeUnexpected => {}
 //!         FailureKind::ModesDisagree => {}
+//!         FailureKind::Outcome => {}
+//!         FailureKind::Snapshot => {}
 //!         _ => {}
 //!     }
 //! }
@@ -410,6 +416,87 @@
 //!         DriveError::Unsupported => {}
 //!         DriveError::Refused => {}
 //!         DriveError::Failed => {}
+//!         _ => {}
+//!     }
+//! }
+//! ```
+//!
+//! ## `StepOutcome`
+//!
+//! ```compile_fail,E0004
+//! use mosaic_host_vectors::schema::StepOutcome;
+//! fn check(value: StepOutcome) {
+//!     match value {
+//!         StepOutcome::Done => {}
+//!         StepOutcome::RefusedDisabled => {}
+//!         StepOutcome::Stale => {}
+//!         StepOutcome::Blocked => {}
+//!         StepOutcome::NeedsConfirmation => {}
+//!         StepOutcome::OutOfGrant => {}
+//!         StepOutcome::BudgetExceeded => {}
+//!     }
+//! }
+//! ```
+//!
+//! ```
+//! use mosaic_host_vectors::schema::StepOutcome;
+//! fn check(value: StepOutcome) {
+//!     match value {
+//!         StepOutcome::Done => {}
+//!         StepOutcome::RefusedDisabled => {}
+//!         StepOutcome::Stale => {}
+//!         StepOutcome::Blocked => {}
+//!         StepOutcome::NeedsConfirmation => {}
+//!         StepOutcome::OutOfGrant => {}
+//!         StepOutcome::BudgetExceeded => {}
+//!         _ => {}
+//!     }
+//! }
+//! ```
+//!
+//! ## `TextClass`
+//!
+//! ```compile_fail,E0004
+//! use mosaic_host_vectors::schema::TextClass;
+//! fn check(value: TextClass) {
+//!     match value {
+//!         TextClass::User => {}
+//!         TextClass::Remote => {}
+//!     }
+//! }
+//! ```
+//!
+//! ```
+//! use mosaic_host_vectors::schema::TextClass;
+//! fn check(value: TextClass) {
+//!     match value {
+//!         TextClass::User => {}
+//!         TextClass::Remote => {}
+//!         _ => {}
+//!     }
+//! }
+//! ```
+//!
+//! ## `Risk`
+//!
+//! ```compile_fail,E0004
+//! use mosaic_host_vectors::schema::Risk;
+//! fn check(value: Risk) {
+//!     match value {
+//!         Risk::Safe => {}
+//!         Risk::Mutating => {}
+//!         Risk::Irreversible => {}
+//!     }
+//! }
+//! ```
+//!
+//! ```
+//! use mosaic_host_vectors::schema::Risk;
+//! fn check(value: Risk) {
+//!     match value {
+//!         Risk::Safe => {}
+//!         Risk::Mutating => {}
+//!         Risk::Irreversible => {}
 //!         _ => {}
 //!     }
 //! }

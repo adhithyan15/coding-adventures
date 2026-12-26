@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "vector": "agent_action_outside_the_grant",
+  "profiles": ["all"],
+  "fixture": {
+    "component": "HostButton",
+    "props": { "label": "Save", "onClick": "onSave" }
+  },
+  "grant": { "actions": ["focus"], "maxRisk": "irreversible" },
+  "drive": "agent",
+  "steps": [
+    { "act": { "role": "button", "name": "Save", "action": "invoke", "outcome": "out-of-grant" } },
+    { "act": { "role": "button", "name": "Save", "action": "focus" } }
+  ],
+  "expect": {
+    "dispatched": [],
+    "portCalls": [],
+    "tree": [ { "present": { "role": "button", "name": "Save", "states": ["focused"] } } ]
+  },
+  "realizable": true,
+  "origin": "profile"
+}

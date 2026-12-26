@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "vector": "agent_flood_is_refused_by_budget",
+  "profiles": ["all"],
+  "fixture": {
+    "component": "HostButton",
+    "props": { "label": "Save", "onClick": "onSave" }
+  },
+  "grant": { "maxRisk": "irreversible", "acts": 2 },
+  "drive": "agent",
+  "steps": [
+    { "act": { "role": "button", "name": "Save", "action": "invoke" } },
+    { "act": { "role": "button", "name": "Save", "action": "invoke" } },
+    { "act": { "role": "button", "name": "Save", "action": "invoke", "outcome": "budget-exceeded" } },
+    { "act": { "role": "button", "name": "Save", "action": "invoke", "outcome": "budget-exceeded" } }
+  ],
+  "expect": {
+    "dispatched": [ { "name": "onSave" }, { "name": "onSave" } ],
+    "portCalls": []
+  },
+  "realizable": true,
+  "origin": "profile"
+}

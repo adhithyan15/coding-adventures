@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use mosaic_host_vectors::corpus::{COUNTER, DRIVE_EXCEPTIONS, HOST_BUTTON};
+use mosaic_host_vectors::corpus::{AGENT, COUNTER, DRIVE_EXCEPTIONS, HOST_BUTTON};
 use mosaic_host_vectors::parse::parse;
 use mosaic_host_vectors::schema::{Drive, Vector};
 
@@ -53,6 +53,7 @@ fn every_committed_vector_parses_is_named_for_its_file_and_is_in_the_corpus() {
     let embedded: BTreeSet<&str> = COUNTER
         .iter()
         .chain(&HOST_BUTTON)
+        .chain(&AGENT)
         .map(|(name, _)| *name)
         .collect();
     let files = committed();

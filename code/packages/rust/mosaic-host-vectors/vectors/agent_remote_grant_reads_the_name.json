@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "vector": "agent_remote_grant_reads_the_name",
+  "profiles": ["all"],
+  "fixture": {
+    "component": "HostButton",
+    "props": { "label": "Save", "onClick": "onSave" }
+  },
+  "grant": { "text": ["remote"] },
+  "steps": [],
+  "expect": {
+    "dispatched": [],
+    "portCalls": [],
+    "tree": [ { "present": { "role": "button", "name": "Save" } } ],
+    "snapshot": [ { "role": "group" }, { "role": "button", "name": "Save" } ]
+  },
+  "realizable": true,
+  "origin": "profile"
+}
