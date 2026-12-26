@@ -4,6 +4,7 @@
 #![allow(dead_code, clippy::result_large_err)]
 
 use std::collections::VecDeque;
+use std::vec::Vec;
 
 use device_link::fake::MemoryLink;
 use device_link::*;

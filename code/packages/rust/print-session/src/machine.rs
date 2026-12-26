@@ -1195,8 +1195,6 @@ impl<D: StreamDialect, V: ValidatorFactory> SessionCore<D, V> {
                     None
                 } else if !run.effect_started {
                     Some(At::LastLook { count: 0 })
-                } else if flawed!(queries_while_printing) && run.page_ends == 0 {
-                    return self.query_in_job(now, out);
                 } else if !run.all_confirmed() {
                     // Once every page is confirmed, a failed read changes
                     // nothing, so none is made.
@@ -1221,12 +1219,16 @@ impl<D: StreamDialect, V: ValidatorFactory> SessionCore<D, V> {
     fn query_in_job(&mut self, now: Ticks, out: &mut Out) {
         let mut request = vec![0; MIN_CHUNK];
         let id = self.identity.clone();
+        self.dialect.reset_framing();
         if let Some(len) = self
             .dialect
             .status_request(&id, JobPhase::Idle, &mut request)
         {
             request.truncate(len);
-            self.op = Op::Step(At::LastLook { count: LAST_LOOK });
+            self.op = Op::Step(At::Writing {
+                len,
+                boundary: Boundary::MidCommand,
+            });
             self.write(request, now.saturating_add(self.config.send), out);
         }
     }
@@ -1560,6 +1562,10 @@ impl<D: StreamDialect, V: ValidatorFactory> SessionCore<D, V> {
                     };
                 }
             }
+        }
+        let sending = self.run.as_ref().is_some_and(|r| r.phase == Phase::Sending);
+        if flawed!(queries_while_printing) && sending && boundary != Boundary::MidCommand {
+            return self.query_in_job(now, out);
         }
         self.stepped(now, out);
     }

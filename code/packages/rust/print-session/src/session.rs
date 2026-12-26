@@ -223,6 +223,12 @@ where
         &self.link
     }
 
+    /// The defects' tests reach into the printer between steps.
+    #[cfg(test)]
+    pub(crate) fn link_mut(&mut self) -> &mut L {
+        &mut self.link
+    }
+
     pub fn close(&mut self) -> Result<(), LinkError> {
         self.link.close()
     }
