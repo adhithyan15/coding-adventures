@@ -45,6 +45,62 @@ impl HostFunction for TrapImport {
 
 struct TrapHost(TrapSlot);
 
+/// `env.__host_write_byte(i32)`: append the byte to the output buffer.
+struct WriteByte(FuncType, Rc<RefCell<Vec<u8>>>);
+
+impl HostFunction for WriteByte {
+    fn func_type(&self) -> &FuncType {
+        &self.0
+    }
+    fn call(&self, args: &[WasmValue], _memory: Option<&mut LinearMemory>) -> Result<Vec<WasmValue>, TrapError> {
+        match args.first() {
+            Some(WasmValue::I32(c)) => {
+                self.1.borrow_mut().push(*c as u8);
+                Ok(vec![])
+            }
+            other => Err(TrapError::new(format!("env.__host_write_byte: expected an i32, got {other:?}"))),
+        }
+    }
+}
+
+/// `env.__trap` plus `env.__host_write_byte`.
+struct OutputHost(TrapHost, Rc<RefCell<Vec<u8>>>);
+
+impl HostInterface for OutputHost {
+    fn resolve_function(&self, module: &str, name: &str) -> Option<Box<dyn HostFunction>> {
+        if module == "env" && name == "__host_write_byte" {
+            let ty = FuncType { params: vec![ValueType::I32], results: vec![] };
+            return Some(Box::new(WriteByte(ty, Rc::clone(&self.1))));
+        }
+        self.0.resolve_function(module, name)
+    }
+    fn resolve_global(&self, _: &str, _: &str) -> Option<(GlobalType, Rc<RefCell<GlobalStorage>>)> {
+        None
+    }
+    fn resolve_memory(&self, _: &str, _: &str) -> Option<LinearMemory> {
+        None
+    }
+    fn resolve_table(&self, _: &str, _: &str) -> Option<Table> {
+        None
+    }
+}
+
+/// A runtime that collects program output, with the trap slot and the buffer.
+pub fn runtime_with_output() -> (WasmRuntime, TrapSlot, Rc<RefCell<Vec<u8>>>) {
+    let slot: TrapSlot = Rc::default();
+    let out: Rc<RefCell<Vec<u8>>> = Rc::default();
+    let host = OutputHost(TrapHost(Rc::clone(&slot)), Rc::clone(&out));
+    (WasmRuntime::with_host(Box::new(host)), slot, out)
+}
+
+/// `m` with its rich I/O forms lowered onto the core prelude (LANG108), which
+/// is the only shape this back end accepts them in.
+pub fn lowered(m: &interpreter_ir::IIRModule) -> interpreter_ir::IIRModule {
+    let mut m = m.clone();
+    iir_builtin_lowering::lower_core_io(&mut m).expect("core I/O lowering");
+    m
+}
+
 impl HostInterface for TrapHost {
     fn resolve_function(&self, module: &str, name: &str) -> Option<Box<dyn HostFunction>> {
         (module == "env" && name == "__trap").then(|| {

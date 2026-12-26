@@ -1324,7 +1324,6 @@ fn has_control_flow(fn_: &IIRFunction) -> bool {
 ///
 /// | Field | Import | Signature | Used by |
 /// |-------|--------|-----------|---------|
-/// | `write_i64` | `env.__write_i64` | `(i64) -> ()` | `call_builtin "write_i64"` (decimal, no newline) |
 /// | `trap` | `env.__trap` | `(i32) -> ()` | `trap "<kind>"`, and the defined traps of `i64_div_floor` / `i64_mod_floor` |
 ///
 /// `env.__trap` receives the stable `exception_kind::trap_kind_id`. Its call is
@@ -1334,7 +1333,6 @@ fn has_control_flow(fn_: &IIRFunction) -> bool {
 /// synchronously into the host's stream, so nothing needs flushing first.
 #[derive(Debug, Clone, Copy, Default)]
 struct Lang83Imports {
-    write_i64: Option<u32>,
     trap: Option<u32>,
     /// LANG83 PR7b: the function indices of the in-module `f64_digits` /
     /// `f64_exp10` wrappers (`(f64) -> i64`, NOT imports — see
@@ -1432,12 +1430,6 @@ fn emit_instr(
     runtime_str_vars: &FunctionRuntimeStrVars,
     runtime_str_blocks: &FunctionRuntimeStrBlocks,
     print_fn_idx: Option<u32>,
-    print_str_fn_idx: Option<u32>,
-    putchar_fn_idx: Option<u32>,
-    getchar_fn_idx: Option<u32>,
-    input_i64_fn_idx: Option<u32>,
-    input_more_fn_idx: Option<u32>,
-    input_str_fn_idx: Option<u32>,
     sin_fn_idx: Option<u32>,
     cos_fn_idx: Option<u32>,
     ln_fn_idx: Option<u32>,
@@ -2265,65 +2257,6 @@ fn emit_instr(
                     code.extend(encode_local_set(rd));
                 }
             }
-        }
-
-        // ── print_str → call $__print_str(ptr, len) ──────────────────────────
-        //
-        // `print_str Var("%s")` writes the literal bytes through the host
-        // import `env.__print_str(i32 ptr, i32 len)`.  The pointer is the local
-        // produced by `str_const`; the length is looked up from the same
-        // compile-time literal table.
-        "print_str" => {
-            let fn_idx = print_str_fn_idx.ok_or_else(|| IIRWasmError::UnsupportedOp {
-                function: fn_name.to_string(),
-                op: "print_str: no $__print_str import registered (internal error)".to_string(),
-            })?;
-            let val_var = match instr.srcs.first() {
-                Some(Operand::Var(v)) => v.as_str(),
-                _ => return Err(IIRWasmError::InvalidOperand {
-                    function: fn_name.to_string(),
-                    detail: "print_str requires Operand::Var(str)".to_string(),
-                }),
-            };
-            let val_slot = get_reg(val_var)?;
-
-            // E4-dyn runtime path: the source's local holds an i32 handle = the
-            // offset of a length-prefixed block `[i32 len][bytes]`.  This is the
-            // case for a branch-selected string (E4d-3, in `runtime_str_vars`) AND
-            // for any string WITHOUT a compile-time literal entry — a function
-            // **return value / call result** or a **parameter** (E4d-3b): its local
-            // holds an i32 handle to the callee's `[i32 len][bytes]` block.  Read
-            // the length back from linear memory (`i32.load` at the handle) and
-            // pass the *bytes* pointer (handle + 4) plus that length to
-            // `env.__print_str(ptr, len)` — mirroring the LLVM E4d-2/E4d-2b path.
-            //
-            //   local.get slot       ;; handle
-            //   i32.const 4
-            //   i32.add              ;; ptr  = handle + 4      → stack: [ptr]
-            //   local.get slot       ;; handle                 → stack: [ptr, handle]
-            //   i32.load offset=0    ;; len  = mem[handle]     → stack: [ptr, len]
-            //   call __print_str
-            if runtime_str_vars.contains(val_var) || !string_literals.contains_key(val_var) {
-                code.extend(encode_local_get(val_slot));
-                code.extend(encode_i32_const(4));
-                code.extend(encode_i32_add());
-                code.extend(encode_local_get(val_slot));
-                code.extend(encode_i32_load(0));
-                code.extend(encode_call(fn_idx));
-                return Ok(());
-            }
-
-            // Literal fast path: single-assignment string with a compile-time
-            // known raw-byte offset + length.
-            let lit = string_literals.get(val_var).ok_or_else(|| IIRWasmError::InvalidOperand {
-                function: fn_name.to_string(),
-                detail: format!(
-                    "print_str currently supports only direct str_const locals, got {val_var:?}"
-                ),
-            })?;
-            code.extend(encode_local_get(val_slot));
-            code.extend(encode_i32_const(lit.len as i32));
-            code.extend(encode_call(fn_idx));
         }
 
         // ── const ────────────────────────────────────────────────────────────
@@ -4400,17 +4333,11 @@ fn emit_instr(
 
         // ── call_builtin → call $env.<name> ──────────────────────────────────
         //
-        // Dispatch on `srcs[0]` (the builtin name, carried as Var) to the
-        // corresponding host import.  The validator (validate.rs) has
-        // already rejected any name not in `CALL_BUILTIN_SUPPORTED_NAMES`,
-        // so the inner match here only handles whitelisted names; falling
-        // off the match indicates a validator/lowerer drift and returns
-        // `UnsupportedOp` as a safety net.
-        //
-        // | Builtin   | Host import       | Operand layout                        |
-        // |-----------|-------------------|----------------------------------------|
-        // | `putchar` | `env.putchar(i32)` | srcs = [Var("putchar"), Var(val)]      |
-        // | `getchar` | `env.getchar() → i32` | srcs = [Var("getchar")]; dest = byte |
+        // Dispatch on `srcs[0]` (the builtin name, carried as Var).  Only the
+        // McCarthy lisp predicates are served here.  No I/O builtin is: the
+        // rich I/O forms are lowered onto `host_read_byte` / `host_write_byte`
+        // before this back end runs (LANG108), so one that arrives is refused
+        // by the validator (and by the `_` arm below, as a safety net).
         "call_builtin" => {
             let name = match instr.srcs.first() {
                 Some(Operand::Var(s)) => s.as_str(),
@@ -4420,179 +4347,6 @@ fn emit_instr(
                 }),
             };
             match name {
-                "putchar" => {
-                    let val_var = match instr.srcs.get(1) {
-                        Some(Operand::Var(v)) => v.as_str(),
-                        _ => return Err(IIRWasmError::InvalidOperand {
-                            function: fn_name.to_string(),
-                            detail: "call_builtin \"putchar\" requires srcs[1] = Operand::Var(val)".to_string(),
-                        }),
-                    };
-                    let val_slot = get_reg(val_var)?;
-                    let fn_idx = putchar_fn_idx.ok_or_else(|| IIRWasmError::UnsupportedOp {
-                        function: fn_name.to_string(),
-                        op: "call_builtin \"putchar\": no env.putchar import registered (internal error)".to_string(),
-                    })?;
-                    // `env.putchar` takes an i32; the Brainfuck cell register is
-                    // i64 after `lower_brainfuck_for_aot` widening, so narrow it
-                    // (the printable byte lives in the low 8 bits regardless).
-                    code.extend(encode_local_get(val_slot));
-                    if slot_is_i64(val_slot) {
-                        code.extend(encode_i32_wrap_i64());
-                    }
-                    code.extend(encode_call(fn_idx));
-                }
-                "getchar" => {
-                    let dest = instr.dest.as_deref().ok_or_else(|| IIRWasmError::InvalidOperand {
-                        function: fn_name.to_string(),
-                        detail: "call_builtin \"getchar\" requires a dest register".to_string(),
-                    })?;
-                    let rd = get_reg(dest)?;
-                    let fn_idx = getchar_fn_idx.ok_or_else(|| IIRWasmError::UnsupportedOp {
-                        function: fn_name.to_string(),
-                        op: "call_builtin \"getchar\": no env.getchar import registered (internal error)".to_string(),
-                    })?;
-                    code.extend(encode_call(fn_idx));
-                    // `env.getchar` returns an i32; widen it to the i64 cell
-                    // register `dest` (the widened BF value model).
-                    if slot_is_i64(rd) {
-                        code.extend(encode_i64_extend_i32_u());
-                    }
-                    code.extend(encode_local_set(rd));
-                }
-                // BA-INPUT: `input_i64` reads a line from stdin and parses it as
-                // an i64. The host provides `env.__input_i64() -> i64`; unlike
-                // `getchar` which returns an i32 byte, this returns a full i64 so
-                // no widening is needed. The BASIC compiler emits:
-                //   call_builtin "input_i64" [dest=reg]
-                // Shape: srcs[0]=Var("input_i64"), dest=Some(varname)
-                "input_i64" => {
-                    let dest = instr.dest.as_deref().ok_or_else(|| IIRWasmError::InvalidOperand {
-                        function: fn_name.to_string(),
-                        detail: "call_builtin \"input_i64\" requires a dest register".to_string(),
-                    })?;
-                    let rd = get_reg(dest)?;
-                    let fn_idx = input_i64_fn_idx.ok_or_else(|| IIRWasmError::UnsupportedOp {
-                        function: fn_name.to_string(),
-                        op: "call_builtin \"input_i64\": no env.__input_i64 import registered (internal error)".to_string(),
-                    })?;
-                    // `env.__input_i64` returns i64 directly — no widening needed.
-                    code.extend(encode_call(fn_idx));
-                    code.extend(encode_local_set(rd));
-                }
-                // Non-consuming EOF query shares the host input stream.
-                "input_more" => {
-                    let dest = instr.dest.as_deref().ok_or_else(|| IIRWasmError::InvalidOperand {
-                        function: fn_name.to_string(),
-                        detail: "call_builtin \"input_more\" requires a dest register".to_string(),
-                    })?;
-                    let rd = get_reg(dest)?;
-                    let fn_idx = input_more_fn_idx.ok_or_else(|| IIRWasmError::UnsupportedOp {
-                        function: fn_name.to_string(),
-                        op: "call_builtin \"input_more\": no env.__input_more import registered (internal error)".to_string(),
-                    })?;
-                    // `env.__input_more` returns i64 directly — no widening needed.
-                    code.extend(encode_call(fn_idx));
-                    code.extend(encode_local_set(rd));
-                }
-                // E4-dyn: BASIC string `INPUT A$`. `input_str` reads a whole line as
-                // a runtime string. On WASM a `str` value is an i32 **handle** — the
-                // linear-memory offset of a `[i32 len][bytes]` block. We bump-allocate
-                // a `[i32 len][MAX bytes]` region from `__array_bump` (its base is the
-                // handle), then call `env.__input_str(block, MAX)` which fills the
-                // whole block (length header + bytes). `print_str` later reads the
-                // length via `i32.load` at the handle. Single `call` — the host owns
-                // the memory writes, so no `i32.store` here.
-                //   Shape: srcs[0]=Var("input_str"), dest=Some(varname)
-                "input_str" => {
-                    // Cap the line at 256 bytes — comfortably covers a BASIC input
-                    // line; a longer line is truncated (V1 permissive contract).
-                    // Each block is bump-only (never freed), but linear memory now
-                    // grows via `$__ensure_capacity` below, so repeated reads no
-                    // longer exhaust a fixed single page.
-                    const INPUT_STR_MAX: i32 = 256;
-                    let dest = instr.dest.as_deref().ok_or_else(|| IIRWasmError::InvalidOperand {
-                        function: fn_name.to_string(),
-                        detail: "call_builtin \"input_str\" requires a dest register".to_string(),
-                    })?;
-                    let rd = get_reg(dest)?;
-                    let fn_idx = input_str_fn_idx.ok_or_else(|| IIRWasmError::UnsupportedOp {
-                        function: fn_name.to_string(),
-                        op: "call_builtin \"input_str\": no env.__input_str import registered (internal error)".to_string(),
-                    })?;
-                    let bump = *global_map.get(ARRAY_BUMP_GLOBAL).ok_or_else(|| IIRWasmError::UnsupportedOp {
-                        function: fn_name.to_string(),
-                        op: "call_builtin \"input_str\" (missing __array_bump global)".to_string(),
-                    })?;
-                    // Ensure linear memory can hold the whole block (header + MAX
-                    // bytes) BEFORE the host writes into it below:
-                    // needed_end = bump + 4 + MAX.
-                    let ensure_capacity = ensure_capacity_fn_idx.ok_or_else(|| {
-                        IIRWasmError::UnsupportedOp {
-                            function: fn_name.to_string(),
-                            op: "call_builtin \"input_str\" without $__ensure_capacity \
-                                 helper (internal error)"
-                                .to_string(),
-                        }
-                    })?;
-                    code.extend(encode_global_get(bump));
-                    code.extend(encode_i64_const((4 + INPUT_STR_MAX) as i64));
-                    code.push(I64_ADD);
-                    code.extend(encode_call(ensure_capacity));
-                    // handle (dest, i32) = wrap(current bump).
-                    code.extend(encode_global_get(bump));
-                    code.extend(encode_i32_wrap_i64());
-                    code.extend(encode_local_set(rd));
-                    // bump = bump + (4 + MAX).
-                    code.extend(encode_global_get(bump));
-                    code.extend(encode_i64_const((4 + INPUT_STR_MAX) as i64));
-                    code.push(I64_ADD);
-                    code.extend(encode_global_set(bump));
-                    // env.__input_str(block=handle, max=MAX) — host fills the block.
-                    code.extend(encode_local_get(rd));
-                    code.extend(encode_i32_const(INPUT_STR_MAX));
-                    code.extend(encode_call(fn_idx));
-                    // rd already holds the handle; nothing left on the stack.
-                }
-                // G2: `print_i64` reuses the same `env.__print_i64`
-                // host import the `io_out` opcode injects.  Lowering
-                // is identical to `io_out`: load the i64 argument from
-                // its local and emit `call <print_fn_idx>`.
-                //
-                // Shape: `call_builtin "print_i64", val [void]`
-                // - srcs[0] = Var("print_i64")
-                // - srcs[1] = Var(val)
-                // - dest    = None (void)
-                // LANG83 PR1b `write_i64` → `env.__write_i64(i64)`: decimal, no
-                // newline. An i32-slot argument is sign-extended first.
-                "write_i64" => {
-                    let val_slot = get_src_reg(&instr.srcs, 1, reg_map, fn_name)?;
-                    let fn_idx = lang83.write_i64.ok_or_else(|| IIRWasmError::UnsupportedOp {
-                        function: fn_name.to_string(),
-                        op: "call_builtin \"write_i64\": no env.__write_i64 import registered (internal error)".to_string(),
-                    })?;
-                    code.extend(encode_local_get(val_slot));
-                    if !slot_is_i64(val_slot) {
-                        code.push(WASM_I64_EXTEND_I32_S);
-                    }
-                    code.extend(encode_call(fn_idx));
-                }
-                "print_i64" => {
-                    let val_var = match instr.srcs.get(1) {
-                        Some(Operand::Var(v)) => v.as_str(),
-                        _ => return Err(IIRWasmError::InvalidOperand {
-                            function: fn_name.to_string(),
-                            detail: "call_builtin \"print_i64\" requires srcs[1] = Operand::Var(val)".to_string(),
-                        }),
-                    };
-                    let val_slot = get_reg(val_var)?;
-                    let fn_idx = print_fn_idx.ok_or_else(|| IIRWasmError::UnsupportedOp {
-                        function: fn_name.to_string(),
-                        op: "call_builtin \"print_i64\": no env.__print_i64 import registered (internal error — collect_module_features should have set uses_io_out)".to_string(),
-                    })?;
-                    code.extend(encode_local_get(val_slot));
-                    code.extend(encode_call(fn_idx));
-                }
                 // McCarthy `pair?` (LANG77 L3b-3a-4): "is this lisp value a cons
                 // cell?". In the uniform-anyref model a cons is a `$LispyPair`
                 // struct reference, so `pair?` is exactly `ref.test $LispyPair`:
@@ -4713,9 +4467,6 @@ fn emit_instr(
 const WASM_SELECT: u8 = 0x1B;
 /// `i64.extend_i32_u` (0xAD).
 const WASM_I64_EXTEND_I32_U: u8 = 0xAD;
-/// `i64.extend_i32_s` (0xAC).
-const WASM_I64_EXTEND_I32_S: u8 = 0xAC;
-
 /// The LANG83 trap sequence for a string op's failure (PR5a): `Trap.Bounds`
 /// for an out-of-range `str_index` / `str_slice`, `Trap.Overflow` for a
 /// `str_concat` past the string ceiling. Before PR5a these sites emitted a
@@ -4860,12 +4611,6 @@ fn lower_function(
     runtime_str_vars: &FunctionRuntimeStrVars,
     runtime_str_blocks: &FunctionRuntimeStrBlocks,
     print_fn_idx: Option<u32>,
-    print_str_fn_idx: Option<u32>,
-    putchar_fn_idx: Option<u32>,
-    getchar_fn_idx: Option<u32>,
-    input_i64_fn_idx: Option<u32>,
-    input_more_fn_idx: Option<u32>,
-    input_str_fn_idx: Option<u32>,
     sin_fn_idx: Option<u32>,
     cos_fn_idx: Option<u32>,
     ln_fn_idx: Option<u32>,
@@ -4984,11 +4729,6 @@ fn lower_function(
                     runtime_str_vars,
                     runtime_str_blocks,
                     print_fn_idx,
-                    print_str_fn_idx,
-                    putchar_fn_idx,
-                    getchar_fn_idx,
-                    input_i64_fn_idx, input_more_fn_idx,
-                    input_str_fn_idx,
                     sin_fn_idx,
                     cos_fn_idx,
                     ln_fn_idx,
@@ -5080,11 +4820,6 @@ fn lower_function(
                 runtime_str_vars,
                 runtime_str_blocks,
                 print_fn_idx,
-                print_str_fn_idx,
-                putchar_fn_idx,
-                getchar_fn_idx,
-                input_i64_fn_idx, input_more_fn_idx,
-                input_str_fn_idx,
                 sin_fn_idx,
                 cos_fn_idx,
                 ln_fn_idx,
@@ -5169,10 +4904,6 @@ fn make_lispy_pair_struct_type() -> StructType {
 /// |--------------------|----------------------------------------|-----------------|
 /// | `global_names`     | `global_load` / `global_store`          | Mutable globals matching the IIR scalar type |
 /// | `uses_io_out`      | `io_out`                                | `env.__print_i64` import |
-/// | `uses_print_str`   | `print_str`                             | `env.__print_str` import + linear memory |
-/// | `uses_putchar`     | `call_builtin` with name `"putchar"`    | `env.putchar` import   |
-/// | `uses_getchar`     | `call_builtin` with name `"getchar"`    | `env.getchar` import   |
-/// | `uses_input_i64`   | `call_builtin` with name `"input_i64"` | `env.__input_i64` import |
 /// | `uses_memory`      | `load_mem` / `store_mem`                | A 1-page linear `Memory` |
 ///
 /// All combinations are valid — the eventual import order is documented
@@ -5190,15 +4921,6 @@ struct ModuleFeatures {
     global_f32_names: HashSet<String>,
     global_f64_names: HashSet<String>,
     uses_io_out: bool,
-    uses_print_str: bool,
-    uses_putchar: bool,
-    uses_getchar: bool,
-    uses_input_i64: bool,
-    uses_input_more: bool,
-    /// True when the module calls `call_builtin "input_str"` (BASIC string
-    /// `INPUT A$`). Triggers injection of the `env.__input_str(i32,i32) -> i32`
-    /// host import (fills a linear-memory buffer with the line, returns its length).
-    uses_input_str: bool,
     /// True when the module calls `f64_sin`/`f64_cos`/`f64_ln`/`f64_exp`/`f64_atan`/`f64_tan`.
     /// Triggers injection of the corresponding host imports (`env.__sin` etc.,
     /// each `f64 -> f64`).  WASM has no built-in transcendental opcodes; these
@@ -5631,12 +5353,6 @@ fn collect_module_features(module: &IIRModule) -> ModuleFeatures {
     let mut global_f32_names: HashSet<String> = HashSet::new();
     let mut global_f64_names: HashSet<String> = HashSet::new();
     let mut uses_io_out = false;
-    let mut uses_print_str = false;
-    let mut uses_putchar = false;
-    let mut uses_getchar = false;
-    let mut uses_input_i64 = false;
-    let mut uses_input_more = false;
-    let mut uses_input_str = false;
     let mut uses_f64_sin  = false;
     let mut uses_f64_cos  = false;
     let mut uses_f64_ln   = false;
@@ -6056,10 +5772,6 @@ fn collect_module_features(module: &IIRModule) -> ModuleFeatures {
                         }
                     }
                 }
-                "print_str" => {
-                    uses_print_str = true;
-                    uses_memory = true;
-                }
                 // `load_mem`/`store_mem` are the raw BF-frontend tape ops;
                 // `alloc_bytes`/`load_byte`/`store_byte` are the lowered AOT/LLVM
                 // form `lower_brainfuck_for_aot` rewrites them into. Either shape
@@ -6090,43 +5802,6 @@ fn collect_module_features(module: &IIRModule) -> ModuleFeatures {
                 // so removal is a no-op. FLAGGED as a likely latent bug: runtime
                 // str_concat may need the memory/global injection folded into the
                 // earlier arm's `else { continue }` branch.
-                "call_builtin" => {
-                    // The builtin name is in srcs[0] as Var.
-                    if let Some(Operand::Var(name)) = instr.srcs.first() {
-                        match name.as_str() {
-                            "putchar" => uses_putchar = true,
-                            "getchar" => uses_getchar = true,
-                            // G2: `print_i64` reuses the same
-                            // `env.__print_i64` import the `io_out`
-                            // opcode injects.  Flipping `uses_io_out`
-                            // ensures the import is wired in even when
-                            // the module uses `print_i64` exclusively
-                            // (no `io_out` opcodes).
-                            "print_i64" => uses_io_out = true,
-                            // BA-INPUT: BASIC `INPUT X` — triggers injection of
-                            // `env.__input_i64() -> i64` host import.
-                            "input_i64" => uses_input_i64 = true,
-                            "input_more" => uses_input_more = true,
-                            // E4-dyn: BASIC string `INPUT A$` — triggers the
-                            // `env.__input_str(i32,i32) -> i32` host import AND (like an
-                            // array op) linear memory + the `__array_bump` global, since
-                            // the lowering bump-allocates the `[i32 len][bytes]` block the
-                            // host fills. A pure INPUT-A$ program has no array op, so this
-                            // is where memory/bump get injected for it.
-                            "input_str" => {
-                                uses_input_str = true;
-                                uses_memory = true;
-                                if global_names_seen.insert(ARRAY_BUMP_GLOBAL.to_string()) {
-                                    global_names.push(ARRAY_BUMP_GLOBAL.to_string());
-                                }
-                            }
-                            // Other builtin names are rejected by the
-                            // validator before we get here — be defensive
-                            // and don't crash on unknown ones at compile time.
-                            _ => {}
-                        }
-                    }
-                }
                 // ALGOL 60 transcendentals — no WASM opcode; resolved via host imports.
                 "f64_sin"  => uses_f64_sin  = true,
                 "f64_cos"  => uses_f64_cos  = true,
@@ -6144,12 +5819,6 @@ fn collect_module_features(module: &IIRModule) -> ModuleFeatures {
         global_f32_names,
         global_f64_names,
         uses_io_out,
-        uses_print_str,
-        uses_putchar,
-        uses_getchar,
-        uses_input_i64,
-        uses_input_more,
-        uses_input_str,
         uses_f64_sin,
         uses_f64_cos,
         uses_f64_ln,
@@ -6219,13 +5888,6 @@ pub fn lower_iir_to_wasm(
     // order.  Position in the vec = WASM global section index.
     //
     // `uses_io_out` triggers injection of the `env.__print_i64(i64)` host import.
-    // `uses_putchar` / `uses_getchar` trigger injection of `env.putchar(i32)` /
-    // `env.getchar() -> i32` host imports — Brainfuck's I/O builtins.
-    // `uses_memory` triggers injection of a 1-page linear memory (the BF tape).
-    //
-    // Imports occupy the first slots of the WASM function-index space, in
-    // declaration order; defined functions are then shifted up by the
-    // import count.
     let features = collect_module_features(module);
     let mut global_names = features.global_names.clone();
     let uses_op = |op: &str| module.functions.iter().flat_map(|f| &f.instructions).any(|i| i.op == op);
@@ -6236,12 +5898,6 @@ pub fn lower_iir_to_wasm(
     let global_f32_names = features.global_f32_names;
     let global_f64_names = features.global_f64_names;
     let uses_io_out  = features.uses_io_out;
-    let uses_print_str = features.uses_print_str;
-    let uses_putchar = features.uses_putchar;
-    let uses_getchar = features.uses_getchar;
-    let uses_input_i64 = features.uses_input_i64;
-    let uses_input_more = features.uses_input_more;
-    let uses_input_str = features.uses_input_str;
     let uses_f64_sin  = features.uses_f64_sin;
     let uses_f64_cos  = features.uses_f64_cos;
     let uses_f64_ln   = features.uses_f64_ln;
@@ -6291,38 +5947,15 @@ pub fn lower_iir_to_wasm(
     //
     // Import order (mirrored when building `imports` below):
     //   0. env.__print_i64   (if uses_io_out)
-    //   1. env.__print_str   (if uses_print_str)
-    //   2. env.putchar       (if uses_putchar)
-    //   3. env.getchar       (if uses_getchar)
-    //   4. env.__input_i64   (if uses_input_i64)
-    //   4b. env.__input_str  (if uses_input_str)  — inserted right after input_i64
-    //   5. env.__sin         (if uses_f64_sin)
-    //   6. env.__cos         (if uses_f64_cos)
-    //   7. env.__ln          (if uses_f64_ln)
-    //   8. env.__exp         (if uses_f64_exp)
-    //   9. env.__atan        (if uses_f64_atan)
-    //  10. env.__tan         (if uses_f64_tan)
-    //  11. env.__pow         (if uses_f64_pow)
+    //   1. env.__sin         (if uses_f64_sin)
+    //   2. env.__cos         (if uses_f64_cos)
+    //   3. env.__ln          (if uses_f64_ln)
+    //   4. env.__exp         (if uses_f64_exp)
+    //   5. env.__atan        (if uses_f64_atan)
+    //   6. env.__tan         (if uses_f64_tan)
+    //   7. env.__pow         (if uses_f64_pow)
     let mut next_import_idx: u32 = 0;
     let print_fn_idx: Option<u32> = if uses_io_out {
-        let i = next_import_idx; next_import_idx += 1; Some(i)
-    } else { None };
-    let print_str_fn_idx: Option<u32> = if uses_print_str {
-        let i = next_import_idx; next_import_idx += 1; Some(i)
-    } else { None };
-    let putchar_fn_idx: Option<u32> = if uses_putchar {
-        let i = next_import_idx; next_import_idx += 1; Some(i)
-    } else { None };
-    let getchar_fn_idx: Option<u32> = if uses_getchar {
-        let i = next_import_idx; next_import_idx += 1; Some(i)
-    } else { None };
-    let input_i64_fn_idx: Option<u32> = if uses_input_i64 {
-        let i = next_import_idx; next_import_idx += 1; Some(i)
-    } else { None };
-    let input_more_fn_idx: Option<u32> = if uses_input_more {
-        let i = next_import_idx; next_import_idx += 1; Some(i)
-    } else { None };
-    let input_str_fn_idx: Option<u32> = if uses_input_str {
         let i = next_import_idx; next_import_idx += 1; Some(i)
     } else { None };
     let sin_fn_idx: Option<u32> = if uses_f64_sin {
@@ -6347,10 +5980,7 @@ pub fn lower_iir_to_wasm(
         let i = next_import_idx; next_import_idx += 1; Some(i)
     } else { None };
     // LANG83 PR1b imports, appended after every older import so no existing
-    // index moves:  12. env.__write_i64  13. env.__trap
-    let lang83_uses_write_i64 = module.functions.iter().flat_map(|f| &f.instructions).any(|i| {
-        i.op == "call_builtin" && matches!(i.srcs.first(), Some(Operand::Var(n)) if n == "write_i64")
-    });
+    // index moves:  env.__trap
     let lang83_uses_trap = module
         .functions
         .iter()
@@ -6374,10 +6004,6 @@ pub fn lower_iir_to_wasm(
             )
         });
     let mut lang83 = Lang83Imports { str_ceiling: module.str_ceiling(), ..Lang83Imports::default() };
-    if lang83_uses_write_i64 {
-        lang83.write_i64 = Some(next_import_idx);
-        next_import_idx += 1;
-    }
     if lang83_uses_trap {
         lang83.trap = Some(next_import_idx);
         next_import_idx += 1;
@@ -6525,20 +6151,11 @@ pub fn lower_iir_to_wasm(
     // Imports are pushed to `host_imports` in the same order their
     // function indices were assigned earlier in Step 3:
     //   0. env.__print_i64   (if uses_io_out)
-    //   1. env.__print_str   (if uses_print_str)
-    //   2. env.putchar       (if uses_putchar)
-    //   3. env.getchar       (if uses_getchar)
-    //   4. env.__sin         (if uses_f64_sin)
-    //   5. env.__cos         (if uses_f64_cos)
-    //   6. env.__ln          (if uses_f64_ln)
-    //   7. env.__exp         (if uses_f64_exp)
-    //   8. env.__atan        (if uses_f64_atan)
-    //   9. env.__tan         (if uses_f64_tan)
-    //  10. env.__pow         (if uses_f64_pow)
+    //   then env.__sin, __cos, __ln, __exp, __atan, __tan, __pow, each only
+    //   when its op is used.
     //
-    // The function index that emit_instr uses is the one we assigned earlier
-    // (print_fn_idx / putchar_fn_idx / getchar_fn_idx).  Here we just need
-    // to push the type and import entries in matching order.
+    // The function index that emit_instr uses is the one we assigned earlier.
+    // Here we just need to push the type and import entries in matching order.
     let mut host_imports: Vec<Import> = Vec::new();
     let struct_type_offset: u32 = if uses_lispy_pair { 1 } else { 0 };
     if uses_io_out {
@@ -6548,94 +6165,6 @@ pub fn lower_iir_to_wasm(
         host_imports.push(Import {
             module_name: "env".to_string(),
             name: "__print_i64".to_string(),
-            kind: ExternalKind::Function,
-            type_info: ImportTypeInfo::Function(type_idx),
-        });
-    }
-    if uses_print_str {
-        // env.__print_str(i32 ptr, i32 len) -> ()
-        let type_idx = types.len() as u32 + struct_type_offset;
-        types.push(FuncType {
-            params: vec![ValueType::I32, ValueType::I32],
-            results: vec![],
-        });
-        host_imports.push(Import {
-            module_name: "env".to_string(),
-            name: "__print_str".to_string(),
-            kind: ExternalKind::Function,
-            type_info: ImportTypeInfo::Function(type_idx),
-        });
-    }
-    if uses_putchar {
-        // env.putchar(i32) -> ()
-        let type_idx = types.len() as u32 + struct_type_offset;
-        types.push(FuncType { params: vec![ValueType::I32], results: vec![] });
-        host_imports.push(Import {
-            module_name: "env".to_string(),
-            name: "putchar".to_string(),
-            kind: ExternalKind::Function,
-            type_info: ImportTypeInfo::Function(type_idx),
-        });
-    }
-    if uses_getchar {
-        // env.getchar() -> i32  (returns the next byte, or -1 / 0 for EOF
-        // depending on host convention — Brainfuck's interpreter convention
-        // is 0 for EOF, which matches the lazy-tape semantics).
-        let type_idx = types.len() as u32 + struct_type_offset;
-        types.push(FuncType { params: vec![], results: vec![ValueType::I32] });
-        host_imports.push(Import {
-            module_name: "env".to_string(),
-            name: "getchar".to_string(),
-            kind: ExternalKind::Function,
-            type_info: ImportTypeInfo::Function(type_idx),
-        });
-    }
-    if uses_input_i64 {
-        // env.__input_i64() -> i64 — BASIC's `INPUT X`.  Reads one line from
-        // stdin and parses it as a signed 64-bit integer; returns 0 on EOF or
-        // parse failure (the same V1 permissive contract as `__twig_input_i64`
-        // in `twig_runtime.c`).  The test host in `lang_matrix.rs` resolves
-        // this import to `InputI64Func`, which drains the per-program stdin
-        // buffer line-by-line.
-        let type_idx = types.len() as u32 + struct_type_offset;
-        types.push(FuncType { params: vec![], results: vec![ValueType::I64] });
-        host_imports.push(Import {
-            module_name: "env".to_string(),
-            name: "__input_i64".to_string(),
-            kind: ExternalKind::Function,
-            type_info: ImportTypeInfo::Function(type_idx),
-        });
-    }
-    if uses_input_more {
-        // EOF peek: () -> i64, with no input consumption.
-        let type_idx = types.len() as u32 + struct_type_offset;
-        types.push(FuncType { params: vec![], results: vec![ValueType::I64] });
-        host_imports.push(Import {
-            module_name: "env".to_string(),
-            name: "__input_more".to_string(),
-            kind: ExternalKind::Function,
-            type_info: ImportTypeInfo::Function(type_idx),
-        });
-    }
-    if uses_input_str {
-        // env.__input_str(i32 block, i32 max) -> () — BASIC string `INPUT A$`
-        // (E4-dyn). Reads one line from stdin and writes the WHOLE runtime-string
-        // block `[i32 len][bytes]` into linear memory at `block` (len capped at
-        // `max`) — the same repr `print_str` reads (`i32.load` the header). The
-        // lowering (see `emit_instr`'s `"input_str"` arm) bump-allocates a
-        // `[i32 len][max bytes]` region and passes its base; letting the host write
-        // both the length header and the bytes keeps the codegen a single `call`
-        // (no `i32.store`). The test host in `lang_matrix.rs` resolves this to
-        // `InputStrFunc`, draining the per-program stdin buffer one line at a time
-        // (V1 permissive contract; a longer line is truncated at `max`).
-        let type_idx = types.len() as u32 + struct_type_offset;
-        types.push(FuncType {
-            params: vec![ValueType::I32, ValueType::I32],
-            results: vec![],
-        });
-        host_imports.push(Import {
-            module_name: "env".to_string(),
-            name: "__input_str".to_string(),
             kind: ExternalKind::Function,
             type_info: ImportTypeInfo::Function(type_idx),
         });
@@ -6715,17 +6244,6 @@ pub fn lower_iir_to_wasm(
         host_imports.push(Import {
             module_name: "env".to_string(),
             name: "__pow".to_string(),
-            kind: ExternalKind::Function,
-            type_info: ImportTypeInfo::Function(type_idx),
-        });
-    }
-    if lang83.write_i64.is_some() {
-        // env.__write_i64(i64) -> ()  — LANG83 PR1b: decimal, no newline.
-        let type_idx = types.len() as u32 + struct_type_offset;
-        types.push(FuncType { params: vec![ValueType::I64], results: vec![] });
-        host_imports.push(Import {
-            module_name: "env".to_string(),
-            name: "__write_i64".to_string(),
             kind: ExternalKind::Function,
             type_info: ImportTypeInfo::Function(type_idx),
         });
@@ -6814,7 +6332,7 @@ pub fn lower_iir_to_wasm(
         });
 
         // Lower the function body, passing GC type index, global map, and
-        // the host-import indices (print / putchar / getchar) so emit_instr
+        // the host-import indices (print / trap / host bytes) so emit_instr
         // can `call <import_idx>` directly.
         let empty_string_literals = FunctionStringLiterals::new();
         let fn_string_literals = string_literals
@@ -6834,8 +6352,7 @@ pub fn lower_iir_to_wasm(
         let body = lower_function(
             fn_, &fn_map, &callee_bool_params, lispy_pair_type_idx, &global_map, fn_string_literals,
             fn_runtime_str_vars, fn_runtime_str_blocks,
-            print_fn_idx, print_str_fn_idx, putchar_fn_idx, getchar_fn_idx,
-            input_i64_fn_idx, input_more_fn_idx, input_str_fn_idx,
+            print_fn_idx,
             sin_fn_idx, cos_fn_idx, ln_fn_idx, exp_fn_idx,
             atan_fn_idx, tan_fn_idx,
             pow_fn_idx, str_eq_fn_idx, str_cmp_fn_idx, ensure_capacity_fn_idx,
@@ -6888,7 +6405,7 @@ pub fn lower_iir_to_wasm(
 
     // LANG83 PR7b: append the digit core's helpers (see `lang83_f64.rs`),
     // matching `f64_helpers_base` above. They write nothing, so the module
-    // imports no `putchar` for them.
+    // imports no output function for them.
     if let (Some(base), Some(scratch)) = (f64_helpers_base, f64_scratch) {
         for (ty, body) in crate::lang83_f64::build_f64_helpers(base, scratch) {
             let type_idx = types.len() as u32 + struct_type_offset;
@@ -6934,7 +6451,6 @@ pub fn lower_iir_to_wasm(
     // every declared module spec-valid regardless of caller misconfiguration.
     let max_memory_pages = config.max_memory_pages.clamp(1, MAX_WASM_MEMORY_PAGES);
     let memories: Vec<wasm_types::MemoryType> = if uses_memory
-        || uses_print_str
         || !string_data.is_empty()
     {
         vec![wasm_types::MemoryType {
@@ -7247,7 +6763,7 @@ mod tests {
                      Operand::Var("s".into())], "str"),
             IIRInstr::new("array_get", Some("r".into()),
                 vec![Operand::Var("a".into()), Operand::Var("i0".into())], "str"),
-            IIRInstr::new("print_str", None, vec![Operand::Var("r".into())], "void"),
+            IIRInstr::new("str_len", Some("len".into()), vec![Operand::Var("r".into())], "i64"),
             IIRInstr::new("ret_void", None, vec![], "void"),
         ]);
         let wm = lower_iir_to_wasm(&m, &IIRWasmConfig::default()).unwrap();

@@ -15,6 +15,8 @@
 //! 5. Specific opcodes appear in the code bytes for known operations.
 //! 6. Error variants are reported correctly.
 
+mod common;
+
 use interpreter_ir::{IIRFunction, IIRInstr, IIRModule, Operand};
 use iir_to_wasm::{encode_module, lower_iir_to_wasm, validate_for_wasm, IIRWasmConfig, IIRWasmError};
 use wasm_types::{ExternalKind, ImportTypeInfo, ValueType};
@@ -1587,61 +1589,31 @@ fn g1_bare_eq_still_lowers_to_wasm() {
 }
 
 // ===========================================================================
-// G2 — `call_builtin "print_i64"` reuses the `env.__print_i64` host import.
-//
-// BASIC's `PRINT` lowers to `call_builtin "print_i64"`.  Pre-G2 this was
-// rejected by the validator because `print_i64` wasn't in
-// `CALL_BUILTIN_SUPPORTED_NAMES`.  G2 adds it; the import is the SAME
-// one the `io_out` opcode injects (`env.__print_i64`), so a module that
-// already uses `io_out` and one that uses `print_i64` exclusively both
-// produce the same single import.
+// G2 — the builtin whitelist stays closed (LANG108 removed the I/O names).
 // ===========================================================================
 
 #[test]
-fn g2_call_builtin_print_i64_validator_accepts() {
-    let m = module_one("main", vec![("x", "i64")], "void", vec![
-        IIRInstr::new("call_builtin", None,
-            vec![Operand::Var("print_i64".into()), Operand::Var("x".into())],
-            "void"),
+fn an_unlowered_io_builtin_is_a_typed_refusal() {
+    // LANG108: no I/O builtin, and no `print_str` op, is this back end's.  One
+    // that arrives skipped the core lowering and is refused by name.
+    for name in ["print_i64", "putchar", "getchar", "write_i64", "input_i64", "input_more", "input_str"] {
+        let m = module_one("main", vec![("x", "i64")], "void", vec![
+            IIRInstr::new("call_builtin", None,
+                vec![Operand::Var(name.into()), Operand::Var("x".into())], "void"),
+            IIRInstr::new("ret_void", None, vec![], "void"),
+        ]);
+        let errs = validate_for_wasm(&m);
+        assert!(errs.iter().any(|e| e.starts_with("UnsupportedOp") && e.contains(name)), "{name}: {errs:?}");
+        assert!(lower_iir_to_wasm(&m, &IIRWasmConfig::default()).is_err(), "{name}");
+    }
+    let m = module_one("main", vec![], "void", vec![
+        IIRInstr::new("str_const", Some("s".into()), vec![Operand::Str("HI".into())], "str"),
+        IIRInstr::new("print_str", None, vec![Operand::Var("s".into())], "void"),
         IIRInstr::new("ret_void", None, vec![], "void"),
     ]);
     let errs = validate_for_wasm(&m);
-    assert!(errs.is_empty(),
-        "G2: validator must accept call_builtin print_i64; got {errs:?}");
+    assert!(errs.iter().any(|e| e.starts_with("UnsupportedOp") && e.contains("print_str")), "{errs:?}");
 }
-
-#[test]
-fn g2_call_builtin_print_i64_lowers_to_wasm_bytes() {
-    let m = module_one("main", vec![("x", "i64")], "void", vec![
-        IIRInstr::new("call_builtin", None,
-            vec![Operand::Var("print_i64".into()), Operand::Var("x".into())],
-            "void"),
-        IIRInstr::new("ret_void", None, vec![], "void"),
-    ]);
-    let wm = lower_iir_to_wasm(&m, &IIRWasmConfig::default())
-        .expect("G2: lower must succeed for call_builtin print_i64");
-    let bytes = encode_module(&wm).expect("encode");
-    assert!(bytes.len() >= 8);
-    assert_eq!(&bytes[..4], &[0x00, 0x61, 0x73, 0x6D], "wasm magic prefix");
-}
-
-#[test]
-fn g2_call_builtin_print_i64_injects_host_import() {
-    let m = module_one("main", vec![("x", "i64")], "void", vec![
-        IIRInstr::new("call_builtin", None,
-            vec![Operand::Var("print_i64".into()), Operand::Var("x".into())],
-            "void"),
-        IIRInstr::new("ret_void", None, vec![], "void"),
-    ]);
-    let wm = lower_iir_to_wasm(&m, &IIRWasmConfig::default())
-        .expect("lower");
-    let has_print = wm.imports.iter().any(|i|
-        i.module_name == "env" && i.name == "__print_i64");
-    assert!(has_print,
-        "G2: print_i64 builtin must inject the env.__print_i64 host import; got imports {:?}",
-        wm.imports.iter().map(|i| (&i.module_name, &i.name)).collect::<Vec<_>>());
-}
-
 #[test]
 fn g2_unknown_builtin_still_rejected() {
     // Defense-in-depth: a builtin name not in the whitelist must still
@@ -1658,7 +1630,7 @@ fn g2_unknown_builtin_still_rejected() {
 
 #[test]
 fn e4_string_print_lowers_to_data_memory_and_host_import() {
-    let m = module_one("main", vec![], "void", vec![
+    let m = common::lowered(&module_one("main", vec![], "void", vec![
         IIRInstr::new(
             "str_const",
             Some("s".into()),
@@ -1667,32 +1639,31 @@ fn e4_string_print_lowers_to_data_memory_and_host_import() {
         ),
         IIRInstr::new("print_str", None, vec![Operand::Var("s".into())], "void"),
         IIRInstr::new("ret_void", None, vec![], "void"),
-    ]);
+    ]));
 
     let wm = lower_iir_to_wasm(&m, &IIRWasmConfig::default())
         .expect("E4: str_const + print_str should lower");
     let import = wm
         .imports
         .iter()
-        .find(|i| i.module_name == "env" && i.name == "__print_str")
-        .expect("E4: print_str must inject env.__print_str");
+        .find(|i| i.module_name == "env" && i.name == "__host_write_byte")
+        .expect("E4: the printed string goes out through env.__host_write_byte");
     let ImportTypeInfo::Function(type_idx) = import.type_info else {
-        panic!("E4: __print_str import should be a function");
+        panic!("E4: __host_write_byte import should be a function");
     };
-    assert_eq!(wm.types[type_idx as usize].params, vec![ValueType::I32, ValueType::I32]);
+    assert_eq!(wm.types[type_idx as usize].params, vec![ValueType::I32]);
     assert_eq!(wm.types[type_idx as usize].results, Vec::<ValueType>::new());
     assert_eq!(wm.memories.len(), 1, "E4: string bytes live in linear memory");
-    assert_eq!(wm.data.len(), 1, "E4: literal should be emitted as one data segment");
-    assert_eq!(wm.data[0].data, b"HELLO");
     assert!(
-        wm.code[0].code.contains(&0x10),
-        "E4: function body should call env.__print_str"
+        wm.data.iter().any(|d| d.data.windows(5).any(|w| w == b"HELLO")),
+        "E4: the literal's bytes are in a data segment"
     );
 
     let bytes = encode_module(&wm).expect("encode");
-    assert_eq!(&bytes[..4], &[0x00, 0x61, 0x73, 0x6D], "wasm magic prefix");
+    let (rt, _, out) = common::runtime_with_output();
+    rt.load_and_run(&bytes, "main", &[]).expect("runs");
+    assert_eq!(*out.borrow(), b"HELLO");
 }
-
 #[test]
 fn e4_string_concat_len_lowers_to_literal_length() {
     let m = module_one("main", vec![], "i64", vec![
@@ -1843,8 +1814,8 @@ fn e4_string_index_lowers_to_literal_byte_load() {
 }
 
 #[test]
-fn e4_string_print_coexists_with_putchar_newline_import() {
-    let m = module_one("main", vec![], "void", vec![
+fn e4_string_print_coexists_with_putchar_newline() {
+    let m = common::lowered(&module_one("main", vec![], "void", vec![
         IIRInstr::new(
             "str_const",
             Some("s".into()),
@@ -1860,21 +1831,15 @@ fn e4_string_print_coexists_with_putchar_newline_import() {
             "void",
         ),
         IIRInstr::new("ret_void", None, vec![], "void"),
-    ]);
+    ]));
 
     let wm = lower_iir_to_wasm(&m, &IIRWasmConfig::default())
         .expect("E4: string print plus putchar should lower");
-    assert!(
-        wm.imports.iter().any(|i| i.module_name == "env" && i.name == "__print_str"),
-        "expected env.__print_str import"
-    );
-    assert!(
-        wm.imports.iter().any(|i| i.module_name == "env" && i.name == "putchar"),
-        "expected env.putchar import"
-    );
-    assert_eq!(wm.data[0].data, b"HELLO");
+    let bytes = encode_module(&wm).expect("encode");
+    let (rt, _, out) = common::runtime_with_output();
+    rt.load_and_run(&bytes, "main", &[]).expect("runs");
+    assert_eq!(*out.borrow(), b"HELLO\n");
 }
-
 // ---------------------------------------------------------------------------
 // ── Group: WasmGC i31ref box / unbox (LANG77 / McCarthy L3b-3a) ────────────
 //
@@ -2071,8 +2036,8 @@ fn i64_condition_uses_i64_eqz_and_widened_cmp() {
 // chosen by control flow, so the compiler cannot fold it to one literal. Such a
 // variable is promoted to a runtime **handle** = the i32 offset of a
 // length-prefixed block `[i32 len (LE)][bytes]` in linear memory. `str_const`
-// stores that offset; `print_str` reads the length back with `i32.load` (0x28)
-// and passes `handle + 4` + that length to `env.__print_str(ptr, len)`. This is
+// stores that offset; `str_len` reads the length back with `i32.load` (0x28)
+// from the block header. This is
 // the WASM sibling of iir-to-llvm's E4d-2 `inttoptr` + `load` runtime path.
 
 // Test 12.1 — a branch-selected string lowers to a runtime handle + i32.load.
@@ -2083,7 +2048,7 @@ fn e4dyn_branch_selected_string_emits_runtime_handle_and_load() {
     //   if !cond goto Lelse
     //   Lthen: A = "HI"; goto Ldone
     //   Lelse: A = "LO"
-    //   Ldone: print_str A
+    //   Ldone: len = str_len A
     //   ret_void
     // `A` is the dest of `str_const` in the two branch blocks, so it is promoted.
     let m = module_one("main", vec![], "void", vec![
@@ -2096,16 +2061,16 @@ fn e4dyn_branch_selected_string_emits_runtime_handle_and_load() {
         IIRInstr::new("label", None, vec![Operand::Var("Lelse".into())], "void"),
         IIRInstr::new("str_const", Some("A".into()), vec![Operand::Str("LO".into())], "str"),
         IIRInstr::new("label", None, vec![Operand::Var("Ldone".into())], "void"),
-        IIRInstr::new("print_str", None, vec![Operand::Var("A".into())], "void"),
+        IIRInstr::new("str_len", Some("len".into()), vec![Operand::Var("A".into())], "i64"),
         IIRInstr::new("ret_void", None, vec![], "void"),
     ]);
     let wm = lower_iir_to_wasm(&m, &IIRWasmConfig::default()).expect("lowering failed");
 
-    // The runtime read: print_str of a promoted var reads the block length with
+    // The runtime read: str_len of a promoted var reads the block length with
     // i32.load (0x28). The literal fast path never emits a load.
     assert!(
         wm.code[0].code.contains(&0x28),
-        "print_str of a branch-selected string must read its length with i32.load (0x28)"
+        "str_len of a branch-selected string must read its length with i32.load (0x28)"
     );
 
     // The data segment carries a length-prefixed block for each distinct
@@ -2134,7 +2099,7 @@ fn e4dyn_single_block_string_keeps_literal_fast_path() {
     // holds only the raw bytes (no 4-byte length prefix).
     let m = module_one("main", vec![], "void", vec![
         IIRInstr::new("str_const", Some("s".into()), vec![Operand::Str("HI".into())], "str"),
-        IIRInstr::new("print_str", None, vec![Operand::Var("s".into())], "void"),
+        IIRInstr::new("str_len", Some("len".into()), vec![Operand::Var("s".into())], "i64"),
         IIRInstr::new("ret_void", None, vec![], "void"),
     ]);
     let wm = lower_iir_to_wasm(&m, &IIRWasmConfig::default()).expect("lowering failed");
@@ -2152,13 +2117,13 @@ fn e4dyn_single_block_string_keeps_literal_fast_path() {
 // E4d-2 rule: promotion needs *distinct basic blocks*, not just two writes).
 #[test]
 fn e4dyn_straight_line_reassignment_preserves_intervening_reads() {
-    // A function-wide last-writer literal cannot answer the first print.
+    // A function-wide last-writer literal cannot answer the first read.
     // Both reads must use the handle installed by the preceding assignment.
     let m = module_one("main", vec![], "void", vec![
         IIRInstr::new("str_const", Some("s".into()), vec![Operand::Str("OK".into())], "str"),
-        IIRInstr::new("print_str", None, vec![Operand::Var("s".into())], "void"),
+        IIRInstr::new("str_len", Some("len".into()), vec![Operand::Var("s".into())], "i64"),
         IIRInstr::new("str_const", Some("s".into()), vec![Operand::Str("NO".into())], "str"),
-        IIRInstr::new("print_str", None, vec![Operand::Var("s".into())], "void"),
+        IIRInstr::new("str_len", Some("len".into()), vec![Operand::Var("s".into())], "i64"),
         IIRInstr::new("ret_void", None, vec![], "void"),
     ]);
     let wm = lower_iir_to_wasm(&m, &IIRWasmConfig::default()).expect("lowering failed");
@@ -2173,8 +2138,8 @@ fn e4dyn_straight_line_reassignment_preserves_intervening_reads() {
 // ===========================================================================
 
 /// An ALGOL `string procedure` lowers to a function returning `str` — carried
-/// as an i32 **handle** — that the caller prints. `str` boundaries type as i32,
-/// and `print_str` of a *call result* (which has no compile-time literal entry)
+/// as an i32 **handle** — that the caller measures. `str` boundaries type as i32,
+/// and `str_len` of a *call result* (which has no compile-time literal entry)
 /// reads the length from the `[i32 len][bytes]` block header at run time
 /// (`i32.load`, opcode 0x28).
 #[test]
@@ -2199,7 +2164,7 @@ fn e4dyn_wasm_string_procedure_return_and_call_result_print() {
             IIRInstr::new("ret", None, vec![Operand::Var("pick".into())], "str"),
         ],
     );
-    // main() : print(pick(1))
+    // main() : str_len(pick(1))
     let main = (
         "main",
         vec![],
@@ -2208,7 +2173,7 @@ fn e4dyn_wasm_string_procedure_return_and_call_result_print() {
             IIRInstr::new("const", Some("one".into()), vec![Operand::Int(1)], "i64"),
             IIRInstr::new("call", Some("r".into()),
                 vec![Operand::Var("pick".into()), Operand::Var("one".into())], "str"),
-            IIRInstr::new("print_str", None, vec![Operand::Var("r".into())], "void"),
+            IIRInstr::new("str_len", Some("len".into()), vec![Operand::Var("r".into())], "i64"),
             IIRInstr::new("const", Some("z".into()), vec![Operand::Int(0)], "i64"),
             IIRInstr::new("ret", None, vec![Operand::Var("z".into())], "i64"),
         ],
@@ -2226,37 +2191,13 @@ fn e4dyn_wasm_string_procedure_return_and_call_result_print() {
     assert_eq!(wm.types[pick_type as usize].results, vec![ValueType::I32],
         "string procedure returns an i32 handle");
 
-    // The print of the call result uses the runtime path: i32.load (0x28).
+    // The str_len of the call result uses the runtime path: i32.load (0x28).
     let main_code = &wm.code[wm.exports.iter().position(|e| e.name == "main").unwrap()].code;
     assert!(main_code.contains(&0x28),
-        "print of a call-result runtime string must read its length with i32.load (0x28)");
+        "str_len of a call-result runtime string must read its length with i32.load (0x28)");
 
     // Well-formed module.
     encode_module(&wm).expect("encoding failed");
-}
-
-/// E4-dyn: BASIC string `INPUT A$` lowers `call_builtin "input_str"` (a `str`
-/// result) to a call to the imported `env.__input_str`, and the module declares
-/// that import. The `str` result + `mov` must pass the validator's str-type gate,
-/// and the encoded module must reference the import by name.
-#[test]
-fn input_str_lowers_and_declares_env_import() {
-    let m = module_one("main", vec![], "i64", vec![
-        IIRInstr::new("call_builtin", Some("t".into()),
-            vec![Operand::Var("input_str".into())], "str"),
-        IIRInstr::new("mov", Some("s".into()), vec![Operand::Var("t".into())], "str"),
-        IIRInstr::new("const", Some("z".into()), vec![Operand::Int(0)], "i64"),
-        IIRInstr::new("ret", None, vec![Operand::Var("z".into())], "i64"),
-    ]);
-    assert!(validate_for_wasm(&m).is_empty(),
-        "str call_builtin \"input_str\" + str mov must validate for WASM");
-    let bytes = lower_and_encode(&m);
-    // The import name "__input_str" appears verbatim in the wasm import section.
-    let needle = b"__input_str";
-    assert!(
-        bytes.windows(needle.len()).any(|w| w == needle),
-        "encoded module must declare the env.__input_str import"
-    );
 }
 
 /// Twig GC completion round (Part 3): a module that bump-allocates (here, a

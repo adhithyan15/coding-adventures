@@ -111,10 +111,12 @@ const GC_OPS: &[&str] = &["alloc", "field_load", "field_store", "is_null"];
 const UNSUPPORTED_OPS: &[&str] = &[
     // `call_builtin` is *conditionally* unsupported — handled below.  See
     // `CALL_BUILTIN_SUPPORTED_NAMES` and the call_builtin branch in the
-    // per-instruction loop.  Whitelisting specific builtins (`putchar`,
-    // `getchar`) lets Brainfuck flow through this backend while still
-    // rejecting unknown / unsafe builtin names.
+    // per-instruction loop.  The whitelist rejects every other
+    // builtin name.
     "io_in",
+    // The rich text op: lowered onto the host byte ops before this backend
+    // runs (LANG108).
+    "print_str",
     // "io_out"       — LANG32: now supported (host import $__print_i64).
     // "global_store" — LANG32: now supported (WASM global.set).
     // "global_load"  — LANG32: now supported (WASM global.get).
@@ -130,44 +132,20 @@ const UNSUPPORTED_OPS: &[&str] = &[
     "safepoint",
 ];
 
-/// Builtin names that the WASM backend can lower via a host import.
+/// The `call_builtin` names this backend lowers: the three McCarthy lisp
+/// predicates (LANG77 L3b-3a-4).
 ///
-/// Each entry maps to a `(env, name)` WASM import pair that the host
-/// environment is expected to supply.  Today's list covers the
-/// Brainfuck I/O builtins:
+/// | Builtin    | WASM lowering                    |
+/// |------------|----------------------------------|
+/// | `"pair?"`  | `ref.test $LispyPair`            |
+/// | `"not"`    | `i32.eqz` (or `i64.eqz`)         |
+/// | `"equal?"` | unbox both `i31ref`s, `i32.eq`   |
 ///
-/// | Builtin       | Host import         | Signature |
-/// |---------------|---------------------|-----------|
-/// | `"putchar"`    | `env.putchar`        | `(i32) -> ()`     |
-/// | `"getchar"`    | `env.getchar`        | `() -> i32`       |
-/// | `"print_i64"`  | `env.__print_i64`    | `(i64) -> ()`     |
-/// | `"input_i64"`  | `env.__input_i64`    | `() -> i64`       |
-/// | `"input_more"` | `env.__input_more`   | `() -> i64`       |
-/// | `"input_str"`  | `env.__input_str`    | `(i32,i32) -> ()`  |
-///
-/// `print_i64` (G2) reuses the same `env.__print_i64` import the
-/// `io_out` opcode already injects.  This lets BASIC's `PRINT`
-/// statement (which lowers to `call_builtin "print_i64"`) and
-/// Twig's `io_out` opcode share a single host-provided printer
-/// function.
-///
-/// `input_i64` (BA-INPUT) reads a line from stdin and parses it as
-/// an i64.  The host provides `env.__input_i64() -> i64`.
-///
-/// Adding a new builtin requires:
-///   1. Listing it here so the validator accepts it.
-///   2. Adding a matching `case` to `lower.rs::emit_instr`'s
-///      `call_builtin` branch that emits the right WASM call.
-///   3. Injecting the import entry in `lower_iir_to_wasm` (see the
-///      analogous wiring for `io_out` → `env.__print_i64`).
-pub(crate) const CALL_BUILTIN_SUPPORTED_NAMES: &[&str] =
-    // `pair?` / `not` / `equal?` are McCarthy lisp predicates (LANG77 L3b-3a-4):
-    // `pair?` lowers to `ref.test $LispyPair` (is this lisp value a cons cell?),
-    // the lisp `not` to `i32.eqz` (boolean negation), and `equal?` (McCarthy
-    // `EQ` on atoms) to unbox-both-and-`i32.eq`. `ATOM x` = `not(pair? x)`.
-    // `write_i64` (LANG83 PR1b) lowers to `env.__write_i64(i64)`: decimal, no newline.
-    // (LANG83 PR6a's `write_f64_py` / `write_f64_js` were removed in PR7e.)
-    &["putchar", "getchar", "print_i64", "write_i64", "input_i64", "input_more", "input_str", "pair?", "not", "equal?"];
+/// No I/O builtin is on the list.  The rich I/O forms are lowered onto
+/// `host_read_byte` / `host_write_byte` by
+/// `iir_builtin_lowering::lower_core_io` before this backend runs (LANG108), so
+/// one that reaches it is refused.
+pub(crate) const CALL_BUILTIN_SUPPORTED_NAMES: &[&str] = &["pair?", "not", "equal?"];
 
 // ---------------------------------------------------------------------------
 // validate_for_wasm
@@ -508,19 +486,6 @@ pub fn validate_for_wasm(module: &IIRModule) -> Vec<String> {
                         ));
                     }
                 }
-            } else if instr.op == "print_str" {
-                match (instr.type_hint.as_str(), instr.srcs.first()) {
-                    ("void", Some(interpreter_ir::Operand::Var(_))) => {
-                        // Accepted — lower.rs calls env.__print_str(ptr, len).
-                    }
-                    _ => {
-                        errors.push(format!(
-                            "UnsupportedOp: function {:?}, op \"print_str\" requires \
-                             type_hint \"void\" and srcs[0] = Operand::Var(str)",
-                            func.name
-                        ));
-                    }
-                }
             } else if UNSUPPORTED_OPS.contains(&instr.op.as_str()) {
                 errors.push(format!(
                     "UnsupportedOp: function {:?}, op {:?} is not supported by \
@@ -702,8 +667,8 @@ mod tests {
         assert!(errs.iter().any(|e| e.contains("UnsupportedType")));
     }
 
-    #[test]
-    fn e4_literal_print_accepted() {
+#[test]
+    fn e4_unlowered_print_str_rejected() {
         let errs = validate_for_wasm(&module_with(vec![
             IIRInstr::new(
                 "str_const",
@@ -714,13 +679,8 @@ mod tests {
             IIRInstr::new("print_str", None, vec![Operand::Var("s".into())], "void"),
             IIRInstr::new("ret_void", None, vec![], "void"),
         ]));
-        assert!(
-            errs.is_empty(),
-            "str_const + print_str should be accepted; got: {:?}",
-            errs
-        );
+        assert!(errs.iter().any(|e| e.contains("print_str")), "{errs:?}");
     }
-
     #[test]
     fn e4_literal_str_len_accepted() {
         let errs = validate_for_wasm(&module_with(vec![
@@ -1008,49 +968,19 @@ mod tests {
         );
     }
 
-    // ─── BF lowering: call_builtin whitelist (putchar / getchar) ─────────────
+    // ─── BF lowering: call_builtin whitelist (no I/O names) ─────────────
 
-    #[test]
-    fn call_builtin_putchar_accepted() {
-        let errs = validate_for_wasm(&module_with(vec![
-            // call_builtin putchar v [void]  — write v as a byte to stdout.
-            IIRInstr::new(
-                "call_builtin",
-                None,
-                vec![
-                    Operand::Var("putchar".into()),
-                    Operand::Var("v".into()),
-                ],
-                "void",
-            ),
-            IIRInstr::new("ret_void", None, vec![], "void"),
-        ]));
-        assert!(
-            errs.iter().all(|e| !e.contains("UnsupportedOp")),
-            "call_builtin \"putchar\" should be accepted; got: {:?}",
-            errs
-        );
+#[test]
+    fn call_builtin_io_names_rejected() {
+        for name in ["putchar", "getchar", "print_i64"] {
+            let errs = validate_for_wasm(&module_with(vec![
+                IIRInstr::new("call_builtin", None,
+                    vec![Operand::Var(name.into()), Operand::Var("v".into())], "void"),
+                IIRInstr::new("ret_void", None, vec![], "void"),
+            ]));
+            assert!(errs.iter().any(|e| e.contains("UnsupportedOp")), "{name}: {errs:?}");
+        }
     }
-
-    #[test]
-    fn call_builtin_getchar_accepted() {
-        let errs = validate_for_wasm(&module_with(vec![
-            // call_builtin v getchar [u8]  — read a byte from stdin into v.
-            IIRInstr::new(
-                "call_builtin",
-                Some("v".into()),
-                vec![Operand::Var("getchar".into())],
-                "u8",
-            ),
-            IIRInstr::new("ret_void", None, vec![], "void"),
-        ]));
-        assert!(
-            errs.iter().all(|e| !e.contains("UnsupportedOp")),
-            "call_builtin \"getchar\" should be accepted; got: {:?}",
-            errs
-        );
-    }
-
     #[test]
     fn call_builtin_unknown_name_rejected() {
         // An arbitrary builtin name not in the whitelist must still fail

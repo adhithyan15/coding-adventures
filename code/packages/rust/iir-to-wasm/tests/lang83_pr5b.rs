@@ -40,15 +40,14 @@ fn two_literals() -> IIRModule {
 
 #[test]
 fn any_literal_validates_and_its_bytes_are_the_data_segment() {
-    let m = two_literals();
+    let m = common::lowered(&two_literals());
     let errors = validate_for_wasm(&m);
     assert!(errors.is_empty(), "any literal validates: {errors:?}");
     let wasm = lower_iir_to_wasm(&m, &IIRWasmConfig::default()).expect("lowering");
     let data: Vec<u8> = wasm.data.iter().flat_map(|d| d.data.iter().copied()).collect();
-    assert!(
-        data.windows(4).any(|w| w == [0xC3, 0xA9, 0x00, 0xFF]),
-        "the two literals' bytes, verbatim: {data:02X?}"
-    );
+    for literal in [[0xC3, 0xA9], [0x00, 0xFF]] {
+        assert!(data.windows(2).any(|w| w == literal), "the literal's bytes, verbatim: {data:02X?}");
+    }
 }
 
 /// `pick(n)` returns the one-byte string `A9` when `n > 0`, else `FF`. Each

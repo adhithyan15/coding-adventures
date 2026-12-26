@@ -8643,6 +8643,7 @@ name = "iir-to-wasm"
 version = "0.53.0"
 dependencies = [
  "codegen-core",
+ "iir-builtin-lowering",
  "interpreter-ir",
  "wasm-execution",
  "wasm-leb128",
