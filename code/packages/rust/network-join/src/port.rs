@@ -107,9 +107,11 @@ pub enum AddressEvent {
 
 /// Addressing and reachability over the joined link.
 pub trait AddressPort {
-    /// Start `Address`, `Gateway`, `Dns` or `Reachability`.
+    /// Start `Address`, `Gateway`, `Dns` or `Reachability`. Started again on a
+    /// configured link, it tests afresh (for `Address`, that it is still held).
     fn start(&mut self, stage: Stage) -> Result<(), PortError>;
-    /// Give up the address and cancel any step.
+    /// Give up the address and cancel any step. An error means it may still be
+    /// configured.
     fn release(&mut self) -> Result<(), PortError>;
     /// The next event, if any.
     fn next_event(&mut self, wait: Wait) -> Result<Option<AddressEvent>, PortError>;

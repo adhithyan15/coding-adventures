@@ -116,6 +116,8 @@ pub struct FakeStation<C> {
     pub reset: bool,
     /// Calls fail without ending the epoch.
     pub broken: bool,
+    /// `leave` fails and the radio stays where it was.
+    pub leave_fails: bool,
     /// Whether association is reported apart from the join.
     pub reports_association: bool,
     /// Scans never finish.
@@ -136,6 +138,7 @@ impl<C: MonoClock> FakeStation<C> {
             busy: 0,
             reset: false,
             broken: false,
+            leave_fails: false,
             reports_association: true,
             scan_hangs: false,
             joins: 0,
@@ -267,6 +270,9 @@ impl<C: MonoClock> StationPort for FakeStation<C> {
         if self.reset {
             return Err(PortError::Disconnected);
         }
+        if self.leave_fails {
+            return Err(PortError::Failed);
+        }
         self.joined = None;
         self.pending.clear();
         Ok(())
@@ -300,6 +306,8 @@ pub struct FakeAddress<C> {
     pub busy: u32,
     /// Starting and reading fail.
     pub broken: bool,
+    /// `release` fails and the address stays.
+    pub release_fails: bool,
     /// Steps started so far, by stage.
     pub started: [u32; 6],
 }
@@ -314,6 +322,7 @@ impl<C: MonoClock> FakeAddress<C> {
             delay: Duration::from_millis(10),
             busy: 0,
             broken: false,
+            release_fails: false,
             started: [0; 6],
         }
     }
@@ -356,6 +365,9 @@ impl<C: MonoClock> AddressPort for FakeAddress<C> {
     }
 
     fn release(&mut self) -> Result<(), PortError> {
+        if self.release_fails {
+            return Err(PortError::Failed);
+        }
         self.pending.clear();
         Ok(())
     }

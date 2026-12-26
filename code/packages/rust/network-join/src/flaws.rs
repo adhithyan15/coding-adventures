@@ -36,6 +36,22 @@ pub(crate) struct Flaws {
     pub(crate) reserved_bits_ignored: bool,
     /// NJ-P6.
     pub(crate) unbounded_scan: bool,
+    /// NJ-P7.
+    pub(crate) ignores_failed_leave: bool,
+    /// NJ-P8.
+    pub(crate) forgets_trial_on_replace: bool,
+    /// NJ-P9.
+    pub(crate) ignores_release_failure: bool,
+    /// PRV-P29 and P30.
+    pub(crate) events_before_deadlines: bool,
+    /// NJ-P10.
+    pub(crate) blocks_on_both: bool,
+    /// PRV-P41.
+    pub(crate) recheck_trusts_silence: bool,
+    /// PRV-P41.
+    pub(crate) recheck_skips_probes: bool,
+    /// NJ-P11.
+    pub(crate) scan_restarts_backoff: bool,
 }
 
 std::thread_local! {

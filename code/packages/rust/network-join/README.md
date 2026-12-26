@@ -39,13 +39,17 @@ assert_eq!(failure.error, ErrorCode::Network(NetworkError::NetworkNotFound));
 
 | | |
 |---|---|
-| Results | each accepted `begin` ends in one `Joined` or `Failed`; each `restore` in one `Restored` or `RestoreFailed` |
+| Results | each accepted `begin` ends in one `Joined` or `Failed`, each `restore` in one `Restored` or `RestoreFailed`, each `recheck` in one `Rechecked`; also when the radio is replaced under it |
+| Recheck | before a commit (PRV-P41): the address and each required check are tested again while the link holds. A failure or silence is `Err` and takes the link down |
+| Time | a deadline is judged before any answer is read; a candidate's whole join is bounded by 75 s, so a jump forward only expires things |
+| Blocking | only a port expected to speak may block; while both may, the stack blocks at most 100 ms and the radio not at all. Idle, nothing blocks: the caller paces |
+| Letting go | if the radio will not leave, or the stack will not release its address, the request is refused (`RadioFault`, `Internal`) and nothing new is joined |
 | Security floor | unknown, weaker than asked, or WPA3 without protected management frames: left before any address step |
 | Limits | scan 15 s; stages 15, 10, 20, 5, 10, 10 s; restore 30 s |
 | Retries | a `Busy` port call: 3 tries, 100 ms apart. A candidate is never joined twice |
 | Restore | after a failure or a later loss, retried after 5, 10, 20 ... 300 s until something else is asked |
 | Checks | a failed required check fails the join; an unrequired one is a warning |
-| Radio reset | `RadioFault`; every call fails until `replace_station` |
+| Radio reset | `RadioFault`; every call fails until `replace_station`. A candidate fails; a committed restore is retried on the new radio |
 | Bounds | 64 scan entries, 8 unread events, 64 events read from a port per call |
 
 The caller must keep calling `next_event`: nothing happens otherwise. A clock
@@ -75,8 +79,10 @@ require that nothing from before `leave` or `release` is delivered after it.
 - `Internal` is the error for a failing IP stack.
 - `WeakSignal` as a warning is decided by the radio driver.
 - The first restore back-off is 5 s.
-- There is no call to check again at `Commit` (PRV-P41): the machine relies on
-  `Lost` events.
+- Section 9 has no call to check again at `Commit`; `recheck` and `Rechecked`
+  are added to the port for PRV-P41. The machine must call it and commit only
+  on `Ok`.
+- A jump or gap longer than a whole limit is `Timeout(stage)`, at any stage.
 
 ## Not included
 

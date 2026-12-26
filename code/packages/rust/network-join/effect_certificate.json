@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/network-join",
-  "source_digest": "3690875564c2dcc66ebd12151beab6d2759441f2fc2a7d0098fb36c91db1b8b8",
+  "source_digest": "243f49572cc220cae4313e554d17e9d106f183349cfdf6ab5a19b7933f6870dd",
   "manifest_digest": "775fa83b6158269da3444a4ead875e6f938f28416afe53d623af51848de7dec5",
   "declared_effects": [],
   "entry_points": [],

@@ -13,9 +13,9 @@ use std::vec::Vec;
 use coding_adventures_test_bootstrap::pbt::{check_property, PbtOptions};
 use coding_adventures_test_bootstrap::prng::SplitMix64;
 use coding_adventures_test_bootstrap::verdict::Verdict;
-use mono_clock::{SimClock, Wait};
+use mono_clock::{SimClock, Ticks, Wait};
 
-use crate::fake::{Access, Answer, FakeStation};
+use crate::fake::{Access, Answer, FakeAddress, FakeStation};
 use crate::flaws::{with_flaws, Flaws};
 use crate::scenario_tests::{healthy, results, run, wanted, Join, PASS};
 use crate::*;
@@ -292,6 +292,175 @@ fn nj6_scans_are_bounded() {
     );
 }
 
+/// NJ-P7: a radio that will not leave accepts nothing and restores nothing.
+#[test]
+fn nj7_a_failed_leave_is_never_success() {
+    holds_and_kills(
+        |&c| {
+            let (mut join, clock) = healthy();
+            join.begin(&wanted(), Checks::NONE).expect("accepted");
+            run(&mut join, &clock, 100 + c % 100);
+            join.station().leave_fails = true;
+            let refused = match c % 3 {
+                0 => join.begin(&wanted(), Checks::NONE),
+                1 => join.restore(None),
+                _ => join.leave(),
+            };
+            let said = run(&mut join, &clock, 100);
+            refused == Err(JoinError::RadioFault) && !said.contains(&JoinEvent::Restored)
+        },
+        on(|f| f.ignores_failed_leave = true),
+    );
+}
+
+/// NJ-P8: replacing the radio never swallows a candidate's result.
+#[test]
+fn nj8_replacement_answers_the_candidate() {
+    holds_and_kills(
+        |&c| {
+            let (mut join, clock) = healthy();
+            join.begin(&wanted(), Checks::NONE).expect("accepted");
+            let mut said = run(&mut join, &clock, c % 100);
+            join.replace_station(FakeStation::new(clock.clone()));
+            said.extend(run(&mut join, &clock, 1_000));
+            results(&said).len() == 1
+        },
+        on(|f| f.forgets_trial_on_replace = true),
+    );
+}
+
+/// NJ-P9: no join starts over an address that was not released.
+#[test]
+fn nj9_a_failed_release_is_never_success() {
+    holds_and_kills(
+        |&c| {
+            let (mut join, clock) = healthy();
+            join.begin(&wanted(), Checks::NONE).expect("accepted");
+            run(&mut join, &clock, 100 + c % 100);
+            join.address().release_fails = true;
+            let joins = join.station().joins;
+            let refused = match c % 2 {
+                0 => join.begin(&wanted(), Checks::NONE),
+                _ => join.restore(Some(&wanted())),
+            };
+            refused == Err(JoinError::Internal) && join.station().joins == joins
+        },
+        on(|f| f.ignores_release_failure = true),
+    );
+}
+
+/// PRV-P29 and P30: a forward jump only expires things.
+#[test]
+fn p30_a_jump_only_expires() {
+    holds_and_kills(
+        |&c| {
+            let (mut join, clock) = healthy();
+            join.begin(&wanted(), Checks::NONE).expect("accepted");
+            let said = run(&mut join, &clock, c % 70);
+            if !results(&said).is_empty() {
+                return true;
+            }
+            clock.advance(Duration::from_secs(75 + c % 10_000));
+            matches!(results(&run(&mut join, &clock, 100))[..],
+                [JoinEvent::Failed(f)] if matches!(f.error, ErrorCode::Timeout(_)))
+        },
+        on(|f| f.events_before_deadlines = true),
+    );
+}
+
+/// NJ-P10: only a port that is expected to speak is allowed to block.
+#[test]
+fn nj10_only_one_port_blocks() {
+    struct Notes(FakeStation<SimClock>, bool);
+    impl StationPort for Notes {
+        fn scan(&mut self) -> Result<(), PortError> {
+            self.0.scan()
+        }
+        fn join(&mut self, candidate: &Credentials) -> Result<(), PortError> {
+            self.0.join(candidate)
+        }
+        fn leave(&mut self) -> Result<(), PortError> {
+            self.0.leave()
+        }
+        fn next_event(&mut self, wait: Wait) -> Result<Option<StationEvent>, PortError> {
+            self.1 = wait != Wait::NoWait;
+            self.0.next_event(wait)
+        }
+    }
+    holds_and_kills(
+        |&c| {
+            let clock = SimClock::new();
+            let mut station = FakeStation::new(clock.clone());
+            station.add(Access::new(b"lab", Security::Wpa2Personal, PASS));
+            let address = FakeAddress::new(clock.clone());
+            let mut join = Joiner::new(Notes(station, false), address, clock.clone());
+            join.begin(&wanted(), Checks::NONE).expect("accepted");
+            for _ in 0..(20 + c % 50) {
+                while join.next_event(Wait::NoWait).expect("sound").is_some() {}
+                clock.advance(Duration::from_millis(10));
+            }
+            // Joined: the radio may still say the link is gone, but must not
+            // hold up what the stack has to say.
+            join.next_event(Wait::Until(Ticks(u64::MAX)))
+                .expect("sound");
+            !join.station().1
+        },
+        on(|f| f.blocks_on_both = true),
+    );
+}
+
+/// PRV-P41: a recheck says `Ok` only if every required check passed again.
+#[test]
+fn p41_recheck_never_passes_a_failed_check() {
+    let prop = |&c: &u64| {
+        let (mut join, clock) = healthy();
+        let checks = Checks::from_byte((c % 8) as u8).expect("defined");
+        join.begin(&wanted(), checks).expect("accepted");
+        run(&mut join, &clock, 1_000);
+        let stage = [
+            Stage::Address,
+            Stage::Gateway,
+            Stage::Dns,
+            Stage::Reachability,
+        ][(c / 8 % 4) as usize];
+        let answer = match c / 32 % 2 {
+            0 => Answer::Silence,
+            _ => Answer::With(ProbeResult::Failed),
+        };
+        join.address().answer(stage, answer);
+        join.recheck().expect("joined");
+        let said = run(&mut join, &clock, 80_000);
+        let ok = said.contains(&JoinEvent::Rechecked(Ok(())));
+        let answers = said
+            .iter()
+            .filter(|e| matches!(e, JoinEvent::Rechecked(_)))
+            .count();
+        answers == 1 && ok != checks.requires(stage)
+    };
+    holds_and_kills(prop, on(|f| f.recheck_trusts_silence = true));
+    holds_and_kills(prop, on(|f| f.recheck_skips_probes = true));
+}
+
+/// NJ-P11: scanning does not put off a waiting restore.
+#[test]
+fn nj11_scans_leave_the_back_off_alone() {
+    holds_and_kills(
+        |&c| {
+            let (mut join, clock) = healthy();
+            join.station().access(0).expect("present").up = false;
+            join.restore(Some(&wanted())).expect("accepted");
+            run(&mut join, &clock, 100);
+            clock.advance(Duration::from_millis(3_000 + c % 1_000));
+            join.start_scan().expect("waiting");
+            run(&mut join, &clock, 100);
+            join.station().access(0).expect("present").up = true;
+            // Due 5 s after the failure, whatever the scan did.
+            run(&mut join, &clock, 2_500).contains(&JoinEvent::Restored)
+        },
+        on(|f| f.scan_restarts_backoff = true),
+    );
+}
+
 /// One random operation or fault.
 fn operate(join: &mut Join, clock: &SimClock, r: &mut SplitMix64) -> Option<bool> {
     let pick = r.next_u64();
@@ -311,7 +480,7 @@ fn operate(join: &mut Join, clock: &SimClock, r: &mut SplitMix64) -> Option<bool
         ProbeResult::Captive,
     ][(r.next_u64() % 5) as usize];
     let checks = Checks::from_byte((r.next_u64() % 8) as u8).expect("defined");
-    match pick % 24 {
+    match pick % 30 {
         0 | 1 => return join.begin(&wanted(), checks).ok().map(|()| true),
         2 => return join.restore(Some(&wanted())).ok().map(|()| false),
         3 => {
@@ -353,6 +522,11 @@ fn operate(join: &mut Join, clock: &SimClock, r: &mut SplitMix64) -> Option<bool
         }
         18 => join.address().broken = r.next_u64().is_multiple_of(4),
         19 => clock.advance(Duration::from_millis(r.next_u64() % 40_000)),
+        20 => join.station().leave_fails = r.next_u64().is_multiple_of(3),
+        21 => join.address().release_fails = r.next_u64().is_multiple_of(3),
+        22..=24 => {
+            let _ = join.recheck();
+        }
         _ => clock.advance(Duration::from_millis(r.next_u64() % 50)),
     }
     None
@@ -369,11 +543,6 @@ fn fuzz_operation_sequences() {
         // Trials accepted and not yet answered.
         let mut open = 0i32;
         for step in 0..200 {
-            // A replaced radio forgets a trial without a word.
-            let replaced = r.clone().next_u64() % 24 == 17;
-            if replaced {
-                open = 0;
-            }
             if operate(&mut join, &clock, &mut r) == Some(true) {
                 open += 1;
             }
@@ -392,11 +561,21 @@ fn fuzz_operation_sequences() {
         let mut fresh = FakeStation::new(clock.clone());
         fresh.add(Access::new(b"lab", Security::Wpa2Personal, PASS));
         join.replace_station(fresh);
-        while matches!(join.next_event(Wait::NoWait), Ok(Some(_))) {}
+        while let Ok(Some(event)) = join.next_event(Wait::NoWait) {
+            if matches!(event, JoinEvent::Joined { .. } | JoinEvent::Failed(_)) {
+                open -= 1;
+            }
+        }
+        join.address().release_fails = false;
+        join.address().broken = false;
         join.leave().expect("a working radio");
-        run(&mut join, &clock, 100);
+        for event in run(&mut join, &clock, 100) {
+            if matches!(event, JoinEvent::Joined { .. } | JoinEvent::Failed(_)) {
+                open -= 1;
+            }
+        }
+        assert_eq!(open, 0, "case {case}: a candidate was never answered");
         let address = join.address();
-        address.broken = false;
         address.busy = 0;
         for stage in [
             Stage::Address,

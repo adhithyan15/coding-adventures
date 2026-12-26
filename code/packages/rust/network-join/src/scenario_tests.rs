@@ -323,12 +323,22 @@ fn radio_reset_and_broken_stack() {
         join.replace_station(fresh);
         joins(&mut join, &clock);
     }
-    // Reset noticed by the call itself.
+    // Reset noticed by the join call itself, and by a scan.
     let (mut join, clock) = healthy();
-    join.station().reset = true;
+    join.station().busy = 1;
     join.begin(&wanted(), Checks::NONE).unwrap();
+    join.station().reset = true;
+    clock.advance(Duration::from_millis(100));
     let said = run(&mut join, &clock, 100);
     assert_eq!(failed_with(results(&said)[0]).0, ErrorCode::RadioFault);
+    let (mut join, clock) = healthy();
+    join.station().reset = true;
+    join.start_scan().unwrap();
+    assert_eq!(
+        run(&mut join, &clock, 100),
+        [JoinEvent::ScanDone(ScanState::Failed)]
+    );
+    assert_eq!(join.start_scan(), Err(JoinError::RadioFault));
     // A call that fails without a reset.
     let (mut join, clock) = healthy();
     join.station().broken = true;
@@ -457,7 +467,7 @@ fn a_restore_ends_within_thirty_seconds_and_keeps_the_floor() {
     join.restore(Some(&wanted())).unwrap();
     let said = run(&mut join, &clock, 30_100);
     assert!(matches!(said[..], [JoinEvent::RestoreFailed(f)]
-        if f.error == net(NetworkError::AddressTimeout)));
+        if f.error == ErrorCode::Timeout(Stage::Address)));
     let (mut join, clock) = healthy();
     join.station().access(0).unwrap().security = Security::Open;
     join.restore(Some(&wanted())).unwrap();
@@ -572,11 +582,11 @@ fn waits_are_cut_to_the_next_deadline() {
     join.restore(Some(&wanted())).unwrap();
     while join.next_event(far).unwrap().is_some() {}
     let waits = &join.station().1;
-    assert_eq!(waits[0], far, "idle");
+    assert_eq!(waits[0], Wait::NoWait, "idle");
     assert_eq!(waits[1], Wait::Until(Ticks(15_000_000)), "scan");
     assert!(waits.contains(&Wait::NoWait));
     assert!(waits.contains(&Wait::Until(Ticks(100_000))), "the retry");
-    assert!(waits.contains(&Wait::Until(Ticks(15_000_000))), "the stage");
+    assert!(waits.contains(&Wait::Until(Ticks(15_100_000))), "the stage");
 }
 
 /// Numbers and states are PRV00 section 20's.
@@ -615,6 +625,8 @@ fn golden_numbers() {
     assert_eq!(JoinError::Malformed.code(), 0x0103);
     assert_eq!(JoinError::Busy.code(), 0x0106);
     assert_eq!(JoinError::RadioFault.code(), 0x0304);
+    assert_eq!(JoinError::NotReady.code(), 0x010C);
+    assert_eq!(JoinError::Internal.code(), 0x0307);
     let warnings = [
         Warnings::NO_INTERNET,
         Warnings::CAPTIVE_PORTAL_SUSPECTED,
@@ -721,4 +733,386 @@ fn the_fake_has_bounds() {
     for _ in 0..200 {
         join.station().inject(StationEvent::Left);
     }
+}
+
+fn rechecks(said: &[JoinEvent]) -> Vec<Result<(), (ErrorCode, Stage)>> {
+    said.iter()
+        .filter_map(|e| match e {
+            JoinEvent::Rechecked(r) => Some(r.map_err(|f| (f.error, f.stage))),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A radio that will not leave: nothing new, and nothing called restored.
+#[test]
+fn a_leave_that_fails() {
+    for request in 0..3 {
+        let (mut join, clock) = healthy();
+        joins(&mut join, &clock);
+        join.station().leave_fails = true;
+        let refused = match request {
+            0 => join.begin(&wanted(), Checks::NONE),
+            1 => join.restore(None),
+            _ => join.leave(),
+        };
+        assert_eq!(refused, Err(JoinError::RadioFault));
+        assert_eq!(join.next_event(Wait::NoWait), Err(JoinError::RadioFault));
+        assert_eq!(join.restore(Some(&wanted())), Err(JoinError::RadioFault));
+        assert_eq!(join.station().joins, 1);
+        let mut fresh = FakeStation::new(clock.clone());
+        fresh.add(Access::new(b"lab", Security::Wpa2Personal, PASS));
+        join.replace_station(fresh);
+        joins(&mut join, &clock);
+    }
+}
+
+/// An address that will not be given up: nothing new until it is.
+#[test]
+fn a_release_that_fails() {
+    let (mut join, clock) = healthy();
+    joins(&mut join, &clock);
+    join.address().release_fails = true;
+    assert_eq!(
+        join.begin(&wanted(), Checks::NONE),
+        Err(JoinError::Internal)
+    );
+    assert_eq!(join.restore(None), Err(JoinError::Internal));
+    assert_eq!(join.restore(Some(&wanted())), Err(JoinError::Internal));
+    assert_eq!(join.leave(), Err(JoinError::Internal));
+    assert_eq!(run(&mut join, &clock, 100), []);
+    join.address().release_fails = false;
+    joins(&mut join, &clock);
+    // A restore that is waiting does not join over it either.
+    join.restore(Some(&wanted())).unwrap();
+    run(&mut join, &clock, 100);
+    join.address().release_fails = true;
+    join.station().drop_link();
+    let before = join.station().joins;
+    let said = run(&mut join, &clock, 6_000);
+    assert!(
+        matches!(said[..], [JoinEvent::Lost(_), JoinEvent::RestoreFailed(f)]
+        if f.error == ErrorCode::Internal)
+    );
+    assert_eq!(join.station().joins, before);
+    join.address().release_fails = false;
+    assert_eq!(run(&mut join, &clock, 11_000), [JoinEvent::Restored]);
+}
+
+#[test]
+fn replacing_the_radio_ends_what_was_in_progress() {
+    let fresh = |clock: &SimClock| {
+        let mut station = FakeStation::new(clock.clone());
+        station.add(Access::new(b"lab", Security::Wpa2Personal, PASS));
+        station
+    };
+    // A candidate.
+    let (mut join, clock) = healthy();
+    join.begin(&wanted(), Checks::NONE).unwrap();
+    join.replace_station(fresh(&clock));
+    let said = run(&mut join, &clock, 1_000);
+    assert_eq!(failed_with(results(&said)[0]).0, ErrorCode::RadioFault);
+    assert_eq!(results(&said).len(), 1);
+    assert_eq!(join.station().joins, 0, "the candidate is gone");
+    // A restore under way, and one that had succeeded: retried on the new one.
+    for millis in [0, 100] {
+        join.restore(Some(&wanted())).unwrap();
+        let mut said = run(&mut join, &clock, millis);
+        join.replace_station(fresh(&clock));
+        said.extend(run(&mut join, &clock, 6_000));
+        assert!(said.iter().any(|e| matches!(
+            e,
+            JoinEvent::RestoreFailed(f) | JoinEvent::Lost(f) if f.error == ErrorCode::RadioFault
+        )));
+        assert_eq!(said.last(), Some(&JoinEvent::Restored), "after {millis}");
+    }
+    // A scan.
+    join.leave().unwrap();
+    join.start_scan().unwrap();
+    join.replace_station(fresh(&clock));
+    let said = run(&mut join, &clock, 100);
+    assert_eq!(said, [JoinEvent::ScanDone(ScanState::Failed)]);
+}
+
+/// An hour between two polls, at any moment of a join, required checks or not.
+#[test]
+fn an_hour_between_polls_only_expires() {
+    for before in [0, 10, 20, 30, 40, 50] {
+        let (mut join, clock) = healthy();
+        join.begin(&wanted(), Checks::NONE).unwrap();
+        let mut said = run(&mut join, &clock, before);
+        let done = !results(&said).is_empty();
+        clock.advance(Duration::from_secs(3_600));
+        said.extend(run(&mut join, &clock, 100));
+        if !done {
+            let (error, stage, _) = failed_with(results(&said)[0]);
+            assert_eq!(error, ErrorCode::Timeout(stage), "after {before}");
+        }
+        assert_eq!(results(&said).len(), 1);
+    }
+    // A scan too.
+    let (mut join, clock) = healthy();
+    join.start_scan().unwrap();
+    clock.advance(Duration::from_secs(3_600));
+    assert_eq!(
+        run(&mut join, &clock, 100),
+        [JoinEvent::ScanDone(ScanState::Failed)]
+    );
+}
+
+/// Every check silent but none required: each runs its limit and the join
+/// still ends well inside the whole limit.
+#[test]
+fn silent_unrequired_checks_fit_in_the_whole_limit() {
+    let (mut join, clock) = healthy();
+    join.station().delay = Duration::from_secs(14);
+    join.address().delay = Duration::from_secs(19);
+    for stage in [Stage::Gateway, Stage::Dns, Stage::Reachability] {
+        join.address().answer(stage, Answer::Silence);
+    }
+    let event = outcome(&mut join, &clock, Checks::NONE);
+    assert!(matches!(event, JoinEvent::Joined { .. }), "{event:?}");
+}
+
+/// A port that blocks for as long as it may, then answers.
+struct Blocking(SimClock, FakeStation<SimClock>);
+
+impl StationPort for Blocking {
+    fn scan(&mut self) -> Result<(), PortError> {
+        self.1.scan()
+    }
+    fn join(&mut self, candidate: &Credentials) -> Result<(), PortError> {
+        self.1.join(candidate)
+    }
+    fn leave(&mut self) -> Result<(), PortError> {
+        self.1.leave()
+    }
+    fn next_event(&mut self, wait: Wait) -> Result<Option<StationEvent>, PortError> {
+        if let Wait::Until(until) = wait {
+            self.0.advance(until.saturating_since(self.0.now()));
+        }
+        self.1.next_event(wait)
+    }
+}
+
+/// An answer that comes back from a blocking read after the deadline is late.
+#[test]
+fn a_blocked_read_past_the_deadline_is_too_late() {
+    let clock = SimClock::new();
+    let mut station = FakeStation::new(clock.clone());
+    station.add(Access::new(b"lab", Security::Wpa2Personal, PASS));
+    let station = Blocking(clock.clone(), station);
+    let mut join = Joiner::new(station, FakeAddress::new(clock.clone()), clock.clone());
+    join.begin(&wanted(), Checks::NONE).unwrap();
+    while join.next_event(Wait::NoWait).unwrap().is_some() {}
+    let far = Wait::Until(Ticks(u64::MAX));
+    let event = join.next_event(far).unwrap();
+    assert!(matches!(event, Some(JoinEvent::Failed(f))
+        if f.error == ErrorCode::Timeout(Stage::Associate)));
+}
+
+#[test]
+fn recheck_passes_only_if_everything_required_does() {
+    let (mut join, clock) = healthy();
+    assert_eq!(join.recheck(), Err(JoinError::NotReady));
+    let checks = Checks::GATEWAY.with(Checks::REACHABILITY);
+    joins_with(&mut join, &clock, checks);
+    let before = join.address().started;
+    join.recheck().unwrap();
+    assert_eq!(join.recheck(), Err(JoinError::NotReady), "one at a time");
+    assert_eq!(join.start_scan(), Err(JoinError::Busy));
+    let said = run(&mut join, &clock, 1_000);
+    assert_eq!(said, [JoinEvent::Rechecked(Ok(()))]);
+    let asked: Vec<u32> = join
+        .address()
+        .started
+        .iter()
+        .zip(before)
+        .map(|(now, then)| now - then)
+        .collect();
+    assert_eq!(asked, [0, 0, 1, 1, 0, 1], "only what was required");
+
+    for (stage, answer, error) in [
+        (
+            Stage::Address,
+            Answer::Silence,
+            NetworkError::AddressTimeout,
+        ),
+        (
+            Stage::Gateway,
+            Answer::With(ProbeResult::Failed),
+            NetworkError::NoGateway,
+        ),
+        (
+            Stage::Reachability,
+            Answer::Silence,
+            NetworkError::Unreachable,
+        ),
+    ] {
+        let (mut join, clock) = healthy();
+        joins_with(&mut join, &clock, checks);
+        join.address().answer(stage, answer);
+        join.recheck().unwrap();
+        let said = run(&mut join, &clock, 40_000);
+        assert_eq!(rechecks(&said), [Err((net(error), stage))]);
+        assert_eq!(join.recheck(), Err(JoinError::NotReady), "the link is down");
+    }
+}
+
+/// Everything else that can happen around a recheck.
+#[test]
+fn recheck_is_answered_once() {
+    let up = |checks| {
+        let (mut join, clock) = healthy();
+        joins_with(&mut join, &clock, checks);
+        (join, clock)
+    };
+    let lost = net(NetworkError::LinkLost);
+    // The link goes, before or during.
+    for before in [true, false] {
+        let (mut join, clock) = up(Checks::NONE);
+        if before {
+            join.station().drop_link();
+        }
+        join.recheck().unwrap();
+        if !before {
+            join.station().drop_link();
+        }
+        let said = run(&mut join, &clock, 1_000);
+        assert_eq!(rechecks(&said), [Err((lost, Stage::Address))]);
+    }
+    // A regression already waiting, and one of a check not yet asked again.
+    let (mut join, clock) = up(Checks::DNS);
+    join.address().regress(Stage::Dns);
+    join.recheck().unwrap();
+    let said = run(&mut join, &clock, 1_000);
+    assert_eq!(
+        rechecks(&said),
+        [Err((net(NetworkError::DnsFailed), Stage::Dns))]
+    );
+    assert_eq!(said.len(), 1, "one event says it");
+    let (mut join, clock) = up(Checks::DNS);
+    join.recheck().unwrap();
+    join.address().regress(Stage::Dns);
+    let said = run(&mut join, &clock, 1_000);
+    assert_eq!(
+        rechecks(&said),
+        [Err((net(NetworkError::DnsFailed), Stage::Dns))]
+    );
+    // An old answer waiting does not count for the new question.
+    let (mut join, clock) = up(Checks::NONE);
+    join.address()
+        .inject(AddressEvent::Done(Stage::Address, ProbeResult::Passed));
+    join.address().answer(Stage::Address, Answer::Silence);
+    join.recheck().unwrap();
+    let said = run(&mut join, &clock, 21_000);
+    assert_eq!(rechecks(&said).len(), 1);
+    assert!(rechecks(&said)[0].is_err());
+    // Given up, or the radio replaced, or an hour late.
+    let (mut join, clock) = up(Checks::NONE);
+    join.recheck().unwrap();
+    join.begin(&wanted(), Checks::NONE).unwrap();
+    let said = run(&mut join, &clock, 1_000);
+    assert_eq!(
+        rechecks(&said),
+        [Err((ErrorCode::Cancelled, Stage::Address))]
+    );
+    join.recheck().unwrap();
+    join.replace_station(FakeStation::new(clock.clone()));
+    let said = run(&mut join, &clock, 100);
+    assert_eq!(
+        rechecks(&said),
+        [Err((ErrorCode::RadioFault, Stage::Address))]
+    );
+    let (mut join, clock) = up(Checks::NONE);
+    join.recheck().unwrap();
+    clock.advance(Duration::from_secs(3_600));
+    let said = run(&mut join, &clock, 100);
+    assert_eq!(
+        rechecks(&said),
+        [Err((ErrorCode::Timeout(Stage::Address), Stage::Address))]
+    );
+    // A restored network can be checked, and a failure restores again.
+    let (mut join, clock) = healthy();
+    join.restore(Some(&wanted())).unwrap();
+    run(&mut join, &clock, 100);
+    join.recheck().unwrap();
+    assert_eq!(run(&mut join, &clock, 100), [JoinEvent::Rechecked(Ok(()))]);
+    join.address().answer(Stage::Address, Answer::Silence);
+    join.recheck().unwrap();
+    let said = run(&mut join, &clock, 21_000);
+    assert!(rechecks(&said)[0].is_err());
+    join.address()
+        .answer(Stage::Address, Answer::With(ProbeResult::Passed));
+    assert_eq!(run(&mut join, &clock, 11_000), [JoinEvent::Restored]);
+}
+
+/// A scan while a restore waits leaves its time alone.
+#[test]
+fn a_scan_does_not_put_off_a_restore() {
+    let (mut join, clock) = healthy();
+    join.station().access(0).unwrap().up = false;
+    join.restore(Some(&wanted())).unwrap();
+    run(&mut join, &clock, 100);
+    for _ in 0..3 {
+        join.start_scan().unwrap();
+        run(&mut join, &clock, 1_000);
+    }
+    join.station().access(0).unwrap().up = true;
+    assert_eq!(run(&mut join, &clock, 2_500), [JoinEvent::Restored]);
+}
+
+/// A loss read after an unrequired check ran out of time still counts.
+#[test]
+fn a_late_read_keeps_a_loss() {
+    let clock = SimClock::new();
+    let mut station = FakeStation::new(clock.clone());
+    station.add(Access::new(b"lab", Security::Wpa2Personal, PASS));
+    let station = Blocking(clock.clone(), station);
+    let mut address = FakeAddress::new(clock.clone());
+    address.answer(Stage::Gateway, Answer::Silence);
+    let mut join = Joiner::new(station, address, clock.clone());
+    join.begin(&wanted(), Checks::NONE).unwrap();
+    for _ in 0..10 {
+        while join.next_event(Wait::NoWait).unwrap().is_some() {}
+        clock.advance(Duration::from_millis(10));
+    }
+    join.station().1.drop_link();
+    clock.advance(Duration::from_millis(4_950));
+    // The stack blocks a slice, past the gateway's limit.
+    join.address().delay = Duration::ZERO;
+    let mut said = Vec::new();
+    while let Some(event) = join.next_event(Wait::NoWait).unwrap() {
+        said.push(event);
+    }
+    said.extend(core::iter::from_fn(|| {
+        join.next_event(Wait::Until(Ticks(u64::MAX))).unwrap()
+    }));
+    assert!(said.iter().any(|e| matches!(e, JoinEvent::Failed(f)
+        if f.error == net(NetworkError::LinkLost))));
+}
+
+/// A weak signal is a warning, and a second word from the radio after the key
+/// handshake changes nothing.
+#[test]
+fn weak_signal_and_late_words_of_the_radio() {
+    let (mut join, clock) = healthy();
+    join.station().access(0).unwrap().signal = -85;
+    join.address().delay = Duration::from_secs(1);
+    join.begin(&wanted(), Checks::NONE).unwrap();
+    run(&mut join, &clock, 100);
+    join.station().inject(StationEvent::Joined {
+        negotiated: Negotiated::Unknown,
+        weak_signal: false,
+    });
+    join.station().inject(StationEvent::JoinFailed {
+        reason: NetworkError::ApRejected,
+        confidence: Confidence::Reported,
+    });
+    let said = run(&mut join, &clock, 6_000);
+    let expected = JoinEvent::Joined {
+        security: Security::Wpa2Personal,
+        warnings: Warnings::WEAK_SIGNAL,
+    };
+    assert_eq!(results(&said), [expected]);
 }

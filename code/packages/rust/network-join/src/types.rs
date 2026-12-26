@@ -65,6 +65,11 @@ pub enum JoinError {
     Busy,
     /// Credentials that break PRV00 5.5.
     Malformed,
+    /// There is no joined network to check.
+    NotReady,
+    /// The IP stack did not give up the old address. Nothing new is joined
+    /// until it has.
+    Internal,
     /// The radio is gone or failed. A new one must be given.
     RadioFault,
 }
@@ -75,7 +80,9 @@ impl JoinError {
         match self {
             Self::Malformed => 0x0103,
             Self::Busy => 0x0106,
+            Self::NotReady => 0x010C,
             Self::RadioFault => 0x0304,
+            Self::Internal => 0x0307,
         }
     }
 }
@@ -436,4 +443,7 @@ pub enum JoinEvent {
     Restored,
     /// It could not be; it is being retried. Carries `RestoreFailed`.
     RestoreFailed(JoinFailure),
+    /// The end of a [`crate::NetworkJoin::recheck`]. `Ok` only if the link
+    /// held and every required check passed again.
+    Rechecked(Result<(), JoinFailure>),
 }

@@ -31,6 +31,11 @@ const MAX_BACKOFF: Duration = Duration::from_secs(300);
 /// Tries of a call that answers `Busy`, and the pause between them.
 const TRIES: u8 = 3;
 const PAUSE: Duration = Duration::from_millis(100);
+/// The most a whole candidate join may take: the sum of its stage limits and a
+/// little for polling. It holds even when a late check is not required.
+const TRIAL_LIMIT: Duration = Duration::from_secs(75);
+/// The longest one port may block while the other may have something to say.
+const SLICE: Duration = Duration::from_millis(100);
 /// Events read from one port in one call, so a flood cannot hold the caller.
 const DRAIN: usize = 64;
 /// Events waiting to be read, and the room one request may need.
@@ -58,8 +63,10 @@ struct Attempt {
     checks: Checks,
     /// The end of this stage.
     stage_end: Ticks,
-    /// The end of a whole restore.
+    /// The end of the whole join, restore or recheck.
     end: Ticks,
+    /// Testing a joined network again.
+    recheck: bool,
     minimum: Security,
     negotiated: Security,
     warnings: Warnings,
@@ -68,10 +75,17 @@ struct Attempt {
 #[derive(Clone, Copy)]
 enum Phase {
     Idle,
-    Scanning { end: Ticks, entries: u8 },
+    Scanning {
+        end: Ticks,
+        entries: u8,
+        /// When the restore that was waiting is due.
+        resume: Option<Ticks>,
+    },
     Joining(Attempt),
     Up(Attempt),
-    Waiting { until: Ticks },
+    Waiting {
+        until: Ticks,
+    },
 }
 
 /// The [`NetworkJoin`] built from a radio, an IP stack and a clock.
@@ -88,6 +102,8 @@ pub struct Joiner<S, A, C> {
     events: [Option<JoinEvent>; QUEUE],
     queued: usize,
     dead: bool,
+    /// The last release failed: an old address may still be configured.
+    unreleased: bool,
 }
 
 impl<S: StationPort, A: AddressPort, C: MonoClock> Joiner<S, A, C> {
@@ -104,6 +120,7 @@ impl<S: StationPort, A: AddressPort, C: MonoClock> Joiner<S, A, C> {
             events: [None; QUEUE],
             queued: 0,
             dead: false,
+            unreleased: false,
         }
     }
 
@@ -117,19 +134,27 @@ impl<S: StationPort, A: AddressPort, C: MonoClock> Joiner<S, A, C> {
         &mut self.address
     }
 
-    /// Give a new radio handle after `RadioFault`. The old one is returned.
+    /// Give a new radio handle, after `RadioFault` or at any time. The old one
+    /// is returned. Whatever was in progress on it ends and says so; a restore
+    /// is retried on the new one.
     pub fn replace_station(&mut self, station: S) -> S {
+        if flawed!(forgets_trial_on_replace) {
+            self.phase = Phase::Idle;
+        }
+        self.end(ErrorCode::RadioFault, Confidence::Reported);
         self.dead = false;
-        self.phase = Phase::Idle;
         self.pending = None;
         core::mem::replace(&mut self.station, station)
     }
 
     fn push(&mut self, event: JoinEvent) {
-        if let Some(slot) = self.events.get_mut(self.queued) {
-            *slot = Some(event);
-            self.queued += 1;
-        }
+        // `accepting` keeps room for all one request can say.
+        self.events
+            .iter_mut()
+            .skip(self.queued)
+            .take(1)
+            .for_each(|slot| *slot = Some(event));
+        self.queued = (self.queued + 1).min(QUEUE);
     }
 
     fn pop(&mut self) -> Option<JoinEvent> {
@@ -153,12 +178,33 @@ impl<S: StationPort, A: AddressPort, C: MonoClock> Joiner<S, A, C> {
 
     /// Drop the link and any address. A radio that cannot is dead.
     fn disconnect(&mut self) {
-        // The address goes with the link even if the stack objects.
-        let _ = self.address.release();
+        // The link goes even if the stack objects to giving up its address.
+        self.unreleased = self.address.release().is_err();
         if self.station.leave().is_err() {
             self.dead = true;
         }
         self.pending = None;
+    }
+
+    /// Nothing new begins while the old address may still be there.
+    fn released(&mut self) -> Result<(), JoinError> {
+        if self.unreleased {
+            self.unreleased = self.address.release().is_err();
+        }
+        match self.unreleased && !flawed!(ignores_release_failure) {
+            true => Err(JoinError::Internal),
+            false => Ok(()),
+        }
+    }
+
+    /// Drop everything for a new request. It goes no further unless the old
+    /// link and address are really gone.
+    fn clear(&mut self) -> Result<(), JoinError> {
+        self.abandon();
+        if self.dead && !flawed!(ignores_failed_leave) {
+            return Err(JoinError::RadioFault);
+        }
+        self.released()
     }
 
     /// End whatever is in progress, telling the caller how it ended.
@@ -167,10 +213,7 @@ impl<S: StationPort, A: AddressPort, C: MonoClock> Joiner<S, A, C> {
             Phase::Scanning { .. } => self.push(JoinEvent::ScanDone(ScanState::Failed)),
             Phase::Joining(attempt) if !flawed!(silent_cancel) => {
                 let cancelled = failure(attempt, ErrorCode::Cancelled);
-                self.push(match attempt.kind {
-                    Kind::Trial => JoinEvent::Failed(cancelled),
-                    Kind::Restore => restore_failed(cancelled),
-                });
+                self.push(ended_event(attempt, cancelled));
             }
             _ => {}
         }
@@ -185,7 +228,11 @@ impl<S: StationPort, A: AddressPort, C: MonoClock> Joiner<S, A, C> {
             stage: Stage::Associate,
             checks,
             stage_end: self.after(Duration::from_secs(Stage::Associate.limit_seconds())),
-            end: self.after(RESTORE_LIMIT),
+            end: self.after(match kind {
+                Kind::Trial => TRIAL_LIMIT,
+                Kind::Restore => RESTORE_LIMIT,
+            }),
+            recheck: false,
             minimum,
             negotiated: Security::Open,
             warnings: Warnings::NONE,
@@ -251,13 +298,10 @@ impl<S: StationPort, A: AddressPort, C: MonoClock> Joiner<S, A, C> {
                     Kind::Trial => {
                         self.phase = Phase::Idle;
                         self.credentials = None;
-                        self.push(JoinEvent::Failed(ended));
                     }
-                    Kind::Restore => {
-                        self.retry_later();
-                        self.push(restore_failed(ended));
-                    }
+                    Kind::Restore => self.retry_later(),
                 }
+                self.push(ended_event(attempt, ended));
             }
             Phase::Up(attempt) => {
                 self.disconnect();
@@ -276,13 +320,21 @@ impl<S: StationPort, A: AddressPort, C: MonoClock> Joiner<S, A, C> {
 
     /// Report the scan and go back to waiting for a restore, if one is owed.
     fn scanned(&mut self, state: ScanState) {
-        self.phase = match self.credentials {
-            Some(_) => Phase::Waiting {
-                until: self.after(self.backoff),
-            },
+        self.phase = match self.phase_resume() {
+            Some(until) => Phase::Waiting { until },
             None => Phase::Idle,
         };
         self.push(JoinEvent::ScanDone(state));
+    }
+
+    fn phase_resume(&self) -> Option<Ticks> {
+        match self.phase {
+            Phase::Scanning { resume, .. } if flawed!(scan_restarts_backoff) => {
+                resume.map(|_| self.after(self.backoff))
+            }
+            Phase::Scanning { resume, .. } => resume,
+            _ => None,
+        }
     }
 
     fn retry_later(&mut self) {
@@ -314,10 +366,15 @@ impl<S: StationPort, A: AddressPort, C: MonoClock> Joiner<S, A, C> {
         if attempt.kind == Kind::Restore && next > Stage::Address {
             return self.finish(attempt);
         }
+        // A recheck only asks what was required.
+        if attempt.recheck && !attempt.checks.requires(next) {
+            attempt.stage = next;
+            return self.advance(attempt);
+        }
         attempt.stage = next;
         attempt.stage_end = self.after(Duration::from_secs(next.limit_seconds()));
         self.phase = Phase::Joining(attempt);
-        if attempt.kind == Kind::Trial {
+        if attempt.kind == Kind::Trial && !attempt.recheck {
             self.push(JoinEvent::Stage(next));
         }
         if next >= Stage::Address {
@@ -325,7 +382,12 @@ impl<S: StationPort, A: AddressPort, C: MonoClock> Joiner<S, A, C> {
         }
     }
 
-    fn finish(&mut self, attempt: Attempt) {
+    fn finish(&mut self, mut attempt: Attempt) {
+        if attempt.recheck {
+            attempt.recheck = false;
+            self.phase = Phase::Up(attempt);
+            return self.push(JoinEvent::Rechecked(Ok(())));
+        }
         self.phase = Phase::Up(attempt);
         match attempt.kind {
             Kind::Trial => self.push(JoinEvent::Joined {
@@ -392,13 +454,21 @@ impl<S: StationPort, A: AddressPort, C: MonoClock> Joiner<S, A, C> {
             return None;
         }
         match (self.phase, event) {
-            (Phase::Scanning { end, entries }, StationEvent::ScanEntry(entry)) => {
+            (
+                Phase::Scanning {
+                    end,
+                    entries,
+                    resume,
+                },
+                StationEvent::ScanEntry(entry),
+            ) => {
                 if entries >= MAX_ENTRIES && !flawed!(unbounded_scan) {
                     return None;
                 }
                 self.phase = Phase::Scanning {
                     end,
                     entries: entries.saturating_add(1),
+                    resume,
                 };
                 return Some(JoinEvent::ScanEntry(entry));
             }
@@ -456,7 +526,8 @@ impl<S: StationPort, A: AddressPort, C: MonoClock> Joiner<S, A, C> {
                 Phase::Joining(mut attempt) | Phase::Up(mut attempt),
                 AddressEvent::Regressed(stage),
             ) => {
-                if stage < Stage::Address || stage > attempt.stage {
+                let reached = stage <= attempt.stage || attempt.recheck;
+                if stage < Stage::Address || !reached {
                     return;
                 }
                 if attempt.checks.requires(stage) {
@@ -489,23 +560,12 @@ impl<S: StationPort, A: AddressPort, C: MonoClock> Joiner<S, A, C> {
 
     /// Deadlines, retries and the next restore.
     fn on_time(&mut self) {
+        if self.overdue() {
+            return self.expire();
+        }
         let now = self.clock.now();
         match self.phase {
-            Phase::Scanning { end, .. } if now >= end => {
-                return self.end(ErrorCode::RadioFault, Confidence::Reported);
-            }
-            Phase::Joining(attempt) if !flawed!(no_deadline) => {
-                let restore_over = attempt.kind == Kind::Restore && now >= attempt.end;
-                if now >= attempt.stage_end || restore_over {
-                    return self.expired(attempt);
-                }
-            }
-            Phase::Waiting { until } if now >= until => {
-                if let Some(minimum) = self.credentials.as_ref().map(Credentials::security) {
-                    self.attempt(Kind::Restore, Checks::NONE, minimum);
-                }
-                return;
-            }
+            Phase::Waiting { until } if now >= until => return self.restore_again(),
             _ => {}
         }
         match self.pending {
@@ -514,7 +574,52 @@ impl<S: StationPort, A: AddressPort, C: MonoClock> Joiner<S, A, C> {
         }
     }
 
+    /// Whether a deadline has passed.
+    fn overdue(&self) -> bool {
+        let now = self.clock.now();
+        match self.phase {
+            Phase::Scanning { end, .. } => now >= end,
+            Phase::Joining(a) if !flawed!(no_deadline) => now >= a.stage_end.min(a.end),
+            _ => false,
+        }
+    }
+
+    fn expire(&mut self) {
+        match self.phase {
+            Phase::Scanning { .. } => self.end(ErrorCode::RadioFault, Confidence::Reported),
+            Phase::Joining(attempt) if self.clock.now() >= attempt.end => {
+                // Too late for any of it, required or not.
+                self.end(ErrorCode::Timeout(attempt.stage), Confidence::Reported);
+            }
+            Phase::Joining(attempt) => self.expired(attempt),
+            _ => {}
+        }
+    }
+
+    fn restore_again(&mut self) {
+        // Waiting implies credentials; without them the join below fails.
+        let minimum = self
+            .credentials
+            .as_ref()
+            .map_or(Security::Wpa3Personal, Credentials::security);
+        if self.released().is_err() {
+            self.retry_later();
+            let ended = JoinFailure {
+                error: ErrorCode::Internal,
+                stage: Stage::Address,
+                confidence: Confidence::Reported,
+                warnings: Warnings::NONE,
+            };
+            return self.push(restore_failed(ended));
+        }
+        self.attempt(Kind::Restore, Checks::NONE, minimum);
+    }
+
+    /// The stage of the join in progress ran out of time.
     fn expired(&mut self, attempt: Attempt) {
+        if attempt.recheck && flawed!(recheck_trusts_silence) {
+            return self.finish(attempt);
+        }
         match attempt.stage {
             Stage::Associate | Stage::KeyHandshake => {
                 self.end(ErrorCode::Timeout(attempt.stage), Confidence::Reported);
@@ -531,32 +636,61 @@ impl<S: StationPort, A: AddressPort, C: MonoClock> Joiner<S, A, C> {
         }
     }
 
-    /// `wait`, but no later than the next thing this joiner must do.
-    fn capped(&self, wait: Wait) -> Wait {
-        let due = match self.phase {
-            Phase::Scanning { end, .. } => Some(end),
-            Phase::Joining(attempt) => Some(attempt.stage_end.min(attempt.end)),
-            Phase::Waiting { until } => Some(until),
-            Phase::Idle | Phase::Up(_) => None,
+    /// How long the radio and the stack may each block: `wait`, no later than
+    /// the next thing this joiner must do, and only for a port that is expected
+    /// to speak. While both may, the stack blocks a slice and the radio not.
+    fn waits(&self, wait: Wait) -> (Wait, Wait) {
+        let slice = self.after(SLICE);
+        let (radio, stack, due) = match self.phase {
+            Phase::Scanning { end, .. } => (true, false, Some(end)),
+            Phase::Joining(a) if a.stage < Stage::Address => {
+                (true, false, Some(a.stage_end.min(a.end)))
+            }
+            Phase::Joining(a) => (false, true, Some(a.stage_end.min(a.end).min(slice))),
+            Phase::Up(_) => (false, true, Some(slice)),
+            Phase::Waiting { .. } | Phase::Idle => (false, false, None),
         };
         let due = match (due, self.pending) {
             (Some(due), Some((_, _, retry))) => Some(due.min(retry)),
             (due, _) => due,
         };
-        match (wait, due) {
+        let wait = match (wait, due) {
             (Wait::Until(asked), Some(due)) => Wait::Until(asked.min(due)),
             (wait, _) => wait,
+        };
+        if flawed!(blocks_on_both) {
+            return (wait, wait);
+        }
+        let only = |speaks| if speaks { wait } else { Wait::NoWait };
+        (only(radio), only(stack))
+    }
+
+    /// A port that blocked past a deadline brought its answer too late: the
+    /// deadline is judged first. The event is then read for what it still
+    /// means, for a loss is never late.
+    fn expire_if_late(&mut self) {
+        if !flawed!(events_before_deadlines) && self.overdue() {
+            self.expire();
         }
     }
 
     fn poll(&mut self, wait: Wait) -> Option<JoinEvent> {
-        let wait = self.capped(wait);
+        // Deadlines first: an answer read after one does not count.
+        if !flawed!(events_before_deadlines) {
+            self.on_time();
+        }
+        let (mut radio, mut stack) = self.waits(wait);
         for _ in 0..DRAIN {
-            if self.queued > 0 || self.dead {
+            if self.queued > 0 {
                 break;
             }
-            match self.station.next_event(wait) {
+            // Only the first read of a call may block.
+            match self
+                .station
+                .next_event(core::mem::replace(&mut radio, Wait::NoWait))
+            {
                 Ok(Some(event)) => {
+                    self.expire_if_late();
                     if let Some(out) = self.on_station(event) {
                         return Some(out);
                     }
@@ -570,11 +704,17 @@ impl<S: StationPort, A: AddressPort, C: MonoClock> Joiner<S, A, C> {
             }
         }
         for _ in 0..DRAIN {
-            if self.queued > 0 || self.dead {
+            if self.queued > 0 {
                 break;
             }
-            match self.address.next_event(wait) {
-                Ok(Some(event)) => self.on_address(event),
+            match self
+                .address
+                .next_event(core::mem::replace(&mut stack, Wait::NoWait))
+            {
+                Ok(Some(event)) => {
+                    self.expire_if_late();
+                    self.on_address(event);
+                }
                 Ok(None) => break,
                 Err(_) => {
                     self.end(ErrorCode::Internal, Confidence::Reported);
@@ -592,6 +732,15 @@ impl<S: StationPort, A: AddressPort, C: MonoClock> Joiner<S, A, C> {
 fn restore_failed(ended: JoinFailure) -> JoinEvent {
     let warnings = ended.warnings.with(Warnings::RESTORE_FAILED);
     JoinEvent::RestoreFailed(JoinFailure { warnings, ..ended })
+}
+
+/// How an attempt that did not succeed is told.
+fn ended_event(attempt: Attempt, ended: JoinFailure) -> JoinEvent {
+    match attempt.kind {
+        _ if attempt.recheck => JoinEvent::Rechecked(Err(ended)),
+        Kind::Trial => JoinEvent::Failed(ended),
+        Kind::Restore => restore_failed(ended),
+    }
 }
 
 /// The network error that names a failed stage from `Address` on.
@@ -620,9 +769,14 @@ impl<S: StationPort, A: AddressPort, C: MonoClock> NetworkJoin for Joiner<S, A, 
         if !matches!(self.phase, Phase::Idle | Phase::Waiting { .. }) {
             return Err(JoinError::Busy);
         }
+        let resume = match self.phase {
+            Phase::Waiting { until } => Some(until),
+            _ => None,
+        };
         self.phase = Phase::Scanning {
             end: self.after(SCAN_LIMIT),
             entries: 0,
+            resume,
         };
         self.call(Call::Scan, 1);
         Ok(())
@@ -630,10 +784,10 @@ impl<S: StationPort, A: AddressPort, C: MonoClock> NetworkJoin for Joiner<S, A, 
 
     fn begin(&mut self, candidate: &Credentials, checks: Checks) -> Result<(), JoinError> {
         self.accepting()?;
-        if matches!(self.phase, Phase::Joining(a) if a.kind == Kind::Trial) {
+        if matches!(self.phase, Phase::Joining(a) if a.kind == Kind::Trial && !a.recheck) {
             return Err(JoinError::Busy);
         }
-        self.abandon();
+        self.clear()?;
         self.backoff = FIRST_BACKOFF;
         self.credentials = Some(candidate.clone());
         self.attempt(Kind::Trial, checks, candidate.security());
@@ -642,7 +796,7 @@ impl<S: StationPort, A: AddressPort, C: MonoClock> NetworkJoin for Joiner<S, A, 
 
     fn restore(&mut self, committed: Option<&Credentials>) -> Result<(), JoinError> {
         self.accepting()?;
-        self.abandon();
+        self.clear()?;
         self.backoff = FIRST_BACKOFF;
         match committed {
             Some(committed) => {
@@ -654,10 +808,41 @@ impl<S: StationPort, A: AddressPort, C: MonoClock> NetworkJoin for Joiner<S, A, 
         Ok(())
     }
 
+    fn recheck(&mut self) -> Result<(), JoinError> {
+        self.accepting()?;
+        let Phase::Up(mut attempt) = self.phase else {
+            return Err(JoinError::NotReady);
+        };
+        attempt.recheck = true;
+        attempt.warnings = Warnings::NONE;
+        attempt.stage = Stage::Address;
+        attempt.stage_end = self.after(Duration::from_secs(Stage::Address.limit_seconds()));
+        attempt.end = self.after(TRIAL_LIMIT);
+        self.phase = Phase::Joining(attempt);
+        if flawed!(recheck_skips_probes) {
+            self.finish(attempt);
+            return Ok(());
+        }
+        // Answers already waiting are to earlier questions and do not count;
+        // a regression among them does.
+        for _ in 0..DRAIN {
+            let Ok(Some(event)) = self.address.next_event(Wait::NoWait) else {
+                break;
+            };
+            if let AddressEvent::Regressed(_) = event {
+                self.on_address(event);
+            }
+        }
+        if !matches!(self.phase, Phase::Joining(a) if a.recheck) {
+            return Ok(());
+        }
+        self.call(Call::Probe(Stage::Address), 1);
+        Ok(())
+    }
+
     fn leave(&mut self) -> Result<(), JoinError> {
         self.accepting()?;
-        self.abandon();
-        Ok(())
+        self.clear()
     }
 
     fn next_event(&mut self, wait: Wait) -> Result<Option<JoinEvent>, JoinError> {

@@ -26,7 +26,9 @@
 //! ```
 //!
 //! Every accepted join ends in exactly one [`JoinEvent::Joined`] or
-//! [`JoinEvent::Failed`].
+//! [`JoinEvent::Failed`], also when the radio is replaced under it. A deadline
+//! is judged before any answer is read, so time that jumps forward only makes
+//! things expire.
 //!
 //! ```
 //! use coding_adventures_network_join::fake::{Access, FakeAddress, FakeStation};
@@ -107,6 +109,10 @@ pub trait NetworkJoin {
     /// [`JoinEvent::Restored`] or [`JoinEvent::RestoreFailed`]; after a failure
     /// it is retried with back-off until something else is asked.
     fn restore(&mut self, committed: Option<&Credentials>) -> Result<(), JoinError>;
+    /// Test the joined network again: the address and every required check,
+    /// while the link holds (PRV-P41, before a commit). Ends in exactly one
+    /// [`JoinEvent::Rechecked`]; after `Err` the link is down.
+    fn recheck(&mut self) -> Result<(), JoinError>;
     /// Stop everything and leave. A join still in progress ends as cancelled.
     fn leave(&mut self) -> Result<(), JoinError>;
     /// The next event, if there is one now.
