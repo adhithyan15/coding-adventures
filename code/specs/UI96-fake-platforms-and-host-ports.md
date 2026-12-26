@@ -374,6 +374,8 @@ Each rule rules something out. They refine UI92's R2, R3, R7 and R9 for fakes.
 | F10 | **Every escape teaches the fakes** (§10.2). A bug that reached a device is not closed until a vector fails without its fix, or the ledger says why no fake can see it. | Fixing a device bug and leaving the fake as blind as before |
 | F11 | **Say what a tier does not prove.** Every tier's report names the bug classes it cannot see (§5.5). | "Passes on fake iOS" read as "works on iOS" |
 | F12 | **An emitter only prints text.** No emitter crate depends on a toolkit, GPUI included. | `gpui` in `mosaic-emit-gpui`'s dependency tree |
+| F13 | **Everything gets the CWE treatment, no excuses** (owner, 2026-12-26: "Everything should get the CWE treatment. No excuses. And everything should also get fault injection treatment"). Every crate and package this spec creates or touches, including emitters, kits, adapters, fakes, the simulator, profile tables, the vector format and its runner, the reconciliation report, and the in-repo engine crates of §8.7, ships a weakness matrix: each plausible CWE class for its inputs, outputs and boundaries, with a test proving resilience and a negative control. A class is marked not applicable only with a reason a reviewer can check. | "It only prints text", "it's test code" or "it's a fake" as a reason to skip |
+| F14 | **Everything gets fault injection.** Every component names the faults it can meet and tests recovery or a clean typed error, never a panic, a hang or silently wrong output. That includes the fakes and the test harness themselves: a vector file that is truncated or hostile, a fake that lies, a profile row that contradicts another, a recorder that runs out of memory, a device lane that hangs. | A fault plan that covers ports but not the tools that test them |
 
 ## 5. Three tiers
 
@@ -830,10 +832,12 @@ property tests and a fuzz target over its input format (`paint-instructions`
 scenes, layout trees, font files, event streams); allocation and work budgets
 through `test-bootstrap`; fault injection at its host boundary (a lost GPU
 device, a missing font, a window closed mid-frame); host services behind
-injected interfaces (CLAUDE.md rules 16–20); and a sharded changelog. Font
-and glyph parsers read untrusted files, so they also get the CWE treatment of
-UI92: bounded reads, no panics on hostile input, and a recorded weakness
-matrix. Bringing a crate up is its own brick, done before the stage that
+injected interfaces (CLAUDE.md rules 16–20); and a sharded changelog. Every
+crate also gets the CWE treatment and fault injection of rules F13 and F14,
+with its weakness matrix recorded. That is not reserved for the obvious
+parsers: a layout engine faces unbounded nesting and huge sizes, a paint VM
+faces hostile scenes and a lost device, a window crate faces events out of
+order, and the font and glyph parsers read untrusted files. Bringing a crate up is its own brick, done before the stage that
 uses it, so the experiment raises the floor of the repository as it goes.
 
 **What to adopt from GPUI is ideas, not code.** The ideas worth taking, each
@@ -1246,7 +1250,9 @@ which also satisfies rule 20 (tests do not change the process environment).
 ## 14. Bricks
 
 Each brick is small (S: a day or two; M: up to a week), lands on its own, and
-has an exit test that fails before it and passes after. Bricks 1–13 are the
+has an exit test that fails before it and passes after. Every brick's exit
+also includes its weakness matrix and its fault plan (rules F13 and F14),
+each with a negative control; a brick without them is not done. Bricks 1–13 are the
 pilot. Bricks named G are GPUI's.
 
 | # | Brick | Size | Depends on | Exit test |
