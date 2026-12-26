@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "entries": [
+    {
+      "path": "code/programs/typescript/engram-app/src/styles/installLatticeStyles.ts",
+      "reason": "engram-app still compiles its stylesheet in the browser.",
+      "reference": "code/scripts/browser_lattice_policy.py"
+    }
+  ]
+}
