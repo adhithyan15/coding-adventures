@@ -16,7 +16,14 @@
   `executeCommand` takes one.
 - `diff a b` prints normal format; it printed unified, because a flag's
   default looked like the flag being given. `-u` now works without a number,
-  `-U NUM` is new, and `--unified=NUM` still works.
+  `-U NUM` is new, and `--unified=NUM` still works. Likewise `-c` no longer
+  needs a number, `-C NUM` is new, and `--context=NUM` still works.
+- Security (CWE-78): `df` quoted its path operands into a shell command, so
+  `df '$(touch x)'` executed it. It now starts `df` directly, with `--` before
+  the paths, and says so when there is no `df` instead of printing an empty
+  table.
+- `xargs` stops reading its own options at the command name, as POSIX
+  requires: `xargs grep -n x` passes `-n x` to `grep`.
 - `tests/operands.test.ts` runs each affected tool as a program, and `BUILD`
   runs it.
 - `@types/node` is a dev dependency, so `tsc --noEmit` can check the sources.

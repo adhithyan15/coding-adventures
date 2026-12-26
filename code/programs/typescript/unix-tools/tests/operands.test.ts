@@ -31,7 +31,7 @@ afterEach(() => {
 });
 
 /** Run a tool as a user would: `tool arg1 arg2 ...` inside `tmp`. */
-function run(tool: string, args: string[]) {
+function run(tool: string, args: string[], overrides: NodeJS.ProcessEnv = {}) {
   // A tool does not run `main` when VITEST is set, so the child's copy of the
   // environment leaves it out. This process's environment is not touched.
   const { VITEST: _vitest, ...env } = process.env;
@@ -39,7 +39,7 @@ function run(tool: string, args: string[]) {
   const child = spawnSync(
     process.execPath,
     ["--import", TSX, script, ...args],
-    { cwd: tmp, env, encoding: "utf-8", timeout: 30_000 },
+    { cwd: tmp, env: { ...env, ...overrides }, encoding: "utf-8", timeout: 30_000 },
   );
   return { code: child.status, out: child.stdout, err: child.stderr };
 }
@@ -311,6 +311,44 @@ describe("diff output format", { timeout: 60_000 }, () => {
 
       expect(result.code).toBe(1);
       expect(result.out).toContain("@@ -2,3 +2,3 @@\n 2\n-old\n+new\n 4\n");
+    }
+  });
+});
+
+describe("df hands a path to df, never to a shell", { timeout: 60_000 }, () => {
+  // CWE-78. Each payload would create PWNED if a shell read the command line.
+  for (const payload of ["$(touch PWNED)", "; touch PWNED", "`touch PWNED`", '"; touch PWNED; "']) {
+    it(`runs nothing hidden in ${payload}`, () => {
+      const result = run("df", [payload]);
+
+      expect(exists("PWNED")).toBe(false);
+      // df was asked about a file of that name, or is not installed.
+      expect(result.err).toMatch(/PWNED|command not found/);
+    });
+  }
+
+  it("takes a path that looks like an option as a path", () => {
+    const result = run("df", ["--", "--no-such-option"]);
+
+    expect(result.err).not.toContain("unrecognized option");
+    expect(result.err).toMatch(/--no-such-option|command not found/);
+  });
+
+  it("says so when there is no df to run", () => {
+    // A search path holding only the empty temporary directory. Windows
+    // spells the variable `Path`, so every spelling is replaced.
+    const noSearchPath = Object.fromEntries(
+      Object.keys(process.env)
+        .filter((name) => name.toUpperCase() === "PATH")
+        .concat("PATH")
+        .map((name) => [name, tmp]),
+    );
+
+    for (const args of [[], ["."]]) {
+      const result = run("df", args, noSearchPath);
+
+      expect(result.code).toBe(1);
+      expect(result.err).toBe("df: df: command not found\n");
     }
   });
 });
