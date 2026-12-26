@@ -526,6 +526,35 @@ mod tests {
     }
 
     #[test]
+    fn an_ambient_rule_neither_refuses_the_plan_nor_grants_anything() {
+        // The base of an AppContainer launch leaves randomness, the clock and
+        // threads to every process (D18S S-P1a, #22161, #22549): the job
+        // counts processes, not threads, and a container with no capabilities
+        // gates named resources. So the applier has nothing to add or take.
+        // The plan is plain data, so this runs on any host.
+        for (category, action) in [
+            ("rand", "read"),
+            ("time", "read"),
+            ("time", "sleep"),
+            ("thread", "spawn"),
+            ("thread", "message"),
+        ] {
+            let manifest = format!(
+                r#"{{"version": 1, "package": "rust/agent", "justification": "x",
+                     "capabilities": [{{"category": "{category}", "action": "{action}",
+                                        "target": "*", "justification": "x"}}]}}"#
+            );
+            let plan = capability_os_sandbox::plan_from_json(&manifest, OsFamily::Windows).unwrap();
+            assert_eq!(check_plan(&plan), Ok(()), "{category}:{action}");
+            assert_eq!(
+                direct_read_grants(&plan),
+                Ok(Vec::new()),
+                "{category}:{action}"
+            );
+        }
+    }
+
+    #[test]
     fn a_container_name_is_the_agent_id_s_digest_and_fits() {
         let name = container_name("weather-reporter");
         assert!(name.starts_with("chief-of-staff."));

@@ -230,6 +230,12 @@ class PublicationDecisionTests(unittest.TestCase):
         self.assertNotIn("contents: write", preflight_code)
         self.assertIn("contents: write", publish)
         self.assertNotIn("uses: actions/checkout@", publish)
+        # The release is made by the preinstalled gh, create-only: never a
+        # third-party action, and never an overwrite of an existing release.
+        self.assertIn('gh release create "$RELEASE_TAG"', publish)
+        self.assertIn('--target "$COMMIT_SHA"', publish)
+        for overwrite in ("--clobber", "gh release upload", "gh release edit"):
+            self.assertNotIn(overwrite, publish)
         self.assertIn("publication_preflight", publish)
         self.assertLess(
             publish.index("- name: Publish GitHub Release"),

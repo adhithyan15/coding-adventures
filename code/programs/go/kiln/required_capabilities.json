@@ -158,6 +158,36 @@
       "action": "read",
       "target": "SystemRoot, SystemDrive, windir, ComSpec, PATHEXT, PATH; for a fetch also the proxy variables and the names a pack lists",
       "justification": "Only these reach a pilot command."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "the --head and --base checkouts",
+      "justification": "`kiln pilot validate` and `kiln pilot gate` read the tracked files of the two checkouts, and the files a BUILD line left under --head."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "the report and coverage files in the pilot gate's own private temp directory",
+      "justification": "What a BUILD line's test runner wrote, opened without following a link and only if it is a regular file."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "every variable of the job, less GITHUB_*, ACTIONS_*, RUNNER_*, INPUT_*, GIT_* and names holding TOKEN or SECRET",
+      "justification": "The pilot gate hands the rest to the package's own BUILD lines, which expect the environment the build tool gives them. The scrub prevents accidents; it is not a boundary against a line that looks for the values."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "the --summary, --report and --engine-output paths",
+      "justification": "The pilot gate replaces the job summary file with its own text, appends the engine_changed output, and writes its report."
+    },
+    {
+      "category": "proc",
+      "action": "exec",
+      "target": "sh, or cmd on Windows",
+      "justification": "The pilot gate runs the package's own BUILD lines, to compare them with Kiln's result (KILN22 section 9)."
     }
   ],
   "justification": "Kiln's key encoder is pure computation; the CLI reads a vector file and prints results; the Source and Host adapters run git, read the CI environment and walk the source tree. KILN09 explicitly selects the named trusted Linux/amd64 native fixture adapter for SDK, private filesystem, process and clock effects; its narrow byte runner ports are a manual bridge with no manifest-to-interface generation or hermetic-read attestation, and independent analysis remains a separate review obligation."
