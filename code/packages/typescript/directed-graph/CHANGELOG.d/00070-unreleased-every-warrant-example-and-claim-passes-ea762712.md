@@ -118,6 +118,9 @@ in `tests/red-team.test.ts`:
   `Object.prototype` reconfigured every graph); only own properties count.
   A property bag must be an array or a plain object. `maxOutputBytes: null`
   is refused.
+- The table's edge-space escape counts spaces with loops, not with
+  `/ +$/`, which can backtrack quadratically; a source guard now keeps every
+  regular expression in the package to a character class or fixed text.
 
 ### Migration
 

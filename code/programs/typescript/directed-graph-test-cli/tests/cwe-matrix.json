@@ -1,0 +1,109 @@
+{
+  "schema": "cwe-matrix/1",
+  "note": "Each CWE the directed-graph package is checked against. 'tested' rows name the tests that are their evidence, as [file, exact test title]; 'excluded' rows give the reason no test applies. cwe-matrix.test.ts checks every title exists and that the contract README lists the same CWEs. Evidence is 'proven to the best of our abilities': tests, fuzzing, a SAT cross-check and independent red-team rounds -- not a formal proof.",
+  "rows": [
+    { "cwe": 20, "name": "Improper input validation", "status": "tested", "evidence": [
+      ["contract-rules", "refuses every forbidden name, at either end of an edge"],
+      ["contract-rules", "refuses bad keys and values"],
+      ["fault-injection", "a name of any wrong type is refused, at every operation that takes one"],
+      ["fault-injection", "a weight of any wrong type is refused"] ] },
+    { "cwe": 22, "name": "Path traversal", "status": "tested", "evidence": [
+      ["cwe-matrix", "the package imports only its own modules and touches no host API"] ] },
+    { "cwe": 74, "name": "Injection into DOT, Mermaid or the table", "status": "tested", "evidence": [
+      ["hardening-render", "lets no name, label, graph name, initial or attribute value add syntax"],
+      ["hardening-render", "writes names only as entity-coded labels under synthetic ids"],
+      ["fuzz", "finds no undocumented exception, inconsistency or raw control character"],
+      ["red-team", "an overridden nodes() or edges() is never called"],
+      ["red-team", "internal maps tampered with a non-string or a ghost edge are refused"] ] },
+    { "cwe": 78, "name": "OS command injection", "status": "tested", "evidence": [
+      ["cwe-matrix", "the package imports only its own modules and touches no host API"] ] },
+    { "cwe": 79, "name": "Cross-site scripting", "status": "excluded",
+      "reason": "The output is DOT, Mermaid or plain text, never HTML. A consumer that puts it in a page must HTML-encode it and run Mermaid with securityLevel strict (README). URL, href and image attributes are refused (CWE-74 row)." },
+    { "cwe": 89, "name": "SQL injection", "status": "tested", "evidence": [
+      ["cwe-matrix", "the package imports only its own modules and touches no host API"] ] },
+    { "cwe": 94, "name": "Code injection", "status": "tested", "evidence": [
+      ["hardening-render", "refuses URL, href and any other attribute outside the closed set"],
+      ["cwe-matrix", "the package imports only its own modules and touches no host API"] ] },
+    { "cwe": 116, "name": "Improper encoding or escaping of output", "status": "tested", "evidence": [
+      ["hardening-render", "escapes quote, backslash and newline, keeping distinct names distinct"],
+      ["red-team", "a comma inside a label is escaped in DOT and Mermaid"],
+      ["red-team", "a name of dashes or with edge spaces cannot pose as the marker, the separator or another name"] ] },
+    { "cwe": 117, "name": "Improper output neutralization for logs", "status": "tested", "evidence": [
+      ["hardening-render", "escapes newline, pipe, comma, backslash and a lone dash"],
+      ["red-team", "through ${where}: the documented error, never the caller's object"] ] },
+    { "cwe": 125, "name": "Out-of-bounds read", "status": "excluded",
+      "reason": "Garbage-collected JavaScript with no FFI, typed arrays or Buffer use in src (the host-API guard checks no import exists)." },
+    { "cwe": 150, "name": "Escape, meta or control sequences", "status": "tested", "evidence": [
+      ["fuzz", "flags every class of raw character the package promises to escape"],
+      ["red-team", "every default-ignorable, format, control or bidi code point is escaped"] ] },
+    { "cwe": 190, "name": "Integer overflow", "status": "tested", "evidence": [
+      ["hardening-render", "counts the limit in UTF-8 bytes, to the byte"],
+      ["property", "table_output_is_within_budget, or the budget error is raised"],
+      ["property", "dot_output_is_within_budget, or the budget error is raised"] ] },
+    { "cwe": 208, "name": "Observable timing discrepancy", "status": "excluded",
+      "reason": "The contract holds no secret input; names and graph shape are expected to affect time." },
+    { "cwe": 209, "name": "Error message containing sensitive information", "status": "tested", "evidence": [
+      ["graph", "NodeNotFoundError carries no name, only its code (contract S4, CWE-209)"],
+      ["contract-rules", "every case has its contract code and a fixed message"],
+      ["red-team", "through ${where}: the documented error, never the caller's object"] ] },
+    { "cwe": 248, "name": "Uncaught exception", "status": "tested", "evidence": [
+      ["fault-injection", "options of any wrong type, and getters that throw, are refused"],
+      ["fault-injection", "a getter that throws is refused as a property error"],
+      ["fault-injection", "an iterable that throws, or is not iterable, is refused"] ] },
+    { "cwe": 362, "name": "Race condition", "status": "tested", "evidence": [
+      ["red-team", "a meter that removes a node mid-run cannot break any algorithm"] ] },
+    { "cwe": 367, "name": "Time-of-check time-of-use", "status": "tested", "evidence": [
+      ["fault-injection", "a value that flips after it is checked cannot get in (CWE-367)"],
+      ["fault-injection", "an attribute value that flips after it is checked cannot reach the output"],
+      ["fault-injection", "a limit that flips after it is checked cannot get in"] ] },
+    { "cwe": 400, "name": "Uncontrolled resource consumption", "status": "tested", "evidence": [
+      ["fault-injection", "a list far longer than maxProperties is refused without walking it"],
+      ["complexity-guard", "refuses at a small budget far faster than it renders the same graph"],
+      ["hardening-render", "refuses an oversized table with a typed error, before building it"] ] },
+    { "cwe": 407, "name": "Inefficient algorithmic complexity", "status": "tested", "evidence": [
+      ["hardening", "affectedNodes expands each node once, however many nodes changed"],
+      ["complexity-guard", "catches the quadratic rewrite a review used to defeat the meter (negative control)"],
+      ["complexity-guard", "measures text only inside the memoised size()"] ] },
+    { "cwe": 415, "name": "Double free", "status": "excluded", "reason": "Garbage-collected; no manual memory." },
+    { "cwe": 416, "name": "Use after free", "status": "excluded", "reason": "Garbage-collected; no manual memory." },
+    { "cwe": 451, "name": "User interface misrepresentation", "status": "tested", "evidence": [
+      ["red-team", "every default-ignorable, format, control or bidi code point is escaped"],
+      ["hardening-render", "in DOT and in the ASCII table"] ] },
+    { "cwe": 476, "name": "Null pointer dereference", "status": "tested", "evidence": [
+      ["fault-injection", "a name of any wrong type is refused, at every operation that takes one"],
+      ["red-team", "with InvalidNameError, and never loop on a fake string"] ] },
+    { "cwe": 502, "name": "Deserialization of untrusted data", "status": "tested", "evidence": [
+      ["cwe-matrix", "the package imports only its own modules and touches no host API"] ] },
+    { "cwe": 674, "name": "Uncontrolled recursion", "status": "tested", "evidence": [
+      ["hardening", "acyclic: hasCycle is false and the sort is complete"],
+      ["hardening", "a chain at the node limit is sorted without the call stack (CWE-674)"] ] },
+    { "cwe": 697, "name": "Incorrect comparison", "status": "tested", "evidence": [
+      ["contract-rules", "orders by code point, not by UTF-16 unit"],
+      ["sat-order", "the order formula is satisfiable exactly when the graph has no cycle"] ] },
+    { "cwe": 755, "name": "Improper handling of exceptional conditions", "status": "tested", "evidence": [
+      ["fault-injection", "reports a non-contract throw and a change despite a refusal"],
+      ["fault-injection", "a meter that throws does not change what the graph does"] ] },
+    { "cwe": 770, "name": "Allocation without limits", "status": "tested", "evidence": [
+      ["contract-rules", "limits the bytes of all properties together, and frees them on removal"],
+      ["fault-injection", "an endless iterable is refused once it passes maxNodes, not read forever"] ] },
+    { "cwe": 787, "name": "Out-of-bounds write", "status": "excluded", "reason": "Garbage-collected JavaScript with no FFI or typed arrays in src." },
+    { "cwe": 835, "name": "Infinite loop", "status": "tested", "evidence": [
+      ["fault-injection", "an endless iterable is refused once it passes maxNodes, not read forever"],
+      ["red-team", "a meter that keeps growing the graph cannot keep a closure running"],
+      ["property", "cycle_exactly_when_there_is_no_order, against a brute-force model"] ] },
+    { "cwe": 843, "name": "Type confusion", "status": "tested", "evidence": [
+      ["fault-injection", "a graph that is not a graph is refused"],
+      ["fault-injection", "a property input of any wrong type is refused"],
+      ["red-team", "with InvalidNameError, and never loop on a fake string"] ] },
+    { "cwe": 1007, "name": "Insufficient visual distinction of homoglyphs", "status": "tested", "evidence": [
+      ["red-team", "every default-ignorable, format, control or bidi code point is escaped"] ] },
+    { "cwe": 1289, "name": "Improper validation of unsafe equivalence", "status": "tested", "evidence": [
+      ["hardening", "keeps the edge properties of the two edges apart"],
+      ["hardening", "refuses NUL in a name outright"] ] },
+    { "cwe": 1321, "name": "Prototype pollution", "status": "tested", "evidence": [
+      ["contract-rules", "holds a '__proto__' key as data, given as pairs"],
+      ["red-team", "an option inherited through the prototype chain is not an option"] ] },
+    { "cwe": 1333, "name": "Inefficient regular expression", "status": "tested", "evidence": [
+      ["cwe-matrix", "every regular expression in the package is a single character class or fixed text"] ] }
+  ]
+}

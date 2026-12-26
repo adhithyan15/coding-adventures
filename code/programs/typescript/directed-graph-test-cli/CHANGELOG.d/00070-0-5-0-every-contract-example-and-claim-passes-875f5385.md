@@ -59,3 +59,11 @@
   internal maps, ambiguous tables and labels, 4,000+ unescaped invisible
   code points, polluted options, text helpers on non-strings). All 19 fail
   against the package before the fix.
+- `tests/cwe-matrix.json` and `tests/cwe-matrix.test.ts`: the CWE list is
+  machine-checked. Each of 35 CWEs is either tested -- citing the exact
+  titles of the tests that are its evidence, which must exist -- or excluded
+  with a reason; the contract README's matrix must name the same CWEs. Two
+  source guards, each with a negative control, are the evidence for the
+  host-capability classes (only `./x.js` imports, no `eval`, `Function`,
+  `require`, `process`, ...) and for CWE-1333 (every regex literal is a
+  character class or fixed text).

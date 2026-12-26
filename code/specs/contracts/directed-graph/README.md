@@ -161,6 +161,13 @@ checked), **discharged** (all required evidence supplied), **open** (anything el
 excluded or discharged today, because no analyzer or binding has run. "Planted" names the negative
 control the pilot should add.
 
+This table is machine-checked against the TypeScript test program: `tests/cwe-matrix.json` in
+`code/programs/typescript/directed-graph-test-cli` names, for each CWE here, the exact tests that
+are its evidence, and `tests/cwe-matrix.test.ts` fails if a cited test is renamed or deleted, or
+if this table and that list stop naming the same CWEs. The evidence is "proven to the best of our
+abilities" -- tests that fail on a planted defect, fuzzing, a SAT cross-check and independent
+red-team rounds (`tests/red-team.test.ts`) -- not a formal proof.
+
 | Class | (a) By construction | (b) Proved | (c) To test, and the planted bug | (d) Residual | Status today |
 |---|---|---|---|---|---|
 | CWE-74 / 94 DOT and Mermaid injection | closed attribute keys; synthetic Mermaid ids | none | parse the output and compare the node and edge set; fuzz names and labels. Plant: drop one escape | a renderer's own HTML handling; Mermaid must run with `securityLevel: strict` | open: defects fixed (B4, B5); fuzzed against a safe twin, with a mutation check; no parse-back |
@@ -168,16 +175,22 @@ control the pilot should add.
 | CWE-674 recursion | required: none | none | chain of `max_nodes`. Plant: recursive search | mutual recursion is not detected by the analyzer | open: fixed (B2), tested at 10^5 nodes |
 | CWE-400 / 770 exhaustion | limits admitted before storing | none | each limit at, and one past; refused input allocates nothing | a caller may raise a limit to the hard maximum | open: limits in place (S1 closed), each tested at and one past; B8 fixed |
 | CWE-407 complexity | binary-searchable or indexed adjacency | none | step counter on adversarial shapes. Plant: per-node search | counter is blind to uncounted work | open: fixed (B11, B12); step counter in place, with a negative control |
-| CWE-835 infinite loop | every node enqueued once | none | cyclic inputs on every algorithm | engine defects | open |
+| CWE-835 infinite loop | every node enqueued once; input copies bounded; meter told once, after | none | cyclic inputs on every algorithm; endless iterables; a meter that grows the graph | engine defects | open: tested, including the red team's endless-closure case |
 | CWE-1321 prototype pollution | `Map` only, or `Object.create(null)` with own keys | none | reserved names and keys round-trip. Plant: a plain-object bag | analyzer rule not live | open: fixed (B10), tested |
 | CWE-20 input validation | none | none | rejection corpus per operation | meaning of a well-formed name is the caller's | open: S2, S3 and S7 closed, each with a rejection test |
 | CWE-209 error leaks input | bare codes | none | no message holds input text. Plant: interpolate a name | stack traces show file paths | open: S4 closed; tests check no error holds input text |
-| CWE-843 type confusion | TypeScript types vanish at run time | none | non-string names, object values | as above | open |
+| CWE-843 type confusion | TypeScript types vanish at run time; graphs branded; text helpers check types | none | non-string names, object values, fake strings, look-alike graphs | a `this` that is not a graph throws `TypeError`, as built-ins do | open: tested with a fault kit at every entry point |
 | CWE-190 integer overflow | numbers do not wrap; counts stay far below 2^53 | none | output-size arithmetic for the table (nodes × labels) | none known | open |
 | CWE-697 incorrect comparison / order | bytewise order, no locale | none | astral and BMP names; shuffled insertion | none known | open: S9 and S10 closed; shuffled-insertion and astral tests |
 | CWE-208 timing | no secret by contract | none | not tested | names and shape affect time | excluded once `no_secret_inputs` is analyzed |
-| CWE-22, 78, 89, 362, 367, 502 | no file, process, database, thread or deserialiser | capability audit | analyzer; plant `eval` and a `node:fs` import | static analysis is bypassable | open until the analyzer runs |
-| CWE-415, 416, 476, 125, 787 | garbage-collected, no FFI | none | analyzer | engine defects | open until the analyzer runs |
+| CWE-22, 78, 89, 502 | no file, process, database or deserialiser | capability audit | a source guard: only `./x.js` imports, no `eval`, `Function`, `require`, `process`, ... Plant: `eval` and a `node:fs` import | a source guard is bypassable by obfuscation | open: guard in place with its negative control; analyzer not run |
+| CWE-362 / 367 races and TOCTOU | single-threaded; caller input read once into a copy, checks run on the copy | none | values that flip after the check; a meter that mutates the graph mid-run | none known | open: tested (fault injection, red team) |
+| CWE-117 / 150 / 451 / 1007 output that misleads | every Cc, Cf, Zl, Zp, Cs, default-ignorable and bidi code point escaped; table cells and labels escaped so two graphs never draw alike | none | every such code point, exhaustively; ambiguous-table and one-label-as-two cases. Plant: drop one escape | a viewer's homoglyphs (Latin "a" vs Cyrillic "а") are not escaped | open: tested exhaustively over the code points |
+| CWE-248 / 755 exceptions | every caller throw becomes the documented error; a throwing meter is ignored | none | throwing getters, traps, iterators and meters; forged error objects | `TypeError` for a wrong `this` | open: tested; forged-error cases from the red team |
+| CWE-1289 unsafe equivalence | two-level maps; no joined keys | none | names holding the old separator | none known | open: fixed (B3), tested |
+| CWE-1333 regular-expression DoS | only single character classes or fixed text | none | a source guard on every regex literal. Plant: `/^(a+)+$/` | regexes built at run time are not scanned (there are none) | open: guard in place with its negative control |
+| CWE-415, 416, 125, 787 | garbage-collected, no FFI | none | analyzer | engine defects | open until the analyzer runs |
+| CWE-476 null dereference | inputs type-checked before use | none | `null`, `undefined` at every input | none known | open: tested |
 
 ## Not expressible in Warrant today
 

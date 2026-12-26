@@ -741,7 +741,13 @@ function tableCell(text: string): string {
   // either end of a name would vanish into it ("pay " would read as "pay"):
   // those are written \u0020.
   if (cell.startsWith("-")) cell = `\\${cell}`;
-  return cell.replace(/^ +| +$/g, (spaces) => "\\u0020".repeat(spaces.length));
+  // Counted with plain loops: the regular expression / +$/ backtracks
+  // quadratically on a long run of spaces followed by anything else.
+  let start = 0;
+  while (start < cell.length && cell.charCodeAt(start) === 0x20) start += 1;
+  let end = cell.length;
+  while (end > start && cell.charCodeAt(end - 1) === 0x20) end -= 1;
+  return "\\u0020".repeat(start) + cell.slice(start, end) + "\\u0020".repeat(cell.length - end);
 }
 
 /**
