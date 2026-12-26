@@ -43,6 +43,16 @@ insets, the margin checks) are `not-yet-provable`.
 | ME-P6 | a formatted PWG size parses back | inches read as mm | sampled |
 | ME-P7 | a medium matches its own `Exact`, `Named` and `Size` | tolerance on width only | sampled |
 
+`tests/exhaustive.rs` also tries `to_px` (8 resolutions), both insets and the
+margin checks on every value up to 1 m. That is exhaustive within the bound and
+not a proof beyond it.
+
+## Coverage (measured, **ungated**)
+
+`cargo llvm-cov -p print-media` (Rust 1.100.0) for lines, and the same with
+`--branch` on a nightly toolchain for branches; figures are in the change that
+last measured them and nothing in `BUILD` enforces them.
+
 ## Faults
 
 There is no collaborator to fail and so no fake: the crate only computes. What
