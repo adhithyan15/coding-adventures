@@ -5,13 +5,13 @@
 //! back end, executed instruction by instruction on the repository's own
 //! simulator, and compared with `vm-core` running the same IIR.
 //!
-//! The output is A32 (`MOV r0, #imm` and `BX LR`), which the ARMv4T core of
+//! The output is A32 (`MOV r0, #imm` and `SWI 0`), which the ARMv4T core of
 //! the ARM7TDMI executes identically to ARMv7.  `arm-simulator` has no `BX`
-//! and `armv7a-simulator` is Thumb-2 only, so neither can run it.
+//! and `armv7a-simulator` is Thumb-2 only.
 //!
-//! `BX LR` needs somewhere to return to.  The harness appends one `SWI 0`
-//! word after the program (the simulator's halt) and points `LR` at it, so
-//! the back end's own bytes run unchanged and `r0` holds the result.
+//! The back end's own bytes run unmodified: nothing is appended and no
+//! register is set up.  Its return is the simulator's halt, and `r0` holds the
+//! result.
 //!
 use arm7tdmi_simulator::{Arm7TdmiSimulator, InstructionSet};
 use armv7_backend::{compile, BackendError};
@@ -76,20 +76,15 @@ fn oracle(module: &mut IIRModule) -> Option<i64> {
 // Execution
 // ---------------------------------------------------------------------------
 
-/// `SWI 0`, little-endian: the harness's return address.
-const HALT: [u8; 4] = 0xEF00_0000u32.to_le_bytes();
 
 /// Poison for `r0`, so that returning 0 cannot pass without a `MOV`.
 const POISON: u32 = 0xDEAD_BEEF;
 
 /// Run the image; return `r0` and the number of steps taken.
 fn run(bytes: &[u8]) -> (u32, usize) {
-    let mut image = bytes.to_vec();
-    image.extend_from_slice(&HALT);
     let mut sim = Arm7TdmiSimulator::new();
-    sim.load(&image, 0, InstructionSet::Arm).expect("image loads");
+    sim.load(bytes, 0, InstructionSet::Arm).expect("image loads");
     sim.write_register(0, POISON).unwrap();
-    sim.write_register(14, bytes.len() as u32).unwrap();
     for steps in 1..=64 {
         sim.step().expect("every instruction is modelled");
         if sim.state().halted {
@@ -131,10 +126,10 @@ fn a_boolean_is_returned_as_one() {
 }
 
 #[test]
-fn ret_void_returns_to_the_caller_without_touching_r0() {
+fn ret_void_halts_without_touching_r0() {
     let program = module(vec![iir("ret_void", None, vec![], "void")]);
     let (r0, steps) = run(&lower(&program).expect("lowering"));
-    assert_eq!((r0, steps), (POISON, 2), "BX LR, then the halt");
+    assert_eq!((r0, steps), (POISON, 1), "the return is the halt");
 }
 
 // ---------------------------------------------------------------------------

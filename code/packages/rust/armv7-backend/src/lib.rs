@@ -15,7 +15,7 @@
 //! | CIR op | Lowering |
 //! |--------|----------|
 //! | `const_*` (8-bit imm) | `MOV r0, #imm` |
-//! | `ret_*`, `ret_void` | `BX LR` |
+//! | `ret_*`, `ret_void` | `SWI 0` (halt) |
 //! | Anything else | returns `None` |
 //!
 //! The full op coverage that the deprecated `iir-to-armv7` v0.4.6
@@ -30,17 +30,29 @@
 //! correctness win (IIR → CIR via Backend trait) is delivered as
 //! soon as the AOT path is wired, regardless of op-set parity.
 //!
+//! ## Returning halts
+//!
+//! The output is a flat image started at byte 0 with every register zero, and
+//! `call` is not lowered, so the only code that runs is the entry function and
+//! it has no caller.  `BX LR` would branch to `LR` = 0 and restart it
+//! (#23041), so a return is `SWI 0`, the simulator's halt.  `r0` still holds
+//! the result.  Once calls are lowered, a non-entry function's `ret` must be
+//! `BX LR` again.
+//!
 //! ## Why is `Backend::run` not implemented?
 //!
 //! Emit-only target per the migration spec.  Bytes go to
 //! `arm-simulator`, `qemu-arm`, or a real Cortex-A class SoC.
 
-use armv7_encoder::{encode_mov_imm, BX_LR, MOV_IMM_MAX};
+use armv7_encoder::{encode_mov_imm, MOV_IMM_MAX};
 use jit_core::backend::{Backend, FunctionContext};
 use jit_core::cir::{CIRInstr, CIROperand};
 use std::collections::HashMap;
 use std::fmt;
 use vm_core::value::Value;
+
+/// `SWI 0`, which `arm7tdmi-simulator` treats as halt.
+const HALT_WORD: u32 = 0xEF00_0000;
 
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Armv7Backend;
@@ -91,8 +103,8 @@ pub fn compile(_ctx: &FunctionContext<'_>, cir: &[CIRInstr]) -> Result<Vec<u8>, 
 
 fn compile_to_words(cir: &[CIRInstr]) -> Result<Vec<u32>, BackendError> {
     if cir.is_empty() {
-        // Empty CIR → just BX LR so the program returns immediately.
-        return Ok(vec![BX_LR]);
+        // Empty CIR → just the halt, so the program stops immediately.
+        return Ok(vec![HALT_WORD]);
     }
 
     let mut words = Vec::new();
@@ -107,7 +119,7 @@ fn compile_to_words(cir: &[CIRInstr]) -> Result<Vec<u32>, BackendError> {
         let op = instr.op.as_str();
 
         if op == "ret_void" {
-            words.push(BX_LR);
+            words.push(HALT_WORD);
             continue;
         }
 
@@ -122,7 +134,7 @@ fn compile_to_words(cir: &[CIRInstr]) -> Result<Vec<u32>, BackendError> {
                      multi-register allocation lands in a future increment"
                 )));
             }
-            words.push(BX_LR);
+            words.push(HALT_WORD);
             continue;
         }
 
@@ -138,10 +150,10 @@ fn compile_to_words(cir: &[CIRInstr]) -> Result<Vec<u32>, BackendError> {
         return Err(BackendError::UnsupportedOp(op.to_string()));
     }
 
-    // Defensive — if no terminator was emitted, append BX LR so
-    // the program returns instead of running off the end.
-    if words.last().is_none_or(|&w| w != BX_LR) {
-        words.push(BX_LR);
+    // Defensive — if no terminator was emitted, append the halt so
+    // the program stops instead of running off the end.
+    if words.last().is_none_or(|&w| w != HALT_WORD) {
+        words.push(HALT_WORD);
     }
     Ok(words)
 }

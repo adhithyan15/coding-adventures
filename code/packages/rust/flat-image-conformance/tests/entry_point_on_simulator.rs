@@ -78,13 +78,10 @@ fn intel8008_starts_in_main() {
 fn armv7_starts_in_main() {
     use arm7tdmi_simulator::{Arm7TdmiSimulator, InstructionSet};
     let bytes = image(TWO_FUNCTIONS, compile_file_to_armv7_bin);
-    // `main` ends in `BX LR`: append `SWI 0` (the simulator's halt) and point
-    // LR at it.
-    let mut program = bytes.clone();
-    program.extend_from_slice(&0xEF00_0000u32.to_le_bytes());
+    // The unmodified image: `main`'s return is the simulator's halt.  With
+    // `BX LR` it branched to LR = 0 and restarted `main` for ever (#23041).
     let mut sim = Arm7TdmiSimulator::new();
-    sim.load(&program, 0, InstructionSet::Arm).expect("loads");
-    sim.write_register(14, bytes.len() as u32).unwrap();
+    sim.load(&bytes, 0, InstructionSet::Arm).expect("loads");
     for _ in 0..64 {
         sim.step().expect("runs");
         if sim.state().halted {
@@ -128,8 +125,11 @@ fn mips_r2000_starts_in_main() {
     let bytes = image(TWO_FUNCTIONS, compile_file_to_mips_r2000_bin);
     let mut sim = mips_r2000_simulator::MipsR2000Simulator::new(65536);
     sim.load_program(&bytes);
-    // `ADDIU $v0` then `JR $ra`, which is a return rather than a halt.
-    assert_eq!(sim.run_loaded_with_limit(2).steps, 2);
+    // The unmodified image: `ADDIU $v0` then `SYSCALL`.  With `JR $ra` it
+    // jumped to $ra = 0 and restarted `main` for ever (#23041).
+    let result = sim.run_loaded_with_limit(64);
+    assert!(result.halted);
+    assert_eq!(result.steps, 2);
     assert_eq!(sim.regs.read(2), 42);
 }
 

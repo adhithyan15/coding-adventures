@@ -5,7 +5,7 @@ MIPS R2000 backend for `jit-core` / `aot-core`.  First lane of the
 [`HISTORICAL-ARCH-BACKEND-MIGRATION.md`](../../../specs/HISTORICAL-ARCH-BACKEND-MIGRATION.md).
 
 **v0.1.0 scope**: minimal viable — covers `const_*` (16-bit signed imm
-into `$v0`) + `ret_*` (`JR $ra`).  Enough to compile the canonical Twig
+into `$v0`) + `ret_*` (`SYSCALL`, the simulator's halt).  Enough to compile the canonical Twig
 `42` program to `lang-aot --emit=mips-r2000` byte-for-byte, verified
 against the in-tree `mips-r2000-simulator`.
 

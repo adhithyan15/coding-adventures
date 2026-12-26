@@ -1424,9 +1424,9 @@ fn end_to_end_twig_42_emits_intel8008_bin_via_lang_aot() {
 // IIR -> iir-to-armv7 pipeline and produces a flat .bin of
 // little-endian 32-bit A32 instruction words.
 //
-// Twig `42` lowers to the canonical 2-word `MOV r0, #42; BX LR`
-// sequence: `0xE3A0_002A 0xE12F_FF1E` stored little-endian as
-// `2A 00 A0 E3  1E FF 2F E1`.
+// Twig `42` lowers to the canonical 2-word `MOV r0, #42; SWI 0`
+// sequence: `0xE3A0_002A 0xEF00_0000` stored little-endian as
+// `2A 00 A0 E3  00 00 00 EF`.
 
 #[test]
 fn end_to_end_twig_42_emits_armv7_bin_via_lang_aot() {
@@ -1459,14 +1459,15 @@ fn end_to_end_twig_42_emits_armv7_bin_via_lang_aot() {
         ".bin length should be a multiple of 4 (A32 word size); got {} bytes",
         bytes.len());
 
-    // Twig `42` lowers to `MOV r0, #42; BX LR` = `0xE3A0_002A 0xE12F_FF1E`.
-    // Stored little-endian: `2A 00 A0 E3 1E FF 2F E1`.
+    // Twig `42` lowers to `MOV r0, #42; SWI 0` = `0xE3A0_002A 0xEF00_0000`.
+    // Stored little-endian: `2A 00 A0 E3 00 00 00 EF`.  The second word was
+    // `BX LR`, which in a flat image (LR = 0) restarted `main` (#23041).
     assert_eq!(&bytes[..4.min(bytes.len())], &[0x2A, 0x00, 0xA0, 0xE3],
         "Twig `42` should produce `MOV r0, #42` (0xE3A0_002A) as the first \
          4 bytes little-endian (2A 00 A0 E3); got: {:02x?}",
         &bytes[..4.min(bytes.len())]);
-    assert_eq!(&bytes[4..8.min(bytes.len())], &[0x1E, 0xFF, 0x2F, 0xE1],
-        "second word should be BX LR (0xE12F_FF1E) little-endian; got: {:02x?}",
+    assert_eq!(&bytes[4..8.min(bytes.len())], &[0x00, 0x00, 0x00, 0xEF],
+        "second word should be SWI 0 (0xEF00_0000) little-endian; got: {:02x?}",
         &bytes[4..8.min(bytes.len())]);
 }
 

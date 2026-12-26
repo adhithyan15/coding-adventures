@@ -19,7 +19,7 @@
 //! | CIR op | Lowering |
 //! |--------|----------|
 //! | `const_*` (16-bit signed imm) | `ADDIU $v0, $zero, imm` |
-//! | `ret_*`, `ret_void` | `JR $ra` |
+//! | `ret_*`, `ret_void` | `SYSCALL` (halt) |
 //! | Anything else | returns `None` |
 //!
 //! There is no real register allocator: a trivial "last const var" scheme
@@ -33,6 +33,14 @@
 //! correctness win (IIR → CIR via `Backend` trait) is delivered as soon
 //! as the AOT path is wired, regardless of op-set parity.
 //!
+//! ## Returning halts
+//!
+//! The output is a flat image started at byte 0 with every register zero, and
+//! `call` is not lowered, so the only code that runs is the entry function and
+//! it has no caller.  `JR $ra` would jump to `$ra` = 0 and restart it
+//! (#23041), so a return is `SYSCALL`, the simulator's halt.  Once calls are
+//! lowered, a non-entry function's `ret` must be `JR $ra` again.
+//!
 //! ## Why is `Backend::run` not implemented?
 //!
 //! Emit-only target per the migration spec.  Bytes go to
@@ -40,9 +48,12 @@
 
 use jit_core::backend::{Backend, FunctionContext};
 use jit_core::cir::{CIRInstr, CIROperand};
-use mips_r2000_encoder::{encode_addiu, RET_WORD, V0, ZERO};
+use mips_r2000_encoder::{encode_addiu, V0, ZERO};
 use std::fmt;
 use vm_core::value::Value;
+
+/// `SYSCALL`, which `mips-r2000-simulator` treats as halt.
+const HALT_WORD: u32 = 0x0000_000C;
 
 #[derive(Debug, Default, Clone, Copy)]
 pub struct MipsR2000Backend;
@@ -88,8 +99,8 @@ pub fn compile(_ctx: &FunctionContext<'_>, cir: &[CIRInstr]) -> Result<Vec<u8>, 
 
 fn compile_single_function(cir: &[CIRInstr]) -> Result<Vec<u8>, BackendError> {
     if cir.is_empty() {
-        // Empty CIR → just JR $ra so the program returns immediately.
-        return Ok(RET_WORD.to_be_bytes().to_vec());
+        // Empty CIR → just the halt, so the program stops immediately.
+        return Ok(HALT_WORD.to_be_bytes().to_vec());
     }
 
     let mut bytes = Vec::new();
@@ -103,7 +114,7 @@ fn compile_single_function(cir: &[CIRInstr]) -> Result<Vec<u8>, BackendError> {
         let op = instr.op.as_str();
 
         if op == "ret_void" {
-            bytes.extend_from_slice(&RET_WORD.to_be_bytes());
+            bytes.extend_from_slice(&HALT_WORD.to_be_bytes());
             continue;
         }
 
@@ -118,7 +129,7 @@ fn compile_single_function(cir: &[CIRInstr]) -> Result<Vec<u8>, BackendError> {
                      multi-register allocation lands in a future increment"
                 )));
             }
-            bytes.extend_from_slice(&RET_WORD.to_be_bytes());
+            bytes.extend_from_slice(&HALT_WORD.to_be_bytes());
             continue;
         }
 
@@ -134,10 +145,10 @@ fn compile_single_function(cir: &[CIRInstr]) -> Result<Vec<u8>, BackendError> {
         return Err(BackendError::UnsupportedOp(op.to_string()));
     }
 
-    // Defensive — if no terminator was emitted, append JR $ra so the
-    // program returns instead of running off the end.
-    if bytes.len() < 4 || bytes[bytes.len() - 4..] != RET_WORD.to_be_bytes() {
-        bytes.extend_from_slice(&RET_WORD.to_be_bytes());
+    // Defensive — if no terminator was emitted, append the halt so the
+    // program stops instead of running off the end.
+    if bytes.len() < 4 || bytes[bytes.len() - 4..] != HALT_WORD.to_be_bytes() {
+        bytes.extend_from_slice(&HALT_WORD.to_be_bytes());
     }
     Ok(bytes)
 }
