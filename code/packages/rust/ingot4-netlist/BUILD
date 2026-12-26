@@ -12,4 +12,6 @@ cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir .
 cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir . --check-module
 # The committed effect certificate is re-verified every build (a source edit that leaves it stale fails here).
 cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir . --verify-cert effect_certificate.json
-if [ "$(uname -s)" = "Linux" ] && cargo tarpaulin --version >/dev/null 2>&1; then cargo tarpaulin --locked --release -p ingot4-netlist --lib --tests --engine llvm --skip-clean --include-files 'ingot4-netlist/src/*' --fail-under 95 --out Stdout; fi
+# --timeout is per test binary. Under coverage the gate-level simulation in test_seq runs about 30x slower (measured
+# 1274-1499 s on 4 cores). cargo-tarpaulin 0.38 enforces its 60 s default with --engine llvm; CI's 0.37.2 does not.
+if [ "$(uname -s)" = "Linux" ] && cargo tarpaulin --version >/dev/null 2>&1; then cargo tarpaulin --timeout 3600 --locked --release -p ingot4-netlist --lib --tests --engine llvm --skip-clean --include-files 'ingot4-netlist/src/*' --fail-under 95 --out Stdout; fi
