@@ -193,11 +193,6 @@ jobs:
         working-directory: code/packages/typescript/forme-deploy-runner-fs-adapter
         run: npm test
 
-      - name: Checksum exact deploy input
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        working-directory: code/sites/landing-page/.forme/deploy-input
-        run: find . -type f ! -name CHECKSUMS.sha256 -print0 | sort -z | xargs -0 sha256sum > CHECKSUMS.sha256
-
       - name: Upload exact deploy input
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -206,14 +201,16 @@ jobs:
           path: code/sites/landing-page/.forme/deploy-input
           include-hidden-files: true
           if-no-files-found: error
-          retention-days: 1
+          # "Re-run failed jobs" works this long; after that re-run all jobs.
+          retention-days: 7
 
+  # The only job that can write to the repository. It runs no npm and no build
+  # code: it checks the built files against their manifest and pushes them.
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
-    # Bounds the Pages live-check wait below (about 30 min) plus the publish.
-    timeout-minutes: 60
+    timeout-minutes: 15
     permissions:
       contents: write
     concurrency:
@@ -221,36 +218,42 @@ jobs:
       cancel-in-progress: false
       queue: max
     steps:
-      - name: Checkout
+      # Only the publisher itself. No build code runs beside the write token.
+      - name: Checkout the publisher
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: "22.23.5"
-
-      - name: Bootstrap reviewed local dependency graph
-        working-directory: code/sites/landing-page
-        run: npm run bootstrap
+          sparse-checkout: code/scripts
 
       - name: Download exact deploy input
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: forme-landing-deploy-input
-          path: code/sites/landing-page/.forme/deploy-input
+          path: deploy-input
 
-      - name: Verify deploy input checksum
-        working-directory: code/sites/landing-page/.forme/deploy-input
-        run: sha256sum -c CHECKSUMS.sha256
-
-      - name: Publish through Forme
-        working-directory: code/sites/landing-page
+      # The deploy input comes from the build, so it is untrusted: --allow is
+      # the only part of gh-pages this site may create, change or delete.
+      - name: Publish to GitHub Pages
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npm run deploy
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DEPLOY_INPUT: deploy-input
+          DEPLOYMENT_OWNER: landing
+        run: >-
+          python3 -I code/scripts/deploy_forme_pages.py
+          --input-dir "$DEPLOY_INPUT" --owner "$DEPLOYMENT_OWNER"
+          --allow index.html
+          --allow assets/
 
+  # Looks at the live site afterwards. Read-only: this is the place for any
+  # check that needs npm.
+  verify-live:
+    needs: deploy
+    runs-on: ubuntu-latest
+    # Bounds the Pages live-check wait below (about 30 min).
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
       - name: Assert bounded live availability
         run: |
           # GitHub Pages rebuilds gh-pages in its own Actions job, which can sit in the

@@ -243,8 +243,15 @@ frontmatter.
 
 `.github/workflows/deploy-blog.yml` runs `npm run build:clean` for relevant pull
 requests and for every push to `main` that touches this directory or a runtime
-dependency. Main-branch builds then publish `dist/blog/` to the `gh-pages`
-branch under `blog/`.
+dependency. Main-branch builds then publish `dist/blog/` and `dist/terminal/`
+to the `gh-pages` branch under `blog/` and `terminal/`.
+
+The build job is read-only and uploads the Forme deploy input as an artifact.
+The job that can write to the repository runs no npm: it publishes the artifact
+with `code/scripts/deploy_forme_pages.py`, which may only touch those two
+directories. `npm run deploy` still works for a manual publish, but CI does not
+use it. A new top-level output directory needs a matching `--allow` in the
+workflow.
 The live URL is
 [adhithyan15.github.io/coding-adventures/blog/](https://adhithyan15.github.io/coding-adventures/blog/).
 

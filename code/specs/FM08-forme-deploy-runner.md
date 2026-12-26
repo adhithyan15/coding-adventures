@@ -16,6 +16,7 @@
 | Filesystem adapter | Implemented in FM-B045 | `forme-deploy-runner-fs-adapter` proves atomic tree replacement, rollback, idempotency, stale-file/directory pruning, and adversarial containment. |
 | GitHub Pages source-branch adapter | Implemented in FM-B046 | Publishes one owned prefix of the repository's shared `gh-pages` source branch through atomic Git ref updates. |
 | `forme deploy` composition | Implemented in FM-B047 | The FM07 CLI composes strict directory, bundle, and inline stores with filesystem and GitHub Pages targets; both live sites prove clean build, write-free inspection, explicit legacy bootstrap, publication, rollback tests, and availability checks. |
+| CI publication of the repository sites | First-party Python | So that no npm code runs beside a write token, the blog, products and landing workflows publish the deploy input with `code/scripts/deploy_forme_pages.py`. It keeps this spec's ownership records and overwrite/delete rules, adds a per-site path allowlist, and omits legacy bootstrap. |
 
 FM08 was originally checked in as FM05. FM-B011 moved it without changing its
 deploy contract so FM05 can retain the Interactivity IR number reserved by

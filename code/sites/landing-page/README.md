@@ -86,6 +86,11 @@ the last good page visible if a rebuild fails.
 Do not edit generated files under `dist/`; the Pages workflow always rebuilds
 from a clean checkout before publishing.
 
+CI publishes with `code/scripts/deploy_forme_pages.py`, not `forme deploy`, so no
+npm code runs beside the token that can write to the repository. It may only
+touch `index.html` and `assets/`; any other output needs a matching `--allow` in
+`.github/workflows/deploy-root.yml`.
+
 The authored document, persisted-identity sidecars, social image, and
 `landing.css` are exact registered build inputs. Adding or renaming one requires
 updating the TypeScript `package_exact_inputs` rule for
