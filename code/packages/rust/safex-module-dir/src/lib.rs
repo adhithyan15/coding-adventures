@@ -18,7 +18,9 @@
 //!  openat(root,  "acme",        directory, no-follow)
 //!  openat(acme,  "dates.safex", read, no-follow, non-blocking)
 //!  fstat(that handle)  ── a regular file? ── otherwise refused
-//!  stat("dates.safex") ── still that file, with that one name? (hard links)
+//!  read(acme)          ── wait out a rename in progress        ┐
+//!  stat("dates.safex") ── still that file, with that one name? ├ hard links
+//!  fstat(that handle)  ── one name still, and not re-linked?   ┘
 //! ```
 //!
 //! Nothing is canonicalised, prefix-checked and then opened by path: that
@@ -28,11 +30,26 @@
 //! rename something else over it, after which the handle has one name again.
 //! So the loader also asks the **name**, after the handle, and takes the file
 //! only if the name has the same device and inode as the open handle and the
-//! file has `nlink == 1` at load time (CWE-62). That is a statement about the
-//! moment of the load, not about the file's history (see below). A module
-//! replaced while it is being opened is refused; that holds only without
-//! [`DirectoryLoader::allowing_hard_links`], which drops the second look at the
-//! name. Every symbolic link below the
+//! file has `nlink == 1` at load time (CWE-62).
+//!
+//! Asking the name is still not enough, because a rename is not one step to an
+//! onlooker: the kernel takes the replaced file's link count down first and
+//! switches the name afterwards. Between the two, the outside file has "one
+//! name" and the module's name still means it. Both looks used to fit into that
+//! gap (some 1 to 14 loads in 4000 returned the outside file on Linux). So,
+//! between the looks, the loader **reads the directory once**: the kernel
+//! holds the directory's lock for the whole rename and a read needs the same
+//! lock, so the read returns only when the name has been switched. It then
+//! asks the handle a second time and takes the file only if its change time
+//! has not moved, since a file linked in again in the meantime has been
+//! stamped. The entry read is discarded; the loader lists nothing. The
+//! directory holding a module must therefore be readable, not only searchable.
+//!
+//! All of this is a statement about the moment of the load, not about the
+//! file's history, and it is friction against a writer rather than a proof
+//! (see below). A module replaced or re-stamped while it is being opened is
+//! refused; these checks are made only without
+//! [`DirectoryLoader::allowing_hard_links`]. Every symbolic link below the
 //! root is refused, wherever it points (CWE-59), and so is a file with more
 //! than one name: a **hard link** to a file elsewhere is otherwise an ordinary
 //! file, whose first line a diagnostic would show (CWE-209). Names cannot climb out
@@ -44,6 +61,15 @@
 //! Someone who can **write** inside the directory chooses what is loaded;
 //! pin the set with a [`safex_lang::Lock`]. Also:
 //!
+//! - a **writer racing the load** with hard links is stopped only as far as
+//!   the system lets an onlooker see. The wait relies on the kernel holding
+//!   the directory's lock across a rename and taking it to read the directory;
+//!   that is how Linux works, and it has been measured there (ext4) and
+//!   nowhere else. The second look at the handle relies on every link, unlink
+//!   and rename giving the file a *new* change time; where times are stamped
+//!   coarsely (Linux before 6.13, and some file systems after), a file linked
+//!   in again within one tick is not told apart by it. Do not let an untrusted
+//!   party write below the root;
 //! - a **file system mounted** below the root (a bind mount too) is followed
 //!   into, so files from elsewhere can appear there, hard-link count and all;
 //! - an **outside file whose original name is later removed or replaced**

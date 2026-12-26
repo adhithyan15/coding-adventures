@@ -3,7 +3,7 @@
 
 use crate::EXTENSION;
 use rustix::fd::OwnedFd;
-use rustix::fs::{fstat, open, openat, statat, AtFlags, FileType, Mode, OFlags};
+use rustix::fs::{fstat, open, openat, statat, AtFlags, Dir, FileType, Mode, OFlags, Stat};
 use rustix::io::Errno;
 use safex_lang::{LoadError, ModuleId};
 use std::fs::File;
@@ -65,30 +65,79 @@ impl Root {
         if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
             return Err(LoadError::Refused("it is not a regular file".to_owned()));
         }
-        // Another name may be anywhere on the same file system. The handle's
-        // link count alone is not enough: a writer in the directory can link
-        // an outside file in as `name`, wait for it to be opened, and rename
-        // something over `name`, leaving the file with one name again. So
-        // `name` itself is asked too, after the handle, and must still be that
-        // same file with that one name.
         if !hard_links {
-            let now = statat(
-                held.as_ref().unwrap_or(&self.0),
-                name.as_str(),
-                AtFlags::SYMLINK_NOFOLLOW,
-            )
-            .map_err(refused)?;
+            let directory = held.as_ref().unwrap_or(&self.0);
             if stat.st_nlink > 1 {
                 return Err(LoadError::HardLinked);
             }
-            if (now.st_dev, now.st_ino) != (stat.st_dev, stat.st_ino) || now.st_nlink != 1 {
-                return Err(LoadError::Refused(
-                    "it changed while it was being opened".to_owned(),
-                ));
-            }
+            settle(directory)?;
+            let name =
+                statat(directory, name.as_str(), AtFlags::SYMLINK_NOFOLLOW).map_err(refused)?;
+            let after = fstat(&file).map_err(refused)?;
+            one_name(&stat, &name, &after)?;
         }
         contents(File::from(file), stat.st_size, max_bytes)
     }
+}
+
+/// Wait until no change of a name in `directory` is half done.
+///
+/// A rename over a name is not one step to an onlooker. The kernel first takes
+/// the replaced file's link count down and only later makes the name mean the
+/// new file. In between, the old file has "one name" and the name still means
+/// it, which is exactly what [`one_name`] accepts, although the file's one
+/// remaining name may be outside the root:
+///
+/// ```text
+///  writer:  rename(ours -> m.safex)   [ count 2 -> 1 ......... name switched ]
+///  loader:                               fstat: 1   stat(name): same file, 1
+/// ```
+///
+/// The kernel holds the directory's lock across that whole bracket, and
+/// reading the directory takes the same lock. So one read of the directory,
+/// made after the handle was asked and before the name is, returns only when
+/// any such rename has finished; the name then no longer means the old file.
+/// The entry read is thrown away: nothing is listed.
+fn settle(directory: &OwnedFd) -> Result<(), LoadError> {
+    let mut entries = Dir::read_from(directory).map_err(refused)?;
+    match entries.next() {
+        Some(Err(error)) => Err(refused(error)),
+        _ => Ok(()),
+    }
+}
+
+/// Is the open file known by one name, the one it was opened by?
+///
+/// Three looks, in this order, with [`settle`] between the first two:
+///
+/// | look     | of what          | when                     |
+/// |----------|------------------|--------------------------|
+/// | `handle` | the open handle  | first                    |
+/// | `name`   | the name         | after the directory read |
+/// | `after`  | the open handle  | last                     |
+///
+/// The handle's count alone is not enough: a writer in the directory can link
+/// an outside file in as the name, wait for it to be opened, and rename
+/// something over the name, leaving the file with one name again, outside. So
+/// the name must still mean the open file, with one name. And since a writer
+/// can link the file in *again* between the looks, the handle is asked once
+/// more: every link, unlink and rename of a file stamps its change time, so an
+/// unchanged time means the names the first look counted are the names the
+/// last one did. (How finely the time is stamped is the file system's affair;
+/// see the crate documentation.)
+fn one_name(handle: &Stat, name: &Stat, after: &Stat) -> Result<(), LoadError> {
+    if handle.st_nlink > 1 || after.st_nlink > 1 {
+        return Err(LoadError::HardLinked);
+    }
+    let same_file = (name.st_dev, name.st_ino) == (handle.st_dev, handle.st_ino);
+    let untouched =
+        (after.st_ctime, after.st_ctime_nsec) == (handle.st_ctime, handle.st_ctime_nsec);
+    if !same_file || name.st_nlink != 1 || after.st_nlink != 1 || !untouched {
+        return Err(LoadError::Refused(
+            "it changed while it was being opened".to_owned(),
+        ));
+    }
+    Ok(())
 }
 
 /// The bytes of `file`, whose size was `size` when it was asked.
@@ -148,6 +197,58 @@ mod tests {
         grown.rewind().expect("rewound");
         assert_eq!(contents(&grown, size, 10), Err(LoadError::TooLarge));
         assert_eq!(grown.stream_position().expect("a position"), 11);
+    }
+
+    /// [`one_name`] on its own, with looks no real race could be made to give
+    /// on demand. `seen` is what an ordinary module looks like all three times.
+    #[test]
+    fn only_a_file_seen_three_times_with_one_name_is_taken() {
+        // A real file's looks, but for the count: `file` has removed its name.
+        let mut seen = fstat(file("looks", 1)).expect("stat");
+        seen.st_nlink = 1;
+        let with = |change: fn(&mut Stat)| {
+            let mut look = seen;
+            change(&mut look);
+            look
+        };
+        let changed = Err(LoadError::Refused(
+            "it changed while it was being opened".to_owned(),
+        ));
+        // The control: nothing differs, so it is taken.
+        assert_eq!(one_name(&seen, &seen, &seen), Ok(()));
+        // The handle has, or has gained, a second name.
+        let two = with(|s| s.st_nlink = 2);
+        assert_eq!(one_name(&two, &seen, &seen), Err(LoadError::HardLinked));
+        assert_eq!(one_name(&seen, &seen, &two), Err(LoadError::HardLinked));
+        // The name means another file, or the file has another name.
+        let other = with(|s| s.st_ino += 1);
+        assert_eq!(one_name(&seen, &other, &seen), changed);
+        let device = with(|s| s.st_dev += 1);
+        assert_eq!(one_name(&seen, &device, &seen), changed);
+        assert_eq!(one_name(&seen, &two, &seen), changed);
+        // LOW-B, second form: linked in again and renamed over between the
+        // looks. Every count is 1 and the name agrees; only the time tells.
+        let later = with(|s| s.st_ctime_nsec += 1);
+        assert_eq!(one_name(&seen, &seen, &later), changed);
+        let much_later = with(|s| s.st_ctime += 1);
+        assert_eq!(one_name(&seen, &seen, &much_later), changed);
+        // The file was unlinked altogether.
+        let gone = with(|s| s.st_nlink = 0);
+        assert_eq!(one_name(&seen, &seen, &gone), changed);
+    }
+
+    /// [`settle`] answers for a directory, an empty one too, and reports a
+    /// handle that is no directory instead of passing it.
+    #[test]
+    fn settling_reads_the_directory_or_refuses() {
+        let path = std::env::temp_dir().join(format!("smd-settle-{}", std::process::id()));
+        std::fs::create_dir(&path).expect("a fresh directory");
+        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
+        let directory = open(&path, flags, Mode::empty()).expect("opens");
+        assert_eq!(settle(&directory), Ok(()));
+        std::fs::remove_dir(&path).expect("removed");
+        let plain: OwnedFd = file("plain", 1).into();
+        assert!(matches!(settle(&plain), Err(LoadError::Refused(_))));
     }
 
     /// A file that was already too large when asked is not read at all.

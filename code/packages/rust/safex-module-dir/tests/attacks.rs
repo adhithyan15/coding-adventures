@@ -299,15 +299,31 @@ fn a_link_outlives_the_outside_name_and_then_loads() {
     }
 }
 
-/// LOW-B: a writer inside the root links an outside file in under a
-/// module's name and at once renames an ordinary file over it, so that the
-/// opened handle has one name again by the time it is asked.
-#[test]
-fn swapping_in_a_hard_link_cannot_leak() {
-    let (root, outside, loader) = world();
+/// What the loads saw while a writer swapped a hard link in and out.
+#[derive(Debug, Default)]
+struct Swapped {
+    /// The module's own text.
+    ours: u32,
+    /// Any refusal.
+    refused: u32,
+    /// Anything else, which can only be the outside file.
+    outside: u32,
+}
+
+/// LOW-B, the race itself. A writer inside the root links an outside file in
+/// under a module's name and at once renames an ordinary file over it. The
+/// outside file keeps its outside name throughout, so it is never a file with
+/// one name below the root. `enough` says when the loads have seen enough;
+/// they are tried at least `RACE_AT_LEAST` and at most `RACE_AT_MOST` times.
+fn swap_a_hard_link(
+    root: &Temp,
+    outside: &Temp,
+    loader: &DirectoryLoader,
+    enough: fn(&Swapped) -> bool,
+) -> Swapped {
     root.write("race.safex", "ours");
     let stop = AtomicBool::new(false);
-    let (mut read, mut refused, mut leaked) = (0_u32, 0_u32, 0_u32);
+    let mut seen = Swapped::default();
     std::thread::scope(|scope| {
         scope.spawn(|| {
             let at = |n: &str| root.0.join(n);
@@ -321,23 +337,49 @@ fn swapping_in_a_hard_link_cannot_leak() {
         });
         let _stop = Stop(&stop);
         let mut tries = 0;
-        while tries < RACE_AT_LEAST
-            || (tries < RACE_AT_MOST && leaked == 0 && (read == 0 || refused == 0))
-        {
+        while tries < RACE_AT_LEAST || (tries < RACE_AT_MOST && !enough(&seen)) {
             tries += 1;
             match loader.load(&id("race"), 100) {
-                Ok(bytes) if bytes == b"ours" => read += 1,
-                Ok(_) => leaked += 1,
+                Ok(bytes) if bytes == b"ours" => seen.ours += 1,
+                Ok(_) => seen.outside += 1,
                 Err(LoadError::HardLinked | LoadError::Refused(_) | LoadError::NotFound) => {
-                    refused += 1
+                    seen.refused += 1
                 }
                 Err(other) => panic!("{other:?}"),
             }
         }
     });
-    println!("hard link race: {read} read, {refused} refused, {leaked} leaked");
-    assert_eq!(leaked, 0);
-    assert!(read > 0 && refused > 0);
+    seen
+}
+
+/// LOW-B: however the swap is timed, the outside file is not returned.
+///
+/// This once failed some four to nine times in 4000 on Linux (ext4): a rename
+/// over the name takes the old file's count down *before* the name means the
+/// new file, and both looks of the loader fitted in between. The loader now
+/// waits for the directory before it asks the name (`settle` in `unix.rs`).
+#[test]
+fn swapping_in_a_hard_link_cannot_leak() {
+    let (root, outside, loader) = world();
+    let seen = swap_a_hard_link(&root, &outside, &loader, |seen| {
+        seen.outside > 0 || (seen.ours > 0 && seen.refused > 0)
+    });
+    println!("hard link race: {seen:?}");
+    assert_eq!(seen.outside, 0);
+    assert!(seen.ours > 0 && seen.refused > 0);
+}
+
+/// The control for the test above: the same race against the loader that
+/// trusts hard links **does** return the outside file. So the race really
+/// puts that file under the name while loads are made, and a zero above is the
+/// loader's doing and not a writer that never got there.
+#[test]
+fn the_hard_link_race_reaches_a_loader_that_trusts_links() {
+    let (root, outside, loader) = world();
+    let trusting = loader.allowing_hard_links();
+    let seen = swap_a_hard_link(&root, &outside, &trusting, |seen| seen.outside > 0);
+    println!("hard link race, links trusted: {seen:?}");
+    assert!(seen.outside > 0);
 }
 
 #[test]

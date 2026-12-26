@@ -360,8 +360,25 @@ ModuleLoader.load(module_id, max_bytes)
     at load time. A module replaced while it is being opened is then refused,
     because the name no longer means the open file. A host may opt out, and
     then neither refusal is made;
+  - not take the two answers above at face value, because a rename over a name
+    is visible half done: the replaced file's link count goes down **before**
+    the name means the new file, and in between an outside file has "one name"
+    while the module's name still means it. The loader must therefore, after
+    asking the handle and before asking the name, **wait for a change of that
+    directory in progress** (on Linux, one read of the directory, which takes
+    the lock a rename holds; the entry is discarded and nothing is listed), and
+    then ask the **handle again** and refuse if it has more than one name or
+    its change time has moved, since it may have been linked in a second time
+    between the looks;
   - **What it does not cover.** These checks describe the file at the moment
     of the load, not its history, so at least these remain:
+    - a writer racing the load with hard links is stopped only as far as the
+      system allows an onlooker to see. The wait depends on the kernel holding
+      the directory's lock across the whole rename; the second look at the
+      handle depends on every link, unlink and rename stamping a new change
+      time, which coarse time stamps (Linux before 6.13, some file systems)
+      do not give within one tick. The refusals are defense in depth and not
+      a guarantee against such a writer (see the deployment assumptions);
     - a file system mounted under the root, bind mounts included, is followed
       into;
     - an outside file whose original name is later removed or replaced becomes
@@ -373,7 +390,9 @@ ModuleLoader.load(module_id, max_bytes)
       (CWE-62, CWE-200);
   - map an ID to `<root>/<id>.safex` and nothing else.
 - **Deployment assumptions.** The root must not be writable by an untrusted
-  party, because `RESOLVE_BENEATH` does not block hard links. An ID that
+  party, because `RESOLVE_BENEATH` does not block hard links and the
+  hard-link refusals above cannot be proved against a concurrent writer. A
+  directory that holds modules must be readable as well as searchable. An ID that
   would exceed the platform's path limit fails closed (`SFX-MOD-006`).
 - **The reference in-memory loader** serves tests and bindings that embed
   their modules.
