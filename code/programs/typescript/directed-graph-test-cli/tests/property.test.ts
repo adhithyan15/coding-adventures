@@ -4,8 +4,8 @@
  *
  * `code/specs/contracts/directed-graph/directed-graph.warrant` ends with
  * twenty `claim` blocks: statements that must hold for EVERY graph, not just
- * the handful an example test builds. This file checks each claim the
- * TypeScript package meets today on many generated graphs (VER31d F5a).
+ * the handful an example test builds. This file checks all twenty on many
+ * generated graphs (VER31d F5a); each test names the claims it covers.
  *
  * How a property test works, in one picture:
  *
@@ -19,27 +19,25 @@
  * The seed is fixed, so a run is reproducible: the same seed builds the same
  * graphs on every machine.
  *
- * Claims the package does NOT meet yet are left out on purpose, with the
- * contract README's row that explains why:
- *
- *     control_bytes_are_never_admitted       S2: any string is a name
- *     node_count_stays_within_the_limit      S1: no limits
- *     edge_count_stays_within_the_limit      S1: no limits
- *     dot_output_is_within_budget            S1: no DOT budget
- *
- * Those become tests when the contract-conforming implementation package
- * lands (VER31d section 6, step 4); writing them now would only fail.
+ * Graphs are generated from operation lists (graph-model.ts), so every graph
+ * checked is one that public operations can reach -- the claims' binders
+ * range over exactly those graphs (contract section 2).
  */
 
 import { describe, it, expect, Gen, assertProperty } from "@coding-adventures/test-bootstrap";
 import {
   CycleError,
+  EdgeLimitExceededError,
+  Graph,
+  InvalidNameError,
+  NodeLimitExceededError,
   LabeledDirectedGraph,
-  type Graph,
   OutputLimitExceededError,
   toAsciiTable,
+  toDot,
 } from "@coding-adventures/directed-graph/src/index.js";
 import {
+  apply,
   build,
   genName,
   genOps,
@@ -172,15 +170,22 @@ describe("contract claims on generated graphs", () => {
     }, CASES);
   });
 
-  it("a found cycle is closed, short enough, and every step is an edge", () => {
-    // a_found_cycle_is_closed and every_step_of_a_found_cycle_is_an_edge. The
-    // package has no find_cycle yet (contract README S11); its sort reports
-    // the cycle on CycleError.cycle, which is what is checked here.
+  it("cycle_exactly_when_one_is_found, and the sort's error is CYCLE exactly then", () => {
     assertProperty(genOps(24), (ops) => {
       const g = build(ops);
+      const found = g.findCycle() !== null;
       const error = thrown(() => g.topologicalSort());
-      if (!(error instanceof CycleError)) return true;
-      const c = error.cycle;
+      return g.hasCycle() === found && (error instanceof CycleError) === found &&
+        (error === undefined || error instanceof CycleError);
+    }, CASES);
+  });
+
+  it("a found cycle is closed, short enough, and every step is an edge", () => {
+    // a_found_cycle_is_closed and every_step_of_a_found_cycle_is_an_edge.
+    assertProperty(genOps(24), (ops) => {
+      const g = build(ops);
+      const c = g.findCycle();
+      if (c === null) return true;
       if (c.length < 2 || c.length > g.size + 1 || c[0] !== c[c.length - 1]) return false;
       if (new Set(c.slice(0, -1)).size !== c.length - 1) return false; // each node once
       for (let i = 0; i + 1 < c.length; i++) if (!g.hasEdge(c[i], c[i + 1])) return false;
@@ -240,7 +245,7 @@ describe("contract claims on generated graphs", () => {
     const extra = new Gen((rng) => ({
       a: genName.sample(rng),
       b: genName.sample(rng),
-      label: ["x", "y", "", "→"][rng.bounded(4)],
+      label: ["x", "y", "\u{1f600}", "→"][rng.bounded(4)],
     }));
     assertProperty(Gen.list(0, 8, extra), (edges) => {
       const lg = new LabeledDirectedGraph();
@@ -260,6 +265,76 @@ describe("contract claims on generated graphs", () => {
       const error = thrown(() => toAsciiTable(g, { maxOutputBytes: x }));
       if (error !== undefined) return error instanceof OutputLimitExceededError;
       return Buffer.byteLength(toAsciiTable(g, { maxOutputBytes: x }), "utf8") <= x;
+    }, CASES);
+  });
+});
+
+describe("contract claims about names and limits", () => {
+  /** A name of up to 6 characters drawn from a set that includes every
+   * kind of forbidden character next to ordinary ones. */
+  const ALPHABET = ["a", "b", "\u00e9", "\u{1f600}", "\u0000", "\n", "\u001f", "\u007f",
+    "\u0085", "\u009f", "\u2028", "\u2029", "\ud800", "\udfff", "\u200b", "\u202e"];
+  const genRawName = Gen.list(0, 6, new Gen((rng) => ALPHABET[rng.bounded(ALPHABET.length)]))
+    .map((parts: string[]) => parts.join(""));
+
+  /** The contract's control_byte and lone-surrogate tests, written out
+   * independently of the package's own regular expression. */
+  function forbidden(name: string): boolean {
+    if (name.length === 0) return true;
+    for (let i = 0; i < name.length; i++) {
+      const c = name.charCodeAt(i);
+      if (c <= 0x1f || (c >= 0x7f && c <= 0x9f) || c === 0x2028 || c === 0x2029) return true;
+      if (c >= 0xd800 && c <= 0xdbff) {
+        const d = name.charCodeAt(i + 1);
+        if (!(d >= 0xdc00 && d <= 0xdfff)) return true;
+        i++;
+      } else if (c >= 0xdc00 && c <= 0xdfff) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  it("control_bytes_are_never_admitted, and every other short name is", () => {
+    const seen = { refused: 0, admitted: 0 };
+    assertProperty(genCase(genRawName), ({ ops, x }) => {
+      const g = build(ops);
+      const before = snapshot(g);
+      const error = thrown(() => g.addNode(x));
+      if (forbidden(x)) {
+        seen.refused++;
+        return error instanceof InvalidNameError && snapshot(g) === before;
+      }
+      seen.admitted++;
+      return error === undefined && g.hasNode(x);
+    }, CASES);
+    // Not vacuous: both sides of the rule were exercised.
+    expect([seen.refused > 50, seen.admitted > 10]).toEqual([true, true]);
+  });
+
+  it("node_count and edge_count stay within the limit, whatever is added", () => {
+    const genLimits = new Gen((rng) => ({ maxNodes: rng.bounded(6), maxEdges: rng.bounded(6) }));
+    assertProperty(genCase(genLimits), ({ ops, x }) => {
+      const g = new Graph({ limits: x });
+      for (const op of ops) {
+        const error = thrown(() => apply(g, op));
+        // A refusal must be a limit error; exceeding a limit is never allowed.
+        if (error !== undefined && !(error instanceof NodeLimitExceededError) &&
+          !(error instanceof EdgeLimitExceededError)) return false;
+        if (g.size > x.maxNodes || g.edgeCount > x.maxEdges) return false;
+        if (g.edges().length !== g.edgeCount) return false;
+      }
+      return true;
+    }, CASES);
+  });
+
+  it("dot_output_is_within_budget, or the budget error is raised", () => {
+    const extra = new Gen((rng) => rng.bounded(400));
+    assertProperty(genCase(extra), ({ ops, x }) => {
+      const g = build(ops);
+      const error = thrown(() => toDot(g, { maxOutputBytes: x }));
+      if (error !== undefined) return error instanceof OutputLimitExceededError;
+      return Buffer.byteLength(toDot(g, { maxOutputBytes: x }), "utf8") <= x;
     }, CASES);
   });
 });

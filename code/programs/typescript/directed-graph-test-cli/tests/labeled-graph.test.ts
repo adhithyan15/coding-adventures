@@ -42,6 +42,7 @@ function expectThrowsInstanceOf(
   expect(caught instanceof ctor).toBe(true);
 }
 import { Graph } from "@coding-adventures/directed-graph/src/graph.js";
+import { SelfLoopError } from "@coding-adventures/directed-graph/src/errors.js";
 
 // ======================================================================
 // 1. Empty Graph
@@ -520,16 +521,16 @@ describe("LabeledDirectedGraph: Errors", () => {
     expectThrowsInstanceOf(() => g.removeNode("Z"), NodeNotFoundError);
   });
 
-  it("removeEdge missing source throws", () => {
+  it("removeEdge with a missing source is EdgeNotFoundError (contract S12)", () => {
     const g = new LabeledDirectedGraph();
     g.addNode("B");
-    expectThrowsInstanceOf(() => g.removeEdge("A", "B", "x"), NodeNotFoundError);
+    expectThrowsInstanceOf(() => g.removeEdge("A", "B", "x"), EdgeNotFoundError);
   });
 
-  it("removeEdge missing target throws", () => {
+  it("removeEdge with a missing target is EdgeNotFoundError (contract S12)", () => {
     const g = new LabeledDirectedGraph();
     g.addNode("A");
-    expectThrowsInstanceOf(() => g.removeEdge("A", "B", "x"), NodeNotFoundError);
+    expectThrowsInstanceOf(() => g.removeEdge("A", "B", "x"), EdgeNotFoundError);
   });
 
   it("removeEdge missing label throws", () => {
@@ -744,7 +745,7 @@ describe("LabeledDirectedGraph: Turnstile FSM", () => {
 describe("Graph allowSelfLoops flag (via labeled-graph tests)", () => {
   it("default Graph rejects self-loops", () => {
     const g = new Graph();
-    expect(() => g.addEdge("A", "A")).toThrow("Self-loops are not allowed");
+    expect(() => g.addEdge("A", "A")).toThrow(SelfLoopError);
   });
 
   it("Graph with allowSelfLoops: true accepts self-loops", () => {

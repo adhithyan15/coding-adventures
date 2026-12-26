@@ -1,0 +1,61 @@
+## Unreleased - every Warrant example and claim passes
+
+BREAKING. The package now does what
+`code/specs/contracts/directed-graph/directed-graph.warrant` says: all 98
+examples and all 20 claims pass. The contract README's differences S1 to S15
+are closed.
+
+### Added
+
+- Limits on every graph (`new Graph({ limits })`, `LabeledDirectedGraph`
+  likewise): nodes, edges, name and label bytes, properties per list, value
+  bytes and total property bytes, each with a default and a hard maximum
+  (`DEFAULT_LIMITS`, `HARD_LIMITS`, `resolveLimits`). Renderers take
+  `maxOutputBytes` (default 16 MiB). (S1)
+- `src/errors.ts`: `DirectedGraphError` and fourteen subclasses, one per
+  contract code `DG-001` to `DG-014` (`GraphErrorCode`). (S5)
+- `src/text.ts`: `isValidName`, `utf8Length`, `compareText` (code-point
+  order).
+- `findCycle()` on both graphs, returning `[v0, ..., v0]` found depth-first
+  from the smallest node, or `null`. (S11)
+- `edgeCount` and `limits` getters; `graphPropertyList`, `nodePropertyList`,
+  `edgePropertyList` as sorted pairs; properties may be given as pairs, so a
+  `__proto__` key is plain data.
+- `meter` option: an injected work counter, so tests check the contract's
+  step bounds (CWE-407) without timing anything or patching built-ins.
+- `LabeledDirectedGraph.underlying()` (a copy) and `edgeCount` (triples).
+
+### Changed
+
+- Names and labels must be 1..max bytes of UTF-8 without control characters
+  (U+0000-001F, U+007F-009F), U+2028, U+2029 or a lone surrogate; anything
+  else is `InvalidNameError` / `InvalidLabelError`. An empty label is refused.
+  (S2)
+- Every refused call changes nothing (all-or-nothing `addNode`, `addEdge`
+  and property setters), checked in contract precedence order: names, then
+  weight, then properties, then self-loop, then the limits. (S3)
+- Errors carry only their code and a fixed message: `CycleError.cycle`,
+  `NodeNotFoundError.node` and `EdgeNotFoundError.fromNode/.toNode` are gone
+  (CWE-209); ask `findCycle()` for the cycle. A self-loop is `SelfLoopError`,
+  a bad weight `InvalidWeightError`, instead of a plain `Error`. (S4, S5)
+- A weight must be a finite number, also when set as the `weight` property;
+  `addEdge` refuses a `weight` key among its properties. (S6)
+- Every list and set is in canonical code-point order; `topologicalSort`
+  takes the smallest ready node first, and `independentGroups` sorts each
+  level. (S8, S9, S10)
+- `LabeledDirectedGraph.removeEdge` of a missing node is `EdgeNotFoundError`,
+  as for any missing edge. (S12)
+- `affectedNodes` takes any iterable and refuses more names than `maxNodes`.
+- Renderers check options first, then the nodes the options name, then the
+  budget; `nodeAttrs` must be a `Map` of string values. `toDot` no longer
+  needs to refuse a node named `""` -- no node can have that name.
+- Width in the ASCII table counts code points, and the byte budget is exact
+  for any UTF-8.
+- `Graph` and `LabeledDirectedGraph` classes and prototypes are frozen, as
+  are the error classes (CI-S16).
+
+### Migration
+
+Callers whose names can hold anything (state-machine, cli-builder) now give
+the graph index-based names such as `s0`, `s1`, and size its limits to their
+own. See their changelogs.

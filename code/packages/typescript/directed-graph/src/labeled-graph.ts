@@ -51,17 +51,47 @@
  *
  * The inner Graph handles node storage and adjacency.  The labels Map
  * adds the extra dimension of *which* labels exist on each edge.
+ *
+ * Contract rules (directed-graph.warrant)
+ * ---------------------------------------
+ *
+ * - A label follows the same rules as a name, with its own size limit
+ *   (`maxLabelBytes`, default 256): `InvalidLabelError` otherwise.
+ * - `maxEdges` counts (from, to, label) TRIPLES here, not pairs.
+ * - `addEdge` refuses names, then the label, then the node limit, then the
+ *   edge limit, and changes nothing when it refuses.
+ * - Removing a missing edge is `EdgeNotFoundError`, even when a node is
+ *   missing too.
+ * - Every list is in canonical (code point) order.
  */
 
+import {
+  EdgeLimitExceededError,
+  InvalidLabelError,
+  InvalidNameError,
+  NodeLimitExceededError,
+} from "./errors.js";
 import {
   Graph,
   CycleError,
   NodeNotFoundError,
   EdgeNotFoundError,
+  resolveLimits,
+  type GraphLimits,
+  type StepMeter,
 } from "./graph.js";
+import { isValidName, sortedText } from "./text.js";
 
 // Re-export errors so consumers can import from labeled-graph directly.
 export { CycleError, NodeNotFoundError, EdgeNotFoundError };
+
+/** Options for `new LabeledDirectedGraph(..)`. */
+export interface LabeledGraphOptions {
+  /** Only the limits to change; the rest keep their defaults. */
+  limits?: Partial<GraphLimits>;
+  /** Counts algorithm work; for tests. Default: counts nothing. */
+  meter?: StepMeter;
+}
 
 /**
  * A directed graph where every edge carries one or more string labels.
@@ -81,104 +111,87 @@ export { CycleError, NodeNotFoundError, EdgeNotFoundError };
  *     fsm.labels("locked", "unlocked");  // Set { "coin" }
  */
 export class LabeledDirectedGraph {
-  // ------------------------------------------------------------------
-  // Internal storage
-  // ------------------------------------------------------------------
-
-  /** The underlying graph that stores structural edges and nodes. */
+  /** The underlying graph that stores structural edges and nodes. Its edge
+   * limit is the same number: there are never more pairs than triples. */
   private readonly _graph: Graph;
+  private readonly _limits: GraphLimits;
 
-  /**
-   * Maps fromNode -> toNode -> Set of labels on that edge.
-   *
-   * This is the "extra dimension" that turns a plain graph into a
-   * labeled graph.  The inner Graph tracks connectivity; this Map
-   * tracks what labels each connection carries.
-   */
-  private readonly _labels: Map<string, Map<string, Set<string>>>;
+  /** labels.get(from).get(to) -> the labels on that pair. */
+  private readonly _labels: Map<string, Map<string, Set<string>>> = new Map();
+  private _tripleCount = 0;
 
-  constructor() {
-    this._graph = new Graph({ allowSelfLoops: true });
-    this._labels = new Map();
+  constructor(options?: LabeledGraphOptions) {
+    this._limits = resolveLimits(options?.limits);
+    this._graph = new Graph({ allowSelfLoops: true, limits: this._limits, meter: options?.meter });
+  }
+
+  /** The limits this graph was built with. */
+  get limits(): GraphLimits {
+    return this._limits;
   }
 
   // ------------------------------------------------------------------
-  // Node operations — delegated to the inner graph
+  // Nodes
   // ------------------------------------------------------------------
 
-  /**
-   * Add a node to the graph.  No-op if it already exists.
-   */
+  /** Adds a node; adding one already there changes nothing.
+   * `InvalidNameError`, `NodeLimitExceededError`. */
   addNode(node: string): void {
     this._graph.addNode(node);
   }
 
-  /**
-   * Remove a node and ALL edges (with all labels) touching it.
-   *
-   * We must clean up the labels Map entries for any edge involving
-   * this node — both outgoing and incoming, plus any self-loop.
-   *
-   * Throws `NodeNotFoundError` if the node doesn't exist.
-   */
+  /** Removes a node and every labeled edge touching it.
+   * `NodeNotFoundError`. */
   removeNode(node: string): void {
-    if (!this._graph.hasNode(node)) {
-      throw new NodeNotFoundError(node);
-    }
-
-    // Drop every label on an outgoing edge (a self-loop included).
+    if (!this._graph.hasNode(node)) throw new NodeNotFoundError();
+    for (const labels of this._labels.get(node)?.values() ?? []) this._tripleCount -= labels.size;
     this._labels.delete(node);
-
-    // Drop the labels on incoming edges.
     for (const pred of this._graph.predecessors(node)) {
-      this._labels.get(pred)?.delete(node);
+      const labels = this._labels.get(pred)?.get(node);
+      if (labels !== undefined) {
+        this._tripleCount -= labels.size;
+        (this._labels.get(pred) as Map<string, Set<string>>).delete(node);
+      }
     }
-
     this._graph.removeNode(node);
   }
 
-  /**
-   * Return true if the node exists in the graph.
-   */
   hasNode(node: string): boolean {
     return this._graph.hasNode(node);
   }
 
-  /**
-   * Return a list of all nodes in the graph.
-   */
+  /** All nodes, in canonical order. */
   nodes(): string[] {
     return this._graph.nodes();
   }
 
-  /**
-   * Return the number of nodes in the graph.
-   */
   get size(): number {
     return this._graph.size;
   }
 
   // ------------------------------------------------------------------
-  // Labeled edge operations
+  // Labeled edges
   // ------------------------------------------------------------------
 
   /**
-   * Add a labeled edge from `fromNode` to `toNode` with `label`.
+   * Adds the edge `fromNode -> toNode` with `label`, creating either node if
+   * needed. Adding a triple already there changes nothing.
    *
-   * Both nodes are implicitly created if they don't exist.  If the
-   * exact same (from, to, label) triple already exists, this is a
-   * no-op (Set deduplication on the label set).
-   *
-   * Adding a second label to the same (from, to) pair creates a
-   * multi-labeled edge — the underlying graph still has one structural
-   * edge, but the labels Set grows.
+   * Refuses, in this order: `InvalidNameError` (from, then to),
+   * `InvalidLabelError`, `NodeLimitExceededError`, `EdgeLimitExceededError`.
    */
   addEdge(fromNode: string, toNode: string, label: string): void {
-    // Ensure the structural edge exists in the inner graph.
-    if (!this._graph.hasEdge(fromNode, toNode)) {
-      this._graph.addEdge(fromNode, toNode);
-    }
-
+    if (!isValidName(fromNode, this._limits.maxNameBytes)) throw new InvalidNameError();
+    if (!isValidName(toNode, this._limits.maxNameBytes)) throw new InvalidNameError();
+    if (!isValidName(label, this._limits.maxLabelBytes)) throw new InvalidLabelError();
+    let nodesAfter = this._graph.size;
+    if (!this._graph.hasNode(fromNode)) nodesAfter += 1;
+    if (toNode !== fromNode && !this._graph.hasNode(toNode)) nodesAfter += 1;
+    if (nodesAfter > this._limits.maxNodes) throw new NodeLimitExceededError();
+    if (this.hasEdge(fromNode, toNode, label)) return;
+    if (this._tripleCount + 1 > this._limits.maxEdges) throw new EdgeLimitExceededError();
+    // Every check passed: now change the graph.
+    if (!this._graph.hasEdge(fromNode, toNode)) this._graph.addEdge(fromNode, toNode);
     let targets = this._labels.get(fromNode);
     if (targets === undefined) {
       targets = new Map();
@@ -190,184 +203,113 @@ export class LabeledDirectedGraph {
       targets.set(toNode, labelSet);
     }
     labelSet.add(label);
+    this._tripleCount += 1;
   }
 
-  /**
-   * Remove a specific labeled edge.
-   *
-   * If this was the last label on the (from, to) pair, the structural
-   * edge is also removed from the inner graph.
-   *
-   * Throws `NodeNotFoundError` if either node doesn't exist.
-   * Throws `EdgeNotFoundError` if the (from, to, label) triple doesn't exist.
-   */
+  /** Removes one label from an edge, and the edge itself with its last
+   * label. `EdgeNotFoundError` if the triple is not there. */
   removeEdge(fromNode: string, toNode: string, label: string): void {
-    if (!this._graph.hasNode(fromNode)) {
-      throw new NodeNotFoundError(fromNode);
-    }
-    if (!this._graph.hasNode(toNode)) {
-      throw new NodeNotFoundError(toNode);
-    }
-
     const labelSet = this._labelSet(fromNode, toNode);
-    if (!labelSet || !labelSet.has(label)) {
-      throw new EdgeNotFoundError(fromNode, toNode);
-    }
-
+    if (labelSet === undefined || !labelSet.has(label)) throw new EdgeNotFoundError();
     labelSet.delete(label);
-
-    // If no labels remain, remove the structural edge too.
+    this._tripleCount -= 1;
     if (labelSet.size === 0) {
-      this._labels.get(fromNode)!.delete(toNode);
+      (this._labels.get(fromNode) as Map<string, Set<string>>).delete(toNode);
       this._graph.removeEdge(fromNode, toNode);
     }
   }
 
-  /**
-   * Check whether an edge exists.
-   *
-   * - Without label: returns true if ANY edge from -> to exists.
-   * - With label: returns true if the exact (from, to, label) triple exists.
-   */
+  /** With a label, true if that triple is there; without one, true if the
+   * pair has any label. */
   hasEdge(fromNode: string, toNode: string, label?: string): boolean {
-    if (label === undefined) {
-      return this._graph.hasEdge(fromNode, toNode);
-    }
+    if (label === undefined) return this._graph.hasEdge(fromNode, toNode);
     return this._labelSet(fromNode, toNode)?.has(label) ?? false;
   }
 
-  /**
-   * Return all edges as [from, to, label] triples, sorted for
-   * deterministic output.
-   *
-   * If a pair (A, B) has labels {"x", "y"}, we return two triples:
-   *   ["A", "B", "x"] and ["A", "B", "y"]
-   */
+  /** The number of (from, to, label) triples. */
+  get edgeCount(): number {
+    return this._tripleCount;
+  }
+
+  /** All triples, in canonical order of (from, to, label). */
   edges(): [string, string, string][] {
     const result: [string, string, string][] = [];
-    for (const [from, targets] of this._labels) {
-      for (const [to, labelSet] of targets) {
-        for (const label of labelSet) {
-          result.push([from, to, label]);
-        }
+    for (const from of sortedText(this._labels.keys())) {
+      const targets = this._labels.get(from) as Map<string, Set<string>>;
+      for (const to of sortedText(targets.keys())) {
+        for (const label of sortedText(targets.get(to) as Set<string>)) result.push([from, to, label]);
       }
     }
-    result.sort((a, b) => {
-      if (a[0] !== b[0]) return a[0] < b[0] ? -1 : 1;
-      if (a[1] !== b[1]) return a[1] < b[1] ? -1 : 1;
-      return a[2] < b[2] ? -1 : a[2] > b[2] ? 1 : 0;
-    });
     return result;
   }
 
-  /**
-   * Return the Set of labels on the edge from `fromNode` to `toNode`.
-   *
-   * Returns an empty Set if no edge exists between the two nodes.
-   *
-   * Throws `NodeNotFoundError` if either node doesn't exist.
-   */
+  /** The labels on one pair, in canonical order; empty when the pair has no
+   * edge. `NodeNotFoundError` if either node is missing. */
   labels(fromNode: string, toNode: string): Set<string> {
-    if (!this._graph.hasNode(fromNode)) {
-      throw new NodeNotFoundError(fromNode);
-    }
-    if (!this._graph.hasNode(toNode)) {
-      throw new NodeNotFoundError(toNode);
-    }
-
-    return new Set(this._labelSet(fromNode, toNode));
+    if (!this._graph.hasNode(fromNode) || !this._graph.hasNode(toNode)) throw new NodeNotFoundError();
+    return new Set(sortedText(this._labelSet(fromNode, toNode) ?? []));
   }
 
-  // ------------------------------------------------------------------
-  // Neighbor queries with optional label filtering
-  // ------------------------------------------------------------------
-
-  /**
-   * Return successors of `node`, optionally filtered by `label`.
-   *
-   * - Without label: returns ALL direct successors.
-   * - With label: returns only successors reachable via an edge
-   *   carrying that specific label.
-   *
-   * Throws `NodeNotFoundError` if the node doesn't exist.
-   */
+  /** The successors of `node`, only along `label` when given, in canonical
+   * order. `NodeNotFoundError`. */
   successors(node: string, label?: string): string[] {
-    if (!this._graph.hasNode(node)) {
-      throw new NodeNotFoundError(node);
-    }
-
-    if (label === undefined) {
-      return this._graph.successors(node);
-    }
-
-    const result: string[] = [];
-    for (const succ of this._graph.successors(node)) {
-      if (this._labelSet(node, succ)?.has(label)) {
-        result.push(succ);
-      }
-    }
-    return result.sort();
+    const all = this._graph.successors(node);
+    if (label === undefined) return all;
+    // Every structural edge has at least one label, so its set exists.
+    return all.filter((succ) => (this._labelSet(node, succ) as Set<string>).has(label));
   }
 
-  /**
-   * Return predecessors of `node`, optionally filtered by `label`.
-   *
-   * - Without label: returns ALL direct predecessors.
-   * - With label: returns only predecessors connected via an edge
-   *   carrying that specific label.
-   *
-   * Throws `NodeNotFoundError` if the node doesn't exist.
-   */
+  /** The predecessors of `node`, only along `label` when given, in canonical
+   * order. `NodeNotFoundError`. */
   predecessors(node: string, label?: string): string[] {
-    if (!this._graph.hasNode(node)) {
-      throw new NodeNotFoundError(node);
-    }
-
-    if (label === undefined) {
-      return this._graph.predecessors(node);
-    }
-
-    const result: string[] = [];
-    for (const pred of this._graph.predecessors(node)) {
-      if (this._labelSet(pred, node)?.has(label)) {
-        result.push(pred);
-      }
-    }
-    return result.sort();
+    const all = this._graph.predecessors(node);
+    if (label === undefined) return all;
+    return all.filter((pred) => (this._labelSet(pred, node) as Set<string>).has(label));
   }
 
-  /** The labels on fromNode -> toNode, or undefined if there is no edge. */
   private _labelSet(fromNode: string, toNode: string): Set<string> | undefined {
     return this._labels.get(fromNode)?.get(toNode);
   }
 
   // ------------------------------------------------------------------
-  // Algorithm delegation
+  // The graph without its labels
   // ------------------------------------------------------------------
-  // Graph algorithms operate on the structural topology (which nodes
-  // are connected to which), not on labels.  We delegate directly to
-  // the inner Graph.
 
-  /**
-   * Return a topological ordering of all nodes.
-   * Throws `CycleError` if the graph contains a cycle.
-   */
+  /** A new plain graph with the same nodes and one weight-1 edge per
+   * labeled pair, self-loops allowed. Changing it does not change this one. */
+  underlying(): Graph {
+    const g = new Graph({ allowSelfLoops: true, limits: this._limits });
+    for (const node of this._graph.nodes()) g.addNode(node);
+    for (const [from, to] of this._graph.edges()) g.addEdge(from, to);
+    return g;
+  }
+
+  /** The smallest topological order of the nodes. `CycleError`. */
   topologicalSort(): string[] {
     return this._graph.topologicalSort();
   }
 
-  /**
-   * Return true if the graph contains at least one cycle.
-   */
   hasCycle(): boolean {
     return this._graph.hasCycle();
   }
 
-  /**
-   * Return all nodes reachable downstream from `node`, never `node` itself.
-   * Throws `NodeNotFoundError` if the node doesn't exist.
-   */
+  /** One cycle as `[v0, .., v0]`, or null. */
+  findCycle(): string[] | null {
+    return this._graph.findCycle();
+  }
+
+  /** Every node reachable from `node`, never `node` itself.
+   * `NodeNotFoundError`. */
   transitiveClosure(node: string): Set<string> {
     return this._graph.transitiveClosure(node);
   }
+
+  /** Every node with a path to `node`, never `node` itself.
+   * `NodeNotFoundError`. */
+  transitiveDependents(node: string): Set<string> {
+    return this._graph.transitiveDependents(node);
+  }
 }
+
+Object.freeze(LabeledDirectedGraph.prototype);
+Object.freeze(LabeledDirectedGraph);

@@ -18,6 +18,9 @@ import {
   toAsciiTable,
   toDot,
   toMermaid,
+  isValidName,
+  InvalidLabelError,
+  InvalidNameError,
   type DotOptions,
   type MermaidOptions,
 } from "@coding-adventures/directed-graph/src/index.js";
@@ -31,8 +34,9 @@ function graphOf(edges: [string, string][]): Graph {
 
 // ---------------------------------------------------------------------------
 describe("3. two edges that shared a joined key are drawn apart", () => {
-  const first: [string, string] = ["a\0b", "c"];
-  const second: [string, string] = ["a", "b\0c"];
+  // Joined with "/", both pairs read "a/b/c" (NUL is no longer a valid name).
+  const first: [string, string] = ["a/b", "c"];
+  const second: [string, string] = ["a", "b/c"];
 
   it("draws both arrows with their own labels", () => {
     const g = new LabeledDirectedGraph();
@@ -40,8 +44,8 @@ describe("3. two edges that shared a joined key are drawn apart", () => {
     g.addEdge(...second, "y");
     const arrowLines = toDot(g).split("\n").filter((line) => line.includes("->"));
     expect(arrowLines).toEqual([
-      '    "a" -> "b\\u0000c" [label="y"];',
-      '    "a\\u0000b" -> "c" [label="x"];',
+      '    "a" -> "b/c" [label="y"];',
+      '    "a/b" -> "c" [label="x"];',
     ]);
   });
 });
@@ -67,12 +71,18 @@ describe("4. DOT: every identifier is a quoted string (CWE-74)", () => {
 
   it("lets no name, label, graph name, initial or attribute value add syntax", () => {
     for (const hostile of HOSTILE) {
+      // A control character makes a NAME invalid (contract S2), so such text
+      // is refused as a node or label and is tried where free text is still
+      // allowed: the graph name and attribute values.
+      const asName = isValidName(hostile, 1024);
+      const node = asName ? hostile : "A";
       const g = new LabeledDirectedGraph();
-      g.addEdge(hostile, "B", hostile);
+      if (!asName) expect(() => g.addEdge(hostile, "B", "x")).toThrow(InvalidNameError);
+      g.addEdge(node, "B", asName ? hostile : "x");
       const dot = toDot(g, {
         name: hostile,
-        initial: hostile,
-        nodeAttrs: new Map([[hostile, { label: hostile }]]),
+        initial: node,
+        nodeAttrs: new Map([[node, { label: hostile }]]),
       });
       const lines = dot.split("\n");
       // header, rankdir, start node, start arrow, 2 nodes, 1 edge, brace
@@ -84,12 +94,12 @@ describe("4. DOT: every identifier is a quoted string (CWE-74)", () => {
   it("escapes quote, backslash and newline, keeping distinct names distinct", () => {
     const g = new Graph();
     g.addNode('say "hi"');
-    g.addNode("a\nb");
     g.addNode("a\\nb");
     g.addNode("<b>");
-    const dot = toDot(g);
+    // A newline can no longer be in a name; it can be in the graph's name.
+    const dot = toDot(g, { name: "a\nb" });
     expect(dot).toContain('"say \\"hi\\""');
-    expect(dot).toContain('"a\\nb";'); // a real newline
+    expect(dot).toContain('digraph "a\\nb" {'); // a real newline
     expect(dot).toContain('"a\\\\nb";'); // a backslash and an "n"
     expect(dot).toContain('"<b>";'); // quoted, so not an HTML label
   });
@@ -131,6 +141,11 @@ describe("5. Mermaid: names and labels cannot start a statement (CWE-74)", () =>
   it("writes names only as entity-coded labels under synthetic ids", () => {
     for (const hostile of HOSTILE) {
       const g = new LabeledDirectedGraph();
+      if (!isValidName(hostile, 1024)) {
+        // Refused at the door (contract S2): it can never reach a diagram.
+        expect(() => g.addEdge(hostile, "B", "x")).toThrow(InvalidNameError);
+        continue;
+      }
       g.addEdge(hostile, "B", hostile);
       const text = toMermaid(g, { initial: hostile });
       const lines = text.split("\n");
@@ -180,15 +195,16 @@ describe("7. the ASCII table cannot be forged or crashed", () => {
   it("escapes newline, pipe, comma, backslash and a lone dash", () => {
     const g = new Graph();
     g.addEdge("a|b", "c, d");
-    g.addEdge("e\nf", "-");
+    g.addEdge("e\\nf", "-");
     g.addNode("g\\h");
+    expect(() => g.addNode("e\nf")).toThrow(InvalidNameError);
     expect(toAsciiTable(g).split("\n").map((line) => line.trimEnd())).toEqual([
       "Node | Successors",
       "-----+-----------",
       "\\-   | -",
       "a\\|b | c\\, d",
       "c\\, d | -",
-      "e\\nf | \\-",
+      "e\\\\nf | \\-",
       "g\\\\h | -",
     ].map((line, i) => padded(line, i)));
   });
@@ -204,15 +220,17 @@ describe("7. the ASCII table cannot be forged or crashed", () => {
 
   it("escapes labels, as column headers too", () => {
     const g = new LabeledDirectedGraph();
-    g.addEdge("s", "s", "x | y\nz");
+    g.addEdge("s", "s", "x | y,z\u202e");
+    expect(() => g.addEdge("s", "s", "y\nz")).toThrow(InvalidLabelError);
     const lines = toAsciiTable(g).split("\n");
     expect(lines.length).toBe(3);
-    expect(lines[0]).toBe("State | x \\| y\\nz");
+    expect(lines[0]).toBe("State | x \\| y\\,z\\u202e");
   });
 
   it("renders 200,000 nodes, plain and labeled, without RangeError", () => {
-    const g = new Graph();
-    const lg = new LabeledDirectedGraph();
+    const limits = { maxNodes: 200_000 };
+    const g = new Graph({ limits });
+    const lg = new LabeledDirectedGraph({ limits });
     for (let i = 0; i < 200_000; i++) {
       g.addNode(`n${i}`);
       lg.addNode(`n${i}`);
@@ -251,63 +269,60 @@ describe("7. the ASCII table cannot be forged or crashed", () => {
 
 // ---------------------------------------------------------------------------
 describe("security review: the table's size check costs no rescans (CWE-407)", () => {
-  const LENGTH = 100_000;
-  const SOURCES = 200;
+  // The longest name allowed (the hard maximum), pointed at by many nodes.
+  const LENGTH = 4096;
+  const SOURCES = 500;
 
   /** SOURCES nodes that all point at one node with a very long name. */
   function hub(): Graph {
-    const g = new Graph();
+    const g = new Graph({ limits: { maxNameBytes: LENGTH } });
     const name = "h".repeat(LENGTH);
     for (let i = 0; i < SOURCES; i++) g.addEdge(`s${i}`, name);
     return g;
   }
 
-  /** Run `body`, counting the characters of every string it iterates over. */
-  function charactersScanned(body: () => void): number {
-    const iterate = String.prototype[Symbol.iterator];
-    let scanned = 0;
-    String.prototype[Symbol.iterator] = function (this: string) {
-      scanned += this.length;
-      return iterate.call(this);
-    };
+  /** Characters the table measured while sizing itself, counted by the
+   * injected meter (no patching; CI-S16). */
+  function measured(g: Graph, maxOutputBytes: number): { chars: number; error: unknown } {
+    let chars = 0;
+    let error: unknown;
     try {
-      body();
-    } finally {
-      String.prototype[Symbol.iterator] = iterate;
+      toAsciiTable(g, { maxOutputBytes, meter: (n) => { chars += n; } });
+    } catch (e) {
+      error = e;
     }
-    return scanned;
+    return { chars, error };
   }
 
   it("measures a long name once, however many cells show it", () => {
-    const g = hub();
-    let size = 0;
-    const scanned = charactersScanned(() => {
-      size = toAsciiTable(g, { maxOutputBytes: 256 * 1024 * 1024 }).length;
-    });
-    expect(size).toBeGreaterThan(SOURCES * LENGTH);
-    expect(scanned).toBeLessThan(2 * LENGTH);
+    const { chars, error } = measured(hub(), 256 * 1024 * 1024);
+    expect(error).toBe(undefined);
+    // One measurement of the long name plus the short ones; measuring it in
+    // every cell would be SOURCES x LENGTH = 2,048,000.
+    expect(chars).toBeLessThan(2 * LENGTH);
   });
 
   it("refuses an oversized table without scanning it cell by cell", () => {
-    const g = hub();
-    const scanned = charactersScanned(() => {
-      expect(() => toAsciiTable(g, { maxOutputBytes: 1000 })).toThrow(
-        OutputLimitExceededError,
-      );
-    });
-    expect(scanned).toBeLessThan(2 * LENGTH);
+    const { chars, error } = measured(hub(), 1000);
+    expect(error instanceof OutputLimitExceededError).toBe(true);
+    expect(chars).toBeLessThan(2 * LENGTH);
+  });
+
+  it("the meter is not vacuous: a table of distinct names measures them all", () => {
+    const g = new Graph();
+    for (let i = 0; i < 100; i++) g.addEdge(`s${i}`, `t${i}`);
+    expect(measured(g, 1 << 20).chars).toBeGreaterThan(200);
   });
 });
 
 // ---------------------------------------------------------------------------
 describe("security review: DOT's start marker cannot be taken over (CWE-74)", () => {
-  it('refuses initial when a node is named ""', () => {
-    const g = graphOf([["", "evil"]]);
-    g.addNode("good");
-    expect(() => toDot(g, { initial: "good" })).toThrow(InvalidOptionError);
-    expect(() => toDot(g, { initial: "" })).toThrow(InvalidOptionError);
-    // Without a marker there is nothing to collide with.
-    expect(toDot(g)).toContain('"" -> "evil";');
+  it('no node can be named "", the start marker (contract S2)', () => {
+    expect(() => graphOf([["", "evil"]])).toThrow(InvalidNameError);
+    expect(() => new LabeledDirectedGraph().addNode("")).toThrow(InvalidNameError);
+    const g = graphOf([["good", "evil"]]);
+    expect(toDot(g, { initial: "good" })).toContain('    "" -> "good";');
+    expect(() => toDot(g, { initial: "" })).toThrow(NodeNotFoundError);
   });
 
   it("refuses an initial that names no node", () => {
@@ -325,7 +340,7 @@ describe("security review: an unknown initial is not echoed (CWE-209/117)", () =
     ["DOT", toDot],
     ["Mermaid", toMermaid],
   ] as const) {
-    it(`${format}: fixed message, the name only as a field`, () => {
+    it(`${format}: fixed message, and the name nowhere in the error (contract S4)`, () => {
       let caught: unknown;
       try {
         render(new Graph(), { initial: hostile });
@@ -334,9 +349,10 @@ describe("security review: an unknown initial is not echoed (CWE-209/117)", () =
       }
       expect(caught).toBeInstanceOf(NodeNotFoundError);
       const error = caught as NodeNotFoundError;
-      expect(error.message).toBe("Initial node not found");
+      expect(error.code).toBe("DG-008");
+      expect(error.message).not.toContain("forged");
       expect(error.stack ?? "").not.toContain("forged");
-      expect(error.node).toBe(hostile);
+      expect(JSON.stringify(Object.values(error))).not.toContain("forged");
     });
   }
 });

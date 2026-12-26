@@ -41,13 +41,11 @@
 
 import { describe, it, expect, fuzzTarget, type CoverageBitmap, type FuzzOutcome } from "@coding-adventures/test-bootstrap";
 import {
-  CycleError,
-  EdgeNotFoundError,
+  DirectedGraphError,
   Graph,
-  InvalidOptionError,
+  GraphErrorCode,
   LabeledDirectedGraph,
-  NodeNotFoundError,
-  OutputLimitExceededError,
+  SelfLoopError,
   toAsciiTable,
   toDot,
   toMermaid,
@@ -89,20 +87,12 @@ const OPERATIONS = [
   "renderTable",
 ] as const;
 
-/** The package's own errors, plus the plain `Error` it still uses for
- * self-loops and bad weights (contract README S5). */
+/** The package's own errors: every refusal is a DirectedGraphError with one
+ * of the contract's fourteen codes (contract S5). Anything else -- a
+ * TypeError, a RangeError from a deep stack, a plain Error -- is a crash. */
 function documented(error: unknown): boolean {
-  if (
-    error instanceof CycleError ||
-    error instanceof NodeNotFoundError ||
-    error instanceof EdgeNotFoundError ||
-    error instanceof InvalidOptionError ||
-    error instanceof OutputLimitExceededError
-  ) {
-    return true;
-  }
-  return error instanceof Error && error.constructor === Error &&
-    /^(Self-loops are not allowed|Edge weight must be)/.test(error.message);
+  return error instanceof DirectedGraphError &&
+    Object.values(GraphErrorCode).includes((error as DirectedGraphError).code);
 }
 
 /** Every character the package's renderers promise to escape, except the
@@ -130,6 +120,25 @@ export function inspectRendered(rendered: string, twin: string): string | null {
   if (RAW_CONTROL.test(rendered)) return "wrote a raw control character";
   if (rendered.split("\n").length !== twin.split("\n").length) return "wrote a different number of lines than its safe twin";
   return null;
+}
+
+/** A label attribute holding `text` on the graph's first node, if any. The
+ * twin's first node may be a different node (safe names sort differently),
+ * but only the number of lines is compared, and one attribute on one node
+ * adds the same lines wherever it goes. */
+function attrsFor(g: { nodes(): string[] }, text: string): Map<string, { label: string }> {
+  const first = g.nodes()[0];
+  return first === undefined ? new Map() : new Map([[first, { label: text }]]);
+}
+
+/** Runs `fn`, returning what it threw, or `undefined`. */
+function thrownBy(fn: () => void): unknown {
+  try {
+    fn();
+    return undefined;
+  } catch (error) {
+    return error;
+  }
 }
 
 function consistent(g: GraphViews): boolean {
@@ -160,9 +169,12 @@ function run(
     const a = HOSTILE_NAMES[ai];
     const b = HOSTILE_NAMES[bi];
     const weight = input[p + 2] === 255 ? Number.POSITIVE_INFINITY : input[p + 2] - 128;
-    // The twin gets the same structural change with safe names. Its errors
-    // are ignored: only its renderings are used, as a reference shape.
-    try {
+    // The twin gets the same structural change with safe names -- but only
+    // once the hostile graph has ACCEPTED it. Hostile names are now often
+    // refused (contract S2: control characters, "", lone surrogates, an
+    // over-long label), and a refused call must change nothing, so the twin
+    // must not change either; the two graphs keep exactly the same shape.
+    const mirror = (): void => {
       const [sa, sb] = [SAFE_NAMES[ai], SAFE_NAMES[bi]];
       switch (OPERATIONS[opIndex]) {
         case "addNode": twinG.addNode(sa); break;
@@ -173,9 +185,7 @@ function run(
         case "labeledRemove": twinLg.removeEdge(sa, sb, sb); break;
         default: break;
       }
-    } catch {
-      // same refusal as the hostile graph; nothing to mirror
-    }
+    };
     let outcome = 0;
     try {
       let rendered: string | undefined;
@@ -192,8 +202,14 @@ function run(
         case "closure": g.transitiveClosure(a); g.transitiveDependents(a); break;
         case "affected": g.affectedNodes(new Set([a, b])); break;
         case "renderDot":
-          rendered = toDot(plain ? g : lg);
-          twin = toDot(plain ? twinG : twinLg);
+          // The graph name and attribute values take free text, control
+          // characters included (contract S2 restricts only names and
+          // labels), so the hostile text goes there too.
+          rendered = toDot(plain ? g : lg, { name: a, nodeAttrs: attrsFor(plain ? g : lg, b) });
+          twin = toDot(plain ? twinG : twinLg, {
+            name: SAFE_NAMES[ai],
+            nodeAttrs: attrsFor(plain ? twinG : twinLg, SAFE_NAMES[bi]),
+          });
           break;
         case "renderMermaid":
           rendered = toMermaid(plain ? g : lg);
@@ -204,7 +220,11 @@ function run(
           twin = toAsciiTable(twinLg);
           break;
       }
-      if (rendered !== undefined) {
+      if (rendered === undefined) {
+        // The hostile call succeeded; a safe twin that then refuses means the
+        // package treated two graphs of the same shape differently.
+        if (thrownBy(mirror) !== undefined) return `${OPERATIONS[opIndex]} accepted a hostile name its safe twin was refused`;
+      } else {
         const problem = inspect(rendered, twin);
         if (problem !== null) return `${OPERATIONS[opIndex]} ${problem}`;
       }
@@ -212,10 +232,10 @@ function run(
       if (!documented(error)) {
         return `${OPERATIONS[opIndex]} threw ${error instanceof Error ? error.constructor.name : typeof error}`;
       }
-      outcome = 1 + [CycleError, NodeNotFoundError, EdgeNotFoundError, InvalidOptionError, OutputLimitExceededError]
-        .findIndex((ctor) => error instanceof ctor);
+      // One coverage edge per (operation, error code): codes run 1..14.
+      outcome = Object.values(GraphErrorCode).indexOf((error as DirectedGraphError).code) + 1;
     }
-    cov.recordEdge(opIndex * 8 + outcome);
+    cov.recordEdge(opIndex * 16 + outcome);
     if (!consistent(g)) return `${OPERATIONS[opIndex]} left the graph inconsistent`;
   }
   return null;
@@ -283,7 +303,8 @@ describe("the fuzz target catches what it claims to", () => {
   it("refuses undocumented exceptions", () => {
     expect(documented(new TypeError("x"))).toBe(false);
     expect(documented(new Error("something else"))).toBe(false);
-    expect(documented(new Error("Self-loops are not allowed"))).toBe(true);
+    expect(documented(new Error("self-loops are not allowed in this graph"))).toBe(false);
+    expect(documented(new SelfLoopError())).toBe(true);
   });
 
   it("turns a flagged rendering into a crash, end to end", () => {

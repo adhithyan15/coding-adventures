@@ -83,67 +83,76 @@ fix, in `typescript/directed-graph-test-cli` (`tests/hardening.test.ts` and
 | B11 | `affectedNodes` was quadratic (CWE-407) | one search from all changed nodes |
 | B12 | traversal queues used `Array.shift()` | read by index |
 
-### Stricter than today
+### Stricter than before (all closed)
 
-| # | Current behaviour | Where (`src/`) | Contract |
-|---|---|---|---|
-| S1 | No limit on nodes, edges, name, label or property size, and **no output size limit on DOT or Mermaid** (`dot_over_budget` fails). The ASCII table alone has `maxOutputBytes` (default 16 MiB, hard maximum 256 MiB) | whole package | section 4 limits, chosen at construction |
-| S2 | Any string is a name or label, empty and control characters included; a lone surrogate is accepted. Renderers escape controls, and `toDot` refuses `initial` on a graph with a node `""` (the start marker's id) | `addNode`; labeled `addEdge` | `INVALID_NAME`, `INVALID_LABEL` |
-| S3 | An infinite weight is accepted | `graph.ts` | `INVALID_WEIGHT` |
-| S4 | Errors interpolate names and the whole cycle path, and carry them as fields (CWE-209) | `graph.ts` | bare codes; `find_cycle` returns the path as data |
-| S5 | Self-loop and weight failures are plain `Error` | `graph.ts` | `SELF_LOOP`, `INVALID_WEIGHT` |
-| S6 | `add_edge` silently overrides a `weight` entry in its properties | `graph.ts` | `INVALID_PROPERTY` |
-| S7 | Property values are not checked at run time (any object, `NaN`, `Infinity`) | `graph.ts` | closed `PropertyValue` |
-| S8 | `nodes`, `edges`, `successors`, `predecessors` follow insertion order; closure, dependents and `affectedNodes` follow search order | `graph.ts` | canonical bytewise order |
-| S9 | `topologicalSort` is first-in-first-out from insertion order, so its result depends on how the graph was built. The Go package already returns the smallest order | `graph.ts` | smallest order |
-| S10 | Sorting is by UTF-16 code unit (attribute order no longer reads the locale) | `graph.ts`; `visualization.ts` | bytewise (code point) order |
-| S11 | There is no way to ask for a cycle except by catching the sort's error | `graph.ts` | `find_cycle` |
-| S12 | Labeled `removeEdge` reports `NodeNotFoundError`; plain `removeEdge` reports `EdgeNotFoundError` for the same case | `labeled-graph.ts` | `EDGE_NOT_FOUND` for both |
-| S13 | `nodeAttrs` for an unknown node is ignored. Attribute keys are now a closed set, and `initial` must name a node in both DOT and Mermaid | `visualization.ts` | `NODE_NOT_FOUND` |
-| S14 | DOT and Mermaid output now follows section 7 for the contract's rendering examples, except the one under S1 | `visualization.ts` | section 7 |
-| S15 | Column widths count UTF-16 units | `visualization.ts` | code points |
+S1 to S15 were the places where the package was looser than the contract. All are closed: the
+package was brought onto the contract (directed-graph `CHANGELOG.d` rank 00070), and every row
+has tests in `typescript/directed-graph-test-cli` -- the contract's own example for it in
+`tests/contract-examples.test.ts`, and its rule walked branch by branch in
+`tests/contract-rules.test.ts`. The "was" column describes the code before that change.
+
+| # | Was | Now |
+|---|---|---|
+| S1 | no limit on nodes, edges, names, labels, properties, or DOT and Mermaid output | section 4 limits, chosen at construction; every renderer has `maxOutputBytes` |
+| S2 | any string was a name or label, empty, control characters and lone surrogates included | `INVALID_NAME`, `INVALID_LABEL`; no node can be named `""` |
+| S3 | an infinite weight was accepted | `INVALID_WEIGHT` |
+| S4 | errors interpolated names and the cycle path and carried them as fields (CWE-209) | bare codes with fixed messages; `findCycle` returns the path as data |
+| S5 | self-loop and weight failures were plain `Error` | `SELF_LOOP`, `INVALID_WEIGHT`; every error is a `DirectedGraphError` |
+| S6 | `addEdge` silently overrode a `weight` entry in its properties | `INVALID_PROPERTY` |
+| S7 | property values were not checked at run time | closed `PropertyValue`, checked |
+| S8 | lists followed insertion or search order | canonical code-point order |
+| S9 | `topologicalSort` was first-in-first-out from insertion order | smallest order |
+| S10 | sorting was by UTF-16 code unit | code point order |
+| S11 | no way to ask for a cycle except by catching the sort's error | `findCycle` |
+| S12 | labeled `removeEdge` reported `NodeNotFoundError` | `EDGE_NOT_FOUND` for both |
+| S13 | `nodeAttrs` for an unknown node was ignored | `NODE_NOT_FOUND`, after the options are checked |
+| S14 | DOT and Mermaid output differed from section 7 | section 7, `dot_over_budget` included |
+| S15 | column widths counted UTF-16 units | code points |
+
+Callers whose names can hold anything now give the graph index-based names: the DFA in
+`state-machine` (state i is `s<i>`) and the requires graph in `cli-builder` (flag i is
+`f<i>`). The NFA, the modal machine and `markov-chain` built graphs nothing read; those were
+removed.
 
 ## Running the examples against TypeScript
 
-A throwaway Node adapter ran the 85 examples that need an implementation. The other 13 use only
-models and were evaluated by the checker (13 true, 0 false).
+`tests/contract-examples.test.ts` in `typescript/directed-graph-test-cli` reads this
+`.warrant` file, parses each `example` block with a small evaluator for the example language,
+and runs it: the 85 that need an implementation through an adapter table from contract
+operations to package calls, and the 13 that use only models directly. It asserts that it found
+all 98, and its runner has negative controls (a false example must fail).
 
 | Group | Pass | Fail |
 |---|---:|---:|
-| nodes and edges | 15 | 0 |
-| names, weights, self-loops, limits | 4 | 12 |
-| reserved names | 2 | 3 |
-| properties | 4 | 1 |
-| order, cycles, reachability | 11 | 8 |
-| labeled graphs | 8 | 2 |
-| rendering | 2 | 13 |
-| **total** | **46** | **39** |
+| all 98 examples | 98 | 0 |
 
-This run predates the fixes above. Every failure corresponded to a row above. The 15 rendering
-examples were run again after the fixes: 14 pass, and the one that does not is
-`dot_over_budget` (S1). The adapter is not checked in, so **this is not
-evidence for any rung**. There is also no strict reference implementation yet, so the expected
-values of the failing examples have not been confirmed by running code.
+The twenty claims are checked on generated graphs in `tests/property.test.ts` (400 cases each,
+fixed seed), with negative controls. The evaluator reads the contract at test time, as a test
+fixture; the generated test kit (VER31d section 6, step 3) will replace it, once the generated
+Warrant parser can read this file.
 
 ## VER gap analysis (VER00 §3)
 
-No `evidence.bindings`, adapter or generated suite exists, so every rung is `not-live`.
+No `evidence.bindings` or generated suite exists, so every rung is still `not-live` for the
+release gate. Hand-written tests in `directed-graph-test-cli` now cover what the generated suite
+will, and are listed here as such.
 
 | Rung | What exists today | Gap |
 |---|---|---|
 | E0 audit | `required_capabilities.json` declares none; `src/` imports only its own files | no analyzer run, no locked-box observation, no weakness-registry report |
-| E1 unit | unit and regression tests in `directed-graph-test-cli`; each source file gated at 95% line and branch | examples not bound |
+| E1 unit | unit and regression tests; every example run from the `.warrant` by `contract-examples.test.ts` (98 of 98); each source file gated at 95% line and branch | the examples are run by a hand-written evaluator, not bound through `evidence.bindings` |
 | E2 integration | none needed beyond the package (no capabilities) | the language has no `scenario` blocks |
-| E3 property | none | 20 claims to bind; needs a generator of **reachable** graphs, in shuffled insertion order |
-| E4 fuzz | none | targets for names, labels, renderer escaping, operation sequences |
+| E3 property | `property.test.ts`: all 20 claims on 400 reachable graphs each (built by public operations), with negative controls; `sat-order.test.ts` checks the order claims against a SAT encoding | generated, not bound |
+| E4 fuzz | `fuzz.test.ts`: operation sequences over hostile names, renderer output against a safe twin graph; hostile text in the DOT graph name and attributes | coverage-guided only by the test-bootstrap bitmap; not bound |
 | E5 proof | none | no TypeScript proof tooling ([#22588](https://github.com/adhithyan15/coding-adventures/issues/22588)) |
-| E5 bounds | 45 `bound` blocks, declarations only | no step counter or harness; B2 and B11, which broke `depth` and `steps`, are fixed but not measured by a harness |
+| E5 bounds | 45 `bound` blocks; an injected `meter` counts work, and `hardening.test.ts` checks every traversal stays within a small multiple of nodes + edges, with a negative control | the meter is not yet driven from the `bound` blocks themselves |
 | Microbenchmarks | none | no `budget` blocks (the language has none here); proposed: sort, groups and `affected_nodes` on chain, fan and dense graphs of 10^3 to 10^5 nodes |
 
 **Coverage.** Before the hardening slice (Node 22, measured on the TypeScript sources, tests from
 `directed-graph-test-cli`): `graph.ts` 97.67% lines and 94.24% branches, `visualization.ts` 100%
-and 93.64%, total 98.85% and 95.33%. After it, all four files are at 100% of both, and the test
-program fails if any one file drops below 95% (P11).
+and 93.64%, total 98.85% and 95.33%. After it, all four files were at 100% of both. Since the
+contract change there are six files (`errors.ts` and `text.ts` added), each at 95% or more of
+both, and the test program fails if any one file drops below 95% (P11).
 
 ## CWE matrix
 
@@ -154,18 +163,18 @@ control the pilot should add.
 
 | Class | (a) By construction | (b) Proved | (c) To test, and the planted bug | (d) Residual | Status today |
 |---|---|---|---|---|---|
-| CWE-74 / 94 DOT and Mermaid injection | closed attribute keys; synthetic Mermaid ids | none | parse the output and compare the node and edge set; fuzz names and labels. Plant: drop one escape | a renderer's own HTML handling; Mermaid must run with `securityLevel: strict` | open: defects fixed (B4, B5); no parse-back or fuzz evidence |
+| CWE-74 / 94 DOT and Mermaid injection | closed attribute keys; synthetic Mermaid ids | none | parse the output and compare the node and edge set; fuzz names and labels. Plant: drop one escape | a renderer's own HTML handling; Mermaid must run with `securityLevel: strict` | open: defects fixed (B4, B5); fuzzed against a safe twin, with a mutation check; no parse-back |
 | CWE-79 / 116 output encoding | as above | none | as above | the consumer embedding the text in HTML must still encode it | open: see CWE-74 row |
 | CWE-674 recursion | required: none | none | chain of `max_nodes`. Plant: recursive search | mutual recursion is not detected by the analyzer | open: fixed (B2), tested at 10^5 nodes |
-| CWE-400 / 770 exhaustion | limits admitted before storing | none | each limit at, and one past; refused input allocates nothing | a caller may raise a limit to the hard maximum | **open, broken** (S1); B8 fixed |
-| CWE-407 complexity | binary-searchable or indexed adjacency | none | step counter on adversarial shapes. Plant: per-node search | counter is blind to uncounted work | open: fixed (B11, B12); no step counter |
+| CWE-400 / 770 exhaustion | limits admitted before storing | none | each limit at, and one past; refused input allocates nothing | a caller may raise a limit to the hard maximum | open: limits in place (S1 closed), each tested at and one past; B8 fixed |
+| CWE-407 complexity | binary-searchable or indexed adjacency | none | step counter on adversarial shapes. Plant: per-node search | counter is blind to uncounted work | open: fixed (B11, B12); step counter in place, with a negative control |
 | CWE-835 infinite loop | every node enqueued once | none | cyclic inputs on every algorithm | engine defects | open |
 | CWE-1321 prototype pollution | `Map` only, or `Object.create(null)` with own keys | none | reserved names and keys round-trip. Plant: a plain-object bag | analyzer rule not live | open: fixed (B10), tested |
-| CWE-20 input validation | none | none | rejection corpus per operation | meaning of a well-formed name is the caller's | open (S2, S3, S7) |
-| CWE-209 error leaks input | bare codes | none | no message holds input text. Plant: interpolate a name | stack traces show file paths | **open, broken** (S4) |
+| CWE-20 input validation | none | none | rejection corpus per operation | meaning of a well-formed name is the caller's | open: S2, S3 and S7 closed, each with a rejection test |
+| CWE-209 error leaks input | bare codes | none | no message holds input text. Plant: interpolate a name | stack traces show file paths | open: S4 closed; tests check no error holds input text |
 | CWE-843 type confusion | TypeScript types vanish at run time | none | non-string names, object values | as above | open |
 | CWE-190 integer overflow | numbers do not wrap; counts stay far below 2^53 | none | output-size arithmetic for the table (nodes × labels) | none known | open |
-| CWE-697 incorrect comparison / order | bytewise order, no locale | none | astral and BMP names; shuffled insertion | none known | open (S9, S10) |
+| CWE-697 incorrect comparison / order | bytewise order, no locale | none | astral and BMP names; shuffled insertion | none known | open: S9 and S10 closed; shuffled-insertion and astral tests |
 | CWE-208 timing | no secret by contract | none | not tested | names and shape affect time | excluded once `no_secret_inputs` is analyzed |
 | CWE-22, 78, 89, 362, 367, 502 | no file, process, database, thread or deserialiser | capability audit | analyzer; plant `eval` and a `node:fs` import | static analysis is bypassable | open until the analyzer runs |
 | CWE-415, 416, 476, 125, 787 | garbage-collected, no FFI | none | analyzer | engine defects | open until the analyzer runs |

@@ -36,6 +36,7 @@ import {
   NodeNotFoundError,
   EdgeNotFoundError,
 } from "@coding-adventures/directed-graph/src/graph.js";
+import { SelfLoopError } from "@coding-adventures/directed-graph/src/errors.js";
 
 function expectThrowsInstanceOf(
   fn: () => unknown,
@@ -374,7 +375,7 @@ describe("Self-Loop Flag", () => {
   it("default Graph rejects self-loops", () => {
     /** By default, self-loops should be rejected. */
     const g = new Graph();
-    expect(() => g.addEdge("A", "A")).toThrow("Self-loops are not allowed");
+    expectThrowsInstanceOf(() => g.addEdge("A", "A"), SelfLoopError);
   });
 
   it("allowSelfLoops property defaults to false", () => {
@@ -446,10 +447,10 @@ describe("Self-Loop Flag", () => {
 });
 
 describe("Error Conditions", () => {
-  it("self-loop throws Error", () => {
-    /** A self-loop (A -> A) should throw Error. */
+  it("self-loop throws SelfLoopError (contract S5)", () => {
+    /** A self-loop (A -> A) should throw SelfLoopError, DG-007. */
     const g = new Graph();
-    expect(() => g.addEdge("A", "A")).toThrow("Self-loops are not allowed");
+    expectThrowsInstanceOf(() => g.addEdge("A", "A"), SelfLoopError);
   });
 
   it("remove nonexistent node throws NodeNotFoundError", () => {
@@ -458,15 +459,20 @@ describe("Error Conditions", () => {
     expectThrowsInstanceOf(() => g.removeNode("X"), NodeNotFoundError);
   });
 
-  it("NodeNotFoundError has node property", () => {
-    /** NodeNotFoundError should carry the missing node value. */
+  it("NodeNotFoundError carries no name, only its code (contract S4, CWE-209)", () => {
+    /** An error is a bare case: its code, a fixed message, nothing else. */
     const g = new Graph();
+    let caught: unknown;
     try {
-      g.removeNode("X");
+      g.removeNode("secret\u202ename");
     } catch (e) {
-      expect(e instanceof NodeNotFoundError).toBe(true);
-      expect((e as NodeNotFoundError).node).toBe("X");
+      caught = e;
     }
+    expect(caught instanceof NodeNotFoundError).toBe(true);
+    const error = caught as NodeNotFoundError;
+    expect(error.code).toBe("DG-008");
+    expect(error.message.includes("secret")).toBe(false);
+    expect(JSON.stringify(Object.values(error)).includes("secret")).toBe(false);
   });
 
   it("remove nonexistent edge throws EdgeNotFoundError", () => {
@@ -477,16 +483,17 @@ describe("Error Conditions", () => {
     expectThrowsInstanceOf(() => g.removeEdge("A", "B"), EdgeNotFoundError);
   });
 
-  it("EdgeNotFoundError has fromNode and toNode properties", () => {
-    /** EdgeNotFoundError should carry both node values. */
+  it("EdgeNotFoundError carries no names, only its code (contract S4)", () => {
     const g = new Graph();
+    let caught: unknown;
     try {
-      g.removeEdge("X", "Y");
+      g.removeEdge("Xsecret", "Ysecret");
     } catch (e) {
-      expect(e instanceof EdgeNotFoundError).toBe(true);
-      expect((e as EdgeNotFoundError).fromNode).toBe("X");
-      expect((e as EdgeNotFoundError).toNode).toBe("Y");
+      caught = e;
     }
+    expect(caught instanceof EdgeNotFoundError).toBe(true);
+    expect((caught as EdgeNotFoundError).code).toBe("DG-009");
+    expect((caught as Error).message.includes("secret")).toBe(false);
   });
 
   it("predecessors of nonexistent node throws", () => {
@@ -567,11 +574,11 @@ describe("Topological Sort", () => {
       throw new Error("Should have thrown CycleError");
     } catch (e) {
       expect(e instanceof CycleError).toBe(true);
-      const ce = e as CycleError;
-      // The error should include the cycle path.
-      expect(ce.cycle.length).toBeGreaterThanOrEqual(3);
+      // The error carries no path (contract S4); findCycle returns it as data.
+      const cycle = g.findCycle() as string[];
+      expect(cycle.length).toBeGreaterThanOrEqual(3);
       // The first and last element of the cycle should be the same node.
-      expect(ce.cycle[0]).toBe(ce.cycle[ce.cycle.length - 1]);
+      expect(cycle[0]).toBe(cycle[cycle.length - 1]);
     }
   });
 

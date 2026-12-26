@@ -10,6 +10,7 @@ import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   CycleError,
   Graph,
+  InvalidNameError,
   LabeledDirectedGraph,
 } from "@coding-adventures/directed-graph/src/index.js";
 
@@ -20,20 +21,22 @@ function graphOf(edges: [string, string][], allowSelfLoops = false): Graph {
   return g;
 }
 
-/** n0 -> n1 -> ... -> n(length-1), and back to n0 if `closed`. */
+/** n0 -> n1 -> ... -> n(length-1), and back to n0 if `closed`. The default
+ * node limit is 65,536, so a longer chain raises it. */
 function chain(length: number, closed = false): Graph {
-  const g = new Graph();
+  const g = new Graph({ limits: { maxNodes: length, maxEdges: length } });
   for (let i = 0; i + 1 < length; i++) g.addEdge(`n${i}`, `n${i + 1}`);
   if (closed) g.addEdge(`n${length - 1}`, "n0");
   return g;
 }
 
-/** The cycle that `run` reports, or a failure if it reports none. */
-function cycleFrom(run: () => unknown): string[] {
+/** `run` must raise a bare CycleError; the cycle itself is then asked of
+ * `findCycle()`, which returns it as data (contract S4, S11). */
+function cycleFrom(g: Graph, run: () => unknown): string[] {
   try {
     run();
   } catch (error) {
-    if (error instanceof CycleError) return error.cycle;
+    if (error instanceof CycleError) return g.findCycle() as string[];
     throw error;
   }
   throw new Error("expected a CycleError");
@@ -45,24 +48,24 @@ describe("1. a cycle names each node once, then the first again", () => {
 
   it("three nodes, from both sorting methods", () => {
     const g = graphOf(triangle);
-    expect(cycleFrom(() => g.topologicalSort())).toEqual(["A", "B", "C", "A"]);
-    expect(cycleFrom(() => g.independentGroups())).toEqual(["A", "B", "C", "A"]);
+    expect(cycleFrom(g, () => g.topologicalSort())).toEqual(["A", "B", "C", "A"]);
+    expect(cycleFrom(g, () => g.independentGroups())).toEqual(["A", "B", "C", "A"]);
   });
 
   it("a self-loop is [v, v]", () => {
     const g = graphOf([["A", "A"]], true);
-    expect(cycleFrom(() => g.topologicalSort())).toEqual(["A", "A"]);
+    expect(cycleFrom(g, () => g.topologicalSort())).toEqual(["A", "A"]);
     expect(g.hasCycle()).toBeTruthy();
   });
 
   it("leaves out the tail that leads into the cycle", () => {
     const g = graphOf([["0", "A"], ...triangle]);
-    expect(cycleFrom(() => g.topologicalSort())).toEqual(["A", "B", "C", "A"]);
+    expect(cycleFrom(g, () => g.topologicalSort())).toEqual(["A", "B", "C", "A"]);
   });
 
   it("does not take a finished branch for part of the path", () => {
     const g = graphOf([["A", "B"], ["A", "C"], ["C", "B"], ["C", "A"]]);
-    expect(cycleFrom(() => g.topologicalSort())).toEqual(["A", "C", "A"]);
+    expect(cycleFrom(g, () => g.topologicalSort())).toEqual(["A", "C", "A"]);
   });
 });
 
@@ -79,16 +82,23 @@ describe("2. a chain of 100,000 nodes needs no call stack (CWE-674)", () => {
   it("cyclic: hasCycle is true and the sorts raise CycleError", () => {
     const g = chain(LENGTH, true);
     expect(g.hasCycle()).toBeTruthy();
-    expect(cycleFrom(() => g.topologicalSort()).length).toBe(LENGTH + 1);
-    expect(cycleFrom(() => g.independentGroups()).length).toBe(LENGTH + 1);
+    expect(cycleFrom(g, () => g.topologicalSort()).length).toBe(LENGTH + 1);
+    expect(cycleFrom(g, () => g.independentGroups()).length).toBe(LENGTH + 1);
   });
 });
 
 // ---------------------------------------------------------------------------
-describe("3. names containing NUL do not share an edge key (CWE-1289)", () => {
-  // Joined with NUL, both pairs spelled "a\0b\0c".
-  const first: [string, string] = ["a\0b", "c"];
-  const second: [string, string] = ["a", "b\0c"];
+describe("3. names containing a separator do not share an edge key (CWE-1289)", () => {
+  // NUL is no longer a valid name character (contract S2), but any separator a
+  // joined key could use can still occur inside a name. Joined with "/", both
+  // pairs are spelled "a/b/c".
+  const first: [string, string] = ["a/b", "c"];
+  const second: [string, string] = ["a", "b/c"];
+
+  it("refuses NUL in a name outright", () => {
+    expect(() => new Graph().addNode("a\0b")).toThrow(InvalidNameError);
+    expect(() => new LabeledDirectedGraph().addEdge("a\0b", "c", "x")).toThrow(InvalidNameError);
+  });
 
   it("keeps the edge properties of the two edges apart", () => {
     const g = graphOf([first, second]);
@@ -105,13 +115,13 @@ describe("3. names containing NUL do not share an edge key (CWE-1289)", () => {
     const g = new LabeledDirectedGraph();
     g.addEdge(...first, "x");
     g.addEdge(...second, "y");
-    expect(g.edges()).toEqual([["a", "b\0c", "y"], ["a\0b", "c", "x"]]);
+    expect(g.edges()).toEqual([["a", "b/c", "y"], ["a/b", "c", "x"]]);
     expect(g.labels(...first)).toEqual(new Set(["x"]));
     expect(g.hasEdge(...first, "y")).toBeFalsy();
     expect(g.successors("a", "x")).toEqual([]);
     expect(g.predecessors("c", "y")).toEqual([]);
     g.removeNode("c");
-    expect(g.edges()).toEqual([["a", "b\0c", "y"]]);
+    expect(g.edges()).toEqual([["a", "b/c", "y"]]);
   });
 });
 
@@ -189,43 +199,58 @@ describe("9. __proto__ is an ordinary property key (CWE-1321)", () => {
 });
 
 // ---------------------------------------------------------------------------
-describe("10. affectedNodes is linear and no queue uses shift() (CWE-407)", () => {
-  // Both tests count work instead of timing it, so they cannot be flaky.
+describe("10. traversals are linear in the graph's size (CWE-407)", () => {
+  // Work is counted with the graph's injected step meter, not timed, so these
+  // cannot be flaky, and nothing is patched (CI-S16). The contract's bound is
+  // steps <= 32 * (nodes + edges) + a constant; these check a far tighter one.
 
-  it("expands each node once, however many nodes changed", () => {
+  /** A chain with a step counter; returns the graph and a reader. */
+  function metered(length: number): { g: Graph; steps: () => number } {
+    let units = 0;
+    const g = new Graph({ limits: { maxNodes: length, maxEdges: length }, meter: (n) => { units += n; } });
+    for (let i = 0; i + 1 < length; i++) g.addEdge(`n${i}`, `n${i + 1}`);
+    return { g, steps: () => units };
+  }
+
+  it("affectedNodes expands each node once, however many nodes changed", () => {
     const LENGTH = 1000;
-    const g = chain(LENGTH);
-    // Count how often a node's predecessor list is looked up.
-    const reverse = (g as unknown as { _reverse: Map<string, unknown> })._reverse;
-    const get = reverse.get.bind(reverse);
-    let lookups = 0;
-    reverse.get = (key: string) => {
-      lookups += 1;
-      return get(key);
-    };
-    const changed = new Set(g.nodes());
-    expect(g.affectedNodes(changed).size).toBe(LENGTH);
-    expect(lookups).toBeLessThanOrEqual(LENGTH);
+    const { g, steps } = metered(LENGTH);
+    expect(g.affectedNodes(new Set(g.nodes())).size).toBe(LENGTH);
+    // one step per node expanded and per edge looked at: n + (n - 1)
+    expect(steps()).toBeLessThanOrEqual(2 * LENGTH);
   });
 
-  it("reads queues by index in every traversal", () => {
-    const g = chain(100);
-    const shift = Array.prototype.shift;
-    let shifts = 0;
-    Array.prototype.shift = function (this: unknown[]) {
-      shifts += 1;
-      return shift.call(this);
-    };
-    try {
-      g.topologicalSort();
-      g.independentGroups();
-      g.hasCycle();
-      g.transitiveClosure("n0");
-      g.transitiveDependents("n99");
-      g.affectedNodes(new Set(["n99"]));
-    } finally {
-      Array.prototype.shift = shift;
+  it("every traversal stays within a small multiple of nodes + edges", () => {
+    const LENGTH = 1000;
+    for (const run of [
+      (g: Graph) => g.topologicalSort(),
+      (g: Graph) => g.independentGroups(),
+      (g: Graph) => g.hasCycle(),
+      (g: Graph) => g.findCycle(),
+      (g: Graph) => g.transitiveClosure("n0"),
+      (g: Graph) => g.transitiveDependents(`n${LENGTH - 1}`),
+      (g: Graph) => g.affectedNodes(["n999"]),
+    ]) {
+      const { g, steps } = metered(LENGTH);
+      run(g);
+      expect(steps()).toBeGreaterThan(0); // the meter saw the work
+      expect(steps()).toBeLessThanOrEqual(4 * (2 * LENGTH));
     }
-    expect(shifts).toBe(0);
+  });
+
+  it("a quadratic traversal would be caught: the meter counts every repeat", () => {
+    // Negative control: one search per changed node (the bug this guards
+    // against) costs about n^2 / 2 steps on a chain.
+    const LENGTH = 200;
+    const { g, steps } = metered(LENGTH);
+    for (const n of g.nodes()) g.transitiveDependents(n);
+    expect(steps()).toBeGreaterThan(4 * (2 * LENGTH));
+  });
+
+  it("a chain at the node limit is sorted without the call stack (CWE-674)", () => {
+    const LENGTH = 65_536;
+    const { g } = metered(LENGTH);
+    expect(g.topologicalSort().length).toBe(LENGTH);
+    expect(g.affectedNodes(["n65535"]).size).toBe(LENGTH);
   });
 });

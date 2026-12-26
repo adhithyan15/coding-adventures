@@ -61,7 +61,15 @@
  * run with `securityLevel: "strict"`.
  */
 
-import { Graph, NodeNotFoundError } from "./graph.js";
+import { Graph } from "./graph.js";
+import {
+  InvalidOptionError,
+  NodeNotFoundError,
+  OutputLimitExceededError,
+} from "./errors.js";
+import { sortedText, utf8Length } from "./text.js";
+
+export { InvalidOptionError, OutputLimitExceededError } from "./errors.js";
 import { LabeledDirectedGraph } from "./labeled-graph.js";
 
 // ---------------------------------------------------------------------------
@@ -94,6 +102,9 @@ export interface DotOptions {
   nodeAttrs?: Map<string, Record<string, string>>;
   initial?: string;
   rankdir?: "LR" | "TB";
+  /** The largest output, in UTF-8 bytes, that will be built. Default 16 MiB,
+   * at most 256 MiB. Over it: `OutputLimitExceededError`. */
+  maxOutputBytes?: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -113,6 +124,9 @@ export interface DotOptions {
 export interface MermaidOptions {
   direction?: "LR" | "TD";
   initial?: string;
+  /** The largest output, in UTF-8 bytes, that will be built. Default 16 MiB,
+   * at most 256 MiB. Over it: `OutputLimitExceededError`. */
+  maxOutputBytes?: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -130,36 +144,52 @@ export interface MermaidOptions {
  */
 export interface AsciiTableOptions {
   maxOutputBytes?: number;
+  /** Counts the characters measured while sizing the table; for tests of
+   * CWE-407. Default: counts nothing. */
+  meter?: (units: number) => void;
 }
 
 const DEFAULT_MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
 const HARD_MAX_OUTPUT_BYTES = 256 * 1024 * 1024;
 
 // ---------------------------------------------------------------------------
-// Errors
+// Budgets
 // ---------------------------------------------------------------------------
-// Their messages are fixed text: an error must not echo a caller's input back
-// into a log or a response (CWE-209).
+//
+// Every renderer takes `maxOutputBytes`. A value outside 0..256 MiB is an
+// `InvalidOptionError`; an output that would be larger is an
+// `OutputLimitExceededError`. (Both live in errors.ts; their messages are
+// fixed text, never a caller's input, CWE-209.)
+//
+// DOT and Mermaid are built line by line, and `Lines` counts bytes as lines
+// arrive, so a refused rendering stops as soon as it is over the budget
+// instead of first building something huge.
 
-/** Thrown when a render option is outside the values it may take. */
-export class InvalidOptionError extends Error {
-  constructor() {
-    super("Invalid render option");
-    this.name = "InvalidOptionError";
+/** The budget option, checked. */
+function budgetOf(maxOutputBytes: number | undefined): number {
+  const max = maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES;
+  if (!(Number.isSafeInteger(max) && max >= 0 && max <= HARD_MAX_OUTPUT_BYTES)) {
+    throw new InvalidOptionError();
   }
+  return max;
 }
 
-/** Thrown when a rendering would be larger than `maxOutputBytes`. */
-export class OutputLimitExceededError extends Error {
-  constructor() {
-    super("Output limit exceeded");
-    this.name = "OutputLimitExceededError";
-  }
-}
+/** Lines joined by "\n" with no final newline, refused past the budget. */
+class Lines {
+  private readonly lines: string[] = [];
+  private bytes = -1; // n lines have n - 1 separators
 
-/** The error for an `initial` option that names no node; fixed message. */
-function unknownInitial(initial: string): NodeNotFoundError {
-  return new NodeNotFoundError(initial, "Initial node not found");
+  constructor(private readonly max: number) {}
+
+  push(line: string): void {
+    this.bytes += utf8Length(line) + 1;
+    if (this.bytes > this.max) throw new OutputLimitExceededError();
+    this.lines.push(line);
+  }
+
+  join(): string {
+    return this.lines.join("\n");
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -172,21 +202,14 @@ function unknownInitial(initial: string): NodeNotFoundError {
 /** One arrow: its ends, and its combined label if it has one. */
 type Arrow = readonly [from: string, to: string, label: string | undefined];
 
-/** Order two strings by code unit, the order the rest of the package uses. */
-function compare(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
-}
-
 /**
  * The arrows of a graph, sorted by (from, to) so that the output does not
  * depend on the order in which edges were added.
  */
 function arrows(graph: Graph | LabeledDirectedGraph): Arrow[] {
   if (!(graph instanceof LabeledDirectedGraph)) {
-    return graph
-      .edges()
-      .sort((a, b) => compare(a[0], b[0]) || compare(a[1], b[1]))
-      .map(([from, to]) => [from, to, undefined]);
+    // `edges()` is already in canonical order of (from, to).
+    return graph.edges().map(([from, to]) => [from, to, undefined]);
   }
 
   // `edges()` is sorted by (from, to, label), so the labels of one pair are
@@ -269,15 +292,20 @@ const DOT_ATTRIBUTES: ReadonlySet<string> = new Set([
  * Attribute names must be in `DOT_ATTRIBUTES`; values are always quoted.
  */
 function formatDotAttrs(attrs: Record<string, string>): string {
-  const parts = Object.keys(attrs)
-    .sort()
-    .map((key) => {
-      if (!DOT_ATTRIBUTES.has(key)) {
-        throw new InvalidOptionError();
-      }
-      return `${key}=${dotQuote(attrs[key])}`;
-    });
+  const parts = sortedText(Object.keys(attrs)).map((key) => `${key}=${dotQuote(attrs[key])}`);
   return `[${parts.join(", ")}]`;
+}
+
+/** Checks every attribute key and value before anything else is looked at:
+ * options are refused before nodes are (section 5). */
+function checkDotAttrs(nodeAttrs: Map<string, Record<string, string>>): void {
+  if (!(nodeAttrs instanceof Map)) throw new InvalidOptionError();
+  for (const attrs of nodeAttrs.values()) {
+    if (attrs === null || typeof attrs !== "object") throw new InvalidOptionError();
+    for (const key of Object.keys(attrs)) {
+      if (!DOT_ATTRIBUTES.has(key) || typeof attrs[key] !== "string") throw new InvalidOptionError();
+    }
+  }
 }
 
 // ===========================================================================
@@ -340,26 +368,22 @@ export function toDot(
   const nodeAttrs = options?.nodeAttrs ?? new Map();
   const initial = options?.initial;
 
+  // Section 5: options first, then unknown nodes, then the budget.
   // `rankdir` is written bare, so an untyped caller must not choose its text.
-  if (rankdir !== "LR" && rankdir !== "TB") {
-    throw new InvalidOptionError();
+  if (rankdir !== "LR" && rankdir !== "TB") throw new InvalidOptionError();
+  if (typeof name !== "string") throw new InvalidOptionError();
+  checkDotAttrs(nodeAttrs);
+  const max = budgetOf(options?.maxOutputBytes);
+  // `initial` must name a node, or the arrow would silently create one; and
+  // attributes for a node that is not there are a caller's mistake.
+  if (initial !== undefined && !graph.hasNode(initial)) throw new NodeNotFoundError();
+  for (const node of nodeAttrs.keys()) {
+    if (!graph.hasNode(node)) throw new NodeNotFoundError();
   }
 
-  // The start marker is the node "". A real node of that name would be the
-  // same DOT node: its edges would look like initial arrows and its
-  // attributes would restyle the marker. And `initial` must name a node, or
-  // the arrow would silently create one.
-  if (initial !== undefined) {
-    if (graph.hasNode("")) {
-      throw new InvalidOptionError();
-    }
-    if (!graph.hasNode(initial)) {
-      throw unknownInitial(initial);
-    }
-  }
-
-  // Build the DOT output line by line.
-  const lines: string[] = [];
+  // Build the DOT output line by line. The start marker is the node "",
+  // which no name can equal (names are never empty).
+  const lines = new Lines(max);
   lines.push(`digraph ${dotQuote(name)} {`);
   lines.push(`    rankdir=${rankdir};`);
 
@@ -371,7 +395,7 @@ export function toDot(
   }
 
   // Emit node declarations (sorted for deterministic output).
-  for (const node of graph.nodes().sort()) {
+  for (const node of graph.nodes()) {
     const attrs = nodeAttrs.get(node);
     const suffix = attrs === undefined ? "" : ` ${formatDotAttrs(attrs)}`;
     lines.push(`    ${dotQuote(node)}${suffix};`);
@@ -384,7 +408,7 @@ export function toDot(
   }
 
   lines.push("}");
-  return lines.join("\n");
+  return lines.join();
 }
 
 // ===========================================================================
@@ -454,25 +478,20 @@ export function toMermaid(
   const direction = options?.direction ?? "LR";
   const initial = options?.initial;
 
-  if (direction !== "LR" && direction !== "TD") {
-    throw new InvalidOptionError();
-  }
+  if (direction !== "LR" && direction !== "TD") throw new InvalidOptionError();
+  const max = budgetOf(options?.maxOutputBytes);
 
-  const nodes = graph.nodes().sort();
+  const nodes = graph.nodes(); // canonical order
   const ids = new Map(nodes.map((node, index) => [node, `n${index}`]));
+  const start = initial === undefined ? undefined : ids.get(initial);
+  if (initial !== undefined && start === undefined) throw new NodeNotFoundError();
 
-  const lines: string[] = [];
+  const lines = new Lines(max);
   lines.push(`graph ${direction}`);
 
   // If there's an initial state, add a start marker.
   // We use Mermaid's circle syntax (( )) for the invisible start node.
-  if (initial !== undefined) {
-    const id = ids.get(initial);
-    if (id === undefined) {
-      throw unknownInitial(initial);
-    }
-    lines.push(`    start(( )) --> ${id}`);
-  }
+  if (start !== undefined) lines.push(`    start(( )) --> ${start}`);
 
   for (const node of nodes) {
     lines.push(`    ${ids.get(node)}[${mermaidQuote(node)}]`);
@@ -483,7 +502,7 @@ export function toMermaid(
     lines.push(`    ${ids.get(from)} -->${text} ${ids.get(to)}`);
   }
 
-  return lines.join("\n");
+  return lines.join();
 }
 
 // ===========================================================================
@@ -530,17 +549,29 @@ function tableCell(text: string): string {
   return escapeControls(text.replace(/[\\|,]/g, "\\$&"));
 }
 
-/** How many bytes longer `text` is in UTF-8 than its `.length`. */
-function extraUtf8Bytes(text: string): number {
-  let extra = 0;
-  for (const ch of text) {
-    const code = ch.codePointAt(0)!;
-    // UTF-8 takes 1, 2, 3 or 4 bytes; `.length` is 1 for the basic plane and
-    // 2 above it. So the excess is 1 for two-byte characters and 2 for the rest.
-    if (code > 0x7ff) extra += 2;
-    else if (code > 0x7f) extra += 1;
+/**
+ * Column widths count CODE POINTS (section 7), not UTF-16 units: "é" is one
+ * column whether it is written in one unit or not, and "😀" is one column,
+ * not two. Names are well-formed, so every surrogate here is half of a pair.
+ */
+function width(text: string): number {
+  let n = 0;
+  for (let i = 0; i < text.length; i++) {
+    const unit = text.charCodeAt(i);
+    if (unit < 0xdc00 || unit > 0xdfff) n += 1; // a low surrogate ends a pair
   }
-  return extra;
+  return n;
+}
+
+/** `text` padded with spaces to `columns` code points. */
+function pad(text: string, columns: number): string {
+  return text + " ".repeat(columns - width(text));
+}
+
+/** How many bytes longer `text` is in UTF-8 than its width: 1 for a two-byte
+ * character, 2 for a three-byte one, 3 for a four-byte one. */
+function extraUtf8Bytes(text: string): number {
+  return utf8Length(text) - width(text);
 }
 
 /**
@@ -568,22 +599,33 @@ interface Row {
  * refuse anything (CWE-407). Widths are found with a plain loop: `Math.max(...values)` passes every value as a
  * function argument, and a few hundred thousand of them overflow the stack.
  */
-function layOutTable(headers: string[], rows: Row[], maxBytes: number): string {
-  const widths = headers.map((header) => header.length);
+function layOutTable(
+  headers: string[],
+  rows: Row[],
+  maxBytes: number,
+  meter: (units: number) => void,
+): string {
+  // Each distinct string is measured ONCE -- its width and its UTF-8 excess
+  // -- and remembered. A popular destination appears in many cells as the
+  // same string; measuring it at every appearance would cost
+  // (name length x in-degree) before the limit could refuse anything.
+  const sized = new Map<string, { columns: number; extra: number }>();
+  const size = (text: string): { columns: number; extra: number } => {
+    let known = sized.get(text);
+    if (known === undefined) {
+      meter(text.length);
+      known = { columns: width(text), extra: extraUtf8Bytes(text) };
+      sized.set(text, known);
+    }
+    return known;
+  };
+  const widths = headers.map((header) => size(header).columns);
   // Every column after the first can show "-", which is one character.
   if (rows.length > 0) {
     for (let i = 1; i < widths.length; i++) widths[i] = Math.max(widths[i], 1);
   }
 
-  const measured = new Map<string, number>();
-  const excess = (text: string): number => {
-    let bytes = measured.get(text);
-    if (bytes === undefined) {
-      bytes = extraUtf8Bytes(text);
-      measured.set(text, bytes);
-    }
-    return bytes;
-  };
+  const excess = (text: string): number => size(text).extra;
 
   // header + separator + rows, every line the same length plus its newline
   // (the last line has none), plus what UTF-8 needs beyond `.length`.
@@ -605,27 +647,27 @@ function layOutTable(headers: string[], rows: Row[], maxBytes: number): string {
   for (const header of headers) extra += excess(header);
   checkSize();
   for (const row of rows) {
-    widen(0, row.name.length);
+    widen(0, size(row.name).columns);
     extra += excess(row.name);
     checkSize();
     for (const [column, items] of row.cells) {
-      let width = -2; // there is one ", " fewer than there are items
+      let cell = -2; // there is one ", " fewer than there are items
       for (const item of items) {
-        width += 2 + item.length;
+        cell += 2 + size(item).columns;
         extra += excess(item);
-        widen(column, width);
+        widen(column, cell);
         checkSize();
       }
     }
   }
 
   const lines: string[] = [];
-  lines.push(headers.map((header, i) => header.padEnd(widths[i])).join(" | "));
+  lines.push(headers.map((header, i) => pad(header, widths[i])).join(" | "));
   lines.push(widths.map((width) => "-".repeat(width)).join("-+-"));
   for (const row of rows) {
-    const parts = [row.name.padEnd(widths[0])];
+    const parts = [pad(row.name, widths[0])];
     for (let i = 1; i < widths.length; i++) {
-      parts.push((row.cells.get(i)?.join(", ") ?? "-").padEnd(widths[i]));
+      parts.push(pad(row.cells.get(i)?.join(", ") ?? "-", widths[i]));
     }
     lines.push(parts.join(" | "));
   }
@@ -662,15 +704,11 @@ export function toAsciiTable(
   graph: Graph | LabeledDirectedGraph,
   options?: AsciiTableOptions
 ): string {
-  const maxBytes = options?.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES;
-  // `!(a && b)` form, so that NaN is refused rather than let through.
-  if (!(maxBytes >= 0 && maxBytes <= HARD_MAX_OUTPUT_BYTES)) {
-    throw new InvalidOptionError();
-  }
+  const maxBytes = budgetOf(options?.maxOutputBytes);
 
   // One row per node, in sorted order. Each name is escaped once and the same
   // string is then shared by every cell that mentions it.
-  const nodes = graph.nodes().sort();
+  const nodes = graph.nodes(); // canonical order
   const shown = new Map(nodes.map((node) => [node, tableCell(node)]));
   const rows = new Map<string, Row>(
     nodes.map((node) => [node, { name: shown.get(node)!, cells: new Map() }])
@@ -688,7 +726,7 @@ export function toAsciiTable(
   if (graph instanceof LabeledDirectedGraph) {
     // A transition table: one column per distinct label.
     const edges = graph.edges(); // sorted, so each cell fills in order
-    const labels = [...new Set(edges.map(([, , label]) => label))].sort();
+    const labels = sortedText(new Set(edges.map(([, , label]) => label)));
     const column = new Map(labels.map((label, i) => [label, i + 1]));
     for (const [from, to, label] of edges) {
       put(from, column.get(label)!, to);
@@ -702,5 +740,6 @@ export function toAsciiTable(
     headers = ["Node", "Successors"];
   }
 
-  return layOutTable(headers, [...rows.values()], maxBytes);
+  const meter = typeof options?.meter === "function" ? options.meter : () => {};
+  return layOutTable(headers, [...rows.values()], maxBytes, meter);
 }

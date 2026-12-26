@@ -39,8 +39,10 @@ program's `BUILD` in `publish.yml` and passes that file to the release gate.
 | `hooks/refuse-coverage-directives.mjs` | fails the run if a source of the package holds a `node:coverage` comment, which would hide code from the figures |
 | `tests/coverage-guard.test.ts` | shows that both gates can fail |
 | `tests/graph-model.ts` | generated graphs (operation lists replayed on a fresh graph) and a brute-force reference model |
-| `tests/property.test.ts` | the contract's claims that the package meets today, each on 400 generated graphs (VER31d F5a) |
-| `tests/fuzz.test.ts` | coverage-guided fuzzing of operation sequences over hostile names (VER31d F5b) |
+| `tests/contract-examples.test.ts` | reads `code/specs/contracts/directed-graph/directed-graph.warrant` and runs all 98 of its examples against the package |
+| `tests/contract-rules.test.ts` | every branch of the contract's rules (limits, names, properties, error codes, order), each refusal checked to change nothing |
+| `tests/property.test.ts` | all twenty of the contract's claims, each on 400 generated graphs (VER31d F5a) |
+| `tests/fuzz.test.ts` | coverage-guided fuzzing of operation sequences over hostile names; any error without a contract code is a crash (VER31d F5b) |
 | `tests/sat-order.test.ts` | a SAT solver as an independent judge of whether a graph has an order (VER31d F5d) |
 
 The guard exists because Node treats a coverage report that matched no files as

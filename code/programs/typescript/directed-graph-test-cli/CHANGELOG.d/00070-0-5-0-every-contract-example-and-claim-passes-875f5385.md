@@ -1,0 +1,31 @@
+## 0.5.0 - every contract example and claim passes
+
+- `tests/contract-examples.test.ts` reads the `.warrant` file and evaluates
+  every one of its 98 `example` blocks against the package, through a small
+  parser for the example language and an adapter table from contract
+  operations to package calls. It asserts the example count, and its runner
+  has negative controls. (It reads the contract at test time; the generated
+  test kit will replace it.)
+- `tests/contract-rules.test.ts` walks every branch of the rules the contract
+  added -- limits, names and labels, property checks and byte accounting,
+  error codes, canonical order, the labeled graph, render option order --
+  and checks that each refusal leaves the graph unchanged.
+- `tests/property.test.ts` now checks all twenty claims, adding
+  `control_bytes_are_never_admitted` (against an independently written
+  character rule), `cycle_exactly_when_one_is_found`, node and edge counts
+  within their limits, and `dot_output_is_within_budget`.
+- `tests/fuzz.test.ts` counts as a crash any error that is not a
+  `DirectedGraphError` with a contract code; mirrors an operation into the
+  safe twin only after the hostile graph accepted it; and now feeds hostile
+  text into the DOT graph name and attribute values, where control
+  characters are still allowed. Hand mutation check: removing the DOT
+  renderer's line-feed escaping makes it fail.
+- The old tests now pin the contract's behaviour: bare errors with codes,
+  `findCycle()` instead of `CycleError.cycle`, names that are refused, and
+  explicit `limits` for graphs above 65,536 nodes.
+- The CWE-407 tests count work with the graph's injected `meter` (and the
+  table's) instead of replacing `Array.prototype.shift`,
+  `String.prototype[Symbol.iterator]` or a private map's `get` (CI-S16), with
+  a negative control showing the counter catches quadratic work.
+- The coverage guard measures `errors.ts` and `text.ts` too; every source
+  file is at 95% lines and branches or more.

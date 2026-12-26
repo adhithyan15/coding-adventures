@@ -29,20 +29,43 @@
 
 export {
   Graph,
-  CycleError,
-  NodeNotFoundError,
-  EdgeNotFoundError,
+  DEFAULT_LIMITS,
+  HARD_LIMITS,
+  resolveLimits,
+  type GraphLimits,
+  type GraphOptions,
+  type StepMeter,
   type GraphPropertyBag,
+  type GraphPropertyEntries,
+  type GraphPropertyInput,
   type GraphPropertyValue,
   type WeightedEdge,
 } from "./graph.js";
-export { LabeledDirectedGraph } from "./labeled-graph.js";
+export {
+  DirectedGraphError,
+  GraphErrorCode,
+  type GraphErrorName,
+  CycleError,
+  EdgeLimitExceededError,
+  EdgeNotFoundError,
+  InvalidLabelError,
+  InvalidLimitError,
+  InvalidNameError,
+  InvalidOptionError,
+  InvalidPropertyError,
+  InvalidWeightError,
+  NodeLimitExceededError,
+  NodeNotFoundError,
+  OutputLimitExceededError,
+  PropertyLimitExceededError,
+  SelfLoopError,
+} from "./errors.js";
+export { compareText, isValidName, utf8Length } from "./text.js";
+export { LabeledDirectedGraph, type LabeledGraphOptions } from "./labeled-graph.js";
 export {
   toDot,
   toMermaid,
   toAsciiTable,
-  InvalidOptionError,
-  OutputLimitExceededError,
   type DotOptions,
   type MermaidOptions,
   type AsciiTableOptions,

@@ -2,732 +2,794 @@
  * graph.ts -- Directed Graph with Built-in Algorithms
  * ====================================================
  *
- * This module contains the entire directed graph implementation: the data structure,
- * mutation methods, query methods, and graph algorithms. We keep everything in one
- * class because the algorithms need intimate access to the internal adjacency maps,
- * and splitting them into a separate module would just add indirection without any
- * real benefit.
+ * This module contains the directed graph itself: the data structure,
+ * mutation methods, query methods, and graph algorithms. Everything lives in
+ * one class because the algorithms need direct access to the adjacency maps.
+ * It implements the Warrant contract
+ * `code/specs/contracts/directed-graph/directed-graph.warrant`; section
+ * numbers below ("section 4") refer to that file.
  *
  * Internal Storage
  * ----------------
  *
  * We maintain **two** adjacency maps:
  *
- * - `_forward.get(u)`  = set of nodes that `u` points TO   (successors / children)
- * - `_reverse.get(v)`  = set of nodes that point TO `v`     (predecessors / parents)
+ * - `_forward.get(u)`  = the nodes that `u` points TO, with each edge's weight
+ * - `_reverse.get(v)`  = the nodes that point TO `v`, with the same weights
  *
- * Every node that exists in the graph has an entry in both maps, even if its
- * adjacency set is empty. This invariant lets us use `this._forward.has(node)`
- * as the canonical "does this node exist?" check, and it means we never need
- * to special-case missing keys.
+ * Every node has an entry in both maps, even with no edges, so
+ * `this._forward.has(node)` is the canonical "does this node exist?" check.
  *
- * Why two maps? Because many of our algorithms need to walk edges in *both*
- * directions efficiently:
+ * Why two maps? Many algorithms walk edges in *both* directions:
  *
- * - `topologicalSort` needs to find nodes with zero in-degree, which means
- *   checking `this._reverse.get(node)!.size === 0` -- O(1) with the reverse map.
- * - `transitiveDependents` walks *backwards* from a node, which is just a
- *   forward traversal on `_reverse`.
- * - `removeNode` needs to clean up both incoming and outgoing edges, which
- *   is O(degree) with both maps but would be O(E) with only one.
+ * - `topologicalSort` needs each node's in-degree: `_reverse.get(n).size`.
+ * - `transitiveDependents` walks backwards: a forward walk on `_reverse`.
+ * - `removeNode` removes incoming and outgoing edges in O(degree).
  *
- * The trade-off is that every `addEdge` and `removeEdge` must update both
- * maps, but that's O(1) per operation, so it's a good deal.
+ * Every `addEdge` and `removeEdge` updates both maps, O(1) each.
  *
- * Error Classes
- * -------------
+ * The contract's rules, in brief
+ * ------------------------------
  *
- * We define three custom error classes:
+ * 1. **Every operation is all-or-nothing.** Each mutator checks everything it
+ *    can refuse BEFORE it changes anything, so a refused call leaves the graph
+ *    exactly as it was.
  *
- * - `CycleError` -- thrown when a topological sort is requested on a graph that
- *   contains a cycle. It stores the cycle path so the caller can report which
- *   nodes are involved.
- * - `NodeNotFoundError` -- thrown when an operation references a node that
- *   doesn't exist in the graph (e.g., `removeNode("X")` when X was never added).
- * - `EdgeNotFoundError` -- thrown when `removeEdge(u, v)` is called but
- *   the edge u -> v doesn't exist.
+ * 2. **Which refusal wins** when several apply (section 5): names (from before
+ *    to), then the weight, then the properties, then a self-loop, then the
+ *    node, edge and property limits.
+ *
+ * 3. **Canonical order.** Every list this class returns is sorted by code
+ *    point (UTF-8 byte order; `text.ts`), never by insertion order. Two graphs
+ *    with the same contents answer every question the same way, however they
+ *    were built.
+ *
+ * 4. **Limits** (section 4) are chosen at construction and checked before
+ *    anything is stored, so a graph cannot grow past them (CWE-400, CWE-770).
+ *
+ * 5. **No recursion** follows the graph's shape (CWE-674): every search keeps
+ *    its own stack or queue, so a chain of a million nodes is ordinary input.
  */
+
+import {
+  CycleError,
+  EdgeLimitExceededError,
+  EdgeNotFoundError,
+  InvalidLimitError,
+  InvalidNameError,
+  InvalidPropertyError,
+  InvalidWeightError,
+  NodeLimitExceededError,
+  NodeNotFoundError,
+  PropertyLimitExceededError,
+  SelfLoopError,
+} from "./errors.js";
+import { compareText, isValidName, isWellFormed, sortedText, utf8Length } from "./text.js";
+
+export {
+  CycleError,
+  EdgeNotFoundError,
+  NodeNotFoundError,
+} from "./errors.js";
 
 // ---------------------------------------------------------------------------
-// Custom error classes
+// Limits (section 4)
 // ---------------------------------------------------------------------------
-// Each error carries enough context for the caller to produce a useful
-// error message. We inherit from Error because these are expected,
-// recoverable errors -- not bugs in the library.
 
 /**
- * Thrown when a topological sort encounters a cycle.
+ * How big a graph may grow. Every field has a default and a hard maximum:
  *
- * The `cycle` property contains a list of nodes forming the cycle: each
- * node on it once, then the first one again. For example, if the graph has
- * edges A -> B -> C -> A, the cycle is `["A", "B", "C", "A"]`, and a
- * self-loop on A is `["A", "A"]`.
+ *     field               default      hard maximum
+ *     maxNodes            65536        1048576
+ *     maxEdges            262144       4194304   (labeled: (src, dst, label))
+ *     maxNameBytes        1024         4096      (at least 1)
+ *     maxLabelBytes       256          4096      (at least 1)
+ *     maxProperties       64           1024      per property list
+ *     maxValueBytes       4096         65536
+ *     maxPropertyBytes    16777216     67108864  keys plus values, whole graph
+ *
+ * A caller passes only the fields it wants to change.
  */
-export class CycleError extends Error {
-  public readonly cycle: string[];
-
-  constructor(message: string, cycle: string[]) {
-    super(message);
-    this.name = "CycleError";
-    this.cycle = cycle;
-  }
+export interface GraphLimits {
+  readonly maxNodes: number;
+  readonly maxEdges: number;
+  readonly maxNameBytes: number;
+  readonly maxLabelBytes: number;
+  readonly maxProperties: number;
+  readonly maxValueBytes: number;
+  readonly maxPropertyBytes: number;
 }
 
-/**
- * Thrown when an operation references a node not in the graph.
- *
- * The `node` property contains the missing node value. The default message
- * quotes it; a caller that must not echo input into a message or stack trace
- * (CWE-209, CWE-117) passes a fixed `message` instead.
- */
-export class NodeNotFoundError extends Error {
-  public readonly node: string;
+export const DEFAULT_LIMITS: GraphLimits = Object.freeze({
+  maxNodes: 65536,
+  maxEdges: 262144,
+  maxNameBytes: 1024,
+  maxLabelBytes: 256,
+  maxProperties: 64,
+  maxValueBytes: 4096,
+  maxPropertyBytes: 16777216,
+});
 
-  constructor(node: string, message = `Node not found: "${node}"`) {
-    super(message);
-    this.name = "NodeNotFoundError";
-    this.node = node;
+export const HARD_LIMITS: GraphLimits = Object.freeze({
+  maxNodes: 1048576,
+  maxEdges: 4194304,
+  maxNameBytes: 4096,
+  maxLabelBytes: 4096,
+  maxProperties: 1024,
+  maxValueBytes: 65536,
+  maxPropertyBytes: 67108864,
+});
+
+/** Merges `given` over the defaults and checks the result. A field that is
+ * not a whole number, is negative, exceeds its hard maximum, or is a zero
+ * name or label limit is `InvalidLimitError`. */
+export function resolveLimits(given: Partial<GraphLimits> | undefined): GraphLimits {
+  const out: Record<string, number> = { ...DEFAULT_LIMITS };
+  for (const key of Object.keys(DEFAULT_LIMITS) as (keyof GraphLimits)[]) {
+    const value = given?.[key];
+    if (value === undefined) continue;
+    if (!Number.isSafeInteger(value) || value < 0 || value > HARD_LIMITS[key]) {
+      throw new InvalidLimitError();
+    }
+    out[key] = value;
   }
+  if (out.maxNameBytes === 0 || out.maxLabelBytes === 0) throw new InvalidLimitError();
+  return Object.freeze(out as unknown as GraphLimits);
 }
 
-/**
- * Thrown when `removeEdge` targets a nonexistent edge.
- *
- * The `fromNode` and `toNode` properties identify the missing edge.
- */
-export class EdgeNotFoundError extends Error {
-  public readonly fromNode: string;
-  public readonly toNode: string;
+// ---------------------------------------------------------------------------
+// Properties (section 3)
+// ---------------------------------------------------------------------------
 
-  constructor(fromNode: string, toNode: string) {
-    super(`Edge not found: "${fromNode}" -> "${toNode}"`);
-    this.name = "EdgeNotFoundError";
-    this.fromNode = fromNode;
-    this.toNode = toNode;
-  }
-}
-
+/** A property value: null, a boolean, a finite number, or well-formed text
+ * of at most `maxValueBytes` bytes (any characters). */
 export type GraphPropertyValue = string | number | boolean | null;
+/** Properties as an object, as most callers write them. */
 export type GraphPropertyBag = Record<string, GraphPropertyValue>;
+/** Properties as `[key, value]` pairs. Use this form for a key such as
+ * `"__proto__"`, which an object literal cannot hold as data. */
+export type GraphPropertyEntries = ReadonlyArray<readonly [string, GraphPropertyValue]>;
+/** Either form. */
+export type GraphPropertyInput = GraphPropertyBag | GraphPropertyEntries;
 export type WeightedEdge = readonly [string, string, number];
 
-/** How a property bag is stored inside the graph. */
+/** How a property list is stored. A Map, never a plain object (CWE-1321): on
+ * an object the key `"__proto__"` is a prototype setter, not a key. */
 type PropertyMap = Map<string, GraphPropertyValue>;
+
+/** The bytes a value counts toward `maxPropertyBytes`. */
+function valueBytes(value: GraphPropertyValue): number {
+  if (value === null) return 0;
+  if (typeof value === "boolean") return 1;
+  if (typeof value === "number") return 8;
+  return utf8Length(value);
+}
+
+/** The pairs of `input`, in the order given. */
+function entriesOf(input: GraphPropertyInput): (readonly [string, GraphPropertyValue])[] {
+  return Array.isArray(input) ? [...input] : Object.entries(input as GraphPropertyBag);
+}
+
+/** The sorted pairs of a stored property list. */
+function sortedEntries(map: PropertyMap): [string, GraphPropertyValue][] {
+  return sortedText(map.keys()).map((k) => [k, map.get(k) as GraphPropertyValue]);
+}
+
+/** A plain object built from pairs. `Object.fromEntries` defines each key as
+ * an own property, `"__proto__"` included, so no key reaches a prototype. */
+function bagOf(entries: readonly (readonly [string, GraphPropertyValue])[]): GraphPropertyBag {
+  return Object.fromEntries(entries);
+}
+
+// ---------------------------------------------------------------------------
+// A small binary heap, for the smallest-first topological order
+// ---------------------------------------------------------------------------
+//
+// The contract asks for the LEXICOGRAPHICALLY SMALLEST order: repeatedly take
+// the smallest node whose predecessors are all taken. A first-in-first-out
+// queue would give an order that depends on how the graph was built; a heap
+// gives the smallest ready node in O(log n).
+//
+//              a            parent of i is (i - 1) >> 1
+//            /   \          children of i are 2i + 1 and 2i + 2
+//           c     b         every parent <= its children
+//          / \
+//         e   d
+
+class MinHeap {
+  private readonly items: string[] = [];
+
+  get size(): number {
+    return this.items.length;
+  }
+
+  push(item: string): void {
+    const a = this.items;
+    a.push(item);
+    let i = a.length - 1;
+    while (i > 0) {
+      const parent = (i - 1) >> 1;
+      if (compareText(a[parent], a[i]) <= 0) break;
+      [a[parent], a[i]] = [a[i], a[parent]];
+      i = parent;
+    }
+  }
+
+  pop(): string {
+    const a = this.items;
+    const top = a[0];
+    const last = a.pop() as string;
+    if (a.length > 0) {
+      a[0] = last;
+      let i = 0;
+      for (;;) {
+        const l = 2 * i + 1;
+        const r = l + 1;
+        let m = i;
+        if (l < a.length && compareText(a[l], a[m]) < 0) m = l;
+        if (r < a.length && compareText(a[r], a[m]) < 0) m = r;
+        if (m === i) break;
+        [a[m], a[i]] = [a[i], a[m]];
+        i = m;
+      }
+    }
+    return top;
+  }
+}
 
 // ---------------------------------------------------------------------------
 // The Graph class
 // ---------------------------------------------------------------------------
 
 /**
+ * A step meter: called with a number of work units as an algorithm visits
+ * nodes and edges. The default does nothing. Tests inject a counter to check
+ * the contract's `bound .. steps` rows -- that every algorithm is
+ * O((nodes + edges) log(nodes + edges)) (CWE-407) -- by counting work rather
+ * than timing it, and without patching anything (CI-S16).
+ */
+export type StepMeter = (units: number) => void;
+
+const NO_METER: StepMeter = () => {};
+
+/** Options for `new Graph(..)`. */
+export interface GraphOptions {
+  /** Allow an edge from a node to itself. Default false. */
+  allowSelfLoops?: boolean;
+  /** Only the limits to change; the rest keep their defaults. */
+  limits?: Partial<GraphLimits>;
+  /** Counts algorithm work; for tests. Default: counts nothing. */
+  meter?: StepMeter;
+}
+
+/**
  * A directed graph backed by forward and reverse adjacency maps.
  *
- * The graph stores string-typed nodes. Edges are directed: `addEdge("A", "B")`
- * means A points to B, so B is a *successor* of A and A is a *predecessor* of B.
- *
- * Self-loops are disallowed -- `addEdge("A", "A")` throws an `Error`.
- * Duplicate nodes are silently ignored. Re-adding an edge updates its weight
- * and merges metadata into the existing edge property bag.
+ * Edges are directed: `addEdge("A", "B")` means A points to B, so B is a
+ * *successor* of A and A is a *predecessor* of B.
  *
  * Example:
  *
  *     const g = new Graph();
  *     g.addEdge("compile", "link");
  *     g.addEdge("link", "package");
- *     console.log(g.topologicalSort());   // ['compile', 'link', 'package']
+ *     g.topologicalSort();   // ["compile", "link", "package"]
  */
 export class Graph {
-  // ------------------------------------------------------------------
-  // Internal storage
-  // ------------------------------------------------------------------
-  // We start with empty maps. The invariant is: every node that exists
-  // in the graph has a key in BOTH _forward and _reverse.
-
   private readonly _forward: Map<string, Map<string, number>> = new Map();
   private readonly _reverse: Map<string, Map<string, number>> = new Map();
-
-  // Property bags are Maps, never plain objects (CWE-1321). On a plain object
-  // the key "__proto__" is not a key at all: assigning to it calls a setter
-  // that swaps the object's prototype. A Map has no such magic names. Callers
-  // still receive ordinary objects, built by `Object.fromEntries`, which
-  // defines every key (that one included) as an own property.
-  private readonly _graphProperties: Map<string, GraphPropertyValue> = new Map();
+  private readonly _graphProperties: PropertyMap = new Map();
   private readonly _nodeProperties: Map<string, PropertyMap> = new Map();
 
-  // Edge bags are found by two lookups, from -> to -> bag. Joining the two
-  // names into one string key cannot work (CWE-1289): whatever separator is
-  // chosen may also occur inside a name, so that "a\0b" -> "c" and
-  // "a" -> "b\0c" would share one bag.
-  private readonly _edgeProperties: Map<string, Map<string, PropertyMap>> =
-    new Map();
-
-  // ------------------------------------------------------------------
-  // Self-loop control
-  // ------------------------------------------------------------------
-  // By default, self-loops (edges where fromNode === toNode) are
-  // forbidden because they represent cycles of length 1, which break
-  // topological sort and most DAG algorithms.
-  //
-  // However, some use cases — like labeled graphs modeling state
-  // machines — genuinely need self-loops (e.g. a state that transitions
-  // back to itself on certain inputs).
-  //
-  // Pass `{ allowSelfLoops: true }` to the constructor to permit them.
+  // Edge property lists are found by two lookups, from -> to -> list. Joining
+  // the two names into one string key cannot work (CWE-1289): any separator
+  // could also occur inside a name. The weight is NOT kept here; it lives in
+  // the adjacency maps, and `edgeProperties` adds it on the way out.
+  private readonly _edgeProperties: Map<string, Map<string, PropertyMap>> = new Map();
 
   private readonly _allowSelfLoops: boolean;
+  private readonly _limits: GraphLimits;
+  private _edgeCount = 0;
+  private _propertyBytes = 0;
+  private readonly _meter: StepMeter;
 
-  constructor(options?: { allowSelfLoops?: boolean }) {
-    this._allowSelfLoops = options?.allowSelfLoops ?? false;
+  constructor(options?: GraphOptions) {
+    this._limits = resolveLimits(options?.limits);
+    this._allowSelfLoops = options?.allowSelfLoops === true;
+    const meter = options?.meter;
+    this._meter = typeof meter === "function" ? meter : NO_METER;
   }
 
-  /**
-   * Returns true if self-loops are permitted in this graph.
-   */
+  /** Whether `addEdge(a, a)` is allowed. */
   get allowSelfLoops(): boolean {
     return this._allowSelfLoops;
   }
 
+  /** The limits this graph was built with. */
+  get limits(): GraphLimits {
+    return this._limits;
+  }
+
   // ------------------------------------------------------------------
-  // Node operations
+  // Checks shared by the mutators
   // ------------------------------------------------------------------
 
-  /**
-   * Add a node to the graph. No-op if the node already exists.
-   *
-   * This is called implicitly by `addEdge`, so you only need to call
-   * it directly for isolated nodes (nodes with no edges).
-   */
-  addNode(node: string, properties: GraphPropertyBag = {}): void {
-    if (!this._forward.has(node)) {
-      this._forward.set(node, new Map());
-      this._reverse.set(node, new Map());
-      this._nodeProperties.set(node, new Map());
-      this._edgeProperties.set(node, new Map());
-    }
-    this.mergeNodeProperties(node, properties);
+  private checkName(name: unknown): asserts name is string {
+    if (!isValidName(name, this._limits.maxNameBytes)) throw new InvalidNameError();
   }
 
   /**
-   * Remove a node and all its incoming/outgoing edges.
-   *
-   * Throws `NodeNotFoundError` if the node doesn't exist.
-   *
-   * This is O(in-degree + out-degree) because we need to update the
-   * adjacency sets of all neighbors.
+   * Checks a property list against section 3 and returns its pairs. A key is
+   * a name (1..maxNameBytes, no control characters); a value is null, a
+   * boolean, a finite number, or well-formed text of at most maxValueBytes.
+   * A key may appear once. `forEdge` also refuses the key "weight", which
+   * `addEdge` takes as its own argument.
    */
+  private checkProperties(
+    input: GraphPropertyInput,
+    forEdge: boolean,
+  ): (readonly [string, GraphPropertyValue])[] {
+    if (input === null || typeof input !== "object") throw new InvalidPropertyError();
+    const entries = entriesOf(input);
+    const seen = new Set<string>();
+    for (const entry of entries) {
+      if (!Array.isArray(entry) || entry.length !== 2) throw new InvalidPropertyError();
+      const [key, value] = entry;
+      if (!isValidName(key, this._limits.maxNameBytes) || seen.has(key)) throw new InvalidPropertyError();
+      if (forEdge && key === "weight") throw new InvalidPropertyError();
+      this.checkValue(value);
+      seen.add(key);
+    }
+    return entries;
+  }
+
+  private checkValue(value: unknown): asserts value is GraphPropertyValue {
+    if (value === null || typeof value === "boolean") return;
+    if (typeof value === "number" && Number.isFinite(value)) return;
+    if (typeof value === "string" && isWellFormed(value) && utf8Length(value) <= this._limits.maxValueBytes) return;
+    throw new InvalidPropertyError();
+  }
+
+  /**
+   * Checks that merging `entries` into `existing` stays within the property
+   * limits, and returns the change in `_propertyBytes` it would make.
+   */
+  private propertyGrowth(
+    existing: PropertyMap | undefined,
+    entries: readonly (readonly [string, GraphPropertyValue])[],
+  ): number {
+    let count = existing?.size ?? 0;
+    let growth = 0;
+    for (const [key, value] of entries) {
+      const old = existing?.get(key);
+      if (existing === undefined || !existing.has(key)) {
+        count += 1;
+        growth += utf8Length(key) + valueBytes(value);
+      } else {
+        growth += valueBytes(value) - valueBytes(old as GraphPropertyValue);
+      }
+    }
+    if (count > this._limits.maxProperties) throw new PropertyLimitExceededError();
+    if (this._propertyBytes + growth > this._limits.maxPropertyBytes) throw new PropertyLimitExceededError();
+    return growth;
+  }
+
+  private static listBytes(map: PropertyMap | undefined): number {
+    let bytes = 0;
+    if (map !== undefined) for (const [k, v] of map) bytes += utf8Length(k) + valueBytes(v);
+    return bytes;
+  }
+
+  // ------------------------------------------------------------------
+  // Nodes
+  // ------------------------------------------------------------------
+
+  /**
+   * Adds a node, or merges properties into an existing one. Adding a node
+   * that is already there changes nothing else.
+   *
+   * Refuses: `InvalidNameError`, `InvalidPropertyError`,
+   * `NodeLimitExceededError`, `PropertyLimitExceededError`.
+   */
+  addNode(node: string, properties: GraphPropertyInput = {}): void {
+    this.checkName(node);
+    const entries = this.checkProperties(properties, false);
+    const isNew = !this._forward.has(node);
+    if (isNew && this._forward.size + 1 > this._limits.maxNodes) throw new NodeLimitExceededError();
+    const existing = this._nodeProperties.get(node);
+    const growth = this.propertyGrowth(existing, entries);
+    // Every check passed: now change the graph.
+    if (isNew) this.insertNode(node);
+    const bag = this._nodeProperties.get(node) as PropertyMap;
+    for (const [key, value] of entries) bag.set(key, value);
+    this._propertyBytes += growth;
+  }
+
+  private insertNode(node: string): void {
+    this._forward.set(node, new Map());
+    this._reverse.set(node, new Map());
+    this._nodeProperties.set(node, new Map());
+    this._edgeProperties.set(node, new Map());
+  }
+
+  /** Removes a node and every edge that touches it. `NodeNotFoundError` if
+   * the node is not there. */
   removeNode(node: string): void {
-    if (!this._forward.has(node)) {
-      throw new NodeNotFoundError(node);
+    const out = this._forward.get(node);
+    if (out === undefined) throw new NodeNotFoundError();
+    const into = this._reverse.get(node) as Map<string, number>;
+    let freed = Graph.listBytes(this._nodeProperties.get(node));
+    for (const successor of out.keys()) {
+      (this._reverse.get(successor) as Map<string, number>).delete(node);
+      freed += Graph.listBytes(this._edgeProperties.get(node)?.get(successor));
+      this._edgeCount -= 1;
     }
-
-    // Clean up outgoing edges: for each successor, remove `node` from
-    // that successor's reverse (predecessor) set.
-    for (const successor of this._forward.get(node)!.keys()) {
-      this._reverse.get(successor)!.delete(node);
+    for (const predecessor of into.keys()) {
+      if (predecessor === node) continue; // a self-loop, counted above
+      (this._forward.get(predecessor) as Map<string, number>).delete(node);
+      const bags = this._edgeProperties.get(predecessor) as Map<string, PropertyMap>;
+      freed += Graph.listBytes(bags.get(node));
+      bags.delete(node);
+      this._edgeCount -= 1;
     }
-
-    // Clean up incoming edges: for each predecessor, remove `node` from
-    // that predecessor's forward (successor) set.
-    for (const predecessor of this._reverse.get(node)!.keys()) {
-      this._forward.get(predecessor)!.delete(node);
-      this._edgeProperties.get(predecessor)!.delete(node);
-    }
-
-    // Finally, remove the node itself from both maps.
     this._forward.delete(node);
     this._reverse.delete(node);
     this._nodeProperties.delete(node);
     this._edgeProperties.delete(node);
+    this._propertyBytes -= freed;
   }
 
-  /**
-   * Return true if the node exists in the graph.
-   */
+  /** True if the node is in the graph. Any string may be asked about. */
   hasNode(node: string): boolean {
     return this._forward.has(node);
   }
 
-  /**
-   * Return a list of all nodes in the graph.
-   *
-   * The order follows Map insertion order, but we don't guarantee it.
-   */
+  /** All nodes, in canonical order. */
   nodes(): string[] {
-    return Array.from(this._forward.keys());
+    return sortedText(this._forward.keys());
   }
 
-  // ------------------------------------------------------------------
-  // Edge operations
-  // ------------------------------------------------------------------
-
-  /**
-   * Add a directed edge from `fromNode` to `toNode`.
-   *
-   * Both nodes are implicitly added if they don't exist yet. This means
-   * you can build a graph entirely with `addEdge` calls -- no need
-   * to call `addNode` first.
-   *
-   * Throws `Error` if `fromNode === toNode` (self-loops are not allowed
-   * in a DAG-oriented graph).
-   *
-   * Duplicate edges are silently ignored (Sets handle deduplication).
-   */
-  addEdge(
-    fromNode: string,
-    toNode: string,
-    weight = 1.0,
-    properties: GraphPropertyBag = {}
-  ): void {
-    if (fromNode === toNode && !this._allowSelfLoops) {
-      throw new Error(
-        `Self-loops are not allowed: "${fromNode}" -> "${toNode}"`
-      );
-    }
-    this.validateWeight(weight);
-
-    // Ensure both nodes exist (idempotent).
-    this.addNode(fromNode);
-    this.addNode(toNode);
-
-    // Add the edge to both adjacency maps.
-    this._forward.get(fromNode)!.set(toNode, weight);
-    this._reverse.get(toNode)!.set(fromNode, weight);
-    this.mergeEdgeProperties(fromNode, toNode, { ...properties, weight });
-  }
-
-  /**
-   * Remove the directed edge from `fromNode` to `toNode`.
-   *
-   * Throws `EdgeNotFoundError` if the edge doesn't exist (including
-   * if either node doesn't exist).
-   */
-  removeEdge(fromNode: string, toNode: string): void {
-    if (
-      !this._forward.has(fromNode) ||
-      !this._forward.get(fromNode)!.has(toNode)
-    ) {
-      throw new EdgeNotFoundError(fromNode, toNode);
-    }
-
-    this._forward.get(fromNode)!.delete(toNode);
-    this._reverse.get(toNode)!.delete(fromNode);
-    this._edgeProperties.get(fromNode)!.delete(toNode);
-  }
-
-  /**
-   * Return true if the directed edge fromNode -> toNode exists.
-   */
-  hasEdge(fromNode: string, toNode: string): boolean {
-    return (
-      this._forward.has(fromNode) &&
-      this._forward.get(fromNode)!.has(toNode)
-    );
-  }
-
-  /**
-   * Return a list of all edges as [fromNode, toNode] tuples.
-   *
-   * The order is arbitrary.
-   */
-  edges(): [string, string][] {
-    const result: [string, string][] = [];
-    for (const [node, successors] of this._forward) {
-      for (const successor of successors.keys()) {
-        result.push([node, successor]);
-      }
-    }
-    return result;
-  }
-
-  /**
-   * Return a list of all directed edges as [fromNode, toNode, weight] tuples.
-   */
-  edgesWeighted(): WeightedEdge[] {
-    const result: WeightedEdge[] = [];
-    for (const [node, successors] of this._forward) {
-      for (const [successor, weight] of successors) {
-        result.push([node, successor, weight]);
-      }
-    }
-    return result;
-  }
-
-  /**
-   * Return the weight of the directed edge fromNode -> toNode.
-   */
-  edgeWeight(fromNode: string, toNode: string): number {
-    const weight = this._forward.get(fromNode)?.get(toNode);
-    if (weight === undefined) {
-      throw new EdgeNotFoundError(fromNode, toNode);
-    }
-    return weight;
-  }
-
-  // ------------------------------------------------------------------
-  // Property bags
-  // ------------------------------------------------------------------
-
-  /**
-   * Return a copy of graph-level properties.
-   */
-  graphProperties(): GraphPropertyBag {
-    return Object.fromEntries(this._graphProperties);
-  }
-
-  /**
-   * Set one graph-level property.
-   */
-  setGraphProperty(key: string, value: GraphPropertyValue): void {
-    this._graphProperties.set(key, value);
-  }
-
-  /**
-   * Remove one graph-level property if present.
-   */
-  removeGraphProperty(key: string): void {
-    this._graphProperties.delete(key);
-  }
-
-  /**
-   * Return a copy of properties attached to a node.
-   */
-  nodeProperties(node: string): GraphPropertyBag {
-    this.assertNode(node);
-    return Object.fromEntries(this._nodeProperties.get(node)!);
-  }
-
-  /**
-   * Set one property on a node.
-   */
-  setNodeProperty(
-    node: string,
-    key: string,
-    value: GraphPropertyValue
-  ): void {
-    this.assertNode(node);
-    this._nodeProperties.get(node)!.set(key, value);
-  }
-
-  /**
-   * Remove one property from a node if present.
-   */
-  removeNodeProperty(node: string, key: string): void {
-    this.assertNode(node);
-    this._nodeProperties.get(node)!.delete(key);
-  }
-
-  /**
-   * Return a copy of properties attached to directed edge fromNode -> toNode.
-   */
-  edgeProperties(fromNode: string, toNode: string): GraphPropertyBag {
-    this.assertEdge(fromNode, toNode);
-    // `addEdge` always creates the bag, so an existing edge has one.
-    const properties = this._edgeProperties.get(fromNode)!.get(toNode)!;
-    return {
-      ...Object.fromEntries(properties),
-      weight: this.edgeWeight(fromNode, toNode),
-    };
-  }
-
-  /**
-   * Set one property on directed edge fromNode -> toNode.
-   * Setting "weight" also updates edgeWeight and weighted traversal state.
-   */
-  setEdgeProperty(
-    fromNode: string,
-    toNode: string,
-    key: string,
-    value: GraphPropertyValue
-  ): void {
-    this.assertEdge(fromNode, toNode);
-    if (key === "weight") {
-      if (typeof value !== "number" || Number.isNaN(value)) {
-        throw new Error("Edge property 'weight' must be a number");
-      }
-      this.setEdgeWeight(fromNode, toNode, value);
-    }
-    this.mergeEdgeProperties(fromNode, toNode, { [key]: value });
-  }
-
-  /**
-   * Remove one property from directed edge fromNode -> toNode if present.
-   * Removing "weight" resets the edge weight to 1.0.
-   */
-  removeEdgeProperty(fromNode: string, toNode: string, key: string): void {
-    this.assertEdge(fromNode, toNode);
-    if (key === "weight") {
-      this.setEdgeWeight(fromNode, toNode, 1.0);
-      this.mergeEdgeProperties(fromNode, toNode, { weight: 1.0 });
-      return;
-    }
-    this._edgeProperties.get(fromNode)!.get(toNode)!.delete(key);
-  }
-
-  // ------------------------------------------------------------------
-  // Neighbor queries
-  // ------------------------------------------------------------------
-
-  /**
-   * Return the direct predecessors (parents) of a node.
-   *
-   * These are the nodes that have an edge pointing TO this node.
-   * Throws `NodeNotFoundError` if the node doesn't exist.
-   */
-  predecessors(node: string): string[] {
-    if (!this._reverse.has(node)) {
-      throw new NodeNotFoundError(node);
-    }
-    return Array.from(this._reverse.get(node)!.keys());
-  }
-
-  /**
-   * Return the direct successors (children) of a node.
-   *
-   * These are the nodes that this node points TO.
-   * Throws `NodeNotFoundError` if the node doesn't exist.
-   */
-  successors(node: string): string[] {
-    if (!this._forward.has(node)) {
-      throw new NodeNotFoundError(node);
-    }
-    return Array.from(this._forward.get(node)!.keys());
-  }
-
-  /**
-   * Return successor weights as a Map of successor -> edge weight.
-   */
-  successorsWeighted(node: string): ReadonlyMap<string, number> {
-    if (!this._forward.has(node)) {
-      throw new NodeNotFoundError(node);
-    }
-    return new Map(this._forward.get(node)!);
-  }
-
-  // ------------------------------------------------------------------
-  // Utility methods
-  // ------------------------------------------------------------------
-
-  /**
-   * Return the number of nodes in the graph.
-   */
+  /** The number of nodes. */
   get size(): number {
     return this._forward.size;
   }
 
-  /**
-   * Return a string representation showing node and edge counts.
-   */
-  toString(): string {
-    return `Graph(nodes=${this.size}, edges=${this.edges().length})`;
+  /** The number of edges. */
+  get edgeCount(): number {
+    return this._edgeCount;
   }
 
-  // ==================================================================
-  // ALGORITHMS
-  // ==================================================================
-  // All algorithms are methods on the graph itself. This keeps the API
-  // simple: you just call g.topologicalSort() instead of importing a
-  // separate module.
-
   // ------------------------------------------------------------------
-  // Topological Sort (Kahn's Algorithm)
+  // Edges
   // ------------------------------------------------------------------
-  //
-  // Kahn's algorithm works by repeatedly removing nodes with zero
-  // in-degree from the graph. The order in which we remove them is a
-  // valid topological ordering.
-  //
-  // Why Kahn's instead of DFS-based? Two reasons:
-  // 1. It naturally detects cycles (if we can't remove all nodes, there's
-  //    a cycle).
-  // 2. It's easier to modify for independentGroups (see below).
-  //
-  // Time complexity: O(V + E) where V = nodes, E = edges.
 
   /**
-   * Return a topological ordering of all nodes.
+   * Adds the edge `fromNode -> toNode` with a weight (default 1), creating
+   * either node if needed. Adding an edge that is already there replaces its
+   * weight and merges its properties.
    *
-   * A topological ordering is a linear sequence where for every edge
-   * u -> v, u appears before v. This only exists for DAGs (directed
-   * acyclic graphs).
-   *
-   * Throws `CycleError` if the graph contains a cycle. The error
-   * includes the cycle path.
-   *
-   * For an empty graph, returns an empty list.
+   * Refuses, in this order: `InvalidNameError` (from, then to),
+   * `InvalidWeightError` (not a finite number), `InvalidPropertyError`
+   * (including a "weight" key), `SelfLoopError`, `NodeLimitExceededError`,
+   * `EdgeLimitExceededError`, `PropertyLimitExceededError`.
    */
-  topologicalSort(): string[] {
-    // We work on copies of the in-degree counts so we don't mutate the
-    // actual graph. This is a "virtual" removal -- we just decrement
-    // counters instead of actually removing nodes.
-
-    const inDegree = new Map<string, number>();
-    for (const [node, preds] of this._reverse) {
-      inDegree.set(node, preds.size);
+  addEdge(fromNode: string, toNode: string, weight = 1.0, properties: GraphPropertyInput = {}): void {
+    this.checkName(fromNode);
+    this.checkName(toNode);
+    if (typeof weight !== "number" || !Number.isFinite(weight)) throw new InvalidWeightError();
+    const entries = this.checkProperties(properties, true);
+    if (fromNode === toNode && !this._allowSelfLoops) throw new SelfLoopError();
+    let nodesAfter = this._forward.size;
+    if (!this._forward.has(fromNode)) nodesAfter += 1;
+    if (toNode !== fromNode && !this._forward.has(toNode)) nodesAfter += 1;
+    if (nodesAfter > this._limits.maxNodes) throw new NodeLimitExceededError();
+    const isNew = !this.hasEdge(fromNode, toNode);
+    if (isNew && this._edgeCount + 1 > this._limits.maxEdges) throw new EdgeLimitExceededError();
+    const existing = this._edgeProperties.get(fromNode)?.get(toNode);
+    const growth = this.propertyGrowth(existing, entries);
+    // Every check passed: now change the graph.
+    if (!this._forward.has(fromNode)) this.insertNode(fromNode);
+    if (!this._forward.has(toNode)) this.insertNode(toNode);
+    (this._forward.get(fromNode) as Map<string, number>).set(toNode, weight);
+    (this._reverse.get(toNode) as Map<string, number>).set(fromNode, weight);
+    const bags = this._edgeProperties.get(fromNode) as Map<string, PropertyMap>;
+    let bag = bags.get(toNode);
+    if (bag === undefined) {
+      bag = new Map();
+      bags.set(toNode, bag);
     }
+    for (const [key, value] of entries) bag.set(key, value);
+    if (isNew) this._edgeCount += 1;
+    this._propertyBytes += growth;
+  }
 
-    // Start with all nodes that have zero in-degree (no dependencies).
-    const queue: string[] = [];
-    for (const [node, degree] of inDegree) {
-      if (degree === 0) {
-        queue.push(node);
-      }
+  /** Removes one edge; both nodes stay. `EdgeNotFoundError` if the edge is
+   * not there, even when a node is missing too. */
+  removeEdge(fromNode: string, toNode: string): void {
+    if (!this.hasEdge(fromNode, toNode)) throw new EdgeNotFoundError();
+    (this._forward.get(fromNode) as Map<string, number>).delete(toNode);
+    (this._reverse.get(toNode) as Map<string, number>).delete(fromNode);
+    const bags = this._edgeProperties.get(fromNode) as Map<string, PropertyMap>;
+    this._propertyBytes -= Graph.listBytes(bags.get(toNode));
+    bags.delete(toNode);
+    this._edgeCount -= 1;
+  }
+
+  /** True if the edge `fromNode -> toNode` is in the graph. */
+  hasEdge(fromNode: string, toNode: string): boolean {
+    return this._forward.get(fromNode)?.has(toNode) ?? false;
+  }
+
+  /** All edges as `[from, to]`, in canonical order of (from, to). */
+  edges(): [string, string][] {
+    return this.edgesWeighted().map(([a, b]) => [a, b]);
+  }
+
+  /** All edges with their weights, in canonical order of (from, to). */
+  edgesWeighted(): WeightedEdge[] {
+    const result: WeightedEdge[] = [];
+    for (const from of sortedText(this._forward.keys())) {
+      const out = this._forward.get(from) as Map<string, number>;
+      for (const to of sortedText(out.keys())) result.push([from, to, out.get(to) as number]);
     }
-
-    const result: string[] = [];
-
-    // The queue is an array plus a read index. `Array.shift()` would move
-    // every remaining element on each call, which makes a wide graph
-    // quadratic (CWE-407).
-    for (let head = 0; head < queue.length; head++) {
-      // Pick a node with zero in-degree. Sorting ensures deterministic
-      // output when multiple nodes have zero in-degree.
-      const node = queue[head];
-      result.push(node);
-
-      // "Remove" this node by decrementing the in-degree of all its
-      // successors. If any successor's in-degree drops to zero, it's
-      // ready to be processed.
-      const sortedSuccessors = Array.from(this._forward.get(node)!.keys()).sort();
-      for (const successor of sortedSuccessors) {
-        inDegree.set(successor, inDegree.get(successor)! - 1);
-        if (inDegree.get(successor)! === 0) {
-          queue.push(successor);
-        }
-      }
-    }
-
-    // If we couldn't process all nodes, there's a cycle. Find it using
-    // DFS so we can report the actual cycle path.
-    if (result.length !== this._forward.size) {
-      throw this._cycleError();
-    }
-
     return result;
   }
 
+  /** The weight of an edge. `EdgeNotFoundError` if it is not there. */
+  edgeWeight(fromNode: string, toNode: string): number {
+    const weight = this._forward.get(fromNode)?.get(toNode);
+    if (weight === undefined) throw new EdgeNotFoundError();
+    return weight;
+  }
+
   // ------------------------------------------------------------------
-  // Cycle Detection (DFS Three-Color Algorithm)
+  // Graph and node properties
   // ------------------------------------------------------------------
-  //
-  // The three-color algorithm uses:
-  // - WHITE: not yet visited (no entry in `position` or `done`)
-  // - GRAY:  on the path currently being explored (has a `position`)
-  // - BLACK: fully explored (in `done`)
-  //
-  // If we meet a GRAY node, we have found a back edge, which means there is
-  // a cycle -- and the part of the current path from that node onward IS the
-  // cycle.
-  //
-  // The textbook writes this as a recursive function. We cannot: JavaScript's
-  // call stack holds only a few thousand frames, so a long chain of
-  // dependencies would crash with `RangeError` (CWE-674). Instead we keep the
-  // stack ourselves, in an array, which can be as long as memory allows.
-  // Each entry remembers a node's successors and how far we got through them
-  // -- exactly what a recursive call would have remembered for us.
-  //
-  //   path:  [A, B, C]          A -> B -> C, and C has an edge back to B
-  //   found: B is GRAY at index 1, so the cycle is path[1..] + B
-  //          = [B, C, B]
+
+  /** The graph's properties as an object, keys in canonical order. */
+  graphProperties(): GraphPropertyBag {
+    return bagOf(this.graphPropertyList());
+  }
+
+  /** The graph's properties as sorted `[key, value]` pairs. */
+  graphPropertyList(): [string, GraphPropertyValue][] {
+    return sortedEntries(this._graphProperties);
+  }
+
+  /** Sets one graph property. `InvalidPropertyError`,
+   * `PropertyLimitExceededError`. */
+  setGraphProperty(key: string, value: GraphPropertyValue): void {
+    const entries = this.checkProperties([[key, value]], false);
+    this._propertyBytes += this.propertyGrowth(this._graphProperties, entries);
+    this._graphProperties.set(key, value);
+  }
+
+  /** Removes one graph property; a missing key changes nothing. */
+  removeGraphProperty(key: string): void {
+    Graph.removeFrom(this._graphProperties, key, this);
+  }
+
+  private static removeFrom(map: PropertyMap, key: string, graph: Graph): void {
+    if (!map.has(key)) return;
+    graph._propertyBytes -= utf8Length(key) + valueBytes(map.get(key) as GraphPropertyValue);
+    map.delete(key);
+  }
+
+  /** A node's properties as an object. `NodeNotFoundError`. */
+  nodeProperties(node: string): GraphPropertyBag {
+    return bagOf(this.nodePropertyList(node));
+  }
+
+  /** A node's properties as sorted pairs. `NodeNotFoundError`. */
+  nodePropertyList(node: string): [string, GraphPropertyValue][] {
+    const map = this._nodeProperties.get(node);
+    if (map === undefined) throw new NodeNotFoundError();
+    return sortedEntries(map);
+  }
+
+  /** Sets one node property. `NodeNotFoundError`, `InvalidPropertyError`,
+   * `PropertyLimitExceededError`. */
+  setNodeProperty(node: string, key: string, value: GraphPropertyValue): void {
+    const map = this._nodeProperties.get(node);
+    if (map === undefined) throw new NodeNotFoundError();
+    const entries = this.checkProperties([[key, value]], false);
+    this._propertyBytes += this.propertyGrowth(map, entries);
+    map.set(key, value);
+  }
+
+  /** Removes one node property. `NodeNotFoundError`. */
+  removeNodeProperty(node: string, key: string): void {
+    const map = this._nodeProperties.get(node);
+    if (map === undefined) throw new NodeNotFoundError();
+    Graph.removeFrom(map, key, this);
+  }
+
+  // ------------------------------------------------------------------
+  // Edge properties. The key "weight" is the edge's weight: it is always
+  // listed, setting it sets the weight, and removing it resets it to 1.
+  // ------------------------------------------------------------------
+
+  /** An edge's properties as an object, "weight" included. */
+  edgeProperties(fromNode: string, toNode: string): GraphPropertyBag {
+    return bagOf(this.edgePropertyList(fromNode, toNode));
+  }
+
+  /** An edge's properties as sorted pairs, "weight" included.
+   * `EdgeNotFoundError`. */
+  edgePropertyList(fromNode: string, toNode: string): [string, GraphPropertyValue][] {
+    const weight = this.edgeWeight(fromNode, toNode);
+    const map = new Map(this._edgeProperties.get(fromNode)?.get(toNode));
+    map.set("weight", weight);
+    return sortedEntries(map);
+  }
+
+  /** Sets one edge property. For "weight" the value must be a finite number
+   * (`InvalidWeightError`). `EdgeNotFoundError`, `InvalidPropertyError`,
+   * `PropertyLimitExceededError`. */
+  setEdgeProperty(fromNode: string, toNode: string, key: string, value: GraphPropertyValue): void {
+    if (!this.hasEdge(fromNode, toNode)) throw new EdgeNotFoundError();
+    if (key === "weight") {
+      if (typeof value !== "number" || !Number.isFinite(value)) throw new InvalidWeightError();
+      this.setWeight(fromNode, toNode, value);
+      return;
+    }
+    const map = (this._edgeProperties.get(fromNode) as Map<string, PropertyMap>).get(toNode) as PropertyMap;
+    const entries = this.checkProperties([[key, value]], false);
+    this._propertyBytes += this.propertyGrowth(map, entries);
+    map.set(key, value);
+  }
+
+  /** Removes one edge property; removing "weight" resets the weight to 1.
+   * `EdgeNotFoundError`. */
+  removeEdgeProperty(fromNode: string, toNode: string, key: string): void {
+    if (!this.hasEdge(fromNode, toNode)) throw new EdgeNotFoundError();
+    if (key === "weight") {
+      this.setWeight(fromNode, toNode, 1.0);
+      return;
+    }
+    const map = (this._edgeProperties.get(fromNode) as Map<string, PropertyMap>).get(toNode) as PropertyMap;
+    Graph.removeFrom(map, key, this);
+  }
+
+  private setWeight(fromNode: string, toNode: string, weight: number): void {
+    (this._forward.get(fromNode) as Map<string, number>).set(toNode, weight);
+    (this._reverse.get(toNode) as Map<string, number>).set(fromNode, weight);
+  }
+
+  // ------------------------------------------------------------------
+  // Neighbours
+  // ------------------------------------------------------------------
+
+  /** The nodes with an edge into `node`, in canonical order.
+   * `NodeNotFoundError`. */
+  predecessors(node: string): string[] {
+    const into = this._reverse.get(node);
+    if (into === undefined) throw new NodeNotFoundError();
+    return sortedText(into.keys());
+  }
+
+  /** The nodes `node` has an edge to, in canonical order.
+   * `NodeNotFoundError`. */
+  successors(node: string): string[] {
+    const out = this._forward.get(node);
+    if (out === undefined) throw new NodeNotFoundError();
+    return sortedText(out.keys());
+  }
+
+  /** The successors with their weights, in canonical order.
+   * `NodeNotFoundError`. */
+  successorsWeighted(node: string): ReadonlyMap<string, number> {
+    const out = this._forward.get(node);
+    if (out === undefined) throw new NodeNotFoundError();
+    return new Map(sortedText(out.keys()).map((n) => [n, out.get(n) as number]));
+  }
+
+  toString(): string {
+    return `Graph(nodes=${this.size}, edges=${this._edgeCount})`;
+  }
+
+  // ------------------------------------------------------------------
+  // Algorithms (section 6)
+  // ------------------------------------------------------------------
 
   /**
-   * Return true if the graph contains at least one cycle.
+   * The lexicographically smallest topological order: repeatedly take the
+   * smallest node whose predecessors are all already taken (Kahn's algorithm
+   * with a heap instead of a queue).
    *
-   * O((V + E) log(V + E)): the same search that reports the cycle.
+   *     a ──▶ b        ready: {a, c}  take a   ready: {b, c}  take b
+   *                    ready: {c}     take c
+   *     c              order: [a, b, c]
+   *
+   * `CycleError` if the graph has a cycle; `findCycle()` returns it.
    */
+  topologicalSort(): string[] {
+    const inDegree = new Map<string, number>();
+    const ready = new MinHeap();
+    for (const [node, into] of this._reverse) {
+      inDegree.set(node, into.size);
+      if (into.size === 0) ready.push(node);
+    }
+    const result: string[] = [];
+    while (ready.size > 0) {
+      const node = ready.pop();
+      this._meter(1);
+      result.push(node);
+      for (const successor of (this._forward.get(node) as Map<string, number>).keys()) {
+        this._meter(1);
+        const left = (inDegree.get(successor) as number) - 1;
+        inDegree.set(successor, left);
+        if (left === 0) ready.push(successor);
+      }
+    }
+    if (result.length !== this._forward.size) throw new CycleError();
+    return result;
+  }
+
+  /** True if some path leads from a node back to itself. */
   hasCycle(): boolean {
-    return this._findCycle() !== null;
+    return this.findCycle() !== null;
   }
 
   /**
-   * Find a cycle path using an iterative depth-first search.
+   * One cycle, or null if there is none. Depth-first from the smallest
+   * unvisited node, successors in canonical order; the first edge back into
+   * the current path closes the cycle. The answer lists each node of the
+   * cycle once and then the first one again, so a self-loop on `v` is
+   * `[v, v]` and the cycle a -> b -> c -> a is `[a, b, c, a]`.
    *
-   * Returns `null` if the graph is acyclic. Otherwise returns each node of
-   * the cycle once and then the first again: [A, B, C, A] for
-   * A -> B -> C -> A, and [A, A] for a self-loop.
+   * The colours of the classic algorithm, kept with an explicit stack:
    *
-   * Nodes and successors are taken in sorted order, so the same graph always
-   * reports the same cycle.
+   *     WHITE  not seen yet
+   *     GRAY   on the current path (`position` holds its index in `path`)
+   *     BLACK  finished: no cycle passes through it
    */
-  private _findCycle(): string[] | null {
-    const position = new Map<string, number>(); // GRAY: index in `path`
-    const done = new Set<string>(); // BLACK
+  findCycle(): string[] | null {
+    const position = new Map<string, number>();
+    const done = new Set<string>();
     const path: string[] = [];
     const frames: { successors: string[]; next: number }[] = [];
-
     const enter = (node: string): void => {
+      this._meter(1);
       position.set(node, path.length);
       path.push(node);
-      frames.push({
-        successors: Array.from(this._forward.get(node)!.keys()).sort(),
-        next: 0,
-      });
+      frames.push({ successors: sortedText((this._forward.get(node) as Map<string, number>).keys()), next: 0 });
     };
-
-    // Start from every unvisited node: the graph might not be connected.
-    for (const start of Array.from(this._forward.keys()).sort()) {
+    for (const start of sortedText(this._forward.keys())) {
       if (done.has(start)) continue;
       enter(start);
-
       while (frames.length > 0) {
         const frame = frames[frames.length - 1];
         if (frame.next === frame.successors.length) {
-          // Every successor explored: the node turns BLACK.
           frames.pop();
-          const finished = path.pop()!;
+          const finished = path.pop() as string;
           position.delete(finished);
           done.add(finished);
           continue;
         }
-
         const successor = frame.successors[frame.next++];
+        this._meter(1);
         const at = position.get(successor);
         if (at !== undefined) {
           const cycle = path.slice(at);
-          cycle.push(successor); // Close the cycle, once.
+          cycle.push(successor); // close the cycle, once
           return cycle;
         }
-        if (!done.has(successor)) {
-          enter(successor);
-        }
+        if (!done.has(successor)) enter(successor);
       }
     }
-
     return null;
   }
 
-  /**
-   * The error both sorting methods raise. They only call this after Kahn's
-   * algorithm has left nodes over, which happens exactly when there is a
-   * cycle, so the search cannot come back empty.
-   */
-  private _cycleError(): CycleError {
-    const cycle = this._findCycle()!;
-    return new CycleError(
-      `Graph contains a cycle: ${cycle.join(" -> ")}`,
-      cycle
-    );
-  }
-
-  // ------------------------------------------------------------------
-  // Breadth-first reachability
-  // ------------------------------------------------------------------
-  //
-  // One search serves the closure, the dependents and `affectedNodes`: they
-  // differ only in where they start and which way the edges point. BFS keeps
-  // its own queue, so depth costs no call stack, and the queue is read by
-  // index rather than `shift()`.
-
-  /**
-   * Return the start nodes plus everything reachable from any of them.
-   * Each node is expanded once, however many start nodes there are.
-   */
-  private _reach(
-    starts: Iterable<string>,
-    adjacency: Map<string, Map<string, number>>
-  ): Set<string> {
+  /** Every node reachable from `starts` along `adjacency`, starts included,
+   * by one breadth-first search with its own queue. */
+  private reach(starts: Iterable<string>, adjacency: Map<string, Map<string, number>>): Set<string> {
     const visited = new Set<string>(starts);
     const queue = Array.from(visited);
     for (let head = 0; head < queue.length; head++) {
-      for (const next of adjacency.get(queue[head])!.keys()) {
+      this._meter(1);
+      for (const next of (adjacency.get(queue[head]) as Map<string, number>).keys()) {
+        this._meter(1);
         if (!visited.has(next)) {
           visited.add(next);
           queue.push(next);
@@ -737,197 +799,76 @@ export class Graph {
     return visited;
   }
 
-  // ------------------------------------------------------------------
-  // Transitive Closure
-  // ------------------------------------------------------------------
-  //
-  // The transitive closure of a node is the set of all nodes reachable
-  // from it by following edges forward.
-
-  /**
-   * Return all nodes reachable downstream from `node`.
-   *
-   * This follows edges in the forward direction. The starting node is
-   * NEVER included in the result, not even when it lies on a cycle and can
-   * therefore reach itself.
-   *
-   * Throws `NodeNotFoundError` if the node doesn't exist.
-   */
+  /** Every node reachable from `node` by one or more edges, in canonical
+   * order. NEVER `node` itself, even on a cycle. `NodeNotFoundError`. */
   transitiveClosure(node: string): Set<string> {
-    this.assertNode(node);
-    const reached = this._reach([node], this._forward);
+    if (!this._forward.has(node)) throw new NodeNotFoundError();
+    const reached = this.reach((this._forward.get(node) as Map<string, number>).keys(), this._forward);
     reached.delete(node);
-    return reached;
+    return new Set(sortedText(reached));
   }
 
-  // ------------------------------------------------------------------
-  // Transitive Dependents (Reverse Transitive Closure)
-  // ------------------------------------------------------------------
-  //
-  // This is the mirror of transitiveClosure: instead of asking "what
-  // does this node depend on?", we ask "what depends on this node?"
-  // We just walk the reverse adjacency map instead of the forward one.
-
-  /**
-   * Return all nodes that transitively depend on `node`.
-   *
-   * This follows edges in the REVERSE direction -- it finds everything
-   * upstream that would be affected if `node` changed.
-   *
-   * The starting node is NEVER included in the result, not even when it
-   * lies on a cycle.
-   *
-   * Throws `NodeNotFoundError` if the node doesn't exist.
-   */
+  /** Every node with a path to `node`, in canonical order. NEVER `node`
+   * itself. `NodeNotFoundError`. */
   transitiveDependents(node: string): Set<string> {
-    this.assertNode(node);
-    const reached = this._reach([node], this._reverse);
+    if (!this._reverse.has(node)) throw new NodeNotFoundError();
+    const reached = this.reach((this._reverse.get(node) as Map<string, number>).keys(), this._reverse);
     reached.delete(node);
-    return reached;
+    return new Set(sortedText(reached));
   }
 
-  // ------------------------------------------------------------------
-  // Independent Groups (Parallel Execution Levels)
-  // ------------------------------------------------------------------
-  //
-  // This is a modified version of Kahn's algorithm. Instead of pulling
-  // nodes off the queue one at a time, we pull ALL zero-in-degree nodes
-  // at once -- they form one "level" of independent tasks that can run
-  // in parallel.
-  //
-  // For a linear chain A -> B -> C, we get [[A], [B], [C]] (fully serial).
-  // For a diamond A -> B, A -> C, B -> D, C -> D, we get
-  // [[A], [B, C], [D]] -- B and C can run in parallel.
-
   /**
-   * Partition nodes into levels by topological depth.
+   * The topological order cut into levels: level 0 holds the nodes with no
+   * predecessors, level k the nodes whose predecessors are all in earlier
+   * levels. Nodes of one level have no edge between them, so a build can run
+   * them in parallel. Each level is in canonical order. `CycleError`.
    *
-   * Each level contains nodes that have no dependencies on each other
-   * and whose dependencies have all been satisfied by earlier levels.
-   * Nodes within a level can be executed in parallel.
-   *
-   * Throws `CycleError` if the graph contains a cycle.
-   *
-   * Returns an empty list for an empty graph.
+   *     a ──▶ b ──▶ d        [[a], [b, c], [d]]
+   *     └───▶ c ──┘
    */
   independentGroups(): string[][] {
     const inDegree = new Map<string, number>();
-    for (const [node, preds] of this._reverse) {
-      inDegree.set(node, preds.size);
+    let level: string[] = [];
+    for (const [node, into] of this._reverse) {
+      inDegree.set(node, into.size);
+      if (into.size === 0) level.push(node);
     }
-
-    // Collect the initial set of zero-in-degree nodes.
-    let currentLevel: string[] = [];
-    for (const [node, degree] of inDegree) {
-      if (degree === 0) {
-        currentLevel.push(node);
-      }
-    }
-    currentLevel.sort();
-
     const groups: string[][] = [];
-    let processed = 0;
-
-    while (currentLevel.length > 0) {
-      groups.push(currentLevel);
-      processed += currentLevel.length;
-
-      const nextLevelSet = new Set<string>();
-      for (const node of currentLevel) {
-        for (const successor of this._forward.get(node)!.keys()) {
-          inDegree.set(successor, inDegree.get(successor)! - 1);
-          if (inDegree.get(successor)! === 0) {
-            nextLevelSet.add(successor);
-          }
+    let placed = 0;
+    while (level.length > 0) {
+      level.sort(compareText);
+      groups.push(level);
+      placed += level.length;
+      const next: string[] = [];
+      for (const node of level) {
+        this._meter(1);
+        for (const successor of (this._forward.get(node) as Map<string, number>).keys()) {
+          this._meter(1);
+          const left = (inDegree.get(successor) as number) - 1;
+          inDegree.set(successor, left);
+          if (left === 0) next.push(successor);
         }
       }
-
-      currentLevel = Array.from(nextLevelSet).sort();
+      level = next;
     }
-
-    if (processed !== this._forward.size) {
-      throw this._cycleError();
-    }
-
+    if (placed !== this._forward.size) throw new CycleError();
     return groups;
   }
 
-  // ------------------------------------------------------------------
-  // Affected Nodes
-  // ------------------------------------------------------------------
-  //
-  // Given a set of "changed" nodes, compute everything that is affected:
-  // the changed nodes themselves plus all their transitive dependents.
-  // This is useful in build systems to figure out what needs to be rebuilt.
-
   /**
-   * Return the changed nodes plus all their transitive dependents.
-   *
-   * The changed nodes themselves are always included.
-   *
-   * Nodes in `changed` that don't exist in the graph are silently
-   * ignored (they might have been removed).
-   *
-   * This is ONE search started from all the changed nodes at once, so it is
-   * O(V + E). One search per changed node would be quadratic when much has
-   * changed (CWE-407): each search walks the same downstream nodes again.
+   * A build system's question: these changed, what must be rebuilt? The
+   * changed names that are in the graph plus every node with a path to them,
+   * in canonical order. Unknown names are ignored (a removed package is not
+   * an error). ONE search from all changed nodes together, never one per
+   * node. More names than `maxNodes` is `NodeLimitExceededError`.
    */
-  affectedNodes(changed: Set<string>): Set<string> {
-    const present = Array.from(changed).filter((node) =>
-      this._forward.has(node)
-    );
-    return this._reach(present, this._reverse);
-  }
-
-  private assertNode(node: string): void {
-    if (!this.hasNode(node)) {
-      throw new NodeNotFoundError(node);
-    }
-  }
-
-  private assertEdge(fromNode: string, toNode: string): void {
-    if (!this.hasEdge(fromNode, toNode)) {
-      throw new EdgeNotFoundError(fromNode, toNode);
-    }
-  }
-
-  private mergeNodeProperties(
-    node: string,
-    properties: GraphPropertyBag
-  ): void {
-    // `addNode` has just made sure the bag exists.
-    const existing = this._nodeProperties.get(node)!;
-    for (const [key, value] of Object.entries(properties)) {
-      existing.set(key, value);
-    }
-  }
-
-  private mergeEdgeProperties(
-    fromNode: string,
-    toNode: string,
-    properties: GraphPropertyBag
-  ): void {
-    const bags = this._edgeProperties.get(fromNode)!;
-    const existing: PropertyMap = bags.get(toNode) ?? new Map();
-    for (const [key, value] of Object.entries(properties)) {
-      existing.set(key, value);
-    }
-    bags.set(toNode, existing);
-  }
-
-  private validateWeight(weight: number): void {
-    if (typeof weight !== "number" || Number.isNaN(weight)) {
-      throw new Error("Edge weight must be a number");
-    }
-  }
-
-  private setEdgeWeight(
-    fromNode: string,
-    toNode: string,
-    weight: number
-  ): void {
-    this.validateWeight(weight);
-    this._forward.get(fromNode)!.set(toNode, weight);
-    this._reverse.get(toNode)!.set(fromNode, weight);
+  affectedNodes(changed: Iterable<string>): Set<string> {
+    const names = Array.from(changed);
+    if (names.length > this._limits.maxNodes) throw new NodeLimitExceededError();
+    const present = names.filter((node) => this._forward.has(node));
+    return new Set(sortedText(this.reach(present, this._reverse)));
   }
 }
+
+Object.freeze(Graph.prototype);
+Object.freeze(Graph);

@@ -10,6 +10,8 @@
 import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   EdgeNotFoundError,
+  InvalidLabelError,
+  InvalidWeightError,
   Graph,
   LabeledDirectedGraph,
   NodeNotFoundError,
@@ -48,13 +50,17 @@ describe("weighted edge errors", () => {
   it("the weight property accepts only numbers", () => {
     const g = new Graph();
     g.addEdge("A", "B");
-    expect(() => g.setEdgeProperty("A", "B", "weight", "heavy")).toThrow("must be a number");
-    expect(() => g.setEdgeProperty("A", "B", "weight", Number.NaN)).toThrow("must be a number");
+    expect(() => g.setEdgeProperty("A", "B", "weight", "heavy")).toThrow(InvalidWeightError);
+    expect(() => g.setEdgeProperty("A", "B", "weight", Number.NaN)).toThrow(InvalidWeightError);
+    expect(() => g.setEdgeProperty("A", "B", "weight", Number.POSITIVE_INFINITY)).toThrow(InvalidWeightError);
     expect(g.edgeWeight("A", "B")).toBe(1);
   });
 
-  it("addEdge rejects a NaN weight", () => {
-    expect(() => new Graph().addEdge("A", "B", Number.NaN)).toThrow("Edge weight must be a number");
+  it("addEdge rejects a NaN or infinite weight, and changes nothing (contract S3)", () => {
+    const g = new Graph();
+    expect(() => g.addEdge("A", "B", Number.NaN)).toThrow(InvalidWeightError);
+    expect(() => g.addEdge("A", "B", Number.NEGATIVE_INFINITY)).toThrow(InvalidWeightError);
+    expect(g.size).toBe(0);
   });
 });
 
@@ -84,10 +90,9 @@ describe("deterministic ordering", () => {
     );
   });
 
-  it("an empty label draws a bare arrow", () => {
+  it("an empty label is refused, so every labeled arrow carries a label (contract S2)", () => {
     const g = new LabeledDirectedGraph();
-    g.addEdge("A", "B", "");
-    expect(toDot(g)).toContain('"A" -> "B";');
-    expect(toMermaid(g)).toContain("n0 --> n1");
+    expect(() => g.addEdge("A", "B", "")).toThrow(InvalidLabelError);
+    expect(g.size).toBe(0);
   });
 });

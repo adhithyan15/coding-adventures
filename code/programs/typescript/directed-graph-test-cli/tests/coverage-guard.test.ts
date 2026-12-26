@@ -54,7 +54,7 @@ const coverage = (files: Measured[]) => ({
 });
 
 describe("coverage guard", () => {
-  const ALL = ["index.ts", "graph.ts", "labeled-graph.ts", "visualization.ts"];
+  const ALL = ["index.ts", "errors.ts", "graph.ts", "labeled-graph.ts", "text.ts", "visualization.ts"];
 
   it("accepts files at exactly 95 percent", () => {
     expect(guard.coverageProblems([file("a.ts", 95, 95)], ["a.ts"])).toEqual([]);
@@ -81,7 +81,7 @@ describe("coverage guard", () => {
 
   it("passes a run in which every source meets the bar", async () => {
     const files = ALL.map((name) => file(name, 100, 95));
-    expect(await report(coverage(files))).toContain("all 4 package source files");
+    expect(await report(coverage(files))).toContain("all 6 package source files");
   });
 
   it("fails a run in which one file is low though the totals are high", async () => {

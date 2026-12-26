@@ -34,22 +34,67 @@ g.addEdge("package", "link");      // package depends on link
 g.setNodeProperty("compile", "kind", "task");
 g.setEdgeProperty("link", "compile", "weight", 2.0);
 
-// Get a valid build order
+// A topological order lists every node before the nodes it points at. Here
+// an edge points at a dependency, so a build runs the order back to front.
+// When several nodes are ready, the smallest name comes first.
 console.log(g.topologicalSort());
-// ['parse', 'typecheck', 'compile', 'link', 'package']
+// ['package', 'link', 'compile', 'parse', 'typecheck']
 
-// Find what can run in parallel
+// The same order cut into levels; each level's nodes are independent
 console.log(g.independentGroups());
-// [['parse', 'typecheck'], ['compile'], ['link'], ['package']]
+// [['package'], ['link'], ['compile'], ['parse', 'typecheck']]
 
-// What's affected if we change 'parse'?
-console.log(g.affectedNodes(new Set(["parse"])));
-// Set { 'parse', 'compile', 'link', 'package' }
+// What's affected if we change 'parse'? (sorted by code point)
+console.log(g.affectedNodes(["parse"]));
+// Set { 'compile', 'link', 'package', 'parse' }
+```
+
+## The contract
+
+The package implements the Warrant contract in
+[`code/specs/contracts/directed-graph/`](../../../specs/contracts/directed-graph/).
+Its 98 examples and 20 claims all pass. In short:
+
+- **Names and labels** are 1 to `maxNameBytes` (or `maxLabelBytes`) bytes of
+  UTF-8 with no control character (U+0000-001F, U+007F-009F), no U+2028 or
+  U+2029, and no lone surrogate. Anything else is `InvalidNameError` or
+  `InvalidLabelError`. Property values may hold any text.
+- **Limits** bound every graph; pass `limits` to change them:
+
+  | limit | default | hard maximum |
+  |---|---:|---:|
+  | `maxNodes` | 65,536 | 1,048,576 |
+  | `maxEdges` | 262,144 | 4,194,304 |
+  | `maxNameBytes` | 1,024 | 4,096 |
+  | `maxLabelBytes` | 256 | 4,096 |
+  | `maxProperties` (per list) | 64 | 1,024 |
+  | `maxValueBytes` | 4,096 | 65,536 |
+  | `maxPropertyBytes` (whole graph) | 16 MiB | 64 MiB |
+
+  A render's `maxOutputBytes` defaults to 16 MiB, at most 256 MiB.
+- **Every refused call changes nothing**, and every refusal is a
+  `DirectedGraphError` with one of fourteen codes, `DG-001` to `DG-014`. An
+  error carries its code and a fixed message, never a name you passed in
+  (CWE-209); ask `findCycle()` for a cycle.
+- **Every list is in canonical order**: by Unicode code point, whatever order
+  things were added in. A topological sort takes the smallest ready node first.
+
+```typescript
+const big = new Graph({ limits: { maxNodes: 200_000 } });
+try {
+  new Graph().addEdge("a", "a");
+} catch (error) {
+  // error instanceof SelfLoopError; error.code === "DG-007"
+}
 ```
 
 ## API Reference
 
 ### Graph
+
+`new Graph({ allowSelfLoops?, limits?, meter? })`. `meter` is a function
+called with units of algorithm work; tests inject a counter to check that
+every algorithm stays linear-ish (CWE-407). The default counts nothing.
 
 #### Core Methods
 
@@ -57,7 +102,7 @@ console.log(g.affectedNodes(new Set(["parse"])));
 |--------|-------------|
 | `addNode(node)` | Add a node (no-op if exists) |
 | `addNode(node, properties)` | Add or merge node metadata |
-| `addEdge(from, to, weight, properties)` | Add/update weighted directed edge; implicitly adds nodes; throws `Error` on self-loop |
+| `addEdge(from, to, weight, properties)` | Add/update weighted directed edge; implicitly adds nodes; a self-loop is `SelfLoopError` unless `allowSelfLoops`; a weight must be finite |
 | `removeNode(node)` | Remove node and all edges; throws `NodeNotFoundError` |
 | `removeEdge(from, to)` | Remove edge; throws `EdgeNotFoundError` |
 | `hasNode(node)` | Check if node exists |
@@ -70,6 +115,8 @@ console.log(g.affectedNodes(new Set(["parse"])));
 | `successors(node)` | Direct children of node |
 | `successorsWeighted(node)` | Direct child weights as `Map<successor, weight>` |
 | `size` | Number of nodes (getter) |
+| `edgeCount` | Number of edges (getter) |
+| `limits` | The limits in force (getter) |
 
 #### Property Methods
 
@@ -84,26 +131,46 @@ console.log(g.affectedNodes(new Set(["parse"])));
 | `edgeProperties(from, to)` | Copy of edge metadata, always including `weight` |
 | `setEdgeProperty(from, to, key, value)` | Set edge metadata; `weight` updates `edgeWeight` |
 | `removeEdgeProperty(from, to, key)` | Remove edge metadata; `weight` resets to `1.0` |
+| `graphPropertyList()`, `nodePropertyList(node)`, `edgePropertyList(from, to)` | The same, as sorted `[key, value]` pairs |
+
+Properties may be given as an object or as `[key, value]` pairs; pairs carry a
+`__proto__` key as plain data.
 
 #### Algorithm Methods
 
 | Method | Description |
 |--------|-------------|
-| `topologicalSort()` | Kahn's algorithm; throws `CycleError` |
+| `topologicalSort()` | Kahn's algorithm, smallest ready node first; throws `CycleError` |
 | `hasCycle()` | DFS three-color cycle detection |
+| `findCycle()` | A cycle as `[v0, ..., v0]`, depth-first from the smallest node, or `null` |
 | `transitiveClosure(node)` | All nodes reachable downstream, never `node` itself (returns `Set`) |
 | `transitiveDependents(node)` | All nodes that depend on node, never `node` itself (returns `Set`) |
 | `independentGroups()` | Partition into parallel execution levels |
-| `affectedNodes(changed)` | Changed nodes + all transitive dependents (returns `Set`) |
+| `affectedNodes(changed)` | Changed nodes that exist + all their transitive dependents (returns `Set`); more names than `maxNodes` is `NodeLimitExceededError` |
 
 ### Error Classes
 
-- `CycleError` -- includes `.cycle` property with the cycle path: each node once,
-  then the first again (`["A", "B", "C", "A"]`; a self-loop is `["A", "A"]`)
-- `NodeNotFoundError` -- includes `.node` property
-- `EdgeNotFoundError` -- includes `.fromNode` and `.toNode` properties
-- `InvalidOptionError` -- a render option outside its set
-- `OutputLimitExceededError` -- an ASCII table larger than `maxOutputBytes`
+Every error is a `DirectedGraphError` with `.code` and `.codeName`:
+
+| code | class | when |
+|---|---|---|
+| DG-001 | `InvalidLimitError` | a limit that is not a whole number in range |
+| DG-002 | `InvalidNameError` | a node name outside the rules above |
+| DG-003 | `InvalidLabelError` | an edge label outside the rules above |
+| DG-004 | `InvalidWeightError` | a weight that is not a finite number |
+| DG-005 | `InvalidPropertyError` | a bad key or value, a repeated key, `weight` given to `addEdge` |
+| DG-006 | `InvalidOptionError` | a render option outside its set |
+| DG-007 | `SelfLoopError` | an edge from a node to itself, when not allowed |
+| DG-008 | `NodeNotFoundError` | the node is not in the graph |
+| DG-009 | `EdgeNotFoundError` | the edge is not in the graph |
+| DG-010 | `CycleError` | an order was asked of a graph with a cycle |
+| DG-011 | `NodeLimitExceededError` | more nodes than `maxNodes` |
+| DG-012 | `EdgeLimitExceededError` | more edges than `maxEdges` |
+| DG-013 | `PropertyLimitExceededError` | more properties, or bytes, than allowed |
+| DG-014 | `OutputLimitExceededError` | a rendering larger than `maxOutputBytes` |
+
+Errors carry no names, paths or cycles: a caller's data never reaches a log
+through an error message.
 
 No algorithm recurses on the graph, so depth is limited by memory, not by the
 call stack.
@@ -112,7 +179,8 @@ call stack.
 
 `toDot`, `toMermaid` and `toAsciiTable` accept a `Graph` or a
 `LabeledDirectedGraph`. Names and labels are treated as data: none of them can
-add a node, an edge, a link or a table row (CWE-74).
+add a node, an edge, a link or a table row (CWE-74). Options are checked
+first, then the nodes they name, then the output budget.
 
 ```typescript
 const g = new Graph();
@@ -135,8 +203,8 @@ toMermaid(g);
 
 | Function | Escaping and limits |
 |---|---|
-| `toDot` | every identifier is a quoted string; `initial` must name a node, and is refused if a node is named `""`; `nodeAttrs` keys are limited to `shape`, `color`, `fillcolor`, `fontcolor`, `style`, `label`, `penwidth`, `peripheries` |
-| `toMermaid` | ids are `n0`, `n1`, ...; names appear only as entity-coded labels; `initial` must name a node |
+| `toDot` | every identifier is a quoted string; `initial` must name a node (no node can be named `""`, the start marker); `nodeAttrs` must be a `Map` whose keys are limited to `shape`, `color`, `fillcolor`, `fontcolor`, `style`, `label`, `penwidth`, `peripheries`; `maxOutputBytes` defaults to 16 MiB |
+| `toMermaid` | ids are `n0`, `n1`, ...; names appear only as entity-coded labels; `initial` must name a node; `maxOutputBytes` defaults to 16 MiB |
 | `toAsciiTable` | `\`, `\|`, `,`, a lone `-` and control characters are escaped; `maxOutputBytes` defaults to 16 MiB |
 
 Control, zero-width and bidirectional characters are shown as `\uXXXX` in DOT
@@ -173,4 +241,6 @@ The tests live in
 [`code/programs/typescript/directed-graph-test-cli`](../../../programs/typescript/directed-graph-test-cli);
 this package's `BUILD` only builds and type-checks. See that program's `README.md`.
 
-Warrant contract: pending (`code/specs/contracts/directed-graph/`).
+Warrant contract: [`code/specs/contracts/directed-graph/directed-graph.warrant`](../../../specs/contracts/directed-graph/directed-graph.warrant).
+The test program runs every example in it and checks every claim on
+generated graphs.
