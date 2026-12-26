@@ -11,8 +11,9 @@
 %       % solid_frozen_core_at_the_heart_of_the_comet
 %
 % A native `table` (ADJ-TABLES RS-5): each `row` lowers to a ground
-% relation `comet_part(part, description)` carrying the source citation,
-% so the lookup above is the ordinary SLD binding query — the engine
+% relation `comet_part(part, description)` carrying the provenance that row
+% states in its own `{ … }` block, and the envelope's for whatever the row does
+% not state, so the lookup above is the ordinary SLD binding query — the engine
 % returns the description WITH its source, on the CPU, with zero model
 % calls, and abstains on a comet-related term that is not one of these
 % three. The query also runs BACKWARD — bind a description and recall the

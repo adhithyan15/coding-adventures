@@ -1,0 +1,1 @@
+- Derive registration candidates from authenticated manifests with tier checks.

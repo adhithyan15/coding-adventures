@@ -12,7 +12,12 @@ import collections
 import math
 from pathlib import Path
 
-import pytest
+from coding_adventures_test_bootstrap import (
+    Suite,
+    raises,
+    register_namespace,
+    run_main,
+)
 
 from indian_plucked_drone import (
     MAX_BLOCK_SAMPLES,
@@ -59,32 +64,32 @@ NON_FINITES = (float("nan"), float("inf"), float("-inf"))
 
 def test_hostile_cwe_20_non_finite_inputs_rejected() -> None:
     for bad in NON_FINITES:
-        with pytest.raises(IndianInstrumentError) as exc:
+        with raises(IndianInstrumentError) as exc:
             flush_denormal(bad)
         assert exc.value.kind == "NonFiniteOutput"
 
-        with pytest.raises(IndianInstrumentError) as exc:
+        with raises(IndianInstrumentError) as exc:
             PluckedString(bad, StringParams.melody(220.0), 1)
         assert exc.value.kind == "NonFiniteInput"
         assert exc.value.field == "sample_rate_hz"
 
-        with pytest.raises(IndianInstrumentError) as exc:
+        with raises(IndianInstrumentError) as exc:
             PluckedString(48_000.0, StringParams.melody(bad), 1)
         assert exc.value.kind == "NonFiniteInput"
         assert exc.value.field == "freq_hz"
 
-        with pytest.raises(IndianInstrumentError) as exc:
+        with raises(IndianInstrumentError) as exc:
             JawariBridge(JawariConfig(curvature=bad))
         assert exc.value.kind == "NonFiniteInput"
         assert exc.value.field == "curvature"
 
-        with pytest.raises(IndianInstrumentError) as exc:
+        with raises(IndianInstrumentError) as exc:
             JawariBridge(JawariConfig(grazing_threshold=bad))
         assert exc.value.kind == "NonFiniteInput"
         assert exc.value.field == "grazing_threshold"
 
         yaman = TarafConfig.sitar_yaman_11(261.63)
-        with pytest.raises(IndianInstrumentError) as exc:
+        with raises(IndianInstrumentError) as exc:
             TarafBank(
                 48_000.0,
                 TarafConfig(
@@ -96,13 +101,13 @@ def test_hostile_cwe_20_non_finite_inputs_rejected() -> None:
         assert exc.value.kind == "NonFiniteInput"
         assert exc.value.field == "bridge_admittance"
 
-        with pytest.raises(IndianInstrumentError) as exc:
+        with raises(IndianInstrumentError) as exc:
             TanpuraSynth(48_000.0, TanpuraConfig(pluck_interval_seconds=bad))
         assert exc.value.kind == "NonFiniteInput"
         assert exc.value.field == "pluck_interval_seconds"
 
         vcfg = VeenaConfig.new(VeenaVariant.RUDRA, 130.81)
-        with pytest.raises(IndianInstrumentError) as exc:
+        with raises(IndianInstrumentError) as exc:
             VeenaSynth(
                 48_000.0,
                 VeenaConfig(
@@ -120,45 +125,45 @@ def test_hostile_cwe_20_non_finite_inputs_rejected() -> None:
 
 def test_hostile_cwe_20_booleans_and_huge_ints_rejected() -> None:
     for bad_num in (True, False, 10**500, -(10**500), (1 << 1020) + 1, "48000"):
-        with pytest.raises(IndianInstrumentError):
+        with raises(IndianInstrumentError):
             PluckedString(bad_num, StringParams.melody(220.0), 1)  # type: ignore[arg-type]
-        with pytest.raises(IndianInstrumentError):
+        with raises(IndianInstrumentError):
             flush_denormal(bad_num)  # type: ignore[arg-type]
-        with pytest.raises(IndianInstrumentError):
+        with raises(IndianInstrumentError):
             validate_finite("x", bad_num)  # type: ignore[arg-type]
 
     for bad_seed in (True, False, -1, U64_MAX + 1, "123"):
-        with pytest.raises(IndianInstrumentError):
+        with raises(IndianInstrumentError):
             SplitMix64(bad_seed)  # type: ignore[arg-type]
-        with pytest.raises(IndianInstrumentError):
+        with raises(IndianInstrumentError):
             PluckedString(48_000.0, StringParams.melody(220.0), bad_seed)  # type: ignore[arg-type]
 
     for bad_int in (True, False, -1, 100):
-        with pytest.raises(IndianInstrumentError):
+        with raises(IndianInstrumentError):
             validate_int_range("idx", bad_int, 0, 10)  # type: ignore[arg-type]
 
     tanpura = TanpuraSynth(48_000.0, TanpuraConfig.default())
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         tanpura.set_auto_cycle(1)  # type: ignore[arg-type]
 
 
 def test_hostile_cwe_369_zero_divisors_and_empty_inputs_rejected() -> None:
-    with pytest.raises(IndianInstrumentError) as exc:
+    with raises(IndianInstrumentError) as exc:
         PluckedString(0.0, StringParams.melody(220.0), 1)
     assert exc.value.kind == "ZeroDivision"
     assert exc.value.field == "sample_rate_hz"
 
-    with pytest.raises(IndianInstrumentError) as exc:
+    with raises(IndianInstrumentError) as exc:
         PluckedString(48_000.0, StringParams.melody(0.0), 1)
     assert exc.value.kind == "ZeroDivision"
     assert exc.value.field == "freq_hz"
 
-    with pytest.raises(IndianInstrumentError) as exc:
+    with raises(IndianInstrumentError) as exc:
         JawariBridge(JawariConfig(grazing_threshold=0.0))
     assert exc.value.kind == "ZeroDivision"
     assert exc.value.field == "grazing_threshold"
 
-    with pytest.raises(IndianInstrumentError) as exc:
+    with raises(IndianInstrumentError) as exc:
         TanpuraSynth(
             48_000.0,
             TanpuraConfig.new(130.81, TanpuraTuning.custom(())),
@@ -166,25 +171,25 @@ def test_hostile_cwe_369_zero_divisors_and_empty_inputs_rejected() -> None:
     assert exc.value.kind == "EmptyInput"
     assert exc.value.field == "tanpura_strings"
 
-    with pytest.raises(IndianInstrumentError) as exc:
+    with raises(IndianInstrumentError) as exc:
         SantoorSynth(48_000.0, SantoorConfig(courses=()))
     assert exc.value.kind == "EmptyInput"
     assert exc.value.field == "courses"
 
 
 def test_hostile_cwe_20_range_bounds_enforced() -> None:
-    with pytest.raises(IndianInstrumentError) as exc:
+    with raises(IndianInstrumentError) as exc:
         PluckedString(MIN_SAMPLE_RATE_HZ - 1.0, StringParams.melody(220.0), 1)
     assert exc.value.kind == "OutOfRange"
     assert exc.value.field == "sample_rate_hz"
 
-    with pytest.raises(IndianInstrumentError) as exc:
+    with raises(IndianInstrumentError) as exc:
         PluckedString(MAX_SAMPLE_RATE_HZ + 1.0, StringParams.melody(220.0), 1)
     assert exc.value.kind == "OutOfRange"
     assert exc.value.field == "sample_rate_hz"
 
     for bad_k in (-1.5, -1.0, 1.0, 1.0001, 5.0):
-        with pytest.raises(IndianInstrumentError) as exc:
+        with raises(IndianInstrumentError) as exc:
             TarafBank(
                 48_000.0,
                 TarafConfig(frequencies_hz=(261.63,), bridge_admittance=bad_k),
@@ -194,36 +199,36 @@ def test_hostile_cwe_20_range_bounds_enforced() -> None:
         assert exc.value.field == "bridge_admittance"
 
     sitar = SitarSynth(48_000.0, SitarConfig.yaman_11(261.63))
-    with pytest.raises(IndianInstrumentError) as exc:
+    with raises(IndianInstrumentError) as exc:
         sitar.set_meend_cents(-0.01)
     assert exc.value.kind == "OutOfRange"
     assert exc.value.field == "meend_cents"
 
-    with pytest.raises(IndianInstrumentError) as exc:
+    with raises(IndianInstrumentError) as exc:
         sitar.set_meend_cents(700.01)
     assert exc.value.kind == "OutOfRange"
     assert exc.value.field == "meend_cents"
 
     for bad_idx in (99, -1, True):
-        with pytest.raises(IndianInstrumentError) as exc:
+        with raises(IndianInstrumentError) as exc:
             sitar.pluck_chikari(bad_idx, 0.5)  # type: ignore[arg-type]
         assert exc.value.kind == "OutOfRange"
         assert exc.value.field == "chikari_index"
 
-        with pytest.raises(IndianInstrumentError) as exc:
+        with raises(IndianInstrumentError) as exc:
             sitar.taraf_mut().pluck_string(bad_idx, 0.5)  # type: ignore[arg-type]
         assert exc.value.kind == "OutOfRange"
         assert exc.value.field == "taraf_index"
 
     santoor = SantoorSynth(48_000.0, SantoorConfig.standard_10_courses(261.63))
     for bad_idx in (99, -1, True):
-        with pytest.raises(IndianInstrumentError) as exc:
+        with raises(IndianInstrumentError) as exc:
             santoor.strike_course(bad_idx, 0.8)  # type: ignore[arg-type]
         assert exc.value.kind == "OutOfRange"
         assert exc.value.field == "course_index"
 
     for bad_cnt in (0, 5, True):
-        with pytest.raises(IndianInstrumentError):
+        with raises(IndianInstrumentError):
             SantoorSynth(
                 48_000.0,
                 SantoorConfig(
@@ -239,7 +244,7 @@ def test_hostile_cwe_20_range_bounds_enforced() -> None:
 
 
 def test_hostile_cwe_400_resource_limits_enforced() -> None:
-    with pytest.raises(IndianInstrumentError) as exc:
+    with raises(IndianInstrumentError) as exc:
         TarafBank(
             48_000.0,
             TarafConfig(frequencies_hz=[220.0] * (MAX_TARAF_STRINGS + 1)),
@@ -250,7 +255,7 @@ def test_hostile_cwe_400_resource_limits_enforced() -> None:
     assert exc.value.actual == 17
     assert exc.value.max == 16
 
-    with pytest.raises(IndianInstrumentError) as exc:
+    with raises(IndianInstrumentError) as exc:
         TanpuraSynth(
             48_000.0,
             TanpuraConfig.new(
@@ -262,7 +267,7 @@ def test_hostile_cwe_400_resource_limits_enforced() -> None:
     assert exc.value.actual == 33
     assert exc.value.max == 32
 
-    with pytest.raises(IndianInstrumentError) as exc:
+    with raises(IndianInstrumentError) as exc:
         SantoorSynth(
             48_000.0,
             SantoorConfig(
@@ -279,7 +284,7 @@ def test_hostile_cwe_400_resource_limits_enforced() -> None:
     assert exc.value.kind == "LimitExceeded"
     assert exc.value.limit == "MAX_STRINGS"
 
-    with pytest.raises(IndianInstrumentError) as exc:
+    with raises(IndianInstrumentError) as exc:
         ModalBodyResonator(
             48_000.0,
             [ModalSpec(freq_hz=200.0, decay_radius=0.98, gain=0.3)]
@@ -299,7 +304,7 @@ def test_hostile_cwe_400_resource_limits_enforced() -> None:
         SantoorSynth(48_000.0, SantoorConfig.standard_10_courses(261.63)),
     )
     for inst in instruments:
-        with pytest.raises(IndianInstrumentError) as exc:
+        with raises(IndianInstrumentError) as exc:
             inst.render_block(huge)
         assert exc.value.kind == "LimitExceeded"
         assert exc.value.limit == "MAX_BLOCK_SAMPLES"
@@ -311,19 +316,19 @@ def test_transactional_render_block_never_mutates_on_error() -> None:
     sitar_b = sitar_a.clone()
 
     huge = [7.0] * (MAX_BLOCK_SAMPLES + 1)
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         sitar_a.render_block(huge)
     assert all(v == 7.0 for v in huge)
 
     poisoned = [150.0] * 128
     poisoned[99] = float("nan")
     out_err = [5.0] * 128
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         sitar_a.render_block_with_meend(poisoned, out_err)
     assert all(v == 5.0 for v in out_err)
 
     short_curve = [100.0] * 64
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         sitar_a.render_block_with_meend(short_curve, out_err)
     assert all(v == 5.0 for v in out_err)
 
@@ -335,9 +340,9 @@ def test_transactional_render_block_never_mutates_on_error() -> None:
         b"ab",
         bytearray(b"ab"),
     ):
-        with pytest.raises(IndianInstrumentError):
+        with raises(IndianInstrumentError):
             sitar_a.render_block(bad_out)  # type: ignore[arg-type]
-        with pytest.raises(IndianInstrumentError):
+        with raises(IndianInstrumentError):
             sitar_a.render_block_with_meend([0.0] * 2, bad_out)  # type: ignore[arg-type]
 
     block_a = [0.0] * 512
@@ -365,9 +370,9 @@ def test_hostile_non_list_output_and_defensive_copies() -> None:
         bytearray(b"12345678"),
     ):
         for inst in (tanpura, sarod, veena, santoor, ps):
-            with pytest.raises(IndianInstrumentError):
+            with raises(IndianInstrumentError):
                 inst.render_block(bad_out)  # type: ignore[arg-type]
-        with pytest.raises(IndianInstrumentError):
+        with raises(IndianInstrumentError):
             tb.render_block([0.1] * 8, bad_out)  # type: ignore[arg-type]
 
     # Mutable lists passed into configs must be defensively copied.
@@ -465,15 +470,15 @@ def test_regression_jawari_dc_preserving_and_high_sr_pitch_accuracy() -> None:
 
 def test_regression_subnormal_and_neg_zero_rejected_before_ftz() -> None:
     tiny = 5e-324
-    with pytest.raises(IndianInstrumentError) as exc:
+    with raises(IndianInstrumentError) as exc:
         validate_positive_bounded("grazing_threshold", tiny, 1.0)
     assert exc.value.kind == "OutOfRange"
 
-    with pytest.raises(IndianInstrumentError) as exc:
+    with raises(IndianInstrumentError) as exc:
         JawariBridge(JawariConfig(grazing_threshold=tiny))
     assert exc.value.kind == "OutOfRange"
 
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         validate_range("x", -tiny, 0.0, 1.0)
 
     for val in (-0.0, tiny):
@@ -507,17 +512,17 @@ def test_regression_subnormal_and_neg_zero_rejected_before_ftz() -> None:
 def test_regression_transactional_setters_and_boundary_detuned_frequencies() -> None:
     sitar = SitarSynth(48_000.0, SitarConfig.yaman_11(261.63))
     orig_freq = sitar.baj_effective_freq_hz()
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         sitar.pluck_baj(440.0, 0.8, 0.99)
     assert sitar.baj_effective_freq_hz() == orig_freq
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         sitar.pluck_baj(523.25, 0.8, float("nan"))
     assert sitar.baj_effective_freq_hz() == orig_freq
 
     veena_a = VeenaSynth(48_000.0, VeenaConfig.new(VeenaVariant.RUDRA, 130.81))
     veena_a.pluck_melody(130.81, 0.8)
     veena_b = veena_a.clone()
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         veena_a.set_gamaka(24.0, float("nan"))
     buf_a = [0.0] * 256
     buf_b = [0.0] * 256
@@ -588,65 +593,65 @@ def test_hostile_invalid_types_and_validator_edge_cases() -> None:
         validate_taraf_count,
     )
 
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         validate_range("x", 0.5, 2.0, 1.0)
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         validate_block_len(-1)
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         validate_block_len(True)  # type: ignore[arg-type]
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         validate_taraf_count(-1)
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         validate_taraf_count(True)  # type: ignore[arg-type]
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         validate_string_count("s", -1)
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         validate_mode_count(-1)
 
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         JawariBridge("bad")  # type: ignore[arg-type]
     jb = JawariBridge(JawariConfig.default())
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         jb.set_config("bad")  # type: ignore[arg-type]
 
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         PluckedString(48_000.0, "bad", 1)  # type: ignore[arg-type]
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         PluckedString(
             48_000.0, StringParams(freq_hz=220.0, jawari="bad"), 1  # type: ignore[arg-type]
         )
 
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         TarafBank(48_000.0, "bad", 1)  # type: ignore[arg-type]
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         TarafBank(48_000.0, TarafConfig(frequencies_hz="bad"), 1)  # type: ignore[arg-type]
     tb = TarafBank(48_000.0, TarafConfig(frequencies_hz=(220.0,)), 1)
     assert tb.string_energy(True) is None  # type: ignore[arg-type]
     assert tb.delay_line_energy(True) is None  # type: ignore[arg-type]
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         tb.render_block("bad", [0.0, 0.0])  # type: ignore[arg-type]
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         tb.render_block([0.0], [0.0, 0.0])
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         tb.render_block([float("nan"), 0.0], [0.0, 0.0])
 
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         TanpuraTuning(kind="Invalid")
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         TanpuraTuning(kind="Custom", custom_freqs="bad")  # type: ignore[arg-type]
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         TanpuraTuning.custom("bad")  # type: ignore[arg-type]
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         TanpuraSynth(48_000.0, "bad")  # type: ignore[arg-type]
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         TanpuraSynth(48_000.0, TanpuraConfig(tuning="bad"))  # type: ignore[arg-type]
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         TanpuraSynth(48_000.0, TanpuraConfig(jawari="bad"))  # type: ignore[arg-type]
 
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         SitarSynth(48_000.0, "bad")  # type: ignore[arg-type]
     sc = SitarConfig.yaman_11(261.63)
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         SitarSynth(
             48_000.0,
             SitarConfig(
@@ -657,7 +662,7 @@ def test_hostile_invalid_types_and_validator_edge_cases() -> None:
                 jawari=sc.jawari,
             ),
         )
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         SitarSynth(
             48_000.0,
             SitarConfig(
@@ -668,7 +673,7 @@ def test_hostile_invalid_types_and_validator_edge_cases() -> None:
                 jawari=sc.jawari,
             ),
         )
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         SitarSynth(
             48_000.0,
             SitarConfig(
@@ -680,20 +685,20 @@ def test_hostile_invalid_types_and_validator_edge_cases() -> None:
             ),
         )
     sitar = SitarSynth(48_000.0, sc)
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         sitar.render_block_with_meend("bad", [0.0, 0.0])  # type: ignore[arg-type]
 
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         ModalBodyResonator(48_000.0, "bad", 0.5, 0.5)  # type: ignore[arg-type]
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         ModalBodyResonator(48_000.0, ["bad"], 0.5, 0.5)  # type: ignore[list-item]
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         ModalBodyResonator.veena_tumbi(48_000.0, "bad", 0.5)  # type: ignore[arg-type]
 
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         SarodSynth(48_000.0, "bad")  # type: ignore[arg-type]
     src = SarodConfig.new(196.0)
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         SarodSynth(
             48_000.0,
             SarodConfig(
@@ -704,7 +709,7 @@ def test_hostile_invalid_types_and_validator_edge_cases() -> None:
                 jawari=src.jawari,
             ),
         )
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         SarodSynth(
             48_000.0,
             SarodConfig(
@@ -716,10 +721,10 @@ def test_hostile_invalid_types_and_validator_edge_cases() -> None:
             ),
         )
 
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         VeenaSynth(48_000.0, "bad")  # type: ignore[arg-type]
     vc = VeenaConfig.new(VeenaVariant.RUDRA, 130.81)
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         VeenaSynth(
             48_000.0,
             VeenaConfig(
@@ -730,7 +735,7 @@ def test_hostile_invalid_types_and_validator_edge_cases() -> None:
                 jawari=vc.jawari,
             ),
         )
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         VeenaSynth(
             48_000.0,
             VeenaConfig(
@@ -742,11 +747,11 @@ def test_hostile_invalid_types_and_validator_edge_cases() -> None:
             ),
         )
 
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         SantoorSynth(48_000.0, "bad")  # type: ignore[arg-type]
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         SantoorSynth(48_000.0, SantoorConfig(courses="bad"))  # type: ignore[arg-type]
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         SantoorSynth(48_000.0, SantoorConfig(courses=["bad"]))  # type: ignore[list-item]
 
     # Regression #5: Preset factory validation, memoryview rejection, pre-cap Sequence
@@ -760,26 +765,26 @@ def test_hostile_invalid_types_and_validator_edge_cases() -> None:
             SarodConfig.new,
             SantoorConfig.standard_10_courses,
         ):
-            with pytest.raises(IndianInstrumentError):
+            with raises(IndianInstrumentError):
                 fn(bad_sa)  # type: ignore[arg-type]
-        with pytest.raises(IndianInstrumentError):
+        with raises(IndianInstrumentError):
             TanpuraConfig.new(bad_sa, TanpuraTuning.PA_SA_SA_SA)  # type: ignore[arg-type]
-        with pytest.raises(IndianInstrumentError):
+        with raises(IndianInstrumentError):
             VeenaConfig.new(VeenaVariant.RUDRA, bad_sa)  # type: ignore[arg-type]
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         VeenaConfig.new("bad", 130.81)  # type: ignore[arg-type]
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         TanpuraTuning.custom(range(10**9))
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         TanpuraTuning.custom(memoryview(b"abcd"))  # type: ignore[arg-type]
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         TarafConfig(frequencies_hz=range(10**9))
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         ModalBodyResonator(48_000.0, range(10**9), 0.5, 0.5)  # type: ignore[arg-type]
     sitar_ok = SitarSynth(48_000.0, SitarConfig.yaman_11(261.63))
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         sitar_ok.render_block_with_meend(memoryview(b"abcd"), [0.0] * 4)  # type: ignore[arg-type]
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         sitar_ok.render_block_with_meend(range(10**9), [0.0] * 4)
 
     # Round-2 Regression #4: validate_int_range/positive_bounded/range + TanpuraTuning
@@ -812,5 +817,16 @@ def test_hostile_invalid_types_and_validator_edge_cases() -> None:
         lambda: TanpuraTuning.PA_SA_SA_SA.resolve_frequencies(float("nan")),
         lambda: TanpuraTuning.PA_SA_SA_SA.resolve_frequencies(MAX_STRING_FREQ_HZ + 1.0),
     ):
-        with pytest.raises(IndianInstrumentError):
+        with raises(IndianInstrumentError):
             bad_call()
+
+
+def register_tests(suite: Suite) -> None:
+    """Register every ``test_*`` function of this module into ``suite``."""
+    register_namespace(suite, "indian-plucked-drone/test_hostile_inputs", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

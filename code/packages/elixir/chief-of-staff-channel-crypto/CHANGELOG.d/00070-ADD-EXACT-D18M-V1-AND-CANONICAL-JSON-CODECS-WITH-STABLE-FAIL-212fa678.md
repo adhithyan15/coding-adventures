@@ -1,0 +1,1 @@
+- Add exact D18M v1 and canonical JSON codecs with stable failure codes.

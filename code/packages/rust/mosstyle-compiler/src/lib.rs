@@ -271,6 +271,9 @@ pub enum ErrorKind {
     /// `UnknownProperty` (a bad property *name*), this is a bad *value* for
     /// a property this compiler otherwise recognizes.
     InvalidPropertyValue,
+    /// The part map passed to [`validate`] is not a well-formed moslayout
+    /// part map (#22282, UI15 §9). Nothing is checked against it.
+    MalformedPartMap,
     /// A value carries platform markup. mosstyle is platform-neutral: nothing
     /// in a `.msl` may be written for one backend. A value starting with `{`
     /// is never valid CSS, and on XAML it is a markup extension
@@ -948,7 +951,15 @@ fn validate_impl(
     let mut errors = Vec::new();
 
     let known_parts: HashSet<String> = if let Some(json) = part_map_json {
-        parse_part_names(json)
+        // A corrupted hand-off is refused before anything is checked
+        // against it (#22282): an empty part set would report every part
+        // unknown, or pass a part-less stylesheet vacuously.
+        parse_part_names(json).map_err(|message| {
+            vec![CompileError {
+                kind: ErrorKind::MalformedPartMap,
+                message,
+            }]
+        })?
     } else {
         HashSet::new()
     };
@@ -1175,20 +1186,38 @@ fn bind_slot_states(def: &mut StyleDef, axes: &[SlotStateAxis]) -> Result<(), Ve
     }
 }
 
-fn parse_part_names(json: &str) -> HashSet<String> {
-    let mut names = HashSet::new();
-    let v: serde_json::Value = match serde_json::from_str(json) {
-        Ok(v) => v,
-        Err(_) => return names,
-    };
-    if let Some(parts) = v["parts"].as_array() {
-        for p in parts {
-            if let Some(name) = p["name"].as_str() {
-                names.insert(name.to_string());
-            }
-        }
-    }
-    names
+/// Read the exported part names from a moslayout part map.
+///
+/// The map is `moslayout_compiler::compile().part_map_json`:
+/// `{"component": …, "parts": [{"name": …, …}, …]}`. It is read into the
+/// typed shape below, so the hand-off fails closed (#22282, UI15 §9
+/// `MalformedPartMap`): not JSON, truncated, a missing `parts` array, a part
+/// without a string `name`, or `parts` given twice is an error, never an
+/// empty or partial set. Extra keys are ignored.
+#[derive(Deserialize)]
+struct PartMapDoc {
+    parts: Vec<PartMapEntry>,
+}
+
+#[derive(Deserialize)]
+struct PartMapEntry {
+    name: String,
+}
+
+fn parse_part_names(json: &str) -> Result<HashSet<String>, String> {
+    let doc: PartMapDoc = serde_json::from_str(json).map_err(|error| {
+        // serde can quote the offending input, which may be huge or hold
+        // control characters: cut it to 160 characters and print it with
+        // `{:?}`, one bounded line that cannot forge another (CWE-117).
+        let text = error.to_string();
+        let cut: String = text.chars().take(160).collect();
+        let more = if cut.len() < text.len() { "…" } else { "" };
+        format!(
+            "MalformedPartMap: the part map is not a valid moslayout part map \
+             ({cut:?}{more}); refusing to validate against it"
+        )
+    })?;
+    Ok(doc.parts.into_iter().map(|part| part.name).collect())
 }
 
 /// A style `part` block whose name doesn't EXACTLY match any part the layout
@@ -1224,7 +1253,10 @@ pub fn unmatched_parts(def: &StyleDef, part_map_json: Option<&str>) -> Vec<Unmat
         Some(j) => j,
         None => return Vec::new(),
     };
-    let known = parse_part_names(json);
+    // A map that cannot be read matches nothing, so every part is reported:
+    // this helper has no error channel, and "none unmatched" would be a
+    // silent pass (#22282). `validate` reports the malformed map itself.
+    let known = parse_part_names(json).unwrap_or_default();
     let mut out = Vec::new();
     for part in &def.parts {
         if known.contains(&part.name) {

@@ -1,0 +1,21 @@
+// expected final state of T1b: R0..R15, ACC, CY, PC
+// source: ingot4-isa model (IsaOracle with the TEST pin driven), cross-checked on the Ingot-4 netlist in the hnl-flat simulator (TopCpu); the 4004 oracles tie TEST low and are not involved
+00
+00
+01
+00
+00
+00
+00
+00
+00
+00
+00
+00
+00
+00
+00
+00
+05
+00
+06

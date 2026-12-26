@@ -1,0 +1,144 @@
+-- expect: W0816
+-- row: VER04y 5.4 the boundary model must take the impl state
+-- phase: check
+-- message: `boundary` model `done2` takes 3 parameters, it needs 1
+warrant ingot4_isa v1 profile machine
+  model Pc = Bits<12>
+  model Nib = Bits<4>
+
+  record IsaState(pc: Pc, acc: Nib, cy: Bool, r0: Nib, r1: Nib, r2: Nib, r3: Nib, r4: Nib, r5: Nib, r6: Nib, r7: Nib, r8: Nib, r9: Nib, r10: Nib, r11: Nib, r12: Nib, r13: Nib, r14: Nib, r15: Nib, stack0: Pc, stack1: Pc, stack2: Pc, sp: Bits<2>, halted: Bool)
+  record IsaIn(b1: Bits<8>, b2: Bits<8>, test: Bool)
+  record UState(pc: Pc, acc: Nib, cy: Bool, r0: Nib, r1: Nib, r2: Nib, r3: Nib, r4: Nib, r5: Nib, r6: Nib, r7: Nib, r8: Nib, r9: Nib, r10: Nib, r11: Nib, r12: Nib, r13: Nib, r14: Nib, r15: Nib, e0: Pc, e1: Pc, e2: Pc, sp: Bits<2>, halted: Bool, phase: Bool, ir: Bits<8>)
+  record UIn(rom: Bits<8>, test: Bool)
+  record UOut(rom_addr: Pc, cy: Bool, halted: Bool, phase: Bool)
+
+  model reg_read(r0: Nib, r1: Nib, r2: Nib, r3: Nib, r4: Nib, r5: Nib, r6: Nib, r7: Nib, r8: Nib, r9: Nib, r10: Nib, r11: Nib, r12: Nib, r13: Nib, r14: Nib, r15: Nib, n: Nib) -> Nib = if n == bits<4>(0) then r0 else if n == bits<4>(1) then r1 else if n == bits<4>(2) then r2 else if n == bits<4>(3) then r3 else if n == bits<4>(4) then r4 else if n == bits<4>(5) then r5 else if n == bits<4>(6) then r6 else if n == bits<4>(7) then r7 else if n == bits<4>(8) then r8 else if n == bits<4>(9) then r9 else if n == bits<4>(10) then r10 else if n == bits<4>(11) then r11 else if n == bits<4>(12) then r12 else if n == bits<4>(13) then r13 else if n == bits<4>(14) then r14 else r15
+  model add5(acc: Nib, rn: Nib, cy: Bool) -> Bits<5> = (
+    zext<5>(acc) + zext<5>(rn) + (if cy then bits<5>(1) else bits<5>(0)))
+  model hi(b1: Bits<8>) -> Nib = extract<7,4>(b1)
+  model lo(b1: Bits<8>) -> Nib = extract<3,0>(b1)
+
+  model isa_acc(s: IsaState, e: IsaIn) -> Nib = (
+    if s.halted then s.acc
+    else if hi(e.b1) == bits<4>(13) then lo(e.b1)
+    else if hi(e.b1) == bits<4>(8) then extract<3,0>(add5(s.acc, reg_read(s.r0, s.r1, s.r2, s.r3, s.r4, s.r5, s.r6, s.r7, s.r8, s.r9, s.r10, s.r11, s.r12, s.r13, s.r14, s.r15, lo(e.b1)), s.cy))
+    else if hi(e.b1) == bits<4>(10) then reg_read(s.r0, s.r1, s.r2, s.r3, s.r4, s.r5, s.r6, s.r7, s.r8, s.r9, s.r10, s.r11, s.r12, s.r13, s.r14, s.r15, lo(e.b1))
+    else s.acc)
+  model isa_cy(s: IsaState, e: IsaIn) -> Bool = (
+    if s.halted then s.cy
+    else if hi(e.b1) == bits<4>(8) then bit(add5(s.acc, reg_read(s.r0, s.r1, s.r2, s.r3, s.r4, s.r5, s.r6, s.r7, s.r8, s.r9, s.r10, s.r11, s.r12, s.r13, s.r14, s.r15, lo(e.b1)), s.cy), 4)
+    else s.cy)
+  model isa_pc(s: IsaState, e: IsaIn) -> Pc = (
+    if s.halted then s.pc
+    else if hi(e.b1) == bits<4>(4) then concat(lo(e.b1), e.b2)
+    else s.pc + bits<12>(1))
+  model isa_halted(s: IsaState, e: IsaIn) -> Bool = s.halted or e.b1 == bits<8>(1)
+  model isa_r0(s: IsaState, e: IsaIn) -> Nib = s.r0
+  model isa_r1(s: IsaState, e: IsaIn) -> Nib = s.r1
+  model isa_r2(s: IsaState, e: IsaIn) -> Nib = s.r2
+  model isa_r3(s: IsaState, e: IsaIn) -> Nib = s.r3
+  model isa_r4(s: IsaState, e: IsaIn) -> Nib = s.r4
+  model isa_r5(s: IsaState, e: IsaIn) -> Nib = s.r5
+  model isa_r6(s: IsaState, e: IsaIn) -> Nib = s.r6
+  model isa_r7(s: IsaState, e: IsaIn) -> Nib = s.r7
+  model isa_r8(s: IsaState, e: IsaIn) -> Nib = s.r8
+  model isa_r9(s: IsaState, e: IsaIn) -> Nib = s.r9
+  model isa_r10(s: IsaState, e: IsaIn) -> Nib = s.r10
+  model isa_r11(s: IsaState, e: IsaIn) -> Nib = s.r11
+  model isa_r12(s: IsaState, e: IsaIn) -> Nib = s.r12
+  model isa_r13(s: IsaState, e: IsaIn) -> Nib = s.r13
+  model isa_r14(s: IsaState, e: IsaIn) -> Nib = s.r14
+  model isa_r15(s: IsaState, e: IsaIn) -> Nib = s.r15
+  model isa_stack0(s: IsaState, e: IsaIn) -> Pc = s.stack0
+  model isa_stack1(s: IsaState, e: IsaIn) -> Pc = s.stack1
+  model isa_stack2(s: IsaState, e: IsaIn) -> Pc = s.stack2
+  model isa_sp(s: IsaState, e: IsaIn) -> Bits<2> = s.sp
+
+  model isa_step(s: IsaState, e: IsaIn) -> IsaState = (
+    IsaState(isa_pc(s, e), isa_acc(s, e), isa_cy(s, e), isa_r0(s, e), isa_r1(s, e), isa_r2(s, e), isa_r3(s, e), isa_r4(s, e), isa_r5(s, e), isa_r6(s, e), isa_r7(s, e), isa_r8(s, e), isa_r9(s, e), isa_r10(s, e), isa_r11(s, e), isa_r12(s, e), isa_r13(s, e), isa_r14(s, e), isa_r15(s, e),
+             isa_stack0(s, e), isa_stack1(s, e), isa_stack2(s, e), isa_sp(s, e), isa_halted(s, e)))
+  model isa_reset() -> IsaState = IsaState(bits<12>(0), bits<4>(0), false, bits<4>(0), bits<4>(0), bits<4>(0), bits<4>(0), bits<4>(0), bits<4>(0), bits<4>(0), bits<4>(0), bits<4>(0), bits<4>(0), bits<4>(0), bits<4>(0), bits<4>(0), bits<4>(0), bits<4>(0), bits<4>(0), bits<12>(0), bits<12>(0), bits<12>(0), bits<2>(0), false)
+  model isa_init(s: IsaState) -> Bool = s == isa_reset()
+  model isa_inv(s: IsaState) -> Bool = s.sp != bits<2>(3)
+
+  machine Ingot4Isa:
+    state IsaState
+    inputs IsaIn
+    init isa_init
+    step isa_step
+    inv isa_inv
+
+  model two_byte(b1: Bits<8>) -> Bool = (
+    hi(b1) == bits<4>(1) or hi(b1) == bits<4>(4) or hi(b1) == bits<4>(5)
+    or (hi(b1) == bits<4>(2) and bit(b1, 0) == false))
+  model cur(s: UState, e: UIn) -> Bits<8> = if s.phase then s.ir else e.rom
+  model u_acc(s: UState, e: UIn) -> Nib = (
+    if s.halted then s.acc
+    else if s.phase then s.acc
+    else if hi(cur(s, e)) == bits<4>(8) then extract<3,0>(add5(s.acc, reg_read(s.r0, s.r1, s.r2, s.r3, s.r4, s.r5, s.r6, s.r7, s.r8, s.r9, s.r10, s.r11, s.r12, s.r13, s.r14, s.r15, lo(cur(s, e))), s.cy))
+    else s.acc)
+  model u_phase(s: UState, e: UIn) -> Bool = (not s.phase) and (not s.halted) and two_byte(e.rom)
+  model u_ir(s: UState, e: UIn) -> Bits<8> = if (not s.phase) and two_byte(e.rom) then e.rom else s.ir
+  model u_pc(s: UState, e: UIn) -> Pc = if s.halted then s.pc else s.pc + bits<12>(1)
+  model u_cy(s: UState, e: UIn) -> Bool = s.cy
+  model u_halted(s: UState, e: UIn) -> Bool = s.halted or e.rom == bits<8>(1)
+  model u_r0(s: UState, e: UIn) -> Nib = s.r0
+  model u_r1(s: UState, e: UIn) -> Nib = s.r1
+  model u_r2(s: UState, e: UIn) -> Nib = s.r2
+  model u_r3(s: UState, e: UIn) -> Nib = s.r3
+  model u_r4(s: UState, e: UIn) -> Nib = s.r4
+  model u_r5(s: UState, e: UIn) -> Nib = s.r5
+  model u_r6(s: UState, e: UIn) -> Nib = s.r6
+  model u_r7(s: UState, e: UIn) -> Nib = s.r7
+  model u_r8(s: UState, e: UIn) -> Nib = s.r8
+  model u_r9(s: UState, e: UIn) -> Nib = s.r9
+  model u_r10(s: UState, e: UIn) -> Nib = s.r10
+  model u_r11(s: UState, e: UIn) -> Nib = s.r11
+  model u_r12(s: UState, e: UIn) -> Nib = s.r12
+  model u_r13(s: UState, e: UIn) -> Nib = s.r13
+  model u_r14(s: UState, e: UIn) -> Nib = s.r14
+  model u_r15(s: UState, e: UIn) -> Nib = s.r15
+  model u_e0(s: UState, e: UIn) -> Pc = s.e0
+  model u_e1(s: UState, e: UIn) -> Pc = s.e1
+  model u_e2(s: UState, e: UIn) -> Pc = s.e2
+  model u_sp(s: UState, e: UIn) -> Bits<2> = s.sp
+  model u_step(s: UState, e: UIn) -> UState = (
+    UState(u_pc(s, e), u_acc(s, e), u_cy(s, e), u_r0(s, e), u_r1(s, e), u_r2(s, e), u_r3(s, e), u_r4(s, e), u_r5(s, e), u_r6(s, e), u_r7(s, e), u_r8(s, e), u_r9(s, e), u_r10(s, e), u_r11(s, e), u_r12(s, e), u_r13(s, e), u_r14(s, e), u_r15(s, e),
+           u_e0(s, e), u_e1(s, e), u_e2(s, e), u_sp(s, e), u_halted(s, e), u_phase(s, e), u_ir(s, e)))
+
+  -- abs: wiring.  Oracle slot k is netlist slot (k+1) mod 3: stack0 = e1, stack1 = e2, stack2 = e0
+  model uarch_abs(s: UState) -> IsaState = IsaState(s.pc, s.acc, s.cy, s.r0, s.r1, s.r2, s.r3, s.r4, s.r5, s.r6, s.r7, s.r8, s.r9, s.r10, s.r11, s.r12, s.r13, s.r14, s.r15, s.e1, s.e2, s.e0, s.sp, s.halted)
+  model uarch_init(s: UState) -> Bool = uarch_abs(s) == isa_reset() and (not s.phase)
+  model uarch_out(s: UState) -> UOut = UOut(s.pc, s.cy, s.halted, s.phase)
+
+  machine Ingot4Uarch:
+    state UState
+    inputs UIn
+    init uarch_init
+    step u_step
+    out uarch_out
+
+  model at_boundary(s: UState) -> Bool = not s.phase
+  model ptr_not_three(s: UState) -> Bool = s.sp != bits<2>(3)
+  model done1(a: IsaState, i1: UIn) -> Bool = a.halted or not two_byte(i1.rom)
+  model done2(a: IsaState, i1: UIn, i2: UIn) -> Bool = true
+  model ext1(i1: UIn) -> IsaIn = IsaIn(i1.rom, bits<8>(0), i1.test)
+  model ext2(i1: UIn, i2: UIn) -> IsaIn = IsaIn(i1.rom, i2.rom, i2.test)
+  model obs1(a: IsaState) -> UOut = UOut(a.pc, a.cy, a.halted, false)
+  model obs2(a: IsaState, i1: UIn) -> UOut = UOut(a.pc + bits<12>(1), a.cy, a.halted, true)
+
+  refines step:
+    impl     Ingot4Uarch
+    spec     Ingot4Isa
+    abs      uarch_abs
+    inv      ptr_not_three
+    steps    2
+    boundary done2
+    control  phase
+    control  ir
+    ext 1 ext1
+    ext 2 ext2
+    done 1 done1
+    done 2 done2
+    obs 1 obs1
+    obs 2 obs2

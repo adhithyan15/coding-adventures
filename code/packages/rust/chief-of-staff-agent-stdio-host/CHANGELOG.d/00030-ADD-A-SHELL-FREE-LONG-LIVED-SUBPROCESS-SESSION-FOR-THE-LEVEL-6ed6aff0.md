@@ -1,0 +1,1 @@
+- Add a shell-free, long-lived subprocess session for the Level 4 JSON-lines protocol.

@@ -1,0 +1,14 @@
+{
+  "description": "Protect NN64 Keras model job, consumed selectors and required metadata registration.",
+  "commands": [
+    [
+      "-m",
+      "unittest",
+      "discover",
+      "-s",
+      "code/scripts/tests",
+      "-p",
+      "test_keras_warrant_ci_gate.py"
+    ]
+  ]
+}

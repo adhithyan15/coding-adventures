@@ -1,0 +1,1 @@
+- Add the concrete `chief-of-staff` executable over the declarative CLI core.
