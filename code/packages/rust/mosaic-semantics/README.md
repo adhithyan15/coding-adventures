@@ -77,7 +77,7 @@ Each negative control was run: the check was removed and the named test failed.
 | 125, 129, 248 forged ids | `NodeId::from_parts` | `faults::a_forged_id_is_unknown...`; `fuzz::fuzz_tree_edits_are_total` | none of its own: indexing goes through `slice::get` |
 | 200 secret to an agent | value, states that follow from it, replacement | `properties::a_sensitive_value_never_shows`; `faults::a_replacement_of_a_secret...` | show any of them; drop stickiness |
 | 203, 208 secret length by probing | the shared text budget | `faults::a_secrets_length_does_not_move_the_shared_budget` | count secrets in the budget |
-| 532 text in logs | `Debug` of any type | `faults::debug_output_never_holds_text`; `a_sensitive_value_never_shows` | print the content; print the tree's text total |
+| 532 text in logs | `Debug` of any type | `faults::debug_output_never_holds_text`; `a_sensitive_value_never_shows` | print the content |
 | 200, 863 too much text by default | user and remote text | `properties::every_provenance_under_every_grant` | show user text by default |
 | 269 lowering a risk class | actions | `properties::risk_never_goes_down`; `a_component_can_declare_its_button` | treat undeclared as safe; let a later declaration win |
 | 20 invalid values | NaN, inverted range, zero step | `faults::impossible_numbers_are_refused` | remove the finite check |
