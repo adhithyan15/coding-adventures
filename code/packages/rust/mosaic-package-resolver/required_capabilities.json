@@ -6,15 +6,27 @@
     {
       "category": "fs",
       "action": "read",
-      "target": "*",
-      "justification": "Reads dep manifests (mosaic-package.toml) and .mil sources from caller-named search roots; canonicalize calls are metadata reads on the same roots."
+      "target": "*/mosaic-package.toml",
+      "justification": "Reads each package's manifest. Each is read only if it resolves inside its own package directory, is a regular file, is at most 256 KiB (manifest) or 1 MiB (source), and fits the caller's total read limit (#22352, #22496). A link out of the package, or to nothing, is refused unread. On Linux (x86_64, x86, aarch64, arm, riscv64) and macOS files are opened read-only with O_NOFOLLOW | O_NONBLOCK | O_NOCTTY, written out as constants in the crate, plus the O_CLOEXEC std always sets; elsewhere plainly read-only. No foreign function is called, so no ffi capability is used. canonicalize, lstat and metadata calls on the same paths are metadata reads. The leading * is a package directory under a caller-named search root or the caller-named user package root. The target is the name asked for, not a limit on what is read: a link that stays inside the package is followed to any regular file there, and a package directory may itself be a link to elsewhere (its canonical location then becomes the package). Reading only the named file needs root-relative opens behind an injected PackageFs (#22769)."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "*/src/*.mil",
+      "justification": "Reads component interface sources named by a package manifest. Each is read only if it resolves inside its own package directory, is a regular file, is at most 256 KiB (manifest) or 1 MiB (source), and fits the caller's total read limit (#22352, #22496). A link out of the package, or to nothing, is refused unread. On Linux (x86_64, x86, aarch64, arm, riscv64) and macOS files are opened read-only with O_NOFOLLOW | O_NONBLOCK | O_NOCTTY, written out as constants in the crate, plus the O_CLOEXEC std always sets; elsewhere plainly read-only. No foreign function is called, so no ffi capability is used. canonicalize, lstat and metadata calls on the same paths are metadata reads. The leading * is a package directory under a caller-named search root or the caller-named user package root. The target is the name asked for, not a limit on what is read: a link that stays inside the package is followed to any regular file there, and a package directory may itself be a link to elsewhere (its canonical location then becomes the package). Reading only the named file needs root-relative opens behind an injected PackageFs (#22769)."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "*/src/*.mll",
+      "justification": "Reads component layout sources named by a package manifest. Each is read only if it resolves inside its own package directory, is a regular file, is at most 256 KiB (manifest) or 1 MiB (source), and fits the caller's total read limit (#22352, #22496). A link out of the package, or to nothing, is refused unread. On Linux (x86_64, x86, aarch64, arm, riscv64) and macOS files are opened read-only with O_NOFOLLOW | O_NONBLOCK | O_NOCTTY, written out as constants in the crate, plus the O_CLOEXEC std always sets; elsewhere plainly read-only. No foreign function is called, so no ffi capability is used. canonicalize, lstat and metadata calls on the same paths are metadata reads. The leading * is a package directory under a caller-named search root or the caller-named user package root. The target is the name asked for, not a limit on what is read: a link that stays inside the package is followed to any regular file there, and a package directory may itself be a link to elsewhere (its canonical location then becomes the package). Reading only the named file needs root-relative opens behind an injected PackageFs (#22769)."
     },
     {
       "category": "fs",
       "action": "list",
       "target": "*",
-      "justification": "Discovers candidate packages by listing caller-named search roots."
+      "justification": "Discovers candidate packages by listing the immediate entries of each caller-named search root, one level deep. Nothing below a root's entries is listed."
     }
   ],
-  "justification": "Package resolver library: read-only filesystem discovery over caller-named roots. No writes, creates, deletes, network, process, environment, clock, randomness, thread, FFI, stdin, or stdout access. Test fixture writes are not declared."
+  "justification": "Package resolver library: read-only filesystem discovery over caller-named roots. No writes, creates, deletes, network, process, environment, clock, randomness, thread, FFI, stdin, or stdout access. Test fixture writes are not declared. The library still calls std::fs directly rather than through an injected capability; moving its reads behind a narrow PackageFs interface (CLAUDE.md rule 17) is a recorded follow-up, and until then these targets are enforced by the resolver's own checks, not by the interface. The Rust capability analyzer conservatively reports three production sites in open_with and same_file: OpenOptions and the unix OpenOptionsExt/MetadataExt traits, each as fs:write. The file is opened with read(true) only, so fs:write is deliberately not declared (CLAUDE.md rule 18); the analyzer has no reviewed false-positive record yet (#22274)."
 }

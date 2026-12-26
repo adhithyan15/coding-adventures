@@ -8,7 +8,7 @@
   "files": [
     "src",
     "README.md",
-    "CHANGELOG.md",
+    "CHANGELOG.d",
     "required_capabilities.json"
   ],
   "scripts": {
