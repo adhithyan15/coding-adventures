@@ -46,6 +46,7 @@ pub mod dispatch;
 pub mod errors;
 pub mod float_format;
 pub mod frame;
+pub mod int_ops;
 pub mod op_support;
 pub mod profiler;
 pub mod trace;
