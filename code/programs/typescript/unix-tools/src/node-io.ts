@@ -6,7 +6,7 @@
  * @module node-io
  */
 
-import { fstatSync, readSync, realpathSync } from "node:fs";
+import { existsSync, fstatSync, readSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createNodeFs } from "./node-safe-fs.js";
 import type { SplitIo } from "./split.js";
@@ -65,13 +65,31 @@ export function createNodeIo(host: Process, stdin: Stdin = realStdin): SplitIo {
 /**
  * Is the module at `moduleUrl` the program being run? Asked of the command
  * line, never of the environment: a stray variable must not turn a tool into
- * one that does nothing and reports success. A loader such as tsx lets the
- * extension be left off.
+ * one that does nothing and reports success.
+ *
+ * A loader such as tsx runs a file under names that are not its own, and
+ * `argv[1]` keeps the name that was typed. Missing one of them is the
+ * dangerous direction: the tool loads, skips `main` and exits 0.
+ *
+ * | Typed             | On disk                | Runs    |
+ * |-------------------|------------------------|---------|
+ * | `tsx cp.ts`       | `cp.ts`                | `cp.ts` |
+ * | `tsx cp`          | `cp.ts`                | `cp.ts` |
+ * | `tsx cp.js`       | `cp.ts` only           | `cp.ts` |
+ * | `tsx cp.js`       | `cp.ts` and `cp.js`    | `cp.js` |
+ *
+ * The last row is why `.js` stands for `.ts` only when there is no such `.js`
+ * file: a real one is a different program, even if it imports `cp.ts`.
+ * Every candidate is compared by real path, so links resolve as usual.
  */
 export function isEntry(moduleUrl: string, script: string | undefined): boolean {
   if (script === undefined) return false;
   const module = realpathSync(fileURLToPath(moduleUrl));
-  return [script, `${script}.ts`, `${script}.js`].some((candidate) => {
+  const candidates = [script, `${script}.ts`, `${script}.js`];
+  if (script.endsWith(".js") && !existsSync(script)) {
+    candidates.push(script.replace(/\.js$/, ".ts"));
+  }
+  return candidates.some((candidate) => {
     try {
       return realpathSync(candidate) === module;
     } catch {

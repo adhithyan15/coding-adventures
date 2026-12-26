@@ -7,6 +7,8 @@
   `sleep`, `sort`, `tty`, `uname`, `whoami`, `xargs` and `yes` no longer do
   nothing and exit 0 when `VITEST` is set in their environment (CWE-489). They
   use the same `isEntry` check as `cp`, `mv`, `chmod`, `chown` and `split`.
+- `tsx src/cp.js ...` loads `cp.ts`; `isEntry` now recognises that name, so
+  no guarded tool (the five file tools included) exits 0 without running.
 - Importing one of these modules now runs `main` in no environment.
 
 #### Added

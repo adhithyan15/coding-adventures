@@ -364,6 +364,19 @@ describe("the process boundary", () => {
     expect(isEntry(url, fileURLToPath(import.meta.url))).toBe(false);
   });
 
+  it("accepts the .js name a loader maps to a .ts entry", () => {
+    expect(isEntry(url, self.replace(/\.ts$/, ".js"))).toBe(true);
+    expect(isEntry(url, self.replace(/cp\.ts$/, "mv.js"))).toBe(false);
+  });
+
+  it("does not take an existing .js file for the .ts beside it", () => {
+    write("t.ts", "");
+    const entry = pathToFileURL(at("t.ts")).href;
+    expect(isEntry(entry, at("t.js"))).toBe(true);
+    write("t.js", "");
+    expect(isEntry(entry, at("t.js"))).toBe(false);
+  });
+
   it("wires argv, output and the exit status", () => {
     const { host, written } = fake(self);
     runAsProgram(url, (argv, io, openFs, exit) => {

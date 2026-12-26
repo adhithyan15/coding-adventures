@@ -24,6 +24,12 @@ const tools = fs
   .map((file) => file.replace(/\.ts$/, ""))
   .filter((name) => fs.existsSync(at(`${name}.json`)));
 
+/**
+ * All that a child is given. Inheriting vitest's environment would let an
+ * env-based guard keep the import test below quiet for the wrong reason.
+ */
+const BARE = { PATH: process.env.PATH ?? "" };
+
 /** The variables test runners and build systems are known to set. */
 const UNDER_TEST = { VITEST: "1", NODE_ENV: "test" };
 
@@ -32,34 +38,53 @@ describe("CWE-489: the environment cannot switch a tool off", () => {
     expect(tools).toEqual(expect.arrayContaining(["cp", "rm", "tar", "xargs", "yes"]));
   });
 
-  it.each(tools)("%s answers --help with VITEST=1", (tool) => {
-    const child = spawnSync(process.execPath, ["--import", TSX, at(`src/${tool}.ts`), "--help"], {
-      env: { ...process.env, ...UNDER_TEST },
+  /** Start `script` under tsx, as a user would, and ask for its help. */
+  const help = (script: string) =>
+    spawnSync(process.execPath, ["--import", TSX, script, "--help"], {
+      env: { ...BARE, ...UNDER_TEST },
       encoding: "utf-8",
       timeout: 30_000,
     });
-    expect(child).toMatchObject({ status: 0, stdout: expect.stringContaining(tool) });
+  const answers = (tool: string) => ({ status: 0, stdout: expect.stringContaining(tool) });
+
+  it.each(tools)("%s answers --help with VITEST=1", (tool) => {
+    expect(help(at(`src/${tool}.ts`))).toMatchObject(answers(tool));
   }, 40_000);
 
-  // Importing a guarded tool must not run it: the same file, loaded but not
-  // the program, is mute. (The other tools call `main()` unconditionally and
-  // have no guard to get wrong.)
-  const source = (tool: string) => fs.readFileSync(at(`src/${tool}.ts`), "utf-8");
-  const guarded = tools.filter((tool) => /(isEntry|runAsProgram)\(import\.meta\.url/.test(source(tool)));
+  /**
+   * The tools that decide whether to run. Written out, so that a tool cannot
+   * drop off the list (and out of these tests) unnoticed. The rest call
+   * `main()` unconditionally and have no guard to get wrong.
+   */
+  const GUARDED = [
+    "chmod", "chown", "cmp", "comm", "cp", "cut", "df", "diff", "du", "env",
+    "grep", "groups", "id", "join", "logname", "ls", "md5sum", "mv", "nproc",
+    "paste", "sha256sum", "sleep", "sort", "split", "tar", "tty", "uname",
+    "whoami", "xargs", "yes",
+  ];
+  const source = (file: string) => fs.readFileSync(at(`src/${file}`), "utf-8");
 
-  it("guards the file-changing tools and tar, and asks no test variable", () => {
-    expect(guarded).toEqual(expect.arrayContaining(["chmod", "chown", "cp", "mv", "split", "tar"]));
+  it("guards exactly these tools, and never by the environment", () => {
+    const guarded = tools.filter((tool) => /(isEntry|runAsProgram)\(import\.meta\.url/.test(source(`${tool}.ts`)));
+    expect(guarded.sort()).toEqual(GUARDED);
     for (const file of fs.readdirSync(at("src"))) {
-      expect(fs.readFileSync(at(`src/${file}`), "utf-8"), file).not.toMatch(/VITEST|NODE_ENV/);
+      expect(source(file), file).not.toMatch(/VITEST|NODE_ENV/);
+      expect(source(file), file).not.toMatch(/^\s*if\s*\(.*process\.env/m);
     }
   });
 
-  it.each(guarded)("%s does nothing when only imported", (tool) => {
+  // tsx runs `cp.ts` when asked for `cp.js`, which must not then be a no-op.
+  it.each(GUARDED)("%s runs when started by its .js name", (tool) => {
+    expect(help(at(`src/${tool}.js`))).toMatchObject(answers(tool));
+  }, 40_000);
+
+  // The same file, loaded but not the program, is mute.
+  it.each(GUARDED)("%s does nothing when only imported", (tool) => {
     const url = pathToFileURL(at(`src/${tool}.ts`)).href;
     const child = spawnSync(
       process.execPath,
       ["--import", TSX, "--input-type=module", "--eval", `await import(${JSON.stringify(url)})`, "--", "--help"],
-      { encoding: "utf-8", timeout: 30_000 },
+      { env: BARE, encoding: "utf-8", timeout: 30_000 },
     );
     expect(child).toMatchObject({ status: 0, stdout: "", stderr: "" });
   }, 40_000);
