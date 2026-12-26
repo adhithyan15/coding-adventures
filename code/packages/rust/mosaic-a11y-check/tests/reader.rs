@@ -1,0 +1,132 @@
+//! What the reader says.
+
+use mosaic_a11y_check::{lines, transcript};
+use mosaic_semantics::{
+    authored_name, Checked, ContainerRole, Limits, Name, NameSlot, Node, NodeId, Origin, Role,
+    SemanticTree, States,
+};
+
+fn screen() -> (SemanticTree, NodeId) {
+    let mut tree = SemanticTree::new(1, Limits::default());
+    let root = tree
+        .insert(None, Node::container(ContainerRole::Group))
+        .unwrap();
+    (tree, root)
+}
+
+#[test]
+fn a_button_and_a_disabled_button() {
+    let (mut tree, root) = screen();
+    let save = tree
+        .insert(Some(root), Node::button(authored_name!("Save")))
+        .unwrap();
+    assert_eq!(lines(&tree), ["Save, button"]);
+    tree.set_states(
+        save,
+        States {
+            disabled: true,
+            ..States::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(lines(&tree), ["Save, button, dimmed"]);
+    assert_eq!(transcript(&tree)[0].id, save);
+}
+
+#[test]
+fn every_state_is_said_in_a_fixed_order() {
+    let (mut tree, root) = screen();
+    let states = States {
+        disabled: true,
+        selected: Some(true),
+        checked: Some(Checked::Mixed),
+        expanded: Some(false),
+        busy: true,
+        invalid: true,
+        read_only: true,
+        required: true,
+        focused: true,
+        ..States::default()
+    };
+    tree.insert(
+        Some(root),
+        Node::named(Role::Checkbox, authored_name!("All")).with_states(states),
+    )
+    .unwrap();
+    assert_eq!(
+        lines(&tree),
+        ["All, checkbox, dimmed, selected, mixed, collapsed, busy, invalid, read only, required"]
+    );
+}
+
+#[test]
+fn a_secret_node_does_not_say_what_follows_from_its_value() {
+    let (mut tree, root) = screen();
+    let states = States {
+        selected: Some(true),
+        checked: Some(Checked::On),
+        expanded: Some(true),
+        invalid: true,
+        required: true,
+        ..States::default()
+    };
+    tree.insert(
+        Some(root),
+        Node::named(Role::TextField, authored_name!("Password"))
+            .sensitive()
+            .with_states(states),
+    )
+    .unwrap();
+    assert_eq!(lines(&tree), ["Password, text field, required"]);
+}
+
+#[test]
+fn every_role_has_words_or_is_silently_named() {
+    for &role in Role::ALL {
+        let (mut tree, root) = screen();
+        tree.insert(Some(root), Node::named(role, authored_name!("N")))
+            .unwrap();
+        let said = lines(&tree);
+        let quiet = matches!(role, Role::Text | Role::Group | Role::ListItem);
+        assert_eq!(said.len(), 1, "{role:?}");
+        assert_eq!(said[0] == "N", quiet, "{role:?}: {}", said[0]);
+        assert!(said[0].starts_with('N'));
+    }
+}
+
+#[test]
+fn hidden_and_nameless_things_are_silent_and_a_lost_label_is_not_invented() {
+    let (mut tree, root) = screen();
+    tree.insert(Some(root), Node::decorative_image()).unwrap();
+    let hidden = tree
+        .insert(
+            Some(root),
+            Node::container(ContainerRole::List).with_states(States {
+                hidden: true,
+                ..States::default()
+            }),
+        )
+        .unwrap();
+    tree.insert(Some(hidden), Node::button(authored_name!("Secret")))
+        .unwrap();
+    let label = tree
+        .insert(Some(root), Node::named(Role::Text, authored_name!("L")))
+        .unwrap();
+    tree.insert(Some(root), Node::button(Name::labelled_by(label)))
+        .unwrap();
+    tree.remove(label).unwrap();
+    assert_eq!(lines(&tree), ["button"]);
+}
+
+/// The line can hold a user's text, so `Debug` must not.
+#[test]
+fn debug_never_holds_the_line() {
+    let (mut tree, root) = screen();
+    let name = NameSlot::declare("label")
+        .name("hunter2", Origin::User)
+        .unwrap();
+    tree.insert(Some(root), Node::button(name)).unwrap();
+    let said = transcript(&tree);
+    assert_eq!(said[0].line(), "hunter2, button");
+    assert!(!format!("{said:?}").contains("hunter2"));
+}
