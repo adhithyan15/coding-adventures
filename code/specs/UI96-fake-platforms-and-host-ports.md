@@ -1291,9 +1291,7 @@ above leaves open, made narrowly:
   optionally `props` and `tree`. `props` is the app core's whole props object,
   compared exactly, because an app core has no tree. `tree` asserts that an
   exact node is `present`, or that one is `absent`.
-- Profile names are those of §6.2, whose line reads "`macos`, `windows`,
-  `linux-qt`, `flutter-<each of those>`, `web-desktop`,". So there is one
-  `flutter-` name for each platform profile named before it, and no other.
+- Profile names are exactly those listed in §6.2.
 - **`core` mode.** An app-core fixture is also run by handing its events
   straight to the core. This is not input and not an agent (rule F11), never
   replaces either, and is not a value of `drive`. An `event` step can only run

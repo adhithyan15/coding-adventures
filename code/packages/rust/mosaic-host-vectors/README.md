@@ -49,7 +49,7 @@ JSON, read by the repository's own bounded parser.
 |---|---|
 | `schema` | `1`; any other number is `UnknownVersion` |
 | `vector` | `[a-z][a-z0-9_]*`, at most 64 |
-| `profiles` | `["all"]`, or names from UI96 section 6.2 (`flutter-<platform>` for Flutter) |
+| `profiles` | `["all"]`, or names from UI96 section 6.2  |
 | `fixture` | `{app, state}` or `{component, props}` |
 | `steps` | each has one key: `event` {name, payload?}, `act` {role, name, action, value?}, `advance` {millis}, `back` {}, `lifecycle` (a transition name). Environment changes and fault-plan entries are not in the format yet |
 | `expect.dispatched`, `expect.portCalls` | required, exact and in order |
