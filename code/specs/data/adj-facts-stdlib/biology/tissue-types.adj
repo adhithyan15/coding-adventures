@@ -85,13 +85,14 @@
 % muscle, and nervous." — another span of the same primary U.S. government
 % teaching resource.)
 %
-% An ADJ `table` carries ONE provenance envelope, so the `source`/`locator`/
-% `trust` below hold the single cleanest span: the SEER statement that fixes the
-% first row (epithelial → covering_lining). Every OTHER row's per-fact source
-% and verbatim span is listed above, so each example remains independently
-% checkable. All sources are the NCI SEER Training Modules, a primary U.S.
-% government (National Cancer Institute) teaching resource, so `trust
-% authoritative`.
+% An ADJ `table` has one envelope `source`; further sentences belong in `cites`
+% clauses, and a row may carry its own `{ … }` block (ADJ-TABLES RS-5e). Here,
+% the `source`/`locator`/`trust` below hold the single cleanest span: the SEER
+% statement that fixes the first row (epithelial → covering_lining). Every
+% OTHER row's per-fact source and verbatim span is listed above, so each
+% example remains independently checkable. All sources are the NCI SEER
+% Training Modules, a primary U.S. government (National Cancer Institute)
+% teaching resource, so `trust authoritative`.
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

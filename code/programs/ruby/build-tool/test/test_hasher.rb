@@ -79,7 +79,7 @@ class TestHasher < Minitest::Test
     packaged = Pathname(__dir__).expand_path / "../lib/build_tool/language_source_input_registry.json"
     assert_equal checked.binread, packaged.binread
     assert_equal JSON.parse(checked.read), BuildTool::Hasher.source_input_registry
-    assert_equal "dd4c5c02625d1ee106222b28fd1c3f44468804e927d153902f6d77e04453928b",
+    assert_equal "18d5d0d34389471f8830e93c6e9008b425e28eef6da3aaf885135c66c264ac25",
       BuildTool::Hasher.source_input_registry_digest
   end
 

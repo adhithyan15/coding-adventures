@@ -71,6 +71,7 @@ pub const DISCOVERY_LANGUAGES: &[&str] = &[
     "twig",
     "starlark",
     "dotnet",
+    "adj",
 ];
 
 // ---------------------------------------------------------------------------
@@ -231,6 +232,19 @@ fn infer_package_name(path: &Path, language: &str) -> String {
         .components()
         .map(|component| component.as_os_str().to_string_lossy().into_owned())
         .collect();
+    // ADJ rulebook packages (specs/ADJ-PACKAGES.md) are named by their whole path
+    // below packages/adj, so facts/physics and formulas/physics stay distinct.
+    if language == "adj" {
+        // Same boundary that infer_language used: the first packages/programs.
+        if let Some(index) = components
+            .iter()
+            .position(|part| part == "packages" || part == "programs")
+        {
+            if components[index] == "packages" && components.len() > index + 2 {
+                return format!("{}/{}", language, components[index + 2..].join("/"));
+            }
+        }
+    }
     if components
         .windows(2)
         .any(|pair| pair[0] == "code" && pair[1] == "programs")
@@ -764,4 +778,18 @@ mod tests {
 
         let _ = fs::remove_dir_all(&dir);
     }
+    // ADJ rulebook packages are named by their whole path below packages/adj.
+    #[test]
+    fn test_adj_packages_are_named_by_whole_path() {
+        for (path, name) in [
+            ("/repo/code/packages/adj/facts/physics", "adj/facts/physics"),
+            ("/repo/code/packages/adj/formulas/physics", "adj/formulas/physics"),
+            ("/repo/code/packages/adj/facts/python", "adj/facts/python"),
+        ] {
+            let path = Path::new(path);
+            assert_eq!(infer_language(path), "adj");
+            assert_eq!(infer_package_name(path, "adj"), name);
+        }
+    }
+
 }

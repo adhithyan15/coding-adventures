@@ -1369,6 +1369,114 @@ parses to an identical tree, and 53 files that did not parse now do. Only
 ts5.8 changed; the older versions keep their gaps until each is checked
 against its own release.
 
+#### Slice B1: type arguments, member separators, reserved property names
+
+A second ts5.8 edit (#21879 slice B1) adds five forms. All of it is in the
+grammar; the tokens file and the shared lexer and parser are unchanged.
+
+| Form | Rule | Now parses |
+|------|------|------------|
+| Type arguments on calls and `new` | `call_expression`, `optional_chain_expression`, `member_expression` | `f<T>(x)`, `a.b<T, U>(x)`, `new Set<string>()` |
+| Type members end with `;` or `,`; the last may omit it | `type_member` (and `mapped_type`) | `{ a: string; b: number }`, `{ a: string, b: number }`, `{ [K in T]: X; }` |
+| A leading `\|` or `&` | `union_type`, `intersection_type` | `type X = \| A \| B` |
+| Reserved words as property names | `property_name`, `reserved_word`, the `DOT` and `?.` member forms | `{ default: false }`, `x.default`, `map.delete(k)`, `{ new: number }` in a type literal or interface |
+| Indexed access types | `array_type` | `T["k"]`, `(typeof X)[number]`, `T[K][]` |
+
+**`f < a > (b)`.** This reads either as a call with type argument `a` or as
+two comparisons, `(f < a) > (b)`. TypeScript's parser tries a type argument
+list first and keeps it when the token after the closing `>` can follow type
+arguments (`canFollowTypeArgumentsInExpression`: `(` or a template), so tsc
+reads `f < a > (b)` as a call. The grammar does the same, as far as a PEG can:
+`type_arguments arguments` succeeds only when the whole `< ... >` parses as
+types and a `(` follows; otherwise the ordered choice falls back to the
+comparison. So `a < b > c` and `a < b && c > (d)` stay comparisons, and
+`i < n; i++` never sees a type argument list. A template after the type
+arguments (a tagged template) and an instantiation expression without a call
+(`f<T>`, TS 4.7) are not covered.
+
+**Ordering.** `reserved_word` comes last in `property_name`, and after `NAME`
+in each member form, so a member that parsed before keeps its tree; a `STRING`
+key such as `{ "default": 1 }` stays a `STRING`. Because a quoted literal
+matches a token by its text and the lexer strips a string's quotes,
+`reserved_word` starts with `!STRING`, so `x."new"` is still rejected.
+`mapped_type` now comes before `object_type` in `primary_type`: a type
+member's name may be computed (`[expr]`) and `K in T` is an expression, so
+once the last member needs no separator, `object_type` would read
+`{ [K in T]: X }` as one computed member. `mapped_type` matches only
+`{ [NAME in ...`. It also takes the `{ [K in T]: X; }` form that the old
+grammar misread as an `object_type` with one computed member. Each
+`type_member` alternative keeps its own `( SEMICOLON | COMMA | &RBRACE )`
+tail, so the ordered choice among the member kinds behaves as before. A line
+break alone still does not end a member: there is no ASI here.
+
+The Python parser checked it as before. The corpus was 281 statements from
+every port's TypeScript and JavaScript parser tests and all 4,429 `.ts` files
+under `code/programs/typescript` and `code/packages/typescript`. 0 sources
+stopped parsing and 377 files now parse. 38 files that parsed before got a
+different tree, in 185 places, and each place is a generic call or `new`
+(`new Array<number>(n)`, `useRef<number>(0)`,
+`vm.registerContextOpcode<WasmExecutionContext>(...)`) that the old grammar
+read as comparisons, `(new Array < number) > (n)`. The tokens are the same;
+the new tree is the one tsc builds.
+
+**Failing fast on comparisons.** As first written, slice B1 let a flat list
+nest as deep as it was long. In `f(a < b, a < b, ...)` the parser tried
+`<b, a<b, a<b, ...` as type arguments, and each later `a<b` read as a type
+reference with type arguments of its own, nested inside the one before; the
+attempt failed only at the `)`. Python hit its recursion limit at 32 items,
+Rust's depth cap at about 20 and Lua's stack between 4,000 and 5,000, and
+`a < a < a < ...` did the same. Every expression-context type argument list
+(`call_expression`, `optional_chain_expression`, `new`) is now guarded by a
+lookahead, `&call_type_arguments_ahead`:
+
+```
+call_type_arguments_ahead = LESS_THAN type_scan_level_1 type_scan_close LPAREN ;
+type_scan_level_1 = { type_scan_token | LESS_THAN type_scan_level_2 type_scan_close } ;
+...                                              (levels 2 and 3 likewise)
+type_scan_level_4 = { type_scan_token } ;
+type_scan_close   = !RIGHT_SHIFT !UNSIGNED_RIGHT_SHIFT GREATER_THAN ;
+```
+
+`type_scan_token` is any token that can appear in a type argument list other
+than `<` and `>` (`NAME`, `,`, `.`, `|`, `&`, `?`, `:`, `=>`, literals,
+`typeof`, `extends`, ...), or a bracketed group skipped whole. The check
+needs a `>` that closes the first `<` and a `(` right after it, the
+`canFollowTypeArgumentsInExpression` test this grammar keeps. It stops at
+the first token that cannot appear in a type (`;`, `=`, `&&`, `+`, an
+unmatched `)`, ...) and at a fifth level of `<`, so a comparison is ruled
+out at constant depth and the depth no longer follows the length of a list.
+Flat lists of 1,000 comparisons, in arguments, in arrays and as a `<` chain,
+now parse in Python, and the ports test 50 and 200 (Go 2,000 and Lua 5,000
+as well, past where their engines failed before).
+
+The lookahead only rules attempts out: `type_arguments` still decides what
+parses, and a lookahead adds no node, so every tree is the same as with the
+first B1 grammar (all 4,429 corpus files and 319 statements compared). The
+cost is a limit of four nested `<` in the type arguments of a call:
+`f<Map<string, Set<Array<T> > > >(x)` is a call, while five levels read as
+comparisons and fail to parse, as they did before slice B1. A fifth level
+would need one more rule, and an unlimited one would let `a < a < a < ...`
+nest again. `>>` still lexes as one token (nested generics are slice C).
+
+**Merged closers end the scan.** Every `>` the scan reads, as a closer or
+inside a bracketed group, is a `type_scan_close`, which refuses `>>` and
+`>>>` outright. A bare `GREATER_THAN` would mean the same thing in every port
+but Rust. Rust's engine splits a `>>` or `>>>` in place when the grammar asks
+for `>` there, and each split, and each undo of one on backtrack, sweeps its
+whole memo table. The scan backtracks on every comparison it rules out, so
+with a bare `GREATER_THAN`, a list of `a < b >> c` split and unsplit a token
+per item. That cost 57 s for 16,000 items in a release build, against 1.6 s
+for plain `a < b`. `f<a<b>>(` nested twelve times grew exponentially and took
+70 s. With `type_scan_close`, those inputs take 1.8 s and 13 ms. It also makes
+Rust agree with the other ports: `f<A<B>>(x)` is comparisons everywhere, where
+Rust used to read it as a call. The Python corpus check found the same trees
+as the previous grammar: 4,429 files and 1,035 statements from the ports'
+tests, with 0 changed and 0 regressions. In Rust, 9 repository files that the
+previous grammar parsed through the split no longer parse, and 2 parse to a
+different tree. Each has a generic call or `new` closed by `>>`, such as
+`new Map<string, Set<string>>()`. None of them parses in another port, or in
+Rust with the grammar from before slice B1. They wait for slice C.
+
 ### Automatic Semicolon Insertion (ASI)
 
 ASI is one of JavaScript's most complex features. It applies to all versions from ES1 onward.

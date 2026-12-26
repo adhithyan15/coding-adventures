@@ -249,7 +249,7 @@ describe("checked Biquad bounded VER05/VER06 evidence", () => {
   it("checks 512 exact integer FIR and feedback recurrence cases with domain-preserving shrinkers", () => {
     const direct = checkProperty(
       0xAF02B101,
-      { numTests: 512, isCi: true },
+      { numTests: 512 },
       (rng) => boundedCase(rng, 32),
       directProperty,
       shrinkDirectCase,
@@ -258,7 +258,7 @@ describe("checked Biquad bounded VER05/VER06 evidence", () => {
 
     const feedback = checkProperty(
       0xAF02B102,
-      { numTests: 512, isCi: true },
+      { numTests: 512 },
       (rng): FeedbackCase => ({
         ...boundedCase(rng, 12),
         sign1: rng.bounded(2) === 0 ? -1 : 1,
@@ -274,7 +274,7 @@ describe("checked Biquad bounded VER05/VER06 evidence", () => {
     let shrinkSteps = 0;
     const faulty = checkProperty(
       0xAF02BF05,
-      { numTests: 1, isCi: true },
+      { numTests: 1 },
       () => witness,
       (value) => directProperty(value, true),
       (value, property) => {
@@ -292,7 +292,7 @@ describe("checked Biquad bounded VER05/VER06 evidence", () => {
     let replaySteps = 0;
     const faultyReplay = checkProperty(
       0xAF02BF05,
-      { numTests: 1, isCi: true },
+      { numTests: 1 },
       () => witness,
       (value) => directProperty(value, true),
       (value, property) => {
@@ -314,7 +314,7 @@ describe("checked Biquad bounded VER05/VER06 evidence", () => {
     let feedbackShrinkSteps = 0;
     const faultyFeedback = checkProperty(
       0xAF02BF06,
-      { numTests: 1, isCi: true },
+      { numTests: 1 },
       () => feedbackWitness,
       (value) => feedbackProperty(value, true),
       (value, property) => {
@@ -336,7 +336,7 @@ describe("checked Biquad bounded VER05/VER06 evidence", () => {
     let feedbackReplaySteps = 0;
     const faultyFeedbackReplay = checkProperty(
       0xAF02BF06,
-      { numTests: 1, isCi: true },
+      { numTests: 1 },
       () => feedbackWitness,
       (value) => feedbackProperty(value, true),
       (value, property) => {

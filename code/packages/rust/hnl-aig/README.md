@@ -216,7 +216,7 @@ on the importer). The bar is about 2 s and 256 MB.
 | `tests/ingot4_top.rs` | the top level at W = 8 (113 flops, 686 cells) and W = 12 (129, 734): deterministic conversion, byte-identical write and re-read, both engines |
 | `tests/determinism.rs` | import twice and from another thread: identical nodes, edges, flops, ports; pinned digests |
 | `tests/hostile.rs` | one test per refusal above, every limit, every message; every `StateSymbols` rule (HNLF 1.7), port name lengths, port lookup |
-| `tests/hostile_resources.rs` | time and heap at the limits (counting allocator), no recursion, cheap refusals, heap independent of port and symbol name bytes; the ceiling scenarios are `#[ignore]` and run by `BUILD` in release |
+| `tests/hostile_resources.rs` | time and heap at the limits (counting allocator), the symbol view's counted work against its budget (with a quadratic and a whole-name negative control), no recursion, cheap refusals, heap independent of port and symbol name bytes; the ceiling scenarios are `#[ignore]` and run by `BUILD` in release |
 | `tests/fuzz.rs` | mutants and garbage: never panics, refuses exactly what the validator refuses (symbols aside), whatever it accepts passes the differential check; symbol mutants against the validator's symbol rules |
 
 The differential test starts from loaded **arbitrary** states (lane 0 all-zero, lane 1
@@ -235,10 +235,24 @@ sort key is a fingerprint of the name, so name bytes are scanned once (grammar a
 and compared only inside runs of equal fingerprint (the duplicate check); `get` binary
 searches the fingerprint, then compares bytes. The adversarial ceiling case (5,242,880
 symbols, 256-byte names sharing a 248-byte prefix) takes about 1 s in release (13 s with a
-sort on the names themselves); an ignored test pins it under 256 MB and under 2 s, or under
-4 times a floor timed on the same machine (one read of every name word and one sort of the
-16-byte keys) when the floor alone passes half a second, as on a shared CI runner under memory
-pressure.
+sort on the names themselves). An ignored test pins it under 256 MB of heap and pins its
+**work**, counted, not timed (ING01 section 1, item 6): `StateSymbols::new_metered` takes a
+`SymbolMeter`, and with a `SymbolCost` the test asserts
+
+| unit | bound | measured at the ceiling |
+|---|---|---|
+| name bytes read | exactly 2 per name byte (grammar scan, fingerprint) | 2,684,354,560 |
+| key comparisons | at least `2 (N - 1)`, at most `(N - 1) + 1.25 N ceil(log2 N)` | 124,857,438 (bound 155,975,679) |
+| full-name comparisons | 0 (no fingerprint collides on honest names) | 0 |
+
+The counts are the same on every run and every machine. A view that sorts quadratically
+breaks the key bound 64 times over at 4,096 symbols, and one that sorts the names
+themselves, or a fingerprint that collides on these names, breaks the full-name bound; a
+non-ignored test shows both through the same meter. The seconds are still printed, as
+information. (The test used to assert under 2 s, then under 4 times a floor timed on the
+same machine. Both failed on loaded shared runners with the code unchanged, issue #22493:
+a stopwatch measures the machine.) `StateSymbols::new` passes `()`, whose empty methods
+compile to nothing.
 
 **The fingerprint is unkeyed, so collisions can be crafted** (the 2026-12-08 review built a
 5,242,880-name multicollision in milliseconds). Correctness does not depend on it: a

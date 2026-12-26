@@ -22,6 +22,7 @@ use chief_of_staff_linux_sandbox::{ConfinementError, LinuxConfinement};
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 const PROBE: &str = env!("CARGO_BIN_EXE_linux-sandbox-probe");
 
@@ -60,6 +61,16 @@ fn stdout(output: &Output) -> String {
     String::from_utf8_lossy(&output.stdout).trim().to_string()
 }
 
+/// A per-process counter for temporary names. Tests run in parallel, and
+/// the clock is coarse (microseconds on macOS, 100 ns on Windows), so two
+/// of them can read the same time: process id and clock alone can name one
+/// path twice. The counter makes every name in this process distinct; the
+/// time keeps names distinct across runs that reuse a pid.
+fn unique_suffix() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
 /// A fresh temporary file holding `contents`.
 fn temp_file(label: &str, contents: &str) -> PathBuf {
     let nanos = std::time::SystemTime::now()
@@ -67,8 +78,9 @@ fn temp_file(label: &str, contents: &str) -> PathBuf {
         .unwrap()
         .as_nanos();
     let path = std::env::temp_dir().join(format!(
-        "linux-sandbox-{label}-{}-{nanos}",
-        std::process::id()
+        "linux-sandbox-{label}-{}-{}-{nanos}",
+        std::process::id(),
+        unique_suffix()
     ));
     std::fs::write(&path, contents).unwrap();
     path

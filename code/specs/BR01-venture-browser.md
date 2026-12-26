@@ -201,7 +201,8 @@ geometry, and top-layer ancestry while the session owns ordering, modal
 containment, scrolling, accessibility state, and focus rings without a new
 host ABI. The
 tracked acceptance backlog is complete; each next phase starts from a fresh
-cross-host audit.
+cross-host audit, and the work it finds is filed as issues labelled
+[`venture`](https://github.com/adhithyan15/coding-adventures/issues?q=is%3Aopen+label%3Aventure).
 
 The latest audit closes the remaining source-copy gap. Browser core retains the
 exact response text while Mosaic renders its title, committed address, raw
@@ -707,6 +708,24 @@ image-codec-jpeg       = { path = "../../../packages/rust/image-codec-jpeg" }
     and contenteditable targets join the same order, accessibility projection,
     modal containment, scrolling, and focus-ring policy defined by
     [UI82](./UI82-authored-focus-targets.md).
+
+## Generated web interaction acceptance
+
+The generated HTML and Web Component projects share the host-owned Node
+interaction acceptance manifest at
+`code/programs/mosaic/venture-browser/host/web/package.json`. Its supported
+Node engine range is `^20.19.0 || ^22.12.0 || >=24.0.0`, matching the jsdom
+28.1.0 engine contract. Keep jsdom pinned to 28.1.0 and use a jsdom-scoped npm
+override to resolve its declared `parse5` dependency to 8.1.1. The override
+must remain within jsdom's `^8.0.0` dependency range; parse5 versions through
+8.1.0 are affected by GHSA-wp8c-jm64-5g84.
+
+The normal generated-project acceptance flow installs and runs the interaction
+test, then audits both the HTML and Web Component projects at high severity.
+That audit is a release gate: retries may handle service failures, but a
+reported high-severity finding must be fixed in this manifest and verified by
+the generated-project audit. React and Electron project builds do not replace
+these two web-project audit checks.
 
 ## Scope
 

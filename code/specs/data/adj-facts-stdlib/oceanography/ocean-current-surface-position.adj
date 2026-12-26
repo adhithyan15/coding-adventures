@@ -10,10 +10,10 @@
 % `ocean_current_surface_position(current_type, position)` table names
 % WHERE the SAME already-cited NOAA "What is a current?" page states
 % wind-driven currents occur, decoded from a clause already sitting
-% unused inside that table's own header truth table -- no new WebFetch.
-% That table's schema has room for only the DRIVER; the already-quoted
-% wind-driven-currents sentence also carries a positional fact that never
-% made it into a row:
+% unused inside that table's own header truth table -- copied, not re-checked
+% against the page at authoring. That table's schema has room for only the
+% DRIVER; the already-quoted wind-driven-currents sentence also carries a
+% positional fact that never made it into a row:
 %
 %   wind_driven_currents → at_or_near_the_oceans_surface
 %     "Winds drive currents that are at or near the ocean's surface."
@@ -49,10 +49,10 @@
 % span already quoted inside `ocean-current-drivers.adj`'s own
 % header/provenance section, from the SAME National Oceanic and
 % Atmospheric Administration (NOAA) "What is a current?" page that table
-% already cites -- no new WebFetch, only a different schema decoding a
-% part of that already-verified quote. `trust authoritative` -- the same
-% tier the parent table already carries for this row (a primary U.S.
-% government .gov source).
+% already cites -- copied and not re-checked against the page at authoring;
+% only the schema differs, decoding a part of that already-verified quote.
+% `trust authoritative` -- the same tier the parent table already carries for
+% this row (a primary U.S. government .gov source).
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

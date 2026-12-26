@@ -86,6 +86,7 @@
 #![forbid(unsafe_code)]
 
 pub mod adequacy;
+pub mod boundary;
 pub mod brick;
 pub mod capabilities;
 pub mod claim;
@@ -112,6 +113,9 @@ pub use adequacy::{
     judge_mutant, justify, sample, ClaimDetector, Counts, Detector, Full, Justification,
     JustifyCtx, KillMethod, LockstepCfg, MutantResult, Outcome, Quick, TargetReport,
 };
+pub use boundary::{
+    check_async_controls, check_boundary, check_single_clock, BoundaryRefusal, BoundaryReport,
+};
 pub use brick::{BrickError, BrickKind, BrickSpec, BrickTag, CiteLine, ClaimLine};
 pub use capabilities::PureCapabilities;
 pub use claim::{Claim, Kind, NativeIo, NativeOut, Pred, PredicateClaim, Spec, SpecIo, SpecOut};
@@ -121,7 +125,8 @@ pub use limits::Limits;
 pub use mutant::{apply as apply_mutant, mutants, Mutant};
 pub use mutate::Mutation;
 pub use prove::{
-    calibrate, obligation_cnf, prove, prove_system, Calibration, Report, RowEvidence, Uncommitted,
+    calibrate, obligation_aigs, obligation_cnf, prove, prove_system, Calibration, ObligationAig,
+    Report, RowEvidence, Uncommitted,
 };
 pub use receipt::{
     check, closure, compare, gen, rung_of, rungs, Closure, Generated, Job, Refusal, Row, RowKind,

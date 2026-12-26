@@ -139,7 +139,7 @@ fn toolchain_for_language(language: &str) -> Option<&str> {
     match language {
         "c" | "cpp" => Some("cpp"),
         "csharp" | "fsharp" | "dotnet" => Some("dotnet"),
-        "wasm" => Some("rust"),
+        "wasm" | "adj" => Some("rust"),
         canonical if is_canonical_toolchain(canonical) => Some(canonical),
         _ => None,
     }

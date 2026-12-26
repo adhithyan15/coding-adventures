@@ -79,13 +79,15 @@
 % head. ... The second part of the insect is the thorax. ... the third body
 % part is the abdomen" — another span of the same primary university source.)
 %
-% An ADJ `table` carries ONE provenance envelope, so the `source`/`locator`/
-% `trust` below hold the single cleanest span: the UF/IFAS statement that fixes
-% the first row (head → eyes_antennae_and_mouthparts). Every OTHER row's per-
-% fact source and verbatim span is listed above, so each value remains
-% independently checkable. All sources are the UF/IFAS EDIS entomology
-% publication, a University of Florida (land-grant Entomology & Nematology
-% Dept) teaching resource, so `trust authoritative`.
+% An ADJ `table` has one envelope `source`; further sentences belong in `cites`
+% clauses, and a row may carry its own `{ … }` block (ADJ-TABLES RS-5e). Here,
+% the `source`/`locator`/`trust` below hold the single cleanest span: the
+% UF/IFAS statement that fixes the first row (head →
+% eyes_antennae_and_mouthparts). Every OTHER row's per-fact source and
+% verbatim span is listed above, so each value remains independently checkable.
+% All sources are the UF/IFAS EDIS entomology publication, a University of
+% Florida (land-grant Entomology & Nematology Dept) teaching resource, so
+% `trust authoritative`.
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

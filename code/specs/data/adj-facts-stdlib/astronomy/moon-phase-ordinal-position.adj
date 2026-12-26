@@ -63,6 +63,8 @@
 import "moon-phases.adj"
 import "../mathematics/ordinal-numbers.adj"
 
+% NOTE (#15199): `word-families.adj`, named in comments here
+% has since been deleted; see git history.
 rule { head: moon_phase_ordinal_position($Phase, $Ordinal)
        when: moon_phase_order($Phase, $Number), ordinal_number($Number, $Ordinal)
        source "1 one first, 2 two second, 3 three third, 4 four fourth, 5 five fifth"

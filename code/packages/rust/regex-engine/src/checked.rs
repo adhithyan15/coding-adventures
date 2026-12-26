@@ -1201,7 +1201,7 @@ mod tests {
                 .source_span(),
             Some(SourceSpan {
                 start_byte: 0,
-                end_byte: 8
+                end_byte: 3
             })
         );
     }

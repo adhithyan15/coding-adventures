@@ -138,7 +138,7 @@ Honest limits of slice 3:
    hw-proof: domain, claim, eval, miter, solve, enumerate, mutate, control, induct, prove, receipt
 ```
 
-It depends on `hnl-flat`, `hnl-aig`, `bit-blaster`, `cdcl-sat`, `drat-check` and
+It depends on `hnl-flat`, `hnl-aig`, `bit-blaster`, `cdcl-sat`, `drat-check`, `lrat-check` and
 `coding_adventures_sha256`. It has no I/O and no unsafe code (`#![forbid(unsafe_code)]`).
 
 ## How a claim is checked
@@ -151,8 +151,15 @@ It depends on `hnl-flat`, `hnl-aig`, `bit-blaster`, `cdcl-sat`, `drat-check` and
    reads a node at or above itself, or a returned edge that is not a node of the graph.
 3. **Non-vacuity** (6.4): the constraints alone must be satisfiable and their model must replay.
 4. One CNF, `cdcl-sat` under a conflict budget with a DRAT proof, `drat-check` under
-   `drat_check::Limits::default()`, which is never raised. UNSAT with an accepted DRAT is the
-   only pass. A SAT model is decoded and replayed on the concrete side; a model that does not
+   `drat_check::Limits::default()`, which is never raised. The solver also hands over an
+   LRAT certificate for the same refutation, and `lrat-check` (a separately written checker,
+   VER11 section 8) must accept it too: UNSAT with **both** certificates accepted is the
+   only pass, and a disagreement either way round is HW04. `max_check_work` is applied to
+   each checker's own work count: over it on either side is the same HW05 no verdict. The LRAT
+   check changes no receipt byte: the certificate id, `check_work` and every committed field
+   come from the DRAT side. Both checkers are handed the same formula text from
+   `cdcl_sat::write_dimacs` (an untrusted serializer): the readers are independent, the text is
+   common to both, and that is a remaining limit (VER11 section 8.3). A SAT model is decoded and replayed on the concrete side; a model that does not
    replay is an internal error, never a verdict.
 5. When the design has at most `enum_bits` AIG input bits, **every** input pattern is
    enumerated 64 at a time and enumeration must agree with SAT (calibration). A
@@ -356,6 +363,27 @@ chip's own `check` (K1a and K3). The label (pinned or re-run) is the chip client
 report prints it as `(claimed)`. `ca-assurance-report` reads the same lines with its own parser and labels each
 citation **pinned** or **re-run** (VER18 8.8.1).
 
+## Structural boundary checks (A5, #22228)
+
+The proofs rest on a cut model: one clock, and asynchronous controls that depend only on the reset input
+(`gate.single-clock-domain`, `gate.reset.async-controls-state-independent`, VER18 section 9.3). Those are
+facts about the netlist value, so `boundary` checks them instead of declaring them:
+
+```rust
+use hw_proof::{check_boundary, BoundaryRefusal};
+# fn demo(net: &hnl_flat::FlatNetlist) -> Result<(), BoundaryRefusal> {
+let (clock, reset) = check_boundary(net, "clk", "rst")?;
+assert!(!clock.single_clock_vacuous()); // no flop: vacuous; reset.async_vacuous(): no R/S pin
+# let _ = reset; Ok(()) }
+```
+
+A chip names its clock and reset ports; the check has no chip names. Refused: a gated clock, a second clock
+input, a flop clocked from another flop, the clock read as data, an asynchronous reset or set driven from a
+flop or from any input other than the reset, or through anything but a chain of single-input `BUF`/`NOT` cells
+(`AND(rst, NOT rst)` is refused), and one port named as both clock and reset. A pass is a statement about the netlist, not about silicon: the
+clock tree, the board's reset timing and the reset synchroniser stay declared. A chip program runs the check
+on every netlist its receipts cite (`ingot4-proofs check-boundary`). The rung word is *structural-checked*: a total, deterministic decision by our own (uncertified) structural checker; no certificate and no independent checker; trust rests on `hw_proof::boundary` and its sabotage tests (assumption `tcb.hw-proof.boundary-check-correct`).
+
 ## Outcomes
 
 | Outcome | Code | Where it comes from | Test |
@@ -363,6 +391,7 @@ citation **pinned** or **re-run** (VER18 8.8.1).
 | holds (UNSAT, DRAT accepted) | none | `solve::judge` | `comb::a_four_bit_adder_holds_...` |
 | counterexample (SAT, replayed) | HW03 | `prove::replayed_counterexample` | `comb` (mutated adder, transposed mux) |
 | DRAT rejected or absent, or over the checker's own limits (including a CNF above its variable limit) | HW04 | `solve::judge_checked`, `prove::check_checker_size` | `outcomes::a_tampered_drat_is_rejected_with_hw04`, `solve::tests` |
+| LRAT rejected or absent, or the two checkers disagree (either way round) | HW04 | `solve::judge_checked` | `outcomes::a_tampered_lrat_is_rejected_with_hw04_even_when_the_drat_is_fine`, `solve::tests::the_two_checkers_must_agree` |
 | no verdict (conflict budget, or accepted proof over the `check_work` budget) | HW05 | `solve::judge`, `solve::judge_checked` | `outcomes::a_conflict_budget_of_zero_or_one_...`, `solve::tests` |
 | control missing or survived | HW06 | `control` | `controls`, `flaky` |
 | vacuous constraints | HW07 | `prove::check_nonvacuity` | `step` (contradictory `Env`) |
@@ -412,6 +441,7 @@ ordinary name. The price: a word glued to other letters with no separator is a d
 | `cone_digest` | iterative; one hash per cone node, memoised in a table of the cone's size | `max_ands` |
 | `solve_cnf` | `max_conflicts` conflicts | `Limits` (50,000 at most) |
 | `drat-check` | `Limits::default()`: 2^20 variables, 2^32 work | not raisable |
+| `lrat-check` | `Limits::default()`: 2^20 variables, 2^24 clauses, 2^32 work | not raisable |
 | `enumerate` | 2^enum_bits patterns, 64 per word; words * (ANDs + port bits + 1, + 64 * (port bits + input bits + 8) with a native form) at most 2^30 | `enum_bits` at most 30, `MAX_ENUM_WORK` |
 | `mutate::catalogue` | at most `max_candidates` candidates | `Limits` (256 at most) |
 | `control` | one solve per candidate, then one per compared group | `max_candidates`, group count |
@@ -462,6 +492,29 @@ public entry point for another system. A system with no reset pin has no `Rst`; 
 state its own invariant (`Machine::has_inv`, `Machine::inv`), which is obligation (e).
 `tests/system_toy.rs` is a hand-built system that comes out `checked`, with sabotages found
 as W0818-shaped counterexamples.
+
+## The CNF encoding, checked without the solver (VER18 6.7; slice A3, #22226)
+
+The DRAT checker shows a CNF is unsatisfiable. It cannot show the CNF is the *right* CNF, and every CNF in this
+crate comes out of one function, `Tseitin::lit`. `tests/cnf_encoding.rs` tries **every assignment of every variable**
+(the auxiliary gate variables included) of the CNF of each of the 19 cell kinds (1 to 4 pins), each of the four
+flip-flop kinds (state variable, next-state variable, reset priority), each AND operand and root inversion, the
+constant and input nodes, and, by unit propagation where the circuit is too wide to enumerate, the bit-vector
+operations `and or xor add sub eq ult ite` at widths 1 to 4. The satisfying assignments, projected onto the ports,
+are exactly the truth table, one per row (so the aux variables are defined, not merely allowed). The truth tables
+are written in the test from VER18 3.3 and 3.5. The word is `exhaustive`; the judge is tested against a missing, a
+wrong, an extra and an OR-for-AND clause. (Mutating three clauses of the real encoder, one at a time, and seeing the
+suite fail was a manual check made when the test was written; no committed test does that.)
+
+```rust
+// the AIG an obligation's CNF is the Tseitin encoding of (and the edges it asserts, in order)
+let obligations = hw_proof::obligation_aigs(&claim, &net, &Limits::default())?;
+for ob in &obligations { /* ob.id, ob.aig, ob.roots */ }
+```
+
+`obligation_aigs` is the same builder as `prove` (a comb or step claim: `<claim>/miter`; reset, invariant, bmc: one
+per row), so a test (`ingot4-proofs/tests/cnf_composition.rs`) and an outside tool (`ingot4-abc-votes`) can look at
+the graph the CNF was made from. It narrows `tcb.bitblast.encoding-correct`; it does not discharge it.
 
 ## Pending
 

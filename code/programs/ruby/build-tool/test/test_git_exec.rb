@@ -74,6 +74,7 @@ class TestGitExec < Minitest::Test
         Dir.mkdir(repo)
         expected = {
           "GIT_CONFIG_NOSYSTEM" => "1", "GIT_CONFIG_GLOBAL" => "/dev/null", "GIT_PAGER" => "cat",
+          "LC_ALL" => "C",
           "GIT_NO_LAZY_FETCH" => "1", "GIT_ALLOW_PROTOCOL" => "", "GIT_TERMINAL_PROMPT" => "0",
           "GIT_OPTIONAL_LOCKS" => "0", "GIT_NO_REPLACE_OBJECTS" => "1",
           "GIT_GRAFT_FILE" => "/dev/null", "GIT_TEST_COMMIT_GRAPH" => "0",
@@ -258,6 +259,22 @@ class TestGitExec < Minitest::Test
 
   # -- Hostile repository fixture ------------------------------------------
 
+  # Variables that redirect what git reads: its grafts file, its replace
+  # refs, its repository, object store, index or work tree. The fixtures and
+  # negative controls run git without them. One inherited from the test
+  # process (GIT_GRAFT_FILE=/dev/null, say) would disarm a forgery, so the
+  # unprotected command looks as safe as the hardened one and the test proves
+  # nothing (#22526). A nil value in an environment hash unsets the variable;
+  # a test that wants one passes it explicitly.
+  GIT_REDIRECTS = %w[GIT_GRAFT_FILE GIT_NO_REPLACE_OBJECTS GIT_REPLACE_REF_BASE
+    GIT_DIR GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+    GIT_INDEX_FILE GIT_WORK_TREE GIT_SHALLOW_FILE].freeze
+  PROBE_ENV = GIT_REDIRECTS.to_h { |name| [name, nil] }
+    .merge("GIT_CONFIG_NOSYSTEM" => "1", "GIT_CONFIG_GLOBAL" => File::NULL).freeze
+  # Set to 1 to run the grafts test on a git that cannot apply
+  # .git/info/grafts. Without it, a graft that does not take is a failure.
+  WITHOUT_GRAFTS = "BUILD_TOOL_TEST_GIT_WITHOUT_GRAFTS"
+
   # A two-commit repository, a trap script that leaves a marker, and an
   # environment that ignores the runner's own git configuration.
   class Hostile
@@ -268,7 +285,7 @@ class TestGitExec < Minitest::Test
       @dir = @root / "repo"
       @marker = @root / "trap-fired"
       @trap = @root / "trap.sh"
-      @env = {"GIT_CONFIG_NOSYSTEM" => "1", "GIT_CONFIG_GLOBAL" => File::NULL}
+      @env = PROBE_ENV.dup
       %w[HTTPS_PROXY https_proxy HTTP_PROXY http_proxy ALL_PROXY all_proxy].each { |k| @env[k] = nil }
       @trap.write("#!/bin/sh\ntouch '#{@marker}'\ncat \"$1\" 2>/dev/null\nexit 0\n")
       @trap.chmod(0o755)
@@ -343,8 +360,8 @@ class TestGitExec < Minitest::Test
   end
 
   def run_plain(dir, *args)
-    assert system({"GIT_CONFIG_NOSYSTEM" => "1", "GIT_CONFIG_GLOBAL" => File::NULL},
-      "git", *args, chdir: dir.to_s, out: File::NULL, err: File::NULL), "git #{args.first}"
+    assert system(PROBE_ENV, "git", *args, chdir: dir.to_s, out: File::NULL, err: File::NULL),
+      "git #{args.first}"
   end
 
   def all_toolchains
@@ -614,23 +631,90 @@ class TestGitExec < Minitest::Test
     end
   end
 
+  # The history both forgery tests start from. .git/info/grafts and
+  # refs/replace each rewrite a commit's parents for rev-parse, merge-base
+  # and diff alike. Moving the branch's first commit X under the base moves
+  # the merge base forward, and the three-dot diff drops X's changes (ci.yml
+  # included) while exiting 0.
+  #
+  #     honest:   P <- base <- X <- HEAD      forged:   P <- X <- base
+  #                                                     P <- X <- HEAD
+  #
+  # X also gets base's own parent P, so the forged history stays a DAG. With
+  # "base X" alone, base and X were each other's ancestors and git's
+  # date-ordered merge-base walk answered by which second each commit landed
+  # in (#22524).
+  Forgery = Data.define(:h, :other, :base, :p, :x) do
+    # Whether a plain git now sees X as base's parent. It reads stdout only
+    # (a git that honours grafts also prints a hint on stderr), and h.git
+    # raises if git cannot answer at all.
+    def took?
+      h.git("rev-list", "--parents", "-n", "1", "base") == "#{base} #{x}"
+    end
+  end
+
+  def forgery(h)
+    h.ci_edit!
+    other = "code/packages/ruby/other/x.txt"
+    h.write(other, "x\n")
+    h.git("add", "-A")
+    h.git("commit", "-qm", "second package")
+    base, p, x = ["base", "base~1", "HEAD~1"].map { |rev| h.git("rev-parse", rev) }
+    # The forgery means nothing unless it names three distinct commits.
+    [base, p, x].each { |id| assert_match(/\A\h{40}\z/, id, "malformed forgery") }
+    assert_equal 3, [base, p, x].uniq.size, "malformed forgery"
+    Forgery.new(h:, other:, base:, p:, x:)
+  end
+
+  # The negative control: a plain git's diff drops everything X changed.
+  def assert_plain_git_is_fooled(f)
+    out, status = f.h.plain("diff", "--name-only", "base...HEAD", "--")
+    assert status.success?, "negative control"
+    assert_equal "#{f.other}\n", out, "negative control"
+  end
+
+  # The build tool's own entry points still see what X and HEAD changed.
+  # It runs without GIT_REDIRECTS, like the negative controls: an inherited
+  # one must not do the hardened environment's job for it.
+  def assert_build_tool_sees_both_commits(f)
+    with_env(GIT_REDIRECTS.to_h { |name| [name, nil] }) do
+      assert_equal [CI, f.other], BuildTool::GitDiff.get_changed_files(f.h.dir.to_s, "base")
+      assert CIWorkflow.analyze_changes(f.h.dir, "base").requires_full_rebuild
+    end
+  end
+
   def test_grafts_cannot_hide_committed_changes
-    # .git/info/grafts rewrites a commit's parents for rev-parse, merge-base
-    # and diff alike. Giving the base the branch's first commit as a parent
-    # moves the merge base forward, and the three-dot diff drops that
-    # commit's changes (ci.yml included) while exiting 0.
+    # GIT_GRAFT_FILE=/dev/null is the build tool's defence.
     hostile do |h|
-      h.ci_edit!
-      other = "code/packages/ruby/other/x.txt"
-      h.write(other, "x\n")
-      h.git("add", "-A")
-      h.git("commit", "-qm", "second package")
-      h.write(".git/info/grafts", "#{h.git("rev-parse", "base")} #{h.git("rev-parse", "HEAD~1")}\n")
-      out, status = h.plain("diff", "--name-only", "base...HEAD", "--")
-      assert status.success?
-      assert_equal "#{other}\n", out, "negative control"
-      assert_equal [CI, other], BuildTool::GitDiff.get_changed_files(h.dir.to_s, "base")
-      assert CIWorkflow.analyze_changes(h.dir, "base").requires_full_rebuild
+      f = forgery(h)
+      graft = "#{f.base} #{f.x}\n#{f.x} #{f.p}\n"
+      h.write(".git/info/grafts", graft)
+      assert_equal graft, (h.dir / ".git/info/grafts").read
+      # Grafts are deprecated and a git may be built without them. Decide
+      # from what this git did, never from its version, whether there is an
+      # attack to show, and fail if there is none unless the runner expects
+      # that.
+      took = f.took?
+      assert took || ENV[WITHOUT_GRAFTS] == "1",
+        "git did not apply .git/info/grafts, so this test cannot show the attack; " \
+        "set #{WITHOUT_GRAFTS}=1 only for a git without grafts support"
+      assert_plain_git_is_fooled(f) if took
+      assert_build_tool_sees_both_commits(f)
+      skip "this git cannot apply .git/info/grafts: no attack could be shown" unless took
+    end
+  end
+
+  def test_replace_refs_cannot_hide_committed_changes
+    # The same forgery through refs/replace, which every supported git
+    # honours, so this negative control is never optional.
+    # GIT_NO_REPLACE_OBJECTS=1 is the build tool's defence.
+    hostile do |h|
+      f = forgery(h)
+      h.git("replace", "--graft", f.x, f.p)
+      h.git("replace", "--graft", f.base, f.x)
+      assert f.took?, "git replace --graft did not take"
+      assert_plain_git_is_fooled(f)
+      assert_build_tool_sees_both_commits(f)
     end
   end
 
@@ -953,6 +1037,61 @@ class TestGitExec < Minitest::Test
     end
   end
 
+  # A submodule: the root has a ".git" file, the checkout around it a ".git"
+  # directory. The outer checkout's git is as planted as its own.
+  def test_resolve_git_refuses_a_git_elsewhere_in_the_outer_checkout
+    layout do |_dir, repo, outside|
+      outer = File.dirname(repo)
+      FileUtils.mkdir_p(File.join(outer, ".git"))
+      File.write(File.join(repo, ".git"), "gitdir: ../.git/modules/repo\n")
+      fake_git(File.join(outer, "tools"))
+      program = fake_git(outside)
+      assert_nil GitExec.resolve_git(repo, File.join(outer, "tools"))
+      assert_equal File.realpath(program), GitExec.resolve_git(repo, outside)
+    end
+  end
+
+  # --root names a directory with no ".git" of its own.
+  def test_resolve_git_refuses_for_a_subdirectory_root
+    layout do |_dir, repo, outside|
+      FileUtils.mkdir_p([File.join(repo, ".git"), File.join(repo, "code")])
+      root = File.join(repo, "code")
+      fake_git(File.join(repo, "tools"))
+      program = fake_git(outside)
+      assert_nil GitExec.resolve_git(root, File.join(repo, "tools"))
+      assert_equal File.realpath(program), GitExec.resolve_git(root, outside)
+    end
+  end
+
+  # The root is a symlink inside another checkout: a git in that checkout is
+  # refused although the resolved root is elsewhere.
+  def test_resolve_git_refuses_the_checkout_around_the_root_as_given
+    layout do |dir, repo, outside|
+      holder = File.join(dir, "holder")
+      FileUtils.mkdir_p(File.join(holder, ".git"))
+      link = File.join(holder, "link")
+      symlink_or_skip(repo, link)
+      fake_git(File.join(holder, "tools"))
+      program = fake_git(outside)
+      assert_nil GitExec.resolve_git(link, File.join(holder, "tools"))
+      assert_equal File.realpath(program), GitExec.resolve_git(link, outside)
+    end
+  end
+
+  def test_repositories_above
+    Dir.mktmpdir do |dir|
+      base = File.realpath(dir)
+      outer = File.join(base, "outer")
+      inner = File.join(outer, "inner")
+      FileUtils.mkdir_p(inner)
+      assert_equal [inner], GitExec.repositories_above(inner)
+      FileUtils.mkdir_p(File.join(outer, ".git"))
+      assert_equal [outer], GitExec.repositories_above(inner)
+      File.write(File.join(inner, ".git"), "gitdir: elsewhere\n")
+      assert_equal [inner, outer], GitExec.repositories_above(inner)
+    end
+  end
+
   def test_resolve_git_refuses_when_nothing_resolves
     layout do |dir, repo, outside|
       assert_nil GitExec.resolve_git(repo, outside)
@@ -1087,6 +1226,44 @@ class TestGitExec < Minitest::Test
           refute_nil GitExec.resolve_git(repo, tools)
         end
       end
+    end
+  end
+
+  # The walk asks the identity question again at the file it reaches, so with
+  # the walk in place no real layout shows whether the check on the program
+  # still runs. Switch the walk off and answer "inside" for one path at a
+  # time.
+  def test_identity_check_on_each_path_refuses_on_its_own
+    layout do |_dir, repo, outside|
+      program = File.realpath(fake_git(outside))
+      stub_singleton(GitExec, :walks_outside?, true) do
+        [program, File.dirname(program)].each do |only|
+          stub_singleton(GitExec, :shares_dir_with?, ->(path, _root) { path == only }) do
+            assert_nil GitExec.resolve_git(repo, outside), only
+          end
+        end
+        stub_singleton(GitExec, :shares_dir_with?, false) do
+          assert_equal program, GitExec.resolve_git(repo, outside), "control"
+        end
+      end
+    end
+  end
+
+  # A search directory whose name differs from the repository's only in case,
+  # and is a symlink elsewhere: the walk reads no name from a directory that
+  # looks like the repository and the resolved file is outside, so only the
+  # check on the path as found refuses.
+  def test_spelling_check_on_the_found_path_refuses_on_its_own
+    layout do |_dir, repo, outside|
+      program = fake_git(outside)
+      alias_dir = File.join(File.dirname(repo), "Repo")
+      # A case-insensitive disk cannot hold "repo" and "Repo" side by side.
+      skip "case-insensitive file system" if File.exist?(alias_dir)
+      symlink_or_skip(outside, alias_dir)
+      assert_nil GitExec.resolve_git(repo, alias_dir)
+      other = File.join(File.dirname(repo), "other")
+      symlink_or_skip(outside, other)
+      assert_equal File.realpath(program), GitExec.resolve_git(repo, other), "control"
     end
   end
 

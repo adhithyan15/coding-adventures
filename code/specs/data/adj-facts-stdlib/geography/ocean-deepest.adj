@@ -47,10 +47,11 @@
 %
 % Provenance: reproduces, byte-for-byte, the SAME sentence that
 % `oceans.adj`'s own `source` field holds, from the SAME NOAA National
-% Ocean Service page that table already cites — no new WebFetch, only a
-% different schema decoding the depth-superlative half of an
-% already-verified quote. `trust authoritative` — the same tier
-% `oceans.adj` already carries (NOAA, a U.S. federal .gov source).
+% Ocean Service page that table already cites — copied and not re-checked
+% against the page at authoring; only the schema differs, decoding the
+% depth-superlative half of an already-verified quote. `trust authoritative` —
+% the same tier `oceans.adj` already carries (NOAA, a U.S. federal .gov
+% source).
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

@@ -251,7 +251,7 @@ pub fn check_plan(plan: &SandboxPlan) -> Result<(), ConfinementError> {
 ///   Direct fs:read   C:\data\in.txt   →  "C:\data\in.txt"
 ///   Direct fs:write  ...                →  Unsupported: no-write-up
 ///   Direct fs:create / delete / list    →  Unsupported: a whole directory
-///   Brokered or LaunchTime rules        →  not a grant; skipped
+///   Brokered, LaunchTime or Ambient     →  not a grant; skipped
 /// ```
 ///
 /// The paths are only syntactically exact here (`capability-os-sandbox`
@@ -523,6 +523,35 @@ mod tests {
 
     fn text(units: &[u16]) -> String {
         String::from_utf16(units).unwrap()
+    }
+
+    #[test]
+    fn an_ambient_rule_neither_refuses_the_plan_nor_grants_anything() {
+        // The base of an AppContainer launch leaves randomness, the clock and
+        // threads to every process (D18S S-P1a, #22161, #22549): the job
+        // counts processes, not threads, and a container with no capabilities
+        // gates named resources. So the applier has nothing to add or take.
+        // The plan is plain data, so this runs on any host.
+        for (category, action) in [
+            ("rand", "read"),
+            ("time", "read"),
+            ("time", "sleep"),
+            ("thread", "spawn"),
+            ("thread", "message"),
+        ] {
+            let manifest = format!(
+                r#"{{"version": 1, "package": "rust/agent", "justification": "x",
+                     "capabilities": [{{"category": "{category}", "action": "{action}",
+                                        "target": "*", "justification": "x"}}]}}"#
+            );
+            let plan = capability_os_sandbox::plan_from_json(&manifest, OsFamily::Windows).unwrap();
+            assert_eq!(check_plan(&plan), Ok(()), "{category}:{action}");
+            assert_eq!(
+                direct_read_grants(&plan),
+                Ok(Vec::new()),
+                "{category}:{action}"
+            );
+        }
     }
 
     #[test]

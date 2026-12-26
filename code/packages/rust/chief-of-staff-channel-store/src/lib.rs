@@ -96,6 +96,22 @@ pub enum ChannelStoreError {
     ConflictingRecord(&'static str),
     /// Repeated compare-and-swap races prevented progress.
     ConcurrentUpdate,
+    /// [`ChannelStore::append`] failed after reserving, and could not settle
+    /// its own reservation (D18P, "One-call append").
+    ///
+    /// The channel may still be refusing appends with
+    /// [`Self::PendingAppend`]. Once storage recovers, call
+    /// [`ChannelStore::abandon_pending_at`] with `sequence`. Whether the
+    /// message was stored may be unknown, so read that sequence before
+    /// publishing the same payload again.
+    ReservationNotReleased {
+        /// The sequence this append reserved.
+        sequence: Sequence,
+        /// Why the commit failed.
+        cause: Box<ChannelStoreError>,
+        /// Why the reservation could not then be settled.
+        release: Box<ChannelStoreError>,
+    },
     /// A receiver identifier was empty or exceeded the channel codec bound.
     InvalidReceiverId,
     /// Ordered reads require a nonzero page size.
@@ -142,6 +158,15 @@ impl core::fmt::Display for ChannelStoreError {
             Self::ConcurrentUpdate => {
                 formatter.write_str("channel state changed too many times concurrently")
             }
+            Self::ReservationNotReleased {
+                sequence,
+                cause,
+                release,
+            } => write!(
+                formatter,
+                "{cause}; the reservation at sequence {} was not released: {release}",
+                sequence.0
+            ),
             Self::InvalidReceiverId => formatter.write_str("receiver identifier is invalid"),
             Self::InvalidPageSize => formatter.write_str("message page size must be nonzero"),
             Self::AcknowledgementRegression { current, attempted } => write!(
@@ -376,6 +401,22 @@ impl<'a> ChannelStore<'a> {
     }
 
     /// Reserve, encrypt, persist, and finalize one append.
+    ///
+    /// The caller never sees the reserved header, so only this call can tidy
+    /// up after it. A channel allows one pending append; leaving ours behind
+    /// after a failed commit would refuse every later append with
+    /// [`ChannelStoreError::PendingAppend`]. So a failed commit is settled
+    /// before returning (D18P, "One-call append"):
+    ///
+    /// | message slot for our sequence | what happens            | returns   |
+    /// |-------------------------------|-------------------------|-----------|
+    /// | empty                         | abandon our reservation | the error |
+    /// | holds our message             | clear the pending mark  | `Ok`      |
+    /// | holds other bytes, or unread  | nothing                 | both      |
+    ///
+    /// "Both" is [`ChannelStoreError::ReservationNotReleased`], which is also
+    /// returned when the abandon or the clear itself fails. Each is tried
+    /// once; [`Self::abandon_pending_at`] recovers later.
     pub fn append(
         &self,
         request: AppendRequest,
@@ -384,7 +425,57 @@ impl<'a> ChannelStore<'a> {
         signing_key: &OriginatorSigningKey,
     ) -> Result<EncryptedMessage, ChannelStoreError> {
         let header = self.reserve_append(request, plaintext)?;
-        self.commit_reserved(&header, plaintext, cmk, signing_key)
+        let cause = match self.commit_reserved(&header, plaintext, cmk, signing_key) {
+            Ok(message) => return Ok(message),
+            Err(cause) => cause,
+        };
+        match self.settle_failed_commit(&header, plaintext, cmk, signing_key) {
+            Ok(Some(stored)) => Ok(stored),
+            Ok(None) => Err(cause),
+            Err(release) => Err(ChannelStoreError::ReservationNotReleased {
+                sequence: header.fields().sequence(),
+                cause: Box::new(cause),
+                release: Box::new(release),
+            }),
+        }
+    }
+
+    /// After a failed commit, settle the reservation named by `header`.
+    ///
+    /// The commit writes the message first and clears the pending mark
+    /// second, and either write may report failure after taking effect. So
+    /// the error alone does not say how far it got: the message slot does.
+    ///
+    /// Returns the message if it turned out to be stored, which makes the
+    /// append a success. Receivers can already read it, so reporting failure
+    /// would only invite the caller to publish the payload twice. Returns
+    /// `None` when nothing of this append is stored or still pending.
+    fn settle_failed_commit(
+        &self,
+        header: &MessageHeader,
+        plaintext: &[u8],
+        cmk: &ChannelMasterKey,
+        signing_key: &OriginatorSigningKey,
+    ) -> Result<Option<EncryptedMessage>, ChannelStoreError> {
+        let key = message_record_key(self.channel_id, header.fields().sequence());
+        // If this read fails we cannot tell, so we abandon nothing.
+        let Some(record) = self.backend.get(CHANNEL_STORAGE_NAMESPACE, &key)? else {
+            // Nothing stored. Match the whole header, so that a reservation
+            // another writer holds by now is left alone.
+            self.abandon_pending_if(|pending| pending == header)?;
+            return Ok(None);
+        };
+        // Encryption is deterministic, so our message can be rebuilt and
+        // compared byte for byte.
+        let message = encrypt_message_with_header(header.clone(), plaintext, cmk, signing_key)?;
+        if record.content_type != MESSAGE_CONTENT_TYPE || record.body != encode_message(&message)? {
+            return Err(ChannelStoreError::ConflictingRecord("message"));
+        }
+        match self.clear_pending(header) {
+            // A different reservation pending means ours is already cleared.
+            Ok(()) | Err(ChannelStoreError::PendingHeaderMismatch) => Ok(Some(message)),
+            Err(error) => Err(error),
+        }
     }
 
     /// Clear a pending append while permanently consuming its sequence.
@@ -845,7 +936,8 @@ mod tests {
     use super::*;
     use chief_of_staff_channel_crypto::{decrypt_message, seal_channel_key, ReceiverKeyPair};
     use std::path::PathBuf;
-    use storage_core::InMemoryStorageBackend;
+    use std::sync::Mutex;
+    use storage_core::{InMemoryStorageBackend, Revision, StorageLease, StoragePage, StorageStat};
     use storage_local_folder::LocalFolderStorageBackend;
 
     fn channel_id() -> ChannelId {
@@ -1265,5 +1357,331 @@ mod tests {
             store.initialize(),
             Err(ChannelStoreError::CorruptRecord(_))
         ));
+    }
+
+    // -----------------------------------------------------------------
+    // A failed commit inside `append` (#22542).
+    //
+    // `append` owns its reservation: the caller never sees the header. The
+    // backend below is the real in-memory one, except that chosen calls
+    // fail. Each fault names a call by its operation and key, lets `skip`
+    // matching calls through, and then fires once.
+    // -----------------------------------------------------------------
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Call {
+        Get,
+        Put,
+    }
+
+    #[derive(Clone, Copy)]
+    enum Effect {
+        /// Fail without touching storage.
+        Refuse,
+        /// Perform the write, then report failure: a lost acknowledgement.
+        LandThenRefuse,
+        /// Another writer takes over the channel first: ours is abandoned
+        /// and theirs is reserved. Then this call fails.
+        Supersede,
+    }
+
+    struct Fault {
+        call: Call,
+        key: &'static str,
+        skip: usize,
+        effect: Effect,
+    }
+
+    const STATE_KEY: &str = "/state/next-sequence";
+    const MESSAGE_KEY: &str = "/messages/";
+
+    fn fault(call: Call, key: &'static str, skip: usize, effect: Effect) -> Fault {
+        Fault {
+            call,
+            key,
+            skip,
+            effect,
+        }
+    }
+
+    #[derive(Default)]
+    struct FaultyBackend {
+        inner: InMemoryStorageBackend,
+        faults: Mutex<Vec<Fault>>,
+    }
+
+    impl FaultyBackend {
+        fn arm(&self, faults: impl IntoIterator<Item = Fault>) {
+            self.faults.lock().unwrap().extend(faults);
+        }
+
+        /// The effect due on this call, if any.
+        fn due(&self, call: Call, key: &str) -> Option<Effect> {
+            let mut faults = self.faults.lock().unwrap();
+            let index = faults
+                .iter()
+                .position(|fault| fault.call == call && key.contains(fault.key))?;
+            if faults[index].skip > 0 {
+                faults[index].skip -= 1;
+                return None;
+            }
+            Some(faults.remove(index).effect)
+        }
+
+        fn injected() -> StorageError {
+            StorageError::Backend {
+                message: "injected fault".to_owned(),
+            }
+        }
+    }
+
+    impl StorageBackend for FaultyBackend {
+        fn initialize(&self) -> Result<(), StorageError> {
+            self.inner.initialize()
+        }
+
+        fn get(&self, namespace: &str, key: &str) -> Result<Option<StorageRecord>, StorageError> {
+            match self.due(Call::Get, key) {
+                Some(_) => Err(Self::injected()),
+                None => self.inner.get(namespace, key),
+            }
+        }
+
+        fn put(&self, input: StoragePutInput) -> Result<StorageRecord, StorageError> {
+            match self.due(Call::Put, &input.key) {
+                None => self.inner.put(input),
+                Some(Effect::Refuse) => Err(Self::injected()),
+                Some(Effect::LandThenRefuse) => {
+                    self.inner.put(input)?;
+                    Err(Self::injected())
+                }
+                Some(Effect::Supersede) => {
+                    let rival = ChannelStore::new(&self.inner, channel_id());
+                    rival.abandon_pending().unwrap();
+                    rival.reserve_append(request(99), b"rival").unwrap();
+                    Err(Self::injected())
+                }
+            }
+        }
+
+        fn delete(
+            &self,
+            namespace: &str,
+            key: &str,
+            if_revision: Option<&Revision>,
+        ) -> Result<(), StorageError> {
+            self.inner.delete(namespace, key, if_revision)
+        }
+
+        fn list(
+            &self,
+            namespace: &str,
+            options: StorageListOptions,
+        ) -> Result<StoragePage, StorageError> {
+            self.inner.list(namespace, options)
+        }
+
+        fn stat(&self, namespace: &str, key: &str) -> Result<Option<StorageStat>, StorageError> {
+            self.inner.stat(namespace, key)
+        }
+
+        fn acquire_lease(
+            &self,
+            name: &str,
+            ttl_ms: u64,
+        ) -> Result<Option<StorageLease>, StorageError> {
+            self.inner.acquire_lease(name, ttl_ms)
+        }
+    }
+
+    fn faulty() -> FaultyBackend {
+        let backend = FaultyBackend::default();
+        ChannelStore::new(&backend, channel_id())
+            .initialize()
+            .unwrap();
+        backend
+    }
+
+    fn append(store: &ChannelStore<'_>, byte: u8) -> Result<EncryptedMessage, ChannelStoreError> {
+        let (cmk, signing_key) = keys();
+        store.append(request(byte), &[byte], &cmk, &signing_key)
+    }
+
+    /// The channel is free: the next append takes `sequence` and commits.
+    fn assert_next_append(store: &ChannelStore<'_>, sequence: u64) {
+        let message = append(store, 2).unwrap();
+        assert_eq!(message.header().fields().sequence(), Sequence(sequence));
+        assert_eq!(store.state().unwrap().pending_header, None);
+    }
+
+    fn pending_sequence(store: &ChannelStore<'_>) -> Option<Sequence> {
+        store
+            .state()
+            .unwrap()
+            .pending_header
+            .map(|header| header.fields().sequence())
+    }
+
+    fn stored_count(store: &ChannelStore<'_>) -> usize {
+        store.read_messages(Sequence(0), 10).unwrap().messages.len()
+    }
+
+    #[test]
+    fn a_failed_message_write_gives_the_reservation_back() {
+        let backend = faulty();
+        let store = ChannelStore::new(&backend, channel_id());
+        backend.arm([fault(Call::Put, MESSAGE_KEY, 0, Effect::Refuse)]);
+        assert!(matches!(
+            append(&store, 1),
+            Err(ChannelStoreError::Storage(_))
+        ));
+        assert_eq!(pending_sequence(&store), None);
+        assert_eq!(stored_count(&store), 0);
+        // The failed sequence stays consumed.
+        assert_next_append(&store, 1);
+    }
+
+    #[test]
+    fn a_commit_that_cannot_read_the_state_gives_the_reservation_back() {
+        let backend = faulty();
+        let store = ChannelStore::new(&backend, channel_id());
+        // Read 0 is the reservation's; read 1 is the commit's.
+        backend.arm([fault(Call::Get, STATE_KEY, 1, Effect::Refuse)]);
+        assert!(matches!(
+            append(&store, 1),
+            Err(ChannelStoreError::Storage(_))
+        ));
+        assert_next_append(&store, 1);
+    }
+
+    #[test]
+    fn a_stored_message_is_finished_not_abandoned_when_clearing_fails() {
+        for effect in [Effect::Refuse, Effect::LandThenRefuse] {
+            let backend = faulty();
+            let store = ChannelStore::new(&backend, channel_id());
+            // Put 0 reserves; put 1 clears the pending header.
+            backend.arm([fault(Call::Put, STATE_KEY, 1, effect)]);
+            let message = append(&store, 1).unwrap();
+            assert!(store.read_messages(Sequence(0), 10).unwrap().messages == vec![message]);
+            assert_eq!(pending_sequence(&store), None);
+            store.acknowledge(b"receiver", Sequence(0)).unwrap();
+            assert_next_append(&store, 1);
+        }
+    }
+
+    #[test]
+    fn a_message_write_that_lands_but_reports_failure_is_finished() {
+        let backend = faulty();
+        let store = ChannelStore::new(&backend, channel_id());
+        backend.arm([fault(Call::Put, MESSAGE_KEY, 0, Effect::LandThenRefuse)]);
+        let message = append(&store, 1).unwrap();
+        assert!(store.read_messages(Sequence(0), 10).unwrap().messages == vec![message]);
+        assert_next_append(&store, 1);
+    }
+
+    #[test]
+    fn a_stored_message_that_cannot_be_finished_stays_readable_and_pending() {
+        let backend = faulty();
+        let store = ChannelStore::new(&backend, channel_id());
+        backend.arm([
+            fault(Call::Put, STATE_KEY, 1, Effect::Refuse),
+            fault(Call::Put, STATE_KEY, 0, Effect::Refuse),
+        ]);
+        let Err(ChannelStoreError::ReservationNotReleased { sequence, .. }) = append(&store, 1)
+        else {
+            panic!("both failures are reported");
+        };
+        assert_eq!(sequence, Sequence(0));
+        assert_eq!(pending_sequence(&store), Some(Sequence(0)));
+        assert_eq!(stored_count(&store), 1);
+        // Recovery: clearing the marker loses nothing.
+        assert!(store.abandon_pending_at(sequence).unwrap());
+        assert_eq!(stored_count(&store), 1);
+        assert_next_append(&store, 1);
+    }
+
+    #[test]
+    fn another_writer_s_reservation_is_left_alone() {
+        let backend = faulty();
+        let store = ChannelStore::new(&backend, channel_id());
+        backend.arm([fault(Call::Put, MESSAGE_KEY, 0, Effect::Supersede)]);
+        assert!(matches!(
+            append(&store, 1),
+            Err(ChannelStoreError::Storage(_))
+        ));
+        let rival = store.state().unwrap().pending_header.unwrap();
+        assert_eq!(rival.fields().message_id(), [99; 16]);
+        // And an append that never got a reservation touches nothing.
+        assert!(matches!(
+            append(&store, 3),
+            Err(ChannelStoreError::PendingAppend(_))
+        ));
+        assert_eq!(store.state().unwrap().pending_header, Some(rival));
+    }
+
+    #[test]
+    fn a_refused_abandon_reports_both_failures_and_can_be_recovered() {
+        let backend = faulty();
+        let store = ChannelStore::new(&backend, channel_id());
+        backend.arm([
+            fault(Call::Put, MESSAGE_KEY, 0, Effect::Refuse),
+            fault(Call::Put, STATE_KEY, 1, Effect::Refuse),
+        ]);
+        let Err(error) = append(&store, 1) else {
+            panic!("the append fails");
+        };
+        assert_eq!(profile::channel_store_error_code(&error), "storage_error");
+        let text = error.to_string();
+        assert!(
+            text.contains("sequence 0 was not released"),
+            "unexpected: {text}"
+        );
+        assert!(matches!(
+            error,
+            ChannelStoreError::ReservationNotReleased { ref cause, ref release, .. }
+                if matches!(**cause, ChannelStoreError::Storage(_))
+                    && matches!(**release, ChannelStoreError::Storage(_))
+        ));
+        assert_eq!(pending_sequence(&store), Some(Sequence(0)));
+        assert!(store.abandon_pending().unwrap().is_some());
+        assert_next_append(&store, 1);
+    }
+
+    #[test]
+    fn an_unreadable_message_slot_is_not_abandoned() {
+        let backend = faulty();
+        let store = ChannelStore::new(&backend, channel_id());
+        backend.arm([
+            fault(Call::Put, MESSAGE_KEY, 0, Effect::LandThenRefuse),
+            fault(Call::Get, MESSAGE_KEY, 0, Effect::Refuse),
+        ]);
+        assert!(matches!(
+            append(&store, 1),
+            Err(ChannelStoreError::ReservationNotReleased { .. })
+        ));
+        assert_eq!(pending_sequence(&store), Some(Sequence(0)));
+        assert_eq!(stored_count(&store), 1);
+    }
+
+    #[test]
+    fn a_slot_holding_other_bytes_is_not_abandoned() {
+        let backend = faulty();
+        let store = ChannelStore::new(&backend, channel_id());
+        backend
+            .put(
+                put_input(
+                    message_record_key(channel_id(), Sequence(0)),
+                    MESSAGE_CONTENT_TYPE,
+                    b"someone else's".to_vec(),
+                )
+                .unwrap(),
+            )
+            .unwrap();
+        assert!(matches!(
+            append(&store, 1),
+            Err(ChannelStoreError::ReservationNotReleased { ref release, .. })
+                if matches!(**release, ChannelStoreError::ConflictingRecord("message"))
+        ));
+        assert_eq!(pending_sequence(&store), Some(Sequence(0)));
     }
 }

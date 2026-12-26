@@ -83,6 +83,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -90,6 +91,7 @@ import (
 	"strings"
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/logtext"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/resolver"
 )
 
@@ -182,7 +184,11 @@ func buildKilnLegacyGraph(packages []discovery.Package, repoRoot string) (*kilnL
 		}
 	}
 
-	inputsByPackage := repositoryInputsByPackage()
+	consumers, err := bindWarrantEvidenceRows(repositoryInputConsumers, checkoutReader(repoRoot))
+	if err != nil {
+		return nil, errors.Join(errors.New("repository input consumers"), err)
+	}
+	inputsByPackage := repositoryInputsByPackageFrom(consumers)
 	out := &kilnLegacyGraph{Schema: kilnGraphSchema, Packages: make([]kilnLegacyPackage, 0, len(packages))}
 	for _, pkg := range packages {
 		rel, err := filepath.Rel(repoRoot, pkg.Path)
@@ -354,22 +360,22 @@ func emitKilnLegacyGraph(packages []discovery.Package, repoRoot, outputPath stri
 	}
 	if requireConsumers {
 		if missing := missingExternalConsumers(packages); len(missing) > 0 {
-			fmt.Fprintf(os.Stderr, "Error: repository-input relations name packages that were not discovered: %s\n", strings.Join(missing, ", "))
+			fmt.Fprintf(os.Stderr, "Error: repository-input relations name packages that were not discovered: %s\n", logtext.Inert(strings.Join(missing, ", ")))
 			return 1
 		}
 	}
 	graph, err := buildKilnLegacyGraph(packages, repoRoot)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error building Kiln legacy graph: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Error building Kiln legacy graph: %v\n", logtext.Inert(err.Error()))
 		return 1
 	}
 	data, err := marshalKilnLegacyGraph(graph)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error encoding Kiln legacy graph: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Error encoding Kiln legacy graph: %v\n", logtext.Inert(err.Error()))
 		return 1
 	}
 	if err := writeFileAtomically(outputPath, data); err != nil {
-		fmt.Fprintf(os.Stderr, "Error writing Kiln legacy graph %s: %v\n", outputPath, err)
+		fmt.Fprintf(os.Stderr, "Error writing Kiln legacy graph %s: %v\n", logtext.Inert(outputPath), logtext.Inert(err.Error()))
 		return 1
 	}
 	fmt.Printf("Kiln legacy graph written to %s (%d packages)\n", outputPath, len(graph.Packages))

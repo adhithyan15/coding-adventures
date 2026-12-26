@@ -187,6 +187,14 @@ fn render_state_machines(runs: &[(&LoweredStateMachine, StateMachineRun)]) -> St
                 format!("  => NonTerminating (cycle at {state})")
             }
             StateMachineOutcome::Stuck { state } => format!("  => Stuck in {state}"),
+            StateMachineOutcome::SearchLimit {
+                state,
+                phase,
+                expression,
+            } => format!(
+                "  => Search limit reached in {state} during {}: {expression}",
+                phase.type_tag()
+            ),
             StateMachineOutcome::PrecisionLoss {
                 state,
                 phase,

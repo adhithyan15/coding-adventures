@@ -12,12 +12,13 @@
 %     ? cloud_type(cirrus, $W)   % approaching_warm_front
 %
 % A native `table` (ADJ-TABLES RS-5): each `row` lowers to a ground relation
-% `cloud_type(cloud, weather_indication)` carrying the NWS citation, so the
-% lookup above is the ordinary SLD binding query — the engine returns the
-% weather indication WITH its source, on the CPU, with zero model calls, and
-% abstains on a cloud not one of the three the cited page names (e.g.
-% altocumulus). The query also runs BACKWARD — bind a weather indication and
-% recall the cloud type that signals it:
+% `cloud_type(cloud, weather_indication)` carrying the provenance that row
+% states in its own `{ … }` block, and the envelope's for whatever the row does
+% not state, so the lookup above is the ordinary SLD binding query — the engine
+% returns the weather indication WITH its source, on the CPU, with zero model
+% calls, and abstains on a cloud not one of the three the cited page names
+% (e.g. altocumulus). The query also runs BACKWARD — bind a weather indication
+% and recall the cloud type that signals it:
 %
 %     ? cloud_type($C, heavy_rain_thunderstorm)   % cumulonimbus
 %
@@ -51,7 +52,7 @@
 % once. (The related jetstream.noaa.gov domain had 403'd WebFetch, which is why
 % weather.gov was used.) `trust authoritative` — weather.gov is a primary U.S.
 % government (NWS) science-education source, the same tier
-% `weather-instruments.adj`'s and `precipitation-types.adj`'s NOAA/NWS
+% `weather-instruments.adj`'s and `precipitation-types.adj`'s NOAA
 % sources earned. A cloud not one of these three — altocumulus, nimbostratus,
 % cumulus — has no row, so a recall on it ABSTAINS rather than inventing a
 % weather indication. (See ../README.md; feedback_nothing_human_authored,

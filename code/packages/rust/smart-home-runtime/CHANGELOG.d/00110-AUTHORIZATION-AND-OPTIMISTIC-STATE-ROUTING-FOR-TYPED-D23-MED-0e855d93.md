@@ -1,0 +1,1 @@
+- Authorization and optimistic-state routing for typed D23 media commands.

@@ -126,6 +126,7 @@ def test_git_env_is_built_from_nothing(monkeypatch, tmp_path):
         "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_CONFIG_GLOBAL": "/dev/null",
         "GIT_PAGER": "cat",
+        "LC_ALL": "C",
         "GIT_NO_LAZY_FETCH": "1",
         "GIT_ALLOW_PROTOCOL": "",
         "GIT_TERMINAL_PROMPT": "0",
@@ -1292,6 +1293,60 @@ def test_resolve_git_skips_relative_path_entries(tmp_path, monkeypatch):
     assert gitexec.resolve_git(repo, os.pathsep.join(["", "."])) is None
 
 
+def test_resolve_git_refuses_a_git_elsewhere_in_the_outer_checkout(tmp_path):
+    # A submodule: the root has a ".git" file, the checkout around it a
+    # ".git" directory. The outer checkout's git is as planted as its own.
+    repo, outside = _layout(tmp_path)
+    outer = repo.parent
+    (outer / ".git").mkdir()
+    (repo / ".git").write_text("gitdir: ../.git/modules/repo\n")
+    _fake_git(outer / "tools")
+    program = _fake_git(outside)
+    assert gitexec.resolve_git(repo, str(outer / "tools")) is None
+    assert gitexec.resolve_git(repo, str(outside)) == os.path.realpath(program)
+
+
+def test_resolve_git_refuses_for_a_subdirectory_root(tmp_path):
+    # --root names a directory with no ".git" of its own.
+    repo, outside = _layout(tmp_path)
+    (repo / ".git").mkdir()
+    root = repo / "code"
+    root.mkdir()
+    _fake_git(repo / "tools")
+    program = _fake_git(outside)
+    assert gitexec.resolve_git(root, str(repo / "tools")) is None
+    assert gitexec.resolve_git(root, str(outside)) == os.path.realpath(program)
+
+
+def test_resolve_git_refuses_the_checkout_around_the_root_as_given(tmp_path):
+    # The root is a symlink inside another checkout: a git in that checkout
+    # is refused although the resolved root is elsewhere.
+    repo, outside = _layout(tmp_path)
+    holder = tmp_path / "holder"
+    (holder / ".git").mkdir(parents=True)
+    _symlink_or_skip(holder / "link", repo)
+    _fake_git(holder / "tools")
+    program = _fake_git(outside)
+    assert gitexec.resolve_git(holder / "link", str(holder / "tools")) is None
+    assert gitexec.resolve_git(holder / "link", str(outside)) == os.path.realpath(
+        program
+    )
+
+
+def test_repositories_above(tmp_path):
+    base = Path(os.path.realpath(tmp_path))
+    inner = base / "outer" / "inner"
+    inner.mkdir(parents=True)
+    assert gitexec._repositories_above(str(inner)) == [str(inner)]
+    (base / "outer" / ".git").mkdir()
+    assert gitexec._repositories_above(str(inner)) == [str(base / "outer")]
+    (inner / ".git").write_text("gitdir: elsewhere\n")
+    assert gitexec._repositories_above(str(inner)) == [
+        str(inner),
+        str(base / "outer"),
+    ]
+
+
 def test_resolve_git_refuses_when_nothing_resolves(tmp_path):
     repo, outside = _layout(tmp_path)
     assert gitexec.resolve_git(repo, str(outside)) is None  # no git at all
@@ -1517,6 +1572,40 @@ def test_identity_layer_refuses_on_its_own(tmp_path, monkeypatch):
     assert gitexec.resolve_git(repo, str(repo / "tools")) is None
     monkeypatch.setattr(gitexec, "_shares_dir_with", lambda program, root: False)
     assert gitexec.resolve_git(repo, str(repo / "tools")) is not None
+
+
+def test_identity_check_on_each_path_refuses_on_its_own(tmp_path, monkeypatch):
+    # The walk asks the identity question again at the file it reaches, so
+    # with the walk in place no real layout shows whether the check on the
+    # program still runs. Switch the walk off and answer "inside" for one
+    # path at a time.
+    repo, outside = _layout(tmp_path)
+    program = os.path.realpath(_fake_git(outside))
+    home = os.path.dirname(program)
+    monkeypatch.setattr(gitexec, "_walks_outside", lambda path, inside: True)
+    for only in (program, home):
+        monkeypatch.setattr(
+            gitexec, "_shares_dir_with", lambda path, root, only=only: path == only
+        )
+        assert gitexec.resolve_git(repo, str(outside)) is None, only
+    monkeypatch.setattr(gitexec, "_shares_dir_with", lambda path, root: False)
+    assert gitexec.resolve_git(repo, str(outside)) == program  # control
+
+
+def test_spelling_check_on_the_found_path_refuses_on_its_own(tmp_path):
+    # A search directory whose name differs from the repository's only in
+    # case, and is a symlink elsewhere: the walk reads no name from a
+    # directory that looks like the repository and the resolved file is
+    # outside, so only the check on the path as found refuses. A
+    # case-insensitive disk cannot hold both names, and skips.
+    repo, outside = _layout(tmp_path)
+    program = _fake_git(outside)
+    alias = repo.parent / "Repo"
+    _symlink_or_skip(alias, outside)
+    assert gitexec.resolve_git(repo, str(alias)) is None
+    other = repo.parent / "other"
+    _symlink_or_skip(other, outside)
+    assert gitexec.resolve_git(repo, str(other)) == os.path.realpath(program)
 
 
 def test_spelling_layer_ignores_case(tmp_path):
