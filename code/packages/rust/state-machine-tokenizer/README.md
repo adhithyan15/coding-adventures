@@ -166,7 +166,7 @@ The input is untrusted, so the work is linear in it (issue #23619):
   Feeding one character per `push` gives the same result, without runs.
 - Compiling costs time proportional to the definition, once per tokenizer. For
   the HTML machine that is about half a millisecond on top of building the
-  machine itself, which matters for very small inputs.
+  machine itself, which matters for very small inputs (issue #23697).
 - Tracing is off by default. `with_trace(max_entries)` records up to that many
   transitions and counts the rest in `trace_dropped()`.
 - `Tokenizer::with_meter` takes a `WorkMeter` that is charged for every unit of
