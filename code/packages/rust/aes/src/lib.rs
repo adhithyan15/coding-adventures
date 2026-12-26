@@ -51,6 +51,11 @@
 //! ## Example
 //!
 //! ```
+//! # // This example needs the default `std` feature.
+//! # #[cfg(not(feature = "std"))]
+//! # fn main() {}
+//! # #[cfg(feature = "std")]
+//! # fn main() {
 //! use coding_adventures_aes::{encrypt_block, decrypt_block};
 //! let key = [
 //!     0x2b, 0x7e, 0x15, 0x16, 0x28, 0xae, 0xd2, 0xa6,
@@ -62,6 +67,7 @@
 //! ];
 //! let ct = encrypt_block(&plain, &key).unwrap();
 //! assert_eq!(decrypt_block(&ct, &key).unwrap(), plain);
+//! # }
 //! ```
 
 #![cfg_attr(all(not(test), not(feature = "std")), no_std)]
@@ -777,6 +783,37 @@ pub fn decrypt_block(block: &[u8; 16], key: &[u8]) -> Result<[u8; 16], String> {
 // ─────────────────────────────────────────────────────────────────────────────
 // Tests
 // ─────────────────────────────────────────────────────────────────────────────
+
+/// Known answers for the block that exists without `std`, so that
+/// `cargo test --no-default-features` checks it too.
+#[cfg(test)]
+mod fixed_known_answers {
+    use super::aes128_encrypt_block_fixed;
+
+    fn check(key: u128, plain: u128, cipher: u128) {
+        let mut out = [0u8; 16];
+        aes128_encrypt_block_fixed(&plain.to_be_bytes(), &key.to_be_bytes(), &mut out);
+        assert_eq!(out, cipher.to_be_bytes());
+    }
+
+    #[test]
+    fn fips_197_appendix_b() {
+        check(
+            0x2b7e1516_28aed2a6_abf71588_09cf4f3c,
+            0x3243f6a8_885a308d_313198a2_e0370734,
+            0x3925841d_02dc09fb_dc118597_196a0b32,
+        );
+    }
+
+    #[test]
+    fn fips_197_appendix_c1() {
+        check(
+            0x00010203_04050607_08090a0b_0c0d0e0f,
+            0x00112233_44556677_8899aabb_ccddeeff,
+            0x69c4e0d8_6a7b0430_d8cdb780_70b4c55a,
+        );
+    }
+}
 
 #[cfg(all(test, feature = "std"))]
 mod tests {

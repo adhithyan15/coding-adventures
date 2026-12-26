@@ -100,10 +100,20 @@ This function encrypts one block only. It is not AES-GCM, does not authenticate
 data or manage nonces, and does not provide TLS or HTTPS. Fixed-memory AES-192
 and AES-256 are also outside this boundary.
 
+## Features
+
+`std` is on by default and gives everything above. Without it the crate is
+`no_std` and offers only `aes128_encrypt_block_fixed`; the `gf256` dependency
+is not built.
+
+```toml
+coding_adventures_aes = { path = "../aes", default-features = false }
+```
+
 ## Stack in This Repository
 
 - This package implements `SE02` (symmetric encryption layer 2 — AES).
-- Depends on `gf256` for GF(2^8) arithmetic.
+- Depends on `gf256` for GF(2^8) arithmetic (with the `std` feature).
 - Depends on the repository-owned `zeroize` package for fixed-boundary secret
   cleanup.
 - The companion `coding_adventures_des` package implements `SE01` (DES).
