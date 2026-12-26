@@ -505,8 +505,9 @@ records it, and the `Portable` stage refuses them. *(Proposed default; owner may
 
 The builder offers no lowered-only op.
 
-`load_mem` and `store_mem` against the byte ops is left to the Brainfuck port, which must end with
-one portable form. Today's front ends emit several lowered-only forms. They are ledger cells until
+[LANG83](LANG83-iir-standard-operation-registry.md) amendment A2 decides `load_mem` and `store_mem`
+against the byte ops. Both forms are portable, but flat memory (`load_mem`, `store_mem`) is
+`deprecated` in favour of byte buffers, and the Brainfuck port uses byte buffers. Today's front ends emit several lowered-only forms. They are ledger cells until
 ported; the rule is not loosened (LANG107 §2.12).
 
 ### 6.6 Enforcement
@@ -583,11 +584,12 @@ A pass that removes instructions can change when fuel runs out. That point is al
 
 | ID | Rule |
 |---|---|
-| OP12 | A pass MUST NOT remove a possibly trapping op, or move it across another observable effect, unless it proves the op cannot trap. The proof may use only the contract and the integer rules of §9. |
+| OP12 | A pass MUST NOT remove a possibly trapping op, or move it across another observable effect, unless it proves the op cannot trap. The proof may use only the contract and the integer rules of §9. An op is possibly trapping if its registry row can trap, or if the row is narrow-checked (LANG83 amendment A2) and its type hint is narrow. |
 | OP13 | A constant fold MUST obey the integer family. Folding a plain op whose result is out of range folds to the trap, never to a wrapped value. |
 
 So a plain `add` with an unused result is not dead code unless it cannot overflow. The same holds
-for `sub`, `mul`, `neg`, `div`, `mod`, `shl` and `shr`, which can all trap.
+for `sub`, `mul`, `neg`, `div`, `mod`, `shl` and `shr`, which can all trap. A `mov` or a load with a
+narrow hint is not dead code either, unless it is proved in range.
 
 ### 7.5 Today's passes
 
@@ -666,6 +668,7 @@ Choices behind the shape:
 |---|---|
 | output bytes | program output written through `Host::write_stdout` and `Host::write_stderr`, each stream in order; interleaving between the two streams and the chunking of writes are unspecified |
 | outcome kind | returned, trapped, out of fuel, call depth exceeded, heap limit exceeded, or refused |
+| port traffic | the ordered sequence of `(port, value)` writes (`io_out`) and of `io_in` requests made through `Host`; its interleaving with stdout and stderr is unspecified |
 | trap kind and error code | the closed trap table (LANG83) and stable error codes |
 | returned values | the abstract value of §3, with floats bit for bit and all NaNs as one |
 
@@ -727,7 +730,8 @@ The seed is in the ledger, so regenerating gives the same bytes (LANG107 §4.5).
 
 A drill passes when nothing outside the engine crates notices the swap. Programs the oracle answers
 with `Unsupported` (LANG107 §3.1) are listed as gaps in the drill. They never count as passing. A gap
-is not a permitted refusal: it is open work against HL16, which #22861 closes.
+is not a permitted refusal: it is open work against HL16. LANG83 amendment A2 (#22861) closed that
+work for the data ops.
 
 ### 8.5 Opaque public surfaces
 
@@ -800,8 +804,10 @@ So plain `add` still traps, and Smalltalk never emits plain `add` on an integer 
 `vm-core` has a VM-wide `u8_wrap` flag (`vm-core/src/core.rs:94`). It MUST go. Tetrad emits
 `int_add_wrap` with a `u8` hint instead.
 
-LANG107 §3.5 and LANG83 amendment A1 are the normative text: narrow widths, division by zero,
-`MIN / -1`, shift amounts and the narrow-range invariant (#22861). This spec adds no rule there.
+LANG107 §3.5 and LANG83 amendments A1 and A2 are the normative text. A1 covers narrow widths,
+division by zero, `MIN / -1` and shift amounts. A2 (#22861) defines the narrow-range invariant and
+amends A1: `shr` and `mod` can also trap `Trap.Overflow` under a narrow hint. This spec adds no rule
+there.
 
 ## 10. Planned extensions
 
@@ -875,7 +881,7 @@ A PR that adds a stable op MUST also add:
 4. a `Lowered` or `Refused` entry in every column table.
 
 A test fails if a stable, portable registry op has no oracle rule. Lowered-only ops (§6.5) are
-exempt: the oracle never sees them (LANG107 §2.4). Today's gaps (LANG107 §3.9) are closed by #22861.
+exempt: the oracle never sees them (LANG107 §2.4). LANG83 amendment A2 (#22861) closed the data-op gaps that LANG107 §3.9 listed.
 An experimental op has at least its row and a refusal in every column that does not lower it.
 
 While the LANG107 pause holds, no new feature lands, except what an owner decision requires or
@@ -1030,7 +1036,7 @@ This column is the same kind of thing as JVM or BEAM: a host interpreter that we
 | `int_add_wrap` with a `u8` hint | lowered |
 | heap records, arrays of `Dyn` | **refuse** |
 | `Dyn`, `Closures`, `Objects`, `Unwind`, `Coroutines`, `BigInt`, `Concurrency` | **refuse** (from the manifest) |
-| `in()` and `out()` | lowered, as neutral builtins |
+| `in()` and `out()` | lowered, as the portable ops `io_in` and `io_out` (LANG83 amendment A2) |
 | call depth beyond the limit (#22854 proposes 4 frames) | **refuse** (limit table), or a typed run-time `CallDepthExceeded` outcome when only run time can tell |
 | code or data beyond the ROM or RAM budget | **refuse** (limit table) |
 
@@ -1124,7 +1130,7 @@ swappability and optimizer rules; their order follows their blockers, not their 
 | 7 | Port Brainfuck and McCarthy Lisp | canonical form unchanged (§5.4) | blocked: slice 5; `interpreter-ir::canon`; #22815 |
 | 8 | Module manifest; typed refusals; type and limit tables | serialised header | blocked: #22812 |
 | 9 | Tetrad IIR front end | replaces `tetrad.move`; a new front end during the pause, under the owner exemption on #22854 | blocked: slices 4, 5 |
-| 10 | Tiny-target bytecode back end and ledger column (#22854) | neutral encoding; 4004 interpreter | blocked: slices 8, 9; #22815; #22861 |
+| 10 | Tiny-target bytecode back end and ledger column (#22854) | neutral encoding; 4004 interpreter | blocked: slices 8, 9; #22815 |
 | 11a | Abstract `Dyn` in the oracle | validation work; today's kinds | blocked: #22814 |
 | 11b | Float and string `Dyn` kinds | G15; closes their part of LANG85 §2.5 | blocked: slice 11a; pause lift |
 | 12 | Closures and cells in `vm-core` and the oracle | G1 | blocked: #22814 |
