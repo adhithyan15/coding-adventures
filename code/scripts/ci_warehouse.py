@@ -24,6 +24,9 @@ Commands
 ``next``         the branch FIFO picks
 ``release``      open the PR for one branch and enable squash auto-merge
 
+A branch opts in with a ``Warehouse-Title`` trailer; without one it is work
+in progress and is left alone (``list --all`` still shows it).
+
 There is no state file. Git and the GitHub API are the ledger (CI-S19 section
 3), so a new container, or a different agent, sees exactly the same warehouse.
 
@@ -105,7 +108,8 @@ class Commit:
     """
 
     sha: str
-    time: int  # committer date, seconds since the epoch
+    author_time: int  # seconds since the epoch; survives a rebase
+    commit_time: int  # reset by every rebase, so never used for FIFO
     message: str
     trailers: str = ""
     is_merge: bool = False
@@ -156,7 +160,8 @@ class Git(Protocol):
 
     def is_valid_branch(self, name: str) -> bool: ...
 
-    def list_branches(self, prefix: str) -> list[str]: ...
+    def tips(self, prefix: str) -> dict[str, str]:
+        """Each branch on origin under ``prefix``, with its tip commit id."""
 
     def commits(self, branch: str, exclude: str | None = None) -> list[Commit]:
         """Commits on origin/``branch`` not on main (nor on ``exclude``),
@@ -263,6 +268,17 @@ def read_metadata(commits: Sequence[Commit]) -> Metadata:
     )
 
 
+def read_metadata_base(commits: Sequence[Commit]) -> str | None:
+    """The last ``Warehouse-Base`` as written, ``none`` included."""
+    values = [
+        value
+        for commit in commits
+        for key, value in parse_trailer_lines(commit.trailers)
+        if key == "base"
+    ]
+    return values[-1] if values else None
+
+
 def strip_warehouse_trailers(commit: Commit) -> str:
     """The commit message without its ``Warehouse-*`` trailer lines.
 
@@ -357,22 +373,29 @@ class Branch:
     """A warehoused branch and the verdict on it."""
 
     name: str
-    commits: tuple[Commit, ...]  # its own commits, oldest first
+    commits: tuple[Commit, ...]  # its own commits, parents first
     metadata: Metadata
     blockers: tuple[str, ...]  # empty means releasable
+    implicit_base: str | None = None  # a branch name
 
     @property
     def releasable(self) -> bool:
         return not self.blockers
 
     @property
+    def warehoused(self) -> bool:
+        """W2: a branch opts in with a ``Warehouse-Title``."""
+        return self.metadata.title is not None
+
+    @property
     def warehoused_at(self) -> int:
-        """Committer date of the oldest own commit: the FIFO key."""
-        real = [c.time for c in self.commits if not c.is_merge]
-        return min(real or (c.time for c in self.commits))
+        """Author date of the oldest own commit: the FIFO key."""
+        real = [c.author_time for c in self.commits if not c.is_merge]
+        return min(real or (c.author_time for c in self.commits))
 
     @property
     def title(self) -> str:
+        """The PR title, or for an unwarehoused branch its first subject."""
         if self.metadata.title:
             return self.metadata.title
         for commit in self.commits:
@@ -381,11 +404,20 @@ class Branch:
         return ""
 
 
+@dataclass(frozen=True)
+class _Reading:
+    """What git alone says about a branch, before GitHub is asked anything."""
+
+    commits: tuple[Commit, ...]
+    metadata: Metadata
+    implicit_base: str | None
+
+
 class Warehouse:
     """The decisions about branches, given something to ask.
 
-    A branch is warehoused when it is pushed and has no PR. It is releasable
-    when nothing blocks it::
+    A branch is warehoused when it is pushed, has a ``Warehouse-Title`` and
+    has no PR. It is releasable when nothing blocks it::
 
         base (if any)          reached main?
         every Warehouse-After  merged into main?
@@ -409,18 +441,62 @@ class Warehouse:
         # something it could mistake for an option.
         return base is not None and bool(_SHA.match(base)) and self.git.has_commit(base)
 
-    def load(self, name: str) -> Branch | None:
-        """Read one branch, or ``None`` if it has no commits of its own."""
+    def _implicit_base(
+        self, name: str, commits: Sequence[Commit], tips: dict[str, str]
+    ) -> tuple[str, str] | None:
+        """The closest other branch this one is stacked on: (name, tip).
+
+        ``commits`` is main..branch, so a tip found in it is by construction
+        an ancestor of this branch that is not on main; a tip equal to our
+        own is not a *proper* ancestor.
+
+        Cost: for n branches under the prefix, one ``git log`` per branch
+        and then only set lookups (O(n * n) of them, about 10,000 for 100
+        branches), plus one more ``git log`` per ancestor found. No
+        ``merge-base`` process per pair.
+        """
+        below = {c.sha for c in commits} - {tips.get(name)}
+        found = [
+            (len(self.git.commits(other)), other, tip)
+            for other, tip in tips.items()
+            if tip in below and not self.name_problem(other)
+        ]
+        if not found:
+            return None
+        _, other, tip = max(found)
+        return other, tip
+
+    def _read(self, name: str, tips: dict[str, str]) -> _Reading | None:
+        """Work out a branch's base and own commits; ``None`` if it has none.
+
+        A stacked branch also carries its base's commits, but its title, age
+        and trailers must come from its own ones only.
+        """
         commits = self.git.commits(name)
-        base = read_metadata(commits).base
-        # A stacked branch also carries its base's commits; its title, age and
-        # trailers must come from its own ones only.
-        if self._base_is_present(base):
-            commits = self.git.commits(name, exclude=base)
+        stacked_on = self._implicit_base(name, commits, tips)
+        implicit = None
+        if stacked_on:
+            above = self.git.commits(name, exclude=stacked_on[1])
+            # A Warehouse-Base below that point is the base's own statement.
+            if read_metadata_base(above) is None:
+                implicit, commits = stacked_on[0], above
+        if implicit is None:
+            base = read_metadata(commits).base
+            if self._base_is_present(base):
+                commits = self.git.commits(name, exclude=base)
         if not commits:
             return None
-        metadata = read_metadata(commits)
-        return Branch(name, tuple(commits), metadata, self._blockers(metadata))
+        return _Reading(tuple(commits), read_metadata(commits), implicit)
+
+    def _judge(self, name: str, reading: _Reading) -> Branch:
+        """Add the blockers, which need GitHub."""
+        blockers = self._blockers(reading.metadata)
+        base = reading.implicit_base
+        if base and not any(p.reached_main for p in self.github.pulls_for_head(base)):
+            blockers = (f"implicit base {base} has not merged", *blockers)
+        return Branch(
+            name, reading.commits, reading.metadata, blockers, reading.implicit_base
+        )
 
     def _blockers(self, metadata: Metadata) -> tuple[str, ...]:
         """Everything that still has to happen before this branch may go."""
@@ -460,15 +536,22 @@ class Warehouse:
             return None
         return f"waiting for branch {entry} to merge"
 
-    def listing(self, prefix: str) -> list[Branch]:
-        """W3: every branch under ``prefix`` with no PR, oldest first."""
+    def listing(self, prefix: str, include_all: bool = False) -> list[Branch]:
+        """W3: the warehoused branches under ``prefix``, oldest first.
+
+        ``include_all`` adds the branches without a title that have no PR.
+        """
+        tips = self.git.tips(prefix)
         found = []
-        for name in self.git.list_branches(prefix):
-            if self.name_problem(name) or self.github.pulls_for_head(name):
+        for name in sorted(tips):
+            if self.name_problem(name):
                 continue
-            branch = self.load(name)
-            if branch is not None:
-                found.append(branch)
+            reading = self._read(name, tips)
+            # Untitled branches are dropped before GitHub is asked about them.
+            if reading is None or not (include_all or reading.metadata.title):
+                continue
+            if not self.github.pulls_for_head(name):
+                found.append(self._judge(name, reading))
         return sorted(found, key=lambda b: (b.warehoused_at, b.name))
 
     def next_branch(self, prefix: str) -> Branch | None:
@@ -479,7 +562,7 @@ class Warehouse:
         """
         return next((b for b in self.listing(prefix) if b.releasable), None)
 
-    def releasable_branch(self, name: str) -> Branch:
+    def releasable_branch(self, name: str, prefix: str) -> Branch:
         """Every check ``release`` makes about the branch itself."""
         problem = self.name_problem(name)
         if problem:
@@ -488,11 +571,17 @@ class Warehouse:
         if pulls:
             numbers = ", ".join(f"#{pr.number}" for pr in pulls)
             raise Refusal(f"{name} already has a PR: {numbers}")
-        if name not in self.git.list_branches(name):
+        own_tip = self.git.tips(name)
+        if name not in own_tip:
             raise Refusal(f"{name} is not on origin; push it first")
-        branch = self.load(name)
-        if branch is None:
+        # Our own tip must be known even if we are outside the prefix, or a
+        # second name for the same commit would look like a base.
+        reading = self._read(name, self.git.tips(prefix) | own_tip)
+        if reading is None:
             raise Refusal(f"{name} has no commits of its own")
+        branch = self._judge(name, reading)
+        if not branch.warehoused:
+            raise Refusal(f"{name} is not warehoused: it has no Warehouse-Title")
         if not branch.releasable:
             raise Refusal(f"{name} is not releasable: " + "; ".join(branch.blockers))
         if not self.git.is_ancestor(MAIN_REF, REMOTE_PREFIX + name):
@@ -500,8 +589,6 @@ class Warehouse:
                 f"{name} does not contain the current origin/main; merge or replay "
                 "it, re-verify, push, then release"
             )
-        if not branch.title:
-            raise Refusal(f"{name} has no title: add a Warehouse-Title trailer")
         return branch
 
 
@@ -547,9 +634,9 @@ class GitCli:
 
     #: NUL-separated, since a commit message cannot contain NUL.
     LOG_FORMAT = (
-        "--format=%H%x00%ct%x00%P%x00%B%x00%(trailers:only=true,unfold=true)%x00"
+        "--format=%H%x00%at%x00%ct%x00%P%x00%B%x00%(trailers:only=true,unfold=true)%x00"
     )
-    FIELDS = 5
+    FIELDS = 6
 
     def __init__(self, run: Runner, directory: str = ".") -> None:
         self._run = run
@@ -571,13 +658,19 @@ class GitCli:
         # --branch also expands shorthand such as @{-1}; demand an exact echo.
         return done.returncode == 0 and done.stdout.rstrip("\n") == name
 
-    def list_branches(self, prefix: str) -> list[str]:
-        done = self._git("for-each-ref", "--format=%(refname)", REMOTE_PREFIX + prefix)
-        return [
-            line.removeprefix(REMOTE_PREFIX)
-            for line in done.stdout.splitlines()
-            if line != REMOTE_PREFIX + "HEAD"
-        ]
+    def tips(self, prefix: str) -> dict[str, str]:
+        done = self._git(
+            "for-each-ref",
+            "--format=%(refname) %(objectname)",
+            REMOTE_PREFIX + prefix,
+        )
+        # Ref names cannot contain spaces.
+        pairs = (line.split(" ", 1) for line in done.stdout.splitlines())
+        return {
+            ref.removeprefix(REMOTE_PREFIX): tip
+            for ref, tip in pairs
+            if ref != REMOTE_PREFIX + "HEAD"
+        }
 
     def commits(self, branch: str, exclude: str | None = None) -> list[Commit]:
         revisions = [REMOTE_PREFIX + branch, "^" + MAIN_REF]
@@ -597,11 +690,13 @@ class GitCli:
         # Each record is FIELDS NUL-terminated values followed by a newline,
         # which therefore leads the next record's first field.
         for start in range(0, len(parts) - self.FIELDS + 1, self.FIELDS):
-            sha, time, parents, message, trailers = parts[start : start + self.FIELDS]
+            record = parts[start : start + self.FIELDS]
+            sha, authored, committed, parents, message, trailers = record
             found.append(
                 Commit(
                     sha=sha.strip(),
-                    time=int(time),
+                    author_time=int(authored),
+                    commit_time=int(committed),
                     message=message,
                     trailers=trailers,
                     is_merge=len(parents.split()) > 1,
@@ -774,8 +869,11 @@ def build_parser() -> argparse.ArgumentParser:
     release.add_argument("branch")
     release.add_argument("--dry-run", action="store_true", help="print, change nothing")
 
-    for command in (listing, pick):
+    for command in (listing, pick, release):
         command.add_argument("--prefix", default=DEFAULT_PREFIX)
+    listing.add_argument(
+        "--all", action="store_true", help="also show branches without a title"
+    )
     for command in (can, release):
         command.add_argument("--previous-oldest-min", type=float, metavar="N")
         command.add_argument("--elapsed-min", type=float, metavar="M")
@@ -785,17 +883,22 @@ def build_parser() -> argparse.ArgumentParser:
 def _describe(branch: Branch, out: TextIO) -> None:
     when = datetime.fromtimestamp(branch.warehoused_at, timezone.utc)
     verdict = "releasable" if branch.releasable else "blocked"
+    if not branch.warehoused:
+        verdict = "not warehoused (no Warehouse-Title)"
     print(f"{printable(branch.name)}  {when:%Y-%m-%d %H:%M}Z  {verdict}", file=out)
     print(f"    title: {printable(branch.title)}", file=out)
     meta = branch.metadata
     for label, values in (
+        ("implicit base", (branch.implicit_base,) if branch.implicit_base else ()),
         ("after", meta.after),
-        ("base", (meta.base,) if meta.base else ()),
+        ("base", (meta.base,) if meta.base and not branch.implicit_base else ()),
         ("closes", meta.closes),
         ("why blocked", branch.blockers),
     ):
         for value in values:
-            print(f"    {label}: {printable(value)}", file=out)
+            # "implicit base <branch>" is the spec's wording; the rest are "key: value".
+            colon = "" if label == "implicit base" else ":"
+            print(f"    {label}{colon} {printable(value)}", file=out)
 
 
 def _status(args: argparse.Namespace, api: GitHubApi, clock: Clock, out: TextIO) -> int:
@@ -823,7 +926,7 @@ def _release(
     err: TextIO,
 ) -> int:
     warehouse.git.fetch()  # "contains main" must mean main as it is now
-    branch = warehouse.releasable_branch(args.branch)
+    branch = warehouse.releasable_branch(args.branch, args.prefix)
     problem = room_problem(
         measure_queue(warehouse.github, clock),
         args.previous_oldest_min,
@@ -903,10 +1006,11 @@ def main(
         if args.command == "release":
             return _release(args, warehouse, clock, out, err)
         if args.command == "list":
-            branches = warehouse.listing(args.prefix)
+            branches = warehouse.listing(args.prefix, args.all)
             for branch in branches:
                 _describe(branch, out)
-            print(f"{len(branches)} warehoused branch(es)", file=out)
+            count = sum(b.warehoused for b in branches)
+            print(f"{count} warehoused branch(es)", file=out)
             return 0
         chosen = warehouse.next_branch(args.prefix)
         if chosen is None:

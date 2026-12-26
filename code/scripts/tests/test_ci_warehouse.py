@@ -9,6 +9,7 @@ a parameter, so they are tested against a scripted one.
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import io
 import json
 import sys
@@ -38,7 +39,7 @@ def commit(
     """A commit whose trailers are written where git would find them."""
     block = "\n".join(trailers)
     full = f"{message}\n\n{block}\n" if block else f"{message}\n"
-    return cw.Commit(sha(letter), time, full, block, merge)
+    return cw.Commit(sha(letter), time, time, full, block, merge)
 
 
 def pull(
@@ -50,6 +51,11 @@ def pull(
     base: str = "main",
 ) -> cw.PullRequest:
     return cw.PullRequest(number, state, merged, base, head, sha("f"))
+
+
+def titled(letter: str, message: str = "feat: work", *trailers: str, **kw):
+    """A commit that opts its branch in to the warehouse."""
+    return commit(letter, message, f"Warehouse-Title: {letter}", *trailers, **kw)
 
 
 class FakeClock:
@@ -116,8 +122,12 @@ class FakeGit:
     def is_valid_branch(self, name):
         return not any(bad in name for bad in (" ", "..", "~", "\n"))
 
-    def list_branches(self, prefix):
-        return sorted(n for n in self.branches if n.startswith(prefix))
+    def tips(self, prefix):
+        return {
+            name: found[-1].sha if found else MAIN_TIP
+            for name, found in self.branches.items()
+            if name == prefix or name.startswith(prefix)
+        }
 
     def commits(self, branch, exclude=None):
         found = self.branches[branch]
@@ -141,6 +151,13 @@ class Harness(unittest.TestCase):
         self.github = FakeGitHub()
         self.git = FakeGit()
         self.warehouse = cw.Warehouse(self.github, self.git)
+
+    def load(self, name: str) -> cw.Branch:
+        """The one branch, as ``list --all`` sees it."""
+        (found,) = [
+            b for b in self.warehouse.listing("claude/", True) if b.name == name
+        ]
+        return found
 
     def run_cli(self, *argv: str) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
@@ -276,7 +293,7 @@ class TrailerTests(unittest.TestCase):
 
     def test_a_line_outside_the_trailer_block_is_reported(self) -> None:
         lost = cw.Commit(
-            sha("a"), 1, "x\n\nWarehouse-After: #3\n\nSigned: y\n", "Signed: y"
+            sha("a"), 1, 1, "x\n\nWarehouse-After: #3\n\nSigned: y\n", "Signed: y"
         )
         self.assertEqual(cw.read_metadata([lost]).misplaced, ("Warehouse-After: #3",))
         fixed = [lost, commit("b", "fix", "Warehouse-After: #3")]
@@ -288,7 +305,7 @@ class TrailerTests(unittest.TestCase):
             "Warehouse-Title: a long\n  folded title\nCo-Authored-By: a <a@b>\n"
             "Warehouse-After: #1\n"
         )
-        item = cw.Commit(sha("a"), 1, message, "Warehouse-After: #1")
+        item = cw.Commit(sha("a"), 1, 1, message, "Warehouse-After: #1")
         self.assertEqual(
             cw.strip_warehouse_trailers(item),
             "subject\n\nWarehouse-After: in prose stays\nmore prose\n\n"
@@ -333,10 +350,10 @@ class TrailerTests(unittest.TestCase):
 class ListingTests(Harness):
     def test_branches_with_any_pr_or_no_commits_are_not_warehoused(self) -> None:
         for name in ("claude/open", "claude/merged", "claude/closed", "claude/new"):
-            self.git.branches[name] = [commit("a")]
+            self.git.branches[name] = [titled("a")]
         self.git.branches["claude/empty"] = []
-        self.git.branches["other/thing"] = [commit("b")]
-        self.git.branches["claude/bad name"] = [commit("c")]
+        self.git.branches["other/thing"] = [titled("b")]
+        self.git.branches["claude/bad name"] = [titled("c")]
         self.github.add(
             pull(1, "claude/open"),
             pull(2, "claude/merged", merged=True, state="closed"),
@@ -365,7 +382,7 @@ class ListingTests(Harness):
             pull(3, merged=True, state="closed", base="claude/feature"),
             pull(9, "claude/done", merged=True, state="closed"),
         )
-        branch = self.warehouse.load("claude/a")
+        branch = self.load("claude/a")
         text = " | ".join(branch.blockers)
         for waiting in ("PR #2 ", "PR #3 ", "PR #404 ", "claude/pending", "'-oops'"):
             self.assertIn(waiting, text)
@@ -375,16 +392,23 @@ class ListingTests(Harness):
 
     def test_stacked_branches_are_released_bottom_up(self) -> None:
         low = commit("a", "base work", "Warehouse-Title: base", time=100)
-        high = commit("b", "top work", "Warehouse-Base: " + sha("a"), time=200)
+        high = commit(
+            "b",
+            "top work",
+            "Warehouse-Title: top",
+            "Warehouse-Base: " + sha("a"),
+            time=200,
+        )
         self.git.branches["claude/base"] = [low]
         self.git.branches["claude/top"] = [low, high]
-        self.git.branches["claude/later"] = [commit("c", time=300)]
+        self.git.branches["claude/later"] = [titled("c", time=300)]
 
         listed = {b.name: b for b in self.warehouse.listing("claude/")}
         top = listed["claude/top"]
         # Its own commits only: not the base's title, age or message.
         self.assertEqual(top.commits, (high,))
-        self.assertEqual((top.title, top.warehoused_at), ("top work", 200))
+        self.assertEqual((top.title, top.warehoused_at), ("top", 200))
+        self.assertIsNone(top.implicit_base)
         self.assertEqual(top.blockers, (f"base {sha('a')[:12]} has not reached main",))
         self.assertEqual(self.warehouse.next_branch("claude/").name, "claude/base")
 
@@ -399,7 +423,7 @@ class ListingTests(Harness):
         self.git.branches["claude/a"] = [
             commit("a", "x", "Warehouse-Base: " + sha("1"))
         ]
-        self.assertTrue(self.warehouse.load("claude/a").releasable)
+        self.assertTrue(self.load("claude/a").releasable)
 
     def test_unknown_or_malformed_base_blocks(self) -> None:
         for value, expected in (
@@ -410,17 +434,17 @@ class ListingTests(Harness):
             self.git.branches["claude/a"] = [
                 commit("a", "x", "Warehouse-Base: " + value)
             ]
-            (blocker,) = self.warehouse.load("claude/a").blockers
+            (blocker,) = self.load("claude/a").blockers
             self.assertIn(expected, blocker)
 
     def test_fifo_by_oldest_own_commit_ignoring_merges(self) -> None:
-        self.git.branches["claude/z-old"] = [commit("a", time=10)]
+        self.git.branches["claude/z-old"] = [titled("a", time=10)]
         self.git.branches["claude/a-new"] = [
             commit("b", "Merge", merge=True, time=1),
-            commit("c", time=20),
+            titled("c", time=20),
         ]
         self.git.branches["claude/oldest-but-blocked"] = [
-            commit("d", "x", "Warehouse-After: #8", time=5)
+            titled("d", "x", "Warehouse-After: #8", time=5)
         ]
         code, out, _ = self.run_cli("next")
         self.assertEqual((code, out), (0, "claude/z-old\n"))
@@ -431,12 +455,39 @@ class ListingTests(Harness):
 
     def test_merge_only_branch_has_an_age_and_no_title(self) -> None:
         self.git.branches["claude/a"] = [commit("a", "Merge", merge=True, time=7)]
-        branch = self.warehouse.load("claude/a")
+        branch = self.load("claude/a")
         self.assertEqual((branch.warehoused_at, branch.title), (7, ""))
+
+    def test_an_untitled_wip_branch_is_ignored(self) -> None:
+        self.git.branches["claude/wip"] = [commit("a", "wip: half done", time=1)]
+        self.git.branches["claude/done"] = [titled("b", time=2)]
+        self.assertEqual(
+            [b.name for b in self.warehouse.listing("claude/")], ["claude/done"]
+        )
+        self.assertEqual(self.run_cli("next")[1], "claude/done\n")
+        plain = self.run_cli("list")[1]
+        self.assertNotIn("claude/wip", plain)
+        everything = self.run_cli("list", "--all")[1]
+        self.assertIn(
+            "claude/wip  1970-01-01 00:00Z  not warehoused (no Warehouse-Title)",
+            everything,
+        )
+        self.assertIn("title: wip: half done", everything)
+        self.assertIn("1 warehoused branch(es)", everything)
+
+    def test_fifo_uses_author_dates_so_a_rebase_keeps_its_place(self) -> None:
+        self.git.branches["claude/first"] = [titled("a", time=10)]
+        self.git.branches["claude/second"] = [titled("b", time=20)]
+        # Rebased: a new id and committer date, the same author date.
+        rebased = dataclasses.replace(
+            self.git.branches["claude/first"][0], sha=sha("e"), commit_time=999
+        )
+        self.git.branches["claude/first"] = [rebased]
+        self.assertEqual(self.run_cli("next")[1], "claude/first\n")
 
     def test_list_output_is_sanitised(self) -> None:
         self.git.branches["claude/a"] = [
-            commit(
+            titled(
                 "a",
                 "evil \x1b[31m title",
                 "Warehouse-After: #8",
@@ -461,6 +512,90 @@ class ListingTests(Harness):
         code, out, err = self.run_cli("next")
         self.assertEqual((code, out), (1, ""))
         self.assertIn("nothing releasable", err)
+
+
+# ---------------------------------------------------------------------------
+# Stacks without a Warehouse-Base
+# ---------------------------------------------------------------------------
+
+
+class ImplicitStackTests(Harness):
+    def setUp(self) -> None:
+        super().setUp()
+        self.low = titled("a", "low", time=50)
+        self.high = titled("b", "high", time=20)
+        self.git.branches["claude/low"] = [self.low]
+        self.git.branches["claude/high"] = [self.low, self.high]
+
+    def test_the_upper_branch_is_blocked_and_fifo_picks_the_lower(self) -> None:
+        high = self.load("claude/high")
+        self.assertEqual(high.implicit_base, "claude/low")
+        self.assertEqual(high.commits, (self.high,))
+        self.assertEqual(high.blockers, ("implicit base claude/low has not merged",))
+        # The upper one is older, so only the block puts the lower one first.
+        self.assertEqual(self.run_cli("next")[1], "claude/low\n")
+        listed = self.run_cli("list")[1]
+        self.assertIn("    implicit base claude/low\n", listed)
+        code, _, err = self.run_cli("release", "claude/high")
+        self.assertEqual(code, 1)
+        self.assertIn("implicit base claude/low", err)
+        self.assertEqual(self.github.writes, [])
+
+    def test_it_is_releasable_once_the_base_has_a_merged_pr(self) -> None:
+        self.github.add(pull(5, "claude/low", merged=True, state="closed"))
+        self.assertTrue(self.load("claude/high").releasable)
+        self.assertEqual(self.run_cli("release", "claude/high")[0], 0)
+        self.assertEqual(self.github.writes[0][3], "high")
+
+    def test_an_untitled_base_still_counts(self) -> None:
+        low = commit("a", "wip", time=1)
+        self.git.branches["claude/low"] = [low]
+        self.git.branches["claude/high"] = [low, self.high]
+        self.assertEqual(self.load("claude/high").implicit_base, "claude/low")
+        self.assertEqual(self.run_cli("next")[0], 1)  # neither may go
+
+    def test_an_upper_branch_does_not_inherit_the_title(self) -> None:
+        self.git.branches["claude/high"] = [self.low, commit("b", "wip")]
+        self.assertFalse(self.load("claude/high").warehoused)
+
+    def test_the_closest_ancestor_wins(self) -> None:
+        top = titled("c", time=1)
+        self.git.branches["claude/top"] = [self.low, self.high, top]
+        branch = self.load("claude/top")
+        self.assertEqual(
+            (branch.implicit_base, branch.commits), ("claude/high", (top,))
+        )
+
+    def test_base_none_overrides_the_implicit_base(self) -> None:
+        fix = commit("c", "replayed", "Warehouse-Base: none", time=60)
+        self.git.branches["claude/high"].append(fix)
+        high = self.load("claude/high")
+        self.assertIsNone(high.implicit_base)
+        self.assertEqual(high.commits, (self.low, self.high, fix))
+        self.assertTrue(high.releasable)
+
+    def test_an_explicit_base_overrides_the_implicit_base(self) -> None:
+        self.git.on_main.add(sha("1"))
+        self.git.branches["claude/high"].append(
+            commit("c", "x", "Warehouse-Base: " + sha("1"))
+        )
+        high = self.load("claude/high")
+        self.assertIsNone(high.implicit_base)
+        self.assertTrue(high.releasable)
+
+    def test_the_bases_own_none_does_not_switch_detection_off(self) -> None:
+        low = titled("a", "low", "Warehouse-Base: none")
+        self.git.branches["claude/low"] = [low]
+        self.git.branches["claude/high"] = [low, self.high]
+        self.assertEqual(self.load("claude/high").implicit_base, "claude/low")
+
+    def test_two_names_for_one_commit_are_not_a_stack(self) -> None:
+        self.git.branches["claude/copy"] = [self.low]
+        self.assertIsNone(self.load("claude/copy").implicit_base)
+        self.assertIsNone(self.load("claude/low").implicit_base)
+        # ... also when the branch being released is outside the prefix.
+        self.git.branches["other/copy"] = [self.low]
+        self.assertEqual(self.run_cli("release", "other/copy")[0], 0)
 
 
 # ---------------------------------------------------------------------------
@@ -506,10 +641,9 @@ class ReleaseTests(Harness):
             ],
         )
 
-    def test_title_falls_back_to_the_oldest_subject(self) -> None:
-        self.git.branches["claude/a"] = [commit("a", "fix: one"), commit("b", "two")]
-        self.run_cli("release", "claude/a")
-        self.assertEqual(self.github.writes[0][2], "fix: one")
+    def test_refuses_an_untitled_branch(self) -> None:
+        self.git.branches["claude/a"] = [commit("a", "fix: one")]
+        self.assert_refused("not warehoused: it has no Warehouse-Title")
 
     def test_dry_run_writes_nothing(self) -> None:
         code, out, _ = self.run_cli("release", "claude/a", "--dry-run")
@@ -557,10 +691,6 @@ class ReleaseTests(Harness):
     def test_refuses_a_branch_without_commits(self) -> None:
         self.git.branches["claude/a"] = []
         self.assert_refused("no commits of its own")
-
-    def test_refuses_a_branch_without_a_title(self) -> None:
-        self.git.branches["claude/a"] = [commit("a", "Merge", merge=True)]
-        self.assert_refused("has no title")
 
     def test_refuses_main(self) -> None:
         self.assert_refused("main is not a warehoused branch", "release", "main")
@@ -719,18 +849,20 @@ class GitCliTests(unittest.TestCase):
 
     def test_log_is_parsed_record_by_record(self) -> None:
         output = (
-            f"{sha('a')}\x005\x00{sha('0')}\x00one\n\x00\x00\n"
-            f"{sha('b')}\x006\x00{sha('a')} {sha('1')}\x00two\n\nK: v\n\x00K: v\n\x00\n"
+            f"{sha('a')}\x005\x008\x00{sha('0')}\x00one\n\x00\x00\n"
+            f"{sha('b')}\x006\x009\x00{sha('a')} {sha('1')}\x00"
+            "two\n\nK: v\n\x00K: v\n\x00\n"
         )
         git, script = self.make(ok(output))
         self.assertEqual(
             git.commits("claude/a", exclude=sha("c")),
             [
-                cw.Commit(sha("a"), 5, "one\n", "", False),
-                cw.Commit(sha("b"), 6, "two\n\nK: v\n", "K: v\n", True),
+                cw.Commit(sha("a"), 5, 8, "one\n", "", False),
+                cw.Commit(sha("b"), 6, 9, "two\n\nK: v\n", "K: v\n", True),
             ],
         )
         argv = script.calls[0][0]
+        self.assertIn("%at%x00%ct", argv[-5])
         self.assertEqual(argv[:4], ["git", "-C", "/repo", "log"])
         self.assertEqual(
             argv[-4:],
@@ -740,7 +872,10 @@ class GitCliTests(unittest.TestCase):
     def test_branches_refs_and_ancestry(self) -> None:
         git, script = self.make(
             ok(""),
-            ok("refs/remotes/origin/claude/a\nrefs/remotes/origin/HEAD\n"),
+            ok(
+                f"refs/remotes/origin/claude/a {sha('a')}\n"
+                f"refs/remotes/origin/HEAD {sha('b')}\n"
+            ),
             ok("claude/a\n"),
             ok("main\n"),
             fail(),
@@ -750,7 +885,7 @@ class GitCliTests(unittest.TestCase):
             fail(),
         )
         git.fetch()
-        self.assertEqual(git.list_branches("claude/"), ["claude/a"])
+        self.assertEqual(git.tips("claude/"), {"claude/a": sha("a")})
         self.assertTrue(git.is_valid_branch("claude/a"))
         self.assertFalse(git.is_valid_branch("@{-1}"))  # git expanded it
         self.assertFalse(git.is_valid_branch("a..b"))
