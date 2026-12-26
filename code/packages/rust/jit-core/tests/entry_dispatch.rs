@@ -989,7 +989,8 @@ fn a_ret_with_no_operand_still_compiles_and_agrees() {
     assert_eq!(report.tier(), ExecutionTier::Compiled);
 }
 
-/// Both ways agree, and `JITCore` itself accepts each optional form.
+/// `GenericCirJit` compiles none of these, so agreement is on the interpreter,
+/// for the backend's reason; `JITCore` itself accepts each optional form.
 fn assert_optional_operand(op: &str, srcs: Vec<Operand>, ty: &str, expected: &str) {
     let f = typed_main(vec![
         int("x", 5),
@@ -1001,7 +1002,7 @@ fn assert_optional_operand(op: &str, srcs: Vec<Operand>, ty: &str, expected: &st
     assert_eq!(compiled, interpreted, "{op}");
     let refusal = report.function("main").unwrap().refusal.clone();
     assert!(
-        matches!(refusal, None | Some(RefusalReason::UnsupportedOp { .. })),
+        matches!(refusal, Some(RefusalReason::UnsupportedOp { .. })),
         "{op}: {refusal:?}"
     );
     assert_eq!(jit_accepts(f), (true, None), "{op}");
@@ -1315,4 +1316,55 @@ fn an_unknown_op_is_not_compiled() {
             assert_eq!(jit_accepts(f), (false, Some(reason)));
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// What the optimiser and the `ret` lowering must not change
+// ---------------------------------------------------------------------------
+
+/// Each of these fails in the interpreter though nothing reads the result.
+#[test]
+fn a_dead_instruction_that_fails_is_not_dropped() {
+    let zero_divisor = |op: &str| {
+        typed_main(vec![
+            int("a", 1),
+            int("z", 0),
+            ins(op, Some("t"), vec![v("a"), v("z")], "i64"),
+            ret_of(Operand::Int(0)),
+        ])
+    };
+    let float_and = typed_main(vec![
+        ins("const", Some("x"), vec![Operand::Float(1.0)], "f64"),
+        ins("and", Some("t"), vec![v("x"), v("x")], "i64"),
+        ret_of(Operand::Int(0)),
+    ]);
+    for (f, expected) in [
+        (zero_divisor("div"), "Err(DivisionByZero)"),
+        (zero_divisor("mod"), "Err(DivisionByZero)"),
+        (float_and, "Err(Custom(\"arithmetic on non-integer\"))"),
+    ] {
+        let (interpreted, compiled, _) = both(VMCore::new, f, &[]);
+        assert_eq!(interpreted, expected);
+        assert_eq!(compiled, interpreted);
+    }
+}
+
+#[test]
+fn a_literal_shift_is_not_folded_to_another_value() {
+    for (op, amount, expected) in [("shl", -1, "Ok(Some(Int(-8)))"), ("shr", 1, "Ok(Some(Int(-4)))")] {
+        let f = typed_main(vec![
+            int("a", -8),
+            int("n", amount),
+            ins(op, Some("t"), vec![v("a"), v("n")], "i64"),
+            ret_of(v("t")),
+        ]);
+        assert_interpreted_as_unsupported(f, expected);
+    }
+}
+
+/// `ret x` hinted `void` still returns `x` on the interpreter.
+#[test]
+fn a_void_hinted_ret_with_a_value_is_not_compiled() {
+    let f = typed_main(vec![int("a", 7), ins("ret", None, vec![v("a")], "void")]);
+    assert_refused(f, &[], "Ok(Some(Int(7)))", RefusalReason::ReturnKindMismatch);
 }

@@ -120,8 +120,25 @@ impl CIROptimizer {
     ///
     /// Returns the optimised CIR.  The input `ir` is consumed.
     pub fn run(&self, ir: Vec<CIRInstr>) -> Vec<CIRInstr> {
-        let folded = self.constant_fold(ir);
-        self.dead_code_eliminate(folded)
+        let folded = self.constant_fold(ir, true);
+        self.dead_code_eliminate(folded, |instr| !instr.is_pure())
+    }
+
+    /// [`run`](Self::run) for an engine that must agree with the interpreter,
+    /// errors included (#22950). Two things `run` does are unsound there:
+    ///
+    /// - A dead instruction can still fail: `div t <- 1, 0`, or `and` of a
+    ///   float, errors in the interpreter whether or not `t` is read. So only
+    ///   constants and moves, which cannot fail on a well-formed operand, are
+    ///   removed.
+    /// - A literal shift is not folded: the fold shifts right logically and
+    ///   maps a negative amount to 63, where vm-core shifts arithmetically and
+    ///   maps it to 0.
+    pub(crate) fn run_keeping_faults(&self, ir: Vec<CIRInstr>) -> Vec<CIRInstr> {
+        let folded = self.constant_fold(ir, false);
+        self.dead_code_eliminate(folded, |instr| {
+            !(instr.op.starts_with("const_") || instr.op == "mov")
+        })
     }
 
     // ------------------------------------------------------------------
@@ -135,7 +152,7 @@ impl CIROptimizer {
     /// 1. `is_foldable(instr.op)` is `true`, AND
     /// 2. `instr.srcs.len() >= 2`, AND
     /// 3. Both `srcs[0]` and `srcs[1]` are literals (not variables).
-    fn constant_fold(&self, ir: Vec<CIRInstr>) -> Vec<CIRInstr> {
+    fn constant_fold(&self, ir: Vec<CIRInstr>, fold_shifts: bool) -> Vec<CIRInstr> {
         // We keep a "known constant" map: register name → CIROperand literal.
         // Every `const_<t>` with a single literal source is added here so
         // subsequent instructions can propagate the constant.
@@ -179,7 +196,11 @@ impl CIROptimizer {
             }
 
             // Try to fold if the instruction is foldable and has two literal srcs.
-            let folded_literal = if is_foldable(&instr.op) && instr.srcs.len() >= 2 {
+            let shift = matches!(base_op(&instr.op), "shl" | "shr");
+            let folded_literal = if is_foldable(&instr.op)
+                && (fold_shifts || !shift)
+                && instr.srcs.len() >= 2
+            {
                 try_fold_binary(&instr)
             } else {
                 None
@@ -227,7 +248,11 @@ impl CIROptimizer {
     /// Side-effectful instructions are always kept.  The pass makes one
     /// backwards scan to build the live set, then one forwards scan to emit
     /// surviving instructions.
-    fn dead_code_eliminate(&self, ir: Vec<CIRInstr>) -> Vec<CIRInstr> {
+    fn dead_code_eliminate(
+        &self,
+        ir: Vec<CIRInstr>,
+        must_keep: impl Fn(&CIRInstr) -> bool,
+    ) -> Vec<CIRInstr> {
         // Build the set of all variable names that appear as a source
         // in any instruction.  A dest register is "live" if it appears
         // in this set.
@@ -251,7 +276,7 @@ impl CIROptimizer {
         // dest is in `used`.
         ir.into_iter()
             .filter(|instr| {
-                if !instr.is_pure() {
+                if must_keep(instr) {
                     return true; // always keep side-effectful instructions
                 }
                 match &instr.dest {

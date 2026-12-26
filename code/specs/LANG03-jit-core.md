@@ -333,6 +333,10 @@ The Rust `jit-core` differs from the sketch above in two ways.
   and code compiled before the handler was registered is withdrawn at the next
   run through `JITCore`. An op the interpreter has no handler for at all is
   `UnsupportedOp`.
+- **Optimiser.** `JITCore` removes only dead constants and moves, because any
+  other dead instruction may fail in the interpreter, and it does not fold a
+  literal shift, whose fold disagrees with vm-core. `ret x` hinted `void` is not
+  compiled (`ReturnKindMismatch`).
 - **Diagnostics.** `JITCore::report()` gives, per function: compiled,
   compiled and interpreted entries, deopts, invalidation, compile time and a
   typed refusal reason. It is engine-private (LANG108 §16.3); no program can
