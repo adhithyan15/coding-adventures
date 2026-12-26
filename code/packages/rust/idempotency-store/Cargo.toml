@@ -1,0 +1,17 @@
+[package]
+name = "idempotency-store"
+version = "0.1.0"
+edition = "2021"
+description = "Recognise a retried request: a pure idempotency table and a durable store over record-log"
+license = "MIT"
+
+[features]
+default = []
+
+[dependencies]
+record-log = { path = "../record-log" }
+
+[dev-dependencies]
+record-log = { path = "../record-log", features = ["fake"] }
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
+fault-plan = { path = "../fault-plan" }
