@@ -1,0 +1,104 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/toy-gallery",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "*",
+      "justification": "Reads the upload, corpus, known list and gallery the user names."
+    },
+    {
+      "category": "fs",
+      "action": "list",
+      "target": "*",
+      "justification": "Lists the post records in the gallery directory the user names."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "*",
+      "justification": "Creates the gallery directory the user names and the files of a post in it."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "*",
+      "justification": "Writes the files of a post inside the gallery directory."
+    },
+    {
+      "category": "fs",
+      "action": "delete",
+      "target": "*",
+      "justification": "Removes a leftover temporary file inside the gallery directory."
+    },
+    {
+      "category": "proc",
+      "action": "exec",
+      "target": "*",
+      "justification": "check and sweep run the djpeg, giftext, giftopnm and pngtopam given by absolute path, only when asked."
+    },
+    {
+      "category": "proc",
+      "action": "exec",
+      "target": "/bin/kill",
+      "justification": "The only fixed program run: it kills the process group of a reference decoder that overran."
+    },
+    {
+      "category": "proc",
+      "action": "signal",
+      "target": "djpeg",
+      "justification": "Kills an overrunning djpeg that this program started, and its process group."
+    },
+    {
+      "category": "proc",
+      "action": "signal",
+      "target": "giftext",
+      "justification": "Kills an overrunning giftext that this program started, and its process group."
+    },
+    {
+      "category": "proc",
+      "action": "signal",
+      "target": "giftopnm",
+      "justification": "Kills an overrunning giftopnm that this program started, and its process group."
+    },
+    {
+      "category": "proc",
+      "action": "signal",
+      "target": "pngtopam",
+      "justification": "Kills an overrunning pngtopam that this program started, and its process group."
+    },
+    {
+      "category": "time",
+      "action": "read",
+      "target": "*",
+      "justification": "Stamps a post and bounds how long a reference decoder may run."
+    },
+    {
+      "category": "stdout",
+      "action": "write",
+      "target": "*",
+      "justification": "Prints results."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "argv",
+      "justification": "Reads the command-line arguments. No environment variable is read."
+    },
+    {
+      "category": "thread",
+      "action": "spawn",
+      "target": "*",
+      "justification": "Three short-lived threads serve a reference decoder: its standard input, output and error."
+    },
+    {
+      "category": "time",
+      "action": "sleep",
+      "target": "*",
+      "justification": "Waits for a reference decoder, up to its deadline."
+    }
+  ],
+  "justification": "The composition root binds the file system, processes, the clock and standard output; its libraries receive traits."
+}
