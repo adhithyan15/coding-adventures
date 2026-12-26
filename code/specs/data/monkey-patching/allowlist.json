@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "category_caps": {
-    "tracked-follow-up": 708,
+    "tracked-follow-up": 707,
     "negative-control": 8,
     "pattern-data": 56,
     "host-boundary": 2
@@ -3685,13 +3685,6 @@
     {
       "key": "code/programs/python/build-tool/tests/test_starlark_evaluator.py::PY2",
       "count": 3,
-      "category": "tracked-follow-up",
-      "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/programs/python/heap-construction-benchmark/tests/test_driver.py::PY2",
-      "count": 4,
       "category": "tracked-follow-up",
       "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
       "reference": "unfiled"

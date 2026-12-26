@@ -10,7 +10,7 @@ import sys
 import time
 from collections.abc import Callable, Sequence
 from contextlib import redirect_stderr
-from typing import TextIO
+from typing import Any, TextIO
 
 from heap import BoundedHeap
 from microbenchmark import Config, collect
@@ -21,18 +21,22 @@ CHECKSUM_MULTIPLIER = 1009
 HeapBuilder = Callable[[Sequence[int]], BoundedHeap[int]]
 
 
-def _platform_metadata() -> tuple[str, str]:
+def _platform_metadata(host: Any = None) -> tuple[str, str]:  # noqa: ANN401
     """Return interpreter platform constants without host OS probing.
 
     `platform.system()` and `platform.machine()` can spawn commands, read
     environment variables, or query the registry on some supported hosts.
     `sys.platform` and CPython's `_multiarch` are compile/runtime identifiers;
     implementations without `_multiarch` report the truthful fallback.
+
+    ``host`` is the object those two constants are read from. ``None`` means
+    the real ``sys`` module; tests pass a small fake to reach the fallbacks.
     """
-    os_name = sys.platform
+    host = sys if host is None else host
+    os_name = host.platform
     if not isinstance(os_name, str) or not os_name:
         os_name = "unknown"
-    architecture = getattr(sys.implementation, "_multiarch", None)
+    architecture = getattr(host.implementation, "_multiarch", None)
     if not isinstance(architecture, str) or not architecture:
         architecture = "unknown"
     return os_name, architecture
@@ -114,9 +118,17 @@ def parser() -> argparse.ArgumentParser:
 
 
 def run(
-    argv: Sequence[str], stdout: TextIO, stderr: TextIO, clock: Callable[[], int]
+    argv: Sequence[str],
+    stdout: TextIO,
+    stderr: TextIO,
+    clock: Callable[[], int],
+    *,
+    host: Any = None,  # noqa: ANN401
 ) -> int:
-    """Run one benchmark invocation with injected output and monotonic clock."""
+    """Run one benchmark invocation with injected output and monotonic clock.
+
+    ``host`` is passed to :func:`_platform_metadata`.
+    """
     argument_parser = parser()
     with redirect_stderr(stderr):
         arguments = argument_parser.parse_args(list(argv))
@@ -154,7 +166,7 @@ def run(
             argument_parser.error(str(error))
 
     document = report.to_dict()
-    os_name, architecture = _platform_metadata()
+    os_name, architecture = _platform_metadata(host)
     document.update(
         {
             "workload": WORKLOAD,

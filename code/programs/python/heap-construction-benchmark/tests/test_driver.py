@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import ast
 import io
 import json
 import random
 from collections.abc import Callable
+from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
 
 from _harness import parametrize, raises
 from microbenchmark import Report
@@ -59,17 +60,7 @@ def test_driver_uses_fake_clock_and_emits_replayable_standard_report() -> None:
         "spec-test",
     ]
 
-    def _forbid_os() -> str:
-        raise AssertionError("CLI metadata must not probe the host OS")
-
-    def _forbid_arch() -> str:
-        raise AssertionError("CLI metadata must not probe the host architecture")
-
-    with (
-        patch("heap_construction_benchmark.driver.platform.system", _forbid_os),
-        patch("heap_construction_benchmark.driver.platform.machine", _forbid_arch),
-    ):
-        assert driver.run(argv, stdout, stderr, ticking_clock()) == 0
+    assert driver.run(argv, stdout, stderr, ticking_clock()) == 0
     document = json.loads(stdout.getvalue())
     core = {key: document[key] for key in ("config", "batch_size", "pairs", "analysis")}
     report = Report.from_dict(core)
@@ -87,22 +78,31 @@ def test_driver_uses_fake_clock_and_emits_replayable_standard_report() -> None:
 
 
 def test_platform_metadata_uses_constants_and_nonempty_fallback() -> None:
-    with patch.object(
-        driver,
-        "sys",
-        SimpleNamespace(
-            platform="test-os",
-            implementation=SimpleNamespace(_multiarch="test-arch"),
-        ),
-    ):
-        assert driver._platform_metadata() == ("test-os", "test-arch")
+    host = SimpleNamespace(
+        platform="test-os",
+        implementation=SimpleNamespace(_multiarch="test-arch"),
+    )
+    assert driver._platform_metadata(host) == ("test-os", "test-arch")
 
-    with patch.object(
-        driver,
-        "sys",
-        SimpleNamespace(platform="", implementation=SimpleNamespace()),
-    ):
-        assert driver._platform_metadata() == ("unknown", "unknown")
+    bare = SimpleNamespace(platform="", implementation=SimpleNamespace())
+    assert driver._platform_metadata(bare) == ("unknown", "unknown")
+
+
+def test_source_never_probes_the_host_platform() -> None:
+    """``platform.system()`` and friends may spawn commands; never call them."""
+    tree = ast.parse(Path(driver.__file__).read_text(encoding="utf-8"))
+    used = {
+        node.attr
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Attribute)
+        and isinstance(node.value, ast.Name)
+        and node.value.id == "platform"
+    }
+    assert used == {"python_version"}
+    assert not any(
+        isinstance(node, ast.ImportFrom) and node.module == "platform"
+        for node in ast.walk(tree)
+    )
 
 
 @parametrize(
