@@ -191,7 +191,7 @@ EXPECTED_INPUT_IDENTITIES = {
         "git_blob": "53b35e8299d4241e6df7f163f3bb7d1698ab0fc2",
     },
     "code/packages/rust/Cargo.lock": {
-        "git_blob": "5d36b1abfb8c524e016345802c8c2d53e8185648",
+        "git_blob": "596ded1d587d1460a1f8b66790dfd65e9cd97536",
     },
     "code/packages/rust/regex-engine/Cargo.toml": {
         "git_blob": "1a63365d36311fa7885ccc88be1c8962c5b34cc9",
