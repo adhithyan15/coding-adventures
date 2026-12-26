@@ -333,6 +333,8 @@ const SUPPORTED_OPS: &[&str] = &[
     // call the module's own `internal` wrappers around the PR6a digit
     // core (`lang83_f64.rs`), so they need no runtime and no `putchar`.
     "f64_class", "f64_digits", "f64_exp10",
+    // LANG83 A3 — the host byte ops, as calls into `twig_runtime.c`.
+    "host_read_byte", "host_write_byte",
 ];
 
 /// Builtins the LLVM backend knows how to lower.
@@ -1058,6 +1060,15 @@ define internal void @__iir_windows_stdout_binary() {\n\
         out.push_str("declare void @__print_i64(i64)\n");
     }
     emit_lang83_runtime(&mut out, used_write_i64, &trap_kinds);
+    // LANG83 A3: the host byte helpers live in `twig_runtime.c` (shared with
+    // the native backends), so the stream rules are written once.
+    let uses_op = |op: &str| module.functions.iter().any(|f| f.instructions.iter().any(|i| i.op == op));
+    if uses_op("host_read_byte") {
+        out.push_str("\ndeclare i64 @__twig_host_read_byte(i64)\n");
+    }
+    if uses_op("host_write_byte") {
+        out.push_str("\ndeclare void @__twig_host_write_byte(i64)\n");
+    }
     // One copy of the digit core serves both PR7b ops.
     if used_f64_digit_ops {
         out.push_str(lang83_f64::LANG83_F64_DIGITS_LL);
@@ -1703,6 +1714,12 @@ struct FnState<'a> {
     /// the third argument of every `@__twig_str_concat` call, and the limit a
     /// literal concat fold may not pass.
     str_ceiling: u32,
+    /// The variables held in an LLVM integer narrower than `i64`, with its
+    /// width type and signedness. `host_write_byte` widens these.
+    narrow_ints: HashMap<String, (&'static str, bool)>,
+    /// Set while lowering an instruction whose `dest` is a promoted stack
+    /// slot, which is always `i64` wide for integers.
+    dest_is_slot: bool,
 }
 
 impl FnState<'_> {
@@ -1912,6 +1929,8 @@ fn lower_function(
         slots,
         slot_types,
         str_ceiling,
+        narrow_ints: collect_narrow_ints(func),
+        dest_is_slot: false,
     };
     for (pname, pty) in &func.params {
         let llvm_val = format!("%{pname}");
@@ -2130,7 +2149,10 @@ fn lower_instr_with_slots(
         let fresh = state.fresh_bare("slot");
         let mut renamed = instr.clone();
         renamed.dest = Some(fresh.clone());
-        lower_instr(&renamed, state, out)?;
+        state.dest_is_slot = true;
+        let lowered = lower_instr(&renamed, state, out);
+        state.dest_is_slot = false;
+        lowered?;
 
         // 3a. Post-store the produced value into the original slot.
         let ty = state.slot_ty(orig);
@@ -2466,6 +2488,9 @@ fn lower_instr(
         "i64_div_floor" => lower_floor_divmod(instr, state, out, /*want_mod=*/ false),
         "i64_mod_floor" => lower_floor_divmod(instr, state, out, /*want_mod=*/ true),
         "trap" => lower_trap(instr, state, out),
+        // LANG83 A3.
+        "host_read_byte" => lower_host_read_byte(instr, state, out),
+        "host_write_byte" => lower_host_write_byte(instr, state, out),
         // LANG83 PR4.
         "i64_add_ovf" | "i64_sub_ovf" | "i64_mul_ovf" | "i64_neg_ovf" => lower_checked_arith(instr, state, out),
         // AL8 sqrt + transcendentals — via LLVM intrinsics.
@@ -3184,6 +3209,112 @@ fn emit_lang83_trap_mid_block(kind: &str, state: &mut FnState, out: &mut String)
     let after = state.fresh_bare("after_trap");
     out.push_str(&format!("{after}:\n"));
     state.block_open = true;
+}
+
+/// The variables of `func` that LLVM holds in an integer narrower than `i64`.
+///
+/// Integer values are `i64` in this backend except where the IIR type shows
+/// through: a narrow parameter, the result of a call returning a narrow type,
+/// and the result of an operation on a narrow *signed* type. (Narrow unsigned
+/// arithmetic is computed and masked at `i64`.) A `mov` or `const` keeps its
+/// source's representation.
+fn collect_narrow_ints(func: &IIRFunction) -> HashMap<String, (&'static str, bool)> {
+    fn narrow(ty: &str) -> Option<(&'static str, bool)> {
+        Some(match ty {
+            "bool" | "i1" => ("i1", false),
+            "u4" | "u8" => ("i8", false),
+            "u16" => ("i16", false),
+            "u32" => ("i32", false),
+            "i8" => ("i8", true),
+            "i16" => ("i16", true),
+            "i32" => ("i32", true),
+            _ => return None,
+        })
+    }
+    let mut vars = HashMap::new();
+    for (name, ty) in &func.params {
+        if let Some(width) = narrow(ty) {
+            vars.insert(name.clone(), width);
+        }
+    }
+    for instr in &func.instructions {
+        let Some(dest) = &instr.dest else { continue };
+        let width = match instr.op.as_str() {
+            "const" => None,
+            "mov" => match instr.srcs.first() {
+                Some(Operand::Var(src)) => vars.get(src).copied(),
+                _ => None,
+            },
+            "call" => narrow(&instr.type_hint),
+            _ => narrow(&instr.type_hint).filter(|(width, signed)| *signed || *width == "i1"),
+        };
+        if let Some(width) = width {
+            vars.insert(dest.clone(), width);
+        }
+    }
+    vars
+}
+
+/// `dest <- host_read_byte [eof]` (LANG83 A3).
+///
+/// The result is an `i64`, except for a signed `i16`/`i32` hint, whose values
+/// this backend holds at their own width.
+fn lower_host_read_byte(
+    instr: &IIRInstr,
+    state: &mut FnState,
+    out: &mut String,
+) -> Result<(), IIRLlvmError> {
+    let end = interpreter_ir::host_ops::read_byte_end_value(instr).map_err(|fault| {
+        IIRLlvmError::InvalidOperand {
+            function: state.fn_name.into(),
+            detail: format!("host_read_byte {fault}"),
+        }
+    })?;
+    let dest = require_dest(instr, "host_read_byte", state.fn_name)?.to_string();
+    match instr.type_hint.as_str() {
+        ty @ ("i16" | "i32") if !state.dest_is_slot => {
+            let wide = state.fresh("hr");
+            out.push_str(&format!("  {wide} = call i64 @__twig_host_read_byte(i64 {end})\n"));
+            out.push_str(&format!("  %{dest} = trunc i64 {wide} to {ty}\n"));
+        }
+        _ => out.push_str(&format!("  %{dest} = call i64 @__twig_host_read_byte(i64 {end})\n")),
+    }
+    state.env.insert(dest.clone(), format!("%{dest}"));
+    Ok(())
+}
+
+/// `host_write_byte v` (LANG83 A3). The runtime helper traps an out-of-range
+/// value, so the value is widened to `i64` here, never truncated.
+fn lower_host_write_byte(
+    instr: &IIRInstr,
+    state: &mut FnState,
+    out: &mut String,
+) -> Result<(), IIRLlvmError> {
+    let operand = interpreter_ir::host_ops::write_byte_operand(instr).map_err(|fault| {
+        IIRLlvmError::InvalidOperand {
+            function: state.fn_name.into(),
+            detail: format!("host_write_byte {fault}"),
+        }
+    })?;
+    let mut value = resolve_operand(Some(operand), &state.env, "i64", state.fn_name)?;
+    if let Operand::Var(name) = operand {
+        // A slot read was already loaded at `i64` (or `i1` for a boolean), and
+        // a literal needs no widening.
+        let is_slot = state.slots.contains(name);
+        let narrow = match state.env_i1.get(name) {
+            Some(i1) if *i1 == value => Some(("i1", false)),
+            _ if is_slot => None,
+            _ => state.narrow_ints.get(name).copied().filter(|(width, _)| *width != "i1"),
+        };
+        if let Some((width, signed)) = narrow.filter(|_| value.starts_with('%')) {
+            let wide = state.fresh("hw");
+            let ext = if signed { "sext" } else { "zext" };
+            out.push_str(&format!("  {wide} = {ext} {width} {value} to i64\n"));
+            value = wide;
+        }
+    }
+    out.push_str(&format!("  call void @__twig_host_write_byte(i64 {value})\n"));
+    Ok(())
 }
 
 /// Lower `trap "<kind>"`. Control never falls through, but IIR may still list

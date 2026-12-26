@@ -152,7 +152,7 @@ use crate::codegen::{
     DROP, END, F32_ADD, F32_DIV, F32_EQ, F32_GE, F32_GT, F32_LE, F32_LT, F32_MUL, F32_NEG,
     F32_NE, F32_SUB, F64_ADD, F64_CONVERT_I64_S, F64_DIV, F64_EQ, F64_FLOOR, F64_GE, F64_GT,
     F64_LE, F64_LT, F64_MUL, F64_TRUNC,
-    F64_NEG, F64_NE, F64_SQRT, F64_SUB, I32_ADD, I32_AND, I32_DIV_S, I32_DIV_U, I32_EQ, I32_EQZ, I32_GE_S,
+    F64_NEG, F64_NE, F64_SQRT, F64_SUB, I32_ADD, ELSE, I32_AND, I32_DIV_S, I32_DIV_U, I32_EQ, I32_EQZ, I32_GE_S,
     I64_EXTEND_I32_U, I64_REINTERPRET_F64, I64_TRUNC_F64_S,
     I32_GE_U, I32_GT_S, I32_GT_U, I32_LE_S, I32_LE_U, I32_LT_S, I32_LT_U, I32_MUL, I32_NE,
     I32_OR, I32_REM_S, I32_REM_U, I32_SHL, I32_SHR_S, I32_SHR_U, I32_SUB, I32_XOR, I64_ADD,
@@ -167,6 +167,11 @@ use crate::validate::validate_for_wasm;
 /// module uses any array op; the `__` prefix keeps it out of any frontend's name
 /// space.
 const ARRAY_BUMP_GLOBAL: &str = "__array_bump";
+
+/// The synthetic global that records that `host_read_byte` has seen end of
+/// input (LANG83 A3: end of input is sticky). Module-owned, so the property
+/// does not depend on the host import.
+const HOST_INPUT_ENDED_GLOBAL: &str = "__host_input_ended";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct WasmStringLiteral {
@@ -1336,6 +1341,12 @@ struct Lang83Imports {
     /// `lang83_f64.rs`), present when the module uses either op.
     f64_digits: Option<u32>,
     f64_exp10: Option<u32>,
+    /// LANG83 A3: the `env.__host_read_byte() -> i32` and
+    /// `env.__host_write_byte(i32)` imports, and the global index of the
+    /// sticky end-of-input flag.
+    host_read: Option<u32>,
+    host_write: Option<u32>,
+    host_input_ended: u32,
     /// LANG83 PR5a: the module's string ceiling (`IIRModule::str_ceiling`).
     /// Not an import, but it travels with them because every site that can
     /// trap `Trap.Overflow` on a string already receives this struct.
@@ -3591,6 +3602,120 @@ fn emit_instr(
                 code.extend(encode_i32_wrap_i64());
             }
             code.extend(encode_local_set(dest_slot));
+        }
+
+        // ── LANG83 A3: the host byte ops ─────────────────────────────────────
+        //
+        // `env.__host_read_byte() -> i32` returns a byte or -1. The host
+        // flushes its pending output before it blocks and fails the call (a
+        // wasm trap) on a stream error. Everything else is the module's:
+        //
+        //   if ended == 0:
+        //     dest = __host_read_byte()
+        //     if dest == -1:  ended = 1; dest = end
+        //   else: dest = end
+        "host_read_byte" => {
+            let end = interpreter_ir::host_ops::read_byte_end_value(instr).map_err(|fault| {
+                IIRWasmError::InvalidOperand {
+                    function: fn_name.to_string(),
+                    detail: format!("host_read_byte {fault}"),
+                }
+            })?;
+            let dest = instr.dest.as_deref().ok_or_else(|| IIRWasmError::InvalidOperand {
+                function: fn_name.to_string(),
+                detail: "host_read_byte requires a dest".to_string(),
+            })?;
+            let rd = get_reg(dest)?;
+            let wide = slot_is_i64(rd);
+            let import = lang83.host_read.ok_or_else(|| IIRWasmError::UnsupportedOp {
+                function: fn_name.to_string(),
+                op: "host_read_byte: no env.__host_read_byte import registered (internal error)".to_string(),
+            })?;
+            let const_of = |value: i64| {
+                if wide { encode_i64_const(value) } else { encode_i32_const(value as i32) }
+            };
+            code.extend(encode_global_get(lang83.host_input_ended));
+            code.push(I64_EQZ);
+            code.push(IF);
+            code.push(BLOCK_EMPTY);
+            code.extend(encode_call(import));
+            if wide {
+                code.extend(encode_i64_extend_i32_s());
+            }
+            code.extend(encode_local_set(rd));
+            code.extend(encode_local_get(rd));
+            code.extend(const_of(-1));
+            code.push(if wide { I64_EQ } else { I32_EQ });
+            code.push(IF);
+            code.push(BLOCK_EMPTY);
+            code.extend(encode_i64_const(1));
+            code.extend(encode_global_set(lang83.host_input_ended));
+            code.extend(const_of(end));
+            code.extend(encode_local_set(rd));
+            code.push(END);
+            code.push(ELSE);
+            code.extend(const_of(end));
+            code.extend(encode_local_set(rd));
+            code.push(END);
+        }
+        // `host_write_byte v`: range-check at the operand's own width (an
+        // unsigned compare catches negatives too), then hand the host an i32.
+        "host_write_byte" => {
+            let operand = interpreter_ir::host_ops::write_byte_operand(instr).map_err(|fault| {
+                IIRWasmError::InvalidOperand {
+                    function: fn_name.to_string(),
+                    detail: format!("host_write_byte {fault}"),
+                }
+            })?;
+            let import = lang83.host_write.ok_or_else(|| IIRWasmError::UnsupportedOp {
+                function: fn_name.to_string(),
+                op: "host_write_byte: no env.__host_write_byte import registered (internal error)".to_string(),
+            })?;
+            let overflow = interpreter_ir::exception_kind::TRAP_OVERFLOW;
+            let literal = match operand {
+                Operand::Var(_) => None,
+                Operand::Int(n) => Some(*n),
+                Operand::Bool(b) => Some(i64::from(*b)),
+                other => {
+                    return Err(IIRWasmError::InvalidOperand {
+                        function: fn_name.to_string(),
+                        detail: format!("host_write_byte takes an integer, got {other:?}"),
+                    })
+                }
+            };
+            match (operand, literal) {
+                (_, Some(n)) if !(0..=255).contains(&n) => {
+                    let id = interpreter_ir::exception_kind::trap_kind_id(overflow).expect("built-in kind");
+                    emit_lang83_trap(code, lang83, id, fn_name)?;
+                }
+                (_, Some(n)) => {
+                    code.extend(encode_i32_const(n as i32));
+                    code.extend(encode_call(import));
+                }
+                (Operand::Var(name), None) => {
+                    let slot = get_reg(name)?;
+                    let wide = slot_is_i64(slot);
+                    code.extend(encode_local_get(slot));
+                    if wide {
+                        code.extend(encode_i64_const(255));
+                        code.push(I64_GT_U);
+                    } else {
+                        code.extend(encode_i32_const(255));
+                        code.push(I32_GT_U);
+                    }
+                    code.push(IF);
+                    code.push(BLOCK_EMPTY);
+                    let id = interpreter_ir::exception_kind::trap_kind_id(overflow).expect("built-in kind");
+                    emit_lang83_trap(code, lang83, id, fn_name)?;
+                    code.push(END);
+                    code.extend(encode_local_get(slot));
+                    if wide {
+                        code.extend(encode_i32_wrap_i64());
+                    }
+                    code.extend(encode_call(import));
+                }
+                (_, None) => unreachable!("only a Var has no literal value"),
+            }
         }
 
         // ── LANG83 PR1b: `trap "<kind>"` ─────────────────────────────────────
@@ -6084,7 +6209,11 @@ pub fn lower_iir_to_wasm(
     // declaration order; defined functions are then shifted up by the
     // import count.
     let features = collect_module_features(module);
-    let global_names = features.global_names.clone();
+    let mut global_names = features.global_names.clone();
+    let uses_op = |op: &str| module.functions.iter().flat_map(|f| &f.instructions).any(|i| i.op == op);
+    if uses_op("host_read_byte") {
+        global_names.push(HOST_INPUT_ENDED_GLOBAL.to_string());
+    }
     let global_string_names = features.global_string_names;
     let global_f32_names = features.global_f32_names;
     let global_f64_names = features.global_f64_names;
@@ -6221,6 +6350,8 @@ pub fn lower_iir_to_wasm(
                     // (So every host that runs a string program provides
                     // `env.__trap`; see the lesson on typed WASM traps.)
                     | "str_index" | "str_slice" | "str_concat"
+                    // LANG83 A3: an out-of-range byte traps Trap.Overflow.
+                    | "host_write_byte"
             )
         });
     let mut lang83 = Lang83Imports { str_ceiling: module.str_ceiling(), ..Lang83Imports::default() };
@@ -6230,6 +6361,17 @@ pub fn lower_iir_to_wasm(
     }
     if lang83_uses_trap {
         lang83.trap = Some(next_import_idx);
+        next_import_idx += 1;
+    }
+    // LANG83 A3 imports, appended last:  env.__host_read_byte,
+    // env.__host_write_byte.
+    if uses_op("host_read_byte") {
+        lang83.host_read = Some(next_import_idx);
+        next_import_idx += 1;
+        lang83.host_input_ended = global_map[HOST_INPUT_ENDED_GLOBAL];
+    }
+    if uses_op("host_write_byte") {
+        lang83.host_write = Some(next_import_idx);
         next_import_idx += 1;
     }
     let fn_idx_base: u32 = next_import_idx;
@@ -6577,6 +6719,29 @@ pub fn lower_iir_to_wasm(
         host_imports.push(Import {
             module_name: "env".to_string(),
             name: "__trap".to_string(),
+            kind: ExternalKind::Function,
+            type_info: ImportTypeInfo::Function(type_idx),
+        });
+    }
+
+    if lang83.host_read.is_some() {
+        // env.__host_read_byte() -> i32 — a byte, or -1 at end of input.
+        let type_idx = types.len() as u32 + struct_type_offset;
+        types.push(FuncType { params: vec![], results: vec![ValueType::I32] });
+        host_imports.push(Import {
+            module_name: "env".to_string(),
+            name: "__host_read_byte".to_string(),
+            kind: ExternalKind::Function,
+            type_info: ImportTypeInfo::Function(type_idx),
+        });
+    }
+    if lang83.host_write.is_some() {
+        // env.__host_write_byte(i32) -> () — `0..=255`, range-checked here.
+        let type_idx = types.len() as u32 + struct_type_offset;
+        types.push(FuncType { params: vec![ValueType::I32], results: vec![] });
+        host_imports.push(Import {
+            module_name: "env".to_string(),
+            name: "__host_write_byte".to_string(),
             kind: ExternalKind::Function,
             type_info: ImportTypeInfo::Function(type_idx),
         });
