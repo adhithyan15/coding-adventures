@@ -131,6 +131,10 @@ pub struct Outbox<Effect, Event> {
     effects: VecDeque<(EffectId, Effect)>,
     events: Vec<Event>,
     wake: Option<Ticks>,
+    /// Whether the last thing [`run_blocking`] did was to deliver a due timer
+    /// while an effect was waiting. It lives here, not in the loop, so that a
+    /// host which lends a few steps at a time still gets its turns.
+    timer_jumped: bool,
 }
 
 impl<Effect, Event> Default for Outbox<Effect, Event> {
@@ -152,6 +156,7 @@ impl<Effect, Event> Outbox<Effect, Event> {
             effects: VecDeque::new(),
             events: Vec::new(),
             wake: None,
+            timer_jumped: false,
         }
     }
 
@@ -237,12 +242,18 @@ pub enum End {
 ///
 /// The order, each time round:
 ///
-/// | waiting            | next input                        |
-/// |--------------------|-----------------------------------|
-/// | a wake-up now due  | the timer                         |
-/// | else an effect     | the result of the oldest effect   |
-/// | else a wake-up     | wait for it, then the timer       |
-/// | else nothing       | return [`End::Idle`]              |
+/// | waiting                  | next input                        |
+/// |--------------------------|-----------------------------------|
+/// | a wake-up now due \*      | the timer                         |
+/// | else an effect           | the result of the oldest effect   |
+/// | else a wake-up           | wait for it, then the timer       |
+/// | else nothing             | return [`End::Idle`]              |
+///
+/// \* A due wake-up and a waiting effect **take turns**: after a timer that
+/// went ahead of an effect, the effect goes next. A machine that asks to be
+/// woken "now" on every turn would otherwise keep its own effects waiting for
+/// ever. So a due timer is late by at most one effect, and an effect by at
+/// most one timer.
 ///
 /// The budget is what makes this loop bounded even if a machine spins or the
 /// clock stops.
@@ -266,10 +277,14 @@ pub fn run_blocking<M: Machine, D: Driver<M> + ?Sized>(
             return if idle { End::Idle } else { End::OutOfSteps };
         }
         let now = driver.now();
-        input = if out.wake.is_some_and(|at| at <= now) {
+        let due = out.wake.is_some_and(|at| at <= now);
+        let effects_turn = out.timer_jumped && !out.effects.is_empty();
+        input = if due && !effects_turn {
             out.wake = None;
+            out.timer_jumped = !out.effects.is_empty();
             driver.wait_until(now)
         } else if let Some((id, effect)) = out.next_effect() {
+            out.timer_jumped = false;
             driver.perform(id, effect)
         } else if let Some(at) = out.take_wake() {
             driver.wait_until(at)

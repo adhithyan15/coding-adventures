@@ -19,6 +19,8 @@ struct Recorder {
     heard: Vec<(Input, Ticks)>,
     wake: Option<Ticks>,
     spin: bool,
+    /// Asks to be woken at once, every time the timer arrives (and re-arms).
+    spin_now: bool,
 }
 
 impl Machine for Recorder {
@@ -37,6 +39,7 @@ impl Machine for Recorder {
                 }
             }
             Input::Timer if self.spin => out.wake_at(now.saturating_add(Duration::from_secs(1))),
+            Input::Timer if self.spin_now => out.wake_at(now),
             _ => {}
         }
         out.event(self.heard.len());
@@ -208,4 +211,45 @@ fn a_zero_budget_does_nothing() {
     let end = run_blocking(&mut m, &mut host, &mut Outbox::new(), Input::Timer, 0);
     assert_eq!(end, End::OutOfSteps);
     assert!(m.heard.is_empty());
+}
+
+/// A machine that always wants to be woken "now" must not keep the effects it
+/// has already asked for waiting for ever (PRN32 section 6: nothing waits
+/// forever). Due timers and effects take turns.
+#[test]
+fn a_due_wake_up_on_every_turn_cannot_starve_effects() {
+    let mut m = Recorder {
+        wake: Some(Ticks(0)),
+        spin_now: true,
+        ..Recorder::default()
+    };
+    let mut host = Host::new();
+    let end = run_blocking(
+        &mut m,
+        &mut host,
+        &mut Outbox::new(),
+        Input::Go(vec![1, 2]),
+        20,
+    );
+    assert_eq!(end, End::OutOfSteps, "the timer storm is still bounded");
+    assert_eq!(host.performed, vec![1, 2]);
+}
+
+/// The same across calls: a host that lends two steps at a time still gets
+/// its effects performed, because whose turn it is lives in the outbox.
+#[test]
+fn a_small_budget_cannot_starve_effects_either() {
+    let mut m = Recorder {
+        wake: Some(Ticks(0)),
+        spin_now: true,
+        ..Recorder::default()
+    };
+    let mut host = Host::new();
+    let mut out = Outbox::new();
+    let mut input = Input::Go(vec![1, 2]);
+    for _ in 0..10 {
+        run_blocking(&mut m, &mut host, &mut out, input, 2);
+        input = Input::Timer;
+    }
+    assert_eq!(host.performed, vec![1, 2]);
 }
