@@ -1,3 +1,5 @@
+## Unreleased
+
 ### Fixed
 
 - `*` (and attribute or class selectors) no longer match text runs, which let a
