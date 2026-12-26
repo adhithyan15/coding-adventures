@@ -138,7 +138,7 @@ Honest limits of slice 3:
    hw-proof: domain, claim, eval, miter, solve, enumerate, mutate, control, induct, prove, receipt
 ```
 
-It depends on `hnl-flat`, `hnl-aig`, `bit-blaster`, `cdcl-sat`, `drat-check` and
+It depends on `hnl-flat`, `hnl-aig`, `bit-blaster`, `cdcl-sat`, `drat-check`, `lrat-check` and
 `coding_adventures_sha256`. It has no I/O and no unsafe code (`#![forbid(unsafe_code)]`).
 
 ## How a claim is checked
@@ -151,8 +151,15 @@ It depends on `hnl-flat`, `hnl-aig`, `bit-blaster`, `cdcl-sat`, `drat-check` and
    reads a node at or above itself, or a returned edge that is not a node of the graph.
 3. **Non-vacuity** (6.4): the constraints alone must be satisfiable and their model must replay.
 4. One CNF, `cdcl-sat` under a conflict budget with a DRAT proof, `drat-check` under
-   `drat_check::Limits::default()`, which is never raised. UNSAT with an accepted DRAT is the
-   only pass. A SAT model is decoded and replayed on the concrete side; a model that does not
+   `drat_check::Limits::default()`, which is never raised. The solver also hands over an
+   LRAT certificate for the same refutation, and `lrat-check` (a separately written checker,
+   VER11 section 8) must accept it too: UNSAT with **both** certificates accepted is the
+   only pass, and a disagreement either way round is HW04. `max_check_work` is applied to
+   each checker's own work count: over it on either side is the same HW05 no verdict. The LRAT
+   check changes no receipt byte: the certificate id, `check_work` and every committed field
+   come from the DRAT side. Both checkers are handed the same formula text from
+   `cdcl_sat::write_dimacs` (an untrusted serializer): the readers are independent, the text is
+   common to both, and that is a remaining limit (VER11 section 8.3). A SAT model is decoded and replayed on the concrete side; a model that does not
    replay is an internal error, never a verdict.
 5. When the design has at most `enum_bits` AIG input bits, **every** input pattern is
    enumerated 64 at a time and enumeration must agree with SAT (calibration). A
@@ -384,6 +391,7 @@ on every netlist its receipts cite (`ingot4-proofs check-boundary`). The rung wo
 | holds (UNSAT, DRAT accepted) | none | `solve::judge` | `comb::a_four_bit_adder_holds_...` |
 | counterexample (SAT, replayed) | HW03 | `prove::replayed_counterexample` | `comb` (mutated adder, transposed mux) |
 | DRAT rejected or absent, or over the checker's own limits (including a CNF above its variable limit) | HW04 | `solve::judge_checked`, `prove::check_checker_size` | `outcomes::a_tampered_drat_is_rejected_with_hw04`, `solve::tests` |
+| LRAT rejected or absent, or the two checkers disagree (either way round) | HW04 | `solve::judge_checked` | `outcomes::a_tampered_lrat_is_rejected_with_hw04_even_when_the_drat_is_fine`, `solve::tests::the_two_checkers_must_agree` |
 | no verdict (conflict budget, or accepted proof over the `check_work` budget) | HW05 | `solve::judge`, `solve::judge_checked` | `outcomes::a_conflict_budget_of_zero_or_one_...`, `solve::tests` |
 | control missing or survived | HW06 | `control` | `controls`, `flaky` |
 | vacuous constraints | HW07 | `prove::check_nonvacuity` | `step` (contradictory `Env`) |
@@ -433,6 +441,7 @@ ordinary name. The price: a word glued to other letters with no separator is a d
 | `cone_digest` | iterative; one hash per cone node, memoised in a table of the cone's size | `max_ands` |
 | `solve_cnf` | `max_conflicts` conflicts | `Limits` (50,000 at most) |
 | `drat-check` | `Limits::default()`: 2^20 variables, 2^32 work | not raisable |
+| `lrat-check` | `Limits::default()`: 2^20 variables, 2^24 clauses, 2^32 work | not raisable |
 | `enumerate` | 2^enum_bits patterns, 64 per word; words * (ANDs + port bits + 1, + 64 * (port bits + input bits + 8) with a native form) at most 2^30 | `enum_bits` at most 30, `MAX_ENUM_WORK` |
 | `mutate::catalogue` | at most `max_candidates` candidates | `Limits` (256 at most) |
 | `control` | one solve per candidate, then one per compared group | `max_candidates`, group count |

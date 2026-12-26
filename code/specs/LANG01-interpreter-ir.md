@@ -1,5 +1,7 @@
 # LANG01 — InterpreterIR: Dynamic Bytecode Intermediate Representation
 
+See [LANG107](LANG107-iir-pipeline-validation.md) for how the IIR pipeline is validated.
+
 ## Overview
 
 `interpreter-ir` defines the **shared bytecode format** that all interpreted

@@ -6,7 +6,7 @@
 // is tested, including edge cases like empty lists, large lists, structural
 // sharing verification, and error conditions.
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { ImmutableList } from "../index.js";
 
 // ---------------------------------------------------------------------------

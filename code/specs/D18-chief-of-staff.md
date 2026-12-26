@@ -184,7 +184,10 @@ health, browser agents), CLI interface, mobile clients
 A Level 1 agent is a CommonMark document with one H1 title, a descriptive first
 paragraph, and a `## Capabilities needed` list. Each capability is written as
 `category:action:target`, optionally followed by ` | justification`; `- none`
-declares an explicit empty profile. A `## Tools needed` list is required
+declares an explicit empty profile. `net:dns` and `net:connect` targets must be
+exact (`name` and `name:port`, no wildcards or IP literals); the manifest codec
+and the `SKILL.md` parser refuse anything else
+([D18V V-A0](D18V-chief-of-staff-net-fetch.md#authorization)). A `## Tools needed` list is required
 alongside it and becomes manifest `allowed_tools`: one namespaced D18D tool
 identifier per bullet, with `- none` declaring an explicit empty tool surface.
 The section is required rather than optional for the same reason schema v3
@@ -2417,7 +2420,15 @@ MUST load an existing canonical 64-byte lowercase-hex credential or create one u
 an absent file name without truncating or replacing any existing object. Reads are
 bounded, links and non-regular files are rejected, and returned secret storage is
 wiped on drop. On Unix, every path component is opened relative to a trusted
-directory handle without following links. The final name MUST never hold an
+directory handle without following links. Before anything is read or created,
+every directory from `/` to the credential's parent MUST be owned by the effective
+user or root and MUST NOT be writable by group or other; the one exception is a
+sticky directory above the parent. Ancestors are included because a user who can
+write one can rename the directory below it. The check is made on the opened
+descriptors, is the same directory policy as for public material below, and a
+failure stops startup with an error that says which kind of directory failed and
+why, without printing a path. An install whose credential directory is
+group-writable must be fixed with `chmod go-w`. The final name MUST never hold an
 unfinished credential: the bytes are written and synchronized to a new mode-`0600`
 temporary file in the same directory, which is then hard-linked to the final name
 (never replacing it) before the temporary name is removed and the directory is
@@ -2429,7 +2440,8 @@ the effective user and grant no group/world access. On Windows, ancestor directo
 handles prevent replacement during validation, reparse points are rejected, and
 creation supplies a protected DACL with exactly one allow ACE for the current token
 user. Existing Windows credentials must retain that owner and protected one-ACE DACL;
-inherited directory permissions are not sufficient.
+inherited directory permissions are not sufficient. Windows does not yet verify
+who may change the directories above the credential.
 
 Production adapters that load private key material from operator-owned files MUST
 use the same no-link path traversal and current-user-only access policy. Those
