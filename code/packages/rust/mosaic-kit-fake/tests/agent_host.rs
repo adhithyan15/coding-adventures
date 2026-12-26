@@ -297,7 +297,7 @@ fn a_focus_only_safe_grant_cannot_redirect_a_persons_enter() {
 /// Even with a grant that may aim focus, the press that follows is not a
 /// plain `Person`: the person chose the key, not the target.
 #[test]
-fn a_key_on_agent_placed_focus_says_so_until_the_person_moves() {
+fn a_key_on_agent_placed_focus_says_so_until_one_activation() {
     let (mut ui, sink, cancel, delete) = two_buttons();
     let mut grant = narrow(
         vec![ActionKind::Invoke, ActionKind::Focus],
@@ -321,26 +321,85 @@ fn a_key_on_agent_placed_focus_says_so_until_the_person_moves() {
     let person = ("Person".to_owned(), RecordedBy::Person);
 
     focus(&mut ui, delete);
-    assert_eq!(enter(&mut ui, Key::Enter), marked);
-    // Still where the agent put it.
-    assert_eq!(enter(&mut ui, Key::Space), marked);
-    // Asking again changes nothing.
-    focus(&mut ui, delete);
-    assert_eq!(enter(&mut ui, Key::Enter), marked);
-    // A pointer names its own target.
+    // A pointer names its own target, and is not the keyboard's activation.
     ui.host_mut().press::<AgentStamp>(cancel).unwrap();
     assert_eq!(ui.host().log().last().unwrap().by, RecordedBy::Person);
-    assert_eq!(enter(&mut ui, Key::Enter), marked);
-    // The person moves focus: the choice is theirs again.
-    ui.host_mut().key::<AgentStamp>(Key::Tab).unwrap();
+    assert_eq!(enter(&mut ui, Key::Space), marked);
     assert_eq!(enter(&mut ui, Key::Enter), person);
     // Focus where the person already is was not placed by the agent.
-    focus(&mut ui, cancel);
-    assert_eq!(enter(&mut ui, Key::Enter), person);
-    // Losing the focused element forgets who put focus there.
     focus(&mut ui, delete);
-    ui.host_mut().set_disabled(delete, true).unwrap();
-    ui.host_mut().set_disabled(delete, false).unwrap();
-    ui.host_mut().key::<AgentStamp>(Key::Tab).unwrap();
     assert_eq!(enter(&mut ui, Key::Enter), person);
+    // Losing the focused element and Tabbing again is still relative to what
+    // happened before: the mark stays.
+    focus(&mut ui, cancel);
+    ui.host_mut().set_disabled(cancel, true).unwrap();
+    ui.host_mut().set_disabled(cancel, false).unwrap();
+    ui.host_mut().key::<AgentStamp>(Key::Tab).unwrap();
+    assert_eq!(enter(&mut ui, Key::Enter), marked);
+}
+
+#[derive(Clone, Default)]
+struct Refusing(Rc<RefCell<(bool, Vec<String>)>>);
+
+impl DispatchSink<AgentStamp> for Refusing {
+    fn dispatch(&mut self, _: &EventName, a: &Actor<AgentStamp>) -> Result<(), SinkRefused> {
+        let mut state = self.0.borrow_mut();
+        state.1.push(format!("{a:?}"));
+        if state.0 {
+            Err(SinkRefused)
+        } else {
+            Ok(())
+        }
+    }
+}
+
+/// A refused activation did not happen, so the retry is still marked.
+#[test]
+fn a_refused_activation_keeps_the_mark() {
+    let sink = Refusing::default();
+    let nodes = [save(false)];
+    let screen = Mounted::new(1, Limits::default(), nodes, Clock::default(), sink.clone()).unwrap();
+    let id = screen.buttons()[0];
+    let mut ui = AgentSurface::new(screen, Still, Audit::default());
+    let mut grant = narrow(
+        vec![ActionKind::Invoke, ActionKind::Focus],
+        RiskClass::Irreversible,
+    );
+    ui.act(&mut grant, id, ActionKind::Focus).unwrap();
+    sink.0.borrow_mut().0 = true;
+    assert!(ui.host_mut().key::<AgentStamp>(Key::Enter).is_err());
+    sink.0.borrow_mut().0 = false;
+    ui.host_mut().key::<AgentStamp>(Key::Enter).unwrap();
+    assert_eq!(sink.0.borrow().1, ["PersonAtAgentFocus"; 2]);
+}
+
+/// Re-review LOW-1: the agent focuses a button it may press, and the person's
+/// Tab, meaning to leave from where **they** were, lands on another button.
+#[test]
+fn relative_navigation_after_agent_focus_is_still_marked() {
+    for key in [Key::Tab, Key::ShiftTab] {
+        let (mut ui, sink, cancel, delete) = two_buttons();
+        let mut grant = narrow(
+            vec![ActionKind::Invoke, ActionKind::Focus],
+            RiskClass::Irreversible,
+        );
+        // The person is on "Cancel": move to the other button and let the
+        // agent bring focus back, so that it is the one who placed it.
+        ui.host_mut().key::<AgentStamp>(Key::Tab).unwrap();
+        assert_eq!(
+            ui.act(&mut grant, cancel, ActionKind::Focus),
+            Ok(ActOutcome::Done)
+        );
+        ui.host_mut().key::<AgentStamp>(key).unwrap();
+        assert_eq!(ui.host().focused(), Some(delete));
+        ui.host_mut().key::<AgentStamp>(Key::Enter).unwrap();
+        assert_eq!(
+            sink.0.borrow().last().unwrap(),
+            &("onDeleteAll".to_owned(), "PersonAtAgentFocus".to_owned()),
+            "{key:?}"
+        );
+        // That was the person's first activation: the next one is theirs.
+        ui.host_mut().key::<AgentStamp>(Key::Enter).unwrap();
+        assert_eq!(sink.0.borrow().last().unwrap().1, "Person");
+    }
 }

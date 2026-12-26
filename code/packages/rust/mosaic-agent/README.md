@@ -58,9 +58,10 @@ Focus decides what a person's next Enter or Space does. So:
 - `focus` is refused unless the grant covers the target's riskiest activation
   action (`OutOfGrant` when it does not name it, `NeedsConfirmation` above its
   risk ceiling).
-- `AgentHost::focus` is told the actor. A host marks agent-placed focus until a
-  person moves focus, and dispatches a person's key activation in that time as
-  `Actor::PersonAtAgentFocus`. **An app that requires real confirmation must
+- `AgentHost::focus` is told the actor. A host marks agent-placed focus and
+  dispatches the person's next key activation as `Actor::PersonAtAgentFocus`.
+  Tab and other relative navigation keep the mark; only absolute placement by
+  the person, or that activation, clears it. **An app that requires real confirmation must
   refuse that**, as it refuses `Actor::Agent`. The surface cannot enforce this
   for a host; `mosaic-kit-fake` shows how.
 

@@ -182,8 +182,9 @@ pub struct Mounted<C, S> {
     buttons: Vec<NodeId>,
     on_click: BTreeMap<NodeId, EventName>,
     focused: Option<NodeId>,
-    /// The grant under which an agent put focus where it is. `None` once a
-    /// person moves focus, or nothing has it.
+    /// The grant under which an agent last placed focus, until the person's
+    /// next key activation. Tab does not clear it: Tab is **relative**, so
+    /// where it lands still depends on where the agent left focus.
     agent_focus: Option<GrantId>,
     log: Vec<Record>,
     clock: C,
@@ -324,8 +325,11 @@ impl<C: RecordClock, S> Mounted<C, S> {
     }
 
     /// Press a key. `Enter` and `Space` press the focused button and return
-    /// what that did; with nothing focused they do nothing. If an agent put
-    /// focus there, the press says so ([`Actor::PersonAtAgentFocus`]).
+    /// what that did; with nothing focused they do nothing. The first
+    /// activation after an agent placed focus says so
+    /// ([`Actor::PersonAtAgentFocus`]), however far the person has Tabbed
+    /// since. This fake has no input by which a person places focus
+    /// absolutely; a real host may clear its mark on one.
     pub fn key<A>(&mut self, key: Key) -> Result<Option<Press>, KitError>
     where
         S: DispatchSink<A>,
@@ -357,7 +361,13 @@ impl<C: RecordClock, S> Mounted<C, S> {
                     ),
                     None => (Actor::Person, RecordedBy::Person),
                 };
-                self.press_as(id, actor, by).map(Some)
+                let pressed = self.press_as(id, actor, by)?;
+                // The person has now acted knowing where focus was. A failed
+                // or ignored activation is not that: the mark stays.
+                if pressed == Press::Dispatched {
+                    self.agent_focus = None;
+                }
+                Ok(Some(pressed))
             }
         }
     }
@@ -373,8 +383,6 @@ impl<C: RecordClock, S> Mounted<C, S> {
             self.tree.set_states(id, states)?;
         }
         self.focused = to;
-        // Whoever moves focus says afterwards if it was not the person.
-        self.agent_focus = None;
         Ok(())
     }
 
@@ -423,7 +431,6 @@ impl<C: RecordClock, S> Mounted<C, S> {
         self.on_click.retain(|&b, _| tree.get(b).is_ok());
         if self.focused.is_some_and(|f| tree.get(f).is_err()) {
             self.focused = None;
-            self.agent_focus = None;
         }
         Ok(())
     }
