@@ -93,8 +93,9 @@ GIF uses a configurable-width LZW variant:
   at 8.
 - **Special codes**: `CLEAR = 2^mcs` and `EOI = CLEAR + 1`.  Dynamic codes
   start at `EOI + 1`.
-- **Code growth**: code width grows by 1 bit each time `next_code` exceeds
-  `2^current_width`, up to 12 bits.
+- **Code growth**: the decoder widens by 1 bit when its `next_code` reaches
+  `2^current_width`, up to 12 bits (IC07 §7.4).  The encoder is one table
+  entry ahead, so it widens when its own `next_code` exceeds that value.
 - **Sub-block framing**: the raw bit stream is wrapped in blocks of ≤ 255 bytes,
   each prefixed by its 1-byte length.  A zero-length block terminates the data.
 - **Bit packing**: LSB-first within each byte.
@@ -125,6 +126,11 @@ image-codec-gif/
     encoder.rs  — GIF87a/89a encoder; palette building; median-cut
     decoder.rs  — GIF87a/89a parser; de-interlacing
     lzw.rs      — GIF-variant LZW encoder + decoder; BitWriter/BitReader
+  tests/
+    interop.rs  — fixtures from, and verified by, independent codecs
+    property.rs — every stream that follows the width rule decodes
+    hostile.rs  — malformed and mutated inputs
+    fixtures/   — see fixtures/README.md for provenance
 ```
 
 ---

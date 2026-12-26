@@ -24,14 +24,58 @@
 //! during decode we only need to store the *first byte* and a *parent code*,
 //! then walk the parent chain. This avoids allocating a `Vec<u8>` per entry.
 //!
-//! Max code table size: 4096 (= 2^12). When `next_code` would exceed 4095,
-//! the encoder emits a CLEAR and resets.
+//! Max code table size: 4096 (= 2^12). When the table is full at the next
+//! mismatch, the encoder emits a CLEAR and resets.
+//!
+//! # Code width (IC07 §7.4)
+//!
+//! The *decoder's* table defines how wide every code is: with `next_code` its
+//! next free slot before a read, the code is `min(12, bit_length(next_code))`
+//! bits.  The decoder therefore widens when `next_code` **reaches**
+//! `1 << code_size`.  The encoder adds each entry one code earlier than the
+//! decoder can, so it widens when its own `next_code` **exceeds**
+//! `1 << code_size`.  For `lzw_minimum_code_size = 2`:
+//!
+//! ```text
+//! code after CLEAR     1   2   3   4   5  ...  11  12
+//! decoder next_code    6   6   7   8   9  ...  15  16
+//! width in bits        3   3   3   4   4  ...   4   5
+//! ```
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
 /// Maximum number of entries in the GIF LZW code table.
 /// Codes are at most 12 bits wide.
 const MAX_TABLE_SIZE: u16 = 4096;
+
+/// Codes are never wider than this.
+const MAX_CODE_SIZE: u8 = 12;
+
+// ── Code-width rule ───────────────────────────────────────────────────────────
+
+/// Decoder side: after adding an entry, must the code width grow?
+///
+/// `next_code` is the decoder's next free slot. `1 << code_size` is the first
+/// value that `code_size` bits cannot express, so reaching it means the next
+/// code is one bit wider. The encoder asks the same question once, before EOI,
+/// because by then the decoder has caught up with it.
+fn decoder_widens(next_code: u16, code_size: u8) -> bool {
+    code_size < MAX_CODE_SIZE && next_code >= (1u16 << code_size)
+}
+
+/// Encoder side: after adding an entry, must the code width grow?
+///
+/// The encoder is one entry ahead of the decoder, so its threshold is one
+/// higher than [`decoder_widens`].
+fn encoder_widens(next_code: u16, code_size: u8) -> bool {
+    code_size < MAX_CODE_SIZE && next_code > (1u16 << code_size)
+}
+
+/// Where the encoder sends its codes: a bit stream in production, a recorder
+/// in the tests that check the width of every single code.
+trait CodeSink {
+    fn write(&mut self, code: u16, width: u8);
+}
 
 // ── Bit writer (LSB-first, byte-buffered) ─────────────────────────────────────
 
@@ -56,6 +100,16 @@ impl BitWriter {
         }
     }
 
+    /// Flush any remaining bits (padding with zeros) and return the byte stream.
+    fn finish(mut self) -> Vec<u8> {
+        if self.bits > 0 {
+            self.buf.push((self.acc & 0xFF) as u8);
+        }
+        self.buf
+    }
+}
+
+impl CodeSink for BitWriter {
     /// Push `width` low-order bits of `code`.
     fn write(&mut self, code: u16, width: u8) {
         // Append bits LSB-first into the accumulator.
@@ -67,14 +121,6 @@ impl BitWriter {
             self.acc >>= 8;
             self.bits -= 8;
         }
-    }
-
-    /// Flush any remaining bits (padding with zeros) and return the byte stream.
-    fn finish(mut self) -> Vec<u8> {
-        if self.bits > 0 {
-            self.buf.push((self.acc & 0xFF) as u8);
-        }
-        self.buf
     }
 }
 
@@ -157,6 +203,16 @@ pub fn encode(pixels: &[u8], min_code_size: u8) -> Vec<u8> {
         min_code_size
     );
 
+    let mut bw = BitWriter::new();
+    encode_codes(pixels, min_code_size, &mut bw);
+    let raw = bw.finish();
+    let mut out = vec![min_code_size];
+    out.extend(to_sub_blocks(&raw));
+    out
+}
+
+/// The LZW half of [`encode`]: turn `pixels` into codes and their widths.
+fn encode_codes(pixels: &[u8], min_code_size: u8, sink: &mut dyn CodeSink) {
     let clear_code = 1u16 << min_code_size;
     let eoi_code = clear_code + 1;
     let first_dynamic = eoi_code + 1;
@@ -168,19 +224,13 @@ pub fn encode(pixels: &[u8], min_code_size: u8) -> Vec<u8> {
 
     let mut next_code = first_dynamic;
     let mut code_size = min_code_size + 1;
-    let mut code_size_limit = (1u16 << code_size) - 1;
-
-    let mut bw = BitWriter::new();
 
     // Emit initial CLEAR.
-    bw.write(clear_code, code_size);
+    sink.write(clear_code, code_size);
 
     if pixels.is_empty() {
-        bw.write(eoi_code, code_size);
-        let raw = bw.finish();
-        let mut out = vec![min_code_size];
-        out.extend(to_sub_blocks(&raw));
-        return out;
+        sink.write(eoi_code, code_size);
+        return;
     }
 
     let mut prev_code = pixels[0] as u16; // first code = first pixel index
@@ -192,23 +242,20 @@ pub fn encode(pixels: &[u8], min_code_size: u8) -> Vec<u8> {
             prev_code = code;
         } else {
             // Emit prev_code; add the new string to the table.
-            bw.write(prev_code, code_size);
+            sink.write(prev_code, code_size);
 
             if next_code < MAX_TABLE_SIZE {
                 table.insert(key, next_code);
                 next_code += 1;
-                // Grow code size if next_code exceeds the current limit.
-                if next_code > code_size_limit && code_size < 12 {
+                if encoder_widens(next_code, code_size) {
                     code_size += 1;
-                    code_size_limit = (1u16 << code_size) - 1;
                 }
             } else {
                 // Table full: emit CLEAR and reset.
-                bw.write(clear_code, code_size);
+                sink.write(clear_code, code_size);
                 table.clear();
                 next_code = first_dynamic;
                 code_size = min_code_size + 1;
-                code_size_limit = (1u16 << code_size) - 1;
             }
 
             prev_code = byte as u16;
@@ -216,14 +263,15 @@ pub fn encode(pixels: &[u8], min_code_size: u8) -> Vec<u8> {
     }
 
     // Emit the final code.
-    bw.write(prev_code, code_size);
-    // Emit EOI.
-    bw.write(eoi_code, code_size);
-
-    let raw = bw.finish();
-    let mut out = vec![min_code_size];
-    out.extend(to_sub_blocks(&raw));
-    out
+    sink.write(prev_code, code_size);
+    // We add no entry for it, but the decoder does when it reads it, so EOI
+    // may need one bit more than the code before it.  (If this was the only
+    // code since CLEAR the decoder adds nothing, and `next_code` is still
+    // `first_dynamic`, which never triggers.)
+    if decoder_widens(next_code, code_size) {
+        code_size += 1;
+    }
+    sink.write(eoi_code, code_size);
 }
 
 // ── Decoder ───────────────────────────────────────────────────────────────────
@@ -261,19 +309,16 @@ pub fn decode(data: &[u8], max_output: usize) -> Result<Vec<u8>, String> {
     // Codes 0..clear_code are literals; clear_code and eoi_code are special.
     // Dynamic codes start at first_dynamic.
     //
-    // We track: parent[code] and first_byte[code].
-    // To reconstruct a code's string: walk parent chain to get the string,
-    // first_byte[root] gives the first byte.
+    // To reconstruct a code's string: walk the parent chain and reverse; the
+    // last byte reached (the root) is the string's first byte.
     const TABLE_CAP: usize = 4096;
     let mut parent: [u16; TABLE_CAP] = [0u16; TABLE_CAP];
-    let mut first_byte: [u8; TABLE_CAP] = [0u8; TABLE_CAP];
     // `code_byte[i]` = the byte appended at code i (= last byte of its string).
     let mut code_byte: [u8; TABLE_CAP] = [0u8; TABLE_CAP];
 
     // Initialize literal entries.
     for i in 0..(clear_code as usize) {
         code_byte[i] = i as u8;
-        first_byte[i] = i as u8;
         parent[i] = u16::MAX; // no parent (root)
     }
 
@@ -411,22 +456,8 @@ pub fn decode(data: &[u8], max_output: usize) -> Result<Vec<u8>, String> {
         if next_code < MAX_TABLE_SIZE {
             parent[next_code as usize] = prev_code;
             code_byte[next_code as usize] = first_of_entry;
-            first_byte[next_code as usize] = if parent[prev_code as usize] == u16::MAX {
-                code_byte[prev_code as usize]
-            } else {
-                first_byte[prev_code as usize]
-            };
             next_code += 1;
-            // Grow code size when the table fills the current width.
-            //
-            // The decoder is always one entry behind the encoder: the encoder
-            // adds entry K and grows *before* writing the next code, while the
-            // decoder adds entry K-1 (from the previous iteration) and must
-            // grow *before reading* that same next code.  Concretely, the
-            // encoder grows when next_code >= 2^code_size (after incrementing);
-            // the decoder must grow one step earlier, at next_code >= 2^code_size - 1,
-            // so that the subsequent read uses the new (wider) code width.
-            if next_code >= (1u16 << code_size) - 1 && code_size < 12 {
+            if decoder_widens(next_code, code_size) {
                 code_size += 1;
             }
         }
@@ -598,5 +629,104 @@ mod tests {
         // verify we can still round-trip.
         let pixels: Vec<u8> = (0u8..30).map(|i| i % 4).collect();
         round_trip(&pixels, 2);
+    }
+
+    /// IC07 §7.4 as a closed formula: the width of the code read while the
+    /// decoder's next free slot is `next_code`.
+    fn reference_width(next_code: u32) -> u8 {
+        (32 - next_code.leading_zeros()).min(12) as u8
+    }
+
+    /// A [`CodeSink`] that keeps what it was given.
+    struct Recorder(Vec<(u16, u8)>);
+
+    impl CodeSink for Recorder {
+        fn write(&mut self, code: u16, width: u8) {
+            self.0.push((code, width));
+        }
+    }
+
+    /// Check every width in `codes` against the reference formula and return
+    /// the number of CLEARs. Code `k` after a CLEAR (from 1) is read while the
+    /// decoder's next free slot is `first_dynamic + max(0, k - 2)`, capped at
+    /// 4096.
+    fn assert_reference_widths(codes: &[(u16, u8)], min_code_size: u8) -> usize {
+        let clear = 1u16 << min_code_size;
+        let first_dynamic = u32::from(clear) + 2;
+        let mut k = 0u32;
+        let mut clears = 0;
+        for (index, &(code, width)) in codes.iter().enumerate() {
+            k += 1;
+            let next_code = (first_dynamic + k.saturating_sub(2)).min(4096);
+            assert_eq!(
+                width,
+                reference_width(next_code),
+                "mcs {min_code_size}, code #{index} (k={k})"
+            );
+            if code == clear {
+                k = 0;
+                clears += 1;
+            }
+        }
+        clears
+    }
+
+    /// Seeded xorshift: the same "random" images on every run and platform.
+    fn noise(seed: u32, len: usize, levels: u32) -> Vec<u8> {
+        let mut x = seed | 1;
+        (0..len)
+            .map(|_| {
+                x ^= x << 13;
+                x ^= x >> 17;
+                x ^= x << 5;
+                (x % levels) as u8
+            })
+            .collect()
+    }
+
+    #[test]
+    fn every_emitted_code_has_the_reference_width() {
+        let mut filled = [false; 9];
+        for mcs in 2u8..=8 {
+            // Every length up to 700 visits each early boundary with many
+            // different final codes, including the ones where only EOI widens.
+            for len in (0..700).chain([1_000, 3_000, 9_000, 30_000]) {
+                for levels in [2, 1u32 << mcs] {
+                    let pixels = noise(len as u32 * 31 + u32::from(mcs), len, levels);
+                    let mut recorder = Recorder(Vec::new());
+                    encode_codes(&pixels, mcs, &mut recorder);
+                    let clears = assert_reference_widths(&recorder.0, mcs);
+                    filled[usize::from(mcs)] |= clears > 1;
+                }
+            }
+        }
+        assert!(filled[2..].iter().all(|&f| f), "table never filled: {filled:?}");
+    }
+
+    /// The whole state space of both width rules, checked exhaustively.
+    ///
+    /// A SAT solver would have to reason about a transcription of these two
+    /// functions; the space is small enough (7 code sizes, under 4096 table
+    /// states each) to run the functions themselves over all of it, which is
+    /// the stronger check.
+    #[test]
+    fn width_rules_match_the_formula_in_every_state() {
+        for mcs in 2u8..=8 {
+            let first_dynamic = (1u16 << mcs) + 2;
+            let (mut encoder, mut decoder) = (mcs + 1, mcs + 1);
+            // Each step, the adding side's next_code becomes `n`.
+            for n in first_dynamic + 1..=MAX_TABLE_SIZE {
+                // Decoder: the next code is read with its next_code at `n`.
+                decoder += u8::from(decoder_widens(n, decoder));
+                assert_eq!(decoder, reference_width(n.into()), "decoder, mcs {mcs}, n {n}");
+                // Encoder: the next code it writes is read at `n - 1`.
+                encoder += u8::from(encoder_widens(n, encoder));
+                let expected = reference_width(u32::from(n) - 1);
+                assert_eq!(encoder, expected, "encoder, mcs {mcs}, n {n}");
+                // EOI: if the stream ends after that code, EOI is read at `n`.
+                let eoi = encoder + u8::from(decoder_widens(n, encoder));
+                assert_eq!(eoi, reference_width(n.into()), "EOI, mcs {mcs}, n {n}");
+            }
+        }
     }
 }

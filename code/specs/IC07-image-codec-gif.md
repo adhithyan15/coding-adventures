@@ -285,8 +285,8 @@ Loop:
   prev_code = code
 ```
 
-The current implementation rejects a second CLEAR immediately after a CLEAR;
-that is tracked separately (issue #23229).
+The current implementation does not yet treat a second CLEAR immediately after
+a CLEAR this way; that is tracked separately (issue #23229).
 
 ### 7.6 Bit packing
 
