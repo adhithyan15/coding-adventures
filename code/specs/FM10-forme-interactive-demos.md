@@ -354,7 +354,9 @@ replay from reset bounded at 10,000 steps.
 ### 5.6 Numeric limits
 
 Product caps for v1. A document or configuration may set lower values, never
-higher. Each MUST be enforced, and **tested** at the limit and one past it.
+higher. Each MUST be enforced, and **tested** at the limit and one past it. One
+of those tests MUST pass a scene with a `rect` at nesting 8 through the host
+parse, so the JSON depth limit cannot reject a legal scene.
 
 | Quantity | Limit | Checked |
 |---|---:|---|
@@ -364,11 +366,12 @@ higher. Each MUST be enforced, and **tested** at the limit and one past it.
 | Surface depth | 8 | validator |
 | Surfaces per document | 8 | validator |
 | Controls per document | 16 | validator |
-| `derived` per document, and manifest entries | 8 | validator, build |
+| `derived` per document | 8 | validator |
+| Module manifest entries, product-wide | 64 | build |
 | `maxBytes` ceiling for a control | 4,096 | validator |
 | Model input, encoded JSON | 65,536 bytes | host, before the call |
 | Model output | 262,144 bytes | host, after the call |
-| Output JSON depth, and nodes | 16, 20,000 | host parse |
+| Output JSON depth, and nodes | 32, 20,000 | host parse |
 | Web compute deadline | 1,000 ms | web evaluator |
 | Scene instructions, nesting | 2,000, 8 | scene validator (§7) |
 
@@ -400,6 +403,12 @@ Input and output are JSON:
 ```text
 { "ok": true, "value": Json } | { "ok": false, "code": string, "message": string }
 ```
+
+The web loader MUST parse the module's sections itself before instantiating: the
+browser API does not expose the start section or memory limits, and a digest
+check is not a substitute. That parser fits inside the 10 KB evaluator budget
+(§10.2), or the budget is revised. **Test:** the §6.1 hostile modules, run
+against the web loader's own parser.
 
 **Module validation.** Every loader (build, web, native) MUST reject a module
 with any of:
@@ -478,11 +487,12 @@ same vectors and the hardening list in §10.3 (SEC-2).
 Engine fuel in `wasm-execution` (which has none today) comes later as defence in
 depth, not as the bound.
 
-On the web, compute MUST run in a worker with the §5.6 deadline. `MosaicApp` is
-serial, so the native evaluator MUST run compute off the UI thread with
-latest-wins. If it cannot (UI38's contract has no channel by which the engine
-delivers a background result, and whether UI47's can serve is unverified), it
-runs the call in line, records `fuel-unmetered`, and relies on the step caps.
+On the web, compute MUST run in a worker with the §5.6 deadline. Unless M1.6
+records that the runtime contract has no channel for delivering a background
+result, the native evaluator MUST run compute off the UI thread, with
+latest-wins. Otherwise it runs in line, records `fuel-unmetered`, and a test
+times each demo's worst-case input on `wasm-runtime` against a bound of **50 ms
+per call** on the CI runner. The step caps apply in both cases.
 
 ### 6.3 Vectors and traces
 
@@ -570,8 +580,9 @@ looking current: it marks or removes it and shows a note. **Test:** fakes for
 each case, including a buffer mutated by the fake after hashing.
 
 **Policy and exfiltration.** Surface routes MUST use
-`script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'`,
-and never `unsafe-eval` or `unsafe-inline`. The evaluator and worker MUST make no
+`default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; object-src 'none'`,
+and never `unsafe-eval` or `unsafe-inline`. Surface pages therefore carry no
+inline script, style element or style attribute. The evaluator and worker MUST make no
 request except GETs for allowlisted same-origin assets. Reader input MUST NOT
 enter a URL, request, log or storage. If the worker cannot be shown to be
 governed by this policy, the slice **fails** unless the owner explicitly accepts
@@ -716,10 +727,10 @@ security review.
 | M1.2 | `region` in TypeScript and Rust `document-ast` | shared fixture; consumers render children or fail loudly |
 | M1.3 | IR v2 subset and shared trace suite | v1 bytes unchanged; hostile-key and §5.6 limit tests; SEC-8, SEC-11 (document parts) |
 | M1.4 | scene profile v0 and SVG | golden scenes; SEC-9 grammar |
-| M1.5 | web: build-time evaluation, TypeScript evaluator, one route | web halves of SEC-3, SEC-4, SEC-9 (coalescing included); SEC-1, 5, 6, 10, 11, 12, 13, 14; trace suite; no-script output; PF02 from 320 px; budgets |
-| M1.6 | Rust evaluator crate implementing `MosaicApp`, headless | trace suite, rendering through `paint-vm-ascii` or SVG to golden output; native halves of SEC-3, SEC-5, SEC-9; SEC-8, 10, 13 native parts |
+| M1.5 | web: build-time evaluation, TypeScript evaluator, one route | web halves of SEC-3, SEC-4, SEC-9 (coalescing included); SEC-1, 5, 6, 10, 11, 12, 13, 14; every §5.6 run-time row that applies to the web (5,000 expanded nodes, input bytes, output bytes, depth and nodes, deadline); trace suite; no-script output; PF02 from 320 px; budgets |
+| M1.6 | Rust evaluator crate implementing `MosaicApp`, headless | trace suite, rendering through `paint-vm-ascii` or SVG to golden output; native halves of SEC-3, SEC-5, SEC-9; SEC-8, 10, 13 native parts; every §5.6 run-time row that applies natively (5,000 expanded nodes, input bytes, output bytes, depth and nodes); the §6.2 threading or 50 ms test |
 | M1.7 | prose spike, lowering, rect-list leaf, Qt application | launches in CI; typing updates the drawing; strict profile rejects other content; SEC-2, SEC-7, SEC-8 marker test; CI trigger test (below); no hand-written host code; prose is shown, or `prose-unsupported` is reported (§8.2) |
-| M1.8 | cutover | only after M1.5 **and** M1.7 pass. Every SEC test exists and passes; a missing one is `INCOMPLETE` and blocks cutover. Publish at `code39/`, delete the React app |
+| M1.8 | cutover | only after M1.5 **and** M1.7 pass. **Every test this specification names** exists and passes, not only the SEC tests (including `autocomplete`, §5.4, and the webview, §8.2); a missing one is `INCOMPLETE` and blocks cutover. Publish at `code39/`, delete the React app |
 
 **Native CI trigger.** Changes to the evaluator, the demo crate or the lowering
 MUST trigger the `mosaic-linux-runtime` job
@@ -731,7 +742,8 @@ test for each path. A skipped job is not a pass.
 Nothing else in milestone 1 starts until this is done and recorded.
 
 1. **Cut the text dependency.** `code39` depends on `barcode-layout-1d`, which
-   imports `text-interfaces` and `text-native`. Either:
+   imports `text-interfaces` and `text-native`; `text-native` MUST leave the WASM
+   build closure. Either:
    - put text measurement behind a Cargo feature that is **off** for the WASM
      build, with fixed metrics for the demo (`barcode-layout-1d` uses
      `text-native` for human-readable text, which `code39` leaves off); or
@@ -744,6 +756,18 @@ Nothing else in milestone 1 starts until this is done and recorded.
    which the native path uses. If `wasm-runtime` cannot run it, record that and
    what both paths use instead; a new third-party engine is a new dependency and
    needs a decision before it is added.
+
+**Text in the demo model.** The barcode caption is the only text path in
+`barcode-layout-1d`, and `code39` leaves it off. The `code39` demo model MUST
+render no text through `text-native`: its `text` scene instructions, if any,
+carry strings only, and any measurement uses fixed metrics. The OS backends
+(CoreText, DirectWrite, Cairo) are never used by demo models. **Test:** the
+`wasm32` closure and import checks above, plus an assertion that `text-native`
+is not in the demo crate's build closure.
+
+*Follow-up, not in milestone 1:* a device-independent text stack made of TXT01
+metrics over `font-parser`, the TXT02 naive shaper and a bundled font (FNT05 or
+an OFL font).
 
 The React app stays until M1.8, so the non-web proof lands before anything is
 deleted. The pilot is **one route in an existing Forme site**, published at the
