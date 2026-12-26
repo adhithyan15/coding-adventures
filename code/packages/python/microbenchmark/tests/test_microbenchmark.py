@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import io
 import json
 import math
@@ -12,7 +13,6 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
-from unittest import mock
 
 from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
@@ -677,25 +677,14 @@ def test_array_workload_correctness_and_cli_json_entrypoint():
     def deterministic_collect(baseline, candidate, checksum, config):
         return collect(baseline, candidate, checksum, config, fixed_clock([1, 1, 1, 1]))
 
-    def _fail_os():
-        raise AssertionError("CLI metadata must not probe the host OS")
-
-    def _fail_arch():
-        raise AssertionError("CLI metadata must not probe the host architecture")
-
-    with (
-        mock.patch.object(array_driver, "collect", deterministic_collect),
-        mock.patch.object(array_driver.platform, "system", _fail_os),
-        mock.patch.object(array_driver.platform, "machine", _fail_arch),
-    ):
-        buf1 = io.StringIO()
-        with redirect_stdout(buf1):
-            array_driver.main(args)
-        first = buf1.getvalue()
-        buf2 = io.StringIO()
-        with redirect_stdout(buf2):
-            array_driver.main(args)
-        second = buf2.getvalue()
+    buf1 = io.StringIO()
+    with redirect_stdout(buf1):
+        array_driver.main(args, collect_fn=deterministic_collect)
+    first = buf1.getvalue()
+    buf2 = io.StringIO()
+    with redirect_stdout(buf2):
+        array_driver.main(args, collect_fn=deterministic_collect)
+    second = buf2.getvalue()
     assert first == second
     result = json.loads(first)
     assert result["workload"] == "indexed-array-sum-4096"
@@ -710,23 +699,32 @@ def test_array_workload_correctness_and_cli_json_entrypoint():
     )
 
 
-def test_platform_metadata_uses_constants_and_nonempty_fallback():
-    with mock.patch.object(
-        array_driver,
-        "sys",
-        SimpleNamespace(
-            platform="test-os",
-            implementation=SimpleNamespace(_multiarch="test-arch"),
-        ),
-    ):
-        assert array_driver._platform_metadata() == ("test-os", "test-arch")
+def test_platform_metadata_uses_constants_and_nonempty_fallback() -> None:
+    host = SimpleNamespace(
+        platform="test-os",
+        implementation=SimpleNamespace(_multiarch="test-arch"),
+    )
+    assert array_driver._platform_metadata(host) == ("test-os", "test-arch")
 
-    with mock.patch.object(
-        array_driver,
-        "sys",
-        SimpleNamespace(platform="", implementation=SimpleNamespace()),
-    ):
-        assert array_driver._platform_metadata() == ("unknown", "unknown")
+    bare = SimpleNamespace(platform="", implementation=SimpleNamespace())
+    assert array_driver._platform_metadata(bare) == ("unknown", "unknown")
+
+
+def test_source_never_probes_the_host_platform() -> None:
+    """``platform.system()`` and friends may spawn commands; never call them."""
+    tree = ast.parse(Path(array_driver.__file__).read_text(encoding="utf-8"))
+    used = {
+        node.attr
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Attribute)
+        and isinstance(node.value, ast.Name)
+        and node.value.id == "platform"
+    }
+    assert used == {"python_version"}
+    assert not any(
+        isinstance(node, ast.ImportFrom) and node.module == "platform"
+        for node in ast.walk(tree)
+    )
 
 
 def test_cli_help_and_invalid_configuration_are_user_facing():
@@ -750,12 +748,8 @@ def test_cli_help_and_invalid_configuration_are_user_facing():
         config.validate()
 
     err_buf = io.StringIO()
-    with (
-        mock.patch.object(array_driver, "collect", validate_config),
-        redirect_stderr(err_buf),
-        _raises(SystemExit) as error_exit,
-    ):
-        array_driver.main(["--pairs", "0"])
+    with redirect_stderr(err_buf), _raises(SystemExit) as error_exit:
+        array_driver.main(["--pairs", "0"], collect_fn=validate_config)
     assert error_exit.value is not None and error_exit.value.code == 2
     assert "pairs must be from 1 through 10000" in err_buf.getvalue()
 
