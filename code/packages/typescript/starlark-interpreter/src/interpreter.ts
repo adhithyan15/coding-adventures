@@ -1146,7 +1146,13 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
 
   // -- Register int builtin -----------------------------------------------
   vm.registerBuiltin("int", (...args: unknown[]) => {
-    return Number(args[0]);
+    const value = args[0];
+    // Only the types Starlark's int() takes. `Number(list)` would join the
+    // whole list first, past every cap on text (CWE-770).
+    if (typeof value !== "number" && typeof value !== "boolean" && typeof value !== "string") {
+      throw new TypeError("int() requires an int, bool, float or string");
+    }
+    return Number(value);
   });
 
   // -- Register type builtin -----------------------------------------------

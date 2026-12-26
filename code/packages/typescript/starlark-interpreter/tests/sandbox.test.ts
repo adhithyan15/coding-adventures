@@ -264,6 +264,13 @@ describe("CWE-770: text built from values is capped", () => {
     expect(() => run('s = "x" * 6000000\nprint(s, s)\n')).toThrow(limit);
   });
 
+  it("CWE-770: int() refuses a list, dict or None without reading it", () => {
+    for (const use of ["x = int(a)", "x = int([a])", "x = int({})", "x = int(None)", "x = int()"]) {
+      expect(() => run(`${doubled}${use}\n`)).toThrow("int() requires an int, bool, float or string");
+    }
+    expect(run('x = int("42")\ny = int(7)\nz = int(1 == 1)\n').variables).toEqual({ x: 42, y: 7, z: 1 });
+  });
+
   it("CWE-770: building such a list is not an error, and short text is unchanged", () => {
     expect(() => run(doubled)).not.toThrow();
     expect(run('x = str([1, [None, 2], {}])\n').variables["x"]).toBe("1,,2,[object Object]");

@@ -102,6 +102,7 @@ With the default VM:
 - `load()` cycles and chains deeper than `maxRecursionDepth` are refused;
 - `range()` is limited to 10,000,000 elements and strings built with `*` or `+`
   to 10,000,000 characters, as is text made from lists.
+- `int()` takes only an int, bool, float or string.
 
 There is no instruction, time or total-memory budget: a host that must bound
 those has to do it itself.
