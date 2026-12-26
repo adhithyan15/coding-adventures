@@ -38,7 +38,31 @@ export interface MatcherResult {
 }
 
 /** A result whose message is written only if it is needed. */
-type Pending = Omit<MatcherResult, "message"> & { message: string | (() => string) };
+type Pending = Omit<MatcherResult, "message"> & { message: string | (() => string); worded?: boolean };
+
+/** What a matcher added by {@link createExpect} may read from `this`. */
+export interface MatcherContext {
+  readonly isNot: boolean;
+  readonly promise: string;
+  equals(a: unknown, b: unknown): boolean;
+  readonly utils: typeof MATCHER_UTILS;
+}
+
+export type CustomMatcher = (this: MatcherContext, actual: any, ...args: any[]) => any;
+
+/** The few message helpers that jest-dom's matchers call when they fail. */
+const describe = (value: unknown): string => formatValue(value);
+const asIs = (text: string): string => text;
+const MATCHER_UTILS = Object.freeze({
+  RECEIVED_COLOR: asIs,
+  EXPECTED_COLOR: asIs,
+  stringify: describe,
+  printReceived: describe,
+  printExpected: describe,
+  matcherHint: (name: string, received = "received", expected = "expected"): string =>
+    `expect(${received}).${name}(${expected})`,
+  diff: (expected: unknown, received: unknown): string => `expected ${describe(expected)}, got ${describe(received)}`,
+});
 
 export class Expectation<T = unknown> {
   private readonly isNot: boolean;
@@ -48,17 +72,19 @@ export class Expectation<T = unknown> {
   }
 
   get not(): Expectation<T> {
-    return new Expectation(this.actual, !this.isNot);
+    // The same class, so that `createExpect`'s matchers stay after `.not`.
+    const Same = this.constructor as typeof Expectation;
+    return new Same(this.actual, !this.isNot);
   }
 
   /** Await the promise, then apply the next matcher to its fulfilment value. */
   get resolves(): AsyncMatchers<T> {
-    return makeAsync(this.actual, "resolves", this.isNot) as AsyncMatchers<T>;
+    return makeAsync(this.constructor as typeof Expectation, this.actual, "resolves", this.isNot) as AsyncMatchers<T>;
   }
 
   /** Await the promise's rejection, then apply the next matcher to the reason. */
   get rejects(): AsyncMatchers<T> {
-    return makeAsync(this.actual, "rejects", this.isNot) as AsyncMatchers<T>;
+    return makeAsync(this.constructor as typeof Expectation, this.actual, "rejects", this.isNot) as AsyncMatchers<T>;
   }
 
   // `message` may be a function: describing a value runs its getters and
@@ -71,9 +97,31 @@ export class Expectation<T = unknown> {
     const passed = this.isNot ? !result.pass : result.pass;
     if (!passed) {
       const text = typeof result.message === "function" ? result.message() : result.message;
-      const msg = this.isNot ? `not ${text}` : text;
+      const msg = this.isNot && result.worded !== true ? `not ${text}` : text;
       throw new AssertionError(msg, result.actual, result.expected);
     }
+  }
+
+  /**
+   * Run a matcher added by {@link createExpect}. Its answer goes through the
+   * same verdict path as a built-in matcher's, so sabotage and `.not` apply.
+   */
+  protected custom(matcher: CustomMatcher, args: readonly unknown[]): void {
+    const context = Object.freeze({ isNot: this.isNot, promise: "", equals: (a: unknown, b: unknown): boolean => equalsDeep(a, b, false), utils: MATCHER_UTILS });
+    const result = matcher.call(context, this.actual, ...args);
+    // An asynchronous or malformed answer has no `pass`, which `.not` would
+    // take for a failed match and accept.
+    if (isThenable(result) || typeof result?.pass !== "boolean") {
+      throw new AssertionError("a custom matcher must return { pass: boolean, message } at once", this.actual);
+    }
+    this.assert({
+      pass: result.pass,
+      // A custom matcher words its own negation, so none is added here.
+      worded: true,
+      message: () => `${typeof result.message === "function" ? result.message() : result.message}`,
+      actual: this.actual,
+      expected: args[0],
+    });
   }
 
   toBe(expected: unknown): void {
@@ -499,9 +547,11 @@ function parsePath(path: string): string[] {
 
 // ---- .resolves / .rejects ----
 
-const MATCHER_NAMES: ReadonlySet<string> = new Set(
-  Object.getOwnPropertyNames(Expectation.prototype).filter((n) => n.startsWith("to")),
-);
+/** Is `name` a matcher of this class, built in or added? */
+function isMatcher(kind: typeof Expectation, name: string): boolean {
+  if (!name.startsWith("to")) return false;
+  return Object.hasOwn(Expectation.prototype, name) || Object.hasOwn(kind.prototype, name);
+}
 
 type MatcherName = Exclude<{ [K in keyof Expectation]: K }[keyof Expectation], "not" | "resolves" | "rejects">;
 
@@ -514,11 +564,16 @@ function isThenable(v: unknown): v is PromiseLike<unknown> {
   return typeof v === "object" && v !== null && typeof (v as { then?: unknown }).then === "function";
 }
 
-function makeAsync(actual: unknown, mode: "resolves" | "rejects", isNot: boolean): AsyncMatchers {
+function makeAsync(
+  kind: typeof Expectation,
+  actual: unknown,
+  mode: "resolves" | "rejects",
+  isNot: boolean,
+): AsyncMatchers {
   return new Proxy({} as AsyncMatchers, {
     get(_t, prop) {
-      if (prop === "not") return makeAsync(actual, mode, !isNot);
-      if (typeof prop !== "string" || !MATCHER_NAMES.has(prop)) return undefined;
+      if (prop === "not") return makeAsync(kind, actual, mode, !isNot);
+      if (typeof prop !== "string" || !isMatcher(kind, prop)) return undefined;
       return async (...args: unknown[]): Promise<void> => {
         if (!isThenable(actual)) {
           throw new AssertionError(`.${mode} requires a promise, got ${formatValue(actual)}`, actual);
@@ -549,7 +604,7 @@ function makeAsync(actual: unknown, mode: "resolves" | "rejects", isNot: boolean
             };
           }
         }
-        const target = new Expectation(settled, isNot) as unknown as Record<string, (...a: unknown[]) => void>;
+        const target = new kind(settled, isNot) as unknown as Record<string, (...a: unknown[]) => void>;
         target[prop](...args);
       };
     },
@@ -569,16 +624,61 @@ export interface ExpectFunction {
   fail(message?: string): never;
 }
 
-export const expect: ExpectFunction = Object.assign(
-  <T>(actual: T): Expectation<T> => new Expectation(actual),
-  asymmetric,
-  {
+function expectFor<E>(make: (actual: unknown) => Expectation): E {
+  return Object.assign((actual: unknown): Expectation => make(actual), asymmetric, {
     fail(message?: string): never {
       assertionMustFail(); // always throws anyway; counted as an assertion
       throw new AssertionError(message ?? "expect.fail()");
     },
-  },
-);
+  }) as E;
+}
+
+export const expect: ExpectFunction = expectFor((actual) => new Expectation(actual));
+
+/** The added matchers as methods: the received value is already bound. */
+export type Added<M> = {
+  [K in keyof M]: M[K] extends (actual: any, ...args: infer A) => any ? (...args: A) => void : never;
+};
+
+export type ExtendedExpect<M> = {
+  <T>(actual: T): Expectation<T> & Added<M> & { readonly not: Expectation<T> & Added<M> };
+} & ExpectFunction;
+
+/** Names a matcher may not take: they would replace or bypass an assertion. */
+const RESERVED: readonly string[] = ["not", "resolves", "rejects", "then", "constructor", "__proto__"];
+
+/**
+ * A new, frozen `expect` that also has `matchers`, such as those of
+ * `@testing-library/jest-dom/matchers`. Nothing shared is changed: the
+ * matchers go on a new subclass of `Expectation` (CI-S16 R6).
+ *
+ * ```ts
+ * import * as dom from "@testing-library/jest-dom/matchers";
+ * const expect = createExpect(dom);
+ * ```
+ *
+ * A name that `Expectation` or `expect` already has, inherited ones included,
+ * is refused, so that an added matcher cannot weaken an assertion.
+ */
+export function createExpect<M extends object>(matchers: M): ExtendedExpect<M> {
+  class Extended<T> extends Expectation<T> {}
+  for (const name of Object.keys(matchers)) {
+    const matcher = (matchers as Record<string, unknown>)[name];
+    if (RESERVED.includes(name) || name in Expectation.prototype || name in expect || !name.startsWith("to")) {
+      throw new TypeError(`createExpect: the name ${JSON.stringify(name)} is not free for a matcher`);
+    }
+    if (typeof matcher !== "function") throw new TypeError(`createExpect: ${name} is not a function`);
+    Object.defineProperty(Extended.prototype, name, {
+      value: function (this: Extended<unknown>, ...args: unknown[]): void {
+        this.custom(matcher as CustomMatcher, args);
+      },
+      enumerable: false,
+    });
+  }
+  Object.freeze(Extended.prototype);
+  Object.freeze(Extended);
+  return Object.freeze(expectFor<ExtendedExpect<M>>((actual) => new Extended(actual)));
+}
 
 // CI-S16 R5: the owner defends its public objects.  A consumer that assigns
 // `Expectation.prototype.x = ...` or `expect.x = ...` now fails at the patch
@@ -591,6 +691,7 @@ Object.freeze(AssertionError);
 Object.freeze(Expectation.prototype);
 Object.freeze(Expectation);
 Object.freeze(expect);
+Object.freeze(createExpect);
 
 /**
  * Assert that the spies were first called in the given order, using the

@@ -255,3 +255,13 @@ directory's `package.json` must declare `@coding-adventures/dom-env` as a
 `file:` dependency. The names are fixed and cannot be redefined: inject host
 behaviour into the component instead. Call Testing Library's `cleanup` in an
 `afterEach` of your own.
+
+## Added matchers
+
+`expect` is frozen. `createExpect` returns a new one with more matchers, and
+refuses a name that is already taken:
+
+```ts
+import * as dom from "@testing-library/jest-dom/matchers";
+const expect = createExpect(dom);
+```
